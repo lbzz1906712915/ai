@@ -1,0 +1,37 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Runtime / cache
+.cache/
+cache/
+*.log
+*.pid
+*.sqlite
+*.sqlite3
+*.db
+.tmp/
+tmp/
+
+# Secrets / credentials
+.env
+.env.*
+*.pem
+*.key
+*_token*
+*token*.json
+*cookie*.json
+secrets/
+
+# Build artifacts
+build/
+dist/
+*.apk
+*.aab
