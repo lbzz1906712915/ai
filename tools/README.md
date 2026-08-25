@@ -1,10 +1,7 @@
-# Tools
+# 通用工具
 
-这里集中保存 OpenClaw 工作区的工具：
+这里只保存不属于某个技能的少量通用脚本。
 
-- `workspace-scripts/`：工作区根目录脚本；
-- `github-asset-sync/`：GitHub 私有资产同步工具；
-- `quarkclouddrive/`：夸克网盘工具脚本；
-- `stock-quote/`：股票行情与公告工具。
+- `workspace-scripts/`：工作区辅助脚本
 
-技能说明和参考资料统一放在同级的 `skill/` 目录，不在 `tools/` 下重复建立技能目录。
+技能专用脚本统一放在对应技能目录，例如 `skill/stock-quote/scripts/`、`skill/quarkclouddrive/scripts/`；不在 `tools/` 再复制一份。

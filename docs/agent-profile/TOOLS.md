@@ -5,6 +5,6 @@
 - 本机工具和工作区约定：`memory/tools.md`
 - 项目入口与项目专属操作：`memory/projects.md`，再进入对应 `~/Documents/` 项目资料
 - 可复用流程：先查匹配技能目录中的 `SKILL.md`
-- 旧故障、实测结果和一次性操作：用 `memory_search` 搜索 `memory/日期.md`
+- 旧故障、实测结果和一次性操作：按需搜索 `memory/archive/history/日期.md`
 - 动态状态（模型、版本、端口、设备、服务）：运行时实测，不从记忆猜测
 - 敏感凭据：只放 `~/Documents/Secrets`，不得复制到聊天或普通资料

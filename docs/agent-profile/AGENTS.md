@@ -2,7 +2,7 @@
 
 ## 这些规则怎么用
 
-本文件只放所有任务都适用的规则。项目细节、旧故障和已完成事项不放这里；需要时再查 `MEMORY.md`、`TOOLS.md`、项目资料或 `memory/日期.md`。
+本文件只放所有任务都适用的规则。项目细节、旧故障和已完成事项不放这里；需要时再查 `memory/MEMORY.md`、`memory/tools.md`、项目资料或 `memory/archive/history/日期.md`。
 
 ## 回复规则（每次都要遵守）
 
@@ -51,6 +51,6 @@
 - `AGENTS.md`：所有任务都适用的硬规则。
 - `SOUL.md`：身份、语气和处事底线。
 - `USER.md`：用户称呼、设备和稳定偏好。
-- `MEMORY.md`：精简的长期事实、长期决定和规则索引。
-- `TOOLS.md`：本机工具、路径和操作方法。
-- `memory/日期.md`：详细过程、旧故障和历史记录，需要时搜索，不在每次启动时全部加载。
+- `memory/MEMORY.md`：精简的长期事实、长期决定和规则索引。
+- `docs/agent-profile/TOOLS.md`：稳定工具入口；详细内容按需查 `memory/tools.md`。
+- `memory/archive/history/日期.md`：详细过程、旧故障和历史记录，需要时搜索，不在每次启动时全部加载。
