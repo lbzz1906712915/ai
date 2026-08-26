@@ -7,3 +7,7 @@
 - 项目专属命令和接口：以项目自己的文档为准
 - 历史故障和一次性操作：按需查 `memory/archive/history/`
 - 敏感凭据：只放 `~/Documents/Secrets`
+
+## DSH 工具服务
+
+Android APK 的构建、打包、安装统一使用 Agent 工具 `dsh_android_build_install`，底层服务为 `http://127.0.0.1:18883`。先用 `GET /v1/projects` 查看支持项目，再调用 `POST /v1/android/build`。支持 `harness`、`practice`、`service-manager`；`harness` 对应原 Harness Android 壳；默认构建并安装，指定 `install:false` 只构建。服务由统一守护程序托管，状态入口为 `http://127.0.0.1:8888/status`。
