@@ -11,4 +11,4 @@
 
 ## DSH 工具服务
 
-Android APK 的构建、打包、安装统一使用 Agent 工具 `dsh_android_build_install`，底层服务为 `http://127.0.0.1:18883`。先用 `GET /v1/projects` 查看支持项目，再调用 `POST /v1/android/build`。支持 `harness`、`practice`、`service-manager`；`harness` 对应原 Harness Android 壳；默认构建并安装，指定 `install:false` 只构建。服务由统一守护程序托管，状态入口为 `http://127.0.0.1:8888/status`。
+Android APK 的构建、打包、安装统一使用 Agent 工具 `dsh_android_build_install`，底层服务为 `http://127.0.0.1:18883`。先用 `GET /v1/projects` 查看支持项目，再调用 `POST /v1/android/build`。工具始终构建并安装，不提供 `install` 开关；可选传 `device_serial` 指定设备，否则安装到所有已连接且已授权设备。成功后直接返回 `installedDeviceIds`，安装后不启动应用。支持 `harness`、`practice`、`service-manager`；`harness` 对应 Harness Android 壳。服务由统一守护程序托管，状态入口为 `http://127.0.0.1:8888/status`。

@@ -28,17 +28,19 @@ POST /v1/plugins/persist
 - `practice`：`/Users/mac/Documents/practice`
 - `service-manager`：`/Users/mac/Documents/DSHServiceManager`
 
-构建示例：
+构建并安装示例：
 
 ```json
-{"project":"harness","install":true}
+{"project":"harness"}
 ```
 
-只构建不安装：
+指定设备安装：
 
 ```json
-{"project":"practice","install":false}
+{"project":"harness","deviceSerial":"设备序列号"}
 ```
+
+工具不提供只构建不安装模式。成功响应中的 `installedDeviceIds` 会直接列出完成安装校验的设备序列号；安装后不会启动应用。
 
 ## 运行
 

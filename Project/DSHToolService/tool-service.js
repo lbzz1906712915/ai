@@ -25,22 +25,47 @@ function json(res, code, value) { res.writeHead(code, { 'Content-Type': 'applica
 function readBody(req) { return new Promise((resolve, reject) => { let data = ''; req.on('data', c => { data += c; if (data.length > 1024 * 1024) reject(new Error('请求体过大')) }); req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}) } catch { reject(new Error('JSON 格式错误')) } }); req.on('error', reject) }) }
 function safePart(value, label) { if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(value)) throw new Error(`${label}格式无效`); return value }
 function run(command, args, cwd, env = {}) { return new Promise((resolve, reject) => { const child = spawn(command, args, { cwd, env: { ...process.env, JAVA_HOME: process.env.JAVA_HOME || '/opt/homebrew/opt/temurin-17.jdk/Contents/Home', ANDROID_HOME: process.env.ANDROID_HOME || '/opt/homebrew/share/android-commandlinetools', PATH: `${process.env.PATH || ''}:/opt/homebrew/bin`, ...env } }); let stdout = '', stderr = ''; child.stdout.on('data', c => stdout += c); child.stderr.on('data', c => stderr += c); child.once('error', reject); child.once('exit', (code, signal) => resolve({ ok: code === 0, exitCode: code, signal, stdout, stderr })) }) }
+async function connectedDevices(deviceSerial) {
+  const listing = await run('/opt/homebrew/bin/adb', ['devices'], process.cwd())
+  if (!listing.ok) throw new Error(listing.stderr || '无法读取 ADB 设备列表')
+  const devices = listing.stdout.split(/\r?\n/).slice(1).map(line => line.trim().split(/\s+/)).filter(parts => parts[0] && parts[1] === 'device').map(parts => parts[0])
+  if (deviceSerial) {
+    if (!devices.includes(String(deviceSerial))) throw new Error(`设备未连接或未授权: ${deviceSerial}`)
+    return [String(deviceSerial)]
+  }
+  if (!devices.length) throw new Error('没有已连接且已授权的 Android 设备')
+  return devices
+}
+async function installApk(project, deviceSerial) {
+  const apk = path.join(project.root, project.apk)
+  const devices = await connectedDevices(deviceSerial)
+  const installedDeviceIds = []
+  let output = ''
+  let error = ''
+  for (const serial of devices) {
+    const install = await run('/opt/homebrew/bin/adb', ['-s', serial, 'install', '-r', apk], project.root)
+    output += install.stdout
+    error += install.stderr
+    if (!install.ok) return { ok: false, installExitCode: install.exitCode, installedDeviceIds, stdout: output, stderr: error }
+    const verify = await run('/opt/homebrew/bin/adb', ['-s', serial, 'shell', 'pm', 'path', project.packageName], project.root)
+    if (!verify.ok || !verify.stdout.includes('package:')) return { ok: false, installExitCode: verify.exitCode || 1, installedDeviceIds, stdout: output, stderr: error + (verify.stderr || `安装校验失败: ${serial}`) }
+    installedDeviceIds.push(serial)
+  }
+  return { ok: true, installExitCode: 0, installedDeviceIds, stdout: output, stderr: error }
+}
 async function buildProject(args) {
   const id = safePart(args.project || 'service-manager', 'project'); const project = PROJECTS[id]; if (!project) throw new Error(`不支持的项目: ${id}`)
   let result
   if (project.build) {
     result = await run(project.build[0], project.build.slice(1), project.root)
-    if (result.ok && args.install !== false) {
-      const installArgs = args.deviceSerial ? ['-s', String(args.deviceSerial), 'install', '-r', path.join(project.root, project.apk)] : ['install', '-r', path.join(project.root, project.apk)]
-      const install = await run('/opt/homebrew/bin/adb', installArgs, project.root)
-      result = { ...result, stdout: result.stdout + install.stdout, stderr: result.stderr + install.stderr, ok: install.ok, installExitCode: install.exitCode }
-    }
   } else {
-    const scriptArgs = id === 'practice' ? (args.install === false ? [] : []) : (args.install === false ? ['--no-install'] : ['--install'])
-    if (id === 'practice') { if (args.install === false) process.env.PRACTICE_INSTALL_TARGET = 'none' } else if (args.deviceSerial) scriptArgs.push(String(args.deviceSerial))
-    result = await run('/bin/zsh', [path.join(project.root, project.script), ...scriptArgs], project.root)
+    const env = id === 'practice' ? { PRACTICE_INSTALL_TARGET: 'none' } : {}
+    const scriptArgs = ['--no-install']
+    result = await run('/bin/zsh', [path.join(project.root, project.script), ...scriptArgs], project.root, env)
   }
-  return { ...result, project: id, projectName: project.name, apk: path.join(project.root, project.apk), installed: id === 'practice' ? result.ok : (args.install !== false && result.ok) }
+  if (!result.ok) return { ...result, project: id, projectName: project.name, apk: path.join(project.root, project.apk), installed: false, installedDeviceIds: [] }
+  const install = await installApk(project, args.deviceSerial)
+  return { ...result, stdout: result.stdout + install.stdout, stderr: result.stderr + install.stderr, ok: install.ok, installExitCode: install.installExitCode, project: id, projectName: project.name, apk: path.join(project.root, project.apk), installed: install.ok, installedDeviceIds: install.installedDeviceIds }
 }
 function persistPlugin(args) {
   const preset = safePart(args.preset || 'ai-agent', 'preset'); const toolId = safePart(args.toolId, 'toolId'); const fileName = safePart(args.fileName || toolId, 'fileName') + '.mjs'
