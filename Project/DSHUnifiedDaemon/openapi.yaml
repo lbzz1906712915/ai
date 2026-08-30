@@ -1,0 +1,305 @@
+openapi: 3.1.0
+info:
+  title: Unified Daemon Control API
+  version: 1.1.0
+  description: >-
+    DSH/Practice 统一守护程序（supervisor）控制面。对外沟通的唯一入口：
+    服务状态、启停控制、日志、隧道签到与额度、服务发现。
+    接口清单与实现以 GET /help 的返回为准；本文件是同一契约的机器可读形式，
+    供客户端代码生成、契约校验和工具集成使用。
+servers:
+  - url: http://127.0.0.1:8888
+    description: 本机默认控制面地址
+  - url: http://{host}:{port}
+    description: 运行时配置地址（DSH_CONTROL_PORT 可覆盖）
+    variables:
+      host: { default: 127.0.0.1 }
+      port: { default: '8888' }
+tags:
+  - name: System
+    description: 状态与接口自述
+  - name: Services
+    description: 服务启停控制
+  - name: Discovery
+    description: 服务发现
+  - name: Tunnel
+    description: 88FRP 隧道（签到/额度）
+paths:
+  /help:
+    get:
+      tags: [System]
+      operationId: controlHelp
+      summary: 接口自述（别名 /api/v1/help）
+      description: >-
+        返回本控制面的全部接口清单、调用约定与服务列表，与实现同源生成，
+        调用前先查这里。
+      responses:
+        '200':
+          description: 接口说明
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/HelpResponse' } }
+  /status:
+    get:
+      tags: [System]
+      operationId: serviceStatus
+      summary: 全部服务状态快照（别名 /、/health、/api/status）
+      description: >-
+        固定服务槽位（practice/harness/tool-service/tunnel）的状态以真实监听端口
+        与健康探针为准；另附 lsof 发现的临时监听端口。
+      responses:
+        '200':
+          description: 状态快照
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatusResponse' } }
+  /api/v1/discovery:
+    get:
+      tags: [Discovery]
+      operationId: serviceDiscovery
+      summary: 服务发现（别名 /.well-known/dsh.json）
+      parameters:
+        - name: service
+          in: query
+          required: false
+          schema: { type: string, enum: [harness, practice], default: harness }
+          description: 查询的目标服务；harness 返回网关路由，practice 返回其入口
+      responses:
+        '200':
+          description: 服务路由与健康状态
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/DiscoveryResponse' } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/logs:
+    get:
+      tags: [System]
+      operationId: serviceLogs
+      summary: 分页读取服务日志（别名 /logs）
+      parameters:
+        - name: port
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+          description: 服务端口；10585 读隧道 frpc 运行日志，其余读控制操作日志
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: before
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0 }
+          description: 游标：从第 N 行往前取；省略表示从最新开始
+      responses:
+        '200':
+          description: 日志行与游标
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/LogsResponse' } }
+  /api/v1/tunnel/quota:
+    get:
+      tags: [Tunnel]
+      operationId: tunnelQuota
+      summary: 88FRP 隧道流量额度查询
+      responses:
+        '200':
+          description: 套餐与赠送额度
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/QuotaResponse' } }
+  /api/v1/services/{id}/{operation}:
+    post:
+      tags: [Services]
+      operationId: controlService
+      summary: 单服务启停控制（别名 /api/v1/discovered/{id}/{operation}）
+      description: >-
+        只影响指定服务，是日常操作首选。id 支持运行时别名（见 /help 的
+        services[].control_ids，如 practice-front、node-3080），统一映射到
+        真实服务 id 后执行。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+          description: 服务 id 或别名
+        - name: operation
+          in: path
+          required: true
+          schema: { type: string, enum: [start, stop, restart] }
+      responses:
+        '200':
+          description: 控制结果与最新状态快照
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ServiceControlResponse' } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+  /api/v1/tunnel/checkin:
+    post:
+      tags: [Tunnel]
+      operationId: tunnelCheckin
+      summary: 88FRP 面板手动签到（守护每天 0 点自动执行）
+      responses:
+        '200':
+          description: 签到结果
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/CheckinResponse' } }
+  /api/restart:
+    post:
+      tags: [Services]
+      operationId: restartAllServices
+      summary: 重启全部服务（别名 /restart；慎用）
+      description: >-
+        依次停止并重新拉起 tunnel/tool-service/harness/practice，
+        所有服务中断数秒后自动恢复。非必要不用，日常请用单服务接口。
+      responses:
+        '200':
+          description: 重启后的状态快照
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/StatusResponse' } }
+components:
+  schemas:
+    ControlInfo:
+      type: object
+      required: [host, port, pid]
+      properties:
+        host: { type: string }
+        port: { type: integer }
+        pid: { type: integer }
+    ServiceStatusItem:
+      type: object
+      required: [id, name, port, process, healthy, running, discovered, category, lifecycle]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        port: { type: integer }
+        pid: { type: [integer, 'null'] }
+        process: { type: string }
+        healthy: { type: boolean }
+        running: { type: boolean }
+        discovered: { type: boolean }
+        category: { type: string }
+        lifecycle: { type: string }
+    StatusResponse:
+      type: object
+      required: [ok, control, services, temporary_services]
+      properties:
+        ok: { type: boolean, const: true }
+        control: { $ref: '#/components/schemas/ControlInfo' }
+        services:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/ServiceStatusItem' }
+        temporary_services:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/ServiceStatusItem' }
+    ServiceInfo:
+      type: object
+      required: [id, name, port, control_ids]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        port: { type: integer }
+        control_ids: { type: array, items: { type: string } }
+    RouteInfo:
+      type: object
+      required: [method, path, purpose]
+      properties:
+        method: { type: string, enum: [GET, POST] }
+        path: { type: string }
+        aliases: { type: array, items: { type: string } }
+        params: { type: object, additionalProperties: true }
+        purpose: { type: string }
+    HelpResponse:
+      type: object
+      required: [ok, service, name, base_url, auth, conventions, routes, services]
+      properties:
+        ok: { type: boolean, const: true }
+        service: { type: string, const: unified-daemon }
+        name: { type: string }
+        base_url: { type: string }
+        auth: { type: string }
+        conventions: { type: object, additionalProperties: true }
+        routes: { type: array, items: { $ref: '#/components/schemas/RouteInfo' } }
+        services: { type: array, items: { $ref: '#/components/schemas/ServiceInfo' } }
+    RouteItem:
+      type: object
+      required: [name, baseUrl, transport, priority, healthy]
+      properties:
+        name: { type: string }
+        baseUrl: { type: string }
+        transport: { type: string, enum: [lan, frp] }
+        priority: { type: integer }
+        healthy: { type: boolean }
+    GatewayService:
+      type: object
+      required: [state, routes]
+      properties:
+        state: { type: string, enum: [running, unreachable] }
+        routes: { type: array, items: { $ref: '#/components/schemas/RouteItem' } }
+    DiscoveryResponse:
+      type: object
+      required: [schema]
+      properties:
+        schema: { type: string, const: dsh.discovery.v1 }
+        service: { type: string, enum: [harness, practice] }
+        instanceId: { type: string }
+        generatedAt: { type: string, format: date-time }
+        ttlSec: { type: integer }
+        port: { type: integer }
+        routes: { type: array, items: { $ref: '#/components/schemas/RouteItem' } }
+        services:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/GatewayService' }
+    LogsResponse:
+      type: object
+      required: [ok, port, lines, total, before]
+      properties:
+        ok: { type: boolean, const: true }
+        port: { type: [integer, 'null'] }
+        lines: { type: array, items: { type: string } }
+        total: { type: integer }
+        before: { type: integer }
+        nextBefore: { type: [integer, 'null'] }
+        hasEarlier: { type: boolean }
+    QuotaResponse:
+      type: object
+      required: [ok, configured]
+      properties:
+        ok: { type: boolean }
+        configured: { type: boolean }
+        signedInToday: { type: boolean }
+        giftTrafficGb: { type: number }
+        subscription: {}
+        error: { type: string }
+    CheckinResponse:
+      type: object
+      required: [ok, configured]
+      properties:
+        ok: { type: boolean }
+        configured: { type: boolean }
+        signed: { type: boolean }
+        message: { type: string }
+        raw: {}
+        error: { type: string }
+    ServiceControlResponse:
+      type: object
+      required: [ok, id, target, operation, services]
+      properties:
+        ok: { type: boolean, const: true }
+        id: { type: string }
+        target: { type: string }
+        operation: { type: string, enum: [start, stop, restart] }
+        services: { $ref: '#/components/schemas/StatusResponse' }
+    ErrorResponse:
+      type: object
+      required: [ok, error]
+      properties:
+        ok: { type: boolean, const: false }
+        error: { type: string }
+  responses:
+    ClientError:
+      description: 请求参数错误
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+    NotFoundError:
+      description: 服务不存在或路由不存在
+      content:
+        application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }

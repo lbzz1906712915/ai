@@ -1,6 +1,6 @@
 # DSH Tool Service
 
-DSH 通用工具服务：通过本机 HTTP 接口统一提供市场行情/公告、Android APK 构建安装，以及 Agent 插件持久化能力。行情抓取逻辑由 stock-quote 技能维护，服务是唯一运行入口。
+DSH 通用工具服务：通过本机 HTTP 接口统一提供市场行情/公告、Android APK 构建安装，以及 Agent 插件持久化能力。行情抓取脚本在本项目 `scripts/market/`，服务是唯一运行入口。
 
 ## 目录
 
@@ -11,6 +11,8 @@ Project/DSHToolService/
 │   └── envelope.schema.json
 ├── openapi.yaml
 ├── scripts/
+│   ├── market/            # 行情抓取脚本（quote/global/gold/sox/announcement），服务内部实现
+│   ├── update-dsh.js
 │   └── validate-contract.py
 ├── tool-service.js
 └── tool-service-start.sh
@@ -134,13 +136,13 @@ python3 scripts/validate-contract.py
 
 ## 引用与迁移规则
 
-- `skill/stock-quote/scripts/` 仅为服务内部实现，任何 Agent、技能、项目文档和用户流程都必须调用 HTTP API。
+- `scripts/market/` 仅为服务内部实现，任何 Agent、技能、项目文档和用户流程都必须调用 HTTP API。
 - `GET /v1/catalog/capabilities` 是能力发现入口；`GET /v1/catalog/projects` 是项目发现入口。
 - `/v1/build` 仅为兼容入口，新调用统一使用 `/v1/android/build`。
 - 所有响应先检查 `ok`、`error`、`requestId`，业务数据从 `data` 读取。
 
 ## Agent 连接
 
-Agent 通过持久化插件 `dsh-tool-service.mjs` 调用本服务，工具名为 `dsh_android_build_install`。Agent 核心说明位于 `Agent/AGENTS.md` 和 `Agent/TOOLS.md`。
+Agent 通过持久化插件 `dsh-tool-service.mjs` 调用本服务，工具名为 `dsh_android_build_install`。
 
 项目路径和运行服务配置均以本仓库 `Project/DSHToolService/` 为唯一同步副本；运行时使用的服务文件由部署流程从这里同步到 `/Users/mac/Documents/dsh/`。

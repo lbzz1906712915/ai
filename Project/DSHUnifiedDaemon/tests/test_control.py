@@ -1,0 +1,36 @@
+"""control 控制面测试：/help 结构（路由与 /openapi 契约一致）。"""
+import unittest
+
+from unified_daemon import control
+
+
+class ControlHelpTest(unittest.TestCase):
+    def test_help_structure(self):
+        help_data = control.control_help()
+        self.assertTrue(help_data['ok'])
+        self.assertEqual(help_data['service'], 'unified-daemon')
+        self.assertEqual(len(help_data['routes']), 8)
+        self.assertEqual(len(help_data['services']), 4)
+        self.assertIn('边界', help_data['conventions'])
+
+    def test_help_matches_openapi_paths(self):
+        try:
+            import pathlib
+            import yaml as _yaml
+        except ImportError:
+            self.skipTest('环境无 yaml 库，跳过契约一致性校验')
+        project_root = pathlib.Path(__file__).resolve().parents[1]
+        spec = _yaml.safe_load((project_root / 'openapi.yaml').read_text(encoding='utf-8'))
+        api_paths = set(spec['paths'].keys())
+        help_paths = {r['path'] for r in control.control_help()['routes']}
+        # openapi 用 {id}/{operation} 占位，help 返回的就是该路径；应完全一致
+        self.assertEqual(api_paths, help_paths)
+
+    def test_service_control_ids_present(self):
+        help_data = control.control_help()
+        for service in help_data['services']:
+            self.assertTrue(service['control_ids'], f"{service['id']} 缺少控制别名")
+
+
+if __name__ == '__main__':
+    unittest.main()

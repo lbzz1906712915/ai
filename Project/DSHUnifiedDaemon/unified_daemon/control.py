@@ -1,0 +1,178 @@
+"""HTTP 控制面：路由、单服务启停与 /help 接口说明。
+
+这是守护程序对外的**唯一沟通入口**：所有外部操作（查询/启停/日志/签到）都走这里，
+包内实现不向外部暴露任何直接调用。
+接口清单以 GET /help 为准（与 Practice 的 /help 同风格），路由见 control_help()。
+"""
+import http.server
+import json
+import time
+import urllib.parse
+
+from . import config, frp88, health, proc, snapshot, tunnel, util
+
+
+def control_help():
+    services = []
+    for sid in ('practice', 'harness', 'tool-service', 'tunnel'):
+        meta = config.FIXED_SERVICES[sid]
+        aliases = sorted(k for k, v in config.CONTROL_IDS.items() if v == sid)
+        services.append({'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases})
+    return {
+        'ok': True,
+        'service': 'unified-daemon',
+        'name': '统一守护程序控制面（supervisor）',
+        'base_url': 'http://127.0.0.1:8888',
+        'auth': '本机无需认证；公网入口经隧道代理',
+        'conventions': {
+            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断全部服务数秒后自动恢复，非必要不用',
+            '重启': '守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；重启会中断全部服务，请避开使用时段',
+            '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志',
+            '文档': '接口清单见本表 routes；服务控制别名见 services[].control_ids',
+            '边界': '守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为本控制面',
+        },
+        'routes': [
+            {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
+            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/health', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态'},
+            {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
+            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志'},
+            {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
+            {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）'},
+            {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（守护每天 0 点自动执行）'},
+            {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
+        ],
+        'services': services,
+    }
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        return
+
+    def record_api_call(self):
+        # 8888 是控制面，不属于任何业务服务；控制面请求不写入服务日志。
+        return
+
+    def record_service_control(self, service_id, operation):
+        meta = config.FIXED_SERVICES.get(service_id)
+        if not meta:
+            return
+        util.append_api_log(meta['port'],
+                            f"{util.now_iso_utc()} :{meta['port']} {self.command} /api/v1/services/{service_id}/{operation}")
+
+    def send_json(self, data, code=200):
+        raw = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(raw)))
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        self.record_api_call()
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
+            service = urllib.parse.parse_qs(parsed.query).get('service', ['harness'])[0].lower()
+            if service not in ('harness', 'practice'):
+                self.send_json({'ok': False, 'error': 'unsupported-service', 'service': service}, 400)
+                return
+            if service == 'practice':
+                host = snapshot.lan_address()
+                port = 19531
+                healthy_practice = health.healthy(f'http://127.0.0.1:{port}/api/v1/health')
+                routes = []
+                if host:
+                    routes.append({'name': 'lan', 'baseUrl': f'http://{host}:{port}', 'transport': 'lan', 'priority': 10, 'healthy': healthy_practice})
+                # 公网入口实际由 frpc 的 13981 → 19531 提供；健康状态不能复用本机健康结果。
+                tunnel_healthy = health.healthy('http://8.137.213.214:13981/api/v1/health')
+                routes.append({'name': 'frp', 'baseUrl': 'http://8.137.213.214:13981', 'transport': 'frp', 'priority': 20, 'healthy': tunnel_healthy})
+                self.send_json({'schema': 'dsh.discovery.v1', 'service': 'practice', 'routes': routes, 'port': port})
+            else:
+                self.send_json(snapshot.gateway_discovery())
+        elif parsed.path in ('/api/v1/logs', '/logs'):
+            params = urllib.parse.parse_qs(parsed.query)
+            port = params.get('port', [None])[0]
+            try:
+                limit = max(1, min(100, int(params.get('limit', ['20'])[0])))
+            except (TypeError, ValueError):
+                limit = 20
+            lines = []
+            total = 0
+            before = 0
+            start = 0
+            if port and port.isdigit() and int(port) in {meta['port'] for meta in config.FIXED_SERVICES.values()}:
+                try:
+                    # 隧道（10585）读 frpc 运行日志；其余服务读控制操作日志。
+                    if int(port) == config.HARNESS_TUNNEL_PORT:
+                        all_lines = tunnel.tunnel_runtime_lines()
+                    else:
+                        all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(encoding='utf-8').splitlines()
+                    total = len(all_lines)
+                    try:
+                        before = int(params.get('before', [str(total)])[0])
+                    except (TypeError, ValueError):
+                        before = total
+                    before = max(0, min(total, before))
+                    start = max(0, before - limit)
+                    lines = all_lines[start:before]
+                except OSError:
+                    pass
+            else:
+                before = 0
+                start = 0
+            self.send_json({'ok': True, 'port': int(port) if port and port.isdigit() else None,
+                            'lines': lines, 'total': total, 'before': before,
+                            'nextBefore': start if start > 0 else None,
+                            'hasEarlier': start > 0})
+        elif parsed.path in ('/api/v1/tunnel/quota',):
+            self.send_json(frp88.tunnel_quota())
+        elif parsed.path in ('/help', '/api/v1/help'):
+            self.send_json(control_help())
+        elif parsed.path in ('/', '/health', '/status', '/api/status'):
+            self.send_json(snapshot.snapshot())
+        else:
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+
+    def do_POST(self):
+        self.record_api_call()
+        if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
+            self.send_json(frp88.tunnel_checkin())
+            return
+        if self.path in ('/restart', '/api/restart'):
+            for n in ('tunnel', 'tool-service', 'harness', 'practice'):
+                proc.stop_proc(n)
+            time.sleep(1)
+            for n in ('practice', 'harness', 'tool-service', 'tunnel'):
+                proc.spawn(n)
+            self.send_json(snapshot.snapshot())
+            return
+        # 所有常用服务都走同一套真实进程控制，避免把 lsof 生成的 node-3082 等
+        # 运行时 ID 当成 services 配置 ID，导致管理界面点击按钮返回 404。
+        prefixes = ('/api/v1/discovered/', '/api/v1/services/')
+        item_id, operation = None, None
+        for prefix in prefixes:
+            if self.path.startswith(prefix):
+                rest = self.path[len(prefix):].strip('/').split('/')
+                if len(rest) == 2:
+                    item_id, operation = urllib.parse.unquote(rest[0]), rest[1]
+                break
+        if item_id is not None and item_id in config.CONTROL_IDS:
+            target = config.CONTROL_IDS[item_id]
+            if operation not in ('start', 'stop', 'restart'):
+                self.send_json({'ok': False, 'error': 'unsupported-operation', 'operation': operation}, 400)
+                return
+            if operation in ('stop', 'restart'):
+                self.record_service_control(target, operation)
+                proc.stop_proc(target)
+            if operation == 'restart':
+                time.sleep(1)
+            if operation in ('start', 'restart'):
+                proc.spawn(target)
+            self.send_json({'ok': True, 'id': item_id, 'target': target, 'operation': operation, 'services': snapshot.snapshot()})
+            return
+        if item_id is not None:
+            self.send_json({'ok': False, 'error': 'service-not-found', 'id': item_id}, 404)
+            return
+        self.send_json({'ok': False, 'error': 'not-found'}, 404)

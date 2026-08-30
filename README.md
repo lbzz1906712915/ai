@@ -3,10 +3,9 @@
 AI 资产唯一正式入口（GitHub: lbzz1906712915/ai）。**所有项目统一在 `Project/` 下管理**，文稿根目录不再散放项目。
 
 ```
-AI/
+ai/
 ├── AGENTS.md            # 全局硬规则（每次自动加载，只放硬规则，不放资料）
 ├── README.md            # 本文件：目录结构说明
-├── Agent/               # Agent 核心资料（角色设定、工具清单等）
 ├── Project/             # ★ 项目统一管理目录
 │   ├── DSHUnifiedDaemon/    # 统一守护程序（前后端一体）
 │   │   ├── unified-daemon.py        # 后端：8888 控制面（服务拉活、状态、日志、88FRP 签到、每日 0 点临时目录清理）
@@ -25,7 +24,7 @@ AI/
 - `~/Documents/dsh/` — DSH 服务端运行目录：3080 Web GUI + 18883 工具服务从这里运行（node_modules 为运行必需）
 - `~/.dsh/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 unified-daemon.py
 - `~/Documents/practice/` — Practice 备考应用，独立运行中（19531），暂不迁移
-- `~/Documents/tmp/` — 无归属临时文件兜底目录（守护程序每天 0 点清理 7 天前的条目；中间产物规则见 AGENTS.md）
+- `~/Documents/practice/.tmp/` — 兜底临时文件目录（守护程序每天 0 点清理 7 天前的条目；中间产物规则见 AGENTS.md）
 - `~/Library/LaunchAgents/com.deepseek.unified-daemon.plist` — 守护程序自启配置
 
 记忆唯一存放处为本仓库 `memory/`（AGENTS.md 已硬性规定，其他位置不得有记忆目录、副本或软链接）。

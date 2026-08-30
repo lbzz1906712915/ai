@@ -39,7 +39,7 @@ GET http://127.0.0.1:18883/v1/market/sox
 
 ## 统一接口规范
 
-唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:18883`，完整参数、响应和错误约定见 `ai/Project/DSHToolService/README.md`。调用方不得直接运行 `scripts/*.py`；这些脚本仅作为服务内部实现。
+唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:18883`，完整参数、响应和错误约定见 `ai/Project/DSHToolService/README.md`。行情抓取脚本已迁至服务项目 `Project/DSHToolService/scripts/market/`，调用方一律走 HTTP API。
 
 所有成功结果必须保留 `fetchedAt`、`source`、`scope`、单位和数据时间字段。HTTP 200 不代表每个标的都有数据，须同时检查响应中的 `error` 和 `data`。
 

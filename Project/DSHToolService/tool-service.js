@@ -13,7 +13,7 @@ const PORT = Number(process.env.DSH_TOOL_SERVICE_PORT || 18883)
 const STARTED_AT = new Date().toISOString()
 const SERVICE_VERSION = '1.2.0'
 const PRESETS_ROOT = path.join(process.env.HOME || '/Users/mac', '.dsh', '.agent-presets')
-const STOCK_SCRIPTS = '/Users/mac/Documents/ai/skill/stock-quote/scripts'
+const STOCK_SCRIPTS = path.join(__dirname, 'scripts', 'market')
 const MAX_BODY = 1024 * 1024
 const ACCESS_LOG = process.env.DSH_TOOL_SERVICE_ACCESS_LOG || '/Users/mac/.dsh/api-logs/18883.log'
 function accessLog(req, status) { try { fs.appendFileSync(ACCESS_LOG, `${now()} ${req.socket.remoteAddress || '-'} ${req.method} ${req.url} ${status}\n`) } catch {} }

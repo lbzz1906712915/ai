@@ -1,58 +1,17 @@
 ---
 name: "github-asset-sync"
-description: "私有仓统一盘点、提交和推送；支持 Practice 的分离 Git 元数据。"
+description: "按用户明确要求盘点、提交和推送指定 Git 仓库；默认全量推送普通改动，仅排除备份，不复制密钥。"
 ---
 
-# GitHub 私有资产同步
+# Git 资产同步
 
-## 适用条件
+仅在用户明确要求同步、提交或推送时使用。默认只做只读盘点。
 
-用户明确说“同步到 GitHub”“推送所有私有项目”“备份到 GitHub”时执行提交和推送；只要求查看变动时只做盘点。
+## 安全边界
 
-## 固定范围
-
-| 名称 | 本地目录 | GitHub 私有仓库 |
-|---|---|---|
-| `MobileClaw` | `~/Documents/MobileClaw` | `lbzz1906712915/MobileClaw.git` |
-| `Secrets` | `~/Documents/Secrets` | `lbzz1906712915/Secrets.git` |
-| `practice` | `~/Documents/practice` | `lbzz1906712915/practice.git` |
-| `crush` | `~/Documents/crush` | `lbzz1906712915/crush.git` |
-
-只处理这四个登记私有仓；未登记的路径或仓库只报告，不扫描、不猜测。绝不处理公开仓 `CrushSync`。
-
-登记私有仓内的改动一律推送，不按内容判断或跳过涉密文件。已登记秘密来源仅在本轮明确同步私有资产时复制：`~/.ssh/id_ed25519` → `Secrets/ssh/id_ed25519`。不创建本地备份副本。
-
-## 分工
-
-- 脚本：盘点、检查远程与分支、暂存、提交、推送并输出 JSON。
-- AI：根据真实变动写每仓库简短提交说明；对未登记项目或来源说明情况并请求决定。
-
-## 工具脚本
-
-`skills/github-asset-sync/scripts/private_github_sync.py`
-
-### 只读盘点
-
-```bash
-python3 skills/github-asset-sync/scripts/private_github_sync.py --report
-```
-
-只输出各仓库状态、变动、分支和远程，不写入、不提交、不推送。
-
-### 同步
-
-先根据盘点结果为每个有改动的仓库准备独立提交说明：
-
-```bash
-python3 skills/github-asset-sync/scripts/private_github_sync.py \
-  --apply \
-  --messages-json '{"practice":"更新题库与前端","MobileClaw":"同步技能与记忆","Secrets":"同步登记资产"}'
-```
-
-脚本逐仓检查远程和分支，必要时同步登记秘密来源，再暂存、提交和推送。无改动自动跳过；一个仓库失败不影响其他仓库。
-
-## 异常与报告
-
-- 远程不是登记仓或不在分支上：拦截，不推送。
-- Git 索引、对象目录或权限出错：只报告阶段和原因，不擅自删改或重复尝试。
-- 只按 JSON 结果汇报：已推送（仓库、短哈希、说明）、跳过、拦截或失败；只有 `pushed` 才算成功。
+- 必须使用用户明确指定的仓库路径和远程仓库；不扫描未指定目录。
+- 禁止读取、复制或上传 SSH 私钥、Secrets、凭据、令牌和设备身份。
+- 默认不自动 push；但用户已经明确要求“推送”时，视为已授权，不再重复询问确认。
+- 用户明确要求推送时，对指定仓库当前所有普通改动执行全量提交并推送。正式数据库文件（包括 `*.sqlite3`、`*.db` 及实际运行数据库）不属于备份文件，必须包含；不得仅因文件是数据库格式就排除。只有文件名或路径明确标注为备份（如 `.bak`、`backup` 目录、带 `-backup`/`.backup` 后缀的副本）时才排除。发现密钥、令牌、凭据、隐私文件等安全风险时必须拦截并说明。
+- 不处理 MobileClaw，除非用户另行明确指定；本迁移任务不涉及它。
+- 每个仓库独立报告成功、跳过、拦截或失败。
