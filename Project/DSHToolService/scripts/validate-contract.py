@@ -21,7 +21,7 @@ openapi = ROOT / 'openapi.yaml'
 text = openapi.read_text()
 check(text.startswith('openapi: 3.1.0'), 'OpenAPI 必须是3.1.0')
 paths = re.findall(r'^  (/[^:]+):$', text, re.M)
-expected = {'/health','/health/live','/health/ready','/v1/system/version','/v1/system/validate','/v1/catalog/capabilities','/v1/catalog/projects','/v1/projects','/v1/market/quote','/v1/market/global','/v1/market/gold','/v1/market/sox','/v1/market/announcement','/v1/android/build','/v1/build','/v1/plugins/persist'}
+expected = {'/health','/health/live','/health/ready','/v1/system/version','/v1/system/validate','/v1/catalog/capabilities','/v1/catalog/projects','/v1/projects','/v1/dsh/status','/v1/dsh/update','/v1/market/quote','/v1/market/global','/v1/market/gold','/v1/market/sox','/v1/market/announcement','/v1/android/build','/v1/build','/v1/plugins/persist'}
 check(expected <= set(paths), f'OpenAPI 缺少路径: {sorted(expected-set(paths))}')
 check(len(re.findall(r'^      operationId:', text, re.M)) == len(paths), '每个公开路径必须有operationId')
 check('components:' in text and 'schemas:' in text, 'OpenAPI 缺少components/schemas')
@@ -31,6 +31,8 @@ impl = (ROOT / 'tool-service.js').read_text()
 for route in expected:
     check(route in impl, f'实现缺少路由: {route}')
 check("schemaVersion: '1.1'" in impl, '实现Envelope版本与契约不一致')
+check("/v1/dsh/status" in text and "/v1/dsh/update" in text, 'OpenAPI 缺少 DSH 更新接口')
+check('DshUpdateRequest:' in text and 'DshUpdateResult:' in text and 'DshStatus:' in text, 'OpenAPI 缺少 DSH 更新 Schema')
 
 if errors:
     print(json.dumps({'ok': False, 'errors': errors}, ensure_ascii=False, indent=2))

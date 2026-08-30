@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DSH Tool Service API
-  version: 1.1.0
+  version: 1.2.0
   description: >-
     DSH统一工具服务。行情、项目构建安装、插件持久化和服务发现属于同一个服务，
     共用请求追踪、响应Envelope和错误模型。
@@ -53,6 +53,27 @@ paths:
       tags: [System]
       operationId: systemVersion
       summary: 查询服务版本
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/dsh/status:
+    get:
+      tags: [System]
+      operationId: dshStatus
+      summary: 查询 DSH Harness 安装版本与 Web 服务状态
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/dsh/update:
+    post:
+      tags: [System]
+      operationId: dshUpdate
+      summary: 检查并更新 DSH Harness（npm latest 后重启 Web 服务）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                restart: { type: boolean, description: 更新后是否重启 Harness Web 服务，默认 true }
       responses:
         '200': { $ref: '#/components/responses/Success' }
   /v1/catalog/capabilities:
