@@ -21,7 +21,7 @@ const DEVICE_ALIASES = { lbzz: 'adb-7PZHLB6DQKXWYDJN-mnJNt3._adb-tls-connect._tc
 const PROJECTS = {
   harness: { name: 'Harness Android 壳', root: '/Users/mac/Documents/Harness', apk: 'app/build/outputs/apk/debug/app-debug.apk', build: ['/opt/homebrew/opt/gradle-8.13/bin/gradle', ':app:testDebugUnitTest', ':app:assembleDebug', '--console=plain'], packageName: 'com.lbzz.harness' },
   practice: { name: 'Practice 壳', root: '/Users/mac/Documents/practice', script: 'shell/tools/build-macos-install.sh', apk: 'shell/PracticeShell.apk', packageName: 'com.practice.exam' },
-  'service-manager': { name: 'DSH 服务管理器', root: '/Users/mac/Documents/AI/Project/DSHServiceManager', script: 'build-install-debug.sh', apk: 'app/build/outputs/apk/debug/app-debug.apk', packageName: 'com.lbzz.servicemanager' },
+  'service-manager': { name: 'DSH 服务管理器', root: '/Users/mac/Documents/AI/Project/DSHUnifiedDaemon/DSHServiceManager', script: 'build-install-debug.sh', apk: 'app/build/outputs/apk/debug/app-debug.apk', packageName: 'com.lbzz.servicemanager' },
 }
 
 class ServiceError extends Error {
