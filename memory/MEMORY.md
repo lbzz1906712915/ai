@@ -23,3 +23,5 @@
 - [ai-asset-single-canonical-entry.md](ai-asset-single-canonical-entry.md) — AI 资产按 skill、tools、memory 和 archive 分工，只保留正式入口
 - [reference-stock-data-sources.md](reference-stock-data-sources.md) — 股票行情和公告使用稳定的权威来源，并明确数据口径和能力边界
 - [feedback-content-driven-math-rendering.md](feedback-content-driven-math-rendering.md) — 公式渲染应检测实际内容，不盲信可能错误的格式元数据
+- [openclaw-gateway-daemon.md](openclaw-gateway-daemon.md) — 哈尔网关唯一监督者是 LaunchAgent，失联先查 launchctl 加载状态，bootstrap 复活
+- [practice-skill-consolidation.md](practice-skill-consolidation.md) — Practice 技能唯一入口 `practice`，接口调用方式动态查 `GET /help`，不固化健康检查和路由
