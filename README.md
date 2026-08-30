@@ -23,5 +23,6 @@ AI/
 - `~/Documents/dsh/` — DSH 服务端运行目录：3080 Web GUI + 18883 工具服务从这里运行（node_modules 为运行必需）
 - `~/.dsh/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 unified-daemon.py
 - `~/Documents/practice/` — Practice 备考应用，独立运行中（19531），暂不迁移
-- `~/Documents/memory` — 指向本仓库 `memory/` 的软链接（engramory 相对路径 `memory/MEMORY.md` 经此落库，记忆只此一份）
 - `~/Library/LaunchAgents/com.deepseek.unified-daemon.plist` — 守护程序自启配置
+
+记忆唯一存放处为本仓库 `memory/`（AGENTS.md 已硬性规定，其他位置不得有记忆目录、副本或软链接）。

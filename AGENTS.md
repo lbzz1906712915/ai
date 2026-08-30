@@ -26,9 +26,9 @@
 ## 资料边界
 
 - Agent 核心资料：`Agent/`
-- 当前记忆入口：`memory/MEMORY.md`
+- 当前记忆入口：`AI/memory/MEMORY.md`（记忆唯一存放处，禁止在其他任何位置创建记忆目录、副本或软链接）
 - 技能说明与工具：对应 `skill/*/SKILL.md`
-- 历史过程：`memory/archive/history/`
+- 历史过程：`AI/memory/archive/history/`
 
 ## 安全
 

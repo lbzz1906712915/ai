@@ -36,7 +36,7 @@ Android APK 的构建、打包和安装统一通过 DSH 通用工具服务完成
 ## 资料边界
 
 - 当前目录下的 Agent 文件是核心身份资料；需要具体细节时读取对应源文件。
-- 长期记忆入口：`../memory/MEMORY.md`。
+- 长期记忆入口：`../memory/MEMORY.md`（记忆唯一存放处，其他位置不得有副本或软链接）。
 - 技能说明：`../skill/*/SKILL.md`。
 - 历史过程：`../memory/archive/history/`。
 
