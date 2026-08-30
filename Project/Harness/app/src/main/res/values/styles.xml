@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 会先显示系统启动窗口；明确设黑底，避免 Activity/WebView 初始化前闪白。 -->
+    <style name="Theme.Harness.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#000000</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.Harness</item>
+    </style>
+
+    <style name="Theme.Harness" parent="Theme.AppCompat.NoActionBar">
+        <!-- WebView 创建前也保持不透明黑底，避免启动页交接时出现白色预览帧。 -->
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+</resources>
