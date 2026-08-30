@@ -1,0 +1,26 @@
+# AI 仓库结构说明
+
+AI 资产唯一正式入口（GitHub: lbzz1906712915/ai）。**所有项目统一在 `Project/` 下管理**，文稿根目录不再散放项目。
+
+```
+AI/
+├── AGENTS.md            # 全局硬规则（每次自动加载，只放硬规则，不放资料）
+├── README.md            # 本文件：目录结构说明
+├── Agent/               # Agent 核心资料（角色设定、工具清单等）
+├── Project/             # ★ 项目统一管理目录
+│   ├── DSHUnifiedDaemon/    # 统一守护程序（前后端一体）
+│   │   ├── unified-daemon.py        # 后端：8888 控制面（服务拉活、状态、日志、88FRP 签到）
+│   │   └── DSHServiceManager/       # 前端：手机服务管理器 App（com.lbzz.servicemanager）
+│   ├── DSHToolService/          # 工具服务 18883 源码 + openapi/schemas（运行副本在 ~/Documents/dsh）
+│   └── Harness/                 # Harness 安卓壳工程（com.lbzz.harness）
+├── memory/              # 长期记忆：MEMORY.md 为索引入口，active 文件放本目录，archive/history 归档历史
+├── skill/               # 技能：skill/<名称>/SKILL.md + scripts/
+└── tools/               # 工具脚本（workspace-scripts）
+```
+
+相关但不在仓库内的运行时位置：
+
+- `~/Documents/dsh/` — DSH 服务端运行目录：3080 Web GUI + 18883 工具服务从这里运行（node_modules 为运行必需）
+- `~/.dsh/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 unified-daemon.py
+- `~/Documents/practice/` — Practice 备考应用，独立运行中（19531），暂不迁移
+- `~/Library/LaunchAgents/com.deepseek.unified-daemon.plist` — 守护程序自启配置

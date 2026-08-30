@@ -19,7 +19,7 @@ const ACCESS_LOG = process.env.DSH_TOOL_SERVICE_ACCESS_LOG || '/Users/mac/.dsh/a
 function accessLog(req, status) { try { fs.appendFileSync(ACCESS_LOG, `${now()} ${req.socket.remoteAddress || '-'} ${req.method} ${req.url} ${status}\n`) } catch {} }
 const DEVICE_ALIASES = { lbzz: 'adb-7PZHLB6DQKXWYDJN-mnJNt3._adb-tls-connect._tcp' }
 const PROJECTS = {
-  harness: { name: 'Harness Android 壳', root: '/Users/mac/Documents/Harness', apk: 'app/build/outputs/apk/debug/app-debug.apk', build: ['/opt/homebrew/opt/gradle-8.13/bin/gradle', ':app:testDebugUnitTest', ':app:assembleDebug', '--console=plain'], packageName: 'com.lbzz.harness' },
+  harness: { name: 'Harness Android 壳', root: '/Users/mac/Documents/AI/Project/Harness', apk: 'app/build/outputs/apk/debug/app-debug.apk', build: ['/opt/homebrew/opt/gradle-8.13/bin/gradle', ':app:testDebugUnitTest', ':app:assembleDebug', '--console=plain'], packageName: 'com.lbzz.harness' },
   practice: { name: 'Practice 壳', root: '/Users/mac/Documents/practice', script: 'shell/tools/build-macos-install.sh', apk: 'shell/PracticeShell.apk', packageName: 'com.practice.exam' },
   'service-manager': { name: 'DSH 服务管理器', root: '/Users/mac/Documents/AI/Project/DSHUnifiedDaemon/DSHServiceManager', script: 'build-install-debug.sh', apk: 'app/build/outputs/apk/debug/app-debug.apk', packageName: 'com.lbzz.servicemanager' },
 }

@@ -12,7 +12,8 @@
 > 不把目录导航、项目文档、历史日志、当前状态或临时过程写入这里。
 
 - [decision-authorization-boundary.md](decision-authorization-boundary.md) — 用户对低风险可逆改动倾向直接执行，高风险或不可逆操作再确认
-- [workspace-location-and-operator.md](workspace-location-and-operator.md) — 用户主要在 Mac 上操作，项目默认位于 Documents
+- [workspace-location-and-operator.md](workspace-location-and-operator.md) — 用户主要在 Mac 上操作，项目统一位于 AI/Project
+- [projects-managed-under-ai-project.md](projects-managed-under-ai-project.md) — 所有 AI/开发项目统一在 AI/Project/ 下管理，根目录不再散放
 - [project-facts-require-live-verification.md](project-facts-require-live-verification.md) — 项目事实以当前源码和实测状态为准，历史记忆只能作为线索
 - [practice-data-change-boundary.md](practice-data-change-boundary.md) — Practice 真实题库、作答记录和统计的修改必须谨慎并遵循项目接口
 - [question-content-must-hide-authoring-artifacts.md](question-content-must-hide-authoring-artifacts.md) — 题目内容不得泄露答案提示或出题过程

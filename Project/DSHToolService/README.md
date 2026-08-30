@@ -96,7 +96,7 @@ python3 scripts/validate-contract.py
 
 支持项目：
 
-- `harness`：`/Users/mac/Documents/Harness`
+- `harness`：`/Users/mac/Documents/AI/Project/Harness`
 - `practice`：`/Users/mac/Documents/practice`
 - `service-manager`：`/Users/mac/Documents/DSHServiceManager`
 
