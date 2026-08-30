@@ -1,0 +1,6672 @@
+[
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第1套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（ ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（ ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "3/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（ ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（ ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "发散",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（ ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "8/3",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（ ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（ ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "一定为负",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（ ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（ ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（ ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（ ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（ ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p=1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p<1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第2套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "3/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "8/3",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "一定为负",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第2套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p<1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p=1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第3套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "3/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "发散",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "8/3",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "一定为负",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第3套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p=1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p<1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第4套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "3/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "8/3",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "一定为负",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第4套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p<1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p=1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第5套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "3/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "发散",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "8/3",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "一定为负",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第5套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p=1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p<1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第6套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "3/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "8/3",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "一定为负",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第6套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p<1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p=1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第7套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "3/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "发散",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "8/3",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "一定为负",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第7套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p=1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p<1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第8套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "3/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "8/3",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "一定为负",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第8套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p<1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p=1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第9套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "3/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "发散",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "8/3",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "一定为负",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第9套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p=1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p<1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  },
+  {
+    "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+    "topic_id": "legacy-topic-186b87ac3edd1a1cf5e7ce01",
+    "title": "数学1·一元函数积分学·第10套",
+    "questions": [
+      {
+        "weight": 1,
+        "stem": "不定积分 $\\int (3x^2-4x+1)\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$3x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^3-4x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$x^3-2x^2+x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$x^3-2x^2+1+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "逐项积分得 $x^3-2x^2+x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "常数项漏写"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int 2x\\cos(x^2)\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$x^2\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\sin(x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "令 $u=x^2$，$du=2x\\,dx$，故积分为 $\\sin u+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "凑微分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int \\frac{1}{1+x^2}\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\arctan x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{1}{2}\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\arcsin x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\ln(1+x^2)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由基本公式 $\\int dx/(1+x^2)=\\arctan x+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反三角积分"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "用分部积分计算 $\\int xe^x\\,dx$，结果为（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{x^2}{2}e^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$e^x(x-1)+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$xe^x+C$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$e^x(x+1)+C$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "取 $u=x,dv=e^xdx$，得 $xe^x-\\int e^xdx=e^x(x-1)+C$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分符号"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1(2x+1)\\,dx$ 的值为（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "3/2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "原函数为 $x^2+x$，代入 0、1 得 $2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "牛顿莱布尼兹"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "若 $f$ 为奇函数，则 $\\int_{-2}^{2}f(x)\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "不能确定",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "0",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "奇函数在对称区间上的定积分为 0。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "奇偶对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_{-\\pi}^{\\pi}(x^2+\\cos x)\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\frac{2\\pi^3}{3}$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\frac{2\\pi^3}{3}+2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "两项均为偶函数，结果为 $2\\int_0^\\pi x^2dx+2\\int_0^\\pi\\cos xdx=2\\pi^3/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "偶函数对称"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "设 $F(x)=\\int_1^{x^2} \\ln t\\,dt$，则 $F\\prime(1)$ 为（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$-2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "变限积分求导：$F\\prime(x)=\\ln(x^2)\\cdot2x$，故 $F\\prime(1)=0$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "上限复合"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^{\\pi/2}\\sin x\\cos x\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "π/4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "令 $u=\\sin x$，积分为 $\\frac12\\sin^2x|_0^{\\pi/2}=1/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换元"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_1^{+\\infty}x^{-2}\\,dx$（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "收敛且等于2",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "收敛且等于1/2",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "收敛且等于1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "$\\int_1^b x^{-2}dx=1-1/b\\to1$，故收敛值为 1。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分敛散"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "$\\int_0^1\\ln x\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "-1",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "发散",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "0",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "反常积分：$\\int_0^1\\ln xdx=[x\\ln x-x]_0^1=-1$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "反常积分端点"
+        ]
+      },
+      {
+        "weight": 1,
+        "stem": "曲线 $y=x^2$ 与 $x$ 轴在 $[0,2]$ 上围成的面积为（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "4",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "8/3",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "3",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "2",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "面积 $\\int_0^2x^2dx=8/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "面积上下限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "区域 $0\\le y\\le x\\le1$ 绕 $x$ 轴旋转所得体积为（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/3$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$2\\pi/3$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "圆盘法 $V=\\pi\\int_0^1x^2dx=\\pi/3$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "旋转体体积"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f$ 在 $[a,b]$ 可积，则 $\\int_a^b f(x)dx$ 具有的性质是（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "一定为正",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "一定为负",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "$\\int_a^b f=\\int_b^a f$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^b f=-\\int_b^a f$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "定积分换限变号：$\\int_a^bf=-\\int_b^af$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "定积分换限"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $f(x)\\ge g(x)$，则下列正确的是（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$\\int_a^bf\\ge\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$\\int_a^bf=\\int_a^bg$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "无法比较",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "$\\int_a^bf\\le\\int_a^bg$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "由定积分保号性，差函数非负，故积分不小于。",
+        "explanation_format": "plain",
+        "error_tags": [
+          "积分比较"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "若 $F(x)=\\int_0^x(t^3-2t)dt$，则 $F(1)$ 为（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "$1/4",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$-3/4$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$-1/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "直接计算 $F(1)=\\left[t^4/4-t^2\\right]_0^1=1/4-1=-3/4$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分值"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^1\\frac{dx}{\\sqrt{1-x^2}}$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "C",
+        "options": [
+          {
+            "key": "A",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$1$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi/2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "原函数为 $\\arcsin x$，代入得 $\\pi/2$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "根式积分"
+        ]
+      },
+      {
+        "weight": 2,
+        "stem": "$\\int_0^\\pi x\\sin x\\,dx$ 等于（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "D",
+        "options": [
+          {
+            "key": "A",
+            "content": "$2\\pi$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$0$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$\\pi^2$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$\\pi$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "分部积分得 $[-x\\cos x+\\sin x]_0^\\pi=\\pi$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "分部积分边界"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "若 $f$ 连续，则 $G(x)=\\int_a^x f(t)dt$ 的导数为（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "A",
+        "options": [
+          {
+            "key": "A",
+            "content": "$G\\prime(x)=f(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "B",
+            "content": "$G\\prime(x)=\\int_a^xf(t)dt$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "C",
+            "content": "$G\\prime(x)=xf(x)$",
+            "content_format": "markdown_math"
+          },
+          {
+            "key": "D",
+            "content": "$G\\prime(x)=f(a)$",
+            "content_format": "markdown_math"
+          }
+        ],
+        "explanation": "微积分基本定理给出 $G\\prime(x)=f(x)$。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "变限积分求导"
+        ]
+      },
+      {
+        "weight": 3,
+        "stem": "反常积分 $\\int_0^1x^{-p}dx$ 收敛的充要条件是（第10套， ）",
+        "stem_format": "markdown_math",
+        "answer": "B",
+        "options": [
+          {
+            "key": "A",
+            "content": "p<0",
+            "content_format": "plain"
+          },
+          {
+            "key": "B",
+            "content": "p<1",
+            "content_format": "plain"
+          },
+          {
+            "key": "C",
+            "content": "p>1",
+            "content_format": "plain"
+          },
+          {
+            "key": "D",
+            "content": "p=1",
+            "content_format": "plain"
+          }
+        ],
+        "explanation": "幂型端点积分在 $p<1$ 时收敛。",
+        "explanation_format": "markdown_math",
+        "error_tags": [
+          "幂型反常积分"
+        ]
+      }
+    ]
+  }
+]

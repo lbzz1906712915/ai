@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -48,6 +49,8 @@ PANEL_ACCOUNT_FILE = pathlib.Path('/Users/mac/Documents/Secrets/secrets/88frp-ac
 PANEL_AUTH = {'token': None}
 # 面板没有"是否已签到"的查询接口（官方网页靠浏览器本地存储），把当天签到结果落盘记忆。
 CHECKIN_STATE_FILE = pathlib.Path('/Users/mac/.dsh/88frp-checkin-state.json')
+TMP_DIR = pathlib.Path('/Users/mac/Documents/tmp')
+TMP_MAX_AGE_DAYS = 7
 
 
 def panel_account():
@@ -576,6 +579,40 @@ def checkin_loop():
             time.sleep(600)
 
 
+def cleanup_tmp_once():
+    # 只清理无归属的兜底目录 ~/Documents/tmp（删除超过 7 天的条目）；
+    # 项目内的 tmp/ 由各任务按约定自行清理，守护程序不碰。
+    if not TMP_DIR.is_dir():
+        return
+    cutoff = time.time() - TMP_MAX_AGE_DAYS * 86400
+    removed = []
+    for entry in TMP_DIR.iterdir():
+        try:
+            if entry.stat().st_mtime < cutoff:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+                removed.append(entry.name)
+        except OSError:
+            pass
+    if removed:
+        preview = ', '.join(removed[:5]) + ('…' if len(removed) > 5 else '')
+        print(f"临时目录清理：删除 {len(removed)} 项（>{TMP_MAX_AGE_DAYS} 天）：{preview}", flush=True)
+
+
+def cleanup_loop():
+    # 每天 0 点过后清理一次 ~/Documents/tmp；启动时先跑一遍。
+    while not STOPPING:
+        try:
+            cleanup_tmp_once()
+        except Exception as exc:
+            print(f"临时目录清理异常：{exc}", flush=True)
+        now = time.localtime()
+        day_left = 86400 - (now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec)
+        time.sleep(day_left + 60)
+
+
 def shutdown(*_):
     global STOPPING
     STOPPING = True
@@ -606,6 +643,7 @@ def main():
     # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
     threading.Thread(target=monitor, daemon=True).start()
     threading.Thread(target=checkin_loop, daemon=True).start()
+    threading.Thread(target=cleanup_loop, daemon=True).start()
     server = http.server.ThreadingHTTPServer((CONTROL_HOST, CONTROL_PORT), Handler)
     server.daemon_threads = True
     print(f'unified supervisor {CONTROL_HOST}:{CONTROL_PORT} pid={os.getpid()}', flush=True)
