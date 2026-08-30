@@ -15,13 +15,14 @@
 Android APK 的构建、打包和安装统一通过 DSH 通用工具服务完成，不再直接调用项目内的构建安装脚本。
 
 - 服务地址：`http://127.0.0.1:18883`
-- 查看项目：`GET /v1/projects`
+- 查看服务能力：`GET /v1/catalog/capabilities`
+- 查看项目：`GET /v1/catalog/projects`（兼容入口：`GET /v1/projects`）
 - 构建并安装：`POST /v1/android/build`
-- 请求示例：`{"project":"harness"}`
+- 请求示例：`{"project":"harness"}`；HTTP层字段使用 `deviceSerial`，Agent工具参数使用 `device_serial`
 - 支持项目：`harness`、`practice`、`service-manager`；`harness` 对应 Harness Android 壳
 - 通过 Agent 调用工具 `dsh_android_build_install`；工具始终构建并安装，不再提供 `install` 开关；可选传 `device_serial` 指定设备，否则安装到所有已连接且已授权设备。
 - 安装成功后工具直接返回 `installedDeviceIds`，只报告实际完成安装校验的设备序列号。安装后不启动应用。
-- 服务由统一守护程序托管，异常退出会自动拉起；服务不可用时先检查守护程序 `8888` 状态。
+- 服务由统一守护程序托管，异常退出会自动拉起；服务不可用时先检查守护程序状态接口（默认 `http://127.0.0.1:17890/status`，端口以运行时配置为准）。
 
 ## 执行要求
 

@@ -3,7 +3,10 @@
 """上海黄金交易所 Au99.99（常称 Au9999）行情。
 官方页面为延时行情，不冒充实时；同时抓当日和前一交易日官方页面计算涨跌。
 """
-import datetime, json, re, subprocess, sys, time
+import datetime, json, re, subprocess, sys
+
+TZ = datetime.timezone(datetime.timedelta(hours=8))
+def now_iso(): return datetime.datetime.now(TZ).isoformat(timespec="seconds")
 
 BASE = "http://www.sge.com.cn/sjzx/yshqbg"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
@@ -38,7 +41,7 @@ def main():
                 if len(values) == 2: break
         except Exception:
             continue
-    fetched = time.strftime("%Y-%m-%d %H:%M:%S")
+    fetched = now_iso()
     if not values:
         print(json.dumps({"fetchedAt": fetched, "source": "上海黄金交易所官方延时行情", "error": "未取得Au99.99数据", "data": []}, ensure_ascii=False))
         return 2

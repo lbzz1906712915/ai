@@ -5,14 +5,14 @@ description: "A股与全球市场行情/公告统一抓取：实时值、涨跌�
 
 # stock-quote
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务 API，不直接运行本目录脚本。工具服务 API 契约以 `ai/Project/DSHToolService/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
 
 ## A股与公告
 
-```bash
-python3 scripts/quote.py 159559 --all
-python3 scripts/quote.py 600346 --all
-python3 scripts/announcement.py 600346 --count 5
+```text
+GET http://127.0.0.1:18883/v1/market/quote?symbol=159559&analysis=true
+GET http://127.0.0.1:18883/v1/market/quote?symbol=600346&analysis=true
+GET http://127.0.0.1:18883/v1/market/announcement?symbol=600346&count=5
 ```
 
 A股行情渠道：东方财富 push2，失败降级新浪/腾讯；日线用东方财富 push2his，失败降级新浪。公告使用巨潮资讯网法定披露平台。
@@ -21,11 +21,11 @@ A股行情渠道：东方财富 push2，失败降级新浪/腾讯；日线用东
 
 ## 全球指数
 
-```bash
-python3 scripts/global_quote.py
-python3 scripts/global_quote.py nasdaq sp500 hang_seng hang_seng_tech
-python3 scripts/gold_quote.py
-python3 scripts/sox_quote.py
+```text
+GET http://127.0.0.1:18883/v1/market/global
+GET http://127.0.0.1:18883/v1/market/global?symbols=nasdaq,sp500,hang_seng,hang_seng_tech
+GET http://127.0.0.1:18883/v1/market/gold
+GET http://127.0.0.1:18883/v1/market/sox
 ```
 
 已接入：
@@ -35,7 +35,13 @@ python3 scripts/sox_quote.py
 - 美元指数：东方财富全球指数公开行情接口，标的 `100.UDI`
 - 费城半导体指数：东方财富数据中心 `RPT_INDUSTRY_INDEX`，标识 `EMI00055562`，仅最近交易日收盘
 
-`global_quote.py` 返回当前点位、涨跌幅、点数变化、抓取时间、来源和口径。`gold_quote.py` 返回 Au9999 元/克价格，并用交易所官方当天与前一交易日数据计算涨跌幅；它是官方延时行情，不是实时行情，报告中必须明确写“上海金 Au9999”，不能冒充国际现货黄金。`sox_quote.py` 返回 SOX 最近交易日收盘，不能写成实时。
+`/v1/market/global` 返回当前点位、涨跌幅、点数变化、抓取时间、行情数据时间、来源和口径；全球指数结果含 `isRealtime`、`timezone`、`dataAsOf`，比较时使用 `dataAsOf` 而不是仅看 `fetchedAt`。`/v1/market/gold` 返回 Au9999 元/克价格，并用交易所官方当天与前一交易日数据计算涨跌幅；它是官方延时行情，不是实时行情，报告中必须明确写“上海金 Au9999”，不能冒充国际现货黄金。`/v1/market/sox` 返回 SOX 最近交易日收盘，不能写成实时。
+
+## 统一接口规范
+
+唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:18883`，完整参数、响应和错误约定见 `ai/Project/DSHToolService/README.md`。调用方不得直接运行 `scripts/*.py`；这些脚本仅作为服务内部实现。
+
+所有成功结果必须保留 `fetchedAt`、`source`、`scope`、单位和数据时间字段。HTTP 200 不代表每个标的都有数据，须同时检查响应中的 `error` 和 `data`。
 
 ## 尚未接入
 
@@ -43,7 +49,8 @@ VIX、美元兑人民币、美国10年期国债收益率、原油、铜等，当
 
 ## 维护边界
 
-- 行情和公告脚本、缓存与使用说明统一维护在本技能目录，不在 `memory/` 另存一份。
+- 行情脚本仅作为 DSH 通用工具服务的内部实现；调用方统一使用 `http://127.0.0.1:18883/v1/market/*`。
+- 本技能只维护使用规则、来源和数据口径，不在 `memory/` 重复维护接口字段。
 - 不把 API Token、Cookie、私钥、动态设备信息和运行缓存放入仓库。
 - 新闻、研报和非公告外部信息不能只依赖本技能，仍需单独查证。
 
@@ -52,4 +59,4 @@ VIX、美元兑人民币、美国10年期国债收益率、原油、铜等，当
 1. 先涨跌幅、后当前数值、最后解释；涨跌幅不要附加括号说明。
 2. 交易已收盘时使用收盘值；盘中标明盘中；午盘数据不能冒充收盘。
 3. 数据源失败或时间口径不明，明确标注，不编造、不混用。
-4. 任何脚本改动后至少运行一次真实抓取，并检查 JSON 字段和时间口径。
+4. 工具服务或其内部脚本改动后，至少调用一次真实接口，并检查 JSON 字段和时间口径。

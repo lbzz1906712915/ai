@@ -5,12 +5,8 @@ A股公告检索工具（零 Web Search / 零 TokenHub 额度）
 权威一手来源：巨潮资讯网 cninfo.com.cn（证监会指定法定信息披露平台，所有 A 股公告 PDF 原文）
 能力：按股票代码列出公告（标题/时间/类型），并可下载指定公告的 PDF 原文并提取正文。
 依赖：pypdf（pip3 install pypdf）
-用法：
-  python3 announcement.py 600346                  # 列出最近公告（默认20条）
-  python3 announcement.py 600346 --count 5        # 列5条
-  python3 announcement.py 600346 --since 2026-07-01
-  python3 announcement.py 600346 --read <n>       # 下载并读取第 n 条公告的正文(N从1)
-  python3 announcement.py 600346 --read 2026-038  # 按公告编号读
+说明：本文件仅作为 DSH 通用工具服务的内部抓取实现；对外统一调用
+http://127.0.0.1:18883/v1/market/announcement，不直接运行本脚本。
 """
 import json
 import os

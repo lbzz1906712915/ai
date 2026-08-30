@@ -3,17 +3,15 @@
 """
 股票数据抓取工具（零 Web Search / 零 TokenHub 额度，国内权威稳定渠道）
 渠道：东财 push2(实时) + 腾讯 ifzq(分时) + 东财 push2his(日K)，新浪/腾讯做降级。
-用法：
-  python3 quote.py 600346              # 实时
-  python3 quote.py 600346 --all        # 实时 + 分时 + 最近20根日K
-  python3 quote.py 600346 --kline 20   # 实时 + 最近20根日K
-  python3 quote.py 600346 --intraday   # 实时 + 分时
+说明：本文件仅作为 DSH 通用工具服务的内部抓取实现；对外统一调用
+http://127.0.0.1:18883/v1/market/quote，不直接运行本脚本。
 """
 import json
 import os
 import subprocess
 import sys
 import time
+import datetime
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
 CACHE_TTL = 60
@@ -61,7 +59,8 @@ def rt_eastmoney(secid, name):
         x = j.get(k)
         return round(x / div, 3) if isinstance(x, (int, float)) else None
     return {"name": name, "price": v("f43"), "open": v("f46"), "high": v("f44"),
-            "low": v("f45"), "preClose": v("f60"), "pct": j.get("f170"),
+            "low": v("f45"), "preClose": v("f60"),
+            "pct": round(j.get("f170") / 100.0, 2) if isinstance(j.get("f170"), (int, float)) else None,
             "vol": j.get("f47"), "amount": j.get("f48"), "chan": "eastmoney",
             "volUnit": "手"}
 
@@ -154,10 +153,30 @@ def cache_put(code, kind, data):
     with open(os.path.join(CACHE_DIR, f"{code}_{kind}.json"), "w") as fh:
         json.dump(data, fh, ensure_ascii=False)
 
+def market_session(now=None):
+    """返回中国市场交易时段，所有字段使用同一 Asia/Shanghai 时间口径。"""
+    now = now or datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    t = now.time()
+    weekday = now.weekday() < 5
+    if weekday and (datetime.time(9, 30) <= t <= datetime.time(11, 30) or datetime.time(13) <= t <= datetime.time(15)):
+        return "trading"
+    if weekday and t < datetime.time(9, 30):
+        return "pre_open"
+    if weekday and t < datetime.time(15, 30):
+        return "post_close_pending"
+    return "closed"
+
+
 def standardize_output(out):
     """给不同行情渠道补齐统一口径，避免把盘中累计和日线全天混读。"""
+    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+    out["fetchedAt"] = now.isoformat(timespec="seconds")
+    out["timezone"] = "Asia/Shanghai"
+    out["session"] = market_session(now)
     rt = out.get("realtime")
     if isinstance(rt, dict):
+        rt.setdefault("asOf", out.get("fetchedAt"))
+        rt.setdefault("timezone", out.get("timezone", "Asia/Shanghai"))
         # 对外统一使用股；保留原始 vol 以便追溯渠道口径。
         raw_vol = rt.get("vol")
         raw_unit = rt.get("volUnit")
@@ -194,6 +213,24 @@ def standardize_output(out):
 
     kline = out.get("kline")
     if isinstance(kline, list):
+        closes = [r.get("close") for r in kline if isinstance(r, dict) and isinstance(r.get("close"), (int, float))]
+        volumes = [r.get("vol") for r in kline if isinstance(r, dict) and isinstance(r.get("vol"), (int, float))]
+        if closes:
+            def avg(seq): return round(sum(seq) / len(seq), 4) if seq else None
+            last = closes[-1]
+            v20 = volumes[-20:] if volumes else []
+            out["technical"] = {
+                "asOf": kline[-1].get("date") if kline else None,
+                "latestClose": last,
+                "returnFromFirstPct": round((last / closes[0] - 1) * 100, 2) if closes[0] else None,
+                "periodHigh": max(closes), "periodLow": min(closes),
+                "sma20": avg(closes[-20:]), "sma60": avg(closes[-60:]),
+                "latestVolume": volumes[-1] if volumes else None,
+                "avgVolume20": avg(v20),
+                "volumeRatio20": round(volumes[-1] / avg(v20), 2) if volumes and avg(v20) else None,
+                "trend": "上升" if len(closes) >= 20 and last > avg(closes[-20:]) else "偏弱或整理",
+                "interpretation": "技术指标仅基于返回的日线，不构成投资建议"
+            }
         out["daily"] = {
             "scope": "历史日线；每一行都是对应交易日全天",
             "volUnit": "股",
@@ -203,6 +240,7 @@ def standardize_output(out):
 
     out["schemaVersion"] = "2.0"
     out["dataGuide"] = {
+        "time": "fetchedAt、realtime.asOf、daily.rows[].date 均为数据时间；fetchedAt使用Asia/Shanghai",
         "realtime": "当前价格，以及今日截至抓取时刻的累计成交量/成交额",
         "intraday": "今天各分钟的累计成交数据，不是单分钟成交量",
         "daily": "历史交易日全天数据，可与其他交易日直接比较",

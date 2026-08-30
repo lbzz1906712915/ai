@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dsh://tool-service/envelope.schema.json",
+  "title": "DSH Tool Service response envelope",
+  "type": "object",
+  "required": ["schemaVersion", "ok", "requestId", "operation", "service", "fetchedAt", "data", "warnings", "error"],
+  "properties": {
+    "schemaVersion": {"type": "string"},
+    "ok": {"type": "boolean"},
+    "requestId": {"type": "string", "minLength": 1},
+    "operation": {"type": "string", "minLength": 1},
+    "service": {"const": "dsh-tool-service"},
+    "fetchedAt": {"type": "string", "format": "date-time"},
+    "data": {},
+    "warnings": {"type": "array"},
+    "error": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["code", "message", "retryable"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "retryable": {"type": "boolean"}}, "additionalProperties": true}]}
+  },
+  "additionalProperties": true
+}
