@@ -12,4 +12,4 @@
 - [openclaw-gateway-daemon.md](openclaw-gateway-daemon.md) — 哈尔网关唯一监督者是 LaunchAgent，失联先查 launchctl 加载状态，bootstrap 复活
 - [engramory-skill-body-custom-patch.md](engramory-skill-body-custom-patch.md) — engramory 正文是本地定制（写入门槛+AGENTS 纪律），dsh 更新会覆盖需重打
 - [supervisor-handoff-avoids-sigterm.md](supervisor-handoff-avoids-sigterm.md) — 给监督进程换代码/交接子服务时禁走其 SIGTERM 重启路径，用 kill -9 + launchd 拉起
-- [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 合并完成：工具面并入守护（一进程两面 8888+18883），Harness 归 launchd 保活
+- [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 网关完成态：统一身份 dsh-gateway v2.0.0，一进程两面 8888+18883

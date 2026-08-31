@@ -9,7 +9,7 @@ def discover_listeners():
     """读取真实监听端口，并将临时开发工具端口单独归类。"""
     services, temporary = {}, {}
     # 管理界面只展示常用业务入口；Practice 由统一控制器登记。
-    known_names = {19531: 'Practice', 3082: 'Harness 局域网代理', 3080: 'Harness 本体', 18883: 'Harness 工具服务'}
+    known_names = {19531: 'Practice', 3082: 'Harness 局域网代理', 3080: 'Harness 本体', 18883: 'DSH Gateway 工具面'}
     result = util.run_cmd(['/usr/sbin/lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])
     for line in result.stdout.splitlines()[1:]:
         fields = line.split()
@@ -100,6 +100,8 @@ def snapshot():
         }
     return {
         'ok': True,
+        'service': config.GATEWAY_NAME,
+        'version': config.GATEWAY_VERSION,
         'control': {'host': config.CONTROL_HOST, 'port': config.CONTROL_PORT, 'pid': os.getpid()},
         'services': services,
         'temporary_services': _temporary,

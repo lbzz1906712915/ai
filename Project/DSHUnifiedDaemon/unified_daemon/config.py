@@ -36,6 +36,19 @@ CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
 TMP_DIR = _env_dir('DSH_TMP_DIR', '/Users/mac/Documents/practice/.tmp')
 TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '7'))
 
+# ---- 项目内资产（契约与脚本随实现同项目，不寄居 Harness 安装目录） ----
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = PROJECT_ROOT / 'scripts'
+MARKET_SCRIPTS = SCRIPTS_DIR / 'market'
+UPDATE_SCRIPT = SCRIPTS_DIR / 'update-dsh.js'
+CONTRACT_VALIDATOR = SCRIPTS_DIR / 'validate-contract.py'
+TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所在
+TOOLPLANE_OPENAPI = TOOLPLANE_DIR / 'openapi.yaml'
+
+# ---- 服务身份（一个进程、两个监听面共用） ----
+GATEWAY_NAME = 'dsh-gateway'
+GATEWAY_VERSION = '2.0.0'
+
 # ---- 控制面 ----
 CONTROL_HOST = '0.0.0.0'
 CONTROL_PORT = int(os.environ.get('DSH_CONTROL_PORT', '8888'))
@@ -43,6 +56,14 @@ CONTROL_PORT = int(os.environ.get('DSH_CONTROL_PORT', '8888'))
 # ---- 工具面（原独立 tool-service.js 已并入本进程） ----
 TOOL_HOST = os.environ.get('DSH_TOOL_SERVICE_HOST', '127.0.0.1')
 TOOL_PORT = int(os.environ.get('DSH_TOOL_SERVICE_PORT', '18883'))
+
+# ---- 构建工具链（同一份 homebrew 前缀派生，换机/换版本只需覆盖一个变量） ----
+HOMEBREW_PREFIX = os.environ.get('DSH_HOMEBREW_PREFIX', '/opt/homebrew')
+NODE_BIN = os.environ.get('DSH_NODE_BIN', HOMEBREW_PREFIX + '/bin/node')
+ADB_BIN = os.environ.get('DSH_ADB_BIN', HOMEBREW_PREFIX + '/bin/adb')
+GRADLE_BIN = os.environ.get('DSH_GRADLE_BIN', HOMEBREW_PREFIX + '/opt/gradle-8.13/bin/gradle')
+JAVA_HOME_DEFAULT = os.environ.get('DSH_JAVA_HOME', HOMEBREW_PREFIX + '/opt/temurin-17.jdk/Contents/Home')
+ANDROID_HOME_DEFAULT = os.environ.get('DSH_ANDROID_HOME', HOMEBREW_PREFIX + '/share/android-commandlinetools')
 
 # ---- Harness / 隧道 ----
 HARNESS_SCRIPT = pathlib.Path(os.environ.get(
@@ -55,6 +76,11 @@ HARNESS_LAN_PORT = int(os.environ.get('HARNESS_LAN_PORT', '3082'))
 HARNESS_TUNNEL_HOST = os.environ.get('HARNESS_TUNNEL_HOST', '8.137.213.214')
 # Harness FRP 公网入口：服务端已分配 10585，对应本机 3082。
 HARNESS_TUNNEL_PORT = int(os.environ.get('HARNESS_TUNNEL_PORT', '10585'))
+
+# ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
+PRACTICE_PORT = int(os.environ.get('DSH_PRACTICE_PORT', '19531'))
+PRACTICE_TUNNEL_PORT = int(os.environ.get('DSH_PRACTICE_TUNNEL_PORT', '13981'))
+HARNESS_LOCAL_PORT = int(os.environ.get('DSH_HARNESS_PORT', '3080'))
 
 # ---- 受管服务 ----
 # harness 的生死由 LaunchAgent com.dsh.harness 直接保活（launchd），守护不拥有它：
@@ -75,10 +101,10 @@ COMMANDS = {
 # 这四项是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
     # Practice 前后端目前由同一个 HTTP 进程提供，但在管理器中分别展示各自入口状态。
-    'practice-front': {'name': 'Practice 前端', 'port': 19531, 'process': 'python3', 'health_path': '/'},
-    'practice': {'name': 'Practice 后端', 'port': 19531, 'process': 'python3', 'health_path': '/api/v1/health'},
-    'harness': {'name': 'Harness 本体', 'port': 3080, 'process': 'node', 'health_path': '/'},
-    'tool-service': {'name': 'Harness 工具服务', 'port': 18883, 'process': 'python3', 'health_path': '/health'},
+    'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/'},
+    'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/api/v1/health'},
+    'harness': {'name': 'Harness 本体', 'port': HARNESS_LOCAL_PORT, 'process': 'node', 'health_path': '/'},
+    'tool-service': {'name': 'DSH Gateway 工具面', 'port': TOOL_PORT, 'process': 'python3', 'health_path': '/health'},
     'tunnel': {'name': '隧道', 'port': HARNESS_TUNNEL_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{HARNESS_TUNNEL_HOST}:{HARNESS_TUNNEL_PORT}/', 'listener_only': True},
 }
@@ -95,3 +121,8 @@ CONTROL_IDS = {
 INSTANCE_LOCK_PATH = pathlib.Path(os.environ.get(
     'DSH_INSTANCE_LOCK', str(STATE_DIR / 'unified-daemon.lock')))
 DEVICE_ALLOWLIST_PATH = STATE_DIR / 'practice-device-allowlist'
+
+# ---- Agent 插件预设根 ----
+# 默认写线上预设；演练/测试写插件时用 DSH_PRESET_ROOT 指到临时目录，产物不污染真实预设。
+PRESET_ROOT = pathlib.Path(os.environ.get(
+    'DSH_PRESET_ROOT', str(pathlib.Path.home() / '.dsh' / '.agent-presets')))

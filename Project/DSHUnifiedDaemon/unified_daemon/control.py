@@ -20,16 +20,23 @@ def control_help():
         services.append({'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases})
     return {
         'ok': True,
-        'service': 'unified-daemon',
-        'name': '统一守护程序控制面（supervisor）',
-        'base_url': 'http://127.0.0.1:8888',
+        'service': config.GATEWAY_NAME,
+        'name': 'DSH Gateway 管理面（supervisor）',
+        'version': config.GATEWAY_VERSION,
+        'base_url': f'http://127.0.0.1:{config.CONTROL_PORT}',
         'auth': '本机无需认证；公网入口经隧道代理',
+        'faces': [
+            {'id': 'management', 'port': config.CONTROL_PORT,
+             'purpose': '本面：局域网管理控制（状态/启停/日志/隧道）'},
+            {'id': 'tools', 'port': config.TOOL_PORT, 'bind': config.TOOL_HOST,
+             'purpose': f'工具面（仅本机回环）：AI 工具 API，自述见 http://127.0.0.1:{config.TOOL_PORT}/help'},
+        ],
         'conventions': {
             '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断 practice/tunnel 数秒后自动恢复，非必要不用',
-            '重启': '守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；tool-service（工具面 18883）内嵌于守护进程，随守护一起重启',
+            '重启': f'守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；tool-service（工具面 {config.TOOL_PORT}）内嵌于守护进程，随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志',
-            '文档': '接口清单见本表 routes；服务控制别名见 services[].control_ids',
-            '边界': '守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为本控制面',
+            '文档': '接口清单见本表 routes；工具面契约见 dsh 仓库 openapi.yaml；网关自述见任一面 /help',
+            '边界': f'守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为两个监听面（{config.CONTROL_PORT} 管理面 + {config.TOOL_PORT} 工具面）',
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
@@ -71,6 +78,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
+        # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
+        try:
+            self._handle_get()
+        except Exception as exc:
+            try:
+                self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
+            except OSError:
+                pass
+
+    def _handle_get(self):
         self.record_api_call()
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
@@ -80,14 +97,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if service == 'practice':
                 host = snapshot.lan_address()
-                port = 19531
+                port = config.PRACTICE_PORT
                 healthy_practice = health.healthy(f'http://127.0.0.1:{port}/api/v1/health')
                 routes = []
                 if host:
                     routes.append({'name': 'lan', 'baseUrl': f'http://{host}:{port}', 'transport': 'lan', 'priority': 10, 'healthy': healthy_practice})
                 # 公网入口实际由 frpc 的 13981 → 19531 提供；健康状态不能复用本机健康结果。
-                tunnel_healthy = health.healthy('http://8.137.213.214:13981/api/v1/health')
-                routes.append({'name': 'frp', 'baseUrl': 'http://8.137.213.214:13981', 'transport': 'frp', 'priority': 20, 'healthy': tunnel_healthy})
+                tunnel_base = f'http://{config.HARNESS_TUNNEL_HOST}:{config.PRACTICE_TUNNEL_PORT}'
+                tunnel_healthy = health.healthy(f'{tunnel_base}/api/v1/health')
+                routes.append({'name': 'frp', 'baseUrl': tunnel_base, 'transport': 'frp', 'priority': 20, 'healthy': tunnel_healthy})
                 self.send_json({'schema': 'dsh.discovery.v1', 'service': 'practice', 'routes': routes, 'port': port})
             else:
                 self.send_json(snapshot.gateway_discovery())
@@ -136,6 +154,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
 
     def do_POST(self):
+        try:
+            self._handle_post()
+        except Exception as exc:
+            try:
+                self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
+            except OSError:
+                pass
+
+    def _handle_post(self):
         self.record_api_call()
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())

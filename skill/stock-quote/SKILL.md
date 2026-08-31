@@ -5,7 +5,7 @@ description: "A股与全球市场行情/公告统一抓取：实时值、涨跌�
 
 # stock-quote
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务 API，不直接运行本目录脚本。工具服务 API 契约以 `ai/Project/DSHToolService/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务 API，不直接运行本目录脚本。工具面 API 契约以 `ai/Project/DSHUnifiedDaemon/toolplane/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
 
 ## A股与公告
 
@@ -17,7 +17,7 @@ GET http://127.0.0.1:18883/v1/market/announcement?symbol=600346&count=5
 
 A股行情渠道：东方财富 push2，失败降级新浪/腾讯；日线用东方财富 push2his，失败降级新浪。公告使用巨潮资讯网法定披露平台。
 
-注意：`summary` 的实时成交量/成交额是“今日开盘至抓取时刻累计”，盘中不能当全天数据；`daily.rows` 才是交易日全天数据。所有结果带 `fetchedAt`、`scope` 和单位字段。
+注意：`summary` 的实时成交量/成交额是“今日开盘至抓取时刻累计”，盘中不能当全天数据；`daily.rows` 才是交易日全天数据。不带参数的默认响应只有 `realtime` 与 `summary`，要 `daily` 需显式给 `analysis=true`（或 `all=true`、`kline=N`），要分时给 `intraday=true`。所有结果带 `fetchedAt`、`scope` 和单位字段。
 
 ## 全球指数
 
@@ -39,7 +39,7 @@ GET http://127.0.0.1:18883/v1/market/sox
 
 ## 统一接口规范
 
-唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:18883`，完整参数、响应和错误约定见 `ai/Project/DSHToolService/README.md`。行情抓取脚本已迁至服务项目 `Project/DSHToolService/scripts/market/`，调用方一律走 HTTP API。
+唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:18883`，完整参数、响应和错误约定见 `ai/Project/DSHUnifiedDaemon/toolplane/README.md`。行情抓取脚本随实现放在 `Project/DSHUnifiedDaemon/scripts/market/`，调用方一律走 HTTP API，不直接跑脚本。
 
 所有成功结果必须保留 `fetchedAt`、`source`、`scope`、单位和数据时间字段。HTTP 200 不代表每个标的都有数据，须同时检查响应中的 `error` 和 `data`。
 

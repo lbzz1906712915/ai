@@ -1,17 +1,20 @@
 """control 控制面测试：/help 结构（路由与 /openapi 契约一致）。"""
 import unittest
 
-from unified_daemon import control
+from unified_daemon import config, control
 
 
 class ControlHelpTest(unittest.TestCase):
     def test_help_structure(self):
         help_data = control.control_help()
         self.assertTrue(help_data['ok'])
-        self.assertEqual(help_data['service'], 'unified-daemon')
+        self.assertEqual(help_data['service'], config.GATEWAY_NAME)
+        self.assertEqual(help_data['version'], config.GATEWAY_VERSION)
         self.assertEqual(len(help_data['routes']), 8)
         self.assertEqual(len(help_data['services']), 4)
         self.assertIn('边界', help_data['conventions'])
+        # 统一身份：faces 必须同时列出管理面与工具面
+        self.assertEqual({f['id'] for f in help_data['faces']}, {'management', 'tools'})
 
     def test_help_matches_openapi_paths(self):
         try:

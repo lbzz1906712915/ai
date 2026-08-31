@@ -1,0 +1,113 @@
+# DSH Gateway 工具面契约（dsh-gateway @18883）
+
+本目录承载 DSH Gateway **工具面**的接口契约：`openapi.yaml` + `schemas/envelope.schema.json`。
+实现在上一级 `unified_daemon/tools.py`，行情抓取与 Harness 更新脚本在 `../scripts/`；
+服务总览与运维说明见项目 `README.md`。网关是一个 Python 进程、两个监听面：
+8888 管理面（局域网，Android 管理器）+ 18883 工具面（仅回环，本文件所述）。
+
+## 面定位
+
+| 面 | 默认地址 | 消费方 | 职责 |
+|---|---|---|---|
+| 工具面 | `http://127.0.0.1:18883` | AI 插件（dsh-tool-service.mjs 等） | 工具 API、Harness 更新、行情、构建安装、插件持久化 |
+| 管理面 | `http://127.0.0.1:8888` | Android 管理器、人工 | practice / tunnel 启停与状态、日志、隧道额度；harness 仅探测展示 |
+| Harness Web | `http://127.0.0.1:3080` | 浏览器 / 壳 | DeepSeek Harness 界面；LaunchAgent `com.dsh.harness` 保活，不属于网关进程 |
+
+正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=dsh-gateway）。
+
+## 最常用接口：更新 Harness
+
+查询状态：
+
+```bash
+curl -fsS http://127.0.0.1:18883/v1/dsh/status
+```
+
+更新并重启（默认行为）：
+
+```bash
+curl -fsS -X POST http://127.0.0.1:18883/v1/dsh/update \
+  -H 'Content-Type: application/json' \
+  -d '{}'
+```
+
+只安装、不重启：
+
+```bash
+curl -fsS -X POST http://127.0.0.1:18883/v1/dsh/update \
+  -H 'Content-Type: application/json' \
+  -d '{"restart":false}'
+```
+
+更新流程由 `scripts/update-dsh.js` 唯一负责：读取旧版本、执行 `npm install @deepseek-ai/dsh@latest --save-exact`、按需重启。Harness 状态以 3080 端口真实监听为准（pid 文件仅作缓存）；检测到 LaunchAgent `com.dsh.harness` 时通过 `launchctl kickstart -k` 重启（launchd 自动拉起新代码），否则回退到停止旧进程并启动 `deepseek-daemon.sh`。安装超时为 10 分钟，当前不自动回滚；完整结果会返回安装日志、版本变化和进程信息。
+
+Agent 侧对应工具：
+
+- `dsh_status`：查看版本和 Web 运行状态
+- `dsh_update`：安装最新版本并默认重启 Web
+- `dsh_android_build_install`：构建并安装 Android APK
+- `dsh_market_query`：查询行情与公告
+- `dsh_plugin_persist`：持久化 Agent 插件
+
+## 工具服务通用约定
+
+- 默认只监听 `127.0.0.1:18883`，可通过 `DSH_TOOL_SERVICE_HOST`、`DSH_TOOL_SERVICE_PORT` 覆盖。
+- 可传 `X-Request-Id`，服务会在响应 Envelope 和响应头中回传。
+- 成功响应 HTTP 200；错误响应仍返回 Envelope，`ok=false`，具体原因在 `error.code`、`error.message` 和可选 `error.details`。
+- CORS 当前允许 `*`，该服务设计为本机服务，不应直接暴露到公网。
+- 更新、构建安装和插件持久化有副作用；行情和状态查询为只读。
+
+## 错误码清单
+
+`error.code` 全集如下（HTTP 状态即 `ToolError` 的 status；`retryable=true` 表示同类请求稍后重试有意义）。
+本表由 `unified_daemon/tools.py` 的抛出点维护，`scripts/validate-contract.py` 会校验代码里的码是否都在此表内。
+
+| code | HTTP | retryable | 含义 |
+|---|---|---|---|
+| `INVALID_ARGUMENT` | 400 | 否 | 字段格式不合法（按 label 指明是哪个字段） |
+| `INVALID_BOOLEAN` | 400 | 否 | 布尔参数不是 true/false |
+| `INVALID_DATE` | 400 | 否 | since 不是 YYYY-MM-DD |
+| `INVALID_INTEGER` | 400 | 否 | 整数参数不是纯数字 |
+| `INVALID_JSON` | 400 | 否 | 请求体不是合法 JSON |
+| `INVALID_PATH` | 400 | 否 | 插件路径越出预设根（含 .. 或绝对路径） |
+| `INVALID_REQUEST_ID` | 400 | 否 | X-Request-Id 长度不在 1..200 |
+| `INVALID_SOURCE` | 400 | 否 | source 不是非空 JavaScript 模块 |
+| `INVALID_SYMBOL` | 400 | 否 | symbol 不是 6 位 A 股代码（可带 sh/sz/bj 前缀） |
+| `OUT_OF_RANGE` | 400 | 否 | 数值参数越出允许区间 |
+| `NOT_FOUND` | 404 | 否 | 接口路径不存在 |
+| `PRESET_NOT_FOUND` | 404 | 否 | Agent 预设目录不存在 |
+| `PROJECT_NOT_FOUND` | 404 | 否 | project 不在可构建目录里 |
+| `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
+| `PLUGIN_EXISTS` | 409 | 否 | 插件文件已存在且未传 overwrite=true |
+| `BODY_TOO_LARGE` | 413 | 否 | 请求体超过上限 |
+| `SOURCE_TOO_LARGE` | 413 | 否 | 插件源码超过大小上限 |
+| `ARTIFACT_NOT_FOUND` | 500 | 否 | 构建成功但 APK 产物不存在 |
+| `BUILD_FAILED` | 500 | 否 | Gradle 构建退出码非 0 |
+| `CONTRACT_INVALID` | 500 | 否 | 契约校验脚本判定不通过 |
+| `INSTALL_FAILED` | 500 | 否 | adb install 失败 / update-dsh 退出码非 0 |
+| `INSTALL_VERIFY_FAILED` | 500 | 否 | 安装后 pm path 校验未通过 |
+| `INTERNAL_ERROR` | 500 | 否 | 未分类异常兜底 |
+| `PLUGIN_WRITE_FAILED` | 500 | 否 | 写插件文件失败（权限/磁盘） |
+| `VALIDATION_FAILED` | 500 | 否 | 契约校验脚本无输出或非零退出 |
+| `UPSTREAM_FAILED` | 500 | 否 | update-dsh 退出码非 0 且未自带 code（状态跟随上游） |
+| `UPSTREAM_EMPTY` | 502 | 是 | 上游脚本未返回数据 |
+| `UPSTREAM_INVALID_JSON` | 502 | 是 | 上游脚本输出不是合法 JSON |
+| `ADB_UNAVAILABLE` | 503 | 是 | 读不到 adb devices 输出 |
+| `BUILD_TIMEOUT` | 504 | 是 | Gradle 构建超时 |
+| `INSTALL_TIMEOUT` | 504 | 是 | adb install 超时 |
+| `UPSTREAM_TIMEOUT` | 504 | 是 | 上游脚本执行超时 |
+
+兼容告警（不算错误，`ok=true` 时出现在 `warnings[]`，条目恒为 `{code, message}` 对象）：
+
+| code | 出现接口 | 含义 |
+|---|---|---|
+| `DEPRECATED_ENDPOINT` | `/v1/build`、`/v1/projects` | 走了兼容入口，请迁移到 `/v1/android/build`、`/v1/catalog/projects` |
+| `PLUGIN_MISSING_APPLY` | `POST /v1/plugins/persist` | 插件已写入，但源码没有 `apply` 导出，Cordis 加载会让新建会话失败 |
+
+## 接口校验
+
+```bash
+curl -fsS http://127.0.0.1:18883/v1/system/validate
+```
+
+该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。

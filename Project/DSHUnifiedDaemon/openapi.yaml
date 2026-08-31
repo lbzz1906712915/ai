@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
-  title: Unified Daemon Control API
-  version: 1.1.0
+  title: DSH Gateway 管理面 API
+  version: 2.0.0
   description: >-
-    DSH/Practice 统一守护程序（supervisor）控制面。对外沟通的唯一入口：
-    服务状态、启停控制、日志、隧道签到与额度、服务发现。
+    dsh-gateway 统一服务的管理面（supervisor）。网关是一个进程、两个监听面：本文件描述
+    8888 管理面——服务状态、启停控制、日志、隧道签到与额度、服务发现；
+    工具面（18883，AI 工具 API）契约在同项目 toolplane/openapi.yaml。
     接口清单与实现以 GET /help 的返回为准；本文件是同一契约的机器可读形式，
     供客户端代码生成、契约校验和工具集成使用。
 servers:
@@ -209,13 +210,15 @@ components:
         purpose: { type: string }
     HelpResponse:
       type: object
-      required: [ok, service, name, base_url, auth, conventions, routes, services]
+      required: [ok, service, name, version, base_url, auth, faces, conventions, routes, services]
       properties:
         ok: { type: boolean, const: true }
-        service: { type: string, const: unified-daemon }
+        service: { type: string, const: dsh-gateway }
         name: { type: string }
+        version: { type: string }
         base_url: { type: string }
         auth: { type: string }
+        faces: { type: array, items: { type: object, additionalProperties: true } }
         conventions: { type: object, additionalProperties: true }
         routes: { type: array, items: { $ref: '#/components/schemas/RouteInfo' } }
         services: { type: array, items: { $ref: '#/components/schemas/ServiceInfo' } }

@@ -1,9 +1,15 @@
-# DSHUnifiedDaemon — 统一守护程序
+# DSH Gateway — 本机唯一常驻网关（dsh-gateway）
 
-DSH/Practice 服务 supervisor：一个常驻进程统一拉起、监督并对外提供
-Practice / Harness / 工具服务 / 隧道的启停控制与状态查询。
+一个 Python 进程、两个监听面，对外即一个服务：
 
-- 控制面：`http://127.0.0.1:8888`
+- **工具面** `http://127.0.0.1:18883`（仅回环，供 AI 工具调用）：工具 API、Harness 更新、
+  行情、Android 构建安装、插件持久化。接口自述 `curl http://127.0.0.1:18883/help`，
+  机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=dsh-gateway）。
+- **管理面** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：practice/tunnel 启停、
+  状态快照、日志、隧道额度。接口自述 `curl http://127.0.0.1:8888/help`（自由 JSON，契约冻结）。
+- Harness 本体（3080）不属于网关：由 LaunchAgent `com.dsh.harness` 独立保活，网关仅探测展示。
+
+- 服务名/版本：`dsh-gateway` / `2.0.0`（见 unified_daemon/config.py，两面共用）
 - 自启：LaunchAgent `com.deepseek.unified-daemon`（launchd 指向本目录 `unified-daemon.py`）
 - 守护自身日志：`~/.dsh/unified-daemon.log`（统一 logging，5MB × 3 轮转）
 - 服务运行日志：`ai/Project/DSHUnifiedDaemon/../practice-back/runtime/logs/unified-{name}.log`
@@ -11,8 +17,8 @@ Practice / Harness / 工具服务 / 隧道的启停控制与状态查询。
 
 ## 架构边界（重要）
 
-- **对外唯一沟通途径是 HTTP 控制面（8888 接口）**；所有查询/启停/日志/签到一律走接口，
-  接口清单与约定以 `GET /help` 为准。
+- **对外只有两个 HTTP 监听面**（8888 管理面 + 18883 工具面）；所有查询/启停/日志/签到/工具调用一律走接口，
+  接口清单与约定以各面 `GET /help` 为准。
 - `unified_daemon/` 包是**内部实现**，不对项目外部暴露任何 Python 调用入口；
   其他项目/脚本禁止直接 `import` 本包函数，需要操作服务请调接口。
 - 签到、清理、进程监督等后台逻辑由守护进程内部线程自动完成，不对外暴露为方法。
@@ -23,6 +29,10 @@ Practice / Harness / 工具服务 / 隧道的启停控制与状态查询。
 DSHUnifiedDaemon/
 ├── unified-daemon.py            # 入口 shim（launchd 指向此文件；只做 sys.path + 调 main()）
 ├── README.md                    # 本说明
+├── openapi.yaml                 # 管理面（8888）机器可读契约，与 /help 同步
+├── toolplane/                   # 工具面（18883）契约：README.md + openapi.yaml + schemas/
+├── scripts/                     # 工具面脚本：market/ 行情抓取、update-dsh.js、validate-contract.py
+├── tests/                       # 单元与契约测试（util/cleanup/health/frp88/control/tools）
 ├── DSHServiceManager/           # 守护程序的 Java/Android 管理 App（独立 Gradle 工程，见其 README.md）
 └── unified_daemon/              # Python 包（按功能拆分，勿退回单文件）
     ├── __init__.py              # 包版本与边界说明
@@ -55,8 +65,13 @@ DSHUnifiedDaemon/
 | `DSH_TMP_DIR` | `~/Documents/practice/.tmp` | 兜底临时目录（每天清 7 天前） |
 | `DSH_TMP_MAX_AGE_DAYS` | `7` | 临时文件保留天数 |
 | `DSH_CONTROL_PORT` | `8888` | 控制面端口 |
+| `DSH_PRESET_ROOT` | `~/.dsh/.agent-presets` | Agent 插件预设根；测试/演练写插件时指到临时目录，产物不污染线上预设 |
+| `DSH_INSTANCE_LOCK` | `~/.dsh/unified-daemon.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
 | `DSH_PANEL_ACCOUNT_FILE` | `~/Documents/Secrets/.../88frp-account.json` | 88FRP 面板账号 |
-| `DSH_HARNESS_SCRIPT` / `DSH_FRPC_CONFIG` / `DSH_TOOL_SERVICE_SCRIPT` | 本机默认 | 各服务启动脚本/配置 |
+| `DSH_HARNESS_SCRIPT` / `DSH_FRPC_CONFIG` | 本机默认 | 各服务启动脚本/配置 |
+| `DSH_HOMEBREW_PREFIX`（派生 `DSH_NODE_BIN`/`DSH_ADB_BIN`/`DSH_GRADLE_BIN`/`DSH_JAVA_HOME`/`DSH_ANDROID_HOME`） | `/opt/homebrew` | 构建工具链前缀，换机只改这一个 |
+| `DSH_PRACTICE_PORT` / `DSH_PRACTICE_TUNNEL_PORT` / `DSH_HARNESS_PORT` | 19531 / 13981 / 3080 | 被管服务端口（管理面自述与服务发现都从这里取） |
+| `DSH_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
 
 ## 控制面接口
 
@@ -83,6 +98,20 @@ curl http://127.0.0.1:8888/help
 | 隧道额度 | `GET /api/v1/tunnel/quota` |
 | 隧道签到 | `POST /api/v1/tunnel/checkin` |
 
+### 新增/改工具面接口的同步清单
+
+五处一起改，漏一处 `validate-contract.py` 就报红（线上 `GET /v1/system/validate` 跑的就是同一个脚本）：
+
+1. `unified_daemon/tools.py`：路由分发 + `tool_help()` 的 routes 条目（purpose 要写清参数与 body 形状）。
+2. `toolplane/openapi.yaml`：路径、参数、响应、operationId。兼容入口的 operationId 以 `Legacy` 结尾，
+   这类路径允许不出现在 `/help`（校验器按此规则放行），其余路径必须与 `/help` 双向对齐。
+3. `toolplane/schemas/envelope.schema.json`：仅当 Envelope 结构或 `service` 身份变化时同步。
+   `warnings[]` 条目恒为 `{code, message}` 对象，禁止塞裸字符串（schema 已约束，测试已钉住）。
+4. 新增错误码/告警码：必须写进 `toolplane/README.md` 的错误码清单（含 HTTP 状态与是否可重试），
+   校验器会双向比对——代码有文档没列、或文档列了代码不再抛，都报红。
+5. 第三方依赖：系统 `python3` 已带 numpy 2.0.2 / matplotlib 3.9.4；新增依赖要在此记录，
+   并把可用性探测挂到 `/health/ready`（模块内提供 `availability()` 即可）。
+
 ## 使用注意事项
 
 - **不要轻易重启整个守护程序**：`POST /api/restart` 或 `launchctl kickstart -k` 会使
@@ -93,7 +122,15 @@ curl http://127.0.0.1:8888/help
 - 受管服务：practice(19531)、tunnel(10585 frpc)。
 - **tool-service(18883 工具面) 已并入守护进程本体**（一进程两面：8888 管理面 + 18883 工具面）：
   无独立子进程，随守护启停；对其 start/restart 做内置化应答，stop 拒绝（等价于停守护）。
-  接口契约见 dsh 仓库 `openapi.yaml`，实现见 `unified_daemon/tools.py`。
+  实现见 `unified_daemon/tools.py`，契约见 `toolplane/`，脚本见 `scripts/`（全部随本项目走）。
+- **测试/演练写 Agent 插件必须沙箱化**：起演练实例时带 `DSH_PRESET_ROOT=/tmp/xx-root`，产物才不会落进线上预设。
+  预设里只要有一个缺 `apply` 导出的插件，Cordis 加载即抛 `invalid plugin`，**所有新建会话都会启动失败**
+  （旧会话不受影响——插件是在会话启动时才加载的，所以现象是"老会话能用、新会话建不了"）。
+  persist 对这种源码照写但在 `warnings` 里告警，看到告警必须当轮处理；清场后回查
+  `~/.dsh/.agent-presets/<preset>/` 与 `agent.cordis.yml` 确认无残留登记。
+- **契约与脚本只有一个家**：工具面契约在 `toolplane/`、行情抓取与更新脚本在 `scripts/`，都由本项目持有；
+  `~/Documents/dsh/` 只留 Harness 安装本体（node_modules、package.json、回退启动脚本 `deepseek-daemon.sh`）。
+  改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system/validate` 跑的就是同一个脚本。
 - **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
   守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
 - 兜底临时目录 `~/Documents/practice/.tmp`：守护每天 0 点清理 7 天前的条目；无归属的中间产物放这里。
@@ -105,6 +142,9 @@ curl http://127.0.0.1:8888/help
 python3 -m py_compile unified-daemon.py unified_daemon/*.py
 python3 -c "import sys; sys.path.insert(0, '.'); from unified_daemon import control; print(control.control_help()['ok'])"
 
-# 单元测试（unittest，零依赖；tests/ 覆盖 util/cleanup/health/frp88/control/config）
+# 单元测试（unittest，零依赖；tests/ 覆盖 util/cleanup/health/frp88/control/tools/config）
 python3 -m unittest discover -s tests -v
+
+# 契约自检：OpenAPI ↔ Envelope schema ↔ 实现路由不漂移
+python3 scripts/validate-contract.py
 ```

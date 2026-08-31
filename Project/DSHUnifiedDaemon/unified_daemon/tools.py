@@ -1,4 +1,4 @@
-"""工具面（127.0.0.1:18883）：由原 tool-service.js 合并进守护进程。
+"""工具面（127.0.0.1:18883）：dsh-gateway 的回环面，由原 tool-service.js 合并进守护进程。
 
 保持与旧 Node 实现完全一致的行为契约（AI 插件 dsh-tool-service.mjs 无感知）：
 - Envelope schemaVersion '1.1'：ok/requestId/operation/service/fetchedAt/data/warnings/error，
@@ -20,30 +20,42 @@ import threading
 import time
 import urllib.parse
 
-from . import config
+from . import config, util
 
 SCHEMA_VERSION = '1.1'
-SERVICE_ID = 'dsh-tool-service'
-SERVICE_VERSION = '1.2.0'
+SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
+SERVICE_VERSION = config.GATEWAY_VERSION  # 与守护共用同一版本号（统一身份）
 STARTED_AT = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + 'Z'
-PRESETS_ROOT = pathlib.Path.home() / '.dsh' / '.agent-presets'
-DSH_ROOT = config.BASE / 'dsh'
-STOCK_SCRIPTS = DSH_ROOT / 'scripts' / 'market'
+PRESETS_ROOT = config.PRESET_ROOT  # 线上默认 ~/.dsh/.agent-presets；演练用 DSH_PRESET_ROOT 指向临时目录
+DSH_ROOT = config.BASE / 'dsh'  # Harness 安装目录（npm 更新与运行对象），不再是脚本/契约的存放地
+STOCK_SCRIPTS = config.MARKET_SCRIPTS  # 行情抓取脚本随实现同项目（scripts/market）
 MAX_BODY = 1024 * 1024
-NODE_BIN = '/opt/homebrew/bin/node'
+NODE_BIN = config.NODE_BIN
 
-DEVICE_ALIASES = {'lbzz': 'adb-7PZHLB6DQKXWYDJN-mnJNt3._adb-tls-connect._tcp'}
+def _device_aliases():
+    """友好名 → adb 传输名。设备列表本就动态探测，这里只是别名表；
+    真机标识不写死：默认值仅为本机便利，可用 DSH_DEVICE_ALIASES='alias=transport,...' 覆盖或追加。"""
+    out = {'lbzz': 'adb-7PZHLB6DQKXWYDJN-mnJNt3._adb-tls-connect._tcp'}
+    for pair in os.environ.get('DSH_DEVICE_ALIASES', '').split(','):
+        if '=' in pair:
+            key, value = pair.split('=', 1)
+            if key.strip() and value.strip():
+                out[key.strip()] = value.strip()
+    return out
+
+
+DEVICE_ALIASES = _device_aliases()
 PROJECTS = {
-    'harness': {'name': 'Harness Android 壳', 'root': '/Users/mac/Documents/AI/Project/Harness',
+    'harness': {'name': 'Harness Android 壳', 'root': str(config.BASE / 'ai' / 'Project' / 'Harness'),
                 'apk': 'app/build/outputs/apk/debug/app-debug.apk',
-                'build': ['/opt/homebrew/opt/gradle-8.13/bin/gradle', ':app:testDebugUnitTest',
+                'build': [config.GRADLE_BIN, ':app:testDebugUnitTest',
                           ':app:assembleDebug', '--console=plain'],
                 'packageName': 'com.lbzz.harness'},
-    'practice': {'name': 'Practice 壳', 'root': '/Users/mac/Documents/practice',
+    'practice': {'name': 'Practice 壳', 'root': str(config.BASE / 'practice'),
                  'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
                  'packageName': 'com.practice.exam'},
     'service-manager': {'name': 'DSH 服务管理器',
-                        'root': '/Users/mac/Documents/AI/Project/DSHUnifiedDaemon/DSHServiceManager',
+                        'root': str(config.PROJECT_ROOT / 'DSHServiceManager'),
                         'script': 'build-install-debug.sh',
                         'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                         'packageName': 'com.lbzz.servicemanager'},
@@ -86,12 +98,17 @@ def now_iso():
     return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + f'.{int(time.time() * 1000) % 1000:03d}Z'
 
 
+ENVELOPE_RESERVED = ('schemaVersion', 'ok', 'requestId', 'service', 'fetchedAt', 'error', 'warnings')
+
+
 def envelope(operation, rid, payload, warnings=None):
     base = {'schemaVersion': SCHEMA_VERSION, 'ok': True, 'requestId': rid, 'operation': operation,
             'service': SERVICE_ID, 'fetchedAt': now_iso(), 'data': payload,
             'warnings': warnings or [], 'error': None}
     if isinstance(payload, dict) and not isinstance(payload, list):
-        base.update(payload)
+        # 平铺只为方便取数；保留键归 Envelope 所有。行情脚本自带 schemaVersion '2.0' 与本地时区
+        # fetchedAt，若允许覆盖，契约承诺的 const '1.1' 与 UTC 口径当场失效（原值仍在 data 里可取）。
+        base.update({k: v for k, v in payload.items() if k not in ENVELOPE_RESERVED})
     return base
 
 
@@ -143,9 +160,9 @@ def safe_part(value, label):
 
 def run(command, args, cwd, env=None, timeout_ms=120000):
     merged = dict(os.environ)
-    merged.setdefault('JAVA_HOME', '/opt/homebrew/opt/temurin-17.jdk/Contents/Home')
-    merged.setdefault('ANDROID_HOME', '/opt/homebrew/share/android-commandlinetools')
-    merged['PATH'] = f"{merged.get('PATH', '')}:/opt/homebrew/bin"
+    merged.setdefault('JAVA_HOME', config.JAVA_HOME_DEFAULT)
+    merged.setdefault('ANDROID_HOME', config.ANDROID_HOME_DEFAULT)
+    merged['PATH'] = f"{merged.get('PATH', '')}:{config.HOMEBREW_PREFIX}/bin"
     if env:
         merged.update(env)
     stdout, stderr, timed_out = '', '', False
@@ -203,11 +220,11 @@ def run_json_command(script, args, operation, timeout_ms=30000):
 
 
 def run_node_cli(mode, timeout_ms, body=None):
-    """调用 scripts/update-dsh.js 的 CLI：--status / --update [--no-restart]。"""
-    args = [str(DSH_ROOT / 'scripts' / 'update-dsh.js'), f'--{mode}']
+    """调用项目内 scripts/update-dsh.js 的 CLI：--status / --update [--no-restart]。"""
+    args = [str(config.UPDATE_SCRIPT), f'--{mode}']
     if mode == 'update' and body and body.get('restart') is False:
         args.append('--no-restart')
-    result = run(NODE_BIN, args, DSH_ROOT, {}, timeout_ms)
+    result = run(NODE_BIN, args, config.PROJECT_ROOT, {'DSH_INSTALL_DIR': str(DSH_ROOT)}, timeout_ms)
     if result['timedOut']:
         raise ToolError('UPSTREAM_TIMEOUT', 'DSH 更新执行超时', 504, True)
     try:
@@ -272,7 +289,7 @@ def market_announcement(query):
 def connected_devices(device_serial):
     requested = str(device_serial).strip().lower() if device_serial else ''
     resolved = DEVICE_ALIASES.get(requested, device_serial)
-    listing = run('/opt/homebrew/bin/adb', ['devices'], os.getcwd(), {}, 15000)
+    listing = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
     if not listing['ok']:
         raise ToolError('ADB_UNAVAILABLE', listing['stderr'] or '无法读取 ADB 设备列表', 503, True)
     devices = [parts[0] for line in listing['stdout'].splitlines()[1:]
@@ -293,7 +310,7 @@ def install_apk(project, device_serial):
     devices = connected_devices(device_serial)
     installed, output, error = [], '', ''
     for serial in devices:
-        install = run('/opt/homebrew/bin/adb', ['-s', serial, 'install', '-r', str(apk)],
+        install = run(config.ADB_BIN, ['-s', serial, 'install', '-r', str(apk)],
                       project['root'], {}, 180000)
         output += install['stdout']
         error += install['stderr']
@@ -303,7 +320,7 @@ def install_apk(project, device_serial):
                             504 if install['timedOut'] else 500, install['timedOut'],
                             {'deviceSerial': serial, 'exitCode': install['exitCode'],
                              'stderr': error[-2000:]})
-        verify = run('/opt/homebrew/bin/adb', ['-s', serial, 'shell', 'pm', 'path',
+        verify = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'path',
                                                project['packageName']], project['root'], {}, 15000)
         if not verify['ok'] or 'package:' not in verify['stdout']:
             raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
@@ -340,6 +357,24 @@ def build_project(args):
 
 # ---- 插件持久化 ----
 
+# Cordis 加载器要求插件导出 apply（函数）或 default；缺形状的文件一旦登记，所有新建会话都会启动失败。
+APPLY_SHAPE = re.compile(
+    r'export\s+(?:async\s+)?function\s+apply\b'
+    r'|export\s+const\s+apply\b'
+    r'|export\s*\{[^}]*\bapply\b[^}]*\}'
+    r'|export\s+default\b')
+
+
+def plugin_shape_warnings(source):
+    if not source or not source.strip():
+        return []  # 空源码由 persist 直接拒绝，无需形状告警
+    if APPLY_SHAPE.search(source):
+        return []
+    return [{'code': 'PLUGIN_MISSING_APPLY',
+             'message': '插件源码没有 apply 导出，Cordis 加载时会抛 invalid plugin 并导致新建会话失败；'
+                        '请补 export function apply(ctx) 或 export default 后再登记'}]
+
+
 def persist_plugin(args):
     preset = safe_part(args.get('preset') or 'ai-agent', 'preset')
     tool_id = safe_part(args.get('toolId'), 'toolId')
@@ -375,8 +410,18 @@ def persist_plugin(args):
     composition_updated = False
     if marker not in text:
         text += f'\n# Managed tool: {tool_id}\n- id: {tool_id}\n  name: ./{file_name}\n'
-        composition.write_text(text, encoding='utf-8')
-        os.chmod(composition, 0o600)
+        # 原子替换：半截写入会损坏预设组合文件，后果是所有新建会话起不来（与插件文件同一套 tmp+replace）
+        ct = pathlib.Path(f'{composition}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
+        try:
+            ct.write_text(text, encoding='utf-8')
+            os.chmod(ct, 0o600)
+            os.replace(ct, composition)
+        except OSError as exc:
+            try:
+                ct.unlink()
+            except OSError:
+                pass
+            raise ToolError('PLUGIN_WRITE_FAILED', f'预设组合登记写入失败: {exc}', 500)
         composition_updated = True
     return {'preset': preset, 'toolId': tool_id, 'fileName': file_name, 'created': not exists,
             'overwritten': exists, 'compositionUpdated': composition_updated,
@@ -385,12 +430,68 @@ def persist_plugin(args):
 
 # ---- 目录 / 健康 / 版本 ----
 
+def gateway_self():
+    """统一身份自述：两面共用的"这是什么"答案。"""
+    return {
+        'name': config.GATEWAY_NAME,
+        'version': config.GATEWAY_VERSION,
+        'pid': os.getpid(),
+        'summary': 'DSH 本机网关：一个进程、两个监听面。18883 工具面（仅回环，供 AI 工具调用）+ 8888 管理面（局域网，服务启停/状态/日志）。',
+        'planes': {
+            'tools': {'port': config.TOOL_PORT, 'bind': config.TOOL_HOST,
+                      'audience': 'AI 工具（本机回环）', 'contract': 'Envelope schemaVersion 1.1（契约：toolplane/openapi.yaml）',
+                      'help': '/help'},
+            'control': {'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
+                        'audience': '局域网设备（Android 管理器）', 'contract': '自由 JSON（8888 契约冻结）',
+                        'help': 'http://127.0.0.1:8888/help'},
+        },
+    }
+
+
+def tool_help():
+    """工具面 /help：接口自述（AI 优先读这里）。"""
+    return {
+        'ok': True,
+        'name': config.GATEWAY_NAME,
+        'service': SERVICE_ID,
+        'version': config.GATEWAY_VERSION,
+        'base_url': f'http://{config.TOOL_HOST}:{config.TOOL_PORT}',
+        'conventions': {
+            'envelope': '所有响应为 Envelope（schemaVersion 1.1）：成功时 data 平铺进顶层，错误时看 error{code,message,retryable}',
+            'requestId': '可带 X-Request-Id 头（1..200 字符），响应原样回传',
+            '文档': '机器可读契约见本项目 toolplane/openapi.yaml（Envelope schema：toolplane/schemas/envelope.schema.json）；POST 均有真实副作用',
+            '管理面': '服务启停/日志走 8888 管理面：curl http://127.0.0.1:8888/help',
+        },
+        'routes': [
+            {'method': 'GET', 'path': '/health', 'purpose': '综合健康检查（live+ready）'},
+            {'method': 'GET', 'path': '/health/live', 'purpose': '存活探针'},
+            {'method': 'GET', 'path': '/health/ready', 'purpose': '运行依赖就绪检查'},
+            {'method': 'GET', 'path': '/help', 'purpose': '本自述'},
+            {'method': 'GET', 'path': '/v1/system/version', 'purpose': '工具面版本与出处'},
+            {'method': 'GET', 'path': '/v1/system/validate', 'purpose': '契约自校验（OpenAPI/Schema/实现路由）'},
+            {'method': 'GET', 'path': '/v1/dsh/status', 'purpose': 'Harness 安装版本与运行状态'},
+            {'method': 'POST', 'path': '/v1/dsh/update', 'purpose': '安装最新 Harness，body {restart:bool}，默认重启'},
+            {'method': 'GET', 'path': '/v1/catalog/projects', 'purpose': '可构建 Android 项目目录'},
+            {'method': 'GET', 'path': '/v1/catalog/capabilities', 'purpose': '能力目录'},
+            {'method': 'GET', 'path': '/v1/market/quote', 'purpose': 'A股行情（symbol 必填）'},
+            {'method': 'GET', 'path': '/v1/market/global', 'purpose': '全球指数'},
+            {'method': 'GET', 'path': '/v1/market/gold', 'purpose': '上海金'},
+            {'method': 'GET', 'path': '/v1/market/sox', 'purpose': '费城半导体指数'},
+            {'method': 'GET', 'path': '/v1/market/announcement', 'purpose': 'A股公告（symbol 必填）'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, deviceSerial?}'},
+            {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
+        ],
+    }
+
+
 def version():
-    return {'version': SERVICE_VERSION, 'startedAt': STARTED_AT,
-            'node': f'python-{platform.python_version()} (embedded)', 'host': config.TOOL_HOST,
-            'port': config.TOOL_PORT,
-            'sourceProject': '/Users/mac/Documents/ai/Project/DSHUnifiedDaemon',
-            'runtimeProject': '/Users/mac/Documents/dsh'}
+    payload = {'version': SERVICE_VERSION, 'startedAt': STARTED_AT,
+               'node': f'python-{platform.python_version()} (embedded)', 'host': config.TOOL_HOST,
+               'port': config.TOOL_PORT,
+               'sourceProject': str(config.PROJECT_ROOT),
+               'runtimeProject': str(DSH_ROOT)}
+    payload.update(gateway_self())
+    return payload
 
 
 def ready():
@@ -433,7 +534,8 @@ def capabilities():
 
 
 def validate_contract():
-    result = run('/usr/bin/python3', [str(DSH_ROOT / 'scripts' / 'validate-contract.py')], DSH_ROOT,
+    """线上自检：跑项目内 scripts/validate-contract.py（契约↔实现不漂移）。"""
+    result = run('/usr/bin/python3', [str(config.CONTRACT_VALIDATOR)], config.PROJECT_ROOT,
                  {}, 15000)
     if not result['stdout'].strip():
         raise ToolError('VALIDATION_FAILED', result['stderr'] or '契约校验无输出', 500)
@@ -451,9 +553,13 @@ def validate_contract():
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
     if method == 'GET':
+        if path == '/help':
+            return 'system.help', tool_help(), []
         if path == '/health':
             return 'system.health', {'ok': True, 'live': True, 'ready': True, 'service': SERVICE_ID,
-                                     'port': config.TOOL_PORT, 'projects': list(PROJECTS)}, []
+                                     'name': config.GATEWAY_NAME, 'version': SERVICE_VERSION,
+                                     'daemonPid': os.getpid(), 'port': config.TOOL_PORT,
+                                     'projects': list(PROJECTS)}, []
         if path == '/health/live':
             return 'system.health.live', {'live': True}, []
         if path == '/health/ready':
@@ -491,7 +597,7 @@ def dispatch(method, path, query, body):
                         if path == '/v1/build' else [])
             return 'android.build-install', build_project(body), warnings
         if path == '/v1/plugins/persist':
-            return 'agent.plugin-persist', persist_plugin(body), []
+            return 'agent.plugin-persist', persist_plugin(body), plugin_shape_warnings(body.get('source'))
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 
@@ -502,11 +608,7 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
         return
 
     def _access_log(self, url, status, client):
-        try:
-            with open(config.API_LOGS / '18883.log', 'a', encoding='utf-8') as fh:
-                fh.write(f'{now_iso()} {client} {self.command} {url} {status}\n')
-        except OSError:
-            pass
+        util.append_api_log(config.TOOL_PORT, f'{now_iso()} {client} {self.command} {url} {status}')
 
     def _write_json(self, code, value, rid):
         raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()

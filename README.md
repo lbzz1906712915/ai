@@ -7,10 +7,12 @@ ai/
 ├── AGENTS.md            # 全局硬规则（每次自动加载，只放硬规则，不放资料）
 ├── README.md            # 本文件：目录结构说明
 ├── Project/             # ★ 项目统一管理目录
-│   ├── DSHUnifiedDaemon/    # 统一守护程序（前后端一体）
-│   │   ├── unified-daemon.py        # 后端：8888 控制面（服务拉活、状态、日志、88FRP 签到、每日 0 点临时目录清理）
+│   ├── DSHUnifiedDaemon/    # DSH Gateway（dsh-gateway）：一进程两面的本机常驻网关
+│   │   ├── unified-daemon.py        # 入口：8888 管理面（拉活、状态、日志、签到、每日清理）+ 18883 工具面
+│   │   ├── unified_daemon/tools.py  # 工具面实现（行情、构建安装、插件持久化、Harness 更新）
+│   │   ├── toolplane/               # 工具面契约：openapi.yaml + schemas/envelope.schema.json
+│   │   ├── scripts/                 # 行情抓取 market/、update-dsh.js、validate-contract.py
 │   │   └── DSHServiceManager/       # 前端：手机服务管理器 App（com.lbzz.servicemanager）
-│   ├── DSHToolService/          # 工具服务 18883 源码 + openapi/schemas（运行副本在 ~/Documents/dsh）
 │   ├── Harness/                 # Harness 安卓壳工程（com.lbzz.harness）
 │   ├── WenzhiQuestionGen/       # 军队文职出题生成脚本与题集产物（数学积分 + 公共科目）
 │   └── market-dashboard/        # 行情看板小项目
@@ -21,7 +23,9 @@ ai/
 
 相关但不在仓库内的运行时位置：
 
-- `~/Documents/dsh/` — DSH 服务端运行目录：3080 Web GUI + 18883 工具服务从这里运行（node_modules 为运行必需）
+- `~/Documents/dsh/` — DeepSeek Harness 安装与运行目录（3080 Web GUI；node_modules、package.json 与回退启动脚本
+  `deepseek-daemon.sh` 为运行必需，本目录不受 git 跟踪）。网关的工具面契约与抓取/更新脚本已收进
+  `Project/DSHUnifiedDaemon/`，本目录不再存放网关的接口文档或脚本
 - `~/.dsh/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 unified-daemon.py
 - `~/Documents/practice/` — Practice 备考应用，独立运行中（19531），暂不迁移
 - `~/Documents/practice/.tmp/` — 兜底临时文件目录（守护程序每天 0 点清理 7 天前的条目；中间产物规则见 AGENTS.md）

@@ -1,18 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "dsh://tool-service/envelope.schema.json",
-  "title": "DSH Tool Service response envelope",
+  "$id": "dsh://gateway/envelope.schema.json",
+  "title": "DSH Gateway 工具面响应 Envelope",
   "type": "object",
   "required": ["schemaVersion", "ok", "requestId", "operation", "service", "fetchedAt", "data", "warnings", "error"],
   "properties": {
-    "schemaVersion": {"type": "string"},
+    "schemaVersion": {"type": "string", "const": "1.1"},
     "ok": {"type": "boolean"},
     "requestId": {"type": "string", "minLength": 1},
     "operation": {"type": "string", "minLength": 1},
-    "service": {"const": "dsh-tool-service"},
+    "service": {"const": "dsh-gateway"},
     "fetchedAt": {"type": "string", "format": "date-time"},
     "data": {},
-    "warnings": {"type": "array"},
+    "warnings": {"type": "array", "items": {"type": "object", "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}}, "additionalProperties": true}},
     "error": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["code", "message", "retryable"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "retryable": {"type": "boolean"}}, "additionalProperties": true}]}
   },
   "additionalProperties": true

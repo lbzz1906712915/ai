@@ -4,6 +4,8 @@ import signal
 import subprocess
 import time
 
+from . import config
+
 from . import config, runtime, util
 
 
@@ -71,7 +73,7 @@ def spawn(name):
     env['PYTHONUNBUFFERED'] = '1'
     if name == 'practice':
         # Practice 使用统一控制器登记的业务端口，状态接口对外提供真实入口。
-        env['PRACTICE_BACKEND_ADDRESS'] = '0.0.0.0:19531'
+        env['PRACTICE_BACKEND_ADDRESS'] = f'0.0.0.0:{config.PRACTICE_PORT}'
         # 关闭 Android ID 校验；公网入口由 FRP 暴露时不再要求 X-Android-ID。
         env['PRACTICE_REQUIRE_DEVICE_AUTH'] = '0'
         env['PRACTICE_PUBLIC_DEVICE_IDS'] = ''

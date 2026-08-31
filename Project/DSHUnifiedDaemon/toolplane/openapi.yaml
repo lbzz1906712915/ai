@@ -1,0 +1,374 @@
+openapi: 3.1.0
+info:
+  title: DSH Gateway 工具面 API
+  version: 2.0.0
+  description: >-
+    DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、两个监听面：本文件描述
+    18883 工具面（仅回环，供 AI 工具调用），提供健康检查、能力发现、DeepSeek Harness 更新与重启、
+    Android 构建安装、行情查询和 Agent 插件持久化；管理控制（启停/状态/日志）在 8888 管理面，
+    自述见 GET http://127.0.0.1:8888/help。本面所有接口（OPTIONS 除外）返回统一 Envelope。
+servers:
+  - url: http://127.0.0.1:18883
+    description: 本机默认地址
+  - url: http://{host}:{port}
+    description: 运行时配置地址
+    variables:
+      host: { default: 127.0.0.1 }
+      port: { default: '18883' }
+tags:
+  - name: System
+  - name: Catalog
+  - name: DSH
+  - name: Market
+  - name: Android
+  - name: Plugins
+paths:
+  /help:
+    get:
+      tags: [System]
+      operationId: systemHelp
+      summary: 工具面接口自述（调用前先查这里）
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /health:
+    get:
+      tags: [System]
+      operationId: systemHealth
+      summary: 综合健康检查
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /health/live:
+    get:
+      tags: [System]
+      operationId: systemHealthLive
+      summary: 存活检查
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /health/ready:
+    get:
+      tags: [System]
+      operationId: systemHealthReady
+      summary: 运行依赖就绪检查
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/system/version:
+    get:
+      tags: [System]
+      operationId: systemVersion
+      summary: 查询工具服务版本
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/system/validate:
+    get:
+      tags: [System]
+      operationId: validateContract
+      summary: 校验 OpenAPI、Schema 与实现路由
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /v1/catalog/capabilities:
+    get:
+      tags: [Catalog]
+      operationId: listCapabilities
+      summary: 查询能力目录
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/catalog/projects:
+    get:
+      tags: [Catalog]
+      operationId: listProjects
+      summary: 查询可构建 Android 项目目录
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/projects:
+    get:
+      tags: [Catalog]
+      operationId: listProjectsLegacy
+      summary: 项目目录兼容入口
+      deprecated: true
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/dsh/status:
+    get:
+      tags: [DSH]
+      operationId: dshStatus
+      summary: 查询 Harness 安装版本和 Web 进程状态
+      description: 只读；版本来自 node_modules/@deepseek-ai/dsh/package.json，进程状态以 3080 端口真实监听为准（pid 文件仅作缓存），LaunchAgent com.dsh.harness 托管时返回 managedBy=launchd。
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/dsh/update:
+    post:
+      tags: [DSH]
+      operationId: dshUpdate
+      summary: 安装最新 Harness 并可选重启 Web 服务
+      description: >-
+        有文件系统、网络和进程副作用。执行 npm install @deepseek-ai/dsh@latest --save-exact，
+        默认 restart=true；LaunchAgent com.dsh.harness 托管时通过 launchctl kickstart -k 重启（launchd 自动拉起新代码），否则回退停止旧进程并经 deepseek-daemon.sh 启动。
+        接口为长耗时同步操作，安装超时为 10 分钟，停止等待约 8 秒。当前不提供自动回滚。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DshUpdateRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/market/quote:
+    get:
+      tags: [Market]
+      operationId: getAStockQuote
+      summary: 查询 A 股行情
+      parameters:
+        - $ref: '#/components/parameters/Symbol'
+        - $ref: '#/components/parameters/BooleanAll'
+        - $ref: '#/components/parameters/BooleanIntraday'
+        - $ref: '#/components/parameters/BooleanAnalysis'
+        - $ref: '#/components/parameters/Kline'
+        - $ref: '#/components/parameters/CodeAlias'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/market/global:
+    get:
+      tags: [Market]
+      operationId: getGlobalQuotes
+      summary: 查询全球指数
+      parameters:
+        - $ref: '#/components/parameters/Symbols'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/market/gold:
+    get:
+      tags: [Market]
+      operationId: getGoldQuote
+      summary: 查询上海金 Au99.99 延时行情
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+  /v1/market/sox:
+    get:
+      tags: [Market]
+      operationId: getSoxQuote
+      summary: 查询费城半导体指数最近交易日收盘
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+  /v1/market/announcement:
+    get:
+      tags: [Market]
+      operationId: getAnnouncements
+      summary: 查询 A 股公告
+      parameters:
+        - $ref: '#/components/parameters/SymbolPlain'
+        - $ref: '#/components/parameters/Count'
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/CodeAlias'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/android/build:
+    post:
+      tags: [Android]
+      operationId: buildAndInstallAndroid
+      summary: 构建并安装 Android APK
+      description: 不提供只构建模式；构建成功后安装到指定设备或所有已连接且已授权设备，并逐台校验包路径。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AndroidBuildRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/build:
+    post:
+      tags: [Android]
+      operationId: buildAndInstallAndroidLegacy
+      summary: 构建并安装 Android APK（兼容入口）
+      deprecated: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AndroidBuildRequest' }
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/plugins/persist:
+    post:
+      tags: [Plugins]
+      operationId: persistAgentPlugin
+      summary: 持久化 Agent 插件
+      description: 写入预设根（默认 ~/.dsh/.agent-presets/{preset}/，部署侧可用 DSH_PRESET_ROOT 覆写）；覆盖已有插件必须显式 overwrite=true。源码没有 apply 导出时仍会写入，但在 warnings 中提示——这类插件会让新建会话启动失败。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PluginPersistRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+components:
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 200 }
+      description: 可选请求追踪 ID；响应会通过同名响应头返回。
+    Symbol:
+      name: symbol
+      in: query
+      required: true
+      schema: { type: string, pattern: '^(sh|sz|bj)?[0-9]{6}$' }
+      description: 6 位 A 股代码，可带 sh、sz 或 bj 前缀。
+    SymbolPlain:
+      name: symbol
+      in: query
+      required: true
+      schema: { type: string, pattern: '^[0-9]{6}$' }
+    CodeAlias:
+      name: code
+      in: query
+      required: false
+      schema: { type: string, pattern: '^(sh|sz|bj)?[0-9]{6}$' }
+      description: symbol 的兼容别名；同时给出时以 symbol 为准。新调用方请直接用 symbol。
+    Symbols:
+      name: symbols
+      in: query
+      required: false
+      schema: { type: string }
+      description: 逗号分隔的全球指数 key；省略表示全部支持标的。
+    BooleanAll:
+      name: all
+      in: query
+      schema: { type: boolean, default: false }
+    BooleanIntraday:
+      name: intraday
+      in: query
+      schema: { type: boolean, default: false }
+    BooleanAnalysis:
+      name: analysis
+      in: query
+      schema: { type: boolean, default: false }
+    Kline:
+      name: kline
+      in: query
+      schema: { type: integer, minimum: 0, maximum: 120, default: 0 }
+    Count:
+      name: count
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    Since:
+      name: since
+      in: query
+      schema: { type: string, format: date }
+  schemas:
+    DshUpdateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        restart: { type: boolean, default: true, description: 更新后是否重启 Harness Web 服务。 }
+    DshStatus:
+      type: object
+      required: [package, version, running, pid, startScript]
+      properties:
+        package: { type: string, const: '@deepseek-ai/dsh' }
+        version: { type: [string, 'null'] }
+        running: { type: boolean }
+        pid: { type: [integer, 'null'] }
+        startScript: { type: string }
+    DshUpdateResult:
+      type: object
+      required: [package, before, after, changed, restarted, install]
+      properties:
+        package: { type: string, const: '@deepseek-ai/dsh' }
+        before: { type: [string, 'null'] }
+        after: { type: [string, 'null'] }
+        changed: { type: boolean }
+        restarted: { type: boolean }
+        stopped: { oneOf: [{ $ref: '#/components/schemas/ProcessAction' }, { type: 'null' }] }
+        started: { oneOf: [{ $ref: '#/components/schemas/ProcessAction' }, { type: 'null' }] }
+        install: { $ref: '#/components/schemas/CommandResult' }
+    ProcessAction:
+      type: object
+      required: [started]
+      properties:
+        started: { type: boolean }
+        stopped: { type: boolean }
+        pid: { type: [integer, 'null'] }
+    CommandResult:
+      type: object
+      required: [exitCode, stdout, stderr]
+      properties:
+        exitCode: { type: [integer, 'null'] }
+        stdout: { type: string }
+        stderr: { type: string }
+    AndroidBuildRequest:
+      type: object
+      required: [project]
+      additionalProperties: false
+      properties:
+        project: { type: string, enum: [harness, practice, service-manager] }
+        deviceSerial: { type: string, minLength: 1 }
+    PluginPersistRequest:
+      type: object
+      required: [toolId, source]
+      additionalProperties: false
+      properties:
+        preset: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$', default: ai-agent }
+        toolId: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$' }
+        fileName: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$' }
+        source: { type: string, minLength: 1, maxLength: 1048576 }
+        overwrite: { type: boolean, default: false }
+    Error:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        retryable: { type: boolean }
+        details: { type: object, additionalProperties: true }
+    Warning:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    Envelope:
+      type: object
+      required: [schemaVersion, ok, requestId, operation, service, fetchedAt, data, warnings, error]
+      properties:
+        schemaVersion: { type: string, const: '1.1' }
+        ok: { type: boolean }
+        requestId: { type: string }
+        operation: { type: string }
+        service: { type: string, const: dsh-gateway }
+        fetchedAt: { type: string, format: date-time }
+        data: {}
+        warnings: { type: array, items: { $ref: '#/components/schemas/Warning' } }
+        error: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Error' }] }
+      additionalProperties: true
+  responses:
+    Success: { description: 请求成功, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ClientError: { description: 参数错误（INVALID_JSON、INVALID_ARGUMENT 等）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    NotFoundError: { description: 路由、项目或预设不存在, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ConflictError: { description: 设备未连接、插件冲突或其他状态冲突, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    UpstreamError: { description: 上游数据不可用或格式错误, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    TimeoutError: { description: 上游、安装或构建执行超时, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    PayloadTooLargeError: { description: 请求体或插件源码超过限制, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ServiceUnavailableError: { description: 依赖服务不可用（如 ADB）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ServerError: { description: 服务内部、安装或构建失败, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
