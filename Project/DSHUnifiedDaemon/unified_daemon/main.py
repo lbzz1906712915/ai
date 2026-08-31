@@ -8,13 +8,16 @@ import http.server
 import os
 import signal
 import threading
+import time
 
-from . import cleanup, config, control, frp88, log, proc, runtime
+from . import cleanup, config, control, frp88, log, proc, runtime, tools
 
 
 def shutdown(*_):
     runtime.STOPPING = True
-    for n in ('tunnel', 'tool-service', 'harness', 'practice'):
+    # harness 由 launchd 独立保活、tool-service 内嵌于本进程，退出时都不需要单独处理；
+    # 只有 practice/tunnel 是真正的子进程，随守护退出需要回收。
+    for n in ('tunnel', 'practice'):
         proc.stop_proc(n)
 
 
@@ -36,12 +39,26 @@ def main():
     acquire_instance_lock()
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
-    for n in ('practice', 'harness', 'tool-service', 'tunnel'):
+    for n in config.MANAGED_SERVICES:
         proc.spawn(n)
     # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
     threading.Thread(target=proc.monitor, daemon=True).start()
     threading.Thread(target=frp88.checkin_loop, daemon=True).start()
     threading.Thread(target=cleanup.cleanup_loop, daemon=True).start()
+    # 工具面（18883）与控制面（8888）同进程双监听：切走旧 tool-service 子进程的
+    # 几秒空窗里端口可能仍被占用，重试绑定而不是让守护崩溃循环。
+    tool_server = None
+    for attempt in range(6):
+        try:
+            tool_server = tools.make_server()
+            break
+        except OSError:
+            if attempt == 5:
+                raise
+            logger.warning(f'工具面 {config.TOOL_HOST}:{config.TOOL_PORT} 绑定失败，2 秒后重试')
+            time.sleep(2)
+    tool_server.daemon_threads = True
+    threading.Thread(target=tools.serve_forever, args=(tool_server, logger), daemon=True).start()
     server = http.server.ThreadingHTTPServer((config.CONTROL_HOST, config.CONTROL_PORT), control.Handler)
     server.daemon_threads = True
     logger.info(f'unified supervisor {config.CONTROL_HOST}:{config.CONTROL_PORT} pid={os.getpid()}')

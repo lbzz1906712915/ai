@@ -40,6 +40,10 @@ TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '7'))
 CONTROL_HOST = '0.0.0.0'
 CONTROL_PORT = int(os.environ.get('DSH_CONTROL_PORT', '8888'))
 
+# ---- 工具面（原独立 tool-service.js 已并入本进程） ----
+TOOL_HOST = os.environ.get('DSH_TOOL_SERVICE_HOST', '127.0.0.1')
+TOOL_PORT = int(os.environ.get('DSH_TOOL_SERVICE_PORT', '18883'))
+
 # ---- Harness / 隧道 ----
 HARNESS_SCRIPT = pathlib.Path(os.environ.get(
     'DSH_HARNESS_SCRIPT', '/Users/mac/.dsh/deepseek-daemon.sh'))
@@ -51,15 +55,21 @@ HARNESS_LAN_PORT = int(os.environ.get('HARNESS_LAN_PORT', '3082'))
 HARNESS_TUNNEL_HOST = os.environ.get('HARNESS_TUNNEL_HOST', '8.137.213.214')
 # Harness FRP 公网入口：服务端已分配 10585，对应本机 3082。
 HARNESS_TUNNEL_PORT = int(os.environ.get('HARNESS_TUNNEL_PORT', '10585'))
-TOOL_SERVICE_SCRIPT = pathlib.Path(os.environ.get(
-    'DSH_TOOL_SERVICE_SCRIPT', '/Users/mac/Documents/dsh/tool-service-start.sh'))
 
 # ---- 受管服务 ----
+# harness 的生死由 LaunchAgent com.dsh.harness 直接保活（launchd），守护不拥有它：
+# 不 spawn、不停止、退出时不杀；只做端口探测展示状态，启停控制透传 launchctl。
+# tool-service（工具面 18883）已并入守护进程本体（BUILTIN_SERVICES）：
+# 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
+# 这样守护程序崩溃/升级重启都不会波及 Harness 本体。
+MANAGED_SERVICES = ('practice', 'tunnel')
+EXTERNAL_SERVICES = ('harness',)
+BUILTIN_SERVICES = ('tool-service',)
+HARNESS_LAUNCHD_LABEL = 'com.dsh.harness'
+HARNESS_LAUNCHD_PLIST = pathlib.Path.home() / 'Library' / 'LaunchAgents' / 'com.dsh.harness.plist'
 COMMANDS = {
     'practice': ['/usr/bin/python3', str(PRACTICE_ROOT / 'runtime' / 'practice_backend.py')],
-    'harness': ['/bin/sh', str(HARNESS_SCRIPT)],
     'practice-front': ['/bin/true'],
-    'tool-service': ['/bin/sh', str(TOOL_SERVICE_SCRIPT)],
     'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_CONFIG)],
 }
 # 这四项是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
@@ -68,7 +78,7 @@ FIXED_SERVICES = {
     'practice-front': {'name': 'Practice 前端', 'port': 19531, 'process': 'python3', 'health_path': '/'},
     'practice': {'name': 'Practice 后端', 'port': 19531, 'process': 'python3', 'health_path': '/api/v1/health'},
     'harness': {'name': 'Harness 本体', 'port': 3080, 'process': 'node', 'health_path': '/'},
-    'tool-service': {'name': 'Harness 工具服务', 'port': 18883, 'process': 'node', 'health_path': '/health'},
+    'tool-service': {'name': 'Harness 工具服务', 'port': 18883, 'process': 'python3', 'health_path': '/health'},
     'tunnel': {'name': '隧道', 'port': HARNESS_TUNNEL_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{HARNESS_TUNNEL_HOST}:{HARNESS_TUNNEL_PORT}/', 'listener_only': True},
 }
@@ -81,5 +91,7 @@ CONTROL_IDS = {
 }
 
 # ---- 运行时文件（DSH_STATE_DIR 下） ----
-INSTANCE_LOCK_PATH = STATE_DIR / 'unified-daemon.lock'
+# 并跑演练（临时端口起新实例）时用 DSH_INSTANCE_LOCK 覆盖锁路径，避免与真守护互斥。
+INSTANCE_LOCK_PATH = pathlib.Path(os.environ.get(
+    'DSH_INSTANCE_LOCK', str(STATE_DIR / 'unified-daemon.lock')))
 DEVICE_ALLOWLIST_PATH = STATE_DIR / 'practice-device-allowlist'

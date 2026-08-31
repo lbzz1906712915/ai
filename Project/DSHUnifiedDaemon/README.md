@@ -85,11 +85,17 @@ curl http://127.0.0.1:8888/help
 
 ## 使用注意事项
 
-- **不要轻易重启整个守护程序**：`POST /api/restart` 或 `launchctl kickstart -k` 会中断
-  全部服务数秒后自动恢复。日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
+- **不要轻易重启整个守护程序**：`POST /api/restart` 或 `launchctl kickstart -k` 会使
+  practice / tunnel 短暂中断后自动恢复（harness 不受影响；工具面 18883 内嵌于守护进程，随守护一起重启）。
+  日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
 - 守护程序代码更新后需重启整个守护进程才生效：
   `launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon`，选无人使用时段，重启后先验证 `/status` 各服务 healthy。
-- 受管服务：practice(19531)、harness(3080)、tool-service(18883)、tunnel(10585 frpc)。
+- 受管服务：practice(19531)、tunnel(10585 frpc)。
+- **tool-service(18883 工具面) 已并入守护进程本体**（一进程两面：8888 管理面 + 18883 工具面）：
+  无独立子进程，随守护启停；对其 start/restart 做内置化应答，stop 拒绝（等价于停守护）。
+  接口契约见 dsh 仓库 `openapi.yaml`，实现见 `unified_daemon/tools.py`。
+- **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
+  守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
 - 兜底临时目录 `~/Documents/practice/.tmp`：守护每天 0 点清理 7 天前的条目；无归属的中间产物放这里。
 
 ## 开发

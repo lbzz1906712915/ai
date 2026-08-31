@@ -1,0 +1,582 @@
+"""工具面（127.0.0.1:18883）：由原 tool-service.js 合并进守护进程。
+
+保持与旧 Node 实现完全一致的行为契约（AI 插件 dsh-tool-service.mjs 无感知）：
+- Envelope schemaVersion '1.1'：ok/requestId/operation/service/fetchedAt/data/warnings/error，
+  成功时 payload 平铺进顶层；错误时不平铺、operation 为 "METHOD /path"。
+- 成功 HTTP 200；错误码/消息/状态码逐条对齐；X-Request-Id 回传。
+- 端口 18883 只绑回环；长任务（构建/更新/行情）都在请求线程内 spawn+超时，
+  不阻塞监督循环（8888 与本面互为独立 ThreadingHTTPServer）。
+"""
+import hashlib
+import http.server
+import json
+import os
+import pathlib
+import platform
+import re
+import secrets
+import subprocess
+import threading
+import time
+import urllib.parse
+
+from . import config
+
+SCHEMA_VERSION = '1.1'
+SERVICE_ID = 'dsh-tool-service'
+SERVICE_VERSION = '1.2.0'
+STARTED_AT = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + 'Z'
+PRESETS_ROOT = pathlib.Path.home() / '.dsh' / '.agent-presets'
+DSH_ROOT = config.BASE / 'dsh'
+STOCK_SCRIPTS = DSH_ROOT / 'scripts' / 'market'
+MAX_BODY = 1024 * 1024
+NODE_BIN = '/opt/homebrew/bin/node'
+
+DEVICE_ALIASES = {'lbzz': 'adb-7PZHLB6DQKXWYDJN-mnJNt3._adb-tls-connect._tcp'}
+PROJECTS = {
+    'harness': {'name': 'Harness Android 壳', 'root': '/Users/mac/Documents/AI/Project/Harness',
+                'apk': 'app/build/outputs/apk/debug/app-debug.apk',
+                'build': ['/opt/homebrew/opt/gradle-8.13/bin/gradle', ':app:testDebugUnitTest',
+                          ':app:assembleDebug', '--console=plain'],
+                'packageName': 'com.lbzz.harness'},
+    'practice': {'name': 'Practice 壳', 'root': '/Users/mac/Documents/practice',
+                 'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
+                 'packageName': 'com.practice.exam'},
+    'service-manager': {'name': 'DSH 服务管理器',
+                        'root': '/Users/mac/Documents/AI/Project/DSHUnifiedDaemon/DSHServiceManager',
+                        'script': 'build-install-debug.sh',
+                        'apk': 'app/build/outputs/apk/debug/app-debug.apk',
+                        'packageName': 'com.lbzz.servicemanager'},
+}
+
+
+class ToolError(Exception):
+    def __init__(self, code, message, status=400, retryable=False, details=None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+        self.retryable = retryable
+        self.details = details
+
+
+def _base36(n):
+    digits = '0123456789abcdefghijklmnopqrstuvwxyz'
+    out = ''
+    while n:
+        n, r = divmod(n, 36)
+        out = digits[r] + out
+    return out or '0'
+
+
+def new_request_id():
+    return f"dsh-{_base36(int(time.time() * 1000))}-{secrets.token_hex(4)}"
+
+
+def request_id(headers):
+    supplied = headers.get('X-Request-Id')
+    if supplied is not None:
+        if len(supplied) < 1 or len(supplied) > 200:
+            raise ToolError('INVALID_REQUEST_ID', 'X-Request-Id 长度必须在 1..200')
+        return supplied
+    return new_request_id()
+
+
+def now_iso():
+    return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + f'.{int(time.time() * 1000) % 1000:03d}Z'
+
+
+def envelope(operation, rid, payload, warnings=None):
+    base = {'schemaVersion': SCHEMA_VERSION, 'ok': True, 'requestId': rid, 'operation': operation,
+            'service': SERVICE_ID, 'fetchedAt': now_iso(), 'data': payload,
+            'warnings': warnings or [], 'error': None}
+    if isinstance(payload, dict) and not isinstance(payload, list):
+        base.update(payload)
+    return base
+
+
+def fail(operation, rid, error):
+    if not isinstance(error, ToolError):
+        error = ToolError(getattr(error, 'code', None) or 'INTERNAL_ERROR',
+                          str(error) or error.__class__.__name__,
+                          getattr(error, 'status', 500) or 500,
+                          getattr(error, 'retryable', False) is True,
+                          getattr(error, 'details', None))
+    body = {'schemaVersion': SCHEMA_VERSION, 'ok': False, 'requestId': rid, 'operation': operation,
+            'service': SERVICE_ID, 'fetchedAt': now_iso(), 'data': None, 'warnings': [],
+            'error': {'code': error.code, 'message': error.message, 'retryable': error.retryable}}
+    if error.details is not None:
+        body['error']['details'] = error.details
+    return body
+
+
+# ---- 参数校验（错误码与旧实现一致） ----
+
+def bool_param(query, name, fallback=False):
+    raw = query.get(name, [None])[0]
+    if raw is None:
+        return fallback
+    if raw not in ('true', 'false'):
+        raise ToolError('INVALID_BOOLEAN', f'{name} 必须是 true 或 false')
+    return raw == 'true'
+
+
+def int_param(query, name, fallback, low, high):
+    raw = query.get(name, [None])[0]
+    if raw is None or raw == '':
+        return fallback
+    if not re.fullmatch(r'\d+', raw):
+        raise ToolError('INVALID_INTEGER', f'{name} 必须是整数')
+    n = int(raw)
+    if n < low or n > high:
+        raise ToolError('OUT_OF_RANGE', f'{name} 必须在 {low}..{high} 范围内')
+    return n
+
+
+def safe_part(value, label):
+    if not isinstance(value, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', value):
+        raise ToolError('INVALID_ARGUMENT', f'{label}格式无效')
+    return value
+
+
+# ---- 子进程执行 ----
+
+def run(command, args, cwd, env=None, timeout_ms=120000):
+    merged = dict(os.environ)
+    merged.setdefault('JAVA_HOME', '/opt/homebrew/opt/temurin-17.jdk/Contents/Home')
+    merged.setdefault('ANDROID_HOME', '/opt/homebrew/share/android-commandlinetools')
+    merged['PATH'] = f"{merged.get('PATH', '')}:/opt/homebrew/bin"
+    if env:
+        merged.update(env)
+    stdout, stderr, timed_out = '', '', False
+    try:
+        proc = subprocess.Popen([command, *args], cwd=str(cwd), env=merged,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, errors='replace')
+    except OSError as exc:
+        return {'ok': False, 'exitCode': None, 'signal': None, 'stdout': '', 'stderr': str(exc),
+                'timedOut': False}
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout_ms / 1000)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        try:
+            stdout, stderr = proc.communicate(timeout=1)
+        except Exception:
+            pass
+    return {'ok': proc.returncode == 0 and not timed_out, 'exitCode': proc.returncode,
+            'signal': None, 'stdout': stdout or '', 'stderr': stderr or '', 'timedOut': timed_out}
+
+
+def _normalize_numbers(value):
+    """对齐旧 Node 实现的 JSON 序列化：JS Number 对整数值不输出小数点。
+
+    上游脚本可能输出 1305.0，旧实现经 JSON.parse/stringify 后变成 1305；
+    这里把整数浮点转回 int，保证新旧实现的响应字节级一致。
+    """
+    if isinstance(value, dict):
+        return {k: _normalize_numbers(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_normalize_numbers(v) for v in value]
+    if isinstance(value, float) and value.is_integer() and abs(value) < 2 ** 53:
+        return int(value)
+    return value
+
+
+def run_json_command(script, args, operation, timeout_ms=30000):
+    result = run('/usr/bin/python3', [str(STOCK_SCRIPTS / script), *args], STOCK_SCRIPTS, {},
+                 timeout_ms)
+    if result['timedOut']:
+        raise ToolError('UPSTREAM_TIMEOUT', f'{operation} 上游执行超时', 504, True)
+    if not result['stdout'].strip():
+        raise ToolError('UPSTREAM_EMPTY', result['stderr'] or f'{operation} 未返回数据', 502, True)
+    try:
+        return _normalize_numbers(json.loads(result['stdout']))
+    except ValueError:
+        raise ToolError('UPSTREAM_INVALID_JSON', f'{operation} 返回格式无效', 502, True,
+                        {'stderr': result['stderr'][:300]})
+
+
+def run_node_cli(mode, timeout_ms, body=None):
+    """调用 scripts/update-dsh.js 的 CLI：--status / --update [--no-restart]。"""
+    args = [str(DSH_ROOT / 'scripts' / 'update-dsh.js'), f'--{mode}']
+    if mode == 'update' and body and body.get('restart') is False:
+        args.append('--no-restart')
+    result = run(NODE_BIN, args, DSH_ROOT, {}, timeout_ms)
+    if result['timedOut']:
+        raise ToolError('UPSTREAM_TIMEOUT', 'DSH 更新执行超时', 504, True)
+    try:
+        payload = json.loads(result['stdout'])
+    except ValueError:
+        raise ToolError('UPSTREAM_INVALID_JSON', 'update-dsh 返回格式无效', 502, True,
+                        {'stderr': result['stderr'][:300]})
+    if result['exitCode'] != 0:
+        err = payload if isinstance(payload, dict) and payload.get('code') else {}
+        raise ToolError(err.get('code', 'INSTALL_FAILED' if mode == 'update' else 'UPSTREAM_FAILED'),
+                        err.get('message', 'update-dsh 执行失败'),
+                        int(err.get('status', 500)), err.get('retryable') is True,
+                        err.get('details'))
+    return payload
+
+
+# ---- 行情 ----
+
+def market_quote(query):
+    symbol = query.get('symbol', query.get('code', [None]))[0]
+    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
+        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
+    analysis = bool_param(query, 'analysis', False)
+    all_ = bool_param(query, 'all', False)
+    intraday = bool_param(query, 'intraday', False)
+    kline = int_param(query, 'kline', 60 if analysis else 0, 0, 120)
+    args = [symbol]
+    if all_ or analysis:
+        args.append('--all')
+    if intraday:
+        args.append('--intraday')
+    if kline > 0:
+        args.extend(['--kline', str(kline)])
+    payload = run_json_command('quote.py', args, 'A股行情')
+    if analysis and isinstance(payload, dict):
+        payload['analysisRequested'] = True
+    return payload
+
+
+def market_script(script, query):
+    symbols = [s.strip() for s in (query.get('symbols', [''])[0] or '').split(',') if s.strip()]
+    operation = {'global_quote.py': '全球指数', 'gold_quote.py': '上海金', 'sox_quote.py': 'SOX'}[script]
+    return run_json_command(script, symbols if script == 'global_quote.py' else [], operation)
+
+
+def market_announcement(query):
+    symbol = query.get('symbol', query.get('code', [None]))[0]
+    if not symbol or not re.fullmatch(r'[0-9]{6}', symbol):
+        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码')
+    count = int_param(query, 'count', 20, 1, 50)
+    since = query.get('since', [None])[0]
+    if since and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', since):
+        raise ToolError('INVALID_DATE', 'since 必须是 YYYY-MM-DD')
+    args = [symbol, '--count', str(count)]
+    if since:
+        args.extend(['--since', since])
+    return run_json_command('announcement.py', args, '公告')
+
+
+# ---- Android 构建 / 安装 ----
+
+def connected_devices(device_serial):
+    requested = str(device_serial).strip().lower() if device_serial else ''
+    resolved = DEVICE_ALIASES.get(requested, device_serial)
+    listing = run('/opt/homebrew/bin/adb', ['devices'], os.getcwd(), {}, 15000)
+    if not listing['ok']:
+        raise ToolError('ADB_UNAVAILABLE', listing['stderr'] or '无法读取 ADB 设备列表', 503, True)
+    devices = [parts[0] for line in listing['stdout'].splitlines()[1:]
+               if len(parts := line.strip().split()) >= 2 and parts[1] == 'device' and parts[0]]
+    if resolved:
+        if resolved not in devices:
+            raise ToolError('DEVICE_NOT_FOUND', f'设备未连接或未授权: {device_serial}', 409, True)
+        return [resolved]
+    if not devices:
+        raise ToolError('DEVICE_NOT_FOUND', '没有已连接且已授权的 Android 设备', 409, True)
+    return devices
+
+
+def install_apk(project, device_serial):
+    apk = pathlib.Path(project['root'], project['apk'])
+    if not apk.exists():
+        raise ToolError('ARTIFACT_NOT_FOUND', f"APK不存在: {project['apk']}", 500)
+    devices = connected_devices(device_serial)
+    installed, output, error = [], '', ''
+    for serial in devices:
+        install = run('/opt/homebrew/bin/adb', ['-s', serial, 'install', '-r', str(apk)],
+                      project['root'], {}, 180000)
+        output += install['stdout']
+        error += install['stderr']
+        if not install['ok']:
+            raise ToolError('INSTALL_TIMEOUT' if install['timedOut'] else 'INSTALL_FAILED',
+                            f"APK安装超时: {serial}" if install['timedOut'] else f"APK安装失败: {serial}",
+                            504 if install['timedOut'] else 500, install['timedOut'],
+                            {'deviceSerial': serial, 'exitCode': install['exitCode'],
+                             'stderr': error[-2000:]})
+        verify = run('/opt/homebrew/bin/adb', ['-s', serial, 'shell', 'pm', 'path',
+                                               project['packageName']], project['root'], {}, 15000)
+        if not verify['ok'] or 'package:' not in verify['stdout']:
+            raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
+                            {'deviceSerial': serial, 'exitCode': verify['exitCode'] or 1,
+                             'stderr': error + (verify['stderr'] or f'安装校验失败: {serial}')})
+        installed.append(serial)
+    return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
+            'stdout': output, 'stderr': error}
+
+
+def build_project(args):
+    pid = safe_part(args.get('project') or 'service-manager', 'project')
+    project = PROJECTS.get(pid)
+    if not project:
+        raise ToolError('PROJECT_NOT_FOUND', f'不支持的项目: {pid}', 404)
+    if project.get('build'):
+        result = run(project['build'][0], project['build'][1:], project['root'], {}, 600000)
+    else:
+        env = {'PRACTICE_INSTALL_TARGET': 'none'} if pid == 'practice' else {}
+        result = run('/bin/zsh', [str(pathlib.Path(project['root'], project['script'])),
+                                  '--no-install'], project['root'], env, 600000)
+    if not result['ok']:
+        raise ToolError('BUILD_TIMEOUT' if result['timedOut'] else 'BUILD_FAILED',
+                        'Android构建超时' if result['timedOut'] else 'Android构建失败',
+                        504 if result['timedOut'] else 500, result['timedOut'],
+                        {'exitCode': result['exitCode'], 'stderr': result['stderr'][-2000:]})
+    install = install_apk(project, args.get('deviceSerial'))
+    install.update({'project': pid, 'projectName': project['name'],
+                    'artifact': {'kind': 'apk', 'relativePath': project['apk'], 'exists': True},
+                    'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
+                    'buildStderr': result['stderr']})
+    return install
+
+
+# ---- 插件持久化 ----
+
+def persist_plugin(args):
+    preset = safe_part(args.get('preset') or 'ai-agent', 'preset')
+    tool_id = safe_part(args.get('toolId'), 'toolId')
+    file_name = safe_part(args.get('fileName') or tool_id, 'fileName') + '.mjs'
+    source = args.get('source')
+    if not isinstance(source, str) or not source.strip():
+        raise ToolError('INVALID_SOURCE', 'source 必须是非空 JavaScript 模块')
+    if len(source) > MAX_BODY:
+        raise ToolError('SOURCE_TOO_LARGE', 'source 超过大小限制', 413)
+    dir_path = pathlib.Path(PRESETS_ROOT, preset).resolve()
+    file_path = (dir_path / file_name).resolve()
+    composition = (dir_path / 'agent.cordis.yml').resolve()
+    if dir_path not in file_path.parents or dir_path not in composition.parents:
+        raise ToolError('INVALID_PATH', '插件路径无效')
+    if not composition.exists():
+        raise ToolError('PRESET_NOT_FOUND', f'预设不存在: {preset}', 404)
+    exists = file_path.exists()
+    if exists and args.get('overwrite') is not True:
+        raise ToolError('PLUGIN_EXISTS', f'插件文件已存在，需 overwrite=true: {file_name}', 409)
+    tmp = pathlib.Path(f'{file_path}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    try:
+        tmp.write_text(source, encoding='utf-8')
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, file_path)
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise ToolError('PLUGIN_WRITE_FAILED', str(exc), 500)
+    text = composition.read_text(encoding='utf-8')
+    marker = f'name: ./{file_name}'
+    composition_updated = False
+    if marker not in text:
+        text += f'\n# Managed tool: {tool_id}\n- id: {tool_id}\n  name: ./{file_name}\n'
+        composition.write_text(text, encoding='utf-8')
+        os.chmod(composition, 0o600)
+        composition_updated = True
+    return {'preset': preset, 'toolId': tool_id, 'fileName': file_name, 'created': not exists,
+            'overwritten': exists, 'compositionUpdated': composition_updated,
+            'sourceSha256': hashlib.sha256(source.encode()).hexdigest()}
+
+
+# ---- 目录 / 健康 / 版本 ----
+
+def version():
+    return {'version': SERVICE_VERSION, 'startedAt': STARTED_AT,
+            'node': f'python-{platform.python_version()} (embedded)', 'host': config.TOOL_HOST,
+            'port': config.TOOL_PORT,
+            'sourceProject': '/Users/mac/Documents/ai/Project/DSHUnifiedDaemon',
+            'runtimeProject': '/Users/mac/Documents/dsh'}
+
+
+def ready():
+    checks = {'node': os.path.exists(NODE_BIN), 'python': os.path.exists('/usr/bin/python3'),
+              'curl': os.path.exists('/usr/bin/curl'),
+              'stockScripts': (STOCK_SCRIPTS / 'quote.py').exists(),
+              'presetRoot': PRESETS_ROOT.exists()}
+    checks['allCore'] = all(checks.values())
+    return checks
+
+
+def project_catalog():
+    return [{'id': pid, 'name': p['name'], 'packageName': p['packageName'],
+             'artifact': {'kind': 'apk', 'relativePath': p['apk'],
+                          'exists': pathlib.Path(p['root'], p['apk']).exists()},
+             'action': 'android.build-install'} for pid, p in PROJECTS.items()]
+
+
+def capabilities():
+    return [
+        {'id': 'dsh.update', 'method': 'POST', 'path': '/v1/dsh/update', 'readOnly': False,
+         'sideEffects': True, 'idempotent': 'best-effort'},
+        {'id': 'dsh.status', 'method': 'GET', 'path': '/v1/dsh/status', 'readOnly': True,
+         'sideEffects': False},
+        {'id': 'market.quote', 'method': 'GET', 'path': '/v1/market/quote', 'readOnly': True,
+         'sideEffects': False},
+        {'id': 'market.global', 'method': 'GET', 'path': '/v1/market/global', 'readOnly': True,
+         'sideEffects': False},
+        {'id': 'market.gold', 'method': 'GET', 'path': '/v1/market/gold', 'readOnly': True,
+         'sideEffects': False},
+        {'id': 'market.sox', 'method': 'GET', 'path': '/v1/market/sox', 'readOnly': True,
+         'sideEffects': False},
+        {'id': 'market.announcement', 'method': 'GET', 'path': '/v1/market/announcement',
+         'readOnly': True, 'sideEffects': False},
+        {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
+         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
+        {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
+         'readOnly': False, 'sideEffects': True, 'idempotent': False},
+    ]
+
+
+def validate_contract():
+    result = run('/usr/bin/python3', [str(DSH_ROOT / 'scripts' / 'validate-contract.py')], DSH_ROOT,
+                 {}, 15000)
+    if not result['stdout'].strip():
+        raise ToolError('VALIDATION_FAILED', result['stderr'] or '契约校验无输出', 500)
+    try:
+        payload = json.loads(result['stdout'])
+    except ValueError:
+        raise ToolError('VALIDATION_FAILED', '契约校验输出格式无效', 500)
+    if not payload.get('ok') or not result['ok']:
+        raise ToolError('CONTRACT_INVALID', '接口契约校验失败', 500, False, payload)
+    return payload
+
+
+# ---- 路由分发 ----
+
+def dispatch(method, path, query, body):
+    """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
+    if method == 'GET':
+        if path == '/health':
+            return 'system.health', {'ok': True, 'live': True, 'ready': True, 'service': SERVICE_ID,
+                                     'port': config.TOOL_PORT, 'projects': list(PROJECTS)}, []
+        if path == '/health/live':
+            return 'system.health.live', {'live': True}, []
+        if path == '/health/ready':
+            checks = ready()
+            return 'system.health.ready', {'ready': checks['allCore'], 'checks': checks}, []
+        if path == '/v1/system/version':
+            return 'system.version', version(), []
+        if path == '/v1/dsh/status':
+            return 'dsh.status', run_node_cli('status', 20000), []
+        if path == '/v1/system/validate':
+            return 'system.validate', validate_contract(), []
+        if path == '/v1/catalog/projects':
+            return 'catalog.projects', {'projects': project_catalog()}, []
+        if path == '/v1/catalog/capabilities':
+            return 'catalog.capabilities', {'capabilities': capabilities()}, []
+        if path == '/v1/projects':
+            return 'catalog.projects', {'projects': project_catalog()}, []
+        if path == '/v1/market/quote':
+            return 'market.quote', market_quote(query), []
+        if path == '/v1/market/global':
+            return 'market.global', market_script('global_quote.py', query), []
+        if path == '/v1/market/gold':
+            return 'market.gold', market_script('gold_quote.py', query), []
+        if path == '/v1/market/sox':
+            return 'market.sox', market_script('sox_quote.py', query), []
+        if path == '/v1/market/announcement':
+            return 'market.announcement', market_announcement(query), []
+    elif method == 'POST':
+        if path == '/v1/dsh/update':
+            if 'restart' in body and not isinstance(body.get('restart'), bool):
+                raise ToolError('INVALID_ARGUMENT', 'restart 必须是布尔值')
+            return 'dsh.update', run_node_cli('update', 660000, body), []
+        if path in ('/v1/build', '/v1/android/build'):
+            warnings = ([{'code': 'DEPRECATED_ENDPOINT', 'message': '请迁移到 /v1/android/build'}]
+                        if path == '/v1/build' else [])
+            return 'android.build-install', build_project(body), warnings
+        if path == '/v1/plugins/persist':
+            return 'agent.plugin-persist', persist_plugin(body), []
+    raise ToolError('NOT_FOUND', '找不到接口', 404)
+
+
+class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, *_):
+        return
+
+    def _access_log(self, url, status, client):
+        try:
+            with open(config.API_LOGS / '18883.log', 'a', encoding='utf-8') as fh:
+                fh.write(f'{now_iso()} {client} {self.command} {url} {status}\n')
+        except OSError:
+            pass
+
+    def _write_json(self, code, value, rid):
+        raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('X-Request-Id', rid or value.get('requestId') or '')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id')
+        self.send_header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+        self.send_header('Content-Length', str(len(raw)))
+        self.end_headers()
+        if code != 204:
+            self.wfile.write(raw)
+
+    def _read_body(self):
+        length = int(self.headers.get('Content-Length') or 0)
+        if length > MAX_BODY:
+            raise ToolError('BODY_TOO_LARGE', '请求体过大', 413)
+        data = self.rfile.read(length) if length else b''
+        if not data:
+            return {}
+        try:
+            return json.loads(data.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            raise ToolError('INVALID_JSON', 'JSON 格式错误', 400)
+
+    def _handle(self):
+        url = self.path
+        parsed = urllib.parse.urlparse(url)
+        rid = None
+        status = 200
+        try:
+            rid = request_id(self.headers)
+            if self.command == 'OPTIONS':
+                status = 204
+                self._access_log(url, status, self.client_address[0])
+                self._write_json(204, {}, rid)
+                return
+            if self.command not in ('GET', 'POST'):
+                raise ToolError('NOT_FOUND', '找不到接口', 404)
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            body = self._read_body() if self.command == 'POST' else {}
+            if not isinstance(body, dict):
+                raise ToolError('INVALID_JSON', 'JSON 格式错误', 400)
+            operation, payload, warnings = dispatch(self.command, parsed.path, query, body)
+            self._access_log(url, status, self.client_address[0])
+            self._write_json(200, envelope(operation, rid, payload, warnings), rid)
+        except Exception as exc:  # noqa: BLE001 — 统一转 Envelope 错误
+            status = exc.status if isinstance(exc, ToolError) else 500
+            self._access_log(url, status, self.client_address[0])
+            self._write_json(status, fail(f'{self.command} {url}', rid, exc), rid)
+
+    def do_GET(self):
+        self._handle()
+
+    def do_POST(self):
+        self._handle()
+
+    def do_OPTIONS(self):
+        self._handle()
+
+
+def make_server():
+    server = http.server.ThreadingHTTPServer((config.TOOL_HOST, config.TOOL_PORT), ToolPlaneHandler)
+    server.daemon_threads = True
+    return server
+
+
+def serve_forever(server, logger=None):
+    threading.current_thread().name = 'toolplane'
+    if logger:
+        logger.info(f'tool plane {config.TOOL_HOST}:{config.TOOL_PORT} embedded')
+    server.serve_forever()

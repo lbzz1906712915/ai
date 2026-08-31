@@ -25,8 +25,8 @@ def control_help():
         'base_url': 'http://127.0.0.1:8888',
         'auth': '本机无需认证；公网入口经隧道代理',
         'conventions': {
-            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断全部服务数秒后自动恢复，非必要不用',
-            '重启': '守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；重启会中断全部服务，请避开使用时段',
+            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断 practice/tunnel 数秒后自动恢复，非必要不用',
+            '重启': '守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；tool-service（工具面 18883）内嵌于守护进程，随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志',
             '文档': '接口清单见本表 routes；服务控制别名见 services[].control_ids',
             '边界': '守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为本控制面',
@@ -141,10 +141,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(frp88.tunnel_checkin())
             return
         if self.path in ('/restart', '/api/restart'):
-            for n in ('tunnel', 'tool-service', 'harness', 'practice'):
+            # harness 由 launchd 保活走 launchctl；工具面内嵌本进程无需重启；
+            # 守护只重启自己拥有的子服务（practice/tunnel）。
+            for n in ('tunnel', 'practice'):
                 proc.stop_proc(n)
             time.sleep(1)
-            for n in ('practice', 'harness', 'tool-service', 'tunnel'):
+            proc.harness_control('restart')
+            for n in config.MANAGED_SERVICES:
                 proc.spawn(n)
             self.send_json(snapshot.snapshot())
             return
@@ -162,6 +165,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             target = config.CONTROL_IDS[item_id]
             if operation not in ('start', 'stop', 'restart'):
                 self.send_json({'ok': False, 'error': 'unsupported-operation', 'operation': operation}, 400)
+                return
+            if target in config.EXTERNAL_SERVICES:
+                # 外部托管（launchd）服务：启停透传 launchctl，守护进程本身不介入。
+                self.record_service_control(target, operation)
+                ok, message = proc.harness_control(operation)
+                self.send_json({'ok': ok, 'id': item_id, 'target': target, 'operation': operation,
+                                'managedBy': 'launchd', 'message': message, 'services': snapshot.snapshot()})
+                return
+            if target in config.BUILTIN_SERVICES:
+                # 内置服务（工具面）：与守护同进程，无独立生命周期，做内置化应答。
+                self.record_service_control(target, operation)
+                ok, message = proc.builtin_control(operation)
+                self.send_json({'ok': ok, 'id': item_id, 'target': target, 'operation': operation,
+                                'managedBy': 'builtin', 'message': message, 'services': snapshot.snapshot()})
                 return
             if operation in ('stop', 'restart'):
                 self.record_service_control(target, operation)
