@@ -25,6 +25,8 @@ tags:
     description: 服务发现
   - name: Tunnel
     description: 88FRP 隧道（签到/额度）
+  - name: Files
+    description: 本机文件浏览（只读，需允许清单内的设备标识）
 paths:
   /help:
     get:
@@ -95,6 +97,142 @@ paths:
           description: 日志行与游标
           content:
             application/json: { schema: { $ref: '#/components/schemas/LogsResponse' } }
+  /api/v1/files:
+    get:
+      tags: [Files]
+      operationId: browseFiles
+      summary: 浏览本机文件：列出一个目录（只读）
+      description: >-
+        必须携带 X-Android-ID（或查询参数 android_id），且该标识在允许清单内，否则 401。
+        只读：不提供写入、删除、改名、执行。目录排在前面，名称不区分大小写排序；单次最多 600 条。
+      parameters:
+        - name: path
+          in: query
+          required: false
+          schema: { type: string }
+          description: 目录绝对路径，支持 ~ 开头；省略时落到文稿目录
+        - name: hidden
+          in: query
+          required: false
+          schema: { type: string, enum: ['0', '1'], default: '0' }
+          description: 1 表示连隐藏项（以 . 开头）一起列出
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 600, default: 600 }
+      responses:
+        '200':
+          description: 目录条目、上级路径与快捷入口
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 目录不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/content:
+    get:
+      tags: [Files]
+      operationId: readFileContent
+      summary: 读取文本文件内容（MD/代码/配置）
+      description: >-
+        同样要求允许清单内的设备标识。文本类文件返回正文（kind 为 text 或 html，markdown 字段标记是否为 MD）；
+        非文本文件只返回类型与大小，不返回内容。单次最多 400000 字节，超出置 truncated。
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+          description: 文件绝对路径，支持 ~ 开头
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 400000, default: 400000 }
+      responses:
+        '200':
+          description: 文件正文或类型说明
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 文件不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/rename:
+    post:
+      tags: [Files]
+      operationId: renameFileEntry
+      summary: 同目录内重命名文件或目录
+      description: >-
+        要求允许清单内的设备标识。请求体为 JSON：path 是目标绝对路径，name 是只含名字的新名。
+        名字为空或带路径分隔符回 bad-name；同目录已有同名回 name-taken（不覆盖）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, name]
+              properties:
+                path: { type: string }
+                name: { type: string }
+      responses:
+        '200':
+          description: 改名后的新路径
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 目标不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 同目录已有同名项
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/delete:
+    post:
+      tags: [Files]
+      operationId: deleteFileEntry
+      summary: 删除文件或目录（移到废纸篓）
+      description: >-
+        要求允许清单内的设备标识。请求体为 JSON：path 是目标绝对路径。实现只做移动：
+        目标搬进 macOS 废纸篓（~/.Trash），撞名加时间后缀，不做不可恢复的抹除。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string }
+      responses:
+        '200':
+          description: 已移入废纸篓，返回落点路径
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 目标不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 目标已在废纸篓内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/tunnel/quota:
     get:
       tags: [Tunnel]

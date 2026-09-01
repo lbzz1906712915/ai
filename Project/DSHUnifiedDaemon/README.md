@@ -42,7 +42,7 @@ DSHUnifiedDaemon/
     ├── health.py                # 健康探测（15s 短缓存）
     ├── frp88.py                 # 88FRP 面板：登录/签到/额度 + 每日自动签到循环
     ├── tunnel.py                # 隧道（frpc）运行日志读取
-    ├── cleanup.py               # 兜底临时目录 practice/.tmp 定期清理
+    ├── cleanup.py               # 兜底临时目录 ai/.tmp 定期清理
     ├── snapshot.py              # 状态快照、端口发现、网关服务发现
     ├── control.py               # HTTP 控制面：Handler 路由 + /help（对外唯一入口）
     ├── log.py                   # 统一日志：RotatingFileHandler 轮转
@@ -62,8 +62,8 @@ DSHUnifiedDaemon/
 | `DSH_BASE_DIR` | `/Users/mac/Documents` | 文稿根目录 |
 | `DSH_STATE_DIR` | `/Users/mac/.dsh` | 守护运行时状态（日志/锁/签到） |
 | `DSH_API_LOGS_DIR` | `~/.dsh/api-logs` | 服务控制操作日志目录 |
-| `DSH_TMP_DIR` | `~/Documents/practice/.tmp` | 兜底临时目录（每天清 7 天前） |
-| `DSH_TMP_MAX_AGE_DAYS` | `7` | 临时文件保留天数 |
+| `DSH_TMP_DIR` | `~/Documents/ai/.tmp` | 兜底临时目录（每天清 2 天前） |
+| `DSH_TMP_MAX_AGE_DAYS` | `2` | 临时文件保留天数 |
 | `DSH_CONTROL_PORT` | `8888` | 控制面端口 |
 | `DSH_PRESET_ROOT` | `~/.dsh/.agent-presets` | Agent 插件预设根；测试/演练写插件时指到临时目录，产物不污染线上预设 |
 | `DSH_INSTANCE_LOCK` | `~/.dsh/unified-daemon.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
@@ -133,7 +133,7 @@ curl http://127.0.0.1:8888/help
   改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system/validate` 跑的就是同一个脚本。
 - **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
   守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
-- 兜底临时目录 `~/Documents/practice/.tmp`：守护每天 0 点清理 7 天前的条目；无归属的中间产物放这里。
+- 兜底临时目录 `~/Documents/ai/.tmp`：守护每天 0 点清理 2 天前的条目；无归属的中间产物放这里。
 
 ## 开发
 

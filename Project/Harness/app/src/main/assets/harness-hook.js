@@ -1,0 +1,233 @@
+(function () {
+  if (window.__dshShellHook) return;
+  window.__dshShellHook = true;
+
+  function say(m) { try { window.HarnessHost.report(m); } catch (e) {} }
+
+  /* ---- 1) 点文件不再让电脑开编辑器：截下 host.openPath，交给守护程序 App ---- */
+  function wrapFetch() {
+    var f = window.fetch;
+    if (!f || f.__dshOpenHook || !window.HarnessHost) return;
+    var w = function (input, init) {
+      try {
+        var url = (typeof input === 'string') ? input : (input && (input.url || input.href)) || '';
+        if (url.indexOf('/api/host.openPath') !== -1 && init && typeof init.body === 'string') {
+          var msg = JSON.parse(init.body);
+          var p = msg && msg.payload && msg.payload.path;
+          if (p) {
+            say('intercepted ' + p);
+            window.HarnessHost.openPath(p);
+            return Promise.resolve(new Response(JSON.stringify({ type: 'server-response', rpcId: msg.rpcId, result: { ok: true, value: { opened: true } } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          }
+        }
+      } catch (e) { say('fetch hook error ' + e); }
+      try {
+        if (url.indexOf('/api/session.prompt') !== -1 && init && typeof init.body === 'string') {
+          var pm = JSON.parse(init.body);
+          var ps = pm && pm.payload;
+          if (ps && ps.sessionId) {
+            var asked = textOf(ps.content);
+            if (asked) { lastAsk[ps.sessionId] = asked; saveStore(); say('asked ' + asked); }
+          }
+        }
+      } catch (e) {}
+      var out = f.apply(this, arguments);
+      try {
+        if (url.indexOf('/api/events.') !== -1 && out && out.then) {
+          return out.then(function (res) { return tapStream(res, url); });
+        }
+      } catch (e) { say('tap install failed ' + e); }
+      return out;
+    };
+    w.__dshOpenHook = true;
+    window.fetch = w;
+  }
+
+  /* ---- 2) 任务完成提醒：盯服务端推送里 running 的翻转 ---- */
+  var busy = {};
+  var titles = {};
+  var lastAsk = {};
+
+  /* 页面一重载内存就没了，所以「最后那句话」和标题都落到 localStorage。 */
+  var STORE = 'dsh.shell.names.v1';
+  function loadStore() {
+    try {
+      var o = JSON.parse(localStorage.getItem(STORE) || '{}');
+      for (var k in o.a || {}) { lastAsk[k] = o.a[k]; }
+      for (var k2 in o.t || {}) { titles[k2] = o.t[k2]; }
+    } catch (e) {}
+  }
+  function saveStore() {
+    try {
+      var trim = function (src) {
+        var keys = Object.keys(src), out = {}, from = Math.max(0, keys.length - 60);
+        for (var i = from; i < keys.length; i++) out[keys[i]] = src[keys[i]];
+        return out;
+      };
+      localStorage.setItem(STORE, JSON.stringify({ a: trim(lastAsk), t: trim(titles) }));
+    } catch (e) {}
+  }
+  loadStore();
+
+  function oneLine(s) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60); }
+
+  /* 一条消息里可能有多段，取所有文字段拼成一行。 */
+  function textOf(parts) {
+    var out = '';
+    if (parts && parts.length) {
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i] && parts[i].type === 'text' && parts[i].text) out += (out ? ' ' : '') + parts[i].text;
+      }
+    }
+    return oneLine(out);
+  }
+
+  function short(id) { id = String(id || ''); return (id.replace(/^(session|sess)-/, '') || '会话').slice(0, 8); }
+
+  /* 优先用你最后发出去的那句话，其次会话标题，最后才是编号。 */
+  function titleOf(id) { return lastAsk[id] || titles[id] || short(id); }
+
+  /* 在跑的会话数交给原生：>0 挂前台服务保活，回到 0 就撤掉。 */
+  function syncAlive() {
+    var n = 0;
+    for (var k in busy) { if (Object.prototype.hasOwnProperty.call(busy, k)) n++; }
+    try { window.HarnessHost.keepAlive(n); } catch (e) {}
+    return n;
+  }
+
+  function tell(kind, title, body) {
+    try {
+      window.HarnessHost.notifyDone(kind, title, body);
+      say('notify ' + kind + ' ' + body);
+    } catch (e) { say('notify failed: ' + e); }
+  }
+
+  function scan(text) {
+    if (!text || text.charCodeAt(0) !== 123) return;
+    if (text.indexOf('session-status') < 0 && text.indexOf('/requested') < 0 && text.indexOf('"user/message"') < 0) return;
+    var msg;
+    try { msg = JSON.parse(text); } catch (e) { return; }
+    var p = msg && msg.payload;
+    if (!p || typeof p.type !== 'string') return;
+    if (p.type === 'session/event' && p.event && p.event.type === 'user/message') {
+      var asked2 = textOf(p.event.data && p.event.data.content);
+      if (asked2 && p.sessionId) { lastAsk[p.sessionId] = asked2; saveStore(); }
+      return;
+    }
+    if (p.type === 'host/session-status') {
+      var id = p.sessionId || '';
+      if (p.running) { busy[id] = 1; syncAlive(); return; }
+      if (!busy[id]) return;
+      delete busy[id];
+      syncAlive();
+      remind('done', '任务已完成', id);
+      return;
+    }
+    if (p.type === 'approval/requested') { remind('ask', '等你确认', p.sessionId); return; }
+    if (p.type === 'question/requested') { remind('ask', '等你回答', p.sessionId); return; }
+  }
+
+  /* 推送走 SSE（fetch 流式响应），复制一份流出来盯状态帧。 */
+  function tapStream(res, url) {
+    try {
+      if (!res || !res.body || !res.body.tee) return res;
+      var branches = res.body.tee();
+      readTap(branches[1], url);
+      Object.defineProperty(res, 'body', { value: branches[0], configurable: true });
+      say('tapped ' + url);
+    } catch (e) { say('tap failed ' + e); }
+    return res;
+  }
+
+  async function readTap(stream, url) {
+    var reader = stream.getReader();
+    var dec = new TextDecoder();
+    var buf = '';
+    var seen = 0;
+    while (true) {
+      var r = await reader.read();
+      if (r.done) break;
+      buf += dec.decode(r.value, { stream: true });
+      var i;
+      while ((i = buf.indexOf('\n\n')) !== -1) {
+        var chunk = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        var lines = chunk.split('\n'), data = '';
+        for (var j = 0; j < lines.length; j++) {
+          if (lines[j].indexOf('data: ') === 0) data += lines[j].slice(6);
+        }
+        if (!data) continue;
+        if (seen++ === 0) say('first frame on ' + url);
+        scan(data);
+      }
+    }
+    say('tap ended ' + url);
+  }
+
+  /* 拉一遍会话列表：标题在 projections.values.title 里，顺带补上「正在跑」的。 */
+  function listSessions(trackBusy, done) {
+    var f = window.fetch;
+    var finish = function () { try { if (done) done(); } catch (e) {} };
+    if (!f || !window.HarnessHost) { finish(); return; }
+    try {
+      f.call(window, '/api/session.list', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'shell-list', method: 'session.list', payload: {} })
+      }).then(function (r) { return r.json(); }).then(function (res) {
+        var items = (res && res.result && res.result.value && res.result.value.items) || [];
+        for (var i = 0; i < items.length; i++) {
+          var it = items[i];
+          if (!it || !it.sessionId) continue;
+          var name = it.projections && it.projections.values && it.projections.values.title;
+          if (name) titles[it.sessionId] = String(name).slice(0, 60);
+          if (trackBusy && it.running) busy[it.sessionId] = 1;
+        }
+        if (trackBusy) say('seeded alive=' + syncAlive());
+        saveStore();
+        finish();
+      }).catch(function (e) { say('list failed ' + e); finish(); });
+    } catch (e) { say('list threw ' + e); finish(); }
+  }
+
+  /* 提醒正文要显示会话标题；标题没见过就现查一次，最多等 1.5 秒，不能把提醒弄丢。 */
+  function remind(kind, label, id) {
+    var fired = false;
+    var fire = function () { if (fired) return; fired = true; tell(kind, label, titleOf(id)); };
+    if (!lastAsk[id] && !titles[id]) listSessions(false, fire);
+    setTimeout(fire, 1500);
+  }
+
+  /* 页面刚打开时服务端不会再推一次状态，主动查一遍补上「正在跑」的和标题。 */
+  function seed() { listSessions(true, null); }
+
+  function wrapSocket() {
+    var WS = window.WebSocket;
+    if (!WS || WS.__dshWatch || !window.HarnessHost) return;
+    var Hook = function (url, protocols) {
+      var s = (protocols === undefined || protocols === null) ? new WS(url) : new WS(url, protocols);
+      try {
+        s.addEventListener('message', function (ev) { if (typeof ev.data === 'string') scan(ev.data); });
+      } catch (e) { say('socket watch failed: ' + e); }
+      return s;
+    };
+    Hook.prototype = WS.prototype;
+    Hook.CONNECTING = WS.CONNECTING;
+    Hook.OPEN = WS.OPEN;
+    Hook.CLOSING = WS.CLOSING;
+    Hook.CLOSED = WS.CLOSED;
+    Hook.__dshWatch = true;
+    window.WebSocket = Hook;
+    say('websocket watched');
+  }
+
+  function install() { wrapFetch(); wrapSocket(); }
+
+  install();
+  syncAlive();
+  seed();
+  say('ready fetch=' + !!(window.fetch && window.fetch.__dshOpenHook) + ' ws=' + !!(window.WebSocket && window.WebSocket.__dshWatch));
+  setTimeout(function () { install(); say('retry600 ws=' + !!(window.WebSocket && window.WebSocket.__dshWatch)); }, 600);
+  setTimeout(function () { install(); say('retry2000 ws=' + !!(window.WebSocket && window.WebSocket.__dshWatch)); }, 2000);
+  setTimeout(seed, 3000);
+})();

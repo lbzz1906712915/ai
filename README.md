@@ -14,11 +14,9 @@ ai/
 │   │   ├── scripts/                 # 行情抓取 market/、update-dsh.js、validate-contract.py
 │   │   └── DSHServiceManager/       # 前端：手机服务管理器 App（com.lbzz.servicemanager）
 │   ├── Harness/                 # Harness 安卓壳工程（com.lbzz.harness）
-│   ├── WenzhiQuestionGen/       # 军队文职出题生成脚本与题集产物（数学积分 + 公共科目）
 │   └── market-dashboard/        # 行情看板小项目
 ├── memory/              # 长期记忆：MEMORY.md 为索引入口，active 文件放本目录，archive/history 归档历史
-├── skill/               # 技能：skill/<名称>/SKILL.md + scripts/
-└── tools/               # 工具脚本（workspace-scripts）
+└── skill/               # 技能真相源：skill/<名称>/SKILL.md + scripts/，运行时副本在 ~/.dsh/skills/
 ```
 
 相关但不在仓库内的运行时位置：
@@ -28,7 +26,7 @@ ai/
   `Project/DSHUnifiedDaemon/`，本目录不再存放网关的接口文档或脚本
 - `~/.dsh/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 unified-daemon.py
 - `~/Documents/practice/` — Practice 备考应用，独立运行中（19531），暂不迁移
-- `~/Documents/practice/.tmp/` — 兜底临时文件目录（守护程序每天 0 点清理 7 天前的条目；中间产物规则见 AGENTS.md）
+- `~/Documents/ai/.tmp/` — 兜底临时文件目录（守护程序每天 0 点清理 2 天前的条目；已在 `.gitignore` 内）
 - `~/Library/LaunchAgents/com.deepseek.unified-daemon.plist` — 守护程序自启配置
 
 记忆唯一存放处为本仓库 `memory/`（AGENTS.md 已硬性规定，其他位置不得有记忆目录、副本或软链接）。

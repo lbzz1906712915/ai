@@ -10,9 +10,16 @@ class ControlHelpTest(unittest.TestCase):
         self.assertTrue(help_data['ok'])
         self.assertEqual(help_data['service'], config.GATEWAY_NAME)
         self.assertEqual(help_data['version'], config.GATEWAY_VERSION)
-        self.assertEqual(len(help_data['routes']), 8)
+        self.assertEqual(len(help_data['routes']), 12)
         self.assertEqual(len(help_data['services']), 4)
         self.assertIn('边界', help_data['conventions'])
+        # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
+        routes = {r['path'] for r in help_data['routes']}
+        self.assertIn('/api/v1/files', routes)
+        self.assertIn('/api/v1/files/content', routes)
+        # 改名与删除同样要在自述里可见，外部只能靠 /help 发现它们
+        self.assertIn('/api/v1/files/rename', routes)
+        self.assertIn('/api/v1/files/delete', routes)
         # 统一身份：faces 必须同时列出管理面与工具面
         self.assertEqual({f['id'] for f in help_data['faces']}, {'management', 'tools'})
 

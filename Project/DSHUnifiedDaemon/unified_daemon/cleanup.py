@@ -6,7 +6,7 @@ from . import config, log, runtime, util
 
 
 def cleanup_tmp_once():
-    # 只清理兜底临时目录 practice/.tmp（删除超过 7 天的条目）；
+    # 只清理兜底临时目录 ai/.tmp（删除超过 2 天的条目）；
     # 项目内其他 tmp/ 由各任务按约定自行清理，守护程序不碰。
     logger = log.get_logger()
     if not config.TMP_DIR.is_dir():

@@ -1,7 +1,15 @@
 package com.lbzz.harness
 
 import android.annotation.SuppressLint
+import android.Manifest
 import android.app.Dialog
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import android.content.Intent
 import android.graphics.Color
 import android.util.Log
 import android.graphics.Paint
@@ -30,6 +38,8 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -56,6 +66,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private lateinit var webView: WebView
+    private var hookJs: String? = null
     private lateinit var root: FrameLayout
     private var controlUiUrl: String? = null
     private var gatewayRoutes: List<String> = emptyList()
@@ -64,6 +75,12 @@ class MainActivity : ComponentActivity() {
     private val discoveryExecutor = Executors.newSingleThreadExecutor()
 
     @SuppressLint("SetJavaScriptEnabled")
+    /** 回到前台说明人已经看过了，提醒数量清零、那条汇总通知撤掉。 */
+    override fun onResume() {
+        super.onResume()
+        ShellNotify.resetOnOpen(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -89,6 +106,31 @@ class MainActivity : ComponentActivity() {
                             viewportW.toFloat(), viewportH.toFloat()
                         )
                     }
+                }
+
+                /** 页面点文件原本会让电脑执行 open；截下来改交守护程序 App 查看。 */
+                @JavascriptInterface
+                fun openPath(path: String) {
+                    Log.d("HarnessOpen", "caught openPath: $path")
+                    runOnUiThread { openInServiceManager(path) }
+                }
+
+                /** 网页盯到会话跑完（done）或等你回应（ask）时回调。 */
+                @JavascriptInterface
+                fun notifyDone(kind: String, title: String, body: String) {
+                    runOnUiThread { ShellNotify.post(this@MainActivity, kind, title, body) }
+                }
+
+                /** 网页报告当前在跑的会话数：大于 0 挂保活，回到 0 撤掉。 */
+                @JavascriptInterface
+                fun keepAlive(count: Int) {
+                    runOnUiThread { ShellKeepAliveService.update(this@MainActivity, count) }
+                }
+
+                /** 注入脚本自报状态，便于在 logcat 里确认拦截是否生效。 */
+                @JavascriptInterface
+                fun report(msg: String) {
+                    Log.d("HarnessOpen", "hook: $msg")
                 }
             }, "HarnessHost")
             settings.apply {
@@ -119,6 +161,7 @@ class MainActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                     Log.d("HarnessWeb", "page started: $url")
+                    installShellHooks()
                     // 注入黑色兜底，页眉回调 800ms 前不再看到默认浅色面板闪烁
                     view.evaluateJavascript(
                         """(function(){
@@ -168,6 +211,7 @@ class MainActivity : ComponentActivity() {
                     webView.postDelayed({ forceChineseLocale() }, 1100)
                     // 原网页的上下文用量弹层仅是本地 token 估算；改由壳 App 显示 TokenHub 实际额度。
                     webView.postDelayed({ installTokenHubUsageTrigger() }, 1250)
+                    webView.postDelayed({ installShellHooks() }, 1500)
                 }
 
                 // 不拦截页面内部导航：Control UI 是 SPA，拦截会把内部链接错误地交给外部浏览器。
@@ -250,6 +294,12 @@ class MainActivity : ComponentActivity() {
         // 先挂载黑色根视图，再结束系统启动窗口，避免 postSplash 到 WebView 的白色预览闪帧。
         root.alpha = 1f
         setContentView(root)
+        ShellNotify.ensureChannels(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
+        }
 
         // 第一版布局：root 顶部留出状态栏高度，WebView 位于其下，顶栏不被盖住。
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -902,6 +952,37 @@ class MainActivity : ComponentActivity() {
     }
 
     /** 状态栏背景设为页面顶部实际色；图标深浅按亮度匹配。 */
+    /** 拦住页面发给电脑的 host.openPath：不再让电脑开编辑器，改由守护程序 App 打开。 */
+    /** 注入壳脚本：截文件打开 + 盯任务完成推送。脚本在 assets 里，改它不用动 Kotlin。 */
+    private fun installShellHooks() {
+        var js = hookJs
+        if (js == null) {
+            js = try {
+                assets.open("harness-hook.js").readBytes().toString(Charsets.UTF_8)
+            } catch (e: Exception) {
+                Log.e("HarnessOpen", "读不到注入脚本：${e.message}")
+                ""
+            }
+            hookJs = js
+        }
+        if (js.isNotEmpty()) webView.evaluateJavascript(js, null)
+    }
+
+    /** 把文件路径交给守护程序 App 的阅读器。 */
+    private fun openInServiceManager(path: String) {
+        val intent = Intent("com.lbzz.servicemanager.action.OPEN_FILE").apply {
+            setPackage("com.lbzz.servicemanager")
+            putExtra("path", path)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.d("HarnessOpen", "launch failed: ${e.message}")
+            Toast.makeText(this, "打不开守护程序：${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun applyTopColor(red: Int, green: Int, blue: Int) {
         val bg = Color.rgb(red.coerceIn(0, 255), green.coerceIn(0, 255), blue.coerceIn(0, 255))
         root.setBackgroundColor(bg)

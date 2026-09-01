@@ -5,6 +5,7 @@
 - 本模块只放常量与顶层目录初始化，不产生业务行为；
 - 所有其他模块通过 `from . import config` 引用。
 """
+import json
 import os
 import pathlib
 
@@ -14,12 +15,28 @@ def _env_dir(name, default):
     return pathlib.Path(value) if value else pathlib.Path(default)
 
 
+def _declared(root):
+    """读取被管项目自己声明的 service.json。
+
+    守护只登记项目根，不写死对方内部布局：入口文件、解释器、日志目录、
+    健康检查路径都由被管项目声明。读不到时回落到本机当前值，保证服务不因此起不来。
+    """
+    try:
+        data = json.loads((root / 'service.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 # ---- 基础路径（DSH_* 可覆盖） ----
 BASE = _env_dir('DSH_BASE_DIR', '/Users/mac/Documents')
 STATE_DIR = _env_dir('DSH_STATE_DIR', '/Users/mac/.dsh')          # 守护运行时状态（日志/锁/签到）
-PRACTICE_ROOT = BASE / 'practice' / 'practice-back'
-RUNTIME = PRACTICE_ROOT / 'runtime'
-LOGS = RUNTIME / 'logs'
+# 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
+DEVICE_ALLOWLIST = _env_dir('DSH_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
+PRACTICE_ROOT = _env_dir('DSH_PRACTICE_ROOT', str(BASE / 'practice' / 'practice-back'))
+PRACTICE_DECL = _declared(PRACTICE_ROOT)
+RUNTIME = PRACTICE_ROOT / PRACTICE_DECL.get('runtime_dir', 'runtime')
+LOGS = PRACTICE_ROOT / PRACTICE_DECL.get('logs_dir', 'runtime/logs')
 LOGS.mkdir(parents=True, exist_ok=True)
 API_LOGS = _env_dir('DSH_API_LOGS_DIR', str(STATE_DIR / 'api-logs'))
 API_LOGS.mkdir(parents=True, exist_ok=True)
@@ -32,9 +49,9 @@ PANEL_AUTH = {'token': None}
 # 面板没有"是否已签到"的查询接口（官方网页靠浏览器本地存储），把当天签到结果落盘记忆。
 CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
 
-# ---- 兜底临时目录（守护程序每天 0 点清理 7 天前的条目） ----
-TMP_DIR = _env_dir('DSH_TMP_DIR', '/Users/mac/Documents/practice/.tmp')
-TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '7'))
+# ---- 兜底临时目录（守护程序每天 0 点清理 2 天前的条目） ----
+TMP_DIR = _env_dir('DSH_TMP_DIR', '/Users/mac/Documents/ai/.tmp')
+TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '2'))
 
 # ---- 项目内资产（契约与脚本随实现同项目，不寄居 Harness 安装目录） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -94,7 +111,8 @@ BUILTIN_SERVICES = ('tool-service',)
 HARNESS_LAUNCHD_LABEL = 'com.dsh.harness'
 HARNESS_LAUNCHD_PLIST = pathlib.Path.home() / 'Library' / 'LaunchAgents' / 'com.dsh.harness.plist'
 COMMANDS = {
-    'practice': ['/usr/bin/python3', str(PRACTICE_ROOT / 'runtime' / 'practice_backend.py')],
+    'practice': [PRACTICE_DECL.get('interpreter', '/usr/bin/python3'),
+                 str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
     'practice-front': ['/bin/true'],
     'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_CONFIG)],
 }
@@ -102,7 +120,8 @@ COMMANDS = {
 FIXED_SERVICES = {
     # Practice 前后端目前由同一个 HTTP 进程提供，但在管理器中分别展示各自入口状态。
     'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/'},
-    'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/api/v1/health'},
+    'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3',
+               'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
     'harness': {'name': 'Harness 本体', 'port': HARNESS_LOCAL_PORT, 'process': 'node', 'health_path': '/'},
     'tool-service': {'name': 'DSH Gateway 工具面', 'port': TOOL_PORT, 'process': 'python3', 'health_path': '/health'},
     'tunnel': {'name': '隧道', 'port': HARNESS_TUNNEL_PORT, 'process': 'frpc', 'health_path': '/',

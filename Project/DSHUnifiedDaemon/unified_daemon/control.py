@@ -9,7 +9,7 @@ import json
 import time
 import urllib.parse
 
-from . import config, frp88, health, proc, snapshot, tunnel, util
+from . import config, files, frp88, health, proc, snapshot, tunnel, util
 
 
 def control_help():
@@ -37,6 +37,7 @@ def control_help():
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志',
             '文档': '接口清单见本表 routes；工具面契约见 dsh 仓库 openapi.yaml；网关自述见任一面 /help',
             '边界': f'守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为两个监听面（{config.CONTROL_PORT} 管理面 + {config.TOOL_PORT} 工具面）',
+            '文件': f'文件浏览只读（列目录/读文本），必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；不提供写入、删除、改名',
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
@@ -44,6 +45,10 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
+            {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=文稿；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
+            {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
+            {'method': 'POST', 'path': '/api/v1/files/rename', 'params': {'path': '要改名的文件/目录绝对路径', 'name': '新名字（只写名字，不带路径）'}, 'purpose': '同目录内重命名，同名即拒绝（需 X-Android-ID）'},
+            {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（守护每天 0 点自动执行）'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
@@ -146,12 +151,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             'hasEarlier': start > 0})
         elif parsed.path in ('/api/v1/tunnel/quota',):
             self.send_json(frp88.tunnel_quota())
+        elif parsed.path in ('/api/v1/files', '/api/v1/files/content'):
+            params = urllib.parse.parse_qs(parsed.query)
+            device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
+            if not files.allowed_device(device):
+                self.send_json({'ok': False, 'error': 'device-not-allowed',
+                                'message': '这台设备不在允许清单内，文件浏览已拒绝。本机标识 %s' % (device or '未发送')}, 401)
+                return
+            if parsed.path == '/api/v1/files':
+                payload = files.list_dir(
+                    params.get('path', [''])[0],
+                    show_hidden=params.get('hidden', ['0'])[0] in ('1', 'true', 'yes'),
+                    limit=files.int_param(params, 'limit', files.MAX_ENTRIES, 1, files.MAX_ENTRIES))
+            else:
+                payload = files.read_file(
+                    params.get('path', [''])[0],
+                    limit=files.int_param(params, 'limit', files.MAX_TEXT_BYTES, 1, files.MAX_TEXT_BYTES))
+            self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
         elif parsed.path in ('/', '/health', '/status', '/api/status'):
             self.send_json(snapshot.snapshot())
         else:
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
+
+    def read_json_body(self):
+        """取 POST 的 JSON 请求体；空、超限或格式错都回 None。"""
+        try:
+            length = int(self.headers.get('Content-Length', '0') or 0)
+        except ValueError:
+            return None
+        if length <= 0 or length > 64 * 1024:
+            return None
+        try:
+            data = json.loads(self.rfile.read(length).decode('utf-8'))
+        except (OSError, UnicodeDecodeError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
 
     def do_POST(self):
         try:
@@ -166,6 +202,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.record_api_call()
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())
+            return
+        if self.path in ('/api/v1/files/rename', '/api/v1/files/delete'):
+            device = self.headers.get('X-Android-ID', '')
+            if not files.allowed_device(device):
+                self.send_json({'ok': False, 'error': 'device-not-allowed',
+                                'message': '这台设备不在允许清单内，文件操作已拒绝。本机标识 %s' % (device or '未发送')}, 401)
+                return
+            body = self.read_json_body()
+            if body is None:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，且带上 path'}, 400)
+                return
+            if self.path.endswith('/rename'):
+                payload = files.rename_entry(body.get('path', ''), body.get('name', ''))
+            else:
+                payload = files.delete_entry(body.get('path', ''))
+            self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
             return
         if self.path in ('/restart', '/api/restart'):
             # harness 由 launchd 保活走 launchctl；工具面内嵌本进程无需重启；

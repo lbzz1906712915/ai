@@ -1,4 +1,4 @@
-"""cleanup 临时目录清理测试（使用隔离的临时目录，不触碰真实 practice/.tmp）。"""
+"""cleanup 临时目录清理测试（使用隔离的临时目录，不触碰真实 ai/.tmp）。"""
 import os
 import pathlib
 import tempfile
