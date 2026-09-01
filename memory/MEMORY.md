@@ -13,3 +13,4 @@
 - [engramory-skill-body-custom-patch.md](engramory-skill-body-custom-patch.md) — engramory 正文是本地定制（写入门槛+AGENTS 纪律），dsh 更新会覆盖需重打
 - [supervisor-handoff-avoids-sigterm.md](supervisor-handoff-avoids-sigterm.md) — 给监督进程换代码/交接子服务时禁走其 SIGTERM 重启路径，用 kill -9 + launchd 拉起
 - [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 网关完成态：统一身份 dsh-gateway v2.0.0，一进程两面 8888+18883
+- [persona/](persona/模式.md) — 用户本人的原则、决策流水与重复模式；决策/取舍类请求必读（门槛独立于上面那条）
