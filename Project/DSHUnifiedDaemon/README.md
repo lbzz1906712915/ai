@@ -31,7 +31,7 @@ DSHUnifiedDaemon/
 ├── README.md                    # 本说明
 ├── openapi.yaml                 # 管理面（8888）机器可读契约，与 /help 同步
 ├── toolplane/                   # 工具面（18883）契约：README.md + openapi.yaml + schemas/
-├── scripts/                     # 工具面脚本：market/ 行情抓取、update-dsh.js、validate-contract.py
+├── scripts/                     # 工具面脚本：market/ 行情抓取、git/asset-sync.py 资产同步、update-dsh.js、validate-contract.py
 ├── tests/                       # 单元与契约测试（util/cleanup/health/frp88/control/tools）
 ├── DSHServiceManager/           # 守护程序的 Java/Android 管理 App（独立 Gradle 工程，见其 README.md）
 └── unified_daemon/              # Python 包（按功能拆分，勿退回单文件）
@@ -109,8 +109,10 @@ curl http://127.0.0.1:8888/help
    `warnings[]` 条目恒为 `{code, message}` 对象，禁止塞裸字符串（schema 已约束，测试已钉住）。
 4. 新增错误码/告警码：必须写进 `toolplane/README.md` 的错误码清单（含 HTTP 状态与是否可重试），
    校验器会双向比对——代码有文档没列、或文档列了代码不再抛，都报红。
-5. 第三方依赖：系统 `python3` 已带 numpy 2.0.2 / matplotlib 3.9.4；新增依赖要在此记录，
-   并把可用性探测挂到 `/health/ready`（模块内提供 `availability()` 即可）。
+5. 第三方依赖：系统 `python3` 已带 numpy 2.0.2 / matplotlib 3.9.4；Git 同步只用标准库 + 系统
+   `/usr/bin/git`（Xcode CLT），无新增 Python 依赖；`git` 与脚本存在性已挂到 `/health/ready`
+   （`checks.git` / `checks.gitScript`）。新增依赖要在此记录，并把可用性探测挂到 `/health/ready`
+   （模块内提供 `availability()` 即可）。
 
 ## 使用注意事项
 

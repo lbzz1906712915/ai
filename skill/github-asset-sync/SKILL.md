@@ -1,17 +1,29 @@
 ---
 name: "github-asset-sync"
-description: "按用户明确要求盘点、提交和推送指定 Git 仓库；默认全量推送普通改动，仅排除备份，不复制密钥。"
+description: "按用户明确要求盘点、提交和推送指定 Git 仓库；一次工具调用完成，默认全量推送普通改动，仅排除备份，不复制密钥。"
 ---
 
 # Git 资产同步
 
-仅在用户明确要求同步、提交或推送时使用。默认只做只读盘点。
+推送的机械步骤全部在工具面：`dsh_git_sync`（等价 `POST http://127.0.0.1:18883/v1/git/sync`，body `{repos, apply, message, force}`）。一次调用完成 add → 退回备份 → commit → push → 回读核对，每个仓库返回一个 status：`ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约与细节见 `ai/Project/DSHUnifiedDaemon/toolplane/README.md`。
 
-## 安全边界
+## 流程
 
-- 必须使用用户明确指定的仓库路径和远程仓库；不扫描未指定目录。
-- 禁止读取、复制或上传 SSH 私钥、Secrets、凭据、令牌和设备身份。
-- 默认不自动 push；但用户已经明确要求“推送”时，视为已授权，不再重复询问确认。
-- 用户明确要求推送时，对指定仓库当前所有普通改动执行全量提交并推送。正式数据库文件（包括 `*.sqlite3`、`*.db` 及实际运行数据库）不属于备份文件，必须包含；不得仅因文件是数据库格式就排除。只有文件名或路径明确标注为备份（如 `.bak`、`backup` 目录、带 `-backup`/`.backup` 后缀的副本）时才排除。发现密钥、令牌、凭据、隐私文件等安全风险时必须拦截并说明。
-- 不处理 MobileClaw，除非用户另行明确指定；本迁移任务不涉及它。
-- 每个仓库独立报告成功、跳过、拦截或失败。
+1. 只在用户明确点名仓库并要求"推送 / 同步 / 备份到 GitHub"时用；用户说了"推送"即视为授权，不再重复追问。
+2. 直接 `apply=true` 推点名的仓库，一次调用出结果。只有范围不明（不知道哪些仓库有改动）时，才先不带 apply 做一次只读盘点。
+3. 按 status 报告：`pushed` 给 commit 号；`blocked` / `failed` 原样转述 reason；`clean` / `skipped` 说明没东西可推。
+
+## 不要再做（工具已负责，重复做只是把流程拖长）
+
+- 不探测仓库是不是私有、不打 api.github.com：本机这几个仓库默认私有，origin 归属由服务端本地字符串判定。
+- 不自己 grep 密钥：服务端只对**新增**文件做高置信密钥特征检查，命中就返回 `blocked` + `secretPaths`。
+- 不手工排除备份：`.bak`、路径含 `backup` 的改动由工具退回并列入 `excluded`。
+- 不手工核对推送结果：`synced: true` 表示 origin 分支已无落后提交。
+
+## 边界
+
+- 仓库必须是用户点名的（别名 `ai`、`practice`、`Secrets`、`crush`、`MobileClaw` 或绝对路径），不自行扩大范围；不处理 MobileClaw，除非用户另行明确指定。
+- 禁止读取、复制或上传 SSH 私钥、Secrets、凭据、令牌、设备身份；`Secrets` 仓库只提交它已跟踪的改动。
+- 正式数据库文件（`*.sqlite3`、`*.db` 及实际运行数据库）不属于备份，必须包含，不得仅因格式是数据库就排除；仓库 `.gitignore` 的决定优先。
+- 返回 `blocked` 时不擅自 `force=true`，把 reason 交给用户判断。
+- 每个仓库独立报告，不把多仓结果混成一句"成功了"。

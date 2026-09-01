@@ -428,6 +428,48 @@ def persist_plugin(args):
             'sourceSha256': hashlib.sha256(source.encode()).hexdigest()}
 
 
+def git_sync(args):
+    """Git 资产盘点/提交/推送：一次调用出结果，替代技能侧多轮手工 git 命令。
+
+    安全判定全部在脚本内本地完成（origin 归属、新增文件密钥特征），不做网络探测。
+    """
+    repos = args.get('repos')
+    if isinstance(repos, str):
+        repos = [r.strip() for r in repos.split(',') if r.strip()]
+    if not isinstance(repos, list) or not (1 <= len(repos) <= 10):
+        raise ToolError('INVALID_REPOS', 'repos 必须是 1-10 个仓库别名或绝对路径')
+    for repo in repos:
+        if not isinstance(repo, str) or not re.fullmatch(r'[\w./-]{1,200}', repo):
+            raise ToolError('INVALID_REPOS', f'仓库标识无效: {repo!r}')
+    apply_changes = args.get('apply') is True
+    message = args.get('message') or ''
+    if apply_changes and not str(message).strip():
+        raise ToolError('INVALID_MESSAGE', 'apply=true 时 message 必填')
+    if len(str(message)) > 4000:
+        raise ToolError('MESSAGE_TOO_LARGE', 'message 超过长度限制', 413)
+    script = config.GIT_SYNC_SCRIPT
+    if not script.exists():
+        raise ToolError('SCRIPT_MISSING', f'同步脚本缺失: {script}', 500)
+    cmd = [str(script), '--repos', ','.join(repos)]
+    if apply_changes:
+        cmd += ['--apply', '--message', str(message)]
+    if args.get('force') is True:
+        cmd.append('--force')
+    result = run('/usr/bin/python3', cmd, config.PROJECT_ROOT, {}, 180000)
+    if result['timedOut']:
+        raise ToolError('GIT_SYNC_TIMEOUT', 'Git 同步执行超时', 504, True)
+    if not result['stdout'].strip():
+        raise ToolError('GIT_SYNC_EMPTY', result['stderr'][:400] or 'Git 同步无输出', 502, True)
+    try:
+        payload = json.loads(result['stdout'])
+    except ValueError:
+        raise ToolError('GIT_SYNC_INVALID_JSON', 'Git 同步返回格式无效', 502, True,
+                        {'stderr': result['stderr'][:300]})
+    if not isinstance(payload, dict):
+        raise ToolError('GIT_SYNC_INVALID_JSON', 'Git 同步返回格式无效', 502, True)
+    return payload
+
+
 # ---- 目录 / 健康 / 版本 ----
 
 def gateway_self():
@@ -480,6 +522,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/market/announcement', 'purpose': 'A股公告（symbol 必填）'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, deviceSerial?}'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
+            {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
         ],
     }
 
@@ -497,7 +540,9 @@ def version():
 def ready():
     checks = {'node': os.path.exists(NODE_BIN), 'python': os.path.exists('/usr/bin/python3'),
               'curl': os.path.exists('/usr/bin/curl'),
+              'git': os.path.exists('/usr/bin/git'),
               'stockScripts': (STOCK_SCRIPTS / 'quote.py').exists(),
+              'gitScript': config.GIT_SYNC_SCRIPT.exists(),
               'presetRoot': PRESETS_ROOT.exists()}
     checks['allCore'] = all(checks.values())
     return checks
@@ -530,6 +575,8 @@ def capabilities():
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
         {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
          'readOnly': False, 'sideEffects': True, 'idempotent': False},
+        {'id': 'git.sync', 'method': 'POST', 'path': '/v1/git/sync',
+         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
     ]
 
 
@@ -598,6 +645,8 @@ def dispatch(method, path, query, body):
             return 'android.build-install', build_project(body), warnings
         if path == '/v1/plugins/persist':
             return 'agent.plugin-persist', persist_plugin(body), plugin_shape_warnings(body.get('source'))
+        if path == '/v1/git/sync':
+            return 'git.sync', git_sync(body), []
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 

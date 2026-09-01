@@ -22,6 +22,7 @@ tags:
   - name: Market
   - name: Android
   - name: Plugins
+  - name: Git
 paths:
   /help:
     get:
@@ -221,6 +222,32 @@ paths:
         '409': { $ref: '#/components/responses/ConflictError' }
         '413': { $ref: '#/components/responses/PayloadTooLargeError' }
         '500': { $ref: '#/components/responses/ServerError' }
+  /v1/git/sync:
+    post:
+      tags: [Git]
+      operationId: gitSync
+      summary: Git 资产盘点 / 提交 / 推送
+      description: >-
+        一次调用完成"看有哪些仓库要推、推没推上去"的全部机械步骤，调用方不必再逐条跑 git 命令。
+        默认 apply=false 只读盘点（返回分支、origin、改动清单、ahead/behind）；apply=true 才
+        add -A、commit、push origin HEAD 并回读核对。安全判定全部本地完成、零网络探测：
+        origin 必须属于本机 GitHub 账号否则 blocked；只对**新增**文件做高置信密钥特征检查
+        （私钥头、GitHub/AWS/Slack token），命中即 blocked，force=true 可越过；
+        已跟踪文件的改动不触发密钥检查。仓库可用别名（ai、practice、Secrets、crush、MobileClaw）
+        或绝对路径，最多 10 个。推送需要调用方已持有用户明确授权。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GitSyncRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
 components:
   parameters:
     RequestId:
@@ -334,6 +361,20 @@ components:
         fileName: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$' }
         source: { type: string, minLength: 1, maxLength: 1048576 }
         overwrite: { type: boolean, default: false }
+    GitSyncRequest:
+      type: object
+      required: [repos]
+      additionalProperties: false
+      properties:
+        repos:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 200 }
+          description: 仓库别名（ai、practice、Secrets、crush、MobileClaw）或绝对路径，可混用。
+        apply: { type: boolean, default: false, description: false 只盘点；true 提交并推送。 }
+        message: { type: string, maxLength: 4000, description: 提交信息；apply=true 时必填。 }
+        force: { type: boolean, default: false, description: 越过新增文件的密钥特征拦截。 }
     Error:
       type: object
       required: [code, message, retryable]

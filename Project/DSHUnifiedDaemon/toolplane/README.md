@@ -9,7 +9,7 @@
 
 | 面 | 默认地址 | 消费方 | 职责 |
 |---|---|---|---|
-| 工具面 | `http://127.0.0.1:18883` | AI 插件（dsh-tool-service.mjs 等） | 工具 API、Harness 更新、行情、构建安装、插件持久化 |
+| 工具面 | `http://127.0.0.1:18883` | AI 插件（dsh-tool-service.mjs 等） | 工具 API、Harness 更新、行情、构建安装、插件持久化、Git 资产同步 |
 | 管理面 | `http://127.0.0.1:8888` | Android 管理器、人工 | practice / tunnel 启停与状态、日志、隧道额度；harness 仅探测展示 |
 | Harness Web | `http://127.0.0.1:3080` | 浏览器 / 壳 | DeepSeek Harness 界面；LaunchAgent `com.dsh.harness` 保活，不属于网关进程 |
 
@@ -48,6 +48,41 @@ Agent 侧对应工具：
 - `dsh_android_build_install`：构建并安装 Android APK
 - `dsh_market_query`：查询行情与公告
 - `dsh_plugin_persist`：持久化 Agent 插件
+- `dsh_git_sync`：盘点或推送 Git 仓库
+
+## 常用接口：盘点与推送 Git 仓库
+
+只读盘点（不写任何东西，用于回答"哪些仓库有改动待推"）：
+
+```bash
+curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
+  -H 'Content-Type: application/json' \
+  -d '{"repos":["ai","practice"]}'
+```
+
+提交并推送（用户已明确说"推送"即视为授权，不再追问）：
+
+```bash
+curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
+  -H 'Content-Type: application/json' \
+  -d '{"repos":["ai"],"apply":true,"message":"说明这次改了什么"}'
+```
+
+每个仓库返回一个 `status`：`ready`（有改动待推）、`clean`（无改动）、`pushed`（已推且核对同步）、
+`blocked`（安全判定拦下，附 `reason`）、`failed`（某步失败，附 `stage`）、`skipped`（目录不存在）。
+`apply=true` 时服务端按顺序做 `add -A` → 退回备份类路径（`.bak` / 名字含 `backup`）→ commit →
+`push -u origin HEAD` → 回读 `origin/<分支>..HEAD` 确认为 0；调用方只看 `status` 和 `commit`，
+不必再自己跑 `git status`、`git log`、`git push` 逐条核对。
+
+安全判定全部本地完成、零网络探测，因此**不需要**每次推送前校验仓库是不是私有：
+
+- `origin` 必须属于本机 GitHub 账号，否则 `blocked`（这条替代"探测仓库可见性"，只是本地字符串比较）；
+- 只对**新增**文件做高置信密钥特征检查（私钥头、GitHub/AWS/Slack token），命中即 `blocked` 并列出
+  `secretPaths`；已跟踪文件的日常改动不触发检查，凭据仓库（`Secrets`）不会被反复拦；
+- 确实要提交含密钥特征的新文件时传 `force=true`，判断责任在调用方。
+
+普通改动一律全量提交，只排除备份；仓库别名表在脚本里（`ai`、`practice`、`Secrets`、`crush`、`MobileClaw`），
+也接受绝对路径。
 
 ## 工具服务通用约定
 
@@ -69,7 +104,9 @@ Agent 侧对应工具：
 | `INVALID_DATE` | 400 | 否 | since 不是 YYYY-MM-DD |
 | `INVALID_INTEGER` | 400 | 否 | 整数参数不是纯数字 |
 | `INVALID_JSON` | 400 | 否 | 请求体不是合法 JSON |
+| `INVALID_MESSAGE` | 400 | 否 | Git 同步 apply=true 但未给提交信息 |
 | `INVALID_PATH` | 400 | 否 | 插件路径越出预设根（含 .. 或绝对路径） |
+| `INVALID_REPOS` | 400 | 否 | repos 不是 1-10 个仓库别名/路径，或含非法字符 |
 | `INVALID_REQUEST_ID` | 400 | 否 | X-Request-Id 长度不在 1..200 |
 | `INVALID_SOURCE` | 400 | 否 | source 不是非空 JavaScript 模块 |
 | `INVALID_SYMBOL` | 400 | 否 | symbol 不是 6 位 A 股代码（可带 sh/sz/bj 前缀） |
@@ -80,6 +117,7 @@ Agent 侧对应工具：
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
 | `PLUGIN_EXISTS` | 409 | 否 | 插件文件已存在且未传 overwrite=true |
 | `BODY_TOO_LARGE` | 413 | 否 | 请求体超过上限 |
+| `MESSAGE_TOO_LARGE` | 413 | 否 | 提交信息超过长度上限 |
 | `SOURCE_TOO_LARGE` | 413 | 否 | 插件源码超过大小上限 |
 | `ARTIFACT_NOT_FOUND` | 500 | 否 | 构建成功但 APK 产物不存在 |
 | `BUILD_FAILED` | 500 | 否 | Gradle 构建退出码非 0 |
@@ -88,12 +126,16 @@ Agent 侧对应工具：
 | `INSTALL_VERIFY_FAILED` | 500 | 否 | 安装后 pm path 校验未通过 |
 | `INTERNAL_ERROR` | 500 | 否 | 未分类异常兜底 |
 | `PLUGIN_WRITE_FAILED` | 500 | 否 | 写插件文件失败（权限/磁盘） |
+| `SCRIPT_MISSING` | 500 | 否 | 项目内脚本缺失（Git 同步脚本未随实现部署） |
 | `VALIDATION_FAILED` | 500 | 否 | 契约校验脚本无输出或非零退出 |
 | `UPSTREAM_FAILED` | 500 | 否 | update-dsh 退出码非 0 且未自带 code（状态跟随上游） |
+| `GIT_SYNC_EMPTY` | 502 | 是 | Git 同步脚本未返回数据 |
+| `GIT_SYNC_INVALID_JSON` | 502 | 是 | Git 同步脚本输出不是合法 JSON |
 | `UPSTREAM_EMPTY` | 502 | 是 | 上游脚本未返回数据 |
 | `UPSTREAM_INVALID_JSON` | 502 | 是 | 上游脚本输出不是合法 JSON |
 | `ADB_UNAVAILABLE` | 503 | 是 | 读不到 adb devices 输出 |
 | `BUILD_TIMEOUT` | 504 | 是 | Gradle 构建超时 |
+| `GIT_SYNC_TIMEOUT` | 504 | 是 | Git 同步（含 push）执行超时 |
 | `INSTALL_TIMEOUT` | 504 | 是 | adb install 超时 |
 | `UPSTREAM_TIMEOUT` | 504 | 是 | 上游脚本执行超时 |
 

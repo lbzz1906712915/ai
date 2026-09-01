@@ -57,6 +57,7 @@ TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '2'))
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = PROJECT_ROOT / 'scripts'
 MARKET_SCRIPTS = SCRIPTS_DIR / 'market'
+GIT_SYNC_SCRIPT = SCRIPTS_DIR / 'git' / 'asset-sync.py'      # Git 资产盘点/推送脚本
 UPDATE_SCRIPT = SCRIPTS_DIR / 'update-dsh.js'
 CONTRACT_VALIDATOR = SCRIPTS_DIR / 'validate-contract.py'
 TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所在

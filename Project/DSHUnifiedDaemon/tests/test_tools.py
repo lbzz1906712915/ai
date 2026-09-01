@@ -1,4 +1,4 @@
-"""tools 工具面测试：插件预设根可沙箱化 + 插件形状告警。"""
+"""tools 工具面测试：插件预设根可沙箱化 + 插件形状告警 + Git 资产同步入参与安全判定。"""
 import pathlib
 import subprocess
 import sys
@@ -75,6 +75,59 @@ class EnvelopeShapeTest(unittest.TestCase):
         for item in tools.plugin_shape_warnings('export const x=1\n'):
             self.assertIsInstance(item, dict)
             self.assertTrue({'code', 'message'} <= set(item))
+
+
+class GitSyncTest(unittest.TestCase):
+    """Git 资产同步：入参校验在 tools.py，安全判定在 scripts/git/asset-sync.py（全程不碰网络）。"""
+
+    def _scratch_repo(self, root: pathlib.Path, remote: str) -> pathlib.Path:
+        repo = root / 'drill'
+        repo.mkdir()
+        for args in (['init', '-q'], ['config', 'user.email', 'drill@example.com'],
+                     ['config', 'user.name', 'drill'], ['remote', 'add', 'origin', remote]):
+            subprocess.run(['git', *args], cwd=str(repo), check=True, capture_output=True)
+        (repo / 'a.md').write_text('hello\n', encoding='utf-8')
+        return repo
+
+    def test_argument_validation(self):
+        cases = [({'repos': None}, 'INVALID_REPOS'), ({'repos': []}, 'INVALID_REPOS'),
+                 ({'repos': ['a'] * 11}, 'INVALID_REPOS'), ({'repos': [';rm -rf /']}, 'INVALID_REPOS'),
+                 ({'repos': ['drill'], 'apply': True}, 'INVALID_MESSAGE'),
+                 ({'repos': ['drill'], 'apply': True, 'message': 'x' * 4001}, 'MESSAGE_TOO_LARGE')]
+        for args, code in cases:
+            with self.subTest(args=args), self.assertRaises(tools.ToolError) as ctx:
+                tools.git_sync(args)
+            self.assertEqual(ctx.exception.code, code)
+
+    def test_inventory_reports_changes_without_writing(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._scratch_repo(pathlib.Path(td), 'git@github.com:lbzz1906712915/drill.git')
+            payload = tools.git_sync({'repos': [str(repo)]})
+            item = payload['repos'][0]
+            self.assertEqual(item['status'], 'ready', item)
+            self.assertEqual(item['changed'], ['a.md'])
+            self.assertEqual(item['branch'], 'main')
+            self.assertEqual(tools.run('git', ['status', '--porcelain'], repo)['stdout'].strip(),
+                             '?? a.md', '盘点必须是只读的')
+
+    def test_foreign_origin_is_blocked_before_any_write(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._scratch_repo(pathlib.Path(td), 'git@github.com:someoneelse/drill.git')
+            payload = tools.git_sync({'repos': [str(repo)], 'apply': True, 'message': 'x'})
+            item = payload['repos'][0]
+            self.assertEqual(item['status'], 'blocked', item)
+            self.assertIn('lbzz1906712915', item['reason'])
+            self.assertEqual(tools.run('git', ['log', '--oneline'], repo)['exitCode'], 128,
+                             '被拦下时不得产生提交')
+
+    def test_new_secret_like_file_is_blocked(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = self._scratch_repo(pathlib.Path(td), 'git@github.com:lbzz1906712915/drill.git')
+            (repo / 'token.txt').write_text('ghp_' + 'A' * 36 + '\n', encoding='utf-8')
+            payload = tools.git_sync({'repos': [str(repo)], 'apply': True, 'message': 'x'})
+            item = payload['repos'][0]
+            self.assertEqual(item['status'], 'blocked', item)
+            self.assertEqual(item['secretPaths'], ['token.txt'])
 
 
 if __name__ == '__main__':
