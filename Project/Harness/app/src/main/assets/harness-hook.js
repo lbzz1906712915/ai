@@ -27,7 +27,7 @@
           var ps = pm && pm.payload;
           if (ps && ps.sessionId) {
             var asked = textOf(ps.content);
-            if (asked) { lastAsk[ps.sessionId] = asked; saveStore(); say('asked ' + asked); }
+            if (asked && !injected(asked) && !isSub(ps.sessionId)) { lastAsk[ps.sessionId] = asked; saveStore(); say('asked ' + asked); }
           }
         }
       } catch (e) {}
@@ -47,6 +47,7 @@
   var busy = {};
   var titles = {};
   var lastAsk = {};
+  var subs = {};
 
   /* 页面一重载内存就没了，所以「最后那句话」和标题都落到 localStorage。 */
   var STORE = 'dsh.shell.names.v1';
@@ -84,6 +85,15 @@
 
   function short(id) { id = String(id || ''); return (id.replace(/^(session|sess)-/, '') || '会话').slice(0, 8); }
 
+  /* 系统自己塞进会话的说明（改过的规则、技能目录、运行时快照）不是你说的话，别拿它当标题。 */
+  function injected(t) {
+    t = String(t || '');
+    return /^<(system-reminder|compacted-summary)/.test(t) || /^Current runtime context/.test(t);
+  }
+
+  /* 子代理的会话号没有 sess 前缀，列表里还带 subagent 投影；它跑完不算你的任务完成。 */
+  function isSub(id) { return !!subs[id] || !/^sess/.test(String(id || '')); }
+
   /* 优先用你最后发出去的那句话，其次会话标题，最后才是编号。 */
   function titleOf(id) { return lastAsk[id] || titles[id] || short(id); }
 
@@ -111,11 +121,12 @@
     if (!p || typeof p.type !== 'string') return;
     if (p.type === 'session/event' && p.event && p.event.type === 'user/message') {
       var asked2 = textOf(p.event.data && p.event.data.content);
-      if (asked2 && p.sessionId) { lastAsk[p.sessionId] = asked2; saveStore(); }
+      if (asked2 && p.sessionId && !isSub(p.sessionId) && !injected(asked2)) { lastAsk[p.sessionId] = asked2; saveStore(); }
       return;
     }
     if (p.type === 'host/session-status') {
       var id = p.sessionId || '';
+      if (isSub(id)) { if (busy[id]) { delete busy[id]; syncAlive(); } return; }
       if (p.running) { busy[id] = 1; syncAlive(); return; }
       if (!busy[id]) return;
       delete busy[id];
@@ -123,8 +134,8 @@
       remind('done', '任务已完成', id);
       return;
     }
-    if (p.type === 'approval/requested') { remind('ask', '等你确认', p.sessionId); return; }
-    if (p.type === 'question/requested') { remind('ask', '等你回答', p.sessionId); return; }
+    if (p.type === 'approval/requested') { if (!isSub(p.sessionId)) remind('ask', '等你确认', p.sessionId); return; }
+    if (p.type === 'question/requested') { if (!isSub(p.sessionId)) remind('ask', '等你回答', p.sessionId); return; }
   }
 
   /* 推送走 SSE（fetch 流式响应），复制一份流出来盯状态帧。 */
@@ -179,7 +190,9 @@
         for (var i = 0; i < items.length; i++) {
           var it = items[i];
           if (!it || !it.sessionId) continue;
-          var name = it.projections && it.projections.values && it.projections.values.title;
+          var vals = it.projections && it.projections.values;
+          if (vals && vals.subagent) { subs[it.sessionId] = 1; delete busy[it.sessionId]; continue; }
+          var name = vals && vals.title;
           if (name) titles[it.sessionId] = String(name).slice(0, 60);
           if (trackBusy && it.running) busy[it.sessionId] = 1;
         }
@@ -193,7 +206,7 @@
   /* 提醒正文要显示会话标题；标题没见过就现查一次，最多等 1.5 秒，不能把提醒弄丢。 */
   function remind(kind, label, id) {
     var fired = false;
-    var fire = function () { if (fired) return; fired = true; tell(kind, label, titleOf(id)); };
+    var fire = function () { if (fired) return; fired = true; if (isSub(id)) return; tell(kind, label, titleOf(id)); };
     if (!lastAsk[id] && !titles[id]) listSessions(false, fire);
     setTimeout(fire, 1500);
   }
