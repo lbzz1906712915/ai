@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 
 /**
@@ -15,6 +17,8 @@ import androidx.core.app.NotificationCompat
  * 空闲下来就自己停掉，不常驻通知。
  */
 class ShellKeepAliveService : Service() {
+
+    private var wake: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -49,7 +53,29 @@ class ShellKeepAliveService : Service() {
             .setContentIntent(open)
             .build()
         startForeground(NOTIFICATION_ID, notification)
+        holdWake()
         return START_STICKY
+    }
+
+    /**
+     * 熄屏后 CPU 会进睡，网页里那条推送流就读不动，完成帧要拖到亮屏才处理。
+     * 任务跑着的时候握一把部分唤醒锁：只顶住 CPU，屏幕照常熄灭；带 6 小时上限，漏放也不会一直耗电。
+     */
+    private fun holdWake() {
+        if (wake?.isHeld == true) return
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Harness:keep-alive").apply {
+            setReferenceCounted(false)
+            acquire(6 * 60 * 60 * 1000L)
+        }
+        Log.d("HarnessOpen", "wakelock held")
+    }
+
+    override fun onDestroy() {
+        wake?.let { if (it.isHeld) it.release() }
+        wake = null
+        Log.d("HarnessOpen", "wakelock released")
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

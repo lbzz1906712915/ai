@@ -48,14 +48,17 @@
   var titles = {};
   var lastAsk = {};
   var subs = {};
+  /* 上次退出时还在跑的会话：进程被杀或熄屏睡死时漏掉的完成，靠它在下次开机补上。 */
+  var pending = {};
 
-  /* 页面一重载内存就没了，所以「最后那句话」和标题都落到 localStorage。 */
+  /* 页面一重载内存就没了，所以「最后那句话」、标题和在跑名单都落到 localStorage。 */
   var STORE = 'dsh.shell.names.v1';
   function loadStore() {
     try {
       var o = JSON.parse(localStorage.getItem(STORE) || '{}');
       for (var k in o.a || {}) { lastAsk[k] = o.a[k]; }
       for (var k2 in o.t || {}) { titles[k2] = o.t[k2]; }
+      for (var k3 = 0; k3 < (o.b || []).length; k3++) { pending[o.b[k3]] = 1; }
     } catch (e) {}
   }
   function saveStore() {
@@ -65,7 +68,7 @@
         for (var i = from; i < keys.length; i++) out[keys[i]] = src[keys[i]];
         return out;
       };
-      localStorage.setItem(STORE, JSON.stringify({ a: trim(lastAsk), t: trim(titles) }));
+      localStorage.setItem(STORE, JSON.stringify({ a: trim(lastAsk), t: trim(titles), b: Object.keys(busy) }));
     } catch (e) {}
   }
   loadStore();
@@ -102,6 +105,7 @@
     var n = 0;
     for (var k in busy) { if (Object.prototype.hasOwnProperty.call(busy, k)) n++; }
     try { window.HarnessHost.keepAlive(n); } catch (e) {}
+    saveStore();
     return n;
   }
 
@@ -187,6 +191,7 @@
         body: JSON.stringify({ type: 'client-request', rpcId: 'shell-list', method: 'session.list', payload: {} })
       }).then(function (r) { return r.json(); }).then(function (res) {
         var items = (res && res.result && res.result.value && res.result.value.items) || [];
+        var seen = {};
         for (var i = 0; i < items.length; i++) {
           var it = items[i];
           if (!it || !it.sessionId) continue;
@@ -194,9 +199,20 @@
           if (vals && vals.subagent) { subs[it.sessionId] = 1; delete busy[it.sessionId]; continue; }
           var name = vals && vals.title;
           if (name) titles[it.sessionId] = String(name).slice(0, 60);
+          seen[it.sessionId] = it.running ? 1 : 0;
           if (trackBusy && it.running) busy[it.sessionId] = 1;
         }
-        if (trackBusy) say('seeded alive=' + syncAlive());
+        if (trackBusy) {
+          /* 上次还在跑、这次列表里已经停了：说明它是在熄屏或进程被杀期间跑完的，补一条提醒。 */
+          var missed = 0;
+          for (var id in pending) {
+            if (!Object.prototype.hasOwnProperty.call(pending, id)) continue;
+            if (seen[id] === 0) { remind('done', '任务已完成', id); missed++; }
+            delete pending[id];
+          }
+          if (missed) say('catchup ' + missed);
+          say('seeded alive=' + syncAlive());
+        }
         saveStore();
         finish();
       }).catch(function (e) { say('list failed ' + e); finish(); });

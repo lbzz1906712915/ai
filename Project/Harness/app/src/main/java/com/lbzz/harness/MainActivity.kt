@@ -10,6 +10,9 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.graphics.Color
 import android.util.Log
 import android.graphics.Paint
@@ -301,6 +304,8 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
         }
+        // 熄屏后 Doze 会挂起网络，推送帧收不到；只问一次，被拒就不再骚扰。
+        maybeAskBatteryExemption()
 
         // 第一版布局：root 顶部留出状态栏高度，WebView 位于其下，顶栏不被盖住。
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -950,6 +955,26 @@ class MainActivity : ComponentActivity() {
             })()""".trimIndent(),
             null,
         )
+    }
+
+    /**
+     * 请用户把本应用移出省电优化名单：不在名单里，熄屏静置后 Doze 会挂起网络，
+     * 服务端推的完成帧到不了手机，通知就拖到亮屏才响、甚至直接丢掉。只问一次。
+     */
+    private fun maybeAskBatteryExemption() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        val prefs = getSharedPreferences("shell", MODE_PRIVATE)
+        if (prefs.getBoolean("batteryAsked", false)) return
+        prefs.edit().putBoolean("batteryAsked", true).apply()
+        try {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    .setData(Uri.parse("package:$packageName")),
+            )
+        } catch (e: Exception) {
+            Log.d("HarnessOpen", "省电白名单弹窗不可用：${e.message}")
+        }
     }
 
     /** 状态栏背景设为页面顶部实际色；图标深浅按亮度匹配。 */

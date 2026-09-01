@@ -24,7 +24,8 @@ def control_help():
         'name': 'DSH Gateway 管理面（supervisor）',
         'version': config.GATEWAY_VERSION,
         'base_url': f'http://127.0.0.1:{config.CONTROL_PORT}',
-        'auth': '本机无需认证；公网入口经隧道代理',
+        'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Android-ID（或 android_id 参数），'
+                 f'清单 {config.DEVICE_ALLOWLIST} 与文件管理、Practice 共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验'),
         'faces': [
             {'id': 'management', 'port': config.CONTROL_PORT,
              'purpose': '本面：局域网管理控制（状态/启停/日志/隧道）'},
@@ -92,9 +93,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def _device_denied(self, params=None):
+        """管理面统一设备白名单校验：本机回环免校验；局域网/公网来源需清单内标识。
+        公网流量由 frpc 拨局域网 IP 转入（见 frpc-mac.toml），来源非回环，自然落入本校验。"""
+        peer = self.client_address[0] if self.client_address else ''
+        if peer.startswith('127.') or peer in ('::1', '[::1]'):
+            return False
+        device = self.headers.get('X-Android-ID', '') or (params or {}).get('android_id', [''])[0]
+        if files.allowed_device(device):
+            return False
+        self.send_json({'ok': False, 'error': 'device-not-allowed',
+                        'message': '这台设备不在允许清单内，请求已拒绝。本机标识 %s' % (device or '未发送')}, 401)
+        return True
+
     def _handle_get(self):
         self.record_api_call()
         parsed = urllib.parse.urlparse(self.path)
+        if self._device_denied(urllib.parse.parse_qs(parsed.query)):
+            return
         if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
             service = urllib.parse.parse_qs(parsed.query).get('service', ['harness'])[0].lower()
             if service not in ('harness', 'practice'):
@@ -200,6 +216,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _handle_post(self):
         self.record_api_call()
+        if self._device_denied():
+            return
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())
             return

@@ -122,6 +122,11 @@ curl http://127.0.0.1:8888/help
 - 守护程序代码更新后需重启整个守护进程才生效：
   `launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon`，选无人使用时段，重启后先验证 `/status` 各服务 healthy。
 - 受管服务：practice(19531)、tunnel(10585 frpc)。
+- **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
+  X-Android-ID"（清单 `~/.dsh/practice-device-allowlist`，改后重启 practice 生效）。公网流量经 frpc 转发后
+  本与本机调用无法区分，故 frpc 的 13981/16178 两条代理故意拨局域网 IP，让服务识别为非本机来源；
+  拉起隧道前守护自动把该地址刷成当前局域网 IP，运行中 IP 漂移则重启隧道（`proc.refresh_frpc_localip`）。
+  公网 Harness 10585→3082 保持回环拨号，沿用 dsh-bridge 自带密码门。
 - **tool-service(18883 工具面) 已并入守护进程本体**（一进程两面：8888 管理面 + 18883 工具面）：
   无独立子进程，随守护启停；对其 start/restart 做内置化应答，stop 拒绝（等价于停守护）。
   实现见 `unified_daemon/tools.py`，契约见 `toolplane/`，脚本见 `scripts/`（全部随本项目走）。

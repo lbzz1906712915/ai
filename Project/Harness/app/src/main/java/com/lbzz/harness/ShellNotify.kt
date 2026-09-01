@@ -1,50 +1,49 @@
 package com.lbzz.harness
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.media.RingtoneManager
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
 /**
  * 任务提醒的统一出口：全程只挂一条通知，新的提醒并进去，
- * 标题报数量，正文只留最新一条；声音和震动按系统铃声档位自己发。
+ * 标题报数量，正文只留最新一条；声音和震动由通知渠道交给系统放。
  */
 object ShellNotify {
 
-    const val CHANNEL_DONE = "dsh-done-v2"
+    const val CHANNEL_DONE = "dsh-done-v3"
 
-    // 渠道一旦建好，声音就改不动了，只能换编号重建；旧的直接删掉。
-    private val LEGACY_CHANNELS = listOf("dsh-done", "dsh-ask", "dsh-ask-v2")
+    // 渠道建好之后声音、震动就改不动了，只能换编号重建；旧的直接删掉。
+    private val LEGACY_CHANNELS = listOf("dsh-done", "dsh-ask", "dsh-ask-v2", "dsh-done-v2")
     private const val NOTIFY_ID = 42
     private const val TAG = "HarnessOpen"
     private val PATTERN_DONE = longArrayOf(0, 220, 120, 220)
-    private val PATTERN_ASK = longArrayOf(0, 380, 160, 380, 160, 380)
 
     /**
-     * 渠道只负责横幅和落不落地，声音与震动由下面按系统铃声档位自己发一次。
-     * 安卓 10 之后渠道上的震动参数已被忽略，声音交给渠道又常被厂商 ROM 掐掉，
-     * 自己放音反而能跟着「响铃 / 仅震动 / 静音」走。
+     * 熄屏时系统一律不弹横幅，只按渠道设置放音、震动、亮锁屏，所以声音和震动必须挂在渠道上。
+     * 之前是自己用 RingtoneManager 放音：实测小米熄屏那条通知（16:09:46）取铃声地址直接
+     * NullPointerException，通知发出去了却毫无动静；交给系统放才跟得住省电和勿扰。
      */
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         LEGACY_CHANNELS.forEach { manager.deleteNotificationChannel(it) }
-        val channels = listOf(
-            NotificationChannel(CHANNEL_DONE, "任务完成", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "会话跑完时弹横幅，声音和震动跟随系统铃声档位"
-                setSound(null, null); enableVibration(false)
-            },
-        )
-        manager.createNotificationChannels(channels)
+        val channel = NotificationChannel(
+            CHANNEL_DONE, "任务完成", NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "会话跑完或等你回应时提醒；熄屏时靠声音和震动"
+            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), null)
+            enableVibration(true)
+            @Suppress("DEPRECATION")
+            setVibrationPattern(PATTERN_DONE)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(channel)
     }
 
     private var doneCount = 0
@@ -68,6 +67,7 @@ object ShellNotify {
             .setStyle(NotificationCompat.BigTextStyle().bigText(latest))
             .setNumber(doneCount + askCount)
             .setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pending)
             .build()
         try {
@@ -76,7 +76,6 @@ object ShellNotify {
         } catch (e: SecurityException) {
             Log.d(TAG, "通知未授权：${e.message}")
         }
-        alert(context, if (kind == "ask") PATTERN_ASK else PATTERN_DONE)
     }
 
     private fun headline(): String = when {
@@ -90,39 +89,5 @@ object ShellNotify {
         if (doneCount + askCount == 0) return
         doneCount = 0; askCount = 0; latest = ""
         NotificationManagerCompat.from(context).cancel(NOTIFY_ID)
-    }
-
-    /** 按系统铃声档位提醒：响铃档放音加震动，仅震动档只震，静音档什么都不发。 */
-    private fun alert(context: Context, pattern: LongArray) {
-        val am = context.getSystemService(AudioManager::class.java)
-        when (am?.ringerMode) {
-            AudioManager.RINGER_MODE_NORMAL -> {
-                playTone(context)
-                buzz(context, pattern)
-            }
-            AudioManager.RINGER_MODE_VIBRATE -> buzz(context, pattern)
-            else -> Unit
-        }
-    }
-
-    private fun playTone(context: Context) {
-        try {
-            val tone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            RingtoneManager.getRingtone(context.applicationContext, tone)?.play()
-        } catch (e: Exception) {
-            Log.d(TAG, "放音失败：${e.message}")
-        }
-    }
-
-    fun buzz(context: Context, pattern: LongArray) {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        } ?: return
-        if (vibrator.hasVibrator()) {
-            vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-        }
     }
 }

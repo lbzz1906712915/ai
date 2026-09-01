@@ -1,12 +1,13 @@
 """受管服务进程的启停与监督（monitor 循环）。"""
 import os
+import re
 import signal
 import subprocess
 import time
 
 from . import config
 
-from . import config, runtime, util
+from . import config, log, runtime, snapshot, util
 
 
 class ExistingProcess:
@@ -53,6 +54,44 @@ def existing_pid(name):
     return None
 
 
+_tunnel_lan_ip = None  # 上次拉起隧道时使用的局域网 IP，monitor 据此感知漂移
+
+
+def _frpc_toml_with_localip(text, ip):
+    """把 practice/管理面两条代理的 localIP 改写为 ip，其余代理（如 Harness 3082）不动。
+    返回 (新文本, 是否发生变化)。公网与局域网流量因此被服务识别为非回环来源，触发设备白名单。"""
+    ports = f'{config.PRACTICE_PORT}|{config.CONTROL_PORT}'
+    parts = re.split(r'(?=^\[\[proxies\]\])', text, flags=re.M)
+    changed = False
+    for i, part in enumerate(parts):
+        if re.search(rf'localPort\s*=\s*(?:{ports})\b', part):
+            new = re.sub(r'localIP\s*=\s*"[^"]*"', f'localIP = "{ip}"', part, count=1)
+            if new != part:
+                parts[i] = new
+                changed = True
+    return ''.join(parts), changed
+
+
+def refresh_frpc_localip():
+    """拉起隧道前，把 frpc 配置里业务代理的拨号地址刷成当前局域网 IP（端口一律不变）。
+    返回 True 表示文件有改动——运行中的 frpc 不会重读配置，调用方须换新实例。"""
+    global _tunnel_lan_ip
+    ip = snapshot.lan_address()
+    if not ip:
+        return False
+    _tunnel_lan_ip = ip
+    try:
+        text = config.FRPC_CONFIG.read_text(encoding='utf-8')
+        new_text, changed = _frpc_toml_with_localip(text, ip)
+        if changed:
+            config.FRPC_CONFIG.write_text(new_text, encoding='utf-8')
+            log.get_logger().info(f'frpc 业务代理 localIP 已刷新为 {ip}')
+        return changed
+    except OSError as exc:
+        log.get_logger().warning(f'frpc 配置刷新失败，隧道将沿用现有配置: {exc}')
+        return False
+
+
 def spawn(name):
     if name in config.EXTERNAL_SERVICES:
         # 外部托管（launchd）服务：守护既不启动也不认领，彻底不介入其生命周期。
@@ -62,6 +101,16 @@ def spawn(name):
         return
     if runtime.PROCS.get(name) and runtime.PROCS[name].poll() is None:
         return
+    if name == 'tunnel':
+        # frpc 不会重读配置：拨号地址与当前局域网 IP 不一致时，杀掉旧实例换新配置重启。
+        if refresh_frpc_localip():
+            old = existing_pid(name)
+            if old:
+                try:
+                    os.killpg(old, signal.SIGTERM)
+                    time.sleep(1)
+                except OSError:
+                    pass
     # LaunchAgent/手动启动切换期间，旧进程可能仍在运行但不再登记在本进程内。
     # 先认领它；只有确认不存在时才真正启动新实例。
     pid = existing_pid(name)
@@ -74,9 +123,15 @@ def spawn(name):
     if name == 'practice':
         # Practice 使用统一控制器登记的业务端口，状态接口对外提供真实入口。
         env['PRACTICE_BACKEND_ADDRESS'] = f'0.0.0.0:{config.PRACTICE_PORT}'
-        # 关闭 Android ID 校验；公网入口由 FRP 暴露时不再要求 X-Android-ID。
-        env['PRACTICE_REQUIRE_DEVICE_AUTH'] = '0'
-        env['PRACTICE_PUBLIC_DEVICE_IDS'] = ''
+        # 开启 practice 自带的设备白名单校验：本机回环免检（handler 内判断），
+        # 局域网/公网来源必须带清单内 X-Android-ID。改清单后重启 practice 生效。
+        env['PRACTICE_REQUIRE_DEVICE_AUTH'] = '1'
+        try:
+            ids = [line.strip().lower() for line in
+                   config.DEVICE_ALLOWLIST.read_text(encoding='utf-8').splitlines() if line.strip()]
+        except OSError:
+            ids = []
+        env['PRACTICE_PUBLIC_DEVICE_IDS'] = ','.join(ids)
     proc = subprocess.Popen(config.COMMANDS[name],
                             cwd=str(config.PRACTICE_ROOT if name == 'practice' else config.BASE / 'dsh'),
                             env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
@@ -142,9 +197,18 @@ def builtin_control(operation):
 
 
 def monitor():
+    ticks = 0
     while not runtime.STOPPING:
         with runtime.LOCK:
             for n in config.MANAGED_SERVICES:
                 if not runtime.PROCS.get(n) or runtime.PROCS[n].poll() is not None:
                     spawn(n)
+            # 局域网 IP 漂移（DHCP 重分配/换网）时 frpc 仍抱着旧地址重试，须重启隧道换新配置。
+            ticks += 1
+            if ticks % 5 == 0 and _tunnel_lan_ip:
+                ip = snapshot.lan_address()
+                if ip and ip != _tunnel_lan_ip:
+                    log.get_logger().info(f'局域网 IP 变化 {_tunnel_lan_ip} → {ip}，重启隧道')
+                    stop_proc('tunnel')
+                    spawn('tunnel')
         time.sleep(3)
