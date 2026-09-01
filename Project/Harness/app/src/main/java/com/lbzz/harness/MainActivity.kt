@@ -150,8 +150,9 @@ class MainActivity : ComponentActivity() {
             this.isVerticalScrollBarEnabled = false
             this.isHorizontalScrollBarEnabled = false
             scrollBarStyle = WebView.SCROLLBARS_OUTSIDE_OVERLAY
-            // 关闭长按复制/选择菜单（不影响滑动）
-            this.setOnLongClickListener { true }
+            // 长按放行给 WebView：允许选中文本和复制（输入框内容要能复制）
+            this.setOnLongClickListener(null)
+            this.isLongClickable = true
             // 关闭长按触觉反馈（轻微震动）
             this.isHapticFeedbackEnabled = false
             // 双指触摸（捏合缩放）直接拦截；单指滑动照常放行
