@@ -1,0 +1,80 @@
+---
+name: "practice"
+description: "Practice 全能力唯一入口：题库/题集/资料/导图/练习/记录/统计的 API 操作、历史答案修正、AI 出题与导入。接口调用方式一律动态查询 GET /help。"
+---
+
+# Practice 全能力入口
+
+所有 Practice 能力的唯一技能：题库 CRUD、题集导入、资料与导图、练习与记录、统计与薄弱点、历史答案修正、AI 出题导入。不按能力拆分多个技能。
+
+## 通用规则（所有操作共用）
+
+- **边界**：只通过 Practice HTTP API 读写；不直接读写 `exam.sqlite3`，不绕过后端事务、备份、版本检查和写后验证。题集、作答、统计一律以 API 返回为准，不靠列目录、看文件修改时间或翻本地数据推断。
+- **入口**：默认直接连 `http://127.0.0.1:19531/api/v1/practice`（统一守护注入 `PRACTICE_BACKEND_ADDRESS`，与 `practice-back/runtime/pycore/config.py` 默认端口一致）；连接失败或 404 时才走 `GET http://127.0.0.1:8888/status` 重新发现端口。后端实际地址以 `GET /help` 的 `discovery` 字段为准。
+- **调用查询**：`GET {base}/help` 每个会话首查一次、会话内复用（路由+约定+字段指引都在里面）；只在遇到 400 排障或首次用新接口时才翻 `practice-back/docs/AI_API.md`。后端重启后重查。
+- **读操作**：一次请求完成，不做前置探活。
+- **写操作**：接口带 `expect` 守卫的（答案修正类），一次 POST 就完成核对+写入，不匹配返回 409 且完全不写入——这类**不要再先 GET 一遍**，两步都做等于把同一份核对付两次钱。没有守卫的写入才走"GET 核对 → POST 写入"。响应 `verified=true` 即写入成功（派生统计已由后端重建），不强制回读；用户要看到统计变化时才回读 records。
+- **写前说明**：写前向用户说明目标和影响；资料/导图的新增、覆盖、删除须用户明确要求。
+- **运维**：后端代码更新后经统一守护重启单服务：`POST http://127.0.0.1:8888/api/v1/services/practice/restart`（守护程序控制面接口清单与约定动态查 `GET http://127.0.0.1:8888/help`；勿用 `/api/restart` 或重启整个守护进程，会中断全部服务）；改过后端先在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`（零依赖，后端没起时在线用例自动跳过），再跑一次 `tools/self_check.py` 确认 /help 路由表与实际一致。入口文件、运行时与日志目录变动只改 `practice-back/service.json`，统一守护按这份声明拉起进程。
+
+## 历史答案修正
+
+用户说"重选 N 题""改第 N 题"，指的是**最近一套已提交练习的页面题号 N**，不是 N 道题；一次点多个题号就一轮循环做完，不要一题一轮对话。
+
+默认一步完成：
+
+```
+POST /answer-edits/latest/reselect
+{"question_number":N,"expect":{"question_set_title":"…","position":N,"result":"wrong","selected_answer":"…","correct_answer":"…","stem":"题干片段"}}
+```
+
+`expect` 本身就是核对：任一项与实际不符返回 409 + `error_code=EXPECT_MISMATCH`，不备份、不写入、不重算统计，响应里的 `mismatch` 与 `answer` 会给出实际值。所以**带 expect 时不要再先 GET 一遍**；`verified=true` 即完成，也不必回读统计（用户问分数时才 `GET /ai/sessions/latest/detail` 报一次）。
+
+全新会话第一次动手也不用先查：`expect` 只带 `{"position":N,"result":"wrong"}` 两项就够——position 就是用户给的题号，"要重选"本身就断定了它是错题。任一项不符返回 409 且不写入，而响应会回显完整作答（题集、题干、选项、原答案、正解），照着汇报即可。会话内后续题号、或要批量修正，再从这张回显里复用字母；只有想看整套对错分布时才查 `/ai/sessions/latest/detail`。
+
+按错在哪边选入口：
+
+| 错在哪边 | 入口 | 动作 |
+|---|---|---|
+| 用户作答错 / 未答 | `POST /answer-edits/latest/reselect` | 把用户作答改成本次正解，只动历史不动题库 |
+| 题库标准答案错 | `POST /answer-edits/latest/correct` | 传 `{question_number, correct_answer}`，改正解并重算同题历史与派生统计 |
+
+两个入口不可混用：`correct` 是改题库正解，不是"把我的答案改成对的"。
+
+调用预算：全新会话首题 3 步（加载本技能 → 首查 `/help` → 1 次 POST），同会话内每题 1 步、一批 N 题 1 步。超出这个数的，基本都是重复核对。
+
+## AI 出题与导入
+
+1. 定科目、考点和题集范围；一套默认对应一个 `topic_id`。
+2. 经 `/help` 所示接口查进度摘要和专题题目摘要，定位已有题，防止撞车。
+3. **先铺计划表再写正文**：把 20 题的【考点， 答案字母， 权重】列成表，`POST /ai/question-plans/validate`（body `{"plan":["B:1","A:1",…]}` 或 `{"plan":[{key,weight,point}…]}`）卡死"权重 12/6/2 且答案 A-D 各 5"，通过后再写正文。该接口只读校验，不接触运行数据。
+4. 写蓝图（默认权重 12×w1 + 6×w2 + 2×w3），按类型生成约 26～32 题草稿，筛选唯一解、题干差异、选项质量和题型占比；数理或解析类题加载 `references/reasoning-review.md` 做完整推演。
+5. 组织成完整题集 JSON，独立复核答案，然后 `validate → import`：只有 `ok=true` 且 `verified=true` 才算导入成功；覆盖已有需 `allow_overwrite=true`，重复题策略用 `duplicate_policy`。
+
+命题必检项、干扰项设计、`error_tags` 粒度、题干尾巴禁令：出题前过一遍 `references/question-quality.md`。
+
+出题证据与范围：
+
+- 证据只用本机大纲、知识点和模拟资料；不编造网络素材、出处或法条号。
+- 考点范围以军队文职实际命题与大纲覆盖为准；过于生僻、没有明确文职依据的知识点直接跳过，不凑题。
+- 考点可重复，但题干不得过像；禁止为查重把全库长题干塞进对话。
+- 历史已导入题集不主动返工，除非用户点名。
+
+## 其他能力（按 `/help` 路由即查即用）
+
+- **题库 CRUD / 题集删除**：题目 DTO 和软删除语义见 AI_API.md；日常改题干、改解析、修正答案标签用 `PUT /questions/{id}` 局部更新。
+- **资料 / 思维导图**：普通资料走 `/materials`，导图走 `/ai/mindmaps`；导图内容结构约束见 AI_API.md。
+- **练习 / 记录 / 进度 / 薄弱点**：读为主；AI 聚合口径用 `/ai/*` 路由（最近练习详情、最近错题、薄弱点与进度汇总）。
+- **函数画图**：`GET /plot/function?formula=e^x`，服务端 matplotlib 出图，响应 `image.dataUrl` 是可直接显示的 PNG。用户说"画个函数/看图"就走这里，不要再找网关工具（网关已明确不承载该功能）；网页端入口在答题页倒计时下方的「函数图」弹窗与 `pages/function-plotter.html`（支持 `?formula=` 带参打开）。
+
+## references 索引
+
+| 文件 | 内容 |
+|---|---|
+| `question-quality.md` | 命题必检项与关键约束（每次出题前过一遍） |
+| `practice-format.md` | 题集 JSON 载荷与格式标记 |
+| `proposition-guide.md`、`generation-method.md` | 命题方法 |
+| `options-chain.md` | 易混点链 |
+| `exam-pattern.md`、`subject-families.md` | 题型规律与科目家族 |
+| `reasoning-review.md` | 数理题推演复核 |
+| `tooling.md` | 出题工具链说明 |
