@@ -6,10 +6,14 @@
 """
 import http.server
 import json
+import re
 import time
 import urllib.parse
 
 from . import config, files, frp88, health, proc, snapshot, tunnel, util
+
+# 健康检查轮询是高频噪音：日志页读取时统一过滤（原始日志文件不动）。
+HEALTH_LINE_RE = re.compile(r'\bGET\s+\S*health', re.IGNORECASE)
 
 
 def control_help():
@@ -35,7 +39,7 @@ def control_help():
         'conventions': {
             '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断 practice/tunnel 数秒后自动恢复，非必要不用',
             '重启': f'守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；tool-service（工具面 {config.TOOL_PORT}）内嵌于守护进程，随守护一起重启',
-            '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志',
+            '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
             '文档': '接口清单见本表 routes；工具面契约见 dsh 仓库 openapi.yaml；网关自述见任一面 /help',
             '边界': f'守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为两个监听面（{config.CONTROL_PORT} 管理面 + {config.TOOL_PORT} 工具面）',
             '文件': f'文件浏览只读（列目录/读文本），必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；不提供写入、删除、改名',
@@ -44,7 +48,7 @@ def control_help():
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
             {'method': 'GET', 'path': '/status', 'aliases': ['/', '/health', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
-            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志'},
+            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
             {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=文稿；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
@@ -148,6 +152,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         all_lines = tunnel.tunnel_runtime_lines()
                     else:
                         all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(encoding='utf-8').splitlines()
+                    all_lines = [ln for ln in all_lines if not HEALTH_LINE_RE.search(ln)]
                     total = len(all_lines)
                     try:
                         before = int(params.get('before', [str(total)])[0])

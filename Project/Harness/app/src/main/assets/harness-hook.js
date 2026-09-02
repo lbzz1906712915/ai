@@ -45,20 +45,25 @@
 
   /* ---- 2) 任务完成提醒：盯服务端推送里 running 的翻转 ---- */
   var busy = {};
+  /* 报过完成但还压着保活的会话：服务端一轮结束不等于任务结束——
+     压缩、排队消息会在几分钟内把会话重新拉起，这时真完成的帧要是手机已睡死就永远丢了。 */
+  var held = {};
+  var GRACE = 240000;
   var titles = {};
   var lastAsk = {};
   var subs = {};
-  /* 上次退出时还在跑的会话：进程被杀或熄屏睡死时漏掉的完成，靠它在下次开机补上。 */
+  /* 上次退出时每个会话的状态：'r'=还在跑（熄屏睡死期间漏掉的完成靠它补发），
+     'n'=已报过完成（再补就重复，除非它又跑起来变回 'r'）。 */
   var pending = {};
 
-  /* 页面一重载内存就没了，所以「最后那句话」、标题和在跑名单都落到 localStorage。 */
+  /* 页面一重载内存就没了，所以「最后那句话」、标题和会话状态都落到 localStorage。 */
   var STORE = 'dsh.shell.names.v1';
   function loadStore() {
     try {
       var o = JSON.parse(localStorage.getItem(STORE) || '{}');
       for (var k in o.a || {}) { lastAsk[k] = o.a[k]; }
       for (var k2 in o.t || {}) { titles[k2] = o.t[k2]; }
-      for (var k3 = 0; k3 < (o.b || []).length; k3++) { pending[o.b[k3]] = 1; }
+      for (var k3 in o.b || {}) { pending[k3] = o.b[k3] === 'n' ? 'n' : 'r'; }
     } catch (e) {}
   }
   function saveStore() {
@@ -68,7 +73,7 @@
         for (var i = from; i < keys.length; i++) out[keys[i]] = src[keys[i]];
         return out;
       };
-      localStorage.setItem(STORE, JSON.stringify({ a: trim(lastAsk), t: trim(titles), b: Object.keys(busy) }));
+      localStorage.setItem(STORE, JSON.stringify({ a: trim(lastAsk), t: trim(titles), b: trim(pending) }));
     } catch (e) {}
   }
   loadStore();
@@ -100,10 +105,11 @@
   /* 优先用你最后发出去的那句话，其次会话标题，最后才是编号。 */
   function titleOf(id) { return lastAsk[id] || titles[id] || short(id); }
 
-  /* 在跑的会话数交给原生：>0 挂前台服务保活，回到 0 就撤掉。 */
+  /* 在跑的会话数交给原生：>0 挂前台服务保活，回到 0 就撤掉；刚报过完成的宽限期也算。 */
   function syncAlive() {
     var n = 0;
     for (var k in busy) { if (Object.prototype.hasOwnProperty.call(busy, k)) n++; }
+    for (var k2 in held) { if (Object.prototype.hasOwnProperty.call(held, k2)) n++; }
     try { window.HarnessHost.keepAlive(n); } catch (e) {}
     saveStore();
     return n;
@@ -131,11 +137,21 @@
     if (p.type === 'host/session-status') {
       var id = p.sessionId || '';
       if (isSub(id)) { if (busy[id]) { delete busy[id]; syncAlive(); } return; }
-      if (p.running) { busy[id] = 1; syncAlive(); return; }
+      if (p.running) {
+        busy[id] = 1;
+        pending[id] = 'r';
+        /* 会话又跑起来了：上一声「已完成」多半是轮次边界（压缩、排队消息）误报，撤掉它。 */
+        if (held[id]) { clearTimeout(held[id]); delete held[id]; try { window.HarnessHost.resumed(id); } catch (e) {} }
+        syncAlive();
+        return;
+      }
       if (!busy[id]) return;
       delete busy[id];
-      syncAlive();
+      pending[id] = 'n';
       remind('done', '任务已完成', id);
+      /* 报完完成再压几分钟保活：服务端常会自动续跑一轮，真完成的帧不能因为手机睡死而丢掉。 */
+      held[id] = setTimeout(function () { delete held[id]; syncAlive(); }, GRACE);
+      syncAlive();
       return;
     }
     if (p.type === 'approval/requested') { if (!isSub(p.sessionId)) remind('ask', '等你确认', p.sessionId); return; }
@@ -200,15 +216,15 @@
           var name = vals && vals.title;
           if (name) titles[it.sessionId] = String(name).slice(0, 60);
           seen[it.sessionId] = it.running ? 1 : 0;
-          if (trackBusy && it.running) busy[it.sessionId] = 1;
+          if (trackBusy && it.running) { busy[it.sessionId] = 1; pending[it.sessionId] = 'r'; }
         }
         if (trackBusy) {
-          /* 上次还在跑、这次列表里已经停了：说明它是在熄屏或进程被杀期间跑完的，补一条提醒。 */
+          /* 退出时还在跑、这次列表里已经停了：说明它是在熄屏或进程被杀期间跑完的，补一条提醒；
+             退出前已经报过完成的（'n'）不再补，免得重复。 */
           var missed = 0;
           for (var id in pending) {
             if (!Object.prototype.hasOwnProperty.call(pending, id)) continue;
-            if (seen[id] === 0) { remind('done', '任务已完成', id); missed++; }
-            delete pending[id];
+            if (pending[id] === 'r' && seen[id] === 0) { remind('done', '任务已完成', id); pending[id] = 'n'; missed++; }
           }
           if (missed) say('catchup ' + missed);
           say('seeded alive=' + syncAlive());

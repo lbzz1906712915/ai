@@ -152,6 +152,12 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { ShellKeepAliveService.update(this@MainActivity, count) }
                 }
 
+                /** 会话又跑起来了：把轮次边界误报的那条「已完成」从计数里撤掉。 */
+                @JavascriptInterface
+                fun resumed(sessionId: String) {
+                    runOnUiThread { ShellNotify.retractDone(this@MainActivity, sessionId) }
+                }
+
                 /** 注入脚本自报状态，便于在 logcat 里确认拦截是否生效。 */
                 @JavascriptInterface
                 fun report(msg: String) {

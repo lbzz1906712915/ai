@@ -46,16 +46,39 @@ object ShellNotify {
         manager.createNotificationChannel(channel)
     }
 
-    private var doneCount = 0
+    private val doneSessions = LinkedHashSet<String>()
     private var askCount = 0
+    private var anon = 0
     private var latest = ""
     private var latestSessionId = ""
+    private var lastContext: Context? = null
 
     fun post(context: Context, kind: String, title: String, body: String, sessionId: String = "") {
         ensureChannels(context)
-        if (kind == "ask") askCount++ else doneCount++
+        lastContext = context.applicationContext
+        if (kind == "ask") askCount++
+        else doneSessions.add(if (sessionId.isNotEmpty()) sessionId else "anon-" + (++anon))
         latest = body
         if (sessionId.isNotEmpty()) latestSessionId = sessionId
+        buildAndPost(context, alert = true)
+    }
+
+    /** 会话又跑起来了：之前替它报的「已完成」是轮次边界误报，从计数里撤掉；全撤光就把通知收走。 */
+    fun retractDone(context: Context, sessionId: String) {
+        if (sessionId.isEmpty() || !doneSessions.remove(sessionId)) return
+        if (doneSessions.isEmpty() && askCount == 0) {
+            latest = ""
+            latestSessionId = ""
+            NotificationManagerCompat.from(context).cancel(NOTIFY_ID)
+            Log.d(TAG, "retract done $sessionId: 通知已撤")
+            return
+        }
+        // 还剩别的：只刷新计数，不再响。
+        (lastContext ?: context).let { buildAndPost(it, alert = false) }
+        Log.d(TAG, "retract done $sessionId: 剩已完成 ${doneSessions.size} 个")
+    }
+
+    private fun buildAndPost(context: Context, alert: Boolean) {
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(MainActivity.EXTRA_JUMP_SESSION, latestSessionId)
@@ -68,8 +91,9 @@ object ShellNotify {
             .setContentTitle(headline())
             .setContentText(latest)
             .setStyle(NotificationCompat.BigTextStyle().bigText(latest))
-            .setNumber(doneCount + askCount)
+            .setNumber(doneSessions.size + askCount)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(!alert)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pending)
             .build()
@@ -82,15 +106,15 @@ object ShellNotify {
     }
 
     private fun headline(): String = when {
-        doneCount > 0 && askCount > 0 -> "已完成 $doneCount 个 · 等你回应 $askCount 个"
+        doneSessions.isNotEmpty() && askCount > 0 -> "已完成 ${doneSessions.size} 个 · 等你回应 $askCount 个"
         askCount > 0 -> "等你回应 $askCount 个"
-        else -> "已完成 $doneCount 个任务"
+        else -> "已完成 ${doneSessions.size} 个任务"
     }
 
     /** 打开 App 就算看过了：数量清零、这条通知撤掉。 */
     fun resetOnOpen(context: Context) {
-        if (doneCount + askCount == 0) return
-        doneCount = 0; askCount = 0; latest = ""; latestSessionId = ""
+        if (doneSessions.isEmpty() && askCount == 0) return
+        doneSessions.clear(); askCount = 0; latest = ""; latestSessionId = ""
         NotificationManagerCompat.from(context).cancel(NOTIFY_ID)
     }
 }
