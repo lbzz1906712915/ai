@@ -66,12 +66,16 @@ class MainActivity : ComponentActivity() {
         private const val PUBLIC_GATEWAY_URL = "http://8.137.213.214:10585/"
         private const val LAN_PROBE_TIMEOUT_MS = 350
         private const val GATEWAY_TOKEN = "c81556a984498be1c394f50ccf3869c3c7e95b99adc60bed"
+        /** 点击通知时携带的会话号，onCreate/onNewIntent 读取后交给 WebView 跳转。 */
+        const val EXTRA_JUMP_SESSION = "com.lbzz.harness.extra.JUMP_SESSION"
     }
 
     private lateinit var webView: WebView
     private var hookJs: String? = null
     private lateinit var root: FrameLayout
     private var controlUiUrl: String? = null
+    // 页面还没加载完就点通知时，跳转先存这里，onPageFinished 里消费。
+    private var pendingJumpSession: String? = null
     private var gatewayRoutes: List<String> = emptyList()
     private var activeGatewayRouteIndex = -1
     private var gatewayFailoverInProgress = false
@@ -84,10 +88,28 @@ class MainActivity : ComponentActivity() {
         ShellNotify.resetOnOpen(this)
     }
 
+    /** 应用还活着时点通知：系统直接把新意图送进来，立刻跳。 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_JUMP_SESSION)?.let { jumpToSession(it) }
+    }
+
+    /** 跳转由通知带来的会话：GUI 启动时读 localStorage 的 dsh.sessions.current，写进去再刷新即打开该会话。 */
+    private fun jumpToSession(id: String) {
+        if (!Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) return
+        webView.evaluateJavascript(
+            "try{localStorage.setItem('dsh.sessions.current',JSON.stringify({sessionId:'$id'}))}catch(e){};location.reload();",
+            null,
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        // 冷启动时点通知进来的跳转：等页面加载完在 onPageFinished 里执行。
+        pendingJumpSession = intent?.getStringExtra(EXTRA_JUMP_SESSION)
 
         webView = WebView(this).apply {
             // WebView 首帧可能采用网页默认白色；页面完成前只显示黑色 root。
@@ -118,10 +140,10 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { openInServiceManager(path) }
                 }
 
-                /** 网页盯到会话跑完（done）或等你回应（ask）时回调。 */
+                /** 网页盯到会话跑完（done）或等你回应（ask）时回调；带会话号供点击通知跳转。 */
                 @JavascriptInterface
-                fun notifyDone(kind: String, title: String, body: String) {
-                    runOnUiThread { ShellNotify.post(this@MainActivity, kind, title, body) }
+                fun notifyDone(kind: String, title: String, body: String, sessionId: String) {
+                    runOnUiThread { ShellNotify.post(this@MainActivity, kind, title, body, sessionId) }
                 }
 
                 /** 网页报告当前在跑的会话数：大于 0 挂保活，回到 0 撤掉。 */
@@ -216,6 +238,11 @@ class MainActivity : ComponentActivity() {
                     // 原网页的上下文用量弹层仅是本地 token 估算；改由壳 App 显示 TokenHub 实际额度。
                     webView.postDelayed({ installTokenHubUsageTrigger() }, 1250)
                     webView.postDelayed({ installShellHooks() }, 1500)
+                    // 冷启动点通知攒下的跳转：页面就绪后写会话号并刷新一次。
+                    pendingJumpSession?.let { target ->
+                        pendingJumpSession = null
+                        webView.postDelayed({ jumpToSession(target) }, 300)
+                    }
                 }
 
                 // 不拦截页面内部导航：Control UI 是 SPA，拦截会把内部链接错误地交给外部浏览器。

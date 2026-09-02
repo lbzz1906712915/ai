@@ -109,9 +109,9 @@
     return n;
   }
 
-  function tell(kind, title, body) {
+  function tell(kind, title, body, sessionId) {
     try {
-      window.HarnessHost.notifyDone(kind, title, body);
+      window.HarnessHost.notifyDone(kind, title, body, sessionId || '');
       say('notify ' + kind + ' ' + body);
     } catch (e) { say('notify failed: ' + e); }
   }
@@ -222,7 +222,7 @@
   /* 提醒正文要显示会话标题；标题没见过就现查一次，最多等 1.5 秒，不能把提醒弄丢。 */
   function remind(kind, label, id) {
     var fired = false;
-    var fire = function () { if (fired) return; fired = true; if (isSub(id)) return; tell(kind, label, titleOf(id)); };
+    var fire = function () { if (fired) return; fired = true; if (isSub(id)) return; tell(kind, label, titleOf(id), id); };
     if (!lastAsk[id] && !titles[id]) listSessions(false, fire);
     setTimeout(fire, 1500);
   }

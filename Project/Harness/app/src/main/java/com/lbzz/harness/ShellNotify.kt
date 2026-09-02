@@ -49,13 +49,16 @@ object ShellNotify {
     private var doneCount = 0
     private var askCount = 0
     private var latest = ""
+    private var latestSessionId = ""
 
-    fun post(context: Context, kind: String, title: String, body: String) {
+    fun post(context: Context, kind: String, title: String, body: String, sessionId: String = "") {
         ensureChannels(context)
         if (kind == "ask") askCount++ else doneCount++
         latest = body
+        if (sessionId.isNotEmpty()) latestSessionId = sessionId
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.EXTRA_JUMP_SESSION, latestSessionId)
         val pending = PendingIntent.getActivity(
             context, NOTIFY_ID, open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -87,7 +90,7 @@ object ShellNotify {
     /** 打开 App 就算看过了：数量清零、这条通知撤掉。 */
     fun resetOnOpen(context: Context) {
         if (doneCount + askCount == 0) return
-        doneCount = 0; askCount = 0; latest = ""
+        doneCount = 0; askCount = 0; latest = ""; latestSessionId = ""
         NotificationManagerCompat.from(context).cancel(NOTIFY_ID)
     }
 }

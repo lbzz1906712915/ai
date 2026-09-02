@@ -89,7 +89,11 @@ def snapshot():
         process_running = bool(proc and proc.poll() is None)
         # FRP 的 remotePort 只存在于远端 frps，本机不会监听 10585；隧道健康以
         # frpc 进程存活为主，避免把正常运行的公网代理误判为故障。
-        is_healthy = process_running if meta.get('listener_only') else health.healthy(endpoint)
+        if meta.get('health_skip'):
+            # practice-front 与后端同进程：不发探测请求（日志里不再刷无名 GET /），循环后复用后端结果。
+            is_healthy = False
+        else:
+            is_healthy = process_running if meta.get('listener_only') else health.healthy(endpoint)
         running = process_running or is_listening or is_healthy
         services[service_id] = {
             'id': service_id, 'name': meta['name'], 'port': port,
@@ -98,6 +102,9 @@ def snapshot():
             'running': running, 'discovered': is_listening,
             'category': '项目服务', 'lifecycle': '常驻',
         }
+    # 复用槽位：practice-front 直接跟随 practice 的健康结论。
+    if 'practice-front' in services and 'practice' in services:
+        services['practice-front']['healthy'] = services['practice']['healthy']
     return {
         'ok': True,
         'service': config.GATEWAY_NAME,

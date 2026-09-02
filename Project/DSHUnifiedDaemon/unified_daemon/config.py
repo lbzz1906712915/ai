@@ -120,7 +120,8 @@ COMMANDS = {
 # 这四项是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
     # Practice 前后端目前由同一个 HTTP 进程提供，但在管理器中分别展示各自入口状态。
-    'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/'},
+    'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/',
+                       'health_skip': True},  # 与后端同一进程：不单独探测根路径，复用 practice 槽位结果
     'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3',
                'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
     'harness': {'name': 'Harness 本体', 'port': HARNESS_LOCAL_PORT, 'process': 'node', 'health_path': '/'},
