@@ -31,6 +31,9 @@ DSH_ROOT = config.BASE / 'dsh'  # Harness 安装目录（npm 更新与运行对�
 STOCK_SCRIPTS = config.MARKET_SCRIPTS  # 行情抓取脚本随实现同项目（scripts/market）
 MAX_BODY = 1024 * 1024
 NODE_BIN = config.NODE_BIN
+VAULT_FILE = config.VAULT_FILE  # 配置存档（模型/隧道重要信息）落盘文件；测试用 DSH_VAULT_FILE 覆写
+NOTE_MAX = 4000
+SOURCE_MAX = 200
 
 def _device_aliases():
     """友好名 → adb 传输名。设备列表本就动态探测，这里只是别名表；
@@ -206,7 +209,7 @@ def _normalize_numbers(value):
 
 
 def run_json_command(script, args, operation, timeout_ms=30000):
-    result = run('/usr/bin/python3', [str(STOCK_SCRIPTS / script), *args], STOCK_SCRIPTS, {},
+    result = run(config.PYTHON_BIN, [str(STOCK_SCRIPTS / script), *args], STOCK_SCRIPTS, {},
                  timeout_ms)
     if result['timedOut']:
         raise ToolError('UPSTREAM_TIMEOUT', f'{operation} 上游执行超时', 504, True)
@@ -455,7 +458,7 @@ def git_sync(args):
         cmd += ['--apply', '--message', str(message)]
     if args.get('force') is True:
         cmd.append('--force')
-    result = run('/usr/bin/python3', cmd, config.PROJECT_ROOT, {}, 180000)
+    result = run(config.PYTHON_BIN, cmd, config.PROJECT_ROOT, {}, 180000)
     if result['timedOut']:
         raise ToolError('GIT_SYNC_TIMEOUT', 'Git 同步执行超时', 504, True)
     if not result['stdout'].strip():
@@ -468,6 +471,97 @@ def git_sync(args):
     if not isinstance(payload, dict):
         raise ToolError('GIT_SYNC_INVALID_JSON', 'Git 同步返回格式无效', 502, True)
     return payload
+
+
+# ---- 统一密钥/配置库（按分类区分：github、frp、llm、xiaomi 等）----
+# 全部落在 VAULT_FILE（默认 ~/.dsh/config-vault.json，0600），历史数据挂在 categories 下。
+# 调用方按分类读写：需要 GitHub 信息就 GET /v1/secret/github，隧道信息就 GET /v1/secret/frp。
+
+SECRET_CATEGORY_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,63}$')
+
+
+def _check_category(category):
+    if not isinstance(category, str) or not SECRET_CATEGORY_RE.match(category):
+        raise ToolError('INVALID_ARGUMENT', 'secret 分类只能是小写字母/数字/连字符（如 github、frp、llm）')
+
+
+def _optional_text(value, label, limit):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ToolError('INVALID_ARGUMENT', f'{label} 必须是字符串')
+    if len(value) > limit:
+        raise ToolError('INVALID_ARGUMENT', f'{label} 超过最大长度 {limit}')
+    return value
+
+
+def _write_secret_doc(doc):
+    """原子写入整档：tmp -> 0600 -> os.replace；失败抛 VAULT_WRITE_FAILED。"""
+    tmp = pathlib.Path(f'{VAULT_FILE}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    try:
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, VAULT_FILE)
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise ToolError('VAULT_WRITE_FAILED', f'密钥库写入失败: {exc}', 500)
+
+
+def _read_secret_doc():
+    data = util.read_json_file(VAULT_FILE)
+    return data if isinstance(data, dict) else {}
+
+
+def secret_list():
+    """列出所有已保存的分类（键名 + updatedAt）；未保存过返回 count=0。"""
+    doc = _read_secret_doc()
+    cats = doc.get('categories', {})
+    if not isinstance(cats, dict):
+        cats = {}
+    items = sorted([{'name': k, 'updatedAt': v.get('updatedAt')} for k, v in cats.items()],
+                   key=lambda x: x['name'])
+    return {'count': len(items), 'categories': items}
+
+
+def secret_store(category, body):
+    """保存某一分类的密钥/配置，整分类替换（同分类覆盖）。body {data, note?, source?}。"""
+    _check_category(category)
+    data = body.get('data')
+    if not isinstance(data, (dict, list)):
+        raise ToolError('INVALID_ARGUMENT', 'data 必须是对象或数组，且必填')
+    note = _optional_text(body.get('note'), 'note', NOTE_MAX)
+    source = _optional_text(body.get('source'), 'source', SOURCE_MAX)
+    doc = _read_secret_doc()
+    cats = doc.get('categories')
+    if not isinstance(cats, dict):
+        cats = doc['categories'] = {}
+    entry = {'updatedAt': now_iso(), 'data': data}
+    if note is not None:
+        entry['note'] = note
+    if source is not None:
+        entry['source'] = source
+    cats[category] = entry
+    doc['version'] = 1
+    doc['updatedAt'] = now_iso()
+    _write_secret_doc(doc)
+    return {'exists': True, 'category': category, 'updatedAt': entry['updatedAt']}
+
+
+def secret_get(category):
+    """读取某一分类的密钥/配置；该分类未保存过时 exists=False 且 data=None。"""
+    _check_category(category)
+    doc = _read_secret_doc()
+    cats = doc.get('categories', {})
+    if not isinstance(cats, dict):
+        cats = {}
+    entry = cats.get(category)
+    if not isinstance(entry, dict) or 'data' not in entry:
+        return {'exists': False, 'category': category, 'data': None}
+    return {'exists': True, 'category': category, 'updatedAt': entry.get('updatedAt'),
+            'data': entry.get('data'), 'note': entry.get('note'), 'source': entry.get('source')}
 
 
 # ---- 目录 / 健康 / 版本 ----
@@ -509,20 +603,16 @@ def tool_help():
             {'method': 'GET', 'path': '/health/live', 'purpose': '存活探针'},
             {'method': 'GET', 'path': '/health/ready', 'purpose': '运行依赖就绪检查'},
             {'method': 'GET', 'path': '/help', 'purpose': '本自述'},
-            {'method': 'GET', 'path': '/v1/system/version', 'purpose': '工具面版本与出处'},
-            {'method': 'GET', 'path': '/v1/system/validate', 'purpose': '契约自校验（OpenAPI/Schema/实现路由）'},
-            {'method': 'GET', 'path': '/v1/dsh/status', 'purpose': 'Harness 安装版本与运行状态'},
-            {'method': 'POST', 'path': '/v1/dsh/update', 'purpose': '安装最新 Harness，body {restart:bool}，默认重启'},
-            {'method': 'GET', 'path': '/v1/catalog/projects', 'purpose': '可构建 Android 项目目录'},
-            {'method': 'GET', 'path': '/v1/catalog/capabilities', 'purpose': '能力目录'},
-            {'method': 'GET', 'path': '/v1/market/quote', 'purpose': 'A股行情（symbol 必填）'},
-            {'method': 'GET', 'path': '/v1/market/global', 'purpose': '全球指数'},
-            {'method': 'GET', 'path': '/v1/market/gold', 'purpose': '上海金'},
-            {'method': 'GET', 'path': '/v1/market/sox', 'purpose': '费城半导体指数'},
-            {'method': 'GET', 'path': '/v1/market/announcement', 'purpose': 'A股公告（symbol 必填）'},
+            {'method': 'GET', 'path': '/v1/system', 'purpose': '工具面信息，action=version 版本/出处、validate 契约自校验'},
+            {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects'},
+            {'method': 'GET', 'path': '/v1/dsh', 'purpose': 'Harness 运行状态(GET)；安装最新并可选重启(POST)'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, deviceSerial?}'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
+            {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类'},
+            {'method': 'GET', 'path': '/v1/secret/{category}', 'purpose': '读某分类密钥/配置，如 github、frp、llm'},
+            {'method': 'POST', 'path': '/v1/secret/{category}', 'purpose': '写某分类密钥/配置，body {data, note?, source?}，整分类覆盖'},
         ],
     }
 
@@ -538,7 +628,7 @@ def version():
 
 
 def ready():
-    checks = {'node': os.path.exists(NODE_BIN), 'python': os.path.exists('/usr/bin/python3'),
+    checks = {'node': os.path.exists(NODE_BIN), 'python': os.path.exists(config.PYTHON_BIN),
               'curl': os.path.exists('/usr/bin/curl'),
               'git': os.path.exists('/usr/bin/git'),
               'stockScripts': (STOCK_SCRIPTS / 'quote.py').exists(),
@@ -557,32 +647,30 @@ def project_catalog():
 
 def capabilities():
     return [
-        {'id': 'dsh.update', 'method': 'POST', 'path': '/v1/dsh/update', 'readOnly': False,
+        {'id': 'dsh.status', 'method': 'GET', 'path': '/v1/dsh', 'readOnly': True,
+         'sideEffects': False},
+        {'id': 'dsh.update', 'method': 'POST', 'path': '/v1/dsh', 'readOnly': False,
          'sideEffects': True, 'idempotent': 'best-effort'},
-        {'id': 'dsh.status', 'method': 'GET', 'path': '/v1/dsh/status', 'readOnly': True,
-         'sideEffects': False},
-        {'id': 'market.quote', 'method': 'GET', 'path': '/v1/market/quote', 'readOnly': True,
-         'sideEffects': False},
-        {'id': 'market.global', 'method': 'GET', 'path': '/v1/market/global', 'readOnly': True,
-         'sideEffects': False},
-        {'id': 'market.gold', 'method': 'GET', 'path': '/v1/market/gold', 'readOnly': True,
-         'sideEffects': False},
-        {'id': 'market.sox', 'method': 'GET', 'path': '/v1/market/sox', 'readOnly': True,
-         'sideEffects': False},
-        {'id': 'market.announcement', 'method': 'GET', 'path': '/v1/market/announcement',
-         'readOnly': True, 'sideEffects': False},
+        {'id': 'market.query', 'method': 'GET', 'path': '/v1/market', 'readOnly': True,
+         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement']}},
         {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
         {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
          'readOnly': False, 'sideEffects': True, 'idempotent': False},
         {'id': 'git.sync', 'method': 'POST', 'path': '/v1/git/sync',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
+        {'id': 'secret.list', 'method': 'GET', 'path': '/v1/secret',
+         'readOnly': True, 'sideEffects': False},
+        {'id': 'secret.get', 'method': 'GET', 'path': '/v1/secret/{category}',
+         'readOnly': True, 'sideEffects': False},
+        {'id': 'secret.set', 'method': 'POST', 'path': '/v1/secret/{category}',
+         'readOnly': False, 'sideEffects': True, 'idempotent': False},
     ]
 
 
 def validate_contract():
     """线上自检：跑项目内 scripts/validate-contract.py（契约↔实现不漂移）。"""
-    result = run('/usr/bin/python3', [str(config.CONTRACT_VALIDATOR)], config.PROJECT_ROOT,
+    result = run(config.PYTHON_BIN, [str(config.CONTRACT_VALIDATOR)], config.PROJECT_ROOT,
                  {}, 15000)
     if not result['stdout'].strip():
         raise ToolError('VALIDATION_FAILED', result['stderr'] or '契约校验无输出', 500)
@@ -596,6 +684,41 @@ def validate_contract():
 
 
 # ---- 路由分发 ----
+
+def _choice(query, name, allowed):
+    raw = (query.get(name, [None])[0] or '').strip().lower()
+    if raw not in allowed:
+        raise ToolError('INVALID_ARGUMENT', f'{name} 必须是: {" / ".join(sorted(allowed))}')
+    return raw
+
+
+def dispatch_system(query):
+    action = _choice(query, 'action', {'version', 'validate'})
+    if action == 'version':
+        return 'system.version', version(), []
+    return 'system.validate', validate_contract(), []
+
+
+def dispatch_catalog(query):
+    kind = _choice(query, 'kind', {'capabilities', 'projects'})
+    if kind == 'capabilities':
+        return 'catalog.capabilities', {'capabilities': capabilities()}, []
+    return 'catalog.projects', {'projects': project_catalog()}, []
+
+
+MARKET_KINDS = {
+    'quote': market_quote,
+    'global': lambda q: market_script('global_quote.py', q),
+    'gold': lambda q: market_script('gold_quote.py', q),
+    'sox': lambda q: market_script('sox_quote.py', q),
+    'announcement': market_announcement,
+}
+
+
+def dispatch_market(query):
+    kind = _choice(query, 'kind', set(MARKET_KINDS))
+    return f'market.{kind}', MARKET_KINDS[kind](query), []
+
 
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
@@ -612,41 +735,31 @@ def dispatch(method, path, query, body):
         if path == '/health/ready':
             checks = ready()
             return 'system.health.ready', {'ready': checks['allCore'], 'checks': checks}, []
-        if path == '/v1/system/version':
-            return 'system.version', version(), []
-        if path == '/v1/dsh/status':
+        if path == '/v1/system':
+            return dispatch_system(query)
+        if path == '/v1/catalog':
+            return dispatch_catalog(query)
+        if path == '/v1/dsh':
             return 'dsh.status', run_node_cli('status', 20000), []
-        if path == '/v1/system/validate':
-            return 'system.validate', validate_contract(), []
-        if path == '/v1/catalog/projects':
-            return 'catalog.projects', {'projects': project_catalog()}, []
-        if path == '/v1/catalog/capabilities':
-            return 'catalog.capabilities', {'capabilities': capabilities()}, []
-        if path == '/v1/projects':
-            return 'catalog.projects', {'projects': project_catalog()}, []
-        if path == '/v1/market/quote':
-            return 'market.quote', market_quote(query), []
-        if path == '/v1/market/global':
-            return 'market.global', market_script('global_quote.py', query), []
-        if path == '/v1/market/gold':
-            return 'market.gold', market_script('gold_quote.py', query), []
-        if path == '/v1/market/sox':
-            return 'market.sox', market_script('sox_quote.py', query), []
-        if path == '/v1/market/announcement':
-            return 'market.announcement', market_announcement(query), []
+        if path == '/v1/market':
+            return dispatch_market(query)
+        if path == '/v1/secret':
+            return 'secret.list', secret_list(), []
+        if path.startswith('/v1/secret/'):
+            return 'secret.get', secret_get(path[len('/v1/secret/'):]), []
     elif method == 'POST':
-        if path == '/v1/dsh/update':
+        if path == '/v1/dsh':
             if 'restart' in body and not isinstance(body.get('restart'), bool):
                 raise ToolError('INVALID_ARGUMENT', 'restart 必须是布尔值')
             return 'dsh.update', run_node_cli('update', 660000, body), []
-        if path in ('/v1/build', '/v1/android/build'):
-            warnings = ([{'code': 'DEPRECATED_ENDPOINT', 'message': '请迁移到 /v1/android/build'}]
-                        if path == '/v1/build' else [])
-            return 'android.build-install', build_project(body), warnings
+        if path == '/v1/android/build':
+            return 'android.build-install', build_project(body), []
         if path == '/v1/plugins/persist':
             return 'agent.plugin-persist', persist_plugin(body), plugin_shape_warnings(body.get('source'))
         if path == '/v1/git/sync':
             return 'git.sync', git_sync(body), []
+        if path.startswith('/v1/secret/'):
+            return 'secret.set', secret_store(path[len('/v1/secret/'):], body), []
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 

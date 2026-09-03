@@ -5,6 +5,7 @@ macOS 废纸篓（~/.Trash），不做不可恢复的抹除。对外只通过控
 沟通（见 control.py）。访问必须携带在允许清单内的设备标识，清单缺失时一律拒绝
 （宁可不能用，不可被外人读走）。
 """
+import errno
 import hmac
 import os
 import pathlib
@@ -41,6 +42,25 @@ def _fail(code, message, **extra):
     payload = {'ok': False, 'error': code, 'message': message}
     payload.update(extra)
     return payload
+
+
+def _classify_fs_error(exc, target, action):
+    """区分 TCC 完整磁盘访问被拒（EPERM/errno 1）与普通权限错误（EACCES/errno 13）。
+
+    关键区别：macOS 上"完整磁盘访问授权失效"报的是 EPERM（errno 1，Operation not
+    permitted），它并不触发 PermissionError（那是 errno 13 的 EACCES）。所以这里把
+    errno 1 这一个可诊断根因单独拎出来，接口在看到"真的读不了 ~/Documents"的当下
+    就返回一条指向授权的明确错误，而不是笼统的 read-failed。
+    """
+    if getattr(exc, 'errno', None) == errno.EPERM:
+        return _fail(
+            'full-disk-access-denied',
+            f'{action}被拒：系统提示 "Operation not permitted"。这是 macOS 「完整磁盘访问」'
+            f'授权失效的典型症状。请在 系统设置 > 隐私与安全性 > 完整磁盘访问 中，'
+            f'为 {config.PYTHON_BIN} 重新添加授权后重启守护进程。',
+            path=str(target),
+        )
+    return None
 
 
 def allowed_device(header_value, query_value=''):
@@ -99,7 +119,8 @@ def list_dir(raw_path, show_hidden=False, limit=MAX_ENTRIES):
     except PermissionError:
         return _fail('permission-denied', '没有权限读取这个目录', path=str(target))
     except OSError as exc:
-        return _fail('read-failed', f'读取目录失败：{exc.strerror or exc}', path=str(target))
+        fail = _classify_fs_error(exc, target, '读取目录')
+        return fail or _fail('read-failed', f'读取目录失败：{exc.strerror or exc}', path=str(target))
 
     items, hidden_count, denied = [], 0, 0
     with entries:
@@ -156,7 +177,8 @@ def read_file(raw_path, limit=MAX_TEXT_BYTES):
             return _fail('not-a-file', '这是一个目录', path=str(target))
         size = target.stat().st_size
     except OSError as exc:
-        return _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
+        fail = _classify_fs_error(exc, target, '读取文件')
+        return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
 
     suffix = os.path.splitext(target.name)[1].lower()
     kind = 'html' if suffix in HTML_SUFFIXES else ('text' if suffix in TEXT_SUFFIXES else 'unknown')
@@ -175,7 +197,8 @@ def read_file(raw_path, limit=MAX_TEXT_BYTES):
     except UnicodeDecodeError:
         return _fail('not-utf8', '文件不是 UTF-8 文本，暂不显示内容', path=str(target), size=size)
     except OSError as exc:
-        return _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
+        fail = _classify_fs_error(exc, target, '读取文件')
+        return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
 
     text = chunk.decode('utf-8', errors='replace')
     return {'ok': True, 'path': str(target), 'name': target.name, 'kind': kind,
@@ -241,7 +264,8 @@ def int_param(params, name, default, low, high):
 
 # 失败码 → 状态码：调用方光看状态码就能分「没这个东西」和「没权限」
 STATUS = {'path-not-found': 404, 'permission-denied': 403, 'device-not-allowed': 401,
-          'name-taken': 409, 'already-in-trash': 409}
+          'name-taken': 409, 'already-in-trash': 409,
+          'full-disk-access-denied': 403}
 
 
 def status_for(error):

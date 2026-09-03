@@ -25,7 +25,10 @@
 
 - 记忆唯一入口：`ai/memory/MEMORY.md`；禁止在其他位置建记忆目录、副本或软链接。
 - 技能说明进对应 `skill/*/SKILL.md`（真相源 `ai/skill/`）；历史过程进 `ai/memory/archive/history/`。
+- goose 是 Harness 的附属：技能与记忆与 Harness 共用同一真相源（`ai/skill`、`ai/memory`），冲突一律以 Harness 为准；goose 不另建技能/记忆副本。
 - 中间产物不落文稿根目录：归属项目的进该项目 `tmp/`（结束即清），无归属的进 `~/Documents/ai/.tmp/`。成品不进 tmp。
+- 记忆整理与写入是全局受控操作，不作为某个 Agent 的 AGENTS.md 局部规范：由插件内部确定性逻辑或 engramory 机制执行（索引指针 + 事实文件）；agent 只提供蒸馏结论，不得绕过它们直接写 `MEMORY.md`。
+- 写入遵循 engramory 上限（200 行 / 25600 字节），超限先整理再写，禁止机械丢弃旧事实或截断数据；「先写入成功再删除」这类不可逆时序由插件代码保证，agent 只能触发、不能改序。
 
 ## 决策辅助与个人记录
 

@@ -4,8 +4,8 @@
 
 ## 项目
 
-- **定位**：薄 App 壳，直接打开 macOS 上 OpenClaw Gateway 自带的 Control UI；不再自己处理聊天、会话、流式回复或工具内容。
-- **页面地址**：`http://192.168.1.65:18789/`（macOS 本机网关；`MainActivity.kt` 的 `CONTROL_UI_URL`）。Mac 的局域网 IP 变了要同步改。
+- **定位**：薄 App 壳，直接加载 macOS 上 Harness Gateway 的 Web 界面；不再自己处理聊天、会话、流式回复或工具内容。
+- **页面地址**：`http://192.168.1.65:3082/`（macOS 本机 Harness 网关；`MainActivity.kt` 的 `LAN_GATEWAY_URL`）；公网入口 `http://8.137.213.214:10585/`。局域网 IP 变了要同步改。
 - **登录**：`GATEWAY_TOKEN` 已内置（MainActivity.kt），WebView 打开页面后自动注入 token 并连接；换网关/换 token 时同步更新。
 - **本机目录**：`/Users/mac/Documents/Harness`
 - **Android 包名**：`com.lbzz.harness`
@@ -17,7 +17,7 @@
 
 APK 构建、打包和安装统一交给 DSH 工具服务，Agent 中使用工具 `dsh_android_build_install`，项目 ID 为 `harness`。需要指定设备时传 `device_serial`；只构建不安装时传 `install: false`。
 
-> 当前 App 内直接使用 OpenClaw 官方页面。后续样式调整应优先从网页端的样式和导航入手，避免重新接管聊天数据。
+> 当前 App 内直接使用 Harness 页面。后续样式调整应优先从网页端的样式和导航入手，避免重新接管聊天数据。
 
 ## 无线调试：动态连接，不记录会过期端口
 

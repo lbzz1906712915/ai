@@ -18,7 +18,7 @@ HEALTH_LINE_RE = re.compile(r'\bGET\s+\S*health', re.IGNORECASE)
 
 def control_help():
     services = []
-    for sid in ('practice', 'harness', 'tool-service', 'tunnel'):
+    for sid in ('practice', 'harness', 'tool-service', 'tunnel', 'goose'):
         meta = config.FIXED_SERVICES[sid]
         aliases = sorted(k for k, v in config.CONTROL_IDS.items() if v == sid)
         services.append({'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases})
@@ -150,6 +150,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # 隧道（10585）读 frpc 运行日志；其余服务读控制操作日志。
                     if int(port) == config.HARNESS_TUNNEL_PORT:
                         all_lines = tunnel.tunnel_runtime_lines()
+                    elif int(port) == config.GOOSE_PORT:
+                        # goose：读托管进程运行日志（unified-goose.log）。
+                        all_lines = (config.LOGS / 'unified-goose.log').read_text(
+                            encoding='utf-8', errors='replace').splitlines()
                     else:
                         all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(encoding='utf-8').splitlines()
                     all_lines = [ln for ln in all_lines if not HEALTH_LINE_RE.search(ln)]

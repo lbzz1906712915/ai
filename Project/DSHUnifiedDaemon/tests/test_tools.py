@@ -130,5 +130,82 @@ class GitSyncTest(unittest.TestCase):
             self.assertEqual(item['secretPaths'], ['token.txt'])
 
 
+class SecretStoreTest(unittest.TestCase):
+    """统一密钥库：按分类读写明文密钥/配置，0600 落盘，整分类覆盖。"""
+
+    def _vault_file(self, td):
+        self.vault = pathlib.Path(td) / 'vault.json'
+        self._patcher = mock.patch.object(tools, 'VAULT_FILE', self.vault)
+        self._patcher.start()
+        self.addCleanup(self._patcher.stop)
+        return self.vault
+
+    def test_store_requires_data(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._vault_file(td)
+            for body in ({}, {'note': 'x'}, {'data': None}, {'data': 'str'}):
+                with self.subTest(body=body), self.assertRaises(tools.ToolError) as ctx:
+                    tools.secret_store('github', body)
+                self.assertEqual(ctx.exception.code, 'INVALID_ARGUMENT')
+
+    def test_category_must_be_valid_slug(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._vault_file(td)
+            for cat in ('Github', 'has space', 'a/b', '',):
+                with self.subTest(cat=cat), self.assertRaises(tools.ToolError) as ctx:
+                    tools.secret_get(cat)
+                self.assertEqual(ctx.exception.code, 'INVALID_ARGUMENT')
+
+    def test_store_persists_to_sandboxed_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            vault = self._vault_file(td)
+            payload = tools.secret_store('github', {'data': {'token': 'ghp_ABC'}, 'note': '第一次'})
+            self.assertTrue(payload['exists'])
+            self.assertEqual(payload['category'], 'github')
+            self.assertTrue(vault.exists(), '密钥库文件应已落盘')
+            # 含明文密钥的文件必须 0600
+            self.assertEqual(vault.stat().st_mode & 0o777, 0o600)
+            self.assertIn('ghp_ABC', vault.read_text(encoding='utf-8'))
+            # 实现写入的是模块级 VAULT_FILE（已被钉到沙箱路径），真实路径不会被碰
+            self.assertTrue(tools.VAULT_FILE == self.vault)
+
+    def test_get_returns_stored_category(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._vault_file(td)
+            tools.secret_store('frp', {'data': {'server': {'host': '8.137.213.214'}}, 'note': '备注'})
+            data = tools.secret_get('frp')
+            self.assertTrue(data['exists'])
+            self.assertEqual(data['category'], 'frp')
+            self.assertEqual(data['data']['server']['host'], '8.137.213.214')
+            self.assertEqual(data['note'], '备注')
+
+    def test_get_missing_category_is_not_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._vault_file(td)
+            data = tools.secret_get('missing-cat')
+            self.assertFalse(data['exists'])
+            self.assertIsNone(data['data'])
+
+    def test_store_overwrites_same_category_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._vault_file(td)
+            tools.secret_store('github', {'data': {'token': 'old'}})
+            tools.secret_store('github', {'data': {'token': 'new'}})
+            tools.secret_store('frp', {'data': {'proxies': [{'remotePort': 13981}]}})
+            gh = tools.secret_get('github')
+            self.assertEqual(gh['data']['token'], 'new', '同分类覆盖为新值')
+            self.assertEqual(tools.secret_get('frp')['data']['proxies'][0]['remotePort'], 13981)
+            self.assertEqual(tools.secret_list()['count'], 2, '不同分类各自保留')
+
+    def test_list_and_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            self._vault_file(td)
+            tools.secret_store('llm', {'data': {'providers': []}, 'source': 'manual'})
+            lst = tools.secret_list()
+            self.assertEqual(lst['count'], 1)
+            self.assertEqual(lst['categories'][0]['name'], 'llm')
+            self.assertEqual(tools.secret_get('llm')['source'], 'manual')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -15,7 +15,6 @@ updated: 2026-08-25
 
 - `~/Documents/ai`：AI 通用资产、技能和说明文档。
 - `~/Documents/practice`：Practice 备考系统。
-- `~/Documents/ClawDeck`：OpenClaw Android 壳。
 - `~/Documents/Secrets`：敏感凭据和私有配置，不读取内容进入普通资料。
 - 历史过程只放在 `memory/archive/history/`，仅作追溯线索。
 - 未确认的推演只放在 `memory/archive/dreaming/`，不能当作事实。

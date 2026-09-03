@@ -20,13 +20,13 @@
 查询状态：
 
 ```bash
-curl -fsS http://127.0.0.1:18883/v1/dsh/status
+curl -fsS http://127.0.0.1:18883/v1/dsh
 ```
 
 更新并重启（默认行为）：
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:18883/v1/dsh/update \
+curl -fsS -X POST http://127.0.0.1:18883/v1/dsh \
   -H 'Content-Type: application/json' \
   -d '{}'
 ```
@@ -34,7 +34,7 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/dsh/update \
 只安装、不重启：
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:18883/v1/dsh/update \
+curl -fsS -X POST http://127.0.0.1:18883/v1/dsh \
   -H 'Content-Type: application/json' \
   -d '{"restart":false}'
 ```
@@ -81,8 +81,38 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
   `secretPaths`；已跟踪文件的日常改动不触发检查，凭据仓库（`Secrets`）不会被反复拦；
 - 确实要提交含密钥特征的新文件时传 `force=true`，判断责任在调用方。
 
-普通改动一律全量提交，只排除备份；仓库别名表在脚本里（`ai`、`practice`、`Secrets`、`crush`、`MobileClaw`），
+普通改动一律全量提交，只排除备份；仓库别名表在脚本里（`ai`、`practice`、`crush`、`MobileClaw`），
 也接受绝对路径。
+
+## 常用接口：统一密钥库（secret，按分类区分）
+
+所有密钥/配置（GitHub、FRP 隧道、模型提供商、米家、夸克等）统一存进工具服务自管文件
+（默认 `~/.dsh/config-vault.json`，可 `DSH_VAULT_FILE` 覆写，0600 权限），**按分类读写**：
+
+```bash
+# 列分类（未存过 any 时 count=0）
+curl -fsS http://127.0.0.1:18883/v1/secret
+
+# 写 github 分类（整分类覆盖；body 需带 data，对象或数组）
+curl -fsS -X POST http://127.0.0.1:18883/v1/secret/github \
+  -H 'Content-Type: application/json' \
+  -d '{"data":{"token":"ghp_...","pubkey":"ssh-ed25519 AAAA..."},"source":"manual"}'
+
+# 写隧道信息用 frp 分类
+curl -fsS -X POST http://127.0.0.1:18883/v1/secret/frp \
+  -d '{"data":{"server":{"host":"8.137.213.214","port":1210,"user":"..."},"proxies":[{"remotePort":13981}]}}'
+
+# 需要 GitHub 信息读 github；隧道读 frp（未存时 ok=true 且 data.exists=false）
+curl -fsS http://127.0.0.1:18883/v1/secret/github
+curl -fsS http://127.0.0.1:18883/v1/secret/frp
+
+# 读/写「Master Token 主令牌」（约定分类名 master-token；读得纯 token 明文）
+curl -fsS http://127.0.0.1:18883/v1/secret/master-token
+curl -fsS -X POST http://127.0.0.1:18883/v1/secret/master-token \
+  -d '{"data":{"token":"ghp_..."},"source":"manual"}'
+```
+
+分类名只能是小写字母/数字/连字符（如 `github`、`frp`、`llm`、`xiaomi`、`master-token`），按需增减。约定名 `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。密钥按用户要求以明文存进该文件——请确保 18883 工具面只对本机回环开放（默认即如此），不要把该文件录入任何会推送的仓库。
 
 ## 工具服务通用约定
 
@@ -126,6 +156,7 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
 | `INSTALL_VERIFY_FAILED` | 500 | 否 | 安装后 pm path 校验未通过 |
 | `INTERNAL_ERROR` | 500 | 否 | 未分类异常兜底 |
 | `PLUGIN_WRITE_FAILED` | 500 | 否 | 写插件文件失败（权限/磁盘） |
+| `VAULT_WRITE_FAILED` | 500 | 否 | 密钥库写入失败（权限/磁盘） |
 | `SCRIPT_MISSING` | 500 | 否 | 项目内脚本缺失（Git 同步脚本未随实现部署） |
 | `VALIDATION_FAILED` | 500 | 否 | 契约校验脚本无输出或非零退出 |
 | `UPSTREAM_FAILED` | 500 | 否 | update-dsh 退出码非 0 且未自带 code（状态跟随上游） |
@@ -143,13 +174,12 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
 
 | code | 出现接口 | 含义 |
 |---|---|---|
-| `DEPRECATED_ENDPOINT` | `/v1/build`、`/v1/projects` | 走了兼容入口，请迁移到 `/v1/android/build`、`/v1/catalog/projects` |
 | `PLUGIN_MISSING_APPLY` | `POST /v1/plugins/persist` | 插件已写入，但源码没有 `apply` 导出，Cordis 加载会让新建会话失败 |
 
 ## 接口校验
 
 ```bash
-curl -fsS http://127.0.0.1:18883/v1/system/validate
+curl -fsS 'http://127.0.0.1:18883/v1/system?action=validate'
 ```
 
-该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。
+该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。行情/目录/系统信息都用一个资源加参数区分：`/v1/market?kind=quote|global|gold|sox|announcement`（quote/announcement 带 `symbol`）、`/v1/catalog?kind=capabilities|projects`、`/v1/system?action=version|validate`。

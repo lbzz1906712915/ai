@@ -11,7 +11,7 @@ class ControlHelpTest(unittest.TestCase):
         self.assertEqual(help_data['service'], config.GATEWAY_NAME)
         self.assertEqual(help_data['version'], config.GATEWAY_VERSION)
         self.assertEqual(len(help_data['routes']), 12)
-        self.assertEqual(len(help_data['services']), 4)
+        self.assertEqual(len(help_data['services']), 5)
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
         routes = {r['path'] for r in help_data['routes']}

@@ -4,7 +4,7 @@
 股票数据抓取工具（零 Web Search / 零 TokenHub 额度，国内权威稳定渠道）
 渠道：东财 push2(实时) + 腾讯 ifzq(分时) + 东财 push2his(日K)，新浪/腾讯做降级。
 说明：本文件仅作为 DSH 通用工具服务的内部抓取实现；对外统一调用
-http://127.0.0.1:18883/v1/market/quote，不直接运行本脚本。
+http://127.0.0.1:18883/v1/market?kind=quote，不直接运行本脚本。
 """
 import json
 import os

@@ -23,6 +23,7 @@ tags:
   - name: Android
   - name: Plugins
   - name: Git
+  - name: Secret
 paths:
   /help:
     get:
@@ -48,48 +49,35 @@ paths:
       operationId: systemHealthReady
       summary: 运行依赖就绪检查
       responses: { '200': { $ref: '#/components/responses/Success' } }
-  /v1/system/version:
+  /v1/system:
     get:
       tags: [System]
-      operationId: systemVersion
-      summary: 查询工具服务版本
-      responses: { '200': { $ref: '#/components/responses/Success' } }
-  /v1/system/validate:
-    get:
-      tags: [System]
-      operationId: validateContract
-      summary: 校验 OpenAPI、Schema 与实现路由
+      operationId: getSystemInfo
+      summary: 查询工具服务信息（action=version 版本/出处，validate 契约自校验）
+      parameters:
+        - $ref: '#/components/parameters/SystemAction'
+        - $ref: '#/components/parameters/RequestId'
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '500': { $ref: '#/components/responses/ServerError' }
-  /v1/catalog/capabilities:
+  /v1/catalog:
     get:
       tags: [Catalog]
-      operationId: listCapabilities
-      summary: 查询能力目录
+      operationId: getCatalog
+      summary: 查询能力目录（kind=capabilities）或可构建项目目录（kind=projects）
+      parameters:
+        - $ref: '#/components/parameters/CatalogKind'
+        - $ref: '#/components/parameters/RequestId'
       responses: { '200': { $ref: '#/components/responses/Success' } }
-  /v1/catalog/projects:
-    get:
-      tags: [Catalog]
-      operationId: listProjects
-      summary: 查询可构建 Android 项目目录
-      responses: { '200': { $ref: '#/components/responses/Success' } }
-  /v1/projects:
-    get:
-      tags: [Catalog]
-      operationId: listProjectsLegacy
-      summary: 项目目录兼容入口
-      deprecated: true
-      responses: { '200': { $ref: '#/components/responses/Success' } }
-  /v1/dsh/status:
+  /v1/dsh:
     get:
       tags: [DSH]
       operationId: dshStatus
       summary: 查询 Harness 安装版本和 Web 进程状态
       description: 只读；版本来自 node_modules/@deepseek-ai/dsh/package.json，进程状态以 3080 端口真实监听为准（pid 文件仅作缓存），LaunchAgent com.dsh.harness 托管时返回 managedBy=launchd。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
-  /v1/dsh/update:
     post:
       tags: [DSH]
       operationId: dshUpdate
@@ -98,6 +86,7 @@ paths:
         有文件系统、网络和进程副作用。执行 npm install @deepseek-ai/dsh@latest --save-exact，
         默认 restart=true；LaunchAgent com.dsh.harness 托管时通过 launchctl kickstart -k 重启（launchd 自动拉起新代码），否则回退停止旧进程并经 deepseek-daemon.sh 启动。
         接口为长耗时同步操作，安装超时为 10 分钟，停止等待约 8 秒。当前不提供自动回滚。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: false
         content:
@@ -110,64 +99,27 @@ paths:
         '504': { $ref: '#/components/responses/TimeoutError' }
         '413': { $ref: '#/components/responses/PayloadTooLargeError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/market/quote:
+  /v1/market:
     get:
       tags: [Market]
-      operationId: getAStockQuote
-      summary: 查询 A 股行情
+      operationId: queryMarket
+      summary: 查询行情（kind=quote/global/gold/sox/announcement）
+      description: >-
+        由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
+        sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）。kind 不在此列返回
+        INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；announcement 的 symbol 只接受
+        纯 6 位数字（不带 sh/sz/bj 前缀）。
       parameters:
+        - $ref: '#/components/parameters/MarketKind'
         - $ref: '#/components/parameters/Symbol'
+        - $ref: '#/components/parameters/Symbols'
         - $ref: '#/components/parameters/BooleanAll'
         - $ref: '#/components/parameters/BooleanIntraday'
         - $ref: '#/components/parameters/BooleanAnalysis'
         - $ref: '#/components/parameters/Kline'
         - $ref: '#/components/parameters/CodeAlias'
-        - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '502': { $ref: '#/components/responses/UpstreamError' }
-        '504': { $ref: '#/components/responses/TimeoutError' }
-  /v1/market/global:
-    get:
-      tags: [Market]
-      operationId: getGlobalQuotes
-      summary: 查询全球指数
-      parameters:
-        - $ref: '#/components/parameters/Symbols'
-        - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '502': { $ref: '#/components/responses/UpstreamError' }
-        '504': { $ref: '#/components/responses/TimeoutError' }
-  /v1/market/gold:
-    get:
-      tags: [Market]
-      operationId: getGoldQuote
-      summary: 查询上海金 Au99.99 延时行情
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '502': { $ref: '#/components/responses/UpstreamError' }
-  /v1/market/sox:
-    get:
-      tags: [Market]
-      operationId: getSoxQuote
-      summary: 查询费城半导体指数最近交易日收盘
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '502': { $ref: '#/components/responses/UpstreamError' }
-  /v1/market/announcement:
-    get:
-      tags: [Market]
-      operationId: getAnnouncements
-      summary: 查询 A 股公告
-      parameters:
-        - $ref: '#/components/parameters/SymbolPlain'
         - $ref: '#/components/parameters/Count'
         - $ref: '#/components/parameters/Since'
-        - $ref: '#/components/parameters/CodeAlias'
         - $ref: '#/components/parameters/RequestId'
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -192,18 +144,6 @@ paths:
         '409': { $ref: '#/components/responses/ConflictError' }
         '500': { $ref: '#/components/responses/ServerError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
-  /v1/build:
-    post:
-      tags: [Android]
-      operationId: buildAndInstallAndroidLegacy
-      summary: 构建并安装 Android APK（兼容入口）
-      deprecated: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/AndroidBuildRequest' }
-      responses: { '200': { $ref: '#/components/responses/Success' } }
   /v1/plugins/persist:
     post:
       tags: [Plugins]
@@ -248,6 +188,57 @@ paths:
         '500': { $ref: '#/components/responses/ServerError' }
         '502': { $ref: '#/components/responses/UpstreamError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/secret:
+    get:
+      tags: [Secret]
+      operationId: listSecrets
+      summary: 列出密钥库全部已保存分类
+      description: >-
+        返回已保存的分类清单（键名 + updatedAt）。尚未存过任何分类时 ok=true 且 count=0，不算错误。
+        所有密钥/配置（GitHub、FRP 隧道、模型提供商、米家、夸克等）统一入本库，按分类读写。
+        约定名 `master-token` 存放「Master Token 主令牌」，见 /v1/secret/{category}。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/secret/{category}:
+    get:
+      tags: [Secret]
+      operationId: getSecret
+      summary: 读取某一分类的密钥/配置
+      description: >-
+        category 只能是小写字母/数字/连字符（如 github、frp、llm、xiaomi）。
+        约定名 `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。
+        该分类未保存过时 ok=true 且 data.exists=false（data 为 None），不算错误。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: category
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+    post:
+      tags: [Secret]
+      operationId: setSecret
+      summary: 保存/更新某一分类的密钥/配置
+      description: >-
+        由调用方提交某分类的明文密钥/配置（整分类覆盖）；所有分类统一落在
+        默认 ~/.dsh/config-vault.json（可用 DSH_VAULT_FILE 覆写），文件按 0600 权限写入。
+        body 需带 data（对象或数组）；note/source 可选。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: category
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SecretStoreRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '500': { $ref: '#/components/responses/ServerError' }
 components:
   parameters:
     RequestId:
@@ -259,9 +250,9 @@ components:
     Symbol:
       name: symbol
       in: query
-      required: true
+      required: false
       schema: { type: string, pattern: '^(sh|sz|bj)?[0-9]{6}$' }
-      description: 6 位 A 股代码，可带 sh、sz 或 bj 前缀。
+      description: 6 位 A 股代码，可带 sh、sz 或 bj 前缀；仅 quote/announcement 需要。
     SymbolPlain:
       name: symbol
       in: query
@@ -303,6 +294,24 @@ components:
       name: since
       in: query
       schema: { type: string, format: date }
+    SystemAction:
+      name: action
+      in: query
+      required: true
+      schema: { type: string, enum: [version, validate] }
+      description: version=工具面版本与出处；validate=契约自校验（OpenAPI/Schema/实现路由）。
+    CatalogKind:
+      name: kind
+      in: query
+      required: true
+      schema: { type: string, enum: [capabilities, projects] }
+      description: capabilities=能力目录；projects=可构建 Android 项目目录。
+    MarketKind:
+      name: kind
+      in: query
+      required: true
+      schema: { type: string, enum: [quote, global, gold, sox, announcement] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告。
   schemas:
     DshUpdateRequest:
       type: object
@@ -375,6 +384,19 @@ components:
         apply: { type: boolean, default: false, description: false 只盘点；true 提交并推送。 }
         message: { type: string, maxLength: 4000, description: 提交信息；apply=true 时必填。 }
         force: { type: boolean, default: false, description: 越过新增文件的密钥特征拦截。 }
+    SecretStoreRequest:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        data:
+          description: 该分类的密钥/配置（对象或数组），明文；如 GitHub 的 token、FRP 的 server/proxies。
+          oneOf:
+            - { type: object, additionalProperties: true }
+            - { type: array, items: { } }
+        note: { type: string, maxLength: 4000, description: 任意备注。 }
+        source: { type: string, maxLength: 200, description: 写入来源标识（如 manual）。 }
+      description: 运行时不满足"data 必须是对象或数组"则返回 400。
     Error:
       type: object
       required: [code, message, retryable]

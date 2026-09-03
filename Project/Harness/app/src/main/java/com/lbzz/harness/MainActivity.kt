@@ -52,10 +52,10 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * 薄壳：直接承载 OpenClaw 自带页面。
+ * 薄壳：直接承载 Harness 自带页面。
  *
  * 布局采用第一版（最初正确）的方式：网页从状态栏下方开始，网页顶栏不被状态栏盖住。
- * 只在打开软件时读取一次 OpenClaw 页面当前主题（<html> 上的 data-theme-mode），
+ * 只在打开软件时读取一次 Harness 页面当前主题（<html> 上的 data-theme-mode），
  * 据此把最顶部（状态栏区域）设成对应颜色：深色=黑、浅色=白，图标深浅同步。
  */
 class MainActivity : ComponentActivity() {
@@ -63,7 +63,9 @@ class MainActivity : ComponentActivity() {
         private const val DISCOVERY_BOOTSTRAP_URL = "http://192.168.1.65:8888/.well-known/dsh.json?service=harness"
         private const val PUBLIC_DISCOVERY_URL = "http://8.137.213.214:16178/.well-known/dsh.json?service=harness"
         private const val LAN_GATEWAY_URL = "http://192.168.1.65:3082/"
-        private const val PUBLIC_GATEWAY_URL = "http://8.137.213.214:10585/"
+        /** Harness 根网关进程令牌：每次 Harness 启动随机重发，App 首次带它换一枚 30 天持久 cookie。 */
+        private const val LAUNCH_TOKEN = "pka8xYYaa1uwYOB6nhTCNKx_9ydhqxSqIYZlBN6zVJg"
+        private const val PUBLIC_GATEWAY_URL = "http://8.137.213.214:10585/?token=" + LAUNCH_TOKEN
         private const val LAN_PROBE_TIMEOUT_MS = 350
         private const val GATEWAY_TOKEN = "c81556a984498be1c394f50ccf3869c3c7e95b99adc60bed"
         /** 点击通知时携带的会话号，onCreate/onNewIntent 读取后交给 WebView 跳转。 */
@@ -95,11 +97,18 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_JUMP_SESSION)?.let { jumpToSession(it) }
     }
 
-    /** 跳转由通知带来的会话：GUI 启动时读 localStorage 的 dsh.sessions.current，写进去再刷新即打开该会话。 */
+    /** 跳转由通知带来的会话：GUI 启动时读 localStorage 的 dsh.sessions.current，写进去再刷新即打开该会话。
+     *  GUI 没有对外路由，切会话只能整页刷新，一刷新就闪一次加载态；所以先比对当前选中的会话——
+     *  这个键由 GUI 在每次切换会话时实时写入（dsh-client-runtime 的 selection store），已经是它就什么都不做。 */
     private fun jumpToSession(id: String) {
         if (!Regex("^[A-Za-z0-9_-]{1,80}$").matches(id)) return
         webView.evaluateJavascript(
-            "try{localStorage.setItem('dsh.sessions.current',JSON.stringify({sessionId:'$id'}))}catch(e){};location.reload();",
+            """(function(){
+                var id='$id';
+                try{if(JSON.parse(localStorage.getItem('dsh.sessions.current')||'{}').sessionId===id)return;}catch(e){}
+                try{localStorage.setItem('dsh.sessions.current',JSON.stringify({sessionId:id}));}catch(e){}
+                location.reload();
+            })();""",
             null,
         )
     }
@@ -448,8 +457,8 @@ class MainActivity : ComponentActivity() {
                 connection.disconnect()
             }
         }
-        // 发现接口不可达时仍保留固定公网 FRP 兜底。
-        return listOf("http://8.137.213.214:10585/")
+        // 发现接口不可达时仍保留固定公网 FRP 兜底（带进程令牌，一次换 30 天 cookie）。
+        return listOf("http://8.137.213.214:10585/?token=" + LAUNCH_TOKEN)
     }
 
     /** Harness 壳内所有网页确认框统一使用黑底、红色描边与高对比操作按钮。 */
@@ -927,7 +936,7 @@ class MainActivity : ComponentActivity() {
         )
         val json = org.json.JSONObject(pairs).toString()
         val script = """(function(){
-                var key='openclaw.i18n.locale';
+                var key='harness.i18n.locale';
                 if(localStorage.getItem(key)!=='zh-CN'){
                     localStorage.setItem(key,'zh-CN');
                     location.reload();

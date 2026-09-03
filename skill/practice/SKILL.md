@@ -51,7 +51,7 @@ POST /answer-edits/latest/reselect
 4. 写蓝图（默认权重 12×w1 + 6×w2 + 2×w3），按类型生成约 26～32 题草稿，筛选唯一解、题干差异、选项质量和题型占比；数理或解析类题加载 `references/reasoning-review.md` 做完整推演。
 5. 组织成完整题集 JSON，独立复核答案，然后 `validate → import`：只有 `ok=true` 且 `verified=true` 才算导入成功；覆盖已有需 `allow_overwrite=true`，重复题策略用 `duplicate_policy`。
 
-命题必检项、干扰项设计、`error_tags` 粒度、题干尾巴禁令：出题前过一遍 `references/question-quality.md`。
+命题必检项、干扰项设计、`error_tags` 粒度、题干尾巴禁令、围绕高频/避免偏难怪/难度贴合分值：出题前过一遍 `references/question-quality.md`。时政题出题前另过 `references/exam-pattern.md` 里的「时政命题纪律」走价值取向，不考无意义精确数值。
 
 出题证据与范围：
 

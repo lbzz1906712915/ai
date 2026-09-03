@@ -26,6 +26,17 @@ description: "按当前项目资料定位，保留窄验证和根因修复纪律
 - 运行时数据、凭据、日志、缓存和构建产物不进源码控制；IP、端口、PID、token 均在运行时探测。
 - 未经用户明确要求，不读取或修改其他项目、历史项目或迁移资产。
 
+## Python 环境（统一真身）
+
+- 所有项目用 Python 一律用 CommandLineTools 框架的**真身二进制**，不用 `/usr/bin/python3`（它是 xcode 壳）。xcode 壳会让 macOS 的"完整磁盘访问"授权不稳定：TCC 把责任进程记在 `tool-shim-public`（`/usr/bin/python3`）上，授权常常落不到下面真正跑的解释器，于是出现「以前能读文件、没动 Python 却突然不能读」的假象。
+- 真身路径（随 CommandLineTools 更新可能变化，运行机以 `python3 -c "import sys;print(sys.executable)"` 探测为准）：
+  `/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python`
+- Python 入口统一从 `config.PYTHON_BIN`（守护与项目共用）读取，可被 `DSH_PYTHON_BIN` 覆盖；不写死 `/usr/bin/python3`，新项目/脚本一律复用该常量。
+- 授权（一次，跨版本不用重授）：在 系统设置 → 隐私与安全性 → 完整磁盘访问 里，选中 `Python.app`（选包本体，不钻 `Contents`）添加并允许即可，一次授权覆盖整个守护进程树的所有项目与路径。TCC 对 `Python.app` 的授权按**包标识 `com.apple.python3` + 签名要求 `identifier "com.apple.python3" and anchor apple`** 匹配（不按路径、不按具体哈希），所以 CommandLineTools 升级 Python 版本后新的 `Python.app` 仍是同一包标识与 Apple 签名，授权自动延续，**无需重新授权**。
+- 授权只落在守护进程一个点，其余项目靠**子进程继承**分配权限：守护进程以 `Python.app` 真身运行并已授权，它 spawn 出的 practice / frpc 等子进程都继承该授权，能读 `~/Documents`（实测 200）。所以不要给每个项目单独授权，也不要脱离守护直接跑 Python 工具——脱离守护进程树、自成进程的 Python 需要另行授一次权限。
+- 守护对授权是**事件驱动**的，不做轮询：启动时做一次自检，`/status` 的 `full_disk_access` 字段按需实时读取；一旦对 `~/Documents` 的真实访问触发 EPERM（errno 1，Operation not permitted，不是普通 403/无权限），`/api/v1/files*` 会直接返回 `full-disk-access-denied` 并指明去重新授权，而不是笼统的 read-failed。授权失效会立刻暴露，不会静默变红。
+- 根因备忘：之前"没动 Python 却突然读不了文件"是因为守护走 `/usr/bin/python3` 壳启动，TCC 把责任记在 `tool-shim-public` 上、授权落不到解释器；改用 `Python.app` 真身启动后根除。
+
 ## 对外边界
 
 一项能力只允许一个对外入口：外面（AI、脚本、别的项目、页面）要用，只能走已封装的技能或运行中服务的接口地址。目录里的 `.py` 是实现细节，不是对外接口。

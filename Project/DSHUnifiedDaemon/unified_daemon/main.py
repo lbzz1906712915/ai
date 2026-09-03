@@ -10,7 +10,7 @@ import signal
 import threading
 import time
 
-from . import cleanup, config, control, frp88, log, proc, runtime, tools
+from . import cleanup, config, control, frp88, log, proc, runtime, snapshot, tools
 
 
 def shutdown(*_):
@@ -34,15 +34,34 @@ def acquire_instance_lock():
     runtime.INSTANCE_LOCK_FILE.flush()
 
 
+def _check_disk_access(logger):
+    """启动自检：读一次受 TCC 保护的 ~/Documents。
+
+    macOS 对守护进程的"完整磁盘访问"授权一旦失效，读 ~/Documents 会立刻报
+    EPERM（Operation not permitted），且症状是全部接口 500/读取失败而非崩溃。
+    这里启动时显式探测并显著告警，避免授权缺失被静默吞掉。
+    """
+    state = snapshot.full_disk_access()
+    if state['ok']:
+        logger.info(f'磁盘访问自检通过：可读取 {state["path"]}')
+    else:
+        logger.error(
+            f'磁盘访问自检失败：{state["path"]} 无法读取（{state["error"]}）。'
+            f'请在 系统设置 > 隐私与安全性 > 完整磁盘访问 中，为 {config.PYTHON_BIN} '
+            f'添加并允许授权，然后重启本守护进程。'
+        )
+
+
 def main():
     logger = log.setup_logging()
     acquire_instance_lock()
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
+    _check_disk_access(logger)
     for n in config.MANAGED_SERVICES:
         proc.spawn(n)
     # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
-    threading.Thread(target=proc.monitor, daemon=True).start()
+    proc.start_supervisors()
     threading.Thread(target=frp88.checkin_loop, daemon=True).start()
     threading.Thread(target=cleanup.cleanup_loop, daemon=True).start()
     # 工具面（18883）与控制面（8888）同进程双监听：切走旧 tool-service 子进程的

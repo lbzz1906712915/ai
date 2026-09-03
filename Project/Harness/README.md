@@ -1,6 +1,6 @@
 # Harness Android 壳
 
-Android 原生 OpenClaw Gateway 控制台。它独立于旧版 CrushSync，不兼容 CrushBridge。
+Android 原生 Harness 壳。它独立于旧版 CrushSync，不兼容 CrushBridge。
 
 ## 当前状态
 

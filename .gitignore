@@ -36,3 +36,11 @@ build/
 dist/
 *.apk
 *.aab
+
+# goose runtime
+goose/
+.goose/
+GOOSE/
+
+# 隧道配置（含 FRP 认证，勿推）
+Project/DSHUnifiedDaemon/config/

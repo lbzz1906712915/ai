@@ -6,7 +6,7 @@ A股公告检索工具（零 Web Search / 零 TokenHub 额度）
 能力：按股票代码列出公告（标题/时间/类型），并可下载指定公告的 PDF 原文并提取正文。
 依赖：pypdf（pip3 install pypdf）
 说明：本文件仅作为 DSH 通用工具服务的内部抓取实现；对外统一调用
-http://127.0.0.1:18883/v1/market/announcement，不直接运行本脚本。
+http://127.0.0.1:18883/v1/market?kind=announcement，不直接运行本脚本。
 """
 import json
 import os

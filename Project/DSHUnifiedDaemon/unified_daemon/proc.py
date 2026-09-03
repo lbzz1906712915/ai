@@ -1,8 +1,9 @@
-"""受管服务进程的启停与监督（monitor 循环）。"""
+"""受管服务进程的启停与监督（事件驱动：子进程退出即重启，不做定时轮询）。"""
 import os
 import re
 import signal
 import subprocess
+import threading
 import time
 
 from . import config
@@ -30,7 +31,7 @@ class ExistingProcess:
         while self.poll() is None:
             if timeout is not None and time.time() >= deadline:
                 raise subprocess.TimeoutExpired('existing process', timeout)
-            time.sleep(0.1)
+            time.sleep(0.5)
         return 0
 
 
@@ -54,7 +55,7 @@ def existing_pid(name):
     return None
 
 
-_tunnel_lan_ip = None  # 上次拉起隧道时使用的局域网 IP，monitor 据此感知漂移
+_tunnel_lan_ip = None  # 上次拉起隧道时使用的局域网 IP，漂移探测据此感知外部网络变化
 
 
 def _frpc_toml_with_localip(text, ip):
@@ -92,6 +93,52 @@ def refresh_frpc_localip():
         return False
 
 
+def _credential_value(key):
+    """从 Deepseek 凭据引用文件读一个 key 的值；失败返回 None。"""
+    try:
+        text = config.GOOSE_CREDENTIAL_REF.read_text(encoding='utf-8')
+    except OSError:
+        return None
+    m = re.search(rf'^\s*{re.escape(key)}:\s*(.+)$', text, re.M)
+    return m.group(1).strip() if m else None
+
+
+def _goose_secret():
+    """goose serve 的 ACP 密钥：环境变量优先，否则读/建一个持久密钥文件（0600）。"""
+    val = os.environ.get('GOOSE_SERVER__SECRET_KEY')
+    if val:
+        return val
+    try:
+        val = config.GOOSE_SERVE_SECRET_FILE.read_text(encoding='utf-8').strip()
+        if val:
+            return val
+    except OSError:
+        pass
+    import secrets as _secrets
+    val = _secrets.token_hex(32)
+    try:
+        config.GOOSE_SERVE_SECRET_FILE.parent.mkdir(parents=True, exist_ok=True)
+        config.GOOSE_SERVE_SECRET_FILE.write_text(val, encoding='utf-8')
+        os.chmod(config.GOOSE_SERVE_SECRET_FILE, 0o600)
+    except OSError:
+        pass
+    return val
+
+
+def _goose_env(base_env):
+    """补齐 goose serve 需要、但守护进程环境可能缺失的变量（尽量不覆盖已有值）。"""
+    for k, v in config.GOOSE_RUNTIME_ENV.items():
+        base_env.setdefault(k, v)
+    for k in config.GOOSE_API_KEYS:
+        if not base_env.get(k):
+            val = _credential_value(k)
+            if val:
+                base_env[k] = val
+    if not base_env.get('GOOSE_SERVER__SECRET_KEY'):
+        base_env['GOOSE_SERVER__SECRET_KEY'] = _goose_secret()
+    return base_env
+
+
 def spawn(name):
     if name in config.EXTERNAL_SERVICES:
         # 外部托管（launchd）服务：守护既不启动也不认领，彻底不介入其生命周期。
@@ -120,6 +167,8 @@ def spawn(name):
     out = open(config.LOGS / f'unified-{name}.log', 'ab', buffering=0)
     env = dict(os.environ)
     env['PYTHONUNBUFFERED'] = '1'
+    if name == 'goose':
+        _goose_env(env)
     if name == 'practice':
         # Practice 使用统一控制器登记的业务端口，状态接口对外提供真实入口。
         env['PRACTICE_BACKEND_ADDRESS'] = f'0.0.0.0:{config.PRACTICE_PORT}'
@@ -196,19 +245,60 @@ def builtin_control(operation):
     return True, '工具面随守护进程内嵌运行，健康状态见 18883 /health；重启守护进程即重启工具面'
 
 
-def monitor():
-    ticks = 0
+def _supervise(name):
+    """事件驱动的单服务监督：阻塞在子进程"退出"这个事件上，退出即自动重启。
+
+    真正由本守护拉起的子进程（Popen）用无超时 wait()——操作系统在该信号上唤醒，
+    全程零轮询、零 CPU；只有"启动前就存在、被我们认领"的旧实例（ExistingProcess）
+    不是我们的子进程、无法阻塞 wait，才用带超时的兜底探测（仅这种情况）。
+    """
     while not runtime.STOPPING:
         with runtime.LOCK:
-            for n in config.MANAGED_SERVICES:
-                if not runtime.PROCS.get(n) or runtime.PROCS[n].poll() is not None:
-                    spawn(n)
-            # 局域网 IP 漂移（DHCP 重分配/换网）时 frpc 仍抱着旧地址重试，须重启隧道换新配置。
-            ticks += 1
-            if ticks % 5 == 0 and _tunnel_lan_ip:
-                ip = snapshot.lan_address()
-                if ip and ip != _tunnel_lan_ip:
-                    log.get_logger().info(f'局域网 IP 变化 {_tunnel_lan_ip} → {ip}，重启隧道')
-                    stop_proc('tunnel')
-                    spawn('tunnel')
-        time.sleep(3)
+            if not runtime.PROCS.get(name) or runtime.PROCS[name].poll() is not None:
+                spawn(name)
+        proc = runtime.PROCS.get(name)
+        if proc is None:
+            time.sleep(1)
+            continue
+        if isinstance(proc, subprocess.Popen):
+            proc.wait()  # 阻塞到子进程退出；守护停机时 stop_proc 会终止子进程使其返回
+        else:
+            # ExistingProcess：非本守护的子级，无法阻塞 wait，只能低频探测其存活（每 2 秒）。
+            while not runtime.STOPPING and proc.poll() is None:
+                time.sleep(2)
+        if runtime.STOPPING:
+            break
+        log.get_logger().warning(f'{name} 进程退出，自动重启')
+        with runtime.LOCK:
+            runtime.PROCS.pop(name, None)
+        time.sleep(1)
+
+
+def _tunnel_drift_probe():
+    """frp 拨号地址随局域网 IP 漂移时须换新配置重启隧道。
+
+    这不是内部可观测的状态，而是外部网络变化（DHCP 重分配/换网），本机没有可直接
+    挂钩的进程事件；故保留一个低频探测，且仅在隧道进程确实存活时才唤醒，避免空转。
+    """
+    while not runtime.STOPPING:
+        time.sleep(60)
+        if runtime.STOPPING:
+            return
+        with runtime.LOCK:
+            proc = runtime.PROCS.get('tunnel')
+            if proc is None or proc.poll() is not None:
+                continue
+            if not _tunnel_lan_ip:
+                continue
+            ip = snapshot.lan_address()
+            if ip and ip != _tunnel_lan_ip:
+                log.get_logger().info(f'局域网 IP 变化 {_tunnel_lan_ip} → {ip}，重启隧道')
+                stop_proc('tunnel')
+                spawn('tunnel')
+
+
+def start_supervisors():
+    """为每个受管子服务启用一个独立监督线程（事件驱动），并启动隧道漂移探测。"""
+    for n in config.MANAGED_SERVICES:
+        threading.Thread(target=_supervise, args=(n,), daemon=True).start()
+    threading.Thread(target=_tunnel_drift_probe, daemon=True).start()

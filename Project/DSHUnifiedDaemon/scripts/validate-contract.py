@@ -21,9 +21,9 @@ openapi = ROOT / 'toolplane/openapi.yaml'
 text = openapi.read_text()
 check(text.startswith('openapi: 3.1.0'), 'OpenAPI 必须是3.1.0')
 paths = re.findall(r'^  (/[^:]+):$', text, re.M)
-expected = {'/health','/help','/health/live','/health/ready','/v1/system/version','/v1/system/validate','/v1/catalog/capabilities','/v1/catalog/projects','/v1/projects','/v1/dsh/status','/v1/dsh/update','/v1/market/quote','/v1/market/global','/v1/market/gold','/v1/market/sox','/v1/market/announcement','/v1/android/build','/v1/build','/v1/plugins/persist','/v1/git/sync'}
+expected = {'/health','/help','/health/live','/health/ready','/v1/system','/v1/catalog','/v1/dsh','/v1/market','/v1/android/build','/v1/plugins/persist','/v1/git/sync','/v1/secret','/v1/secret/{category}'}
 check(expected <= set(paths), f'OpenAPI 缺少路径: {sorted(expected-set(paths))}')
-check(len(re.findall(r'^      operationId:', text, re.M)) == len(paths), '每个公开路径必须有operationId')
+check(len(re.findall(r'^      operationId:', text, re.M)) == len(re.findall(r'^    (get|post|put|delete|patch):', text, re.M)), '每个 HTTP 操作必须有 operationId')
 check('components:' in text and 'schemas:' in text, 'OpenAPI 缺少components/schemas')
 check('X-Request-Id' in text, 'OpenAPI 缺少请求追踪头')
 
@@ -99,7 +99,7 @@ if readme and impl_src:
     check(not missing, f'代码里的错误/告警码未写进 toolplane/README.md 清单: {missing}')
     check(not stale, f'toolplane/README.md 清单里有代码不再产出的码: {stale}')
 
-check("/v1/dsh/status" in text and "/v1/dsh/update" in text, 'OpenAPI 缺少 DSH 更新接口')
+check("/v1/dsh" in text, 'OpenAPI 缺少 DSH 接口（状态/更新合并到 /v1/dsh）')
 check('DshUpdateRequest:' in text and 'DshUpdateResult:' in text and 'DshStatus:' in text, 'OpenAPI 缺少 DSH 更新 Schema')
 check('dsh-gateway' in text, 'OpenAPI 应使用统一服务身份 dsh-gateway')
 

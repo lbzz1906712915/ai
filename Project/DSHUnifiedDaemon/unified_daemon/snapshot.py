@@ -10,6 +10,7 @@ def discover_listeners():
     services, temporary = {}, {}
     # 管理界面只展示常用业务入口；Practice 由统一控制器登记。
     known_names = {19531: 'Practice', 3082: 'Harness 局域网代理', 3080: 'Harness 本体', 18883: 'DSH Gateway 工具面'}
+    known_names[config.GOOSE_PORT] = 'Goose ACP 服务'
     result = util.run_cmd(['/usr/sbin/lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])
     for line in result.stdout.splitlines()[1:]:
         fields = line.split()
@@ -75,6 +76,19 @@ def gateway_discovery():
     }
 
 
+def full_disk_access():
+    """实时探测本进程树对受 TCC 保护的 ~/Documents 的读取权限。
+
+    这是守护能否读用户目录的硬指标：授权一旦失效会立刻报 EPERM（Operation not permitted），
+    症状是全部接口 500/读取失败而非崩溃。把它放进 /status，授权健康对用户/客户端直接可见。
+    """
+    try:
+        os.listdir(config.BASE)
+        return {'ok': True, 'path': str(config.BASE), 'interpreter': config.PYTHON_BIN}
+    except OSError as exc:
+        return {'ok': False, 'path': str(config.BASE), 'error': str(exc), 'interpreter': config.PYTHON_BIN}
+
+
 def snapshot():
     discovered, _temporary = discover_listeners()
     discovered_by_port = {item.get('port'): item for item in discovered.values()}
@@ -110,6 +124,7 @@ def snapshot():
         'service': config.GATEWAY_NAME,
         'version': config.GATEWAY_VERSION,
         'control': {'host': config.CONTROL_HOST, 'port': config.CONTROL_PORT, 'pid': os.getpid()},
+        'full_disk_access': full_disk_access(),
         'services': services,
         'temporary_services': _temporary,
     }

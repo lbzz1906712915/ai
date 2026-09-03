@@ -67,7 +67,7 @@ DSHUnifiedDaemon/
 | `DSH_CONTROL_PORT` | `8888` | 控制面端口 |
 | `DSH_PRESET_ROOT` | `~/.dsh/.agent-presets` | Agent 插件预设根；测试/演练写插件时指到临时目录，产物不污染线上预设 |
 | `DSH_INSTANCE_LOCK` | `~/.dsh/unified-daemon.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
-| `DSH_PANEL_ACCOUNT_FILE` | `~/Documents/Secrets/.../88frp-account.json` | 88FRP 面板账号 |
+| `DSH_PANEL_ACCOUNT_FILE` | `~/.dsh/88frp-account.json` | 88FRP 面板账号 |
 | `DSH_HARNESS_SCRIPT` / `DSH_FRPC_CONFIG` | 本机默认 | 各服务启动脚本/配置 |
 | `DSH_HOMEBREW_PREFIX`（派生 `DSH_NODE_BIN`/`DSH_ADB_BIN`/`DSH_GRADLE_BIN`/`DSH_JAVA_HOME`/`DSH_ANDROID_HOME`） | `/opt/homebrew` | 构建工具链前缀，换机只改这一个 |
 | `DSH_PRACTICE_PORT` / `DSH_PRACTICE_TUNNEL_PORT` / `DSH_HARNESS_PORT` | 19531 / 13981 / 3080 | 被管服务端口（管理面自述与服务发现都从这里取） |
@@ -100,7 +100,7 @@ curl http://127.0.0.1:8888/help
 
 ### 新增/改工具面接口的同步清单
 
-五处一起改，漏一处 `validate-contract.py` 就报红（线上 `GET /v1/system/validate` 跑的就是同一个脚本）：
+五处一起改，漏一处 `validate-contract.py` 就报红（线上 `GET /v1/system?action=validate` 跑的就是同一个脚本）：
 
 1. `unified_daemon/tools.py`：路由分发 + `tool_help()` 的 routes 条目（purpose 要写清参数与 body 形状）。
 2. `toolplane/openapi.yaml`：路径、参数、响应、operationId。兼容入口的 operationId 以 `Legacy` 结尾，
@@ -137,7 +137,7 @@ curl http://127.0.0.1:8888/help
   `~/.dsh/.agent-presets/<preset>/` 与 `agent.cordis.yml` 确认无残留登记。
 - **契约与脚本只有一个家**：工具面契约在 `toolplane/`、行情抓取与更新脚本在 `scripts/`，都由本项目持有；
   `~/Documents/dsh/` 只留 Harness 安装本体（node_modules、package.json、回退启动脚本 `deepseek-daemon.sh`）。
-  改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system/validate` 跑的就是同一个脚本。
+  改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system?action=validate` 跑的就是同一个脚本。
 - **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
   守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
 - 兜底临时目录 `~/Documents/ai/.tmp`：守护每天 0 点清理 2 天前的条目；无归属的中间产物放这里。

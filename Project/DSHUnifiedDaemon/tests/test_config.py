@@ -65,7 +65,7 @@ class ServiceDeclarationTest(unittest.TestCase):
             try:
                 self.assertEqual(mod.COMMANDS['practice'][1],
                                  str(pathlib.Path(d) / 'runtime' / 'practice_backend.py'))
-                self.assertEqual(mod.COMMANDS['practice'][0], '/usr/bin/python3')
+                self.assertEqual(mod.COMMANDS['practice'][0], mod.PYTHON_BIN)
                 self.assertEqual(mod.FIXED_SERVICES['practice']['health_path'], '/api/v1/health')
             finally:
                 importlib.reload(config)
@@ -76,7 +76,7 @@ class ServiceDeclarationTest(unittest.TestCase):
             (root / 'service.json').write_text('{ 这不是合法 JSON', encoding='utf-8')
             mod = self._reload_with_root(root)
             try:
-                self.assertEqual(mod.COMMANDS['practice'][0], '/usr/bin/python3')
+                self.assertEqual(mod.COMMANDS['practice'][0], mod.PYTHON_BIN)
             finally:
                 importlib.reload(config)
 

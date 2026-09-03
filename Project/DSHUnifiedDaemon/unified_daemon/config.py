@@ -44,7 +44,7 @@ API_LOGS.mkdir(parents=True, exist_ok=True)
 # ---- 88FRP 面板（https://88frp.com/）：签到与流量额度查询 ----
 PANEL_BASE = 'https://api.88frp.com/api'
 PANEL_ACCOUNT_FILE = pathlib.Path(os.environ.get(
-    'DSH_PANEL_ACCOUNT_FILE', '/Users/mac/Documents/Secrets/secrets/88frp-account.json'))
+    'DSH_PANEL_ACCOUNT_FILE', str(STATE_DIR / '88frp-account.json')))
 PANEL_AUTH = {'token': None}
 # 面板没有"是否已签到"的查询接口（官方网页靠浏览器本地存储），把当天签到结果落盘记忆。
 CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
@@ -83,11 +83,18 @@ GRADLE_BIN = os.environ.get('DSH_GRADLE_BIN', HOMEBREW_PREFIX + '/opt/gradle-8.1
 JAVA_HOME_DEFAULT = os.environ.get('DSH_JAVA_HOME', HOMEBREW_PREFIX + '/opt/temurin-17.jdk/Contents/Home')
 ANDROID_HOME_DEFAULT = os.environ.get('DSH_ANDROID_HOME', HOMEBREW_PREFIX + '/share/android-commandlinetools')
 
+# ---- Python 解释器（唯一真身，禁用 /usr/bin/python3 的 xcode 壳）----
+# macOS 自带的 /usr/bin/python3 是 xcode-select 壳，TCC 完整磁盘访问授权不稳定（今天守护读不了
+# ~/Documents 的根因）。项目内所有 Python 统一走 CommandLineTools 框架的真身二进制：
+# 授权目标 = 启动器 = 责任进程 三者一致，一次授权覆盖整个守护进程树，杜绝"换版本/换路径后就失效"。
+PYTHON_BIN = os.environ.get('DSH_PYTHON_BIN',
+    '/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python')
+
 # ---- Harness / 隧道 ----
 HARNESS_SCRIPT = pathlib.Path(os.environ.get(
     'DSH_HARNESS_SCRIPT', '/Users/mac/.dsh/deepseek-daemon.sh'))
 FRPC_CONFIG = pathlib.Path(os.environ.get(
-    'DSH_FRPC_CONFIG', '/Users/mac/.openclaw/service-env/frpc-mac.toml'))
+    'DSH_FRPC_CONFIG', '/Users/mac/Documents/ai/Project/DSHUnifiedDaemon/config/frpc-mac.toml'))
 # Harness 本体由 3080 提供，局域网客户端必须走 dsh-bridge 的 3082 代理；
 # 3080 只绑定 127.0.0.1，不能直接下发给 Android 壳。
 HARNESS_LAN_PORT = int(os.environ.get('HARNESS_LAN_PORT', '3082'))
@@ -100,22 +107,40 @@ PRACTICE_PORT = int(os.environ.get('DSH_PRACTICE_PORT', '19531'))
 PRACTICE_TUNNEL_PORT = int(os.environ.get('DSH_PRACTICE_TUNNEL_PORT', '13981'))
 HARNESS_LOCAL_PORT = int(os.environ.get('DSH_HARNESS_PORT', '3080'))
 
+# ---- goose ACP 服务（守护托管的 goose serve）----
+# goose 资产根已归位到 AI/GOOSE；goose serve 作为守护下的常驻 ACP 服务，供客户端/上游驱动。
+GOOSE_PORT = int(os.environ.get('DSH_GOOSE_PORT', '3000'))
+GOOSE_BIN = os.environ.get('DSH_GOOSE_BIN', '/opt/homebrew/bin/goose')
+# 托管 goose 时注入的环境：资产根 + 常驻核心约束（MOIM）。默认指向 AI 目录，可用 GOOSE_PATH_ROOT 覆盖。
+GOOSE_RUNTIME_ENV = {
+    'GOOSE_PATH_ROOT': os.environ.get('GOOSE_PATH_ROOT', '/Users/mac/Documents/AI/GOOSE'),
+    'GOOSE_MOIM_MESSAGE_FILE': os.environ.get('GOOSE_MOIM_MESSAGE_FILE', '/Users/mac/Documents/AI/AGENTS.md'),
+}
+# goose 各 provider 需要的 API Key 环境变量；缺失时从 Deepseek 凭据引用文件补齐。
+GOOSE_API_KEYS = ('BAI_API_KEY', 'TOKENHUB_API_KEY', 'META_API_KEY', 'DEEPSEEK_API_KEY')
+GOOSE_CREDENTIAL_REF = pathlib.Path(os.environ.get(
+    'DSH_CREDENTIALS_FILE', str(pathlib.Path.home() / '.dsh' / '.credentials.yaml')))
+# goose serve 的 ACP 密钥：环境变量优先，否则读/建一个持久密钥文件（proc 启动时补齐）。
+GOOSE_SERVE_SECRET_FILE = STATE_DIR / 'goose-serve-secret'
+
 # ---- 受管服务 ----
 # harness 的生死由 LaunchAgent com.dsh.harness 直接保活（launchd），守护不拥有它：
 # 不 spawn、不停止、退出时不杀；只做端口探测展示状态，启停控制透传 launchctl。
 # tool-service（工具面 18883）已并入守护进程本体（BUILTIN_SERVICES）：
 # 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
 # 这样守护程序崩溃/升级重启都不会波及 Harness 本体。
-MANAGED_SERVICES = ('practice', 'tunnel')
+# goose 由本守护直接托管（spawn/stop/监督/日志），与 practice 同类。
+MANAGED_SERVICES = ('practice', 'tunnel', 'goose')
 EXTERNAL_SERVICES = ('harness',)
 BUILTIN_SERVICES = ('tool-service',)
 HARNESS_LAUNCHD_LABEL = 'com.dsh.harness'
 HARNESS_LAUNCHD_PLIST = pathlib.Path.home() / 'Library' / 'LaunchAgents' / 'com.dsh.harness.plist'
 COMMANDS = {
-    'practice': [PRACTICE_DECL.get('interpreter', '/usr/bin/python3'),
+    'practice': [PRACTICE_DECL.get('interpreter', PYTHON_BIN),
                  str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
     'practice-front': ['/bin/true'],
     'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_CONFIG)],
+    'goose': [GOOSE_BIN, 'serve', '--host', '127.0.0.1', '--port', str(GOOSE_PORT)],
 }
 # 这四项是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
@@ -126,6 +151,7 @@ FIXED_SERVICES = {
                'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
     'harness': {'name': 'Harness 本体', 'port': HARNESS_LOCAL_PORT, 'process': 'node', 'health_path': '/'},
     'tool-service': {'name': 'DSH Gateway 工具面', 'port': TOOL_PORT, 'process': 'python3', 'health_path': '/health'},
+    'goose': {'name': 'Goose ACP 服务', 'port': GOOSE_PORT, 'process': 'goose', 'health_path': '/status'},
     'tunnel': {'name': '隧道', 'port': HARNESS_TUNNEL_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{HARNESS_TUNNEL_HOST}:{HARNESS_TUNNEL_PORT}/', 'listener_only': True},
 }
@@ -134,6 +160,7 @@ CONTROL_IDS = {
     'practice-front': 'practice', 'practice': 'practice', 'python3-19531': 'practice',
     'harness': 'harness', 'harness-core': 'harness', 'node-3080': 'harness', 'node-3082': 'harness',
     'tool-service': 'tool-service', 'node-18883': 'tool-service',
+    'goose': 'goose', 'goose-serve': 'goose', f'goose-{GOOSE_PORT}': 'goose',
     'tunnel': 'tunnel',
 }
 
@@ -147,3 +174,8 @@ DEVICE_ALLOWLIST_PATH = STATE_DIR / 'practice-device-allowlist'
 # 默认写线上预设；演练/测试写插件时用 DSH_PRESET_ROOT 指到临时目录，产物不污染真实预设。
 PRESET_ROOT = pathlib.Path(os.environ.get(
     'DSH_PRESET_ROOT', str(pathlib.Path.home() / '.dsh' / '.agent-presets')))
+
+# ---- 工具面配置存档（模型提供商/模型 API Key + 隧道重要信息）----
+# 由调用方通过 POST /v1/vault 明文写入；整档替换落盘，0600 权限。工具面仅回环访问。
+# 测试/演练用 DSH_VAULT_FILE 指到临时路径，产物不污染线上存档。
+VAULT_FILE = _env_dir('DSH_VAULT_FILE', str(STATE_DIR / 'config-vault.json'))

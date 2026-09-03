@@ -22,7 +22,6 @@ BASE = Path.home() / 'Documents'
 ALIASES = {
     'ai': BASE / 'ai',
     'practice': BASE / 'practice',
-    'Secrets': BASE / 'Secrets',
     'crush': BASE / 'crush',
     'MobileClaw': BASE / 'MobileClaw',
 }
