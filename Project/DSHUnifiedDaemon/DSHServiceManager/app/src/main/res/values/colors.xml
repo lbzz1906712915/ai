@@ -1,3 +1,3 @@
 <resources>
- <color name="bg">#000000</color><color name="panel">#151F28</color><color name="panel_dark">#0C1218</color><color name="border">#2B3B48</color><color name="white">#EAF0F6</color><color name="muted">#91A2AF</color><color name="accent">#83C9F4</color><color name="purple">#C5A0F5</color><color name="green">#70DEA7</color><color name="red">#F06A75</color><color name="amber">#E5BD71</color><color name="icon_bg">#173D38</color>
+ <color name="bg">#000000</color><color name="panel">#151F28</color><color name="panel_dark">#0C1218</color><color name="border">#2B3B48</color><color name="white">#EAF0F6</color><color name="muted">#91A2AF</color><color name="accent">#83C9F4</color><color name="purple">#C5A0F5</color><color name="green">#70DEA7</color><color name="red">#F06A75</color><color name="amber">#E5BD71</color>
 </resources>

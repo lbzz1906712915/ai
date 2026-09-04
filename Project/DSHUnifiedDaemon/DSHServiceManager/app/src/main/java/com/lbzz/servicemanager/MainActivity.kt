@@ -109,18 +109,18 @@ class MainActivity : ComponentActivity() {
         openFile(raw, raw.substringAfterLast('/'))
     }
 
-    // dir: +1 从右侧滑入（覆盖页只从右进：日志、阅读器）
-    private fun mount(view: View, dir: Int) {
+    // 覆盖页只从右滑入（日志、阅读器）
+    private fun mount(view: View) {
         val prev = page
         pager.isUserInputEnabled = false  // 覆盖页在上层时，别让横滑穿透到下面的 pager
         overlay.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         val shift = if (overlay.width > 0) overlay.width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
-        view.translationX = shift * dir
+        view.translationX = shift
         if (prev == null) {
             view.translationX = 0f
         } else {
             view.animate().translationX(0f).setDuration(240).setInterpolator(DecelerateInterpolator(1.3f)).start()
-            prev.animate().translationX(-shift * dir).setDuration(240).setInterpolator(DecelerateInterpolator(1.3f))
+            prev.animate().translationX(-shift).setDuration(240).setInterpolator(DecelerateInterpolator(1.3f))
                 .withEndAction { overlay.removeView(prev) }.start()
         }
         page = view
@@ -175,7 +175,7 @@ class MainActivity : ComponentActivity() {
         fun loadQuota(t:TextView,btn:Button){request("GET","/api/v1/tunnel/quota"){body,error->runOnUiThread{if(error!=null){t.text="-- GB";btn.text="签到";btn.isEnabled=false;return@runOnUiThread};try{val d=JSONObject(body!!);if(d.optBoolean("ok")){val sub=d.optJSONObject("subscription");val limit=sub?.optDouble("traffic_limit_gb",0.0)?:0.0;val used=sub?.optDouble("traffic_used_gb",0.0)?:0.0;val gift=d.optDouble("giftTrafficGb",0.0);t.text=if(!limit.isNaN()&&limit>0)"${"%.2f".format((limit-used).coerceAtLeast(0.0))} GB / ${"%.2f".format(gift)} GB" else "不限 / ${"%.2f".format(gift)} GB";val signed=d.optBoolean("signedInToday");btn.text=if(signed)"已签到" else "签到";btn.isEnabled=!signed;btn.alpha=if(signed)0.5f else 1f}else{t.text="-- GB";btn.text="签到";btn.isEnabled=false}}catch(_:Exception){t.text="-- GB";btn.text="签到";btn.isEnabled=false}}}}
         if(id=="tunnel"){val g=root as ViewGroup;val q=LayoutInflater.from(this).inflate(R.layout.view_quota,g,false);val qt=q.findViewById<TextView>(R.id.quota_traffic);val cb=q.findViewById<Button>(R.id.checkin);g.addView(q,g.indexOfChild(scroll));cb.setOnClickListener{request("POST","/api/v1/tunnel/checkin"){body,error->runOnUiThread{val msg=if(error!=null)"签到失败：$error" else try{JSONObject(body!!).optString("message","签到完成")}catch(_:Exception){"签到完成"};Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();loadQuota(qt,cb)}}};loadQuota(qt,cb)}
         fun load(old:Boolean){if(loading||(old&&!earlier))return;loading=true;val c=if(before==Int.MAX_VALUE)"" else "&before=$before";request("GET","/api/v1/logs?port=$port&limit=20$c"){body,error->runOnUiThread{loading=false;if(error!=null){logs.addView(logRow("日志加载失败：$error",null),0);return@runOnUiThread};try{val d=JSONObject(body!!);val a=d.optJSONArray("lines")?:JSONArray();val det=d.optJSONArray("details");val h=logs.height;before=d.optInt("nextBefore",0);earlier=d.optBoolean("hasEarlier",false);for(i in a.length()-1 downTo 0){val detail=if(det!=null&&i<det.length())det.optJSONObject(i) else null;logs.addView(logRow(a.getString(i),detail),0)};if(!old)afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)}else afterLayout{scroll.scrollTo(0,(logs.height-h).coerceAtLeast(0))}}catch(e:Exception){logs.addView(logRow("日志解析失败：${e.message}",null),0)}}}}
-        paintTabs("logs");root.findViewById<View>(R.id.refresh_logs).setOnClickListener{before=Int.MAX_VALUE;earlier=true;logs.removeAllViews();load(false)};scroll.setOnScrollChangeListener{_:View, _:Int,y:Int, _:Int, _:Int->if(y<60)load(true)};pageName="logs";mount(root,1);load(false)
+        paintTabs("logs");root.findViewById<View>(R.id.refresh_logs).setOnClickListener{before=Int.MAX_VALUE;earlier=true;logs.removeAllViews();load(false)};scroll.setOnScrollChangeListener{_:View, _:Int,y:Int, _:Int, _:Int->if(y<60)load(true)};pageName="logs";mount(root);load(false)
     }
     private fun loadServiceState(root: View, id: String) { request("GET", "/status") { body, _ -> runOnUiThread { val state=root.findViewById<TextView>(R.id.log_state); val running=try { JSONObject(body!!).optJSONObject("services")?.optJSONObject(id)?.optBoolean("running")==true } catch(_:Exception) { false }; state.text=if(running) "● 运行中" else "● 已停止"; state.setTextColor(getColor(if(running) R.color.green else R.color.red)) } } }
     private fun logRow(raw:String, detail:JSONObject?):View {
@@ -483,7 +483,7 @@ class MainActivity : ComponentActivity() {
         root.findViewById<TextView>(R.id.reader_title).text = name
         meta.text = pretty(path); area.text = "正在读取…"
         root.findViewById<View>(R.id.reader_back).setOnClickListener { showFiles() }
-        pageName = "reader"; mount(root, 1)
+        pageName = "reader"; mount(root)
         request("GET", "/api/v1/files/content?path=" + enc(path)) { text, error -> runOnUiThread {
             if (error != null) {
                 val why = try { if (text != null) JSONObject(text).optString("error") else "" } catch (_: Exception) { "" }
