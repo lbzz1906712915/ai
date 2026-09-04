@@ -19,27 +19,20 @@ description: "Practice 全能力唯一入口：题库/题集/资料/导图/练�
 
 ## 历史答案修正
 
-用户说"重选 N 题""改第 N 题"，指的是**最近一套已提交练习的页面题号 N**，不是 N 道题；一次点多个题号就一轮循环做完，不要一题一轮对话。
+用户说"重选 N 题""改第 N 题""第 N 题修正"，指的是**最近一套已提交练习的页面题号 N**，不是 N 道题；一次点多个题号就一轮循环做完，不要一题一轮对话。
 
-默认一步完成：
+唯一写入入口，一步完成：
 
 ```
-POST /answer-edits/latest/reselect
-{"question_number":N,"expect":{"question_set_title":"…","position":N,"result":"wrong","selected_answer":"…","correct_answer":"…","stem":"题干片段"}}
+POST /answer-edits/latest/fix
+{"question_number":N,"correct_answer":"复核后的正确答案","expect":{"question_set_title":"…","position":N,"result":"wrong","selected_answer":"…","correct_answer":"…","stem":"题干片段"}}
 ```
 
-`expect` 本身就是核对：任一项与实际不符返回 409 + `error_code=EXPECT_MISMATCH`，不备份、不写入、不重算统计，响应里的 `mismatch` 与 `answer` 会给出实际值。所以**带 expect 时不要再先 GET 一遍**；`verified=true` 即完成，也不必回读统计（用户问分数时才 `GET /ai/sessions/latest/detail` 报一次）。
+接口拿 `correct_answer` 当判断基准，依次处理两类错：题库正解与它不符就改正解并重算同题历史；本次作答与它不符就对齐到它（默认把我的答案改对，想保持答错才显式传 `selected_answer`）。无需先判断"错在哪边"再挑接口。
 
-全新会话第一次动手也不用先查：`expect` 只带 `{"position":N,"result":"wrong"}` 两项就够——position 就是用户给的题号，"要重选"本身就断定了它是错题。任一项不符返回 409 且不写入，而响应会回显完整作答（题集、题干、选项、原答案、正解），照着汇报即可。会话内后续题号、或要批量修正，再从这张回显里复用字母；只有想看整套对错分布时才查 `/ai/sessions/latest/detail`。
+`expect` 本身就是核对：任一项与修改前实际不符返回 409 + `error_code=EXPECT_MISMATCH`，不备份、不写入、不重算统计，响应里的 `mismatch` 与 `answer` 会给出实际值。所以**带 expect 时不要再先 GET 一遍**；`verified=true` 即完成，也不必回读统计（用户问分数时才 `GET /ai/sessions/latest/detail` 报一次）。正解与作答本来就与传入一致时返回 409 `ALREADY_AT_TARGET` 并回显现状，照着汇报"无需修改"即可。
 
-按错在哪边选入口：
-
-| 错在哪边 | 入口 | 动作 |
-|---|---|---|
-| 用户作答错 / 未答 | `POST /answer-edits/latest/reselect` | 把用户作答改成本次正解，只动历史不动题库 |
-| 题库标准答案错 | `POST /answer-edits/latest/correct` | 传 `{question_number, correct_answer}`，改正解并重算同题历史与派生统计 |
-
-两个入口不可混用：`correct` 是改题库正解，不是"把我的答案改成对的"。
+全新会话第一次动手也不用先查：`expect` 只带 `{"position":N,"result":"wrong"}` 两项就够——position 就是用户给的题号，"要修正"本身就断定了它是错题。任一项不符返回 409 且不写入，而响应会回显完整作答（题集、题干、选项、原答案、正解），照着汇报即可。会话内后续题号、或要批量修正，再从这张回显里复用字母；只有想看整套对错分布时才查 `/ai/sessions/latest/detail`。
 
 调用预算：全新会话首题 3 步（加载本技能 → 首查 `/help` → 1 次 POST），同会话内每题 1 步、一批 N 题 1 步。超出这个数的，基本都是重复核对。
 

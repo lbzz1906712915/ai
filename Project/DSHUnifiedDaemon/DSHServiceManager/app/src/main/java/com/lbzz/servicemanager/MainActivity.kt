@@ -22,6 +22,8 @@ import android.view.animation.LinearInterpolator
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.viewpager2.widget.ViewPager2
+import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -39,13 +41,13 @@ class MainActivity : ComponentActivity() {
     private val fixed = listOf(Triple("practice", "Practice", 19531), Triple("harness", "Harness", 3080), Triple("tool-service", "工具", 18883), Triple("tunnel", "隧道", 10585))
     private lateinit var message: TextView
     private lateinit var list: LinearLayout
-    private lateinit var content: SwipeFrame
+    private lateinit var pager: ViewPager2
+    private lateinit var overlay: FrameLayout
     private lateinit var tabsBar: View
     private lateinit var tabServices: TextView
     private lateinit var tabFiles: TextView
     private var page: View? = null
     private var pageName = ""
-    private var rootsScroll: View? = null
     private var refreshBtn: View? = null
     private var fileRefreshBtn: View? = null
 
@@ -54,24 +56,44 @@ class MainActivity : ComponentActivity() {
         val shell = LayoutInflater.from(this).inflate(R.layout.page_shell, null)
         tabsBar = shell.findViewById(R.id.tabs)
         tabServices = shell.findViewById(R.id.tab_services); tabFiles = shell.findViewById(R.id.tab_files)
-        content = shell.findViewById(R.id.content)
-        content.swipeAllowed = { y -> (pageName == "services" || pageName == "files") && !inRootsBar(y) }
-        content.onSwipe = { dir -> if (dir > 0) showFiles(1) else { showServices(-1); refresh() } }
-        tabServices.setOnClickListener { showServices(-1); refresh() }
-        tabFiles.setOnClickListener { showFiles(1) }
+        pager = shell.findViewById(R.id.pager); overlay = shell.findViewById(R.id.overlay)
+        tabServices.setOnClickListener { showServices() }
+        tabFiles.setOnClickListener { showFiles() }
+        // 服务/文件两页改用真实滑动组件（ViewPager2）：跟手拖动、边界自然停，替代 fling 触发的模拟滑动动画
+        pager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val v = if (viewType == 0) buildServicesPage() else buildFilesPage()
+                // ViewPager2 要求每页严格 match_parent：null 父布局 inflate 出来的视图没有布局参数，会被当作 wrap_content 而崩溃
+                v.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                return object : RecyclerView.ViewHolder(v) {}
+            }
+            override fun getItemViewType(position: Int) = position
+            override fun getItemCount() = 2
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {}
+        }
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                if (page != null) return  // 日志/阅读器覆盖页在上层时，页面命名由它们自己负责
+                pageName = if (position == 0) "services" else "files"
+                paintTabs(pageName)
+                if (position == 0) { if (::message.isInitialized) refresh() } else loadDir(filePath)
+            }
+        })
         setContentView(shell)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    pageName == "reader" -> showFiles(-1)
-                    pageName == "logs" -> { showServices(-1); refresh() }
+                    pageName == "reader" -> showFiles(reload = true)
+                    pageName == "logs" -> { showServices(); refresh() }
                     pageName == "files" && fileParent != null -> loadDir(fileParent!!)
                     pageName == "files" -> finish()
                     else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
                 }
             }
         })
-        showServices(); refresh()
+        pageName = "services"; paintTabs("services")
+        // 等 pager 首次布局、服务页视图真正建好（message 初始化）后再拉状态
+        pager.post { if (::message.isInitialized) refresh() }
         handleOpenIntent(intent)
     }
 
@@ -83,31 +105,34 @@ class MainActivity : ComponentActivity() {
     private fun handleOpenIntent(intent: Intent?) {
         val raw = intent?.getStringExtra("path")?.trim()?.takeIf { it.isNotEmpty() } ?: return
         filePath = raw.substringBeforeLast('/')
-        showFiles(1)
+        showFiles()
         openFile(raw, raw.substringAfterLast('/'))
     }
 
-    // dir: +1 从右侧滑入，-1 从左侧滑入，0 淡入
+    // dir: +1 从右侧滑入（覆盖页只从右进：日志、阅读器）
     private fun mount(view: View, dir: Int) {
         val prev = page
-        content.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        val shift = if (content.width > 0) content.width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+        pager.isUserInputEnabled = false  // 覆盖页在上层时，别让横滑穿透到下面的 pager
+        overlay.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val shift = if (overlay.width > 0) overlay.width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
         view.translationX = shift * dir
         if (prev == null) {
             view.translationX = 0f
         } else {
             view.animate().translationX(0f).setDuration(240).setInterpolator(DecelerateInterpolator(1.3f)).start()
             prev.animate().translationX(-shift * dir).setDuration(240).setInterpolator(DecelerateInterpolator(1.3f))
-                .withEndAction { content.removeView(prev) }.start()
+                .withEndAction { overlay.removeView(prev) }.start()
         }
         page = view
     }
 
-    private fun inRootsBar(y: Float): Boolean {
-        val r = rootsScroll ?: return false
-        val rl = IntArray(2); r.getLocationInWindow(rl)
-        val cl = IntArray(2); content.getLocationInWindow(cl)
-        val top = (rl[1] - cl[1]).toFloat(); return y >= top - dp(2) && y <= top + r.height + dp(2)
+    /** 关掉覆盖页：滑出屏幕右侧，恢复 pager 的真实滑动。 */
+    private fun closeOverlay() {
+        val v = page ?: return
+        val shift = if (overlay.width > 0) overlay.width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+        page = null
+        v.animate().translationX(shift).setDuration(240).setInterpolator(DecelerateInterpolator(1.3f))
+            .withEndAction { overlay.removeView(v); pager.isUserInputEnabled = true }.start()
     }
 
     private fun spin(v: View?) {
@@ -116,12 +141,18 @@ class MainActivity : ComponentActivity() {
         v.animate().rotation(360f).setDuration(650).setInterpolator(LinearInterpolator()).withEndAction { v.rotation = 0f }.start()
     }
 
-    private fun showServices(dir: Int = 0) {
+    /** 服务页常驻视图：pager 的一页，只建一次。 */
+    private fun buildServicesPage(): View {
         val root = LayoutInflater.from(this).inflate(R.layout.page_services, null)
         message = root.findViewById(R.id.message); list = root.findViewById(R.id.service_list)
         refreshBtn = root.findViewById(R.id.refresh)
         refreshBtn?.setOnClickListener { spin(it); refresh() }
-        pageName = "services"; paintTabs("services"); mount(root, dir)
+        return root
+    }
+    /** 切到服务页：从覆盖页退出，必要时真实滚动过去（onPageSelected 会刷新数据）。 */
+    private fun showServices() {
+        closeOverlay(); pageName = "services"; paintTabs("services")
+        if (pager.currentItem != 0) pager.setCurrentItem(0, true)
     }
     private fun paintTabs(active: String) {
         tabsBar.visibility = if (active == "services" || active == "files") View.VISIBLE else View.GONE
@@ -139,7 +170,7 @@ class MainActivity : ComponentActivity() {
     private fun addCard(id:String,name:String,port:Int,s:JSONObject?) { val v=LayoutInflater.from(this).inflate(R.layout.service_card,list,false); val running=s?.optBoolean("running")==true; val healthy=s?.optBoolean("healthy")==true
         v.findViewById<TextView>(R.id.service_icon).text=name.take(1); v.findViewById<TextView>(R.id.service_name).text=name; v.findViewById<TextView>(R.id.service_detail).text=if(id=="practice") "前端 + 后端 · :$port" else "服务入口 · :$port"; v.findViewById<TextView>(R.id.service_status).apply { text=if(running) "运行中" else "已停止"; setTextColor(getColor(if(running) R.color.green else R.color.red)) }; v.findViewById<TextView>(R.id.service_health).text=if(healthy) "健康" else "需要关注"; v.setOnClickListener{showLogs(id,name,port)}; list.addView(v)
     }
-    private fun showLogs(id:String,name:String,port:Int) { val root=LayoutInflater.from(this).inflate(R.layout.page_logs,null); root.findViewById<TextView>(R.id.log_title).text="$name · :$port"; loadServiceState(root, id); root.findViewById<View>(R.id.back).setOnClickListener{showServices(-1);refresh()}; root.findViewById<View>(R.id.start).setOnClickListener{control("/api/v1/services/$id/start", root, id)}; root.findViewById<View>(R.id.stop).setOnClickListener{control("/api/v1/services/$id/stop", root, id)}; root.findViewById<View>(R.id.restart).setOnClickListener{control("/api/v1/services/$id/restart", root, id)}; val scroll=root.findViewById<ScrollView>(R.id.log_scroll); val logs=root.findViewById<LinearLayout>(R.id.log_list); var before=Int.MAX_VALUE; var loading=false; var earlier=true
+    private fun showLogs(id:String,name:String,port:Int) { val root=LayoutInflater.from(this).inflate(R.layout.page_logs,null); root.findViewById<TextView>(R.id.log_title).text="$name · :$port"; loadServiceState(root, id); root.findViewById<View>(R.id.back).setOnClickListener{showServices()}; root.findViewById<View>(R.id.start).setOnClickListener{control("/api/v1/services/$id/start", root, id)}; root.findViewById<View>(R.id.stop).setOnClickListener{control("/api/v1/services/$id/stop", root, id)}; root.findViewById<View>(R.id.restart).setOnClickListener{control("/api/v1/services/$id/restart", root, id)}; val scroll=root.findViewById<ScrollView>(R.id.log_scroll); val logs=root.findViewById<LinearLayout>(R.id.log_list); var before=Int.MAX_VALUE; var loading=false; var earlier=true
         fun afterLayout(action:()->Unit){scroll.viewTreeObserver.addOnGlobalLayoutListener(object:ViewTreeObserver.OnGlobalLayoutListener{override fun onGlobalLayout(){scroll.viewTreeObserver.removeOnGlobalLayoutListener(this);action()}})}
         fun loadQuota(t:TextView,btn:Button){request("GET","/api/v1/tunnel/quota"){body,error->runOnUiThread{if(error!=null){t.text="-- GB";btn.text="签到";btn.isEnabled=false;return@runOnUiThread};try{val d=JSONObject(body!!);if(d.optBoolean("ok")){val sub=d.optJSONObject("subscription");val limit=sub?.optDouble("traffic_limit_gb",0.0)?:0.0;val used=sub?.optDouble("traffic_used_gb",0.0)?:0.0;val gift=d.optDouble("giftTrafficGb",0.0);t.text=if(!limit.isNaN()&&limit>0)"${"%.2f".format((limit-used).coerceAtLeast(0.0))} GB / ${"%.2f".format(gift)} GB" else "不限 / ${"%.2f".format(gift)} GB";val signed=d.optBoolean("signedInToday");btn.text=if(signed)"已签到" else "签到";btn.isEnabled=!signed;btn.alpha=if(signed)0.5f else 1f}else{t.text="-- GB";btn.text="签到";btn.isEnabled=false}}catch(_:Exception){t.text="-- GB";btn.text="签到";btn.isEnabled=false}}}}
         if(id=="tunnel"){val g=root as ViewGroup;val q=LayoutInflater.from(this).inflate(R.layout.view_quota,g,false);val qt=q.findViewById<TextView>(R.id.quota_traffic);val cb=q.findViewById<Button>(R.id.checkin);g.addView(q,g.indexOfChild(scroll));cb.setOnClickListener{request("POST","/api/v1/tunnel/checkin"){body,error->runOnUiThread{val msg=if(error!=null)"签到失败：$error" else try{JSONObject(body!!).optString("message","签到完成")}catch(_:Exception){"签到完成"};Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();loadQuota(qt,cb)}}};loadQuota(qt,cb)}
@@ -173,18 +204,90 @@ class MainActivity : ComponentActivity() {
         message.text=(cleaned.removePrefix("[错误] ").removePrefix("[警告] ").trim())
         if (detail != null) {
             val panel=view.findViewById<View>(R.id.log_detail)
-            view.findViewById<TextView>(R.id.log_detail_text).text=renderLogDetail(detail)
+            val tree=view.findViewById<LinearLayout>(R.id.log_detail_tree)
+            tree.removeAllViews()
+            renderDetailField(tree, "输入", detail.opt("in"))
+            renderDetailField(tree, "输出", detail.opt("out"))
             panel.visibility=View.GONE
             view.setOnClickListener { panel.visibility=if(panel.visibility==View.VISIBLE) View.GONE else View.VISIBLE }
         }
         return view
     }
-    private fun fmtLogJson(v:Any?):String { if(v==null) return "(空)"; return try { val w=JSONObject.wrap(v); when(w){ is JSONObject->w.toString(2); is JSONArray->w.toString(2); is String->{ val s=w.toString().trim(); when{ s.startsWith("{")->JSONObject(s).toString(2); s.startsWith("[")->JSONArray(s).toString(2); else->s } }; else->w?.toString() ?: "(空)" } } catch(e:Exception) { v.toString() } }
-    private fun renderLogDetail(d:JSONObject):String {
-        val sb=StringBuilder()
-        sb.append("输入").append("\n").append(fmtLogJson(d.opt("in")))
-        sb.append("\n\n输出").append("\n").append(fmtLogJson(d.opt("out")))
-        return sb.toString()
+
+    // ---- 接口详情树渲染（草稿 api-detail-draft.html 的原生实现） ----
+    private fun detailColor(v:Any?):Int = when {
+        v==null -> getColor(R.color.muted)
+        v is Boolean -> getColor(R.color.amber)
+        v is Number -> getColor(R.color.purple)
+        v is String -> getColor(R.color.green)
+        else -> getColor(R.color.white)
+    }
+    private fun detailValueText(v:Any?):String = when {
+        v==null -> "null"
+        v is String -> { val s=v; if(s.isEmpty()) "\"\"" else s }
+        v is Double -> if(v==v.toLong().toDouble() && kotlin.math.abs(v)<1e15) v.toLong().toString() else v.toString()
+        else -> v.toString()
+    }
+    private fun detailSummary(key:String, v:Any?):String = when {
+        v is JSONObject -> if(v.length()==0) "$key · 对象{}" else "$key · 对象{${v.length()}}"
+        v is JSONArray -> "$key · 数组[${v.length()}]"
+        else -> key
+    }
+    /** 一个字段行：对象/数组是可点折叠的父行，其余是键值叶行。 */
+    private fun detailRow(key:String, v:Any?, depth:Int):View {
+        val row=TextView(this)
+        row.setPadding(dp(6+depth*12), dp(2), dp(6), dp(2))
+        row.textSize=12f
+        row.typeface=android.graphics.Typeface.MONOSPACE
+        if(v is JSONObject || v is JSONArray) {
+            val empty=(v is JSONObject && v.length()==0)||(v is JSONArray && v.length()==0)
+            if(empty) { row.text="${detailSummary(key,v)} （空）"; row.setTextColor(getColor(R.color.muted)); return row }
+            row.setTextColor(getColor(R.color.accent))
+            row.setOnClickListener {
+                val tag=row.tag as? View ?: return@setOnClickListener
+                val open=tag.visibility==View.VISIBLE
+                tag.visibility=if(open) View.GONE else View.VISIBLE
+                row.text=(if(open) "▸ " else "▾ ")+detailSummary(key,v)
+            }
+            row.text="▾ "+detailSummary(key,v)
+            val container=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+            if(v is JSONObject) { for(k in v.keys()) container.addView(detailRow(k, v.opt(k), depth+1)) }
+            else if(v is JSONArray) { for(i in 0 until v.length()) container.addView(detailRow("[$i]", v.opt(i), depth+1)) }
+            row.tag=container
+            val wrap=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL; addView(row); addView(container)}
+            // 默认只展开最外层：depth 0 展开，更深一律折叠
+            if(depth>0) { container.visibility=View.GONE; row.text="▸ "+detailSummary(key,v) }
+            return wrap
+        }
+        // 截断标记按草稿样式提示
+        if(key=="_truncated" && v==true) { row.text="⚠ 内容过大，已截断"; row.setTextColor(getColor(R.color.amber)); return row }
+        if(key=="_bytes") { row.text="$key · ${detailValueText(v)} 字节"; row.setTextColor(detailColor(v)); return row }
+        if(key=="_text") { row.text="原文前段："+detailValueText(v); row.setTextColor(getColor(R.color.white)); return row }
+        if(key=="_hint") { row.text="（静态资源 "+detailValueText(v)+"）"; row.setTextColor(getColor(R.color.muted)); return row }
+        row.text="$key  "+detailValueText(v)
+        row.setTextColor(detailColor(v))
+        row.setTextIsSelectable(true)
+        return row
+    }
+    /** 输入/输出两段：值非空时渲染成树，空值显示占位。 */
+    private fun renderDetailField(parent:LinearLayout, title:String, value:Any?) {
+        val head=TextView(this)
+        head.text=title
+        head.textSize=12f
+        head.typeface=android.graphics.Typeface.DEFAULT_BOLD
+        head.setTextColor(getColor(R.color.muted))
+        head.setPadding(dp(6), dp(6), dp(6), dp(2))
+        parent.addView(head)
+        if(value==null || (value is JSONObject && value.length()==0)) {
+            val empty=TextView(this)
+            empty.text="（无）"
+            empty.textSize=12f
+            empty.setTextColor(getColor(R.color.muted))
+            empty.setPadding(dp(12), dp(2), dp(6), dp(2))
+            parent.addView(empty)
+            return
+        }
+        parent.addView(detailRow("请求", value, 0))
     }
     private fun formatTimestamp(value:String?):String { if(value.isNullOrBlank()) return "—"; return try {
         if(value.endsWith("Z")) { val parser=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX",Locale.US); parser.timeZone=TimeZone.getTimeZone("UTC"); val date=try { parser.parse(value) } catch(_:Exception) { val p2=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX",Locale.US); p2.timeZone=TimeZone.getTimeZone("UTC"); p2.parse(value) }; SimpleDateFormat("MM-dd HH:mm",Locale.US).format(date ?: Date()) }
@@ -208,7 +311,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var fileUp: TextView
     private lateinit var rootsBar: LinearLayout
 
-    private fun showFiles(dir: Int = 0) {
+    /** 文件页常驻视图：pager 的一页，只建一次。 */
+    private fun buildFilesPage(): View {
         val root = LayoutInflater.from(this).inflate(R.layout.page_files, null)
         fileMessage = root.findViewById(R.id.file_message); filePathBar = root.findViewById(R.id.file_path)
         // 底部状态条是浮在列表上的，给列表留出它自身高度的内边距，最后一行才不会被压住
@@ -217,7 +321,6 @@ class MainActivity : ComponentActivity() {
             if (fileList.paddingBottom != inset) fileList.setPadding(fileList.paddingLeft, fileList.paddingTop, fileList.paddingRight, inset)
         }
         fileList = root.findViewById(R.id.file_list); rootsBar = root.findViewById(R.id.roots)
-        rootsScroll = root.findViewById(R.id.roots_scroll)
         fileRows = ArrayList()
         fileUp = root.findViewById(R.id.file_up)
         fileUp.setOnClickListener { fileParent?.let { loadDir(it) } }
@@ -226,8 +329,13 @@ class MainActivity : ComponentActivity() {
         root.findViewById<TextView>(R.id.file_hidden).setOnClickListener { showHidden = !showHidden; loadDir(filePath) }
         fileList.setOnItemClickListener { _, _, pos, _ -> val r = fileRows[pos]; if (r.dir) loadDir(r.path) else openFile(r.path, r.name) }
         fileList.setOnItemLongClickListener { _, _, pos, _ -> showRowMenu(fileRows[pos]); true }
-        pageName = "files"; paintTabs("files"); mount(root, dir)
-        loadDir(filePath)
+        return root
+    }
+
+    /** 切到文件页：从覆盖页退出；已在同页且要求重载时刷新目录。 */
+    private fun showFiles(reload: Boolean = false) {
+        closeOverlay(); pageName = "files"; paintTabs("files")
+        if (pager.currentItem != 1) pager.setCurrentItem(1, true) else if (reload) loadDir(filePath)
     }
 
     private fun loadDir(path: String) {
@@ -374,17 +482,17 @@ class MainActivity : ComponentActivity() {
         paintTabs("reader")
         root.findViewById<TextView>(R.id.reader_title).text = name
         meta.text = pretty(path); area.text = "正在读取…"
-        root.findViewById<View>(R.id.reader_back).setOnClickListener { showFiles(-1) }
+        root.findViewById<View>(R.id.reader_back).setOnClickListener { showFiles() }
         pageName = "reader"; mount(root, 1)
         request("GET", "/api/v1/files/content?path=" + enc(path)) { text, error -> runOnUiThread {
             if (error != null) {
                 val why = try { if (text != null) JSONObject(text).optString("error") else "" } catch (_: Exception) { "" }
-                if (why == "not-a-file") { filePath = path; showFiles(1); return@runOnUiThread }
+                if (why == "not-a-file") { filePath = path; showFiles(reload = true); return@runOnUiThread }
                 area.text = "读取失败：$error"; return@runOnUiThread
             }
             val data = try { JSONObject(text!!) } catch (e: Exception) { area.text = "返回数据格式错误：${e.message}"; return@runOnUiThread }
             if (!data.optBoolean("ok")) {
-                if (data.optString("error") == "not-a-file") { filePath = path; showFiles(1); return@runOnUiThread }
+                if (data.optString("error") == "not-a-file") { filePath = path; showFiles(reload = true); return@runOnUiThread }
                 area.text = data.optString("message", "读取失败"); return@runOnUiThread
             }
             val kind = data.optString("kind")
