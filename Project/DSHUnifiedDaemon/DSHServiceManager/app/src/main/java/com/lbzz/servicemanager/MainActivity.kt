@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 
     // 覆盖页只从右滑入（日志、阅读器）
-    private fun mount(view: View) {
+    private fun mount(view: View) { view.isClickable = true  // 覆盖页吃掉空白处触摸，防止穿透到下层服务卡片误跳转
         val prev = page
         pager.isUserInputEnabled = false  // 覆盖页在上层时，别让横滑穿透到下面的 pager
         overlay.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

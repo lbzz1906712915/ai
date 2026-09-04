@@ -151,6 +151,12 @@ def tunnel_overview():
                       'remotePort': t.get('remote_port'), 'localPort': t.get('local_port'),
                       'active': bool(t.get('is_active')),
                       'status': states.get(name, '未知')})
+    user_payload, _ = panel_call('/users/mine')
+    right = (((user_payload or {}).get('data') or {}).get('valueAddedRight')) or {}
+    try:
+        gift = float(right.get('giftTraffic') or 0)
+    except (TypeError, ValueError):
+        gift = 0.0
     traffic_payload, err = panel_call(f'/traffic-logs/subscription/{sub_id}')
     if err:
         return {'ok': False, 'configured': True, 'error': err}
@@ -167,7 +173,7 @@ def tunnel_overview():
     def _sum(n):
         return sum(d['bytes'] for d in days[:n])
     used, limit = sub.get('traffic_used_gb'), sub.get('traffic_limit_gb')
-    return {'ok': True, 'configured': True,
+    return {'ok': True, 'configured': True, 'signedInToday': _signed_today(right), 'giftTrafficGb': gift,
             'tunnels': items,
             'traffic': {'today': _sum(1), 'sevenDays': _sum(7), 'thirtyDays': _sum(30), 'days': days},
             'usedGb': used if isinstance(used, (int, float)) else float(used or 0),
