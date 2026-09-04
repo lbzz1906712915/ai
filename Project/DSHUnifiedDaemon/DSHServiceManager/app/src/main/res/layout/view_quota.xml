@@ -3,8 +3,8 @@
         <TextView android:id="@+id/quota_traffic" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="-- GB" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold"/>
         <Button android:id="@+id/checkin" android:layout_width="wrap_content" android:layout_height="30dp" android:minHeight="0dp" android:minWidth="0dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:layout_marginStart="10dp" android:text="签到" android:textSize="12sp" android:textColor="@color/green" android:background="@drawable/bg_button"/>
     </LinearLayout>
-    <ProgressBar android:id="@+id/quota_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="7dp" android:max="1000" android:progress="0" android:progressTint="@color/accent" android:progressBackgroundTint="@color/border"/>
-    <TextView android:id="@+id/quota_periods" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="" android:textColor="@color/muted" android:textSize="11sp"/>
+    <TextView android:id="@+id/quota_periods" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="" android:textColor="@color/muted" android:textSize="11sp"/>
+    <ProgressBar android:id="@+id/quota_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="6dp" android:max="1000" android:progress="0" android:progressTint="@color/accent" android:progressBackgroundTint="@color/border"/>
+    <LinearLayout android:id="@+id/quota_tunnel_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="5dp"/>
     <TextView android:id="@+id/quota_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textColor="@color/muted" android:textSize="11sp"/>
-    <LinearLayout android:id="@+id/quota_tunnel_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="4dp"/>
 </LinearLayout>
