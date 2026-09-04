@@ -37,13 +37,16 @@ def panel_login():
         return None, f'面板登录失败：{exc}'
 
 
-def panel_call(path, method='GET'):
+def panel_call(path, method='GET', data=None):
     token = config.PANEL_AUTH.get('token') or panel_login()[0]
     if not token:
         return None, '88FRP 面板账号未配置'
     for attempt in (0, 1):
-        req = urllib.request.Request(config.PANEL_BASE + path, method=method,
-                                     headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'})
+        headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
+        if data is not None:
+            headers['Content-Type'] = 'application/json'
+        req = urllib.request.Request(config.PANEL_BASE + path, method=method, data=data,
+                                     headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 return json.loads(resp.read().decode()), None
@@ -93,6 +96,42 @@ def tunnel_quota():
             'giftTrafficGb': gift, 'subscription': sub}
 
 
+def tunnel_redeem_gift():
+    """把签到赠送流量按账面余额一次性兑换进套餐（等价官网"赠送转套餐"按钮）。
+
+    兑换后 giftTraffic 归零、套餐 traffic_limit_gb 相应增大；无赠送余额时是安全空操作。
+    """
+    user_payload, err = panel_call('/users/mine')
+    if err:
+        return {'ok': False, 'error': err}
+    right = (((user_payload or {}).get('data') or {}).get('valueAddedRight')) or {}
+    try:
+        gift = float(right.get('giftTraffic') or 0)
+    except (TypeError, ValueError):
+        gift = 0.0
+    if gift <= 0:
+        return {'ok': True, 'redeemed': False, 'message': '没有可兑换的赠送流量'}
+    sub_payload, err = panel_call('/subscriptions/mine')
+    if err:
+        return {'ok': False, 'error': err}
+    subs = (sub_payload or {}).get('data')
+    if isinstance(subs, dict):
+        subs = [subs]
+    sub_id = ((subs or [{}])[0]).get('id')
+    if sub_id is None:
+        return {'ok': False, 'error': '未找到套餐订阅，无法兑换'}
+    body = json.dumps({'subscriptionId': sub_id, 'trafficValue': gift}).encode()
+    payload, err = panel_call('/subscriptions/redeem-gift-traffic', method='POST', data=body)
+    if err:
+        return {'ok': False, 'error': err}
+    data = payload if isinstance(payload, dict) else {}
+    inner = data.get('data') or {}
+    if data.get('success') is True:
+        return {'ok': True, 'redeemed': True, 'addedTrafficGb': inner.get('addedTraffic'),
+                'remainingGiftTrafficGb': inner.get('remainingGiftTraffic')}
+    return {'ok': False, 'error': str(data.get('message') or data.get('msg') or '兑换失败'), 'raw': data}
+
+
 def tunnel_checkin():
     if not all(panel_account()):
         return {'ok': False, 'configured': False, 'error': '88FRP 面板账号未配置'}
@@ -107,7 +146,11 @@ def tunnel_checkin():
     if signed:
         util.write_json_file(config.CHECKIN_STATE_FILE,
                              {'date': util.today_local(), 'at': util.now_iso_utc()})
-    return {'ok': True, 'configured': True, 'signed': signed, 'message': message or '签到完成', 'raw': data}
+    result = {'ok': True, 'configured': True, 'signed': signed, 'message': message or '签到完成', 'raw': data}
+    # 签到到手（含"今日已签到"补跑）后，把赠送流量自动兑换进套餐；失败不挡签到结果。
+    if signed:
+        result['redeem'] = tunnel_redeem_gift()
+    return result
 
 
 def checkin_loop():

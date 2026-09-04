@@ -40,7 +40,8 @@ POST /answer-edits/latest/fix
 
 1. 定科目、考点和题集范围；一套默认对应一个 `topic_id`。
 2. 经 `/help` 所示接口查进度摘要和专题题目摘要，定位已有题，防止撞车。
-3. **先铺计划表再写正文**：把 20 题的【考点， 答案字母， 权重】列成表，`POST /ai/question-plans/validate`（body `{"plan":["B:1","A:1",…]}` 或 `{"plan":[{key,weight,point}…]}`）卡死"权重 12/6/2 且答案 A-D 各 5"，通过后再写正文。该接口只读校验，不接触运行数据。
+3. **先铺计划表再写正文**（同会话直接写题时）：把 20 题的【考点， 答案字母， 权重】列成表，`POST /ai/question-plans/validate`（body `{"plan":["B:1","A:1",…]}` 或 `{"plan":[{key,weight,point}…]}`）卡死"权重 12/6/2 且答案 A-D 各 5"，通过后再写正文。该接口只读校验，不接触运行数据。
+   **委托子代理分批出题时不做答案槽位预检**：子代理只给选项内容 + 标正确项，字母与分布由编排侧配平保证，见 `references/generation-pipeline.md`。
 4. 写蓝图（默认权重 12×w1 + 6×w2 + 2×w3），按类型生成约 26～32 题草稿，筛选唯一解、题干差异、选项质量和题型占比；数理或解析类题加载 `references/reasoning-review.md` 做完整推演。
 5. 组织成完整题集 JSON，独立复核答案，然后 `validate → import`：只有 `ok=true` 且 `verified=true` 才算导入成功；覆盖已有需 `allow_overwrite=true`，重复题策略用 `duplicate_policy`。
 
@@ -69,5 +70,6 @@ POST /answer-edits/latest/fix
 | `proposition-guide.md`、`generation-method.md` | 命题方法 |
 | `options-chain.md` | 易混点链 |
 | `exam-pattern.md`、`subject-families.md` | 题型规律与科目家族 |
+| `generation-pipeline.md` | 分批委托子代理出题的链路纪律（批大小/配平/重试阶梯） |
 | `reasoning-review.md` | 数理题推演复核 |
 | `tooling.md` | 出题工具链说明 |
