@@ -4,6 +4,7 @@
 不对外提供任何直接调用入口。
 """
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -68,6 +69,15 @@ def panel_call(path, method='GET', data=None):
     return None, '面板请求失败'
 
 
+def _signed_today(right):
+    last_sign_in = str(right.get('lastSignInTime') or '')
+    # lastSignInTime 是北京时间的裸时间却带 Z 后缀，取日期段与本地当天比对即可。
+    if last_sign_in[:10] == util.today_local():
+        return True
+    state = util.read_json_file(config.CHECKIN_STATE_FILE)
+    return isinstance(state, dict) and state.get('date') == util.today_local()
+
+
 def tunnel_quota():
     if not all(panel_account()):
         return {'ok': False, 'configured': False, 'error': '88FRP 面板账号未配置'}
@@ -81,19 +91,87 @@ def tunnel_quota():
     # 套餐是永久的：traffic_limit_gb 是套餐给的总量，无月度重置；签到送的进赠送余额。
     user_payload, _ = panel_call('/users/mine')
     right = (((user_payload or {}).get('data') or {}).get('valueAddedRight')) or {}
-    last_sign_in = str(right.get('lastSignInTime') or '')
-    # lastSignInTime 是北京时间的裸时间却带 Z 后缀，取日期段与本地当天比对即可。
-    signed_today = last_sign_in[:10] == util.today_local()
-    if not signed_today:
-        state = util.read_json_file(config.CHECKIN_STATE_FILE)
-        if isinstance(state, dict):
-            signed_today = state.get('date') == util.today_local()
+    signed_today = _signed_today(right)
     try:
         gift = float(right.get('giftTraffic') or 0)
     except (TypeError, ValueError):
         gift = 0.0
     return {'ok': True, 'configured': True, 'signedInToday': signed_today,
             'giftTrafficGb': gift, 'subscription': sub}
+
+
+def _frpc_proxy_states():
+    """从 frpc 运行日志提取各通道最近一次状态：'运行中' / 最近错误文本。
+
+    frpc 每条代理状态行形如 `... [proxies_name] start proxy success` 或含 error/fatal。
+    """
+    try:
+        raw = (config.LOGS / 'unified-tunnel.log').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return {}
+    states = {}
+    for line in util.strip_ansi(raw).splitlines():
+        for name in re.findall(r'\[([A-Za-z0-9]{12,16})\]', line):
+            low = line.lower()
+            if 'start proxy success' in low:
+                states[name] = '运行中'
+            elif ('error' in low or 'fatal' in low) and 'proxy' in low:
+                # 只留每个通道最近一条错误行
+                states[name] = line.split('] ', 1)[-1][:80]
+    return states
+
+
+def tunnel_overview():
+    """通道列表 + 运行状态 + 官方按天流量汇总（今天/近7天/近30天）。
+
+    官方流量明细按订阅汇总（/traffic-logs/subscription/{id}），没有分通道数据，
+    所以各通道只给端口与运行状态；总流量明细最近 30 天。
+    """
+    if not all(panel_account()):
+        return {'ok': False, 'configured': False, 'error': '88FRP 面板账号未配置'}
+    sub_payload, err = panel_call('/subscriptions/mine')
+    if err:
+        return {'ok': False, 'configured': True, 'error': err}
+    subs = (sub_payload or {}).get('data')
+    if isinstance(subs, dict):
+        subs = [subs]
+    sub = (subs or [{}])[0]
+    sub_id = sub.get('id')
+    if sub_id is None:
+        return {'ok': False, 'configured': True, 'error': '未找到套餐订阅'}
+    tunnels_payload, err = panel_call(f'/tunnels/subscription/{sub_id}')
+    if err:
+        return {'ok': False, 'configured': True, 'error': err}
+    tunnels = (tunnels_payload or {}).get('data') or []
+    states = _frpc_proxy_states()
+    items = []
+    for t in tunnels:
+        name = str(t.get('proxies_name') or '')
+        items.append({'name': t.get('name') or name, 'protocol': t.get('protocol') or 'tcp',
+                      'remotePort': t.get('remote_port'), 'localPort': t.get('local_port'),
+                      'active': bool(t.get('is_active')),
+                      'status': states.get(name, '未知')})
+    traffic_payload, err = panel_call(f'/traffic-logs/subscription/{sub_id}')
+    if err:
+        return {'ok': False, 'configured': True, 'error': err}
+    rows = (traffic_payload or {}).get('data') or []
+    rows = [r for r in rows if isinstance(r, dict) and str(r.get('date') or '')]
+    rows.sort(key=lambda r: r['date'], reverse=True)
+    today = util.today_local()
+    def _day(r):
+        try:
+            return int(r.get('inboundTraffic') or 0) + int(r.get('outboundTraffic') or 0)
+        except (TypeError, ValueError):
+            return 0
+    days = [{'date': r['date'], 'bytes': _day(r)} for r in rows]
+    def _sum(n):
+        return sum(d['bytes'] for d in days[:n])
+    used, limit = sub.get('traffic_used_gb'), sub.get('traffic_limit_gb')
+    return {'ok': True, 'configured': True,
+            'tunnels': items,
+            'traffic': {'today': _sum(1), 'sevenDays': _sum(7), 'thirtyDays': _sum(30), 'days': days},
+            'usedGb': used if isinstance(used, (int, float)) else float(used or 0),
+            'limitGb': limit if isinstance(limit, (int, float)) else float(limit or 0)}
 
 
 def tunnel_redeem_gift():
