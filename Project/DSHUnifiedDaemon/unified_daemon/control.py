@@ -48,7 +48,7 @@ def control_help():
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
             {'method': 'GET', 'path': '/status', 'aliases': ['/', '/health', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
-            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）'},
+            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 请求输入/输出（非接口调用的行 details 为 null）'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
             {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=文稿；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
@@ -71,14 +71,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return
 
     def record_service_control(self, service_id, operation):
-        meta = config.FIXED_SERVICES.get(service_id)
-        if not meta:
+        # 已由 _flush_api_call 写结构化记录（见 send_json）；保留该方法仅为向后兼容。
+        return
+
+    def _flush_api_call(self):
+        """send_json 后调用：若该请求命中某服务（_target_port），写一条输入/输出记录。"""
+        port = getattr(self, '_target_port', None)
+        if not port:
             return
-        util.append_api_log(meta['port'],
-                            f"{util.now_iso_utc()} :{meta['port']} {self.command} /api/v1/services/{service_id}/{operation}")
+        resp = getattr(self, '_resp', {}) or {}
+        req_in = getattr(self, '_req_in', {}) or {}
+        util.write_api_record(port, getattr(self, 'command', 'GET'), self.path,
+                              req_in, resp.get('status'), resp.get('out'))
+        self._target_port = None
 
     def send_json(self, data, code=200):
         raw = json.dumps(data, ensure_ascii=False).encode()
+        self._resp = {'status': code, 'out': data}
         self.send_response(code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(raw)))
@@ -86,6 +95,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(raw)
+        try:
+            self._flush_api_call()
+        except Exception:
+            pass
 
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
@@ -113,6 +126,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _handle_get(self):
         self.record_api_call()
         parsed = urllib.parse.urlparse(self.path)
+        self._req_in = {'query': dict(urllib.parse.parse_qs(parsed.query))}
+        self._target_port = None
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
             return
         if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
@@ -156,22 +171,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             encoding='utf-8', errors='replace').splitlines()
                     else:
                         all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(encoding='utf-8').splitlines()
-                    all_lines = [ln for ln in all_lines if not HEALTH_LINE_RE.search(ln)]
-                    total = len(all_lines)
+                    pairs = []  # (display, detail)
+                    for ln in all_lines:
+                        rec = util.parse_api_record(ln)
+                        if rec:
+                            dis = rec.get('d') or f"{rec.get('t', '')} :{rec.get('port')} {rec.get('m')} {rec.get('p')}"
+                            if HEALTH_LINE_RE.search(dis):
+                                continue
+                            pairs.append((dis, {'m': rec.get('m'), 'path': rec.get('p'),
+                                               'in': rec.get('in'), 'status': rec.get('status'),
+                                               'out': rec.get('out'), 't': rec.get('t')}))
+                        else:
+                            if HEALTH_LINE_RE.search(ln):
+                                continue
+                            pairs.append((ln, None))
+                    total = len(pairs)
                     try:
                         before = int(params.get('before', [str(total)])[0])
                     except (TypeError, ValueError):
                         before = total
                     before = max(0, min(total, before))
                     start = max(0, before - limit)
-                    lines = all_lines[start:before]
+                    sel = pairs[start:before]
+                    lines = [p[0] for p in sel]
+                    details = [p[1] for p in sel]
                 except OSError:
                     pass
             else:
                 before = 0
                 start = 0
+                details = []
             self.send_json({'ok': True, 'port': int(port) if port and port.isdigit() else None,
-                            'lines': lines, 'total': total, 'before': before,
+                            'lines': lines, 'details': details, 'total': total, 'before': before,
                             'nextBefore': start if start > 0 else None,
                             'hasEarlier': start > 0})
         elif parsed.path in ('/api/v1/tunnel/quota',):
@@ -201,18 +232,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
 
     def read_json_body(self):
-        """取 POST 的 JSON 请求体；空、超限或格式错都回 None。"""
+        """取 POST 的 JSON 请求体；空、超限或格式错都回 None。读一次并缓存。"""
+        if hasattr(self, '_body_cache'):
+            return self._body_cache
         try:
             length = int(self.headers.get('Content-Length', '0') or 0)
         except ValueError:
+            self._body_cache = None
             return None
         if length <= 0 or length > 64 * 1024:
+            self._body_cache = None
             return None
         try:
             data = json.loads(self.rfile.read(length).decode('utf-8'))
         except (OSError, UnicodeDecodeError, ValueError):
+            self._body_cache = None
             return None
-        return data if isinstance(data, dict) else None
+        self._body_cache = data if isinstance(data, dict) else None
+        return self._body_cache
 
     def do_POST(self):
         try:
@@ -225,6 +262,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _handle_post(self):
         self.record_api_call()
+        body = self.read_json_body()
+        self._req_in = {'body': body} if body is not None else {}
+        self._target_port = None
         if self._device_denied():
             return
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
@@ -270,25 +310,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 break
         if item_id is not None and item_id in config.CONTROL_IDS:
             target = config.CONTROL_IDS[item_id]
+            self._target_port = config.FIXED_SERVICES[target]['port']
             if operation not in ('start', 'stop', 'restart'):
                 self.send_json({'ok': False, 'error': 'unsupported-operation', 'operation': operation}, 400)
                 return
             if target in config.EXTERNAL_SERVICES:
                 # 外部托管（launchd）服务：启停透传 launchctl，守护进程本身不介入。
-                self.record_service_control(target, operation)
                 ok, message = proc.harness_control(operation)
                 self.send_json({'ok': ok, 'id': item_id, 'target': target, 'operation': operation,
                                 'managedBy': 'launchd', 'message': message, 'services': snapshot.snapshot()})
                 return
             if target in config.BUILTIN_SERVICES:
                 # 内置服务（工具面）：与守护同进程，无独立生命周期，做内置化应答。
-                self.record_service_control(target, operation)
                 ok, message = proc.builtin_control(operation)
                 self.send_json({'ok': ok, 'id': item_id, 'target': target, 'operation': operation,
                                 'managedBy': 'builtin', 'message': message, 'services': snapshot.snapshot()})
                 return
             if operation in ('stop', 'restart'):
-                self.record_service_control(target, operation)
                 proc.stop_proc(target)
             if operation == 'restart':
                 time.sleep(1)

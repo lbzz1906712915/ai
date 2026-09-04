@@ -4,19 +4,31 @@
 
   function say(m) { try { window.HarnessHost.report(m); } catch (e) {} }
 
-  /* ---- 1) 点文件不再让电脑开编辑器：截下 host.openPath，交给守护程序 App ---- */
+  /* ---- 1) 点文件不再让电脑开编辑器：截下打开请求，交给守护程序 App ----
+     网页端两条路都会出现：老接口 host.openPath（payload.path）、
+     产物面板/文件链的新接口 session.openWorkspacePath（payload.args.request.path）。 */
+  function hookPaths(msg) {
+    if (!msg || !msg.payload) return [];
+    var ps = [];
+    var p0 = msg.payload;
+    if (typeof p0.path === 'string') ps.push(p0.path);
+    if (p0.args && p0.args.request && typeof p0.args.request.path === 'string') ps.push(p0.args.request.path);
+    if (p0.request && typeof p0.request.path === 'string') ps.push(p0.request.path);
+    return ps.filter(function (p) { return p && p.length > 1 && p !== '.'; });
+  }
   function wrapFetch() {
     var f = window.fetch;
     if (!f || f.__dshOpenHook || !window.HarnessHost) return;
     var w = function (input, init) {
       try {
         var url = (typeof input === 'string') ? input : (input && (input.url || input.href)) || '';
-        if (url.indexOf('/api/host.openPath') !== -1 && init && typeof init.body === 'string') {
+        if (init && typeof init.body === 'string' &&
+            (url.indexOf('host.openPath') !== -1 || url.indexOf('openWorkspacePath') !== -1)) {
           var msg = JSON.parse(init.body);
-          var p = msg && msg.payload && msg.payload.path;
-          if (p) {
-            say('intercepted ' + p);
-            window.HarnessHost.openPath(p);
+          var ps = hookPaths(msg);
+          if (msg && ps.length) {
+            say('intercepted ' + ps[0]);
+            window.HarnessHost.openPath(ps[0]);
             return Promise.resolve(new Response(JSON.stringify({ type: 'server-response', rpcId: msg.rpcId, result: { ok: true, value: { opened: true } } }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
           }
         }

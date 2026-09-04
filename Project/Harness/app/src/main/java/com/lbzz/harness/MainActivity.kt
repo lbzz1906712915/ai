@@ -62,10 +62,13 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val DISCOVERY_BOOTSTRAP_URL = "http://192.168.1.65:8888/.well-known/dsh.json?service=harness"
         private const val PUBLIC_DISCOVERY_URL = "http://8.137.213.214:16178/.well-known/dsh.json?service=harness"
+        /** 兜底令牌：3080 每次启动随机重发，通常已失效；正常运行时以发现服务下发的 launchToken 为准。 */
+        private const val FALLBACK_LAUNCH_TOKEN = "pka8xYYaa1uwYOB6nhTCNKx_9ydhqxSqIYZlBN6zVJg"
         private const val LAN_GATEWAY_URL = "http://192.168.1.65:3082/"
-        /** Harness 根网关进程令牌：每次 Harness 启动随机重发，App 首次带它换一枚 30 天持久 cookie。 */
-        private const val LAUNCH_TOKEN = "pka8xYYaa1uwYOB6nhTCNKx_9ydhqxSqIYZlBN6zVJg"
-        private const val PUBLIC_GATEWAY_URL = "http://8.137.213.214:10585/?token=" + LAUNCH_TOKEN
+        private const val PUBLIC_GATEWAY_URL = "http://8.137.213.214:10585/"
+        /** 发现服务不可达时的最后兜底路由。 */
+        private val FALLBACK_ROUTES =
+            listOf(LAN_GATEWAY_URL, "http://8.137.213.214:10585/?token=" + FALLBACK_LAUNCH_TOKEN)
         private const val LAN_PROBE_TIMEOUT_MS = 350
         private const val GATEWAY_TOKEN = "c81556a984498be1c394f50ccf3869c3c7e95b99adc60bed"
         /** 点击通知时携带的会话号，onCreate/onNewIntent 读取后交给 WebView 跳转。 */
@@ -81,6 +84,8 @@ class MainActivity : ComponentActivity() {
     private var gatewayRoutes: List<String> = emptyList()
     private var activeGatewayRouteIndex = -1
     private var gatewayFailoverInProgress = false
+    /** 发现服务下发的 3080 当前 launchToken（每次 3080 重启更换）。 */
+    private var currentLaunchToken: String? = null
     private val discoveryExecutor = Executors.newSingleThreadExecutor()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -376,7 +381,11 @@ class MainActivity : ComponentActivity() {
         // 与 Practice 壳保持同一条最小链路：局域网业务地址失败后立即切 FRP，
         // 不把控制面发现请求作为进入页面的前置条件。
         discoveryExecutor.execute {
-            val routes = listOf(LAN_GATEWAY_URL, PUBLIC_GATEWAY_URL)
+            // 先取发现服务：拿到 3080 当前 launchToken 才能过 token 门换 cookie。
+            val discovered = runCatching { fetchGatewayRoutes() }.getOrElse { emptyList() }
+            if (discovered.isNotEmpty()) gatewayRoutes = discovered
+            val routes = if (discovered.isNotEmpty()) discovered
+                else listOf(LAN_GATEWAY_URL, PUBLIC_GATEWAY_URL)
             val selectedIndex = routes.indices.firstOrNull { isGatewayReachable(routes[it]) }
             gatewayRoutes = routes
             activeGatewayRouteIndex = selectedIndex ?: -1
@@ -421,7 +430,9 @@ class MainActivity : ComponentActivity() {
 
     private fun isGatewayReachable(baseUrl: String): Boolean {
         return runCatching {
-            val connection = (URL(baseUrl.trimEnd('/') + "/").openConnection() as HttpURLConnection).apply {
+            // trimEnd('/') + "/" 会把 "?token=…" 拼成残缺 URL；用 URL 规范化只补路径斜杠，保留 query。
+            val probeUrl = URL(URL(baseUrl), URL(baseUrl).path.let { if (it.endsWith("/")) it else "$it/" })
+            val connection = (probeUrl.openConnection() as HttpURLConnection).apply {
                 connectTimeout = LAN_PROBE_TIMEOUT_MS
                 readTimeout = 600
                 requestMethod = "GET"
@@ -437,11 +448,19 @@ class MainActivity : ComponentActivity() {
                 readTimeout = 700
                 requestMethod = "GET"
                 setRequestProperty("Cache-Control", "no-cache")
+                // 控制面按设备白名单放行局域网请求：必须带上本机 ANDROID_ID。
+                setRequestProperty(
+                    "X-Android-ID",
+                    Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "",
+                )
             }
             try {
                 if (connection.responseCode !in 200..299) continue
                 val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 require(root.optString("schema") == "dsh.discovery.v1")
+                // 3080 每次启动随机重发 launchToken，壳必须用发现服务下发的最新值换 cookie。
+                val launchToken = root.optString("launchToken").takeIf { it.isNotEmpty() }
+                currentLaunchToken = launchToken
                 val services = root.optJSONObject("services") ?: continue
                 val gateway = services.optJSONObject("harness-gateway") ?: continue
                 val routes = gateway.optJSONArray("routes") ?: continue
@@ -450,15 +469,18 @@ class MainActivity : ComponentActivity() {
                     if (!route.optBoolean("healthy", false)) return@mapNotNull null
                     val url = route.optString("baseUrl")
                     if (!(url.startsWith("http://") || url.startsWith("https://"))) return@mapNotNull null
-                    route.optInt("priority", 100) to url
+                    // token 门按 Host 独立换 cookie：给每个路由 URL 挂上当前 launchToken。
+                    val withToken = if (launchToken != null && !url.contains("token="))
+                        (if (url.endsWith("/")) url else "$url/") + "?token=$launchToken" else url
+                    route.optInt("priority", 100) to withToken
                 }.sortedBy { it.first }.map { it.second }
                 if (result.isNotEmpty()) return result
             } finally {
                 connection.disconnect()
             }
         }
-        // 发现接口不可达时仍保留固定公网 FRP 兜底（带进程令牌，一次换 30 天 cookie）。
-        return listOf("http://8.137.213.214:10585/?token=" + LAUNCH_TOKEN)
+        // 发现接口不可达时保留固定兜底路由（内置 token 多半已过期，仅作最后手段）。
+        return FALLBACK_ROUTES
     }
 
     /** Harness 壳内所有网页确认框统一使用黑底、红色描边与高对比操作按钮。 */

@@ -1,5 +1,6 @@
 """状态快照与服务发现。"""
 import os
+import pathlib
 import time
 
 from . import config, health, runtime, util
@@ -54,17 +55,36 @@ def lan_address():
     return None
 
 
+def harness_launch_token():
+    """从 harness.out.log 读当前 3080 进程打印的最新 launch token。
+
+    dsh web 每次启动随机重发 token（进程存活期内稳定），壳写死 token 必然失效；
+    壳经发现服务动态取用，3080 重启后壳下一次冷启动即恢复局域网直连。
+    """
+    import re
+    try:
+        text = pathlib.Path('/Users/mac/.dsh/harness.out.log').read_text(
+            encoding='utf-8', errors='replace')
+        matches = re.findall(r'dsh web: \S+\?token=([A-Za-z0-9_-]+)', text)
+        return matches[-1] if matches else None
+    except OSError:
+        return None
+
+
 def gateway_discovery():
     host = lan_address()
     lan_url = f'http://{host}:{config.HARNESS_LAN_PORT}/' if host else None
     tunnel_url = f'http://{config.HARNESS_TUNNEL_HOST}:{config.HARNESS_TUNNEL_PORT}/' if config.HARNESS_TUNNEL_PORT else None
-    lan_healthy = bool(lan_url and health.healthy(lan_url))
-    tunnel_healthy = bool(tunnel_url and health.healthy(tunnel_url))
+    # 401 token 门也算可达：壳拿路由后再自己探测，healthy 只回答"网络通不通"。
+    lan_healthy = bool(lan_url and health.reachable(lan_url))
+    tunnel_healthy = bool(tunnel_url and health.reachable(tunnel_url))
+    launch_token = harness_launch_token()
     return {
         'schema': 'dsh.discovery.v1',
         'instanceId': f'{os.uname().nodename}:{os.getuid()}',
         'generatedAt': util.now_iso_utc(),
         'ttlSec': 30,
+        'launchToken': launch_token,
         'services': {
             'harness-gateway': {
                 'state': 'running' if lan_healthy or tunnel_healthy else 'unreachable',
@@ -107,7 +127,9 @@ def snapshot():
             # practice-front 与后端同进程：不发探测请求（日志里不再刷无名 GET /），循环后复用后端结果。
             is_healthy = False
         else:
-            is_healthy = process_running if meta.get('listener_only') else health.healthy(endpoint)
+            is_healthy = process_running if meta.get('listener_only') else (
+                health.reachable(endpoint) if meta.get('health_reachable') else health.healthy(endpoint)
+            )
         running = process_running or is_listening or is_healthy
         services[service_id] = {
             'id': service_id, 'name': meta['name'], 'port': port,

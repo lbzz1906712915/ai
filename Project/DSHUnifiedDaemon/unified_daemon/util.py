@@ -56,6 +56,65 @@ def append_api_log(port, line):
         pass
 
 
+# ---- 接口输入/输出记录（守护控制面、工具面与被管服务共用同一形状） ----
+# 每条接口调用写成一行 JSON：{t,port,m,p,in,status,out,d}
+#   t      ISO 时间；m  HTTP 方法；p  路径+查询串；in  请求输入（GET=query/POST=body）
+#   status HTTP 状态码；out 响应 JSON；d  人读展示行（兼容旧的纯文本日志解析）
+API_RECORD_OUT_LIMIT = 6000       # 响应/输入落盘的 JSON 字符串长度上限
+API_RECORD_IN_LIMIT = 2000
+
+
+def compact_value(value, limit):
+    """把任意可 JSON 化的值压到上限以内；超出则换成带截断标记的结构。"""
+    if value is None:
+        return None
+    try:
+        s = json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return {'_text': str(value)}
+    if len(s) <= limit:
+        return value
+    return {'_truncated': True, '_bytes': len(s), '_text': s[:limit]}
+
+
+def build_api_record(port, method, path, req_in, status, out):
+    """组装一条接口输入/输出记录（单行 JSON）。"""
+    t = now_iso_utc()
+    return {
+        't': t,
+        'port': port,
+        'm': method,
+        'p': path,
+        'in': compact_value(req_in or {}, API_RECORD_IN_LIMIT),
+        'status': status,
+        'out': compact_value(out, API_RECORD_OUT_LIMIT),
+        'd': f'{t} :{port} {method} {path}',
+    }
+
+
+def write_api_record(port, method, path, req_in, status, out):
+    """把一条接口记录写成 ~/.dsh/api-logs/{port}.log 的单行 JSON。"""
+    try:
+        record = build_api_record(port, method, path, req_in, status, out)
+        append_api_log(port, json.dumps(record, ensure_ascii=False))
+    except OSError:
+        pass
+
+
+def parse_api_record(line):
+    """解析单行日志；是接口记录返回 dict，否则返回 None。"""
+    s = line.strip()
+    if not s.startswith('{'):
+        return None
+    try:
+        data = json.loads(s)
+    except ValueError:
+        return None
+    if isinstance(data, dict) and data.get('m') and data.get('p'):
+        return data
+    return None
+
+
 def strip_ansi(text):
     """清理 ANSI 转义序列（终端着色等）。"""
     return re.sub(r'\x1b\[[0-9;]*m', '', text)

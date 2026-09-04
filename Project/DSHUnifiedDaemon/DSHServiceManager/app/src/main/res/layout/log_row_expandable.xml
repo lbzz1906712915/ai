@@ -1,0 +1,6 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+    <include layout="@layout/log_row"/>
+    <LinearLayout android:id="@+id/log_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingTop="10dp" android:paddingBottom="12dp" android:background="@drawable/bg_log" android:visibility="gone">
+        <TextView android:id="@+id/log_detail_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:lineSpacingExtra="4dp" android:textColor="@color/white" android:textSize="12sp" android:fontFamily="monospace" android:textIsSelectable="true"/>
+    </LinearLayout>
+</LinearLayout>

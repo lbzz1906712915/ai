@@ -769,8 +769,15 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_):
         return
 
-    def _access_log(self, url, status, client):
-        util.append_api_log(config.TOOL_PORT, f'{now_iso()} {client} {self.command} {url} {status}')
+    def _redact(self, path, req_in, out):
+        """敏感接口（密钥/vault）不落盘请求/响应原文，避免密钥进日志。"""
+        if 'secret' not in path.lower() and 'vault' not in path.lower():
+            return req_in, out
+        return {'_redacted': True}, {'_redacted': True}
+
+    def _access_log(self, url, status, client, req_in, out):
+        req_in, out = self._redact(url, req_in, out)
+        util.write_api_record(config.TOOL_PORT, self.command, url, req_in, status, out)
 
     def _write_json(self, code, value, rid):
         raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
@@ -802,26 +809,31 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(url)
         rid = None
         status = 200
+        req_in = {'query': dict(urllib.parse.parse_qs(parsed.query, keep_blank_values=True))}
+        out = None
         try:
             rid = request_id(self.headers)
             if self.command == 'OPTIONS':
                 status = 204
-                self._access_log(url, status, self.client_address[0])
+                self._access_log(url, status, self.client_address[0], {}, {})
                 self._write_json(204, {}, rid)
                 return
             if self.command not in ('GET', 'POST'):
                 raise ToolError('NOT_FOUND', '找不到接口', 404)
-            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
             body = self._read_body() if self.command == 'POST' else {}
             if not isinstance(body, dict):
                 raise ToolError('INVALID_JSON', 'JSON 格式错误', 400)
-            operation, payload, warnings = dispatch(self.command, parsed.path, query, body)
-            self._access_log(url, status, self.client_address[0])
-            self._write_json(200, envelope(operation, rid, payload, warnings), rid)
+            if self.command == 'POST':
+                req_in['body'] = body
+            operation, payload, warnings = dispatch(self.command, parsed.path, req_in['query'], body)
+            out = envelope(operation, rid, payload, warnings)
+            self._access_log(url, status, self.client_address[0], req_in, out)
+            self._write_json(200, out, rid)
         except Exception as exc:  # noqa: BLE001 — 统一转 Envelope 错误
             status = exc.status if isinstance(exc, ToolError) else 500
-            self._access_log(url, status, self.client_address[0])
-            self._write_json(status, fail(f'{self.command} {url}', rid, exc), rid)
+            out = fail(f'{self.command} {url}', rid, exc)
+            self._access_log(url, status, self.client_address[0], req_in, out)
+            self._write_json(status, out, rid)
 
     def do_GET(self):
         self._handle()

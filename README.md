@@ -30,3 +30,4 @@ ai/
 - `~/Library/LaunchAgents/com.deepseek.unified-daemon.plist` — 守护程序自启配置
 
 记忆唯一存放处为本仓库 `memory/`（AGENTS.md 已硬性规定，其他位置不得有记忆目录、副本或软链接）。
+http://8.137.213.214:10585/pair-accept?pair=10731f466277188bd492b535ed8941a5

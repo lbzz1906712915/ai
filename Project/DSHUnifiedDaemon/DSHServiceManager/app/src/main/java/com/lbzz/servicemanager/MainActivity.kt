@@ -143,12 +143,12 @@ class MainActivity : ComponentActivity() {
         fun afterLayout(action:()->Unit){scroll.viewTreeObserver.addOnGlobalLayoutListener(object:ViewTreeObserver.OnGlobalLayoutListener{override fun onGlobalLayout(){scroll.viewTreeObserver.removeOnGlobalLayoutListener(this);action()}})}
         fun loadQuota(t:TextView,btn:Button){request("GET","/api/v1/tunnel/quota"){body,error->runOnUiThread{if(error!=null){t.text="-- GB";btn.text="签到";btn.isEnabled=false;return@runOnUiThread};try{val d=JSONObject(body!!);if(d.optBoolean("ok")){val sub=d.optJSONObject("subscription");val limit=sub?.optDouble("traffic_limit_gb",0.0)?:0.0;val used=sub?.optDouble("traffic_used_gb",0.0)?:0.0;val gift=d.optDouble("giftTrafficGb",0.0);t.text=if(!limit.isNaN()&&limit>0)"${"%.2f".format((limit-used).coerceAtLeast(0.0))} GB / ${"%.2f".format(gift)} GB" else "不限 / ${"%.2f".format(gift)} GB";val signed=d.optBoolean("signedInToday");btn.text=if(signed)"已签到" else "签到";btn.isEnabled=!signed;btn.alpha=if(signed)0.5f else 1f}else{t.text="-- GB";btn.text="签到";btn.isEnabled=false}}catch(_:Exception){t.text="-- GB";btn.text="签到";btn.isEnabled=false}}}}
         if(id=="tunnel"){val g=root as ViewGroup;val q=LayoutInflater.from(this).inflate(R.layout.view_quota,g,false);val qt=q.findViewById<TextView>(R.id.quota_traffic);val cb=q.findViewById<Button>(R.id.checkin);g.addView(q,g.indexOfChild(scroll));cb.setOnClickListener{request("POST","/api/v1/tunnel/checkin"){body,error->runOnUiThread{val msg=if(error!=null)"签到失败：$error" else try{JSONObject(body!!).optString("message","签到完成")}catch(_:Exception){"签到完成"};Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();loadQuota(qt,cb)}}};loadQuota(qt,cb)}
-        fun load(old:Boolean){if(loading||(old&&!earlier))return;loading=true;val c=if(before==Int.MAX_VALUE)"" else "&before=$before";request("GET","/api/v1/logs?port=$port&limit=20$c"){body,error->runOnUiThread{loading=false;if(error!=null){logs.addView(logRow("日志加载失败：$error"),0);return@runOnUiThread};try{val d=JSONObject(body!!);val a=d.optJSONArray("lines")?:JSONArray();val h=logs.height;before=d.optInt("nextBefore",0);earlier=d.optBoolean("hasEarlier",false);for(i in a.length()-1 downTo 0)logs.addView(logRow(a.getString(i)),0);if(!old)afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)}else afterLayout{scroll.scrollTo(0,(logs.height-h).coerceAtLeast(0))}}catch(e:Exception){logs.addView(logRow("日志解析失败：${e.message}"),0)}}}}
+        fun load(old:Boolean){if(loading||(old&&!earlier))return;loading=true;val c=if(before==Int.MAX_VALUE)"" else "&before=$before";request("GET","/api/v1/logs?port=$port&limit=20$c"){body,error->runOnUiThread{loading=false;if(error!=null){logs.addView(logRow("日志加载失败：$error",null),0);return@runOnUiThread};try{val d=JSONObject(body!!);val a=d.optJSONArray("lines")?:JSONArray();val det=d.optJSONArray("details");val h=logs.height;before=d.optInt("nextBefore",0);earlier=d.optBoolean("hasEarlier",false);for(i in a.length()-1 downTo 0){val detail=if(det!=null&&i<det.length())det.optJSONObject(i) else null;logs.addView(logRow(a.getString(i),detail),0)};if(!old)afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)}else afterLayout{scroll.scrollTo(0,(logs.height-h).coerceAtLeast(0))}}catch(e:Exception){logs.addView(logRow("日志解析失败：${e.message}",null),0)}}}}
         paintTabs("logs");root.findViewById<View>(R.id.refresh_logs).setOnClickListener{before=Int.MAX_VALUE;earlier=true;logs.removeAllViews();load(false)};scroll.setOnScrollChangeListener{_:View, _:Int,y:Int, _:Int, _:Int->if(y<60)load(true)};pageName="logs";mount(root,1);load(false)
     }
     private fun loadServiceState(root: View, id: String) { request("GET", "/status") { body, _ -> runOnUiThread { val state=root.findViewById<TextView>(R.id.log_state); val running=try { JSONObject(body!!).optJSONObject("services")?.optJSONObject(id)?.optBoolean("running")==true } catch(_:Exception) { false }; state.text=if(running) "● 运行中" else "● 已停止"; state.setTextColor(getColor(if(running) R.color.green else R.color.red)) } } }
-    private fun logRow(raw:String):View {
-        val view=LayoutInflater.from(this).inflate(R.layout.log_row,null)
+    private fun logRow(raw:String, detail:JSONObject?):View {
+        val view=LayoutInflater.from(this).inflate(R.layout.log_row_expandable,null)
         val timestamp=view.findViewById<TextView>(R.id.log_timestamp)
         val type=view.findViewById<TextView>(R.id.log_type)
         val message=view.findViewById<TextView>(R.id.log_message)
@@ -171,7 +171,20 @@ class MainActivity : ComponentActivity() {
         type.setTextColor(getColor(when(kind){"GET"->R.color.green;"POST"->R.color.accent;"PUT","PATCH"->R.color.amber;"DELETE"->R.color.red;"OPTIONS","HEAD"->R.color.muted;"错误"->R.color.red;"警告"->R.color.amber;"守护"->R.color.purple;"连接"->R.color.green;else->R.color.muted}))
         val cleaned=if(endpoint==null){ val stripped=Regex("^\\[[IWE]\\] \\[[^\\]]*\\]\\s*").replace(body,"").replace(Regex("\\[[0-9a-f]{16}\\]\\s*"),"").trim(); stripped.ifBlank { body.trim() } } else endpoint
         message.text=(cleaned.removePrefix("[错误] ").removePrefix("[警告] ").trim())
+        if (detail != null) {
+            val panel=view.findViewById<View>(R.id.log_detail)
+            view.findViewById<TextView>(R.id.log_detail_text).text=renderLogDetail(detail)
+            panel.visibility=View.GONE
+            view.setOnClickListener { panel.visibility=if(panel.visibility==View.VISIBLE) View.GONE else View.VISIBLE }
+        }
         return view
+    }
+    private fun fmtLogJson(v:Any?):String { if(v==null) return "(空)"; return try { val w=JSONObject.wrap(v); when(w){ is JSONObject->w.toString(2); is JSONArray->w.toString(2); is String->{ val s=w.toString().trim(); when{ s.startsWith("{")->JSONObject(s).toString(2); s.startsWith("[")->JSONArray(s).toString(2); else->s } }; else->w?.toString() ?: "(空)" } } catch(e:Exception) { v.toString() } }
+    private fun renderLogDetail(d:JSONObject):String {
+        val sb=StringBuilder()
+        sb.append("输入").append("\n").append(fmtLogJson(d.opt("in")))
+        sb.append("\n\n输出").append("\n").append(fmtLogJson(d.opt("out")))
+        return sb.toString()
     }
     private fun formatTimestamp(value:String?):String { if(value.isNullOrBlank()) return "—"; return try {
         if(value.endsWith("Z")) { val parser=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX",Locale.US); parser.timeZone=TimeZone.getTimeZone("UTC"); val date=try { parser.parse(value) } catch(_:Exception) { val p2=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX",Locale.US); p2.timeZone=TimeZone.getTimeZone("UTC"); p2.parse(value) }; SimpleDateFormat("MM-dd HH:mm",Locale.US).format(date ?: Date()) }

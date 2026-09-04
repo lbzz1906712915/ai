@@ -95,11 +95,11 @@ HARNESS_SCRIPT = pathlib.Path(os.environ.get(
     'DSH_HARNESS_SCRIPT', '/Users/mac/.dsh/deepseek-daemon.sh'))
 FRPC_CONFIG = pathlib.Path(os.environ.get(
     'DSH_FRPC_CONFIG', '/Users/mac/Documents/ai/Project/DSHUnifiedDaemon/config/frpc-mac.toml'))
-# Harness 本体由 3080 提供，局域网客户端必须走 dsh-bridge 的 3082 代理；
-# 3080 只绑定 127.0.0.1，不能直接下发给 Android 壳。
+# Harness 本体 3080 只绑定 127.0.0.1（dsh web 拒绝 --host 0.0.0.0）；
+# 局域网客户端走 harness-lan-bridge 的 3082 薄转发（launchd: com.dsh.harness-lan-bridge）。
 HARNESS_LAN_PORT = int(os.environ.get('HARNESS_LAN_PORT', '3082'))
 HARNESS_TUNNEL_HOST = os.environ.get('HARNESS_TUNNEL_HOST', '8.137.213.214')
-# Harness FRP 公网入口：服务端已分配 10585，对应本机 3082。
+# Harness FRP 公网入口：服务端已分配 10585，对应本机 3080（frpc 直拨，不走旧 3082 代理）。
 HARNESS_TUNNEL_PORT = int(os.environ.get('HARNESS_TUNNEL_PORT', '10585'))
 
 # ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
@@ -149,7 +149,8 @@ FIXED_SERVICES = {
                        'health_skip': True},  # 与后端同一进程：不单独探测根路径，复用 practice 槽位结果
     'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3',
                'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
-    'harness': {'name': 'Harness 本体', 'port': HARNESS_LOCAL_PORT, 'process': 'node', 'health_path': '/'},
+    'harness': {'name': 'Harness 本体', 'port': HARNESS_LOCAL_PORT, 'process': 'node', 'health_path': '/',
+                'health_reachable': True},  # 根 URL 无 cookie 永远 401：以"可达"为健康，不以 2xx 为健康
     'tool-service': {'name': 'DSH Gateway 工具面', 'port': TOOL_PORT, 'process': 'python3', 'health_path': '/health'},
     'goose': {'name': 'Goose ACP 服务', 'port': GOOSE_PORT, 'process': 'goose', 'health_path': '/status'},
     'tunnel': {'name': '隧道', 'port': HARNESS_TUNNEL_PORT, 'process': 'frpc', 'health_path': '/',
