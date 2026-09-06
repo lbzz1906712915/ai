@@ -29,15 +29,52 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
 class MainActivity : ComponentActivity() {
-    private val executor = Executors.newSingleThreadExecutor()
+    // 并发线程池：文件页点目录、隧道页、状态刷新可能同时发请求；单线程队列会让
+    // 一个慢请求（如等局域网地址超时）把后面所有点击都堵上。
+    private val executor = Executors.newFixedThreadPool(4)
     private val controlUrls = listOf("http://192.168.1.65:8888", "http://8.137.213.214:16178")
+    // 连接方式只在冷启动时定一次：probeBase() 并发试局域网和公网，谁先回 200 用谁，
+    // 之后整个进程生命周期固定用它、不再逐次判断——这正是点目录等 3 秒的根因修复。
+    @Volatile private var resolvedBase: String? = null
+    private val baseReady = CountDownLatch(1)
+
+    /** 开屏一次性选定连接方式：两路并发探测，谁先返回 200 用谁；都超时则视为未连接。 */
+    private fun probeBase(): String? {
+        val winner = java.util.concurrent.atomic.AtomicReference<String>()
+        val latch = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(controlUrls.size)
+        for (base in controlUrls) {
+            pool.execute {
+                try {
+                    val c = URL("$base/status").openConnection() as HttpURLConnection
+                    c.connectTimeout = 2500; c.readTimeout = 2500
+                    c.setRequestProperty("X-Android-ID", deviceId())
+                    if (c.responseCode in 200..299) {
+                        // 只为确认 200；清空并关掉响应体即可，不需要内容
+                        val stream: java.io.InputStream = c.inputStream
+                        stream.readBytes()
+                        stream.close()
+                        if (winner.compareAndSet(null, base)) latch.countDown()
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        try { latch.await(3, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+        pool.shutdownNow()
+        val found = winner.get()
+        if (found != null) baseReady.countDown()
+        return found
+    }
     private val fixed = listOf(Triple("practice", "Practice", 19531), Triple("harness", "Harness", 3080), Triple("tool-service", "工具", 18883), Triple("tunnel", "隧道", 10585))
     private lateinit var message: TextView
     private lateinit var list: LinearLayout
@@ -92,6 +129,9 @@ class MainActivity : ComponentActivity() {
             }
         })
         pageName = "services"; paintTabs("services")
+        // 连接方式判定：冷启动只在这里做一次（并发探测局域网/公网，先回 200 的赢），
+        // 之后全部请求直连选定地址、零判断；探测完成前的请求会在 executor 队列自然排队。
+        executor.execute { resolvedBase = probeBase() }
         // 等 pager 首次布局、服务页视图真正建好（message 初始化）后再拉状态
         pager.post { if (::message.isInitialized) refresh() }
         handleOpenIntent(intent)
@@ -173,7 +213,7 @@ class MainActivity : ComponentActivity() {
     private fun showLogs(id:String,name:String,port:Int,running:Boolean) { val root=LayoutInflater.from(this).inflate(R.layout.page_logs,null); root.findViewById<TextView>(R.id.log_title).text=name; root.tag=port; val st0=root.findViewById<TextView>(R.id.log_state); st0.text=if(running) "$port" else "已停止"; st0.setTextColor(getColor(if(running) R.color.green else R.color.red)); loadServiceState(root, id); root.findViewById<View>(R.id.back).setOnClickListener{showServices()}; root.findViewById<View>(R.id.start).setOnClickListener{control("/api/v1/services/$id/start", root, id)}; root.findViewById<View>(R.id.stop).setOnClickListener{control("/api/v1/services/$id/stop", root, id)}; root.findViewById<View>(R.id.restart).setOnClickListener{control("/api/v1/services/$id/restart", root, id)}; val scroll=root.findViewById<ScrollView>(R.id.log_scroll); val logs=root.findViewById<LinearLayout>(R.id.log_list); var before=Int.MAX_VALUE; var loading=false; var earlier=true
         fun afterLayout(action:()->Unit){scroll.viewTreeObserver.addOnGlobalLayoutListener(object:ViewTreeObserver.OnGlobalLayoutListener{override fun onGlobalLayout(){scroll.viewTreeObserver.removeOnGlobalLayoutListener(this);action()}})}
         // 官方同款：进度条 + 用量数值；通道以列表逐条展示健康状态（数据走 /tunnel/overview）
-        fun loadQuota(t:TextView,list:ViewGroup,pr:TextView,detail:TextView,bar:ProgressBar,btn:Button){request("GET","/api/v1/tunnel/overview"){body,error->runOnUiThread{if(error!=null){t.text="-- GB";bar.progress=0;list.removeAllViews();pr.text="";pr.visibility=View.GONE;detail.visibility=View.GONE;btn.text="签到";btn.isEnabled=false;return@runOnUiThread};try{val d=JSONObject(body!!);if(d.optBoolean("ok")){val used=d.optDouble("usedGb",0.0);val limit=d.optDouble("limitGb",0.0);if(!limit.isNaN()&&limit>0){t.text="${"%.2f".format(used)} GB / ${"%.2f".format(limit)} GB";bar.progress=(used/limit*1000.0).toInt().coerceIn(0,1000)}else{t.text="${"%.2f".format(used)} GB";bar.progress=0};val arr=d.optJSONArray("tunnels");list.removeAllViews();if(arr!=null)for(i in 0 until arr.length()){val o=arr.optJSONObject(i)?:continue;val row=LayoutInflater.from(this).inflate(R.layout.view_tunnel_row,list,false);val nm=row.findViewById<TextView>(R.id.tunnel_name);val pt=row.findViewById<TextView>(R.id.tunnel_port);val st=row.findViewById<TextView>(R.id.tunnel_status);val status=o.optString("status","未知");val okRun=status=="运行中"&&o.optBoolean("active");nm.text=o.optString("name");pt.text="${o.optInt("remotePort")}";st.text=if(status=="运行中")"运行中" else if(status=="未知")"状态未知" else if(status.length>14)status.take(13)+"…" else status;st.setTextColor(this.getColor(if(okRun)R.color.green else if(status=="未知")R.color.muted else R.color.red));row.isClickable=false;row.isLongClickable=false;row.isFocusable=false;list.addView(row)};val tr=d.optJSONObject("traffic");if(tr!=null){fun gb(v:Long):String{val m=v/1048576.0;return if(m>=1024)"%.2f".format(m/1024.0)+" GB" else "%.1f".format(m)+" MB"};pr.text="今日 ${gb(tr.optLong("today"))} · 7天 ${gb(tr.optLong("sevenDays"))} · 30天 ${gb(tr.optLong("thirtyDays"))}"}else pr.text="";pr.visibility=if(pr.text.isEmpty())View.GONE else View.VISIBLE;val gift=d.optDouble("giftTrafficGb",Double.NaN);detail.text=if(!gift.isNaN()&&gift>0)"赠送余额待转：${"%.2f".format(gift)} GB" else "";detail.visibility=if(detail.text.isEmpty())View.GONE else View.VISIBLE;val signed=d.optBoolean("signedInToday");btn.text=if(signed)"已签到" else "签到";btn.isEnabled=!signed;btn.alpha=if(signed)0.5f else 1f}else{t.text="-- GB";bar.progress=0;list.removeAllViews();pr.text="";btn.text="签到";btn.isEnabled=false}}catch(_:Exception){t.text="-- GB";bar.progress=0;list.removeAllViews();pr.text="";btn.text="签到";btn.isEnabled=false}}}}
+        fun loadQuota(t:TextView,list:ViewGroup,pr:TextView,detail:TextView,bar:ProgressBar,btn:Button){request("GET","/api/v1/tunnel/overview"){body,error->runOnUiThread{if(error!=null){t.text="-- GB";bar.progress=0;list.removeAllViews();pr.text="";pr.visibility=View.GONE;detail.visibility=View.GONE;btn.text="签到";btn.isEnabled=false;return@runOnUiThread};try{val d=JSONObject(body!!);if(d.optBoolean("ok")){val used=d.optDouble("usedGb",0.0);val limit=d.optDouble("limitGb",0.0);if(!limit.isNaN()&&limit>0){t.text="${"%.2f".format(used)} GB / ${"%.2f".format(limit)} GB";bar.progress=(used/limit*1000.0).toInt().coerceIn(0,1000)}else{t.text="${"%.2f".format(used)} GB";bar.progress=0};val arr=d.optJSONArray("tunnels");list.removeAllViews();if(arr!=null)for(i in 0 until arr.length()){val o=arr.optJSONObject(i)?:continue;val row=LayoutInflater.from(this).inflate(R.layout.view_tunnel_row,list,false);val nm=row.findViewById<TextView>(R.id.tunnel_name);val pt=row.findViewById<TextView>(R.id.tunnel_port);val st=row.findViewById<TextView>(R.id.tunnel_status);val status=o.optString("status","状态未知");val okRun=status=="运行中"&&o.optBoolean("active");nm.text=o.optString("name");pt.text="${o.optInt("remotePort")}";st.text=if(status=="运行中")"运行中" else if(status=="已断开")"已断开" else if(status=="未知"||status=="状态未知")"状态未知" else if(status.length>14)status.take(13)+"…" else status;st.setTextColor(this.getColor(if(okRun)R.color.green else if(status=="未知"||status=="状态未知")R.color.muted else R.color.red));row.isClickable=false;row.isLongClickable=false;row.isFocusable=false;list.addView(row)};val tr=d.optJSONObject("traffic");if(tr!=null){fun gb(v:Long):String{val m=v/1048576.0;return if(m>=1024)"%.2f".format(m/1024.0)+" GB" else "%.1f".format(m)+" MB"};pr.text="今日 ${gb(tr.optLong("today"))} · 7天 ${gb(tr.optLong("sevenDays"))} · 30天 ${gb(tr.optLong("thirtyDays"))}"}else pr.text="";pr.visibility=if(pr.text.isEmpty())View.GONE else View.VISIBLE;val gift=d.optDouble("giftTrafficGb",Double.NaN);detail.text=if(!gift.isNaN()&&gift>0)"赠送余额待转：${"%.2f".format(gift)} GB" else "";detail.visibility=if(detail.text.isEmpty())View.GONE else View.VISIBLE;val signed=d.optBoolean("signedInToday");btn.text=if(signed)"已签到" else "签到";btn.isEnabled=!signed;btn.alpha=if(signed)0.5f else 1f}else{t.text="-- GB";bar.progress=0;list.removeAllViews();pr.text="";btn.text="签到";btn.isEnabled=false}}catch(_:Exception){t.text="-- GB";bar.progress=0;list.removeAllViews();pr.text="";btn.text="签到";btn.isEnabled=false}}}}
         if(id=="tunnel"){val g=root as ViewGroup;val q=LayoutInflater.from(this).inflate(R.layout.view_quota,g,false);val qt=q.findViewById<TextView>(R.id.quota_traffic);val qd=q.findViewById<TextView>(R.id.quota_detail);val qlist=q.findViewById<ViewGroup>(R.id.quota_tunnel_list);val qpr=q.findViewById<TextView>(R.id.quota_periods);val qb=q.findViewById<ProgressBar>(R.id.quota_bar);val cb=q.findViewById<Button>(R.id.checkin);g.addView(q,g.indexOfChild(scroll));cb.setOnClickListener{request("POST","/api/v1/tunnel/checkin"){body,error->runOnUiThread{var msg=if(error!=null)"签到失败：$error" else try{JSONObject(body!!).optString("message","签到完成")}catch(_:Exception){"签到完成"};val rd=try{JSONObject(body!!).optJSONObject("redeem")}catch(_:Exception){null};if(rd?.optBoolean("ok")==true&&rd.optBoolean("redeemed"))msg+="，赠送 ${rd.opt("addedTrafficGb")}GB 已转套餐";Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();loadQuota(qt,qlist,qpr,qd,qb,cb)}}};loadQuota(qt,qlist,qpr,qd,qb,cb)}
         fun load(old:Boolean){if(loading||(old&&!earlier))return;loading=true;val c=if(before==Int.MAX_VALUE)"" else "&before=$before";request("GET","/api/v1/logs?port=$port&limit=20$c"){body,error->runOnUiThread{loading=false;if(error!=null){logs.addView(logRow("日志加载失败：$error",null),0);return@runOnUiThread};try{val d=JSONObject(body!!);val a=d.optJSONArray("lines")?:JSONArray();val det=d.optJSONArray("details");val h=logs.height;before=d.optInt("nextBefore",0);earlier=d.optBoolean("hasEarlier",false);for(i in a.length()-1 downTo 0){val detail=if(det!=null&&i<det.length())det.optJSONObject(i) else null;logs.addView(logRow(a.getString(i),detail),0)};if(!old)afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)}else afterLayout{scroll.scrollTo(0,(logs.height-h).coerceAtLeast(0))}}catch(e:Exception){logs.addView(logRow("日志解析失败：${e.message}",null),0)}}}}
         paintTabs("logs");root.findViewById<View>(R.id.refresh_logs).setOnClickListener{before=Int.MAX_VALUE;earlier=true;logs.removeAllViews();load(false)};scroll.setOnScrollChangeListener{_:View, _:Int,y:Int, _:Int, _:Int->if(y<60)load(true)};pageName="logs";mount(root);load(false)
@@ -298,7 +338,13 @@ class MainActivity : ComponentActivity() {
     private fun request(method:String,path:String,done:(String?,String?)->Unit) = request(method,path,null,done)
 
     // body 非空时按 JSON 提交（改名、删除这类写操作要用）
-    private fun request(method:String,path:String,body:String?,done:(String?,String?)->Unit){executor.execute{var last="网络错误";for(base in controlUrls){try{val c=URL("$base$path").openConnection() as HttpURLConnection;c.requestMethod=method;c.connectTimeout=6000;c.readTimeout=10000;c.setRequestProperty("Accept","application/json");c.setRequestProperty("X-Android-ID",deviceId());if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}};val code=c.responseCode;val st=if(code in 200..299)c.inputStream else c.errorStream;val resp=st?.bufferedReader()?.use{it.readText()};if(code in 200..299){done(resp,null);return@execute};last=try{if(resp!=null)JSONObject(resp).optString("message").ifBlank{"HTTP $code"}else"HTTP $code"}catch(_:Exception){"HTTP $code"};if(resp!=null){done(resp,last);return@execute}}catch(e:Exception){last=e.message?:"网络错误"}};done(null,last)}}
+    // 开屏探测定下的 resolvedBase 直接用，不再逐请求试地址——这也是点目录卡 3 秒的根因。
+    private fun request(method:String,path:String,body:String?,done:(String?,String?)->Unit){executor.execute{
+        // 开屏探测还没出结果就等它（最多 3 秒），保证第一批请求也用上已选定的地址
+        try { baseReady.await(3, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+        val base = resolvedBase
+        if (base == null) { done(null, "未连接守护程序"); return@execute }
+        try{val c=URL("$base$path").openConnection() as HttpURLConnection;c.requestMethod=method;c.connectTimeout=6000;c.readTimeout=10000;c.setRequestProperty("Accept","application/json");c.setRequestProperty("X-Android-ID",deviceId());if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}};val code=c.responseCode;val st=if(code in 200..299)c.inputStream else c.errorStream;val resp=st?.bufferedReader()?.use{it.readText()};if(code in 200..299){done(resp,null);return@execute};val msg=try{if(resp!=null)JSONObject(resp).optString("message").ifBlank{"HTTP $code"}else"HTTP $code"}catch(_:Exception){"HTTP $code"};if(resp!=null){done(resp,msg);return@execute};done(null,msg)}catch(e:Exception){done(null,e.message?:"网络错误")}}}
     // ---- 文件页（走控制面 /api/v1/files*：列目录、读文件、改名、删除） ----
     private data class Row(val name: String, val path: String, val dir: Boolean, val meta: String, val icon: String)
     private var filePath = ""

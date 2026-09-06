@@ -1,0 +1,10 @@
+/app/target/
+/app/dist/
+/runtime/data/*.sqlite3-*
+/runtime/backups/*
+!/runtime/backups/.gitkeep
+/runtime/conflicts/*
+!/runtime/conflicts/.gitkeep
+/runtime/logs/*
+!/runtime/logs/.gitkeep
+/$*/

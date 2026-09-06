@@ -1,0 +1,690 @@
+{
+  "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+  "topic_id": "legacy-topic-5ec6fe6466cb7b8ba79db31d",
+  "title": "一元函数微分学·第9组",
+  "time_limit": 2700,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "下列函数中，在给定闭区间上不满足罗尔定理条件的是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$f(x)=\\sin x$，区间 $[0,2\\pi]$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$f(x)=|x|$，区间 $[-1,1]$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$f(x)=x^{2}-2x$，区间 $[0,2]$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$f(x)=x^{3}-x$，区间 $[-1,1]$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "罗尔定理要求函数在闭区间上连续、在开区间内可导，且两端点函数值相等。A 中 $\\sin x$ 在 $[0,2\\pi]$ 连续可导且 $f(0)=f(2\\pi)=0$；C 中 $f(0)=f(2)=0$，多项式可导；D 中 $f(-1)=f(1)=0$。B 中 $|x|$ 在 $(-1,1)$ 内的 $x=0$ 处不可导（左右导数分别为 $-1$ 与 $1$），故不满足可导条件，为答案。干扰 A、C、D 均为\"满足条件\"的相近项，考生易因只检查端点相等而忽略 $x=0$ 处不可导这一陷阱。\nerror_tags: 罗尔定理的可导条件、绝对值函数在折点处不可导",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "罗尔定理的可导条件",
+        "绝对值函数在折点处不可导"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=\\dfrac{1}{x}$ 在区间 $[1,2]$ 上应用拉格朗日中值定理，则存在 $\\xi\\in(1,2)$ 使得 $f'(\\xi)=\\dfrac{f(2)-f(1)}{2-1}$，$\\xi$ 的值为",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\sqrt{2}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac{\\sqrt{2}}{2}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\dfrac{3}{2}$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=-\\dfrac{1}{x^{2}}$。又 $\\dfrac{f(2)-f(1)}{2-1}=\\dfrac{\\tfrac12-1}{1}=-\\dfrac12$。令 $-\\dfrac{1}{\\xi^{2}}=-\\dfrac12$，得 $\\xi^{2}=2$，因 $\\xi\\in(1,2)$ 取 $\\xi=\\sqrt{2}$。答案 A。干扰 B 是漏开平方只取 $\\dfrac{1}{\\sqrt2}$；C 是端点 $x=1$；D 是误把 $-\\tfrac12$ 当作 $\\xi$ 线性相关值。\nerror_tags: 拉格朗日中值定理公式代入、分式函数导数",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拉格朗日中值定理公式代入",
+        "分式函数导数"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{3}$，$g(x)=x^{2}$ 在区间 $[1,3]$ 上应用柯西中值定理，存在 $\\xi\\in(1,3)$ 使 $\\dfrac{f'(\\xi)}{g'(\\xi)}=\\dfrac{f(3)-f(1)}{g(3)-g(1)}$，则 $\\xi$ 等于",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\dfrac{13}{4}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac{26}{9}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$\\dfrac{13}{6}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\dfrac{3}{2}$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=3x^{2}$，$g'(x)=2x$，故 $\\dfrac{f'(\\xi)}{g'(\\xi)}=\\dfrac{3\\xi^{2}}{2\\xi}=\\dfrac{3\\xi}{2}$。右端 $\\dfrac{f(3)-f(1)}{g(3)-g(1)}=\\dfrac{27-1}{9-1}=\\dfrac{26}{8}=\\dfrac{13}{4}$。令 $\\dfrac{3\\xi}{2}=\\dfrac{13}{4}$ 得 $\\xi=\\dfrac{13}{6}\\approx 2.17\\in(1,3)$。答案 C。干扰 A 误把比值 $\\tfrac{13}{4}$ 当作 $\\xi$；B 是把 $g(3)-g(1)$ 误算为 $9$（漏减 $1$）致 $\\tfrac{26}{9}$；D 为约分错误得到的 $\\tfrac32$。\nerror_tags: 柯西中值定理公式代入、分式比值化简",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "柯西中值定理公式代入",
+        "分式比值化简"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设函数 $f(x)=e^{x}-x$，则 $f(x)$ 在 $\\mathbb{R}$ 上的单调性为",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "在 $\\mathbb{R}$ 上严格单调递增",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "在 $\\mathbb{R}$ 上严格单调递减",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "先增后减，在 $x=0$ 处取得极大值",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "先减后增，在 $x=0$ 处取得极小值",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=e^{x}-1$。令 $f'(x)=0$ 得 $x=0$。当 $x<0$ 时 $e^{x}<1$，$f'(x)<0$，函数递减；当 $x>0$ 时 $f'(x)>0$，函数递增。故 $f(x)$ 先减后增，$x=0$ 为极小值点。答案 D。干扰 A、B 是单调方向颠倒，C 把\"先减后增\"写作\"先增后减\"并误判为极大值——方向与极值类型同时错位的相近项。\nerror_tags: 导数符号与单调区间的对应、指数函数导数",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "导数符号与单调区间的对应",
+        "指数函数导数"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=\\ln(x^{2}+1)$，则 $x=0$ 是 $f(x)$ 的",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "极大值点，且 $f(0)=1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "极小值点，且 $f(0)=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "极大值点，且 $f(0)=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "极小值点，且 $f(0)=1$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=\\dfrac{2x}{1+x^{2}}$，令 $f'(x)=0$ 得 $x=0$。$f''(x)=\\dfrac{2(1-x^{2})}{(1+x^{2})^{2}}$，$f''(0)=2>0$，由极值第二充分条件，$x=0$ 为极小值点；$f(0)=\\ln(0+1)=0$。答案 B。干扰 C 极值类型错（极大误当极小）、值对；D 值错（$f(0)=1$）而类型对；A 类型与值都错——用于考察\"第二充分条件只判类型，函数值需单独算\"。\nerror_tags: 极值第二充分条件符号判定、复合函数求导",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "极值第二充分条件符号判定",
+        "复合函数求导"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "函数 $f(x)=x+\\dfrac{1}{x}$ 在闭区间 $\\left[\\dfrac12,3\\right]$ 上的最大值是",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\dfrac{10}{3}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac{5}{2}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\dfrac{7}{2}$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=1-\\dfrac{1}{x^{2}}$，令 $f'(x)=0$ 得 $x=1$（$x=-1$ 不在区间内）。比较端点与驻点：$f\\left(\\dfrac12\\right)=\\dfrac12+2=\\dfrac52$，$f(1)=1+1=2$，$f(3)=3+\\dfrac13=\\dfrac{10}{3}$。最大值出现在右端点 $x=3$，$f(3)=\\dfrac{10}{3}$。答案 A。干扰 B 是左端点值 $\\dfrac52$，C 是驻点值 $2$，D 是误加端点值——此题陷阱在于最大值不在驻点而在端点，须逐一比较。\nerror_tags: 闭区间最值需比较端点与驻点、分式函数临界点",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "闭区间最值需比较端点与驻点",
+        "分式函数临界点"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=e^{-x^{2}}$，则曲线 $y=f(x)$ 凹向上（$f''(x)>0$）的区间为",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\left(-\\dfrac{1}{\\sqrt2},\\dfrac{1}{\\sqrt2}\\right)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$(-\\infty,+\\infty)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$\\left(-\\infty,-\\dfrac{1}{\\sqrt2}\\right)\\cup\\left(\\dfrac{1}{\\sqrt2},+\\infty\\right)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\varnothing$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=-2xe^{-x^{2}}$，$f''(x)=(-2+4x^{2})e^{-x^{2}}=(4x^{2}-2)e^{-x^{2}}$。因 $e^{-x^{2}}>0$ 恒成立，$f''>0\\iff 4x^{2}-2>0\\iff x^{2}>\\dfrac12\\iff x<-\\dfrac{1}{\\sqrt2}$ 或 $x>\\dfrac{1}{\\sqrt2}$。答案 C。干扰 A 恰是凹向下区间（方向反）；B 误以为全区间凹向上；D 误判无凹向上区间。\nerror_tags: 二阶导符号与凹凸方向对应、复合指数函数二阶导",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "二阶导符号与凹凸方向对应",
+        "复合指数函数二阶导"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{3}+3x^{2}$，则曲线 $y=f(x)$ 的拐点横坐标为",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$x=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$x=2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$x=-2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$x=-1$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=3x^{2}+6x$，$f''(x)=6x+6=6(x+1)$。令 $f''(x)=0$ 得 $x=-1$。当 $x<-1$ 时 $f''<0$（凹向下），$x>-1$ 时 $f''>0$（凹向上），两侧凹凸性改变，故 $x=-1$ 为拐点横坐标。答案 D。干扰 A 误取一阶导 $f'(x)=0$ 的根 $x=-2,0$；C 恰是一阶导零点 $x=-2$；B 为符号计算错误。\nerror_tags: 拐点由二阶导数变号确定、一阶与二阶零点区分",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拐点由二阶导数变号确定",
+        "一阶与二阶零点区分"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)$ 在 $[0,1]$ 上连续、在 $(0,1)$ 内可导，且 $f'(x)>1$，$f(0)=0$，则必有",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$f(1)<1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$f(1)>1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$f(1)=1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$f(1)=0$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "由拉格朗日中值定理，存在 $\\xi\\in(0,1)$ 使 $\\dfrac{f(1)-f(0)}{1-0}=f'(\\xi)$。因 $f'(\\xi)>1$ 且 $f(0)=0$，即 $f(1)>1$。答案 B。干扰 A 是方向颠倒（写成 $f(1)<1$）的相近项；C 把严格大于误降为等于，仅在 $f'=1$ 恒成立时成立；D 忽略导数条件直接套用端点值。\nerror_tags: 拉格朗日中值定理用于导数不等式、严格不等号方向",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拉格朗日中值定理用于导数不等式",
+        "严格不等号方向"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "函数 $f(x)=\\dfrac{x}{x^{2}+1}$ 在 $[0,+\\infty)$ 上的最大值为",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\dfrac12$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$\\dfrac14$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$0$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=\\dfrac{(x^{2}+1)-x\\cdot 2x}{(x^{2}+1)^{2}}=\\dfrac{1-x^{2}}{(x^{2}+1)^{2}}$。令 $f'(x)=0$ 得 $x=1$（$x=-1$ 不在定义域）。$x<1$ 时 $f'>0$ 递增，$x>1$ 时 $f'<0$ 递减，故 $x=1$ 为最大值点，$f(1)=\\dfrac12$；且 $f(0)=0$，当 $x\\to+\\infty$ 时 $f(x)\\to 0$。答案 A。干扰 C 是误代 $x^2=1$ 时用 $f(x)=\\dfrac{1}{1+1^2}$ 却写成 $\\dfrac14$；B 分子分母约分误；D 取左端点值。\nerror_tags: 分式型函数最值的驻点求解、增后减判断最大值",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "分式型函数最值的驻点求解",
+        "增后减判断最大值"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{3}-3x^{2}$（在定义域内满足 $f(0)=f(3)=0$），且 $f$ 在 $[0,3]$ 上连续、在 $(0,3)$ 内可导。则\"满足罗尔定理条件并推出结论\"所需的完整前提是",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$f$ 在 $[0,3]$ 上连续、在 $(0,3)$ 内可导，且 $f'(0)=f'(3)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$f$ 在 $[0,3]$ 上连续、在 $(0,3)$ 内可导即可，无需端点条件",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$f$ 在 $(0,3)$ 内连续、在 $[0,3]$ 上可导，且 $f(0)=f(3)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$f$ 在 $[0,3]$ 上连续、在 $(0,3)$ 内可导，且 $f(0)=f(3)$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "罗尔定理前提是闭区间连续、开区间可导、两端点函数值相等 $f(0)=f(3)$。此处函数满足 $f(0)=f(3)=0$，故前提为 D。干扰 A 将端点条件误写为\"导数相等 $f'(0)=f'(3)$\"——这是把罗尔与拉格朗日、柯西条件张冠李戴的常见陷阱；B 漏掉端点值相等的关键条件；C 把连续与可导的区间范围（闭/开）颠倒。\nerror_tags: 罗尔定理端点函数值相等条件、连续与可导区间范围",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "罗尔定理端点函数值相等条件",
+        "连续与可导区间范围"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=(x-2)^{2/3}$，则 $x=2$ 是 $f(x)$ 的",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "极大值点，且 $f(x)$ 在 $x=2$ 处可导",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "极值点，但 $f(x)$ 在 $x=2$ 处不可导，导数为无穷大",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "极小值点，但 $f(x)$ 在 $x=2$ 处不可导",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "拐点，不是极值点",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "$(x-2)^{2/3}\\ge 0$ 恒成立且 $f(2)=0$，故 $x=2$ 为极小值点。$f'(x)=\\dfrac23(x-2)^{-1/3}$，在 $x=2$ 处分母为 $0$，导数不存在（趋近无穷大），即不可导。答案 C。干扰 B 也指出不可导但未判明\"极小\"，且\"导数为无穷大\"表述模糊、不够准确；A 类型错且可导性错；D 把极值点误当拐点。本题强调\"极值点未必是驻点（也可在不可导点取得）\"。\nerror_tags: 不可导点处亦可取得极值、幂函数分数次方在零点不可导",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "不可导点处亦可取得极值",
+        "幂函数分数次方在零点不可导"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "设函数 $f(x),g(x)$ 在 $\\mathbb{R}$ 上可导，且对一切 $x$ 有 $f'(x)=g'(x)$。则下列说法正确的是",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$f(x)\\equiv g(x)$（二者恒相等）",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$f(x)-g(x)$ 恒为常数",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$f(x)+g(x)$ 恒为常数",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$f(x),g(x)$ 相差一个非常数的函数",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "令 $h(x)=f(x)-g(x)$，则 $h'(x)=f'(x)-g'(x)=0$ 对一切 $x$ 成立。由导数恒为零的函数的推论（拉格朗日中值定理）知 $h(x)$ 为常数，即 $f(x)-g(x)=C$。答案 B。干扰 A 把\"相差常数\"过度强化为\"恒相等\"，是最典型的相近干扰（少一个常数）；C 把\"差\"写成\"和\"，和为常数不成立；D 方向相反。\nerror_tags: 导数恒等于零蕴含函数为常数、拉格朗日推论",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "导数恒等于零蕴含函数为常数",
+        "拉格朗日推论"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "设 $f(x)=\\dfrac{1}{1+x^{2}}$，则曲线 $y=f(x)$ 凹向上（$f''(x)>0$）的区间为",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\left(-\\infty,-\\dfrac{1}{\\sqrt3}\\right)\\cup\\left(\\dfrac{1}{\\sqrt3},+\\infty\\right)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\left(-\\dfrac{1}{\\sqrt3},\\dfrac{1}{\\sqrt3}\\right)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$(-\\infty,+\\infty)$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$(-1,1)$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=-\\dfrac{2x}{(1+x^{2})^{2}}$。对其再求导，$f''(x)=\\dfrac{6x^{2}-2}{(1+x^{2})^{3}}$（分子求导注意符号）。因分母恒正，$f''>0\\iff 6x^{2}-2>0\\iff x^{2}>\\dfrac13\\iff x<-\\dfrac{1}{\\sqrt3}$ 或 $x>\\dfrac{1}{\\sqrt3}$。答案 A。干扰 B 恰是凹向下区间（方向反），与本题互为对称；C 误认为恒定凹向上；D 用一阶导零点 $x=0$ 附近代替二阶导结论。\nerror_tags: 二阶导符号与凹凸方向对应、分式函数二阶导计算",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "二阶导符号与凹凸方向对应",
+        "分式函数二阶导计算"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "用一块边长为 $12$ 的正方形铁皮，在四个角各剪去一个边长为 $x$ 的小正方形后折成一个无盖开口盒。要使盒子体积取最大值，剪去的小正方形边长 $x$ 应为",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "$x=3$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$x=6$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$x=2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$x=1$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "盒子底面为边长 $12-2x$ 的正方形，高为 $x$，体积 $V(x)=x(12-2x)^{2}$，$0\\le x\\le 6$。$V'(x)=(12-2x)^{2}+x\\cdot 2(12-2x)\\cdot(-2)=(12-2x)(12-6x)=6(12-2x)(2-x)$。令 $V'(x)=0$ 得 $x=2$（$x=6$ 为端点使体积为 $0$）。比较 $V(0)=0$，$V(2)=2\\times 8^{2}=128$，$V(6)=0$，$x=2$ 时体积最大。答案 C。干扰 A 为常见误算 $x=12/4=3$；B 取端点 $x=6$（体积为 0），是\"只解方程、忘比端点与边界\"的陷阱；D 为漏乘系数。\nerror_tags: 无盖盒最优化求驻点、需比较端点边界、求导括号展开",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "无盖盒最优化求驻点",
+        "需比较端点边界",
+        "求导括号展开"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "设 $f(x)=x^{4}-4x^{3}$，则曲线 $y=f(x)$ 的拐点个数为",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$0$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$1$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$3$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$2$ 个",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=4x^{3}-12x^{2}$，$f''(x)=12x^{2}-24x=12x(x-2)$。令 $f''(x)=0$ 得 $x=0$ 或 $x=2$。检验 $f''$ 在 $x=0$ 两侧变号：$x=-0.5$ 时 $f''>0$，$x=0.5$ 时 $f''<0$，变号；$x=2$ 两侧同样变号（$x=1.5$ 时 $<0$，$x=2.5$ 时 $>0$）。故 $x=0$ 与 $x=2$ 均为拐点，共 $2$ 个。答案 D。干扰 B 只计 $x=2$ 漏 $x=0$；C 误以为二阶导二次方程三根；A 断言无拐点。注意拐点看二阶导变号，而非极值点。\nerror_tags: 拐点个数由二阶导变号点计数、极值与拐点区分",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拐点个数由二阶导变号点计数",
+        "极值与拐点区分"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "设 $f(x)$ 在 $[a,b]$ 上连续、在 $(a,b)$ 内可导，且对一切 $x\\in(a,b)$ 有 $f'(x)\\ge 0$，若 $f(a)=0$，则对任意 $x\\in[a,b]$，下列成立的是",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$f(x)\\le 0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$f(x)\\ge 0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$f(x)=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "无法确定 $f(x)$ 的符号",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "由 $f'(x)\\ge 0$ 知 $f$ 在 $[a,b]$ 上单调不减。因 $f(a)=0$，对 $x\\ge a$ 有 $f(x)\\ge f(a)=0$。答案 B。干扰 A 是不等式方向颠倒的相近项；C 仅在 $f'(x)\\equiv 0$ 时成立，属过度断言；D 忽视了单调不减的推论。本题与\"$f'\\ge 0$ 只能推出不减、不能推出恒增/恒等\"的判别点有关。\nerror_tags: 导数非负与函数单调不减方向、导数不等式推论",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "导数非负与函数单调不减方向",
+        "导数不等式推论"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "设 $f(x)$ 在 $[0,2]$ 上连续、在 $(0,2)$ 内可导，且 $f(0)=1$，$f(2)=3$，则由拉格朗日中值定理，存在 $\\xi\\in(0,2)$ 使 $f'(\\xi)$ 等于",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac32$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\dfrac12$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "由拉格朗日中值定理，存在 $\\xi\\in(0,2)$ 使 $f'(\\xi)=\\dfrac{f(2)-f(0)}{2-0}=\\dfrac{3-1}{2}=1$。答案 A。干扰 C 只取函数值差 $3-1=2$ 而未除以区间长度 $2$；B 误作 $\\dfrac{f(0)+f(2)}2=\\dfrac{1+3}{2}=2$ 再折半写成 $\\dfrac32$；D 颠倒分子分母。\nerror_tags: 拉格朗日中值定理差商计算、区间长度作分母",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拉格朗日中值定理差商计算",
+        "区间长度作分母"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "设 $f(x)$ 在 $[a,b]$ 上连续、在 $(a,b)$ 内可导，且 $f(a)=f(b)=0$。令 $F(x)=(x^{2}+1)f(x)$，则 $F(x)$ 在 $[a,b]$ 上满足罗尔定理条件，故存在 $\\xi\\in(a,b)$ 使 $F'(\\xi)=0$，即",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "$f'(\\xi)=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$2\\xi f(\\xi)=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$2\\xi f(\\xi)+(\\xi^{2}+1)f'(\\xi)=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$(\\xi^{2}+1)f'(\\xi)=0$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "因 $f(a)=f(b)=0$，故 $F(a)=(a^{2}+1)f(a)=0$，$F(b)=(b^{2}+1)f(b)=0$，$F$ 在 $[a,b]$ 上连续、$(a,b)$ 内可导，满足罗尔定理条件。由乘积法则 $F'(x)=2x f(x)+(x^{2}+1)f'(x)$，故存在 $\\xi$ 使 $2\\xi f(\\xi)+(\\xi^{2}+1)f'(\\xi)=0$。答案 C。干扰 A 误以为直接对 $f$ 用罗尔；B 漏掉第二项 $(\\xi^{2}+1)f'(\\xi)$；D 漏掉第一项 $2\\xi f(\\xi)$。\nerror_tags: 罗尔定理辅助函数构造、乘积法则求导组合",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "罗尔定理辅助函数构造",
+        "乘积法则求导组合"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "设 $f(x)=x^{3}-3x^{2}-9x+1$，则下列有关 $f(x)$ 性态的说法正确的是",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$f(x)$ 在 $x=3$ 处取得极大值",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$f(x)$ 的极大值为 $26$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$f(x)$ 的拐点横坐标为 $x=-1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$f(x)$ 在 $x=-1$ 处取得极大值，极大值为 $6$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=3x^{2}-6x-9=3(x^{2}-2x-3)=3(x-3)(x+1)$，临界点 $x=-1,3$。$f''(x)=6x-6$，$f''(-1)=-12<0$ 故 $x=-1$ 为极大值点，$f(-1)=-1-3+9+1=6$；$f''(3)=12>0$ 故 $x=3$ 为极小值点。又 $f''(x)=0$ 得 $x=1$ 为拐点横坐标。答案 D。干扰 A 把 $x=3$（实际极小）误判为极大；B 极大值 $6$ 误写成 $26$；C 把拐点 $x=1$ 误写成 $-1$（把极值点当成拐点）。\nerror_tags: 极值与极值点方向判定、拐点与极值点区分、三次函数性态综合",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "极值与极值点方向判定",
+        "拐点与极值点区分",
+        "三次函数性态综合"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,668 @@
+{
+  "subject_id": "legacy-subject-5dae4086a096c3dd6810b050",
+  "topic_id": "legacy-topic-709fe5d10b44a469aa6510be",
+  "title": "公共基础知识·文化常识·第1组",
+  "time_limit": 900,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "我国最早的诗歌总集，取材于西周初年至春秋中叶，广泛反映当时社会生活，与《离骚》并称中国诗歌两大源头。这部诗集是（　）",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "《楚辞》",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《诗经》",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "《乐府诗集》",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《古诗十九首》",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "**《诗经》**是我国第一部诗歌总集，共 305 篇，现实主义源头、四言为主、含赋比兴（B）。A 《楚辞》是南方楚地作品、浪漫主义源头——**相近干扰**，常与《诗经》对举（\"诗骚\"）；C、D 是后世诗集，张冠李戴。对应链1埋雷。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "一位诗人作品想象瑰丽、充满浪漫主义色彩，被后世尊为\"诗仙\"。这位诗人是（　）",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "杜甫",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "白居易",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "王维",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "李白",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "\"诗仙\"是**李白**（浪漫主义）（D）。A 杜甫是\"诗圣\"、现实主义——**相近干扰**（与李白并称\"李杜\"，只差\"诗仙/诗圣\"与流派）；B 主通俗；C 山水田园。对应链2埋雷。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "古人将儒家经典合称\"四书\"。下列**属于\"四书\"**的是（　）",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "《诗经》",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《春秋》",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "《大学》",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《尚书》",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "\"四书\"指**《大学》《中庸》《论语》《孟子》**（C）。A、《春秋》、D《尚书》均属\"五经\"（《易》《书》《诗》《礼》《春秋》）——**相近干扰**（\"四书/五经\"归属互混，须辨清）。对应链1边缘。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "一位元代戏曲家创作了杂剧《窦娥冤》，被后世列为\"元曲四大家\"之首。这位作家是（　）",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "关汉卿",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "马致远",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "白朴",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "郑光祖",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "**《窦娥冤》**作者是**关汉卿**，\"元曲四大家\"之首（A）。B、C、D 虽同为\"元曲四大家\"成员，但均非《窦娥冤》作者——**相近干扰**（同为四大家，只差代表作归属）。对应链3埋雷。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "中国古代\"四大发明\"深刻影响了世界文明进程。其中**活字印刷术**的发明者是（　）",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "蔡伦",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "张衡",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "祖冲之",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "毕昇",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "活字印刷术由北宋**毕昇**发明（D）。A 蔡伦改进造纸术——**相近干扰**（同为四大发明人物，只差\"造纸/印刷\"对应）；B 张衡（地动仪）；C 祖冲之（圆周率）。对应链6埋雷。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "长篇小说《红楼梦》以贾、史、王、薛四大家族为线索，展现封建社会的走向没落。它的作者是（　）",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "罗贯中",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "曹雪芹",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "吴承恩",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "施耐庵",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "《红楼梦》作者是**曹雪芹**（B）。A《三国演义》罗贯中、C《西游记》吴承恩、D《水浒传》施耐庵——**相近干扰**（同为明清四大名著作者，只差对应作品）。对应链4埋雷。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "宋词有婉约与豪放两大流派。下列词人中，**属于婉约派**的是（　）",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "柳永",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "苏轼",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "辛弃疾",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "刘禹锡",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "婉约派代表为**柳永、李清照**（含蓄细腻）（A）。B 苏轼、C 辛弃疾是豪放派（气势豪迈）——**相近干扰**（同为宋词大家，只差流派）；D 是唐代诗人。对应链5埋雷。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "下列史书与**体例**的对应，**正确**的是（　）",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "《史记》——断代史",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《资治通鉴》——纪传体",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "《汉书》——编年体",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《史记》——纪传体通史",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "《史记》是**纪传体通史**（D）。A 错（《史记》是通史）；B 错（《资治通鉴》是编年体通史）；C 错（《汉书》是断代纪传体）——**相近干扰**（三个错配体例彼此同型，须辨纪传/编年/通/断）。链1边缘（体例维度，不与库内\"史家之绝唱\"题干撞车，改考体例）。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "《诗经》在内容上分\"风、雅、颂\"三类，在手法上分\"赋、比、兴\"。其中，\"风\"（即\"国风\"）主要指（　）",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "贵族文人创作的雅乐",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "祭祀宗庙的颂歌",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "各地民间歌谣（国风）",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "燕飨朝会之乐",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "\"风\"即\"国风\"，是**各地民间歌谣**（C）。A、\"雅\"指贵族/朝会之乐；B、\"颂\"指祭祀宗庙之乐；D 亦属\"雅\"——**相近干扰**（同为《诗经》分类术语，互混）。对应链1收网。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "同学说\"杜甫是浪漫主义诗人，李白是现实主义诗人\"。这一说法（　）",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "错误，李白是浪漫主义、杜甫是现实主义",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "正确",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "错误，二人都是浪漫主义",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "错误，二人都是现实主义",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "**李白是浪漫主义（诗仙）、杜甫是现实主义（诗圣）**，题述恰好颠倒，故选 A（并给出正确对应）。B 即落入题述错误；C、D 均错——**相近干扰**。对应链2收网。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "中国古代\"四大发明\"中，**造纸术**的改进者是（　）",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "毕昇",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "蔡伦",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "司马迁",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "张衡",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "造纸术由东汉**蔡伦**改进（B）。A 毕昇是活字印刷——**相近干扰**（四大发明人物互混）；C 司马迁（史学家）；D 张衡（地动仪）。对应链6收网。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "下列元曲作家与其代表作的对应，**正确**的是（　）",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "关汉卿——《西厢记》",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "白朴——《天净沙·秋思》",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "马致远——《天净沙·秋思》",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "王实甫——《窦娥冤》",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "《天净沙·秋思》作者是**马致远**（C）。A 错（《西厢记》是王实甫）；B 张冠李戴（《天净沙·秋思》是马致远）；D 错（《窦娥冤》是关汉卿）——**相近干扰**（作家作品错配、同型）。对应链3收网。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "下列**医学典籍与作者**的对应，**正确**的是（　）",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "《本草纲目》——张仲景",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《伤寒杂病论》——李时珍",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "《黄帝内经》——扁鹊",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《本草纲目》——李时珍",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "《本草纲目》是**李时珍**所著（D）。A、B 互为张冠李戴（《伤寒杂病论》是张仲景）；C 错（《黄帝内经》非扁鹊所著）——**相近干扰**。对应链6边缘（医典归对）。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "充满浪漫主义想象、采\"香草美人\"等手法、为楚辞之代表的著名篇章是（　）",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "《离骚》",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《诗经》",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "《国风》",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《古诗十九首》",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "楚辞代表作是屈原的**《离骚》**，浪漫主义源头（A）。B 《诗经》是现实主义源头——**相近干扰**（与《诗经》对举、只差源流）；C《国风》属《诗经》；D 是汉代文人诗。对应链1深化收网。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "辛弃疾的词作气势豪迈、格调昂扬、充满家国情怀。他是宋词哪一流派的代表（　）",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "婉约派",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "豪放派",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "花间派",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "江西诗派",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "**辛弃疾是豪放派代表**（与苏轼并称\"苏辛\"）（B）。A 婉约派是柳永、李清照——**相近干扰**（只差流派）；C、D 是其他流派。对应链5收网。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "下列**明清小说与其作者**的对应，**正确**的是（　）",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "《三国演义》——施耐庵",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《水浒传》——罗贯中",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "《西游记》——吴承恩",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《红楼梦》——吴承恩",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "《西游记》作者是**吴承恩**（C）。A、B 把《三国演义》（罗贯中）与《水浒传》（施耐庵）对调——**相近干扰**；D 错（《红楼梦》是曹雪芹）。对应链4收网。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "下列诗人与其**称号**的对应，**错误**的是（　）",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "李白——诗仙（正确）",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "杜甫——诗仙（错误）",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "白居易——主张通俗易懂（正确）",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "王维、孟浩然——山水田园派（正确）",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "杜甫是\"**诗圣**\"而非\"诗仙\"（B 错，选 B）。A、C、D 均正确。B 为**相近干扰**（把\"诗圣\"偷换成\"诗仙\"，与 A 一字之差即掉进陷阱）。对应链2深化。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "中国现代文学史上第一篇白话小说，揭开了新文学运动的序幕，其作者是（　）",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "郭沫若",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "茅盾",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "巴金",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "鲁迅",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "第一篇白话小说《狂人日记》作者是**鲁迅**（D）。A、B、C 是现代文学其他作家——**相近干扰**（同为现代作家）。链4边缘（近现代文学）。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "综合判断下列\"作品—作者—流派/地位\"组合，**正确**的一项是（　）",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "《离骚》——屈原——楚辞、浪漫主义源头",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《诗经》——屈原——浪漫主义源头",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "《窦娥冤》——马致远——元杂剧",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《红楼梦》——曹雪芹——编年体史书",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "A 正确（《离骚》屈原、楚辞浪漫主义源头）。B 张冠李戴（《诗经》非屈原、非浪漫）；C 错（《窦娥冤》是关汉卿）；D 错（《红楼梦》是小说非编年体史书）——**相近干扰**（组合式错配）。本题串联链1、链3、链4。故 A。\n\n---",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "把\"四书五经、诗经离骚、唐诗宋词、明清小说\"串联判断，下列**正确**的是（　）",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "\"四书\"包含《诗经》与《春秋》",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "《诗经》是浪漫主义源头、楚辞是现实主义源头",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "婉约派代表为柳永、李清照",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "《三国演义》的作者是曹雪芹",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "婉约派代表**柳永、李清照**（C）。A 错（《诗经》《春秋》属\"五经\"非\"四书\"）；B 颠倒（诗经现实、离骚浪漫）——**相近干扰**；D 张冠李戴（《三国演义》是罗贯中）。本题综合链1、链4、链5。故 C。\n\n---\n\n## 三、自检列\n\n**题数**：20 题（单选、四选一、全 plain）\n**权重**：w1 = Q1,2,3,4,5,7,9,12,13,14,16,17（12 项）✓\n　　w2 = Q6,8,10,11,15,18（6 项）✓\n　　w3 = Q19,20（2 项）✓\n**答案分布**：A=Q4,7,10,14,19（5）；B=Q1,6,11,15,17（5）；C=Q3,9,12,16,20（5）；D=Q2,5,8,13,18（5）✓ 完全均衡\n**收网链**：链1 #1→#9→#14 ✓；链2 #2→#10→#17 ✓；链3 #4→#12 ✓；链4 #6→#16→#20 ✓；链5 #7→#15→#20 ✓；链6 #5→#11→#13 ✓\n**不撞车**：与库内已有（史家之绝唱、儒家创始人、天下第一行书）题干均不同；Q8 改考\"体例\"避免与\"史家之绝唱\"重复",
+      "explanation_format": "plain",
+      "error_tags": [
+        "文化常识"
+      ]
+    }
+  ]
+}

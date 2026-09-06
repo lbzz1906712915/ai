@@ -47,7 +47,7 @@ paths:
       operationId: serviceStatus
       summary: 全部服务状态快照（别名 /、/health、/api/status）
       description: >-
-        固定服务槽位（practice/harness/tool-service/tunnel）的状态以真实监听端口
+        固定服务槽位（practice/harness/tool-service/tunnel-relay/tunnel/goose）的状态以真实监听端口
         与健康探针为准；另附 lsof 发现的临时监听端口。
       responses:
         '200':
@@ -243,6 +243,16 @@ paths:
           description: 套餐与赠送额度
           content:
             application/json: { schema: { $ref: '#/components/schemas/QuotaResponse' } }
+  /api/v1/tunnel/overview:
+    get:
+      tags: [Tunnel]
+      operationId: tunnelOverview
+      summary: 88FRP 通道列表、运行状态与流量汇总
+      responses:
+        '200':
+          description: 通道列表、运行状态及今天/近7天/近30天流量
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/services/{id}/{operation}:
     post:
       tags: [Services]

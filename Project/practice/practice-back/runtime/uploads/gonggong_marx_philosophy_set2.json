@@ -1,0 +1,288 @@
+{
+  "subject_id": "legacy-subject-5dae4086a096c3dd6810b050",
+  "topic_id": "legacy-topic-726653d6f052584e805734cd",
+  "title": "公共基础知识·马克思主义哲学·第2组",
+  "time_limit": 900,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "哲学基本问题的第一方面是思维与存在何者为本原，据此可以把哲学划分为",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "唯物主义与唯心主义", "content_format": "plain" },
+        { "key": "B", "content": "可知论与不可知论", "content_format": "plain" },
+        { "key": "C", "content": "辩证法与形而上学", "content_format": "plain" },
+        { "key": "D", "content": "历史唯物主义与历史唯心主义", "content_format": "plain" }
+      ],
+      "explanation": "第一方面（第一性）划分唯物与唯心；第二方面（同一性）划分可知与不可知。辩证法与形而上学、历史观的划分不是第一方面的标准。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "马克思主义哲学的直接理论来源是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "英国古典政治经济学", "content_format": "plain" },
+        { "key": "B", "content": "德国古典哲学", "content_format": "plain" },
+        { "key": "C", "content": "英法空想社会主义", "content_format": "plain" },
+        { "key": "D", "content": "法国启蒙思想", "content_format": "plain" }
+      ],
+      "explanation": "问「马哲直接来源」只答德国古典哲学（黑格尔辩证法合理内核、费尔巴哈唯物主义基本内核）。英政经、英法空想社会主义是马克思主义整体三大来源中的另两部分，不是马哲直接来源。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "马克思主义鲜明特征中，被特别强调为最基本、最首要观点所对应的特征是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "科学性", "content_format": "plain" },
+        { "key": "B", "content": "革命性", "content_format": "plain" },
+        { "key": "C", "content": "实践性", "content_format": "plain" },
+        { "key": "D", "content": "人民性", "content_format": "plain" }
+      ],
+      "explanation": "实践的观点是马克思主义最基本、最首要的观点，对应实践性。发展性重要性常仅次于实践性；科学性、革命性、人民性均为鲜明特征，但不对应「最基本最首要观点」这一表述。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "运动是物质的",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "唯一特性", "content_format": "plain" },
+        { "key": "B", "content": "主观属性", "content_format": "plain" },
+        { "key": "C", "content": "暂时状态", "content_format": "plain" },
+        { "key": "D", "content": "根本属性和存在方式", "content_format": "plain" }
+      ],
+      "explanation": "运动是物质的根本属性和存在方式。物质的唯一特性是客观实在性，不是运动。运动绝对、静止相对，不能把运动说成主观属性或暂时状态。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "「刻舟求剑」的典故主要批判的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "形而上学不变论", "content_format": "plain" },
+        { "key": "B", "content": "相对主义诡辩论", "content_format": "plain" },
+        { "key": "C", "content": "主观唯心主义", "content_format": "plain" },
+        { "key": "D", "content": "客观唯心主义", "content_format": "plain" }
+      ],
+      "explanation": "刻舟求剑用静止眼光看待已运动变化的对象，只承认静止、否认运动，属形而上学不变论。相对主义诡辩论只承认运动、否认相对静止；唯心两形态是本原问题上的划分，非此典故主批。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "人脑在意识产生中的正确地位是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "人脑是意识的源泉", "content_format": "plain" },
+        { "key": "B", "content": "人脑是产生意识的物质器官，但不是意识的源泉", "content_format": "plain" },
+        { "key": "C", "content": "动物大脑也能产生人的意识", "content_format": "plain" },
+        { "key": "D", "content": "意识可以脱离人脑独立存在", "content_format": "plain" }
+      ],
+      "explanation": "意识是人脑特有机能；人脑是物质器官，源泉是客观世界（经实践反映）。动物只有心理没有人的意识；意识不能脱离人脑独立存在。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "关于意识的本质，下列表述正确的是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "内容上是主观的，形式上是客观的", "content_format": "plain" },
+        { "key": "B", "content": "内容与形式都是纯粹主观的", "content_format": "plain" },
+        { "key": "C", "content": "内容上是客观的，形式上是主观的", "content_format": "plain" },
+        { "key": "D", "content": "只有正确意识才源于客观存在", "content_format": "plain" }
+      ],
+      "explanation": "意识是客观存在的主观映象：内容客观、形式主观。正确与错误意识都源于客观（错误是歪曲反映，仍有原型）。颠倒内容与形式是常见陷阱。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "下列哪一项属于意识能动作用的最突出表现",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "意识活动具有目的性、计划性", "content_format": "plain" },
+        { "key": "B", "content": "意识活动具有主动性、创造性", "content_format": "plain" },
+        { "key": "C", "content": "意识对人的生理活动有一定影响", "content_format": "plain" },
+        { "key": "D", "content": "意识通过指导实践改造客观世界", "content_format": "plain" }
+      ],
+      "explanation": "四方面都是能动作用表现，其中通过指导实践改造客观世界是最突出表现。注意：意识不能「直接」改造客观世界，须经实践中介。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "规律的客观性直接意味着人们",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "不能创造、消灭或改变规律本身", "content_format": "plain" },
+        { "key": "B", "content": "不能认识规律", "content_format": "plain" },
+        { "key": "C", "content": "不能利用规律", "content_format": "plain" },
+        { "key": "D", "content": "可以任意改造规律", "content_format": "plain" }
+      ],
+      "explanation": "三不可：不能创造、消灭、改变规律本身。可知性、可利用性允许认识与利用；能动性体现在改变规律起作用的条件和形式，而非改变规律本身。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "「存在就是被感知」这一命题属于",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "客观唯心主义", "content_format": "plain" },
+        { "key": "B", "content": "主观唯心主义", "content_format": "plain" },
+        { "key": "C", "content": "古代朴素唯物主义", "content_format": "plain" },
+        { "key": "D", "content": "近代形而上学唯物主义", "content_format": "plain" }
+      ],
+      "explanation": "贝克莱「存在就是被感知」把世界归结为个人主观感觉，属主观唯心主义。客观唯心归结为独立于人的客观精神（理、绝对理念、上帝等）。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "近代形而上学唯物主义的主要缺陷不包括",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "机械性", "content_format": "plain" },
+        { "key": "B", "content": "形而上学性", "content_format": "plain" },
+        { "key": "C", "content": "否认自然界统一于物质", "content_format": "plain" },
+        { "key": "D", "content": "不彻底性（历史观上的唯心）", "content_format": "plain" }
+      ],
+      "explanation": "三大缺陷：机械性、形而上学性、不彻底性（自然观唯物、历史观唯心）。它仍坚持自然界的物质统一，并不否认自然唯物。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 1,
+      "stem": "马克思主义最崇高的社会理想是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "实现自由资本主义", "content_format": "plain" },
+        { "key": "B", "content": "实现国家垄断资本主义", "content_format": "plain" },
+        { "key": "C", "content": "实现空想社会主义", "content_format": "plain" },
+        { "key": "D", "content": "实现共产主义", "content_format": "plain" }
+      ],
+      "explanation": "最崇高社会理想是实现共产主义。空想社会主义是理论来源之一而非理想终点；资本主义形态不是马克思主义的社会理想。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 2,
+      "stem": "关于物质与意识的辩证关系，下列说法正确的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "物质决定意识，意识对物质有能动反作用；正确意识促进事物发展，错误意识阻碍事物发展", "content_format": "plain" },
+        { "key": "B", "content": "意识决定物质，物质对意识有反作用", "content_format": "plain" },
+        { "key": "C", "content": "物质与意识相互决定、地位完全对等", "content_format": "plain" },
+        { "key": "D", "content": "任何意识对客观事物发展都起促进作用", "content_format": "plain" }
+      ],
+      "explanation": "物质第一性、决定意识；意识在承认决定前提下反作用于物质。笼统说「意识都促进」错误，须区分正确与错误意识。B、C颠倒或对等化本原关系。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 2,
+      "stem": "下列关于「两个必然」与「两个绝不会」的对比，正确的是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "两个必然强调过程条件，两个绝不会强调最终结果", "content_format": "plain" },
+        { "key": "B", "content": "两个必然揭示最终结果与必然性，两个绝不会揭示过程条件与长期性、复杂性", "content_format": "plain" },
+        { "key": "C", "content": "二者相互否定，只能择一", "content_format": "plain" },
+        { "key": "D", "content": "两个绝不会否定资本主义必然灭亡", "content_format": "plain" }
+      ],
+      "explanation": "两个必然：资必亡、社必胜，强调最终结果与必然性；两个绝不会：旧形态生产力未尽、新关系条件未成熟则不会，强调过程条件与长期性。实践启示是既坚定信念又不可急于求成，二者统一而非互否。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 2,
+      "stem": "列宁物质定义的理论意义，下列表述不准确的是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "坚持唯物主义一元论，划清与唯心、二元论界限", "content_format": "plain" },
+        { "key": "B", "content": "体现唯物自然观与历史观的统一，克服旧唯物「半截子」", "content_format": "plain" },
+        { "key": "C", "content": "证明物质可以被创造和消灭", "content_format": "plain" },
+        { "key": "D", "content": "坚持可知论，划清与不可知论界限", "content_format": "plain" }
+      ],
+      "explanation": "物质观意义通常含：唯物一元论、自然观与历史观统一、唯物与辩证法统一、可知论。物质作为客观实在范畴，不能被说成可被创造消灭；具体形态可变，哲学物质范畴不是「可被创造消灭」。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 2,
+      "stem": "关于对待规律的「三可」与「三不可」，下列理解正确的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "可以改变规律本身，但不能改变规律起作用的条件", "content_format": "plain" },
+        { "key": "B", "content": "不能认识规律，只能被动服从", "content_format": "plain" },
+        { "key": "C", "content": "可以创造有利于己的新规律", "content_format": "plain" },
+        { "key": "D", "content": "不能创造、消灭、改变规律本身；可以尊重、认识、利用规律，并在尊重前提下改变规律起作用的条件和形式", "content_format": "plain" }
+      ],
+      "explanation": "三不可对应客观性；三可常表述为尊重、认识、利用。能动性落点是改变条件和形式，不是改变规律本身。A颠倒；B否认可知性；C否认客观性。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 2,
+      "stem": "意识起源问题上，下列说法正确的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "意识既是自然界长期发展的产物，也是社会历史的产物；劳动起决定性作用，语言是意识的物质外壳", "content_format": "plain" },
+        { "key": "B", "content": "意识只是自然界的产物，与社会无关", "content_format": "plain" },
+        { "key": "C", "content": "语言是意识的源泉", "content_format": "plain" },
+        { "key": "D", "content": "动物心理已经是真正的人的意识", "content_format": "plain" }
+      ],
+      "explanation": "起源：自然产物+社会历史产物；劳动决定性作用；语言是物质外壳而非源泉（源泉是客观世界）。动物心理不等于人的意识。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 2,
+      "stem": "关于主观唯心主义与客观唯心主义的区分，正确的是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "二者都以物质为本原，差别仅在是否承认运动", "content_format": "plain" },
+        { "key": "B", "content": "主观唯心把世界归结为独立于人的「理」或绝对精神，客观唯心把世界归结为我的感觉", "content_format": "plain" },
+        { "key": "C", "content": "二者都以精神为本原；主观唯心归结为人的主观精神，客观唯心归结为独立于人的客观精神", "content_format": "plain" },
+        { "key": "D", "content": "黑格尔「绝对理念」属于主观唯心主义", "content_format": "plain" }
+      ],
+      "explanation": "同：精神本原；异：主观看「我的心/感觉」，客观看「天理神意绝对精神」。黑格尔绝对理念属客观唯心。A把二者说成唯物；B主客对调；D归类错误。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 3,
+      "stem": "下列判断中，哪一项最准确地体现了辩证唯物主义关于运动与静止关系的观点",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "运动是相对的，静止是绝对的", "content_format": "plain" },
+        { "key": "B", "content": "运动是绝对的，静止是相对的；静止是运动的特殊状态；动中有静、静中有动，既反对不变论也反对诡辩论", "content_format": "plain" },
+        { "key": "C", "content": "只承认运动、否认任何静止，才能坚持辩证法", "content_format": "plain" },
+        { "key": "D", "content": "社会运动不属于物质运动的基本形式", "content_format": "plain" }
+      ],
+      "explanation": "正确立场：运动绝对、静止相对；静止是运动特殊状态；辩证统一、反对不变论与相对主义诡辩论。社会运动是五种基本形式中最高级的一种。A主客颠倒；C属诡辩论倾向；D错误。",
+      "explanation_format": "plain"
+    },
+    {
+      "weight": 3,
+      "stem": "综合马克思主义产生条件与科社核心命题，下列表述正确的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "马克思主义哲学直接理论来源是英法空想社会主义，两个必然出自对自然现象的归纳", "content_format": "plain" },
+        { "key": "B", "content": "自然科学三大发现使哲学可以代替具体科学，两个绝不会否定两个必然", "content_format": "plain" },
+        { "key": "C", "content": "阶级基础是资产阶级登上历史舞台，资本主义基本矛盾是个体劳动与社会化大生产", "content_format": "plain" },
+        { "key": "D", "content": "社会历史条件含资本主义基本矛盾充分暴露；阶级基础是无产阶级独立政治力量登台；马哲直接来源为德国古典哲学；两个必然依据唯物史观分析生产社会化与生产资料私人占有的矛盾", "content_format": "plain" }
+      ],
+      "explanation": "产生条件常考：史（矛盾暴露）+ 阶（无产登台）+ 源（马哲→德古典哲学）+ 科（三大发现）。两个必然依据资社基本矛盾：生产社会化 vs 生产资料私人占有。A来源错；B哲学不代替具体科学，两命题统一；C阶级与矛盾表述错。",
+      "explanation_format": "plain"
+    }
+  ]
+}

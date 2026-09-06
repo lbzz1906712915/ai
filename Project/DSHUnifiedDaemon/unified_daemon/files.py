@@ -17,11 +17,9 @@ from . import config
 
 # 快捷入口：手机页顶部一行按钮，避免从 / 一层层点
 QUICK_ROOTS = (
-    ('文稿', '~/Documents'),
+    ('AI', '~/Library/Application Support/DeepSeekHarness/ai'),
     ('下载', '~/Downloads'),
     ('桌面', '~/Desktop'),
-    ('项目', '~/Documents/ai'),
-    ('根目录', '/'),
 )
 # 明确按文本读的后缀；不在表内的靠内容嗅探兜底
 TEXT_SUFFIXES = frozenset({

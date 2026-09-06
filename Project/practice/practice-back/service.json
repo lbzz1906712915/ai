@@ -1,0 +1,8 @@
+{
+  "id": "practice",
+  "interpreter": "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
+  "entry": "runtime/practice_backend.py",
+  "runtime_dir": "runtime",
+  "logs_dir": "runtime/logs",
+  "health_path": "/api/v1/health"
+}

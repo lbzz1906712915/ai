@@ -184,7 +184,7 @@ class HelperTest(unittest.TestCase):
 
     def test_quick_roots_absolute(self):
         roots = files.quick_roots()
-        self.assertEqual(roots[0]['name'], '文稿')
+        self.assertEqual(roots[0]['name'], 'AI')
         for item in roots:
             self.assertTrue(item['path'].startswith('/'))
 
@@ -252,7 +252,8 @@ class MutateTest(unittest.TestCase):
 
     def test_quick_roots_drop_media_folders(self):
         names = [r[0] for r in files.QUICK_ROOTS]
-        self.assertEqual(names, ['文稿', '下载', '桌面', '项目', '根目录'])
+        self.assertEqual(names, ['AI', '下载', '桌面'])
+        self.assertEqual(files.QUICK_ROOTS[0][1], '~/Library/Application Support/DeepSeekHarness/ai')
 
 
 if __name__ == '__main__':

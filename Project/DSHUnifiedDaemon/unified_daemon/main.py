@@ -10,15 +10,24 @@ import signal
 import threading
 import time
 
-from . import cleanup, config, control, frp88, log, proc, runtime, snapshot, tools
+from . import cleanup, config, control, frp88, log, proc, runtime, sentiment_job, snapshot, tools
+
+# 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
+_CONTROL_SERVER = None
 
 
 def shutdown(*_):
     runtime.STOPPING = True
     # harness 由 launchd 独立保活、tool-service 内嵌于本进程，退出时都不需要单独处理；
-    # 只有 practice/tunnel 是真正的子进程，随守护退出需要回收。
-    for n in ('tunnel', 'practice'):
+    # 所有本守护托管的子服务都必须回收，避免新增服务在退出后遗留。
+    for n in config.MANAGED_SERVICES:
         proc.stop_proc(n)
+    # serve_forever 只认 server.shutdown() 置位的停止标志；不在标志位上它永远轮询，
+    # 进程就会挂着不退（SIGTERM 卡死）。shutdown() 会阻塞到循环退出，信号处理器
+    # 运行在主线程，必须丢到独立线程执行，否则死锁。
+    server = _CONTROL_SERVER
+    if server is not None:
+        threading.Thread(target=server.shutdown, daemon=True).start()
 
 
 def acquire_instance_lock():
@@ -64,6 +73,8 @@ def main():
     proc.start_supervisors()
     threading.Thread(target=frp88.checkin_loop, daemon=True).start()
     threading.Thread(target=cleanup.cleanup_loop, daemon=True).start()
+    # 板块情绪面样本：工作日 03:30 抓一次入库（进程内线程，见 sentiment_job）
+    threading.Thread(target=sentiment_job.snapshot_loop, daemon=True).start()
     # 工具面（18883）与控制面（8888）同进程双监听：切走旧 tool-service 子进程的
     # 几秒空窗里端口可能仍被占用，重试绑定而不是让守护崩溃循环。
     tool_server = None
@@ -80,6 +91,7 @@ def main():
     threading.Thread(target=tools.serve_forever, args=(tool_server, logger), daemon=True).start()
     server = http.server.ThreadingHTTPServer((config.CONTROL_HOST, config.CONTROL_PORT), control.Handler)
     server.daemon_threads = True
+    globals()['_CONTROL_SERVER'] = server
     logger.info(f'unified supervisor {config.CONTROL_HOST}:{config.CONTROL_PORT} pid={os.getpid()}')
     try:
         server.serve_forever()

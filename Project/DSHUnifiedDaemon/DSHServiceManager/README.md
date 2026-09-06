@@ -4,7 +4,7 @@
 
 APK 构建、打包和安装统一使用 DSH Agent 工具 `dsh_android_build_install`，项目 ID 为 `service-manager`。底层服务地址为 `http://127.0.0.1:18883`，接口为 `POST /v1/android/build`。
 
-## 独立构建
+## 独立构建与安装
 
 构建工具不依赖 AI 或 IDE，直接在终端运行：
 
@@ -12,7 +12,7 @@ APK 构建、打包和安装统一使用 DSH Agent 工具 `dsh_android_build_ins
 ./build-install-debug.sh
 ```
 
-默认工具会：
+默认工具会构建并安装到已授权设备；仅构建请使用 `--no-install`。工具会：
 
 - 自动使用 Temurin 17 Java
 - 自动使用项目配置的 Android SDK

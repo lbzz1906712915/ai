@@ -1,0 +1,308 @@
+{
+  "subject_id": "legacy-subject-5dae4086a096c3dd6810b050",
+  "topic_id": "legacy-topic-726653d6f052584e805734cd",
+  "title": "公共基础知识·马克思主义哲学·辩证唯物主义·第1组",
+  "time_limit": 900,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "依据思维和存在是否具有同一性，哲学可以被划分为",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "可知论与不可知论", "content_format": "plain" },
+        { "key": "B", "content": "唯物主义与唯心主义", "content_format": "plain" },
+        { "key": "C", "content": "辩证法与形而上学", "content_format": "plain" },
+        { "key": "D", "content": "经验论与唯理论", "content_format": "plain" }
+      ],
+      "explanation": "哲学基本问题第二方面是思维与存在有无同一性，据此划分为可知论与不可知论。B 是第一方面（何者为第一性）的划分，属易混。",
+      "explanation_format": "plain",
+      "error_tags": ["同一性", "可知论"]
+    },
+    {
+      "weight": 1,
+      "stem": "物质的「唯一特性」与「根本属性」常被混淆。列宁物质定义直接凸显的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "运动性", "content_format": "plain" },
+        { "key": "B", "content": "可知性", "content_format": "plain" },
+        { "key": "C", "content": "广延性", "content_format": "plain" },
+        { "key": "D", "content": "客观实在性", "content_format": "plain" }
+      ],
+      "explanation": "列宁定义强调物质是标志客观实在的哲学范畴，唯一特性是客观实在性。运动是根本属性，不是唯一特性。",
+      "explanation_format": "plain",
+      "error_tags": ["唯一特性", "客观实在性"]
+    },
+    {
+      "weight": 1,
+      "stem": "船已行驶仍按舷上刻痕寻剑，这种思维方式在运动与静止问题上属于",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "相对主义诡辩论", "content_format": "plain" },
+        { "key": "B", "content": "主观唯心主义", "content_format": "plain" },
+        { "key": "C", "content": "形而上学不变论", "content_format": "plain" },
+        { "key": "D", "content": "机械决定论", "content_format": "plain" }
+      ],
+      "explanation": "刻舟求剑用静止眼光看待已运动变化的对象，是否认运动、把静止绝对化，属形而上学不变论。诡辩论则是只认运动、否认相对静止。",
+      "explanation_format": "plain",
+      "error_tags": ["不变论", "运动静止"]
+    },
+    {
+      "weight": 1,
+      "stem": "关于意识产生的生理基础，下列判断正确的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "人脑是产生意识的物质器官", "content_format": "plain" },
+        { "key": "B", "content": "人脑是意识内容的最终源泉", "content_format": "plain" },
+        { "key": "C", "content": "动物大脑同样能产生人的意识", "content_format": "plain" },
+        { "key": "D", "content": "健全人脑可离开实践自生意识", "content_format": "plain" }
+      ],
+      "explanation": "人脑是意识的物质器官，但不是源泉；源泉是客观世界，内容经实践反映进入人脑。动物只有感觉心理，没有人的意识。",
+      "explanation_format": "plain",
+      "error_tags": ["人脑", "意识本质"]
+    },
+    {
+      "weight": 1,
+      "stem": "意识反作用于物质的诸表现中，最能体现其改造世界力量的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "意识直接改变外部对象", "content_format": "plain" },
+        { "key": "B", "content": "意识决定物质是否存在", "content_format": "plain" },
+        { "key": "C", "content": "意识可以创造客观规律", "content_format": "plain" },
+        { "key": "D", "content": "意识指导实践改造世界", "content_format": "plain" }
+      ],
+      "explanation": "意识能动作用最突出表现是通过指导实践改造客观世界。意识本身不能直接改物，也不能创造规律或决定物质存在。",
+      "explanation_format": "plain",
+      "error_tags": ["意识能动", "实践中介"]
+    },
+    {
+      "weight": 1,
+      "stem": "承认规律具有客观性，在实践中首先意味着人们",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "可以创造更有利的规律", "content_format": "plain" },
+        { "key": "B", "content": "不能创造消灭或改变规律本身", "content_format": "plain" },
+        { "key": "C", "content": "可以消灭已经过时的规律", "content_format": "plain" },
+        { "key": "D", "content": "可以任意改写规律的内容", "content_format": "plain" }
+      ],
+      "explanation": "规律客观性推出三不可：不能创造、消灭、改变规律本身。可改变的是规律起作用的条件和形式，不是规律本身。",
+      "explanation_format": "plain",
+      "error_tags": ["规律客观性", "三不可"]
+    },
+    {
+      "weight": 1,
+      "stem": "划分唯物主义与唯心主义的唯一标准是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "世界是否可以被认识", "content_format": "plain" },
+        { "key": "B", "content": "事物是否处于运动之中", "content_format": "plain" },
+        { "key": "C", "content": "思维与存在何者为本原", "content_format": "plain" },
+        { "key": "D", "content": "认识是否必须依赖感觉", "content_format": "plain" }
+      ],
+      "explanation": "第一方面（何者为第一性/本原）划分唯物与唯心。A 属第二方面（同一性→可知/不可知），是本题主要干扰。",
+      "explanation_format": "plain",
+      "error_tags": ["第一性", "唯物主义"]
+    },
+    {
+      "weight": 1,
+      "stem": "「没有运动的物质和没有物质的运动都是不可设想的」，这一论断强调",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "物质与运动不可分割", "content_format": "plain" },
+        { "key": "B", "content": "运动可以脱离物质载体", "content_format": "plain" },
+        { "key": "C", "content": "存在绝对不动的物质", "content_format": "plain" },
+        { "key": "D", "content": "精神运动无需物质基础", "content_format": "plain" }
+      ],
+      "explanation": "物质都是运动的，运动都是物质的运动；不存在不运动的物质，也不存在脱离物质的运动。",
+      "explanation_format": "plain",
+      "error_tags": ["运动物质"]
+    },
+    {
+      "weight": 1,
+      "stem": "机械、物理、化学、生物、社会五种运动形式中，层级最高的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "物理运动", "content_format": "plain" },
+        { "key": "B", "content": "化学运动", "content_format": "plain" },
+        { "key": "C", "content": "生物运动", "content_format": "plain" },
+        { "key": "D", "content": "社会运动", "content_format": "plain" }
+      ],
+      "explanation": "五种基本形式由低到高，社会运动最高级，但仍属于五种之一，并非五种之外另立一类。",
+      "explanation_format": "plain",
+      "error_tags": ["运动形式"]
+    },
+    {
+      "weight": 1,
+      "stem": "与「客观实在性」作为唯一特性相对应，物质的根本属性是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "客观实在性", "content_format": "plain" },
+        { "key": "B", "content": "运动", "content_format": "plain" },
+        { "key": "C", "content": "可知性", "content_format": "plain" },
+        { "key": "D", "content": "广延性", "content_format": "plain" }
+      ],
+      "explanation": "唯一特性是客观实在性；根本属性是运动。二者不可互换。",
+      "explanation_format": "plain",
+      "error_tags": ["根本属性", "运动"]
+    },
+    {
+      "weight": 1,
+      "stem": "「方生方死、方可方不可」一类只讲变幻不定、否认质的稳定性的倾向，属于",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "形而上学不变论", "content_format": "plain" },
+        { "key": "B", "content": "机械唯物主义", "content_format": "plain" },
+        { "key": "C", "content": "相对主义诡辩论", "content_format": "plain" },
+        { "key": "D", "content": "客观唯心主义", "content_format": "plain" }
+      ],
+      "explanation": "只承认运动、否认相对静止，把一切说成变幻不定，属相对主义诡辩论；与只认静止的不变论相对。",
+      "explanation_format": "plain",
+      "error_tags": ["诡辩论", "运动静止"]
+    },
+    {
+      "weight": 1,
+      "stem": "意识是客观存在的主观映象。关于其内容与形式，正确的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "内容主观、形式客观", "content_format": "plain" },
+        { "key": "B", "content": "内容与形式都主观", "content_format": "plain" },
+        { "key": "C", "content": "内容与形式都客观", "content_format": "plain" },
+        { "key": "D", "content": "内容客观、形式主观", "content_format": "plain" }
+      ],
+      "explanation": "反映的对象与材料来自客观存在（内容客观），以感觉、思维等观念形式存在于头脑中（形式主观）。勿颠倒。",
+      "explanation_format": "plain",
+      "error_tags": ["意识本质", "主观映象"]
+    },
+    {
+      "weight": 2,
+      "stem": "人脑加工并承载意识，但意识的真正源泉在于",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "客观世界经实践的反映", "content_format": "plain" },
+        { "key": "B", "content": "人脑生理结构的自发分泌", "content_format": "plain" },
+        { "key": "C", "content": "绝对精神的自我外化", "content_format": "plain" },
+        { "key": "D", "content": "天赋观念的逻辑展开", "content_format": "plain" }
+      ],
+      "explanation": "人脑是器官不是源泉；源泉是客观世界，内容经实践反映进入人脑。B 把器官误当源泉；C、D 属唯心路径。",
+      "explanation_format": "plain",
+      "error_tags": ["意识源泉", "人脑"]
+    },
+    {
+      "weight": 2,
+      "stem": "「意识可以转化为物质」这一命题要成立，关键在于",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "意识本身直接变成物质实体", "content_format": "plain" },
+        { "key": "B", "content": "正确意识经实践外化为成果", "content_format": "plain" },
+        { "key": "C", "content": "错误意识无需任何实践中介", "content_format": "plain" },
+        { "key": "D", "content": "意识可以取代物质第一性", "content_format": "plain" }
+      ],
+      "explanation": "在正确意识指导下通过实践把观念实现为物质成果，即意识转化为物质。不是意识直接变物，也不否认物质决定意识。",
+      "explanation_format": "plain",
+      "error_tags": ["意识能动", "实践中介"]
+    },
+    {
+      "weight": 2,
+      "stem": "人们「可以改变规律起作用的条件与形式」，这与下列哪一项并不矛盾",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "人们可以创造全新的规律", "content_format": "plain" },
+        { "key": "B", "content": "人们可以消灭过时的规律", "content_format": "plain" },
+        { "key": "C", "content": "人们不能改变规律本身", "content_format": "plain" },
+        { "key": "D", "content": "规律不具有客观性", "content_format": "plain" }
+      ],
+      "explanation": "改条件/形式≠改规律本身。规律仍客观，人不能创造、消灭或改变规律本身，但可在尊重前提下利用并改变其作用条件与形式。",
+      "explanation_format": "plain",
+      "error_tags": ["规律", "条件形式"]
+    },
+    {
+      "weight": 2,
+      "stem": "关于正确意识与错误意识的客观来源，下列说法正确的是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "只有正确意识才源于客观", "content_format": "plain" },
+        { "key": "B", "content": "正确与错误意识都源于客观", "content_format": "plain" },
+        { "key": "C", "content": "错误意识纯属头脑凭空自生", "content_format": "plain" },
+        { "key": "D", "content": "错误意识没有任何客观素材", "content_format": "plain" }
+      ],
+      "explanation": "正确意识较如实反映客观；错误意识是歪曲、片面或虚幻的反映，但仍有客观原型或素材，并非无源之水。",
+      "explanation_format": "plain",
+      "error_tags": ["意识本质", "错误意识"]
+    },
+    {
+      "weight": 2,
+      "stem": "在意识起源问题上，使意识真正成为人的意识的关键社会条件是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "无机物的普遍反应特性", "content_format": "plain" },
+        { "key": "B", "content": "低等生物的刺激感应性", "content_format": "plain" },
+        { "key": "C", "content": "动物的感觉和心理活动", "content_format": "plain" },
+        { "key": "D", "content": "劳动及语言的社会交往", "content_format": "plain" }
+      ],
+      "explanation": "意识是自然界长期发展产物，更是社会历史产物；劳动起决定性作用，语言是意识的物质外壳。A–C 是前史环节，尚不是人的意识。",
+      "explanation_format": "plain",
+      "error_tags": ["意识起源", "劳动"]
+    },
+    {
+      "weight": 2,
+      "stem": "关于规律的可知性与可利用性，下列理解正确的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "规律可认识并可在实践中利用", "content_format": "plain" },
+        { "key": "B", "content": "规律可知但绝对不可利用", "content_format": "plain" },
+        { "key": "C", "content": "规律不可认识只能盲目服从", "content_format": "plain" },
+        { "key": "D", "content": "利用规律等于可以改写规律", "content_format": "plain" }
+      ],
+      "explanation": "规律具有可知性与可利用性；利用是在尊重客观性前提下按规律办事，不是改写或消灭规律。",
+      "explanation_format": "plain",
+      "error_tags": ["规律", "三可"]
+    },
+    {
+      "weight": 3,
+      "stem": "下列关于运动与静止关系的判断，符合辩证唯物主义的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "运动绝对、静止相对，动中有静", "content_format": "plain" },
+        { "key": "B", "content": "运动相对、静止绝对，静中无动", "content_format": "plain" },
+        { "key": "C", "content": "运动与静止都绝对且互不转化", "content_format": "plain" },
+        { "key": "D", "content": "静止是运动的中断，二者对立", "content_format": "plain" }
+      ],
+      "explanation": "运动无条件、绝对；静止有条件、相对，是运动的特殊状态。须承认动中有静、静中有动，既反不变论也反诡辩论。",
+      "explanation_format": "plain",
+      "error_tags": ["运动静止", "辩证统一"]
+    },
+    {
+      "weight": 3,
+      "stem": "下列关于物质与意识辩证关系的表述，正确的是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "意识决定物质，物质无反作用", "content_format": "plain" },
+        { "key": "B", "content": "物质与意识相互决定无本原之分", "content_format": "plain" },
+        { "key": "C", "content": "物质决定意识，意识有能动反作用", "content_format": "plain" },
+        { "key": "D", "content": "意识只反映物质，绝无反作用", "content_format": "plain" }
+      ],
+      "explanation": "物质第一性、决定意识；意识第二性，但对物质有能动反作用（正确意识促进、错误意识阻碍）。否认反作用是机械唯物，夸大反作用是否认决定是唯心。",
+      "explanation_format": "plain",
+      "error_tags": ["物质意识", "能动反作用"]
+    }
+  ]
+}

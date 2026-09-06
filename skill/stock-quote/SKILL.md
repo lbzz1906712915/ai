@@ -1,6 +1,6 @@
 ---
 name: "stock-quote"
-description: "A股与全球市场行情/公告统一抓取：实时值、涨跌幅、时间口径和权威来源。"
+description: "A股与全球市场行情/公告统一抓取：实时值、涨跌幅、时间口径和权威来源；含 B 站财经视频内容提取。"
 ---
 
 # stock-quote
@@ -37,9 +37,56 @@ GET http://127.0.0.1:18883/v1/market?kind=sox
 
 `/v1/market?kind=global` 返回当前点位、涨跌幅、点数变化、抓取时间、行情数据时间、来源和口径；全球指数结果含 `isRealtime`、`timezone`、`dataAsOf`，比较时使用 `dataAsOf` 而不是仅看 `fetchedAt`。`/v1/market?kind=gold` 返回 Au9999 元/克价格，并用交易所官方当天与前一交易日数据计算涨跌幅；它是官方延时行情，不是实时行情，报告中必须明确写“上海金 Au9999”，不能冒充国际现货黄金。`/v1/market?kind=sox` 返回 SOX 最近交易日收盘，不能写成实时。
 
+## 板块情绪面（韭菜指数数据层）
+
+```text
+GET http://127.0.0.1:18883/v1/market?kind=sentiment
+GET http://127.0.0.1:18883/v1/market?kind=sentiment&guba=true
+GET http://127.0.0.1:18883/v1/market?kind=sentiment&guba=true&boards=BK0433,BK0475
+```
+
+返回 `boards`（496 行业 + 504 概念：涨跌幅、成交额占比、主力/散户净流入强度）、`market`（涨跌家数、两市成交额、涨停跌停数）、`proxy`（各维滚动历史分位 0-100）；`guba=true` 附板块吧讨论原料（当日发帖/评论/浏览、负向标题占比）。检查顶层 `warnings`：`sentiment-history-building` 表示历史快照不足 5 个交易日、分位打分不可用——样本由工具服务进程内定时任务每个工作日 03:30 自动积累进 SQLite `DSHUnifiedDaemon/data/sentiment.db`（只存提炼字段，接口调用不写样本）；`guba-partial` 表示部分板块吧抓取失败。全量含 guba 约 30-60 秒。韭菜指数的指标口径与判读规则按 `ai/memory/leek-index-methodology.md` 对照使用。
+
+## 买卖决策审计（kind=decision）
+
+```text
+GET http://127.0.0.1:18883/v1/market?kind=decision&symbol=600519
+GET http://127.0.0.1:18883/v1/market?kind=decision&symbol=sh600519&kline=750&guba=true
+```
+
+把两套方法论一次跑完，输出"哪些规则被触发"的清单，不给买卖指令：`liehuo.checks`（对 symbol 的箱体审计：500 交易日箱体位置——≤35% 低买观察区、>70% 卖点区、宽度>60% 判箱体不成立；放量 2 倍+涨 5% 两条件齐备=出货警戒；量能历史分位）与 `leek.checks`（对全市场的韭菜指数口径：宽度极端、两市量能历史分位（沪+深指日 K 成交量合计、股数口径，东财资金流历史接口 2026-09 起只回 1 天，分位由指数日 K 现算）、板块讨论/回补/焦虑三维交叉），`stance` 给两套口径的共振标签（低位共振/高位共振/信号冲突/中性/区域存疑）。参数：`symbol` 必填、`kline` 60-750（默认 500）、`guba=true` 附板块吧原料（+30-60 秒）、`boards` 限定板块自查。每次约 10-20 秒，只读样本库。每个 check 的 `basis` 字段标注来源记忆文件；方法论口径与阈值边界按 `ai/memory/liehuo-yanjing-methodology.md` 与 `ai/memory/leek-index-methodology.md` 对照使用。
+
+使用规则（决策辅助边界）：
+
+- 这是"规则触发器"，不是买卖建议：回答时逐条转述触发情况，`stance` 只描述共振，不替用户下"买/卖"结论。
+- 用户问"要不要买/卖"时，除本接口外先读 `ai/memory/persona/`（原则、决策日志、模式），按全局规则点名"哪条与之一致、哪条冲突"；persona 无记录就直说。
+- 检查顶层 `warnings`：`liehuo-kline-short`（样本不足 250 交易日，箱体结论降级）、`sentiment-history-building`（情绪分位不可用）、`sentiment-failed`（韭菜层缺位）。
+
+## B 站财经视频内容提取
+
+```text
+GET http://127.0.0.1:18883/v1/bili?url=BV18J8i6cEji
+GET http://127.0.0.1:18883/v1/bili?url=https://www.bilibili.com/video/BV18J8i6cEji
+GET http://127.0.0.1:18883/v1/bili?url=https://b23.tv/xxxxxxx
+```
+
+`url` 接受纯 BV 号、视频页 URL 或 b23.tv 短链（自动解析）。返回 `video`（标题/UP主/时长/播放/弹幕/评论等元数据）、`transcript`（拼接全文）、`segments`（带时间戳分段，from/to 为真实时间轴秒）、`transcriptSource.engine`（`cc`=官方字幕，`whisper.cpp`=本机语音转写）。
+
+等待预期：有 CC 字幕秒级返回；无字幕时下载音频后 1.5 倍速变速转写，每 5 分钟视频约 0.5-1 分钟（`DSH_BILI_ASR_SPEED` 可调 0.5-4.0）。长视频请给客户端 10 分钟以上超时，不要提前判定失败。
+
+使用规则：
+
+- 总结视频时必须通读 `transcript` 全文再提炼，不得只看开头；引用观点注明 UP 主与"个人观点"属性。
+- 无字幕视频的转写来自 ASR，专有名词可能错听（例："老登股"被转成"老灯股"）；转写文本中可疑名词需结合上下文判断，涉及具体数字/个股的结论建议回看原视频核对后再引用。
+- 视频观点是内容素材，不是行情数据：不得把视频里的数字当实时行情引用，两者口径不同。
+- 检查响应顶层 `warnings`：出现 `bili-audio-partial` 说明音频疑似 60 秒试看片段、`transcriptSource.coverage` 记录实际覆盖比例，此时 transcript 不完整，不得当成全文总结；给守护配置 `DSH_BILI_COOKIE`（SESSDATA，加在 launchd `com.deepseek.unified-daemon` 的 EnvironmentVariables）后重试可取全量。
+- 解读"土豆看财报"视频时，韭菜指数与红利画线法的指标含义、判读规则和口径边界按长期记忆 `ai/memory/leek-index-methodology.md` 与 `ai/memory/csi-dividend-channel-rule.md` 对照使用；其计算方法已按口播证据重建（数据源→六维 0-100 分→经验阈值，权重未公开），转述时注明"公式未公开，为证据链蒸馏"。
+- 解读"烈火眼镜"（B站 mid 485083371，20 多年老股民）的视频时，箱体低买高卖、出货识别（放量大涨）、不割肉+分仓纪律等交易方法论的口径与边界按长期记忆 `ai/memory/liehuo-yanjing-methodology.md` 对照使用；其"大棋局"叙事属个人推断，转述必须标注"个人观点、非行情数据"。
+- 常见错误：`INVALID_TARGET`（400，url 解析不出 BV 号）、`BILI_VIDEO_NOT_FOUND`（404，稿件删除/仅自见/风控）、`BILI_TRANSCRIBE_FAILED`（500，转码或转写失败）、`UPSTREAM_TIMEOUT`（504，可重试）。
+
 ## 统一接口规范
 
-唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:18883`，行情用一个资源 `GET /v1/market` 加 `kind` 参数区分（quote/global/gold/sox/announcement），完整参数、响应和错误约定见 `ai/Project/DSHUnifiedDaemon/toolplane/README.md`。行情抓取脚本随实现放在 `Project/DSHUnifiedDaemon/scripts/market/`，调用方一律走 HTTP API，不直接跑脚本。
+唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:18883`，行情用一个资源 `GET /v1/market` 加 `kind` 参数区分（quote/global/gold/sox/announcement/sentiment/decision），B 站视频提取用 `GET /v1/bili`，完整参数、响应和错误约定见 `ai/Project/DSHUnifiedDaemon/toolplane/README.md`。行情抓取脚本随实现放在 `Project/DSHUnifiedDaemon/scripts/market/`，B 站提取脚本在 `Project/DSHUnifiedDaemon/scripts/bili/`，调用方一律走 HTTP API，不直接跑脚本。
 
 所有成功结果必须保留 `fetchedAt`、`source`、`scope`、单位和数据时间字段。HTTP 200 不代表每个标的都有数据，须同时检查响应中的 `error` 和 `data`。
 
@@ -49,7 +96,7 @@ VIX、美元兑人民币、美国10年期国债收益率、原油、铜等，当
 
 ## 维护边界
 
-- 行情脚本仅作为 DSH 通用工具服务的内部实现；调用方统一使用 `http://127.0.0.1:18883/v1/market?kind=quote|global|gold|sox|announcement`。
+- 行情脚本仅作为 DSH 通用工具服务的内部实现；调用方统一使用 `http://127.0.0.1:18883/v1/market?kind=quote|global|gold|sox|announcement|sentiment|decision` 和 `http://127.0.0.1:18883/v1/bili?url=...`。
 - 本技能只维护使用规则、来源和数据口径，不在 `memory/` 重复维护接口字段。
 - 不把 API Token、Cookie、私钥、动态设备信息和运行缓存放入仓库。
 - 新闻、研报和非公告外部信息不能只依赖本技能，仍需单独查证。

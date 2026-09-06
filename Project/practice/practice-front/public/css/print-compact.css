@@ -1,0 +1,62 @@
+/* 省纸打印覆盖：题干、选项连续排版，允许超长题跨页，避免“整题避页”产生大块空白。 */
+@media print{
+  @page{margin:30px 20px}
+  html,body{font-size:10.5pt!important;line-height:1.16!important}
+  .qc{padding:1px 0!important;page-break-inside:auto!important;break-inside:auto!important}
+  /* 序号与题干放入同一行；长题从题干起始处自然换行，避免序号独占一行。 */
+  .qh{display:inline!important;margin:0!important;padding:0!important}
+  .qt{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0 2px 0 0!important;padding:0!important}
+  .question-stem-row{display:inline!important;margin:0!important;padding:0!important}
+  .qst{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0!important;padding:0!important;font-weight:400!important}
+  .qst strong,.qst b{font-weight:400!important}
+  /* 错题：在序号后加警告标志。 */
+  .qc.wr .qt:after{content:'⚠';margin-left:3px}
+  .opts{gap:0 7px!important;margin:0!important}
+  .opt{font-size:10.5pt!important;line-height:1.16!important;padding:0!important}
+  .opt .ot,.ok-c{font-size:10.5pt!important;line-height:1.16!important}
+  .myl,.qc.wr .myl{font-size:10pt!important;line-height:1.1!important;padding:0 2px!important}
+  .quiz-img-wrap,.quiz-opt-imgs{margin:1px 0 2px!important}
+  .quiz-img{max-width:58%!important;max-height:105px!important;margin:1px auto!important}
+}
+html.print-ready,html.print-ready body{font-size:10.5pt!important;line-height:1.16!important}
+html.print-ready .qc{padding:1px 0!important;page-break-inside:auto!important;break-inside:auto!important}
+/* WebView 打印同样把序号和题干并排，不能只依赖 @media print。 */
+html.print-ready .qh{display:inline!important;margin:0!important;padding:0!important}
+html.print-ready .qt{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0 2px 0 0!important;padding:0!important}
+html.print-ready .question-stem-row{display:inline!important;margin:0!important;padding:0!important}
+html.print-ready .qst{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0!important;padding:0!important;font-weight:400!important}
+html.print-ready .qst strong,html.print-ready .qst b{font-weight:400!important}
+/* 错题：在序号后加警告标志（WebView 打印）。 */
+html.print-ready .qc.wr .qt:after{content:'⚠';margin-left:3px}
+html.print-ready .opts{gap:0 7px!important;margin:0!important}
+html.print-ready .opt{font-size:10.5pt!important;line-height:1.16!important;padding:0!important}
+html.print-ready .opt .ot,html.print-ready .ok-c{font-size:10.5pt!important;line-height:1.16!important}
+html.print-ready .myl,html.print-ready .qc.wr .myl{font-size:10pt!important;line-height:1.1!important;padding:0 2px!important}
+html.print-ready .quiz-img-wrap,html.print-ready .quiz-opt-imgs{margin:1px 0 2px!important}
+html.print-ready .quiz-img{max-width:58%!important;max-height:105px!important;margin:1px auto!important}
+
+/* 纸面必须是纯白无外框；第一题紧贴纸张起始位置。 */
+@media print{
+  /* 真实纸张页边距：上下 30px，左右 20px；由原生打印时的白色 WebView 底色承接。 */
+  @page{margin:30px 20px}
+  html,body{background:#fff!important}
+  body.quiz-page{padding:0!important}
+  html,body,body.quiz-page,#mainLayout,.ly,.mn,#quizArea,#qContainer{
+    border:0!important;outline:0!important;box-shadow:none!important;
+  }
+  body.quiz-page #quizArea .qc:first-child{
+    margin-top:0!important;padding-top:0!important;
+  }
+  body.quiz-page .qc+.qc{border-top:0!important}
+}
+html.print-ready,html.print-ready body{background:#fff!important}
+html.print-ready body.quiz-page{padding:0!important}
+html.print-ready,html.print-ready body,html.print-ready body.quiz-page,
+html.print-ready #mainLayout,html.print-ready .ly,html.print-ready .mn,
+html.print-ready #quizArea,html.print-ready #qContainer{
+  border:0!important;outline:0!important;box-shadow:none!important;
+}
+html.print-ready body.quiz-page #quizArea .qc:first-child{
+  margin-top:0!important;padding-top:0!important;
+}
+html.print-ready body.quiz-page .qc+.qc{border-top:0!important}

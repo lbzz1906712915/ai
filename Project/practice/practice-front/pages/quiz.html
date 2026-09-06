@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#101720">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="../manifest.webmanifest?v=20260716">
+<link rel="icon" href="../public/img/app-icon.svg" type="image/svg+xml">
+<title>答题 — practice</title>
+<script>document.documentElement.setAttribute('data-theme','dark');</script>
+<link rel="stylesheet" href="../public/css/base.css">
+<link rel="stylesheet" href="../public/css/quiz.css">
+<link rel="stylesheet" href="../public/css/print-compact.css"></head>
+<body class="quiz-page">
+
+<nav class="ns cl" id="navSidebar"></nav>
+<script src="../public/js/nav.js" data-page="quiz"></script>
+
+<div class="ly" id="mainLayout">
+  <!-- 右侧：答题控制与题号导航 -->
+  <aside class="sb" id="sidePanel">
+    <div class="quiz-side-controls">
+      <div class="quiz-side-status" id="quizStatus">等待加载题目..</div>
+      <div class="tp" id="timerWrap">
+        <span class="tm" id="quizTimer">00:00</span>
+        <button type="button" class="btn btno btn-icon" id="pauseBtn" title="暂停/继续" aria-label="暂停">
+          <svg class="hdr-ic" aria-hidden="true"><use id="pauseIconUse" href="#pause"/></svg>
+        </button>
+      </div>
+      <button type="button" class="btn btnp btn-sm" id="submitBtn">交卷</button>
+      <!-- 函数图入口：与打印同为 32×32 纯图标，排在同一行 -->
+      <button type="button" class="btn btno btn-icon quiz-plot-entry" id="plotEntryBtn" title="函数图" aria-label="打开函数图">
+        <svg class="hdr-ic" aria-hidden="true"><use href="#chart"/></svg>
+      </button>
+      <button type="button" class="btn btno btn-icon is-hidden" id="printBtn" title="打印" aria-label="打印">
+        <svg class="hdr-ic" aria-hidden="true"><use href="#document"/></svg>
+      </button>
+    </div>
+    <div class="sbl">题号导航</div>
+    <div class="sbg" id="numGrid"></div>
+    <div class="sbs" id="numLegend"><span><span class="sd ok"></span>正确</span><span><span class="sd er"></span>错误</span><span><span class="sd em"></span>未答</span></div>
+  </aside>
+  <!-- 主区域 -->
+  <div class="mn">
+    <div class="pr is-hidden" id="progressBar">
+      <div class="pt"><div class="pf" id="prFill"></div></div>
+      <div class="pm" id="prText">0 / 0 · --</div>
+    </div>
+    <!-- 答题区 -->
+    <div class="quiz-area" id="quizArea">
+      <div class="qc" id="qContainer"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 函数图预览（后端 /plot/function 出图，输入变化实时重绘；不调用 AI） -->
+<div class="function-plot-modal" id="functionPlotModal" aria-hidden="true">
+  <div class="function-plot-modal-bg" data-action="close-function-plot"></div>
+  <section class="function-plot-modal-card" role="dialog" aria-modal="true" aria-labelledby="functionPlotTitle">
+    <header class="function-plot-modal-hd">
+      <div>
+        <h2 id="functionPlotTitle">函数图预览</h2>
+        <p id="functionPlotHint">从题干中识别到的函数可直接预览，也可手动修改。</p>
+      </div>
+      <button type="button" class="function-plot-close" data-action="close-function-plot" aria-label="关闭函数图预览">×</button>
+    </header>
+    <div class="function-plot-controls">
+      <div class="function-plot-list" id="quizFunctionList"></div>
+      <div class="function-plot-range">
+        <label class="function-plot-field">x 起<input class="function-plot-num" type="number" step="any" id="quizPlotXMin" placeholder="-5" aria-label="x 最小值"></label>
+        <label class="function-plot-field">x 止<input class="function-plot-num" type="number" step="any" id="quizPlotXMax" placeholder="5" aria-label="x 最大值"></label>
+        <label class="function-plot-check"><input type="checkbox" id="quizPlotLogY"><span>对数纵轴</span></label>
+      </div>
+      <div class="function-plot-actions">
+        <button type="button" class="btn btno btn-sm" data-action="add-plot-function">添加函数</button>
+        <button type="button" class="btn btnp btn-sm" data-action="draw-plot-function">绘制</button>
+        <button type="button" class="btn btno btn-sm" data-action="reset-plot-view">重置区间</button>
+      </div>
+    </div>
+    <div class="function-plot-error" id="quizFunctionError" role="status"></div>
+    <div class="function-plot-canvas" id="quizFunctionGraph"></div>
+  </section>
+</div>
+
+<!-- 单题草稿：画布与当前题卡位置同步，笔迹按可书写区比例保存。 -->
+<div class="draft-overlay" id="draftOverlay" aria-hidden="true">
+  <canvas id="draftCanvas" aria-label="草稿画布"></canvas>
+  <div class="draft-toolbar" id="draftToolbar" role="toolbar" aria-label="草稿工具">
+    <button type="button" class="draft-tool active" data-action="draft-pen" aria-label="书写" title="书写"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L19 8.5 15.5 5 4 16.5Zm12.2-12.2 1.3-1.3a2 2 0 0 1 2.8 2.8L19 7.1l-2.8-2.8Z"/></svg></button>
+    <button type="button" class="draft-tool" data-action="draft-eraser" aria-label="橡皮擦" title="橡皮擦"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16.2 3.8 4 4a2 2 0 0 1 0 2.8L10.8 20H4a2 2 0 0 1-1.4-3.4L13.4 3.8a2 2 0 0 1 2.8 0ZM6.4 18h3.6l4-4-4-4-5.6 5.6a.4.4 0 0 0 .3.7H6.4Z"/></svg></button>
+    <button type="button" class="draft-tool" data-action="draft-undo" aria-label="撤销" title="撤销"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7V3L1 9l6 6v-4c6-.4 10 1.5 13 6-.9-7-5.3-10.3-13-10Z"/></svg></button>
+    <button type="button" class="draft-tool" data-action="draft-clear" aria-label="清空" title="清空"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9Zm3 3v6h2v-6H9Zm4 0v6h2v-6h-2Z"/></svg></button>
+    <button type="button" class="draft-tool primary" data-action="draft-save" aria-label="保存草稿" title="保存草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2Zm2 2v5h8V5H7Zm-2 14h14V8.2L16.2 5H17v7H5v7Zm4-5v3h6v-3H9Z"/></svg></button>
+    <button type="button" class="draft-tool close" data-action="draft-close" aria-label="退出草稿" title="退出草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg></button>
+  </div>
+</div>
+
+<!-- 结果弹窗 -->
+<div class="overlay" id="resultOverlay">
+  <div class="ocard">
+    <div class="ri" id="resultIcon"></div>
+    <div class="rs" id="resultScore"></div>
+    <div class="rd" id="resultDetail"></div>
+    <div class="rstat" id="resultStats"></div>
+    <div class="ra" id="resultActions"></div>
+  </div>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="cbox" id="cbox"></div>
+
+<!-- 手机题号导航 -->
+<button type="button" class="quiz-num-fab" id="quizNumFab" aria-label="打开题号导航" title="题号">
+  <span class="fab-count" id="quizNumFabCount">0/0</span>
+</button>
+<div class="quiz-num-sheet" id="quizNumSheet" aria-hidden="true">
+  <div class="quiz-num-sheet-bg" id="quizNumSheetBg"></div>
+  <div class="quiz-num-sheet-panel" role="dialog" aria-label="题号导航">
+    <div class="quiz-num-sheet-hd">
+      <div class="quiz-num-sheet-title">题号导航</div>
+      <div class="quiz-num-sheet-meta" id="quizNumSheetMeta">0 / 0</div>
+      <button type="button" class="quiz-num-sheet-close" id="quizNumSheetClose" aria-label="关闭">×</button>
+    </div>
+    <div class="quiz-num-sheet-controls" id="quizNumSheetControls">
+      <div class="quiz-num-sheet-status" id="quizNumSheetStatus">等待加载题目..</div>
+      <div class="quiz-num-sheet-actions">
+        <div class="quiz-num-sheet-timer" id="quizNumSheetTimer">--:--</div>
+        <button type="button" class="btn btno btn-icon" id="quizNumSheetPauseBtn" title="暂停/继续" aria-label="暂停">
+          <svg class="hdr-ic" aria-hidden="true"><use id="quizNumSheetPauseIconUse" href="#pause"/></svg>
+        </button>
+        <button type="button" class="btn btno btn-icon" id="quizNumSheetPlotBtn" title="函数图" aria-label="打开函数图">
+          <svg class="hdr-ic" aria-hidden="true"><use href="#chart"/></svg>
+        </button>
+        <button type="button" class="btn btnp btn-sm" id="quizNumSheetSubmitBtn">交卷</button>
+        <button type="button" class="btn btno btn-icon is-hidden" id="quizNumSheetPrintBtn" title="打印" aria-label="打印">
+          <svg class="hdr-ic" aria-hidden="true"><use href="#document"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="quiz-num-sheet-grid" id="quizNumSheetGrid"></div>
+    <div class="quiz-num-sheet-legend">
+      <span><span class="sd sl"></span>当前</span>
+      <span><span class="sd ok"></span>已答/正确</span>
+      <span><span class="sd er"></span>错误</span>
+      <span><span class="sd em"></span>未答</span>
+    </div>
+  </div>
+</div>
+
+<script src="../public/js/utils.js"></script>
+<script src="../public/js/api.js"></script>
+<script src="../public/js/render-content.js"></script>
+<script src="../public/js/settings.js"></script>
+<script src="../public/js/load-icons.js"></script>
+<script src="../public/js/function-plot.js"></script>
+<script src="quiz.js"></script>
+<script src="../public/js/boot.js"></script>
+</body>
+</html>

@@ -1,14 +1,19 @@
 """受管服务进程的启停与监督（事件驱动：子进程退出即重启，不做定时轮询）。"""
 import os
+import pathlib
 import re
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 
 from . import config
 
 from . import config, log, runtime, snapshot, util
+
+# 启停互斥统一由 runtime 持有，控制面、监督线程和启动流程共享同一把锁。
+START_LOCK = runtime.START_LOCK
 
 
 class ExistingProcess:
@@ -46,9 +51,9 @@ def existing_pid(name):
             return int(line.strip())
     # frpc 的 remotePort 只存在于远端 frps，本机无监听端口可查；
     # 崩溃接管时按命令行匹配认领，防止拉起第二个 frpc 造成双隧道互抢。
+    # 同时匹配源配置与运行时配置两种路径（接管历史遗留实例）。
     if name == 'tunnel':
-        pattern = 'frpc.*' + str(config.FRPC_CONFIG)
-        result = util.run_cmd(['/usr/bin/pgrep', '-f', pattern])
+        result = util.run_cmd(['/usr/bin/pgrep', '-f', r'frpc.*frpc-mac\.toml'])
         for line in result.stdout.splitlines():
             if line.strip().isdigit():
                 return int(line.strip())
@@ -70,26 +75,59 @@ def _frpc_toml_with_localip(text, ip):
             if new != part:
                 parts[i] = new
                 changed = True
+    # Harness 中继端口与 relay 监听共用 config 的权威值，避免环境覆盖后两端漂移。
+    if config.HARNESS_RELAY_PORT != 3083:
+        for i, part in enumerate(parts):
+            if re.search(r'localPort\s*=\s*3083\b', part):
+                new = re.sub(r'localPort\s*=\s*3083\b',
+                             f'localPort = {config.HARNESS_RELAY_PORT}', part, count=1)
+                if new != part:
+                    parts[i] = new
+                    changed = True
     return ''.join(parts), changed
 
 
 def refresh_frpc_localip():
-    """拉起隧道前，把 frpc 配置里业务代理的拨号地址刷成当前局域网 IP（端口一律不变）。
-    返回 True 表示文件有改动——运行中的 frpc 不会重读配置，调用方须换新实例。"""
+    """拉起隧道前渲染 frpc 运行时配置：把业务代理的拨号地址刷成当前局域网 IP（端口一律不变）。
+    源配置在项目 config/ 下（守护可读写）；结果写到 Documents 之外的运行时路径——
+    launchd 环境里 frpc 自己打开 Documents 内的文件会撞 TCC 同意墙（open 永久挂起）。
+    返回 True 表示运行时配置有变化——运行中的 frpc 不会重读配置，调用方须换新实例。"""
     global _tunnel_lan_ip
     ip = snapshot.lan_address()
-    if not ip:
-        return False
-    _tunnel_lan_ip = ip
     try:
         text = config.FRPC_CONFIG.read_text(encoding='utf-8')
-        new_text, changed = _frpc_toml_with_localip(text, ip)
-        if changed:
-            config.FRPC_CONFIG.write_text(new_text, encoding='utf-8')
-            log.get_logger().info(f'frpc 业务代理 localIP 已刷新为 {ip}')
-        return changed
     except OSError as exc:
-        log.get_logger().warning(f'frpc 配置刷新失败，隧道将沿用现有配置: {exc}')
+        log.get_logger().warning(f'frpc 源配置读取失败，隧道将沿用现有运行时配置: {exc}')
+        return False
+    if ip:
+        _tunnel_lan_ip = ip
+        text, _ = _frpc_toml_with_localip(text, ip)
+    try:
+        config.FRPC_RUNTIME_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        old = None
+        if config.FRPC_RUNTIME_CONFIG.exists():
+            old = config.FRPC_RUNTIME_CONFIG.read_text(encoding='utf-8')
+        if old != text:
+            # 同目录临时文件 + fsync + replace，避免 frpc 读到半截 TOML。
+            fd, tmp_name = tempfile.mkstemp(prefix=f'.{config.FRPC_RUNTIME_CONFIG.name}.',
+                                            dir=str(config.FRPC_RUNTIME_CONFIG.parent))
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as tmp:
+                    tmp.write(text)
+                    tmp.flush()
+                    os.fsync(tmp.fileno())
+                os.replace(tmp_name, config.FRPC_RUNTIME_CONFIG)
+            finally:
+                try:
+                    os.unlink(tmp_name)
+                except FileNotFoundError:
+                    pass
+            if ip:
+                log.get_logger().info(f'frpc 运行时配置已渲染（localIP={ip}）')
+            return True
+        return False
+    except OSError as exc:
+        log.get_logger().warning(f'frpc 运行时配置写入失败，隧道将沿用现有配置: {exc}')
         return False
 
 
@@ -139,7 +177,7 @@ def _goose_env(base_env):
     return base_env
 
 
-def spawn(name):
+def _spawn_unlocked(name):
     if name in config.EXTERNAL_SERVICES:
         # 外部托管（launchd）服务：守护既不启动也不认领，彻底不介入其生命周期。
         return
@@ -149,7 +187,8 @@ def spawn(name):
     if runtime.PROCS.get(name) and runtime.PROCS[name].poll() is None:
         return
     if name == 'tunnel':
-        # frpc 不会重读配置：拨号地址与当前局域网 IP 不一致时，杀掉旧实例换新配置重启。
+        # frpc 不会重读配置：运行时配置（含拨号地址与当前局域网 IP 的一致性）有变化时，
+        # 杀掉旧实例换新配置重启。spawn cwd 已在 Popen 处针对 tunnel 用 /private/tmp。
         if refresh_frpc_localip():
             old = existing_pid(name)
             if old:
@@ -164,7 +203,14 @@ def spawn(name):
     if pid:
         runtime.PROCS[name] = ExistingProcess(pid)
         return
-    out = open(config.LOGS / f'unified-{name}.log', 'ab', buffering=0)
+    # frpc 在 launchd 环境里打开 Documents 内任何文件都会撞 TCC 同意墙（open 永久挂起）；
+    # 它只需读 ~/.dsh 下的运行时配置，但 stdout/stderr 日志若落在 Documents 同样会挂——
+    # 因此 tunnel 的日志统一放 /private/tmp，由 supervisor 侧按需搬运或直接读取。
+    if name == 'tunnel':
+        out_path = pathlib.Path('/private/tmp/unified-tunnel.log')
+    else:
+        out_path = config.LOGS / f'unified-{name}.log'
+    out = open(out_path, 'ab', buffering=0)
     env = dict(os.environ)
     env['PYTHONUNBUFFERED'] = '1'
     if name == 'goose':
@@ -181,31 +227,57 @@ def spawn(name):
         except OSError:
             ids = []
         env['PRACTICE_PUBLIC_DEVICE_IDS'] = ','.join(ids)
-    proc = subprocess.Popen(config.COMMANDS[name],
-                            cwd=str(config.PRACTICE_ROOT if name == 'practice' else config.BASE / 'dsh'),
-                            env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                            start_new_session=True)
+    try:
+        proc = subprocess.Popen(config.COMMANDS[name],
+                                cwd=str(config.PRACTICE_ROOT) if name == 'practice' else
+                                    ('/private/tmp' if name == 'tunnel' else str(config.BASE / 'dsh')),
+                                env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    except OSError as exc:
+        out.close()
+        log.get_logger().error(f'{name} 启动失败: {exc}')
+        raise
     runtime.PROCS[name] = proc
+    runtime.LOG_HANDLES[name] = out
+
+
+def spawn(name):
+    """统一启停锁，供 HTTP、监督线程和启动流程共享。"""
+    with START_LOCK:
+        return _spawn_unlocked(name)
+
+
+def _close_log(name):
+    handle = runtime.LOG_HANDLES.pop(name, None)
+    if handle is not None:
+        try:
+            handle.close()
+        except OSError:
+            pass
 
 
 def stop_proc(name):
-    if name in config.EXTERNAL_SERVICES:
-        # 外部托管服务禁止由守护停止；如需操作走 harness_control()（透传 launchctl）。
-        return
-    if name in config.BUILTIN_SERVICES:
-        # 内置服务与守护同进程：停止它等于杀死守护，一律拒绝实际停止。
-        return
-    proc = runtime.PROCS.get(name)
-    if not proc or proc.poll() is not None:
-        return
-    try:
-        os.killpg(proc.pid, signal.SIGTERM)
-        proc.wait(timeout=8)
-    except Exception:
+    """只停止本进程登记的实例；未登记实例绝不按端口/命令行误杀。"""
+    if name in config.EXTERNAL_SERVICES or name in config.BUILTIN_SERVICES:
+        return False
+    with START_LOCK:
+        proc = runtime.PROCS.get(name)
+        if not proc or proc.poll() is not None:
+            runtime.PROCS.pop(name, None)
+            _close_log(name)
+            return False
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=8)
         except Exception:
-            pass
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                pass
+        finally:
+            runtime.PROCS.pop(name, None)
+            _close_log(name)
+    return True
 
 
 def harness_control(operation):
@@ -253,9 +325,15 @@ def _supervise(name):
     不是我们的子进程、无法阻塞 wait，才用带超时的兜底探测（仅这种情况）。
     """
     while not runtime.STOPPING:
-        with runtime.LOCK:
-            if not runtime.PROCS.get(name) or runtime.PROCS[name].poll() is not None:
-                spawn(name)
+        try:
+            with runtime.LOCK:
+                if not runtime.PROCS.get(name) or runtime.PROCS[name].poll() is not None:
+                    spawn(name)
+        except Exception as exc:
+            # 启动异常不能杀死监督线程；保留可诊断状态并退避后重试。
+            log.get_logger().error(f'{name} 启动/监督异常: {exc}')
+            time.sleep(1)
+            continue
         proc = runtime.PROCS.get(name)
         if proc is None:
             time.sleep(1)
@@ -270,7 +348,10 @@ def _supervise(name):
             break
         log.get_logger().warning(f'{name} 进程退出，自动重启')
         with runtime.LOCK:
-            runtime.PROCS.pop(name, None)
+            # 控制面可能已在 wait 返回前替换了实例；不能把新实例误删掉。
+            if runtime.PROCS.get(name) is proc:
+                runtime.PROCS.pop(name, None)
+                _close_log(name)
         time.sleep(1)
 
 

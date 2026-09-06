@@ -76,8 +76,13 @@ def gateway_discovery():
     lan_url = f'http://{host}:{config.HARNESS_LAN_PORT}/' if host else None
     tunnel_url = f'http://{config.HARNESS_TUNNEL_HOST}:{config.HARNESS_TUNNEL_PORT}/' if config.HARNESS_TUNNEL_PORT else None
     # 401 token 门也算可达：壳拿路由后再自己探测，healthy 只回答"网络通不通"。
-    lan_healthy = bool(lan_url and health.reachable(lan_url))
-    tunnel_healthy = bool(tunnel_url and health.reachable(tunnel_url))
+    # 两条路由并发探测：公网路由不通时要吃满超时，串行会把 /discovery 拖到 3s+。
+    probes = health.probe_all([
+        ('lan', (lambda u=lan_url: bool(u) and health.reachable(u)) if lan_url else None),
+        ('tunnel', (lambda u=tunnel_url: bool(u) and health.reachable(u)) if tunnel_url else None),
+    ])
+    lan_healthy = bool(lan_url) and probes.get('lan') is True
+    tunnel_healthy = bool(tunnel_url) and probes.get('tunnel') is True
     launch_token = harness_launch_token()
     return {
         'schema': 'dsh.discovery.v1',
@@ -114,6 +119,9 @@ def snapshot():
     discovered_by_port = {item.get('port'): item for item in discovered.values()}
     # 固定服务槽位的状态必须以真实监听端口/健康探针为准，而不是只看本守护进程是否持有 Popen。
     services = {}
+    # 第一遍先算进程/监听这些本地零耗时状态，把需要发网络请求的健康探测收集起来，
+    # 再一次性并发执行——串行时挂掉的端点每个要吃满 1.5s 超时，/status 会被拖到数秒。
+    probes = []
     for service_id, meta in config.FIXED_SERVICES.items():
         proc = runtime.PROCS.get(service_id) or (runtime.PROCS.get('practice') if service_id == 'practice-front' else None)
         port = meta['port']
@@ -126,10 +134,15 @@ def snapshot():
         if meta.get('health_skip'):
             # practice-front 与后端同进程：不发探测请求（日志里不再刷无名 GET /），循环后复用后端结果。
             is_healthy = False
+            probes.append((service_id, None))  # 稍后复用 practice 结果
+        elif meta.get('listener_only'):
+            is_healthy = process_running  # 只看进程存活，不发网络请求
         else:
-            is_healthy = process_running if meta.get('listener_only') else (
-                health.reachable(endpoint) if meta.get('health_reachable') else health.healthy(endpoint)
-            )
+            is_healthy = False  # 占位：真实结论由下方并发探测写回
+            if meta.get('health_reachable'):
+                probes.append((service_id, lambda u=endpoint: health.reachable(u)))
+            else:
+                probes.append((service_id, lambda u=endpoint: health.healthy(u)))
         running = process_running or is_listening or is_healthy
         services[service_id] = {
             'id': service_id, 'name': meta['name'], 'port': port,
@@ -138,6 +151,13 @@ def snapshot():
             'running': running, 'discovered': is_listening,
             'category': '项目服务', 'lifecycle': '常驻',
         }
+    # 第二遍：并发跑所有网络探测，把结果写回（探测内部带 15s 缓存，热路径零开销）。
+    probed = health.probe_all([(sid, fn) for sid, fn in probes if fn is not None])
+    for service_id, value in probed.items():
+        meta = config.FIXED_SERVICES[service_id]
+        services[service_id]['healthy'] = value
+        if not meta.get('listener_only'):
+            services[service_id]['running'] = services[service_id]['running'] or value
     # 复用槽位：practice-front 直接跟随 practice 的健康结论。
     if 'practice-front' in services and 'practice' in services:
         services['practice-front']['healthy'] = services['practice']['healthy']

@@ -1,0 +1,395 @@
+"""Interfaces for locating and revising answers in the latest submitted practice."""
+from pathlib import Path
+import sqlite3
+
+from .. import config
+from ..util import fail, json_encode, json_loads, now_ts, ok, with_db
+
+
+class AnswerEditsMixin:
+    """Latest-session answer lookup and the unified answer fix endpoint."""
+
+    def _latest_answer_target(self, conn, question_number):
+        if not isinstance(question_number, int) or question_number < 1:
+            raise ValueError("question_number 必须是从 1 开始的题号")
+        row = conn.execute(
+            """
+            SELECT ps.id AS session_id, ps.question_set_title, ps.status,
+                   ps.submitted_at, ps.subject_id, si.id AS session_item_id,
+                   si.sort_order, si.question_id, si.topic_id,
+                   si.question_snapshot, si.correct_answer,
+                   pa.id AS answer_id, pa.selected_answer, pa.result
+            FROM practice_sessions ps
+            JOIN practice_session_items si ON si.session_id=ps.id
+            LEFT JOIN practice_answers pa ON pa.session_item_id=si.id
+            WHERE ps.id=(
+                SELECT id FROM practice_sessions
+                WHERE status='submitted' AND submitted_at IS NOT NULL
+                ORDER BY submitted_at DESC LIMIT 1
+            ) AND si.sort_order=?
+            """,
+            (question_number - 1,),
+        ).fetchone()
+        if not row:
+            latest = conn.execute(
+                """SELECT question_set_title,submitted_at,item_count
+                   FROM practice_sessions
+                   WHERE status='submitted' AND submitted_at IS NOT NULL
+                   ORDER BY submitted_at DESC LIMIT 1"""
+            ).fetchone()
+            if not latest:
+                return None, fail(404, "没有已提交的练习记录")
+            return None, fail(404, f"最近一套题没有第 {question_number} 题")
+        return row, None
+
+    def _answer_target_dto(self, conn, row):
+        snapshot = json_loads(row["question_snapshot"], {})
+        options = snapshot.get("options", [])
+        if row["question_id"]:
+            live = conn.execute(
+                "SELECT option_key,content FROM question_options WHERE question_id=? ORDER BY sort_order,option_key",
+                (row["question_id"],),
+            ).fetchall()
+            if live:
+                options = [{"option_key": x[0], "content": x[1]} for x in live]
+        impact = conn.execute(
+            "SELECT COUNT(DISTINCT pa.session_id), COUNT(*) FROM practice_answers pa WHERE pa.question_id=?",
+            (row["question_id"],),
+        ).fetchone()
+        return {
+            "session_id": row["session_id"],
+            "question_set_title": row["question_set_title"],
+            "submitted_at": row["submitted_at"],
+            "position": row["sort_order"] + 1,
+            "sort_order": row["sort_order"],
+            "question_id": row["question_id"],
+            "stem": snapshot.get("stem", ""),
+            "options": options,
+            "selected_answer": row["selected_answer"],
+            "result": row["result"],
+            "correct_answer": row["correct_answer"],
+            "historical_impact": {"session_count": impact[0], "answer_count": impact[1]},
+        }
+
+    def _latest_answer_query(self, question_number):
+        with with_db() as conn:
+            row, error = self._latest_answer_target(conn, question_number)
+            if error:
+                return error
+            return ok({"answer": self._answer_target_dto(conn, row)})
+
+    # 写入端点自带的反悔开关：调用方在 body 里写 expect，任一字段与实际不符就拒绝写入。
+    # 这样"先 GET 核对再 POST"塌缩成一次请求，同时保留写前确认的能力。
+    _EXPECT_FIELDS = (
+        "question_id", "question_set_title", "position", "result",
+        "selected_answer", "correct_answer", "stem",
+    )
+
+    @staticmethod
+    def _normalize_option(value):
+        """未作答统一成 None，选项字母统一成大写，便于 expect 比较。"""
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text.upper() or None
+
+    @staticmethod
+    def _canon_selection(value):
+        """选项字母串归一化成集合：大写、去空白、按逗号拆分，与交卷判定同口径。"""
+        if value is None:
+            return frozenset()
+        text = str(value).upper().replace("，", ",")
+        return frozenset(x.strip() for x in text.split(",") if x.strip())
+
+    def _same_selection(self, left, right):
+        return self._canon_selection(left) == self._canon_selection(right)
+
+    def _result_for(self, selected, correct_set):
+        """按正解集合判定某条作答的结果，未作答保持 unanswered。"""
+        if not selected:
+            return "unanswered"
+        return "correct" if self._canon_selection(selected) == correct_set else "wrong"
+
+    def _check_expect(self, body, before):
+        """expect 缺省即跳过；写了的字段必须全部命中，否则返回失败响应。"""
+        expect = body.get("expect")
+        if expect is None:
+            return None
+        if not isinstance(expect, dict):
+            return fail(400, "expect 必须是对象")
+        if not expect:
+            return fail(400, "expect 不能是空对象，要么省略要么至少写一项")
+        unknown = sorted(set(expect) - set(self._EXPECT_FIELDS))
+        if unknown:
+            return fail(400, f"expect 含未知字段：{'、'.join(unknown)}；"
+                             f"可用字段：{'、'.join(self._EXPECT_FIELDS)}")
+        mismatched = {}
+        for key, wanted in expect.items():
+            current = before.get(key)
+            if key == "stem":
+                # 空题干是请求写错了，不是状态对不上，必须先分出去，否则 400 会被误报成 409。
+                if not isinstance(wanted, str) or not wanted.strip():
+                    return fail(400, "expect.stem 必须是非空字符串（题干片段）")
+                # 题干按片段包含比较：调用方通常只记得开头几个字。
+                hit = wanted in (current or "")
+            elif key in ("selected_answer", "correct_answer"):
+                hit = self._normalize_option(wanted) == self._normalize_option(current)
+            elif key == "result":
+                hit = isinstance(wanted, str) and wanted.strip().lower() == current
+            elif key == "position":
+                hit = isinstance(wanted, int) and not isinstance(wanted, bool) and wanted == current
+            else:
+                hit = wanted == current
+            if not hit:
+                mismatched[key] = {"expected": wanted, "actual": current}
+        if not mismatched:
+            return None
+        return fail(409, "实际作答与 expect 不符，未做任何修改",
+                    error_code="EXPECT_MISMATCH", mismatch=mismatched, answer=before)
+
+    def _rebuild_session_counts(self, conn, session_id):
+        c = conn.execute(
+            """SELECT COUNT(*) AS item_count,
+                      COALESCE(SUM(result!='unanswered'),0) AS answered_count,
+                      COALESCE(SUM(result='correct'),0) AS correct_count,
+                      COALESCE(SUM(result='wrong'),0) AS wrong_count
+               FROM practice_answers WHERE session_id=?""", (session_id,)
+        ).fetchone()
+        conn.execute(
+            """UPDATE practice_sessions
+               SET item_count=?,answered_count=?,correct_count=?,wrong_count=?,
+                   unanswered_count=? WHERE id=?""",
+            (c["item_count"], c["answered_count"], c["correct_count"],
+             c["wrong_count"], c["item_count"] - c["answered_count"], session_id),
+        )
+
+    def _rebuild_weak_points(self, conn):
+        """Replay submitted answer snapshots so weak points match answer history."""
+        conn.execute("DELETE FROM weak_points")
+        rows = conn.execute(
+            """SELECT ps.submitted_at, ps.subject_id, si.topic_id, si.question_id,
+                      pa.result, si.question_snapshot
+               FROM practice_answers pa
+               JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted'
+               JOIN practice_session_items si ON si.id=pa.session_item_id
+               WHERE ps.submitted_at IS NOT NULL
+               ORDER BY ps.submitted_at, si.sort_order, pa.id"""
+        ).fetchall()
+        for row in rows:
+            snapshot = json_loads(row[5], {})
+            tags = snapshot.get("error_tags", []) or []
+            if not row[2] or not tags:
+                continue
+            for tag in tags:
+                if row[4] == "wrong":
+                    conn.execute(
+                        """INSERT INTO weak_points(
+                               id,subject_id,topic_id,tag,wrong_count,correct_streak,
+                               last_wrong_at,sample_question_ids,updated_at)
+                           VALUES(?,?,?,?,1,0,?,?,?)
+                           ON CONFLICT(topic_id,tag) DO UPDATE SET
+                               wrong_count=wrong_count+1,correct_streak=0,
+                               last_wrong_at=excluded.last_wrong_at,
+                               updated_at=excluded.updated_at""",
+                        (f"weak:{row[2]}:{tag}", row[1] or "", row[2], tag,
+                         row[0], json_encode([row[3]]), row[0]),
+                    )
+                elif row[4] == "correct":
+                    weak = conn.execute(
+                        "SELECT id,correct_streak FROM weak_points WHERE topic_id=? AND tag=?",
+                        (row[2], tag),
+                    ).fetchone()
+                    if weak:
+                        if weak[1] >= 2:
+                            conn.execute("DELETE FROM weak_points WHERE id=?", (weak[0],))
+                        else:
+                            conn.execute(
+                                "UPDATE weak_points SET correct_streak=correct_streak+1,updated_at=? WHERE id=?",
+                                (row[0], weak[0]),
+                            )
+
+    def _rebuild_answer_metrics(self, conn, stamp):
+        """Rebuild all derived answer metrics from submitted answer history."""
+        conn.execute("DELETE FROM topic_metrics")
+        conn.execute(
+            """INSERT INTO topic_metrics(topic_id,answered_count,correct_count,wrong_count,updated_at)
+               SELECT si.topic_id,
+                      COALESCE(SUM(pa.result!='unanswered'),0),
+                      COALESCE(SUM(pa.result='correct'),0),
+                      COALESCE(SUM(pa.result='wrong'),0), ?
+               FROM practice_answers pa
+               JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted'
+               JOIN practice_session_items si ON si.id=pa.session_item_id
+               WHERE si.topic_id IS NOT NULL
+               GROUP BY si.topic_id""", (stamp,),
+        )
+        conn.execute("DELETE FROM subject_metrics")
+        conn.execute(
+            """INSERT INTO subject_metrics(subject_id,answered_count,correct_count,wrong_count,updated_at)
+               SELECT ps.subject_id,
+                      COALESCE(SUM(pa.result!='unanswered'),0),
+                      COALESCE(SUM(pa.result='correct'),0),
+                      COALESCE(SUM(pa.result='wrong'),0), ?
+               FROM practice_answers pa
+               JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted'
+               GROUP BY ps.subject_id""", (stamp,),
+        )
+        conn.execute("DELETE FROM daily_metrics")
+        conn.execute(
+            """INSERT INTO daily_metrics(metric_date,answered_count,correct_count,wrong_count,session_count,updated_at)
+               SELECT substr(ps.submitted_at,1,10),
+                      COALESCE(SUM(pa.result!='unanswered'),0),
+                      COALESCE(SUM(pa.result='correct'),0),
+                      COALESCE(SUM(pa.result='wrong'),0),
+                      COUNT(DISTINCT ps.id), ?
+               FROM practice_answers pa
+               JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted'
+               WHERE ps.submitted_at IS NOT NULL
+               GROUP BY substr(ps.submitted_at,1,10)""", (stamp,),
+        )
+
+    def _answer_edit_backup(self):
+        db_path = Path(config.DB)
+        backup_dir = config.TMP_DIR
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        # 使用单一滚动备份文件，后一次答案修改会覆盖前一次备份，避免产生大量分散文件。
+        target = backup_dir / f"{db_path.name}.answer-edit.bak"
+        source = sqlite3.connect(str(db_path))
+        try:
+            target_conn = sqlite3.connect(str(target))
+            try:
+                source.backup(target_conn)
+            finally:
+                target_conn.close()
+        finally:
+            source.close()
+        return str(target)
+
+    def _verify_latest_answer(self):
+        """只读核实最近练习某题：不写库，比较题库正解与用户复核答案/作答。"""
+        body = self._body()
+        number = body.get("question_number")
+        reviewed = body.get("correct_answer")
+        with with_db() as conn:
+            row, error = self._latest_answer_target(conn, number)
+            if error:
+                return error
+            before = self._answer_target_dto(conn, row)
+            keys = {x[0] for x in conn.execute(
+                "SELECT option_key FROM question_options WHERE question_id=?", (row["question_id"],)
+            ).fetchall()}
+            result = {
+                "question_number": number,
+                "answer": before,
+                "database_answer": before["correct_answer"],
+                "selected_answer": before["selected_answer"],
+                "selection_matches_database": self._same_selection(before["selected_answer"], before["correct_answer"]),
+                "reviewed_answer": None,
+                "database_answer_matches_review": None,
+                "reviewed_selection_matches": None,
+                "can_fix": False,
+            }
+            if reviewed is not None:
+                if not isinstance(reviewed, str) or not reviewed.strip():
+                    return fail(400, "correct_answer 必须是非空选项字母或逗号串")
+                reviewed = ",".join(sorted(self._canon_selection(reviewed)))
+                unknown = [k for k in reviewed.split(",") if k not in keys]
+                if unknown:
+                    return fail(400, f"选项 {unknown[0]} 不存在，可选：{','.join(sorted(keys))}")
+                result["reviewed_answer"] = reviewed
+                result["database_answer_matches_review"] = self._same_selection(before["correct_answer"], reviewed)
+                result["reviewed_selection_matches"] = self._same_selection(before["selected_answer"], reviewed)
+                result["can_fix"] = not result["database_answer_matches_review"] or not result["reviewed_selection_matches"]
+            result["verified"] = True
+            result["audit"] = "answer_verify"
+            return ok(result)
+
+    def _fix_latest_answer(self):
+        """统一改答案入口：一次请求里先纠正题库正解，再纠正用户作答。
+
+        correct_answer 是调用方复核后的正解，整个请求的判断基准：与题库不一致
+        就改题库并按新正解重算同题全部历史；用户作答随后默认对齐到它，答对了
+        就记对。selected_answer 只在想把本次作答改成与正解不同（保持答错）时传。
+        """
+        body = self._body()
+        number = body.get("question_number")
+        new_correct = body.get("correct_answer")
+        new_selected = body.get("selected_answer")
+        if not isinstance(new_correct, str) or not new_correct.strip():
+            return fail(400, "correct_answer 必填：这是你复核后的正确答案，接口拿它判断题库正解与你的作答各自错没错")
+        new_correct = ",".join(sorted(self._canon_selection(new_correct)))
+        with with_db() as conn:
+            row, error = self._latest_answer_target(conn, number)
+            if error:
+                return error
+            if row["status"] != "submitted":
+                return fail(400, "只能修改已提交练习")
+            qid = row["question_id"]
+            keys = {x[0] for x in conn.execute(
+                "SELECT option_key FROM question_options WHERE question_id=?", (qid,)
+            ).fetchall()}
+            unknown = [k for k in new_correct.split(",") if k not in keys]
+            if unknown:
+                return fail(400, f"选项 {unknown[0]} 不存在，可选：{','.join(sorted(keys))}")
+            has_selected = new_selected is not None
+            if has_selected:
+                if not isinstance(new_selected, str):
+                    return fail(400, "selected_answer 必须是选项字母（或逗号串）")
+                unknown = [k for k in self._canon_selection(new_selected) if k not in keys]
+                if unknown:
+                    return fail(400, f"选项 {unknown[0]} 不存在，可选：{','.join(sorted(keys))}")
+            before = self._answer_target_dto(conn, row)
+            guard = self._check_expect(body, before)
+            if guard:
+                return guard
+            # correct_answer 是判断基准：与题库正解不一致才改题库；一致就视为题库本来没错。
+            key_changed = not self._same_selection(row["correct_answer"], new_correct)
+            # 我的作答默认对齐到基准正解：现在答的与基准不一致才改；显式传 selected_answer 可只改作答。
+            selection = new_selected.strip() if has_selected else new_correct
+            answer_changed = not self._same_selection(row["selected_answer"], selection)
+            if not key_changed and not answer_changed:
+                return fail(409, "正解与作答都已是目标值，无需修改",
+                            error_code="ALREADY_AT_TARGET", answer=before)
+            backup = self._answer_edit_backup()
+            stamp = now_ts()
+            conn.execute("BEGIN IMMEDIATE")
+            affected_sessions = set()
+            if answer_changed:
+                # 先改作答并用乐观锁守卫：改写条件锁定读取到的原值，并发改动会 409 回滚。
+                result = "correct" if self._same_selection(selection, new_correct) else "wrong"
+                changed = conn.execute(
+                    "UPDATE practice_answers SET selected_answer=?,result=?,answered_at=? "
+                    "WHERE id=? AND selected_answer IS ? AND result=?",
+                    (selection, result, stamp, row["answer_id"], row["selected_answer"], row["result"]),
+                ).rowcount
+                if changed != 1:
+                    conn.rollback()
+                    return fail(409, "答案在修改前已发生变化，请重新查询")
+                affected_sessions.add(row["session_id"])
+            if key_changed:
+                conn.execute("UPDATE question_options SET is_correct=0 WHERE question_id=?", (qid,))
+                for key in new_correct.split(","):
+                    conn.execute("UPDATE question_options SET is_correct=1 WHERE question_id=? AND option_key=?", (qid, key))
+                conn.execute("UPDATE questions SET revision=revision+1,updated_at=? WHERE id=?", (stamp, qid))
+                # 修正题库正解后，同题历史快照的标准答案与判定一起重算，避免历史记录继续使用旧正解。
+                conn.execute("UPDATE practice_session_items SET correct_answer=? WHERE question_id=?", (new_correct, qid))
+                answers = conn.execute(
+                    "SELECT id,session_id,selected_answer FROM practice_answers WHERE question_id=?", (qid,)
+                ).fetchall()
+                correct_set = self._canon_selection(new_correct)
+                for answer in answers:
+                    result = self._result_for(answer["selected_answer"], correct_set)
+                    conn.execute("UPDATE practice_answers SET result=? WHERE id=?", (result, answer["id"]))
+                affected_sessions.update(x["session_id"] for x in answers)
+            for session_id in affected_sessions:
+                self._rebuild_session_counts(conn, session_id)
+            if affected_sessions:
+                self._rebuild_answer_metrics(conn, stamp)
+                self._rebuild_weak_points(conn)
+            conn.commit()
+            after_row, _ = self._latest_answer_target(conn, number)
+            return ok({"mode": "fix", "before": before,
+                       "after": self._answer_target_dto(conn, after_row),
+                       "key_changed": key_changed, "answer_changed": answer_changed,
+                       "affected_session_count": len(affected_sessions),
+                       "backup": backup, "verified": True, "audit": "answer_edit"})

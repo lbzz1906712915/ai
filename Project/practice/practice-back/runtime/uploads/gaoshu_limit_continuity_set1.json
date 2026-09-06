@@ -1,0 +1,248 @@
+{
+  "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+  "topic_id": "legacy-topic-f3ae7befa3de408edce5b473",
+  "title": "高等数学·函数极限连续·第1组",
+  "time_limit": 2700,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0} \\dfrac{\\sin x}{x}$ 的值。",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$1$" },
+        { "key": "C", "content": "$+\\infty$" },
+        { "key": "D", "content": "不存在（有限值）" }
+      ],
+      "explanation": "重要极限 $\\lim_{x\\to 0}\\sin x/x=1$。A 混淆为分子趋于 $0$ 而误得 $0$；C 把 $0/0$ 型误当作无穷大；D 忽略了该极限存在且等于 $1$。"
+    },
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to \\infty}\\left(1+\\dfrac{1}{x}\\right)^{x}$ 的值。",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "$1$" },
+        { "key": "B", "content": "$0$" },
+        { "key": "C", "content": "$e$" },
+        { "key": "D", "content": "$+\\infty$" }
+      ],
+      "explanation": "重要极限 $\\lim_{x\\to\\infty}(1+1/x)^{x}=e$。A 只看到底数趋于 $1$；B 误把指数型误为 $0$；D 误以为幂次发散到无穷。"
+    },
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{1-\\cos x}{x^{2}}$ 的值。",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "$\\dfrac{1}{2}$" },
+        { "key": "B", "content": "$1$" },
+        { "key": "C", "content": "$0$" },
+        { "key": "D", "content": "$2$" }
+      ],
+      "explanation": "用 $1-\\cos x=2\\sin^{2}(x/2)$：$(1-\\cos x)/x^{2}=\\dfrac{1}{2}\\cdot(\\sin(x/2)/(x/2))^{2}\\to 1/2$。B 漏掉系数 $1/2$；C 误当成更高阶无穷小整体为 $0$；D 把 $1-\\cos x\\sim x^{2}/2$ 中的分母系数弄反。"
+    },
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{\\tan x}{x}$ 的值。",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$\\dfrac{1}{2}$" },
+        { "key": "C", "content": "不存在" },
+        { "key": "D", "content": "$1$" }
+      ],
+      "explanation": "$\\tan x/x=(\\sin x/x)\\cdot(1/\\cos x)\\to 1\\cdot 1=1$。A、B 为常见错记；C 忽略左右极限均存在且相等。"
+    },
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to +\\infty}\\dfrac{3x+1}{2x-5}$ 的值。",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$\\dfrac{3}{2}$" },
+        { "key": "C", "content": "$3$" },
+        { "key": "D", "content": "$+\\infty$" }
+      ],
+      "explanation": "同次多项式比，极限等于首项系数之比 $3/2$。分子分母同除 $x$ 得 $(3+1/x)/(2-5/x)\\to 3/2$。A 误当成分母更高次；C 只取分子系数；D 误以为发散。"
+    },
+    {
+      "weight": 1,
+      "stem": "已知 $\\displaystyle \\lim_{x \\to a}f(x)=A$，$\\displaystyle \\lim_{x \\to a}g(x)=B$，且 $A,B$ 为有限数，则 $\\displaystyle \\lim_{x \\to a}\\bigl(f(x)+g(x)\\bigr)$ 等于",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "$A+B$" },
+        { "key": "B", "content": "$A-B$" },
+        { "key": "C", "content": "$AB$" },
+        { "key": "D", "content": "不一定存在" }
+      ],
+      "explanation": "极限四则运算法则：两极限均存在（有限）时，和的极限等于极限的和，故为 $A+B$。B、C 混淆差/积运算法则；D 在有限极限前提下不成立。"
+    },
+    {
+      "weight": 1,
+      "stem": "函数 $f(x)=\\dfrac{x^{2}-1}{x-1}$（$x\\ne 1$）在 $x=1$ 处的极限为",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$1$" },
+        { "key": "C", "content": "$2$" },
+        { "key": "D", "content": "不存在" }
+      ],
+      "explanation": "$x\\ne 1$ 时 $f(x)=x+1$，故 $\\lim_{x\\to 1}f(x)=2$。函数在 $x=1$ 无定义不影响极限存在。A、B 为约分或代入错误；D 把“无定义”误当成“极限不存在”。"
+    },
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0^{+}}\\ln x$ 的值（扩展实数意义下）。",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$1$" },
+        { "key": "C", "content": "$+\\infty$" },
+        { "key": "D", "content": "$-\\infty$" }
+      ],
+      "explanation": "$x\\to 0^{+}$ 时 $\\ln x\\to -\\infty$。A、B 混淆 $\\ln 1=0$ 等特殊点；C 把趋于 $0^{+}$ 与趋于 $+\\infty$ 的行为对调。"
+    },
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{e^{x}-1}{x}$ 的值。",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "$1$" },
+        { "key": "B", "content": "$0$" },
+        { "key": "C", "content": "$e$" },
+        { "key": "D", "content": "不存在" }
+      ],
+      "explanation": "重要极限 $\\lim_{x\\to 0}(e^{x}-1)/x=1$，等价于 $(e^{x})'|_{x=0}=e^{0}=1$。B 误以为分子为 $0$ 则极限为 $0$；C 把结果记成 $e$；D 忽略该极限存在。"
+    },
+    {
+      "weight": 1,
+      "stem": "若函数 $f$ 在闭区间 $[a,b]$ 上连续，则下列结论正确的是",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "$f$ 在 $(a,b)$ 内一定可导" },
+        { "key": "B", "content": "$f$ 在 $[a,b]$ 上一定有最大值与最小值" },
+        { "key": "C", "content": "$f$ 在 $[a,b]$ 上一定严格单调" },
+        { "key": "D", "content": "$f'(x)$ 在 $(a,b)$ 内一定存在且连续" }
+      ],
+      "explanation": "闭区间上连续函数的最值定理保证最大值与最小值存在。A、D 混淆连续与可导；C 连续函数不必单调（如常数或有波动的连续函数）。"
+    },
+    {
+      "weight": 1,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to \\infty}\\dfrac{\\sin x}{x}$ 的值。",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "$1$" },
+        { "key": "B", "content": "不存在" },
+        { "key": "C", "content": "$0$" },
+        { "key": "D", "content": "$+\\infty$" }
+      ],
+      "explanation": "$|\\sin x/x|\\le 1/|x|\\to 0$，由夹逼准则得极限为 $0$。A 混淆 $\\sin x/x$ 在 $0$ 处的极限；B 因 $\\sin x$ 振荡而误判整体不存在；D 量级判断错误。"
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=\\begin{cases} x\\sin\\dfrac{1}{x}, & x\\ne 0 \\\\ 0, & x=0 \\end{cases}$，则 $f$ 在 $x=0$ 处",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "连续" },
+        { "key": "B", "content": "有可去间断" },
+        { "key": "C", "content": "有跳跃间断" },
+        { "key": "D", "content": "有第二类间断" }
+      ],
+      "explanation": "$|x\\sin(1/x)|\\le |x|\\to 0$，故 $\\lim_{x\\to 0}f(x)=0=f(0)$，连续。B 误以为极限与函数值不等；C 左右极限存在但不相等才是跳跃；D 极限为无穷或不存在（振荡且无有限极限）才是第二类。"
+    },
+    {
+      "weight": 2,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{\\sqrt{1+x}-1}{x}$ 的值。",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$\\dfrac{1}{2}$" },
+        { "key": "C", "content": "$1$" },
+        { "key": "D", "content": "$2$" }
+      ],
+      "explanation": "有理化：$(\\sqrt{1+x}-1)/x=1/(\\sqrt{1+x}+1)\\to 1/2$。也可看成 $(\\sqrt{1+x})'|_{x=0}=1/2$。A 把 $0/0$ 误为 $0$；C、D 为有理化分母写错。"
+    },
+    {
+      "weight": 2,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\left(1+2x\\right)^{1/x}$ 的值。",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "$e$" },
+        { "key": "B", "content": "$1$" },
+        { "key": "C", "content": "$2$" },
+        { "key": "D", "content": "$e^{2}$" }
+      ],
+      "explanation": "$(1+2x)^{1/x}=\\bigl[(1+2x)^{1/(2x)}\\bigr]^{2}\\to e^{2}$（$x\\to 0$ 且 $1+2x>0$ 的一侧邻域内成立，常用 $x\\to 0$ 的等价形式）。A 漏掉指数上的 $2$；B、C 未用标准极限。"
+    },
+    {
+      "weight": 2,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{\\sin 3x}{\\sin 5x}$ 的值。",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "$\\dfrac{5}{3}$" },
+        { "key": "B", "content": "$1$" },
+        { "key": "C", "content": "$\\dfrac{3}{5}$" },
+        { "key": "D", "content": "$0$" }
+      ],
+      "explanation": "$\\dfrac{\\sin 3x}{\\sin 5x}=\\dfrac{\\sin 3x}{3x}\\cdot\\dfrac{5x}{\\sin 5x}\\cdot\\dfrac{3}{5}\\to 1\\cdot 1\\cdot 3/5=3/5$。A 把系数比颠倒；B 忽略系数；D 误判为 $0$。"
+    },
+    {
+      "weight": 2,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to +\\infty}\\bigl(\\sqrt{x^{2}+x}-x\\bigr)$ 的值。",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "$\\dfrac{1}{2}$" },
+        { "key": "B", "content": "$0$" },
+        { "key": "C", "content": "$1$" },
+        { "key": "D", "content": "$+\\infty$" }
+      ],
+      "explanation": "有理化：$\\sqrt{x^{2}+x}-x=\\dfrac{x}{\\sqrt{x^{2}+x}+x}=\\dfrac{1}{\\sqrt{1+1/x}+1}\\to 1/2$。B 误以为两无穷大量“相消为 $0$”；C 漏掉分母中的 $1$；D 未完成有理化。"
+    },
+    {
+      "weight": 2,
+      "stem": "设 $f(x)=\\begin{cases} \\dfrac{\\sin x}{x}, & x\\ne 0 \\\\ 0, & x=0 \\end{cases}$，则 $x=0$ 是 $f$ 的",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "连续点" },
+        { "key": "B", "content": "可去间断点" },
+        { "key": "C", "content": "跳跃间断点" },
+        { "key": "D", "content": "第二类间断点" }
+      ],
+      "explanation": "$\\lim_{x\\to 0}f(x)=1\\ne f(0)=0$，极限存在但与函数值不等，故为可去间断点（改定义 $f(0)=1$ 可连续）。A 忽略函数值；C 需左右极限存在但不等；D 需极限为无穷或振荡不存在有限极限。"
+    },
+    {
+      "weight": 2,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{\\tan x-\\sin x}{x^{3}}$ 的值。",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$1$" },
+        { "key": "C", "content": "$\\dfrac{1}{6}$" },
+        { "key": "D", "content": "$\\dfrac{1}{2}$" }
+      ],
+      "explanation": "$\\tan x-\\sin x=\\sin x\\cdot\\dfrac{1-\\cos x}{\\cos x}$，故\n$$\\dfrac{\\tan x-\\sin x}{x^{3}}=\\dfrac{\\sin x}{x}\\cdot\\dfrac{1-\\cos x}{x^{2}}\\cdot\\dfrac{1}{\\cos x}\\to 1\\cdot\\dfrac{1}{2}\\cdot 1=\\dfrac{1}{2}.$$\nA 低估阶数；B 漏系数；C 混淆 $(x-\\sin x)/x^{3}=1/6$。"
+    },
+    {
+      "weight": 3,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{x-\\sin x}{x^{3}}$ 的值。",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "$\\dfrac{1}{6}$" },
+        { "key": "B", "content": "$\\dfrac{1}{2}$" },
+        { "key": "C", "content": "$1$" },
+        { "key": "D", "content": "$0$" }
+      ],
+      "explanation": "用等价无穷小或洛必达（三次）：$\\sin x=x-x^{3}/6+o(x^{3})$，故 $(x-\\sin x)/x^{3}\\to 1/6$。B 混淆 $(\\tan x-\\sin x)/x^{3}$；C 把阶估计错；D 以为更高阶无穷小比值为 $0$。"
+    },
+    {
+      "weight": 3,
+      "stem": "求极限 $\\displaystyle \\lim_{x \\to 0}\\dfrac{e^{x}+e^{-x}-2}{x^{2}}$ 的值。",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "$0$" },
+        { "key": "B", "content": "$\\dfrac{1}{2}$" },
+        { "key": "C", "content": "$1$" },
+        { "key": "D", "content": "$2$" }
+      ],
+      "explanation": "$e^{x}=1+x+x^{2}/2+o(x^{2})$，$e^{-x}=1-x+x^{2}/2+o(x^{2})$，相加得 $2+x^{2}+o(x^{2})$，故分子为 $x^{2}+o(x^{2})$，极限为 $1$。也可用洛必达两次或 $e^{x}+e^{-x}-2=2(\\cosh x-1)\\sim x^{2}$。A 误判为 $0$；B、D 为展开系数取错。"
+    }
+  ]
+}

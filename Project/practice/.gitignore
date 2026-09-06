@@ -1,0 +1,41 @@
+# OS / editor
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Android shell build products
+shell/PracticeShell.apk
+shell/PracticeExam.apk
+shell/**/*.apk
+shell/.aligned.apk
+shell/.classes.jar
+shell/.pending.apk
+shell/.signed.apk.idsig
+shell/.compiled/
+shell/.dex/
+shell/.generated/
+shell/.verify/
+
+# 备考运行时产物（进程 pid / 本地空 db）
+practice-back/runtime/data/*.pid
+practice-back/runtime/data/practice.db
+
+# 绘图渲染的字体缓存（matplotlib 首次出图时自建）
+practice-back/runtime/cache/
+
+# 已删除科目遗留在上传队列中的题集，不再入库
+practice-back/runtime/uploads/lixue_*.json
+
+# 本地备份/临时目录（不入库）
+.tmp/
+
+# Backups
+*.bak
+*.bak-shm
+*.bak-wal

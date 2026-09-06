@@ -103,10 +103,13 @@ paths:
     get:
       tags: [Market]
       operationId: queryMarket
-      summary: 查询行情（kind=quote/global/gold/sox/announcement）
+      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision）
       description: >-
         由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
-        sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）。kind 不在此列返回
+        sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
+        sentiment（板块情绪面快照，可用 guba/boards）、
+        decision（买卖决策审计：烈火眼镜箱体口径 × 韭菜指数情绪口径的规则触发清单，
+        需 symbol，可用 kline/guba/boards）。kind 不在此列返回
         INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；announcement 的 symbol 只接受
         纯 6 位数字（不带 sh/sz/bj 前缀）。
       parameters:
@@ -120,10 +123,32 @@ paths:
         - $ref: '#/components/parameters/CodeAlias'
         - $ref: '#/components/parameters/Count'
         - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/SentimentGuba'
+        - $ref: '#/components/parameters/SentimentBoards'
         - $ref: '#/components/parameters/RequestId'
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/bili:
+    get:
+      tags: [Bili]
+      operationId: extractBiliVideo
+      summary: 提取 B 站视频内容（url=BV号/视频页URL/b23.tv短链）
+      description: >-
+        返回视频元数据（标题/UP主/时长/播放等）与全文转写。CC 字幕存在时直接取字幕（秒级完成）；
+        无字幕则下载音频流，1.5 倍速变速后用本机 whisper.cpp 转写（DSH_BILI_ASR_SPEED 可调），
+        实测每 5 分钟视频约 0.5-1 分钟。transcript 为拼接全文，segments 为带时间戳分段（from/to 秒，已换算回真实时间轴）；
+        transcriptSource.coverage 记录转写覆盖时长比例，音频疑似试看片段（如 60 秒预览）时顶层 warnings
+        出现 bili-audio-partial，此时 transcript 不完整，可配置 DSH_BILI_COOKIE（登录态）后重试。
+      parameters:
+        - $ref: '#/components/parameters/BiliUrl'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
         '502': { $ref: '#/components/responses/UpstreamError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
   /v1/android/build:
@@ -294,6 +319,18 @@ components:
       name: since
       in: query
       schema: { type: string, format: date }
+    SentimentGuba:
+      name: guba
+      in: query
+      required: false
+      schema: { type: boolean, default: false }
+      description: 是否抓取板块股吧讨论原料；开启后耗时更长。
+    SentimentBoards:
+      name: boards
+      in: query
+      required: false
+      schema: { type: string, pattern: '^BK[0-9A-Za-z]{3,10}(,BK[0-9A-Za-z]{3,10})*$' }
+      description: 可选板块代码，逗号分隔；例如 BK0433,BK0475。
     SystemAction:
       name: action
       in: query
@@ -310,8 +347,14 @@ components:
       name: kind
       in: query
       required: true
-      schema: { type: string, enum: [quote, global, gold, sox, announcement] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告。
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）。
+    BiliUrl:
+      name: url
+      in: query
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 500 }
+      description: B 站视频定位：纯 BV 号、视频页 URL 或 b23.tv 短链均可，自动解析。
   schemas:
     DshUpdateRequest:
       type: object

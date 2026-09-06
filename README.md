@@ -25,8 +25,8 @@ ai/
   `deepseek-daemon.sh` 为运行必需，本目录不受 git 跟踪）。网关的工具面契约与抓取/更新脚本已收进
   `Project/DSHUnifiedDaemon/`，本目录不再存放网关的接口文档或脚本
 - `~/.dsh/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 unified-daemon.py
-- `~/Documents/practice/` — Practice 备考应用，独立运行中（19531），暂不迁移
-- `~/Documents/ai/.tmp/` — 兜底临时文件目录（守护程序每天 0 点清理 2 天前的条目；已在 `.gitignore` 内）
+- `ai/Project/practice/` — Practice 备考应用（前端 `ai/Project/practice/practice-front/`、后端 `ai/Project/practice/practice-back/`），独立运行于 19531；由 AI 统一 Git 管理
+- `~/Library/Application Support/DeepSeekHarness/ai/.tmp/` — 兜底临时文件目录（守护程序每天 0 点清理 2 天前的条目；已在 `.gitignore` 内）
 - `~/Library/LaunchAgents/com.deepseek.unified-daemon.plist` — 守护程序自启配置
 
 记忆唯一存放处为本仓库 `memory/`（AGENTS.md 已硬性规定，其他位置不得有记忆目录、副本或软链接）。

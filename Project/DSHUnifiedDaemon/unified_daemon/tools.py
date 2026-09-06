@@ -54,7 +54,7 @@ PROJECTS = {
                 'build': [config.GRADLE_BIN, ':app:testDebugUnitTest',
                           ':app:assembleDebug', '--console=plain'],
                 'packageName': 'com.lbzz.harness'},
-    'practice': {'name': 'Practice 壳', 'root': str(config.BASE / 'practice'),
+    'practice': {'name': 'Practice 壳', 'root': str(config.BASE / 'ai' / 'Project' / 'practice'),
                  'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
                  'packageName': 'com.practice.exam'},
     'service-manager': {'name': 'DSH 服务管理器',
@@ -313,6 +313,8 @@ def install_apk(project, device_serial):
     devices = connected_devices(device_serial)
     installed, output, error = [], '', ''
     for serial in devices:
+        # 安装只执行 APK 覆盖安装；严禁在工具服务里写入 Android 系统设置，
+        # 特别是 accelerometer_rotation / user_rotation 等屏幕旋转开关。
         install = run(config.ADB_BIN, ['-s', serial, 'install', '-r', str(apk)],
                       project['root'], {}, 180000)
         output += install['stdout']
@@ -429,6 +431,40 @@ def persist_plugin(args):
     return {'preset': preset, 'toolId': tool_id, 'fileName': file_name, 'created': not exists,
             'overwritten': exists, 'compositionUpdated': composition_updated,
             'sourceSha256': hashlib.sha256(source.encode()).hexdigest()}
+
+
+# ---- B 站视频内容提取 ----
+
+def bili_extract(query):
+    """GET /v1/bili：B 站视频元数据 + 字幕/音频转写。长任务：whisper 转写可到 13 分钟。"""
+    target = (query.get('url', query.get('bv', [None]))[0] or '').strip()
+    if not target:
+        raise ToolError('INVALID_ARGUMENT', 'url 必填：BV 号、视频页 URL 或 b23.tv 短链')
+    if len(target) > 500:
+        raise ToolError('INVALID_ARGUMENT', 'url 超过 500 字符')
+    if not config.BILI_SCRIPT.exists():
+        raise ToolError('SCRIPT_MISSING', f'提取脚本缺失: {config.BILI_SCRIPT}', 500)
+    result = run(config.PYTHON_BIN, [str(config.BILI_SCRIPT), target], config.BILI_SCRIPTS, {},
+                 840000)
+    if result['timedOut']:
+        raise ToolError('UPSTREAM_TIMEOUT', 'B 站视频提取超时（840s 上限）', 504, True)
+    if not result['stdout'].strip():
+        raise ToolError('BILI_UPSTREAM', result['stderr'][:400] or 'B 站提取无输出', 502, True)
+    try:
+        payload = json.loads(result['stdout'])
+    except ValueError:
+        raise ToolError('UPSTREAM_INVALID_JSON', 'B 站提取返回格式无效', 502, True,
+                        {'stderr': result['stderr'][:300]})
+    if not isinstance(payload, dict):
+        raise ToolError('UPSTREAM_INVALID_JSON', 'B 站提取返回格式无效', 502, True)
+    if payload.get('ok') is False:
+        raise ToolError(payload.get('errorCode') or 'BILI_UPSTREAM',
+                        payload.get('message') or 'B 站提取失败',
+                        int(payload.get('status') or 502),
+                        payload.get('retryable') is True)
+    warnings = [w for w in (payload.get('warnings') or []) if isinstance(w, str)]
+    payload.pop('warnings', None)  # 拐进 Envelope 的 warnings 通道，payload 保持数据字段
+    return warnings, payload
 
 
 def git_sync(args):
@@ -605,8 +641,10 @@ def tool_help():
             {'method': 'GET', 'path': '/help', 'purpose': '本自述'},
             {'method': 'GET', 'path': '/v1/system', 'purpose': '工具面信息，action=version 版本/出处、validate 契约自校验'},
             {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects'},
-            {'method': 'GET', 'path': '/v1/dsh', 'purpose': 'Harness 运行状态(GET)；安装最新并可选重启(POST)'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement'},
+            {'method': 'GET', 'path': '/v1/dsh', 'purpose': 'Harness 运行状态'},
+            {'method': 'POST', 'path': '/v1/dsh', 'purpose': '安装最新 Harness 并可选重启，body {restart?: bool}'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision'},
+            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, deviceSerial?}'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
@@ -652,7 +690,12 @@ def capabilities():
         {'id': 'dsh.update', 'method': 'POST', 'path': '/v1/dsh', 'readOnly': False,
          'sideEffects': True, 'idempotent': 'best-effort'},
         {'id': 'market.query', 'method': 'GET', 'path': '/v1/market', 'readOnly': True,
-         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement']}},
+         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment', 'decision'],
+                     'sentiment': {'guba': 'true|false（可选）', 'boards': '逗号分隔 BK 板块代码（可选）'},
+                     'decision': {'symbol': '6位A股代码（必填）', 'kline': '箱体窗口交易日数，60-750，默认500',
+                                  'guba': 'true|false（可选，附板块吧原料）', 'boards': '逗号分隔 BK 板块代码（可选自查）'}}},
+        {'id': 'bili.extract', 'method': 'GET', 'path': '/v1/bili', 'readOnly': True,
+         'sideEffects': False, 'params': {'url': 'BV号|视频页URL|b23.tv短链'}},
         {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
         {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
@@ -706,18 +749,64 @@ def dispatch_catalog(query):
     return 'catalog.projects', {'projects': project_catalog()}, []
 
 
+def market_sentiment(query):
+    guba = bool_param(query, 'guba', False)
+    args = []
+    if guba:
+        args.append('--guba')
+    boards = query.get('boards', [None])[0]
+    if boards:
+        boards = boards.strip()
+        if not re.fullmatch(r'BK[0-9A-Za-z]{3,10}(?:,BK[0-9A-Za-z]{3,10})*', boards):
+            raise ToolError('INVALID_SYMBOL', 'boards 必须是逗号分隔的板块代码（BK…，如 BK0433）')
+        args.extend(['--boards', boards])
+    payload = run_json_command('sentiment_fetch.py', args, '情绪面',
+                               timeout_ms=120000 if guba else 60000)
+    # warnings 是 Envelope 保留字，payload 里的会被吞掉，显式走第三通道
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
+def market_decision(query):
+    symbol = query.get('symbol', query.get('code', [None]))[0]
+    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
+        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
+    kline = int_param(query, 'kline', 500, 60, 750)
+    guba = bool_param(query, 'guba', False)
+    args = [symbol, str(kline)]
+    if guba:
+        args.append('--guba')
+    boards = query.get('boards', [None])[0]
+    if boards:
+        boards = boards.strip()
+        if not re.fullmatch(r'BK[0-9A-Za-z]{3,10}(?:,BK[0-9A-Za-z]{3,10})*', boards):
+            raise ToolError('INVALID_SYMBOL', 'boards 必须是逗号分隔的板块代码（BK…，如 BK0433）')
+        args.append('--boards=' + boards)
+    payload = run_json_command('decision_audit.py', args, '买卖决策审计', timeout_ms=150000)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
 MARKET_KINDS = {
     'quote': market_quote,
     'global': lambda q: market_script('global_quote.py', q),
     'gold': lambda q: market_script('gold_quote.py', q),
     'sox': lambda q: market_script('sox_quote.py', q),
     'announcement': market_announcement,
+    'sentiment': market_sentiment,
+    'decision': market_decision,
 }
 
 
 def dispatch_market(query):
     kind = _choice(query, 'kind', set(MARKET_KINDS))
-    return f'market.{kind}', MARKET_KINDS[kind](query), []
+    result = MARKET_KINDS[kind](query)
+    if isinstance(result, tuple):
+        payload, warn = result
+        return f'market.{kind}', payload, warn
+    return f'market.{kind}', result, []
 
 
 def dispatch(method, path, query, body):
@@ -743,6 +832,9 @@ def dispatch(method, path, query, body):
             return 'dsh.status', run_node_cli('status', 20000), []
         if path == '/v1/market':
             return dispatch_market(query)
+        if path == '/v1/bili':
+            warn, payload = bili_extract(query)
+            return 'bili.extract', payload, warn
         if path == '/v1/secret':
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):

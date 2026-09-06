@@ -10,7 +10,7 @@ import re
 import time
 import urllib.parse
 
-from . import config, files, frp88, health, proc, snapshot, tunnel, util
+from . import config, files, frp88, health, proc, runtime, snapshot, tunnel, util
 
 # 健康检查轮询是高频噪音：日志页读取时统一过滤（原始日志文件不动）。
 HEALTH_LINE_RE = re.compile(r'\bGET\s+\S*health', re.IGNORECASE)
@@ -18,9 +18,9 @@ HEALTH_LINE_RE = re.compile(r'\bGET\s+\S*health', re.IGNORECASE)
 
 def control_help():
     services = []
-    for sid in ('practice', 'harness', 'tool-service', 'tunnel', 'goose'):
-        meta = config.FIXED_SERVICES[sid]
+    for sid, meta in config.FIXED_SERVICES.items():
         aliases = sorted(k for k, v in config.CONTROL_IDS.items() if v == sid)
+        if not aliases and sid == 'practice-front': aliases = ['practice-front']
         services.append({'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases})
     return {
         'ok': True,
@@ -37,12 +37,12 @@ def control_help():
              'purpose': f'工具面（仅本机回环）：AI 工具 API，自述见 http://127.0.0.1:{config.TOOL_PORT}/help'},
         ],
         'conventions': {
-            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断 practice/tunnel 数秒后自动恢复，非必要不用',
+            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断受守护托管的服务数秒后自动恢复，非必要不用',
             '重启': f'守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；tool-service（工具面 {config.TOOL_PORT}）内嵌于守护进程，随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
             '文档': '接口清单见本表 routes；工具面契约见 dsh 仓库 openapi.yaml；网关自述见任一面 /help',
             '边界': f'守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为两个监听面（{config.CONTROL_PORT} 管理面 + {config.TOOL_PORT} 工具面）',
-            '文件': f'文件浏览只读（列目录/读文本），必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；不提供写入、删除、改名',
+            '文件': f'文件浏览（列目录/读文本）必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；改名与删除仅通过受保护的 POST 接口，删除只移入废纸篓',
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
@@ -139,14 +139,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if service == 'practice':
                 host = snapshot.lan_address()
                 port = config.PRACTICE_PORT
-                healthy_practice = health.healthy(f'http://127.0.0.1:{port}/api/v1/health')
                 routes = []
                 if host:
-                    routes.append({'name': 'lan', 'baseUrl': f'http://{host}:{port}', 'transport': 'lan', 'priority': 10, 'healthy': healthy_practice})
+                    routes.append({'name': 'lan', 'baseUrl': f'http://{host}:{port}', 'transport': 'lan', 'priority': 10, 'healthy': False})
                 # 公网入口实际由 frpc 的 13981 → 19531 提供；健康状态不能复用本机健康结果。
                 tunnel_base = f'http://{config.HARNESS_TUNNEL_HOST}:{config.PRACTICE_TUNNEL_PORT}'
-                tunnel_healthy = health.healthy(f'{tunnel_base}/api/v1/health')
-                routes.append({'name': 'frp', 'baseUrl': tunnel_base, 'transport': 'frp', 'priority': 20, 'healthy': tunnel_healthy})
+                routes.append({'name': 'frp', 'baseUrl': tunnel_base, 'transport': 'frp', 'priority': 20, 'healthy': False})
+                # 两条路由并发探测：公网路由挂时要吃满 1.5s 超时，串行会把 /discovery 拖慢一倍。
+                probed = health.probe_all([
+                    ('practice', (lambda: health.healthy(f'http://127.0.0.1:{port}/api/v1/health')) if host else None),
+                    ('frp', lambda: health.healthy(f'{tunnel_base}/api/v1/health')),
+                ])
+                for route in routes:
+                    if route['name'] == 'lan':
+                        route['healthy'] = probed.get('practice') is True
+                    else:
+                        route['healthy'] = probed.get('frp') is True
                 self.send_json({'schema': 'dsh.discovery.v1', 'service': 'practice', 'routes': routes, 'port': port})
             else:
                 self.send_json(snapshot.gateway_discovery())
@@ -293,7 +301,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path in ('/restart', '/api/restart'):
             # harness 由 launchd 保活走 launchctl；工具面内嵌本进程无需重启；
             # 守护只重启自己拥有的子服务（practice/tunnel）。
-            for n in ('tunnel', 'practice'):
+            for n in ('tunnel-relay', 'tunnel', 'practice'):
                 proc.stop_proc(n)
             time.sleep(1)
             proc.harness_control('restart')
@@ -334,8 +342,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if operation == 'restart':
                 time.sleep(1)
             if operation in ('start', 'restart'):
-                proc.spawn(target)
-            self.send_json({'ok': True, 'id': item_id, 'target': target, 'operation': operation, 'services': snapshot.snapshot()})
+                if operation == 'start':
+                    # 幂等 start（App/前端的失败钩子打到这里）：进程活着就原样返回，绝不重复拉起。
+                    with proc.START_LOCK:
+                        current = runtime.PROCS.get(target)
+                        if current is not None and current.poll() is None:
+                            state = snapshot.snapshot()
+                            self.send_json({'ok': True, 'id': item_id, 'target': target, 'operation': operation,
+                                            'message': '进程存活，无需启动', 'services': state})
+                            return
+                        proc.spawn(target)
+                else:
+                    proc.spawn(target)
+            state = snapshot.snapshot()
+            target_state = state.get('services', {}).get(target, {})
+            desired = operation == 'stop' and not target_state.get('running', False)
+            if operation in ('start', 'restart'):
+                desired = bool(target_state.get('running', False))
+            self.send_json({'ok': desired, 'id': item_id, 'target': target, 'operation': operation,
+                            'services': state})
             return
         if item_id is not None:
             self.send_json({'ok': False, 'error': 'service-not-found', 'id': item_id}, 404)

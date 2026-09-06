@@ -10,7 +10,7 @@
 | 面 | 默认地址 | 消费方 | 职责 |
 |---|---|---|---|
 | 工具面 | `http://127.0.0.1:18883` | AI 插件（dsh-tool-service.mjs 等） | 工具 API、Harness 更新、行情、构建安装、插件持久化、Git 资产同步 |
-| 管理面 | `http://127.0.0.1:8888` | Android 管理器、人工 | practice / tunnel 启停与状态、日志、隧道额度；harness 仅探测展示 |
+| 管理面 | `http://127.0.0.1:8888` | Android 管理器、人工 | practice / tunnel-relay / tunnel / goose 启停与状态、日志、隧道额度；harness 由 LaunchAgent 托管，tool-service 内嵌于守护进程 |
 | Harness Web | `http://127.0.0.1:3080` | 浏览器 / 壳 | DeepSeek Harness 界面；LaunchAgent `com.dsh.harness` 保活，不属于网关进程 |
 
 正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=dsh-gateway）。
@@ -114,6 +114,86 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/secret/master-token \
 
 分类名只能是小写字母/数字/连字符（如 `github`、`frp`、`llm`、`xiaomi`、`master-token`），按需增减。约定名 `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。密钥按用户要求以明文存进该文件——请确保 18883 工具面只对本机回环开放（默认即如此），不要把该文件录入任何会推送的仓库。
 
+## 常用接口：板块情绪面（kind=sentiment）
+
+`GET /v1/market?kind=sentiment`：A股情绪面/资金面快照，是"韭菜指数"反推公式的数据层
+（方法论见 `ai/memory/leek-index-methodology.md`）。返回：
+
+- `boards`：1000 个板块（496 行业 + 504 概念），每个含 `pctChg`、`turnoverShare`（成交额占全市场比）、
+  `mainNet`/`mainNetShare`（主力净流入及强度）、`retailNet`/`retailNetShare`（中单+小单净额，散户代理）；
+  `guba=true` 时附板块吧讨论原料 `guba`（当日发帖数/评论数/浏览数/负向标题占比/评论占比/样本帖）；
+  `boards=BK0433,BK0475` 只抓指定板块吧（此时可含概念板块）。
+- `market`：涨跌平家数、两市成交额、涨停/跌停家数、上涨占比。
+- `proxy`：各原料维度的滚动历史分位（0-100，即"韭菜指数"式打分）；历史快照不足 5 个交易日时为 null，
+  顶层 `warnings` 出现 `sentiment-history-building`。样本由工具服务进程内定时任务
+  （`unified_daemon/sentiment_job.py`，工作日 03:30，`--guba --store`，守护启动时会补跑当日）
+  自动积累；样本库是
+  SQLite `data/sentiment.db`（`sentiment_store.py`，`DSH_SENTIMENT_DB` 可改位置），只存提炼字段
+  （快照表 + 板块每日一行，同交易日覆盖）。接口调用默认只读样本库、不写样本；
+  脚本加 `--store` 才写入。资金类历史曾可用 `sentiment_fetch.py --backfill --days 30` 从东财历史接口
+  回填，但该 fflow daykline 接口 **2026-09 实测退化**：push2his 被风控直接断连（curl 52），
+  push2delay 只回最近 1 天，`--backfill` 实际只能拿到 1 天；讨论类维度
+  （发帖/浏览/焦虑）上游不给历史，只能从启用之日起每日积累。
+  决策审计（kind=decision）的市场量能分位已改由指数日 K 现算，不依赖样本库。
+
+数据源：东方财富 push2/push2delay（板块资金流、涨跌家数）、push2ex（涨跌停池）、股吧板块吧列表页。
+上游风控时会直接断连（curl 52），脚本对 push2 有 push2delay 回退；全量 `guba=true` 约 30-60 秒。
+
+```bash
+curl -fsS "http://127.0.0.1:18883/v1/market?kind=sentiment"
+curl -fsS "http://127.0.0.1:18883/v1/market?kind=sentiment&guba=true"
+```
+
+## 常用接口：买卖决策审计（kind=decision）
+
+`GET /v1/market?kind=decision&symbol=600519`：把两套方法论映射成规则触发清单，单标的"箱体审计 × 市场情绪"
+一次拿全。方法论口径与边界在 `ai/memory/liehuo-yanjing-methodology.md`（烈火眼镜箱体低买高卖）和
+`ai/memory/leek-index-methodology.md`（韭菜指数判读规则）；脚本 `scripts/market/decision_audit.py`。
+
+返回：
+
+- `liehuo.checks`（烈火眼镜口径，对 symbol 逐条判定）：
+  `liehuo-box`（区域选择：500 个交易日箱体位置——≤35% 低买观察区、>70% 卖点区、宽度>60% 判"箱体不成立"）、
+  `liehuo-distribution`（出货识别：放量 2 倍 + 涨 5% 两条件齐备才报警，绝不追；缩量小碎步=可持有）、
+  `liehuo-volume`（量能水位：当日成交量在近 500 交易日的历史分位，替代 2023 时点的 5000 亿口径）。
+- `leek.checks`（韭菜指数口径，对全市场）：
+  `leek-breadth`（宽度极端：上涨占比 ≤35% 或跌停 ≥40 为恐慌区；≥75% 且涨停 ≥80 为亢奋区）、
+  `leek-turnover`（两市量能历史分位：沪+深指日 K 成交量合计、股数口径，≥90 过热 / ≤15 冰点；
+  东财 fflow 历史接口 2026-09 起只回 1 天，分位改由指数日 K 现算、不依赖样本库）、
+  `leek-boards`（板块三维交叉：讨论/拥挤分位 ≥85 且上涨=接盘风险；回补 ≥80 且讨论 ≤50=闷声吸筹；
+  焦虑 ≥80 且回补 ≤30=出清中；默认取成交额占比前 8，`boards=BKxxxx` 指定自查）。
+- `stance`：两套口径的共振标签（低位共振 / 高位共振 / 信号冲突 / 中性 / 区域存疑），只描述规则共振，
+  不给买卖指令；`basis` 字段逐条标注来源记忆文件。
+
+参数：`symbol`（6 位 A 股代码，必填）、`kline`（箱体窗口 60-750 交易日，默认 500）、
+`guba=true`（附板块吧原料，约 +30-60 秒）、`boards`（逗号分隔 BK 代码，限定板块自查范围）。
+每次调用约 10-20 秒（拉 500 日 K + 情绪面），只读样本库不写样本。
+
+```bash
+curl -fsS "http://127.0.0.1:18883/v1/market?kind=decision&symbol=600519"
+curl -fsS "http://127.0.0.1:18883/v1/market?kind=decision&symbol=sh600519&kline=750&guba=true"
+```
+
+## 常用接口：提取 B 站视频内容
+
+`GET /v1/bili?url=<BV号|视频页URL|b23.tv短链>`：返回视频元数据 + 全文转写。
+CC 字幕存在时直接取字幕（秒级）；没有字幕就下载音频流，用本机 whisper.cpp（small 模型，
+`~/.dsh/models/ggml-small.bin`）转写——音频先 1.5 倍速变速再转写（`DSH_BILI_ASR_SPEED` 可调 0.5-4.0），
+每 5 分钟视频约 0.5-1 分钟，长视频等待属正常。
+`transcript` 是拼接全文；`segments` 带时间戳（from/to 秒）；`transcriptSource.engine`
+标明来源（`cc` 或 `whisper.cpp`），whisper 路径还带 `coverage`（转写覆盖视频时长的比例）。
+音频优先 DASH 流，老视频回落旧版 durl（含多段拼接）。部分被风控的视频未登录只发 60 秒试看流，
+此时顶层 `warnings` 出现 `bili-audio-partial`（附覆盖比例），transcript 不完整；
+给守护进程配置 `DSH_BILI_COOKIE`（B 站 SESSDATA Cookie，加在 launchd
+`com.deepseek.unified-daemon` 的 EnvironmentVariables）后重试可取全量。
+脚本侧还可能直接透出 `errorCode`：
+`INVALID_TARGET`（400，无法解析 BV 号）、`BILI_VIDEO_NOT_FOUND`（404，稿件不存在/仅自见/风控）、
+`BILI_TRANSCRIBE_FAILED`（500，转码或转写失败）。
+
+```bash
+curl -fsS "http://127.0.0.1:18883/v1/bili?url=BV18J8i6cEji"
+```
+
 ## 工具服务通用约定
 
 - 默认只监听 `127.0.0.1:18883`，可通过 `DSH_TOOL_SERVICE_HOST`、`DSH_TOOL_SERVICE_PORT` 覆盖。
@@ -162,6 +242,7 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/secret/master-token \
 | `UPSTREAM_FAILED` | 500 | 否 | update-dsh 退出码非 0 且未自带 code（状态跟随上游） |
 | `GIT_SYNC_EMPTY` | 502 | 是 | Git 同步脚本未返回数据 |
 | `GIT_SYNC_INVALID_JSON` | 502 | 是 | Git 同步脚本输出不是合法 JSON |
+| `BILI_UPSTREAM` | 502 | 是 | B 站提取脚本无输出 / 音频流下载失败（errorCode 透传见上文 /v1/bili 一节） |
 | `UPSTREAM_EMPTY` | 502 | 是 | 上游脚本未返回数据 |
 | `UPSTREAM_INVALID_JSON` | 502 | 是 | 上游脚本输出不是合法 JSON |
 | `ADB_UNAVAILABLE` | 503 | 是 | 读不到 adb devices 输出 |
@@ -182,4 +263,4 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/secret/master-token \
 curl -fsS 'http://127.0.0.1:18883/v1/system?action=validate'
 ```
 
-该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。行情/目录/系统信息都用一个资源加参数区分：`/v1/market?kind=quote|global|gold|sox|announcement`（quote/announcement 带 `symbol`）、`/v1/catalog?kind=capabilities|projects`、`/v1/system?action=version|validate`。
+该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。行情/目录/系统信息都用一个资源加参数区分：`/v1/market?kind=quote|global|gold|sox|announcement|sentiment|decision`（quote/announcement/decision 带 `symbol`；sentiment/decision 可带 `guba`、`boards`）、`/v1/catalog?kind=capabilities|projects`、`/v1/system?action=version|validate`。

@@ -1,0 +1,1032 @@
+/* quiz.css — 答题页布局（手机优先，桌面兼容） */
+
+:root{
+  --quiz-header-h: 0px;
+  --quiz-progress-h: 34px;
+  --quiz-sticky-offset: var(--quiz-progress-h);
+}
+
+/* 答题页：隐藏底部主导航，释放高度 */
+body.quiz-page .mobile-nav{display:none!important}
+body.quiz-page{
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+body.quiz-page .ly{
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+
+/* 答题页滚动：页面固定不滚，右侧题号导航保持不动；题目区独立滚动并约束到中间。 */
+body.quiz-page .ly{
+  height: var(--viewport-h)!important;
+  overflow: hidden!important;
+}
+body.quiz-page .mn{
+  /* 草稿浮层的绝对定位参照必须是实际滚动容器本身。 */
+  position:relative!important;
+  height: var(--viewport-h)!important;
+  overflow-y: auto!important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+body.quiz-page .quiz-area{
+  max-width: 840px!important;
+  margin: 0 auto!important;
+  padding-left: 28px!important;
+  padding-right: 28px!important;
+  box-sizing: border-box;
+}
+
+/* 答题页不使用顶栏；控制区与题号导航统一收进右侧栏。 */
+body.quiz-page header{display:none!important}
+body.quiz-page .ly,
+body.quiz-page .ns ~ .ly,
+body.quiz-page .ns.cl ~ .ly{
+  padding-top: 0!important;
+}
+body.quiz-page .ns{top:0}
+
+/* 进度条固定在页面顶部，不再依赖顶栏。 */
+body.quiz-page #progressBar.pr{
+  position: fixed!important;
+  top: 0!important;
+  left: 0!important;
+  right: 0!important;
+  width: 100%!important;
+  height: var(--quiz-progress-h)!important;
+  min-height: var(--quiz-progress-h)!important;
+  margin: 0!important;
+  padding: 6px 12px!important;
+  gap: 10px!important;
+  box-sizing: border-box;
+  z-index: 190!important;
+  background: var(--bg)!important;
+  border-bottom: 1px solid var(--divider);
+  box-shadow: 0 2px 8px rgba(0,0,0,.08)!important;
+  display: flex;
+  align-items: center;
+}
+body.quiz-page #progressBar.pr .pt{height: 3px!important}
+body.quiz-page #progressBar.pr .pm{
+  font-size: 12px!important;
+  line-height: 1.2!important;
+  color: var(--sub)!important;
+}
+body.quiz-page #progressBar.pr .pm b{color: var(--ink)!important}
+
+/* 右侧导航：控制栏在题号上方，和外页侧栏风格一致。 */
+body.quiz-page .sb{
+  left:auto!important;
+  right:0!important;
+  top:0!important;
+  width:216px;
+  height:var(--viewport-h);
+  padding:16px;
+  background:var(--surface-2);
+  border-left:1px solid var(--divider);
+  border-right:0;
+}
+body.quiz-page .sb:after{left:0;right:auto;top:16px;bottom:16px}
+body.quiz-page .ly.has-sb .mn{margin-left:0!important;margin-right:216px}
+body.quiz-page .quiz-side-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+body.quiz-page .quiz-side-controls .btn,
+body.quiz-page .quiz-num-sheet-actions .btn,
+body.quiz-page .quiz-num-sheet-close{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  vertical-align:middle;
+}
+body.quiz-page .quiz-side-controls .btn-icon,
+body.quiz-page .quiz-num-sheet-actions .btn-icon{
+  width:32px;
+  height:32px;
+  min-width:32px;
+  padding:0;
+}
+body.quiz-page .quiz-side-controls .btn-icon .hdr-ic,
+body.quiz-page .quiz-num-sheet-actions .btn-icon .hdr-ic{
+  width:16px;
+  height:16px;
+  margin:0;
+}
+body.quiz-page .quiz-side-status{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub);font-size:12px;font-weight:600}
+/* 函数图入口：与打印同为 .btn-icon（32×32 纯图标），不再独占一行。 */
+body.quiz-page .quiz-side-controls .tp{padding-left:10px;flex:1;min-width:0}
+body.quiz-page .quiz-side-controls #submitBtn{padding-left:12px;padding-right:12px}
+body.quiz-page .sbl{margin:0 4px 10px}
+body.quiz-page .sbg{
+  padding:3px 4px 5px;
+  gap:7px;
+  overflow:visible;
+}
+body.quiz-page .sbg .sbi{
+  height:32px;
+  border-radius:7px;
+  font-size:13px;
+}
+body.quiz-page .sbg .sbi:hover{transform:scale(1.025)}
+
+/* 黑色模式：按钮不使用亮色实底，保留层次但避免在题面上形成白/亮色块。 */
+[data-theme="dark"] body.quiz-page .btn.btno{
+  background:var(--surface-2);
+  color:var(--sub);
+  border:1px solid var(--divider);
+  box-shadow:none;
+}
+[data-theme="dark"] body.quiz-page .btn.btno:hover{
+  background:var(--hover-2);
+  color:var(--ink);
+  border-color:rgba(255,255,255,.14);
+}
+[data-theme="dark"] body.quiz-page .btn.btnp{
+  background:#20242a;
+  color:var(--ink);
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 2px 8px rgba(0,0,0,.28);
+}
+[data-theme="dark"] body.quiz-page .btn.btnp:hover{
+  background:#2a3038;
+  color:#fff;
+  border-color:rgba(255,255,255,.28);
+  box-shadow:0 3px 12px rgba(0,0,0,.36);
+  filter:none;
+}
+/* 交卷仍是主操作，但不使用危险色：用黑色主题的层次表达主次。 */
+[data-theme="dark"] body.quiz-page #submitBtn{
+  background:#252a31;
+  color:#f0f3f6;
+  border-color:rgba(255,255,255,.22);
+  box-shadow:0 2px 10px rgba(0,0,0,.32);
+}
+[data-theme="dark"] body.quiz-page #submitBtn:hover{
+  background:#30363e;
+  color:#fff;
+  border-color:rgba(255,255,255,.34);
+  box-shadow:0 3px 14px rgba(0,0,0,.4);
+}
+[data-theme="dark"] body.quiz-page #pauseBtn,
+[data-theme="dark"] body.quiz-page #quizNumSheetPauseBtn{
+  background:rgba(255,255,255,.06);
+  color:var(--sub);
+}
+[data-theme="dark"] body.quiz-page #pauseBtn:hover,
+[data-theme="dark"] body.quiz-page #quizNumSheetPauseBtn:hover{background:rgba(255,255,255,.11);color:var(--ink)}
+
+/* 题号导航也是黑色主题按钮，不使用蓝色渐变或错误红色实底。 */
+[data-theme="dark"] body.quiz-page .sbi,
+[data-theme="dark"] body.quiz-page .quiz-num-sheet-grid .sbi{
+  background:#1b1f24;
+  color:#9aa3ad;
+  border:1px solid rgba(255,255,255,.08);
+  box-shadow:none;
+}
+[data-theme="dark"] body.quiz-page .sbi:hover,
+[data-theme="dark"] body.quiz-page .quiz-num-sheet-grid .sbi:hover{
+  background:#272c33;
+  color:#eef2f6;
+  border-color:rgba(255,255,255,.18);
+}
+/* 已作答题保留结果辨识：正确为低饱和绿，错误为低饱和红；不使用刺眼实色。 */
+[data-theme="dark"] body.quiz-page .sbi.ct,
+[data-theme="dark"] body.quiz-page .quiz-num-sheet-grid .sbi.ct{
+  background:rgba(34,197,94,.13);
+  color:#86efac;
+  border-color:rgba(74,222,128,.24);
+}
+[data-theme="dark"] body.quiz-page .sbi.wr,
+[data-theme="dark"] body.quiz-page .quiz-num-sheet-grid .sbi.wr{
+  background:rgba(239,68,68,.13);
+  color:#fca5a5;
+  border-color:rgba(248,113,113,.24);
+}
+/* 浮动题号入口保持低调的深色圆钮。 */
+[data-theme="dark"] body.quiz-page .quiz-num-fab{
+  background:#20252b;
+  color:#e6edf3;
+  border:1px solid rgba(255,255,255,.18);
+  box-shadow:0 5px 16px rgba(0,0,0,.42);
+}
+[data-theme="dark"] body.quiz-page .quiz-num-fab:hover{
+  background:#2b3138;
+  filter:none;
+}
+
+/* 暂停时除“继续”外，答题页所有交互一律冻结。 */
+body.quiz-page.quiz-paused #qContainer,
+body.quiz-page.quiz-paused #draftOverlay{pointer-events:none;opacity:.52}
+body.quiz-page.quiz-paused #pauseBtn{pointer-events:auto;opacity:1}
+
+/* 历史回顾：无进度条时不预留高度 */
+body.quiz-page.quiz-history #progressBar.pr{display:none!important}
+body.quiz-page.quiz-history{
+  --quiz-progress-h: 0px;
+}
+
+body.quiz-page .quiz-area{
+  padding-top: calc(var(--quiz-progress-h) + 8px)!important;
+  opacity: 1;
+  transform: none;
+}
+body.quiz-page .quiz-area.show{opacity:1;transform:none}
+body.quiz-page #quizArea .qc:first-child{padding-top: 10px!important}
+
+/* 动效：只在首次进入答题页时给题卡一个短促的阅读顺序提示。 */
+body.quiz-page #qContainer .qc{
+  animation: quiz-card-enter 220ms cubic-bezier(.23,1,.32,1) both;
+  animation-delay: calc(var(--quiz-i, 0) * 30ms);
+}
+@keyframes quiz-card-enter{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+/* 题干/选项可读与可选中 */
+body.quiz-page .qst,
+body.quiz-page .ot,
+body.quiz-page .ex,
+body.quiz-page .ex *,
+body.quiz-page .katex,
+body.quiz-page .katex *{
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+body.quiz-page .opt .ot{
+  color: var(--ink)!important;
+}
+body.quiz-page .opt.sl .ot{color: var(--ink)!important}
+body.quiz-page .opt.oc .ot{color: var(--ok)!important}
+body.quiz-page .opt.ow .ot{color: var(--err)!important}
+
+/* 选项的点击区域随内容收缩，长选项仍可自然换行且不超出题卡。 */
+body.quiz-page .opts{align-items:flex-start}
+body.quiz-page .opt{width:fit-content;max-width:100%;box-sizing:border-box}
+body.quiz-page .opt .ot{flex:0 1 auto}
+
+/* 单题透明草稿层：打开前题目已被置顶，画布坐标只相对当前视口。 */
+.draft-stem-btn{margin-left:6px;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--sub);font-size:16px;line-height:1;cursor:pointer}
+.draft-stem-btn.has-draft{color:var(--accent)}
+/* 草稿层会动态挂进实际滚动容器 .mn，与题卡处于同一滚动层，滚动无需 JS 重绘。 */
+.draft-overlay{position:absolute;top:0;left:0;width:100%;height:100%;min-height:100%;z-index:1200;display:none;background:transparent;pointer-events:none}
+.draft-overlay.open{display:block}
+/* 画布由脚本对齐可书写区域；手势在画布内书写，画布外仍可正常滑动页面。 */
+.draft-overlay canvas{position:absolute;pointer-events:auto;touch-action:none}
+.draft-overlay .draft-toolbar{pointer-events:auto}
+/* 草稿工具贴在正在编辑题目的右上角，使用 macOS 窗口控制般的小圆点。 */
+.draft-toolbar{position:absolute;z-index:2;display:flex;align-items:center;gap:6px;transform:translateX(-100%);padding:5px 7px;border:1px solid var(--divider);border-radius:999px;background:rgba(20,25,32,.92);box-shadow:0 4px 14px rgba(0,0,0,.24);white-space:nowrap}
+.draft-tool{width:20px;height:20px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:#8b949e;color:rgba(0,0,0,.72);font:700 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;opacity:.9}
+.draft-tool svg{display:block;width:10px;height:10px;fill:currentColor;flex:none}
+.draft-tool.close svg{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.draft-tool:hover{opacity:1;transform:scale(1.12)}
+.draft-tool.active{background:#3b82f6;color:#fff}
+.draft-tool.primary{background:#22c55e;color:#fff}
+.draft-tool.close{background:#ef4444;color:#fff}
+.draft-overlay.readonly canvas{pointer-events:none}
+.draft-overlay.readonly [data-action="draft-undo"],.draft-overlay.readonly [data-action="draft-eraser"],.draft-overlay.readonly [data-action="draft-clear"],.draft-overlay.readonly [data-action="draft-save"]{display:none}
+/* 每题草稿独立显示，溢出严格裁在该题上下边界内。 */
+body.quiz-page .qc{position:relative;overflow:hidden}
+/* 草稿展示和编辑共用这个无边框容器；避免记录页题卡分隔边框产生 1px 坐标差。 */
+body.quiz-page .draft-write-area{position:relative}
+body.quiz-page .qc.drafting .draft-write-area{background:rgba(22,119,255,.10);box-shadow:0 0 0 2px rgba(22,119,255,.22) inset}
+/* 编辑时隐藏该题已保存的底层预览，避免透明画布上的橡皮擦只擦掉上层、旧笔迹仍留在下层。 */
+body.quiz-page .qc.drafting .saved-draft-preview{display:none}
+.saved-draft-preview{position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;touch-action:none}
+/* 已保存草稿属于答题内容的一部分：随页面/题目滚动，且不拦截正常点选和滑动。 */
+body.quiz-page #qContainer{position:relative}
+.saved-draft-preview{position:absolute;left:0;z-index:8;pointer-events:none;touch-action:none}
+/* 打印：草稿等比缩小后移到右侧留白，允许重叠，不改变笔迹比例。 */
+@media print{.saved-draft-preview{max-width:none!important;max-height:none!important;overflow:visible!important;transform:translateX(290px) scale(var(--print-draft-scale,1));transform-origin:top left}.qc:has(.saved-draft-preview){overflow:visible!important}}
+html.print-ready .saved-draft-preview{max-width:none!important;max-height:none;overflow:visible!important;transform:translateX(290px) scale(var(--print-draft-scale,1));transform-origin:top left}
+html.print-ready .qc:has(.saved-draft-preview){overflow:visible!important}
+@media(max-width:520px){
+  .draft-toolbar{gap:4px;padding:4px 5px}
+  .draft-tool{width:19px;height:19px;font-size:12px}
+}
+
+/* 手机题号浮层 */
+.quiz-num-fab{
+  display: none;
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 180;
+  width: 52px;
+  height: 52px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent-gradient);
+  color: var(--btn-text);
+  box-shadow: 0 6px 20px var(--accent-glow), 0 2px 8px rgba(0,0,0,.2);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 1px;
+  -webkit-tap-highlight-color: transparent;
+  transition:transform 160ms cubic-bezier(.23,1,.32,1),box-shadow 160ms ease,filter 160ms ease;
+}
+@media (hover:hover) and (pointer:fine){
+  .quiz-num-fab:hover{transform:translateY(-2px);filter:brightness(1.06)}
+}
+.quiz-num-fab:active{transform:scale(.96)}
+.quiz-num-fab .fab-label{font-size: 10px; font-weight: 600; opacity: .9}
+.quiz-num-fab .fab-count{font-size: 14px; font-variant-numeric: tabular-nums}
+
+/* 显隐只走 opacity + visibility：display 切换会让面板的 translateY 和遮罩淡入在同一帧被跳过，
+   面板是"啪"地出现的，不是推上来的。 */
+.quiz-num-sheet{
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 180ms cubic-bezier(.23,1,.32,1), visibility 180ms;
+}
+.quiz-num-sheet.open{
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.quiz-num-sheet-bg{
+  position: absolute;
+  inset: 0;
+  background: var(--overlay-bg);
+}
+.quiz-num-sheet-panel{
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: min(72vh, 560px);
+  background: var(--surface);
+  border-radius: 16px 16px 0 0;
+  border-top: 1px solid var(--divider);
+  box-shadow: var(--shadow-lg);
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transform: translateY(100%);
+  transition: transform 240ms cubic-bezier(.32,.72,0,1);
+}
+
+.quiz-num-sheet.open .quiz-num-sheet-panel{transform: translateY(0)}
+.quiz-num-sheet-hd{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.quiz-num-sheet-title{
+  flex: 1;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.quiz-num-sheet-meta{
+  font-size: 12px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.quiz-num-sheet-close{
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--sub);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.quiz-num-sheet-controls{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  padding:10px 0 2px;
+  border-top:1px solid var(--divider);
+  border-bottom:1px solid var(--divider);
+}
+.quiz-num-sheet-status{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  color:var(--sub);
+  font-size:12px;
+  font-weight:600;
+}
+.quiz-num-sheet-actions{display:flex;align-items:center;gap:8px}
+.quiz-num-sheet-timer{
+  flex:1;
+  min-width:52px;
+  color:var(--ink);
+  font-size:14px;
+  line-height:32px;
+  text-align:center;
+  font-variant-numeric:tabular-nums;
+}
+.quiz-num-sheet-timer.paused{color:var(--gold)}
+.quiz-num-sheet-actions #quizNumSheetSubmitBtn{padding-left:12px;padding-right:12px}
+.quiz-num-sheet-grid{
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  overflow: auto;
+  max-height: min(52vh, 420px);
+  padding: 4px 4px 7px;
+}
+.quiz-num-sheet-grid .sbi{
+  height: 38px;
+  min-height: 38px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--hover);
+  color: var(--sub);
+  border: none;
+}
+.quiz-num-sheet-grid .sbi:hover{transform:scale(1.025)}
+.quiz-num-sheet-grid .sbi.ct{
+  background: var(--ok-dim);
+  color: var(--ok);
+}
+.quiz-num-sheet-grid .sbi.wr{
+  background: var(--err-dim);
+  color: var(--err);
+}
+.quiz-num-sheet-legend{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.quiz-num-sheet-legend span{
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media(max-width: 760px){
+  body.quiz-page .sb{display: none!important}
+  body.quiz-page .ly.has-sb .mn{margin-left: 0!important}
+  body.quiz-page .mn{padding: 0 12px 20px!important}
+  body.quiz-page .qc{padding: 16px 2px}
+  body.quiz-page .qst{
+    font-size: 18px;
+    line-height: 1.65;
+    margin-bottom: 14px;
+  }
+  body.quiz-page .opt{
+    padding: 12px 12px;
+    min-height: 48px;
+    gap: 10px;
+    border-radius: 12px;
+  }
+  body.quiz-page .ok-c{
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    font-size: 13px;
+  }
+  body.quiz-page .opt .ot{font-size: 17px; line-height: 1.5}
+  body.quiz-page .ex{font-size: 16px; line-height: 1.6}
+  body.quiz-page .ex.s > *{padding: 12px 14px}
+  body.quiz-page .ex .katex-display{overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch}
+  body.quiz-page.quiz-ready .quiz-num-fab{display: flex}
+}
+
+@media(min-width: 761px){
+  body.quiz-page .qst{font-size: 16px; line-height: 1.7}
+  body.quiz-page .opt .ot{font-size: 16px; line-height: 1.6}
+  body.quiz-page .ex{font-size: 15px; line-height: 1.65}
+  body.quiz-page{
+    padding-bottom: 24px;
+  }
+  body.quiz-page .ly{
+    padding-bottom: 24px;
+  }
+  body.quiz-page #progressBar.pr{
+    position: sticky!important;
+    top: 0!important;
+    z-index: 15!important;
+    height: auto!important;
+    min-height: 0!important;
+    box-shadow: none!important;
+  }
+  body.quiz-page .quiz-area{
+    padding-top: 12px!important;
+  }
+  body.quiz-page{
+    --quiz-progress-h: 0px;
+  }
+}
+
+/* 记录回顾：题干右侧复制 */
+.question-stem-row{
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  margin-bottom:18px;
+}
+.question-stem-row .qst{flex:1;min-width:0;margin-bottom:0}
+.question-tag-tools{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;margin-left:2px;white-space:nowrap}
+.copy-stem-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:28px;
+  height:28px;
+  flex:0 0 auto;
+  padding:0;
+  border:0;
+  border-radius:7px;
+  background:var(--surface);
+  color:var(--sub);
+  font-size:12px;
+  line-height:1.2;
+  cursor:pointer;
+}
+.copy-stem-btn svg{width:14px;height:14px}
+.copy-stem-btn:hover{background:var(--hover);color:var(--ink)}
+.copy-stem-btn.copied{color:var(--accent);background:var(--accent-dim)}
+.plot-stem-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:0 0 auto;padding:0;border:0;border-radius:7px;background:var(--surface);color:var(--accent);font-size:12px;line-height:1.2;cursor:pointer}
+.plot-stem-btn:hover{background:var(--accent-dim)}
+.plot-stem-symbol{font-family:Georgia,serif;font-size:16px;font-weight:700;font-style:italic;line-height:.8}
+
+@media(max-width:760px){
+  .question-stem-row{gap:8px;margin-bottom:14px}
+  .question-tag-tools{gap:4px}
+  .copy-stem-btn,.plot-stem-btn{width:27px;height:27px;font-size:11px}
+}
+
+/* ---- 题干函数图预览弹框 ---- */
+.function-plot-modal{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:18px;background:var(--overlay-bg)}
+.function-plot-modal.open{display:flex}
+.function-plot-modal-bg{position:absolute;inset:0;z-index:0}
+.function-plot-modal-card{position:relative;z-index:1;display:flex;flex-direction:column;width:min(760px,100%);max-height:min(90vh,760px);padding:16px;border:1px solid var(--divider);border-radius:16px;background:var(--surface);box-shadow:var(--shadow-lg);overflow:hidden}
+.function-plot-modal-hd{display:flex;align-items:flex-start;gap:14px;margin:0 0 12px;padding:0;background:transparent;border:0;height:auto;flex:none}
+.function-plot-modal-hd>div{min-width:0;flex:1}.function-plot-modal-hd h2{margin:0;color:var(--ink);font-size:18px;line-height:1.35}.function-plot-modal-hd p{margin:4px 0 0;color:var(--sub);font-size:12px;line-height:1.5}
+.function-plot-close{position:relative;z-index:2;width:36px;height:36px;border:0;border-radius:9px;background:var(--hover);color:var(--sub);font-size:26px;line-height:1;cursor:pointer;touch-action:manipulation;flex:none}
+.function-plot-controls{flex:none}.function-plot-list{display:flex;flex-direction:column;gap:7px}.function-plot-row{display:flex;gap:8px}.function-plot-input{min-width:0;flex:1;padding:9px 10px;border:1px solid var(--divider);border-radius:8px;background:var(--bg);color:var(--ink);font:500 14px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace}.function-plot-remove{width:36px;border:1px solid var(--divider);border-radius:8px;background:var(--surface);color:var(--sub);font-size:20px;cursor:pointer}
+/* 区间控件：留空走服务端默认范围，改动即重新出图 */
+.function-plot-range{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px}.function-plot-field{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;font-weight:600}.function-plot-num{width:76px;padding:7px 8px;border:1px solid var(--divider);border-radius:8px;background:var(--bg);color:var(--ink);font:500 13px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center}.function-plot-check{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;font-weight:600;cursor:pointer}
+.function-plot-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.function-plot-error{min-height:19px;margin:8px 0 4px;color:var(--err);font-size:12px;line-height:1.45}
+/* 图像由后端渲染返回，容器只做承载与滚动 */
+.function-plot-canvas{min-height:300px;flex:1;display:flex;align-items:center;justify-content:center;border:1px solid var(--divider);border-radius:10px;background:var(--bg);overflow:auto}.function-plot-image{display:block;width:100%;height:auto;-webkit-user-select:none;user-select:none}.function-plot-loading{color:var(--faint);font-size:12px;font-weight:600}
+@media(max-width:760px){.function-plot-modal{align-items:flex-end;padding:0}.function-plot-modal-card{width:100%;max-height:92vh;padding:14px;border-radius:16px 16px 0 0;border-bottom:0}.function-plot-canvas{min-height:280px}.function-plot-modal-hd h2{font-size:17px}}
+
+/* ---- 解析/回顾页标签与解析区 ---- */
+body.quiz-page .qh{
+  gap: 6px;
+  align-items: center;
+}
+body.quiz-page .qs{
+  max-width: min(52vw, 220px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+body.quiz-page .qs-type{
+  background: var(--tag-bg);
+  color: var(--sub);
+}
+body.quiz-page .qs-topic{
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+body.quiz-page .qs-weight{
+  background: var(--hover);
+  color: var(--sub);
+}
+body.quiz-page .myl{
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 650;
+  max-width: min(56vw, 280px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.quiz-page .myl-ok{color: var(--ok)!important}
+body.quiz-page .myl-bad,
+body.quiz-page .myl-miss{color: var(--err)!important}
+
+body.quiz-page .ex{
+  margin-top: 10px;
+  border-left: 3px solid var(--gold);
+  background: var(--gold-dim);
+  border-radius: 0 10px 10px 0;
+}
+body.quiz-page .ex.we{
+  border-left-color: var(--err);
+  background: var(--err-dim);
+}
+body.quiz-page .ex.okx{
+  border-left-color: var(--ok);
+  background: var(--ok-dim);
+}
+body.quiz-page .ex.s > *{
+  padding: 12px 14px;
+}
+body.quiz-page .ex .et{
+  display: block;
+  margin: 6px 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--gold);
+}
+body.quiz-page .ex.we .et{color: var(--err)}
+body.quiz-page .ex.okx .et{color: var(--ok)}
+body.quiz-page .ex-line{
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.45;
+  margin-bottom: 2px;
+}
+body.quiz-page .ex-line.ex-ok{color: var(--ok)}
+body.quiz-page .ex-line.ex-bad,
+body.quiz-page .ex-line.ex-miss{color: var(--err)}
+body.quiz-page .ex-body{
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink);
+  word-break: break-word;
+}
+body.quiz-page .ex-empty{
+  color: var(--faint);
+}
+body.quiz-page.quiz-history .opt.oc .ot{color: var(--ok)!important}
+body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
+
+@media(max-width: 760px){
+  body.quiz-page .myl{
+    flex: 1 1 100%;
+    margin-left: 0;
+    max-width: none;
+    margin-top: 2px;
+  }
+  body.quiz-page .qs{max-width: 42vw}
+}
+
+/* 打印：覆盖本页彩色/灰字（比 body.quiz-page .opt.oc 等更高优先级） */
+@media print{
+  body.quiz-page,
+  body.quiz-page.quiz-history,
+  body.quiz-page.quiz-ready{
+    --quiz-header-h:0px!important;
+    --quiz-progress-h:0px!important;
+    --header-h:0px!important;
+    --ink:#000!important;
+    --sub:#000!important;
+    --faint:#000!important;
+    --ok:#000!important;
+    --err:#000!important;
+    --gold:#000!important;
+    --accent:#000!important;
+    --accent2:#000!important;
+    --btn-text:#000!important;
+    --bg:#fff!important;
+    --surface:#fff!important;
+    --surface-2:#fff!important;
+    --hover:#fff!important;
+    --hover-2:#fff!important;
+    --divider:#000!important;
+    --ok-dim:#fff!important;
+    --err-dim:#fff!important;
+    --gold-dim:#fff!important;
+    --accent-dim:#fff!important;
+    --tag-bg:#fff!important;
+    --overlay-bg:#fff!important;
+    --accent-gradient:#fff!important;
+    --accent-glow:transparent!important;
+    padding:0!important;
+    margin:0!important;
+    background:#fff!important;
+    color:#000!important;
+    height:auto!important;
+    min-height:0!important;
+    overflow:visible!important;
+  }
+  body.quiz-page header,
+  body.quiz-page #progressBar,
+  body.quiz-page .quiz-num-fab,
+  body.quiz-page .quiz-num-sheet,
+  body.quiz-page .mobile-nav,
+  body.quiz-page .sb{
+    display:none!important;
+  }
+  body.quiz-page .ly,
+  body.quiz-page .mn,
+  body.quiz-page .quiz-area,
+  body.quiz-page .quiz-area.show,
+  body.quiz-page.quiz-history .ly,
+  body.quiz-page.quiz-history .quiz-area,
+  body.quiz-page.quiz-ready .quiz-area{
+    margin:0!important;
+    padding:0!important;
+    max-width:none!important;
+    background:#fff!important;
+    color:#000!important;
+    height:auto!important;
+    min-height:0!important;
+    overflow:visible!important;
+    position:static!important;
+    display:block!important;
+    opacity:1!important;
+    transform:none!important;
+  }
+  body.quiz-page .qc,
+  body.quiz-page .qst,
+  body.quiz-page .qt,
+  body.quiz-page .ot,
+  body.quiz-page .ok-c,
+  body.quiz-page .myl,
+  body.quiz-page .ex,
+  body.quiz-page .ex *,
+  body.quiz-page .katex,
+  body.quiz-page .katex *{
+    color:#000!important;
+    -webkit-text-fill-color:#000!important;
+    background:transparent!important;
+    background-image:none!important;
+    opacity:1!important;
+  }
+  body.quiz-page .qc,
+  body.quiz-page .opt,
+  body.quiz-page .qst{
+    max-width:none!important;
+  }
+  body.quiz-page .opt,
+  body.quiz-page .opt.sl,
+  body.quiz-page .opt.oc,
+  body.quiz-page .opt.ow,
+  body.quiz-page .opt.sl.oc,
+  body.quiz-page .opt.sl.ow,
+  body.quiz-page.quiz-history .opt.oc,
+  body.quiz-page.quiz-history .opt.ow{
+    background:transparent!important;
+    background-image:none!important;
+    border:none!important;
+    box-shadow:none!important;
+  }
+  body.quiz-page .opt .ot,
+  body.quiz-page .opt.sl .ot,
+  body.quiz-page .opt.oc .ot,
+  body.quiz-page .opt.ow .ot,
+  body.quiz-page.quiz-history .opt.oc .ot,
+  body.quiz-page.quiz-history .opt.ow .ot{
+    color:#000!important;
+    -webkit-text-fill-color:#000!important;
+  }
+  body.quiz-page .ok-c,
+  body.quiz-page .opt.sl .ok-c,
+  body.quiz-page .opt.oc .ok-c,
+  body.quiz-page .opt.ow .ok-c{
+    color:#000!important;
+    -webkit-text-fill-color:#000!important;
+    background:transparent!important;
+    border:none!important;
+    transform:none!important;
+  }
+  body.quiz-page .opt.sl .ok-c,
+  body.quiz-page .opt.sl .ot,
+  body.quiz-page .opt.ow .ok-c,
+  body.quiz-page .opt.ow .ot,
+  body.quiz-page .opt.sl.oc .ok-c,
+  body.quiz-page .opt.sl.oc .ot{
+    font-weight:400!important;
+    text-decoration:none!important;
+  }
+  body.quiz-page .opt.sl .ok-c::after,
+  body.quiz-page .opt.ow .ok-c::after,
+  body.quiz-page .opt.sl.oc .ok-c::after{
+    content:"▲";
+    font-weight:400!important;
+    margin-left:4px;
+  }
+  body.quiz-page .opt.oc:not(.sl) .ok-c,
+  body.quiz-page .opt.oc:not(.sl) .ot{
+    font-weight:400!important;
+    text-decoration:none!important;
+  }
+  body.quiz-page .myl,
+  body.quiz-page .myl-ok,
+  body.quiz-page .myl-bad,
+  body.quiz-page .myl-miss,
+  body.quiz-page .qc.wr .myl,
+  body.quiz-page .qc.ct .myl{
+    color:#000!important;
+    -webkit-text-fill-color:#000!important;
+  }
+  body.quiz-page .ex,
+  body.quiz-page .ex.s,
+  body.quiz-page .ex-img{display:none!important}
+  body.quiz-page .qs{display:none!important}
+}
+
+/* WebView print: same as @media print but via html.print-ready */
+html.print-ready body.quiz-page,
+html.print-ready body.quiz-page.quiz-history,
+html.print-ready body.quiz-page.quiz-ready{
+  --quiz-header-h:0px;
+  --quiz-progress-h:0px;
+  --header-h:0px;
+  --ink:#000;
+  --sub:#000;
+  --faint:#000;
+  --ok:#000;
+  --err:#000;
+  --gold:#000;
+  --accent:#000;
+  --accent2:#000;
+  --btn-text:#000;
+  --bg:#fff;
+  --surface:#fff;
+  --surface-2:#fff;
+  --hover:#fff;
+  --hover-2:#fff;
+  --divider:#000;
+  --ok-dim:#fff;
+  --err-dim:#fff;
+  --gold-dim:#fff;
+  --accent-dim:#fff;
+  --tag-bg:#fff;
+  --overlay-bg:#fff;
+  --accent-gradient:#fff;
+  --accent-glow:transparent;
+  padding:0!important;
+  margin:0!important;
+  background:#fff!important;
+  color:#000!important;
+  height:auto!important;
+  min-height:0!important;
+  overflow:visible!important;
+}
+html.print-ready body.quiz-page header,
+html.print-ready body.quiz-page #progressBar,
+html.print-ready body.quiz-page .quiz-num-fab,
+html.print-ready body.quiz-page .quiz-num-sheet,
+html.print-ready body.quiz-page .mobile-nav,
+html.print-ready body.quiz-page .sb{
+  display:none!important;
+}
+html.print-ready body.quiz-page .ly,
+html.print-ready body.quiz-page .mn,
+html.print-ready body.quiz-page .quiz-area,
+html.print-ready body.quiz-page .quiz-area.show,
+html.print-ready body.quiz-page.quiz-history .ly,
+html.print-ready body.quiz-page.quiz-history .quiz-area,
+html.print-ready body.quiz-page.quiz-ready .quiz-area{
+  margin:0!important;
+  padding:0!important;
+  max-width:none!important;
+  background:#fff!important;
+  color:#000!important;
+  height:auto!important;
+  min-height:0!important;
+  overflow:visible!important;
+  position:static!important;
+  display:block!important;
+  opacity:1!important;
+  transform:none!important;
+}
+html.print-ready body.quiz-page .qc,
+html.print-ready body.quiz-page .qst,
+html.print-ready body.quiz-page .qt,
+html.print-ready body.quiz-page .ot,
+html.print-ready body.quiz-page .ok-c,
+html.print-ready body.quiz-page .myl,
+html.print-ready body.quiz-page .ex,
+html.print-ready body.quiz-page .ex *,
+html.print-ready body.quiz-page .katex,
+html.print-ready body.quiz-page .katex *{
+  color:#000!important;
+  -webkit-text-fill-color:#000;
+  background:transparent!important;
+  background-image:none;
+  opacity:1!important;
+}
+html.print-ready body.quiz-page .qc,
+html.print-ready body.quiz-page .opt,
+html.print-ready body.quiz-page .qst{
+  max-width:none!important;
+}
+html.print-ready body.quiz-page .opt,
+html.print-ready body.quiz-page .opt.sl,
+html.print-ready body.quiz-page .opt.oc,
+html.print-ready body.quiz-page .opt.ow,
+html.print-ready body.quiz-page .opt.sl.oc,
+html.print-ready body.quiz-page .opt.sl.ow,
+html.print-ready body.quiz-page.quiz-history .opt.oc,
+html.print-ready body.quiz-page.quiz-history .opt.ow{
+  background:transparent!important;
+  background-image:none;
+  border:none!important;
+  box-shadow:none!important;
+}
+html.print-ready body.quiz-page .opt .ot,
+html.print-ready body.quiz-page .opt.sl .ot,
+html.print-ready body.quiz-page .opt.oc .ot,
+html.print-ready body.quiz-page .opt.ow .ot,
+html.print-ready body.quiz-page.quiz-history .opt.oc .ot,
+html.print-ready body.quiz-page.quiz-history .opt.ow .ot{
+  color:#000!important;
+  -webkit-text-fill-color:#000;
+}
+html.print-ready body.quiz-page .ok-c,
+html.print-ready body.quiz-page .opt.sl .ok-c,
+html.print-ready body.quiz-page .opt.oc .ok-c,
+html.print-ready body.quiz-page .opt.ow .ok-c{
+  color:#000!important;
+  -webkit-text-fill-color:#000;
+  background:transparent!important;
+  border:none!important;
+  transform:none!important;
+}
+html.print-ready body.quiz-page .opt.sl .ok-c,
+html.print-ready body.quiz-page .opt.sl .ot,
+html.print-ready body.quiz-page .opt.ow .ok-c,
+html.print-ready body.quiz-page .opt.ow .ot,
+html.print-ready body.quiz-page .opt.sl.oc .ok-c,
+html.print-ready body.quiz-page .opt.sl.oc .ot{
+  font-weight:400!important;
+  text-decoration:none;
+}
+html.print-ready body.quiz-page .opt.sl .ok-c::after,
+html.print-ready body.quiz-page .opt.ow .ok-c::after,
+html.print-ready body.quiz-page .opt.sl.oc .ok-c::after{
+  content:"▲";
+  font-weight:400!important;
+  margin-left:4px;
+}
+html.print-ready body.quiz-page .opt.oc:not(.sl) .ok-c,
+html.print-ready body.quiz-page .opt.oc:not(.sl) .ot{
+  font-weight:400!important;
+  text-decoration:none;
+}
+html.print-ready body.quiz-page .myl,
+html.print-ready body.quiz-page .myl-ok,
+html.print-ready body.quiz-page .myl-bad,
+html.print-ready body.quiz-page .myl-miss,
+html.print-ready body.quiz-page .qc.wr .myl,
+html.print-ready body.quiz-page .qc.ct .myl{
+  color:#000!important;
+  -webkit-text-fill-color:#000;
+}
+html.print-ready body.quiz-page .ex,
+html.print-ready body.quiz-page .ex.s,
+html.print-ready body.quiz-page .ex-img{display:none!important}
+html.print-ready body.quiz-page .qs{display:none!important}
+
+/* ---- 布局收口：移动端回到自然页面滚动，桌面端保留独立题面滚动 ----
+   答题页已经有手机题号底部抽屉；手机端不再同时维持一套整屏内滚动容器，
+   避免 Android WebView 软键盘/状态栏变化时出现“滑了但页面不动”。 */
+@media screen and (max-width:760px){
+  body.quiz-page{
+    min-height:var(--viewport-h);
+    overflow-x:hidden;
+    overflow-y:auto;
+  }
+  body.quiz-page .ly{
+    display:block!important;
+    height:auto!important;
+    min-height:var(--viewport-h)!important;
+    overflow:visible!important;
+  }
+  body.quiz-page .mn{
+    height:auto!important;
+    min-height:var(--viewport-h)!important;
+    overflow:visible!important;
+    overscroll-behavior:auto;
+    padding-bottom:calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+  body.quiz-page .quiz-area{
+    width:100%;
+    max-width:680px!important;
+    padding-left:0!important;
+    padding-right:0!important;
+    margin-left:auto!important;
+    margin-right:auto;
+  }
+  body.quiz-page #progressBar.pr{
+    position:sticky!important;
+    top:0!important;
+    z-index:190!important;
+  }
+}
+
+@media screen and (min-width:761px){
+  body.quiz-page .ly,
+  body.quiz-page .mn{
+    height:var(--viewport-h)!important;
+  }
+  body.quiz-page .quiz-area{
+    width:100%;
+    max-width:840px!important;
+  }
+}
+

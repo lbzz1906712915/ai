@@ -21,7 +21,7 @@ openapi = ROOT / 'toolplane/openapi.yaml'
 text = openapi.read_text()
 check(text.startswith('openapi: 3.1.0'), 'OpenAPI 必须是3.1.0')
 paths = re.findall(r'^  (/[^:]+):$', text, re.M)
-expected = {'/health','/help','/health/live','/health/ready','/v1/system','/v1/catalog','/v1/dsh','/v1/market','/v1/android/build','/v1/plugins/persist','/v1/git/sync','/v1/secret','/v1/secret/{category}'}
+expected = {'/health','/help','/health/live','/health/ready','/v1/system','/v1/catalog','/v1/dsh','/v1/market','/v1/bili','/v1/android/build','/v1/plugins/persist','/v1/git/sync','/v1/secret','/v1/secret/{category}'}
 check(expected <= set(paths), f'OpenAPI 缺少路径: {sorted(expected-set(paths))}')
 check(len(re.findall(r'^      operationId:', text, re.M)) == len(re.findall(r'^    (get|post|put|delete|patch):', text, re.M)), '每个 HTTP 操作必须有 operationId')
 check('components:' in text and 'schemas:' in text, 'OpenAPI 缺少components/schemas')
@@ -43,31 +43,40 @@ sys.path.insert(0, str(ROOT))
 
 
 def _pair_operations(doc):
-    cur, ops = None, {}
+    """读取 OpenAPI 的 (path, method) 操作，避免只按路径校验漏掉 POST/GET 漂移。"""
+    cur, method, ops = None, None, {}
     for line in doc.splitlines():
         hit = re.match(r'^  (/[^:]+):$', line)
         if hit:
-            cur = hit.group(1)
-            ops[cur] = None
+            cur, method = hit.group(1), None
+            continue
+        hit = re.match(r'^    (get|post|put|delete|patch|head|options|trace):$', line)
+        if hit and cur:
+            method = hit.group(1).upper()
+            ops[(cur, method)] = None
             continue
         hit = re.match(r'^      operationId:\s*(\S+)', line)
-        if hit and cur:
-            ops[cur] = hit.group(1)
+        if hit and cur and method:
+            ops[(cur, method)] = hit.group(1)
     return ops
 
 
 def _check_help_sync(doc, doc_name, help_fn, impl_name):
     try:
-        listed = {r['path'] for r in help_fn()['routes']}
+        routes = help_fn()['routes']
+        listed = {(r['path'], str(r['method']).upper()) for r in routes}
     except Exception as exc:
         errors.append(f'调用 {impl_name} 的 /help 失败，无法三方比对: {exc}')
         return
-    contract = set(re.findall(r'^  (/[^:]+):$', doc, re.M))
-    legacy = {p2 for p2, op in _pair_operations(doc).items() if op and op.endswith('Legacy')}
+    operations = _pair_operations(doc)
+    contract = set(operations)
+    legacy = {pair for pair, op in operations.items() if op and op.endswith('Legacy')}
     phantom = sorted(listed - contract)
     hidden = sorted(contract - listed - legacy)
-    check(not phantom, f'{doc_name} /help 列出了契约中不存在的路径: {phantom}')
+    check(not phantom, f'{doc_name} /help 列出了契约中不存在的路径/方法: {phantom}')
     check(not hidden, f'{doc_name} 契约有但 /help 未宣传（非兼容入口）: {hidden}')
+    missing_ids = sorted(pair for pair, op in operations.items() if not op)
+    check(not missing_ids, f'{doc_name} 存在缺少 operationId 的方法: {missing_ids}')
 
 
 try:

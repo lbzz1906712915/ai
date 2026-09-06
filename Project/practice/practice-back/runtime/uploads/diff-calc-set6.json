@@ -1,0 +1,708 @@
+{
+  "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+  "topic_id": "legacy-topic-5ec6fe6466cb7b8ba79db31d",
+  "title": "一元函数微分学·第6组",
+  "time_limit": 2700,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{2}$ 在 $[1,4]$ 上应用拉格朗日中值定理，则满足 $f'(\\xi)=\\dfrac{f(4)-f(1)}{4-1}$ 的 $\\xi$ 等于",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\dfrac{7}{2}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac{5}{2}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$5$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\dfrac{1}{5}$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "对 $f(x)=x^{2}$ 有 $f'(x)=2x$。差商 $\\dfrac{f(4)-f(1)}{4-1}=\\dfrac{16-1}{3}=\\dfrac{15}{3}=5$。令 $2\\xi=5$，解得 $\\xi=\\dfrac52$，且 $\\dfrac52\\in(1,4)$，满足条件。干扰项 $5$ 是把差商（斜率）误当成 $\\xi$ 本身；$\\dfrac15$ 是取倒数；$\\dfrac72$ 是差商分支错算。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拉格朗日公式差商分母漏写",
+        "差商值误当ξ",
+        "ξ须落在开区间内"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{2}$，$g(x)=x^{3}$ 在 $[1,2]$ 上应用柯西中值定理，则满足 $\\dfrac{f'(\\xi)}{g'(\\xi)}=\\dfrac{f(2)-f(1)}{g(2)-g(1)}$ 的 $\\xi$ 等于",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\dfrac{9}{14}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$\\dfrac{14}{9}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\dfrac{4}{3}$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "柯西中值定理：存在 $\\xi\\in(1,2)$ 使 $\\dfrac{f'(\\xi)}{g'(\\xi)}=\\dfrac{f(2)-f(1)}{g(2)-g(1)}=\\dfrac{4-1}{8-1}=\\dfrac37$。而 $f'(x)=2x$，$g'(x)=3x^{2}$，故 $\\dfrac{2\\xi}{3\\xi^{2}}=\\dfrac{2}{3\\xi}=\\dfrac37$，交叉相乘得 $14=9\\xi$，即 $\\xi=\\dfrac{14}{9}$，且 $\\dfrac{14}{9}\\in(1,2)$。干扰项 $\\dfrac{9}{14}$ 是分子分母写反倒置；$\\dfrac43$ 是比值错算；$2$ 是端点值。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "柯西中值定理差商分子分母写倒",
+        "f'(x)与g'(x)比值错算",
+        "导数商与差商混淆"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=(x^{2}-1)^{2}$，则用极值的第二充分条件判断，$f(x)$ 在 $x=0$ 处",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "取得极大值",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "取得极小值",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "既不取极大值也不取极小值",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "既取极大值又取极小值",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "$f'(x)=2(x^{2}-1)\\cdot 2x=4x(x^{2}-1)$，故 $x=0,\\pm1$ 为驻点。$f''(x)=12x^{2}-4$，于是 $f''(0)=-4<0$，由极值第二充分条件，$x=0$ 处取得极大值。（$x=\\pm1$ 处 $f''>0$，为极小值点。）干扰项 $\\pm$ 混排与“驻点等同极值点”是常见失分点。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "极值第二充分条件f''(0)符号误判",
+        "驻点误当极值点",
+        "极大极小方向颠倒"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "一根长 $40$ 米的篱笆围成一个矩形，则该矩形面积的最大值为",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$96$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$99$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$121$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$100$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "设矩形一边为 $x$，另一边为 $20-x$，面积 $S(x)=x(20-x)$，$x\\in(0,20)$。$S'(x)=20-2x=0\\Rightarrow x=10$，$S(10)=10\\times10=100$；端点 $S=0$，故最大值为 $100$（围成正方形时取到）。干扰项 $96,99,121$ 对应误取边长为 $12\\times8$、$11\\times9$、$11\\times11$ 等非最值的错误矩形。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "最值应用题设变量范围遗漏端点比较",
+        "矩形周长与边长关系错列",
+        "微分求极值代错"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{3}-3x^{2}+3x+1$，则函数 $f(x)$ 在 $\\mathbb{R}$ 上",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "单调递增，且无极值点",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "在 $x=1$ 处取得极小值",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "在 $x=1$ 处取得极大值",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "存在两个极值点",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "$f'(x)=3x^{2}-6x+3=3(x-1)^{2}\\geq0$，且仅在 $x=1$ 处取零。导数为零的点孤立，$f(x)$ 在 $\\mathbb{R}$ 上严格单调递增，无极值点。注意：$f'(1)=0$ 只是驻点，$f'$ 在 $x=1$ 两侧不变号，故并非极值点——这正是“驻点不一定是极值点”的经典反例。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "f'(x0)=0的驻点误判为极值点",
+        "导数为零孤立点不影响严格单调",
+        "f'不改变符号即无极值"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{5/3}$，则关于曲线 $y=f(x)$ 在 $x=0$ 处的性态，下列说法正确的是",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "连续但不可导",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "因 $f''(0)$ 不存在，故 $x=0$ 处不是拐点",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "在 $x=0$ 处有拐点，凹凸性发生改变",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "在 $x=0$ 处取得极值",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f(x)=x^{5/3}$ 在 $x=0$ 处连续可导，$f'(x)=\\dfrac53x^{2/3}$，$f''(x)=\\dfrac{10}{9}x^{-1/3}$。$f''(0)$ 不存在，但 $x>0$ 时 $f''>0$（凹向上），$x<0$ 时 $f''<0$（凹向下），凹凸性在 $0$ 两侧发生改变，故 $(0,0)$ 是拐点。这提醒：拐点只需二阶导变号，$f''(0)$ 不存在也可成为拐点横坐标；B 项把“$f''$ 不存在”误判为“必非拐点”。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "二阶导不存在处误判非拐点",
+        "拐点只需f''变号即可",
+        "凹凸性变号判断出错"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x+\\sin x$（$x\\in\\mathbb{R}$），则函数 $f(x)$ 在 $\\mathbb{R}$ 上",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "单调不减，但非严格单调递增",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "单调递减",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "在 $x=(2k+1)\\pi$ 处不增不减",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "严格单调递增",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "$f'(x)=1+\\cos x\\geq0$，且仅在 $x=(2k+1)\\pi$（孤立点）处为零，$1+\\cos x>0$ 在其余处处成立，故 $f(x)$ 在 $\\mathbb{R}$ 上严格单调递增。注意：个别点 $f'=0$ 不影响严格单调性；A 项“非严格”是错误印象。这与“$f'(x)>0\\Rightarrow$ 严格增”在结论上一致，但本题强调的是导数为零的孤立点并不破坏严格递增。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "孤立零导点误判破坏严格单调",
+        "非严格单调与严格单调混淆",
+        "y'=0的点不多时仍严格增"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "方程 $x^{3}-3x+1=0$ 的实根个数是",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$1$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$3$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$2$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$0$ 个",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "设 $f(x)=x^{3}-3x+1$，$f'(x)=3x^{2}-3=3(x-1)(x+1)$，驻点 $x=\\pm1$。$f(-1)=3$（极大值），$f(1)=-1$（极小值）。又 $\\lim_{x\\to-\\infty}f=-\\infty$，$\\lim_{x\\to+\\infty}f=+\\infty$。零点定理结合单调性：$x<-1$ 段由 $-\\infty$ 增至 $3$（$1$ 个根）；$-1<x<1$ 段由 $3$ 减至 $-1$（$1$ 个根）；$x>1$ 段由 $-1$ 增至 $+\\infty$（$1$ 个根），共 $3$ 个实根。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "零点定理配合单调性漏判区间",
+        "极值点符号判断漏看",
+        "实根个数计数出错"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=x^{3}-4x$ 在闭区间 $[-2,0]$ 上满足罗尔定理条件，则由罗尔定理，存在 $\\xi\\in(-2,0)$ 使 $f'(\\xi)=0$，则 $\\xi$ 等于",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\dfrac{2\\sqrt{3}}{3}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac{\\sqrt{3}}{3}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$-\\dfrac{2\\sqrt{3}}{3}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$-\\dfrac{\\sqrt{3}}{3}$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f(-2)=-8+8=0$，$f(0)=0$，罗尔定理成立。$f'(x)=3x^{2}-4=0\\Rightarrow x=\\pm\\dfrac{2\\sqrt{3}}{3}$。其中 $\\dfrac{2\\sqrt{3}}{3}\\approx1.15\\notin(-2,0)$，舍去；$\\xi=-\\dfrac{2\\sqrt{3}}{3}\\in(-2,0)$ 即为所求。干扰项 $+\\dfrac{2\\sqrt{3}}{3}$ 是只求导而未核对区间（符号陷阱）；$\\pm\\dfrac{\\sqrt{3}}{3}$ 是系数错算。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "罗尔定理ξ求解后未核对所在区间",
+        "根号方程正负号取舍错",
+        "系数开方漏除"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "函数 $f(x)=x-2\\ln x$ 在 $(0,+\\infty)$ 上的最小值为",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$2-2\\ln 2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$2+2\\ln 2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$2\\ln 2$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$2-\\ln 2$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=1-\\dfrac2x=\\dfrac{x-2}{x}=0\\Rightarrow x=2$。$f''(x)=\\dfrac2{x^{2}}>0$，由极值第二充分条件 $x=2$ 处取极小值；又 $\\lim_{x\\to0^{+}}f=+\\infty$，$\\lim_{x\\to+\\infty}f=+\\infty$，故极小值即全局最小值 $f(2)=2-2\\ln2$。干扰项 $2+2\\ln2$ 是符号颠倒，$2-\\ln2$ 是系数漏写，$2\\ln2$ 是形态错。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "极小值误判为最值前未验区间端点/boundary",
+        "对数导数求解驻点错",
+        "x-2lnx驻点解错"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "一块边长为 $24$ 的正方形铁皮，在四个角各剪去一个边长为 $x$ 的小正方形后折成一个无盖盒。要使盒子体积最大，$x$ 应取多少？此时最大体积为",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$x=6$，最大体积 $864$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$x=8$，最大体积 $512$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$x=4$，最大体积 $512$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$x=4$，最大体积 $1024$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "盒子体积 $V(x)=x(24-2x)^{2}$，$x\\in(0,12)$。$V'(x)=(24-2x)^{2}+x\\cdot2(24-2x)(-2)=(24-2x)(24-6x)$，令 $V'=0$ 得 $x=12$（端点，舍）或 $x=4$。代入 $V(4)=4\\times(24-8)^{2}=4\\times256=1024$，端点 $V=0$，故最大体积 $1024$，对应 $x=4$。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "最值应用题最大体积点代错",
+        "体积函数(24-2x)漏平方",
+        "忽略端点V=0比较"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "设 $f(x)=\\ln x$ 在 $[1,e]$ 上应用拉格朗日中值定理，则满足 $f'(\\xi)=\\dfrac{f(e)-f(1)}{e-1}$ 的 $\\xi$ 等于",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$e-1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac{1}{e-1}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$\\dfrac{e+1}{2}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$e$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=\\dfrac1x$，差商 $\\dfrac{f(e)-f(1)}{e-1}=\\dfrac{1-0}{e-1}=\\dfrac1{e-1}$。令 $\\dfrac1\\xi=\\dfrac1{e-1}$，解得 $\\xi=e-1$，且 $e-1\\in(1,e)$，满足条件。干扰项 $\\dfrac1{e-1}$ 是把差商值（$\\dfrac1{e-1}$）误当成 $\\xi$ 本身；$e$、$\\dfrac{e+1}{2}$ 为端点与均值误取值。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拉格朗日差商值误当ξ",
+        "对数导数求错",
+        "ξ取值范围核对遗漏"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "设 $f(x)=x^{3}+ax$ 在 $\\mathbb{R}$ 上单调递增，则常数 $a$ 的取值范围是",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$a\\leq0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$a\\geq0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$a>0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$a<0$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=3x^{2}+a$。要使 $f$ 在 $\\mathbb{R}$ 上单调递增，需 $f'(x)=3x^{2}+a\\geq0$ 对一切 $x$ 成立。$3x^{2}$ 的最小值为 $0$（在 $x=0$ 处），故需 $a\\geq0$。当 $a=0$ 时 $f'(x)=3x^{2}\\geq0$，零点仅 $x=0$ 孤立，仍单调递增，故端点 $a=0$ 应包含在内；干扰项 $a>0$ 是漏掉端点的错误取法。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "单调递增端点a=0漏取",
+        "f'(x)≥0与>0严格性边界混淆",
+        "二次式最小值求错"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "设 $f(x)=\\sqrt{x}$ 在 $[4,9]$ 上应用拉格朗日中值定理，则满足 $f'(\\xi)=\\dfrac{f(9)-f(4)}{9-4}$ 的 $\\xi$ 等于",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$6$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac{21}{4}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$\\dfrac{27}{4}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$\\dfrac{25}{4}$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=\\dfrac{1}{2\\sqrt{x}}$，差商 $\\dfrac{f(9)-f(4)}{9-4}=\\dfrac{3-2}{5}=\\dfrac15$。令 $\\dfrac1{2\\sqrt{\\xi}}=\\dfrac15$，得 $2\\sqrt{\\xi}=5$，$\\sqrt{\\xi}=\\dfrac52$，$\\xi=\\dfrac{25}{4}$，且 $\\dfrac{25}{4}\\in(4,9)$。干扰项 $\\dfrac{21}{4},\\dfrac{27}{4}$ 是解方程时系数与分支错算，$6$ 是端点近似误导。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "拉格朗日解方程2√ξ代错",
+        "差商(3-2)/5漏约",
+        "ξ区间核对疏忽"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "用一段长 $20$ 米的篱笆靠墙围成一个矩形（墙可利用，不需篱笆），要使围成的面积最大，则该矩形面积的最大值为",
+      "stem_format": "markdown_math",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "$50$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$40$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$60$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$100$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "设垂直于墙的两边为 $x$，则平行墙的一边为 $20-2x$，$x\\in(0,10)$。面积 $S(x)=x(20-2x)$，$S'(x)=20-4x=0\\Rightarrow x=5$，$S(5)=5\\times10=50$；端点 $S=0$，故最大面积 $50$。干扰项 $100$ 是按四边各 $10$（正方形）错算——忘掉靠墙可省一边；$40$、$60$ 是周长/数值错用。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "靠墙矩形少一边仍按四面围错算",
+        "平行墙边写成20-2x出错",
+        "最值端点比较遗漏"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "函数 $f(x)=xe^{-x}$ 在闭区间 $[0,3]$ 上的最大值为",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "$2e^{-2}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$3e^{-3}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$e^{-1}$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$e$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=e^{-x}(1-x)$，驻点 $x=1$。比较端点与驻点：$f(0)=0$，$f(3)=3e^{-3}$，$f(1)=e^{-1}$。因 $e^{-1}\\approx0.368>3e^{-3}\\approx0.149$，故最大值为 $e^{-1}$，在 $x=1$ 处取得。干扰项 $3e^{-3}$ 是只算端点 $x=3$ 而漏查驻点（“最值须比较端点”陷阱）。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "闭区间最值漏比较端点",
+        "驻点x=1与端点x=3大小判断错",
+        "e^{-1}与3e^{-3}比较错误"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "函数 $f(x)=\\sqrt{x}-x$ 在闭区间 $[0,4]$ 上的最大值为",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$\\dfrac12$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$\\dfrac14$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$-\\dfrac14$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$0$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=\\dfrac1{2\\sqrt{x}}-1=0\\Rightarrow\\sqrt{x}=\\dfrac12\\Rightarrow x=\\dfrac14$。比较端点与驻点：$f(0)=0$，$f(4)=2-4=-2$，$f\\left(\\dfrac14\\right)=\\dfrac12-\\dfrac14=\\dfrac14$。故最大值为 $\\dfrac14$。干扰项 $\\dfrac12$ 是把驻点处 $\\sqrt{x}$ 的值 $\\dfrac12$ 误当函数值；$-\\dfrac14$ 是符号颠倒；$0$ 是只看左端点 $f(0)$。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "驻点处√x值误当函数值",
+        "端点f(0)与f(4)比较遗漏",
+        "符号方向弄反"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "曲线 $y=f(x)$，其中 $f(x)=x^{4}-6x^{2}$，则该曲线的拐点个数为",
+      "stem_format": "markdown_math",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "$1$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$0$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$3$ 个",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$2$ 个",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=4x^{3}-12x$，$f''(x)=12x^{2}-12=12(x-1)(x+1)$。令 $f''=0$ 得 $x=\\pm1$。当 $x<-1$ 时 $f''>0$，$-1<x<1$ 时 $f''<0$，$x>1$ 时 $f''>0$，$f''$ 在 $-1$ 与 $1$ 两侧均变号，故有 $2$ 个拐点。注意：$f''=0$ 只是拐点的必要条件，还必须检查二阶导在两侧是否变号；本题在 $x=\\pm1$ 处均成立。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "f''=0点未验变号误判拐点个数",
+        "拐点需两侧凹凸性改变被忽略",
+        "二重因子展开错"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "设 $f(x)=x^{4}-2x^{2}$，则关于 $f(x)$ 的极值，下列说法正确的是",
+      "stem_format": "markdown_math",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "极大值点 $x=\\pm1$，极小值点 $x=0$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$x=0$ 处取得极小值，此外无极值点",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "极大值点 $x=0$，极小值点 $x=\\pm1$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "无极值点，但在 $x=0$ 处取得最小值",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=4x^{3}-4x=4x(x-1)(x+1)$，驻点 $x=0,\\pm1$。$f''(x)=12x^{2}-4$，故 $f''(0)=-4<0\\Rightarrow x=0$ 为极大值点；$f''(\\pm1)=8>0\\Rightarrow x=\\pm1$ 为极小值点。由极值第二充分条件：极大值点 $x=0$，极小值点 $x=\\pm1$。A 项把极大、极小点对调（对称倒置）；B 项误判 $x=0$ 为极小。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "极大极小值点张冠李戴",
+        "驻点性态用第二充分条件符号判错",
+        "整体判断综合出错"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "函数 $f(x)=x^{3}-6x^{2}+9x$ 在闭区间 $[0,4]$ 上的最大值是",
+      "stem_format": "markdown_math",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "$3$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "B",
+          "content": "$4$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "C",
+          "content": "$5$",
+          "content_format": "markdown_math"
+        },
+        {
+          "key": "D",
+          "content": "$6$",
+          "content_format": "markdown_math"
+        }
+      ],
+      "explanation": "$f'(x)=3x^{2}-12x+9=3(x-1)(x-3)$，驻点 $x=1,3$。$f''(x)=6x-12$，$f''(1)=-6<0$（$x=1$ 为极大值点），$f''(3)=6>0$（$x=3$ 为极小值点）。计算各候选点值：$f(0)=0$，$f(1)=4$，$f(3)=27-54+27=0$，$f(4)=64-96+36=4$。最大值为 $4$，在与端点 $x=4$ 处也能取到，故求闭区间最值必须同时比较驻点与端点值。",
+      "explanation_format": "markdown_math",
+      "error_tags": [
+        "闭区间最值漏算端点x=4",
+        "局部极大值误当全局最值",
+        "端点与驻点同时取到最值遗漏"
+      ]
+    }
+  ]
+}

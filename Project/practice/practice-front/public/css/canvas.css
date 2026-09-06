@@ -1,0 +1,248 @@
+/* ================================================================
+   canvas.css — 思维导图查看器样式（可编辑版 · 主题响应式）
+   ================================================================ */
+
+/* ---- 节点颜色变量 ---- */
+.cv-node {
+  --node-bg: var(--surface-2);
+  --cdef-bg: var(--node-bg);
+  --cdef-bd: var(--faint);
+  --c1-bg: var(--node-bg);  --c1-bd: #e06c75;
+  --c2-bg: var(--node-bg);  --c2-bd: #d19a66;
+  --c3-bg: var(--node-bg);  --c3-bd: #e5c07b;
+  --c4-bg: var(--node-bg);  --c4-bd: #98c379;
+  --c5-bg: var(--node-bg);  --c5-bd: #56b6c2;
+  --c6-bg: var(--node-bg);  --c6-bd: #c678dd;
+}
+
+/* tooltip 是查看器的直接子节点，变量必须在查看器层继承。 */
+.cv-viewer {
+  --tooltip-bg: var(--surface);
+  --tooltip-border: var(--divider);
+}
+[data-theme="light"] .cv-node {
+  --node-bg: #d4dde8;
+  --c1-bd: #c05560; --c2-bd: #b8893c; --c3-bd: #c9a64d;
+  --c4-bd: #6fa84f; --c5-bd: #3a9aa8; --c6-bd: #a85dbf;
+}
+
+/* ---- 查看器容器 ---- */
+.cv-viewer {
+  position: relative;
+  width: 100%;
+  height: 600px;
+  border-radius: 0;
+  background: var(--bg);
+  border: 0;
+  overflow: hidden;
+  user-select: none;
+  margin-top: 0;
+  outline: none;
+}
+
+/* ---- 节点 ---- */
+.cv-node {
+  box-sizing: border-box;
+  padding: 0;
+  border-radius: 10px;
+  border-left: 5px solid var(--faint);
+  cursor: pointer;
+  transition: box-shadow 0.2s, transform 0.15s, border-color 0.2s;
+  overflow: hidden;
+}
+
+.cv-node-inner {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: inherit;
+  padding: 16px 20px;
+  font-size: 16px;
+  line-height: 1.9;
+  color: var(--ink);
+  transition: transform 0.15s;
+  word-break: break-word;
+}
+
+.cv-node:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+  z-index: 10 !important;
+}
+
+.cv-node:hover .cv-node-inner {
+  transform: translateY(2px);
+}
+
+.cv-node.act {
+  box-shadow: 0 0 0 1.5px var(--accent2), 0 2px 12px var(--accent-glow) !important;
+  z-index: 20 !important;
+  border-left-width: 5px;
+}
+
+.cv-node-inner strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.cv-node-inner .cv-h1 {
+  font-size: 16px; font-weight: 700; display: block;
+  margin-bottom: 4px; color: var(--accent);
+}
+.cv-node-inner .cv-h2 {
+  font-size: 16px; font-weight: 600; display: block; color: var(--ink);
+}
+.cv-node-inner .cv-h3 {
+  font-size: 16px; font-weight: 600; display: block; color: var(--sub);
+}
+
+/* ---- 编辑模式 ---- */
+.cv-node-inner.cv-editing {
+  background: var(--accent-dim);
+  border-radius: 6px;
+  cursor: text;
+  user-select: text;
+}
+.cv-node-inner.cv-editing:focus,
+.cv-tip-list-text.cv-editing:focus {
+  outline: none;
+}
+
+/* ---- 备注标识 ---- */
+.cv-note-badge {
+  position: absolute;
+  bottom: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: background 0.2s;
+}
+.cv-badge-note { right: 8px; }
+.cv-badge-point { right: 22px; }
+
+/* ---- Tooltip ---- */
+.cv-tooltip {
+  position: absolute;
+  right: 24px; top: 24px;
+  max-width: 380px;
+  max-height: calc(var(--viewport-h) - 80px);
+  overflow-y: auto;
+  z-index: 100;
+  background: var(--tooltip-bg);
+  border: 1px solid var(--tooltip-border);
+  border-radius: 12px;
+  padding: 18px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  background: var(--panel, rgba(20, 24, 32, 0.96));
+  animation: cvFadeIn 0.2s ease;
+}
+.cv-tooltip:focus { outline: none; }
+
+.cv-tip-title {
+  font-size: 16px; font-weight: 700;
+  color: var(--ink); margin-bottom: 8px; padding-right: 24px;
+}
+.cv-tip-body {
+  font-size: 14px; color: var(--sub);
+  margin-bottom: 12px; line-height: 1.7;
+}
+.cv-tip-body strong, .cv-tip-title strong { color: var(--accent); }
+
+/* ---- 列表通用（备注 + 考点） ---- */
+.cv-tip-list-section {
+  border-top: 1px solid var(--divider);
+  padding-top: 12px;
+  margin-top: 4px;
+}
+.cv-tip-list-hd {
+  font-size: 12px; font-weight: 600;
+  color: var(--accent); text-transform: uppercase;
+  letter-spacing: 0.5px; margin-bottom: 6px; opacity: .7;
+}
+.cv-tip-list {
+  display: flex; flex-direction: column;
+  gap: 4px; margin-top: 8px;
+}
+.cv-tip-list-item {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 6px 8px; border-radius: 8px;
+  cursor: pointer; transition: background 0.15s, box-shadow 0.15s;
+}
+.cv-tip-list-item:hover { background: var(--hover); }
+.cv-tip-list-item.act {
+  background: var(--accent-dim);
+  box-shadow: inset 0 0 0 1px var(--accent2);
+}
+.cv-tip-list-item.act .cv-tip-list-bullet { color: var(--accent); }
+.cv-tip-list-placeholder { opacity: .45; }
+.cv-tip-list-placeholder:hover { opacity: .75; background: var(--accent-dim); }
+.cv-tip-list-bullet {
+  color: var(--accent); font-size: 14px; line-height: 1.7;
+  flex-shrink: 0; margin-top: 1px; opacity: .6;
+}
+.cv-tip-list-text {
+  font-size: 14px; color: var(--ink); line-height: 1.7;
+  word-break: break-word; flex: 1; min-height: 20px;
+}
+.cv-tip-list-text.cv-editing {
+  background: var(--accent-dim);
+  border-radius: 4px; cursor: text; user-select: text;
+  padding: 2px 4px; margin: -2px -4px;
+}
+
+/* ---- 拖拽状态 ---- */
+.cv-node.cv-dragging {
+  opacity: .35;
+  pointer-events: none;
+}
+.cv-node.cv-drop-target {
+  box-shadow: 0 0 0 2px var(--accent2), 0 0 20px var(--accent-glow) !important;
+  z-index: 15 !important;
+}
+.cv-drag-ghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: .85;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.3);
+  transform: rotate(-2deg);
+}
+
+@keyframes cvFadeIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ---- 资料详情页适应 ---- */
+.mat-detail .cv-viewer {
+  height: calc(var(--viewport-h) - var(--header-h));
+  min-height: 420px;
+}
+
+/* ---- 手机适配 ---- */
+@media(max-width:760px){
+  .cv-viewer { height: 400px; }
+  .cv-node-inner { font-size: 14px; padding: 12px 14px; line-height: 1.7; }
+  .cv-tooltip {
+    right: 8px !important; left: 8px !important;
+    top: 8px !important; max-width: none !important;
+    max-height: 50vh; padding: 14px; font-size: 13px;
+  }
+  .cv-tip-title { font-size: 15px; }
+  .cv-tip-list-text { font-size: 13px; }
+}
+
+/* 公式排版：旧版画布节点与备注/考点列表内的 KaTeX */
+.cv-node-inner .katex,.cv-tip-title .katex,.cv-tip-body .katex,.cv-tip-list-text .katex{font-size:1.05em}
+.cv-node-inner .katex-display,.cv-tip-list-text .katex-display,.cv-tip-body .katex-display{
+  display:inline-block;margin:0;text-align:left;max-width:100%;overflow-x:auto;
+}
+.cv-node-inner .katex,.cv-tip-list-text .katex{
+  -webkit-user-select:text;user-select:text;-webkit-touch-callout:default;
+}

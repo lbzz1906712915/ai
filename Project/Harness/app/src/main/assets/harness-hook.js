@@ -43,13 +43,7 @@
           }
         }
       } catch (e) {}
-      var out = f.apply(this, arguments);
-      try {
-        if (url.indexOf('/api/events.') !== -1 && out && out.then) {
-          return out.then(function (res) { return tapStream(res, url); });
-        }
-      } catch (e) { say('tap install failed ' + e); }
-      return out;
+      return f.apply(this, arguments);
     };
     w.__dshOpenHook = true;
     window.fetch = w;
@@ -111,8 +105,8 @@
     return /^<(system-reminder|compacted-summary)/.test(t) || /^Current runtime context/.test(t);
   }
 
-  /* 子代理的会话号没有 sess 前缀，列表里还带 subagent 投影；它跑完不算你的任务完成。 */
-  function isSub(id) { return !!subs[id] || !/^sess/.test(String(id || '')); }
+  /* 子代理由 session.list 的 subagent 投影明确标记；不能靠前缀判断，主会话本身也是 session- 开头。 */
+  function isSub(id) { return !!subs[String(id || '')]; }
 
   /* 优先用你最后发出去的那句话，其次会话标题，最后才是编号。 */
   function titleOf(id) { return lastAsk[id] || titles[id] || short(id); }
@@ -136,10 +130,17 @@
 
   function scan(text) {
     if (!text || text.charCodeAt(0) !== 123) return;
-    if (text.indexOf('session-status') < 0 && text.indexOf('/requested') < 0 && text.indexOf('"user/message"') < 0) return;
+    if (text.indexOf('session-status') < 0 && text.indexOf('/requested') < 0 && text.indexOf('"user/message"') < 0 && text.indexOf('agent-error') < 0) return;
     var msg;
     try { msg = JSON.parse(text); } catch (e) { return; }
+    // WebSocket/SSE 都是 server-request envelope：正常是 payload，兼容某些桥接层
+    // 把 envelope 再包一层的 data/result.value 形态，避免事件到了却被静默丢掉。
     var p = msg && msg.payload;
+    if (!p || typeof p.type !== 'string') {
+      p = msg && msg.data && msg.data.payload;
+      if (!p || typeof p.type !== 'string') p = msg && msg.result && msg.result.value;
+      if (!p || typeof p.type !== 'string') p = msg; // 兼容桥接层已剥掉 server-request envelope
+    }
     if (!p || typeof p.type !== 'string') return;
     if (p.type === 'session/event' && p.event && p.event.type === 'user/message') {
       var asked2 = textOf(p.event.data && p.event.data.content);
@@ -157,7 +158,9 @@
         syncAlive();
         return;
       }
-      if (!busy[id]) return;
+      /* running=true 可能在 WebSocket 重连或壳晚注入期间漏掉；seed/list 对账留下的
+         pending='r' 仍足以证明这是一次未完成的运行，不能把完成帧静默丢掉。 */
+      if (!busy[id] && pending[id] !== 'r') return;
       delete busy[id];
       pending[id] = 'n';
       remind('done', '任务已完成', id);
@@ -168,43 +171,10 @@
     }
     if (p.type === 'approval/requested') { if (!isSub(p.sessionId)) remind('ask', '等你确认', p.sessionId); return; }
     if (p.type === 'question/requested') { if (!isSub(p.sessionId)) remind('ask', '等你回答', p.sessionId); return; }
-  }
-
-  /* 推送走 SSE（fetch 流式响应），复制一份流出来盯状态帧。 */
-  function tapStream(res, url) {
-    try {
-      if (!res || !res.body || !res.body.tee) return res;
-      var branches = res.body.tee();
-      readTap(branches[1], url);
-      Object.defineProperty(res, 'body', { value: branches[0], configurable: true });
-      say('tapped ' + url);
-    } catch (e) { say('tap failed ' + e); }
-    return res;
-  }
-
-  async function readTap(stream, url) {
-    var reader = stream.getReader();
-    var dec = new TextDecoder();
-    var buf = '';
-    var seen = 0;
-    while (true) {
-      var r = await reader.read();
-      if (r.done) break;
-      buf += dec.decode(r.value, { stream: true });
-      var i;
-      while ((i = buf.indexOf('\n\n')) !== -1) {
-        var chunk = buf.slice(0, i);
-        buf = buf.slice(i + 2);
-        var lines = chunk.split('\n'), data = '';
-        for (var j = 0; j < lines.length; j++) {
-          if (lines[j].indexOf('data: ') === 0) data += lines[j].slice(6);
-        }
-        if (!data) continue;
-        if (seen++ === 0) say('first frame on ' + url);
-        scan(data);
-      }
+    if (p.type === 'host/agent-error') {
+      if (!isSub(p.sessionId)) tell('error', '任务出错', oneLine(p.message || '会话执行失败'), p.sessionId || '');
+      return;
     }
-    say('tap ended ' + url);
   }
 
   /* 拉一遍会话列表：标题在 projections.values.title 里，顺带补上「正在跑」的。 */
@@ -278,6 +248,7 @@
     say('websocket watched');
   }
 
+  /* 网页连接负责事件同步与通知，原生只负责按需保活，避免重复消费同一事件。 */
   function install() { wrapFetch(); wrapSocket(); }
 
   install();

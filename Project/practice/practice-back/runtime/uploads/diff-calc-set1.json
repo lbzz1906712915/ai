@@ -1,0 +1,668 @@
+{
+ "subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+ "topic_id": "legacy-topic-5ec6fe6466cb7b8ba79db31d",
+ "title": "一元函数微分学·第1组",
+ "time_limit": 2700,
+ "questions": [
+  {
+   "weight": 1,
+   "stem": "设 $f(x)=\\ln(2x+1)$，则 $f'(x)$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "A",
+   "options": [
+    {
+     "key": "A",
+     "content": "$\\dfrac{2}{2x+1}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$\\dfrac{1}{2x+1}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$\\dfrac{2x}{2x+1}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$\\dfrac{2}{x+1}$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "复合函数求导（链式法则）：令 $u=2x+1$，$u'=2$，则 $f'(x)=\\dfrac{u'}{u}=\\dfrac{2}{2x+1}$。B 漏乘内层导数 $2$；C 把 $(2x+1)'$ 误记为 $2x$；D 误把 $2x+1$ 拆成 $2(x+1)$。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "链式法则漏因子"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设 $f(x)=x^2 e^x$，则 $f'(x)$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "B",
+   "options": [
+    {
+     "key": "A",
+     "content": "$2x e^x$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$(2x+x^2)e^x$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$(2x+1)e^x$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$x^2 e^x+2x$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "乘积法则 $(uv)'=u'v+uv'$，取 $u=x^2,\\ v=e^x$，得 $f'(x)=2x e^x+x^2 e^x=(2x+x^2)e^x$。A 只求了一半漏掉 $x^2e^x$ 项；C 把 $(x^2)'$ 误写成 $1$；D 把 $(e^x)'$ 误写成 $1$。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "乘积法则漏项"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设 $f(x)=e^{x^2}$，则 $f'(x)$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "C",
+   "options": [
+    {
+     "key": "A",
+     "content": "$e^{x^2}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$2e^{x^2}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$2x e^{x^2}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$x e^{x^2}$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "链式法则 $(e^u)'=e^u\\cdot u'$，$u=x^2,\\ u'=2x$，故 $f'(x)=2x e^{x^2}$。A 漏乘内层导数；B 把 $(x^2)'$ 误记为 $2$；D 把 $(x^2)'$ 误记为 $x$。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "链式法则漏因子"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设方程 $x^2+y^2=25$ 确定隐函数 $y=y(x)$，则曲线在点 $(3,4)$ 处的导数 $y'$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "D",
+   "options": [
+    {
+     "key": "A",
+     "content": "$\\dfrac{4}{3}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$\\dfrac{3}{4}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$-\\dfrac{4}{3}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$-\\dfrac{3}{4}$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "等式两边对 $x$ 求导：$2x+2yy'=0$，得 $y'=-\\dfrac{x}{y}$，代入 $(3,4)$ 得 $-\\dfrac{3}{4}$。A、C 把分子分母颠倒；B 漏了负号。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "隐函数求导符号"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设 $f(x)=|x|$，则 $f(x)$ 在 $x=0$ 处",
+   "stem_format": "markdown_math",
+   "answer": "A",
+   "options": [
+    {
+     "key": "A",
+     "content": "连续但不可导",
+     "content_format": "plain"
+    },
+    {
+     "key": "B",
+     "content": "可导且 $f'(0)=0$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "既不连续也不可导",
+     "content_format": "plain"
+    },
+    {
+     "key": "D",
+     "content": "可导且 $f'(0)=1$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "$\\displaystyle\\lim_{x\\to0^-}\\frac{|x|-0}{x}=-1$，$\\displaystyle\\lim_{x\\to0^+}\\frac{|x|-0}{x}=1$，左右导数存在但不相等，故不可导；而 $\\lim_{x\\to0}|x|=0=f(0)$，故连续。B 把 $|x|$ 误当光滑函数；C 混淆\"不可导\"与\"不连续\"；D 只取了右导数。此例说明连续未必可导。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "左右导数"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设 $f(x)$ 在 $x_0$ 处可导，且 $x_0$ 是 $f(x)$ 的极值点，则必有",
+   "stem_format": "markdown_math",
+   "answer": "B",
+   "options": [
+    {
+     "key": "A",
+     "content": "$f''(x_0)=0$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$f'(x_0)=0$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$f''(x_0)>0$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$f(x_0)=0$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "由费马引理，可导函数的极值点必为驻点，即 $f'(x_0)=0$。A、C 把极值条件误记为二阶导条件（极小值处 $f''(x_0)$ 可为 $0$ 也可 $>0$）；D 与极值无关。注意反之不成立：驻点不一定是极值点。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "极值点与驻点关系"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设 $y=x^2$，当 $x=1$、$\\Delta x=0.1$ 时，微分 $dy$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "C",
+   "options": [
+    {
+     "key": "A",
+     "content": "$0.01$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$0.1$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$0.2$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$0.21$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "$dy=f'(x)\\,dx=2x\\cdot\\Delta x$，代入 $x=1,\\ \\Delta x=0.1$ 得 $dy=0.2$。A 误把 $(\\Delta x)^2$ 当微分；B 漏乘 $f'(1)=2$；D 是函数增量 $\\Delta y=(1.1)^2-1=0.21$，$\\Delta y$ 与 $dy$ 并不相等，$dy$ 只是 $\\Delta y$ 的线性主部。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "微分dy与增量Δy"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "曲线 $y=\\sqrt{x}$ 在点 $(1,1)$ 处的切线方程是",
+   "stem_format": "markdown_math",
+   "answer": "D",
+   "options": [
+    {
+     "key": "A",
+     "content": "$y=2x-1$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$y=\\dfrac{x}{2}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$y=x$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$y=\\dfrac{x}{2}+\\dfrac{1}{2}$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "$y'=\\dfrac{1}{2\\sqrt{x}}$，在 $x=1$ 处斜率 $k=\\dfrac12$，切线 $y-1=\\dfrac12(x-1)$，即 $y=\\dfrac{x}{2}+\\dfrac{1}{2}$。A 把斜率取倒数；B 漏掉截距；C 把 $(1,1)$ 处导数误算为 $1$。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "切线斜率"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "函数 $f(x)=x^3-3x^2+1$ 的单调递增区间是",
+   "stem_format": "markdown_math",
+   "answer": "A",
+   "options": [
+    {
+     "key": "A",
+     "content": "$(-\\infty,0)\\cup(2,+\\infty)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$(0,2)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$(-\\infty,2)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$(2,+\\infty)$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "$f'(x)=3x^2-6x=3x(x-2)$，$f'(x)>0\\iff x<0$ 或 $x>2$，故增区间为 $(-\\infty,0)\\cup(2,+\\infty)$。B 是单调递减区间；C 把 $(0,2)$ 内的递减段也并入；D 只取了右半段，范围过窄。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "单调区间端点"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "关于曲线的拐点，下列说法正确的是",
+   "stem_format": "plain",
+   "answer": "B",
+   "options": [
+    {
+     "key": "A",
+     "content": "拐点就是函数的极值点",
+     "content_format": "plain"
+    },
+    {
+     "key": "B",
+     "content": "拐点是曲线凹凸性发生改变的点",
+     "content_format": "plain"
+    },
+    {
+     "key": "C",
+     "content": "若 $f''(x_0)=0$，则 $(x_0,f(x_0))$ 必为拐点",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "若 $f''(x_0)\\neq0$，则 $(x_0,f(x_0))$ 是拐点",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "拐点定义：曲线凹凸性发生改变的点。$f''(x_0)=0$ 只是拐点的必要条件，还须 $f''(x)$ 在 $x_0$ 两侧变号；若 $f''(x_0)\\neq0$ 则凹凸性不变，必不是拐点。A 混淆拐点与极值点（二者是不同概念）。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "拐点定义"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设 $F(x)=\\displaystyle\\int_0^{x^2}\\cos t\\,dt$，则 $F'(x)$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "C",
+   "options": [
+    {
+     "key": "A",
+     "content": "$\\cos(x^2)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$2x\\sin(x^2)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$2x\\cos(x^2)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$\\sin(x^2)$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "变限积分求导：$\\left(\\displaystyle\\int_0^{g(x)} f(t)\\,dt\\right)'=f(g(x))\\cdot g'(x)$，这里 $g(x)=x^2$，故 $F'(x)=\\cos(x^2)\\cdot 2x$。A 漏乘 $g'(x)=2x$；D 只先求出积分结果 $\\sin(x^2)$ 而未再求导；B 把 $\\cos(x^2)$ 误写成 $\\sin(x^2)$。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "变限积分求导漏乘上限导数"
+   ]
+  },
+  {
+   "weight": 1,
+   "stem": "设 $y=x^5$，则 $y^{(5)}$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "D",
+   "options": [
+    {
+     "key": "A",
+     "content": "$5x^4$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$60x^2$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$20x^3$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$120$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "逐次求导：$y'=5x^4$，$y''=20x^3$，$y'''=60x^2$，$y^{(4)}=120x$，$y^{(5)}=120$。A、C、B 分别只求到一阶、二阶、三阶导数，阶数不足。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "高阶导数阶数不足"
+   ]
+  },
+  {
+   "weight": 2,
+   "stem": "极限 $\\displaystyle\\lim_{x\\to 0}\\frac{e^x-1-x}{x^2}$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "A",
+   "options": [
+    {
+     "key": "A",
+     "content": "$\\dfrac{1}{2}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$0$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$1$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "不存在",
+     "content_format": "plain"
+    }
+   ],
+   "explanation": "$\\dfrac00$ 型未定式，用洛必达法则：$\\displaystyle\\lim_{x\\to0}\\frac{e^x-1-x}{x^2}=\\lim_{x\\to0}\\frac{e^x-1}{2x}=\\lim_{x\\to0}\\frac{e^x}{2}=\\frac12$。B 把 $e^x\\approx1+x$ 直接代入得分子为 $0$，等价替换过早（须展开到二阶项 $e^x-1-x\\sim\\dfrac{x^2}{2}$）；C 漏了 $\\dfrac12$ 系数；D 误判 $\\dfrac00$ 型极限不存在。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "洛必达法则条件"
+   ]
+  },
+  {
+   "weight": 2,
+   "stem": "设 $f(x)$ 连续，$F(x)=\\displaystyle\\int_x^1 f(t)\\,dt$，则 $F'(x)$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "B",
+   "options": [
+    {
+     "key": "A",
+     "content": "$f(x)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$-f(x)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$f(x)-f(1)$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$-f'(x)$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "$F(x)=-\\displaystyle\\int_1^x f(t)\\,dt$，由变限积分求导 $\\left(\\displaystyle\\int_1^x f(t)\\,dt\\right)'=f(x)$，故 $F'(x)=-f(x)$。A 漏了下限取变量时的负号；C 误把定积分\"代值之差\"当导数（导数是 $G(1)-G(x)$ 再对 $x$ 求导，式中不含 $f(1)$）；D 对被积函数 $f$ 多求了一次导。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "变限积分下限变号"
+   ]
+  },
+  {
+   "weight": 2,
+   "stem": "设 $\\begin{cases}x=t^2\\\\ y=t^3\\end{cases}$（$t\\neq0$），则 $\\dfrac{dy}{dx}$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "C",
+   "options": [
+    {
+     "key": "A",
+     "content": "$\\dfrac{2t}{3}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$6t^2$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$\\dfrac{3t}{2}$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$\\dfrac{3t^2}{2}$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "参数方程求导：$\\dfrac{dy}{dx}=\\dfrac{dy/dt}{dx/dt}=\\dfrac{3t^2}{2t}=\\dfrac{3t}{2}$（$t\\neq0$）。A 是 $\\dfrac{dx}{dy}$ 分子分母颠倒；B 把两个导数相乘；D 约分不彻底（漏除以 $t$）。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "参数方程求导分子分母颠倒"
+   ]
+  },
+  {
+   "weight": 2,
+   "stem": "设函数 $f(x)$ 在 $x_0$ 处可导，则下列说法正确的是",
+   "stem_format": "markdown_math",
+   "answer": "D",
+   "options": [
+    {
+     "key": "A",
+     "content": "$f(x)$ 在 $x_0$ 处不一定连续",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$f(x)$ 在 $x_0$ 处连续但未必可导",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "若 $f(x)$ 在 $x_0$ 处连续，则 $f(x)$ 在 $x_0$ 处必可导",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$f(x)$ 在 $x_0$ 处必连续",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "可导必连续（可导定义本身涉及极限存在），故 D 正确。A 方向颠倒（可导一定连续）；B 与前提矛盾（已可导却\"未必可导\"）；C 是连续与可导关系的反向误用——连续未必可导，如 $|x|$ 在 $0$ 处连续但不可导。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "可导与连续关系"
+   ]
+  },
+  {
+   "weight": 2,
+   "stem": "函数 $f(x)=1-|x|$ 在 $x=0$ 处",
+   "stem_format": "markdown_math",
+   "answer": "A",
+   "options": [
+    {
+     "key": "A",
+     "content": "取得极大值，但不可导",
+     "content_format": "plain"
+    },
+    {
+     "key": "B",
+     "content": "取得极大值，且可导",
+     "content_format": "plain"
+    },
+    {
+     "key": "C",
+     "content": "取得极小值，但不可导",
+     "content_format": "plain"
+    },
+    {
+     "key": "D",
+     "content": "无极值，但可导",
+     "content_format": "plain"
+    }
+   ],
+   "explanation": "$f(0)=1$，且当 $x\\neq0$ 时 $f(x)=1-|x|<1$，故 $x=0$ 是极大值点；而 $\\displaystyle\\lim_{x\\to0^-}\\frac{f(x)-1}{x}=1$，$\\displaystyle\\lim_{x\\to0^+}\\frac{f(x)-1}{x}=-1$，左右导数不相等，不可导。这说明极值点未必是驻点：不可导点处同样可以取得极值。B 可导性判断错；C 极值方向错；D 极值判断错。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "不可导点极值"
+   ]
+  },
+  {
+   "weight": 2,
+   "stem": "曲线 $y=x^3$ 在点 $(0,0)$ 处",
+   "stem_format": "markdown_math",
+   "answer": "B",
+   "options": [
+    {
+     "key": "A",
+     "content": "取得极小值",
+     "content_format": "plain"
+    },
+    {
+     "key": "B",
+     "content": "有拐点，凹凸性发生改变",
+     "content_format": "plain"
+    },
+    {
+     "key": "C",
+     "content": "取得极大值",
+     "content_format": "plain"
+    },
+    {
+     "key": "D",
+     "content": "是驻点但不是拐点",
+     "content_format": "plain"
+    }
+   ],
+   "explanation": "$y'=3x^2,\\ y''=6x$。$x<0$ 时 $y''<0$（曲线凸），$x>0$ 时 $y''>0$（曲线凹），两侧凹凸性改变，故 $(0,0)$ 是拐点；同时 $y'(0)=0$，$(0,0)$ 也是驻点，但 $y=x^3$ 单调递增，无极值。A、C 把拐点误当极值点；D 只承认驻点、否认拐点。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "拐点与驻点区分"
+   ]
+  },
+  {
+   "weight": 3,
+   "stem": "极限 $\\displaystyle\\lim_{x\\to0}\\left(\\frac{1}{x}-\\frac{1}{\\sin x}\\right)$ 等于",
+   "stem_format": "markdown_math",
+   "answer": "C",
+   "options": [
+    {
+     "key": "A",
+     "content": "$+\\infty$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$1$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$0$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$-\\dfrac16$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "$\\infty-\\infty$ 型未定式，不能对两项分别求极限，先通分：$\\dfrac{1}{x}-\\dfrac{1}{\\sin x}=\\dfrac{\\sin x-x}{x\\sin x}$，化为 $\\dfrac00$ 型后用洛必达法则：$\\displaystyle\\lim_{x\\to0}\\frac{\\sin x-x}{x\\sin x}=\\lim_{x\\to0}\\frac{\\cos x-1}{\\sin x+x\\cos x}=\\lim_{x\\to0}\\frac{-\\sin x}{2\\cos x-x\\sin x}=0$。A 未处理未定式；B 数值错（误用 $\\sin x\\sim x$ 得分子为 $0$ 却不继续判断量级）；D 把 $x\\sin x$ 的量级误判为 $x^3$。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "未定型先变形"
+   ]
+  },
+  {
+   "weight": 3,
+   "stem": "利用微分作近似计算，$\\sqrt{4.02}$ 的近似值为",
+   "stem_format": "markdown_math",
+   "answer": "D",
+   "options": [
+    {
+     "key": "A",
+     "content": "$2.0025$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "B",
+     "content": "$2.01$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "C",
+     "content": "$2.08$",
+     "content_format": "markdown_math"
+    },
+    {
+     "key": "D",
+     "content": "$2.005$",
+     "content_format": "markdown_math"
+    }
+   ],
+   "explanation": "取 $f(x)=\\sqrt{x}$，$x_0=4$，$\\Delta x=0.02$。$f'(x)=\\dfrac{1}{2\\sqrt{x}}$，$f'(4)=\\dfrac14$。由 $\\Delta y\\approx dy=f'(x_0)\\Delta x$，$\\sqrt{4.02}=f(4+\\Delta x)\\approx f(4)+f'(4)\\Delta x=2+\\dfrac14\\times0.02=2.005$。A 把 $\\Delta x$ 误取 $0.01$；B 把 $x_0$ 误取 $1$（系数 $f'(1)=\\dfrac12$）；C 把 $f'(x)$ 误记为 $2\\sqrt{x}$。",
+   "explanation_format": "markdown_math",
+   "error_tags": [
+    "微分近似"
+   ]
+  }
+ ]
+}

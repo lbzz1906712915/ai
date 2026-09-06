@@ -1,4 +1,5 @@
 """tools 工具面测试：插件预设根可沙箱化 + 插件形状告警 + Git 资产同步入参与安全判定。"""
+import json
 import pathlib
 import subprocess
 import sys
@@ -205,6 +206,111 @@ class SecretStoreTest(unittest.TestCase):
             self.assertEqual(lst['count'], 1)
             self.assertEqual(lst['categories'][0]['name'], 'llm')
             self.assertEqual(tools.secret_get('llm')['source'], 'manual')
+
+
+class BiliExtractTest(unittest.TestCase):
+    """GET /v1/bili：入参校验 + 脚本失败码透传（不联网，run 打桩）。"""
+
+    def _fake_run(self, stdout='', timed_out=False):
+        return mock.patch.object(
+            tools, 'run',
+            return_value={'ok': True, 'exitCode': 0, 'signal': None, 'stdout': stdout,
+                          'stderr': '', 'timedOut': timed_out})
+
+    def test_url_is_required(self):
+        with self.assertRaises(tools.ToolError) as ctx:
+            tools.bili_extract({'url': ['']})
+        self.assertEqual(ctx.exception.code, 'INVALID_ARGUMENT')
+
+    def test_success_passthrough(self):
+        payload = {'ok': True, 'video': {'bvid': 'BV18J8i6cEji'}, 'segmentCount': 2,
+                   'transcript': '今天交大会怎么简单看估值', 'segments': []}
+        with self._fake_run(stdout=json.dumps(payload, ensure_ascii=False)):
+            warn, out = tools.bili_extract({'url': ['BV18J8i6cEji']})
+        self.assertEqual(out['video']['bvid'], 'BV18J8i6cEji')
+        self.assertEqual(out['segmentCount'], 2)
+        self.assertEqual(warn, [])
+
+    def test_warnings_extracted_from_payload(self):
+        payload = {'ok': True, 'video': {}, 'segmentCount': 1, 'transcript': 'x',
+                   'segments': [], 'warnings': ['bili-audio-partial: 仅覆盖 35%']}
+        with self._fake_run(stdout=json.dumps(payload, ensure_ascii=False)):
+            warn, out = tools.bili_extract({'url': ['BV18J8i6cEji']})
+        self.assertEqual(warn, ['bili-audio-partial: 仅覆盖 35%'])
+        self.assertNotIn('warnings', out)
+
+    def test_script_failure_code_passthrough(self):
+        fail_doc = json.dumps({'ok': False, 'errorCode': 'BILI_VIDEO_NOT_FOUND',
+                               'message': '视频信息获取失败', 'status': 404, 'retryable': False},
+                              ensure_ascii=False)
+        with self._fake_run(stdout=fail_doc):
+            with self.assertRaises(tools.ToolError) as ctx:
+                tools.bili_extract({'url': ['BV0000000000']})
+        self.assertEqual(ctx.exception.code, 'BILI_VIDEO_NOT_FOUND')
+        self.assertEqual(ctx.exception.status, 404)
+        self.assertFalse(ctx.exception.retryable)
+
+    def test_empty_output_maps_to_bili_upstream(self):
+        with self._fake_run(stdout='  '):
+            with self.assertRaises(tools.ToolError) as ctx:
+                tools.bili_extract({'url': ['BV18J8i6cEji']})
+        self.assertEqual(ctx.exception.code, 'BILI_UPSTREAM')
+        self.assertTrue(ctx.exception.retryable)
+
+    def test_timeout_maps_to_upstream_timeout(self):
+        with self._fake_run(timed_out=True):
+            with self.assertRaises(tools.ToolError) as ctx:
+                tools.bili_extract({'url': ['BV18J8i6cEji']})
+        self.assertEqual(ctx.exception.code, 'UPSTREAM_TIMEOUT')
+        self.assertTrue(ctx.exception.retryable)
+
+
+class MarketSentimentTest(unittest.TestCase):
+    """kind=sentiment：入参校验与脚本参数透传（不碰网络）。"""
+
+    def test_boards_validation(self):
+        for bad in ('xx', 'BK0433;rm', 'BK0433,'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(tools.ToolError) as ctx:
+                    tools.market_sentiment({'boards': [bad]})
+                self.assertEqual(ctx.exception.code, 'INVALID_SYMBOL')
+
+    def test_args_passthrough(self):
+        captured = {}
+        orig = tools.run_json_command
+
+        def fake(script, args, op, timeout_ms=30000):
+            captured.update(script=script, args=list(args), timeout=timeout_ms)
+            return {'ok': True, 'warnings': ['w1']}
+
+        tools.run_json_command = fake
+        try:
+            payload, warn = tools.market_sentiment({})
+            self.assertEqual(captured['script'], 'sentiment_fetch.py')
+            self.assertEqual(captured['args'], [])
+            self.assertEqual(captured['timeout'], 60000)
+            self.assertEqual(warn, ['w1'], 'payload 的 warnings 必须上提到返回元组')
+            self.assertNotIn('warnings', payload)
+            payload, warn = tools.market_sentiment({'guba': ['true'], 'boards': ['BK0433,BK0475']})
+            self.assertEqual(captured['args'], ['--guba', '--boards', 'BK0433,BK0475'])
+            self.assertEqual(captured['timeout'], 120000)
+        finally:
+            tools.run_json_command = orig
+
+    def test_dispatch_market_extracts_tuple_warnings(self):
+        orig = tools.run_json_command
+
+        def fake(script, args, op, timeout_ms=30000):
+            return {'ok': True, 'warnings': ['sentiment-history-building: x']}
+
+        tools.run_json_command = fake
+        try:
+            op, payload, warn = tools.dispatch_market({'kind': ['sentiment']})
+            self.assertEqual(op, 'market.sentiment')
+            self.assertEqual(warn, ['sentiment-history-building: x'])
+            self.assertNotIn('warnings', payload)
+        finally:
+            tools.run_json_command = orig
 
 
 if __name__ == '__main__':

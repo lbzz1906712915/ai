@@ -1,0 +1,507 @@
+package com.practice.exam;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import java.io.File;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    // 统一发现接口：由守护程序按 service=practice 返回当前后端地址/端口。
+    private static final String LAN_HOST = "192.168.1.65";
+    private static final int DISCOVERY_PORT = 8888;
+    private static final String DISCOVERY_URL = "http://" + LAN_HOST + ":" + DISCOVERY_PORT + "/.well-known/dsh.json?service=practice";
+    private static final int LAN_PORT = 19531;
+    // 控制面：统一守护程序 API 8888（状态/启动/重启）
+    private static final int CONTROL_PORT = 8888;
+    // 隧道兜底（frp，见 Secrets/secrets/frp-tunnel-88FTR.md）：
+    // 局域网不可达时退到公网隧道入口。
+    private static final String TUNNEL_HOST = "8.137.213.214";
+    private static final int TUNNEL_PORT = 13981;
+    private static final String HOME_PATH = "/pages/dashboard.html";
+    private static final String PREFS = "practice_exam";
+    private static final String PREF_LAST_HOST = "last_host";
+    private static final String PREF_LAST_PORT = "last_port";
+    private static final long MAX_RESOLVE_WAIT_MS = 30000L;
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private WebView webView;
+    private TextView statusText;
+    private ProgressBar progressBar;
+    private FrameLayout root;
+    private View printMask;
+    private volatile String activeBaseUrl;
+    private volatile java.util.List<String> resolvedRoutes = new java.util.ArrayList<>();
+    private volatile int activeRouteIndex = -1;
+    private volatile boolean failoverInProgress = false;
+    private volatile long lastBackendKickAt = 0L;
+    private volatile long lastReloadRetryAt = 0L;
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        applySystemBarsForOrientation();
+
+        this.root = new FrameLayout(this);
+        this.root.setBackgroundColor(Color.BLACK);
+        // 沉浸式纯黑：状态栏区域由 root 黑色背景填充；WebView 下移预留状态栏高度，内容不与系统栏重叠。
+        this.root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public android.view.WindowInsets onApplyWindowInsets(View view, android.view.WindowInsets insets) {
+                view.setPadding(0, insets.getSystemWindowInsetTop(), 0, 0);
+                return insets;
+            }
+        });
+
+        this.webView = new WebView(this);
+        this.webView.setBackgroundColor(Color.BLACK);
+        this.webView.setOverScrollMode(2);
+        configureWebView(this.webView);
+        this.webView.addJavascriptInterface(new NativeBridge(), "AndroidApp");
+        this.webView.setWebChromeClient(new WebChromeClient());
+        this.webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    ensureBackendThenFailover();
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse errorResponse) {
+                if (request.isForMainFrame() && errorResponse.getStatusCode() >= 500) {
+                    ensureBackendThenFailover();
+                }
+            }
+
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // WebView 的 fetch 相对路径不会自动继承 Java 层请求头；API 请求在网络层统一补上 Android ID。
+                if ("GET".equalsIgnoreCase(request.getMethod()) && request.getUrl().getPath() != null && request.getUrl().getPath().startsWith("/api/")) {
+                    try {
+                        java.net.URL url = new java.net.URL(request.getUrl().toString());
+                        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+                        connection.setRequestMethod(request.getMethod());
+                        connection.setConnectTimeout(15000);
+                        connection.setReadTimeout(15000);
+                        String id = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+                        if (id != null && !id.isEmpty()) connection.setRequestProperty("X-Android-ID", id);
+                        for (java.util.Map.Entry<String, String> header : request.getRequestHeaders().entrySet()) {
+                            connection.setRequestProperty(header.getKey(), header.getValue());
+                        }
+                        int code = connection.getResponseCode();
+                        java.io.InputStream body = code >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                        java.util.Map<String, String> responseHeaders = new java.util.HashMap<>();
+                        String contentType = connection.getContentType();
+                        if (contentType != null) responseHeaders.put("Content-Type", contentType);
+                        return new android.webkit.WebResourceResponse("application/json", "utf-8", code, connection.getResponseMessage(), responseHeaders, body);
+                    } catch (Exception ignored) {
+                    }
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // 保留同一入口的 SPA/资源导航；不把内部链接交给外部浏览器。
+                return false;
+            }
+        });
+        this.root.addView(this.webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        this.progressBar = new ProgressBar(this);
+        FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        progressParams.gravity = Gravity.CENTER;
+        this.root.addView(this.progressBar, progressParams);
+
+        this.statusText = new TextView(this);
+        this.statusText.setTextColor(Color.rgb(32, 32, 32));
+        this.statusText.setTextSize(14f);
+        this.statusText.setGravity(Gravity.CENTER);
+        this.statusText.setText("正在选择网络…");
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.gravity = Gravity.CENTER;
+        statusParams.topMargin = (int) (72 * getResources().getDisplayMetrics().density);
+        this.root.addView(this.statusText, statusParams);
+
+        setContentView(this.root);
+        resolveAndLoad();
+    }
+
+    /** 状态栏/导航栏透明沉浸式：页面纯黑背景透出即纯黑，图标白色。 */
+    private void applySystemBarsForOrientation() {
+        applySystemBars("dark");
+    }
+
+    private void applySystemBars(String theme) {
+        boolean dark = !"light".equals(theme);
+        Window window = getWindow();
+        View decor = window.getDecorView();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = decor.getWindowInsetsController();
+            if (controller != null) {
+                controller.show(android.view.WindowInsets.Type.statusBars());
+                int appearance = 0;
+                if (!dark) {
+                    appearance |= WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                }
+                appearance |= WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(
+                        appearance,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+        } else {
+            int flags = decor.getSystemUiVisibility();
+            if (!dark) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            } else {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            }
+            if (Build.VERSION.SDK_INT >= 26) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            flags &= ~View.SYSTEM_UI_FLAG_FULLSCREEN;
+            decor.setSystemUiVisibility(flags);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applySystemBarsForOrientation();
+    }
+
+    private void configureWebView(WebView view) {
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setTextZoom(120);
+        settings.setLoadWithOverviewMode(false);
+        settings.setUseWideViewPort(false);
+        // 禁止双指/双击缩放：关闭缩放控件 + 不支持缩放手势
+        settings.setBuiltInZoomControls(false);
+        settings.setSupportZoom(false);
+        File cacheDir = new File(getCacheDir(), "webview");
+        if (!cacheDir.exists()) {
+            cacheDir.mkdirs();
+        }
+        // 服务端通过 Cache-Control: no-cache + ETag 保证资源更新立即校验；
+        // 默认模式可复用已校验的本地资源，避免每次切页强制重新下载全部脚本和样式。
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // 隐藏滚动条但不影响触摸滑动
+        view.setVerticalScrollBarEnabled(false);
+        view.setHorizontalScrollBarEnabled(false);
+        view.setScrollBarStyle(WebView.SCROLLBARS_OUTSIDE_OVERLAY);
+        // 关闭长按复制/选择菜单（不影响滑动）
+        view.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                return true;
+            }
+        });
+        // 不限制滑动：保持默认触摸滚动与边界过滚动画（仅隐藏视觉条）
+    }
+
+    private boolean isNetworkAvailable() {
+        ConnectivityManager manager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (manager == null) {
+            return true;
+        }
+        NetworkInfo info = manager.getActiveNetworkInfo();
+        return info != null && info.isConnected();
+    }
+
+    private void resolveAndLoad() {
+        this.executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                // 先做极短业务探测：局域网不可达时立即尝试公网隧道，不等待控制面超时。
+                java.util.List<String> routes = PracticeBootstrap.fetchRoutes();
+                resolvedRoutes = routes;
+                for (int i = 0; i < routes.size(); i++) {
+                    if (probeUrl(routes.get(i), i == 0 ? 350 : 1200)) {
+                        activeRouteIndex = i;
+                        activeBaseUrl = routes.get(i);
+                        loadUrl(activeBaseUrl);
+                        return;
+                    }
+                }
+
+                // 开屏已选定 activeBaseUrl；之后不再重新探测或切换局域网/隧道。
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        progressBar.setVisibility(View.GONE);
+                        statusText.setVisibility(View.VISIBLE);
+                        statusText.setText("后端连接已断开，请重新打开 APP");
+                    }
+                });
+            }
+
+            private void loadUrl(String baseUrl) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+                        progressBar.setVisibility(android.view.View.GONE);
+                        statusText.setVisibility(android.view.View.GONE);
+                        webView.loadUrl(baseUrl + HOME_PATH);
+                    }
+                });
+            }
+
+            private boolean probeUrl(String baseUrl, int timeoutMs) {
+                return MainActivity.this.probeUrl(baseUrl, timeoutMs);
+            }
+        });
+    }
+
+    /**
+     * 失败钩子：主框架加载失败时触发。
+     * 1) 幂等踢一脚守护程序拉起 practice（进程活着就是 no-op，死了才会拉起）；
+     * 2) 立即原样重载一次失败的页面（8 秒去重，防抖动循环）；
+     * 3) 运行中不再重新探测或切换 LAN/隧道，连接方式以冷启动时的选择为准。
+     * 平时不做任何探测/轮询，全部动作只在真实失败后发生。
+     */
+    private void ensureBackendThenFailover() {
+        kickBackend();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastReloadRetryAt < 8000L) {
+            return;
+        }
+        lastReloadRetryAt = now;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (activeBaseUrl != null) {
+                    webView.loadUrl(activeBaseUrl + HOME_PATH);
+                }
+            }
+        });
+    }
+
+    /** 请求守护程序拉起 practice：5 秒去重，后台线程执行，不阻塞 UI/WebView。 */
+    private void kickBackend() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastBackendKickAt < 5000L) {
+            return;
+        }
+        lastBackendKickAt = now;
+        // 独立线程：不占公共 executor，钩子即使超时（5 秒）也不拖延路线切换探测。
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                PracticeBootstrap.requestStart(MainActivity.this);
+            }
+        }, "backend-kick").start();
+    }
+
+    private void failoverRoute() {
+        if (failoverInProgress) return;
+        failoverInProgress = true;
+        executor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    java.util.List<String> routes = resolvedRoutes;
+                    for (int i = 0; i < routes.size(); i++) {
+                        if (i == activeRouteIndex) continue;
+                        final String route = routes.get(i);
+                        if (probeUrl(route, 1200)) {
+                            activeRouteIndex = i;
+                            activeBaseUrl = route;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    webView.loadUrl(route + HOME_PATH);
+                                }
+                            });
+                            return;
+                        }
+                    }
+                    java.util.List<String> refreshed = PracticeBootstrap.fetchRoutes();
+                    resolvedRoutes = refreshed;
+                    for (int i = 0; i < refreshed.size(); i++) {
+                        final String route = refreshed.get(i);
+                        if (probeUrl(route, 1200)) {
+                            activeRouteIndex = i;
+                            activeBaseUrl = route;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    webView.loadUrl(route + HOME_PATH);
+                                }
+                            });
+                            return;
+                        }
+                    }
+                } finally {
+                    failoverInProgress = false;
+                }
+            }
+        });
+    }
+
+    private boolean probe(String host, int port, int timeoutMs) {
+        return probeUrl("http://" + host + ":" + port, timeoutMs);
+    }
+
+    private boolean probeUrl(String baseUrl, int timeoutMs) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(baseUrl + "/api/v1/health").openConnection();
+            String deviceId = android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            if (deviceId != null && !deviceId.isEmpty()) connection.setRequestProperty("X-Android-ID", deviceId);
+            connection.setConnectTimeout(timeoutMs);
+            connection.setReadTimeout(timeoutMs);
+            connection.setRequestMethod("GET");
+            connection.setUseCaches(false);
+            int code = connection.getResponseCode();
+            return code >= 200 && code < 300;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private class NativeBridge {
+        @JavascriptInterface
+        public String getAndroidId() {
+            String id = android.provider.Settings.Secure.getString(
+                    getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            return id == null ? "" : id;
+        }
+
+        /**
+         * 失败钩子（前端页面加载失败时调用）：幂等请求守护程序拉起 practice。
+         * 由 JS 层在网络级失败时触发，壳内部 5 秒去重，平时零调用。
+         */
+        @JavascriptInterface
+        public void ensureBackend() {
+            kickBackend();
+        }
+
+        @JavascriptInterface
+        public void setStatusBarTheme(final String theme) {
+            MainActivity.this.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    applySystemBars(theme);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void printPage(final String title) {
+            MainActivity.this.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    // @page 的留白区域会显示 WebView 底色；打印时必须改成白色，避免露出应用黑底。
+                    webView.setBackgroundColor(Color.WHITE);
+                    printMask = new View(MainActivity.this);
+                    printMask.setBackgroundColor(Color.WHITE);
+                    root.addView(printMask, new FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT));
+                    webView.evaluateJavascript(
+                            "window.prepareNativePrintLayout && window.prepareNativePrintLayout()",
+                            new android.webkit.ValueCallback<String>() {
+                                @Override
+                                public void onReceiveValue(String value) {
+                                    String jobName = (title == null || title.isEmpty()) ? "答题记录" : title;
+                                    PrintManager manager = (PrintManager) MainActivity.this.getSystemService("print");
+                                    PrintDocumentAdapter adapter = MainActivity.this.webView.createPrintDocumentAdapter(jobName);
+                                    PrintAttributes attributes = new PrintAttributes.Builder()
+                                            .setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME)
+                                            .setDuplexMode(PrintAttributes.DUPLEX_MODE_LONG_EDGE)
+                                            .build();
+                                    manager.print(jobName, adapter, attributes);
+                                }
+                            });
+                }
+            });
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && this.printMask != null) {
+            this.webView.evaluateJavascript(
+                    "document.documentElement.classList.remove('print-ready')",
+                    null);
+            this.webView.setBackgroundColor(Color.BLACK);
+            this.root.removeView(this.printMask);
+            this.printMask = null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (this.webView == null) {
+            super.onBackPressed();
+            return;
+        }
+        // 优先让页面 leaveQuizPage 处理（错题/回顾直达记录列表，避免回到已删题集）
+        this.webView.evaluateJavascript(
+                "(function(){try{if(typeof window.leaveQuizPage==='function'){window.leaveQuizPage();return '1';}return '0';}catch(e){return '0';})()",
+                new android.webkit.ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (value != null && value.contains("1")) {
+                            return;
+                        }
+                        if (webView.canGoBack()) {
+                            webView.goBack();
+                        } else {
+                            MainActivity.super.onBackPressed();
+                        }
+                    }
+                });
+    }
+
+    @Override
+    protected void onDestroy() {
+        this.executor.shutdownNow();
+        super.onDestroy();
+    }
+}

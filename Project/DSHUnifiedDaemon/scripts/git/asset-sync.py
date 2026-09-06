@@ -18,12 +18,12 @@ import sys
 from pathlib import Path
 
 OWNER = 'lbzz1906712915'
-BASE = Path.home() / 'Documents'
+AI_ROOT = Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai'
 ALIASES = {
-    'ai': BASE / 'ai',
-    'practice': BASE / 'practice',
-    'crush': BASE / 'crush',
-    'MobileClaw': BASE / 'MobileClaw',
+    'ai': AI_ROOT,
+    'practice': AI_ROOT / 'Project' / 'practice',
+    'crush': Path.home() / 'Documents' / 'crush',
+    'MobileClaw': Path.home() / 'Documents' / 'MobileClaw',
 }
 SECRET_PATTERNS = (
     re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----'),

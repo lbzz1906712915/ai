@@ -59,10 +59,10 @@ DSHUnifiedDaemon/
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `DSH_BASE_DIR` | `/Users/mac/Documents` | 文稿根目录 |
+| `DSH_BASE_DIR` | `/Users/mac/Documents` | 文稿根目录；AI 资产根为 `~/Library/Application Support/DeepSeekHarness/ai` |
 | `DSH_STATE_DIR` | `/Users/mac/.dsh` | 守护运行时状态（日志/锁/签到） |
 | `DSH_API_LOGS_DIR` | `~/.dsh/api-logs` | 服务控制操作日志目录 |
-| `DSH_TMP_DIR` | `~/Documents/ai/.tmp` | 兜底临时目录（每天清 2 天前） |
+| `DSH_TMP_DIR` | `~/Library/Application Support/DeepSeekHarness/ai/.tmp` | 兜底临时目录（每天清 2 天前） |
 | `DSH_TMP_MAX_AGE_DAYS` | `2` | 临时文件保留天数 |
 | `DSH_CONTROL_PORT` | `8888` | 控制面端口 |
 | `DSH_PRESET_ROOT` | `~/.dsh/.agent-presets` | Agent 插件预设根；测试/演练写插件时指到临时目录，产物不污染线上预设 |
@@ -85,7 +85,7 @@ curl http://127.0.0.1:8888/help
 
 ### 接口契约（机器可读）
 
-`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，覆盖全部 8 个接口，
+`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，覆盖管理面的全部 13 个方法级接口，
 供客户端代码生成（如 DSHServiceManager 消费 8888 时）、契约校验与工具集成使用。
 `/help` 面向人工、openapi.yaml 面向机器，两者与实现保持一致，改动接口时需同步更新。
 常用操作：
@@ -121,7 +121,7 @@ curl http://127.0.0.1:8888/help
   日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
 - 守护程序代码更新后需重启整个守护进程才生效：
   `launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon`，选无人使用时段，重启后先验证 `/status` 各服务 healthy。
-- 受管服务：practice(19531)、tunnel(10585 frpc)。
+- 受管服务：practice(19531)、tunnel-relay(3083)、tunnel(10585 frpc)、goose(3000)；harness 由独立 LaunchAgent 托管，tool-service(18883) 内嵌于守护进程。
 - **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
   X-Android-ID"（清单 `~/.dsh/practice-device-allowlist`，改后重启 practice 生效）。公网流量经 frpc 转发后
   本与本机调用无法区分，故 frpc 的 13981/16178 两条代理故意拨局域网 IP，让服务识别为非本机来源；
@@ -140,7 +140,7 @@ curl http://127.0.0.1:8888/help
   改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system?action=validate` 跑的就是同一个脚本。
 - **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
   守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
-- 兜底临时目录 `~/Documents/ai/.tmp`：守护每天 0 点清理 2 天前的条目；无归属的中间产物放这里。
+- 兜底临时目录 `~/Library/Application Support/DeepSeekHarness/ai/.tmp`：守护每天 0 点清理 2 天前的条目；无归属的中间产物放这里。
 
 ## 开发
 

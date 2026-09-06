@@ -3,7 +3,7 @@
 Practice 的认证、接口、请求字段、响应、错误、写入确认和导入结果，统一以：
 
 ```text
-~/Documents/practice/practice-back/docs/AI_API.md
+~/Library/Application Support/DeepSeekHarness/ai/Project/practice/practice-back/docs/AI_API.md
 ```
 
 为唯一依据。本文件只保留 AI 生成题集时需要遵守的内容格式，不重复维护后端实现细节。

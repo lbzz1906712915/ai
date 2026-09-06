@@ -80,6 +80,7 @@ fi
 
 for serial in "${devices[@]}"; do
   print "==> 安装到 $serial"
+  # 仅停止本应用并覆盖安装；不写入任何 Android 系统设置（包括自动旋转）。
   "$ADB" -s "$serial" shell am force-stop com.lbzz.servicemanager >/dev/null
   "$ADB" -s "$serial" install -r "$APK" >/dev/null
   installed="$($ADB -s "$serial" shell pm path com.lbzz.servicemanager 2>/dev/null || true)"

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#101720">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="../manifest.webmanifest?v=20260716">
+<link rel="icon" href="../public/img/app-icon.svg" type="image/svg+xml">
+<title>函数绘图 — practice</title>
+<script>document.documentElement.setAttribute('data-theme','dark');</script>
+<link rel="stylesheet" href="../public/css/base.css">
+<link rel="stylesheet" href="function-plotter.css">
+</head>
+<body>
+<nav class="ns" id="navSidebar"></nav>
+<script src="../public/js/nav.js" data-page="materials"></script>
+<div class="ly"><div class="mn"><div class="page-body plot-page">
+  <div class="plot-page-head"><a class="btn btno btn-sm" href="materials.html">← 返回资料</a><div class="plot-help">输入函数即实时出图；可指定 x 区间与对数纵轴。</div></div>
+  <section class="plot-panel">
+    <div class="plot-panel-hd"><div class="plot-panel-title">函数</div><button type="button" class="btn btno btn-sm" id="addPlotFunction">+ 添加函数</button></div>
+    <div class="plot-function-list" id="plotFunctionList"></div>
+    <div class="plot-example">写法示例：<button type="button" data-example="x^2 - 2*x + 1">x^2 - 2*x + 1</button><button type="button" data-example="sin(x)">sin(x)</button><button type="button" data-example="1/x">1/x</button><button type="button" data-example="sqrt(x)">sqrt(x)</button></div>
+    <div class="plot-range"><label class="plot-field">x 起<input class="plot-num" type="number" step="any" id="plotXMin" placeholder="-5" aria-label="x 最小值"></label><label class="plot-field">x 止<input class="plot-num" type="number" step="any" id="plotXMax" placeholder="5" aria-label="x 最大值"></label><label class="plot-check"><input type="checkbox" id="plotLogY"><span>对数纵轴</span></label></div>
+    <div class="plot-actions"><button type="button" class="btn btnp" id="drawFunction">绘制函数</button><button type="button" class="btn btno" id="resetFunctionView">重置区间</button></div>
+    <div class="plot-error" id="plotError" role="alert"></div>
+  </section>
+  <section class="plot-graph-panel"><div id="functionGraph" class="function-graph"></div></section>
+</div></div></div>
+<script src="../public/js/utils.js"></script>
+<script src="../public/js/api.js"></script>
+<script src="../public/js/load-icons.js"></script>
+<script src="../public/js/function-plot.js"></script>
+<script src="function-plotter.js"></script>
+<script src="../public/js/boot.js"></script>
+<script>document.addEventListener('click',function(e){var b=e.target.closest('[data-example]');if(!b)return;var inputs=document.querySelectorAll('.plot-function-input');var empty=Array.prototype.find.call(inputs,function(i){return !i.value.trim()});(empty||inputs[inputs.length-1]).value=b.dataset.example;document.getElementById('drawFunction').click();});</script>
+</body>
+</html>

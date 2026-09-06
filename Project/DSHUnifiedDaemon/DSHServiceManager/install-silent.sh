@@ -18,7 +18,7 @@ fi
 
 for serial in "${DEVICES[@]}"; do
   echo "===== $serial ====="
-  # 先关闭可能已打开的旧实例；只覆盖安装，禁止启动命令。
+  # 先关闭可能已打开的旧实例；只覆盖安装，禁止启动命令和系统设置写入。
   "$ADB" -s "$serial" shell am force-stop "$PACKAGE"
   "$ADB" -s "$serial" install -r "$APK"
   installed="$($ADB -s "$serial" shell pm path "$PACKAGE" 2>/dev/null || true)"

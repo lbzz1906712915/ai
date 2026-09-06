@@ -1,0 +1,669 @@
+{
+  "subject_id": "legacy-subject-5dae4086a096c3dd6810b050",
+  "topic_id": "legacy-topic-726653d6f052584e805734cd",
+  "title": "公共基础知识·马克思主义哲学·人类社会及其发展规律·第1组",
+  "time_limit": 900,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "历史唯物主义的根本观点是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "社会存在决定社会意识",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "社会意识决定社会存在",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "二者互不影响",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "二者始终同步变化",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "社会存在决定社会意识是唯物史观的根本观点，社会意识又具有相对独立性。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "社会存在"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "社会存在中起决定作用的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "自然地理环境",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "人口因素",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "政治制度",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "物质资料生产方式",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "物质资料生产方式是社会存在中起决定作用的因素。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "社会存在"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "下列属于意识形态的是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "自然科学",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "形式逻辑",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "政治法律思想",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "语言学",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "意识形态包括政治法律思想、道德、艺术、宗教和哲学等，具有阶级性。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "社会意识"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "生产力中最活跃、起主导作用的因素是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "劳动资料",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "劳动者",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "劳动对象",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "生产工具",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "劳动者是生产力中最活跃、最革命的因素。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "生产力"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "生产关系中起决定作用的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "生产资料所有制关系",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "产品分配关系",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "生产中的地位关系",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "消费关系",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "生产资料所有制关系决定生产关系的性质。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "生产关系",
+        "所有制"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "判断生产关系是否适合生产力，根本标准是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "历史是否悠久",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "形式是否新颖",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "多数人是否接受",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "能否促进生产力发展",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "生产关系适合生产力时促进生产力，不适合时阻碍生产力。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "生产力生产关系"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "经济基础是指",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "全部社会关系总和",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "现有生产力总和",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "占统治地位的生产关系总和",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "上层建筑观念总和",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "经济基础是一定社会占统治地位的生产关系总和。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "经济基础"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "国家政权属于上层建筑中的",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "观念上层建筑",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "政治上层建筑",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "经济基础",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "社会心理",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "国家政权、政治法律制度和组织设施属于政治上层建筑。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "上层建筑"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "上层建筑反作用的性质取决于",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "历史长短",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "领导个人意志",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "组织形式",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "它所服务的经济基础的性质",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "上层建筑服务于先进经济基础时促进社会发展，服务于落后经济基础时阻碍社会发展。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "上层建筑"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "社会发展的根本动力是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "英雄人物意志",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "社会基本矛盾运动",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "阶级斗争",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "科学技术",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "社会基本矛盾是社会发展的根本动力，阶级斗争是阶级社会发展的直接动力。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "基本矛盾"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "社会形态更替的总体趋势是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "由低级到高级",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "由高级到低级",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "完全没有规律",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "只能由暴力革命实现",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "社会形态更替总体由低级到高级，但道路具有统一性和多样性。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "社会形态"
+      ]
+    },
+    {
+      "weight": 1,
+      "stem": "人民群众创造历史的决定作用首先表现在",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "个人兴趣决定制度",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "英雄人物创造全部财富",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "创造物质财富、精神财富并推动社会变革",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "自然环境决定历史",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "人民群众是物质财富、精神财富的创造者，是社会变革的决定力量。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "人民群众"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "社会意识与社会存在发展不完全同步，说明社会意识具有",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "绝对独立性",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "主观任意性",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "绝对滞后性",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "相对独立性",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "社会意识相对独立性表现为与社会存在不同步、不平衡，并具有继承性和反作用。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "社会意识"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "人民群众创造历史受经济、政治和文化条件制约，这说明",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "群众不能创造历史",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "群众创造历史具有客观条件和社会制约",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "英雄人物决定全部历史",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "历史发展没有规律",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "群众是历史主体，但其创造活动受社会历史条件制约，不是随心所欲。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "人民群众"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "承认杰出人物的重要作用与群众史观",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "并不矛盾，个人作用受社会条件和群众实践制约",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "完全对立",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "说明人民群众不创造历史",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "只适用于革命时期",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "群众史观不否认个人作用，杰出人物的作用必须符合社会发展规律并依托群众实践。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "个人作用"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "科学社会主义由空想变为科学的两大理论基石是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        {
+          "key": "A",
+          "content": "德国古典哲学和英国古典政治经济学",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "辩证法和唯物主义",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "唯物史观和剩余价值学说",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "空想社会主义和启蒙思想",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "唯物史观和剩余价值学说是科学社会主义的两大理论基石。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "科学社会主义"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "改革作为社会发展动力，主要是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "改变社会形态的根本革命",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "脱离生产力的制度设计",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "否认社会基本矛盾",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "同一社会形态内的自我调整和发展",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "改革是同一社会形态内部的自我调整和完善，是推动社会发展的重要动力。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "改革"
+      ]
+    },
+    {
+      "weight": 2,
+      "stem": "群众路线的基本内容是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        {
+          "key": "A",
+          "content": "个人服从权威",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "一切为了群众、一切依靠群众，从群众中来、到群众中去",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "少数人决定多数人",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "只重视群众意见不讲规律",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "群众路线坚持人民立场，并将群众实践与正确领导结合起来。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "群众路线"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "关于人的本质，马克思主义认为",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        {
+          "key": "A",
+          "content": "人的本质在现实性上是一切社会关系的总和",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "人的本质是抽象不变的人性",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "人的本质完全由生物基因决定",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "人的本质只表现为个人意识",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "人的本质是在社会实践和社会关系中形成的，不能脱离具体社会关系抽象理解。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "人的本质"
+      ]
+    },
+    {
+      "weight": 3,
+      "stem": "综合唯物史观，正确的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        {
+          "key": "A",
+          "content": "社会意识决定社会存在，生产关系决定生产力",
+          "content_format": "plain"
+        },
+        {
+          "key": "B",
+          "content": "英雄人物创造全部历史",
+          "content_format": "plain"
+        },
+        {
+          "key": "C",
+          "content": "社会发展是偶然事件的堆积",
+          "content_format": "plain"
+        },
+        {
+          "key": "D",
+          "content": "生产力决定生产关系，经济基础决定上层建筑，人民群众创造历史",
+          "content_format": "plain"
+        }
+      ],
+      "explanation": "唯物史观的核心关系包括社会存在决定意识、生产力决定生产关系、经济基础决定上层建筑和群众史观。",
+      "explanation_format": "plain",
+      "error_tags": [
+        "唯物史观"
+      ]
+    }
+  ]
+}

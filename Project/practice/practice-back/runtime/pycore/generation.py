@@ -1,0 +1,310 @@
+"""AI 出题流水线的纯函数部分（S2 归一化 / S3 配平 / S4 闸门）。
+
+系统主导：答案分布 A–D×5、权重 12/6/2、题干尾巴禁令、选项互异等结构约束
+全部由本模块确定性保证；AI 只负责内容生成。红线：
+- 配平只交换选项内容的位置，不改题干/选项/解析的语义；
+- 闸门只做判定与剔除，不改写题面。
+"""
+from __future__ import annotations
+
+import json
+import random
+import re
+
+LETTERS = "ABCD"
+PLAN_COUNT = 20
+PLAN_WEIGHTS = {1: 12, 2: 6, 3: 2}
+
+# 题干尾巴禁令：分值括号、题号、"本题/根据上述"式引用
+TAIL_RE = re.compile(
+    r"(（\s*\d+\s*分\s*）|\(\s*\d+\s*分\s*\)|第\s*[一二三四五六七八九十\d]+\s*题|共\s*\d+\s*题|本题|根据上述|综上所述)"
+)
+# 兜底话术选项禁令
+CATCHALL_RE = re.compile(r"以上(都)?(对|正确|错|不正确)|都?不对?|全部正确|全部错误")
+
+
+class GateError(ValueError):
+    """题目未过闸门；message 为具体原因。"""
+
+
+def extract_json_array(text):
+    """从模型输出里抠出第一个完整 JSON 数组；容忍代码围栏与前后闲话。
+
+    数组整体解析失败（截断或缺逗号）时打捞：逐个抠出完整的 {} 对象重解析，
+    尽量留住已生成的题；一个完整对象都没有才报错。
+    """
+    t = re.sub(r"^```[a-zA-Z]*\s*", "", (text or "").strip())
+    t = re.sub(r"\s*```\s*$", "", t)
+    start = t.find("[")
+    if start < 0:
+        raise ValueError("输出里没有 JSON 数组")
+    in_str = False
+    escape = False
+    depth = 0
+    for i in range(start, len(t)):
+        ch = t[i]
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return _parse_or_salvage(t[start:i + 1])
+    return _parse_or_salvage(t[start:])
+
+
+def _parse_or_salvage(chunk):
+    """先整体解析；失败则打捞所有平衡的 {} 对象（容缺逗号/尾部截断）。"""
+    try:
+        items = json.loads(chunk)
+    except ValueError:
+        items = None
+    if isinstance(items, list):
+        return items
+    salvaged = []
+    depth = 0
+    span_start = -1
+    in_str = False
+    escape = False
+    for i, ch in enumerate(chunk):
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                span_start = i
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and span_start >= 0:
+                try:
+                    item = json.loads(chunk[span_start:i + 1])
+                except ValueError:
+                    item = None
+                if isinstance(item, dict):
+                    salvaged.append(item)
+                span_start = -1
+    if not salvaged:
+        raise ValueError("JSON 数组未闭合") from None
+    return salvaged
+
+
+def normalize_raw(raw):
+    """把模型输出的一道题归一化成内部结构；结构非法抛 GateError。
+
+    内部结构：{stem, options:[4 个内容字符串], correct_index, explanation,
+    error_tags:[≤2 个短语], weight_hint, point}
+    """
+    if not isinstance(raw, dict):
+        raise GateError("题目必须是对象")
+    stem = str(raw.get("stem") or "").strip()
+    options_raw = raw.get("options")
+    options = []
+    if isinstance(options_raw, list):
+        for opt in options_raw:
+            content = opt.get("content") if isinstance(opt, dict) else opt
+            if isinstance(content, str):
+                options.append(content.strip())
+    if len(options) != 4:
+        raise GateError(f"选项必须是4个，收到{len(options)}个")
+    correct_raw = raw.get("correct_index", raw.get("answer_index"))
+    correct_index = None
+    if isinstance(correct_raw, int) and correct_raw in (0, 1, 2, 3):
+        correct_index = correct_raw
+    elif isinstance(correct_raw, str) and correct_raw.strip().upper() in LETTERS:
+        correct_index = LETTERS.index(correct_raw.strip().upper())
+    if correct_index is None:
+        raise GateError("correct_index 缺失或非法（需要 0-3 或 A-D）")
+    explanation = str(raw.get("explanation") or "").strip()
+    weight_hint = raw.get("weight_hint", raw.get("weight"))
+    try:
+        weight_hint = int(weight_hint)
+    except (TypeError, ValueError):
+        weight_hint = 1
+    if weight_hint not in (1, 2, 3):
+        weight_hint = 1
+    error_tags = raw.get("error_tags", [])
+    if isinstance(error_tags, str):
+        error_tags = [part.strip() for part in re.split(r"[、,，;；/]", error_tags) if part.strip()]
+    if not isinstance(error_tags, list):
+        error_tags = []
+    error_tags = [str(tag).strip() for tag in error_tags if str(tag).strip()][:2]
+    return {
+        "stem": stem,
+        "options": options,
+        "correct_index": correct_index,
+        "explanation": explanation,
+        "error_tags": error_tags,
+        "weight_hint": weight_hint,
+        "point": str(raw.get("point") or "").strip(),
+    }
+
+
+def gate_question(item):
+    """单题质量闸门；返回原因列表（空 = 通过）。只判定，不改写。"""
+    errors = []
+    stem = item["stem"]
+    if len(stem) < 8 or len(stem) > 140:
+        errors.append("题干长度须在 8–140 字")
+    if TAIL_RE.search(stem):
+        errors.append("题干带尾巴（题号/分值/引用材料）")
+    if CATCHALL_RE.search(" ".join(item["options"])):
+        errors.append("选项含兜底话术（以上都对/都不对）")
+    if any(len(opt) < 1 or len(opt) > 40 for opt in item["options"]):
+        errors.append("选项长度须在 1–40 字")
+    if len(set(item["options"])) != 4:
+        errors.append("选项内容重复")
+    if not (4 <= len(item["explanation"]) <= 80):
+        errors.append("解析长度须在 4–80 字")
+    if len(item["error_tags"]) > 2:
+        errors.append("error_tags 超过 2 个")
+    return errors
+
+
+def repair_weights(items):
+    """把权重分布修成 12/6/2：按提示权重降序（稳定）重新指派。
+
+    提示权重代表 LLM 对难度/重要度的意图，指派保序不换位，
+    题目顺序与内容完全不变。保证任何输入都产出合法分布。
+    """
+    order = sorted(range(len(items)), key=lambda i: (-items[i]["weight_hint"], i))
+    for pos, idx in enumerate(order):
+        items[idx]["weight"] = 3 if pos < 2 else (2 if pos < 8 else 1)
+    return items
+
+
+def balance_letters(items, seed="practice"):
+    """把正确项配平成 A–D 各 5：只交换选项内容的位置，语义不变。
+
+    目标序列：5×A-D 按种子洗牌（同一任务内确定、跨任务不可猜）。
+    返回 {index: 新字母} 的配平表。
+    """
+    targets = list(LETTERS * (len(items) // 4 + 1))[: len(items)]
+    random.Random(seed or "practice").shuffle(targets)
+    moved = {}
+    for idx, (item, target) in enumerate(zip(items, targets)):
+        current = item["correct_index"]
+        if current == LETTERS.index(target):
+            continue
+        options = item["options"]
+        options[current], options[LETTERS.index(target)] = (
+            options[LETTERS.index(target)],
+            options[current],
+        )
+        item["correct_index"] = LETTERS.index(target)
+        moved[idx] = target
+    return moved
+
+
+_PUNCT_RE = None  # 惰性编译，见 _norm_for_dup
+
+
+def _norm_for_dup(text):
+    """查重归一：去标点/空白，只留实义字符。年份等开头套话因此不再主导相似度。"""
+    global _PUNCT_RE
+    if _PUNCT_RE is None:
+        import re as _re
+        _PUNCT_RE = _re.compile(r"[\s，。；：、！？“”‘’（）()《》【】\[\]{}·,.:;!?\-—\"']+")
+    return _PUNCT_RE.sub("", text or "")
+
+
+def _bigrams(text):
+    return {text[i:i + 2] for i in range(len(text) - 1)} if len(text) >= 2 else ({text} if text else set())
+
+
+def stem_pair_dup(a, b):
+    """疑似重复判定：归一后字符二元组 Dice 相似度 ≥0.5，或短题干（<8 字）完全相同。
+
+    旧的「前 10 字互含」会把"2026年上半年，我国…"这类公式化开头的不同题全判重；
+    二元组重合度衡量的是整体措辞，套话开头只占小部分。
+    """
+    a, b = _norm_for_dup(a), _norm_for_dup(b)
+    if len(a) < 4 or len(b) < 4:
+        return False
+    if len(a) < 8 and len(b) < 8:
+        return a == b
+    ga, gb = _bigrams(a), _bigrams(b)
+    if not ga or not gb:
+        return False
+    overlap = len(ga & gb)
+    return overlap * 2 >= 0.5 * (len(ga) + len(gb))
+
+
+def dedupe_items(items, existing_stems):
+    """剔除与题库或批次内重复的题（保留先出现的）；返回 (保留, 剔除原因)。"""
+    kept = []
+    dropped = []
+    seen = [s for s in existing_stems if s]
+    for item in items:
+        dup_with = next((old for old in seen if stem_pair_dup(item["stem"], old)), None)
+        if dup_with is not None:
+            dropped.append({"stem": item["stem"][:20], "reason": f"与已有题重复：{dup_with[:12]}…"})
+            continue
+        kept.append(item)
+        seen.append(item["stem"])
+    return kept, dropped
+
+
+def build_payload(subject_id, topic_id, title, items):
+    """组装成与手工导入一致的题集载荷（经 _validate_question_set 校验后写入）。"""
+    questions = []
+    for item in items:
+        questions.append({
+            "stem": item["stem"],
+            "stem_format": "plain",
+            "answer": LETTERS[item["correct_index"]],
+            "weight": item["weight"],
+            "options": [
+                {"key": key, "content": content, "content_format": "plain"}
+                for key, content in zip(LETTERS, item["options"])
+            ],
+            "explanation": item["explanation"],
+            "explanation_format": "plain",
+            "error_tags": item["error_tags"],
+        })
+    return {"subject_id": subject_id, "topic_id": topic_id, "title": title, "source": "ai_generated", "questions": questions}
+
+
+def batch_plan():
+    """20 题分 4 批，每批 ≤5 题并携带该批各槽位的提示权重。"""
+    weights = [1] * 12 + [2] * 6 + [3] * 2
+    return [weights[i:i + 5] for i in range(0, PLAN_COUNT, 5)]
+
+
+def prompt_context(existing_stems, limit=40, head=12):
+    """防撞车摘要：已有题干片段 + 高频词提示，压新题与旧题撞车。"""
+    lines = [f"- {s[:head]}…" for s in existing_stems[:limit]]
+    if not lines:
+        return "-（该考点暂无已有题目）"
+    text = "\n".join(lines)
+    # 高频词提示：已有题里出现 ≥3 次的关键词（≥2 字），要求避开这些角度
+    from collections import Counter
+    counter = Counter()
+    STOP = {"下列", "各项", "属于", "不属于", "指出", "正确", "错误", "的是", "关于", "我国", "中国共产党", "中国"}
+    for stem in existing_stems:
+        for token in STOP:
+            stem = stem.replace(token, " ")
+        for i in range(len(stem) - 1):
+            bigram = stem[i:i + 2]
+            if "\u4e00" <= bigram[0] <= "\u9fff" and "\u4e00" <= bigram[1] <= "\u9fff":
+                counter[bigram] += 1
+    hot = [w for w, n in counter.most_common(12) if n >= 3]
+    if hot:
+        text += f"\n（以上题目的高频词：{'、'.join(hot)}——含这些词的提法大概率已被考过，请换角度）"
+    return text

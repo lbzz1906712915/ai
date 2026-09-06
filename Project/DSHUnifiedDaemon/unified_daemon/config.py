@@ -33,7 +33,7 @@ BASE = _env_dir('DSH_BASE_DIR', '/Users/mac/Documents')
 STATE_DIR = _env_dir('DSH_STATE_DIR', '/Users/mac/.dsh')          # 守护运行时状态（日志/锁/签到）
 # 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
 DEVICE_ALLOWLIST = _env_dir('DSH_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
-PRACTICE_ROOT = _env_dir('DSH_PRACTICE_ROOT', str(BASE / 'practice' / 'practice-back'))
+PRACTICE_ROOT = _env_dir('DSH_PRACTICE_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'practice-back'))
 PRACTICE_DECL = _declared(PRACTICE_ROOT)
 RUNTIME = PRACTICE_ROOT / PRACTICE_DECL.get('runtime_dir', 'runtime')
 LOGS = PRACTICE_ROOT / PRACTICE_DECL.get('logs_dir', 'runtime/logs')
@@ -50,13 +50,15 @@ PANEL_AUTH = {'token': None}
 CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
 
 # ---- 兜底临时目录（守护程序每天 0 点清理 2 天前的条目） ----
-TMP_DIR = _env_dir('DSH_TMP_DIR', '/Users/mac/Documents/ai/.tmp')
+TMP_DIR = _env_dir('DSH_TMP_DIR', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / '.tmp'))
 TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '2'))
 
 # ---- 项目内资产（契约与脚本随实现同项目，不寄居 Harness 安装目录） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = PROJECT_ROOT / 'scripts'
 MARKET_SCRIPTS = SCRIPTS_DIR / 'market'
+BILI_SCRIPTS = SCRIPTS_DIR / 'bili'                          # B 站视频内容提取脚本
+BILI_SCRIPT = BILI_SCRIPTS / 'bili_extract.py'
 GIT_SYNC_SCRIPT = SCRIPTS_DIR / 'git' / 'asset-sync.py'      # Git 资产盘点/推送脚本
 UPDATE_SCRIPT = SCRIPTS_DIR / 'update-dsh.js'
 CONTRACT_VALIDATOR = SCRIPTS_DIR / 'validate-contract.py'
@@ -94,12 +96,21 @@ PYTHON_BIN = os.environ.get('DSH_PYTHON_BIN',
 HARNESS_SCRIPT = pathlib.Path(os.environ.get(
     'DSH_HARNESS_SCRIPT', '/Users/mac/.dsh/deepseek-daemon.sh'))
 FRPC_CONFIG = pathlib.Path(os.environ.get(
-    'DSH_FRPC_CONFIG', '/Users/mac/Documents/ai/Project/DSHUnifiedDaemon/config/frpc-mac.toml'))
+    'DSH_FRPC_CONFIG', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'Project' / 'DSHUnifiedDaemon' / 'config' / 'frpc-mac.toml')))
+# frpc 运行时配置必须落在 Documents 之外：launchd 环境里 frpc 自己打开 Documents 内的文件
+# 会撞 TCC 同意墙（弹窗无法送达，open 永久挂起，2026-09-05 实测根因）。
+# 源配置仍在项目 config/ 下，守护拉起隧道前渲染成本文件；frpc 只读这一份。
+FRPC_RUNTIME_CONFIG = pathlib.Path(os.environ.get(
+    'DSH_FRPC_RUNTIME_CONFIG', str(pathlib.Path.home() / '.dsh' / 'frpc' / 'frpc-mac.toml')))
 # Harness 本体 3080 只绑定 127.0.0.1（dsh web 拒绝 --host 0.0.0.0）；
 # 局域网客户端走 harness-lan-bridge 的 3082 薄转发（launchd: com.dsh.harness-lan-bridge）。
 HARNESS_LAN_PORT = int(os.environ.get('HARNESS_LAN_PORT', '3082'))
+# 中继监听端口：frpc 的 Harness 代理与 tunnel-relay 共用这一权威配置。
+HARNESS_RELAY_PORT = int(os.environ.get('DSH_HARNESS_RELAY_PORT', '3083'))
 HARNESS_TUNNEL_HOST = os.environ.get('HARNESS_TUNNEL_HOST', '8.137.213.214')
-# Harness FRP 公网入口：服务端已分配 10585，对应本机 3080（frpc 直拨，不走旧 3082 代理）。
+# Harness FRP 公网入口：服务端已分配 10585，对应本机 3083 隧道中继（gzip+不可变资源缓存，
+# 首屏 ~1.2MB 裸传 → ~350KB）→ 3082 桥代理——壳 app 无令牌握手机制，
+# 认证须由桥读取本地凭证自动完成；3080 直拨会让壳 app 卡登录墙（2026-09-05 实测）。
 HARNESS_TUNNEL_PORT = int(os.environ.get('HARNESS_TUNNEL_PORT', '10585'))
 
 # ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
@@ -113,8 +124,8 @@ GOOSE_PORT = int(os.environ.get('DSH_GOOSE_PORT', '3000'))
 GOOSE_BIN = os.environ.get('DSH_GOOSE_BIN', '/opt/homebrew/bin/goose')
 # 托管 goose 时注入的环境：资产根 + 常驻核心约束（MOIM）。默认指向 AI 目录，可用 GOOSE_PATH_ROOT 覆盖。
 GOOSE_RUNTIME_ENV = {
-    'GOOSE_PATH_ROOT': os.environ.get('GOOSE_PATH_ROOT', '/Users/mac/Documents/AI/GOOSE'),
-    'GOOSE_MOIM_MESSAGE_FILE': os.environ.get('GOOSE_MOIM_MESSAGE_FILE', '/Users/mac/Documents/AI/AGENTS.md'),
+    'GOOSE_PATH_ROOT': os.environ.get('GOOSE_PATH_ROOT', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'GOOSE')),
+    'GOOSE_MOIM_MESSAGE_FILE': os.environ.get('GOOSE_MOIM_MESSAGE_FILE', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'AGENTS.md')),
 }
 # goose 各 provider 需要的 API Key 环境变量；缺失时从 Deepseek 凭据引用文件补齐。
 GOOSE_API_KEYS = ('BAI_API_KEY', 'TOKENHUB_API_KEY', 'META_API_KEY', 'DEEPSEEK_API_KEY')
@@ -130,7 +141,7 @@ GOOSE_SERVE_SECRET_FILE = STATE_DIR / 'goose-serve-secret'
 # 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
 # 这样守护程序崩溃/升级重启都不会波及 Harness 本体。
 # goose 由本守护直接托管（spawn/stop/监督/日志），与 practice 同类。
-MANAGED_SERVICES = ('practice', 'tunnel', 'goose')
+MANAGED_SERVICES = ('tunnel-relay', 'practice', 'tunnel', 'goose')
 EXTERNAL_SERVICES = ('harness',)
 BUILTIN_SERVICES = ('tool-service',)
 HARNESS_LAUNCHD_LABEL = 'com.dsh.harness'
@@ -139,7 +150,9 @@ COMMANDS = {
     'practice': [PRACTICE_DECL.get('interpreter', PYTHON_BIN),
                  str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
     'practice-front': ['/bin/true'],
-    'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_CONFIG)],
+    'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_RUNTIME_CONFIG)],
+    # 隧道中继：frpc 公网流量经 3083 压缩+缓存再进 3080（壳 app 首屏 ~1.2MB 裸传 → ~350KB gzip）。
+    'tunnel-relay': [PYTHON_BIN, str(pathlib.Path(__file__).with_name('tunnel_relay.py'))],
     'goose': [GOOSE_BIN, 'serve', '--host', '127.0.0.1', '--port', str(GOOSE_PORT)],
 }
 # 这四项是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
@@ -155,6 +168,7 @@ FIXED_SERVICES = {
     'goose': {'name': 'Goose ACP 服务', 'port': GOOSE_PORT, 'process': 'goose', 'health_path': '/status'},
     'tunnel': {'name': '隧道', 'port': HARNESS_TUNNEL_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{HARNESS_TUNNEL_HOST}:{HARNESS_TUNNEL_PORT}/', 'listener_only': True},
+    'tunnel-relay': {'name': '隧道中继', 'port': HARNESS_RELAY_PORT, 'process': 'python3', 'health_path': '/'},
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {
@@ -163,6 +177,7 @@ CONTROL_IDS = {
     'tool-service': 'tool-service', 'node-18883': 'tool-service',
     'goose': 'goose', 'goose-serve': 'goose', f'goose-{GOOSE_PORT}': 'goose',
     'tunnel': 'tunnel',
+    'tunnel-relay': 'tunnel-relay', 'python3-3083': 'tunnel-relay',
 }
 
 # ---- 运行时文件（DSH_STATE_DIR 下） ----

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#101720">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="../manifest.webmanifest?v=20260716">
+<link rel="icon" href="../public/img/app-icon.svg" type="image/svg+xml">
+<title>仪表盘 — practice</title>
+<script>document.documentElement.setAttribute('data-theme','dark');</script>
+<link rel="stylesheet" href="../public/css/base.css">
+</head>
+<body>
+
+<nav class="ns" id="navSidebar"></nav>
+<script src="../public/js/nav.js" data-page="dashboard"></script>
+
+<div class="ly">
+  <div class="mn">
+    <div class="page-body">
+    <div class="is-hidden" id="dashSkeleton" aria-hidden="true"></div>
+    <div id="dashContent">
+    <div class="dashboard-layout">
+      <main class="dashboard-main">
+        <section class="dash-overview card" id="llmModelCard"><div class="dashboard-section-title">出题模型</div><div class="llm-model-row"><select id="llmProviderSel" class="llm-select" aria-label="模型服务商"></select><select id="llmModelSel" class="llm-select" aria-label="出题模型"></select><span class="llm-save-hint" id="llmSaveHint"></span></div></section>
+        <section class="dash-overview card"><div class="dashboard-section-title">学习概览</div><div class="dash-stats" id="dashCards" aria-busy="true"><div class="d-card card"><div class="sk-bone sk-num"></div><div class="lb">总练习量</div><div class="sk-bone sk-w-56 sk-xs"></div></div><div class="d-card card"><div class="sk-bone sk-num"></div><div class="lb">总正确率</div><div class="sk-bone sk-w-56 sk-xs"></div></div><div class="d-card card"><div class="sk-bone sk-num"></div><div class="lb">今日练习量</div><div class="sk-bone sk-w-56 sk-xs"></div></div><div class="d-card card"><div class="sk-bone sk-num"></div><div class="lb">今日正确率</div><div class="sk-bone sk-w-56 sk-xs"></div></div></div></section>
+        <section class="chart-card card"><div class="tl">每日练习量与正确率</div><div class="chart-container" id="chartDaily"></div></section>
+      </main>
+      <aside class="dashboard-side">
+        <section class="today-panel card" id="dashToday" aria-busy="true"><div class="today-eyebrow">今天的情况</div><div class="sk-bone sk-w-72"></div><div class="sk-bone sk-w-48 sk-sm"></div></section>
+        <section class="review-priority card" aria-labelledby="reviewPriorityTitle">
+          <div class="review-priority-hd"><div><div class="tl" id="reviewPriorityTitle">优先复习</div><div class="review-priority-sub">当前最值得先补的考点</div></div><a class="review-priority-link" href="progress.html">全部</a></div>
+          <div class="review-priority-list" id="dashWeakTopics" aria-busy="true"><div class="sk-card"><div class="sk-bone sk-w-72"></div><div class="sk-bone sk-w-48 sk-sm"></div></div><div class="sk-card"><div class="sk-bone sk-w-64"></div><div class="sk-bone sk-w-40 sk-sm"></div></div></div>
+        </section>
+      </aside>
+    </div>
+    </div>
+    </div>
+  </div>
+</div>
+
+<script src="../public/js/utils.js"></script>
+<script src="../public/js/taxonomy.js"></script>
+<script src="../public/js/api.js"></script>
+<script src="../public/js/ui.js"></script>
+<script src="../public/js/settings.js"></script>
+<script src="../public/js/load-icons.js"></script>
+<script src="dashboard.js"></script>
+<script src="../public/js/boot.js"></script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+

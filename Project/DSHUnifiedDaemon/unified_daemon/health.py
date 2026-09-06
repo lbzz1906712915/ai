@@ -3,6 +3,7 @@
 /status 被频繁查询时（App 开页、Web 刷新）每个端点在 TTL 内只真实探测一次，
 避免把服务日志刷满 /health 行。看板对状态延迟不敏感，15s 足够。
 """
+import threading
 import time
 import urllib.request
 
@@ -10,6 +11,33 @@ from . import runtime
 
 HEALTH_TTL = 15
 HEALTH_CACHE = {}
+
+
+def probe_all(tasks):
+    """并发执行探测 [(key, callable)]，返回 {key: 结果值}（缺失/异常记 False）。
+
+    串行逐个探测各有 1.5s 超时：服务挂得越多 /status 越慢（6 个全挂最坏 9s），
+    而它正是 App 每次开页必拉的接口。并发后总耗时只等于最慢一发（1.5s 封顶）。
+    """
+    results = {}
+    lock = threading.Lock()
+
+    def _run(key, fn):
+        try:
+            value = fn()
+        except Exception:
+            value = False
+        with lock:
+            results[key] = value
+
+    threads = []
+    for key, fn in tasks:
+        th = threading.Thread(target=_run, args=(key, fn), daemon=True)
+        th.start()
+        threads.append(th)
+    for th in threads:
+        th.join(timeout=4)
+    return results
 
 
 def healthy(url):

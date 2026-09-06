@@ -1,0 +1,308 @@
+{
+  "subject_id": "legacy-subject-5dae4086a096c3dd6810b050",
+  "topic_id": "legacy-topic-726653d6f052584e805734cd",
+  "title": "公共基础知识·马克思主义基本原理·绪论与科社·第1组",
+  "time_limit": 900,
+  "questions": [
+    {
+      "weight": 1,
+      "stem": "某学习小组争论：社会主义何以从空想变为科学。能同时作为两大理论基石的是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "辩证法和劳动价值论", "content_format": "plain" },
+        { "key": "B", "content": "唯物史观和剩余价值学说", "content_format": "plain" },
+        { "key": "C", "content": "唯物论和剩余价值学说", "content_format": "plain" },
+        { "key": "D", "content": "劳动价值论和阶级斗争学说", "content_format": "plain" }
+      ],
+      "explanation": "两大理论基石是唯物史观与剩余价值学说。不是辩证法和唯物论的简单并列，也不是劳动价值论单独顶替剩余价值学说。",
+      "explanation_format": "plain",
+      "error_tags": ["两大基石", "科学社会主义"]
+    },
+    {
+      "weight": 1,
+      "stem": "强调「资本主义必然灭亡、社会主义必然胜利」这一历史趋势，主要回答的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "历史发展的最终结果问题", "content_format": "plain" },
+        { "key": "B", "content": "新旧形态更替的具体日程", "content_format": "plain" },
+        { "key": "C", "content": "某一国家革命的唯一路径", "content_format": "plain" },
+        { "key": "D", "content": "生产力达到峰值的精确年份", "content_format": "plain" }
+      ],
+      "explanation": "两个必然揭示历史发展的最终结果与趋势必然性，用于坚定信念；不等于给出时间表或具体日程。",
+      "explanation_format": "plain",
+      "error_tags": ["两个必然"]
+    },
+    {
+      "weight": 1,
+      "stem": "「旧的社会形态在其全部生产力发挥出来以前绝不会灭亡」侧重说明",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "革命可以随时凭意志发动", "content_format": "plain" },
+        { "key": "B", "content": "历史趋势没有任何条件限制", "content_format": "plain" },
+        { "key": "C", "content": "社会形态更替有过程与条件", "content_format": "plain" },
+        { "key": "D", "content": "资本主义将永续存在下去", "content_format": "plain" }
+      ],
+      "explanation": "两个绝不会强调过程条件与长期性、复杂性，反对急于求成；并不否定两个必然的历史趋势。",
+      "explanation_format": "plain",
+      "error_tags": ["两个绝不会"]
+    },
+    {
+      "weight": 1,
+      "stem": "被许多工人运动视为共同纲领、对马克思主义作深刻系统阐述的经典是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "《资本论》", "content_format": "plain" },
+        { "key": "B", "content": "《反杜林论》", "content_format": "plain" },
+        { "key": "C", "content": "《德意志意识形态》", "content_format": "plain" },
+        { "key": "D", "content": "《共产党宣言》", "content_format": "plain" }
+      ],
+      "explanation": "《共产党宣言》被称作对马克思主义最深刻、最详细的阐述之一，是成千上万工人公认的共同纲领。《资本论》常称工人阶级的圣经。",
+      "explanation_format": "plain",
+      "error_tags": ["核心著作"]
+    },
+    {
+      "weight": 1,
+      "stem": "课堂上有人说「马克思主义最基本、最首要的观点是发展的观点」。更准确的纠正是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "最基本、最首要的是实践的观点", "content_format": "plain" },
+        { "key": "B", "content": "最基本、最首要的是人民的观点", "content_format": "plain" },
+        { "key": "C", "content": "最基本、最首要的是批判的观点", "content_format": "plain" },
+        { "key": "D", "content": "最基本、最首要的是开放的观点", "content_format": "plain" }
+      ],
+      "explanation": "鲜明特征中，实践性特别重要：实践的观点是马克思主义最基本、最首要的观点。发展性重要但次于实践性。",
+      "explanation_format": "plain",
+      "error_tags": ["实践性", "鲜明特征"]
+    },
+    {
+      "weight": 1,
+      "stem": "「与时俱进」在马克思主义理论品质表述中通常被强调为",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "可有可无的附属要求", "content_format": "plain" },
+        { "key": "B", "content": "最重要的理论品质", "content_format": "plain" },
+        { "key": "C", "content": "仅针对自然科学的原则", "content_format": "plain" },
+        { "key": "D", "content": "否定一切既有原理的口号", "content_format": "plain" }
+      ],
+      "explanation": "理论品质包括从实际出发、理论联系实际、实事求是、在实践中检验和发展真理等，其中最重要的是与时俱进。",
+      "explanation_format": "plain",
+      "error_tags": ["与时俱进", "理论品质"]
+    },
+    {
+      "weight": 1,
+      "stem": "有人把「马克思主义哲学的直接理论来源」答成三大来源全部。正确做法是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "只答英国古典政治经济学", "content_format": "plain" },
+        { "key": "B", "content": "只答英法空想社会主义", "content_format": "plain" },
+        { "key": "C", "content": "只答德国古典哲学", "content_format": "plain" },
+        { "key": "D", "content": "三项来源不加区分一并作答", "content_format": "plain" }
+      ],
+      "explanation": "问马哲直接来源→德国古典哲学。问马克思主义三大理论来源→德哲+英政经+英法空想社会主义。二者层级不同。",
+      "explanation_format": "plain",
+      "error_tags": ["理论来源", "德国古典哲学"]
+    },
+    {
+      "weight": 1,
+      "stem": "对黑格尔与费尔巴哈的批判继承中，对应关系正确的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "黑：合理内核；费：基本内核", "content_format": "plain" },
+        { "key": "B", "content": "黑：基本内核；费：合理内核", "content_format": "plain" },
+        { "key": "C", "content": "二者都只取合理内核", "content_format": "plain" },
+        { "key": "D", "content": "二者都只取基本内核", "content_format": "plain" }
+      ],
+      "explanation": "黑格尔辩证法的合理内核；费尔巴哈唯物主义的基本内核；结合后走向唯物辩证法。勿对调。",
+      "explanation_format": "plain",
+      "error_tags": ["合理内核", "基本内核"]
+    },
+    {
+      "weight": 1,
+      "stem": "细胞学说、能量守恒与转化、生物进化论，作为马克思主义产生的条件，主要属于",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "阶级基础", "content_format": "plain" },
+        { "key": "B", "content": "社会历史条件", "content_format": "plain" },
+        { "key": "C", "content": "直接理论来源", "content_format": "plain" },
+        { "key": "D", "content": "自然科学前提", "content_format": "plain" }
+      ],
+      "explanation": "三大发现是自然科学前提，为辩证唯物主义自然观提供科学基础。理论来源是德国古典哲学等，勿混。",
+      "explanation_format": "plain",
+      "error_tags": ["产生条件", "三大发现"]
+    },
+    {
+      "weight": 1,
+      "stem": "马克思主义强大生命力的根源，更准确的概括是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "以书本条文为唯一依据", "content_format": "plain" },
+        { "key": "B", "content": "以实践为基础的科学与革命统一", "content_format": "plain" },
+        { "key": "C", "content": "拒绝一切批判与自我更新", "content_format": "plain" },
+        { "key": "D", "content": "脱离群众的纯学理推演", "content_format": "plain" }
+      ],
+      "explanation": "强大生命力在于以实践为基础的科学性与革命性的统一，不是僵化教条或脱离实践的空谈。",
+      "explanation_format": "plain",
+      "error_tags": ["生命力"]
+    },
+    {
+      "weight": 1,
+      "stem": "马克思主义最崇高的社会理想是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "完善自由竞争的市场秩序", "content_format": "plain" },
+        { "key": "B", "content": "恢复前资本主义田园生活", "content_format": "plain" },
+        { "key": "C", "content": "实现共产主义", "content_format": "plain" },
+        { "key": "D", "content": "停留于空想社会主义方案", "content_format": "plain" }
+      ],
+      "explanation": "最崇高的社会理想是实现共产主义。空想社会主义是来源线索之一，不是最终理想形态的表述。",
+      "explanation_format": "plain",
+      "error_tags": ["共产主义"]
+    },
+    {
+      "weight": 1,
+      "stem": "生产社会化与生产资料私人占有的矛盾充分暴露，主要说明马克思主义产生的",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "社会历史条件已经具备", "content_format": "plain" },
+        { "key": "B", "content": "自然科学前提已经齐全", "content_format": "plain" },
+        { "key": "C", "content": "直接理论来源已经唯一", "content_format": "plain" },
+        { "key": "D", "content": "可以否定无产阶级登台", "content_format": "plain" }
+      ],
+      "explanation": "资本主义基本矛盾暴露属于社会历史条件；同时指向两个必然的历史趋势。阶级基础是无产阶级作为独立政治力量登台。",
+      "explanation_format": "plain",
+      "error_tags": ["产生条件", "基本矛盾"]
+    },
+    {
+      "weight": 2,
+      "stem": "关于「两个必然」与「两个绝不会」的分工，下列理解正确的是",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "二者都只讲最终结果不讲条件", "content_format": "plain" },
+        { "key": "B", "content": "二者都只讲时间表不讲趋势", "content_format": "plain" },
+        { "key": "C", "content": "必然否定绝不会，二者互相排斥", "content_format": "plain" },
+        { "key": "D", "content": "必然重结果趋势，绝不会重过程条件", "content_format": "plain" }
+      ],
+      "explanation": "两个必然→最终结果与必然性；两个绝不会→过程条件与长期性。统一起来：既坚定信念，又不可急躁冒进。",
+      "explanation_format": "plain",
+      "error_tags": ["两个必然", "两个绝不会"]
+    },
+    {
+      "weight": 2,
+      "stem": "把「科学社会主义」误答成马克思主义理论来源之一，错在哪里",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "科学社会主义是成果不是来源", "content_format": "plain" },
+        { "key": "B", "content": "科学社会主义与马克思主义无关", "content_format": "plain" },
+        { "key": "C", "content": "来源只能是自然科学三大发现", "content_format": "plain" },
+        { "key": "D", "content": "来源只能是无产阶级斗争口号", "content_format": "plain" }
+      ],
+      "explanation": "三大理论来源之一是英法空想社会主义；科学社会主义是在批判继承后形成的成果，不能把成果当成来源。",
+      "explanation_format": "plain",
+      "error_tags": ["理论来源", "空想社会主义"]
+    },
+    {
+      "weight": 2,
+      "stem": "训练中强调「从实践中来、到实践中去，并在实践中检验发展」，这主要体现鲜明特征中的",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "科学性的全部内容", "content_format": "plain" },
+        { "key": "B", "content": "人民性的唯一表现", "content_format": "plain" },
+        { "key": "C", "content": "实践性的核心要求", "content_format": "plain" },
+        { "key": "D", "content": "发展性与实践性无关", "content_format": "plain" }
+      ],
+      "explanation": "实践性强调理论来自实践、指导实践、接受实践检验并随实践发展；实践观点最基本、最首要。",
+      "explanation_format": "plain",
+      "error_tags": ["实践性"]
+    },
+    {
+      "weight": 2,
+      "stem": "关于世界观与方法论的关系，正确的是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "方法论决定世界观，二者无关", "content_format": "plain" },
+        { "key": "B", "content": "世界观决定方法论并体现于其中", "content_format": "plain" },
+        { "key": "C", "content": "有世界观就不必再谈方法论", "content_format": "plain" },
+        { "key": "D", "content": "方法论可以完全脱离世界观", "content_format": "plain" }
+      ],
+      "explanation": "世界观是总看法和根本观点，方法论是观察处理问题的根本方法；世界观决定方法论，方法论体现世界观。",
+      "explanation_format": "plain",
+      "error_tags": ["世界观", "方法论"]
+    },
+    {
+      "weight": 2,
+      "stem": "哲学与具体科学的关系，下列说法正确的是",
+      "stem_format": "plain",
+      "answer": "A",
+      "options": [
+        { "key": "A", "content": "具体科学是基础，哲学给方法论指导", "content_format": "plain" },
+        { "key": "B", "content": "哲学可以代替各门具体科学研究", "content_format": "plain" },
+        { "key": "C", "content": "具体科学应当排斥哲学的指导", "content_format": "plain" },
+        { "key": "D", "content": "哲学与具体科学没有任何联系", "content_format": "plain" }
+      ],
+      "explanation": "具体科学是哲学的基础，哲学为具体科学提供方法论指导；哲学不能代替具体科学，具体科学也不应排斥哲学。",
+      "explanation_format": "plain",
+      "error_tags": ["哲学", "具体科学"]
+    },
+    {
+      "weight": 2,
+      "stem": "无产阶级作为独立政治力量登上历史舞台，主要构成马克思主义产生的",
+      "stem_format": "plain",
+      "answer": "D",
+      "options": [
+        { "key": "A", "content": "自然科学前提", "content_format": "plain" },
+        { "key": "B", "content": "直接理论来源", "content_format": "plain" },
+        { "key": "C", "content": "全部充分条件", "content_format": "plain" },
+        { "key": "D", "content": "阶级基础", "content_format": "plain" }
+      ],
+      "explanation": "阶级基础是无产阶级作为独立政治力量登台并需要科学理论指导。产生条件通常是社会历史、阶级、理论来源、自然科学等综合。",
+      "explanation_format": "plain",
+      "error_tags": ["产生条件", "阶级基础"]
+    },
+    {
+      "weight": 3,
+      "stem": "既要看到资本主义被社会主义取代的历史趋势，又反对不顾条件急于求成。最贴切的理论依据组合是",
+      "stem_format": "plain",
+      "answer": "C",
+      "options": [
+        { "key": "A", "content": "只有两个必然，无需谈条件", "content_format": "plain" },
+        { "key": "B", "content": "只有两个绝不会，否定必然趋势", "content_format": "plain" },
+        { "key": "C", "content": "两个必然与两个绝不会相统一", "content_format": "plain" },
+        { "key": "D", "content": "用空想方案取代科学分析", "content_format": "plain" }
+      ],
+      "explanation": "两个必然坚定信念，两个绝不会提醒过程条件与长期性；统一把握才既不悲观也不急躁。",
+      "explanation_format": "plain",
+      "error_tags": ["两个必然", "两个绝不会"]
+    },
+    {
+      "weight": 3,
+      "stem": "综合「来源—特征—理想」，下列表述正确的是",
+      "stem_format": "plain",
+      "answer": "B",
+      "options": [
+        { "key": "A", "content": "马哲直接来源是三大来源全体，理想是空想方案", "content_format": "plain" },
+        { "key": "B", "content": "马哲直接来源是德国古典哲学，理想是共产主义", "content_format": "plain" },
+        { "key": "C", "content": "最首要观点是发展性，生命力在于封闭教条", "content_format": "plain" },
+        { "key": "D", "content": "两大基石是辩证法与唯物论，无需剩余价值", "content_format": "plain" }
+      ],
+      "explanation": "马哲直接来源=德国古典哲学；最崇高理想=共产主义；最首要观点=实践；生命力=实践基础上科学与革命统一；两大基石=唯物史观+剩余价值学说。",
+      "explanation_format": "plain",
+      "error_tags": ["理论来源", "共产主义", "实践性"]
+    }
+  ]
+}

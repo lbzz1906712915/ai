@@ -4,7 +4,10 @@
 不对外提供任何直接调用入口。
 """
 import json
+import pathlib
 import re
+import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -106,7 +109,8 @@ def _frpc_proxy_states():
     frpc 每条代理状态行形如 `... [proxies_name] start proxy success` 或含 error/fatal。
     """
     try:
-        raw = (config.LOGS / 'unified-tunnel.log').read_text(encoding='utf-8', errors='replace')
+        # frpc 日志在 /private/tmp（Documents 内文件会触发 launchd 环境 TCC 同意墙，见 proc.spawn）。
+        raw = pathlib.Path('/private/tmp/unified-tunnel.log').read_text(encoding='utf-8', errors='replace')
     except OSError:
         return {}
     states = {}
@@ -121,12 +125,88 @@ def _frpc_proxy_states():
     return states
 
 
-def tunnel_overview():
-    """通道列表 + 运行状态 + 官方按天流量汇总（今天/近7天/近30天）。
+def _probe_tunnel(remote_port):
+    """真连一次公网通道：TCP 握手成功且能等到 HTTP 响应头才算通。
 
-    官方流量明细按订阅汇总（/traffic-logs/subscription/{id}），没有分通道数据，
-    所以各通道只给端口与运行状态；总流量明细最近 30 天。
+    空探测（探测完立刻断开）：不发数据、不计流量，只证明 frps 与本机代理之间的
+    这条链路当前真实可达；日志里旧的 "start proxy success" 证明不了这一点。
     """
+    try:
+        with socket.create_connection((config.HARNESS_TUNNEL_HOST, remote_port), timeout=4) as s:
+            s.settimeout(4)
+            s.sendall(b'GET / HTTP/1.0\r\nHost: probe.invalid\r\n\r\n')
+            data = s.recv(256)
+            head = data.decode('latin-1', 'replace')
+            status = head.split(' ', 1)
+            return len(data) > 12 and status[0].startswith('HTTP/')
+    except OSError:
+        return False
+
+
+def probe_tunnels():
+    """并发探测全部通道，返回 {proxies_name: '运行中'|'已断开'}。
+
+    必须并发：串行逐个 4 秒超时最坏要 12 秒，通道列表接口会明显变慢。
+    """
+    ports = {}
+    try:
+        # 通道与端口的权威来源是 frpc 配置（面板数据有延迟，且探测对象必须是公网端口）。
+        text = config.FRPC_RUNTIME_CONFIG.read_text(encoding='utf-8')
+    except OSError:
+        try:
+            text = config.FRPC_CONFIG.read_text(encoding='utf-8')
+        except OSError:
+            return {}
+    blocks = re.split(r'(?=^\[\[proxies\]\])', text, flags=re.M)
+    for block in blocks:
+        m_name = re.search(r'^name\s*=\s*"([^"]+)"', block, re.M)
+        m_port = re.search(r'^remotePort\s*=\s*(\d+)', block, re.M)
+        if m_name and m_port:
+            ports[m_name.group(1)] = int(m_port.group(1))
+    results, threads = {}, []
+    lock = threading.Lock()
+
+    def _run(name, port):
+        ok = _probe_tunnel(port)
+        with lock:
+            results[name] = '运行中' if ok else '已断开'
+
+    for name, port in ports.items():
+        th = threading.Thread(target=_run, args=(name, port), daemon=True)
+        th.start()
+        threads.append(th)
+    for th in threads:
+        th.join(timeout=6)
+    return results
+
+
+_OVERVIEW_CACHE = {'at': 0.0, 'data': None}
+_OVERVIEW_CACHE_LOCK = threading.Lock()
+_OVERVIEW_TTL = 15  # 秒：App 进隧道页/签到后会反复拉，15 秒内的重复请求直接回缓存
+
+
+def _panel_get_multi(paths):
+    """并行拉多个面板 GET：串行一发约 0.4s，4 发要 1.6s+；并发后只等最慢的一发。"""
+    out = {}
+    lock = threading.Lock()
+
+    def _run(key, path):
+        payload, err = panel_call(path)
+        with lock:
+            out[key] = (payload, err)
+
+    threads = []
+    for key, path in paths.items():
+        th = threading.Thread(target=_run, args=(key, path), daemon=True)
+        th.start()
+        threads.append(th)
+    for th in threads:
+        th.join(timeout=20)
+    return out
+
+
+def _tunnel_overview_fetch():
+    """通道列表 + 运行状态 + 官方按天流量汇总（今天/近7天/近30天）。原始拉取实现。"""
     if not all(panel_account()):
         return {'ok': False, 'configured': False, 'error': '88FRP 面板账号未配置'}
     sub_payload, err = panel_call('/subscriptions/mine')
@@ -139,31 +219,45 @@ def tunnel_overview():
     sub_id = sub.get('id')
     if sub_id is None:
         return {'ok': False, 'configured': True, 'error': '未找到套餐订阅'}
-    tunnels_payload, err = panel_call(f'/tunnels/subscription/{sub_id}')
-    if err:
-        return {'ok': False, 'configured': True, 'error': err}
+    # 其余三发互不依赖（都只要 sub_id），并行拉； tunnels 里 FAIL 也先降级成空列表，
+    # 让通道状态（本地真连探测）尽量照常输出，而不是整页报错。
+    results = _panel_get_multi({'tunnels': f'/tunnels/subscription/{sub_id}',
+                                'user': '/users/mine',
+                                'traffic': f'/traffic-logs/subscription/{sub_id}'})
+    tunnels_payload, terr = results.get('tunnels', ({}, '面板请求失败'))
+    user_payload = (results.get('user') or ({}, None))[0]
+    traffic_payload, ferr = results.get('traffic', ({}, '面板请求失败'))
+    if terr:
+        return {'ok': False, 'configured': True, 'error': terr}
     tunnels = (tunnels_payload or {}).get('data') or []
     states = _frpc_proxy_states()
+    live = probe_tunnels()
     items = []
     for t in tunnels:
         name = str(t.get('proxies_name') or '')
+        # 状态以真连结果为准：通了就是运行中；没通就是已断开——不再沿用日志里
+        # 过去的 "start proxy success"（连接断掉后那行不会消失，曾把断链显示成运行中）。
+        # 日志里的最近错误仍保留：断开时比"已断开"三个字更有用，能看到断的原因。
+        if live.get(name) == '运行中':
+            status = '运行中'
+        elif live.get(name) == '已断开':
+            status = states.get(name) if states.get(name) not in (None, '运行中') else '已断开'
+        else:
+            status = '状态未知'
         items.append({'name': t.get('name') or name, 'protocol': t.get('protocol') or 'tcp',
                       'remotePort': t.get('remote_port'), 'localPort': t.get('local_port'),
                       'active': bool(t.get('is_active')),
-                      'status': states.get(name, '未知')})
-    user_payload, _ = panel_call('/users/mine')
+                      'status': status})
     right = (((user_payload or {}).get('data') or {}).get('valueAddedRight')) or {}
     try:
         gift = float(right.get('giftTraffic') or 0)
     except (TypeError, ValueError):
         gift = 0.0
-    traffic_payload, err = panel_call(f'/traffic-logs/subscription/{sub_id}')
-    if err:
-        return {'ok': False, 'configured': True, 'error': err}
+    if ferr:
+        return {'ok': False, 'configured': True, 'error': ferr}
     rows = (traffic_payload or {}).get('data') or []
     rows = [r for r in rows if isinstance(r, dict) and str(r.get('date') or '')]
     rows.sort(key=lambda r: r['date'], reverse=True)
-    today = util.today_local()
     def _day(r):
         try:
             return int(r.get('inboundTraffic') or 0) + int(r.get('outboundTraffic') or 0)
@@ -180,14 +274,37 @@ def tunnel_overview():
             'limitGb': limit if isinstance(limit, (int, float)) else float(limit or 0)}
 
 
+def tunnel_overview():
+    """通道列表 + 运行状态 + 官方按天流量汇总（今天/近7天/近30天）。
+
+    官方流量明细按订阅汇总（/traffic-logs/subscription/{id}），没有分通道数据，
+    所以各通道只给端口与运行状态；总流量明细最近 30 天。
+    成功结果缓存 15 秒：慢的从来不是数据量（响应只有 ~1.8KB），是面板要串行/并发
+    拉 4 发 HTTPS；缓存让 App 短时间内的重复刷新瞬时返回。
+    """
+    with _OVERVIEW_CACHE_LOCK:
+        cached = _OVERVIEW_CACHE
+        if cached['data'] is not None and time.time() - cached['at'] < _OVERVIEW_TTL:
+            return cached['data']
+    result = _tunnel_overview_fetch()
+    if result.get('ok'):
+        with _OVERVIEW_CACHE_LOCK:
+            _OVERVIEW_CACHE['at'] = time.time()
+            _OVERVIEW_CACHE['data'] = result
+    return result
+
+
 def tunnel_redeem_gift():
     """把签到赠送流量按账面余额一次性兑换进套餐（等价官网"赠送转套餐"按钮）。
 
     兑换后 giftTraffic 归零、套餐 traffic_limit_gb 相应增大；无赠送余额时是安全空操作。
     """
-    user_payload, err = panel_call('/users/mine')
-    if err:
-        return {'ok': False, 'error': err}
+    # 两个前置读互不依赖，并行拉：串行一发 0.4s，签到+兑换链路每次都要走这里。
+    results = _panel_get_multi({'user': '/users/mine', 'subs': '/subscriptions/mine'})
+    user_payload, uerr = results.get('user', ({}, '面板请求失败'))
+    sub_payload, serr = results.get('subs', ({}, '面板请求失败'))
+    if uerr or serr:
+        return {'ok': False, 'error': uerr or serr}
     right = (((user_payload or {}).get('data') or {}).get('valueAddedRight')) or {}
     try:
         gift = float(right.get('giftTraffic') or 0)
@@ -195,9 +312,6 @@ def tunnel_redeem_gift():
         gift = 0.0
     if gift <= 0:
         return {'ok': True, 'redeemed': False, 'message': '没有可兑换的赠送流量'}
-    sub_payload, err = panel_call('/subscriptions/mine')
-    if err:
-        return {'ok': False, 'error': err}
     subs = (sub_payload or {}).get('data')
     if isinstance(subs, dict):
         subs = [subs]

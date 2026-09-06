@@ -5,11 +5,11 @@ import android.Manifest
 import android.app.Dialog
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
@@ -87,12 +87,18 @@ class MainActivity : ComponentActivity() {
     /** 发现服务下发的 3080 当前 launchToken（每次 3080 重启更换）。 */
     private var currentLaunchToken: String? = null
     private val discoveryExecutor = Executors.newSingleThreadExecutor()
+    private var initialResumeHandled = false
+    private val delayedTasks = mutableListOf<Runnable>()
+    private var rendererRecoveryScheduled = false
 
     @SuppressLint("SetJavaScriptEnabled")
-    /** 回到前台说明人已经看过了，提醒数量清零、那条汇总通知撤掉。 */
+    /** 只在本次 APP 冷启动首次进入前台时清理旧通知；普通切后台/回前台不能误删新提醒。 */
     override fun onResume() {
         super.onResume()
-        ShellNotify.resetOnOpen(this)
+        if (!initialResumeHandled) {
+            initialResumeHandled = true
+            ShellNotify.resetOnOpen(this)
+        }
     }
 
     /** 应用还活着时点通知：系统直接把新意图送进来，立刻跳。 */
@@ -182,7 +188,9 @@ class MainActivity : ComponentActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
-                cacheMode = WebSettings.LOAD_DEFAULT
+                // 启动页会随守护程序重启重新生成插件版本号；不能复用 WebView 里旧的 index.html。
+                // 否则旧启动页会继续请求已经不存在的插件地址，模型选择入口就会直接打不开。
+                cacheMode = WebSettings.LOAD_NO_CACHE
                 mediaPlaybackRequiresUserGesture = true
                 allowFileAccess = false
                 allowContentAccess = false
@@ -257,6 +265,9 @@ class MainActivity : ComponentActivity() {
                     webView.postDelayed({ forceChineseLocale() }, 1100)
                     // 原网页的上下文用量弹层仅是本地 token 估算；改由壳 App 显示 TokenHub 实际额度。
                     webView.postDelayed({ installTokenHubUsageTrigger() }, 1250)
+                    // Android 系统输入法（尤其中文语音转写）通过 WebView 走 composing 事件。
+                    // 页面不能把 composing 期间的 Enter 当发送，否则首字提交后输入法会被打断。
+                    webView.postDelayed({ installImeStabilityHooks() }, 300)
                     webView.postDelayed({ installShellHooks() }, 1500)
                     // 冷启动点通知攒下的跳转：页面就绪后写会话号并刷新一次。
                     pendingJumpSession?.let { target ->
@@ -278,9 +289,24 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Log.e("HarnessWeb", "resource error: ${request.url} code=${error.errorCode} ${error.description}")
                     if (request.isForMainFrame) {
-                        Log.d("HarnessWeb", "main frame load error")
-                        failoverGatewayRoute()
+                        Log.d("HarnessWeb", "main frame load error; fixed startup route will not be reselected")
+                        runOnUiThread { Toast.makeText(this@MainActivity, "连接已断开，请重新打开 APP", Toast.LENGTH_LONG).show() }
                     }
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                    Log.e("HarnessWeb", "WebView renderer gone; didCrash=${detail.didCrash()}")
+                    runOnUiThread {
+                        view.visibility = View.INVISIBLE
+                        Toast.makeText(this@MainActivity, "网页进程已退出，正在重新连接", Toast.LENGTH_LONG).show()
+                        view.postDelayed({
+                            if (!isFinishing) {
+                                view.visibility = View.VISIBLE
+                                resolveGatewayAndLoad()
+                            }
+                        }, 500)
+                    }
+                    return true
                 }
 
                 override fun onReceivedHttpError(
@@ -289,8 +315,8 @@ class MainActivity : ComponentActivity() {
                     errorResponse: android.webkit.WebResourceResponse,
                 ) {
                     if (request.isForMainFrame) {
-                        Log.d("HarnessWeb", "main frame load error")
-                        failoverGatewayRoute()
+                        Log.d("HarnessWeb", "main frame load error; fixed startup route will not be reselected")
+                        runOnUiThread { Toast.makeText(this@MainActivity, "连接已断开，请重新打开 APP", Toast.LENGTH_LONG).show() }
                     }
                 }
             }
@@ -806,7 +832,8 @@ class MainActivity : ComponentActivity() {
     private fun injectAutoLogin() {
         webView.evaluateJavascript(
             """(function(){
-                var TOKEN = "$GATEWAY_TOKEN";
+                // 页面登录必须使用守护程序本次发现下发的 launchToken；固定旧 token 只用于 TokenHub 面板。
+                var TOKEN = "${currentLaunchToken ?: GATEWAY_TOKEN}";
                 function setVal(el, val) {
                     var proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
                     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, val);
@@ -827,6 +854,50 @@ class MainActivity : ComponentActivity() {
                     if (tryOnce() || ++tries >= 40) clearInterval(iv);
                 }, 500);
                 tryOnce();
+            })();""".trimIndent(),
+            null,
+        )
+    }
+
+    /**
+     * 保留系统输入法的 composing 状态，并让 WebView 的提交动作在输入法确认后再执行。
+     * 系统语音输入不是本壳的录音功能；这里仅处理输入法向网页输入框派发的事件。
+     */
+    private fun installImeStabilityHooks() {
+        webView.evaluateJavascript(
+            """(function(){
+                if(window.__harnessImeStabilityHooks)return;
+                window.__harnessImeStabilityHooks=true;
+                var composing=false;
+                var sendTimer=0;
+                function isComposer(el){
+                    return !!(el && (el.matches('textarea, input:not([type])') || el.isContentEditable) &&
+                        el.closest('.agent-chat__composer,.chat-composer,[data-testid*="composer"],form'));
+                }
+                function inputTarget(){
+                    var el=document.activeElement;
+                    if(isComposer(el))return el;
+                    return document.querySelector('.agent-chat__composer textarea,.chat-composer textarea,textarea[placeholder*="消息"],textarea[placeholder*="message"]');
+                }
+                document.addEventListener('compositionstart',function(){composing=true;},true);
+                document.addEventListener('compositionend',function(){
+                    setTimeout(function(){composing=false;},80);
+                },true);
+                document.addEventListener('keydown',function(e){
+                    if(e.key!=='Enter'||!composing)return;
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                },true);
+                document.addEventListener('submit',function(e){
+                    if(!composing)return;
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    clearTimeout(sendTimer);
+                    sendTimer=setTimeout(function(){
+                        var el=inputTarget();
+                        if(el&&document.activeElement!==el)el.focus();
+                    },100);
+                },true);
             })();""".trimIndent(),
             null,
         )

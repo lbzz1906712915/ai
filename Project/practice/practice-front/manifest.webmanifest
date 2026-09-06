@@ -1,0 +1,16 @@
+{
+  "id": "/apps/exam/",
+  "name": "备考系统",
+  "short_name": "备考",
+  "description": "个人备考练习、记录与学习进度",
+  "lang": "zh-CN",
+  "start_url": "/apps/exam/pages/dashboard.html",
+  "scope": "/apps/exam/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101720",
+  "theme_color": "#101720",
+  "icons": [
+    {"src":"/public/img/app-icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
+}
