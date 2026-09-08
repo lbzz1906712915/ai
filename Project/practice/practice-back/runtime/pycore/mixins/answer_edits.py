@@ -1,4 +1,8 @@
-"""Interfaces for locating and revising answers in the latest submitted practice."""
+"""Interfaces for locating and revising answers in a submitted practice.
+
+目标会话默认取最近一套已提交练习；调用方显式传 session_id 可指定任意一套
+已提交练习，题号仍按该会话的页面题号定位。
+"""
 from pathlib import Path
 import sqlite3
 
@@ -7,13 +11,41 @@ from ..util import fail, json_encode, json_loads, now_ts, ok, with_db
 
 
 class AnswerEditsMixin:
-    """Latest-session answer lookup and the unified answer fix endpoint."""
+    """Submitted-session answer lookup and the unified answer fix endpoint."""
 
-    def _latest_answer_target(self, conn, question_number):
+    @staticmethod
+    def _normalize_session_id(value):
+        """session_id 归一化：缺省返回 None；必须是非空字符串。"""
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value.strip():
+            return fail(400, "session_id 必须是非空字符串")
+        return value.strip()
+
+    def _latest_answer_target(self, conn, question_number, session_id=None):
+        """定位目标作答：session_id 缺省取最近一套已提交练习，否则按会话直查。
+
+        session_id 校验失败时返回 (None, fail响应)；会话不存在、未提交或该
+        会话没有第 N 题都按 404 报告。
+        """
         if not isinstance(question_number, int) or question_number < 1:
             raise ValueError("question_number 必须是从 1 开始的题号")
+        session_id = self._normalize_session_id(session_id)
+        if not (session_id is None or isinstance(session_id, str)):
+            return None, session_id
+        if session_id is not None:
+            # 占位符顺序：会话条件在前，题号在后。
+            params = [session_id, question_number - 1]
+            session_filter = "AND ps.id=? AND ps.status='submitted' AND ps.submitted_at IS NOT NULL"
+        else:
+            params = [question_number - 1]
+            session_filter = (
+                "AND ps.id=(SELECT id FROM practice_sessions "
+                "WHERE status='submitted' AND submitted_at IS NOT NULL "
+                "ORDER BY submitted_at DESC LIMIT 1)"
+            )
         row = conn.execute(
-            """
+            f"""
             SELECT ps.id AS session_id, ps.question_set_title, ps.status,
                    ps.submitted_at, ps.subject_id, si.id AS session_item_id,
                    si.sort_order, si.question_id, si.topic_id,
@@ -22,15 +54,21 @@ class AnswerEditsMixin:
             FROM practice_sessions ps
             JOIN practice_session_items si ON si.session_id=ps.id
             LEFT JOIN practice_answers pa ON pa.session_item_id=si.id
-            WHERE ps.id=(
-                SELECT id FROM practice_sessions
-                WHERE status='submitted' AND submitted_at IS NOT NULL
-                ORDER BY submitted_at DESC LIMIT 1
-            ) AND si.sort_order=?
+            WHERE 1=1 {session_filter} AND si.sort_order=?
             """,
-            (question_number - 1,),
+            tuple(params),
         ).fetchone()
         if not row:
+            if session_id is not None:
+                session = conn.execute(
+                    "SELECT status, question_set_title FROM practice_sessions WHERE id=?",
+                    (session_id,),
+                ).fetchone()
+                if not session:
+                    return None, fail(404, f"练习会话 {session_id} 不存在")
+                if session["status"] != "submitted":
+                    return None, fail(404, f"练习《{session['question_set_title']}》尚未提交，只能修改已提交练习")
+                return None, fail(404, f"《{session['question_set_title']}》没有第 {question_number} 题")
             latest = conn.execute(
                 """SELECT question_set_title,submitted_at,item_count
                    FROM practice_sessions
@@ -71,9 +109,9 @@ class AnswerEditsMixin:
             "historical_impact": {"session_count": impact[0], "answer_count": impact[1]},
         }
 
-    def _latest_answer_query(self, question_number):
+    def _answer_query(self, question_number, session_id=None):
         with with_db() as conn:
-            row, error = self._latest_answer_target(conn, question_number)
+            row, error = self._latest_answer_target(conn, question_number, session_id)
             if error:
                 return error
             return ok({"answer": self._answer_target_dto(conn, row)})
@@ -266,12 +304,15 @@ class AnswerEditsMixin:
         return str(target)
 
     def _verify_latest_answer(self):
-        """只读核实最近练习某题：不写库，比较题库正解与用户复核答案/作答。"""
+        """只读核实已提交练习某题：不写库，比较题库正解与用户复核答案/作答。"""
         body = self._body()
         number = body.get("question_number")
         reviewed = body.get("correct_answer")
+        session_id = self._normalize_session_id(body.get("session_id"))
+        if not (session_id is None or isinstance(session_id, str)):
+            return session_id
         with with_db() as conn:
-            row, error = self._latest_answer_target(conn, number)
+            row, error = self._latest_answer_target(conn, number, session_id)
             if error:
                 return error
             before = self._answer_target_dto(conn, row)
@@ -307,6 +348,7 @@ class AnswerEditsMixin:
     def _fix_latest_answer(self):
         """统一改答案入口：一次请求里先纠正题库正解，再纠正用户作答。
 
+        目标是最近一套已提交练习，或 body.session_id 指定的那套。
         correct_answer 是调用方复核后的正解，整个请求的判断基准：与题库不一致
         就改题库并按新正解重算同题全部历史；用户作答随后默认对齐到它，答对了
         就记对。selected_answer 只在想把本次作答改成与正解不同（保持答错）时传。
@@ -315,11 +357,14 @@ class AnswerEditsMixin:
         number = body.get("question_number")
         new_correct = body.get("correct_answer")
         new_selected = body.get("selected_answer")
+        session_id = self._normalize_session_id(body.get("session_id"))
+        if not (session_id is None or isinstance(session_id, str)):
+            return session_id
         if not isinstance(new_correct, str) or not new_correct.strip():
             return fail(400, "correct_answer 必填：这是你复核后的正确答案，接口拿它判断题库正解与你的作答各自错没错")
         new_correct = ",".join(sorted(self._canon_selection(new_correct)))
         with with_db() as conn:
-            row, error = self._latest_answer_target(conn, number)
+            row, error = self._latest_answer_target(conn, number, session_id)
             if error:
                 return error
             if row["status"] != "submitted":
@@ -387,9 +432,238 @@ class AnswerEditsMixin:
                 self._rebuild_answer_metrics(conn, stamp)
                 self._rebuild_weak_points(conn)
             conn.commit()
-            after_row, _ = self._latest_answer_target(conn, number)
+            after_row, _ = self._latest_answer_target(conn, number, session_id)
             return ok({"mode": "fix", "before": before,
                        "after": self._answer_target_dto(conn, after_row),
                        "key_changed": key_changed, "answer_changed": answer_changed,
                        "affected_session_count": len(affected_sessions),
                        "backup": backup, "verified": True, "audit": "answer_edit"})
+
+    def _refresh_snapshots(self):
+        """把一套已提交练习的题面快照刷新为题库当前内容。
+
+        题库题干/解析/选项被修正后，历史记录仍显示做题当时的旧快照；
+        本接口按题库现状重写每题快照并同步标准答案，只改题面呈现，
+        不动用户作答、判定与统计。body.session_id 缺省取最近一套已提交练习。
+        """
+        body = self._body()
+        session_id = self._normalize_session_id(body.get("session_id"))
+        if not (session_id is None or isinstance(session_id, str)):
+            return session_id
+        with with_db() as conn:
+            if session_id is None:
+                row = conn.execute(
+                    "SELECT id FROM practice_sessions WHERE status='submitted' AND submitted_at IS NOT NULL "
+                    "ORDER BY submitted_at DESC LIMIT 1"
+                ).fetchone()
+                if not row:
+                    return fail(404, "没有已提交的练习记录", error_code="NO_SUBMITTED_SESSION")
+                session_id = row[0]
+            else:
+                row = conn.execute(
+                    "SELECT id FROM practice_sessions WHERE id=? AND status='submitted'",
+                    (session_id,),
+                ).fetchone()
+                if not row:
+                    return fail(404, "已提交练习不存在", error_code="SESSION_NOT_FOUND")
+            items = conn.execute(
+                "SELECT id,question_id FROM practice_session_items WHERE session_id=? ORDER BY sort_order",
+                (session_id,),
+            ).fetchall()
+            refreshed = 0
+            missing = []
+            recomputed = []
+            backup = self._answer_edit_backup()
+            stamp = now_ts()
+            conn.execute("BEGIN IMMEDIATE")
+            for item in items:
+                qid = item["question_id"]
+                q = conn.execute(
+                    "SELECT id,subject_id,topic_id,question_type,stem,stem_format,explanation,"
+                    "explanation_format,weight,revision,error_tags,plot_expressions "
+                    "FROM questions WHERE id=? AND deleted_at IS NULL",
+                    (qid,),
+                ).fetchone()
+                if q is None:
+                    missing.append(qid)
+                    continue
+                opts = conn.execute(
+                    "SELECT option_key,content,content_format,is_correct,sort_order "
+                    "FROM question_options WHERE question_id=? ORDER BY sort_order,option_key",
+                    (qid,),
+                ).fetchall()
+                assets = conn.execute(
+                    "SELECT role,option_key,path,mime,sort_order,alt "
+                    "FROM question_assets WHERE question_id=? ORDER BY sort_order",
+                    (qid,),
+                ).fetchall()
+                tname = None
+                if q[2]:
+                    t = conn.execute("SELECT name FROM topics WHERE id=?", (q[2],)).fetchone()
+                    tname = t[0] if t else None
+                snap = {
+                    "schema_version": 2, "question_id": q[0], "subject_id": q[1],
+                    "topic_id": q[2], "topic_name": tname or "", "question_type": q[3],
+                    "weight": q[8], "stem": q[4], "stem_format": q[5],
+                    "explanation": q[6], "explanation_format": q[7], "revision": q[9],
+                    "error_tags": json_loads(q[10], []),
+                    "plot_expressions": json_loads(q[11], []),
+                    "options": [{"option_key": o[0], "content": o[1],
+                                 "content_format": o[2], "sort_order": o[4]} for o in opts],
+                    "assets": [{"role": a[0], "option_key": a[1], "path": a[2],
+                                "mime": a[3], "sort_order": a[4], "alt": a[5]} for a in assets],
+                }
+                correct = ",".join(sorted(o[0] for o in opts if o[3]))
+                conn.execute(
+                    "UPDATE practice_session_items SET question_revision=?,question_snapshot=?,correct_answer=? "
+                    "WHERE id=?",
+                    (q[9], json_encode(snap), correct, item["id"]),
+                )
+                # 历史作答行也带一份题面快照，记录详情页读的是这一份，必须同步刷新。
+                conn.execute(
+                    "UPDATE practice_answers SET question_revision=?,question_snapshot=? "
+                    "WHERE session_item_id=?",
+                    (q[9], json_encode(snap), item["id"]),
+                )
+                # 标准答案若在题库修正中变过，作答判定按新正解重算，保证题面与判定一致。
+                answer_row = conn.execute(
+                    "SELECT id,selected_answer,result FROM practice_answers WHERE session_item_id=?",
+                    (item["id"],),
+                ).fetchone()
+                if answer_row and answer_row["selected_answer"]:
+                    correct_set = self._canon_selection(correct)
+                    new_result = self._result_for(answer_row["selected_answer"], correct_set)
+                    if new_result != answer_row["result"]:
+                        conn.execute(
+                            "UPDATE practice_answers SET result=? WHERE id=?",
+                            (new_result, answer_row["id"]),
+                        )
+                        recomputed.append({"question_id": qid, "selected_answer": answer_row["selected_answer"],
+                                           "old_result": answer_row["result"], "new_result": new_result})
+                refreshed += 1
+            if recomputed:
+                self._rebuild_session_counts(conn, session_id)
+                self._rebuild_answer_metrics(conn, stamp)
+                self._rebuild_weak_points(conn)
+            conn.commit()
+            return ok({"mode": "refresh_snapshots", "session_id": session_id,
+                       "refreshed": refreshed, "missing": missing, "recomputed": recomputed,
+                       "backup": backup, "verified": True, "audit": "snapshot_refresh"})
+
+    @staticmethod
+    def _patch_snapshot_text(snap, stem=None, explanation=None):
+        """快照 JSON 的外科手术式文字替换：只动 stem/explanation 两个键。
+
+        选项、错因标签、正解信息等其余键原样保留；值与现状一致视为无变化。
+        返回是否有实际变化。
+        """
+        changed = False
+        if stem is not None and snap.get("stem") != stem:
+            snap["stem"] = stem
+            changed = True
+        if explanation is not None and snap.get("explanation") != explanation:
+            snap["explanation"] = explanation
+            changed = True
+        return changed
+
+    def _fix_stem(self):
+        """修改题干/解析文字：题库与全部历史快照一起改，作答、判定、统计一概不动。
+
+        定位：body.question_id 直接指定题库题目，或 question_number（+session_id，
+        缺省最近一套已提交练习）按页面题号定位，两者必传其一。expect.stem 可选，
+        当前题干必须包含该片段，否则 409 不写入。不重建任何统计——判定与统计
+        只依赖作答和正解，本接口一概不碰。
+        """
+        body = self._body()
+        stem = body.get("stem")
+        explanation = body.get("explanation")
+        if stem is None and explanation is None:
+            return fail(400, "stem 与 explanation 至少传一项")
+        if stem is not None and (not isinstance(stem, str) or not stem.strip()):
+            return fail(400, "stem 必须是非空字符串")
+        if explanation is not None and not isinstance(explanation, str):
+            return fail(400, "explanation 必须是字符串（可传空串清空）")
+        expect = body.get("expect")
+        if expect is not None and not isinstance(expect, dict):
+            return fail(400, "expect 必须是对象")
+        expect = expect or {}
+        session_id = self._normalize_session_id(body.get("session_id"))
+        if not (session_id is None or isinstance(session_id, str)):
+            return session_id
+        with with_db() as conn:
+            qid = body.get("question_id")
+            if qid is not None:
+                if not isinstance(qid, str) or not qid.strip():
+                    return fail(400, "question_id 必须是题目 ID")
+                qid = qid.strip()
+            elif body.get("question_number") is not None:
+                try:
+                    number = int(body.get("question_number"))
+                except (TypeError, ValueError):
+                    return fail(400, "question_number 必须是从 1 开始的题号")
+                row, error = self._latest_answer_target(conn, number, session_id)
+                if error:
+                    return error
+                qid = row["question_id"]
+            else:
+                return fail(400, "question_id 或 question_number 必传其一")
+            cur = conn.execute(
+                "SELECT stem,explanation FROM questions WHERE id=? AND deleted_at IS NULL", (qid,)
+            ).fetchone()
+            if not cur:
+                return fail(404, "题目不存在或已删除", error_code="QUESTION_NOT_FOUND")
+            expect_stem = expect.get("stem")
+            if expect_stem is not None and (not isinstance(expect_stem, str) or expect_stem not in cur[0]):
+                return fail(409, "expect.stem 与当前题干不符",
+                            error_code="EXPECT_MISMATCH", current_stem=cur[0])
+            unchanged = (stem is None or stem == cur[0]) and (explanation is None or explanation == cur[1])
+            if unchanged:
+                return fail(409, "题干与解析都已是目标值，无需修改", error_code="ALREADY_AT_TARGET",
+                            current_stem=cur[0], current_explanation=cur[1])
+            backup = self._answer_edit_backup()
+            stamp = now_ts()
+            conn.execute("BEGIN IMMEDIATE")
+            sets, vals = [], []
+            if stem is not None:
+                sets.append("stem=?")
+                vals.append(stem)
+            if explanation is not None:
+                sets.append("explanation=?")
+                vals.append(explanation)
+            sets.append("revision=revision+1")
+            sets.append("updated_at=?")
+            vals.append(stamp)
+            vals.append(qid)
+            conn.execute(f"UPDATE questions SET {','.join(sets)} WHERE id=?", tuple(vals))
+            new_rev = conn.execute("SELECT revision FROM questions WHERE id=?", (qid,)).fetchone()[0]
+            items = conn.execute(
+                "SELECT id,session_id,question_snapshot FROM practice_session_items WHERE question_id=?",
+                (qid,),
+            ).fetchall()
+            items_updated = answers_updated = 0
+            sessions_affected = set()
+            for item in items:
+                snap = json_loads(item["question_snapshot"], {})
+                if not self._patch_snapshot_text(snap, stem, explanation):
+                    continue
+                payload = json_encode(snap)
+                conn.execute(
+                    "UPDATE practice_session_items SET question_revision=?,question_snapshot=? WHERE id=?",
+                    (new_rev, payload, item["id"]),
+                )
+                conn.execute(
+                    "UPDATE practice_answers SET question_revision=?,question_snapshot=? WHERE session_item_id=?",
+                    (new_rev, payload, item["id"]),
+                )
+                answers_updated += conn.execute(
+                    "SELECT COUNT(*) FROM practice_answers WHERE session_item_id=?", (item["id"],)
+                ).fetchone()[0]
+                items_updated += 1
+                sessions_affected.add(item["session_id"])
+            conn.commit()
+            return ok({"mode": "fix_stem", "question_id": qid, "bank_updated": True,
+                       "snapshot_items_updated": items_updated,
+                       "snapshot_answers_updated": answers_updated,
+                       "sessions_affected": sorted(sessions_affected),
+                       "statistics_touched": False, "backup": backup,
+                       "verified": True, "audit": "stem_edit"})

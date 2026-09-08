@@ -570,24 +570,6 @@ function weightLabel(w){
   return '<span class="qs qs-weight" title="权重 '+w+'">权重'+w+'</span>';
 }
 
-function verifyLatestQuestion(index, button){
-  var q = QuizState.questions[index];
-  if(!q) return;
-  var number = index + 1;
-  button.disabled = true;
-  button.textContent = '核实中…';
-  PracticeAPI.verifyLatestAnswer({question_number:number}).then(function(data){
-    var v = data || {};
-    var answer = v.database_answer || '未设置';
-    var selected = v.selected_answer || '未作答';
-    var message = '第 '+number+' 题核实完成\n题库答案：'+answer+'\n你的作答：'+selected;
-    if(v.reviewed_answer) message += '\n复核答案：'+v.reviewed_answer;
-    message += v.selection_matches_database ? '\n结论：当前判定一致。' : '\n结论：当前作答与题库答案不一致。';
-    window.alert(message);
-  }).catch(function(error){ window.alert('核实失败：'+(error.message||error));
-  }).finally(function(){ button.disabled = false; button.textContent = '核实答案'; });
-}
-
 function historyStatusHtml(q, my){
   if(q.ok === true) return '<span class="myl s myl-ok">正确</span>';
   if(q.ok === false){
@@ -638,8 +620,7 @@ function renderAll(options){
     var hasPlot = Array.isArray(q.plotExpressions) && q.plotExpressions.some(function(value){ return typeof value === 'string' && value.trim(); });
     var draftTool='<button type="button" class="draft-stem-btn'+(q.draft&&q.draft.strokes&&q.draft.strokes.length?' has-draft':'')+'" data-action="open-draft" data-question-index="'+i+'" aria-label="本题草稿" title="本题草稿">✎</button>';
     var stemTools = draftTool+(hasPlot?'<button type="button" class="plot-stem-btn" data-action="open-function-plot" data-question-index="'+i+'" aria-label="预览函数图" title="函数图预览"><span class="plot-stem-symbol" aria-hidden="true">ƒ</span></button>':'')+
-      (HIST_MODE?'<button type="button" class="copy-stem-btn" data-action="copy-stem" data-question-index="'+i+'" aria-label="复制题干" title="复制题干"><svg aria-hidden="true"><use href="#clipboard"/></svg></button>':'')+
-      (HIST_MODE?'<button type="button" class="answer-verify-btn" data-action="verify-answer" data-question-index="'+i+'" aria-label="核实答案">核实答案</button>':'');
+      (HIST_MODE?'<button type="button" class="copy-stem-btn" data-action="copy-stem" data-question-index="'+i+'" aria-label="复制题干" title="复制题干"><svg aria-hidden="true"><use href="#clipboard"/></svg></button>':'');
     h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+'" data-i="'+i+'" style="--quiz-i:'+Math.min(i,7)+'">';
     h += '<div class="draft-write-area">';
     h += '<div class="qh"><span class="qt">'+qn+'</span>'+
@@ -1530,8 +1511,6 @@ document.addEventListener('click', function(event){
   if(event.target.closest('[data-action="draft-pen"]')){ setDraftTool(false); return; }
   if(event.target.closest('[data-action="draft-eraser"]')){ setDraftTool(true); return; }
   if(event.target.closest('[data-action="draft-save"]')){ saveDraft(); return; }
-  var verifyAnswer = event.target.closest('[data-action="verify-answer"]');
-   if(verifyAnswer){ verifyLatestQuestion(Number(verifyAnswer.dataset.questionIndex), verifyAnswer); return; }
    if(openPlot){ openFunctionPlot(Number(openPlot.dataset.questionIndex)); return; }
   if(event.target.closest('[data-action="close-function-plot"]')){ event.preventDefault(); closeFunctionPlot(); return; }
   if(event.target.closest('[data-action="add-plot-function"]')){

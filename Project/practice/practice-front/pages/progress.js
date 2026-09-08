@@ -71,6 +71,7 @@
       html+='<section class="section-block progress-category" data-progress-category="'+escapeHtml(group.name)+'"><div class="section-block-hd"><div class="section-block-title">'+PracticeTaxonomy.categoryIcon(group)+'<span>'+escapeHtml(group.name)+'</span></div><div class="section-block-meta">'+group.sections.length+' 科 · '+topicCount+' 考点 · '+answered+' 题</div></div><div class="section-block-body"><div class="topic-grid">'+(cards||'<div class="topic-grid-empty">暂无考点</div>')+'</div></div></section>';
     });
     list.innerHTML=html;
+    mountLlmCard();
     applyCategoryFilter();
     syncTopicButtons(); // 重渲染后恢复「AI生成中」角标
   }
@@ -133,6 +134,83 @@
     if(filter){ activeCategory=filter.dataset.progressFilter; applyCategoryFilter(); return; }
     var card=event.target.closest('.topic-card'); if(card) showTopic(card.dataset.topicId);
   });
+  // 出题模型选择：Tab 栏外侧同一排最右（不进胶囊内部）；每次重渲染后重新对齐
+  function mountLlmCard(){
+    var card=document.getElementById('llmModelCard');
+    var filter=list.querySelector('.progress-filter');
+    if(!card||!filter) return;
+    var row=card.parentElement;
+    if(!row.classList.contains('progress-topbar')){
+      row=document.createElement('div');
+      row.className='progress-topbar';
+      list.parentNode.insertBefore(row, list);
+      row.appendChild(card);
+    }
+    var stale=row.querySelector('.progress-filter');
+    if(stale) stale.remove();
+    row.insertBefore(filter, card);
+  }
+  var llmState={ providers:[], current:null, loaded:false };
+  function renderLlmOptions(){
+    var providerSel=$('llmProviderSel'), modelSel=$('llmModelSel');
+    if(!providerSel||!modelSel) return;
+    providerSel.innerHTML='';
+    llmState.providers.forEach(function(p){
+      var opt=document.createElement('option');
+      opt.value=p.id; opt.textContent=p.name||p.id;
+      providerSel.appendChild(opt);
+    });
+    if(llmState.current&&llmState.current.provider) providerSel.value=llmState.current.provider;
+    renderLlmModels();
+  }
+  function renderLlmModels(){
+    var providerSel=$('llmProviderSel'), modelSel=$('llmModelSel');
+    if(!providerSel||!modelSel) return;
+    var pid=providerSel.value;
+    var provider=llmState.providers.find(function(p){ return p.id===pid; });
+    modelSel.innerHTML='';
+    (provider?provider.models:[]).forEach(function(mid){
+      var opt=document.createElement('option');
+      opt.value=mid; opt.textContent=mid;
+      modelSel.appendChild(opt);
+    });
+    var currentModel=(llmState.current&&llmState.current.provider===pid)?llmState.current.model:'';
+    if(currentModel) modelSel.value=currentModel;
+  }
+  async function saveLlmSelection(){
+    var providerSel=$('llmProviderSel'), modelSel=$('llmModelSel'), hint=$('llmSaveHint');
+    if(!providerSel||!modelSel||!providerSel.value||!modelSel.value) return;
+    providerSel.disabled=true; modelSel.disabled=true;
+    if(hint) hint.textContent='保存中…';
+    try{
+      await PracticeAPI.llmSelect(providerSel.value, modelSel.value);
+      llmState.current={ provider:providerSel.value, model:modelSel.value };
+      if(hint) hint.textContent='已保存';
+      toastMessage('出题模型已切换：'+modelSel.value);
+    }catch(err){
+      if(hint) hint.textContent=err.message||'保存失败';
+    }finally{
+      providerSel.disabled=false; modelSel.disabled=false;
+      setTimeout(function(){ if(hint) hint.textContent=''; },2500);
+    }
+  }
+  async function initLlmCard(){
+    var card=document.getElementById('llmModelCard');
+    if(!card||!PracticeAPI.llmConfig) return;
+    if(!llmState.loaded){
+      try{
+        var data=await PracticeAPI.llmConfig();
+        llmState.providers=data.providers||[];
+        llmState.current=data.current||null;
+        llmState.loaded=true;
+      }catch(err){ card.style.display='none'; return; }
+    }
+    if(!llmState.providers.length){ card.style.display='none'; return; }
+    renderLlmOptions();
+    var providerSel=$('llmProviderSel'), modelSel=$('llmModelSel');
+    providerSel.onchange=renderLlmModels;
+    modelSel.onchange=saveLlmSelection;
+  }
   function loadProgress(){
     return Promise.all([PracticeAPI.progress(),PracticeAPI.weakPoints().catch(function(){ return {items:[]}; })]).then(function(parts){
       weakItems=(parts[1]&&parts[1].items)||[];
@@ -226,6 +304,7 @@
   }
 
   if(typeof PracticeUI!=='undefined'&&PracticeUI.pullRefresh){ PracticeUI.pullRefresh({onRefresh:function(){ return Promise.resolve(loadProgress()); }}); }
+  initLlmCard();
   loadProgress();
   // 页面加载即恢复：若有进行中的任务，锁住对应按钮并开始轮询
   activeTasksByTopic().then(function(){

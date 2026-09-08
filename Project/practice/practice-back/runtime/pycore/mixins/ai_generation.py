@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import calendar
+import os
 import threading
 import time
 import traceback
@@ -26,6 +27,22 @@ LOG_LIMIT = 120              # 任务日志条数上限
 LLM_CALL_WATCHDOG = 460      # 单批 LLM 调用墙钟上限（秒）：套接字超时会被代理的零星字节不断重置，必须用墙钟兜底
 WAVE_MEMBER_BUDGET = 270     # 并行成员级预算（秒）：本批全部重试共享，超了放弃，保住两波 9 分钟内收敛
 TASK_TOTAL_TIMEOUT = 10 * 60 # 一套题 10 分钟内完成是验收线；超时强制终止并撤占位
+
+# S4.5 独立事实复核：每套题一条全新会话，只看题干与选项，与出题上下文完全隔离。
+# 设 PRACTICE_FACT_REVIEW=0 可整体关闭（复核调用异常/超时时题目保留，不阻断出题）。
+FACT_REVIEW_ENABLED = os.environ.get("PRACTICE_FACT_REVIEW", "1") != "0"
+FACT_REVIEW_SPARE = 2        # 候选池在 20 题之外多收的备份；复核剔除后不足 20 则任务失败
+FACT_REVIEW_TIMEOUT = 120    # 单套复核会话墙钟（秒）
+FACT_REVIEW_SYSTEM_PROMPT = (
+    "你是独立审题的事实核查员。你只能依据自己确有把握的公知事实判断，"
+    "看不到任何出题背景，也没有参考资料可查。题目之间互不佐证，逐题独立判断。"
+    "只输出一个 JSON 数组，不输出任何其他文字。"
+)
+FACT_REVIEW_PROMPT_TEMPLATE = """下面 {count} 道单选题。逐题独立完成两步：先核实题干前提里的事件、时间、主体是否属实，再从该题 A–D 中选出事实层面唯一正确的选项；题干前提违背事实，或四个选项没有一个正确时该题选 none。题目之间不得互为佐证。没有把握的判断一律 confident=false，宁可存疑不可硬判。
+
+{listing}
+
+只输出一个 JSON 数组，按题号顺序，每个对象：{{"no":题号,"choice":"A|B|C|D|none","confident":true|false,"reason":"一句话不超过40字"}}"""
 
 
 SYSTEM_PROMPT = (
@@ -255,6 +272,70 @@ class AIGenerationMixin:
             return deduped, meta
         raise RuntimeError(f"同一批重试 {MAX_BATCH_ATTEMPTS} 次仍失败：{last_error}")
 
+    def _gen_fact_review_items(self, provider, items, task_id, result):
+        """S4.5 独立事实复核：每套题一条全新会话，逐题重判正误，只剔除"自信且分歧"的题。
+
+        隔离要求：不带出题上下文、命题依据、已有题干，只有题干与四个选项；看不到标注答案。
+        复核调用失败/超时/单题解析失败一律保留该题（fail-open），复核不阻断出题。
+        """
+        stats = {"checked": 0, "dropped": 0, "unsure": 0, "errors": 0}
+        if not FACT_REVIEW_ENABLED or not items:
+            stats["skipped"] = True
+            return items, stats
+        listing = "\n".join(
+            f"{no}. {item['stem']}\n"
+            f"A. {item['options'][0]}\nB. {item['options'][1]}\n"
+            f"C. {item['options'][2]}\nD. {item['options'][3]}"
+            for no, item in enumerate(items, 1))
+        prompt = FACT_REVIEW_PROMPT_TEMPLATE.format(count=len(items), listing=listing)
+        verdicts = {}
+        try:
+            response = llm.chat(
+                provider, [
+                    {"role": "system", "content": FACT_REVIEW_SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ], max_tokens=4096, temperature=0.0, timeout=FACT_REVIEW_TIMEOUT,
+                thinking="disabled")
+            review_tokens = result.get("review_tokens")
+            if not isinstance(review_tokens, dict):
+                review_tokens = {"prompt": 0, "completion": 0}
+                result["review_tokens"] = review_tokens
+            review_tokens["prompt"] += response.get("prompt_tokens") or 0
+            review_tokens["completion"] += response.get("completion_tokens") or 0
+            verdicts = {v.get("no"): v for v in gen.extract_json_array(response["text"])
+                        if isinstance(v, dict) and isinstance(v.get("no"), int)}
+        except (llm.LLMError, gen.GateError, ValueError) as exc:
+            stats["errors"] += 1
+            self._gen_log(task_id, result, f"事实复核整批失败，全部保留：{str(exc)[:80]}", "warn")
+            stats["skipped"] = True
+            return items, stats
+        kept = []
+        for no, item in enumerate(items, 1):
+            raw = verdicts.get(no)
+            if raw is None:
+                stats["errors"] += 1
+                self._gen_log(task_id, result, f"复核缺第 {no} 题结论，保留", "warn")
+                kept.append(item)
+                continue
+            try:
+                review = gen.parse_fact_review(raw)
+            except gen.GateError as exc:
+                stats["errors"] += 1
+                self._gen_log(task_id, result, f"复核第 {no} 题结论非法，保留：{exc}", "warn")
+                kept.append(item)
+                continue
+            verdict, reason = gen.fact_review_verdict(review, item["correct_index"])
+            stats["checked"] += 1
+            if verdict == "drop":
+                stats["dropped"] += 1
+                self._gen_log(task_id, result, f"事实复核剔除「{item['stem'][:16]}…」：{reason}", "warn")
+                continue
+            if verdict == "unsure":
+                stats["unsure"] += 1
+                self._gen_log(task_id, result, f"复核存疑保留「{item['stem'][:16]}…」：{reason}", "warn")
+            kept.append(item)
+        return kept, stats
+
     def _gen_wave(self, provider, subject_name, topic_name, context, bank_stems,
                   known_stems, wave_no, short, task_id, result, deadline, weak_block=""):
         """一波并行批：多个 LLM 调用同时发，回来后按序合并再查重。
@@ -408,7 +489,9 @@ class AIGenerationMixin:
             set_items, set_batches = [], []
             task_stems = []
             wave_no = 0
-            while len(set_items) < gen.PLAN_COUNT and wave_no < MAX_WAVES_PER_SET:
+            # 复核启用时候选池多收 2 题备份：剔除后仍够 20 才能导入
+            pool_target = gen.PLAN_COUNT + (FACT_REVIEW_SPARE if FACT_REVIEW_ENABLED else 0)
+            while len(set_items) < pool_target and wave_no < MAX_WAVES_PER_SET:
                 if self._gen_cancel_requested(task_id):
                     self._gen_remove_placeholder(placeholder)
                     self._gen_finalize_cancel(task_id, result)
@@ -419,7 +502,7 @@ class AIGenerationMixin:
                     self._gen_log(task_id, result, error, "error")
                     self._gen_update(task_id, status="failed", error=error, finished_at=now_ts(), result=json_dumps_safe(result))
                     return
-                short = max(0, gen.PLAN_COUNT - len(set_items))
+                short = max(0, pool_target - len(set_items))
                 with with_db() as conn:
                     bank_stems = [r[0] for r in conn.execute(
                         "SELECT stem FROM questions WHERE topic_id=? AND deleted_at IS NULL AND stem IS NOT NULL",
@@ -454,6 +537,25 @@ class AIGenerationMixin:
                 self._gen_log(task_id, result, error, "error")
                 self._gen_update(task_id, status="failed", error=error, finished_at=now_ts(), result=json_dumps_safe(result))
                 return
+            # S3 配平前先做独立事实复核：剔除后按顺序截到 20 题；不够 20 判失败，不拿疑题凑数
+            if FACT_REVIEW_ENABLED:
+                set_items, review_stats = self._gen_fact_review_items(
+                    provider, set_items, task_id, result)
+                result["fact_review"] = review_stats
+                if review_stats.get("skipped"):
+                    self._gen_log(task_id, result, "事实复核未执行（关闭或整批失败），候选题全部保留", "warn")
+                else:
+                    self._gen_log(
+                        task_id, result,
+                        f"事实复核：查 {review_stats['checked']} 题，剔除 {review_stats['dropped']}，"
+                        f"存疑保留 {review_stats['unsure']}，复核异常 {review_stats['errors']}")
+                if len(set_items) < gen.PLAN_COUNT:
+                    error = (f"事实复核剔除后只剩 {len(set_items)} 题（不足 {gen.PLAN_COUNT}），"
+                             "本套判失败；请重试出题")
+                    self._gen_remove_placeholder(placeholder)
+                    self._gen_log(task_id, result, error, "error")
+                    self._gen_update(task_id, status="failed", error=error, finished_at=now_ts(), result=json_dumps_safe(result))
+                    return
             set_items = set_items[:gen.PLAN_COUNT]
 
             # S3 配平：权重 12/6/2 + 答案 A–D×5（选项内容互换，语义不变）

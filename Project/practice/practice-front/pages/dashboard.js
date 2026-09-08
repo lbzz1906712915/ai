@@ -367,85 +367,6 @@
     }, 2200);
   }
 
-  var llmState = { providers: [], current: null, loaded: false };
-
-  function renderLlmOptions(){
-    var providerSel = document.getElementById('llmProviderSel');
-    var modelSel = document.getElementById('llmModelSel');
-    if(!providerSel || !modelSel) return;
-    providerSel.innerHTML = '';
-    llmState.providers.forEach(function(p){
-      var opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = p.name || p.id;
-      providerSel.appendChild(opt);
-    });
-    var currentProvider = llmState.current ? llmState.current.provider : '';
-    if(currentProvider) providerSel.value = currentProvider;
-    renderLlmModels();
-  }
-
-  function renderLlmModels(){
-    var providerSel = document.getElementById('llmProviderSel');
-    var modelSel = document.getElementById('llmModelSel');
-    if(!providerSel || !modelSel) return;
-    var pid = providerSel.value;
-    var provider = llmState.providers.find(function(p){ return p.id === pid; });
-    modelSel.innerHTML = '';
-    (provider ? provider.models : []).forEach(function(mid){
-      var opt = document.createElement('option');
-      opt.value = mid;
-      opt.textContent = mid;
-      modelSel.appendChild(opt);
-    });
-    var currentModel = (llmState.current && llmState.current.provider === pid) ? llmState.current.model : '';
-    if(currentModel) modelSel.value = currentModel;
-  }
-
-  async function saveLlmSelection(){
-    var providerSel = document.getElementById('llmProviderSel');
-    var modelSel = document.getElementById('llmModelSel');
-    var hint = document.getElementById('llmSaveHint');
-    if(!providerSel || !modelSel || !providerSel.value || !modelSel.value) return;
-    providerSel.disabled = true;
-    modelSel.disabled = true;
-    if(hint){ hint.textContent = '保存中…'; }
-    try{
-      await PracticeAPI.llmSelect(providerSel.value, modelSel.value);
-      llmState.current = { provider: providerSel.value, model: modelSel.value };
-      if(hint){ hint.textContent = '已保存'; }
-      toastMsg('出题模型已切换：' + modelSel.value);
-    }catch(err){
-      if(hint){ hint.textContent = err.message || '保存失败'; }
-    }finally{
-      providerSel.disabled = false;
-      modelSel.disabled = false;
-      setTimeout(function(){ if(hint){ hint.textContent = ''; } }, 2500);
-    }
-  }
-
-  async function initLlmCard(){
-    var card = document.getElementById('llmModelCard');
-    if(!card || !PracticeAPI.llmConfig || llmState.loaded) return;
-    try{
-      var data = await PracticeAPI.llmConfig();
-      llmState.providers = data.providers || [];
-      llmState.current = data.current || null;
-      llmState.loaded = true;
-      if(!llmState.providers.length){
-        card.style.display = 'none';
-        return;
-      }
-      renderLlmOptions();
-      var providerSel = document.getElementById('llmProviderSel');
-      var modelSel = document.getElementById('llmModelSel');
-      providerSel.addEventListener('change', renderLlmModels);
-      modelSel.addEventListener('change', saveLlmSelection);
-    }catch(err){
-      card.style.display = 'none';
-    }
-  }
-
   async function loadDashboard(){
     var sk = showDashSkeleton();
     try{
@@ -506,5 +427,4 @@
     });
   }
   loadDashboard();
-  initLlmCard();
 })();

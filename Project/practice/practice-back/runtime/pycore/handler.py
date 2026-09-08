@@ -53,6 +53,7 @@ HELP_ROUTES = [
     ("DELETE", "/subjects/{sid}/topics/{tid}", "删除专题"),
     ("GET", "/subjects/{sid}/questions", "按科目列题目，可选 topic_id 限定专题"),
     ("POST", "/questions", "新建或带 id 整体覆盖保存题目"),
+    ("POST", "/questions/fix-stem", "修改题干/解析文字 {question_id|question_number[,session_id], stem?, explanation?, expect.stem?}：题库与全部历史快照一起改，历史记录立即显示新题面；只动文字，不动作答、判定与统计；expect.stem 不符则 409 不写入"),
     ("GET", "/questions/{id}", "查询单道题目"),
     ("PUT", "/questions/{id}", "局部更新题目（改题干/解析/答案标签）"),
     ("DELETE", "/questions/{id}", "删除题目（软删除，全链路不可见）"),
@@ -85,9 +86,10 @@ HELP_ROUTES = [
     ("GET", "/ai/wrong-answers/latest", "最近错题（按提交时间倒序），可选 limit"),
     ("GET", "/ai/weak-points/summary", "AI 薄弱点聚合，需带 subject_id"),
     ("GET", "/ai/progress/summary", "AI 进度聚合"),
-    ("GET", "/answer-edits/latest", "定位最近已提交练习的第 N 题作答，需带 question_number"),
-    ("POST", "/answer-edits/latest/verify", "只读核实最近已提交练习第 N 题：可带 correct_answer 比较题库正解、作答与复核答案，不写入"),
-    ("POST", "/answer-edits/latest/fix", "统一改答案 {question_number, correct_answer[,selected_answer][,expect]}：correct_answer 是复核后的正解（必填），与题库不符就改题库并重算同题历史；本次作答默认对齐到正解，答对记对，selected_answer 只在想保持答错时传；expect 可选，不符则 409 不写入"),
+    ("GET", "/answer-edits/latest", "定位已提交练习的第 N 题作答：默认最近一套，可带 session_id 指定会话；需带 question_number"),
+    ("POST", "/answer-edits/latest/verify", "只读核实已提交练习第 N 题（默认最近一套，可带 session_id）：可带 correct_answer 比较题库正解、作答与复核答案，不写入"),
+    ("POST", "/answer-edits/latest/fix", "统一改答案 {question_number, correct_answer[,selected_answer][,expect][,session_id]}：correct_answer 是复核后的正解（必填），与题库不符就改题库并重算同题历史；本次作答默认对齐到正解，答对记对，selected_answer 只在想保持答错时传；session_id 指定目标会话（默认最近一套已提交）；expect 可选，不符则 409 不写入"),
+    ("POST", "/answer-edits/refresh-snapshots", "把一套已提交练习的题面快照刷新为题库当前内容 {session_id?}：题库题干/解析/选项修正后，历史记录显示的还是做题当时的旧快照，本接口按题库现状重写快照并同步标准答案；只改题面呈现，不动作答、判定与统计；session_id 缺省取最近一套已提交练习"),
     ("POST", "/ai/question-plans/validate", "出题计划只读校验 {plan:[20项 '字母:权重' 或 {key,weight[,point]}]}；答案 A-D 各5、权重 12/6/2，写正文前先过"),
     ("GET", "/ai/llm/config", "出题模型配置：工具服务下发的服务商与模型清单（不含密钥）+ 当前出题模型"),
     ("POST", "/ai/llm/config", "切换出题模型 {provider, model}，写盘后流水线按此调用"),
@@ -110,7 +112,7 @@ class DispatchMixin(UtilsMixin):
                 "写操作": "不需要 confirm 字段；失败响应恒含 error 与 message（同一句说明），可机器分支时另带 error_code，逐项校验明细在 errors",
                 "题集": "必须 validate → import 两步，只有 ok=true 且 verified=true 才算导入成功；覆盖已有需 allow_overwrite=true",
                 "出题计划": "写正文前先 POST /ai/question-plans/validate 卡布局：答案 A-D 各5、权重 12/6/2，共 20 题；通过后再写题干选项",
-                "改答案": "先 POST /answer-edits/latest/verify 只读核实，再 POST /answer-edits/latest/fix：传复核后的正确答案，接口先判断题库正解错没错（错则纠正并重算同题历史），再判断本次作答错没错（默认对齐到正解）；写前核对可直接在 body 里带 expect（题号定位到的题干/原作答/原正解任几项），不符会 409 且不写入，无需先 GET /answer-edits/latest",
+                "改答案": "先 POST /answer-edits/latest/verify 只读核实，再 POST /answer-edits/latest/fix：传复核后的正确答案，接口先判断题库正解错没错（错则纠正并重算同题历史），再判断本次作答错没错（默认对齐到正解）；默认定位最近一套已提交练习，body 里带 session_id 可指定其他已提交会话；写前核对可直接在 body 里带 expect（题号定位到的题干/原作答/原正解任几项），不符会 409 且不写入，无需先 GET /answer-edits/latest",
                 "统计": "改答案接口已自动重建会话计数/每日统计/薄弱点；响应 verified=true 即写入成功，需核对统计时才回读 records",
                 "文档": "请求体与响应字段细节见 practice-back/docs/AI_API.md",
             },
@@ -163,6 +165,8 @@ class DispatchMixin(UtilsMixin):
             return self._list_questions(segments[1], query.get("topic_id", [None])[0])
         if path == "/questions" and method == "POST":
             return self._save_question()
+        if path == "/questions/fix-stem" and method == "POST":
+            return self._fix_stem()
         if len(segments) == 2 and segments[0] == "questions" and method == "GET":
             return self._get_question(segments[1])
         if len(segments) == 2 and segments[0] == "questions" and method == "PUT":
@@ -230,18 +234,24 @@ class DispatchMixin(UtilsMixin):
         if len(segments) == 2 and segments[0] == "question-sets" and method == "DELETE":
             return self._delete_question_set(segments[1])
 
-        # answer editing: always targets the latest submitted practice session
+        # answer editing: targets the latest submitted practice session by
+        # default; an explicit session_id pins any other submitted session.
         if path == "/answer-edits/latest" and method == "GET":
             raw_number = query.get("question_number", [None])[0]
             try:
                 question_number = int(raw_number)
             except (TypeError, ValueError):
                 return fail(400, "question_number 必须是正整数")
-            return self._latest_answer_query(question_number)
+            session_id = self._normalize_session_id(query.get("session_id", [None])[0])
+            if not (session_id is None or isinstance(session_id, str)):
+                return session_id
+            return self._answer_query(question_number, session_id)
         if path == "/answer-edits/latest/verify" and method == "POST":
             return self._verify_latest_answer()
         if path == "/answer-edits/latest/fix" and method == "POST":
             return self._fix_latest_answer()
+        if path == "/answer-edits/refresh-snapshots" and method == "POST":
+            return self._refresh_snapshots()
 
         # practice sessions
         if path == "/practice-sessions" and method == "POST":
@@ -332,6 +342,33 @@ class PracticeHandler(
         self._body_cache = None
         return {}
 
+    # 请求来源通道判定：回环=local（本机），frpc 隧道拨的是本机局域网 IP（tunnel），
+    # 其余来源=lan（局域网直连）。局域网地址带 10 秒缓存，避免每条记录跑一次 ifconfig。
+    _LAN_ADDR = {'v': None, 'at': 0.0}
+
+    def _peer_via(self, peer):
+        if not peer or peer.startswith('127.') or peer in ('::1', '[::1]'):
+            return 'local'
+        now = time.time()
+        cache = PracticeHandler._LAN_ADDR
+        if cache['at'] and now - cache['at'] < 10.0:
+            lan_ip = cache['v']
+        else:
+            lan_ip = None
+            try:
+                import subprocess
+                out = subprocess.run(['/sbin/ifconfig'], capture_output=True, text=True,
+                                     timeout=3, check=False).stdout
+                for line in out.splitlines():
+                    line = line.strip()
+                    if line.startswith('inet ') and not line.startswith('inet 127.') and '169.254.' not in line:
+                        lan_ip = line.split()[1]
+                        break
+            except Exception:
+                lan_ip = None
+            cache.update(v=lan_ip, at=now)
+        return 'tunnel' if peer == lan_ip else 'lan'
+
     def _record_api_call(self, method):
         try:
             log_dir = config.API_LOG_DIR
@@ -346,6 +383,7 @@ class PracticeHandler(
                 'in': self._compact(getattr(self, "_req_in", {}) or {}, 2000),
                 'status': resp.get('status'),
                 'out': self._compact(resp.get('out'), 6000),
+                'via': self._peer_via(self.client_address[0] if self.client_address else ''),
                 'd': f'{t} :{config.PORT} {method} {self.path}',
             }
             with (log_dir / f'{config.PORT}.log').open('a', encoding='utf-8') as handle:

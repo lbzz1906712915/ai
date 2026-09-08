@@ -267,11 +267,46 @@ def _tunnel_overview_fetch():
     def _sum(n):
         return sum(d['bytes'] for d in days[:n])
     used, limit = sub.get('traffic_used_gb'), sub.get('traffic_limit_gb')
+    used_val = used if isinstance(used, (int, float)) else float(used or 0)
+    used_val = _refine_used(used_val, days)
     return {'ok': True, 'configured': True, 'signedInToday': _signed_today(right), 'giftTrafficGb': gift,
             'tunnels': items,
             'traffic': {'today': _sum(1), 'sevenDays': _sum(7), 'thirtyDays': _sum(30), 'days': days},
-            'usedGb': used if isinstance(used, (int, float)) else float(used or 0),
+            'usedGb': used_val,
+            'usedGbOfficial': used if isinstance(used, (int, float)) else float(used or 0),
             'limitGb': limit if isinstance(limit, (int, float)) else float(limit or 0)}
+
+
+# ---- 精确用量：官方 traffic_used_gb 只保留两位小数，靠"阶梯式 0.01 跳变"前进（0.87→0.90 一次跳 3 个百分点）。 ----
+# 真实总量 = 官方值（±0.005 舍入误差）+ 当日字节增量。做法：记住上次显示值和当日字节数，
+# 每次在显示值上加字节增量保持连续；官方值小幅步进被吸收（显示不动），
+# 偏差超 0.02（新的一天/重置/兑换赠送）才重新锚定到官方值。锚点落盘跨守护重启。
+def _refine_used(official_gb, days):
+    today = util.today_local()
+    today_bytes = next((d['bytes'] for d in days if d['date'] == today), 0)
+    state = util.read_json_file(config.TUNNEL_USED_ANCHOR_FILE)
+    if not isinstance(state, dict):
+        state = {}
+    try:
+        prev_official = float(state.get('officialGb') or 0)
+        prev_display = float(state.get('displayGb') or 0)
+        prev_bytes = int(state.get('todayBytes') or 0)
+    except (TypeError, ValueError):
+        prev_official = prev_display = 0.0
+        prev_bytes = 0
+
+    def _anchor(display):
+        util.write_json_file(config.TUNNEL_USED_ANCHOR_FILE,
+                             {'officialGb': official_gb, 'displayGb': display,
+                              'todayBytes': today_bytes, 'at': time.time()})
+        return round(display, 4)
+
+    if prev_bytes <= 0 or official_gb < prev_official - 1e-9:
+        return _anchor(official_gb)                      # 首次或官方回退（新周期）→ 锚定官方值
+    estimate = prev_display + (today_bytes - prev_bytes) / 1e9
+    if abs(estimate - official_gb) > 0.02:
+        return _anchor(official_gb)                      # 官方大幅变动 → 重新锚定
+    return _anchor(max(estimate, official_gb - 0.005))   # 真实总量不会低于官方值减半个舍入单位
 
 
 def tunnel_overview():

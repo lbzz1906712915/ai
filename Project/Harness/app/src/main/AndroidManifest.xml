@@ -1,18 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 熄屏后 CPU 会睡死，网页里那条流就读不动，完成帧收不到；任务跑着时靠部分唤醒锁顶住 -->
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- 不在省电白名单里，Doze 会挂起网络，同样漏推送 -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-
-    <queries>
-        <package android:name="com.lbzz.servicemanager" />
-    </queries>
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
@@ -20,15 +8,6 @@
         android:label="Harness"
         android:icon="@drawable/deepseek_fish"
         android:theme="@style/Theme.Harness.Starting">
-        <service
-            android:name=".ShellKeepAliveService"
-            android:exported="false"
-            android:stopWithTask="true"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="任务运行期间保持网页与服务端的连接，跑完能及时提醒" />
-        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"

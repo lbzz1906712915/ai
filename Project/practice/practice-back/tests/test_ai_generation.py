@@ -163,3 +163,38 @@ class BatchPlanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FactReviewTest(unittest.TestCase):
+    """S4.5 独立事实复核：输出解析 + 判定规则。"""
+
+    def test_parse_accepts_dict_and_text(self):
+        as_dict = gen.parse_fact_review({"choice": "B", "confident": True, "reason": "时间不符"})
+        self.assertEqual(as_dict["choice"], "B")
+        self.assertTrue(as_dict["confident"])
+        fenced = gen.parse_fact_review('```json\n{"choice":"c","confident":"true","reason":"r"}\n```')
+        self.assertEqual(fenced["choice"], "C")
+        self.assertTrue(fenced["confident"])
+
+    def test_parse_defaults_confident_false_and_rejects_bad_choice(self):
+        self.assertFalse(gen.parse_fact_review({"choice": "A"})["confident"])
+        with self.assertRaises(gen.GateError):
+            gen.parse_fact_review({"choice": "E"})
+        with self.assertRaises(gen.GateError):
+            gen.parse_fact_review("完全不是 JSON")
+
+    def test_verdict_confident_mismatch_drops(self):
+        review = {"choice": "C", "confident": True, "reason": "主体张冠李戴"}
+        self.assertEqual(gen.fact_review_verdict(review, 0), ("drop", "主体张冠李戴"))
+
+    def test_verdict_unsure_mismatch_keeps(self):
+        review = {"choice": "D", "confident": False, "reason": "记不准"}
+        self.assertEqual(gen.fact_review_verdict(review, 0), ("unsure", "记不准"))
+
+    def test_verdict_match_passes_even_unsure(self):
+        review = {"choice": "A", "confident": False, "reason": "对"}
+        self.assertEqual(gen.fact_review_verdict(review, 0)[0], "pass")
+
+    def test_verdict_none_confident_drops(self):
+        review = {"choice": "NONE", "confident": True, "reason": "四项全错"}
+        self.assertEqual(gen.fact_review_verdict(review, 2)[0], "drop")

@@ -1,6 +1,6 @@
 """LLM 调用客户端：出题流水线专用。
 
-- 模型配置首选 DSH 工具服务（GET 18883 /v1/secret/llm）：全部 provider 名称、Key、
+- 模型配置首选 DSH 工具服务（GET 8888 /v1/secret/llm）：全部 provider 名称、Key、
   模型清单由此下发；工具服务不可达时回退本地 `~/.dsh/config-vault.json`。
 - 模型选择：由运行时清单动态解析，优先使用当前选择；选择可经 /ai/llm/config 接口在线切换，
   可用环境变量 PRACTICE_LLM_PROVIDER / PRACTICE_LLM_MODEL 临时覆盖。runtime/data/ai_llm.json
@@ -22,7 +22,7 @@ import urllib.request
 from pathlib import Path
 
 VAULT_PATH = Path(os.environ.get("DSH_CONFIG_VAULT", str(Path.home() / ".dsh" / "config-vault.json")))
-TOOL_BASE = os.environ.get("DSH_TOOL_BASE", "http://127.0.0.1:18883")
+TOOL_BASE = os.environ.get("DSH_TOOL_BASE", "http://127.0.0.1:8888")
 SELECTION_PATH = Path(os.environ.get(
     "PRACTICE_LLM_SELECTION",
     str(Path(__file__).resolve().parents[1] / "data" / "ai_llm.json"),

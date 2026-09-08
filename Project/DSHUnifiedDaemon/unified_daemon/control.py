@@ -6,6 +6,7 @@
 """
 import http.server
 import json
+import pathlib
 import re
 import time
 import urllib.parse
@@ -14,6 +15,43 @@ from . import config, files, frp88, health, proc, runtime, snapshot, tunnel, uti
 
 # 健康检查轮询是高频噪音：日志页读取时统一过滤（原始日志文件不动）。
 HEALTH_LINE_RE = re.compile(r'\bGET\s+\S*health', re.IGNORECASE)
+
+# SSE 日志流节奏：新行检测间隔与心跳周期。心跳让客户端及时感知断流并穿透空闲超时。
+LOG_STREAM_TICK = 0.8
+LOG_STREAM_HEARTBEAT = 15
+
+
+def _log_source_path(port):
+    """流式 tail 的日志文件路径；与 /api/v1/logs 同一数据源。"""
+    if port == config.HARNESS_TUNNEL_PORT:
+        # frpc 运行日志必须落在 TCC 同意墙之外（见 tunnel.py 说明），在 /private/tmp。
+        return pathlib.Path('/private/tmp/unified-tunnel.log')
+    if port == config.GOOSE_PORT:
+        return config.LOGS / 'unified-goose.log'
+    return config.API_LOGS / f'{port}.log'
+
+
+def service_log_pairs(lines):
+    """把日志行解析成 (展示行, 详情摘要) 列表；与 /api/v1/logs 同源同过滤。
+
+    摘要只带方法/路径/状态/时间 + 原始行号 n；完整请求输入/输出不进列表报文，
+    点开某一行时由 /api/v1/logs/detail?port&n 单独取（日志只追加，行号稳定）。
+    """
+    pairs = []
+    for n, ln in enumerate(lines):
+        rec = util.parse_api_record(ln)
+        if rec:
+            dis = rec.get('d') or f"{rec.get('t', '')} :{rec.get('port')} {rec.get('m')} {rec.get('p')}"
+            if HEALTH_LINE_RE.search(dis):
+                continue
+            pairs.append((dis, {'m': rec.get('m'), 'path': rec.get('p'),
+                               'status': rec.get('status'), 't': rec.get('t'), 'n': n,
+                               'via': rec.get('via')}))
+        else:
+            if HEALTH_LINE_RE.search(ln):
+                continue
+            pairs.append((ln, None))
+    return pairs
 
 
 def control_help():
@@ -31,34 +69,69 @@ def control_help():
         'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Android-ID（或 android_id 参数），'
                  f'清单 {config.DEVICE_ALLOWLIST} 与文件管理、Practice 共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验'),
         'faces': [
-            {'id': 'management', 'port': config.CONTROL_PORT,
-             'purpose': '本面：局域网管理控制（状态/启停/日志/隧道）'},
-            {'id': 'tools', 'port': config.TOOL_PORT, 'bind': config.TOOL_HOST,
-             'purpose': f'工具面（仅本机回环）：AI 工具 API，自述见 http://127.0.0.1:{config.TOOL_PORT}/help'},
+            {'id': 'management', 'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
+             'purpose': '本面：局域网管理控制（状态/启停/日志/隧道），非回环来源需 X-Android-ID 白名单'},
+            {'id': 'tools', 'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
+             'routes': '/v1/*',
+             'purpose': '工具路由与管理路由同监听，但仅本机回环来源可调（403 LOOPBACK_ONLY）；自述见 GET /help 的 tools 键'},
         ],
         'conventions': {
             '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断受守护托管的服务数秒后自动恢复，非必要不用',
-            '重启': f'守护程序代码更新后需重启整个守护进程才生效（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；tool-service（工具面 {config.TOOL_PORT}）内嵌于守护进程，随守护一起重启',
+            '重启': f'守护程序代码更新后需重启整个守护进程（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
-            '文档': '接口清单见本表 routes；工具面契约见 dsh 仓库 openapi.yaml；网关自述见任一面 /help',
-            '边界': f'守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为两个监听面（{config.CONTROL_PORT} 管理面 + {config.TOOL_PORT} 工具面）',
+            '文档': '接口清单见本表 routes；AI 工具接口清单见本表 tools 键；工具面契约见 toolplane/openapi.yaml',
+            '边界': f'守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为本监听面（{config.CONTROL_PORT}）；AI 工具路由（/v1/*）仅本机回环来源可调',
             '文件': f'文件浏览（列目录/读文本）必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；改名与删除仅通过受保护的 POST 接口，删除只移入废纸篓',
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
-            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/health', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态'},
+            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态（注意：/health 现为工具面心跳，快照用本接口）'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
-            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 请求输入/输出（非接口调用的行 details 为 null）'},
+            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 摘要（方法/路径/状态/原始行号 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
+            {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
+            {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
             {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=文稿；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/rename', 'params': {'path': '要改名的文件/目录绝对路径', 'name': '新名字（只写名字，不带路径）'}, 'purpose': '同目录内重命名，同名即拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
+            {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（守护每天 0 点自动执行）'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
+        'dict': {
+            # 接口翻译词典：客户端（守护 APP）从这里拉取，单一真相源，改词典不需要发版 APP
+            'paths': {
+                '/': '首页',
+                '/status': '守护状态',
+                '/help': '接口自述',
+                '/api/v1/tunnel/overview': '隧道总览',
+                '/api/v1/tunnel/checkin': '隧道签到',
+                '/api/v1/tunnel/quota': '隧道配额',
+                '/api/v1/discovery': '服务发现',
+            },
+            'segments': {
+                'memory': '记忆', 'search': '检索', 'doc': '文档',
+                'android': '安卓', 'build': '构建安装',
+                'services': '服务', 'start': '启动', 'stop': '停止', 'restart': '重启',
+                'logs': '日志', 'detail': '详情', 'stream': '实时流',
+                'files': '文件', 'content': '内容', 'rename': '重命名',
+                'delete': '删除', 'write': '写入', 'snapshot': '快照',
+                'health': '健康', 'sentiment': '情绪', 'decision': '决策',
+                'announcement': '公告', 'catalog': '能力清单', 'capabilities': '能力清单',
+                'market': '行情', 'quote': '行情', 'global': '全球指数', 'gold': '上海金',
+                'sox': '费城半导体', 'stock': '个股',
+                'quota': '配额', 'overview': '总览', 'checkin': '签到',
+                'status': '状态', 'help': '帮助', 'discovery': '服务发现',
+                'static': '静态文件', 'assets': '静态文件', 'staticfiles': '静态文件',
+                'img': '静态文件', 'images': '静态文件', 'media': '静态文件',
+                'dashboard': '仪表盘', 'latest': '最新', 'wrong-answers': '错题',
+                'answers': '答案', 'history': '历史', 'login': '登录', 'auth': '登录',
+            },
+            'skip': ['public', 'vendor', 'dist', 'node_modules'],
+        },
         'services': services,
     }
 
@@ -75,6 +148,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # 已由 _flush_api_call 写结构化记录（见 send_json）；保留该方法仅为向后兼容。
         return
 
+    def _net_via(self):
+        """请求来源通道：回环=本机，frpc 转发地址=隧道，其余=局域网。写进接口记录（via 字段）。"""
+        return util.peer_via(self.client_address[0] if self.client_address else '')
+
     def _flush_api_call(self):
         """send_json 后调用：若该请求命中某服务（_target_port），写一条输入/输出记录。"""
         port = getattr(self, '_target_port', None)
@@ -83,7 +160,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         resp = getattr(self, '_resp', {}) or {}
         req_in = getattr(self, '_req_in', {}) or {}
         util.write_api_record(port, getattr(self, 'command', 'GET'), self.path,
-                              req_in, resp.get('status'), resp.get('out'))
+                              req_in, resp.get('status'), resp.get('out'), via=self._net_via())
         self._target_port = None
 
     def send_json(self, data, code=200):
@@ -123,6 +200,79 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_json({'ok': False, 'error': 'device-not-allowed',
                         'message': '这台设备不在允许清单内，请求已拒绝。本机标识 %s' % (device or '未发送')}, 401)
         return True
+
+    def _stream_logs(self, params):
+        """SSE 实时日志流：先补发 tail 行，再按字节增量 tail 文件推送新行。
+
+        相比客户端轮询：新行亚秒级可见、不重复拉整份日志；断开由客户端重连。
+        事件格式：data: {"line": 展示行, "detail": 请求输入/输出或 null}\n\n
+        心跳是 SSE 注释行（: ping），客户端无需解析。
+        """
+        try:
+            port = int(params.get('port', ['0'])[0])
+        except (TypeError, ValueError):
+            port = 0
+        if port not in {meta['port'] for meta in config.FIXED_SERVICES.values()}:
+            self.send_json({'ok': False, 'error': 'bad-request',
+                            'message': 'port 必须是服务清单内的端口'}, 400)
+            return
+        try:
+            tail = max(0, min(100, int(params.get('tail', ['20'])[0])))
+        except (TypeError, ValueError):
+            tail = 20
+        path = _log_source_path(port)
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
+
+        def emit(payload):
+            self.wfile.write(b'data: ' + json.dumps(payload, ensure_ascii=False).encode('utf-8') + b'\n\n')
+            self.wfile.flush()
+
+        try:
+            # 客户端僵死时写超时抛错，线程得以退出，不随连接泄漏。
+            self.connection.settimeout(60)
+            if tail:
+                for dis, det in service_log_pairs(
+                        path.read_text(encoding='utf-8', errors='replace').splitlines())[-tail:]:
+                    emit({'line': dis, 'detail': det})
+            self.wfile.write(b': connected\n\n')
+            self.wfile.flush()
+            offset = path.stat().st_size if path.exists() else 0
+            last_beat = time.monotonic()
+            while True:
+                now = time.monotonic()
+                if now - last_beat >= LOG_STREAM_HEARTBEAT:
+                    self.wfile.write(b': ping\n\n')
+                    self.wfile.flush()
+                    last_beat = now
+                try:
+                    size = path.stat().st_size
+                except OSError:
+                    size = offset
+                if size < offset:  # 文件被截断重建：跳过旧内容，避免整段重放
+                    offset = size
+                if size > offset:
+                    with path.open('rb') as fh:
+                        fh.seek(offset)
+                        chunk = fh.read(size - offset)
+                    nl = chunk.rfind(b'\n')
+                    if nl >= 0:  # 只消费完整行，半行留到下一轮
+                        offset += nl + 1
+                        if port == config.HARNESS_TUNNEL_PORT:
+                            raw = util.strip_ansi(chunk[:nl + 1].decode('utf-8', errors='replace'))
+                            fresh = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+                        else:
+                            fresh = chunk[:nl + 1].decode('utf-8', errors='replace').splitlines()
+                        for dis, det in service_log_pairs(fresh):
+                            emit({'line': dis, 'detail': det})
+                time.sleep(LOG_STREAM_TICK)
+        except (OSError, ValueError):
+            pass  # 客户端断开/写超时：正常结束流
 
     def _handle_get(self):
         self.record_api_call()
@@ -180,20 +330,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             encoding='utf-8', errors='replace').splitlines()
                     else:
                         all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(encoding='utf-8').splitlines()
-                    pairs = []  # (display, detail)
-                    for ln in all_lines:
-                        rec = util.parse_api_record(ln)
-                        if rec:
-                            dis = rec.get('d') or f"{rec.get('t', '')} :{rec.get('port')} {rec.get('m')} {rec.get('p')}"
-                            if HEALTH_LINE_RE.search(dis):
-                                continue
-                            pairs.append((dis, {'m': rec.get('m'), 'path': rec.get('p'),
-                                               'in': rec.get('in'), 'status': rec.get('status'),
-                                               'out': rec.get('out'), 't': rec.get('t')}))
-                        else:
-                            if HEALTH_LINE_RE.search(ln):
-                                continue
-                            pairs.append((ln, None))
+                    pairs = service_log_pairs(all_lines)
                     total = len(pairs)
                     try:
                         before = int(params.get('before', [str(total)])[0])
@@ -214,6 +351,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             'lines': lines, 'details': details, 'total': total, 'before': before,
                             'nextBefore': start if start > 0 else None,
                             'hasEarlier': start > 0})
+        elif parsed.path == '/api/v1/logs/detail':
+            # 接口详情按需查询：只有点开某一行才拉这条记录的完整输入/输出。
+            # n 是日志文件里的原始行号（日志只追加，行号稳定）。
+            params = urllib.parse.parse_qs(parsed.query)
+            port = params.get('port', [None])[0]
+            try:
+                n = int(params.get('n', ['-1'])[0])
+            except (TypeError, ValueError):
+                n = -1
+            detail = None
+            if port and port.isdigit() and n >= 0 and \
+                    int(port) in {meta['port'] for meta in config.FIXED_SERVICES.values()}:
+                try:
+                    lines = _log_source_path(int(port)).read_text(
+                        encoding='utf-8', errors='replace').splitlines()
+                    if n < len(lines):
+                        rec = util.parse_api_record(lines[n])
+                        if rec:
+                            detail = {'m': rec.get('m'), 'path': rec.get('p'),
+                                      'in': rec.get('in'), 'status': rec.get('status'),
+                                      'out': rec.get('out'), 't': rec.get('t'),
+                                      'via': rec.get('via')}
+                except OSError:
+                    pass
+            self.send_json({'ok': detail is not None, 'detail': detail})
+        elif parsed.path == '/api/v1/logs/stream':
+            self._stream_logs(urllib.parse.parse_qs(parsed.query))
         elif parsed.path in ('/api/v1/tunnel/quota',):
             self.send_json(frp88.tunnel_quota())
         elif parsed.path in ('/api/v1/tunnel/overview',):
@@ -242,8 +406,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
 
-    def read_json_body(self):
-        """取 POST 的 JSON 请求体；空、超限或格式错都回 None。读一次并缓存。"""
+    def read_json_body(self, max_bytes=64 * 1024):
+        """取 POST 的 JSON 请求体；空、超限或格式错都回 None。读一次并缓存。
+
+        文件保存（/api/v1/files/write）要整篇正文塞进 JSON，上限单独放宽到
+        读文件接口同样的 400000 字节（正文 + JSON 转义余量）。
+        """
         if hasattr(self, '_body_cache'):
             return self._body_cache
         try:
@@ -251,7 +419,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             self._body_cache = None
             return None
-        if length <= 0 or length > 64 * 1024:
+        if length <= 0 or length > max_bytes:
             self._body_cache = None
             return None
         try:
@@ -273,7 +441,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _handle_post(self):
         self.record_api_call()
-        body = self.read_json_body()
+        # 保存文件要带整篇正文，请求体上限单独放宽；其余 POST 维持原来的小上限
+        body_cap = 600 * 1024 if self.path.rstrip('/') == '/api/v1/files/write' else 64 * 1024
+        body = self.read_json_body(body_cap)
         self._req_in = {'body': body} if body is not None else {}
         self._target_port = None
         if self._device_denied():
@@ -281,7 +451,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())
             return
-        if self.path in ('/api/v1/files/rename', '/api/v1/files/delete'):
+        if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write'):
             device = self.headers.get('X-Android-ID', '')
             if not files.allowed_device(device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
@@ -294,6 +464,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if self.path.endswith('/rename'):
                 payload = files.rename_entry(body.get('path', ''), body.get('name', ''))
+            elif self.path.endswith('/write'):
+                payload = files.write_file(body.get('path', ''), body.get('content', ''))
             else:
                 payload = files.delete_entry(body.get('path', ''))
             self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))

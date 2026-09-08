@@ -3,9 +3,9 @@ info:
   title: DSH Gateway 管理面 API
   version: 2.0.0
   description: >-
-    dsh-gateway 统一服务的管理面（supervisor）。网关是一个进程、两个监听面：本文件描述
-    8888 管理面——服务状态、启停控制、日志、隧道签到与额度、服务发现；
-    工具面（18883，AI 工具 API）契约在同项目 toolplane/openapi.yaml。
+    dsh-gateway 统一服务的管理面（supervisor）。网关是一个进程、一个监听面：本文件描述
+    8888 管理路由——服务状态、启停控制、日志、隧道签到与额度、服务发现；
+    工具路由（/v1/*，仅本机回环可调，AI 工具 API）契约在同项目 toolplane/openapi.yaml；2026-09-06 起与管理面共用 8888 单监听。
     接口清单与实现以 GET /help 的返回为准；本文件是同一契约的机器可读形式，
     供客户端代码生成、契约校验和工具集成使用。
 servers:
@@ -97,6 +97,27 @@ paths:
           description: 日志行与游标
           content:
             application/json: { schema: { $ref: '#/components/schemas/LogsResponse' } }
+  /api/v1/logs/stream:
+    get:
+      tags: [System]
+      operationId: serviceLogsStream
+      summary: SSE 实时日志流（长连接推送新行，健康检查轮询行已过滤）
+      parameters:
+        - name: port
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+          description: 同 /api/v1/logs 的 port
+        - name: tail
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 100, default: 20 }
+          description: 连接建立后先补发的最新行数
+      responses:
+        '200':
+          description: text/event-stream；data 行为 {"line": 展示行, "detail": 请求输入/输出或 null}，每 15 秒一条 ": ping" 心跳注释行
+        '400':
+          $ref: '#/components/responses/ClientError'
   /api/v1/files:
     get:
       tags: [Files]
@@ -231,6 +252,38 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
         '409':
           description: 目标已在废纸篓内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/write:
+    post:
+      tags: [Files]
+      operationId: writeFileContent
+      summary: 保存编辑后的文本文件（整篇覆盖）
+      description: >-
+        要求允许清单内的设备标识。请求体为 JSON：path 是已存在的文本文件绝对路径，
+        content 是整篇新正文（UTF-8）。只覆盖已存在的文本类文件，不新建文件；
+        与 /api/v1/files/content 的 400000 字节编辑上限配套，超出部分无法经手机端编辑保存。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, content]
+              properties:
+                path: { type: string }
+                content: { type: string }
+      responses:
+        '200':
+          description: 保存成功，返回文件路径与新大小
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 文件不存在或不是文本类型
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/tunnel/quota:

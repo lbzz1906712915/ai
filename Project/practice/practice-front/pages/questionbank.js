@@ -4,7 +4,9 @@
 
   var DELETE_WIDTH = 84;
   var swipeEnabled = false;
-  section.innerHTML = skeletonHtml('list');
+  // 骨架只在慢请求（>160ms）时出现：接口快就直接出真实列表，
+  // 不再有「骨架(假分组撑高)→真实列表」的先展开后折叠跳动
+  var skeletonTimer = setTimeout(function(){ section.innerHTML = skeletonHtml('list'); }, SKELETON_DELAY_MS);
   var swipe = {
     wrap: null,
     card: null,
@@ -32,6 +34,7 @@
   }
 
   function renderQB(sets){
+    clearTimeout(skeletonTimer);
     section.removeAttribute('aria-busy');
 
     function displayTitle(title){
@@ -48,10 +51,11 @@
     }
 
     function createdTime(value){
-      if(!value) return '创建时间未知';
+      // 只展示 月-日 时:分，不带"创建时间"前缀和年份。
+      if(!value) return '时间未知';
       var date = new Date(value);
-      if(isNaN(date.getTime())) return '创建时间：'+String(value).replace('T',' ').replace(/Z$/,'');
-      return '创建时间：'+date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0')+' '+String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
+      if(isNaN(date.getTime())) return String(value).replace('T',' ').replace(/Z$/,'');
+      return String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0')+' '+String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
     }
     var bySubject = {};
     sets.forEach(function(set){
@@ -83,10 +87,22 @@
               '<div class="qb-file row-card item-card card card-item is-disabled" aria-disabled="true">'+
               '<div class="ic-title">'+escapeHtml(displayTitle(set.title))+'</div>'+
               '<div class="ic-set-number">'+escapeHtml(setNumber(set.title))+'</div>'+
-             '<div class="ic-set-number">'+escapeHtml(setNumber(set.title))+'</div>'+
              '<div class="ic-foot">'+
               '<span class="ic-meta ic-gen-meta"><span class="spinner spinner-sm" aria-hidden="true"></span>生成中</span>'+
               '</div></div></div>';
+          }
+          var answered = set.answered_count || 0;
+          var total = set.question_count || 0;
+          // 已作答的题在编号位置显示进度条，未作答的显示编号。
+          var progressLine = '';
+          if(answered > 0 && total > 0){
+            var pct = Math.min(100, Math.round(answered/total*100));
+            progressLine = '<div class="qb-progress">'+
+              '<div class="qb-progress-track"><div class="qb-progress-fill" style="width:'+pct+'%"></div></div>'+
+              '<span class="qb-progress-text">'+answered+'/'+total+'</span>'+
+              '</div>';
+          }else{
+            progressLine = '<div class="ic-set-number ic-set-id">'+escapeHtml(String(set.id||'').replace(/^set-/,''))+'</div>';
           }
           return '<div class="qb-file-wrap" data-id="'+escapeHtml(set.id)+'" data-name="'+escapeHtml(displayTitle(set.title))+'">'+
             '<button type="button" class="qb-delete-action" aria-label="删除题库" tabindex="-1">'+
@@ -94,6 +110,7 @@
             '<span class="qb-delete-label">删除</span></button>'+
             '<div class="qb-file row-card item-card card card-item">'+
             '<div class="ic-title">'+escapeHtml(displayTitle(set.title))+'</div>'+
+            progressLine+
             '<div class="ic-foot">'+
             '<span class="ic-meta">'+escapeHtml(createdTime(set.created_at))+'</span>'+
             '<button type="button" class="qb-del-btn" title="删除题集" aria-label="删除题集">'+
@@ -125,6 +142,7 @@
       renderQB(data.question_sets || []);
       scheduleGeneratingPoll(data.question_sets || []);
     } catch(error) {
+      clearTimeout(skeletonTimer);
       console.error(error);
       section.removeAttribute('aria-busy');
       section.innerHTML='<div class="error-state">加载失败：'+escapeHtml(error.message)+' <button type="button" class="btn btno retry-questionbank">重试</button></div>';

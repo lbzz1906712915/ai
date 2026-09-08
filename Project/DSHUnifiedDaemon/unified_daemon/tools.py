@@ -1,11 +1,13 @@
-"""工具面（127.0.0.1:18883）：dsh-gateway 的回环面，由原 tool-service.js 合并进守护进程。
+"""工具面（8888 单监听内的 /v1/* 路由，仅本机回环可调）：dsh-gateway 的工具面，
+由原 tool-service.js 合并进守护进程，2026-09-06 起与管理面共用 8888 端口（单监听双面）。
 
 保持与旧 Node 实现完全一致的行为契约（AI 插件 dsh-tool-service.mjs 无感知）：
 - Envelope schemaVersion '1.1'：ok/requestId/operation/service/fetchedAt/data/warnings/error，
   成功时 payload 平铺进顶层；错误时不平铺、operation 为 "METHOD /path"。
 - 成功 HTTP 200；错误码/消息/状态码逐条对齐；X-Request-Id 回传。
-- 端口 18883 只绑回环；长任务（构建/更新/行情）都在请求线程内 spawn+超时，
-  不阻塞监督循环（8888 与本面互为独立 ThreadingHTTPServer）。
+- 安全边界从"端口隔离"改为"路由+来源闸门"：/v1/* 只允许本机回环来源调用，
+  局域网/公网来源访问 /v1/* 一律 403；长任务（构建/更新/行情）都在请求线程内 spawn+超时，
+  不阻塞监督循环。
 """
 import hashlib
 import http.server
@@ -20,7 +22,7 @@ import threading
 import time
 import urllib.parse
 
-from . import config, util
+from . import config, control, memory, util
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -49,12 +51,13 @@ def _device_aliases():
 
 DEVICE_ALIASES = _device_aliases()
 PROJECTS = {
-    'harness': {'name': 'Harness Android 壳', 'root': str(config.BASE / 'ai' / 'Project' / 'Harness'),
+    'harness': {'name': 'Harness Android 壳', 'root': str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'Project' / 'Harness'),
                 'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                 'build': [config.GRADLE_BIN, ':app:testDebugUnitTest',
                           ':app:assembleDebug', '--console=plain'],
                 'packageName': 'com.lbzz.harness'},
-    'practice': {'name': 'Practice 壳', 'root': str(config.BASE / 'ai' / 'Project' / 'practice'),
+    'practice': {'name': 'Practice 壳',
+                 'root': str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'Project' / 'practice'),
                  'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
                  'packageName': 'com.practice.exam'},
     'service-manager': {'name': 'DSH 服务管理器',
@@ -289,21 +292,49 @@ def market_announcement(query):
 
 # ---- Android 构建 / 安装 ----
 
+_ADB_DEVICE_RE = re.compile(r'^(.+?)\s+(device|offline|unauthorized|recovery|sideload|bootloader|downloaded)(?:\s.*)?$')
+
+
+def _physical_serial(transport):
+    """物理序列号：同一台手机的多条传输（IP 直连 / mDNS 名）指向同一个序列号。"""
+    out = run(config.ADB_BIN, ['-s', transport, 'shell', 'getprop', 'ro.serialno'],
+              os.getcwd(), {}, 10000)
+    serial = out['stdout'].strip() if out['ok'] else ''
+    return serial or transport  # 读不到就用传输名兜底，宁多装一次也不漏装
+
+
 def connected_devices(device_serial):
+    """列出已连接且授权的设备，每台物理机只返回一条传输。
+    传输名可能含空格（mDNS 序列号如 "adb-xxx (2)._adb-tls-connect._tcp"），
+    逐行按行尾状态词解析，不按空白切列。"""
     requested = str(device_serial).strip().lower() if device_serial else ''
     resolved = DEVICE_ALIASES.get(requested, device_serial)
     listing = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
     if not listing['ok']:
         raise ToolError('ADB_UNAVAILABLE', listing['stderr'] or '无法读取 ADB 设备列表', 503, True)
-    devices = [parts[0] for line in listing['stdout'].splitlines()[1:]
-               if len(parts := line.strip().split()) >= 2 and parts[1] == 'device' and parts[0]]
+    transports = []
+    for line in listing['stdout'].splitlines()[1:]:
+        line = line.strip()
+        if not line or line.startswith('*') or line.startswith('List of'):
+            continue
+        match = _ADB_DEVICE_RE.match(line)
+        if match and match.group(2) == 'device':
+            transports.append(match.group(1).strip())
+    by_serial, order = {}, []
+    for transport in transports:
+        serial = _physical_serial(transport)
+        if serial not in by_serial:
+            by_serial[serial] = transport
+            order.append(serial)
     if resolved:
-        if resolved not in devices:
-            raise ToolError('DEVICE_NOT_FOUND', f'设备未连接或未授权: {device_serial}', 409, True)
-        return [resolved]
-    if not devices:
+        if resolved in transports:
+            return [resolved]
+        if resolved in by_serial:  # 别名过期（mDNS 端口漂移）时按物理序列号找回
+            return [by_serial[resolved]]
+        raise ToolError('DEVICE_NOT_FOUND', f'设备未连接或未授权: {device_serial}', 409, True)
+    if not order:
         raise ToolError('DEVICE_NOT_FOUND', '没有已连接且已授权的 Android 设备', 409, True)
-    return devices
+    return [by_serial[serial] for serial in order]
 
 
 def install_apk(project, device_serial):
@@ -331,7 +362,7 @@ def install_apk(project, device_serial):
             raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
                             {'deviceSerial': serial, 'exitCode': verify['exitCode'] or 1,
                              'stderr': error + (verify['stderr'] or f'安装校验失败: {serial}')})
-        installed.append(serial)
+        installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
     return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
             'stdout': output, 'stderr': error}
 
@@ -608,14 +639,16 @@ def gateway_self():
         'name': config.GATEWAY_NAME,
         'version': config.GATEWAY_VERSION,
         'pid': os.getpid(),
-        'summary': 'DSH 本机网关：一个进程、两个监听面。18883 工具面（仅回环，供 AI 工具调用）+ 8888 管理面（局域网，服务启停/状态/日志）。',
+        'summary': 'DSH 本机网关：一个进程、一个监听面（8888）。管理路由（/help /status /api/*）对局域网开放；工具路由（/v1/*）仅本机回环可调，供 AI 工具使用。',
         'planes': {
-            'tools': {'port': config.TOOL_PORT, 'bind': config.TOOL_HOST,
-                      'audience': 'AI 工具（本机回环）', 'contract': 'Envelope schemaVersion 1.1（契约：toolplane/openapi.yaml）',
+            'tools': {'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
+                      'routes': '/v1/*', 'audience': 'AI 工具（仅本机回环来源）',
+                      'contract': 'Envelope schemaVersion 1.1（契约：toolplane/openapi.yaml）',
                       'help': '/help'},
             'control': {'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
-                        'audience': '局域网设备（Android 管理器）', 'contract': '自由 JSON（8888 契约冻结）',
-                        'help': 'http://127.0.0.1:8888/help'},
+                        'routes': '/status /api/* /help', 'audience': '局域网设备（Android 管理器，X-Android-ID 白名单）',
+                        'contract': '自由 JSON（8888 契约冻结）',
+                        'help': '/help'},
         },
     }
 
@@ -627,7 +660,7 @@ def tool_help():
         'name': config.GATEWAY_NAME,
         'service': SERVICE_ID,
         'version': config.GATEWAY_VERSION,
-        'base_url': f'http://{config.TOOL_HOST}:{config.TOOL_PORT}',
+        'base_url': f'http://127.0.0.1:{config.TOOL_PORT}',
         'conventions': {
             'envelope': '所有响应为 Envelope（schemaVersion 1.1）：成功时 data 平铺进顶层，错误时看 error{code,message,retryable}',
             'requestId': '可带 X-Request-Id 头（1..200 字符），响应原样回传',
@@ -645,6 +678,7 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/dsh', 'purpose': '安装最新 Harness 并可选重启，body {restart?: bool}'},
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision'},
             {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟'},
+            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, deviceSerial?}'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
@@ -657,7 +691,7 @@ def tool_help():
 
 def version():
     payload = {'version': SERVICE_VERSION, 'startedAt': STARTED_AT,
-               'node': f'python-{platform.python_version()} (embedded)', 'host': config.TOOL_HOST,
+               'node': f'python-{platform.python_version()} (embedded)', 'host': '127.0.0.1',
                'port': config.TOOL_PORT,
                'sourceProject': str(config.PROJECT_ROOT),
                'runtimeProject': str(DSH_ROOT)}
@@ -696,6 +730,11 @@ def capabilities():
                                   'guba': 'true|false（可选，附板块吧原料）', 'boards': '逗号分隔 BK 板块代码（可选自查）'}}},
         {'id': 'bili.extract', 'method': 'GET', 'path': '/v1/bili', 'readOnly': True,
          'sideEffects': False, 'params': {'url': 'BV号|视频页URL|b23.tv短链'}},
+        {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory', 'readOnly': True,
+         'sideEffects': False, 'params': {'kind': 'index|search|doc|persona',
+                      'search': {'q': '检索词（必填，≤400字符）', 'limit': '1..20，默认5'},
+                      'doc': {'file': '记忆根内相对 .md 路径（必填）', 'tail': '只取最后 N 行，1..2000'},
+                      'persona': 'ai/memory/persona 区全文（内容有截断上限）'}},
         {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
         {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
@@ -809,6 +848,18 @@ def dispatch_market(query):
     return f'market.{kind}', result, []
 
 
+def dispatch_memory(query):
+    """长期记忆只读检索（真相源 ai/memory，engramory 管辖写入口径）。"""
+    try:
+        return memory.dispatch(query)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    except FileNotFoundError as exc:
+        raise ToolError('NOT_FOUND', f'记忆文件不存在: {exc}', 404) from None
+    except OSError as exc:
+        raise ToolError('MEMORY_UNAVAILABLE', f'记忆目录不可读: {exc}', 503, True) from None
+
+
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
     if method == 'GET':
@@ -835,6 +886,8 @@ def dispatch(method, path, query, body):
         if path == '/v1/bili':
             warn, payload = bili_extract(query)
             return 'bili.extract', payload, warn
+        if path == '/v1/memory':
+            return dispatch_memory(query)
         if path == '/v1/secret':
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
@@ -869,7 +922,8 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
 
     def _access_log(self, url, status, client, req_in, out):
         req_in, out = self._redact(url, req_in, out)
-        util.write_api_record(config.TOOL_PORT, self.command, url, req_in, status, out)
+        util.write_api_record(config.TOOL_PORT, self.command, url, req_in, status, out,
+                              via=util.peer_via(client))
 
     def _write_json(self, code, value, rid):
         raw = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
@@ -937,14 +991,56 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
         self._handle()
 
 
-def make_server():
-    server = http.server.ThreadingHTTPServer((config.TOOL_HOST, config.TOOL_PORT), ToolPlaneHandler)
-    server.daemon_threads = True
-    return server
+def _is_loopback(peer):
+    """工具路由来源闸门：仅本机回环可调（IPv4 127.0.0.0/8 与 IPv6 ::1）。"""
+    return bool(peer) and (peer.startswith('127.') or peer in ('::1', '[::1]'))
 
 
-def serve_forever(server, logger=None):
-    threading.current_thread().name = 'toolplane'
-    if logger:
-        logger.info(f'tool plane {config.TOOL_HOST}:{config.TOOL_PORT} embedded')
-    server.serve_forever()
+class GatewayHandler(ToolPlaneHandler, control.Handler):
+    """8888 单监听双面路由（2026-09-06 端口统一）。
+
+    - /v1/* 与 /health/{live,ready} → 工具面逻辑，且仅本机回环来源可调（403 LOOPBACK_ONLY）；
+    - GET /health → 工具面心跳（含 daemonPid；快照请用 /status）；
+    - GET /help → 合并自述：管理面文档为骨架，工具面自述整体挂在 tools 键；
+    - 其余（/、/status、/api/*、/.well-known/dsh.json）→ 管理面逻辑。
+    """
+
+    def _handle(self):
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        if path.startswith('/v1/') or path in ('/health', '/health/live', '/health/ready'):
+            if not _is_loopback(self.client_address[0] if self.client_address else ''):
+                rid = request_id(self.headers)
+                out = fail(f'{self.command} {self.path}', rid,
+                           ToolError('LOOPBACK_ONLY', '工具路由（/v1/*）仅本机回环可调', 403))
+                self._access_log(self.path, 403, self.client_address[0],
+                                 {'query': dict(urllib.parse.parse_qs(parsed.query, keep_blank_values=True))}, out)
+                self._write_json(403, out, rid)
+                return
+            super()._handle()
+            return
+        if path == '/help':
+            try:
+                self._help_union()
+            except Exception as exc:  # noqa: BLE001 — 与管理面同纪律：任何异常都回 JSON
+                try:
+                    self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
+                except OSError:
+                    pass
+            return
+        if self.command == 'GET':
+            control.Handler.do_GET(self)
+            return
+        if self.command == 'POST':
+            control.Handler.do_POST(self)
+            return
+        super()._handle()  # OPTIONS：工具面统一 204 CORS 预检
+
+    def _help_union(self):
+        """合并自述：先过管理面设备白名单（非回环需 X-Android-ID），再拼工具面段落。"""
+        parsed = urllib.parse.urlparse(self.path)
+        if self._device_denied(urllib.parse.parse_qs(parsed.query)):
+            return
+        doc = control.control_help()
+        doc['tools'] = tool_help()
+        self.send_json(doc)

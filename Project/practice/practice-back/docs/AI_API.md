@@ -34,6 +34,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | POST | `/questions` | 新建或整体覆盖保存题目 |
 | GET | `/questions/{id}` | 查询单道题目 |
 | PUT | `/questions/{id}` | 局部更新题目 |
+| POST | `/questions/fix-stem` | 修改题干/解析文字：题库与全部历史快照一起改，不动作答、判定与统计 |
 | DELETE | `/questions/{id}` | 删除题目（应用内全链路不可见） |
 | GET | `/question-sets` | 题集列表 |
 | DELETE | `/question-sets/{id}` | 删除题集（不删除题目本身） |
@@ -59,7 +60,9 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | GET | `/ai/weak-points/summary?subject_id=` | AI：薄弱点聚合 |
 | GET | `/ai/progress/summary` | AI：进度聚合 |
 | GET | `/answer-edits/latest?question_number=N` | 定位最近练习中的某题 |
+| POST | `/answer-edits/latest/verify` | 只读核实第 N 题：比较题库正解、作答与复核答案，不写入 |
 | POST | `/answer-edits/latest/fix` | 统一改答案：先纠正题库正解（如错），再纠正本次作答（如错） |
+| POST | `/answer-edits/refresh-snapshots` | 把一套已提交练习的题面快照刷新为题库当前内容：只改题面呈现与标准答案，不动作答、判定与统计 |
 | POST | `/ai/question-plans/validate` | 出题计划只读校验（答案 A-D 各 5、权重 12/6/2，共 20 题） |
 
 ### 审计结论
@@ -174,7 +177,7 @@ GET /ai/question-sets/{set_id}/detail
 导入走题集原子导入同一核心（validate → 备份 → 事务 → 回读），`verified=true` 才算成功。
 任务台账存 `generation_tasks` 表。
 
-出题模型配置由 DSH 工具服务（`GET 127.0.0.1:18883/v1/secret/llm`）统一下发：
+出题模型配置由 DSH 工具服务（`GET 127.0.0.1:8888/v1/secret/llm`）统一下发：
 服务商名称、密钥、模型清单都从工具服务读，工具服务不可达时回退本地
 `~/.dsh/config-vault.json`；密钥不进题库接口响应与日志。当前出题模型持久化在
 `runtime/data/ai_llm.json`，具体服务商和模型以运行时配置为准；也可用
@@ -335,15 +338,15 @@ ORDER BY submitted_at DESC LIMIT 1
 
 ## 改答案（历史记录修正）
 
-这组接口专门处理**最近一套已提交练习**，题号是页面题号，从 1 开始。写入入口只有 `POST /answer-edits/latest/fix`；标准流程是：健康检查 → 用户明确授权 → POST 写入（核对用 `expect` 内联完成）→ `verified=true` 即成功，需要向用户报分数时才回读记录。
+这组接口处理**已提交练习**，题号是页面题号，从 1 开始：默认定位最近一套已提交练习，三个接口都支持显式传 `session_id`（GET 走 query，POST 放 body）指定其他已提交会话。写入入口只有 `POST /answer-edits/latest/fix`；标准流程是：健康检查 → 用户明确授权 → POST 写入（核对用 `expect` 内联完成）→ `verified=true` 即成功，需要向用户报分数时才回读记录。
 
 ### 先核对目标
 
 ```http
-GET /answer-edits/latest?question_number=N
+GET /answer-edits/latest?question_number=N[&session_id=...]
 ```
 
-响应 `answer` 包含：`session_id`、`question_set_title`、`submitted_at`、`position`、`stem`、`options`、`selected_answer`、`result`、`correct_answer`。接口严格按 `submitted_at DESC` 选择最近一套 `status='submitted'` 练习，不能用"最近"之外的模糊猜测。
+响应 `answer` 包含：`session_id`、`question_set_title`、`submitted_at`、`position`、`stem`、`options`、`selected_answer`、`result`、`correct_answer`。缺省 `session_id` 时接口严格按 `submitted_at DESC` 选择最近一套 `status='submitted'` 练习，不能用"最近"之外的模糊猜测；传了 `session_id` 则严格按该会话定位（会话不存在、未提交或没有该题号都返回 404）。
 
 ### 统一修正（唯一写入入口）
 
@@ -366,6 +369,18 @@ Content-Type: application/json
 `expect` 可选，作用是把"先 GET 核对再 POST"塌缩成一次请求：写了的字段必须与修改前的实际作答全部一致，任一不符即返回 `409` + `error_code=EXPECT_MISMATCH`，**不备份、不写入、不重算统计**；响应里 `mismatch` 逐项给出 `expected`/`actual`，`answer` 是完整的当前作答（等价于 GET 的返回）。可用字段：`question_id`、`question_set_title`、`position`、`result`、`selected_answer`、`correct_answer`、`stem`。比较语义：`stem` 按子串包含（给题干片段即可），`selected_answer`/`correct_answer` 忽略大小写与空白且 `null`/`""` 都表示未作答，`result` 取 `correct`/`wrong`/`unanswered`，其余精确相等。`expect.correct_answer`/`expect.selected_answer` 都指**修改前**的值，用来锁定"我复核的就是这一版"。省略 `expect` 则直接写入，仅在题号已确定无误时使用。
 
 写操作不需要 `confirm` 二次确认字段。
+
+### 修改非最近一套练习
+
+带 `session_id`（body 字段，GET 为 query 参数）即可指定任意一套已提交练习，其余语义不变：
+
+```http
+POST /answer-edits/latest/fix
+Content-Type: application/json
+
+{"question_number": 8, "correct_answer": "D", "session_id": "session-xxxx",
+ "expect": {"question_set_title": "公共基础知识·时事政治·第9套", "result": "wrong", "selected_answer": "A"}}
+```
 
 ## 函数图渲染
 

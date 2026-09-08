@@ -4,7 +4,7 @@
 股票数据抓取工具（零 Web Search / 零 TokenHub 额度，国内权威稳定渠道）
 渠道：东财 push2(实时) + 腾讯 ifzq(分时) + 东财 push2his(日K)，新浪/腾讯做降级。
 说明：本文件仅作为 DSH 通用工具服务的内部抓取实现；对外统一调用
-http://127.0.0.1:18883/v1/market?kind=quote，不直接运行本脚本。
+http://127.0.0.1:8888/v1/market?kind=quote，不直接运行本脚本。
 """
 import json
 import os
@@ -80,6 +80,54 @@ def rt_tencent(sym):
             "open": float(p[5]), "vol": float(p[6]), "high": float(p[33]),
             "low": float(p[34]), "pct": float(p[32]), "chan": "tencent",
             "volUnit": "手"}
+
+def valuation_eastmoney(secid):
+    """东财 push2 估值快照（与实时同一接口，只是多请求字段）。
+    只输出做过交叉验证的字段：价格×总股本=总市值，价格÷每股净资产=PB，PE_TTM 落在静态与动态之间。
+    分位数字段 f167/f168 是东财官方历史分位，非本工具计算。"""
+    url = ("https://push2.eastmoney.com/api/qt/stock/get?secid=" + secid +
+           "&fields=f57,f58,f84,f85,f92,f116,f117,f162,f163,f164,f165,f166,f167,f168,f173")
+    j = json.loads(http_get(url, referer="https://quote.eastmoney.com/")).get("data") or {}
+    def num(k, div=1.0):
+        x = j.get(k)
+        return round(x / div, 4) if isinstance(x, (int, float)) else None
+    if num("f116") is None:
+        raise RuntimeError("东财估值字段缺失")
+    return {"chan": "eastmoney", "name": j.get("f58"),
+            "peTtm": num("f164", 100.0), "peLy": num("f163", 100.0), "peDynamic": num("f162", 100.0),
+            "peTtmPercentile5y": num("f167", 100.0), "pbPercentile10y": num("f168", 100.0),
+            "pb": num("f166", 100.0), "psTtm": num("f173"),
+            "totalShares": num("f84"), "floatShares": num("f85"),
+            "totalMarketCapYuan": num("f116"), "floatMarketCapYuan": num("f117"),
+            "bookValuePerShare": num("f92"),
+            "units": {"pe": "倍", "pb": "倍", "ps": "倍", "percentile": "%（越大越接近历史高位）",
+                      "shares": "股", "marketCap": "元", "bookValuePerShare": "元/股"},
+            "fieldNotes": ("peTtm=滚动市盈率(近12个月)，peLy=静态(上一年报)，peDynamic=动态(当年预测口径)；"
+                           "peTtmPercentile5y/pbPercentile10y 为东财官方历史分位，直接用于估值高低判断")}
+
+def valuation_tencent(sym):
+    """腾讯降级估值：字段位置已与东财数据交叉验证（PE_TTM/PB/总市值/流通市值）。"""
+    t = http_get("https://qt.gtimg.cn/q=" + sym)
+    p = t.split('"')[1].split("~")
+    def f(i):
+        try:
+            return float(p[i])
+        except (ValueError, IndexError):
+            return None
+    if f(45) is None:
+        raise RuntimeError("腾讯估值字段缺失")
+    return {"chan": "tencent", "name": p[1],
+            "peTtm": f(39), "pb": f(46),
+            "totalMarketCapYuan": round(f(45) * 1e8, 2) if f(45) is not None else None,
+            "floatMarketCapYuan": round(f(44) * 1e8, 2) if f(44) is not None else None,
+            "units": {"pe": "倍", "pb": "倍", "marketCap": "元"},
+            "fieldNotes": "腾讯降级渠道仅提供 PE_TTM/PB/总市值/流通市值；分位与静态PE请以东财渠道为准"}
+
+def valuation_any(secid, sym):
+    try:
+        return valuation_eastmoney(secid)
+    except Exception:
+        return valuation_tencent(sym)
 
 def intraday_tencent(sym):
     t = http_get(f"https://web.ifzq.gtimg.cn/appstock/app/minute/query?code={sym}")
@@ -174,6 +222,11 @@ def standardize_output(out):
     out["timezone"] = "Asia/Shanghai"
     out["session"] = market_session(now)
     rt = out.get("realtime")
+    val = out.get("valuation")
+    if isinstance(rt, dict) and isinstance(val, dict) and val.get("name"):
+        # 东财实时渠道不回传名称；用估值渠道的正式证券名回填，避免只有代码。
+        if not rt.get("name") or rt.get("name") == out.get("code"):
+            rt["name"] = val["name"]
     if isinstance(rt, dict):
         rt.setdefault("asOf", out.get("fetchedAt"))
         rt.setdefault("timezone", out.get("timezone", "Asia/Shanghai"))
@@ -210,6 +263,11 @@ def standardize_output(out):
             "period": "今日开盘至抓取时刻",
             "isFullTradingDay": False,
         }
+        if isinstance(val, dict) and not val.get("error"):
+            for k in ("totalMarketCapYuan", "floatMarketCapYuan", "peTtm", "peLy", "peDynamic",
+                      "pb", "psTtm", "peTtmPercentile5y", "pbPercentile10y"):
+                if val.get(k) is not None:
+                    out["summary"][k] = val[k]
 
     kline = out.get("kline")
     if isinstance(kline, list):
@@ -246,6 +304,7 @@ def standardize_output(out):
         "daily": "历史交易日全天数据，可与其他交易日直接比较",
         "volumeUnits": "股或手；字段中的 volUnit/cumVolUnit 会明确标注",
         "amountUnit": "元",
+        "valuation": "PE/PB/股本/市值估值快照；市值单位元、股本单位股；peTtmPercentile5y/pbPercentile10y 为东财官方历史分位，越大越接近历史高位；财报分母滞后于最新报告期",
     }
     return out
 
@@ -290,6 +349,19 @@ def main():
             out["realtime"] = rt
             if use_cache:
                 cache_put(code, "rt", rt)
+    val_errs = []
+    val = cache_get(code, "val") if use_cache else None
+    if not val:
+        try:
+            val = valuation_any(secid, sym)
+        except Exception as e:
+            val_errs.append(f"valuation: {e}")
+    if val:
+        out["valuation"] = val
+        if use_cache:
+            cache_put(code, "val", val)
+    else:
+        out["valuation"] = {"error": "估值渠道均失败", "detail": val_errs}
     if do_intraday:
         idata = None
         for fn in (lambda: intraday_tencent(sym), lambda: intraday_sina(sym)):

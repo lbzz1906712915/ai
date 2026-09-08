@@ -24,7 +24,8 @@ Practice 是独立的备考与练习系统。
 ## 公网设备白名单（2026-08-27）
 
 - Practice 公网 FRP 入口使用 `13981`，目标必须是本机 `19531`；旧的 `18882`、`19530` 和无服务的 `8080` 不得作为目标。
-- 业务请求必须携带 `X-Android-ID`（或 `android_id` 参数），由统一守护通过 `/Users/mac/.dsh/practice-device-allowlist` 注入白名单（`PRACTICE_REQUIRE_DEVICE_AUTH=1`，2026-09-01 起重新启用）；清单现登记 4 台设备（含 2026-09-01 新增的平板 `6b8f0f5ac0c7c504`）；`/api/v1/health` 免校验。改清单后需重启 practice 生效。
+- 业务请求必须携带 `X-Android-ID`（或 `android_id` 参数），由统一守护通过 `/Users/mac/.dsh/practice-device-allowlist` 注入白名单（`PRACTICE_REQUIRE_DEVICE_AUTH=1`，2026-09-01 起重新启用）；`/api/v1/health` 免校验。改清单后需重启 practice 生效。
+- **维持规则（2026-09-06 定）：白名单始终只保持 2 台设备，超过就删最旧的一个。** 现登记手机 `7a5162abc530f941`、平板 `6b8f0f5ac0c7c504`；当天清理了 2 个 0 请求旧 ID（`b03a66d85b6472f0`、`38bbbe16b994c569`，设备重置/重装前残留，判定依据是 `~/.dsh/api-logs/19531.log` 自 8/28 起 0 请求，在用两台当天均有流量）。在用设备以接口日志为准，别信 ADB 读到的 ANDROID_ID（按应用签名隔离，和 App 实际上报值可能不同）。
 - 设备 ID 只是访问门槛，不等于加密身份；正式公网入口仍应使用 HTTPS/反向代理和限流，Practice 主端口不要直接暴露给公网。
 - `8888` 用于服务发现和控制（局域网 + 公网 16178）；除 `GET /health` 外同样要求白名单设备标识，与 Practice 共用同一份清单。
 

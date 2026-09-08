@@ -261,6 +261,81 @@ def dedupe_items(items, existing_stems):
     return kept, dropped
 
 
+# ---------- S4.5 独立事实复核：清掉出题上下文，逐题重判正误 ----------
+
+
+def _extract_json_object(text):
+    """从复核输出里抠出第一个完整 JSON 对象；容忍代码围栏与前后闲话。"""
+    t = re.sub(r"^```[a-zA-Z]*\s*", "", (text or "").strip())
+    t = re.sub(r"\s*```\s*$", "", t)
+    try:
+        return json.loads(t)
+    except ValueError:
+        pass
+    start = t.find("{")
+    if start < 0:
+        raise GateError("复核输出里没有 JSON 对象") from None
+    in_str = escape = False
+    depth = 0
+    for i in range(start, len(t)):
+        ch = t[i]
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                try:
+                    return json.loads(t[start:i + 1])
+                except ValueError:
+                    raise GateError("复核输出 JSON 不完整") from None
+    raise GateError("复核输出 JSON 未闭合")
+
+
+def parse_fact_review(raw):
+    """把复核结论归一成 {choice, confident, reason}。
+
+    raw 可以是已解析的 dict（批量数组元素）或原始文本（单对象输出）；
+    choice 非法或既无对象也无 JSON 时抛 GateError。
+    """
+    raw_obj = raw if isinstance(raw, dict) else _extract_json_object(raw)
+    if not isinstance(raw_obj, dict):
+        raise GateError("复核输出必须是 JSON 对象")
+    choice = str(raw_obj.get("choice") or "").strip().upper()
+    if choice not in LETTERS and choice != "NONE":
+        raise GateError(f"复核 choice 非法：{choice!r}")
+    confident = raw_obj.get("confident")
+    if isinstance(confident, str):
+        confident = confident.strip().lower() in ("true", "1", "yes")
+    if not isinstance(confident, bool):
+        confident = False
+    return {"choice": choice, "confident": confident, "reason": str(raw_obj.get("reason") or "").strip()[:80]}
+
+
+def fact_review_verdict(review, correct_index):
+    """复核结论判定：返回 ("pass"|"drop"|"unsure", reason)。
+
+    只有复核员"自信且与标注分歧"才剔除；不自信的分歧降级为存疑保留，
+    防止复核模型自己拿不准时误杀好题。choice=NONE 且自信视为无正确项。
+    """
+    choice = review["choice"]
+    reason = review["reason"] or "复核未给出理由"
+    if choice == LETTERS[correct_index]:
+        return "pass", reason
+    if review["confident"]:
+        return "drop", reason
+    return "unsure", reason
+
+
 def build_payload(subject_id, topic_id, title, items):
     """组装成与手工导入一致的题集载荷（经 _validate_question_set 校验后写入）。"""
     questions = []

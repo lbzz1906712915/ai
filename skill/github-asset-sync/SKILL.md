@@ -5,7 +5,7 @@ description: "按用户明确要求盘点、提交和推送指定 Git 仓库；�
 
 # Git 资产同步
 
-推送的机械步骤全部在工具面：`dsh_git_sync`（等价 `POST http://127.0.0.1:18883/v1/git/sync`，body `{repos, apply, message, force}`）。一次调用完成 add → 退回备份 → commit → push → 回读核对，每个仓库返回一个 status：`ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约与细节见 `ai/Project/DSHUnifiedDaemon/toolplane/README.md`。
+推送的机械步骤全部在工具面：`dsh_git_sync`（等价 `POST http://127.0.0.1:8888/v1/git/sync`，body `{repos, apply, message, force}`）。一次调用完成 add → 退回备份 → commit → push → 回读核对，每个仓库返回一个 status：`ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约与细节见 `ai/Project/DSHUnifiedDaemon/toolplane/README.md`。
 
 ## 流程
 

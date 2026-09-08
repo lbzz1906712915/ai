@@ -1,0 +1,56 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="16dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <TextView android:id="@+id/tunnel_back" android:layout_width="44dp" android:layout_height="44dp" android:gravity="center" android:text="‹" android:textSize="22sp" android:textColor="@color/muted" android:background="@drawable/chip_bg" android:clickable="true" android:focusable="true" android:contentDescription="返回"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="隧道" android:textColor="@color/white" android:textSize="17sp" android:textStyle="bold"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GET /api/v1/tunnel/overview" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace"/>
+        </LinearLayout>
+    </LinearLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="14dp" android:fillViewport="true" android:scrollbars="none" android:overScrollMode="never">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="20dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/tunnel_card" android:paddingStart="18dp" android:paddingTop="12dp" android:paddingEnd="18dp" android:paddingBottom="16dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+                    <Button android:id="@+id/checkin" android:layout_width="wrap_content" android:layout_height="34dp" android:paddingStart="18dp" android:paddingEnd="18dp" android:text="签到" android:textSize="12.5sp" android:textStyle="bold" android:textColor="@color/green_ink" android:background="@drawable/bg_round_button" android:stateListAnimator="@null"/>
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                    <com.lbzz.servicemanager.RingView android:id="@+id/quota_ring" android:layout_width="108dp" android:layout_height="108dp"/>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="16dp" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="套餐额度" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:letterSpacing="0.06"/>
+                        <TextView android:id="@+id/quota_limit" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="-- GB" android:textColor="@color/fg_soft" android:textSize="12.5sp" android:fontFamily="monospace"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="剩余" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:letterSpacing="0.06"/>
+                        <TextView android:id="@+id/quota_left" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="-- GB" android:textColor="@color/fg_soft" android:textSize="12.5sp" android:fontFamily="monospace"/>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+            <TextView android:id="@+id/quota_traffic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:text="-- GB" android:textColor="@color/white" android:textSize="21sp" android:textStyle="bold" android:fontFamily="monospace"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:text="已用流量" android:textColor="@color/muted_dim" android:textSize="10.5sp"/>
+            <ProgressBar android:id="@+id/quota_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="8dp" android:max="1000" android:progress="0" android:progressTint="@color/purple" android:progressBackgroundTint="@color/track" android:background="@null"/>
+            <TextView android:id="@+id/quota_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="" android:textColor="@color/amber" android:textSize="10.5sp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="20dp" android:layout_marginBottom="8dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="隧道" android:textColor="@color/white" android:textSize="14.5sp" android:textStyle="bold"/>
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="运行状态实时刷新" android:textColor="@color/muted_dim" android:textSize="10.5sp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/recent_section" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="18dp" android:visibility="gone">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="最近使用流量" android:textColor="@color/white" android:textSize="14.5sp" android:textStyle="bold"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="10dp">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="今日" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:letterSpacing="0.06"/>
+                        <TextView android:id="@+id/stat_today" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="--" android:textColor="@color/fg_soft" android:textSize="13sp" android:textStyle="bold" android:fontFamily="monospace"/>
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="近 7 日" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:letterSpacing="0.06"/>
+                        <TextView android:id="@+id/stat_week" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="--" android:textColor="@color/fg_soft" android:textSize="13sp" android:textStyle="bold" android:fontFamily="monospace"/>
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="近 1 月" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:letterSpacing="0.06"/>
+                        <TextView android:id="@+id/stat_month" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="--" android:textColor="@color/fg_soft" android:textSize="13sp" android:textStyle="bold" android:fontFamily="monospace"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <com.lbzz.servicemanager.LineChartView android:id="@+id/traffic_chart" android:layout_width="match_parent" android:layout_height="130dp" android:layout_marginTop="14dp"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="近 30 天每日用量 · 官方面板按天数据" android:textColor="@color/muted_dim" android:textSize="10.5sp"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/quota_tunnel_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/bg_card" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="4dp" android:paddingBottom="4dp"/>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

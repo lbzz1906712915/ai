@@ -29,7 +29,7 @@ def _declared(root):
 
 
 # ---- 基础路径（DSH_* 可覆盖） ----
-BASE = _env_dir('DSH_BASE_DIR', '/Users/mac/Documents')
+BASE = _env_dir('DSH_BASE_DIR', str(pathlib.Path.home() / 'Documents'))
 STATE_DIR = _env_dir('DSH_STATE_DIR', '/Users/mac/.dsh')          # 守护运行时状态（日志/锁/签到）
 # 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
 DEVICE_ALLOWLIST = _env_dir('DSH_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
@@ -48,10 +48,15 @@ PANEL_ACCOUNT_FILE = pathlib.Path(os.environ.get(
 PANEL_AUTH = {'token': None}
 # 面板没有"是否已签到"的查询接口（官方网页靠浏览器本地存储），把当天签到结果落盘记忆。
 CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
+# 官方总用量只有两位小数；锚定（官方值+当日字节增量）推算精确用量，锚点落盘跨重启。
+TUNNEL_USED_ANCHOR_FILE = STATE_DIR / '88frp-used-anchor.json'
 
 # ---- 兜底临时目录（守护程序每天 0 点清理 2 天前的条目） ----
 TMP_DIR = _env_dir('DSH_TMP_DIR', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / '.tmp'))
 TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '2'))
+
+# ---- 长期记忆真相源（engramory 管辖；工具面 /v1/memory 只读检索） ----
+MEMORY_ROOT = _env_dir('DSH_MEMORY_DIR', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'memory'))
 
 # ---- 项目内资产（契约与脚本随实现同项目，不寄居 Harness 安装目录） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -73,9 +78,9 @@ GATEWAY_VERSION = '2.0.0'
 CONTROL_HOST = '0.0.0.0'
 CONTROL_PORT = int(os.environ.get('DSH_CONTROL_PORT', '8888'))
 
-# ---- 工具面（原独立 tool-service.js 已并入本进程） ----
-TOOL_HOST = os.environ.get('DSH_TOOL_SERVICE_HOST', '127.0.0.1')
-TOOL_PORT = int(os.environ.get('DSH_TOOL_SERVICE_PORT', '18883'))
+# ---- 工具面（原独立 tool-service.js 已并入本进程；2026-09-06 起与管理面共用 8888 单监听，
+#      /v1/* 工具路由仅本机回环可调，见 tools.GatewayHandler） ----
+TOOL_PORT = int(os.environ.get('DSH_TOOL_SERVICE_PORT', str(CONTROL_PORT)))
 
 # ---- 构建工具链（同一份 homebrew 前缀派生，换机/换版本只需覆盖一个变量） ----
 HOMEBREW_PREFIX = os.environ.get('DSH_HOMEBREW_PREFIX', '/opt/homebrew')
@@ -137,7 +142,7 @@ GOOSE_SERVE_SECRET_FILE = STATE_DIR / 'goose-serve-secret'
 # ---- 受管服务 ----
 # harness 的生死由 LaunchAgent com.dsh.harness 直接保活（launchd），守护不拥有它：
 # 不 spawn、不停止、退出时不杀；只做端口探测展示状态，启停控制透传 launchctl。
-# tool-service（工具面 18883）已并入守护进程本体（BUILTIN_SERVICES）：
+# tool-service（工具路由 /v1/*，随 8888 单监听）已并入守护进程本体（BUILTIN_SERVICES）：
 # 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
 # 这样守护程序崩溃/升级重启都不会波及 Harness 本体。
 # goose 由本守护直接托管（spawn/stop/监督/日志），与 practice 同类。
@@ -164,7 +169,7 @@ FIXED_SERVICES = {
                'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
     'harness': {'name': 'Harness 本体', 'port': HARNESS_LOCAL_PORT, 'process': 'node', 'health_path': '/',
                 'health_reachable': True},  # 根 URL 无 cookie 永远 401：以"可达"为健康，不以 2xx 为健康
-    'tool-service': {'name': 'DSH Gateway 工具面', 'port': TOOL_PORT, 'process': 'python3', 'health_path': '/health'},
+    'tool-service': {'name': 'DSH Gateway 工具面', 'port': CONTROL_PORT, 'process': 'python3', 'health_path': '/health'},
     'goose': {'name': 'Goose ACP 服务', 'port': GOOSE_PORT, 'process': 'goose', 'health_path': '/status'},
     'tunnel': {'name': '隧道', 'port': HARNESS_TUNNEL_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{HARNESS_TUNNEL_HOST}:{HARNESS_TUNNEL_PORT}/', 'listener_only': True},
@@ -174,7 +179,7 @@ FIXED_SERVICES = {
 CONTROL_IDS = {
     'practice-front': 'practice', 'practice': 'practice', 'python3-19531': 'practice',
     'harness': 'harness', 'harness-core': 'harness', 'node-3080': 'harness', 'node-3082': 'harness',
-    'tool-service': 'tool-service', 'node-18883': 'tool-service',
+    'tool-service': 'tool-service', 'gateway-tools': 'tool-service',
     'goose': 'goose', 'goose-serve': 'goose', f'goose-{GOOSE_PORT}': 'goose',
     'tunnel': 'tunnel',
     'tunnel-relay': 'tunnel-relay', 'python3-3083': 'tunnel-relay',

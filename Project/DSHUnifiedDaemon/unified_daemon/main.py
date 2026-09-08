@@ -75,21 +75,21 @@ def main():
     threading.Thread(target=cleanup.cleanup_loop, daemon=True).start()
     # 板块情绪面样本：工作日 03:30 抓一次入库（进程内线程，见 sentiment_job）
     threading.Thread(target=sentiment_job.snapshot_loop, daemon=True).start()
-    # 工具面（18883）与控制面（8888）同进程双监听：切走旧 tool-service 子进程的
-    # 几秒空窗里端口可能仍被占用，重试绑定而不是让守护崩溃循环。
-    tool_server = None
+    # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
+    # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。
+    # 切走旧 tool-service 子进程的几秒空窗里端口可能仍被占用，
+    # 重试绑定而不是让守护崩溃循环。
+    server = None
     for attempt in range(6):
         try:
-            tool_server = tools.make_server()
+            server = http.server.ThreadingHTTPServer(
+                (config.CONTROL_HOST, config.CONTROL_PORT), tools.GatewayHandler)
             break
         except OSError:
             if attempt == 5:
                 raise
-            logger.warning(f'工具面 {config.TOOL_HOST}:{config.TOOL_PORT} 绑定失败，2 秒后重试')
+            logger.warning(f'网关 {config.CONTROL_HOST}:{config.CONTROL_PORT} 绑定失败，2 秒后重试')
             time.sleep(2)
-    tool_server.daemon_threads = True
-    threading.Thread(target=tools.serve_forever, args=(tool_server, logger), daemon=True).start()
-    server = http.server.ThreadingHTTPServer((config.CONTROL_HOST, config.CONTROL_PORT), control.Handler)
     server.daemon_threads = True
     globals()['_CONTROL_SERVER'] = server
     logger.info(f'unified supervisor {config.CONTROL_HOST}:{config.CONTROL_PORT} pid={os.getpid()}')

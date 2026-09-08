@@ -21,21 +21,22 @@
     y.setDate(y.getDate()-1);
     return dateKey(d)===dateKey(y);
   }
-  function stripSubjectPrefix(title, subject){
-    // 标题里重复的学科前缀去掉：'公共基础知识·中国国防·第1组' → '中国国防·第1组'
+  function displayTitle(title, subject){
+    // 记录里只留考点名：末尾的组/套序号、AI 出题时间戳、学科前缀都不展示
+    // '公共基础知识·时事政治·AI2026-09-04T08:14·1' → '时事政治'
     if(!title) return '自由练习';
-    if(subject){
-      var pre=subject+'·';
-      if(title.indexOf(pre)===0) return title.substring(pre.length);
-    }
-    return title;
+    var parts=title.split('·').map(function(s){return s.trim();}).filter(Boolean);
+    while(parts.length>1 && /^(第[0-9一二三四五六七八九十百千]+[组套]|[0-9]{1,3})$/.test(parts[parts.length-1])) parts.pop();
+    parts=parts.filter(function(seg){ return !/^AI(出题)?\s*[0-9T:.\-\/ ]*$/.test(seg); });
+    if(subject && parts.length>1 && parts[0]===subject) parts.shift();
+    return parts.join('·')||subject||title;
   }
   function recordRow(row){
     var pct=safePct(row.correct_count,row.answered_count);
     var stamp='';
     if(isToday(row.submitted_at)) stamp='<span class="record-stamp" aria-label="今日作答">今</span>';
     else if(isYesterday(row.submitted_at)) stamp='<span class="record-stamp record-stamp-yesterday" aria-label="昨日作答">昨</span>';
-    var title=stripSubjectPrefix(row.question_set_title, row.subject_name);
+    var title=displayTitle(row.question_set_title, row.subject_name);
     return '<div class="record-row card-row" data-id="'+escapeHtml(row.session_id)+'" tabindex="0" role="link" aria-label="打开答题记录：'+escapeHtml(title)+'">'+
       stamp+
       '<div class="record-head"><div class="record-title">'+escapeHtml(title)+'</div>'+ 

@@ -1,12 +1,12 @@
 # DSH Gateway — 本机唯一常驻网关（dsh-gateway）
 
-一个 Python 进程、两个监听面，对外即一个服务：
+一个 Python 进程、一个监听面（8888，2026-09-06 端口统一），对外即一个服务：
 
-- **工具面** `http://127.0.0.1:18883`（仅回环，供 AI 工具调用）：工具 API、Harness 更新、
-  行情、Android 构建安装、插件持久化。接口自述 `curl http://127.0.0.1:18883/help`，
-  机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=dsh-gateway）。
-- **管理面** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：practice/tunnel 启停、
+- **管理路由** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：practice/tunnel 启停、
   状态快照、日志、隧道额度。接口自述 `curl http://127.0.0.1:8888/help`（自由 JSON，契约冻结）。
+- **工具路由** `http://127.0.0.1:8888/v1/*`（仅本机回环来源可调）：工具 API、Harness 更新、
+  行情、Android 构建安装、插件持久化。合并自述 `curl http://127.0.0.1:8888/help`（tools 键），
+  机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=dsh-gateway）。
 - Harness 本体（3080）不属于网关：由 LaunchAgent `com.dsh.harness` 独立保活，网关仅探测展示。
 
 - 服务名/版本：`dsh-gateway` / `2.0.0`（见 unified_daemon/config.py，两面共用）
@@ -17,8 +17,8 @@
 
 ## 架构边界（重要）
 
-- **对外只有两个 HTTP 监听面**（8888 管理面 + 18883 工具面）；所有查询/启停/日志/签到/工具调用一律走接口，
-  接口清单与约定以各面 `GET /help` 为准。
+- **对外只有一个 HTTP 监听面**（8888：管理路由全员可调按设备白名单校验；工具路由 /v1/* 仅本机回环可调）；
+  所有查询/启停/日志/签到/工具调用一律走接口，接口清单与约定以 `GET /help` 为准。
 - `unified_daemon/` 包是**内部实现**，不对项目外部暴露任何 Python 调用入口；
   其他项目/脚本禁止直接 `import` 本包函数，需要操作服务请调接口。
 - 签到、清理、进程监督等后台逻辑由守护进程内部线程自动完成，不对外暴露为方法。
@@ -30,7 +30,7 @@ DSHUnifiedDaemon/
 ├── unified-daemon.py            # 入口 shim（launchd 指向此文件；只做 sys.path + 调 main()）
 ├── README.md                    # 本说明
 ├── openapi.yaml                 # 管理面（8888）机器可读契约，与 /help 同步
-├── toolplane/                   # 工具面（18883）契约：README.md + openapi.yaml + schemas/
+├── toolplane/                   # 工具路由契约：README.md + openapi.yaml + schemas/
 ├── scripts/                     # 工具面脚本：market/ 行情抓取、git/asset-sync.py 资产同步、update-dsh.js、validate-contract.py
 ├── tests/                       # 单元与契约测试（util/cleanup/health/frp88/control/tools）
 ├── DSHServiceManager/           # 守护程序的 Java/Android 管理 App（独立 Gradle 工程，见其 README.md）
@@ -117,19 +117,20 @@ curl http://127.0.0.1:8888/help
 ## 使用注意事项
 
 - **不要轻易重启整个守护程序**：`POST /api/restart` 或 `launchctl kickstart -k` 会使
-  practice / tunnel 短暂中断后自动恢复（harness 不受影响；工具面 18883 内嵌于守护进程，随守护一起重启）。
+  practice / tunnel 短暂中断后自动恢复（harness 不受影响；工具路由内嵌于守护进程同一监听，随守护一起重启）。
   日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
 - 守护程序代码更新后需重启整个守护进程才生效：
   `launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon`，选无人使用时段，重启后先验证 `/status` 各服务 healthy。
-- 受管服务：practice(19531)、tunnel-relay(3083)、tunnel(10585 frpc)、goose(3000)；harness 由独立 LaunchAgent 托管，tool-service(18883) 内嵌于守护进程。
+- 受管服务：practice(19531)、tunnel-relay(3083)、tunnel(10585 frpc)、goose(3000)；harness 由独立 LaunchAgent 托管，tool-service(8888 工具路由) 内嵌于守护进程。
 - **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
   X-Android-ID"（清单 `~/.dsh/practice-device-allowlist`，改后重启 practice 生效）。公网流量经 frpc 转发后
   本与本机调用无法区分，故 frpc 的 13981/16178 两条代理故意拨局域网 IP，让服务识别为非本机来源；
   拉起隧道前守护自动把该地址刷成当前局域网 IP，运行中 IP 漂移则重启隧道（`proc.refresh_frpc_localip`）。
   公网 Harness 10585→3082 保持回环拨号，沿用 dsh-bridge 自带密码门。
-- **tool-service(18883 工具面) 已并入守护进程本体**（一进程两面：8888 管理面 + 18883 工具面）：
+- **tool-service(工具路由) 已并入守护进程本体**（2026-08-31 并进程；2026-09-06 起再并入同一 8888 监听，
+  /v1/* 仅本机回环来源可调——比原先独立工具监听绑 0.0.0.0 且无鉴权更严）：
   无独立子进程，随守护启停；对其 start/restart 做内置化应答，stop 拒绝（等价于停守护）。
-  实现见 `unified_daemon/tools.py`，契约见 `toolplane/`，脚本见 `scripts/`（全部随本项目走）。
+  实现见 `unified_daemon/tools.py`（路由闸门 GatewayHandler），契约见 `toolplane/`，脚本见 `scripts/`。
 - **测试/演练写 Agent 插件必须沙箱化**：起演练实例时带 `DSH_PRESET_ROOT=/tmp/xx-root`，产物才不会落进线上预设。
   预设里只要有一个缺 `apply` 导出的插件，Cordis 加载即抛 `invalid plugin`，**所有新建会话都会启动失败**
   （旧会话不受影响——插件是在会话启动时才加载的，所以现象是"老会话能用、新会话建不了"）。

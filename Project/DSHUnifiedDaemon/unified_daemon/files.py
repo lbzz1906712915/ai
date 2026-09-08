@@ -32,7 +32,7 @@ TEXT_SUFFIXES = frozenset({
 HTML_SUFFIXES = frozenset({'.html', '.htm'})   # 文本，但客户端按网页渲染
 MAX_ENTRIES = 600          # 单次最多返回多少个条目，超出置 truncated
 MAX_TEXT_BYTES = 400_000   # 单次最多返回多少字节正文
-DEFAULT_LANDING = '~/Documents'
+DEFAULT_LANDING = '~/Library/Application Support/DeepSeekHarness/ai'   # 手机文件页默认落点：AI 目录
 
 
 def _fail(code, message, **extra):
@@ -249,6 +249,30 @@ def delete_entry(raw_path):
     except OSError as exc:
         return _fail('delete-failed', '删除失败：%s' % (exc.strerror or exc), path=str(target))
     return {'ok': True, 'path': str(destination), 'name': target.name, 'trashed': True}
+
+
+def write_file(raw_path, content):
+    """把手机壳编辑器提交的正文整篇覆盖回原文件。
+
+    只接受已存在的文本类文件（和 read_file 同一张后缀表），不新建文件：
+    手机端只能编辑它读出来的内容，保存就是覆盖回去。正文用 UTF-8 整篇重写。
+    """
+    target = resolve(raw_path)
+    if not target.exists() or target.is_dir():
+        return _fail('path-not-found', '这个文件不存在或已被删除', path=str(target))
+    suffix = os.path.splitext(target.name)[1].lower()
+    if suffix not in TEXT_SUFFIXES and suffix not in HTML_SUFFIXES:
+        return _fail('not-editable', '这个文件不是可编辑的文本类型')
+    try:
+        target.write_text(content, encoding='utf-8')
+    except OSError as exc:
+        fail = _classify_fs_error(exc, target, '保存文件')
+        return fail or _fail('write-failed', '保存失败：%s' % (exc.strerror or exc), path=str(target))
+    try:
+        size = target.stat().st_size
+    except OSError:
+        size = len(content.encode('utf-8'))
+    return {'ok': True, 'path': str(target), 'name': target.name, 'size': size, 'sizeText': size_text(size)}
 
 
 def int_param(params, name, default, low, high):

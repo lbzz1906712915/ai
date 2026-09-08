@@ -39,3 +39,4 @@ practice-back/runtime/uploads/lixue_*.json
 *.bak
 *.bak-shm
 *.bak-wal
+*.idsig

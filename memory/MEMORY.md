@@ -1,27 +1,26 @@
 # MEMORY.md
 
-> Engramory 长期记忆入口：`/Users/mac/Library/Application Support/DeepSeekHarness/ai/memory/MEMORY.md`。这里只索引已经确认、可跨任务复用的事实；具体事实放在本目录的 active memory 文件中。
->
-> 只存接口和文档无法表达的内容（用户偏好、方法论、无自述接口的知识）；端口、路由、调用约定、项目结构等动态/可查信息一律动态查询（守护 `GET /help`、工具服务 `GET /v1/catalog?kind=capabilities`、Practice `GET /api/v1/practice/help`）或看 `ai/README.md` 与各项目文档。
->
-> 不把目录导航、项目文档、历史日志、当前状态或临时过程写入这里。
+> 只索引已确认、可跨任务复用的事实，具体事实放本目录文件；端口/路由/调用约定等可查信息走守护 `GET /help` 等接口自述，不存历史日志、当前状态或临时过程。
 
 - [workspace-location-and-operator.md](workspace-location-and-operator.md) — 用户主要在 Mac 上操作，不能假定手机端能执行终端命令
 - [diagnose-tools-from-evidence.md](diagnose-tools-from-evidence.md) — 工具和网络故障先按原始报错与实测链路定位，不先入为主归因
 - [feedback-content-driven-math-rendering.md](feedback-content-driven-math-rendering.md) — 公式渲染应检测实际内容，不盲信可能错误的格式元数据
-- [engramory-skill-body-custom-patch.md](engramory-skill-body-custom-patch.md) — engramory 正文是本地定制（写入门槛+AGENTS 纪律），dsh 更新会覆盖需重打
+- [engramory-skill-body-custom-patch.md](engramory-skill-body-custom-patch.md) — engramory 已 fork 为 @local/engramory 本地包（~/.dsh/plugins），与 npm 上游断开；AGENTS.md 记忆纪律下沉插件
 - [skills-root-is-symlink-to-repo.md](skills-root-is-symlink-to-repo.md) — ~/.dsh/skills 是指向当前 Harness ai/skill 的软链，技能只放真相源，不再复制
 - [feedback-commit-means-push.md](feedback-commit-means-push.md) — 用户说"提交"就是提交并推送，等同推送授权，不再追问
 - [supervisor-handoff-avoids-sigterm.md](supervisor-handoff-avoids-sigterm.md) — 给监督进程换代码/交接子服务时禁走其 SIGTERM 重启路径，用 kill -9 + launchd 拉起
-- [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 网关完成态：统一身份 dsh-gateway v2.0.0，一进程两面 8888+18883
+- [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 网关完成态：统一身份 dsh-gateway v2.0.0，单监听 8888（工具路由 /v1/* 仅回环）
+- [dsh-port-service-map.md](dsh-port-service-map.md) — 端口/系统/服务边界图：Harness(3080+3082)/守护(8888)/frp 三系统独立，谁杀谁连带什么；动启动项前必查
 - [dsh-plugin-inject-fatal-load.md](dsh-plugin-inject-fatal-load.md) — 插件启动读未声明服务抛 cannot get property "X" without inject，插件树 apply 失败 fatal 使整站起不来
+- [dsh-open-design-profile.md](dsh-open-design-profile.md) — OpenDesign 桌面端已装（/Applications），走 ~/.local/bin/dsh 托管链；接入组件在独立 open-design profile，tgz 备份在 ~/.dsh/plugins
 - [feedback-android-install-no-launch.md](feedback-android-install-no-launch.md) — 开发收尾：真机只静默安装，不自动启动 App，要看界面先征得同意
 - [android-build-environment-diagnosis.md](android-build-environment-diagnosis.md) — Android 壳构建需继承守护程序注入的 Java/Gradle/SDK 环境，直接构建可能误报缺 Java
 - [bridge-proxy-host-identity-root-cause.md](bridge-proxy-host-identity-root-cause.md) — dsh-bridge 的 3082 代理需声明本机身份，否则模型页误判为远程浏览器；插件更新需保留此根因修复
 - [valuation-expectation-framework.md](valuation-expectation-framework.md) — 估值框架：涨跌由价格里已预支的预期与业绩兑现的差值决定（土豆看财报）
-- [leek-index-methodology.md](leek-index-methodology.md) — 韭菜指数指标构成与判读规则：六维分/五级韭菜/热度分，公式未公开、推断已标注
+- [leek-index-methodology.md](leek-index-methodology.md) — 韭菜指数指标构成与判读规则：六维分/五级韭菜/热度分/浓度阈值（>85% 崩盘前例、<40% 主力可拉升），公式未公开、推断已标注
 - [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利画线法：4% 年化通道、不抄顶回测、红利科技跷跷板（土豆看财报）
 - [liehuo-yanjing-methodology.md](liehuo-yanjing-methodology.md) — 烈火眼镜交易方法论：箱体低买高卖、放量大涨出货识别、不割肉+分仓纪律；"大棋局"仅个人推断
+- [xiaoyu-sell-framework.md](xiaoyu-sell-framework.md) — 小鈺卖出框架：逻辑毁灭/估值过载(PEG+分位)/机会成本/睡眠指数 4 标准 + 隔夜重置测试（持有=每天重新买入）
 - [persona/](persona/模式.md) — 用户本人的原则、决策流水与重复模式；决策/取舍类请求必读（门槛独立于上面那条）
 - [archived-d751f87c.md](archived-d751f87c.md) — 来自归档会话 session-d751f87c-17b9-4b40-8dc7-b2cd614b134d 的提炼
 - [archived-3da9147b.md](archived-3da9147b.md) — 来自归档会话 session-3da9147b-2302-4bce-b56a-4fb0b9ffcd55 的提炼
@@ -31,3 +30,16 @@
 - [user-engineering-audit-discipline.md](user-engineering-audit-discipline.md) — 全项目审计与入口分层偏好
 - [user-model-selection-and-audit.md](user-model-selection-and-audit.md) — 模型动态选择与契约文档一致性偏好
 - [user-storage-and-runtime-boundaries.md](user-storage-and-runtime-boundaries.md) — 统一配置存档、动态发现连接、第三方插件外围接入
+- [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆召回框架化：8888 /v1/memory 检索 + @local/memory-recall 每步确定性注入 + persona 决策纪律；旧"自觉读"链路已全清
+- [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象的提问先加载蒸馏记忆/技能，网页搜索只作核对补充
+- [feedback-confirm-project-boundary.md](feedback-confirm-project-boundary.md) — 功能归属拿不准先核对项目定位并向用户确认，防错装与过度设计
+- [feedback-question-audit-distill.md](feedback-question-audit-distill.md) — Practice 核题方法论：硬事实定位、三类修正、session_id 定位改答案
+- [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — practice 壳慢=首开锁死隧道；修复=失败重探+回前台补测；构建走 8888
+- [feedback-fix-bugs-without-asking.md](feedback-fix-bugs-without-asking.md) — 任务中发现的客观 bug 直接修不再询问；主观取舍仍先问
+- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 配模型以上游接口实时回报为准，不沿用旧默认值；settings.yaml 与密钥库两处都要改
+- [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳内不打开网页，外链全部交系统浏览器；window.open 被静默丢弃是文件跳转失灵根因
+- [file-mention-open-runs-macos-open.md](file-mention-open-runs-macos-open.md) — 聊天文件 chip 点击走 openWorkspacePath RPC 在 Mac 端执行 open；壳内拦截靠 fetch 包装 + dshIme.openFile 转守护 APP
+- [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 拼音组合态点发送取到旧文本快照，清空连新输入一起抹；发送前必须比对组合态
+- [practice-fact-review-stage.md](practice-fact-review-stage.md) — Practice 出题链路补事实复核：每套一条全新会话、不见标注答案、分歧才剔除
+- [feedback-no-manual-refresh-buttons.md](feedback-no-manual-refresh-buttons.md) — 移动端零手动刷新按钮；状态用回包快照就地更新，推送优先于轮询
+- [feedback-ui-loading-scroll-lazy.md](feedback-ui-loading-scroll-lazy.md) — 异步加载必须给加载态、保存等写操作后保持滚动位置、重数据列表详情点击才查

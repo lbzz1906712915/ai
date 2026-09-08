@@ -1,16 +1,17 @@
-# DSH Gateway 工具面契约（dsh-gateway @18883）
+# DSH Gateway 工具面契约（dsh-gateway @8888 /v1/*，仅本机回环）
 
 本目录承载 DSH Gateway **工具面**的接口契约：`openapi.yaml` + `schemas/envelope.schema.json`。
 实现在上一级 `unified_daemon/tools.py`，行情抓取与 Harness 更新脚本在 `../scripts/`；
-服务总览与运维说明见项目 `README.md`。网关是一个 Python 进程、两个监听面：
-8888 管理面（局域网，Android 管理器）+ 18883 工具面（仅回环，本文件所述）。
+服务总览与运维说明见项目 `README.md`。网关是一个 Python 进程、一个监听面（2026-09-06 端口统一）：
+8888 同时承载管理路由（局域网，Android 管理器）与工具路由（本文件所述，仅本机回环来源可调，
+非回环来源访问 /v1/* 一律 403）。
 
 ## 面定位
 
 | 面 | 默认地址 | 消费方 | 职责 |
 |---|---|---|---|
-| 工具面 | `http://127.0.0.1:18883` | AI 插件（dsh-tool-service.mjs 等） | 工具 API、Harness 更新、行情、构建安装、插件持久化、Git 资产同步 |
-| 管理面 | `http://127.0.0.1:8888` | Android 管理器、人工 | practice / tunnel-relay / tunnel / goose 启停与状态、日志、隧道额度；harness 由 LaunchAgent 托管，tool-service 内嵌于守护进程 |
+| 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | AI 插件（dsh-tool-service.mjs 等） | 工具 API、Harness 更新、行情、构建安装、插件持久化、Git 资产同步 |
+| 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | practice / tunnel-relay / tunnel / goose 启停与状态、日志、隧道额度；harness 由 LaunchAgent 托管，tool-service 内嵌于守护进程 |
 | Harness Web | `http://127.0.0.1:3080` | 浏览器 / 壳 | DeepSeek Harness 界面；LaunchAgent `com.dsh.harness` 保活，不属于网关进程 |
 
 正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=dsh-gateway）。
@@ -20,13 +21,13 @@
 查询状态：
 
 ```bash
-curl -fsS http://127.0.0.1:18883/v1/dsh
+curl -fsS http://127.0.0.1:8888/v1/dsh
 ```
 
 更新并重启（默认行为）：
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:18883/v1/dsh \
+curl -fsS -X POST http://127.0.0.1:8888/v1/dsh \
   -H 'Content-Type: application/json' \
   -d '{}'
 ```
@@ -34,7 +35,7 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/dsh \
 只安装、不重启：
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:18883/v1/dsh \
+curl -fsS -X POST http://127.0.0.1:8888/v1/dsh \
   -H 'Content-Type: application/json' \
   -d '{"restart":false}'
 ```
@@ -55,7 +56,7 @@ Agent 侧对应工具：
 只读盘点（不写任何东西，用于回答"哪些仓库有改动待推"）：
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
+curl -fsS -X POST http://127.0.0.1:8888/v1/git/sync \
   -H 'Content-Type: application/json' \
   -d '{"repos":["ai","practice"]}'
 ```
@@ -63,7 +64,7 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
 提交并推送（用户已明确说"推送"即视为授权，不再追问）：
 
 ```bash
-curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
+curl -fsS -X POST http://127.0.0.1:8888/v1/git/sync \
   -H 'Content-Type: application/json' \
   -d '{"repos":["ai"],"apply":true,"message":"说明这次改了什么"}'
 ```
@@ -91,28 +92,28 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/git/sync \
 
 ```bash
 # 列分类（未存过 any 时 count=0）
-curl -fsS http://127.0.0.1:18883/v1/secret
+curl -fsS http://127.0.0.1:8888/v1/secret
 
 # 写 github 分类（整分类覆盖；body 需带 data，对象或数组）
-curl -fsS -X POST http://127.0.0.1:18883/v1/secret/github \
+curl -fsS -X POST http://127.0.0.1:8888/v1/secret/github \
   -H 'Content-Type: application/json' \
   -d '{"data":{"token":"ghp_...","pubkey":"ssh-ed25519 AAAA..."},"source":"manual"}'
 
 # 写隧道信息用 frp 分类
-curl -fsS -X POST http://127.0.0.1:18883/v1/secret/frp \
+curl -fsS -X POST http://127.0.0.1:8888/v1/secret/frp \
   -d '{"data":{"server":{"host":"8.137.213.214","port":1210,"user":"..."},"proxies":[{"remotePort":13981}]}}'
 
 # 需要 GitHub 信息读 github；隧道读 frp（未存时 ok=true 且 data.exists=false）
-curl -fsS http://127.0.0.1:18883/v1/secret/github
-curl -fsS http://127.0.0.1:18883/v1/secret/frp
+curl -fsS http://127.0.0.1:8888/v1/secret/github
+curl -fsS http://127.0.0.1:8888/v1/secret/frp
 
 # 读/写「Master Token 主令牌」（约定分类名 master-token；读得纯 token 明文）
-curl -fsS http://127.0.0.1:18883/v1/secret/master-token
-curl -fsS -X POST http://127.0.0.1:18883/v1/secret/master-token \
+curl -fsS http://127.0.0.1:8888/v1/secret/master-token
+curl -fsS -X POST http://127.0.0.1:8888/v1/secret/master-token \
   -d '{"data":{"token":"ghp_..."},"source":"manual"}'
 ```
 
-分类名只能是小写字母/数字/连字符（如 `github`、`frp`、`llm`、`xiaomi`、`master-token`），按需增减。约定名 `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。密钥按用户要求以明文存进该文件——请确保 18883 工具面只对本机回环开放（默认即如此），不要把该文件录入任何会推送的仓库。
+分类名只能是小写字母/数字/连字符（如 `github`、`frp`、`llm`、`xiaomi`、`master-token`），按需增减。约定名 `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。密钥按用户要求以明文存进该文件——工具路由（/v1/*）仅本机回环来源可调（非回环一律 403，默认即如此），不要把该文件录入任何会推送的仓库。
 
 ## 常用接口：板块情绪面（kind=sentiment）
 
@@ -140,9 +141,18 @@ curl -fsS -X POST http://127.0.0.1:18883/v1/secret/master-token \
 上游风控时会直接断连（curl 52），脚本对 push2 有 push2delay 回退；全量 `guba=true` 约 30-60 秒。
 
 ```bash
-curl -fsS "http://127.0.0.1:18883/v1/market?kind=sentiment"
-curl -fsS "http://127.0.0.1:18883/v1/market?kind=sentiment&guba=true"
+curl -fsS "http://127.0.0.1:8888/v1/market?kind=sentiment"
+curl -fsS "http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true"
 ```
+
+## 常用接口：A股实时行情（kind=quote）
+
+`GET /v1/market?kind=quote&symbol=600346`：实时快照 + 估值块。`data.valuation` 提供
+peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares（股）、
+totalMarketCapYuan/floatMarketCapYuan（元）、bookValuePerShare，以及东财官方历史分位
+peTtmPercentile5y/pbPercentile10y（越大越接近历史高位）；关键字段同步进 `data.summary`。
+东财 push2 主渠道（字段已与价格×股本=市值交叉验证），腾讯降级仅 peTtm/pb/市值。
+单位见 `valuation.units`；估值分母来自最近报告期（财报口径），非实时。
 
 ## 常用接口：买卖决策审计（kind=decision）
 
@@ -170,8 +180,8 @@ curl -fsS "http://127.0.0.1:18883/v1/market?kind=sentiment&guba=true"
 每次调用约 10-20 秒（拉 500 日 K + 情绪面），只读样本库不写样本。
 
 ```bash
-curl -fsS "http://127.0.0.1:18883/v1/market?kind=decision&symbol=600519"
-curl -fsS "http://127.0.0.1:18883/v1/market?kind=decision&symbol=sh600519&kline=750&guba=true"
+curl -fsS "http://127.0.0.1:8888/v1/market?kind=decision&symbol=600519"
+curl -fsS "http://127.0.0.1:8888/v1/market?kind=decision&symbol=sh600519&kline=750&guba=true"
 ```
 
 ## 常用接口：提取 B 站视频内容
@@ -191,15 +201,15 @@ CC 字幕存在时直接取字幕（秒级）；没有字幕就下载音频流�
 `BILI_TRANSCRIBE_FAILED`（500，转码或转写失败）。
 
 ```bash
-curl -fsS "http://127.0.0.1:18883/v1/bili?url=BV18J8i6cEji"
+curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 ```
 
 ## 工具服务通用约定
 
-- 默认只监听 `127.0.0.1:18883`，可通过 `DSH_TOOL_SERVICE_HOST`、`DSH_TOOL_SERVICE_PORT` 覆盖。
+- 工具路由随 8888 单监听运行，且仅本机回环来源可调（非回环一律 403）；`DSH_TOOL_SERVICE_PORT` 可覆盖端口，默认与控制面一致。
 - 可传 `X-Request-Id`，服务会在响应 Envelope 和响应头中回传。
 - 成功响应 HTTP 200；错误响应仍返回 Envelope，`ok=false`，具体原因在 `error.code`、`error.message` 和可选 `error.details`。
-- CORS 当前允许 `*`，该服务设计为本机服务，不应直接暴露到公网。
+- CORS 当前允许 `*`；工具路由已有回环来源闸门，但本服务仍不应直接暴露到公网。
 - 更新、构建安装和插件持久化有副作用；行情和状态查询为只读。
 
 ## 错误码清单
@@ -224,6 +234,8 @@ curl -fsS "http://127.0.0.1:18883/v1/bili?url=BV18J8i6cEji"
 | `NOT_FOUND` | 404 | 否 | 接口路径不存在 |
 | `PRESET_NOT_FOUND` | 404 | 否 | Agent 预设目录不存在 |
 | `PROJECT_NOT_FOUND` | 404 | 否 | project 不在可构建目录里 |
+| `MEMORY_UNAVAILABLE` | 503 | 是 | 记忆目录不可读（/v1/memory） |
+| `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源一律拒绝 |
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
 | `PLUGIN_EXISTS` | 409 | 否 | 插件文件已存在且未传 overwrite=true |
 | `BODY_TOO_LARGE` | 413 | 否 | 请求体超过上限 |
@@ -260,7 +272,7 @@ curl -fsS "http://127.0.0.1:18883/v1/bili?url=BV18J8i6cEji"
 ## 接口校验
 
 ```bash
-curl -fsS 'http://127.0.0.1:18883/v1/system?action=validate'
+curl -fsS 'http://127.0.0.1:8888/v1/system?action=validate'
 ```
 
 该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。行情/目录/系统信息都用一个资源加参数区分：`/v1/market?kind=quote|global|gold|sox|announcement|sentiment|decision`（quote/announcement/decision 带 `symbol`；sentiment/decision 可带 `guba`、`boards`）、`/v1/catalog?kind=capabilities|projects`、`/v1/system?action=version|validate`。

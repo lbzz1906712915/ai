@@ -59,7 +59,7 @@ updated: 2026-09-05
 
 ## 工具化：决策审计（与韭菜指数联动）
 
-本方法论已量化进工具服务 `GET http://127.0.0.1:18883/v1/market?kind=decision&symbol=<代码>`（`DSHUnifiedDaemon/scripts/market/decision_audit.py`，2026-09-05 上线实测）：500 交易日箱体位置（≤35% 低买观察区 / >70% 卖点区 / 宽度>60% 判"箱体不成立"）、放量 2 倍+涨 5% 两条件齐备=出货警戒、量能历史分位（替代 5000 亿时点值）。与 `ai/memory/leek-index-methodology.md` 的宽度/量能分位/板块三维交叉合并输出，`stance` 只给共振标签（低位共振/高位共振/信号冲突/中性/区域存疑），不给买卖指令；每个 check 的 `basis` 标注本文件来源小节。使用规则见 `ai/skill/stock-quote/SKILL.md`。
+本方法论已量化进工具服务 `GET http://127.0.0.1:8888/v1/market?kind=decision&symbol=<代码>`（`DSHUnifiedDaemon/scripts/market/decision_audit.py`，2026-09-05 上线实测；2026-09-06 起随 dsh-gateway 走 8888 单监听）：500 交易日箱体位置（≤35% 低买观察区 / >70% 卖点区 / 宽度>60% 判"箱体不成立"）、放量 2 倍+涨 5% 两条件齐备=出货警戒、量能历史分位（替代 5000 亿时点值）。与 `ai/memory/leek-index-methodology.md` 的宽度/量能分位/板块三维交叉合并输出，`stance` 只给共振标签（低位共振/高位共振/信号冲突/中性/区域存疑），不给买卖指令；每个 check 的 `basis` 标注本文件来源小节。使用规则见 `ai/skill/stock-quote/SKILL.md`。
 
 ## 边界与坑
 

@@ -314,7 +314,7 @@ def builtin_control(operation):
     """
     if operation == 'stop':
         return False, '工具面已内置于守护进程，不能单独停止；如需重启请用守护进程重启'
-    return True, '工具面随守护进程内嵌运行，健康状态见 18883 /health；重启守护进程即重启工具面'
+    return True, '工具路由（/v1/*）随守护进程内嵌运行（8888 监听，仅本机回环可调），健康状态见 /health；重启守护进程即重启工具面'
 
 
 def _supervise(name):

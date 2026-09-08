@@ -251,11 +251,12 @@ public class MainActivity extends Activity {
         this.executor.execute(new Runnable() {
             @Override
             public void run() {
-                // 先做极短业务探测：局域网不可达时立即尝试公网隧道，不等待控制面超时。
+                // 按发现接口顺序探测：局域网优先，首路由给足 700ms（Wi-Fi 刚连上时首包可能偏慢），
+                // 失败再试公网隧道；开屏只选一次，之后的切换只发生在真实失败或回前台补测时。
                 java.util.List<String> routes = PracticeBootstrap.fetchRoutes();
                 resolvedRoutes = routes;
                 for (int i = 0; i < routes.size(); i++) {
-                    if (probeUrl(routes.get(i), i == 0 ? 350 : 1200)) {
+                    if (probeUrl(routes.get(i), i == 0 ? 700 : 1200)) {
                         activeRouteIndex = i;
                         activeBaseUrl = routes.get(i);
                         loadUrl(activeBaseUrl);
@@ -263,7 +264,7 @@ public class MainActivity extends Activity {
                     }
                 }
 
-                // 开屏已选定 activeBaseUrl；之后不再重新探测或切换局域网/隧道。
+                // 未选出可用路由：提示重开，等回前台（onResume）会再补测一次。
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
@@ -295,9 +296,8 @@ public class MainActivity extends Activity {
     /**
      * 失败钩子：主框架加载失败时触发。
      * 1) 幂等踢一脚守护程序拉起 practice（进程活着就是 no-op，死了才会拉起）；
-     * 2) 立即原样重载一次失败的页面（8 秒去重，防抖动循环）；
-     * 3) 运行中不再重新探测或切换 LAN/隧道，连接方式以冷启动时的选择为准。
-     * 平时不做任何探测/轮询，全部动作只在真实失败后发生。
+     * 2) 8 秒去重后触发 failoverRoute：按优先级重探全部路由（局域网优先），切到第一个健康路由；
+     *    全部不健康时在 failoverRoute 内兜底原样重载当前页面（不会无限探测循环）。
      */
     private void ensureBackendThenFailover() {
         kickBackend();
@@ -306,14 +306,38 @@ public class MainActivity extends Activity {
             return;
         }
         lastReloadRetryAt = now;
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                if (activeBaseUrl != null) {
-                    webView.loadUrl(activeBaseUrl + HOME_PATH);
+        failoverRoute();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 回到前台时若仍挂在隧道（开屏时局域网未就绪/手机当时不在局域网），
+        // 主动补测一次局域网路由；通了就切回，不再等到页面加载失败。平时（前台运行中）不探测。
+        if (activeBaseUrl != null && activeRouteIndex > 0 && !failoverInProgress) {
+            executor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    java.util.List<String> routes = resolvedRoutes;
+                    if (routes.isEmpty()) return;
+                    if (probeUrl(routes.get(0), 700)) {
+                        failoverInProgress = true;
+                        try {
+                            activeRouteIndex = 0;
+                            activeBaseUrl = routes.get(0);
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    webView.loadUrl(activeBaseUrl + HOME_PATH);
+                                }
+                            });
+                        } finally {
+                            failoverInProgress = false;
+                        }
+                    }
                 }
-            }
-        });
+            });
+        }
     }
 
     /** 请求守护程序拉起 practice：5 秒去重，后台线程执行，不阻塞 UI/WebView。 */
@@ -370,6 +394,16 @@ public class MainActivity extends Activity {
                             });
                             return;
                         }
+                    }
+                    // 全部路由都不健康：回退为原样重载当前页面（8 秒去重仍在，不会形成探测循环）。
+                    final String current = activeBaseUrl;
+                    if (current != null) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                webView.loadUrl(current + HOME_PATH);
+                            }
+                        });
                     }
                 } finally {
                     failoverInProgress = false;

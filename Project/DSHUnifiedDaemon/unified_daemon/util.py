@@ -77,8 +77,8 @@ def compact_value(value, limit):
     return {'_truncated': True, '_bytes': len(s), '_text': s[:limit]}
 
 
-def build_api_record(port, method, path, req_in, status, out):
-    """组装一条接口输入/输出记录（单行 JSON）。"""
+def build_api_record(port, method, path, req_in, status, out, via='local'):
+    """组装一条接口输入/输出记录（单行 JSON）。via 标记请求来源通道：local/tunnel/lan。"""
     t = now_iso_utc()
     return {
         't': t,
@@ -88,17 +88,46 @@ def build_api_record(port, method, path, req_in, status, out):
         'in': compact_value(req_in or {}, API_RECORD_IN_LIMIT),
         'status': status,
         'out': compact_value(out, API_RECORD_OUT_LIMIT),
+        'via': via,
         'd': f'{t} :{port} {method} {path}',
     }
 
 
-def write_api_record(port, method, path, req_in, status, out):
+def write_api_record(port, method, path, req_in, status, out, via='local'):
     """把一条接口记录写成 ~/.dsh/api-logs/{port}.log 的单行 JSON。"""
     try:
-        record = build_api_record(port, method, path, req_in, status, out)
+        record = build_api_record(port, method, path, req_in, status, out, via=via)
         append_api_log(port, json.dumps(record, ensure_ascii=False))
     except OSError:
         pass
+
+
+_LAN_ADDR = {'v': None, 'at': 0.0}
+
+
+def lan_self_address(max_age=10.0):
+    """本机局域网 IPv4（带 10 秒缓存）。frpc 隧道转发流量在服务侧看到的来源就是它。"""
+    now = time.time()
+    if _LAN_ADDR['at'] and now - _LAN_ADDR['at'] < max_age:
+        return _LAN_ADDR['v']
+    ip = None
+    try:
+        for line in run_cmd(['/sbin/ifconfig']).stdout.splitlines():
+            line = line.strip()
+            if line.startswith('inet ') and not line.startswith('inet 127.') and '169.254.' not in line:
+                ip = line.split()[1]
+                break
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _LAN_ADDR.update(v=ip, at=now)
+    return ip
+
+
+def peer_via(peer):
+    """请求来源通道：回环=local（本机），frpc 转发地址（本机局域网 IP）=tunnel（隧道），其余=lan（局域网直连）。"""
+    if not peer or peer.startswith('127.') or peer in ('::1', '[::1]'):
+        return 'local'
+    return 'tunnel' if peer == lan_self_address() else 'lan'
 
 
 def parse_api_record(line):

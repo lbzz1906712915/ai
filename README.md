@@ -7,8 +7,8 @@ ai/
 ├── AGENTS.md            # 全局硬规则（每次自动加载，只放硬规则，不放资料）
 ├── README.md            # 本文件：目录结构说明
 ├── Project/             # ★ 项目统一管理目录
-│   ├── DSHUnifiedDaemon/    # DSH Gateway（dsh-gateway）：一进程两面的本机常驻网关
-│   │   ├── unified-daemon.py        # 入口：8888 管理面（拉活、状态、日志、签到、每日清理）+ 18883 工具面
+│   ├── DSHUnifiedDaemon/    # DSH Gateway（dsh-gateway）：一进程一面（8888：管理路由 + 仅回环的工具路由 /v1/*）
+│   │   ├── unified-daemon.py        # 入口：8888 管理面（拉活、状态、日志、签到、每日清理）+ 8888 工具路由（/v1/*）
 │   │   ├── unified_daemon/tools.py  # 工具面实现（行情、构建安装、插件持久化、Harness 更新）
 │   │   ├── toolplane/               # 工具面契约：openapi.yaml + schemas/envelope.schema.json
 │   │   ├── scripts/                 # 行情抓取 market/、update-dsh.js、validate-contract.py

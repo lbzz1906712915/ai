@@ -12,6 +12,17 @@ class QuestionSetsMixin:
                 "GROUP BY qs.id ORDER BY qs.updated_at DESC,qs.title"
             ).fetchall()
             subjects = {r[0]: r[1] for r in conn.execute("SELECT id,name FROM subjects").fetchall()}
+            # 每套题最近一次有作答的会话进度（按提交/开始时间取最新）。
+            # 历史会话大多只存 question_set_title 没有 set id，故按标题关联。
+            progress = {}
+            for title, answered in conn.execute(
+                "SELECT COALESCE(ps.question_set_title, qs.title), ps.answered_count "
+                "FROM practice_sessions ps LEFT JOIN question_sets qs ON qs.id=ps.question_set_id "
+                "WHERE ps.answered_count>0 "
+                "ORDER BY COALESCE(ps.submitted_at, ps.started_at) DESC"
+            ).fetchall():
+                if title and title not in progress:
+                    progress[title] = answered
             sets = []
             for r in rows:
                 sets.append({
@@ -23,6 +34,7 @@ class QuestionSetsMixin:
                     "question_count": r[7],
                     "created_at": r[5],
                     "updated_at": r[6],
+                    "answered_count": progress.get(r[2], 0),
                 })
             return ok({"question_sets": sets})
 

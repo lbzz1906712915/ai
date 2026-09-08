@@ -2,7 +2,7 @@
 
 ## 统一构建入口
 
-APK 构建、打包和安装统一使用 DSH Agent 工具 `dsh_android_build_install`，项目 ID 为 `service-manager`。底层服务地址为 `http://127.0.0.1:18883`，接口为 `POST /v1/android/build`。
+APK 构建、打包和安装统一使用 DSH Agent 工具 `dsh_android_build_install`，项目 ID 为 `service-manager`。底层服务地址为 `http://127.0.0.1:8888`（工具路由 /v1/*，仅本机回环可调），接口为 `POST /v1/android/build`。
 
 ## 独立构建与安装
 

@@ -3,23 +3,25 @@ info:
   title: DSH Gateway 工具面 API
   version: 2.0.0
   description: >-
-    DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、两个监听面：本文件描述
-    18883 工具面（仅回环，供 AI 工具调用），提供健康检查、能力发现、DeepSeek Harness 更新与重启、
-    Android 构建安装、行情查询和 Agent 插件持久化；管理控制（启停/状态/日志）在 8888 管理面，
+    DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、一个监听面：本文件描述
+    工具路由（/v1/*，仅本机回环来源可调，供 AI 工具调用），提供健康检查、能力发现、DeepSeek Harness 更新与重启、
+    Android 构建安装、行情查询和 Agent 插件持久化；管理控制（启停/状态/日志）走同一监听的管理路由，
     自述见 GET http://127.0.0.1:8888/help。本面所有接口（OPTIONS 除外）返回统一 Envelope。
 servers:
-  - url: http://127.0.0.1:18883
-    description: 本机默认地址
+  - url: http://127.0.0.1:8888
+    description: 本机默认地址（工具路由仅回环来源可调）
   - url: http://{host}:{port}
     description: 运行时配置地址
     variables:
       host: { default: 127.0.0.1 }
-      port: { default: '18883' }
+      port: { default: '8888' }
 tags:
   - name: System
   - name: Catalog
   - name: DSH
   - name: Market
+  - name: Bili
+  - name: Memory
   - name: Android
   - name: Plugins
   - name: Git
@@ -110,8 +112,12 @@ paths:
         sentiment（板块情绪面快照，可用 guba/boards）、
         decision（买卖决策审计：烈火眼镜箱体口径 × 韭菜指数情绪口径的规则触发清单，
         需 symbol，可用 kline/guba/boards）。kind 不在此列返回
-        INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；announcement 的 symbol 只接受
-        纯 6 位数字（不带 sh/sz/bj 前缀）。
+        INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
+        估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
+        totalMarketCapYuan/floatMarketCapYuan、bookValuePerShare、东财官方
+        peTtmPercentile5y/pbPercentile10y 历史分位；东财主渠道，腾讯降级仅 peTtm/pb/市值），
+        关键估值同步进 summary；估值分母来自最近报告期，非实时。
+        announcement 的 symbol 只接受纯 6 位数字（不带 sh/sz/bj 前缀）。
       parameters:
         - $ref: '#/components/parameters/MarketKind'
         - $ref: '#/components/parameters/Symbol'
@@ -151,6 +157,29 @@ paths:
         '404': { $ref: '#/components/responses/NotFoundError' }
         '502': { $ref: '#/components/responses/UpstreamError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/memory:
+    get:
+      tags: [Memory]
+      operationId: queryMemory
+      summary: 长期记忆只读检索（kind=index/search/doc/persona）
+      description: >-
+        真相源 ai/memory（engramory 管辖写入口径，本接口只读）。由 kind 区分：
+        index（全目录清单，含 frontmatter 元数据）、search（确定性全文检索，q 必填，
+        CJK 二元 + ASCII 词元，name/description 加权高于正文，limit 1..20 默认 5）、
+        doc（取单文件原文，file 为记忆根内相对 .md 路径，可用 tail 只取最后 N 行）、
+        persona（persona/ 区全文，内容有截断上限）。路径越出记忆根一律拒绝。
+      parameters:
+        - $ref: '#/components/parameters/MemoryKind'
+        - $ref: '#/components/parameters/MemoryQuery'
+        - $ref: '#/components/parameters/MemoryFile'
+        - $ref: '#/components/parameters/MemoryTail'
+        - $ref: '#/components/parameters/MemoryLimit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/android/build:
     post:
       tags: [Android]
@@ -355,6 +384,31 @@ components:
       required: true
       schema: { type: string, minLength: 1, maxLength: 500 }
       description: B 站视频定位：纯 BV 号、视频页 URL 或 b23.tv 短链均可，自动解析。
+    MemoryKind:
+      name: kind
+      in: query
+      schema: { type: string, enum: [index, search, doc, persona], default: index }
+      description: 检索模式：index 全目录 / search 全文检索 / doc 取原文 / persona 人设区全文。
+    MemoryQuery:
+      name: q
+      in: query
+      schema: { type: string, minLength: 1, maxLength: 400 }
+      description: 检索词；kind=search 时必填。
+    MemoryFile:
+      name: file
+      in: query
+      schema: { type: string, minLength: 1, maxLength: 200 }
+      description: 记忆根内相对 .md 路径；kind=doc 时必填，越出记忆根拒绝。
+    MemoryTail:
+      name: tail
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 2000 }
+      description: kind=doc 时只取最后 N 行。
+    MemoryLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+      description: kind=search 时返回条数上限。
   schemas:
     DshUpdateRequest:
       type: object
