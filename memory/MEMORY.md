@@ -43,3 +43,4 @@
 - [practice-fact-review-stage.md](practice-fact-review-stage.md) — Practice 出题链路补事实复核：每套一条全新会话、不见标注答案、分歧才剔除
 - [feedback-no-manual-refresh-buttons.md](feedback-no-manual-refresh-buttons.md) — 移动端零手动刷新按钮；状态用回包快照就地更新，推送优先于轮询
 - [feedback-ui-loading-scroll-lazy.md](feedback-ui-loading-scroll-lazy.md) — 异步加载必须给加载态、保存等写操作后保持滚动位置、重数据列表详情点击才查
+- [feedback-once-and-done-prune-while-context-alive.md](feedback-once-and-done-prune-while-context-alive.md) — 一步到位：开发时就删无用代码不留事后找补；清理时机=功能一完成
