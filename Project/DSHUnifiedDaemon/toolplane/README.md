@@ -235,6 +235,9 @@ curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 | `PRESET_NOT_FOUND` | 404 | 否 | Agent 预设目录不存在 |
 | `PROJECT_NOT_FOUND` | 404 | 否 | project 不在可构建目录里 |
 | `MEMORY_UNAVAILABLE` | 503 | 是 | 记忆目录不可读（/v1/memory） |
+| `HARNESS_UNAVAILABLE` | 503 | 是 | Harness 本体不可达或 RPC 自签令牌被拒（/v1/archive/*、purge 取消驻留） |
+| `DIGEST_UNAVAILABLE` | 503 | 是 | 会话正文解析失败（zstd 解压失败/正文不可读，非"文件不存在"） |
+| `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
 | `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源一律拒绝 |
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
 | `PLUGIN_EXISTS` | 409 | 否 | 插件文件已存在且未传 overwrite=true |

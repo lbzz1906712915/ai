@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import calendar
 import os
+import re
 import threading
 import time
 import traceback
@@ -21,12 +22,14 @@ from .. import llm
 from .. import wenzhi
 from ..util import fail, json_loads, new_id, now_ts, ok, with_db
 
-MAX_BATCH_ATTEMPTS = 2       # 单批 LLM 重试上限（并行波次下靠波次补产量，不靠单批死磕）
-MAX_WAVES_PER_SET = 3        # 单套并行波次上限：首波 4 批并发，后续每波 2 批补产量
+MAX_BATCH_ATTEMPTS = 2       # 单批 LLM 重试上限（产量靠后续批次换角度补，不靠单批死磕）
+MAX_BATCHES_PER_SET = 14     # 单套批次数上限：首两批 5 题/批拉产量，之后按缺口收（替代原并行波次 6+4+4）
 LOG_LIMIT = 120              # 任务日志条数上限
 LLM_CALL_WATCHDOG = 460      # 单批 LLM 调用墙钟上限（秒）：套接字超时会被代理的零星字节不断重置，必须用墙钟兜底
-WAVE_MEMBER_BUDGET = 270     # 并行成员级预算（秒）：本批全部重试共享，超了放弃，保住两波 9 分钟内收敛
-TASK_TOTAL_TIMEOUT = 10 * 60 # 一套题 10 分钟内完成是验收线；超时强制终止并撤占位
+WAVE_MEMBER_BUDGET = 270     # 单批全部重试共享的预算（秒），超了放弃本批
+TASK_TOTAL_TIMEOUT = 10 * 60 # 每套 10 分钟预算；任务总时限按套数放大（TASK_TOTAL_TIMEOUT × set_count）
+# 多套出题全程串行：套间串行、套内批也串行。多套/多批同时打满模型并发会被限流，
+# 曾经导致整批任务失败；产量靠批间换角度补，不靠并发。
 
 # S4.5 独立事实复核：每套题一条全新会话，只看题干与选项，与出题上下文完全隔离。
 # 设 PRACTICE_FACT_REVIEW=0 可整体关闭（复核调用异常/超时时题目保留，不阻断出题）。
@@ -43,6 +46,20 @@ FACT_REVIEW_PROMPT_TEMPLATE = """下面 {count} 道单选题。逐题独立完�
 {listing}
 
 只输出一个 JSON 数组，按题号顺序，每个对象：{{"no":题号,"choice":"A|B|C|D|none","confident":true|false,"reason":"一句话不超过40字"}}"""
+
+
+def _next_set_numbers(conn, subject_name, topic_name, count):
+    """本任务各套该用的「第N套」序号：接着该考点已有最大序号连续递增（对齐题库既有命名惯例
+    「{科目}·{考点}·第N套」）。占位集标题带 ·AI生成中 后缀，不参与计数。"""
+    prefix = f"{subject_name}·{topic_name}·第"
+    rows = conn.execute("SELECT title FROM question_sets WHERE title LIKE ?", (prefix + "%",)).fetchall()
+    used = []
+    for (title,) in rows:
+        m = re.match(r"^" + re.escape(prefix) + r"(\d+)套$", title or "")
+        if m:
+            used.append(int(m.group(1)))
+    start = (max(used) if used else 0) + 1
+    return list(range(start, start + max(1, count)))
 
 
 SYSTEM_PROMPT = (
@@ -336,66 +353,12 @@ class AIGenerationMixin:
             kept.append(item)
         return kept, stats
 
-    def _gen_wave(self, provider, subject_name, topic_name, context, bank_stems,
-                  known_stems, wave_no, short, task_id, result, deadline, weak_block=""):
-        """一波并行批：多个 LLM 调用同时发，回来后按序合并再查重。
-        返回 (kept_items, metas, tokens, errors)。串行批是耗时超 10 分钟的根因，并行是根治。"""
-        started = time.monotonic()
-        if wave_no == 0:
-            wants = [5] * 6  # 首波 6 批 × 5 题 = 30 候选；8 题/批实测必超成员预算，5 题是延迟甜点
-        else:
-            wants = [5] * 4  # 补波 4 批，上下文里已带首轮题干，撞车会显著减少
-        plan = gen.batch_plan()
-        flat = [h for grp in plan for h in grp]
-        members = []
-        for i, want in enumerate(wants):
-            start = (wave_no * 7 + i * want) % len(flat)
-            hints = [flat[(start + j) % len(flat)] for j in range(want)]
-            members.append({"hints": hints, "box": {}})
-
-        def _member(m):
-            try:
-                m["items"], m["meta"] = self._gen_generate_batch(
-                    provider, subject_name, topic_name, context,
-                    bank_stems, known_stems, m["hints"], task_id, result, deadline,
-                    weak_block=weak_block)
-            except Exception as exc:
-                m["error"] = str(exc)
-
-        threads = []
-        for idx, m in enumerate(members):
-            t = threading.Thread(target=_member, args=(m,), name=f"gen-wave{wave_no}-{idx}-{task_id}", daemon=True)
-            m["thread"] = t
-            t.start()
-            threads.append(t)
-        for t in threads:
-            remaining = deadline - time.monotonic()
-            t.join(timeout=max(5, min(LLM_CALL_WATCHDOG, remaining)))
-        for m in members:
-            if m["thread"].is_alive():
-                m["error"] = m.get("error") or f"LLM 调用超过 {LLM_CALL_WATCHDOG}s 未返回（墙钟超时）"
-
-        # 按序合并：成员各自只对 bank+known 去重过，这里再对同波其他成员去重
-        kept_items, metas, tokens, errors = [], [], {"prompt": 0, "completion": 0}, []
-        seen = list(bank_stems) + list(known_stems)
-        for m in members:
-            if m.get("error"):
-                errors.append(m["error"])
-                self._gen_log(task_id, result, f"本波一批失败：{m['error']}", "warn")
-            meta = m.get("meta")
-            if meta:
-                metas.append(meta)
-                tokens["prompt"] += meta["tokens"]["prompt"]
-                tokens["completion"] += meta["tokens"]["completion"]
-            extra, dropped = gen.dedupe_items(m.get("items") or [], seen)
-            for d in dropped:
-                self._gen_log(task_id, result, f"同波查重剔除「{d['stem']}…」：{d['reason']}", "warn")
-            for it in extra:
-                seen.append(it["stem"])
-            kept_items.extend(extra)
-        self._gen_log(task_id, result,
-                      f"波 {wave_no + 1}：{len(metas)} 批并行，{len(kept_items)} 题入集，耗时 {int(time.monotonic() - started)}s")
-        return kept_items, metas, tokens, errors
+    def _gen_batch_hints(self, batch_no, short):
+        """第 batch_no 批的提示权重：前两批固定 5 题/批拉产量，之后按缺口收；批间错开起点防撞车。"""
+        want = 5 if batch_no < 2 else min(5, max(1, short))
+        flat = [h for grp in gen.batch_plan() for h in grp]
+        start = (batch_no * want) % len(flat)
+        return [flat[(start + j) % len(flat)] for j in range(want)]
 
     # ---------- 主流程（后台线程） ----------
 
@@ -475,29 +438,32 @@ class AIGenerationMixin:
             self._gen_log(task_id, result, f"题库已挂出占位题集：{placeholder['title']}")
 
         total_tokens = {"prompt": 0, "completion": 0}
-        task_deadline = time.monotonic() + TASK_TOTAL_TIMEOUT
+        set_count = task["set_count"]
+        task_deadline = time.monotonic() + TASK_TOTAL_TIMEOUT * set_count
         sets_result = []
-        stamp = time.strftime("%m-%d %H:%M")
-        for set_index in range(task["set_count"]):
+        # 多套也全串行（默认 SET_CONCURRENCY=1）：并行多套会把模型并发打满触发限流，整批失败
+        with with_db() as conn:
+            numbers = _next_set_numbers(conn, subject_name, topic_name, set_count)
+        for set_index in range(set_count):
             # 取消检查：两套之间也响应
             if self._gen_cancel_requested(task_id):
                 self._gen_remove_placeholder(placeholder)
                 self._gen_finalize_cancel(task_id, result)
                 return
-            title = f"{topic_name}·AI出题 {stamp}·{set_index + 1}"
-            self._gen_log(task_id, result, f"第 {set_index + 1}/{task['set_count']} 套「{title}」开始")
+            title = f"{subject_name}·{topic_name}·第{numbers[set_index]}套"
+            self._gen_log(task_id, result, f"第 {set_index + 1}/{set_count} 套「{title}」开始")
             set_items, set_batches = [], []
             task_stems = []
-            wave_no = 0
+            batch_no = 0
             # 复核启用时候选池多收 2 题备份：剔除后仍够 20 才能导入
             pool_target = gen.PLAN_COUNT + (FACT_REVIEW_SPARE if FACT_REVIEW_ENABLED else 0)
-            while len(set_items) < pool_target and wave_no < MAX_WAVES_PER_SET:
+            while len(set_items) < pool_target and batch_no < MAX_BATCHES_PER_SET:
                 if self._gen_cancel_requested(task_id):
                     self._gen_remove_placeholder(placeholder)
                     self._gen_finalize_cancel(task_id, result)
                     return
                 if time.monotonic() > task_deadline:
-                    error = f"任务总时长超过 {TASK_TOTAL_TIMEOUT // 60} 分钟，强制终止"
+                    error = f"任务总时长超过 {TASK_TOTAL_TIMEOUT * set_count // 60} 分钟，强制终止"
                     self._gen_remove_placeholder(placeholder)
                     self._gen_log(task_id, result, error, "error")
                     self._gen_update(task_id, status="failed", error=error, finished_at=now_ts(), result=json_dumps_safe(result))
@@ -507,32 +473,32 @@ class AIGenerationMixin:
                     bank_stems = [r[0] for r in conn.execute(
                         "SELECT stem FROM questions WHERE topic_id=? AND deleted_at IS NULL AND stem IS NOT NULL",
                         (task["topic_id"],)).fetchall()]
-                kept, metas, wave_tokens, wave_errors = self._gen_wave(
-                    provider, subject_name, topic_name, task["context"],
-                    bank_stems, task_stems, wave_no, short, task_id, result, task_deadline,
-                    weak_block=weak_block)
-                for meta in metas:
-                    batch_no = len(set_batches) + 1
-                    meta.update({"set_index": set_index, "batch": batch_no})
-                    set_batches.append(meta)
-                    self._gen_log(task_id, result,
-                                  f"批 {batch_no}：生成 {meta['generated']}，过闸门+查重 {meta['kept']}")
-                total_tokens["prompt"] += wave_tokens["prompt"]
-                total_tokens["completion"] += wave_tokens["completion"]
-                set_items.extend(kept)
-                task_stems.extend(item["stem"] for item in kept)
-                result["tokens"] = total_tokens
-                self._gen_update(task_id, result=json_dumps_safe(result))
-                wave_no += 1
-                # 全部批次都失败且一题未收：没必要再烧波次，直接判失败
-                if wave_errors and not metas and not set_items:
-                    error = f"并行批次全部失败：{wave_errors[0]}"
+                # 串行批：一次只发一个 LLM 调用，从根上避开模型限流
+                hints = self._gen_batch_hints(batch_no, short)
+                try:
+                    items, meta = self._gen_generate_batch(
+                        provider, subject_name, topic_name, task["context"],
+                        bank_stems, task_stems, hints, task_id, result, task_deadline,
+                        weak_block=weak_block)
+                except Exception as exc:
                     self._gen_remove_placeholder(placeholder)
+                    error = f"批 {batch_no + 1} 失败：{exc}"
                     self._gen_log(task_id, result, error, "error")
                     self._gen_update(task_id, status="failed", error=error[:500], finished_at=now_ts(), result=json_dumps_safe(result))
                     return
+                batch_no += 1
+                meta.update({"set_index": set_index, "batch": len(set_batches) + 1})
+                set_batches.append(meta)
+                self._gen_log(task_id, result,
+                              f"批 {meta['batch']}：生成 {meta['generated']}，过闸门+查重 {meta['kept']}，耗时 {meta['duration_ms'] // 1000}s")
+                total_tokens["prompt"] += meta["tokens"]["prompt"]
+                total_tokens["completion"] += meta["tokens"]["completion"]
+                set_items.extend(items)
+                task_stems.extend(item["stem"] for item in items)
+                result["tokens"] = total_tokens
+                self._gen_update(task_id, result=json_dumps_safe(result))
             if len(set_items) < gen.PLAN_COUNT:
-                error = f"{MAX_WAVES_PER_SET} 波并行后仍只有 {len(set_items)} 题可用（考点库存题已饱和）"
+                error = f"{MAX_BATCHES_PER_SET} 批后仍只有 {len(set_items)} 题可用（考点库存题已饱和）"
                 self._gen_remove_placeholder(placeholder)
                 self._gen_log(task_id, result, error, "error")
                 self._gen_update(task_id, status="failed", error=error, finished_at=now_ts(), result=json_dumps_safe(result))
@@ -700,7 +666,7 @@ class AIGenerationMixin:
             set_count = int(body.get("set_count", 1))
         except (TypeError, ValueError):
             return fail(400, "set_count 必须是整数", error_code="GENERATION_PARAM_INVALID")
-        set_count = max(1, min(set_count, 3))
+        set_count = max(1, min(set_count, 5))
         context = str(body.get("context") or "").strip()[:500]
         dry_run = body.get("dry_run") is True
         allow_overwrite = body.get("allow_overwrite") is True
@@ -742,7 +708,7 @@ class AIGenerationMixin:
             return fail(404, "出题任务不存在", error_code="GENERATION_TASK_NOT_FOUND")
         result = task["result"]
         batches = result.get("batches") or []
-        expected_batches = task["set_count"] * 4
+        expected_batches = task["set_count"] * MAX_BATCHES_PER_SET
         progress = 100 if task["status"] in ("completed", "failed", "cancelled") else min(99, round(len(batches) / expected_batches * 100))
         return ok({"operation": "generation_status", "progress": progress, "task": task})
 

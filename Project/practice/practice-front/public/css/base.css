@@ -623,6 +623,8 @@ body.tp-modal-open{position:fixed;inset:0;width:100%;overflow:hidden;overscroll-
 .tp-detail-body{display:flex;flex-direction:column;gap:8px}
 .tp-detail-section{display:flex;flex-direction:column;gap:4px}
 .tp-detail-divider{margin-top:4px;padding-top:8px;border-top:1px solid var(--divider)}
+.tp-gen-row{display:flex;gap:8px;align-items:center}
+.tp-gen-count{height:30px;font-size:12px;font-weight:650;border-radius:999px;flex:none}
 .tp-detail-sectitle{font-size:var(--font-label);font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.5px}
 .tp-detail-scope{font-size:13px;color:var(--ink);font-weight:500;line-height:1.4}
 .tp-detail-know{font-size:var(--font-note);color:var(--sub);line-height:1.5}

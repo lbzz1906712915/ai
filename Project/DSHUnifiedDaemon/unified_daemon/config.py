@@ -58,6 +58,18 @@ TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '2'))
 # ---- 长期记忆真相源（engramory 管辖；工具面 /v1/memory 只读检索） ----
 MEMORY_ROOT = _env_dir('DSH_MEMORY_DIR', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'memory'))
 
+# ---- 归档链路（/v1/archive：清单/正文/提炼台账/批量删除；/v1/memory 的 verify/dupcheck 在 memory.py） ----
+# 会话正文与提炼台账的默认落点；台账是"哪些会话已提炼出哪些记忆文件"的唯一事实源。
+SESSIONS_ROOT = _env_dir('DSH_SESSIONS_DIR', str(STATE_DIR / 'sessions'))
+ARCHIVE_LEDGER_FILE = _env_dir('DSH_ARCHIVE_LEDGER',
+                               str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'memory' / 'archive-ledger.json'))
+# Harness 本地 RPC（/api/<namespace>/<method>）鉴权：从凭据文件 browser-session 记录自签短时令牌。
+HARNESS_CREDENTIALS_FILE = _env_dir('DSH_CREDENTIALS_FILE', str(pathlib.Path.home() / '.dsh' / '.credentials.yaml'))
+# 会话正文是 zstd 压缩的 JSONL；解压工具固定走 Homebrew 真身（CommandLineTools 无 zstd）。
+ZSTD_BIN = os.environ.get('DSH_ZSTD_BIN', '/opt/homebrew/bin/zstd')
+
+# ---- Harness / 隧道 ----
+
 # ---- 项目内资产（契约与脚本随实现同项目，不寄居 Harness 安装目录） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = PROJECT_ROOT / 'scripts'

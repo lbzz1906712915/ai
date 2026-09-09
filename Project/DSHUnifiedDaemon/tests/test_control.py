@@ -10,8 +10,9 @@ class ControlHelpTest(unittest.TestCase):
         self.assertTrue(help_data['ok'])
         self.assertEqual(help_data['service'], config.GATEWAY_NAME)
         self.assertEqual(help_data['version'], config.GATEWAY_VERSION)
-        # 路由数量随契约新增自动同步，具体路径由下一条契约一致性断言锁定。
-        self.assertEqual(len(help_data['routes']), 13)
+        # 路由数量随契约新增自动同步（openapi.yaml 管理 path 当前 16 条），
+        # 具体路径一致性由下一条断言与 scripts/validate-contract.py 锁定。
+        self.assertEqual(len(help_data['routes']), 16)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它

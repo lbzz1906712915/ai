@@ -22,6 +22,7 @@ tags:
   - name: Market
   - name: Bili
   - name: Memory
+  - name: Archive
   - name: Android
   - name: Plugins
   - name: Git
@@ -179,6 +180,121 @@ paths:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/memory/dupcheck:
+    post:
+      tags: [Memory]
+      operationId: memoryDupcheck
+      summary: 归档链路·写入前查重（候选事实 vs 现有记忆）
+      description: >-
+        body {facts:[1..20 条候选事实文本]}。对每条做五通道比对：文件名精确、检索关键词、
+        正文逐字包含、CJK 连续短语、MEMORY.md 索引行；返回逐条命中与信号。duplicate=true
+        仅代表信号≥2，不是禁写判令；内容判断仍由 AI 人工比对。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryDupcheckRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/memory/verify:
+    post:
+      tags: [Memory]
+      operationId: memoryVerify
+      summary: 归档链路·写入后校验（机械规则）
+      description: >-
+        body {files:[1..20 个记忆 .md 文件名]}。逐项检查：文件存在、frontmatter 必备字段
+        （name/description/type）、type 在约定集合内、updated=今天、正文非空、MEMORY.md
+        已索引。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryVerifyRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/archive/sessions:
+    get:
+      tags: [Archive]
+      operationId: archiveSessions
+      summary: 归档会话清单 + 提炼台账标记
+      description: >-
+        归档链路入口：dsh-better 归档清单与提炼台账合并，一次拿到全部归档会话及
+        extracted/memoryFiles/extractedAt 标记，无需 AI 再逐个对照。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/archive/digest:
+    get:
+      tags: [Archive]
+      operationId: archiveDigest
+      summary: 会话干净正文（过滤注入段，分角色）
+      description: >-
+        sessionId 必填。确定性解析会话正文（zstd JSONL）：只取 user/assistant 正文文本，
+        剔除运行时上下文/压缩摘要/长期记忆召回等注入段与重复消息，maxMessages 1..500
+        默认 200，总字符有上限并标记 truncated。AI 不再手写解析脚本。
+      parameters:
+        - $ref: '#/components/parameters/ArchiveSessionId'
+        - $ref: '#/components/parameters/ArchiveMaxMessages'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/archive/ledger:
+    get:
+      tags: [Archive]
+      operationId: archiveLedgerGet
+      summary: 提炼台账（sessionId→产出的记忆文件）
+      description: 跨轮去重的唯一事实源：哪些归档会话已提炼、写出了哪些记忆文件。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+    post:
+      tags: [Archive]
+      operationId: archiveLedgerSet
+      summary: 写/删提炼台账条目
+      description: >-
+        body {sessionId, memoryFiles:[1..20 个 .md 文件名], note?, remove?}。
+        默认写入（同 sessionId 覆盖）；remove:true 时删除该条目。原子写（tmp+replace）。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveLedgerRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/archive/purge:
+    post:
+      tags: [Archive]
+      operationId: archivePurge
+      summary: 批量删除已归档会话（编排：查驻留→cancel→delete→复核）
+      description: >-
+        body {sessionIds:[1..50]}。串行编排：先取归档清单与会话驻留表，清单外的直接
+        not-archived；驻留中的先走官方 session/cancel 再删；逐条返回 deleted/error，
+        session-live（409 保护）在此消化并附重试提示；最后复核剩余归档清单。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchivePurgeRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/android/build:
     post:
@@ -408,6 +524,17 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+    ArchiveSessionId:
+      name: sessionId
+      in: query
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 120 }
+      description: 会话 ID（session-…）。
+    ArchiveMaxMessages:
+      name: maxMessages
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      description: 最多返回的正文消息条数。
       description: kind=search 时返回条数上限。
   schemas:
     DshUpdateRequest:
@@ -481,6 +608,53 @@ components:
         apply: { type: boolean, default: false, description: false 只盘点；true 提交并推送。 }
         message: { type: string, maxLength: 4000, description: 提交信息；apply=true 时必填。 }
         force: { type: boolean, default: false, description: 越过新增文件的密钥特征拦截。 }
+    MemoryDupcheckRequest:
+      type: object
+      required: [facts]
+      additionalProperties: false
+      properties:
+        facts:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 8, maxLength: 2000 }
+          description: 候选事实文本（一句原文，不要概括改写）。
+    MemoryVerifyRequest:
+      type: object
+      required: [files]
+      additionalProperties: false
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[^/][^/]*\.md$', maxLength: 120 }
+          description: 记忆根内同目录 .md 文件名。
+    ArchiveLedgerRequest:
+      type: object
+      required: [sessionId]
+      additionalProperties: false
+      properties:
+        sessionId: { type: string, minLength: 8, maxLength: 120, description: 会话 ID。 }
+        memoryFiles:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[^/][^/]*\.md$', maxLength: 120 }
+          description: 该会话提炼产出的记忆文件名（同目录 .md）。
+        note: { type: string, maxLength: 200 }
+        remove: { type: boolean, default: false, description: true 时删除该 sessionId 的条目。 }
+    ArchivePurgeRequest:
+      type: object
+      required: [sessionIds]
+      additionalProperties: false
+      properties:
+        sessionIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string, minLength: 8, maxLength: 120 }
+          description: 待删除的归档会话 ID；不在归档清单内的逐条报 not-archived。
     SecretStoreRequest:
       type: object
       required: [data]

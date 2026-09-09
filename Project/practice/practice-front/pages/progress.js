@@ -8,6 +8,7 @@
   var weakItems = [];
   var progressSubjectsCache = [];
   var genActive = {}; // topic_id -> true：该考点有出题任务进行中
+  var genSetSel = null; // 弹窗里的出题套数下拉（每次 showTopic 重建）
   var RECENT_Q = 80;
   var pageScrollY = 0;
   var activeCategory = 'all';
@@ -89,10 +90,17 @@
       }).join('')+'</ul>';
     }
     var genRunning=!!genActive[topicId];
+    var countOpts=[1,2,3,4,5].map(function(n){
+      return '<option value="'+n+'"'+(n===1?' selected':'')+'>出 '+n+' 套</option>';
+    }).join('');
     body.innerHTML=weakHtml+
       '<div class="tp-detail-divider"></div>'+
-      '<button type="button" class="btn btnp btn-sm" id="genOpenBtn" data-topic-id="'+escapeHtml(topicId)+'"'+(genRunning?' disabled':'')+'>'+(genRunning?'出题中…':'AI 出题')+'</button>'+
+      '<div class="tp-gen-row">'+
+        '<select class="llm-select tp-gen-count" id="genSetCount" aria-label="出题套数"'+(genRunning?' disabled':'')+'>'+countOpts+'</select>'+
+        '<button type="button" class="btn btnp btn-sm" id="genOpenBtn" data-topic-id="'+escapeHtml(topicId)+'"'+(genRunning?' disabled':'')+'>'+(genRunning?'出题中…':'AI 出题')+'</button>'+
+      '</div>'+
       '<div class="tp-detail-know" id="genModelLine"></div>';
+    genSetSel=$('genSetCount');
     var genOpenBtn=$('genOpenBtn');
     if(genOpenBtn) genOpenBtn.onclick=function(){ startGeneration(topicId); };
     var modelLine=$('genModelLine');
@@ -232,16 +240,19 @@
     genActive[topicId]=true;
     var btn=$('genOpenBtn');
     if(btn){ btn.disabled=true; btn.textContent='提交中…'; }
+    if(genSetSel){ genSetSel.disabled=true; }
+    var setCount=genSetSel?Math.max(1,Math.min(5,parseInt(genSetSel.value,10)||1)):1;
     PracticeAPI.generationStart({
       subject_id:subj.subject_id, topic_id:topicId,
-      set_count:1
+      set_count:setCount
     }).then(function(res){
       startGlobalPolling();
       if(btn){ btn.textContent='出题中…'; }
-      toastMessage('已开始出题：题库里会出现「AI生成中」占位题集');
+      toastMessage(setCount>1?('已开始批量出题 '+setCount+' 套（串行生成，题库里会出现「AI生成中」占位题集）'):('已开始出题：题库里会出现「AI生成中」占位题集'));
     }).catch(function(err){
       genActive[topicId]=false;
       if(btn){ btn.disabled=false; btn.textContent='AI 出题'; }
+      if(genSetSel){ genSetSel.disabled=false; }
       toastMessage('出题启动失败：'+err.message);
     });
   }
@@ -278,10 +289,12 @@
         // 弹窗开着时同步其按钮文案（完成后自动从「出题中…」恢复为「AI 出题」）
         var btn=$('genOpenBtn');
         var tid=btn && btn.dataset.topicId;
+        genSetSel=$('genSetCount');
         if(btn && tid){
           var running=!!genActive[tid];
           if(running && !btn.disabled){ btn.disabled=true; btn.textContent='出题中…'; }
           else if(!running && btn.disabled){ btn.disabled=false; btn.textContent='AI 出题'; }
+          if(genSetSel) genSetSel.disabled=running;
         }
       }
       globalTimer=setTimeout(pollGlobal, Object.keys(genActive).length>0 ? 4000 : 15000);

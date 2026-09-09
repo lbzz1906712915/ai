@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.parse
 
-from . import config, control, memory, util
+from . import archive, config, control, memory, util
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -679,6 +679,13 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision'},
             {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟'},
             {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区'},
+            {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号'},
+            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md文件名]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/MEMORY.md已索引）逐项检查'},
+            {'method': 'GET', 'path': '/v1/archive/sessions', 'purpose': '归档链路：归档会话清单+台账标记（是否已提炼/产出哪些记忆文件），一次拿全'},
+            {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息'},
+            {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源'},
+            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[1..20个.md文件名], note?}；带 remove:true 时删除该会话条目'},
+            {'method': 'POST', 'path': '/v1/archive/purge', 'purpose': '归档链路：批量删除已归档会话，body {sessionIds:[1..50]}；编排 查驻留→官方cancel→dsh-better delete→复核剩余，session-live 409 在此消化'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, deviceSerial?}'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
@@ -735,6 +742,26 @@ def capabilities():
                       'search': {'q': '检索词（必填，≤400字符）', 'limit': '1..20，默认5'},
                       'doc': {'file': '记忆根内相对 .md 路径（必填）', 'tail': '只取最后 N 行，1..2000'},
                       'persona': 'ai/memory/persona 区全文（内容有截断上限）'}},
+        {'id': 'memory.dupcheck', 'method': 'POST', 'path': '/v1/memory/dupcheck',
+         'readOnly': True, 'sideEffects': False,
+         'params': {'facts': '1..20 条候选事实文本，返回每条的疑似重复命中与信号'}},
+        {'id': 'memory.verify', 'method': 'POST', 'path': '/v1/memory/verify',
+         'readOnly': True, 'sideEffects': False,
+         'params': {'files': '1..20 个记忆 .md 文件名，逐项机械规则校验'}},
+        {'id': 'archive.sessions', 'method': 'GET', 'path': '/v1/archive/sessions',
+         'readOnly': True, 'sideEffects': False},
+        {'id': 'archive.digest', 'method': 'GET', 'path': '/v1/archive/digest',
+         'readOnly': True, 'sideEffects': False,
+         'params': {'sessionId': '会话ID（必填）', 'maxMessages': '1..500，默认200'}},
+        {'id': 'archive.ledger.get', 'method': 'GET', 'path': '/v1/archive/ledger',
+         'readOnly': True, 'sideEffects': False},
+        {'id': 'archive.ledger.set', 'method': 'POST', 'path': '/v1/archive/ledger',
+         'readOnly': False, 'sideEffects': True, 'idempotent': True,
+         'params': {'sessionId': '会话ID（必填）', 'memoryFiles': '1..20 个 .md 文件名',
+                    'note': '备注（可选）', 'remove': 'true 时删除该条目'}},
+        {'id': 'archive.purge', 'method': 'POST', 'path': '/v1/archive/purge',
+         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort',
+         'params': {'sessionIds': '1..50 个会话ID；只删归档清单内的，逐条返回结果'}},
         {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
         {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
@@ -860,6 +887,34 @@ def dispatch_memory(query):
         raise ToolError('MEMORY_UNAVAILABLE', f'记忆目录不可读: {exc}', 503, True) from None
 
 
+def memory_call(op, body):
+    """归档链路的记忆机械步骤（dupcheck/verify）：body 是 JSON 对象，只读不改文件。"""
+    if not isinstance(body, dict):
+        raise ToolError('INVALID_ARGUMENT', '请求体必须是 JSON 对象')
+    try:
+        return getattr(memory, op)(body)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    except OSError as exc:
+        raise ToolError('MEMORY_UNAVAILABLE', f'记忆目录不可读: {exc}', 503, True) from None
+
+
+def archive_call(op, *args):
+    """归档链路 /v1/archive/*：参数直接透传给 archive 对应函数，异常归一为工具错误码。"""
+    try:
+        return getattr(archive, op)(*args)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    except FileNotFoundError as exc:
+        raise ToolError('NOT_FOUND', str(exc), 404) from None
+    except archive.HarnessUnavailable as exc:
+        raise ToolError('HARNESS_UNAVAILABLE', str(exc), 503, True) from None
+    except archive.DigestUnavailable as exc:
+        raise ToolError('DIGEST_UNAVAILABLE', str(exc), 503, True) from None
+    except OSError as exc:
+        raise ToolError('ARCHIVE_LEDGER_IO', str(exc), 503, True) from None
+
+
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
     if method == 'GET':
@@ -888,6 +943,14 @@ def dispatch(method, path, query, body):
             return 'bili.extract', payload, warn
         if path == '/v1/memory':
             return dispatch_memory(query)
+        if path == '/v1/archive/sessions':
+            return 'archive.sessions', archive_call('sessions'), []
+        if path == '/v1/archive/digest':
+            max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
+            sid = (query.get('sessionId', [''])[0] or '').strip()
+            return 'archive.digest', archive_call('digest', sid, max_msgs), []
+        if path == '/v1/archive/ledger':
+            return 'archive.ledger', archive_call('ledger_get'), []
         if path == '/v1/secret':
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
@@ -905,6 +968,21 @@ def dispatch(method, path, query, body):
             return 'git.sync', git_sync(body), []
         if path.startswith('/v1/secret/'):
             return 'secret.set', secret_store(path[len('/v1/secret/'):], body), []
+        if path == '/v1/memory/dupcheck':
+            return 'memory.dupcheck', memory_call('dupcheck', body), []
+        if path == '/v1/memory/verify':
+            return 'memory.verify', memory_call('verify', body), []
+        if path == '/v1/archive/ledger':
+            archive_body = body if isinstance(body, dict) else {}
+            if archive_body.get('remove'):
+                return 'archive.ledger.remove', archive_call(
+                    'ledger_remove', archive_body.get('sessionId')), []
+            return 'archive.ledger.add', archive_call(
+                'ledger_add', archive_body.get('sessionId'),
+                archive_body.get('memoryFiles'), archive_body.get('note') or ''), []
+        if path == '/v1/archive/purge':
+            purge_body = body if isinstance(body, dict) else {}
+            return 'archive.purge', archive_call('purge', purge_body.get('sessionIds')), []
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 

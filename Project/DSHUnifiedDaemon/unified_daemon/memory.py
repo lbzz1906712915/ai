@@ -1,7 +1,8 @@
-"""长期记忆检索（只读）：对 engramory 真相源 ai/memory 做确定性全文索引。
+"""长期记忆检索（只读）+ 归档链路查重/校验：对 engramory 真相源 ai/memory 做确定性全文索引。
 
 职责边界：
-- 这里只读：搜索、目录、取原文；写入仍由 engramory 机制与索引护栏负责。
+- 检索只读：搜索、目录、取原文；写入仍由 engramory 机制与索引护栏负责。
+- dupcheck/verify 是归档链路的机械步骤：写入前查重信号、写入后格式校验，都不写文件。
 - 确定性：同一份记忆文件 + 同一查询 = 同一排序；无随机、无外部依赖、无网络。
 - 路径安全：kind=doc 的 file 只接受记忆根内的相对路径，穿越一律拒绝。
 
@@ -274,6 +275,167 @@ def persona_docs(max_chars=6000, root=None):
         entry['content'] = take
         out.append(entry)
     return {'root': str(root), 'count': len(out), 'files': out}
+
+
+# ---- 归档链路：写入前查重（dupcheck）/ 写入后校验（verify） ----
+
+
+def _dupcheck_signals(text, root):
+    """把候选事实折成（文件名, 触发信号）清单：三通道任一命中都算疑似重复。"""
+    root = pathlib.Path(root) if root else ROOT
+    text = str(text or '')
+    toks = tokens_for(text)
+    docs = _index(root)
+    pointers = _pointer_lines(root)
+    out = []
+    for doc in docs:
+        signals = []
+        name = doc['name'].strip().lower()
+        if name and (name == text.strip().lower() or name in text.lower()):
+            signals.append('filename-exact')
+        if toks:
+            tokens = {t for t in toks if t in name.lower() or t in doc['description'].lower()}
+            if len(tokens) >= 2:
+                signals.append('keyword:' + ','.join(sorted(tokens)[:5]))
+        norm = _norm_text(text)
+        if len(norm) >= 20:
+            for line in _norm_lines(doc['body']):
+                if len(line) >= 20 and (line in norm or norm in line):
+                    signals.append('verbatim:' + line[:24] + '…')
+                    break
+        for phrase in _cjk_phrases(text, 6):
+            if phrase in doc['body'] or phrase in doc['description'] or phrase in name:
+                signals.append('phrase:' + phrase[:24])
+                break
+        for file, lines in pointers.items():
+            if file == doc['file']:
+                continue
+            for line in lines:
+                nl = _norm_text(line)
+                if len(nl) >= 20 and (nl in norm or norm in nl):
+                    signals.append(f'index-line@{file}:' + line[:40])
+                    break
+        if signals:
+            out.append({'file': doc['file'], 'name': doc['name'],
+                        'description': doc['description'],
+                        'signals': signals[:4], 'score': len(signals)})
+    out.sort(key=lambda d: (-d['score'], d['file']))
+    return out
+
+
+def _cjk_phrases(text, min_len):
+    """连续汉字串切成 8 字滑窗短语：CJK 没有空格分词，长公共串是最硬的重复证据。"""
+    out = []
+    for run in re.findall(r'[\u4e00-\u9fff]{%d,}' % min_len, text):
+        size = min(8, len(run))
+        for i in range(0, max(1, len(run) - size + 1)):
+            out.append(run[i:i + size])
+    return out[:32]
+
+
+def _norm_text(text):
+    return re.sub(r'[\s\u200b\u200c\u200d\ufeff]+', '', str(text or '')).lower()
+
+
+def _norm_lines(body):
+    for line in body.splitlines():
+        norm = _norm_text(line)
+        if len(norm) >= 20:
+            yield norm
+
+
+def dupcheck(payload, root=None):
+    """POST /v1/memory/dupcheck：候选事实 vs 现有记忆，三通道（文件名/检索/逐字）查重。"""
+    facts = payload.get('facts') if isinstance(payload, dict) else None
+    if not isinstance(facts, list) or not (1 <= len(facts) <= 20):
+        raise ValueError('facts 必须是 1..20 条候选事实的数组')
+    items = []
+    for i, fact in enumerate(facts):
+        text = (fact.get('text') if isinstance(fact, dict) else fact) or ''
+        text = str(text).strip()
+        if len(text) < 8:
+            raise ValueError(f'facts[{i}].text 过短（至少 8 字符）')
+        if len(text) > 2000:
+            raise ValueError(f'facts[{i}].text 过长（上限 2000 字符）')
+        matches = _dupcheck_signals(text, root)
+        items.append({'index': i, 'text': text,
+                      'duplicate': any(m['score'] >= 2 for m in matches),
+                      'matches': matches[:3]})
+    return {'count': len(items), 'items': items,
+            'verdict': '写入前请人工比对 matches 命中项；duplicate=true 只代表信号≥2，不是禁写'}
+
+
+_REQUIRED_META = ('name', 'description', 'type')
+_KNOWN_TYPES = {'feedback', 'project', 'reference', 'user', 'note'}
+
+
+def verify(payload, root=None):
+    """POST /v1/memory/verify：机械规则校验刚写的记忆文件（不判断内容对错）。"""
+    root = pathlib.Path(root) if root else ROOT
+    files = payload.get('files') if isinstance(payload, dict) else None
+    if not isinstance(files, list) or not (1 <= len(files) <= 20):
+        raise ValueError('files 必须是 1..20 个记忆文件名的数组')
+    items = []
+    all_ok = True
+    for name in files:
+        name = str(name or '').strip()
+        checks = []
+        if not name.endswith('.md') or '/' in name or name.startswith('.'):
+            raise ValueError(f'files 条目必须是同目录 .md 文件名: {name!r}')
+        path = (root / name).resolve()
+        try:
+            path.relative_to(root.resolve())
+        except ValueError:
+            raise ValueError(f'files 条目越出记忆根: {name!r}') from None
+        if not path.is_file():
+            items.append({'file': name, 'ok': False, 'checks': [{'rule': 'exists', 'ok': False,
+                                                                'detail': '文件不存在'}]})
+            all_ok = False
+            continue
+        text = path.read_text(encoding='utf-8', errors='replace')
+        try:
+            meta, body = _parse_frontmatter(text)
+        except Exception:
+            meta, body = {}, text
+        checks.append({'rule': 'exists', 'ok': True})
+        missing = [k for k in _REQUIRED_META if not str(meta.get(k) or '').strip()]
+        checks.append({'rule': 'frontmatter-required', 'ok': not missing,
+                       'detail': ('缺少字段: ' + ','.join(missing)) if missing else None})
+        checks.append({'rule': 'frontmatter-type', 'ok': meta.get('type') in _KNOWN_TYPES,
+                       'detail': None if meta.get('type') in _KNOWN_TYPES else
+                       f'type={meta.get("type")!r}，应在 {sorted(_KNOWN_TYPES)}'})
+        needs_rules = meta.get('type') in ('feedback', 'project')
+        has_rules = '**Why:**' in body and '**How to apply:**' in body
+        checks.append({'rule': 'why-how-required',
+                       'ok': (not needs_rules) or has_rules,
+                       'detail': None if (not needs_rules) or has_rules else
+                       'type=feedback/project 的正文需要 **Why:** 与 **How to apply:** 两段'})
+        checked = None
+        for line in text.splitlines():
+            if line.startswith('updated:'):
+                checked = line.split(':', 1)[1].strip()
+                break
+        today = time.strftime('%Y-%m-%d')
+        checks.append({'rule': 'updated-today', 'ok': checked == today,
+                       'detail': None if checked == today else f'updated={checked or "缺失"}，应为 {today}'})
+        checks.append({'rule': 'body-nonempty', 'ok': bool(body.strip()),
+                       'detail': None if body.strip() else '正文为空'})
+        in_index = re.search(r'\]\(%s\)' % re.escape(name), _MEMORY_INDEX_TEXT(root)) is not None
+        checks.append({'rule': 'indexed-in-memory', 'ok': in_index,
+                       'detail': None if in_index else 'MEMORY.md 索引没有该文件的条目'})
+        ok = all(c['ok'] for c in checks)
+        all_ok = all_ok and ok
+        items.append({'file': name, 'ok': ok,
+                      'checks': [c for c in checks if c['rule'] != 'exists']})
+    return {'ok': all_ok, 'count': len(items), 'items': items,
+            'verdict': 'ok=true 只代表机械规则全过；内容正确性仍由 AI 自查'}
+
+
+def _MEMORY_INDEX_TEXT(root):
+    try:
+        return (pathlib.Path(root) / 'MEMORY.md').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return ''
 
 
 # ---- 路由 ----

@@ -14,6 +14,7 @@
 - [dsh-plugin-inject-fatal-load.md](dsh-plugin-inject-fatal-load.md) — 插件启动读未声明服务抛 cannot get property "X" without inject，插件树 apply 失败 fatal 使整站起不来
 - [dsh-open-design-profile.md](dsh-open-design-profile.md) — OpenDesign 桌面端已装（/Applications），走 ~/.local/bin/dsh 托管链；接入组件在独立 open-design profile，tgz 备份在 ~/.dsh/plugins
 - [feedback-android-install-no-launch.md](feedback-android-install-no-launch.md) — 开发收尾：真机只静默安装，不自动启动 App，要看界面先征得同意
+- [android-app-identify-by-label-not-package-guess.md](android-app-identify-by-label-not-package-guess.md) — 定位 App 先验证中文显示名（解包 arsc/aapt），禁止凭包名关键词猜（jkchess=金铲铲非万象棋）
 - [android-build-environment-diagnosis.md](android-build-environment-diagnosis.md) — Android 壳构建需继承守护程序注入的 Java/Gradle/SDK 环境，直接构建可能误报缺 Java
 - [bridge-proxy-host-identity-root-cause.md](bridge-proxy-host-identity-root-cause.md) — dsh-bridge 的 3082 代理需声明本机身份，否则模型页误判为远程浏览器；插件更新需保留此根因修复
 - [valuation-expectation-framework.md](valuation-expectation-framework.md) — 估值框架：涨跌由价格里已预支的预期与业绩兑现的差值决定（土豆看财报）
@@ -44,3 +45,13 @@
 - [feedback-no-manual-refresh-buttons.md](feedback-no-manual-refresh-buttons.md) — 移动端零手动刷新按钮；状态用回包快照就地更新，推送优先于轮询
 - [feedback-ui-loading-scroll-lazy.md](feedback-ui-loading-scroll-lazy.md) — 异步加载必须给加载态、保存等写操作后保持滚动位置、重数据列表详情点击才查
 - [feedback-once-and-done-prune-while-context-alive.md](feedback-once-and-done-prune-while-context-alive.md) — 一步到位：开发时就删无用代码不留事后找补；清理时机=功能一完成
+- [feedback-batch-review-single-session.md](feedback-batch-review-single-session.md) — 批量 AI 复核/审阅收进一条会话跑完，隔离靠裁剪上下文不靠开会话
+- [feedback-batch-small-chunks.md](feedback-batch-small-chunks.md) — 大批量逐条任务分小批（约5条）推进、子任务并发≤2，防上游限流中断
+- [project-practice-record-snapshot.md](project-practice-record-snapshot.md) — 已作答记录题面是只读快照，改题库不回写记录，需走快照刷新接口
+- [feedback-prototype-page-independence.md](feedback-prototype-page-independence.md) — 原型父页面必须真实独立不透明，下层内容不得透出；子浮层才做覆盖推入
+- [project-dsh-service-manager-prototype-contract.md](project-dsh-service-manager-prototype-contract.md) — 服务管理器 v2 原型锁定契约：色板/Dock+覆盖层导航/SSE 推送/mock 对齐 API 形状
+- [feedback-ui-iterate-versions-self-check.md](feedback-ui-iterate-versions-self-check.md) — APP UI 改版逐版推进：每版构建实机自查通过才进下一版，不攒到最后
+- [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 约定：接口翻译词典放守护 /help dict、通道标识三色（隧道琥珀/局域网绿/本地灰）
+- [feedback-web-search-name-filtered.md](feedback-web-search-name-filtered.md) — web_search"消失"先疑上游网关按名过滤（b.ai 保留名），改名探针一验即实锤
+- [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物（node_modules 等插件包）只读禁改，改行为走配置层，仅用户自己的插件例外；条文在 project-development 技能
+- [dsh-archive-session-live-409.md](dsh-archive-session-live-409.md) — 02:00 定时精炼向归档会话注入消息使其常驻进程，dsh-better 删除 409 属预期保护

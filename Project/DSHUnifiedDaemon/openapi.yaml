@@ -97,6 +97,30 @@ paths:
           description: 日志行与游标
           content:
             application/json: { schema: { $ref: '#/components/schemas/LogsResponse' } }
+  /api/v1/logs/detail:
+    get:
+      tags: [System]
+      operationId: serviceLogDetail
+      summary: 按需取单条接口日志的完整请求输入/输出
+      description: >-
+        日志只追加、行号稳定；详情面板展开某一行时才调用。port 必填（服务清单内的端口），
+        n 必填（/api/v1/logs 返回的原始行号）。
+      parameters:
+        - name: port
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+          description: 服务清单内的端口
+        - name: n
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0 }
+          description: /api/v1/logs 返回的原始行号
+      responses:
+        '200':
+          description: 单条日志的完整请求输入与输出
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/logs/stream:
     get:
       tags: [System]

@@ -14,23 +14,30 @@ description: "把已归档会话提炼为长期记忆，并在确认记忆写入
 - 本技能正文不会自行定时运行；必须由 DSH 的定时任务、外部调度器或用户触发本技能。没有配置调度器时，不得声称已经自动执行。
 - 自动执行也必须遵守失败保留：正文不可读、记忆写入未核对、会话仍在运行或删除接口报错时，保留该会话并记录待下次重试。
 
+## 接口约定（全部走统一守护 127.0.0.1:8888）
+
+1. 列归档清单：`GET /v1/archive/sessions`。返回归档会话与提炼标记（`extracted`、`memoryFiles`、`extractedAt`），已提炼过的会话直接跳过，不要重复提炼。
+2. 读干净正文：`GET /v1/archive/digest?sessionId=<id>&maxMessages=200`。返回已过滤注入段（运行时快照、压缩摘要、记忆召回、system-reminder）的分角色消息；`splicedCopies` 是收件箱副本计数，`truncated:true` 时需要更全正文就加大 `maxMessages`（上限 500）重取。不要自行解析 zstd 会话文件。
+3. 写前查重：`POST /v1/memory/dupcheck`，body `{"facts":["..."]}`。`duplicate:true` 时按 `matches` 里的文件更新原事实，不新建近重复条目。
+4. 写后自检：`POST /v1/memory/verify`，body `{"files":["..."]}`。`checks` 里有 `ok:false`（如 frontmatter 缺失、`why-how-required`、`indexed-in-memory`）必须先修复再进入清理环节。
+5. 记台账：`POST /v1/archive/ledger`，body `{"sessionId":"...","memoryFiles":["..."],"note":"..."}`。删除前把会话 ID 与记忆文件落档；`GET /v1/archive/ledger` 回读；提炼作废用 `{"sessionId":"...","memoryFiles":[...],"remove":true}`。
+
 ## 先核对
 
-1. 读取唯一记忆入口 `/Users/mac/Library/Application Support/DeepSeekHarness/ai/memory/MEMORY.md`，只打开与当前归档内容相关的事实文件。
-2. 优先使用已安装的 `dsh-better` 插件：`GET http://127.0.0.1:3080/api/dsh-better/archived` 列出归档会话；只处理返回中 `headerFound:true`、且能读取正文的会话，不要直接猜测文件名或把普通历史会话当归档会话。
-3. 逐个读取归档会话的可读正文，判断是否有长期复用价值：用户偏好、稳定方法论、已确认的项目边界或不可由接口/文档表达的事实。
-4. 已有等价记忆只更新原事实，不新建近重复条目；过程日志、当前状态、端口、路径、令牌、缓存和临时结论不写入记忆。
+1. `GET /v1/archive/sessions` 拿清单，只处理 `headerFound:true` 且尚未 `extracted` 的会话；不要直接猜测文件名或把普通历史会话当归档会话。
+2. 逐个用 digest 读正文，判断是否有长期复用价值：用户偏好、稳定方法论、已确认的项目边界或不可由接口/文档表达的事实。
+3. 已有等价记忆只更新原事实，不新建近重复条目；过程日志、当前状态、端口、路径、令牌、缓存和临时结论不写入记忆。
 
 ## 提炼与写入
 
 - 每个会话只提炼少量原子事实，优先 2–4 条，避免整段转录。
 - 记忆遵守 engramory：事实单独放文件，`MEMORY.md` 只放一个指针；`feedback`/`project` 类型必须有 `**Why:**` 与 `**How to apply:**`。
-- 先写入并核对文件内容、索引指针和容量，再处理原会话。
-- 写入失败、索引超限、正文可读但事实不确定时，保留原会话，不得删除。
-- 若归档会话明确为空、打开无正文，或归档清单标记 `headerFound:false`（本地正文/头信息已不存在），不提炼记忆，直接调用 dsh-better 删除；删除失败仍保留并记录失败。
+- 写入顺序：写文件 → dupcheck 确认无近重复 → verify 确认结构合格 → ledger 落档，全部通过才处理原会话。
+- 任一步失败或正文可读但事实不确定时，保留原会话，不得删除。
+- 若归档会话明确为空（digest `messageCount:0` 且 `headerFound:false`），不提炼记忆，直接进入清理环节删除；删除失败仍保留并记录失败。
 
 ## 清理规则
 
-只有在记忆已经成功写入、内容可复核、且用户已要求清理，或本技能已按“每日归档策略”自动运行时，才永久删除对应归档会话。使用 `dsh-better` 的 `POST http://127.0.0.1:3080/api/dsh-better/delete`，JSON body 为 `{ "sessionId": "..." }`；该接口会拒绝运行中的会话，删除本地会话日志，并同步清理工作区会话记录和归档标记。删除前记录会话 ID 和记忆文件，删除后重新请求归档清单核对。未明确要求删除且未配置每日调度时只提炼、不清理。
+只有在记忆已经成功写入、verify 通过、且用户已要求清理，或本技能已按"每日归档策略"自动运行时，才永久删除对应归档会话。使用 `POST /v1/archive/purge`，body `{"sessionIds":["..."]}`（1–50 个）。该接口串行执行：先取消驻留、再删除本地会话日志并同步清理工作区会话记录和归档标记，最后回传 `remaining` 复核清单。返回 `error:"session-live"` 表示会话仍驻留 Harness 进程（重启 Harness 前删不掉），属保护行为：保留会话、下次重试，不要绕过。删除前确认 ledger 已记录该会话的记忆文件；`deletedCount` 与预期一致才算清理成功。未明确要求删除且未配置每日调度时只提炼、不清理。
 
-禁止把密码、令牌、Cookie、私钥、设备密钥或整段会话原文写入长期记忆。优先使用已安装的归档/会话工具；若工具不存在，先报告缺口，不自行解析内部存储并执行不可逆删除。
+禁止把密码、令牌、Cookie、私钥、设备密钥或整段会话原文写入长期记忆。上述接口由统一守护提供；守护不可达时先报告缺口，不自行解析内部存储并执行不可逆删除。
