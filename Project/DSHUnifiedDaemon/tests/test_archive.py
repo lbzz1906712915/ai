@@ -279,16 +279,13 @@ class PurgeOrchestrationTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.addCleanup(self._tmp.cleanup)
 
-    def test_happy_path_and_live_cancel(self):
-        archived = [{'id': 'session-aaaaaaaa-1', 'headerFound': True, 'artifact': {'kind': 'zstd'}},
-                    {'id': 'session-bbbbbbbb-2', 'headerFound': True, 'artifact': {'kind': 'zstd'}}]
+    def test_delete_first_cancel_only_when_refused(self):
+        """新编排：先 delete；仅当 delete 被拒才 cancel+重试；未挂载会话直接成功。"""
         calls = []
 
         def fake_archived():
-            return [dict(a) for a in archived]
-
-        def fake_live():
-            return {'session-aaaaaaaa-1'}  # a 在驻留表里，b 不在
+            return [{'id': 'session-aaaaaaaa-1', 'headerFound': True, 'artifact': {'kind': 'zstd'}},
+                    {'id': 'session-bbbbbbbb-2', 'headerFound': True, 'artifact': {'kind': 'zstd'}}]
 
         def fake_rpc(method, args):
             calls.append((method, args))
@@ -296,33 +293,85 @@ class PurgeOrchestrationTest(unittest.TestCase):
 
         def fake_delete(path, body=None):
             calls.append(('delete', body))
+            if body['sessionId'] == 'session-aaaaaaaa-1':
+                return {'ok': False, 'error': 'session-live'}
             return {'ok': True, 'removedArtifact': True}
 
         with mock.patch.object(archive, '_archived_items', fake_archived), \
-             mock.patch.object(archive, '_live_session_ids', fake_live), \
              mock.patch.object(archive, '_rpc', fake_rpc), \
-             mock.patch.object(archive, '_dsh_better', fake_delete):
+             mock.patch.object(archive, '_dsh_better', fake_delete), \
+             mock.patch.object(archive, '_spawn_restart_delete_worker') as spawn:
+            spawn.return_value = False
             payload = archive.purge(['session-aaaaaaaa-1', 'session-bbbbbbbb-2',
                                      'session-notarchv-9'])
-        self.assertEqual(payload['deletedCount'], 2)
+        self.assertEqual(payload['deletedCount'], 1)
         self.assertEqual(payload['results'][0]['cancelled'], True)
-        self.assertEqual(payload['results'][1]['cancelled'], None)  # 不驻留就不 cancel
+        self.assertEqual(payload['results'][1]['cancelled'], None)  # 一次就成，不 cancel
         self.assertEqual(payload['results'][2]['error'], 'not-archived')
-        self.assertEqual([c[0] for c in calls], ['session/cancel', 'delete', 'delete'])
+        self.assertEqual([c[0] for c in calls],
+                         ['delete', 'session/cancel', 'delete', 'delete'])
 
     def test_session_live_after_cancel_is_reported_not_raised(self):
         def fake_archived():
             return [{'id': 'session-cccccccc-3', 'headerFound': True, 'artifact': {}}]
 
         with mock.patch.object(archive, '_archived_items', fake_archived), \
-             mock.patch.object(archive, '_live_session_ids', lambda: set()), \
+             mock.patch.object(archive, '_rpc',
+                               lambda m, a: (_ for _ in ()).throw(ValueError('x'))), \
              mock.patch.object(archive, '_dsh_better',
-                               lambda p, b=None: {'ok': False, 'error': 'session-live'}):
+                               lambda p, b=None: {'ok': False, 'error': 'session-live'}), \
+             mock.patch.object(archive, '_spawn_restart_delete_worker') as spawn:
+            spawn.return_value = False
             payload = archive.purge(['session-cccccccc-3'])
         result = payload['results'][0]
         self.assertFalse(result['deleted'])
         self.assertEqual(result['error'], 'session-live')
+        self.assertTrue(result['willRetryAfterRestart'])
         self.assertIn('重启', result['hint'])
+        spawn.assert_called_once_with(['session-cccccccc-3'])
+
+    def test_session_live_worker_restarts_then_retries(self):
+        """排定 worker：去重后逐个补删；重启失败时不发 delete；空列表不起线程。"""
+        deletes = []
+        targets = []
+
+        class FakeThread:
+            def __init__(self, target=None, name=None, daemon=None):
+                targets.append(target)
+            def start(self):
+                pass
+
+        with mock.patch.object(archive, '_dsh_better',
+                               lambda p, b=None: deletes.append(p) or {'ok': True}), \
+             mock.patch.object(archive, '_restart_harness_and_wait', lambda: True), \
+             mock.patch.object(archive.threading, 'Thread', FakeThread), \
+             mock.patch.object(archive.time, 'sleep'):
+            self.assertTrue(archive._spawn_restart_delete_worker(['s1', 's1', 's2']))
+            self.assertFalse(archive._spawn_restart_delete_worker([]))
+            targets[0]()
+        self.assertEqual(deletes, ['delete', 'delete'])
+
+    def test_session_live_worker_aborts_when_restart_fails(self):
+        targets = []
+        calls = []
+
+        class FakeThread:
+            def __init__(self, target=None, name=None, daemon=None):
+                targets.append(target)
+            def start(self):
+                pass
+
+        def fail(*_a, **_k):
+            calls.append(True)
+            raise AssertionError('重启失败后不应调用 dsh-better')
+
+        with mock.patch.object(archive, '_dsh_better', fail), \
+             mock.patch.object(archive, '_restart_harness_and_wait', lambda: False), \
+             mock.patch.object(archive.threading, 'Thread', FakeThread), \
+             mock.patch.object(archive.time, 'sleep'):
+            self.assertTrue(archive._spawn_restart_delete_worker(['s1']))
+            targets[0]()
+        self.assertEqual(calls, [])
 
     def test_purge_validates_batch(self):
         with self.assertRaises(ValueError):

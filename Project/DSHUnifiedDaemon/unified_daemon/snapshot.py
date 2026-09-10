@@ -2,6 +2,7 @@
 import os
 import pathlib
 import time
+import re
 
 from . import config, health, runtime, util
 
@@ -114,7 +115,73 @@ def full_disk_access():
         return {'ok': False, 'path': str(config.BASE), 'error': str(exc), 'interpreter': config.PYTHON_BIN}
 
 
-def snapshot():
+def mac_metrics():
+    """Mac 首页监控指标：只读取公开系统数据，无法确认口径时返回空值。"""
+    out = {'cpuPercent': None, 'temperatureC': None, 'powerW': None, 'batteryPercent': None}
+    try:
+        p = util.run_cmd(['/usr/bin/top', '-l', '1', '-n', '0'], timeout=3)
+        m = re.search(r'CPU usage:\s*([0-9.]+)% user,\s*([0-9.]+)% sys', p.stdout)
+        if m: out['cpuPercent'] = round(float(m.group(1)) + float(m.group(2)), 1)
+    except Exception: pass
+    try:
+        p = util.run_cmd(['/usr/bin/pmset', '-g', 'batt'], timeout=3)
+        m = re.search(r'(\d+)%', p.stdout)
+        if m: out['batteryPercent'] = int(m.group(1))
+    except Exception: pass
+    try:
+        # AppleSmartBattery 的温度单位是 0.1°C；只接受合理范围，避免把原始值误当摄氏度。
+        p = util.run_cmd(['/usr/sbin/ioreg', '-r', '-c', 'AppleSmartBattery'], timeout=3)
+        m = re.search(r'"AverageTemperature"\s*=\s*([0-9]+)', p.stdout)
+        if m:
+            temp = float(m.group(1)) / 10.0
+            if -20.0 <= temp <= 100.0:
+                out['temperatureC'] = round(temp, 1)
+        voltage = re.search(r'"AppleRawBatteryVoltage"\s*=\s*([0-9]+)', p.stdout)
+        current = re.search(r'"Amperage"\s*=\s*(-?[0-9]+)', p.stdout)
+        if voltage and current:
+            # 电池电流为 mA、电压为 mV；插电且电流为 0 时不输出功耗，避免伪造整机功耗。
+            watts = abs(int(voltage.group(1)) * int(current.group(1))) / 1_000_000.0
+            if watts > 0.01:
+                out['powerW'] = round(watts, 2)
+    except Exception: pass
+    return out
+
+
+def devices(android_id=''):
+    """守护 App 首页设备卡数据：两台已知设备与 Mac 的型号 / 身份令牌 / 繁忙态 / 本机标记。
+    self 由请求头（X-Android-ID）与 config.DEVICE_TOKENS 比对得出——App 端不自行猜测本机；
+    busy 实时读工具面繁忙清单（键=物理序列号），清单读不了时按全部空闲展示（展示面降级，
+    不影响构建安装入口的 fail-closed 守卫）。"""
+    try:
+        from . import tools as toolplane  # 局部导入防环：tools 反向依赖本模块族
+        busy = {str(e.get('deviceSerial', '')).strip().lower()
+                for e in toolplane.busy_devices()['busy']}
+        aliases = {k: str(v) for k, v in toolplane.DEVICE_ALIASES.items()}
+    except Exception:
+        busy, aliases = set(), {}
+    token = (android_id or '').strip().lower()
+    out = []
+    for key in ('tablet', 'phone'):
+        serial = aliases.get(key, '')
+        try:
+            transports = toolplane.connected_devices(key)
+            if transports:
+                serial = toolplane._physical_serial(transports[0])
+        except Exception:
+            pass
+        out.append({
+            'key': key, 'name': config.DEVICE_MODELS.get(key, key),
+            'deviceId': config.DEVICE_TOKENS.get(key, ''),
+            'serial': serial,
+            'busy': serial.strip().lower() in busy,
+            'self': bool(token) and config.DEVICE_TOKENS.get(key, '').lower() == token,
+        })
+    out.append({'key': 'mac', 'name': '我的 Mac', 'deviceId': 'mac', 'serial': '',
+                'busy': False, 'self': False, 'metrics': mac_metrics()})
+    return out
+
+
+def snapshot(android_id=''):
     discovered, _temporary = discover_listeners()
     discovered_by_port = {item.get('port'): item for item in discovered.values()}
     # 固定服务槽位的状态必须以真实监听端口/健康探针为准，而不是只看本守护进程是否持有 Popen。
@@ -168,5 +235,7 @@ def snapshot():
         'control': {'host': config.CONTROL_HOST, 'port': config.CONTROL_PORT, 'pid': os.getpid()},
         'full_disk_access': full_disk_access(),
         'services': services,
+        'devices': devices(android_id),
+        'androidId': android_id or '',
         'temporary_services': _temporary,
     }

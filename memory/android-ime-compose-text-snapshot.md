@@ -4,7 +4,7 @@ description: Android WebView 网页输入框在拼音组合态点发送时，JS 
 type: project
 scope: global
 created: 2026-09-08
-updated: 2026-09-08
+updated: 2026-09-10
 ---
 
 安卓键盘打拼音（IME 组合态）时点发送，网页 JS 读输入框 value 得到的是组合前的旧文本；按这个快照发送、再整体清空编辑器，会把组合中尚未上屏的新输入一起清掉，偶发"发送后消息被清空/首字被截断"。

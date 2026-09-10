@@ -4,7 +4,7 @@ description: dsh-service-manager v2 原型已确认设计契约（色板/导航/
 type: project
 scope: global
 created: 2026-09-09
-updated: 2026-09-09
+updated: 2026-09-10
 ---
 
 **Fact:** OpenDesign 里的 Android 远程运维原型 `dsh-service-manager-v2.html` + `app.js`，多轮确认的锁定契约：

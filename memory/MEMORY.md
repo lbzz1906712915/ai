@@ -1,57 +1,43 @@
 # MEMORY.md
 
-> 只索引已确认、可跨任务复用的事实，具体事实放本目录文件；端口/路由/调用约定等可查信息走守护 `GET /help` 等接口自述，不存历史日志、当前状态或临时过程。
+> 只索引已确认、可跨任务复用的事实；具体事实放对应文件。端口、路由、调用约定和当前状态走守护 `GET /help` 等接口，不存历史日志或临时过程。
 
 - [workspace-location-and-operator.md](workspace-location-and-operator.md) — 用户主要在 Mac 上操作，不能假定手机端能执行终端命令
-- [diagnose-tools-from-evidence.md](diagnose-tools-from-evidence.md) — 工具和网络故障先按原始报错与实测链路定位，不先入为主归因
-- [feedback-content-driven-math-rendering.md](feedback-content-driven-math-rendering.md) — 公式渲染应检测实际内容，不盲信可能错误的格式元数据
-- [engramory-skill-body-custom-patch.md](engramory-skill-body-custom-patch.md) — engramory 已 fork 为 @local/engramory 本地包（~/.dsh/plugins），与 npm 上游断开；AGENTS.md 记忆纪律下沉插件
-- [skills-root-is-symlink-to-repo.md](skills-root-is-symlink-to-repo.md) — ~/.dsh/skills 是指向当前 Harness ai/skill 的软链，技能只放真相源，不再复制
-- [feedback-commit-means-push.md](feedback-commit-means-push.md) — 用户说"提交"就是提交并推送，等同推送授权，不再追问
-- [supervisor-handoff-avoids-sigterm.md](supervisor-handoff-avoids-sigterm.md) — 给监督进程换代码/交接子服务时禁走其 SIGTERM 重启路径，用 kill -9 + launchd 拉起
-- [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 网关完成态：统一身份 dsh-gateway v2.0.0，单监听 8888（工具路由 /v1/* 仅回环）
-- [dsh-port-service-map.md](dsh-port-service-map.md) — 端口/系统/服务边界图：Harness(3080+3082)/守护(8888)/frp 三系统独立，谁杀谁连带什么；动启动项前必查
-- [dsh-plugin-inject-fatal-load.md](dsh-plugin-inject-fatal-load.md) — 插件启动读未声明服务抛 cannot get property "X" without inject，插件树 apply 失败 fatal 使整站起不来
-- [dsh-open-design-profile.md](dsh-open-design-profile.md) — OpenDesign 桌面端已装（/Applications），走 ~/.local/bin/dsh 托管链；接入组件在独立 open-design profile，tgz 备份在 ~/.dsh/plugins
-- [feedback-android-install-no-launch.md](feedback-android-install-no-launch.md) — 开发收尾：真机只静默安装，不自动启动 App，要看界面先征得同意
-- [android-app-identify-by-label-not-package-guess.md](android-app-identify-by-label-not-package-guess.md) — 定位 App 先验证中文显示名（解包 arsc/aapt），禁止凭包名关键词猜（jkchess=金铲铲非万象棋）
-- [android-build-environment-diagnosis.md](android-build-environment-diagnosis.md) — Android 壳构建需继承守护程序注入的 Java/Gradle/SDK 环境，直接构建可能误报缺 Java
-- [bridge-proxy-host-identity-root-cause.md](bridge-proxy-host-identity-root-cause.md) — dsh-bridge 的 3082 代理需声明本机身份，否则模型页误判为远程浏览器；插件更新需保留此根因修复
-- [valuation-expectation-framework.md](valuation-expectation-framework.md) — 估值框架：涨跌由价格里已预支的预期与业绩兑现的差值决定（土豆看财报）
-- [leek-index-methodology.md](leek-index-methodology.md) — 韭菜指数指标构成与判读规则：六维分/五级韭菜/热度分/浓度阈值（>85% 崩盘前例、<40% 主力可拉升），公式未公开、推断已标注
-- [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利画线法：4% 年化通道、不抄顶回测、红利科技跷跷板（土豆看财报）
-- [liehuo-yanjing-methodology.md](liehuo-yanjing-methodology.md) — 烈火眼镜交易方法论：箱体低买高卖、放量大涨出货识别、不割肉+分仓纪律；"大棋局"仅个人推断
-- [xiaoyu-sell-framework.md](xiaoyu-sell-framework.md) — 小鈺卖出框架：逻辑毁灭/估值过载(PEG+分位)/机会成本/睡眠指数 4 标准 + 隔夜重置测试（持有=每天重新买入）
-- [persona/](persona/模式.md) — 用户本人的原则、决策流水与重复模式；决策/取舍类请求必读（门槛独立于上面那条）
-- [archived-d751f87c.md](archived-d751f87c.md) — 来自归档会话 session-d751f87c-17b9-4b40-8dc7-b2cd614b134d 的提炼
-- [archived-3da9147b.md](archived-3da9147b.md) — 来自归档会话 session-3da9147b-2302-4bce-b56a-4fb0b9ffcd55 的提炼
-- [archived-6e4fa8cb.md](archived-6e4fa8cb.md) — 来自归档会话 session-6e4fa8cb-0e42-4b91-8b00-f4b69887052d 的提炼
+- [diagnose-tools-from-evidence.md](diagnose-tools-from-evidence.md) — 工具和网络故障先按原始报错与实测链路定位
+- [feedback-content-driven-math-rendering.md](feedback-content-driven-math-rendering.md) — 公式渲染检测实际内容，不盲信格式元数据
+- [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 网关统一身份、端口边界与设备守卫的项目完成态
+- [feedback-android-build-install-discipline.md](feedback-android-build-install-discipline.md) — Android 构建走守护入口、锁定设备、静默安装不自动启动
+- [android-app-identify-by-label-not-package-guess.md](android-app-identify-by-label-not-package-guess.md) — 定位 App 先验证中文显示名，禁止凭包名猜测
+- [bridge-proxy-host-identity-root-cause.md](bridge-proxy-host-identity-root-cause.md) — dsh-bridge 代理需声明本机身份，避免模型页误判远程浏览器
+- [dsh-archive-learner-daemon-scheduler.md](dsh-archive-learner-daemon-scheduler.md) — 每日提炼走守护侧专用会话调度，dsh-better 注入式定时任务已停用
+- [valuation-expectation-framework.md](valuation-expectation-framework.md) — 价格反映预期，涨跌取决于预期与业绩兑现的差值
+- [leek-index-methodology.md](leek-index-methodology.md) — 韭菜指数的指标构成、等级和热度判读规则
+- [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利 4% 年化通道与不抄顶回测规则
+- [liehuo-yanjing-methodology.md](liehuo-yanjing-methodology.md) — 箱体低买高卖、放量出货、不割肉与分仓纪律
+- [xiaoyu-sell-framework.md](xiaoyu-sell-framework.md) — 逻辑、估值、机会成本和睡眠指数四项卖出框架
+- [persona/原则.md](persona/原则.md) — 用户本人确认的原则；决策/取舍类请求必读
+- [persona/模式.md](persona/模式.md) — 基于证据的用户行为模式，仅用于提出质疑
+- [persona/决策日志.md](persona/决策日志.md) — 用户原话记录的操作与理由，不代写
 - [user-practice-question-quality.md](user-practice-question-quality.md) — 时政题偏好政策内涵、重大事件与去重考点
 - [user-interactive-prototype-first.md](user-interactive-prototype-first.md) — 交互先网页草稿确认，滑动必须真实可拖动
-- [user-engineering-audit-discipline.md](user-engineering-audit-discipline.md) — 全项目审计与入口分层偏好
-- [user-model-selection-and-audit.md](user-model-selection-and-audit.md) — 模型动态选择与契约文档一致性偏好
+- [user-audit-and-model-discipline.md](user-audit-and-model-discipline.md) — 工程审计全链路核对，模型从守护程序动态选择
 - [user-storage-and-runtime-boundaries.md](user-storage-and-runtime-boundaries.md) — 统一配置存档、动态发现连接、第三方插件外围接入
-- [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆召回框架化：8888 /v1/memory 检索 + @local/memory-recall 每步确定性注入 + persona 决策纪律；旧"自觉读"链路已全清
-- [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象的提问先加载蒸馏记忆/技能，网页搜索只作核对补充
-- [feedback-confirm-project-boundary.md](feedback-confirm-project-boundary.md) — 功能归属拿不准先核对项目定位并向用户确认，防错装与过度设计
-- [feedback-question-audit-distill.md](feedback-question-audit-distill.md) — Practice 核题方法论：硬事实定位、三类修正、session_id 定位改答案
-- [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — practice 壳慢=首开锁死隧道；修复=失败重探+回前台补测；构建走 8888
-- [feedback-fix-bugs-without-asking.md](feedback-fix-bugs-without-asking.md) — 任务中发现的客观 bug 直接修不再询问；主观取舍仍先问
-- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 配模型以上游接口实时回报为准，不沿用旧默认值；settings.yaml 与密钥库两处都要改
-- [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳内不打开网页，外链全部交系统浏览器；window.open 被静默丢弃是文件跳转失灵根因
-- [file-mention-open-runs-macos-open.md](file-mention-open-runs-macos-open.md) — 聊天文件 chip 点击走 openWorkspacePath RPC 在 Mac 端执行 open；壳内拦截靠 fetch 包装 + dshIme.openFile 转守护 APP
-- [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 拼音组合态点发送取到旧文本快照，清空连新输入一起抹；发送前必须比对组合态
-- [practice-fact-review-stage.md](practice-fact-review-stage.md) — Practice 出题链路补事实复核：每套一条全新会话、不见标注答案、分歧才剔除
-- [feedback-no-manual-refresh-buttons.md](feedback-no-manual-refresh-buttons.md) — 移动端零手动刷新按钮；状态用回包快照就地更新，推送优先于轮询
-- [feedback-ui-loading-scroll-lazy.md](feedback-ui-loading-scroll-lazy.md) — 异步加载必须给加载态、保存等写操作后保持滚动位置、重数据列表详情点击才查
-- [feedback-once-and-done-prune-while-context-alive.md](feedback-once-and-done-prune-while-context-alive.md) — 一步到位：开发时就删无用代码不留事后找补；清理时机=功能一完成
-- [feedback-batch-review-single-session.md](feedback-batch-review-single-session.md) — 批量 AI 复核/审阅收进一条会话跑完，隔离靠裁剪上下文不靠开会话
-- [feedback-batch-small-chunks.md](feedback-batch-small-chunks.md) — 大批量逐条任务分小批（约5条）推进、子任务并发≤2，防上游限流中断
-- [project-practice-record-snapshot.md](project-practice-record-snapshot.md) — 已作答记录题面是只读快照，改题库不回写记录，需走快照刷新接口
-- [feedback-prototype-page-independence.md](feedback-prototype-page-independence.md) — 原型父页面必须真实独立不透明，下层内容不得透出；子浮层才做覆盖推入
-- [project-dsh-service-manager-prototype-contract.md](project-dsh-service-manager-prototype-contract.md) — 服务管理器 v2 原型锁定契约：色板/Dock+覆盖层导航/SSE 推送/mock 对齐 API 形状
-- [feedback-ui-iterate-versions-self-check.md](feedback-ui-iterate-versions-self-check.md) — APP UI 改版逐版推进：每版构建实机自查通过才进下一版，不攒到最后
-- [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 约定：接口翻译词典放守护 /help dict、通道标识三色（隧道琥珀/局域网绿/本地灰）
-- [feedback-web-search-name-filtered.md](feedback-web-search-name-filtered.md) — web_search"消失"先疑上游网关按名过滤（b.ai 保留名），改名探针一验即实锤
-- [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物（node_modules 等插件包）只读禁改，改行为走配置层，仅用户自己的插件例外；条文在 project-development 技能
-- [dsh-archive-session-live-409.md](dsh-archive-session-live-409.md) — 02:00 定时精炼向归档会话注入消息使其常驻进程，dsh-better 删除 409 属预期保护
+- [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件为唯一真相源，召回由接口和插件确定性注入
+- [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象优先加载记忆/技能，网页搜索只作核对
+- [feedback-confirm-project-boundary.md](feedback-confirm-project-boundary.md) — 功能归属不明先核对项目定位，防错装和过度设计
+- [feedback-question-audit-distill.md](feedback-question-audit-distill.md) — Practice 核题：定位硬事实、分类修正、按 session_id 改答案
+- [feedback-engineering-execution-discipline.md](feedback-engineering-execution-discipline.md) — 客观 bug 直接修，功能完成立即清理试错残留
+- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型配置以上游实时回报为准，不沿用旧默认值
+- [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳内不打开网页，外链交系统浏览器
+- [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 拼音组合态发送前必须避免读取旧文本快照
+- [practice-fact-review-stage.md](practice-fact-review-stage.md) — Practice 出题后独立复核事实，分歧才剔除
+- [feedback-batch-review-discipline.md](feedback-batch-review-discipline.md) — 批量复核单会话、小批推进、逐批回读、并发最多 2
+- [project-practice-record-snapshot.md](project-practice-record-snapshot.md) — 作答记录题面是只读快照，改题库不回写
+- [project-dsh-service-manager-prototype-contract.md](project-dsh-service-manager-prototype-contract.md) — 服务管理器原型的色板、导航、SSE 和 API 形状契约
+- [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的词典、通道颜色、按钮和加载态约定
+- [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页的自选、行情和分析三段结构
+- [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物只读，行为变化走配置或上游
+- [user-stock-timeline-windows.md](user-stock-timeline-windows.md) — 估值看十年，操作看半年，牛熊分界因标的而异
+- [feedback-trial-models-rollback.md](feedback-trial-models-rollback.md) — 限时内测模型只试用，验证后回退正式版
+- [user-obsidian-pkm-vault.md](user-obsidian-pkm-vault.md) — 用户在 Obsidian 搭建跨投资/哲学/读书的个人知识库
+- [practice-set-naming-by-category.md](practice-set-naming-by-category.md) — 题集标题前缀用科目类别（数学类=「数学1」），命名规范先看既有条目

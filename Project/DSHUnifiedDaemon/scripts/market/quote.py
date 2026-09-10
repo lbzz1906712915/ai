@@ -42,11 +42,19 @@ def http_get(url, referer=None):
     return raw.decode("gbk", errors="replace")
 
 def norm(raw):
+    """市场推断：显式前缀 > 代码段规则。
+    沪市：6 股票 / 9 B股(920 北交所除外) / 5 基金ETF / 7 申购 / 11 可转债；
+    北交所：43/83/87 老三板与创新层 / 920 新代码；
+    其余（0/3 股票、12 可转债、15/16/18 基金、20 B股）归深市。"""
     raw = raw.strip().lower()
     if raw[:2] in ("sh", "sz", "bj"):
         mkt, code = raw[:2], raw[2:]
-    elif raw.startswith(("6", "9")):
+    elif raw.startswith("920"):
+        mkt, code = "bj", raw
+    elif raw.startswith(("5", "6", "7", "9", "11")):
         mkt, code = "sh", raw
+    elif raw.startswith(("43", "83", "87")):
+        mkt, code = "bj", raw
     else:
         mkt, code = "sz", raw
     return mkt, code

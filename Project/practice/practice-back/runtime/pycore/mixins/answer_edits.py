@@ -439,6 +439,60 @@ class AnswerEditsMixin:
                        "affected_session_count": len(affected_sessions),
                        "backup": backup, "verified": True, "audit": "answer_edit"})
 
+    def _sync_question_snapshots(self, conn, question_id, stamp=None):
+        """题库题目更新后，同步所有作答记录中的题面快照与标准答案。"""
+        stamp = stamp or now_ts()
+        items = conn.execute(
+            "SELECT id,session_id FROM practice_session_items WHERE question_id=?",
+            (question_id,),
+        ).fetchall()
+        q = conn.execute(
+            "SELECT id,subject_id,topic_id,question_type,stem,stem_format,explanation,"
+            "explanation_format,weight,revision,error_tags,plot_expressions "
+            "FROM questions WHERE id=? AND deleted_at IS NULL", (question_id,)
+        ).fetchone()
+        if q is None:
+            return {"refreshed": 0, "recomputed": [], "sessions": set()}
+        opts = conn.execute(
+            "SELECT option_key,content,content_format,is_correct,sort_order "
+            "FROM question_options WHERE question_id=? ORDER BY sort_order,option_key",
+            (question_id,),
+        ).fetchall()
+        assets = conn.execute(
+            "SELECT role,option_key,path,mime,sort_order,alt "
+            "FROM question_assets WHERE question_id=? ORDER BY sort_order",
+            (question_id,),
+        ).fetchall()
+        topic = conn.execute("SELECT name FROM topics WHERE id=?", (q[2],)).fetchone() if q[2] else None
+        snap = {
+            "schema_version": 2, "question_id": q[0], "subject_id": q[1],
+            "topic_id": q[2], "topic_name": topic[0] if topic else "",
+            "question_type": q[3], "weight": q[8], "stem": q[4], "stem_format": q[5],
+            "explanation": q[6], "explanation_format": q[7], "revision": q[9],
+            "error_tags": json_loads(q[10], []), "plot_expressions": json_loads(q[11], []),
+            "options": [{"option_key": o[0], "content": o[1], "content_format": o[2], "sort_order": o[4]} for o in opts],
+            "assets": [{"role": a[0], "option_key": a[1], "path": a[2], "mime": a[3], "sort_order": a[4], "alt": a[5]} for a in assets],
+        }
+        correct = ",".join(sorted(o[0] for o in opts if o[3]))
+        recomputed, sessions = [], set()
+        for item in items:
+            payload = json_encode(snap)
+            conn.execute("UPDATE practice_session_items SET question_revision=?,question_snapshot=?,correct_answer=? WHERE id=?", (q[9], payload, correct, item[0]))
+            conn.execute("UPDATE practice_answers SET question_revision=?,question_snapshot=? WHERE session_item_id=?", (q[9], payload, item[0]))
+            answer = conn.execute("SELECT id,selected_answer,result FROM practice_answers WHERE session_item_id=?", (item[0],)).fetchone()
+            if answer and answer[1]:
+                new_result = self._result_for(answer[1], self._canon_selection(correct))
+                if new_result != answer[2]:
+                    conn.execute("UPDATE practice_answers SET result=? WHERE id=?", (new_result, answer[0]))
+                    recomputed.append({"question_id": question_id, "selected_answer": answer[1], "old_result": answer[2], "new_result": new_result})
+            sessions.add(item[1])
+        if recomputed:
+            for session_id in sessions:
+                self._rebuild_session_counts(conn, session_id)
+            self._rebuild_answer_metrics(conn, stamp)
+            self._rebuild_weak_points(conn)
+        return {"refreshed": len(items), "recomputed": recomputed, "sessions": sessions}
+
     def _refresh_snapshots(self):
         """把一套已提交练习的题面快照刷新为题库当前内容。
 

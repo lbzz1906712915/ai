@@ -229,7 +229,7 @@ def _bigrams(text):
 
 
 def stem_pair_dup(a, b):
-    """疑似重复判定：归一后字符二元组 Dice 相似度 ≥0.5，或短题干（<8 字）完全相同。
+    """疑似重复判定：归一后字符二元组 Dice 相似度 ≥0.65，或短题干（<8 字）完全相同。
 
     旧的「前 10 字互含」会把"2026年上半年，我国…"这类公式化开头的不同题全判重；
     二元组重合度衡量的是整体措辞，套话开头只占小部分。
@@ -243,7 +243,7 @@ def stem_pair_dup(a, b):
     if not ga or not gb:
         return False
     overlap = len(ga & gb)
-    return overlap * 2 >= 0.5 * (len(ga) + len(gb))
+    return overlap * 2 >= 0.65 * (len(ga) + len(gb))
 
 
 def dedupe_items(items, existing_stems):

@@ -4,7 +4,7 @@ description: Android 壳内不打开网页，所有外链交系统浏览器；wi
 type: feedback
 scope: global
 created: 2026-09-08
-updated: 2026-09-08
+updated: 2026-09-10
 ---
 
 壳应用（HarmonyOS/Android WebView 壳）不承担网页浏览职责：任何非本机网关的 http/https 链接和自定义 scheme 一律 `ACTION_VIEW` 交给外部浏览器；`target="_blank"` / `window.open` 也要显式转交，不能静默丢弃。

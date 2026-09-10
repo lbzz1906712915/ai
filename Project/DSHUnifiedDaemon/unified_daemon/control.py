@@ -76,8 +76,8 @@ def control_help():
              'purpose': '工具路由与管理路由同监听，但仅本机回环来源可调（403 LOOPBACK_ONLY）；自述见 GET /help 的 tools 键'},
         ],
         'conventions': {
-            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 会中断受守护托管的服务数秒后自动恢复，非必要不用',
-            '重启': f'守护程序代码更新后需重启整个守护进程（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；harness 由 LaunchAgent com.dsh.harness 独立保活，守护重启不影响它；工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
+            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 只重启守护托管的业务服务，不触碰 Harness；Harness 启停必须指定 id=harness',
+            '重启': f'守护程序代码更新后只能由 launchd 重启（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；不得用 POST /api/restart 代替。Harness 由独立 LaunchAgent com.dsh.harness 保活，守护重启不影响它；Harness 的启动、停止、重启只通过 /api/v1/services/harness/{{operation}}，不与 8888 生死绑定；工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
             '文档': '接口清单见本表 routes；AI 工具接口清单见本表 tools 键；工具面契约见 toolplane/openapi.yaml',
             '边界': f'守护程序内部实现（unified_daemon/ 包）不对外暴露，外部唯一入口为本监听面（{config.CONTROL_PORT}）；AI 工具路由（/v1/*）仅本机回环来源可调',
@@ -85,7 +85,7 @@ def control_help():
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
-            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态（注意：/health 现为工具面心跳，快照用本接口）'},
+            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态；devices[] 为已知设备（型号/身份令牌/serial/busy/self，self 与 busy 按请求头 X-Android-ID 与工具面繁忙清单实时判定）（注意：/health 现为工具面心跳，快照用本接口）'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 摘要（方法/路径/状态/原始行号 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
@@ -98,6 +98,10 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）'},
+            {'method': 'POST', 'path': '/api/v1/devices/{key}/busy', 'params': {'key': '设备键：tablet|phone', 'body': '{"busy": true|false}'}, 'purpose': '设备繁忙开关（守护 App 设备卡）：true 止步构建安装与落设备测试，false 恢复；回包 devices[] 为最新各设备繁忙态'},
+            {'method': 'GET', 'path': '/api/v1/lowxi/stocks', 'purpose': '低吸自选列表（守护 App 低吸页；库存守护侧 SQLite，先加在前）'},
+            {'method': 'POST', 'path': '/api/v1/lowxi/stocks', 'params': {'body': '{"symbol": "600346"}'}, 'purpose': '加自选（6 位数字代码，重复幂等）；写操作限允许清单设备'},
+            {'method': 'DELETE', 'path': '/api/v1/lowxi/stocks/{symbol}', 'params': {'symbol': '6位股票代码'}, 'purpose': '删自选（不存在幂等成功）；回包 stocks 为删除后列表'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（守护每天 0 点自动执行）'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
@@ -119,8 +123,10 @@ def control_help():
                 'logs': '日志', 'detail': '详情', 'stream': '实时流',
                 'files': '文件', 'content': '内容', 'rename': '重命名',
                 'delete': '删除', 'write': '写入', 'snapshot': '快照',
+                'devices': '设备', 'busy': '繁忙开关',
                 'health': '健康', 'sentiment': '情绪', 'decision': '决策',
-                'announcement': '公告', 'catalog': '能力清单', 'capabilities': '能力清单',
+                'announcement': '公告', 'bottom': '低吸',
+                'catalog': '能力清单', 'capabilities': '能力清单',
                 'market': '行情', 'quote': '行情', 'global': '全球指数', 'gold': '上海金',
                 'sox': '费城半导体', 'stock': '个股',
                 'quota': '配额', 'overview': '总览', 'checkin': '签到',
@@ -155,10 +161,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _flush_api_call(self):
         """send_json 后调用：若该请求命中某服务（_target_port），写一条输入/输出记录。"""
         port = getattr(self, '_target_port', None)
-        if not port:
-            return
         resp = getattr(self, '_resp', {}) or {}
         req_in = getattr(self, '_req_in', {}) or {}
+        if not port:
+            # 管理面请求不落服务日志（既有纪律）；但非本机来源（守护 App 走局域网/隧道）
+            # 记一条审计行——否则 App 实际携带的 X-Android-ID 无从核对（/status 回显的
+            # androidId 就在这里看）。本机回环噪音（健康轮询等）仍不记。
+            if self._net_via() != 'local':
+                try:
+                    util.write_api_record(config.CONTROL_PORT, getattr(self, 'command', 'GET'),
+                                          self.path, req_in, resp.get('status'), resp.get('out'),
+                                          via=self._net_via())
+                except Exception:
+                    pass
+            return
         util.write_api_record(port, getattr(self, 'command', 'GET'), self.path,
                               req_in, resp.get('status'), resp.get('out'), via=self._net_via())
         self._target_port = None
@@ -381,7 +397,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path in ('/api/v1/tunnel/quota',):
             self.send_json(frp88.tunnel_quota())
         elif parsed.path in ('/api/v1/tunnel/overview',):
-            self.send_json(frp88.tunnel_overview())
+            force = urllib.parse.parse_qs(parsed.query).get('refresh', ['0'])[0] in ('1', 'true', 'yes')
+            self.send_json(frp88.tunnel_overview(force=force))
+        elif parsed.path in ('/api/v1/lowxi/stocks',):
+            # 低吸自选列表（守护 App「低吸」页）：读开放，行情与信号仍实时抓 /v1/market
+            from . import lowxi
+            self.send_json({'ok': True, 'stocks': lowxi.list_stocks()})
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content'):
             params = urllib.parse.parse_qs(parsed.query)
             device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
@@ -402,7 +423,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
         elif parsed.path in ('/', '/health', '/status', '/api/status'):
-            self.send_json(snapshot.snapshot())
+            # 设备卡数据随请求头走：X-Android-ID 命中已知令牌的设备标 self（本机），
+            # 并把收到的令牌原样回显（androidId），App 侧可核对实际在用的身份。
+            self.send_json(snapshot.snapshot(android_id=self.headers.get('X-Android-ID', '')))
         else:
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
 
@@ -439,6 +462,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def do_DELETE(self):
+        """DELETE 只服务低吸自选删除；错误同样必须回 JSON，不让连接凭空中断。"""
+        try:
+            self._handle_delete()
+        except Exception as exc:
+            try:
+                self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
+            except OSError:
+                pass
+
+    def _handle_delete(self):
+        self.record_api_call()
+        self._req_in = {}
+        self._target_port = None
+        if self._device_denied():
+            return
+        lowxi_del = re.fullmatch(r'/api/v1/lowxi/stocks/([0-9]{6})', self.path.rstrip('/'))
+        if lowxi_del:
+            from . import lowxi
+            removed, stocks = lowxi.remove_stock(lowxi_del.group(1))
+            self.send_json({'ok': True, 'removed': removed, 'stocks': stocks})
+            return
+        self.send_json({'ok': False, 'error': 'not-found',
+                        'message': 'DELETE 只支持 /api/v1/lowxi/stocks/{symbol}'}, 404)
+
     def _handle_post(self):
         self.record_api_call()
         # 保存文件要带整篇正文，请求体上限单独放宽；其余 POST 维持原来的小上限
@@ -448,8 +496,53 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._target_port = None
         if self._device_denied():
             return
+        # 设备繁忙开关：App 首页设备卡点击切换（tablet/phone），键折算复用工具面逻辑。
+        # 本机/非本机都能控制——开关保护的是「构建安装与落设备测试」，与发起方无关。
+        # tools 反向继承 control.Handler，只能在这里惰性导入（进程早已加载完，无循环成本）。
+        busy_match = re.fullmatch(r'/api/v1/devices/([^/]+)/busy', self.path.rstrip('/'))
+        if busy_match:
+            from . import tools as toolplane
+            device_key = urllib.parse.unquote(busy_match.group(1)).strip().lower()
+            if device_key not in config.DEVICE_MODELS:
+                self.send_json({'ok': False, 'error': 'unknown-device',
+                                'message': '设备只认 tablet / phone，收到: %s' % (device_key or '空')}, 404)
+                return
+            if body is None:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，busy 字段给 true/false'}, 400)
+                return
+            busy = body.get('busy')
+            if not isinstance(busy, bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'busy 必须是布尔值（true=繁忙，false=空闲）'}, 400)
+                return
+            toolplane.set_busy({'deviceSerial': device_key, 'busy': busy,
+                                'note': '守护 App 设备卡开关'})
+            self.send_json({'ok': True, 'device': device_key, 'applied': busy,
+                            'devices': snapshot.devices()}, 200)
+            return
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())
+            return
+        # 低吸自选增删（守护 App「低吸」页）：库在守护侧 SQLite；设备闸门已由顶部
+        # _device_denied 统一过（回环免校验，局域网/公网需允许清单），此处不再重复拦。
+        if self.path.rstrip('/') == '/api/v1/lowxi/stocks':
+            from . import lowxi
+            if body is None or not isinstance(body.get('symbol'), str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，symbol 字段给 6 位股票代码'}, 400)
+                return
+            ok, msg, stocks = lowxi.add_stock(body['symbol'])
+            self.send_json({'ok': ok, 'message': msg, 'stocks': stocks},
+                           200 if ok else 400)
+            return
+        lowxi_del = re.fullmatch(r'/api/v1/lowxi/stocks/([0-9]{6})', self.path.rstrip('/'))
+        if lowxi_del:
+            # POST 兼容入口：App 用 POST /api/v1/lowxi/stocks/delete 也可；这里同时收
+            # DELETE 语义落在 POST 上（部分 HTTP 栈对 DELETE 带体不友好）。
+            from . import lowxi
+            removed, stocks = lowxi.remove_stock(lowxi_del.group(1))
+            self.send_json({'ok': True, 'removed': removed, 'stocks': stocks})
             return
         if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write'):
             device = self.headers.get('X-Android-ID', '')
@@ -471,12 +564,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
             return
         if self.path in ('/restart', '/api/restart'):
-            # harness 由 launchd 保活走 launchctl；工具面内嵌本进程无需重启；
-            # 守护只重启自己拥有的子服务（practice/tunnel）。
+            # 这里只重启守护自己拥有的业务服务；绝不触碰独立 LaunchAgent 托管的 Harness。
             for n in ('tunnel-relay', 'tunnel', 'practice'):
                 proc.stop_proc(n)
             time.sleep(1)
-            proc.harness_control('restart')
             for n in config.MANAGED_SERVICES:
                 proc.spawn(n)
             self.send_json(snapshot.snapshot())

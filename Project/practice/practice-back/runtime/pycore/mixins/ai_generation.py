@@ -23,18 +23,18 @@ from .. import wenzhi
 from ..util import fail, json_loads, new_id, now_ts, ok, with_db
 
 MAX_BATCH_ATTEMPTS = 2       # 单批 LLM 重试上限（产量靠后续批次换角度补，不靠单批死磕）
-MAX_BATCHES_PER_SET = 14     # 单套批次数上限：首两批 5 题/批拉产量，之后按缺口收（替代原并行波次 6+4+4）
+MAX_BATCHES_PER_SET = 20     # 单套批次数上限：事实复核会剔除算错题，必须给候选池留出补题空间
 LOG_LIMIT = 120              # 任务日志条数上限
 LLM_CALL_WATCHDOG = 460      # 单批 LLM 调用墙钟上限（秒）：套接字超时会被代理的零星字节不断重置，必须用墙钟兜底
 WAVE_MEMBER_BUDGET = 270     # 单批全部重试共享的预算（秒），超了放弃本批
-TASK_TOTAL_TIMEOUT = 10 * 60 # 每套 10 分钟预算；任务总时限按套数放大（TASK_TOTAL_TIMEOUT × set_count）
+TASK_TOTAL_TIMEOUT = 20 * 60 # 每套 20 分钟预算；数学题查重和事实复核需要补题空间
 # 多套出题全程串行：套间串行、套内批也串行。多套/多批同时打满模型并发会被限流，
 # 曾经导致整批任务失败；产量靠批间换角度补，不靠并发。
 
 # S4.5 独立事实复核：每套题一条全新会话，只看题干与选项，与出题上下文完全隔离。
 # 设 PRACTICE_FACT_REVIEW=0 可整体关闭（复核调用异常/超时时题目保留，不阻断出题）。
 FACT_REVIEW_ENABLED = os.environ.get("PRACTICE_FACT_REVIEW", "1") != "0"
-FACT_REVIEW_SPARE = 2        # 候选池在 20 题之外多收的备份；复核剔除后不足 20 则任务失败
+FACT_REVIEW_SPARE = 4        # 候选池备份；事实复核剔除后由后续批次继续补题
 FACT_REVIEW_TIMEOUT = 120    # 单套复核会话墙钟（秒）
 FACT_REVIEW_SYSTEM_PROMPT = (
     "你是独立审题的事实核查员。你只能依据自己确有把握的公知事实判断，"
@@ -48,10 +48,17 @@ FACT_REVIEW_PROMPT_TEMPLATE = """下面 {count} 道单选题。逐题独立完�
 只输出一个 JSON 数组，按题号顺序，每个对象：{{"no":题号,"choice":"A|B|C|D|none","confident":true|false,"reason":"一句话不超过40字"}}"""
 
 
+def _subject_category(subject_name):
+    """题集标题前缀用「科目类别」而非科目名：数学1专业科目含高等数学/线性代数/概率论与数理统计
+    三科，题库既有题集统一以「数学1」开头（如「数学1·向量代数与空间解析几何·第2套」）；
+    其余科目类别就是科目名本身（如「公共基础知识·时事政治·第4套」）。"""
+    return "数学1" if subject_name in ("高等数学", "线性代数", "概率论与数理统计") else (subject_name or "")
+
+
 def _next_set_numbers(conn, subject_name, topic_name, count):
     """本任务各套该用的「第N套」序号：接着该考点已有最大序号连续递增（对齐题库既有命名惯例
-    「{科目}·{考点}·第N套」）。占位集标题带 ·AI生成中 后缀，不参与计数。"""
-    prefix = f"{subject_name}·{topic_name}·第"
+    「{科目类别}·{考点}·第N套」）。占位集标题带 ·AI生成中 后缀，不参与计数。"""
+    prefix = f"{_subject_category(subject_name)}·{topic_name}·第"
     rows = conn.execute("SELECT title FROM question_sets WHERE title LIKE ?", (prefix + "%",)).fetchall()
     used = []
     for (title,) in rows:
@@ -450,7 +457,7 @@ class AIGenerationMixin:
                 self._gen_remove_placeholder(placeholder)
                 self._gen_finalize_cancel(task_id, result)
                 return
-            title = f"{subject_name}·{topic_name}·第{numbers[set_index]}套"
+            title = f"{_subject_category(subject_name)}·{topic_name}·第{numbers[set_index]}套"
             self._gen_log(task_id, result, f"第 {set_index + 1}/{set_count} 套「{title}」开始")
             set_items, set_batches = [], []
             task_stems = []
@@ -517,7 +524,7 @@ class AIGenerationMixin:
                         f"存疑保留 {review_stats['unsure']}，复核异常 {review_stats['errors']}")
                 if len(set_items) < gen.PLAN_COUNT:
                     error = (f"事实复核剔除后只剩 {len(set_items)} 题（不足 {gen.PLAN_COUNT}），"
-                             "本套判失败；请重试出题")
+                             "候选池未能补足")
                     self._gen_remove_placeholder(placeholder)
                     self._gen_log(task_id, result, error, "error")
                     self._gen_update(task_id, status="failed", error=error, finished_at=now_ts(), result=json_dumps_safe(result))
@@ -711,6 +718,35 @@ class AIGenerationMixin:
         expected_batches = task["set_count"] * MAX_BATCHES_PER_SET
         progress = 100 if task["status"] in ("completed", "failed", "cancelled") else min(99, round(len(batches) / expected_batches * 100))
         return ok({"operation": "generation_status", "progress": progress, "task": task})
+
+    def _ai_generation_retry(self, task_id):
+        """保留原失败任务台账，创建只补缺失套数的新任务。"""
+        with with_db() as conn:
+            row = conn.execute("SELECT * FROM generation_tasks WHERE id=?", (task_id,)).fetchone()
+            if not row:
+                return fail(404, "出题任务不存在", error_code="GENERATION_TASK_NOT_FOUND")
+            if row["status"] not in ("failed", "cancelled"):
+                return fail(409, "只有失败或已取消任务可以重试", error_code="GENERATION_NOT_RETRYABLE")
+            done = json_loads(row["result"], {}) or {}
+            completed_sets = done.get("sets") or []
+            remaining = max(0, int(row["set_count"]) - len(completed_sets))
+            if remaining == 0:
+                return fail(409, "该任务的题集已全部导入，无需重试", error_code="GENERATION_ALREADY_COMPLETE")
+            running = conn.execute(
+                "SELECT id FROM generation_tasks WHERE topic_id=? AND status IN ('pending','running','cancel_requested')",
+                (row["topic_id"],)).fetchone()
+            if running:
+                return fail(409, "该考点已有出题任务在进行中", error_code="GENERATION_IN_PROGRESS", detail={"task_id": running[0]})
+            new_id_value = new_id("gen")
+            stamp = now_ts()
+            conn.execute(
+                "INSERT INTO generation_tasks(id,subject_id,topic_id,title_prefix,context,set_count,allow_overwrite,dry_run,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?, 'pending', ?, ?)",
+                (new_id_value, row["subject_id"], row["topic_id"], "", row["context"], remaining,
+                 row["allow_overwrite"], row["dry_run"], stamp, stamp))
+            conn.commit()
+        threading.Thread(target=self._gen_worker, args=(new_id_value,), name=f"gen-{new_id_value}", daemon=True).start()
+        return ok({"operation": "generation_retry", "source_task_id": task_id, "task_id": new_id_value,
+                   "remaining_set_count": remaining})
 
     def _ai_generation_cancel(self, task_id):
         with with_db() as conn:

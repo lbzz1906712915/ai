@@ -4,7 +4,7 @@ description: 定位 Android 上的目标 App 必须先验证应用显示名，�
 type: feedback
 scope: global
 created: 2026-09-09
-updated: 2026-09-09
+updated: 2026-09-10
 ---
 在设备上定位用户指名的 App 时，必须先拿到应用的中文显示名并与之核对，再执行安装/卸载；不许凭包名关键词命中就直接认定。
 

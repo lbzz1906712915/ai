@@ -4,7 +4,7 @@ description: 土豆看财报的中证红利"画线法"：4% 年化通道判断�
 type: reference
 scope: global
 created: 2026-09-05
-updated: 2026-09-05
+updated: 2026-09-10
 ---
 
 中证红利位置判断的"最无脑画线法"（土豆看财报，BV1wqba6uEXd + BV1cQtu6qETb 蒸馏；作者自标免费干货、非投资建议）：

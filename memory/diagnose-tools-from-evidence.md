@@ -4,7 +4,7 @@ description: 工具和网络故障先按原始报错与实测链路定位，不�
 type: feedback
 scope: global
 created: 2026-08-25
-updated: 2026-08-25
+updated: 2026-09-10
 ---
 
 排查工具或网络故障时，先依据原始报错并实测 DNS/连通性、证书和 HTTP/HTTPS，再决定是否使用代理或修改配置；不能默认把失败归因于网络或代理。

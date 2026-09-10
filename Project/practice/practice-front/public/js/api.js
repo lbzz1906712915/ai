@@ -94,6 +94,7 @@
   API.generationStatus = function(taskId){ return request('/ai/generation/tasks/'+encodeURIComponent(taskId)); };
   API.generationTasks = function(){ return request('/ai/generation/tasks'); };
   API.generationCancel = function(taskId){ return request('/ai/generation/cancel/'+encodeURIComponent(taskId),{method:'POST'}); };
+  API.generationRetry = function(taskId){ return request('/ai/generation/tasks/'+encodeURIComponent(taskId)+'/retry',jsonOptions('POST',{})); };
   API.topicQuestionSummary = function(topicId){ return request('/ai/topics/'+encodeURIComponent(topicId)+'/question-summary'); };
   API.answerEditTarget = function(questionNumber){ return request('/answer-edits/latest?question_number='+encodeURIComponent(questionNumber)); };
   API.verifyLatestAnswer = function(body){ return request('/answer-edits/latest/verify',jsonOptions('POST',body)); };

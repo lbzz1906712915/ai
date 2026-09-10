@@ -22,6 +22,18 @@
                     </LinearLayout>
                 </LinearLayout>
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="22dp" android:layout_marginBottom="10dp">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="设备" android:textColor="@color/white" android:textSize="14.5sp" android:textStyle="bold"/>
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="3 DEVICES" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:letterSpacing="0.06"/>
+                </LinearLayout>
+                <!-- 设备组：平板/手机一排两半，定位是繁忙开关（点一下=标记/解除繁忙，状态由守护 /status 给真相） -->
+                <LinearLayout android:id="@+id/device_group" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:layout_marginBottom="4dp" android:orientation="vertical" android:baselineAligned="false" android:background="@drawable/bg_card" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="12dp" android:paddingBottom="12dp">
+                    <LinearLayout android:id="@+id/device_card_mac" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:clickable="true" android:focusable="true" android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="10dp" android:paddingBottom="10dp"/>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="8dp" android:layout_marginBottom="8dp" android:background="@color/border"/>
+                    <LinearLayout android:id="@+id/device_card_tablet" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:clickable="true" android:focusable="true" android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="10dp" android:paddingBottom="10dp"/>
+                    <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="8dp" android:layout_marginBottom="8dp" android:background="@color/border"/>
+                    <LinearLayout android:id="@+id/device_card_phone" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:clickable="true" android:focusable="true" android:paddingStart="11dp" android:paddingEnd="11dp" android:paddingTop="10dp" android:paddingBottom="10dp"/>
+                </LinearLayout>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="22dp" android:layout_marginBottom="10dp">
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="服务" android:textColor="@color/white" android:textSize="14.5sp" android:textStyle="bold"/>
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="3 UNITS" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:letterSpacing="0.06"/>
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:text="点击卡片查看实时日志" android:textColor="@color/muted_dim" android:textSize="10.5sp"/>

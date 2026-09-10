@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -58,6 +59,12 @@ class MainActivity : ComponentActivity() {
         @android.webkit.JavascriptInterface
         fun detach() {
             try { detachIme() } catch (_: Exception) {}
+        }
+
+        /** 发送后调用：结束输入法组合态并收键盘，但不抢走输入框焦点（键盘可点输入框重新弹起）。 */
+        @android.webkit.JavascriptInterface
+        fun sendDone() {
+            try { finishComposeOnly() } catch (_: Exception) {}
         }
 
         @android.webkit.JavascriptInterface
@@ -112,7 +119,6 @@ class MainActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     view.visibility = android.view.View.VISIBLE
                     postDelayed({ injectAutoLogin() }, 400)
-                    injectComposerBlur()
                     injectOpenFileInterception()
                 }
 
@@ -263,12 +269,13 @@ class MainActivity : ComponentActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     /**
-     * 语音输入法残留防线（豆包）：发送时语音会话可能没结束，输入法手里还留着整段转写，
-     * 编辑框一拿到焦点/连接就会整段补回来（包括已发送的内容）。
-     * JS 侧信号：编辑框从"有内容"变为"空"（= 消息已发出）→ 解除 InputConnection + 失焦收键盘；
-     * 1.2s 内拒绝重新聚焦，掐掉残留转写的落点。
+     * 语音输入法残留防线（豆包）+ 发送后清焦点：
+     * 发送时语音会话可能没结束，输入法手里还留着整段转写，编辑框一拿到焦点/连接就会整段补回来。
+     * JS 侧信号：编辑框（含 Lexical contenteditable 发送框）从"有内容"变为"空"（= 消息已发出）→
+     * 结束输入法组合态 + 失焦收键盘；1.2s 内拒绝重新聚焦，掐掉残留转写的落点。
      * 清空检测不依赖点击时焦点在哪：轮询"最后用过的编辑框"是否被清空，点发送按钮、回车、程序清空都覆盖。
      */
+    @Suppress("UNUSED")
     private fun injectComposerBlur() {
         webView.evaluateJavascript("""(function(){
             if (window.__dshComposerBlur) return;
@@ -276,6 +283,8 @@ class MainActivity : ComponentActivity() {
             var ed = null, wasLen = 0, pollTimer = 0, pollEnd = 0, guarded = null, guardUntil = 0;
             function editable(el){
                 if (!el || !el.tagName) return false;
+                // 网页发送框是 Lexical 的 contenteditable div（没有 value），必须一并识别
+                if (el.isContentEditable) return true;
                 if (el.tagName === 'TEXTAREA') return true;
                 if (el.tagName === 'INPUT') {
                     var t = (el.type || 'text').toLowerCase();
@@ -283,14 +292,20 @@ class MainActivity : ComponentActivity() {
                 }
                 return false;
             }
+            function textLen(el){
+                // contenteditable 没有 value，读屏显文本
+                if (el.value !== undefined && el.value !== null) return el.value.length;
+                return (el.textContent || '').length;
+            }
             function detach(){ window.__dshNativeDetachIme && window.__dshNativeDetachIme(); }
+            function sendDone(){ try { window.dshIme && window.dshIme.sendDone(); } catch(e) {} }
             function poll(){
                 if (Date.now() > pollEnd) { clearInterval(pollTimer); pollTimer = 0; return; }
                 var el = ed;
                 if (!el || !el.isConnected || wasLen === 0) return;
-                if (el.value.length === 0) {
+                if (textLen(el) === 0) {
                     wasLen = 0;
-                    detach();
+                    sendDone();
                     try { el.blur(); } catch(err) {}
                     guarded = el;
                     guardUntil = Date.now() + 1200;
@@ -299,7 +314,7 @@ class MainActivity : ComponentActivity() {
             }
             function arm(el){
                 ed = el;
-                wasLen = el.value.length;
+                wasLen = textLen(el);
                 pollEnd = Date.now() + 2000;
                 if (!pollTimer) pollTimer = setInterval(poll, 100);
             }
@@ -311,11 +326,13 @@ class MainActivity : ComponentActivity() {
                     return;
                 }
                 ed = e.target;
-                wasLen = e.target.value.length;
+                wasLen = textLen(e.target);
             }, true);
             document.addEventListener('click', function(e){
-                if (editable(e.target)) { ed = e.target; wasLen = e.target.value.length; return; }
-                if (ed && ed.isConnected && ed.value.length > 0) arm(ed);
+                if (editable(e.target)) { ed = e.target; wasLen = textLen(e.target); return; }
+                // 点在非编辑元素（发送按钮、键盘回车按钮）上：把"最后用过的编辑框"武装起来，
+                // 网页发送成功清空它的瞬间收键盘。聊天回车提交也走编辑框的 keydown 分支。
+                if (ed && ed.isConnected && textLen(ed) > 0) arm(ed);
             }, true);
             document.addEventListener('keydown', function(e){
                 if (e.key === 'Enter' && editable(e.target)) arm(e.target);
@@ -369,14 +386,39 @@ class MainActivity : ComponentActivity() {
 
     private var imeDetached = false
 
-    /** JS 侧调用：解除 WebView 的输入法连接并强制收起键盘（对语音输入法=结束识别会话）。 */
+    /** 保留桥接兼容，但不再由网页输入框清空监控主动调用；第三方输入法组合态由系统自行管理。 */
     private fun detachIme() {
         imeDetached = true
         val view = webView
         runOnUiThread {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager ?: return@runOnUiThread
-            if (imm.isActive(view)) imm.hideSoftInputFromWindow(view.windowToken, 0)
+            if (imm.isActive(view)) {
+                finishComposing(view)
+                imm.hideSoftInputFromWindow(view.windowToken, 0)
+            }
             view.clearFocus()
+        }
+    }
+
+    /**
+     * 通过当前 InputConnection 让输入法提交未上屏的组合文本（拼音/语音转写）。
+     * 直接断开会把组合中的输入整段丢掉（记忆 android-ime-compose-text-snapshot）。
+     */
+    private fun finishComposing(view: WebView) {
+        val ic = view.onCreateInputConnection(EditorInfo()) ?: return
+        ic.finishComposingText()
+        ic.closeConnection()
+    }
+
+    /** JS 侧调用：只让输入法退出输入（组合）状态并收键盘，焦点还给输入框，便于连续对话。 */
+    private fun finishComposeOnly() {
+        val view = webView
+        runOnUiThread {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager ?: return@runOnUiThread
+            if (imm.isActive(view)) {
+                finishComposing(view)
+                imm.hideSoftInputFromWindow(view.windowToken, 0)
+            }
         }
     }
 

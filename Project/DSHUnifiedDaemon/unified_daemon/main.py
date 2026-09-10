@@ -10,7 +10,7 @@ import signal
 import threading
 import time
 
-from . import cleanup, config, control, frp88, log, proc, runtime, sentiment_job, snapshot, tools
+from . import cleanup, config, control, frp88, learner, log, proc, runtime, sentiment_job, snapshot, tools
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -75,6 +75,8 @@ def main():
     threading.Thread(target=cleanup.cleanup_loop, daemon=True).start()
     # 板块情绪面样本：工作日 03:30 抓一次入库（进程内线程，见 sentiment_job）
     threading.Thread(target=sentiment_job.snapshot_loop, daemon=True).start()
+    # 每日自动提炼（只读版）：固定时刻给守护自建的专用会话投递 archive-learner 任务
+    threading.Thread(target=learner.learner_loop, daemon=True).start()
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。
     # 切走旧 tool-service 子进程的几秒空窗里端口可能仍被占用，

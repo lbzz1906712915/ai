@@ -82,8 +82,9 @@ curl -fsS -X POST http://127.0.0.1:8888/v1/git/sync \
   `secretPaths`；已跟踪文件的日常改动不触发检查，凭据仓库（`Secrets`）不会被反复拦；
 - 确实要提交含密钥特征的新文件时传 `force=true`，判断责任在调用方。
 
-普通改动一律全量提交，只排除备份；仓库别名表在脚本里（`ai`、`practice`、`crush`、`MobileClaw`），
-也接受绝对路径。
+普通改动一律全量提交（`add -A`）：同仓库里**全部**未提交改动——包括与本次任务无关的遗留改动——
+一并收进同一个 commit 推送，不挑选、不拆分；只排除备份。仓库别名表在脚本里
+（`ai`、`practice`、`crush`、`MobileClaw`），也接受绝对路径。
 
 ## 常用接口：统一密钥库（secret，按分类区分）
 
@@ -240,6 +241,12 @@ curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
 | `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源一律拒绝 |
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
+| `DEVICE_BUSY` | 409 | 否 | 目标设备均已标记繁忙，构建安装整单止步（不跑构建）；解除见 POST /v1/android/busy |
+| `DEVICE_BUSY_STATE_UNREADABLE` | 500 | 否 | 繁忙状态文件损坏（~/.dsh/device-busy.json），修复或删除后重试 |
+| `INVALID_SERIAL` | 400 | 否 | 繁忙标记 deviceSerial 缺失 / 非字符串 / 超 200 字符 |
+| `INVALID_BUSY` | 400 | 否 | 繁忙标记 busy 不是布尔值 |
+| `INVALID_NOTE` | 400 | 否 | 繁忙标记 note 不是字符串 |
+| `BUSY_LIST_FULL` | 500 | 否 | 繁忙清单达到上限（200 条），先解除不用的标记 |
 | `PLUGIN_EXISTS` | 409 | 否 | 插件文件已存在且未传 overwrite=true |
 | `BODY_TOO_LARGE` | 413 | 否 | 请求体超过上限 |
 | `MESSAGE_TOO_LARGE` | 413 | 否 | 提交信息超过长度上限 |
@@ -258,6 +265,7 @@ curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 | `GIT_SYNC_EMPTY` | 502 | 是 | Git 同步脚本未返回数据 |
 | `GIT_SYNC_INVALID_JSON` | 502 | 是 | Git 同步脚本输出不是合法 JSON |
 | `BILI_UPSTREAM` | 502 | 是 | B 站提取脚本无输出 / 音频流下载失败（errorCode 透传见上文 /v1/bili 一节） |
+| `ANALYSIS_FAILED` | 502 | 是 | 低吸量能分析脚本返回 ok=false（QUOTE_FAILED/INCOMPLETE_DATA 等透传） |
 | `UPSTREAM_EMPTY` | 502 | 是 | 上游脚本未返回数据 |
 | `UPSTREAM_INVALID_JSON` | 502 | 是 | 上游脚本输出不是合法 JSON |
 | `ADB_UNAVAILABLE` | 503 | 是 | 读不到 adb devices 输出 |
@@ -271,6 +279,7 @@ curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 | code | 出现接口 | 含义 |
 |---|---|---|
 | `PLUGIN_MISSING_APPLY` | `POST /v1/plugins/persist` | 插件已写入，但源码没有 `apply` 导出，Cordis 加载会让新建会话失败 |
+| `DEVICE_BUSY_SKIPPED` | `POST /v1/android/build` | 部分目标设备被标记繁忙，本次安装逐台跳过（明细在 `skippedDevices`） |
 
 ## 接口校验
 

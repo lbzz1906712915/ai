@@ -112,7 +112,10 @@ paths:
         sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
         sentiment（板块情绪面快照，可用 guba/boards）、
         decision（买卖决策审计：烈火眼镜箱体口径 × 韭菜指数情绪口径的规则触发清单，
-        需 symbol，可用 kline/guba/boards）。kind 不在此列返回
+        需 symbol，可用 kline/guba/boards）、
+        bottom（盘中低吸辅助：位置层昨低/近5日低/MA20/半年箱位 + 确认信号
+        S1卖压枯竭/S2回踩不破 + VWAP追高过滤 + 40/30/30档位预案，
+        需 symbol，可用 budget/kline；输出为规则触发状态，非买卖指令）。kind 不在此列返回
         INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
         估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
         totalMarketCapYuan/floatMarketCapYuan、bookValuePerShare、东财官方
@@ -296,6 +299,29 @@ paths:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/archive/learner:
+    get:
+      tags: [Archive]
+      operationId: archiveLearnerStatus
+      summary: 每日自动提炼（只读版）调度状态
+      description: >-
+        返回 enabled、scheduleTime、nextRunAt、scratchSessionId、lastRunAt、lastResult。
+        调度器只在守护进程内定时给专用"提炼会话"投递 archive-learner 任务，绝不注入既有会话。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/archive/learner/run:
+    post:
+      tags: [Archive]
+      operationId: archiveLearnerRun
+      summary: 每日自动提炼手动触发一次
+      description: >-
+        立即给专用提炼会话投递 archive-learner 任务（复用已有会话，失败则新建）；
+        enabled 只约束定时循环，手动触发始终执行。无 body。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/android/build:
     post:
       tags: [Android]
@@ -314,6 +340,38 @@ paths:
         '409': { $ref: '#/components/responses/ConflictError' }
         '500': { $ref: '#/components/responses/ServerError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/android/busy:
+    get:
+      tags: [Android]
+      operationId: listBusyAndroidDevices
+      summary: 查询繁忙设备清单
+      description: >-
+        返回当前标记为繁忙的设备（物理序列号、标记时间、备注）：构建安装入口对这些设备一律止步
+        （不装包、不跑测试）。未标记的设备默认可安装调试；清单为空时所有设备放行。
+        状态落盘 ~/.dsh/device-busy.json（DSH_DEVICE_BUSY_PATH 可覆盖），守护重启不丢。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Android]
+      operationId: setBusyAndroidDevice
+      summary: 标记 / 解除设备繁忙
+      description: >-
+        body {deviceSerial 必填, busy?: 默认 true, note?}。标记后该设备的 APK 构建安装整单拒绝
+        （409 DEVICE_BUSY，构建也不跑）；device=all 部分繁忙时逐台跳过并上报 skippedDevices。
+        解除用 busy=false，未标记过的解除是幂等成功。友好名（tablet/phone）与 mDNS 传输名
+        登记时自动折算成物理序列号；设备离线时按别名展开值或字面值登记。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AndroidBusySetRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '500': { $ref: '#/components/responses/ServerError' }
   /v1/plugins/persist:
     post:
       tags: [Plugins]
@@ -340,7 +398,9 @@ paths:
       description: >-
         一次调用完成"看有哪些仓库要推、推没推上去"的全部机械步骤，调用方不必再逐条跑 git 命令。
         默认 apply=false 只读盘点（返回分支、origin、改动清单、ahead/behind）；apply=true 才
-        add -A、commit、push origin HEAD 并回读核对。安全判定全部本地完成、零网络探测：
+        add -A、commit、push origin HEAD 并回读核对。同仓库内全部未提交改动——含与本次任务
+        无关的遗留改动——随 add -A 一并收进同一个 commit 推送，不挑选、不拆分；仅备份类路径被退回。
+        安全判定全部本地完成、零网络探测：
         origin 必须属于本机 GitHub 账号否则 blocked；只对**新增**文件做高置信密钥特征检查
         （私钥头、GitHub/AWS/Slack token），命中即 blocked，force=true 可越过；
         已跟踪文件的改动不触发密钥检查。仓库可用别名（ai、practice、Secrets、crush、MobileClaw）
@@ -492,8 +552,8 @@ components:
       name: kind
       in: query
       required: true
-      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）。
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）。
     BiliUrl:
       name: url
       in: query
@@ -584,6 +644,14 @@ components:
       properties:
         project: { type: string, enum: [harness, practice, service-manager] }
         deviceSerial: { type: string, minLength: 1 }
+    AndroidBusySetRequest:
+      type: object
+      required: [deviceSerial]
+      additionalProperties: false
+      properties:
+        deviceSerial: { type: string, minLength: 1, maxLength: 200 }
+        busy: { type: boolean, default: true }
+        note: { type: string, maxLength: 4000 }
     PluginPersistRequest:
       type: object
       required: [toolId, source]

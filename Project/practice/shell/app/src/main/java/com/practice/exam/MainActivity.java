@@ -251,8 +251,8 @@ public class MainActivity extends Activity {
         this.executor.execute(new Runnable() {
             @Override
             public void run() {
-                // 按发现接口顺序探测：局域网优先，首路由给足 700ms（Wi-Fi 刚连上时首包可能偏慢），
-                // 失败再试公网隧道；开屏只选一次，之后的切换只发生在真实失败或回前台补测时。
+                // 按发现接口的优先级探测：局域网优先，首路由给足 700ms，失败再试公网隧道；
+                // 开屏只选一次，之后的切换只发生在真实失败或回前台补测时。
                 java.util.List<String> routes = PracticeBootstrap.fetchRoutes();
                 resolvedRoutes = routes;
                 for (int i = 0; i < routes.size(); i++) {

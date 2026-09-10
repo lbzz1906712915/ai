@@ -116,11 +116,9 @@ curl http://127.0.0.1:8888/help
 
 ## 使用注意事项
 
-- **不要轻易重启整个守护程序**：`POST /api/restart` 或 `launchctl kickstart -k` 会使
-  practice / tunnel 短暂中断后自动恢复（harness 不受影响；工具路由内嵌于守护进程同一监听，随守护一起重启）。
-  日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
-- 守护程序代码更新后需重启整个守护进程才生效：
-  `launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon`，选无人使用时段，重启后先验证 `/status` 各服务 healthy。
+- **生命周期边界**：`POST /api/restart` 只重启守护托管的 practice/tunnel 等业务服务，不重启 Harness；Harness 由独立 LaunchAgent `com.dsh.harness` 保活。Harness 的启动、停止、重启只调用 `/api/v1/services/harness/{operation}`，不能用 `/api/restart` 代替。
+- 守护程序代码更新后只能由 launchd 重启才会生效：
+  `launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon`。重启后必须同时验证：8888 的守护 PID 已变化、`/status` 已出现新字段、3080 Harness 仍健康；不能把 HTTP 连接中断误判为 Harness 被杀。日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
 - 受管服务：practice(19531)、tunnel-relay(3083)、tunnel(10585 frpc)、goose(3000)；harness 由独立 LaunchAgent 托管，tool-service(8888 工具路由) 内嵌于守护进程。
 - **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
   X-Android-ID"（清单 `~/.dsh/practice-device-allowlist`，改后重启 practice 生效）。公网流量经 frpc 转发后

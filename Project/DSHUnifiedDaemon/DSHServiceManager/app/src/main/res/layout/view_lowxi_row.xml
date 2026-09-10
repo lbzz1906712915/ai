@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 低吸自选行：头部（代码+名称+删除）点按展开详情；详情区=实时信息+分析按钮+分析结果 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/bg_card" android:layout_marginBottom="8dp">
+    <LinearLayout android:id="@+id/lowxi_head" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="10dp" android:paddingTop="11dp" android:paddingBottom="11dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/lowxi_symbol" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold" android:fontFamily="monospace"/>
+            <TextView android:id="@+id/lowxi_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="@color/muted" android:textSize="11sp"/>
+        </LinearLayout>
+        <TextView android:id="@+id/lowxi_remove" android:layout_width="34dp" android:layout_height="34dp" android:gravity="center" android:text="×" android:textSize="18sp" android:textColor="@color/muted" android:background="@drawable/chip_bg" android:contentDescription="删除自选"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/lowxi_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingBottom="12dp">
+        <TextView android:id="@+id/lowxi_quote" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/fg_soft" android:textSize="12sp" android:fontFamily="monospace"/>
+        <Button android:id="@+id/lowxi_analyze" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginTop="8dp" android:paddingStart="18dp" android:paddingEnd="18dp" android:text="分析" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/accent_ink" android:background="@drawable/btn_primary" android:stateListAnimator="@null"/>
+        <LinearLayout android:id="@+id/lowxi_analysis" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="6dp"/>
+    </LinearLayout>
+</LinearLayout>

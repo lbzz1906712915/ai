@@ -4,7 +4,7 @@ description: 记忆召回框架化改造：/v1/memory 检索接口 + @local/memo
 type: reference
 scope: global
 created: 2026-09-06
-updated: 2026-09-06
+updated: 2026-09-10
 ---
 
 记忆架构缺陷的修复（2026-09-06）：此前 MEMORY.md 索引齐全但召回靠 agent 自觉，股票方法论（第 24 行索引 + liehuo 文件）从未被读到。修复 = 三层，文件仍是唯一真相源。

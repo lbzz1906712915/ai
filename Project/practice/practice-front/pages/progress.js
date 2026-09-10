@@ -8,6 +8,7 @@
   var weakItems = [];
   var progressSubjectsCache = [];
   var genActive = {}; // topic_id -> true：该考点有出题任务进行中
+  var genTasks = [];
   var genSetSel = null; // 弹窗里的出题套数下拉（每次 showTopic 重建）
   var RECENT_Q = 80;
   var pageScrollY = 0;
@@ -264,9 +265,30 @@
     setTimeout(function(){ t.classList.add('is-show'); },10);
     setTimeout(function(){ t.classList.remove('is-show'); setTimeout(function(){ t.remove(); },300); },3200);
   }
+  function renderGenerationTasks(tasks){
+    var box=document.getElementById('generationTasks');
+    if(!box) return;
+    var visible=(tasks||[]).filter(function(t){ return t.status==='failed'||t.status==='cancelled'; }).slice(0,8);
+    if(!visible.length){ box.innerHTML=''; return; }
+    box.innerHTML='<div class="gen-task-list">'+visible.map(function(t){
+      var result=t.result||{}, sets=result.sets||[];
+      var done=sets.length, total=t.set_count||0;
+      var retry=' <button type="button" class="btn btnp btn-sm gen-retry" data-task-id="'+escapeHtml(t.task_id)+'">重试</button>';
+      var topic=(topicData[t.topic_id]&&topicData[t.topic_id].topic_name)||'出题任务';
+      return '<div class="gen-task-card is-failed"><div><strong>出题任务失败</strong><span class="gen-task-title">'+escapeHtml(topic)+' · '+done+'/'+total+' 套已完成</span></div><div class="gen-task-error">'+escapeHtml(t.error||'任务失败')+'</div>'+retry+'</div>';
+    }).join('')+'</div>';
+  }
+  list.addEventListener('click',function(event){
+    var retry=event.target.closest('.gen-retry');
+    if(!retry) return;
+    retry.disabled=true; retry.textContent='重试中…';
+    PracticeAPI.generationRetry(retry.dataset.taskId).then(function(){ toastMessage('已重新开始未完成的出题任务'); startGlobalPolling(); }).catch(function(err){ retry.disabled=false; retry.textContent='重试'; toastMessage('重试失败：'+(err.message||'未知错误')); });
+  });
   function activeTasksByTopic(){
     return PracticeAPI.generationTasks().then(function(res){
       var tasks=(res||{}).tasks||[];
+      genTasks=tasks;
+      renderGenerationTasks(tasks);
       genActive={};
       tasks.forEach(function(t){
         if(t.status==='pending'||t.status==='running'||t.status==='cancel_requested'){

@@ -55,7 +55,7 @@ HELP_ROUTES = [
     ("POST", "/questions", "新建或带 id 整体覆盖保存题目"),
     ("POST", "/questions/fix-stem", "修改题干/解析文字 {question_id|question_number[,session_id], stem?, explanation?, expect.stem?}：题库与全部历史快照一起改，历史记录立即显示新题面；只动文字，不动作答、判定与统计；expect.stem 不符则 409 不写入"),
     ("GET", "/questions/{id}", "查询单道题目"),
-    ("PUT", "/questions/{id}", "局部更新题目（改题干/解析/答案标签）"),
+    ("PUT", "/questions/{id}", "局部更新题目（改题干/解析/答案标签，并同步全部历史作答快照）"),
     ("DELETE", "/questions/{id}", "删除题目（软删除，全链路不可见）"),
     ("GET", "/question-sets", "题集列表"),
     ("DELETE", "/question-sets/{id}", "删除题集本身，不删题目"),
@@ -96,6 +96,7 @@ HELP_ROUTES = [
     ("POST", "/ai/generation/start", "系统主导 AI 出题：{subject_id, topic_id[, context, set_count 1-5, dry_run, allow_overwrite]}；多套按套串行、套内批串行（防模型限流）；后台生成→配平→闸门→导入，返回任务"),
     ("GET", "/ai/generation/tasks", "出题任务列表（最近 20 条，倒序）"),
     ("GET", "/ai/generation/tasks/{id}", "出题任务状态：status/progress/result（含日志、批次、token、题集 id）"),
+    ("POST", "/ai/generation/tasks/{id}/retry", "重试失败出题任务：只补尚未成功导入的套数，保留原任务失败记录"),
     ("POST", "/ai/generation/cancel/{id}", "取消进行中的出题任务；批次间生效"),
 ]
 
@@ -205,6 +206,8 @@ class DispatchMixin(UtilsMixin):
             return self._ai_generation_tasks()
         if len(segments) == 4 and segments[:2] == ["ai", "generation"] and segments[2] == "tasks" and method == "GET":
             return self._ai_generation_status(segments[3])
+        if len(segments) == 5 and segments[:2] == ["ai", "generation"] and segments[2] == "tasks" and segments[4] == "retry" and method == "POST":
+            return self._ai_generation_retry(segments[3])
         if len(segments) == 4 and segments[:2] == ["ai", "question-sets"] and segments[3] == "detail" and method == "GET":
             return self._ai_question_set_detail(segments[2])
         if path == "/ai/sessions/latest/detail" and method == "GET":

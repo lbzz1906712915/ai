@@ -4,7 +4,7 @@ description: 配置模型时以厂商/上游接口实时回报为准，不沿用
 type: feedback
 scope: global
 created: 2026-09-07
-updated: 2026-09-07
+updated: 2026-09-10
 ---
 配置或修改模型参数（maxTokens、contextWindow 等）时，一律以厂商/上游接口实时提供的信息为准，不沿用已配置中的旧默认值。
 

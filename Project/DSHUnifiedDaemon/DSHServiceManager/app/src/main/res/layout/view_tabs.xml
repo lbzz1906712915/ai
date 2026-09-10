@@ -7,6 +7,10 @@
         <ImageView android:id="@+id/dock_icon" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_dock_files" android:tint="@color/muted" android:importantForAccessibility="no"/>
         <TextView android:id="@+id/dock_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="文件" android:textSize="10.5sp" android:textColor="@color/muted"/>
     </LinearLayout>
+    <LinearLayout android:id="@+id/tab_bottom" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:paddingTop="7dp" android:paddingBottom="7dp" android:minHeight="44dp" android:layout_marginStart="6dp" android:clickable="true" android:focusable="true">
+        <ImageView android:id="@+id/dock_icon" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_dock_bottom" android:tint="@color/muted" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/dock_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="低吸" android:textSize="10.5sp" android:textColor="@color/muted"/>
+    </LinearLayout>
     <LinearLayout android:id="@+id/tab_quota" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:paddingTop="7dp" android:paddingBottom="7dp" android:minHeight="44dp" android:layout_marginStart="6dp" android:clickable="true" android:focusable="true">
         <ImageView android:id="@+id/dock_icon" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_dock_quota" android:tint="@color/muted" android:importantForAccessibility="no"/>
         <TextView android:id="@+id/dock_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="配额" android:textSize="10.5sp" android:textColor="@color/muted"/>

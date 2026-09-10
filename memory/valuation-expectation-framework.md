@@ -4,7 +4,7 @@ description: 估值判断框架：涨跌由"价格里已预支的预期 vs 现�
 type: reference
 scope: global
 created: 2026-09-05
-updated: 2026-09-05
+updated: 2026-09-10
 ---
 
 估值框架（源：B 站 UP 主"土豆看财报"视频 BV18J8i6cEji，2026-09-05 转写蒸馏；作者自标"个人观点，仅供参考"）：

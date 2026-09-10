@@ -67,6 +67,10 @@ ARCHIVE_LEDGER_FILE = _env_dir('DSH_ARCHIVE_LEDGER',
 HARNESS_CREDENTIALS_FILE = _env_dir('DSH_CREDENTIALS_FILE', str(pathlib.Path.home() / '.dsh' / '.credentials.yaml'))
 # 会话正文是 zstd 压缩的 JSONL；解压工具固定走 Homebrew 真身（CommandLineTools 无 zstd）。
 ZSTD_BIN = os.environ.get('DSH_ZSTD_BIN', '/opt/homebrew/bin/zstd')
+# 每日自动提炼（只读版调度）：只往守护自建的专用会话发提示词，绝不注入既有会话。
+LEARNER_ENABLED = os.environ.get('DSH_LEARNER_ENABLED', '1') == '1'
+LEARNER_TIME = os.environ.get('DSH_LEARNER_TIME', '03:30')
+LEARNER_STATE_FILE = _env_dir('DSH_LEARNER_STATE', str(STATE_DIR / 'archive-learner-state.json'))
 
 # ---- Harness / 隧道 ----
 
@@ -202,6 +206,21 @@ CONTROL_IDS = {
 INSTANCE_LOCK_PATH = pathlib.Path(os.environ.get(
     'DSH_INSTANCE_LOCK', str(STATE_DIR / 'unified-daemon.lock')))
 DEVICE_ALLOWLIST_PATH = STATE_DIR / 'practice-device-allowlist'
+# Android 繁忙设备清单：标记后构建安装入口对该设备一律止步（不装包、不跑测试），保护设备稳定。
+# 测试用 DSH_DEVICE_BUSY_PATH 指到临时文件，产物不污染线上状态。
+DEVICE_BUSY_PATH = _env_dir('DSH_DEVICE_BUSY_PATH', str(STATE_DIR / 'device-busy.json'))
+# 低吸自选股库（守护 App「低吸」页）：SQLite 单表，测试用 DSH_LOWXI_DB_PATH 指到临时文件。
+LOWXI_DB_PATH = _env_dir('DSH_LOWXI_DB_PATH', str(STATE_DIR / 'lowxi.db'))
+# 已知设备身份（守护 App 首页设备卡 + 繁忙开关数据源）：
+# - DEVICE_ALIASES（上节）值 = adb 物理序列号，是繁忙清单的键；
+# - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个
+#   应用签名各自有独立 ANDROID_ID，`adb shell settings get secure android_id` 读到的是
+#   shell 值（38bbbe16b994c569 / b03a66d85b6472f0），与 App 实际发送的令牌不同——真相以
+#   /status 回显 androidId 的审计行为准（8888.log，via=lan/tunnel 行）：
+#   守护 App 实测 手机=7a5162abc530f941、平板=6b8f0f5ac0c7c504（与 Practice 隧道日志一致，
+#   均在允许清单内）。/status 用请求头与 DEVICE_TOKENS 比对，命中的设备标 self=true（本机）。
+DEVICE_MODELS = {'tablet': 'Xiaomi Pad 7', 'phone': 'Redmi K80 Ultra'}
+DEVICE_TOKENS = {'tablet': '6b8f0f5ac0c7c504', 'phone': '7a5162abc530f941'}
 
 # ---- Agent 插件预设根 ----
 # 默认写线上预设；演练/测试写插件时用 DSH_PRESET_ROOT 指到临时目录，产物不污染真实预设。

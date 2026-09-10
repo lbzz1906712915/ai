@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.parse
 
-from . import archive, config, control, memory, util
+from . import archive, config, control, files, learner, memory, util
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -38,9 +38,11 @@ NOTE_MAX = 4000
 SOURCE_MAX = 200
 
 def _device_aliases():
-    """友好名 → adb 传输名。设备列表本就动态探测，这里只是别名表；
-    真机标识不写死：默认值仅为本机便利，可用 DSH_DEVICE_ALIASES='alias=transport,...' 覆盖或追加。"""
-    out = {'lbzz': 'adb-7PZHLB6DQKXWYDJN-mnJNt3._adb-tls-connect._tcp'}
+    """友好名 → adb 传输名/物理序列号。设备列表本就动态探测，这里只是别名表；
+    真机标识不写死：默认值仅为本机便利，可用 DSH_DEVICE_ALIASES='alias=transport,...' 覆盖或追加。
+    tablet/phone 按物理序列号匹配（mDNS 传输名端口漂移时仍能按序列号找回）。"""
+    out = {'tablet': 'c43806ba', 'phone': '7PZHLB6DQKXWYDJN',
+           'lbzz': 'adb-7PZHLB6DQKXWYDJN-mnJNt3._adb-tls-connect._tcp'}
     for pair in os.environ.get('DSH_DEVICE_ALIASES', '').split(','):
         if '=' in pair:
             key, value = pair.split('=', 1)
@@ -303,12 +305,29 @@ def _physical_serial(transport):
     return serial or transport  # 读不到就用传输名兜底，宁多装一次也不漏装
 
 
+def _device_model(transport):
+    """读取当前传输对应的机型；失败只返回空，不把旧地址当成新设备。"""
+    out = run(config.ADB_BIN, ['-s', transport, 'shell', 'getprop', 'ro.product.model'],
+              os.getcwd(), {}, 8000)
+    return out['stdout'].strip() if out['ok'] else ''
+
+
+def _dynamic_alias_transport(alias, transports, by_serial):
+    """按当前在线设备机型解析 phone/tablet，避免依赖会漂移的 mDNS 别名。"""
+    expected = config.DEVICE_MODELS.get(alias, '').lower().replace(' ', '')
+    if not expected:
+        return None
+    for serial, transport in by_serial.items():
+        model = _device_model(transport).lower().replace(' ', '')
+        if model and (model == expected or expected in model or model in expected):
+            return transport
+    return None
+
+
 def connected_devices(device_serial):
-    """列出已连接且授权的设备，每台物理机只返回一条传输。
-    传输名可能含空格（mDNS 序列号如 "adb-xxx (2)._adb-tls-connect._tcp"），
-    逐行按行尾状态词解析，不按空白切列。"""
+    """列出已连接且授权的设备，每台物理机只返回一条当前传输。
+    phone/tablet 先按当前机型动态解析；物理序列号其次；mDNS 别名只作兼容兜底。"""
     requested = str(device_serial).strip().lower() if device_serial else ''
-    resolved = DEVICE_ALIASES.get(requested, device_serial)
     listing = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
     if not listing['ok']:
         raise ToolError('ADB_UNAVAILABLE', listing['stderr'] or '无法读取 ADB 设备列表', 503, True)
@@ -326,15 +345,133 @@ def connected_devices(device_serial):
         if serial not in by_serial:
             by_serial[serial] = transport
             order.append(serial)
+    if requested in ('phone', 'tablet'):
+        dynamic = _dynamic_alias_transport(requested, transports, by_serial)
+        if dynamic:
+            return [dynamic]
+    resolved = DEVICE_ALIASES.get(requested, device_serial)
     if resolved:
         if resolved in transports:
             return [resolved]
         if resolved in by_serial:  # 别名过期（mDNS 端口漂移）时按物理序列号找回
             return [by_serial[resolved]]
+        # 物理序列号读不到时（部分机型限制 ro.serialno），mDNS 传输名里内嵌的设备序列号兜底
+        mdns = [t for t in transports if t.startswith('adb-' + resolved)]
+        if mdns:
+            return mdns[:1]
         raise ToolError('DEVICE_NOT_FOUND', f'设备未连接或未授权: {device_serial}', 409, True)
     if not order:
         raise ToolError('DEVICE_NOT_FOUND', '没有已连接且已授权的 Android 设备', 409, True)
     return [by_serial[serial] for serial in order]
+
+
+# ---- Android 繁忙设备 ----
+# 被标记繁忙的设备：构建安装入口一律止步（不装包、不跑任何落设备的测试），保护设备稳定；
+# 未标记的设备默认可安装调试；清单为空时所有设备放行。状态是普通 JSON 文件，不是内存态，
+# 守护重启不丢，也方便人工排障时直接看文件。
+
+BUSY_FILE = config.DEVICE_BUSY_PATH  # 测试/演练用 DSH_DEVICE_BUSY_PATH 指到临时文件
+BUSY_MAX = 200  # 防呆上限：清单只增不减时会涨到不可读，超过即拒绝继续登记
+
+
+def _read_busy():
+    try:
+        raw = json.loads(BUSY_FILE.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        raise ToolError('DEVICE_BUSY_STATE_UNREADABLE',
+                        f'繁忙状态文件无法解析，请修复或删除后重试: {BUSY_FILE}', 500)
+    return raw if isinstance(raw, dict) else {}
+
+
+def _write_busy(state):
+    BUSY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BUSY_FILE.with_name(f'{BUSY_FILE.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, BUSY_FILE)
+
+
+def busy_key_for_device(device_serial):
+    """登记/解除用的繁忙键：把友好名（tablet/phone）、mDNS 传输名统一折算成物理序列号，
+    同一台设备多套叫法落到同一个键。设备此刻离线时无法 getprop，退为别名展开值或字面值——
+    别名在表内仍能正确折算（tablet→c43806ba），纯字面值则要求之后按同样的叫法解除。"""
+    raw = str(device_serial or '').strip()
+    if not raw:
+        raise ToolError('INVALID_SERIAL', 'deviceSerial 必须是非空字符串', 400)
+    resolved = DEVICE_ALIASES.get(raw.lower(), raw)
+    try:
+        transports = connected_devices(resolved)
+    except ToolError:
+        return resolved  # 不在线：没有探测对象，按别名/字面值登记
+    if transports:
+        return _physical_serial(transports[0]) or resolved
+    return resolved
+
+
+def busy_devices():
+    state = _read_busy()
+    entries = []
+    for key, meta in state.items():
+        note = meta.get('note', '') if isinstance(meta, dict) else ''
+        set_at = meta.get('setAt') if isinstance(meta, dict) else None
+        entries.append({'deviceSerial': key, 'note': str(note)[:NOTE_MAX], 'setAt': set_at})
+    return {'busy': entries, 'busyCount': len(entries),
+            'policy': '繁忙设备：构建安装一律止步（不装包、不跑测试）；未标记的设备默认可安装调试；'
+                      '清单为空时所有设备放行'}
+
+
+def set_busy(args):
+    serial = args.get('deviceSerial')
+    if not isinstance(serial, str) or not serial.strip():
+        raise ToolError('INVALID_SERIAL', 'deviceSerial 必须是非空字符串', 400)
+    if len(serial) > 200:
+        raise ToolError('INVALID_SERIAL', 'deviceSerial 长度必须在 1..200', 400)
+    note = args.get('note')
+    if note is not None and not isinstance(note, str):
+        raise ToolError('INVALID_NOTE', 'note 必须是字符串', 400)
+    busy = args.get('busy')
+    if busy is None:
+        busy = True  # 缺省即标记；解除必须显式 busy=false
+    if not isinstance(busy, bool):
+        raise ToolError('INVALID_BUSY', 'busy 必须是布尔值', 400)
+    key = busy_key_for_device(serial)
+    state = _read_busy()
+    if busy:
+        if len(state) >= BUSY_MAX and key not in state:
+            raise ToolError('BUSY_LIST_FULL', f'繁忙清单已达上限 {BUSY_MAX} 条，请先解除不用的标记', 500)
+        state[key] = {'note': (note or '')[:NOTE_MAX], 'setAt': now_iso()}
+        _write_busy(state)
+    else:
+        state.pop(key, None)  # 未标记过的解除是幂等成功
+        _write_busy(state)
+    # applied=本次动作（true 标记/false 解除）；busy 键让给清单列表，避免同名字段互相覆盖
+    return dict(busy_devices(), deviceSerial=key, applied=busy)
+
+
+def _filter_busy_targets(devices):
+    """把目标传输列表按繁忙状态分组，返回 (可安装传输, 跳过明细)。
+    双通道匹配：物理序列号（登记时的主键）与传输名（历史字面值兜底）任一命中即视为繁忙。"""
+    busy = {str(k).strip().lower() for k in _read_busy()}
+    if not busy:
+        return list(devices), []
+    keep, skipped = [], []
+    for transport in devices:
+        phys = _physical_serial(transport)
+        if phys.strip().lower() in busy or transport.strip().lower() in busy:
+            skipped.append({'deviceSerial': phys, 'transport': transport})
+        else:
+            keep.append(transport)
+    return keep, skipped
+
+
+def _busy_rejection(skipped):
+    return ToolError('DEVICE_BUSY',
+                     '目标设备均已标记繁忙，已停止构建安装与测试: '
+                     + ', '.join(s['deviceSerial'] for s in skipped)
+                     + '（解除: POST /v1/android/busy {"deviceSerial":"…","busy":false}）',
+                     409, False, {'busyDevices': [s['deviceSerial'] for s in skipped]})
 
 
 def install_apk(project, device_serial):
@@ -342,8 +479,11 @@ def install_apk(project, device_serial):
     if not apk.exists():
         raise ToolError('ARTIFACT_NOT_FOUND', f"APK不存在: {project['apk']}", 500)
     devices = connected_devices(device_serial)
+    keep, skipped = _filter_busy_targets(devices)
+    if not keep:
+        raise _busy_rejection(skipped)
     installed, output, error = [], '', ''
-    for serial in devices:
+    for serial in keep:
         # 安装只执行 APK 覆盖安装；严禁在工具服务里写入 Android 系统设置，
         # 特别是 accelerometer_rotation / user_rotation 等屏幕旋转开关。
         install = run(config.ADB_BIN, ['-s', serial, 'install', '-r', str(apk)],
@@ -364,7 +504,7 @@ def install_apk(project, device_serial):
                              'stderr': error + (verify['stderr'] or f'安装校验失败: {serial}')})
         installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
     return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
-            'stdout': output, 'stderr': error}
+            'skippedDevices': skipped, 'stdout': output, 'stderr': error}
 
 
 def build_project(args):
@@ -372,6 +512,14 @@ def build_project(args):
     project = PROJECTS.get(pid)
     if not project:
         raise ToolError('PROJECT_NOT_FOUND', f'不支持的项目: {pid}', 404)
+    # device 是 deviceSerial 的友好层（phone/tablet/all），deviceSerial 优先级更高保持兼容
+    device = args.get('device') or 'all'
+    serial = args.get('deviceSerial') or (None if device == 'all' else device)
+    # 繁忙守卫前置：目标全忙时连构建都不跑（构建含单元测试，落设备的动作全部止步），
+    # 免得白等几分钟构建才发现设备不能碰；部分繁忙时照常构建，安装阶段逐台跳过并上报。
+    targets, skipped = _filter_busy_targets(connected_devices(serial))
+    if not targets:
+        raise _busy_rejection(skipped)
     if project.get('build'):
         result = run(project['build'][0], project['build'][1:], project['root'], {}, 600000)
     else:
@@ -383,8 +531,8 @@ def build_project(args):
                         'Android构建超时' if result['timedOut'] else 'Android构建失败',
                         504 if result['timedOut'] else 500, result['timedOut'],
                         {'exitCode': result['exitCode'], 'stderr': result['stderr'][-2000:]})
-    install = install_apk(project, args.get('deviceSerial'))
-    install.update({'project': pid, 'projectName': project['name'],
+    install = install_apk(project, serial)
+    install.update({'project': pid, 'projectName': project['name'], 'device': device,
                     'artifact': {'kind': 'apk', 'relativePath': project['apk'], 'exists': True},
                     'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
                     'buildStderr': result['stderr']})
@@ -676,7 +824,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects'},
             {'method': 'GET', 'path': '/v1/dsh', 'purpose': 'Harness 运行状态'},
             {'method': 'POST', 'path': '/v1/dsh', 'purpose': '安装最新 Harness 并可选重启，body {restart?: bool}'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis'},
             {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟'},
             {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区'},
             {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号'},
@@ -685,8 +833,12 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息'},
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源'},
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[1..20个.md文件名], note?}；带 remove:true 时删除该会话条目'},
-            {'method': 'POST', 'path': '/v1/archive/purge', 'purpose': '归档链路：批量删除已归档会话，body {sessionIds:[1..50]}；编排 查驻留→官方cancel→dsh-better delete→复核剩余，session-live 409 在此消化'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, deviceSerial?}'},
+            {'method': 'POST', 'path': '/v1/archive/purge', 'purpose': '归档链路：批量删除已归档会话，body {sessionIds:[1..50]}；编排 先delete→被拒才cancel+重试→仍拒则本次响应送达后自动重启 Harness 并补删（当前对话会被中断）；归档会话未挂进程时 delete 直接成功'},
+            {'method': 'GET', 'path': '/v1/archive/learner', 'purpose': '每日自动提炼（只读版）状态：enabled/触发时刻/nextRunAt/专用会话 scratchSessionId/lastRunAt/lastResult；调度只往专用会话投递任务，绝不注入既有会话'},
+            {'method': 'POST', 'path': '/v1/archive/learner/run', 'purpose': '每日自动提炼手动触发一次：立即给专用会话投递 archive-learner 任务（enabled 只约束定时循环）；无 body'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, device?: phone|tablet|all 默认 all；deviceSerial? 也接受，别名 phone/tablet 可用}；繁忙设备止步（全忙整单拒绝，部分忙逐台跳过并在 warnings 报 DEVICE_BUSY_SKIPPED）'},
+            {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},
+            {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
             {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类'},
@@ -731,10 +883,14 @@ def capabilities():
         {'id': 'dsh.update', 'method': 'POST', 'path': '/v1/dsh', 'readOnly': False,
          'sideEffects': True, 'idempotent': 'best-effort'},
         {'id': 'market.query', 'method': 'GET', 'path': '/v1/market', 'readOnly': True,
-         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment', 'decision'],
+         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment', 'decision', 'bottom', 'lowxi-analysis'],
                      'sentiment': {'guba': 'true|false（可选）', 'boards': '逗号分隔 BK 板块代码（可选）'},
                      'decision': {'symbol': '6位A股代码（必填）', 'kline': '箱体窗口交易日数，60-750，默认500',
-                                  'guba': 'true|false（可选，附板块吧原料）', 'boards': '逗号分隔 BK 板块代码（可选自查）'}}},
+                                  'guba': 'true|false（可选，附板块吧原料）', 'boards': '逗号分隔 BK 板块代码（可选自查）'},
+                     'bottom': {'symbol': '6位A股代码（必填）', 'budget': '总金额元（可选，给则折算40/30/30档位股数）',
+                                'kline': '位置层窗口交易日数，60-750，默认500'},
+                     'lowxi-analysis': {'symbol': '6位A股代码（必填）',
+                                        'purpose': '低吸双层分析：日线级（下跌趋势中量能衰减 5日均量/20日均量≤0.5 极致缩量 + MACD 反转=绿柱连缩/底背离/DIF上拐 → 估计低吸区间 20日低点×1.05）优先，分时级威克夫判据（弹簧/二次测试/供给枯竭/上冲回落）确认时机，量比/均价兜底（状态非指令）'}}},
         {'id': 'bili.extract', 'method': 'GET', 'path': '/v1/bili', 'readOnly': True,
          'sideEffects': False, 'params': {'url': 'BV号|视频页URL|b23.tv短链'}},
         {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory', 'readOnly': True,
@@ -761,9 +917,21 @@ def capabilities():
                     'note': '备注（可选）', 'remove': 'true 时删除该条目'}},
         {'id': 'archive.purge', 'method': 'POST', 'path': '/v1/archive/purge',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort',
-         'params': {'sessionIds': '1..50 个会话ID；只删归档清单内的，逐条返回结果'}},
+         'params': {'sessionIds': '1..50 个会话ID；只删归档清单内的，逐条返回结果；驻留被拒时自动重启 Harness 后补删（会中断当前对话）'}},
+        {'id': 'archive.learner', 'method': 'GET', 'path': '/v1/archive/learner',
+         'readOnly': True, 'sideEffects': False},
+        {'id': 'archive.learner.run', 'method': 'POST', 'path': '/v1/archive/learner/run',
+         'readOnly': False, 'sideEffects': True, 'idempotent': False,
+         'params': {'（无 body）': '立即给专用提炼会话投递 archive-learner 任务；只写记忆与台账，不注入既有会话'}},
         {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
-         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
+         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort',
+         'params': {'project': 'harness/practice/service-manager', 'device': 'phone|tablet|all 默认 all，也兼容 deviceSerial'}},
+        {'id': 'android.busy.list', 'method': 'GET', 'path': '/v1/android/busy',
+         'readOnly': True, 'sideEffects': False},
+        {'id': 'android.busy.set', 'method': 'POST', 'path': '/v1/android/busy',
+         'readOnly': False, 'sideEffects': True, 'idempotent': True,
+         'params': {'deviceSerial': '设备序列号/别名 tablet/phone（必填）', 'busy': 'true 标记 / false 解除，默认 true',
+                    'note': '备注（可选，≤4000 字符）'}},
         {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
          'readOnly': False, 'sideEffects': True, 'idempotent': False},
         {'id': 'git.sync', 'method': 'POST', 'path': '/v1/git/sync',
@@ -855,6 +1023,35 @@ def market_decision(query):
     return payload, []
 
 
+def market_bottom(query):
+    symbol = query.get('symbol', query.get('code', [None]))[0]
+    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
+        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
+    budget = int_param(query, 'budget', 0, 0, 100_000_000)
+    kline = int_param(query, 'kline', 500, 60, 750)
+    args = [symbol, '--kline', str(kline)]
+    if budget > 0:
+        args.extend(['--budget', str(budget)])
+    payload = run_json_command('intraday_bottom.py', args, '盘中低吸辅助', timeout_ms=60000)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
+def market_lowxi_analysis(query):
+    """低吸实时量能分析（守护 App「低吸」页分析按钮）：现价/VWAP、量比与结论。"""
+    symbol = query.get('symbol', query.get('code', [None]))[0]
+    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
+        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
+    payload = run_json_command('lowxi_analysis.py', [symbol], '低吸实时量能分析', timeout_ms=60000)
+    if isinstance(payload, dict) and not payload.get('ok'):
+        raise ToolError(payload.get('error') or 'ANALYSIS_FAILED',
+                        payload.get('message') or '分析失败', 502, True)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
 MARKET_KINDS = {
     'quote': market_quote,
     'global': lambda q: market_script('global_quote.py', q),
@@ -863,6 +1060,8 @@ MARKET_KINDS = {
     'announcement': market_announcement,
     'sentiment': market_sentiment,
     'decision': market_decision,
+    'bottom': market_bottom,
+    'lowxi-analysis': market_lowxi_analysis,
 }
 
 
@@ -915,6 +1114,18 @@ def archive_call(op, *args):
         raise ToolError('ARCHIVE_LEDGER_IO', str(exc), 503, True) from None
 
 
+def learner_call(op, *args):
+    """每日提炼调度 /v1/archive/learner*：异常归一为工具错误码。"""
+    try:
+        return getattr(learner, op)(*args)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    except archive.HarnessUnavailable as exc:
+        raise ToolError('HARNESS_UNAVAILABLE', str(exc), 503, True) from None
+    except OSError as exc:
+        raise ToolError('ARCHIVE_LEDGER_IO', str(exc), 503, True) from None
+
+
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
     if method == 'GET':
@@ -936,6 +1147,8 @@ def dispatch(method, path, query, body):
             return dispatch_catalog(query)
         if path == '/v1/dsh':
             return 'dsh.status', run_node_cli('status', 20000), []
+        if path == '/v1/android/busy':
+            return 'android.busy.list', busy_devices(), []
         if path == '/v1/market':
             return dispatch_market(query)
         if path == '/v1/bili':
@@ -951,6 +1164,8 @@ def dispatch(method, path, query, body):
             return 'archive.digest', archive_call('digest', sid, max_msgs), []
         if path == '/v1/archive/ledger':
             return 'archive.ledger', archive_call('ledger_get'), []
+        if path == '/v1/archive/learner':
+            return 'archive.learner', learner_call('learner_status'), []
         if path == '/v1/secret':
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
@@ -961,7 +1176,15 @@ def dispatch(method, path, query, body):
                 raise ToolError('INVALID_ARGUMENT', 'restart 必须是布尔值')
             return 'dsh.update', run_node_cli('update', 660000, body), []
         if path == '/v1/android/build':
-            return 'android.build-install', build_project(body), []
+            payload = build_project(body)
+            warnings = []
+            if payload.get('skippedDevices'):
+                warnings.append({'code': 'DEVICE_BUSY_SKIPPED',
+                                 'message': '繁忙设备已跳过安装: '
+                                            + ', '.join(s['deviceSerial'] for s in payload['skippedDevices'])})
+            return 'android.build-install', payload, warnings
+        if path == '/v1/android/busy':
+            return 'android.busy.set', set_busy(body), []
         if path == '/v1/plugins/persist':
             return 'agent.plugin-persist', persist_plugin(body), plugin_shape_warnings(body.get('source'))
         if path == '/v1/git/sync':
@@ -983,6 +1206,8 @@ def dispatch(method, path, query, body):
         if path == '/v1/archive/purge':
             purge_body = body if isinstance(body, dict) else {}
             return 'archive.purge', archive_call('purge', purge_body.get('sessionIds')), []
+        if path == '/v1/archive/learner/run':
+            return 'archive.learner.run', learner_call('learner_run_now'), []
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 
@@ -1088,13 +1313,20 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
         path = parsed.path
         if path.startswith('/v1/') or path in ('/health', '/health/live', '/health/ready'):
             if not _is_loopback(self.client_address[0] if self.client_address else ''):
-                rid = request_id(self.headers)
-                out = fail(f'{self.command} {self.path}', rid,
-                           ToolError('LOOPBACK_ONLY', '工具路由（/v1/*）仅本机回环可调', 403))
-                self._access_log(self.path, 403, self.client_address[0],
-                                 {'query': dict(urllib.parse.parse_qs(parsed.query, keep_blank_values=True))}, out)
-                self._write_json(403, out, rid)
-                return
+                # 2026-09-09 低吸集成：只读行情对允许清单内的安卓设备开放（GET /v1/market），
+                # 其余工具路由（构建/更新/记忆等）仍仅本机回环可调
+                query = urllib.parse.parse_qs(parsed.query)
+                device = self.headers.get('X-Android-ID', '') or query.get('android_id', [''])[0]
+                remote_ok = (self.command == 'GET' and path == '/v1/market'
+                             and files.allowed_device(device))
+                if not remote_ok:
+                    rid = request_id(self.headers)
+                    out = fail(f'{self.command} {self.path}', rid,
+                               ToolError('LOOPBACK_ONLY', '工具路由（/v1/*）仅本机回环可调', 403))
+                    self._access_log(self.path, 403, self.client_address[0],
+                                     {'query': dict(urllib.parse.parse_qs(parsed.query, keep_blank_values=True))}, out)
+                    self._write_json(403, out, rid)
+                    return
             super()._handle()
             return
         if path == '/help':

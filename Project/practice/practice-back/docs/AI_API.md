@@ -99,7 +99,7 @@ POST /questions
 Content-Type: application/json
 ```
 
-请求体必填：`subject_id`、`question_type`、`stem`；可选：`id`、`topic_id`、`stem_format`、`explanation`、`explanation_format`、`weight`、`error_tags`、`plot_expressions`、`options`、`assets`。带 `id` 时按该 id 整体覆盖（`revision` +1），不带 `id` 时新建。`options`、`assets` 必须整组提供：未提供会清空对应内容。响应 `{"written": true, "question": {...}}`。
+请求体必填：`subject_id`、`question_type`、`stem`；可选：`id`、`topic_id`、`stem_format`、`explanation`、`explanation_format`、`weight`、`error_tags`、`plot_expressions`、`options`、`assets`。带 `id` 时按该 id 整体覆盖（`revision` +1），不带 `id` 时新建。`options`、`assets` 必须整组提供：未提供会清空对应内容。写入后会同步所有相关历史作答快照，并在标准答案变化时重算对应判定。响应 `{"written": true, "question": {...}, "snapshot_sync": {...}}`。
 
 ### 局部更新
 
@@ -108,7 +108,7 @@ PUT /questions/{question_id}
 Content-Type: application/json
 ```
 
-只修改请求体中出现的字段，其余保持不变；`options`、`assets` 仅在显式提供时才整组替换（不提供就不动现有选项）。适用于改题干、改解析、修正答案标签等日常调整。`revision` +1；题目不存在返回 404。响应 `{"written": true, "question": {...}}`。
+只修改请求体中出现的字段，其余保持不变；`options`、`assets` 仅在显式提供时才整组替换（不提供就不动现有选项）。适用于改题干、改解析、修正答案标签等日常调整。`revision` +1；写入后会同步所有相关历史作答快照，并在标准答案变化时重算对应判定；题目不存在返回 404。响应 `{"written": true, "question": {...}, "snapshot_sync": {...}}`。
 
 ### 删除题目
 
@@ -214,7 +214,7 @@ Content-Type: application/json
 {"subject_id": "…", "topic_id": "…", "context": "可补充命题要点", "set_count": 1}
 ```
 
-- `title_prefix` 已废弃：题集标题由系统统一生成「考点名·AI出题 MM-DD HH:MM·套序号」，不再用请求方传入的前缀。
+- `title_prefix` 已废弃：题集标题由系统统一生成「科目类别·考点·第N套」（数学1专业科目含高等数学/线性代数/概率论与数理统计，类别统一为「数学1」；其余科目类别即科目名），不再用请求方传入的前缀。
 - `set_count` 1–3（默认 1，每套固定 20 题）；`context` ≤500 字，作为命题补充要点进入提示词。
 - `dry_run: true` 只生成并校验、不写题库；`allow_overwrite: true` 允许覆盖同名题集。
 - 同一考点已有进行中任务时返回 409 `GENERATION_IN_PROGRESS`。
@@ -230,14 +230,15 @@ GET /ai/generation/tasks/{task_id}
 `task.result` 含 `sets`（题集 id、题数、warnings）、`batches`（每批生成/闸门剔除/查重剔除、token、耗时）、`logs`（追加式日志）。
 `progress` 为 0–100 的估算百分比。
 
-### 任务列表与取消
+### 任务列表、取消与重试
 
 ```http
 GET /ai/generation/tasks
 POST /ai/generation/cancel/{task_id}
+POST /ai/generation/tasks/{task_id}/retry
 ```
 
-取消在批次之间生效，任务落为 `cancelled`；已完成/失败任务返回 409 `GENERATION_NOT_CANCELLABLE`。
+取消在批次之间生效，任务落为 `cancelled`；失败或取消任务可重试。重试会保留原任务记录，只补尚未成功导入的套数；已完成任务无需重试。
 
 ## 学习资料与思维导图
 

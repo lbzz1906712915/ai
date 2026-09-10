@@ -115,8 +115,11 @@ class QuestionsMixin:
         id = body.get("id") or new_id("question")
         with with_db() as conn:
             self._write_question(conn, id, body)
+            snapshot_sync = self._sync_question_snapshots(conn, id)
             conn.commit()
-            return ok({"written": True, "question": self._question_payload(conn, id)})
+            return ok({"written": True, "question": self._question_payload(conn, id),
+                       "snapshot_sync": {"refreshed": snapshot_sync["refreshed"],
+                                         "recomputed": snapshot_sync["recomputed"]}})
 
     def _get_question(self, id):
         """GET /questions/{id}：查询单道题目（含选项与素材）。"""
@@ -152,8 +155,11 @@ class QuestionsMixin:
             self._write_question(conn, id, merged,
                                  replace_options="options" in body,
                                  replace_assets="assets" in body)
+            snapshot_sync = self._sync_question_snapshots(conn, id)
             conn.commit()
-            return ok({"written": True, "question": self._question_payload(conn, id)})
+            return ok({"written": True, "question": self._question_payload(conn, id),
+                       "snapshot_sync": {"refreshed": snapshot_sync["refreshed"],
+                                         "recomputed": snapshot_sync["recomputed"]}})
 
     def _archive_question(self, id):
         now = now_ts()

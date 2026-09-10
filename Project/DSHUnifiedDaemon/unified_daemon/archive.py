@@ -17,9 +17,12 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
+import os
 import pathlib
 import re
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -28,6 +31,12 @@ from . import config
 
 MAX_BATCH = 50
 LEDGER_VERSION = 1
+# session-live 补删 worker：驻留会话 cancel 后 dsh-better 仍拒删（409 session-live）时，
+# 起后台线程重启 Harness（launchd kickstart）→ 端口恢复后自动重试 delete。
+RESTART_DELETE_DELAY_S = 20          # 等本次 HTTP 响应（含给用户的回复）送达后再动手
+RESTART_HEALTH_TIMEOUT_S = 180       # 端口恢复等待上限
+RESTART_HEALTH_INTERVAL_S = 5
+HARNESS_LAUNCHD_SERVICE = os.environ.get('DSH_HARNESS_LAUNCHD_SERVICE', 'com.dsh.harness')
 # 注入段前缀：定时精炼/压缩摘要/记忆召回不是对话正文，digest 一律剔除
 SKIP_PREFIXES = (
     'Current runtime context',
@@ -378,7 +387,13 @@ def sessions():
 
 
 def purge(session_ids):
-    """批量删除归档会话：串行 查驻留→cancel→delete，逐条返回结果，最后复核清单。"""
+    """批量删除归档会话：先删；删不掉（驻留/运行中）再 cancel+重试；仍不行排重启补删。
+
+    dsh-better 语义：归档会话若未挂在进程内存（session/list 有名字 ≠ 挂载），
+    delete 直接成功；只有"挂载且 agent running"或"挂载且 dispose 失败"才 409。
+    所以 delete 放最前，cancel 只作为 delete 被拒后的解卡手段，cancel 接口本身
+    对未挂载会话会报错，不能当作删除前置条件。
+    """
     if not isinstance(session_ids, list) or not (1 <= len(session_ids) <= MAX_BATCH):
         raise ValueError(f'sessionIds 必须是 1..{MAX_BATCH} 个会话 ID 的数组')
     ids = []
@@ -388,38 +403,94 @@ def purge(session_ids):
             raise ValueError(f'sessionId 格式非法: {sid!r}')
         ids.append(sid)
     archived_ids = {str(it['id']) for it in _archived_items()}
-    try:
-        live_ids = _live_session_ids()
-    except ValueError:
-        live_ids = set()
     results = []
+    stale = []
     for sid in ids:
         if sid not in archived_ids:
             results.append({'sessionId': sid, 'deleted': False, 'error': 'not-archived'})
             continue
+        answer = _dsh_better('delete', {'sessionId': sid})
         cancelled = None
-        if sid in live_ids:
+        if not answer.get('ok'):
+            # 解卡：正式 cancel（会中断该会话正在跑的轮次）后再试一次删除
             try:
                 value = _rpc('session/cancel', {'request': {'sessionId': sid}})
                 cancelled = bool(value.get('accepted')) if isinstance(value, dict) else None
-            except ValueError as exc:
+            except ValueError:
                 cancelled = False
-                results.append({'sessionId': sid, 'deleted': False, 'cancelled': False,
-                                'error': 'cancel-failed', 'detail': str(exc)[:200]})
-                continue
-        answer = _dsh_better('delete', {'sessionId': sid})
+            if cancelled:
+                answer = _dsh_better('delete', {'sessionId': sid})
         if answer.get('ok'):
             results.append({'sessionId': sid, 'deleted': True,
                             'removedArtifact': answer.get('removedArtifact') is True,
                             'cancelled': cancelled})
-        else:
-            err = str(answer.get('error') or 'unknown')
+        elif str(answer.get('error') or 'unknown') == 'session-live':
+            stale.append(sid)
             results.append({'sessionId': sid, 'deleted': False, 'cancelled': cancelled,
-                            'error': err,
-                            **({'hint': '该会话仍驻留 Harness 进程；重启 Harness 网页服务后'
-                                        '（或结束对应会话）再删，属保护行为，不是接口故障'}
-                               if err == 'session-live' else {})})
+                            'error': 'session-live', 'willRetryAfterRestart': True,
+                            'hint': '会话驻留且删除被拒，已排定后台任务：稍后重启'
+                                    ' Harness 并自动补删，无需再调一次'})
+        else:
+            results.append({'sessionId': sid, 'deleted': False, 'cancelled': cancelled,
+                            'error': str(answer.get('error') or 'unknown')})
+    scheduled = _spawn_restart_delete_worker(stale)
     remaining = [str(it['id']) for it in _archived_items()]
-    return {'results': results,
-            'deletedCount': sum(1 for r in results if r.get('deleted')),
-            'remaining': remaining, 'remainingCount': len(remaining)}
+    payload = {'results': results,
+               'deletedCount': sum(1 for r in results if r.get('deleted')),
+               'remaining': remaining, 'remainingCount': len(remaining)}
+    if scheduled:
+        payload['warnings'] = [{'code': 'SESSION_LIVE_RESTART_SCHEDULED',
+                                'message': f'{len(stale)} 个驻留会话删除被拒，已排定'
+                                           f' {RESTART_DELETE_DELAY_S} 秒后重启 Harness'
+                                           '（本次请求完成后）并自动补删，本轮对话会被中断'}]
+    return payload
+
+
+def _harness_alive():
+    """Harness 可服务判定：/ 有任意 HTTP 响应即可（401=token 门，也代表已起来）。"""
+    try:
+        urllib.request.urlopen(
+            f'http://127.0.0.1:{config.HARNESS_LOCAL_PORT}/', timeout=3).read(64)
+        return True
+    except urllib.error.HTTPError:
+        return True  # 401 token 门 / 3xx 重定向都算活
+    except Exception:
+        return False
+
+
+def _restart_harness_and_wait():
+    """kickstart 重启 Harness（launchd 保活拉回），轮询恢复；成功 True，失败记日志。"""
+    log = logging.getLogger('unified-daemon')
+    log.info('archive-purge: kickstart 重启 Harness 补删驻留会话')
+    subprocess.run(['/bin/launchctl', 'kickstart', '-k',
+                    f'gui/{os.getuid()}/{HARNESS_LAUNCHD_SERVICE}'],
+                   capture_output=True, timeout=30)
+    deadline = time.time() + RESTART_HEALTH_TIMEOUT_S
+    while time.time() < deadline:
+        if _harness_alive():
+            log.info('archive-purge: Harness 已恢复，开始补删')
+            return True
+        time.sleep(RESTART_HEALTH_INTERVAL_S)
+    log.error('archive-purge: 重启后 %ds 内 Harness 未恢复，放弃补删，下次 purge 再试',
+              RESTART_HEALTH_TIMEOUT_S)
+    return False
+
+
+def _spawn_restart_delete_worker(session_ids):
+    """有删不掉的驻留会话才排 worker：延迟到本次响应送达后执行，重启后逐个补删。"""
+    stale = [str(s) for s in dict.fromkeys(session_ids) if s]
+    if not stale:
+        return False
+
+    def worker():
+        time.sleep(RESTART_DELETE_DELAY_S)
+        if not _restart_harness_and_wait():
+            return
+        for sid in stale:
+            try:
+                _dsh_better('delete', {'sessionId': sid})
+            except HarnessUnavailable:
+                return  # Harness 又挂了：留待下次 purge
+
+    threading.Thread(target=worker, name='archive-purge-restart', daemon=True).start()
+    return True

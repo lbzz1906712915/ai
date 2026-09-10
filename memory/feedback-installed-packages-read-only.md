@@ -4,7 +4,7 @@ description: 安装产物（node_modules、npm 插件包）只能读不能改；
 type: feedback
 scope: global
 created: 2026-09-09
-updated: 2026-09-09
+updated: 2026-09-10
 ---
 
 **Fact:** 所有改动不允许直接改插件代码；npm/pnpm 安装的产物（`node_modules` 含 `.pnpm` 内真实实例、`@deepseek-ai/dsh*` 各包、dsh 安装目录）一律**只读**。唯一例外：用户自己写的插件（`~/.dsh/plugins/` 本地源码包，如 `@local/engramory`）。"patch 脚本"（对安装文件的运行时篡改）同禁。

@@ -309,7 +309,7 @@ def _refine_used(official_gb, days):
     return _anchor(max(estimate, official_gb - 0.005))   # 真实总量不会低于官方值减半个舍入单位
 
 
-def tunnel_overview():
+def tunnel_overview(force=False):
     """通道列表 + 运行状态 + 官方按天流量汇总（今天/近7天/近30天）。
 
     官方流量明细按订阅汇总（/traffic-logs/subscription/{id}），没有分通道数据，
@@ -319,7 +319,7 @@ def tunnel_overview():
     """
     with _OVERVIEW_CACHE_LOCK:
         cached = _OVERVIEW_CACHE
-        if cached['data'] is not None and time.time() - cached['at'] < _OVERVIEW_TTL:
+        if not force and cached['data'] is not None and time.time() - cached['at'] < _OVERVIEW_TTL:
             return cached['data']
     result = _tunnel_overview_fetch()
     if result.get('ok'):

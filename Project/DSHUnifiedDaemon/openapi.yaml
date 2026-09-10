@@ -358,6 +358,132 @@ paths:
           $ref: '#/components/responses/ClientError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+  /api/v1/devices/{key}/busy:
+    post:
+      tags: [Services]
+      operationId: setDeviceBusy
+      summary: 设备繁忙开关（守护 App 设备卡）
+      description: >-
+        tablet/phone 两台已知设备的繁忙切换：busy=true 后该设备止步构建安装与
+        落设备测试（工具面 android.build/android.install 一律跳过或拒绝），
+        busy=false 恢复默认可安装调试。状态存 ~/.dsh/device-busy.json，
+        键为物理序列号（tablet→c43806ba、phone→7PZHLB6DQKXWYDJN）。
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string, enum: [tablet, phone] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [busy]
+              properties:
+                busy: { type: boolean, description: 'true=标记繁忙，false=解除' }
+      responses:
+        '200':
+          description: 应用结果与最新各设备繁忙态
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  device: { type: string }
+                  applied: { type: boolean }
+                  devices:
+                    type: array
+                    items: { $ref: '#/components/schemas/DeviceCard' }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '404':
+          description: 未知设备键（只认 tablet/phone）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/lowxi/stocks:
+    get:
+      tags: [Services]
+      operationId: listLowxiStocks
+      summary: 低吸自选列表（守护 App 低吸页）
+      description: 库在守护侧 SQLite（~/.dsh/lowxi.db），只存代码；行情与低吸信号始终实时抓 /v1/market。
+      responses:
+        '200':
+          description: 自选列表，先加的在前
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  stocks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        symbol: { type: string, description: '6位股票代码' }
+                        addedAt: { type: string, description: '加入时间 ISO 8601' }
+    post:
+      tags: [Services]
+      operationId: addLowxiStock
+      summary: 加自选（重复幂等）
+      description: 写操作限允许清单设备（X-Android-ID）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [symbol]
+              properties:
+                symbol: { type: string, description: '6位数字股票代码' }
+      responses:
+        '200':
+          description: 加入结果与最新列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+                  stocks:
+                    type: array
+                    items: { type: object }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/lowxi/stocks/{symbol}:
+    delete:
+      tags: [Services]
+      operationId: removeLowxiStock
+      summary: 删自选（不存在幂等成功）
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: 删除结果与删除后列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  removed: { type: boolean }
+                  stocks:
+                    type: array
+                    items: { type: object }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/tunnel/checkin:
     post:
       tags: [Tunnel]
@@ -372,10 +498,11 @@ paths:
     post:
       tags: [Services]
       operationId: restartAllServices
-      summary: 重启全部服务（别名 /restart；慎用）
+      summary: 重启守护托管的业务服务（别名 /restart；慎用）
       description: >-
-        依次停止并重新拉起 tunnel/tool-service/harness/practice，
-        所有服务中断数秒后自动恢复。非必要不用，日常请用单服务接口。
+        只重启守护进程托管的业务服务（practice/tunnel），不停止、不重启由独立
+        LaunchAgent com.dsh.harness 保活的 Harness 3080。守护进程自身代码更新不能调用此接口，
+        必须由 launchd 重启守护进程；Harness 启停请使用 /api/v1/services/harness/{operation}。
       responses:
         '200':
           description: 重启后的状态快照
@@ -413,9 +540,24 @@ components:
         services:
           type: object
           additionalProperties: { $ref: '#/components/schemas/ServiceStatusItem' }
+        devices:
+          type: array
+          items: { $ref: '#/components/schemas/DeviceCard' }
+        androidId: { type: string, description: '请求携带的 X-Android-ID 原样回显（空串=未带）' }
         temporary_services:
           type: object
           additionalProperties: { $ref: '#/components/schemas/ServiceStatusItem' }
+    DeviceCard:
+      type: object
+      required: [key, name, deviceId, serial, busy, self]
+      description: 守护 App 设备卡：已知设备的身份与繁忙态
+      properties:
+        key: { type: string, enum: [tablet, phone] }
+        name: { type: string, description: '营销型号，如 Xiaomi Pad 7 / Redmi K80 Ultra' }
+        deviceId: { type: string, description: '身份令牌（X-Android-ID / ANDROID_ID）' }
+        serial: { type: string, description: 'adb 物理序列号（繁忙清单键）' }
+        busy: { type: boolean, description: '是否已标记繁忙（构建安装止步）' }
+        self: { type: boolean, description: '请求方是否就是这台设备（X-Android-ID 比对）' }
     ServiceInfo:
       type: object
       required: [id, name, port, control_ids]
