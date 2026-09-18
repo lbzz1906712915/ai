@@ -14,6 +14,7 @@
 import os
 import pathlib
 import re
+import threading
 import time
 
 from . import config
@@ -23,7 +24,10 @@ MAX_FILE_BYTES = 512 * 1024          # 单文件参与索引的上限
 SNIPPET_CHARS = 160                  # 命中片段长度
 HARD_STOP = set('的了是在我你他她这那和与有个一不吧吗呢就要会能就都也很被把让给用上下中前后里去来到还又再才没为以从而且或及等之其把什么怎样说啊嗯哦请帮忙')
 
-_CACHE = {'sig': None, 'docs': []}
+# 索引缓存按根分格并加锁（2026-09-14 审计）：ThreadingHTTPServer 并发下曾无锁读写
+# 同一 dict（存在读到半旧 docs 的窗口），且线上根与测试临时根交替时缓存互踩全量重建。
+_INDEX_LOCK = threading.Lock()
+_CACHE = {}
 
 
 # ---- 词元 ----
@@ -122,11 +126,14 @@ def _signature(root):
 
 
 def _index(root):
-    sig = _signature(root)
-    if _CACHE['sig'] != sig:
-        _CACHE['sig'] = sig
-        _CACHE['docs'] = _collect(root)
-    return _CACHE['docs']
+    key = str(root)
+    with _INDEX_LOCK:
+        entry = _CACHE.get(key)
+        sig = _signature(root)
+        if entry is None or entry['sig'] != sig:
+            entry = {'sig': sig, 'docs': _collect(root)}
+            _CACHE[key] = entry
+        return entry['docs']
 
 
 def _pointer_lines(root):
@@ -310,7 +317,9 @@ def _dupcheck_signals(text, root):
         for file, lines in pointers.items():
             if file == doc['file']:
                 continue
-            for line in lines:
+            # lines 是 _pointer_lines 存的整行字符串：直接 for 会按字符迭代，
+            # 单字符永远过不了 len>=20 门槛——index-line 通道此前是死代码（2026-09-14 审计）。
+            for line in lines.splitlines():
                 nl = _norm_text(line)
                 if len(nl) >= 20 and (nl in norm or norm in nl):
                     signals.append(f'index-line@{file}:' + line[:40])

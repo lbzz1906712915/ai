@@ -1,37 +1,38 @@
 /* 省纸打印覆盖：题干、选项连续排版，允许超长题跨页，避免“整题避页”产生大块空白。 */
 @media print{
   @page{margin:30px 20px}
-  html,body{font-size:10.5pt!important;line-height:1.16!important}
-  .qc{padding:1px 0!important;page-break-inside:auto!important;break-inside:auto!important}
+  html,body{font-size:11.5pt!important;line-height:1.16!important}
+  /* 题与题之间留 10px（base.css 原本是 margin:0） */
+  .qc,html.print-ready .qc{margin:0 0 10px!important;padding:1px 0!important;page-break-inside:auto!important;break-inside:auto!important}
   /* 序号与题干放入同一行；长题从题干起始处自然换行，避免序号独占一行。 */
   .qh{display:inline!important;margin:0!important;padding:0!important}
-  .qt{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0 2px 0 0!important;padding:0!important}
+  .qt{display:inline!important;font-size:11.5pt!important;line-height:1.16!important;margin:0 2px 0 0!important;padding:0!important}
   .question-stem-row{display:inline!important;margin:0!important;padding:0!important}
-  .qst{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0!important;padding:0!important;font-weight:400!important}
+  .qst{display:inline!important;font-size:11.5pt!important;line-height:1.16!important;margin:0!important;padding:0!important;font-weight:400!important}
   .qst strong,.qst b{font-weight:400!important}
   /* 错题：在序号后加警告标志。 */
   .qc.wr .qt:after{content:'⚠';margin-left:3px}
   .opts{gap:0 7px!important;margin:0!important}
-  .opt{font-size:10.5pt!important;line-height:1.16!important;padding:0!important}
-  .opt .ot,.ok-c{font-size:10.5pt!important;line-height:1.16!important}
-  .myl,.qc.wr .myl{font-size:10pt!important;line-height:1.1!important;padding:0 2px!important}
+  .opt{font-size:11.5pt!important;line-height:1.16!important;padding:0!important}
+  .opt .ot,.ok-c{font-size:11.5pt!important;line-height:1.16!important}
+  .myl,.qc.wr .myl{font-size:11pt!important;line-height:1.1!important;padding:0 2px!important}
   .quiz-img-wrap,.quiz-opt-imgs{margin:1px 0 2px!important}
   .quiz-img{max-width:58%!important;max-height:105px!important;margin:1px auto!important}
 }
-html.print-ready,html.print-ready body{font-size:10.5pt!important;line-height:1.16!important}
-html.print-ready .qc{padding:1px 0!important;page-break-inside:auto!important;break-inside:auto!important}
+html.print-ready,html.print-ready body{font-size:11.5pt!important;line-height:1.16!important}
+html.print-ready .qc{margin:0 0 10px!important;padding:1px 0!important;page-break-inside:auto!important;break-inside:auto!important}
 /* WebView 打印同样把序号和题干并排，不能只依赖 @media print。 */
 html.print-ready .qh{display:inline!important;margin:0!important;padding:0!important}
-html.print-ready .qt{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0 2px 0 0!important;padding:0!important}
+html.print-ready .qt{display:inline!important;font-size:11.5pt!important;line-height:1.16!important;margin:0 2px 0 0!important;padding:0!important}
 html.print-ready .question-stem-row{display:inline!important;margin:0!important;padding:0!important}
-html.print-ready .qst{display:inline!important;font-size:10.5pt!important;line-height:1.16!important;margin:0!important;padding:0!important;font-weight:400!important}
+html.print-ready .qst{display:inline!important;font-size:11.5pt!important;line-height:1.16!important;margin:0!important;padding:0!important;font-weight:400!important}
 html.print-ready .qst strong,html.print-ready .qst b{font-weight:400!important}
 /* 错题：在序号后加警告标志（WebView 打印）。 */
 html.print-ready .qc.wr .qt:after{content:'⚠';margin-left:3px}
 html.print-ready .opts{gap:0 7px!important;margin:0!important}
-html.print-ready .opt{font-size:10.5pt!important;line-height:1.16!important;padding:0!important}
-html.print-ready .opt .ot,html.print-ready .ok-c{font-size:10.5pt!important;line-height:1.16!important}
-html.print-ready .myl,html.print-ready .qc.wr .myl{font-size:10pt!important;line-height:1.1!important;padding:0 2px!important}
+html.print-ready .opt{font-size:11.5pt!important;line-height:1.16!important;padding:0!important}
+html.print-ready .opt .ot,html.print-ready .ok-c{font-size:11.5pt!important;line-height:1.16!important}
+html.print-ready .myl,html.print-ready .qc.wr .myl{font-size:11pt!important;line-height:1.1!important;padding:0 2px!important}
 html.print-ready .quiz-img-wrap,html.print-ready .quiz-opt-imgs{margin:1px 0 2px!important}
 html.print-ready .quiz-img{max-width:58%!important;max-height:105px!important;margin:1px auto!important}
 
@@ -60,3 +61,28 @@ html.print-ready body.quiz-page #quizArea .qc:first-child{
   margin-top:0!important;padding-top:0!important;
 }
 html.print-ready body.quiz-page .qc+.qc{border-top:0!important}
+
+/* ================= 新五页壳（.page-hd + .md 分栏）的纸面 =================
+   WebView 的打印适配层常常不吃 @media print，所以每条都配一份 html.print-ready。 */
+.print-paper{display:none}
+html.print-ready .print-paper{display:block!important}
+@media print{.print-paper{display:block}}
+/* 屏幕上那一屏（页头、分栏、浮层、按钮）整块不上纸，纸面只留 .print-paper。
+   选择器要压过 base.css 给答题页用的 html.print-ready .ns.cl ~ .ly{display:block!important}（(0,4,1)）：
+   纸面上把 .ly 撑开是对的（答题页要通栏），记录页则整屏都不该上纸，所以补一组更长的同义选择器。 */
+html.print-ready .ly.md-page,
+html.print-ready .ns ~ .ly.md-page,
+html.print-ready .ns.cl ~ .ly.md-page,
+html.print-ready .ns.op ~ .ly.md-page,
+html.print-ready .page-hd,
+html.print-ready .hd-tool,
+html.print-ready .tool-sheet,
+html.print-ready .sheet-mask,
+html.print-ready .dlg,
+html.print-ready .toast{display:none!important}
+@media print{
+  .ly.md-page,.ns ~ .ly.md-page,.ns.cl ~ .ly.md-page,.page-hd,.hd-tool,.tool-sheet,.sheet-mask,.dlg,.toast{display:none}
+}
+/* 居中公式在屏上有横向滚动盒，纸上要摊开，否则长公式被裁掉 */
+html.print-ready .katex-display{overflow:visible!important}
+@media print{.katex-display{overflow:visible!important}}

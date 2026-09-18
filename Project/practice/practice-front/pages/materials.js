@@ -1,102 +1,142 @@
+/* 资料页全部状态封在一个闭包里：45 个顶层符号不再泄漏到 window，
+   避免与 vendor（markmap/d3）或后续脚本撞名。 */
+(function(){
+'use strict';
+
 var $matList = document.getElementById('matList');
+var $matPane = document.getElementById('matPane');
 var $matDetail = document.getElementById('matDetail');
+var $matCount = document.getElementById('matCount');
+var $matSearch = document.getElementById('matSearch');
 var loadedCache = {};
 var MATERIALS = [];
-$matList.innerHTML = '<section class="section-block mat-page-head"><div class="section-block-hd"><div class="section-block-title"><span>学习资料</span></div><div class="section-block-meta">正在读取资料</div></div></section>' + skeletonHtml('materials');
+var TYPE = {normal:['tag-doc','资料'], mindmap:['tag-map','导图']};
+var FILTER = 'all', KEYWORD = '', selId = '', $matBody = null;
 
-function materialDescription(material){
-  return material.remark || material.title;
+// 转义只有一份实现，见 PracticeShell.esc
+var escHtml = PracticeShell.esc;
+function typeOf(material){ return TYPE[material.material_type] || TYPE.normal; }
+function stampOf(iso){
+  /* 统一 MM-DD HH:mm：与草稿一致，用 PracticeShell.mdhm，本地时区。 */
+  var d = iso ? new Date(iso) : null;
+  return d && !isNaN(d.getTime()) ? PracticeShell.mdhm(d) : '';
 }
-
-function renderMaterialCard(material){
-  var isMindmap = material.material_type === 'mindmap';
-  var typeName = isMindmap ? '思维导图' : '普通资料';
-  var typeIcon = isMindmap ? 'diagram-flow' : 'document';
-  return '<div class="mat-card row-card card card-item" data-id="' + escapeHtml(material.id) + '">' +
-    '<div class="mat-card-inner">' +
-    '<div class="mat-card-tt" title="' + escapeHtml(material.title) + '">' + escapeHtml(material.title) + '</div>' +
-    '<div class="mat-card-dc">' + escapeHtml(materialDescription(material)) + '</div>' +
-    '<div class="mat-card-meta mat-card-meta--' + (isMindmap ? 'mindmap' : 'document') + '" title="' + typeName + '"><svg class="mat-type-icon" aria-hidden="true"><use href="#' + typeIcon + '"/></svg><span class="sr-only">' + typeName + '</span></div>' +
-    '</div></div>';
+/* 行第二行 / 详情 meta 的点分片段：空值不占位，避免留下光秃秃的「·」。 */
+function dotted(parts){
+  var kept = parts.filter(function(p){ return p && String(p).trim() !== ''; });
+  return kept.map(function(p){ return '<span>' + escHtml(p) + '</span>'; }).join('<span>·</span>');
 }
+// 复制降级实现只有一份，见 PracticeShell.copyText；失败时直接把链接显示出来。
+function copyFallback(text){
+  PracticeShell.copyText(text).then(function(ok){ PracticeShell.toast(ok ? '链接已复制' : text); });
+}
+$matList.className = 'pick-list';
+$matList.setAttribute('aria-busy','true');
+$matDetail.innerHTML = skeletonHtml('detail');
 
+function countsOf(list){
+  var c = {all:list.length, doc:0, map:0};
+  list.forEach(function(m){
+    var t = m.material_type;
+    if(t === 'mindmap') c.map++;
+    else c.doc++;
+  });
+  return c;
+}
+function filterKey(type){
+  if(type === 'mindmap') return 'map';
+  return 'doc';
+}
+function visibleMats(){
+  var kw = KEYWORD.toLowerCase();
+  return MATERIALS.filter(function(m){
+    if(FILTER !== 'all' && filterKey(m.material_type) !== FILTER) return false;
+    if(!kw) return true;
+    return (String(m.title||'') + ' ' + String(m.remark||'') + ' ' + String(m.category||'')).toLowerCase().indexOf(kw) >= 0;
+  });
+}
 function renderMatList(){
-  $matList.removeAttribute('aria-busy');
-  var groups = {};
-  MATERIALS.forEach(function(material){
-    var category = String(material.category || '其他').trim() || '其他';
-    if(!groups[category]) groups[category] = [];
-    groups[category].push(material);
-  });
-  var html = '<section class="section-block mat-page-head"><div class="section-block-hd"><div class="section-block-title"><span>学习资料</span></div><div class="section-block-meta">'+MATERIALS.length+' 份资料</div></div></section>';
-  Object.keys(groups).forEach(function(category){
-    html += '<section class="section-block mat-category">' +
-      '<div class="section-block-hd"><div class="section-block-title"><span>' + escapeHtml(category) + '</span></div><div class="section-block-meta">' + groups[category].length + ' 份</div></div>' +
-      '<div class="section-block-body"><div class="mat-grid">';
-    groups[category].forEach(function(material){ html += renderMaterialCard(material); });
-    html += '</div></div></section>';
-  });
-  if(!MATERIALS.length) html += '<div class="empty-state"><div class="empty-state-title">暂无资料</div><div class="empty-state-desc">导入学习资料后会显示在这里</div></div>';
+  var rows = visibleMats();
+  var html = rows.map(function(m){
+    var t = typeOf(m);
+    return '<button type="button" class="pick' + (m.id === selId ? ' on' : '') + '" data-id="' + escHtml(m.id) + '">'
+      + '<div class="l1"><span class="nm">' + escHtml(m.title) + '</span><span class="' + t[0] + '">' + t[1] + '</span></div>'
+      + '<div class="l2">' + dotted([m.category || '其他', '修订 ' + (m.revision == null ? 1 : m.revision),
+                                    stampOf(m.updated_at || m.created_at)]) + '</div>'
+      + '</button>';
+  }).join('');
+  if(!MATERIALS.length) html = '<div class="empty">还没有资料</div>';
+  else if(!rows.length) html = '<div class="empty mat-filter-empty">没有符合条件的资料'
+    + ' <button type="button" class="btn sm" id="matClear">清除筛选</button></div>';
   $matList.innerHTML = html;
-  document.querySelectorAll('.mat-card').forEach(function(card){
-    card.addEventListener('click', function(){ openMaterial(this.dataset.id); });
+  $matList.removeAttribute('aria-busy');
+  syncChrome();
+}
+function syncChrome(){
+  var c = countsOf(MATERIALS);
+  var shown = visibleMats().length;
+  Array.prototype.forEach.call(document.querySelectorAll('.pane-hd .chip'), function(chip){
+    chip.classList.toggle('on', (chip.dataset.filter || 'all') === FILTER);
+    chip.setAttribute('aria-pressed', chip.classList.contains('on') ? 'true' : 'false');
   });
+  $matCount.textContent = shown === c.all ? c.all + ' 份' : shown + ' / ' + c.all + ' 份';
+  PracticeShell.head('资料', c.all + ' 份 · ' + c.map + ' 导图');
 }
-
 function showError(error){
-  $matList.classList.add('is-hidden');
-  $matDetail.classList.remove('is-hidden');
-  $matDetail.innerHTML =
-    '<div class="error-state">'+
-      escapeHtml(error.message || error)+
-      ' <button type="button" class="btn btno btn-sm" onclick="backToList()">返回列表</button>'+
-    '</div>';
+  var material = MATERIALS.find(function(item){ return item.id === selId; });
+  var hd = '<div class="dt-hd"><button type="button" class="md-back" data-back>← 返回</button><h3>'
+    + escHtml(material ? (material.title || '未命名资料') : '未命名资料') + '</h3></div>';
+  $matDetail.innerHTML = hd
+    + '<div class="dt-body dt-err">正文读取失败：' + escHtml(error.message || error)
+    + ' <button type="button" class="btn sm" id="matRetry">重试</button></div>';
+  $matBody = null;
 }
-
 function openMaterial(id){
   var material = MATERIALS.find(function(item){ return item.id === id; });
   if(!material) return;
-  if(loadedCache[id]){
-    showMaterial(loadedCache[id]);
-    return;
-  }
-  enterMaterialDetail();
-  $matList.classList.add('is-hidden');
-  $matDetail.classList.remove('is-hidden');
-  $matDetail.innerHTML = '<div class="mat-detail-hd"><button class="btn btno btn-sm" onclick="backToList()">← 返回列表</button></div>';
-  var skeletonTimer = setTimeout(function(){
-    $matDetail.innerHTML = '<div class="mat-detail-hd"><button class="btn btno btn-sm" onclick="backToList()">← 返回列表</button></div>'+skeletonHtml('materials');
-  }, SKELETON_DELAY_MS);
+  selId = id;
+  PracticeShell.pick($matList, id);
+  if(loadedCache[id]){ showMaterial(loadedCache[id]); return; }
+  enterMaterialDetail(material);
+  $matDetail.innerHTML = '<div class="dt-hd"><button type="button" class="md-back" data-back>← 返回</button><h3>'
+    + escHtml(material.title) + '</h3></div>' + skeletonHtml('detail');
   PracticeAPI.getMaterial(id).then(function(response){
     loadedCache[id] = response.material;
-    clearTimeout(skeletonTimer);
-    showMaterial(response.material);
+    if(selId === id) showMaterial(response.material);
   }).catch(function(error){
-    clearTimeout(skeletonTimer);
-    showError(error);
+    if(selId === id) showError(error);
   });
 }
-
 function showMaterial(material){
+  enterMaterialDetail(material);
   if(material.material_type === 'mindmap'){
     showMarkdownDetail(material);
   } else if(material.material_type === 'normal'){
     showNormalDetail(material);
   } else {
-    showCanvasDetail(material, material);
+    showNormalDetail(material);   // 资料只有「资料 / 导图」两类，其余按纯文资料读
   }
 }
-
-function enterMaterialDetail(){
-  document.body.classList.add('mat-detail-open');
-}
-
-function leaveMaterialDetail(){
-  document.body.classList.remove('mat-detail-open', 'mat-mindmap-open');
+function enterMaterialDetail(material){
+  var t = typeOf(material);
+  var acts = '<button type="button" class="btn sm" id="matLink">复制链接</button>';
+  /* 删除只对思维导图开放：后端仅 DELETE /ai/mindmaps/{id} 一条真实路由。 */
+  if(material.material_type === 'mindmap'){
+    acts += '<button type="button" class="btn sm" id="matDel">删除</button>';
+  }
+  $matDetail.innerHTML = '<div class="dt-hd">'
+    + '<button type="button" class="md-back" data-back>← 返回</button>'
+    + '<h3>' + escHtml(material.title) + '</h3>'
+    + '<div class="dt-acts">' + acts + '</div>'
+    + '<div class="meta"><span class="' + t[0] + '">' + t[1] + '</span>'
+      + dotted([material.category,
+                '修订 ' + (material.revision == null ? 1 : material.revision),
+                material.updated_at ? '更新 ' + stampOf(material.updated_at) : ''])
+    + '</div></div><div class="dt-body" id="matBody"></div>';
+  $matBody = document.getElementById('matBody');
 }
 
 function showNormalDetail(material){
-  enterMaterialDetail();
   var data = material.content;
   try {
     if(typeof data === 'string') data = JSON.parse(data || '{}');
@@ -113,7 +153,7 @@ function showNormalDetail(material){
 }
 
 function renderNormalDetail(data){
-  var html = '<div class="mat-detail-hd"><button class="btn btno btn-sm" onclick="backToList()">← 返回列表</button></div><div class="mat-sections">';
+  var html = '<div class="mat-sections">';
   (data.sections || []).forEach(function(section){
     html += '<section class="mat-sec"><div class="mat-sec-hd"><span class="mat-badge">' + escapeHtml(section.number) + '</span><div><div class="mat-sec-tt">' + matRichHtml(section.title) + '</div><div class="mat-sec-dc">' + matRichHtml(section.description) + '</div></div></div>';
     if(section.blocks){
@@ -124,10 +164,9 @@ function renderNormalDetail(data){
     html += '</section>';
   });
   html += '</div>';
-  $matList.classList.add('is-hidden');
-  $matDetail.classList.remove('is-hidden');
-  $matDetail.innerHTML = html;
-  window.scrollTo(0, 0);
+  $matBody.className = 'dt-body dt-body--doc';
+  $matBody.innerHTML = html;
+  $matDetail.scrollTop = 0;
 }
 
 function renderNormalFields(section){
@@ -215,13 +254,6 @@ function normalizePointItem(raw, depth){
   };
 }
 
-function nodeHasPointContent(item){
-  if(!item) return false;
-  if(item.detail || item.summary) return true;
-  if(item.children && item.children.length) return true;
-  return !!(item.title && item.title.length);
-}
-
 function normalizeNodeMeta(node){
   var text = (node && node.text) || '未命名节点';
   var overview = '';
@@ -256,8 +288,6 @@ function normalizeNodeMeta(node){
 }
 
 function showMarkdownDetail(material){
-  enterMaterialDetail();
-  document.body.classList.add('mat-mindmap-open');
   var data = material.content;
   try {
     if(typeof data === 'string') data = JSON.parse(data || '{}');
@@ -265,10 +295,8 @@ function showMarkdownDetail(material){
     showError(new Error('思维导图 JSON 格式错误'));
     return;
   }
-  $matList.classList.add('is-hidden');
-  $matDetail.classList.remove('is-hidden');
-  $matDetail.innerHTML =
-    '<div class="mat-detail-hd mat-detail-hd--minimal"><button class="btn btno btn-sm" onclick="backToList()">← 返回列表</button></div>' +
+  $matBody.className = 'dt-body dt-body--fill';
+  $matBody.innerHTML =
     '<div class="mm-stage" id="mmStage">' +
       '<div class="markmap" id="markmapView"></div>' +
       '<aside class="mm-drawer" id="mmDrawer" aria-hidden="true">' +
@@ -284,7 +312,7 @@ function showMarkdownDetail(material){
   function draw(){
     // 节点 HTML 必须在公式组件就位后再构建：提前渲染会把 $ 定界符吞掉、留下裸 LaTeX。
     renderMarkmap(view, mindmapToMarkmap(data), drawer);
-    window.scrollTo(0, 0);
+    $matDetail.scrollTop = 0;
   }
   // 含公式时先等公式组件就位再渲染：markmap 按渲染后的尺寸测量节点，抢跑会错位。
   if(matNeedsMath(data) && window.PracticeRender){
@@ -444,7 +472,7 @@ function enableMarkmapMetaHits(element){
   });
 }
 
-function bindMarkmapDrawer(stage, mapEl, drawer){
+function bindMarkmapDrawer(mapEl, drawer){
   var activeId = null;
   var $title = drawer.querySelector('#mmDrawerTitle');
   var $body = drawer.querySelector('#mmDrawerBody');
@@ -461,7 +489,6 @@ function bindMarkmapDrawer(stage, mapEl, drawer){
     activeId = null;
     drawer.classList.remove('is-open');
     drawer.setAttribute('aria-hidden', 'true');
-    stage.classList.remove('mm-drawer-open');
     setActiveNode(null);
   }
 
@@ -471,7 +498,6 @@ function bindMarkmapDrawer(stage, mapEl, drawer){
     $body.innerHTML = mmDrawerHtml(meta);
     drawer.classList.add('is-open');
     drawer.setAttribute('aria-hidden', 'false');
-    stage.classList.add('mm-drawer-open');
     setActiveNode(id);
   }
 
@@ -524,8 +550,7 @@ function renderMarkmap(element, root, drawer){
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     element.appendChild(svg);
     var map = window.markmap.Markmap.create(svg, {embedGlobalCSS:true,autoFit:true,fitRatio:0.95,spacingVertical:5,color:function(){ return getComputedStyle(element).getPropertyValue('--accent').trim() || '#3b82f6';},lineWidth:function(){ return 2; }});
-    var stage = element.closest('.mm-stage') || element.parentElement;
-    if(drawer && stage) bindMarkmapDrawer(stage, element, drawer);
+    if(drawer) bindMarkmapDrawer(element, drawer);
     function afterRender(){
       requestAnimationFrame(function(){
         enableMarkmapMetaHits(element);
@@ -545,56 +570,92 @@ function renderMarkmap(element, root, drawer){
   }
 }
 
-function showCanvasDetail(material, meta, legacyData){
-  enterMaterialDetail();
-  document.body.classList.add('mat-mindmap-open');
-  $matList.classList.add('is-hidden');
-  $matDetail.classList.remove('is-hidden');
-  $matDetail.innerHTML = '<div class="mat-detail-hd mat-detail-hd--minimal"><button class="btn btno btn-sm" onclick="backToList()">← 返回列表</button></div><div class="cv-viewer" id="cvViewer"></div>';
-  var viewer = document.getElementById('cvViewer');
-  var canvasData = legacyData || {nodes: material.nodes || [], edges: material.edges || []};
-  function drawCanvas(){
-    if(typeof CanvasViewer !== 'undefined'){
-      CanvasViewer.render(viewer, canvasData, {});
-    } else {
-      viewer.innerHTML = '<div style="padding:40px;text-align:center;color:var(--err)">旧版画布渲染器未加载</div>';
-    }
-  }
-  if(matNeedsMath(canvasData) && window.PracticeRender){
-    PracticeRender.ensureKatex().then(drawCanvas).catch(drawCanvas);
-  } else {
-    drawCanvas();
-  }
-}
-
-function backToList(){
-  leaveMaterialDetail();
-  $matDetail.classList.add('is-hidden');
-  $matList.classList.remove('is-hidden');
-  $matDetail.innerHTML = '';
-  window.scrollTo(0, 0);
-}
-
 function loadMaterials(){
   return PracticeAPI.materials().then(function(response){
     MATERIALS = response.materials || [];
+    if(selId && !MATERIALS.some(function(m){ return m.id === selId; })) selId = '';
     renderMatList();
+    var want = new URLSearchParams(location.search).get('id');
+    if(want && MATERIALS.some(function(m){ return m.id === want; })){
+      openMaterial(want);
+    } else if(selId){
+      openMaterial(selId);
+    } else if(MATERIALS.length && visibleMats().length && window.matchMedia('(min-width:861px)').matches){
+      openMaterial(visibleMats()[0].id);
+    } else {
+      $matDetail.innerHTML = '<div class="empty">' + (MATERIALS.length ? '未选择资料' : '还没有资料') + '</div>';
+    }
   }).catch(function(error){
     $matList.removeAttribute('aria-busy');
-    $matList.innerHTML = '<div class="error-state">加载失败：' + escapeHtml(error.message || error) + ' <button type="button" class="btn btno btn-sm retry-materials">重试</button></div>';
+    $matList.innerHTML = '<div class="empty">读取失败：' + escHtml(error.message || error)
+      + ' <button type="button" class="btn sm" data-retry>重试</button></div>';
+    syncChrome();
   });
 }
 
-window.backToList = backToList;
-$matList.addEventListener('click', function(event){ if(event.target.closest('.retry-materials')) loadMaterials(); });
+$matList.addEventListener('click', function(event){
+  if(event.target.closest('[data-retry]')){ loadMaterials(); return; }
+  if(event.target.closest('#matClear')){
+    FILTER = 'all';
+    KEYWORD = '';
+    $matSearch.value = '';
+    renderMatList();
+    return;
+  }
+  var row = event.target.closest('.pick');
+  if(row) openMaterial(row.dataset.id);
+});
+document.querySelector('.pane-hd').addEventListener('click', function(event){
+  var chip = event.target.closest('.chip');
+  if(!chip) return;
+  FILTER = chip.dataset.filter || 'all';
+  renderMatList();
+});
+$matSearch.addEventListener('input', function(){
+  KEYWORD = this.value.trim();
+  renderMatList();
+});
+$matDetail.addEventListener('click', function(event){
+  if(event.target.closest('#matRetry')){
+    if(selId){ delete loadedCache[selId]; openMaterial(selId); }
+    return;
+  }
+  if(event.target.closest('#matDel')){
+    var item = MATERIALS.find(function(m){ return m.id === selId; });
+    if(!item) return;
+    PracticeShell.confirm('删除导图', '「' + (item.title || '未命名资料') + '」将被删除，无法恢复。', {okText:'删除', danger:true})
+      .then(function(yes){
+        if(!yes) return;
+        PracticeAPI.deleteMindmap(item.id, item.revision == null ? null : item.revision).then(function(){
+          delete loadedCache[item.id];
+          selId = '';
+          PracticeShell.closeDetail();
+          PracticeShell.toast('已删除');
+          loadMaterials();
+        }).catch(function(error){
+          PracticeShell.toast('删除失败：' + (error.message || error));
+        });
+      });
+    return;
+  }
+  var link = event.target.closest('#matLink');
+  if(link){
+    var url = location.origin + location.pathname + '?id=' + encodeURIComponent(selId);
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(function(){ PracticeShell.toast('链接已复制'); },
+        function(){ copyFallback(url); });
+    } else { copyFallback(url); }
+    return;
+  }
+});
 if(typeof PracticeUI !== 'undefined' && PracticeUI.pullRefresh){
+  /* 到顶判定已收进 PracticeUI.pullRefresh（逐级查触点所在滚动容器），
+     原先这里另写一份只认左栏 #matPane，右栏详情里下拉反而刷不了。 */
   PracticeUI.pullRefresh({
     onRefresh: function(){
-      if(document.body.classList.contains('mat-detail-open') || document.body.classList.contains('mat-mindmap-open')){
-        return Promise.resolve();
-      }
       return Promise.resolve(loadMaterials());
     }
   });
 }
 loadMaterials();
+})();

@@ -45,7 +45,7 @@ paths:
     get:
       tags: [System]
       operationId: serviceStatus
-      summary: 全部服务状态快照（别名 /、/health、/api/status）
+      summary: 全部服务状态快照（别名 /、/api/status；/health 归工具面心跳，不在此列）
       description: >-
         固定服务槽位（practice/harness/tool-service/tunnel-relay/tunnel/goose）的状态以真实监听端口
         与健康探针为准；另附 lsof 发现的临时监听端口。
@@ -330,6 +330,73 @@ paths:
           description: 通道列表、运行状态及今天/近7天/近30天流量
           content:
             application/json: { schema: { type: object } }
+  /api/v1/providers/quota:
+    get:
+      tags: [System]
+      operationId: providersQuota
+      summary: 模型额度统一查询（TokenHub 套餐 + DeepSeek 余额 + 元衡控制台 + b.ai API Key 余额）
+      responses:
+        '200':
+          description: 四家额度一次返回（秒级缓存）；b.ai 条目字段 credits（整数 Credits）与 usd（1 USD = 1,000,000 Credits）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/mac/processes:
+    get:
+      tags: [System]
+      operationId: macProcesses
+      summary: Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（程序粒度，含后台挂起程序）
+      responses:
+        '200':
+          description: 进程与程序列表
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/mac/processes/close:
+    post:
+      tags: [System]
+      operationId: macProcessClose
+      summary: 关闭当前用户拥有的 Mac 进程（禁止系统与守护进程）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pid]
+              properties:
+                pid: { type: integer }
+      responses:
+        '200':
+          description: 已发送关闭信号
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/services/auto-relaunch:
+    post:
+      tags: [Services]
+      operationId: setAutoRelaunch
+      summary: 自动拉起总开关（守护保活策略，守护 App 首页开关）
+      description: >-
+        enabled=true：托管服务（tunnel-relay/practice/tunnel/goose）进程退出即由监督
+        线程自动拉回，单服务 stop 被 409 拒绝；切换瞬间把未运行的托管服务全部补拉起。
+        enabled=false：退出不拉起、保持停止，启停按钮照常可用。当前值见 /status 顶层
+        autoRelaunch；开关真相持久化在守护侧，客户端只渲染。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: 最新开关值与状态快照
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
   /api/v1/services/{id}/{operation}:
     post:
       tags: [Services]
@@ -338,7 +405,9 @@ paths:
       description: >-
         只影响指定服务，是日常操作首选。id 支持运行时别名（见 /help 的
         services[].control_ids，如 practice-front、node-3080），统一映射到
-        真实服务 id 后执行。
+        真实服务 id 后执行。托管服务 stop 后监督线程尊重手动停止意图、不再
+        自动拉起；start/restart 恢复，守护进程自身重启后回到默认常驻。
+        自动拉起总开关开启时 stop 被 409 拒绝（退出即回，停住无意义）。
       parameters:
         - name: id
           in: path
@@ -356,6 +425,8 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/ServiceControlResponse' } }
         '400':
           $ref: '#/components/responses/ClientError'
+        '409':
+          description: 自动拉起开启中，stop 被拒绝（error=auto-relaunch-enabled）
         '404':
           $ref: '#/components/responses/NotFoundError'
   /api/v1/devices/{key}/busy:
@@ -492,6 +563,16 @@ paths:
       responses:
         '200':
           description: 签到结果
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/CheckinResponse' } }
+  /api/v1/providers/meta/checkin:
+    post:
+      tags: [System]
+      operationId: metaCheckin
+      summary: 元衡控制台手动签到（守护每天 0 点自动执行；重复签到幂等回"今日已签到"）
+      responses:
+        '200':
+          description: 签到结果（成功加点了会同步刷新额度缓存）
           content:
             application/json: { schema: { $ref: '#/components/schemas/CheckinResponse' } }
   /api/restart:
@@ -647,6 +728,7 @@ components:
         configured: { type: boolean }
         signed: { type: boolean }
         message: { type: string }
+        quotaAwarded: { type: integer }
         raw: {}
         error: { type: string }
     ServiceControlResponse:

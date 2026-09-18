@@ -49,25 +49,8 @@
   API.health = function(){ return request('/health'); };
   API.dashboard = function(){ return request('/dashboard'); };
   API.subjects = function(){ return request('/subjects'); };
-  API.createSubject = function(name, sortOrder){ return request('/subjects',jsonOptions('POST',{name:name,sort_order:sortOrder||0})); };
-  API.updateSubject = function(id, name, sortOrder){ return request('/subjects/'+encodeURIComponent(id),jsonOptions('PUT',{name:name,sort_order:sortOrder||0})); };
-  API.deleteSubject = function(id){ return request('/subjects/'+encodeURIComponent(id),{method:'DELETE'}); };
-  API.topics = function(subjectId){ return request('/subjects/'+encodeURIComponent(subjectId)+'/topics'); };
-  API.createTopic = function(subjectId, name, sortOrder){ return request('/subjects/'+encodeURIComponent(subjectId)+'/topics',jsonOptions('POST',{name:name,sort_order:sortOrder||0})); };
-  API.updateTopic = function(subjectId, id, name, sortOrder){ return request('/subjects/'+encodeURIComponent(subjectId)+'/topics/'+encodeURIComponent(id),jsonOptions('PUT',{name:name,sort_order:sortOrder||0})); };
-  API.deleteTopic = function(subjectId, id){ return request('/subjects/'+encodeURIComponent(subjectId)+'/topics/'+encodeURIComponent(id),{method:'DELETE'}); };
-  API.questions = function(subjectId, topicId){ var path='/subjects/'+encodeURIComponent(subjectId)+'/questions'; if(topicId) path+='?topic_id='+encodeURIComponent(topicId); return request(path); };
-  API.question = function(id){ return request('/questions/'+encodeURIComponent(id)); };
-  API.saveQuestion = function(body){ return request('/questions',jsonOptions('POST',body)); };
-  API.updateQuestion = function(id, body){ return request('/questions/'+encodeURIComponent(id),jsonOptions('PUT',body)); };
-  API.archiveQuestion = function(id){ return request('/questions/'+encodeURIComponent(id),{method:'DELETE'}); };
   API.materials = function(){ return request('/materials'); };
   API.getMaterial = function(id){ return request('/materials/'+encodeURIComponent(id)); };
-  API.saveMaterial = function(id, body){ return request('/materials/'+encodeURIComponent(id),jsonOptions('PUT',body)); };
-  API.mindmaps = function(){ return request('/ai/mindmaps'); };
-  API.mindmap = function(id){ return request('/ai/mindmaps/'+encodeURIComponent(id)); };
-  API.createMindmap = function(body){ return request('/ai/mindmaps',jsonOptions('POST',body)); };
-  API.updateMindmap = function(id, body){ return request('/ai/mindmaps/'+encodeURIComponent(id),jsonOptions('PUT',body)); };
   API.deleteMindmap = function(id, expectedRevision){
     var options = {method:'DELETE'};
     if(expectedRevision != null) options = jsonOptions('DELETE',{expected_revision:expectedRevision});
@@ -81,7 +64,6 @@
   API.saveDraft = function(sessionId,itemId,draft){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/drafts/'+encodeURIComponent(itemId),jsonOptions('PUT',{draft:draft})); };
   API.savePracticeState = function(sessionId, status, elapsedSeconds){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/state',jsonOptions('PUT',{status:status,elapsed_seconds:Math.max(0,Math.floor(elapsedSeconds||0))})); };
   API.submitPractice = function(sessionId,elapsedSeconds,answers){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/submit',jsonOptions('POST',{elapsed_seconds:elapsedSeconds,answers:answers||[]})); };
-  API.restoreUnanswered = function(sessionId){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/restore-unanswered',jsonOptions('POST',{})); };
   API.records = function(limit, offset){ return request('/records?limit='+(limit||15)+'&offset='+(offset||0)); };
   API.record = function(id){ return request('/records/'+encodeURIComponent(id)); };
   API.progress = function(){ return request('/progress'); };
@@ -91,22 +73,13 @@
     opts.timeout = 30000;
     return request('/ai/generation/start', opts);
   };
-  API.generationStatus = function(taskId){ return request('/ai/generation/tasks/'+encodeURIComponent(taskId)); };
   API.generationTasks = function(){ return request('/ai/generation/tasks'); };
   API.generationCancel = function(taskId){ return request('/ai/generation/cancel/'+encodeURIComponent(taskId),{method:'POST'}); };
   API.generationRetry = function(taskId){ return request('/ai/generation/tasks/'+encodeURIComponent(taskId)+'/retry',jsonOptions('POST',{})); };
-  API.topicQuestionSummary = function(topicId){ return request('/ai/topics/'+encodeURIComponent(topicId)+'/question-summary'); };
-  API.answerEditTarget = function(questionNumber){ return request('/answer-edits/latest?question_number='+encodeURIComponent(questionNumber)); };
-  API.verifyLatestAnswer = function(body){ return request('/answer-edits/latest/verify',jsonOptions('POST',body)); };
-  API.fixLatestAnswer = function(body){ return request('/answer-edits/latest/fix',jsonOptions('POST',body)); };
+  API.generationDelete = function(taskId){ return request('/ai/generation/tasks/'+encodeURIComponent(taskId),{method:'DELETE'}); };
   API.llmConfig = function(){ return request('/ai/llm/config'); };
   API.llmSelect = function(provider, model){ return request('/ai/llm/config', jsonOptions('POST', {provider:provider, model:model})); };
   API.wrongAnswers = function(limit){ return request('/ai/wrong-answers/latest?limit=' + (limit || 40)); };
-  API.weakPoints = function(subjectId){
-    var path='/weak-points';
-    if(subjectId) path+='?subject_id='+encodeURIComponent(subjectId);
-    return request(path);
-  };
   API.plotFunction = function(params){
     var body = params || {};
     var query = new URLSearchParams();

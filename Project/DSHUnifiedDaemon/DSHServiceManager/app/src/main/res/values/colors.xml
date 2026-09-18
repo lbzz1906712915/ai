@@ -1,9 +1,9 @@
 <resources>
  <color name="bg">#000000</color>
- <color name="panel">#151F28</color>
- <color name="panel_dark">#0C1218</color>
- <color name="border">#2B3B48</color>
- <color name="border_soft">#8C2B3B48</color>
+ <color name="panel">#1A1A1A</color>
+ <color name="panel_dark">#111111</color>
+ <color name="border">#333333</color>
+ <color name="border_soft">#8C333333</color>
  <color name="white">#EAF0F6</color>
  <color name="fg_soft">#C6D2DC</color>
  <color name="muted">#91A2AF</color>
@@ -22,5 +22,8 @@
  <color name="red_soft">#21F06A75</color>
  <color name="amber">#E5BD71</color>
  <color name="amber_soft">#1FE5BD71</color>
- <color name="track">#223140</color>
+ <color name="track">#242424</color>
+ <color name="card">#1E1E1E</color>
+ <color name="card_border">#3C3C3C</color>
+ <color name="card_inner">#151515</color>
 </resources>

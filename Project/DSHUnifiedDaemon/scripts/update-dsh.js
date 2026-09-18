@@ -11,6 +11,9 @@ const PACKAGE = '@deepseek-ai/dsh'
 const NODE = process.env.DSH_NODE || '/opt/homebrew/bin/node'
 const NPM = process.env.DSH_NPM || '/opt/homebrew/bin/npm'
 const START_SCRIPT = path.join(ROOT, 'deepseek-daemon.sh')
+const UPDATER_STATE_DIR = process.env.DSH_UPDATER_STATE_DIR || '/Users/mac/.dsh/dsh-updater'
+const UPDATER_REQUEST = path.join(UPDATER_STATE_DIR, 'request.json')
+const UPDATER_STATUS = path.join(UPDATER_STATE_DIR, 'status.json')
 const WEB_PORT = Number(process.env.DSH_WEB_PORT || 3080)
 const LAUNCHD_LABEL = process.env.DSH_HARNESS_LABEL || 'com.dsh.harness'
 const PID_FILE = process.env.DSH_WEB_PID_FILE || path.join(ROOT, '.runtime', 'dsh-web.pid')
@@ -70,25 +73,20 @@ function start() {
 }
 async function update({ restart = true } = {}) {
   const before = packageVersion()
-  const result = await run(NPM, ['install', `${PACKAGE}@latest`, '--save-exact', '--no-audit', '--no-fund'], 600000)
-  if (!result.ok) {
-    const error = new Error(result.timedOut ? 'DSH 安装超时' : 'DSH 安装失败')
-    error.code = result.timedOut ? 'INSTALL_TIMEOUT' : 'INSTALL_FAILED'; error.status = result.timedOut ? 504 : 500; error.retryable = result.timedOut; error.details = { exitCode: result.code, stderr: result.stderr.slice(-3000), stdout: result.stdout.slice(-1000) }; throw error
-  }
-  const after = packageVersion()
-  let stopped = null, started = null, viaLaunchd = false
-  if (restart && launchdLoaded()) {
-    // launchd 托管模式：kickstart -k 只重启 Harness 本体，由 launchd 自动拉起新代码，
-    // 不再手动 stop/start（那会与 launchd KeepAlive 互相干扰）。
-    viaLaunchd = launchctl(['kickstart', '-k', `gui/${process.getuid()}/${LAUNCHD_LABEL}`])
-    if (viaLaunchd) {
-      const pid = await waitPort()
-      if (pid) { ensureRuntimeDir(); fs.writeFileSync(PID_FILE, String(pid), { mode: 0o600 }) }
-      started = { started: true, pid, managedBy: 'launchd' }
+  // 更新交给独立 launchd 更新器；Harness/网关停止不会中断它。
+  fs.mkdirSync(UPDATER_STATE_DIR, { recursive: true })
+  const request = { action: 'update', requestedAt: new Date().toISOString() }
+  fs.writeFileSync(UPDATER_REQUEST, JSON.stringify(request), { mode: 0o600 })
+  const deadline = Date.now() + 660000
+  while (Date.now() < deadline) {
+    const result = (() => { try { return JSON.parse(fs.readFileSync(UPDATER_STATUS, 'utf8')) } catch { return null } })()
+    if (result && result.requestedAt === request.requestedAt && (result.state === 'completed' || result.state === 'failed')) {
+      if (result.state === 'failed') { const error = new Error(result.message || 'DSH 更新失败'); error.code = result.code || 'INSTALL_FAILED'; error.status = 500; error.retryable = true; error.details = result.details; throw error }
+      return result
     }
+    await new Promise(resolve => setTimeout(resolve, 1000))
   }
-  if (restart && !viaLaunchd) { stopped = await stop(); started = start() }
-  return { package: PACKAGE, before, after, changed: before !== after, restarted: Boolean(restart), managedBy: viaLaunchd ? 'launchd' : 'manual', stopped, started, install: { exitCode: result.code, stdout: result.stdout.slice(-3000), stderr: result.stderr.slice(-3000) } }
+  const error = new Error('独立更新器响应超时'); error.code = 'UPDATER_TIMEOUT'; error.status = 504; error.retryable = true; throw error
 }
 function status() {
   const version = packageVersion()

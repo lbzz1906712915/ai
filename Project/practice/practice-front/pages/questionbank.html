@@ -3,15 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#101720">
+<meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="../manifest.webmanifest?v=20260716">
+<link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../public/img/app-icon.svg" type="image/svg+xml">
 <title>题库 — practice</title>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
 <link rel="stylesheet" href="../public/css/base.css">
+<link rel="stylesheet" href="questionbank.css">
+<link rel="stylesheet" href="../public/css/redesign.css">
 </head>
 <body>
 
@@ -20,35 +22,22 @@
 
 <div class="ly">
   <div class="mn">
+    <header class="page-hd" id="pageHd"></header>
     <div class="page-body">
+    <div class="qb-toolbar">
+      <div class="field qb-search"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c.61 0 1.21-.09 1.77-.26l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1114 9.5 4.5 4.5 0 019.5 14z"/></svg><input id="qbSearch" type="search" placeholder="搜索题集 / 考点" autocomplete="off"></div>
+      <div id="qbChips" style="display:contents"></div>
+    </div>
     <div id="qbSection" aria-busy="true"></div>
     </div><!-- /page-body -->
   </div>
 </div>
 
 <script src="../public/js/utils.js"></script>
-<script src="../public/js/taxonomy.js"></script>
 <script src="../public/js/api.js"></script>
 <script src="../public/js/ui.js"></script>
-<script src="../public/js/settings.js"></script>
 <script src="../public/js/load-icons.js"></script>
+<script src="../public/js/shell.js"></script>
 <script src="questionbank.js"></script>
-<script src="../public/js/boot.js"></script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

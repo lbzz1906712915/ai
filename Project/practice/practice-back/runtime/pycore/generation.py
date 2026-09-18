@@ -12,15 +12,23 @@ import random
 import re
 
 LETTERS = "ABCD"
+CHOICES = tuple(LETTERS)   # 单字母成员判定：`"AB" in "ABCD"` 是 True，字符串包含判不得
 PLAN_COUNT = 20
-PLAN_WEIGHTS = {1: 12, 2: 6, 3: 2}
+# 权重配额 12/6/2 的唯一生效点已收敛到 ai_question_sets.py 的 _PLAN_WEIGHTS
+# （校验与导入共用同一份）；这里曾有一份重复的 PLAN_WEIGHTS，删除以防双源漂移。
 
 # 题干尾巴禁令：分值括号、题号、"本题/根据上述"式引用
 TAIL_RE = re.compile(
     r"(（\s*\d+\s*分\s*）|\(\s*\d+\s*分\s*\)|第\s*[一二三四五六七八九十\d]+\s*题|共\s*\d+\s*题|本题|根据上述|综上所述)"
 )
-# 兜底话术选项禁令
-CATCHALL_RE = re.compile(r"以上(都)?(对|正确|错|不正确)|都?不对?|全部正确|全部错误")
+# 兜底话术选项禁令：只认「以上…/全部…/都…」这类整句兜底。
+# 旧写法 `都?不对?` 里「不」是必需字、前后可选，任何含「不」的选项（并不必然、不矛盾、永不）
+# 都被当成兜底话术剔除，属于误杀；改成必须带「以上/全部/都/均」这类指代全体才算。
+CATCHALL_RE = re.compile(
+    r"(?:以上|上面|四个选项|各选项)[^，。;；]{0,3}(?:对|错|正确|不正确|皆是|都是|都不是|均)"
+    r"|(?:全部|全都)(?:正确|错误|对|错)"
+    r"|(?:都|均)(?:对|错|正确|不正确|不对)"
+)
 
 
 class GateError(ValueError):
@@ -127,7 +135,7 @@ def normalize_raw(raw):
     correct_index = None
     if isinstance(correct_raw, int) and correct_raw in (0, 1, 2, 3):
         correct_index = correct_raw
-    elif isinstance(correct_raw, str) and correct_raw.strip().upper() in LETTERS:
+    elif isinstance(correct_raw, str) and correct_raw.strip().upper() in CHOICES:
         correct_index = LETTERS.index(correct_raw.strip().upper())
     if correct_index is None:
         raise GateError("correct_index 缺失或非法（需要 0-3 或 A-D）")
@@ -228,14 +236,24 @@ def _bigrams(text):
     return {text[i:i + 2] for i in range(len(text) - 1)} if len(text) >= 2 else ({text} if text else set())
 
 
+def _numbers(text):
+    """题干里的数字序列（数列、利率、比例题的实质就在这个序列上）。"""
+    return re.findall(r"\d+(?:[.,]\d+)?", text or "")
+
+
 def stem_pair_dup(a, b):
     """疑似重复判定：归一后字符二元组 Dice 相似度 ≥0.65，或短题干（<8 字）完全相同。
 
     旧的「前 10 字互含」会把"2026年上半年，我国…"这类公式化开头的不同题全判重；
     二元组重合度衡量的是整体措辞，套话开头只占小部分。
+    数字例外：数理题的提法天然雷同（"数列 2，3，5，8，13，（）的下一项"），
+    只要两边都给了 ≥2 个数字而序列不同，就是不同的题（换数字正是有效变式），不判重。
     """
+    na, nb = _numbers(a), _numbers(b)   # 数字序列看原文：归一会吃掉分隔符
     a, b = _norm_for_dup(a), _norm_for_dup(b)
     if len(a) < 4 or len(b) < 4:
+        return False
+    if len(na) >= 2 and len(nb) >= 2 and sorted(na) != sorted(nb):
         return False
     if len(a) < 8 and len(b) < 8:
         return a == b
@@ -302,38 +320,57 @@ def _extract_json_object(text):
 
 
 def parse_fact_review(raw):
-    """把复核结论归一成 {choice, confident, reason}。
+    """把复核结论归一成 {choice, premise, confident, reason}。
 
-    raw 可以是已解析的 dict（批量数组元素）或原始文本（单对象输出）；
-    choice 非法或既无对象也无 JSON 时抛 GateError。
+    raw 可以是已解析的 dict（批量数组元素）或原始文本（单对象输出）。
+    choice：A–D（该题唯一正解）/ none（没有一项成立）/ multi（两项及以上都成立）；
+    其它取值抛 GateError。premise 表示题干前提是否属实，只有明确 false 才判假
+    （缺失一律按真，避免复核员没填就误杀）。
     """
     raw_obj = raw if isinstance(raw, dict) else _extract_json_object(raw)
     if not isinstance(raw_obj, dict):
         raise GateError("复核输出必须是 JSON 对象")
     choice = str(raw_obj.get("choice") or "").strip().upper()
-    if choice not in LETTERS and choice != "NONE":
+    if choice not in CHOICES and choice not in ("NONE", "MULTI"):
         raise GateError(f"复核 choice 非法：{choice!r}")
+    premise_raw = raw_obj.get("premise")
+    if isinstance(premise_raw, str):
+        premise_raw = premise_raw.strip().lower() not in ("false", "0", "no", "否")
+    premise = True if premise_raw is None else bool(premise_raw)
     confident = raw_obj.get("confident")
     if isinstance(confident, str):
         confident = confident.strip().lower() in ("true", "1", "yes")
     if not isinstance(confident, bool):
         confident = False
-    return {"choice": choice, "confident": confident, "reason": str(raw_obj.get("reason") or "").strip()[:80]}
+    return {"choice": choice, "premise": premise, "confident": confident,
+            "reason": str(raw_obj.get("reason") or "").strip()[:80]}
+
+
+# 复核分类：每类都能事后单独处理，不再挤成一条「none + 一句话」。
+# kind 取值：premise（题干前提假）/ no_answer（无正解）/ multi（多个正解）/
+# answer（复核员选出的是别的项）/ "" （通过）
+REVIEW_KINDS = ("premise", "no_answer", "multi", "answer")
 
 
 def fact_review_verdict(review, correct_index):
-    """复核结论判定：返回 ("pass"|"drop"|"unsure", reason)。
+    """复核结论判定：返回 ("pass"|"drop"|"unsure", kind, reason)。
 
-    只有复核员"自信且与标注分歧"才剔除；不自信的分歧降级为存疑保留，
-    防止复核模型自己拿不准时误杀好题。choice=NONE 且自信视为无正确项。
+    题干前提假、无正解、多项正解、正解不同——四类分开落账。
+    只有复核员"自信"才剔除；不自信的一律降级为存疑保留（kind 带 _unsure 后缀），
+    防止复核模型自己拿不准时误杀好题。
     """
-    choice = review["choice"]
-    reason = review["reason"] or "复核未给出理由"
+    choice = review.get("choice", "")
+    reason = review.get("reason") or "复核未给出理由"
+    sure = bool(review.get("confident"))
+    if not review.get("premise", True):
+        return ("drop" if sure else "unsure"), ("premise" if sure else "premise_unsure"), reason
+    if choice == "MULTI":
+        return ("drop" if sure else "unsure"), ("multi" if sure else "multi_unsure"), reason
+    if choice == "NONE":
+        return ("drop" if sure else "unsure"), ("no_answer" if sure else "no_answer_unsure"), reason
     if choice == LETTERS[correct_index]:
-        return "pass", reason
-    if review["confident"]:
-        return "drop", reason
-    return "unsure", reason
+        return "pass", "", reason
+    return ("drop" if sure else "unsure"), ("answer" if sure else "answer_unsure"), reason
 
 
 def build_payload(subject_id, topic_id, title, items):

@@ -1,0 +1,7 @@
+/* AI 出题页自有零碎：模型卡片高亮 */
+.card.flash{animation:genFlash 1.4s var(--ease)}
+@keyframes genFlash{
+  0%,100%{box-shadow:none}
+  25%{box-shadow:0 0 0 2px var(--accent)}
+}
+#modelChips .chip{margin-bottom:2px}

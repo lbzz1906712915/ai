@@ -11,11 +11,13 @@ import http.server
 import mimetypes
 import traceback
 import urllib.parse
+from pathlib import PurePosixPath
 import hmac
 import time
+import gzip
 import json
 from . import config
-from .util import fail, json_body, send_json
+from .util import GZIP_MIN_BYTES, fail, json_body, send_json
 from .mixins.dashboard import DashboardMixin, HealthMixin, ProgressMixin, RecordsMixin, WeakPointsMixin
 from .mixins.answer_edits import AnswerEditsMixin
 from .mixins.ai_question_sets import AIQuestionSetsMixin
@@ -27,6 +29,27 @@ from .mixins.practice import PracticeMixin
 from .mixins.question_sets import QuestionSetsMixin
 from .mixins.questions import QuestionsMixin
 from .mixins.subjects import SubjectsMixin
+
+
+# 静态文本资源压缩白名单：这些类型压完仍是纯赚（一次仪表盘约 1.25MB → 约 250KB）。
+COMPRESSIBLE_SUFFIXES = (
+    ".js", ".mjs", ".css", ".html", ".htm", ".svg", ".json", ".map", ".txt", ".webmanifest",
+)
+# 压缩结果按 (路径, mtime_ns, 长度) 复用，避免每请求重复 gzip 同一份大文件。
+_GZIP_CACHE = {}
+_GZIP_CACHE_MAX = 48
+
+
+def _gzip_static(target, stat, data):
+    key = (str(target), stat.st_mtime_ns, stat.st_size)
+    cached = _GZIP_CACHE.get(key)
+    if cached is not None:
+        return cached
+    packed = gzip.compress(data, 6)
+    if len(_GZIP_CACHE) >= _GZIP_CACHE_MAX:
+        _GZIP_CACHE.clear()
+    _GZIP_CACHE[key] = packed
+    return packed
 
 
 class UtilsMixin:
@@ -96,7 +119,8 @@ HELP_ROUTES = [
     ("POST", "/ai/generation/start", "系统主导 AI 出题：{subject_id, topic_id[, context, set_count 1-5, dry_run, allow_overwrite]}；多套按套串行、套内批串行（防模型限流）；后台生成→配平→闸门→导入，返回任务"),
     ("GET", "/ai/generation/tasks", "出题任务列表（最近 20 条，倒序）"),
     ("GET", "/ai/generation/tasks/{id}", "出题任务状态：status/progress/result（含日志、批次、token、题集 id）"),
-    ("POST", "/ai/generation/tasks/{id}/retry", "重试失败出题任务：只补尚未成功导入的套数，保留原任务失败记录"),
+    ("POST", "/ai/generation/tasks/{id}/retry", "重试失败/已取消出题任务：同一条记录退回第一个流程重新排队（不新开台账），只补尚未导入的套数"),
+    ("DELETE", "/ai/generation/tasks/{id}", "删除失败或已取消的出题任务台账"),
     ("POST", "/ai/generation/cancel/{id}", "取消进行中的出题任务；批次间生效"),
 ]
 
@@ -208,6 +232,8 @@ class DispatchMixin(UtilsMixin):
             return self._ai_generation_status(segments[3])
         if len(segments) == 5 and segments[:2] == ["ai", "generation"] and segments[2] == "tasks" and segments[4] == "retry" and method == "POST":
             return self._ai_generation_retry(segments[3])
+        if len(segments) == 4 and segments[:3] == ["ai", "generation", "tasks"] and method == "DELETE":
+            return self._ai_generation_delete(segments[3])
         if len(segments) == 4 and segments[:2] == ["ai", "question-sets"] and segments[3] == "detail" and method == "GET":
             return self._ai_question_set_detail(segments[2])
         if path == "/ai/sessions/latest/detail" and method == "GET":
@@ -289,7 +315,9 @@ class DispatchMixin(UtilsMixin):
         return fail(404, f"no route: {method} {path}", error_code="NO_ROUTE")
 
 
-class PracticeHandler(
+# 组合顺序即 MRO 顺序：领域 mixin 在前，DispatchMixin 提供路由与静态服务，
+# 最后落到 BaseHTTPRequestHandler。新增领域 mixin 只改这一处。
+MIXINS = (
     HealthMixin,
     DashboardMixin,
     RecordsMixin,
@@ -306,13 +334,28 @@ class PracticeHandler(
     AIGenerationMixin,
     AIMindmapsMixin,
     DispatchMixin,
-    http.server.BaseHTTPRequestHandler,
-):
+)
+
+
+class PracticeHandler(*(MIXINS + (http.server.BaseHTTPRequestHandler,))):
     """The composed HTTP handler served by the backend.
 
     Routing and static serving come from DispatchMixin; every ``_xxx`` endpoint
     handler comes from the domain mixins above.
     """
+
+    # HTTP/1.1：一条连接复用页面十多个资源，不再每个文件重新握手。所有响应路径
+    # （send_json、静态文件、304）都明确给出 Content-Length 或无正文，复用安全。
+    protocol_version = "HTTP/1.1"
+    # 客户端声明了 Content-Length 却迟迟不发送正文时，让该连接超时断开，
+    # 避免一个坏客户端永久占住一个服务线程。
+    timeout = 20
+
+    # 请求体上限：与 util.json_body 保持同一口径，且在读的时候就拦住。
+    MAX_BODY_BYTES = 2 * 1024 * 1024
+    # 单条 API 日志文件上限，超过即滚动一份历史。
+    API_LOG_MAX_BYTES = 8 * 1024 * 1024
+    API_LOG_OUT_BYTES = 24 * 1024
 
     def _compact(self, value, limit):
         if value is None:
@@ -326,7 +369,12 @@ class PracticeHandler(
         return {'_truncated': True, '_bytes': len(s), '_text': s[:limit]}
 
     def _capture_req_in(self, method):
-        """捕获一次请求的输入：GET 存查询参数，POST/PUT/DELETE 存请求体（读一次并缓存）。"""
+        """捕获一次请求的输入：GET 存查询参数，POST/PUT/DELETE 存请求体（读一次并缓存）。
+
+        体积和格式在「读取阶段」就拦住：超大直接 413 并断开，正文不是合法 JSON
+        对象则 400 INVALID_JSON。以前解析失败静默降级成 ``{}``，调用方只会看到
+        一句误导性的「字段缺失」，排查时方向全错。
+        """
         parsed = urllib.parse.urlparse(self.path)
         query = urllib.parse.parse_qs(parsed.query)
         if method == "GET":
@@ -334,16 +382,36 @@ class PracticeHandler(
         try:
             n = int(self.headers.get("Content-Length", "0") or "0")
         except (TypeError, ValueError):
-            n = 0
-        if n > 0:
+            self._body_error = fail(400, "请求体长度无效", error_code="BAD_REQUEST")
+            return {}
+        if n <= 0:
+            return {}
+        if n > self.MAX_BODY_BYTES:
+            # 只读到上限字节就断开，不把整块超大正文吞进内存。
             try:
-                self._body_cache = json.loads(self.rfile.read(n).decode("utf-8"))
-                return {'body': self._body_cache}
-            except Exception:
-                self._body_cache = None
-                return {}
-        self._body_cache = None
-        return {}
+                self.rfile.read(self.MAX_BODY_BYTES)
+            except OSError:
+                pass
+            self.close_connection = True
+            self._body_error = fail(
+                413, f"请求体超过 {self.MAX_BODY_BYTES} 字节上限", error_code="PAYLOAD_TOO_LARGE")
+            return {}
+        try:
+            raw = self.rfile.read(n)
+        except OSError:
+            self.close_connection = True
+            self._body_error = fail(400, "请求体读取中断", error_code="BAD_REQUEST")
+            return {}
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._body_error = fail(400, "请求体必须是有效 JSON", error_code="INVALID_JSON")
+            return {}
+        if not isinstance(body, dict):
+            self._body_error = fail(400, "请求体必须是 JSON 对象", error_code="INVALID_JSON")
+            return {}
+        self._body_cache = body
+        return {'body': body}
 
     # 请求来源通道判定：回环=local（本机），frpc 隧道拨的是本机局域网 IP（tunnel），
     # 其余来源=lan（局域网直连）。局域网地址带 10 秒缓存，避免每条记录跑一次 ifconfig。
@@ -376,8 +444,30 @@ class PracticeHandler(
         try:
             log_dir = config.API_LOG_DIR
             log_dir.mkdir(parents=True, exist_ok=True)
+            log_path = log_dir / f'{config.PORT}.log'
+            # 每个请求都追加一行，原先从不轮转（实测单文件已长到 147MB）。
+            # 超过上限滚成 .1 并只保留一份；已经远超上限的历史（比如那次 147MB）
+            # 直接丢弃——留着只是把同一份负担换个文件名。
+            try:
+                size = log_path.stat().st_size
+                if size > self.API_LOG_MAX_BYTES:
+                    if size > self.API_LOG_MAX_BYTES * 4:
+                        log_path.unlink(missing_ok=True)
+                    else:
+                        prev = log_path.with_name(log_path.name + '.1')
+                        prev.unlink(missing_ok=True)
+                        log_path.replace(prev)
+            except OSError:
+                pass
             t = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
             resp = getattr(self, "_resp", None) or {}
+            # 大响应不再二次序列化：正文已在网络层发出，日志只留体积，
+            # 否则一次 /questions 要在响应之后再 json.dumps 一遍几百 KB。
+            size = resp.get('bytes') or 0
+            if size > self.API_LOG_OUT_BYTES:
+                out = {'_omitted': True, '_bytes': size}
+            else:
+                out = self._compact(resp.get('out'), 6000)
             rec = {
                 't': t,
                 'port': config.PORT,
@@ -385,16 +475,22 @@ class PracticeHandler(
                 'p': self.path,
                 'in': self._compact(getattr(self, "_req_in", {}) or {}, 2000),
                 'status': resp.get('status'),
-                'out': self._compact(resp.get('out'), 6000),
+                'out': out,
                 'via': self._peer_via(self.client_address[0] if self.client_address else ''),
                 'd': f'{t} :{config.PORT} {method} {self.path}',
             }
-            with (log_dir / f'{config.PORT}.log').open('a', encoding='utf-8') as handle:
+            with log_path.open('a', encoding='utf-8') as handle:
                 handle.write(json.dumps(rec, ensure_ascii=False) + '\n')
         except OSError:
             pass
 
-    def _serve(self, method):
+    def _serve(self, method, head_only=False):
+        # HTTP/1.1 复用连接时同一个 handler 实例会处理多条请求，
+        # 每条都必须清掉上一条的正文缓存与错误，否则正文会串到下一请求。
+        self._body_cache = None
+        self._body_error = None
+        # HEAD 走 GET 的全部逻辑，只在最后一步不落正文（原先 HEAD 直接 501）。
+        self._head_only = head_only
         self._req_in = self._capture_req_in(method)
         self._resp = {'status': None, 'out': None}
         self._handle(method)
@@ -402,6 +498,9 @@ class PracticeHandler(
 
     def do_GET(self):
         self._serve("GET")
+
+    def do_HEAD(self):
+        self._serve("GET", head_only=True)
 
     def do_POST(self):
         self._serve("POST")
@@ -416,6 +515,12 @@ class PracticeHandler(
         pass  # quiet
 
     def _handle(self, method):
+        # 正文在读取阶段就被判定为非法（超大 / 非 JSON）时，直接按读取阶段的
+        # 结论响应，不再进入路由——否则会冒成一句与真实原因无关的校验错误。
+        body_error = getattr(self, "_body_error", None)
+        if body_error:
+            send_json(self, *body_error)
+            return
         parsed = urllib.parse.urlparse(self.path)
         raw_path = urllib.parse.unquote(parsed.path or "/")
         path = raw_path.rstrip("/") or "/"
@@ -500,8 +605,13 @@ class PracticeHandler(
             rel = rel[len("apps/exam/"):]
         if not rel or raw_path.endswith("/"):
             rel = (rel + "pages/dashboard.html") if rel else "pages/dashboard.html"
+        # 根路径与历史 /index.html 链接都落到仪表盘（前端已无 index.html 文件）。
         if rel in ("", "index.html"):
             rel = "pages/dashboard.html"
+        # 点开头的文件（配置、规则、编辑器的点文件）不属于对外站点，一律不服务。
+        if any(part.startswith(".") and part not in (".", "..")
+               for part in PurePosixPath(rel).parts):
+            return False
         target = (front_root / rel).resolve()
         try:
             target.relative_to(front_root)
@@ -511,38 +621,43 @@ class PracticeHandler(
         if not target.is_file():
             return False
         stat = target.stat()
-        # 纳秒级时间戳避免同一秒内保存两次、文件长度恰好相同导致旧资源误命中。
-        etag = f'W/"{stat.st_mtime_ns}-{stat.st_size}"'
+        suffix = target.suffix.lower()
+        # 变体（是否 gzip）参与 ETag，避免客户端把明文与压缩文当成同一份缓存。
+        can_gzip = ("gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+                    and suffix in COMPRESSIBLE_SUFFIXES)
+        etag = f'W/"{stat.st_mtime_ns}-{stat.st_size}{"-g" if can_gzip else ""}"'
         if self.headers.get("If-None-Match") == etag:
             self._resp = {'status': 304, 'out': None}
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", self._static_cache_control(target))
+            self.send_header("Vary", "Accept-Encoding")
             self.end_headers()
             return True
         data = target.read_bytes()
         mime = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
-        if mime.startswith("text/") or target.suffix.lower() in (
+        if mime.startswith("text/") or suffix in (
             ".js", ".json", ".svg", ".mjs", ".css", ".map", ".webmanifest",
         ):
             mime += "; charset=utf-8"
+        sent_gzip = False
+        if can_gzip and len(data) >= GZIP_MIN_BYTES:
+            data = _gzip_static(target, stat, data)
+            sent_gzip = True
         self._resp = {'status': 200, 'out': {'_hint': 'static', '_bytes': len(data)}}
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("ETag", etag)
         self.send_header("Cache-Control", self._static_cache_control(target))
+        self.send_header("Vary", "Accept-Encoding")
+        if sent_gzip:
+            self.send_header("Content-Encoding", "gzip")
         self.end_headers()
-        try:
-            self.wfile.write(data)
-        except OSError:
-            pass
+        if not getattr(self, "_head_only", False):
+            try:
+                self.wfile.write(data)
+            except OSError:
+                pass
         return True
 
-
-# Re-exported for anyone importing from a single place.
-MIXINS = (
-    HealthMixin, DashboardMixin, RecordsMixin, ProgressMixin, WeakPointsMixin,
-    SubjectsMixin, QuestionsMixin, MaterialsMixin, QuestionSetsMixin,
-    PracticeMixin, DispatchMixin,
-)

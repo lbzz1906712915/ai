@@ -27,7 +27,13 @@ import urllib.request
 from http.client import responses as REASONS
 
 LISTEN = ('127.0.0.1', config.HARNESS_RELAY_PORT)
-UPSTREAM = ('127.0.0.1', 3082)  # dsh-bridge：壳 app 的认证靠它注入 cookie，中继绝不绕过
+UPSTREAM = ('127.0.0.1', config.HARNESS_LAN_PORT)  # dsh-bridge：壳 app 的认证靠它注入 cookie，中继绝不绕过
+
+# 公网隧道背后的中继必须有界（2026-09-14 审计）：读写字节数、socket 时间、并发线程数。
+MAX_REQ_BODY = 16 * 1024 * 1024    # 请求体缓冲上限，防公网客户端把中继内存吃光
+MAX_RESP_BODY = 64 * 1024 * 1024  # 响应体上限，超限按上游故障处理
+CLIENT_TIMEOUT = 30                # 非 WebSocket 阶段的读写超时（秒）
+_SLOTS = threading.BoundedSemaphore(64)  # 并发中继线程上限，超了直接 503
 
 COMPRESSIBLE = ('text/', 'application/javascript', 'application/json',
                 'application/x-javascript', 'image/svg+xml', 'application/xml')
@@ -76,7 +82,14 @@ def _pump(src, dst):
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
+        if not _SLOTS.acquire(blocking=False):
+            try:
+                self.request.sendall(b'HTTP/1.1 503 Too Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+            except Exception:
+                pass
+            return
         try:
+            self.request.settimeout(CLIENT_TIMEOUT)
             data = b''
             while b'\r\n\r\n' not in data:
                 more = self.request.recv(65536)
@@ -95,13 +108,22 @@ class Handler(socketserver.BaseRequestHandler):
                     k, v = line.split(':', 1)
                     headers[k.strip().lower()] = v.strip()
 
-            # 补齐请求体（POST/PUT 大于首包时按 Content-Length 读全）
-            need = int(headers.get('content-length') or 0)
+            # 补齐请求体（POST/PUT 大于首包时按 Content-Length 读全，总量设上限）
+            try:
+                need = int(headers.get('content-length') or 0)
+            except ValueError:
+                need = MAX_REQ_BODY + 1  # 乱填的 Content-Length 直接按超限拒绝
+            if need > MAX_REQ_BODY:
+                self.request.sendall(b'HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                return
             while len(body) < need:
                 more = self.request.recv(65536)
                 if not more:
                     break
                 body += more
+                if len(body) > MAX_REQ_BODY:
+                    self.request.sendall(b'HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                    return
 
             # WebSocket：整条链路按原始字节透传，交给上游完成握手与双工
             if 'websocket' in headers.get('upgrade', '').lower():
@@ -114,6 +136,8 @@ class Handler(socketserver.BaseRequestHandler):
                 self.request.sendall(b'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n')
             except Exception:
                 pass
+        finally:
+            _SLOTS.release()
 
     def _tunnel_ws(self, first_bytes):
         try:
@@ -142,10 +166,15 @@ class Handler(socketserver.BaseRequestHandler):
         try:
             with _OPENER.open(req, timeout=60) as resp:
                 status, rheaders = resp.status, resp.headers
-                rbody = resp.read()  # 上游未请求压缩，读到明文后由中继统一决定是否压缩
+                rbody = resp.read(MAX_RESP_BODY + 1)  # 上游未请求压缩，读到明文后由中继统一决定是否压缩
+            if len(rbody) > MAX_RESP_BODY:
+                raise OSError('上游响应超过中继上限')
         except urllib.error.HTTPError as e:
             status, rheaders = e.code, e.headers
-            rbody = e.read()
+            rbody = e.read(MAX_RESP_BODY + 1)
+            if len(rbody) > MAX_RESP_BODY:
+                self.request.sendall(b'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n')
+                return
         except Exception:
             self.request.sendall(b'HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n')
             return

@@ -30,7 +30,7 @@ def _declared(root):
 
 # ---- 基础路径（DSH_* 可覆盖） ----
 BASE = _env_dir('DSH_BASE_DIR', str(pathlib.Path.home() / 'Documents'))
-STATE_DIR = _env_dir('DSH_STATE_DIR', '/Users/mac/.dsh')          # 守护运行时状态（日志/锁/签到）
+STATE_DIR = _env_dir('DSH_STATE_DIR', str(pathlib.Path.home() / '.dsh'))  # 守护运行时状态（日志/锁/签到）
 # 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
 DEVICE_ALLOWLIST = _env_dir('DSH_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
 PRACTICE_ROOT = _env_dir('DSH_PRACTICE_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'practice-back'))
@@ -41,11 +41,96 @@ LOGS.mkdir(parents=True, exist_ok=True)
 API_LOGS = _env_dir('DSH_API_LOGS_DIR', str(STATE_DIR / 'api-logs'))
 API_LOGS.mkdir(parents=True, exist_ok=True)
 
+# VAULT_FILE / 凭据读取函数见文末「配置库（vault）只读回落」一节。
+TOKENHUB_API_BASE = os.environ.get('DSH_TOKENHUB_API_BASE', 'https://tokenhub.cash')
+# b.ai 只放行推理路径与 /v1/balance，其余 /v1/* 一律 403：额度走 API Key 直读，不用网页账号密码。
+BAI_API_BASE = os.environ.get('DSH_BAI_API_BASE', 'https://api.b.ai')
+
+# ---- 配置库（vault）只读回落（2026-09-14 审计：三处硬编码副本收敛） ----
+# 旧写法三家凭据各抄一份 Path.home()/'.dsh' 硬路径：无视 DSH_STATE_DIR/DSH_VAULT_FILE
+# 覆盖（演练指向临时目录仍会读真实密钥库），且 import 时快照一次，vault 改了要重启才生效。
+# 现在路径只定义一次、调用时读。唯一写入口是工具面 /v1/secret（tools 持锁原子写），本模块只读。
+VAULT_FILE = _env_dir('DSH_VAULT_FILE', str(STATE_DIR / 'config-vault.json'))
+
+
+def vault_data():
+    """整档 vault JSON；文件缺失或损坏返回空文档，由调用方决定回落。"""
+    try:
+        data = json.loads(VAULT_FILE.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _provider_entries(data):
+    """按"顶层 llm.providers → 历史 categories.llm.data.providers"顺序给出条目。"""
+    sections = []
+    top = data.get('llm')
+    if isinstance(top, dict):
+        sections.append(top)
+    cats = data.get('categories')
+    entry = cats.get('llm') if isinstance(cats, dict) else None
+    legacy = entry.get('data') if isinstance(entry, dict) else None
+    if isinstance(legacy, dict):
+        sections.append(legacy)
+    for section in sections:
+        for p in section.get('providers', []):
+            if isinstance(p, dict):
+                yield p
+
+
+def provider_api_key(provider_id):
+    """LLM 供应商密钥：环境变量最高，其次 vault（现结构→历史 categories 兜底）。
+
+    环境变量名以 vault 条目自带的 apiKeyEnv 为准，写死的映射只兜没有该字段的旧条目：
+    后加供应商（如 b.ai）不必回来改这张表。
+    """
+    entries = [p for p in _provider_entries(vault_data()) if p.get('id') == provider_id]
+    legacy_env = {'tokenhub': 'TOKENHUB_API_KEY', 'deepseek': 'DEEPSEEK_API_KEY', 'bai': 'BAI_API_KEY'}
+    env_name = next((p.get('apiKeyEnv') for p in entries if isinstance(p.get('apiKeyEnv'), str) and p['apiKeyEnv']),
+                    legacy_env.get(provider_id))
+    if env_name and os.environ.get(env_name):
+        return os.environ[env_name]
+    for p in entries:
+        key = p.get('apiKey')
+        if isinstance(key, str) and key:
+            return key
+    return ''
+
+
+def meta_console():
+    """元衡控制台凭据：逐字段 环境变量 > vault 顶层 metaConsole > 历史 categories.metaConsole.data。
+
+    返回 {base, username, password}；password 允许为空（未配置时由调用方报缺凭据）。
+    """
+    data = vault_data()
+    top = data.get('metaConsole')
+    top = top if isinstance(top, dict) else {}
+    cats = data.get('categories')
+    entry = cats.get('metaConsole') if isinstance(cats, dict) else None
+    legacy = entry.get('data') if isinstance(entry, dict) else None
+    legacy = legacy if isinstance(legacy, dict) else {}
+
+    def field(env_name, key, default=''):
+        env = os.environ.get(env_name)
+        if env:
+            return env
+        for src in (top, legacy):
+            value = src.get(key)
+            if isinstance(value, str) and value:
+                return value
+        return default
+
+    return {'base': field('DSH_META_CONSOLE_BASE', 'baseURL', 'https://cn.meta-api.vip'),
+            'username': field('DSH_META_USERNAME', 'username', 'lbzz1906@qq.com'),
+            'password': field('DSH_META_PASSWORD', 'password', '')}
+
+
 # ---- 88FRP 面板（https://88frp.com/）：签到与流量额度查询 ----
 PANEL_BASE = 'https://api.88frp.com/api'
 PANEL_ACCOUNT_FILE = pathlib.Path(os.environ.get(
     'DSH_PANEL_ACCOUNT_FILE', str(STATE_DIR / '88frp-account.json')))
-PANEL_AUTH = {'token': None}
+# 面板 token 缓存已迁往 frp88.PANEL_AUTH：config 只放常量，运行态归属主模块（2026-09-14 审计）。
 # 面板没有"是否已签到"的查询接口（官方网页靠浏览器本地存储），把当天签到结果落盘记忆。
 CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
 # 官方总用量只有两位小数；锚定（官方值+当日字节增量）推算精确用量，锚点落盘跨重启。
@@ -84,7 +169,6 @@ GIT_SYNC_SCRIPT = SCRIPTS_DIR / 'git' / 'asset-sync.py'      # Git 资产盘点/
 UPDATE_SCRIPT = SCRIPTS_DIR / 'update-dsh.js'
 CONTRACT_VALIDATOR = SCRIPTS_DIR / 'validate-contract.py'
 TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所在
-TOOLPLANE_OPENAPI = TOOLPLANE_DIR / 'openapi.yaml'
 
 # ---- 服务身份（一个进程、两个监听面共用） ----
 GATEWAY_NAME = 'dsh-gateway'
@@ -96,7 +180,10 @@ CONTROL_PORT = int(os.environ.get('DSH_CONTROL_PORT', '8888'))
 
 # ---- 工具面（原独立 tool-service.js 已并入本进程；2026-09-06 起与管理面共用 8888 单监听，
 #      /v1/* 工具路由仅本机回环可调，见 tools.GatewayHandler） ----
-TOOL_PORT = int(os.environ.get('DSH_TOOL_SERVICE_PORT', str(CONTROL_PORT)))
+# 单监听下不存在第二个端口：自述与访问日志的端口真相只有 CONTROL_PORT。
+# 双监听时代遗留的 DSH_TOOL_SERVICE_PORT 旋钮已删除——它曾让 /help、/health、访问日志
+# 报出一个从未监听的幽灵端口（2026-09-14 审计）。
+TOOL_PORT = CONTROL_PORT
 
 # ---- 构建工具链（同一份 homebrew 前缀派生，换机/换版本只需覆盖一个变量） ----
 HOMEBREW_PREFIX = os.environ.get('DSH_HOMEBREW_PREFIX', '/opt/homebrew')
@@ -114,8 +201,6 @@ PYTHON_BIN = os.environ.get('DSH_PYTHON_BIN',
     '/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python')
 
 # ---- Harness / 隧道 ----
-HARNESS_SCRIPT = pathlib.Path(os.environ.get(
-    'DSH_HARNESS_SCRIPT', '/Users/mac/.dsh/deepseek-daemon.sh'))
 FRPC_CONFIG = pathlib.Path(os.environ.get(
     'DSH_FRPC_CONFIG', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'Project' / 'DSHUnifiedDaemon' / 'config' / 'frpc-mac.toml')))
 # frpc 运行时配置必须落在 Documents 之外：launchd 环境里 frpc 自己打开 Documents 内的文件
@@ -205,10 +290,13 @@ CONTROL_IDS = {
 # 并跑演练（临时端口起新实例）时用 DSH_INSTANCE_LOCK 覆盖锁路径，避免与真守护互斥。
 INSTANCE_LOCK_PATH = pathlib.Path(os.environ.get(
     'DSH_INSTANCE_LOCK', str(STATE_DIR / 'unified-daemon.lock')))
-DEVICE_ALLOWLIST_PATH = STATE_DIR / 'practice-device-allowlist'
+# 设备允许清单路径的唯一真相是 DEVICE_ALLOWLIST（支持 DSH_DEVICE_ALLOWLIST 覆盖）；
+# 这里曾有第二份写死副本，谁接上谁绕过演练开关（2026-09-14 审计后删除）。
 # Android 繁忙设备清单：标记后构建安装入口对该设备一律止步（不装包、不跑测试），保护设备稳定。
 # 测试用 DSH_DEVICE_BUSY_PATH 指到临时文件，产物不污染线上状态。
 DEVICE_BUSY_PATH = _env_dir('DSH_DEVICE_BUSY_PATH', str(STATE_DIR / 'device-busy.json'))
+# 自动拉起总开关持久化（守护 App 首页保活开关）：测试用 DSH_AUTO_RELAUNCH_PATH 覆写。
+AUTO_RELAUNCH_PATH = _env_dir('DSH_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-relaunch.json'))
 # 低吸自选股库（守护 App「低吸」页）：SQLite 单表，测试用 DSH_LOWXI_DB_PATH 指到临时文件。
 LOWXI_DB_PATH = _env_dir('DSH_LOWXI_DB_PATH', str(STATE_DIR / 'lowxi.db'))
 # 已知设备身份（守护 App 首页设备卡 + 繁忙开关数据源）：
@@ -228,6 +316,4 @@ PRESET_ROOT = pathlib.Path(os.environ.get(
     'DSH_PRESET_ROOT', str(pathlib.Path.home() / '.dsh' / '.agent-presets')))
 
 # ---- 工具面配置存档（模型提供商/模型 API Key + 隧道重要信息）----
-# 由调用方通过 POST /v1/vault 明文写入；整档替换落盘，0600 权限。工具面仅回环访问。
-# 测试/演练用 DSH_VAULT_FILE 指到临时路径，产物不污染线上存档。
-VAULT_FILE = _env_dir('DSH_VAULT_FILE', str(STATE_DIR / 'config-vault.json'))
+# 唯一路径定义在文首「配置库（vault）只读回落」一节（VAULT_FILE）；此处曾重复定义一份。

@@ -10,7 +10,6 @@ behaviour — so the unified daemon and any manual launch keep working unchanged
 """
 import http.server
 import os
-import pathlib
 
 from pycore import config
 from pycore.handler import PracticeHandler

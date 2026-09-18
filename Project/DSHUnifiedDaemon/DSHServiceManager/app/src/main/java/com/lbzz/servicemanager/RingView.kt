@@ -14,7 +14,7 @@ class RingView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
     var centerText: String = "--"
     var centerUnit: String = "GB 已用"
     var centerSecondary: String = "总量 -- GB"
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF223140.toInt() }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFF242424.toInt() }
     private val value = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFC5A0F5.toInt(); strokeCap = Paint.Cap.ROUND }
     private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFEAF0F6.toInt(); textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.MONOSPACE }
     private val unit = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF748A9A.toInt(); textAlign = Paint.Align.CENTER }

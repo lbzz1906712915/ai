@@ -3,8 +3,15 @@ import os
 import pathlib
 import time
 import re
+import json
+import time
+import threading
+import concurrent.futures
+import urllib.request
+import urllib.error
+import http.cookiejar
 
-from . import config, health, runtime, util
+from . import config, health, log, runtime, util
 
 
 def discover_listeners():
@@ -115,9 +122,497 @@ def full_disk_access():
         return {'ok': False, 'path': str(config.BASE), 'error': str(exc), 'interpreter': config.PYTHON_BIN}
 
 
+def mac_process_name(command, args):
+    """从完整启动命令生成用户可理解的程序名，避免 ps comm 的 15 字符截断。"""
+    text = args or command or ''
+    app_paths = re.findall(r'(?:^|/)([^/]+)\.app/(?:Contents/)', text)
+    if app_paths:
+        return app_paths[-1]
+    # 注意转义：raw 串里写 \\ 匹配的是反斜杠字符，'\.appex' 分支此前永远匹配不上（死代码）。
+    appex_paths = re.findall(r'(?:^|/)([^/]+)\.appex/(?:Contents/)', text)
+    if appex_paths:
+        return appex_paths[-1]
+    if 'GradleDaemon' in text:
+        return 'Gradle Daemon'
+    if 'KotlinCompileDaemon' in text:
+        return 'Kotlin 编译器守护'
+    if '/dsh/lib/bin.js' in text and ' web' in text:
+        return 'DeepSeek Harness'
+    if 'unified_daemon' in text or 'unified-daemon.py' in text:
+        return 'DSH 统一守护'
+    if 'Safari' in text or 'safari' in text:
+        return 'Safari'
+    tokens = text.split()
+    if tokens:
+        executable = tokens[0].strip(chr(34) + chr(39))
+        base = executable.rsplit('/', 1)[-1]
+        if base in ('python', 'python3', 'node', 'java') and len(tokens) > 1:
+            scripts = [t for t in tokens[1:] if not t.startswith('-')]
+            if scripts:
+                candidate = scripts[0].rsplit('/', 1)[-1]
+                if candidate not in ('-c',):
+                    return candidate.rsplit('.', 1)[0]
+        if base:
+            return base
+    return '未知进程'
+
+
+def mac_processes():
+    """Mac 当前进程快照：读取系统 ps 输出，不执行进程命令。"""
+    rows = []
+    try:
+        result = util.run_cmd(['/bin/ps', '-axo', 'pid=,uid=,pcpu=,pmem=,comm=,args='], timeout=3)
+        own = os.getpid()
+        for line in result.stdout.splitlines():
+            parts = line.strip().split(None, 5)
+            if len(parts) < 5:
+                continue
+            try:
+                pid = int(parts[0]); uid = int(parts[1]); cpu = float(parts[2]); mem = float(parts[3])
+            except ValueError:
+                continue
+            if pid == own or pid <= 1:
+                continue
+            command = parts[4].rsplit('/', 1)[-1]
+            args = parts[5].strip() if len(parts) > 5 else command
+            if cpu < 1.0 and mem < 1.0:
+                continue
+            name = mac_process_name(command, args)
+            rows.append({'pid': pid, 'name': name, 'command': args[:180],
+                         'cpuPercent': round(cpu, 1), 'memoryPercent': round(mem, 1),
+                         'usagePercent': round(min(100.0, max(0.0, cpu + mem)), 1),
+                         'status': 'running', 'closable': uid == os.getuid() and pid not in (os.getpid(),)})
+    except Exception:
+        return []
+    # 列表优先处理总使用率最高的进程；同值时再按 CPU、内存稳定排序。
+    rows.sort(key=lambda x: (x['usagePercent'], x['cpuPercent'], x['memoryPercent']), reverse=True)
+    return rows[:80]
+
+
+def mac_apps():
+    """Mac 运行程序清单（程序粒度，非 ps 进程粒度）：lsappinfo 一次列出前台应用与
+    后台挂起程序（type=BackgroundOnly/UIElement），coalition 里的 pid 集合用于聚合
+    ps 的 CPU/内存。进程视图只保留 ≥1% 占用的进程，几乎不耗资源的常驻程序正好被滤掉，
+    常驻程序要看这份数据。"""
+    try:
+        result = util.run_cmd(['/usr/bin/lsappinfo', 'list'], timeout=4)
+        text = (result.stdout or '') if result else ''
+    except Exception:
+        return []
+    parsed, cur = [], None
+    for line in text.splitlines():
+        head = re.match(r'^\s*\d+\)\s+"(.*?)"\s+ASN:', line)
+        if head:
+            cur = {'name': head.group(1), 'pid': 0, 'bundleId': '', 'path': '',
+                   'type': '', 'pids': set(), 'front': '(in front)' in line}
+            parsed.append(cur)
+            continue
+        if cur is None:
+            continue
+        s = line.strip()
+        if s.startswith('pid ='):
+            m = re.search(r'pid\s*=\s*(\d+)', s)
+            if m:
+                cur['pid'] = int(m.group(1))
+            t = re.search(r'type="([^"]+)"', s)
+            if t:
+                cur['type'] = t.group(1)
+        elif s.startswith('bundleID='):
+            m = re.search(r'bundleID="([^"]+)"', s)
+            if m:
+                cur['bundleId'] = m.group(1)
+        elif s.startswith('bundle path='):
+            m = re.search(r'"(.*)"', s)
+            if m:
+                cur['path'] = m.group(1)
+        elif s.startswith('coalition:'):
+            m = re.search(r'\{([^}]*)\}', s)
+            if m:
+                cur['pids'] = {int(x) for x in m.group(1).split() if x.isdigit()}
+    stats = {}
+    try:
+        psres = util.run_cmd(['/bin/ps', '-axo', 'pid=,uid=,pcpu=,pmem='], timeout=3)
+        for line in psres.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 4:
+                try:
+                    stats[int(parts[0])] = (int(parts[1]), float(parts[2]), float(parts[3]))
+                except ValueError:
+                    pass
+    except Exception:
+        pass
+    own = os.getuid()
+    # 同一 App 的 helper 进程往往各自注册一条 ASN（如 Electron 系会裂成好几行同名）：
+    # 按 bundleID（无 ID 时按名字）合并成一个程序，pid 取并集后再聚合，防重复计数。
+    merged = {}
+    for a in parsed:
+        if a['pid'] <= 1:
+            continue
+        key = a['bundleId'] or a['name']
+        g = merged.get(key)
+        if g is None:
+            g = {'name': a['name'], 'pid': a['pid'], 'bundleId': a['bundleId'], 'path': a['path'],
+                 'pids': set(), 'background': True, 'front': False, 'uid': None}
+            merged[key] = g
+        g['pids'] |= a['pids'] | {a['pid']}
+        g['background'] = g['background'] and a['type'] != 'Foreground'
+        g['front'] = g['front'] or a['front']
+        if a['type'] == 'Foreground':
+            g['name'], g['pid'] = a['name'], a['pid']  # 主登记条的称呼/pid 更权威
+        st = stats.get(a['pid'])
+        if st and g['uid'] is None:
+            g['uid'] = st[0]
+    out = []
+    for g in merged.values():
+        cpu = sum(stats[p][1] for p in g['pids'] if p in stats)
+        mem = sum(stats[p][2] for p in g['pids'] if p in stats)
+        out.append({'pid': g['pid'], 'name': g['name'], 'bundleId': g['bundleId'],
+                    'background': g['background'], 'front': g['front'],
+                    'processCount': sum(1 for p in g['pids'] if p in stats),
+                    'cpuPercent': round(cpu, 1), 'memoryPercent': round(mem, 1),
+                    'closable': g['uid'] == own and g['pid'] != os.getpid()})
+    # 第三方程序在前、苹果系统项在后；同组内按占用率降序，让"挂着什么"一眼能扫到。
+    out.sort(key=lambda x: (x['bundleId'].startswith('com.apple.'), -(x['cpuPercent'] + x['memoryPercent']), x['name']))
+    return out
+
+
+def _json_get(url, headers, timeout=8):
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+        return json.loads(response.read().decode('utf-8'))
+
+
+def _tokenhub_provider():
+    # 密钥走 config.provider_api_key：调用时读 vault，改密钥不必重启守护
+    key = config.provider_api_key('tokenhub')
+    if not key:
+        return {'id': 'tokenhub', 'name': 'TokenHub', 'ok': False, 'packages': [], 'message': '未配置 API Token'}
+    try:
+        packages = _json_get(config.TOKENHUB_API_BASE + '/api/me/packages', {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}, timeout=9).get('packages', [])
+        return {'id': 'tokenhub', 'name': 'TokenHub', 'ok': True, 'packages': packages}
+    except Exception:
+        return {'id': 'tokenhub', 'name': 'TokenHub', 'ok': False, 'packages': [], 'message': 'TokenHub 读取超时或失败'}
+
+
+def _deepseek_provider():
+    key = config.provider_api_key('deepseek')
+    if not key:
+        return {'id': 'deepseek', 'name': 'DeepSeek', 'ok': False, 'message': '未配置 API Token'}
+    try:
+        d = _json_get('https://api.deepseek.com/user/balance', {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}, timeout=6)
+        return {'id': 'deepseek', 'name': 'DeepSeek', 'ok': True, 'balance': d.get('balance_infos', []), 'available': d.get('is_available')}
+    except Exception:
+        return {'id': 'deepseek', 'name': 'DeepSeek', 'ok': False, 'message': '余额读取失败'}
+
+
+# b.ai 余额单位是整数 Credits，官方口径 1 USD = 1,000,000 Credits（docs.b.ai/llmservice/pricing-and-usage）。
+# b.ai 账单口径：本次实际支付 ¥75.10 购买 $10，平台按 1 USD 赠送 1.5M Credits。
+# Credits 只用于反推剩余美元额度，再按本次真实人民币汇率折回人民币；不把 Credits 当人民币。
+BAI_CREDITS_PER_USD = 1_500_000.0
+BAI_PURCHASE_USD = 10.0
+BAI_PURCHASE_RMB = 75.10
+BAI_RMB_PER_USD = BAI_PURCHASE_RMB / BAI_PURCHASE_USD
+
+
+def _num(value):
+    """数值原样返回（0 算数值）；bool 不是额度，字符串不是额度。"""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _first_num(*values):
+    for v in values:
+        n = _num(v)
+        if n is not None:
+            return n
+    return None
+
+
+def _bai_provider():
+    """b.ai：API Key 直读 GET /v1/balance，不需要网页账号密码。
+
+    个人 Key 回 personal_balance；团队 Key 管理员看 team_balance，普通成员只有
+    限额时才换算剩余额度（字段缺省不等于 0，按官方文档不猜）。
+    """
+    key = config.provider_api_key('bai')
+    if not key:
+        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'message': '未配置 API Token'}
+    try:
+        d = _json_get(config.BAI_API_BASE + '/v1/balance',
+                      {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}, timeout=8)
+    except Exception:
+        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'message': '额度读取失败'}
+    data = d.get('data') if isinstance(d.get('data'), dict) else None
+    if not d.get('success') or data is None:
+        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'message': str(d.get('message') or '额度读取失败')}
+    kind = str(data.get('api_key_type') or '')
+    team = data.get('team') if isinstance(data.get('team'), dict) else {}
+    credits = _num(data.get('personal_balance'))
+    if kind == 'team':
+        if str(team.get('team_role')) == 'admin':
+            credits = _num(team.get('team_balance'))
+        elif str(team.get('quota_limit_type')) == 'limited':
+            limit = _num(team.get('member_quota_limit'))
+            used = _first_num(team.get('member_quota_used'), 0)
+            credits = limit - used if limit is not None and used is not None else None
+    if credits is None:
+        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'apiKeyType': kind,
+                'message': '接口未返回可读额度字段'}
+    return {'id': 'bai', 'name': 'b.ai', 'ok': True, 'credits': int(credits),
+            'usd': round(credits / BAI_CREDITS_PER_USD, 2),
+            'apiKeyType': kind,
+            'activeStatus': data.get('active_status'),
+            'quotaResetAt': team.get('quota_reset_at'), 'message': ''}
+
+
+# 元衡登录会话在内存复用（网页 session 有效期 30 天）；失败时重登一次，不落盘。
+_META_SESSION = {'opener': None, 'uid': '', 'at': 0.0}
+
+
+def _meta_self(opener, uid, base):
+    user_req = urllib.request.Request(base + '/api/user/self', headers={'New-Api-User': uid, 'Accept': 'application/json'})
+    user = json.loads(opener.open(user_req, timeout=6).read().decode('utf-8'))
+    return bool(user.get('success')), (user.get('data') or {}), user.get('message', '')
+
+
+def _meta_login(meta):
+    jar = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    login = urllib.request.Request(meta['base'] + '/api/user/login', data=json.dumps({'username': meta['username'], 'password': meta['password']}).encode('utf-8'), headers={'Content-Type': 'application/json'})
+    login_data = json.loads(opener.open(login, timeout=6).read().decode('utf-8'))
+    uid = str((login_data.get('data') or {}).get('id', ''))
+    return opener, uid
+
+
+def _meta_call(opener, uid, base, path, method='GET'):
+    """元衡控制台带会话调用：网页 cookie 会话 + New-Api-User 头。"""
+    req = urllib.request.Request(base + path, method=method,
+                                 data=b'{}' if method == 'POST' else None,
+                                 headers={'New-Api-User': uid, 'Accept': 'application/json',
+                                          'Content-Type': 'application/json'})
+    with opener.open(req, timeout=8) as resp:
+        return json.loads(resp.read().decode('utf-8'))
+
+
+def _meta_ensure(meta):
+    """拿（复用或新登的）会话：返回 (opener, uid, 错误消息或 None)。额度与签到共用。"""
+    session = _META_SESSION
+    if session['opener'] is not None and time.time() - session['at'] < 86400:
+        return session['opener'], session['uid'], None
+    try:
+        opener, uid = _meta_login(meta)
+    except Exception:
+        return None, '', '登录失败'
+    if not uid:
+        return None, '', '登录失败'
+    session.update({'opener': opener, 'uid': uid, 'at': time.time()})
+    return opener, uid, None
+
+
+def meta_checkin_status(opener, uid, base):
+    """GET /api/user/checkin 只读签到状态（enabled/stats.checked_in_today…）；拿不准回 None。
+
+    站点管理员把签到关掉时（2026-09-16 实测 /api/status 的 checkin_enabled=false），
+    接口回 success:false + "签到功能未启用"。这是**确定事实**，不是请求失败：
+    认成"已关闭"回 enabled:false，页面才显示"签到已关闭"而不是整枚胶囊消失。
+    真失败（异常、其它 success:false）仍回 None——未知不冒充关闭。"""
+    try:
+        d = _meta_call(opener, uid, base, '/api/user/checkin')
+    except Exception:
+        return None
+    if d.get('success'):
+        return d.get('data') or {}
+    message = str(d.get('message') or '')
+    if '未启用' in message:
+        return {'enabled': False, 'disabled': True, 'message': message}
+    return None
+
+
+def meta_checkin():
+    """元衡每日签到（手动按钮与自动循环同一入口）：POST /api/user/checkin。
+
+    站点接口与 88FRP 面板同款脾气：重复签到回 success:false + "今日已签到"，
+    按已签成功处理，不当错误（照 frp88.tunnel_checkin 口径）。"""
+    meta = config.meta_console()
+    if not meta['password']:
+        return {'ok': False, 'configured': False, 'signed': False, 'message': '未配置网页登录密码'}
+    opener, uid, err = _meta_ensure(meta)
+    if err:
+        return {'ok': False, 'configured': True, 'signed': False, 'message': err}
+    try:
+        d = _meta_call(opener, uid, meta['base'], '/api/user/checkin', 'POST')
+    except Exception:
+        # 会话可能已在远端失效：丢会话重登一次再试
+        _META_SESSION.update({'opener': None, 'uid': '', 'at': 0.0})
+        opener, uid, err = _meta_ensure(meta)
+        if err:
+            return {'ok': False, 'configured': True, 'signed': False, 'message': '登录失败'}
+        try:
+            d = _meta_call(opener, uid, meta['base'], '/api/user/checkin', 'POST')
+        except Exception:
+            return {'ok': False, 'configured': True, 'signed': False, 'message': '签到请求失败'}
+    message = str(d.get('message') or '')
+    signed = d.get('success') is True or '已签到' in message
+    # 站点把签到关了（"签到功能未启用"）：不是失败，是关闭，回给页面同一个口径。
+    disabled = '未启用' in message
+    awarded = (d.get('data') or {}).get('quota_awarded')
+    if d.get('success') is True:
+        # 签到真的加了点：额度缓存作废并后台重取，页面刷新即见新余额
+        _invalidate_quota()
+    return {'ok': True, 'configured': True, 'signed': signed, 'disabled': disabled,
+            'message': message or '签到完成', 'quotaAwarded': awarded}
+
+
+def meta_checkin_loop():
+    """元衡每日自动签到（与 88FRP 隧道同款纪律）：0 点后未签即补，守护重启当天也能补上。"""
+    logger = log.get_logger()
+    while not runtime.STOPPING:
+        try:
+            meta = config.meta_console()
+            if not meta['password']:
+                time.sleep(3600)
+                continue
+            opener, uid, err = _meta_ensure(meta)
+            if err:
+                time.sleep(600)
+                continue
+            st = meta_checkin_status(opener, uid, meta['base'])
+            if st is None:
+                time.sleep(600)
+                continue
+            stats = st.get('stats') or {}
+            if st.get('enabled') is False:
+                # 站点侧关了签到：留一行日志不静默（排查时看得出循环还活着），睡到明天再看。
+                logger.info(f"元衡签到已关闭（站点侧）：{st.get('message') or '未启用'}，明天再看")
+                time.sleep(util.seconds_until_midnight() + 90)
+                continue
+            if stats.get('checked_in_today'):
+                time.sleep(util.seconds_until_midnight() + 90)
+                continue
+            result = meta_checkin()
+            logger.info(f"元衡自动签到：{result.get('message')}")
+            if not result.get('signed'):
+                time.sleep(600)
+        except Exception as exc:
+            logger.error(f"元衡自动签到异常：{exc}")
+            time.sleep(600)
+
+
+def _meta_provider():
+    # 元衡是网页登录体系：会话只在内存复用，读取账户自身接口，不保存密码。
+    meta = config.meta_console()
+    if not meta['password']:
+        return {'id': 'meta', 'name': '元衡', 'ok': False, 'message': '未配置网页登录密码'}
+    err, message = '', ''
+    try:
+        opener, uid, err = _meta_ensure(meta)
+        if not err:
+            try:
+                ok, account, message = _meta_self(opener, uid, meta['base'])
+            except Exception:
+                ok, account = False, {}
+            if not ok:
+                # 服务端回 success:false 或会话请求炸了（远端已失效）：丢会话重登一次再取
+                # （2026-09-14 审计：旧逻辑把失败直接透给页面且不重登）。
+                _META_SESSION.update({'opener': None, 'uid': '', 'at': 0.0})
+                opener, uid, err = _meta_ensure(meta)
+                if not err:
+                    ok, account, message = _meta_self(opener, uid, meta['base'])
+            if ok:
+                # 实际人民币额度 = 原始点数 / 2,500,000（按用户口径：控制台换算再除以 5）。
+                quota = account.get('quota')
+                usd = round(quota / 2500000.0, 2) if isinstance(quota, (int, float)) else None
+                out = {'id': 'meta', 'name': '元衡', 'ok': True, 'quota': quota, 'cny': usd,
+                       'requestCount': account.get('request_count'), 'email': account.get('email'),
+                       'message': message or ''}
+                # 签到状态顺带透出：余额卡右上角按钮的"未签到/已签到/签到已关闭"由此渲染。
+                st = meta_checkin_status(opener, uid, meta['base'])
+                if st is not None:
+                    stats = st.get('stats') or {}
+                    out['checkin'] = {'enabled': bool(st.get('enabled')),
+                                      'disabled': bool(st.get('disabled')),
+                                      'checkedInToday': bool(stats.get('checked_in_today')),
+                                      'message': str(st.get('message') or '')}
+                return out
+        return {'id': 'meta', 'name': '元衡', 'ok': False, 'message': err or message or '登录或额度读取失败'}
+    except Exception:
+        return {'id': 'meta', 'name': '元衡', 'ok': False, 'message': '登录或额度读取失败'}
+
+
+# 额度读取有缓存：四家并行最坏 ~9 秒，缓存 60 秒内刷新直接秒回；过期后用旧数据立即返回、后台补新。
+_QUOTA_CACHE = {'data': None, 'at': 0.0, 'ttl': 60.0}
+_QUOTA_LOCK = threading.Lock()
+_QUOTA_TTL = 60.0
+_QUOTA_FAIL_TTL = 15.0  # 全失败是外网抖动居多：只锁 15 秒，红"不可用"不许挂一分钟
+_QUOTA_REFRESHING = threading.Event()
+
+
+def _fetch_provider_quotas():
+    out = {'ok': True, 'updatedAt': util.now_iso_utc(), 'providers': []}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(fn) for fn in (_tokenhub_provider, _deepseek_provider, _meta_provider, _bai_provider)]
+        for future in futures:
+            out['providers'].append(future.result())
+    return out
+
+
+def _store_quota_cache(data):
+    ok_count = sum(1 for p in data.get('providers', []) if p.get('ok'))
+    ttl = _QUOTA_TTL if ok_count else _QUOTA_FAIL_TTL
+    with _QUOTA_LOCK:
+        _QUOTA_CACHE['data'], _QUOTA_CACHE['at'], _QUOTA_CACHE['ttl'] = data, time.time(), ttl
+
+
+def _invalidate_quota():
+    # 签到加了点之后调用：作废缓存并后台立刻重取，页面下一帧就是新余额。
+    with _QUOTA_LOCK:
+        _QUOTA_CACHE['data'], _QUOTA_CACHE['at'] = None, 0.0
+    threading.Thread(target=_refresh_quota_cache, daemon=True).start()
+
+
+def _refresh_quota_cache():
+    # 去重标志的读+写在同一把锁里做，否则两个后台线程能同时通过 is_set 检查、重复打四家外网接口。
+    with _QUOTA_LOCK:
+        if _QUOTA_REFRESHING.is_set():
+            return
+        _QUOTA_REFRESHING.set()
+    try:
+        data = _fetch_provider_quotas()
+    except Exception:
+        _QUOTA_REFRESHING.clear()
+        return
+    _QUOTA_REFRESHING.clear()
+    _store_quota_cache(data)
+
+
+def _quota_prefetch_loop():
+    # 守护启动即预热，之后每 5 分钟后台刷新一次；页面刷新永远秒回。
+    while True:
+        _refresh_quota_cache()
+        time.sleep(300)
+
+
+def start_quota_prefetch():
+    threading.Thread(target=_quota_prefetch_loop, daemon=True).start()
+
+
+def provider_quotas():
+    with _QUOTA_LOCK:
+        cached, at, ttl = _QUOTA_CACHE['data'], _QUOTA_CACHE['at'], _QUOTA_CACHE['ttl']
+        fresh_enough = cached is not None and time.time() - at < ttl
+    if cached is not None and not fresh_enough:
+        # 过期也立即返回旧数据，同时后台补新，绝不让页面等外网接口。
+        threading.Thread(target=_refresh_quota_cache, daemon=True).start()
+        return cached
+    if cached is not None:
+        return cached
+    _store_quota_cache(_fetch_provider_quotas())
+    with _QUOTA_LOCK:
+        return _QUOTA_CACHE['data']
+
+
 def mac_metrics():
     """Mac 首页监控指标：只读取公开系统数据，无法确认口径时返回空值。"""
-    out = {'cpuPercent': None, 'temperatureC': None, 'powerW': None, 'batteryPercent': None}
+    out = {'cpuPercent': None, 'temperatureC': None, 'memoryPercent': None, 'batteryPercent': None}
     try:
         p = util.run_cmd(['/usr/bin/top', '-l', '1', '-n', '0'], timeout=3)
         m = re.search(r'CPU usage:\s*([0-9.]+)% user,\s*([0-9.]+)% sys', p.stdout)
@@ -136,13 +631,17 @@ def mac_metrics():
             temp = float(m.group(1)) / 10.0
             if -20.0 <= temp <= 100.0:
                 out['temperatureC'] = round(temp, 1)
-        voltage = re.search(r'"AppleRawBatteryVoltage"\s*=\s*([0-9]+)', p.stdout)
-        current = re.search(r'"Amperage"\s*=\s*(-?[0-9]+)', p.stdout)
-        if voltage and current:
-            # 电池电流为 mA、电压为 mV；插电且电流为 0 时不输出功耗，避免伪造整机功耗。
-            watts = abs(int(voltage.group(1)) * int(current.group(1))) / 1_000_000.0
-            if watts > 0.01:
-                out['powerW'] = round(watts, 2)
+    except Exception: pass
+    try:
+        # vm_stat 的页数 × page size / hw.memsize，得到当前内存占用率。
+        vm = util.run_cmd(['/usr/bin/vm_stat'], timeout=3)
+        total = util.run_cmd(['/usr/sbin/sysctl', '-n', 'hw.memsize'], timeout=3)
+        page = re.search(r'page size of (\d+) bytes', vm.stdout)
+        pages = dict(re.findall(r'^([^:]+):\s+(\d+)\.', vm.stdout, re.MULTILINE))
+        total_bytes = int(total.stdout.strip())
+        used_pages = sum(int(pages.get(name, 0)) for name in ('Pages active', 'Pages wired down', 'Pages occupied by compressor'))
+        if page and total_bytes > 0:
+            out['memoryPercent'] = round(used_pages * int(page.group(1)) / total_bytes * 100, 1)
     except Exception: pass
     return out
 
@@ -163,16 +662,29 @@ def devices(android_id=''):
     out = []
     for key in ('tablet', 'phone'):
         serial = aliases.get(key, '')
+        discovered = False
+        transport = ''
         try:
             transports = toolplane.connected_devices(key)
             if transports:
-                serial = toolplane._physical_serial(transports[0])
+                transport = transports[0]
+                serial = toolplane._physical_serial(transport)
+                discovered = True
         except Exception:
             pass
+        if discovered:
+            connection = 'wireless' if transport.startswith('adb-') or '_adb-tls-connect' in transport else 'usb'
+            status_text = '已连接·无线调试' if connection == 'wireless' else '已连接·USB'
+            hint = ''
+        else:
+            connection = 'not-found'
+            status_text = '未发现设备'
+            hint = '请打开无线调试，或用 USB 连接并授权此电脑'
         out.append({
             'key': key, 'name': config.DEVICE_MODELS.get(key, key),
             'deviceId': config.DEVICE_TOKENS.get(key, ''),
-            'serial': serial,
+            'serial': serial, 'discovered': discovered, 'connection': connection,
+            'statusText': status_text, 'hint': hint,
             'busy': serial.strip().lower() in busy,
             'self': bool(token) and config.DEVICE_TOKENS.get(key, '').lower() == token,
         })
@@ -235,7 +747,9 @@ def snapshot(android_id=''):
         'control': {'host': config.CONTROL_HOST, 'port': config.CONTROL_PORT, 'pid': os.getpid()},
         'full_disk_access': full_disk_access(),
         'services': services,
+        'autoRelaunch': runtime.AUTO_RELAUNCH,
         'devices': devices(android_id),
+        'macProcesses': mac_processes(),
         'androidId': android_id or '',
         'temporary_services': _temporary,
     }

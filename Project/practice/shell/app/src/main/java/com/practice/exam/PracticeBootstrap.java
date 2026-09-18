@@ -44,15 +44,20 @@ final class PracticeBootstrap {
     private PracticeBootstrap() {
     }
 
-    /** 通过统一发现接口获取 Practice 当前可用地址，守护程序负责端口来源。 */
-    static List<String> fetchRoutes() {
+    /**
+     * 通过统一发现接口获取 Practice 当前可用地址，守护程序负责端口来源。
+     * 发现接口和管理面一样带设备白名单：必须带上 X-Android-ID，否则 401 拿不到路由，
+     * 只能退到公网隧道兜底——局域网明明通却仍走隧道的根因就在这里。
+     */
+    static List<String> fetchRoutes(Context context) {
         List<String> routes = new ArrayList<>();
+        String deviceId = getDeviceId(context);
         String[] discoveryUrls = {
                 "http://" + MAC_HOST + ":" + CONTROL_PORT + "/.well-known/dsh.json?service=practice",
                 "http://" + TUNNEL_HOST + ":" + PUBLIC_DISCOVERY_PORT + "/.well-known/dsh.json?service=practice"
         };
         for (String discoveryUrl : discoveryUrls) {
-            String json = httpGet(discoveryUrl, 700, null);
+            String json = httpGet(discoveryUrl, 700, deviceId);
             if (json == null) continue;
             try {
                 org.json.JSONArray array = new JSONObject(json).getJSONArray("routes");
@@ -65,6 +70,10 @@ final class PracticeBootstrap {
             } catch (Exception ignored) {
             }
         }
+        // 发现接口没给全时也要留一个局域网候选：候选顺序固定局域网在前、公网隧道在后，
+        // 不然一次 401 就会让候选表只剩隧道，隧道探活一过就再没有回到局域网的机会。
+        String lan = bizBaseUrl();
+        if (!routes.contains(lan)) routes.add(0, lan);
         if (!routes.contains(tunnelBaseUrl())) routes.add(tunnelBaseUrl());
         return routes;
     }

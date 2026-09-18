@@ -293,7 +293,7 @@ class DeviceBusyTest(unittest.TestCase):
         self.assertEqual(ctx.exception.details['busyDevices'], ['PHYS-BUSY', 'PHYS-FREE'])
         run_mock.assert_not_called()
 
-    def test_build_rejected_before_any_build_when_all_busy(self):
+    def test_build_rejected_before_any_build_when_all_default_targets_busy(self):
         ran = []
         with mock.patch.object(tools, 'connected_devices', return_value=['t1']), \
              mock.patch.object(tools, '_physical_serial', return_value='PHYS-1'), \
@@ -302,7 +302,7 @@ class DeviceBusyTest(unittest.TestCase):
             with self.assertRaises(tools.ToolError) as ctx:
                 tools.build_project({'project': 'harness'})
         self.assertEqual(ctx.exception.code, 'DEVICE_BUSY')
-        self.assertEqual(ran, [], '目标全忙时连构建命令都不能起')
+        self.assertEqual(ran, [], '默认目标全部繁忙时连构建命令都不能起')
 
     def test_corrupt_state_fails_closed(self):
         self.busy_file.write_text('{oops', encoding='utf-8')
@@ -414,6 +414,22 @@ class MarketSentimentTest(unittest.TestCase):
             self.assertNotIn('warnings', payload)
         finally:
             tools.run_json_command = orig
+
+class EnvelopeReservedTest(unittest.TestCase):
+    """payload 不得覆盖 Envelope 保留键（含平铺后的 data/operation，2026-09-14 审计）。"""
+
+    def test_payload_cannot_clobber_envelope(self):
+        from unified_daemon import tools
+        payload = {'schemaVersion': '2.0', 'ok': False, 'fetchedAt': 'naive-local',
+                   'operation': 'fake-op', 'data': 'inner', 'service': 'evil', 'value': 1}
+        env = tools.envelope('op/test', 'rid-1', payload)
+        self.assertEqual(env['schemaVersion'], tools.SCHEMA_VERSION)
+        self.assertIs(env['ok'], True)
+        self.assertNotEqual(env['fetchedAt'], 'naive-local')
+        self.assertEqual(env['operation'], 'op/test')
+        self.assertEqual(env['service'], tools.SERVICE_ID)
+        self.assertEqual(env['data'], payload)
+        self.assertEqual(env['value'], 1)
 
 
 if __name__ == '__main__':

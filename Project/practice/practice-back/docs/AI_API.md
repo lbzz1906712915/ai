@@ -155,6 +155,8 @@ Content-Type: application/json
 
 （不需要也不读取 `confirm` 字段。）
 
+覆盖导入按题目 `id` 命中已有行并整行改写，含清掉 `deleted_at`：导入文件即题集真相源，归档题会随重新导入回到题库。单题编辑走 `POST /questions` 时不在此列，已归档题目一律 404，不会被改回未归档。
+
 疑似重复题默认 warning；需要阻止时发送：
 
 ```json
@@ -238,7 +240,9 @@ POST /ai/generation/cancel/{task_id}
 POST /ai/generation/tasks/{task_id}/retry
 ```
 
-取消在批次之间生效，任务落为 `cancelled`；失败或取消任务可重试。重试会保留原任务记录，只补尚未成功导入的套数；已完成任务无需重试。
+取消在批次之间生效，任务落为 `cancelled`；失败或取消任务可重试。
+
+重试**复用同一条任务记录**（返回体的 `task_id` 就是原 `task_id`）：状态退回 `pending` 重新排队、`error` 与 `finished_at` 清空，不新增台账行、不改 `created_at`。已成功导入的套保留在 `result.sets` 中不重做，只补剩下的套；上一轮的 `batches`/`fact_review`/`placeholder`/`tokens` 作废，历史日志保留并在末尾追加一条重跑说明，累计重跑次数记在 `result.retry.count`。全部套都已导入时返回 409 `GENERATION_ALREADY_COMPLETE`，同考点已有进行中任务时返回 409 `GENERATION_IN_PROGRESS`。
 
 ## 学习资料与思维导图
 
@@ -444,6 +448,18 @@ Practice 的专用 AI 工具（如 `practice_health`、`practice_api`）是推�
 ```
 
 AI 只有在导入响应同时满足 `ok=true`、`verified=true` 后，才能报告题集导入完成。
+
+## 传输与缓存约定
+
+后端是单进程 `ThreadingHTTPServer`，对外约定如下（改动任一条都会影响手机 WebView 的可用性）：
+
+- **HTTP/1.1 + 长连接**：同一连接串行处理多条请求；handler 每条请求开头必须清掉上一条的正文缓存。
+- **gzip**：JSON 响应 ≥860 字节且请求带 `Accept-Encoding: gzip` 时压缩；静态 JS/CSS/HTML/SVG/JSON 同理，压缩结果按 `(路径, mtime, size)` 在进程内缓存。两类响应都恒带 `Vary: Accept-Encoding`。
+- **ETag 含变体**：静态 ETag 形如 `W/"<mtime_ns>-<size>[-g]"`，`-g` 表示压缩变体。`Cache-Control` 保持 `no-cache`（每次带 `If-None-Match` 回源），这是 WebView 里 JS/CSS 版本错配的唯一防线，不许改成 `max-age`。
+- **请求体上限 2MiB**：超限返回 413 `PAYLOAD_TOO_LARGE` 并断开连接；正文不是合法 JSON 对象返回 400 `INVALID_JSON`（旧行为是静默当成 `{}`，调用方只看到「字段缺失」）。
+- **HEAD**：与 GET 同一路由，只回头部不落正文。
+- **历史前缀**：`apps/exam/` 仍被剥掉（日志实测仍有请求），不要删。
+- **接口日志**：`~/.dsh/api-logs/<port>.log`，超过 8MiB 滚动只留一份，超 32MiB 的旧文件直接丢弃；响应正文 >24KiB 时只记体积，不再二次序列化。
 
 ## 维护脚本与数据库边界
 

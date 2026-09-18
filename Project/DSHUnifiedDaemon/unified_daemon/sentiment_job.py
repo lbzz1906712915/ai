@@ -1,4 +1,4 @@
-"""板块情绪面样本定时积累（工具服务进程内线程，工作日 03:30 跑一次）。
+"""板块情绪面样本定时积累（工具服务进程内线程，工作日 15:30 收盘后跑一次）。
 
 直接在守护进程里跑 sentiment_fetch.py 子进程（--guba --store），不走 AI、不走 launchd；
 样本写进 data/sentiment.db（见 scripts/market/sentiment_store.py），只存提炼字段。
@@ -20,7 +20,7 @@ FETCH_TIMEOUT = 300  # 全量含股吧约 30-60 秒，留 5 分钟余量
 
 
 def _next_run_seconds(now):
-    """距下一个工作日 03:30 的秒数。"""
+    """距下一个工作日 15:30（RUN_AT）的秒数。"""
     candidate = now.replace(hour=RUN_AT[0], minute=RUN_AT[1], second=0, microsecond=0)
     if candidate <= now or candidate.weekday() not in WEEKDAYS:
         for _ in range(8):

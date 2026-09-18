@@ -253,7 +253,7 @@ public class MainActivity extends Activity {
             public void run() {
                 // 按发现接口的优先级探测：局域网优先，首路由给足 700ms，失败再试公网隧道；
                 // 开屏只选一次，之后的切换只发生在真实失败或回前台补测时。
-                java.util.List<String> routes = PracticeBootstrap.fetchRoutes();
+                java.util.List<String> routes = PracticeBootstrap.fetchRoutes(getApplicationContext());
                 resolvedRoutes = routes;
                 for (int i = 0; i < routes.size(); i++) {
                     if (probeUrl(routes.get(i), i == 0 ? 700 : 1200)) {
@@ -379,7 +379,7 @@ public class MainActivity extends Activity {
                             return;
                         }
                     }
-                    java.util.List<String> refreshed = PracticeBootstrap.fetchRoutes();
+                    java.util.List<String> refreshed = PracticeBootstrap.fetchRoutes(getApplicationContext());
                     resolvedRoutes = refreshed;
                     for (int i = 0; i < refreshed.size(); i++) {
                         final String route = refreshed.get(i);

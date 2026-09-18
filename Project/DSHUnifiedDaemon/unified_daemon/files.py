@@ -263,8 +263,21 @@ def write_file(raw_path, content):
     suffix = os.path.splitext(target.name)[1].lower()
     if suffix not in TEXT_SUFFIXES and suffix not in HTML_SUFFIXES:
         return _fail('not-editable', '这个文件不是可编辑的文本类型')
+    if not isinstance(content, str):
+        # content 缺失/非字符串曾直达 write_text 抛 TypeError，被顶层兜底成 500；
+        # 输入校验应在功能层给出明确语义（2026-09-14 审计）。
+        return _fail('bad-request', 'content 必须是一段 UTF-8 文本')
     try:
-        target.write_text(content, encoding='utf-8')
+        # 原子覆盖：同目录临时文件写完再 replace，进程中断不会留下截断的正式文件
+        tmp = target.with_name(f'.{target.name}.dsh-tmp-{os.getpid()}-{int(time.time() * 1000)}')
+        try:
+            tmp.write_text(content, encoding='utf-8')
+            os.replace(tmp, target)
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
     except OSError as exc:
         fail = _classify_fs_error(exc, target, '保存文件')
         return fail or _fail('write-failed', '保存失败：%s' % (exc.strerror or exc), path=str(target))

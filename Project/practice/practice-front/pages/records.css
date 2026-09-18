@@ -1,0 +1,52 @@
+/* ================================================================
+   records.css — 练习记录页自有样式
+   结构类（.md / .list-pane / .pane-hd / .pick / .dt-hd / .dt-stats / .q-row / .empty）
+   一律由 public/css/redesign.css 提供，这里只补本页独有的两块：
+   1) 列表底部的「加载更多」；2) 可展开的逐题行与其「原题与解析」面板。
+   ================================================================ */
+
+/* ---------- 列表底部 ---------- */
+
+/* ---------- 列表行：.pick 是按钮，补上 UA 不继承的字体 ---------- */
+button.pick{font-family:inherit;font-size:var(--f-sm)}
+
+/* ---------- 逐题行：.q-row 是按钮，补上按钮缺失的重置 ---------- */
+button.q-row{width:100%;background:none;color:var(--ink);font-family:inherit;font-size:var(--f-sm);text-align:left;cursor:pointer}
+.q-row .no{flex:0 0 26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:var(--f-cap);font-weight:700;background:var(--surface-2);color:var(--sub)}
+.q-row .no.ok{background:var(--ok-dim);color:var(--ok)}
+.q-row .no.bad{background:var(--err-dim);color:var(--err)}
+/* 行高由 26px 的题号圆点撑住，题干字号升一档不会把行拉高。 */
+.q-row .stem{flex:1;min-width:0;font-size:var(--f-body);line-height:1.5;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.q-row::after{content:"";flex:0 0 6px;width:6px;height:6px;margin:9px 0 0 auto;
+  border-right:1.5px solid var(--faint);border-bottom:1.5px solid var(--faint);
+  transform:rotate(45deg);transition:transform .18s var(--ease)}
+.q-row[aria-expanded="true"]::after{transform:rotate(-135deg)}
+.q-row[aria-expanded="true"]{border-bottom:0}
+
+/* 展开面板：原题与解析 */
+.q-exp{padding:0 var(--pad) 14px;background:var(--surface);border-bottom:1px solid var(--line)}
+.q-exp[hidden]{display:none}
+/* 原题正文是本页要读的内容，比列表辅助文字大一号：题干 15px、选项 14px、解析 13px。
+   15px 无对应令牌（--f-h3 是 16px，跳到那里就不是「稍大」了），故写死。 */
+.q-exp .stem{font-size:15px;line-height:1.7;color:var(--ink);padding-top:10px}
+.q-opts{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.q-opt{display:flex;gap:8px;font-size:var(--f-body);line-height:1.7;color:var(--sub)}
+.q-opt .k{flex:0 0 15px;font-weight:650;color:var(--faint)}
+.q-opt .c{min-width:0;flex:1}
+.q-opt.right{color:var(--ok)}
+.q-opt.right .k{color:var(--ok)}
+.q-opt.mine .k{color:var(--ink)}
+.q-opt.mine{color:var(--ink)}
+.q-ans{display:flex;gap:var(--s3);margin-top:8px;font-size:var(--f-cap);color:var(--faint)}
+.q-ans b{color:var(--sub);font-weight:600;font-variant-numeric:tabular-nums}
+/* 解析只比选项小一号，不回到原来的 12px：同一块面板里跳两档会显得是另一套字号。 */
+.q-expl{margin-top:8px;font-size:var(--f-sm);line-height:1.75;color:var(--sub)}
+.q-imgs{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:8px}
+.q-imgs img{max-width:240px;max-height:170px;border-radius:var(--r-row);border:1px solid var(--line);background:#fff}
+
+/* ---------- 详情头统计：正确率取值着色（口径与 PracticeShell.tone 一致）---------- */
+.dt-stat .v.ok{color:var(--ok)}
+.dt-stat .v.warn{color:var(--gold)}
+.dt-stat .v.bad{color:var(--err)}

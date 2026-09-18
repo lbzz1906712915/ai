@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#101720">
+<meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="../manifest.webmanifest?v=20260716">
+<link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../public/img/app-icon.svg" type="image/svg+xml">
 <title>答题 — practice</title>
 <script>document.documentElement.setAttribute('data-theme','dark');</script>
@@ -16,7 +16,6 @@
 <link rel="stylesheet" href="../public/css/print-compact.css"></head>
 <body class="quiz-page">
 
-<nav class="ns cl" id="navSidebar"></nav>
 <script src="../public/js/nav.js" data-page="quiz"></script>
 
 <div class="ly" id="mainLayout">
@@ -36,7 +35,7 @@
         <svg class="hdr-ic" aria-hidden="true"><use href="#chart"/></svg>
       </button>
       <button type="button" class="btn btno btn-icon is-hidden" id="printBtn" title="打印" aria-label="打印">
-        <svg class="hdr-ic" aria-hidden="true"><use href="#document"/></svg>
+        <svg class="hdr-ic" aria-hidden="true"><use href="#printer"/></svg>
       </button>
     </div>
     <div class="sbl">题号导航</div>
@@ -110,7 +109,6 @@
 </div>
 
 <!-- 确认弹窗 -->
-<div class="cbox" id="cbox"></div>
 
 <!-- 手机题号导航 -->
 <button type="button" class="quiz-num-fab" id="quizNumFab" aria-label="打开题号导航" title="题号">
@@ -136,7 +134,7 @@
         </button>
         <button type="button" class="btn btnp btn-sm" id="quizNumSheetSubmitBtn">交卷</button>
         <button type="button" class="btn btno btn-icon is-hidden" id="quizNumSheetPrintBtn" title="打印" aria-label="打印">
-          <svg class="hdr-ic" aria-hidden="true"><use href="#document"/></svg>
+          <svg class="hdr-ic" aria-hidden="true"><use href="#printer"/></svg>
         </button>
       </div>
     </div>
@@ -153,10 +151,8 @@
 <script src="../public/js/utils.js"></script>
 <script src="../public/js/api.js"></script>
 <script src="../public/js/render-content.js"></script>
-<script src="../public/js/settings.js"></script>
 <script src="../public/js/load-icons.js"></script>
 <script src="../public/js/function-plot.js"></script>
 <script src="quiz.js"></script>
-<script src="../public/js/boot.js"></script>
 </body>
 </html>

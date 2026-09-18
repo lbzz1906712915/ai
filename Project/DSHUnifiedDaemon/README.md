@@ -96,6 +96,7 @@ curl http://127.0.0.1:8888/help
 | 单服务启停/重启 | `POST /api/v1/services/{id}/{operation}`，operation ∈ start\|stop\|restart |
 | 服务日志 | `GET /api/v1/logs?port=19531&limit=20&before=N` |
 | 隧道额度 | `GET /api/v1/tunnel/quota` |
+| 模型额度（TokenHub / DeepSeek / 元衡 / b.ai 四家） | `GET /api/v1/providers/quota` |
 | 隧道签到 | `POST /api/v1/tunnel/checkin` |
 
 ### 新增/改工具面接口的同步清单
@@ -139,6 +140,7 @@ curl http://127.0.0.1:8888/help
   改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system?action=validate` 跑的就是同一个脚本。
 - **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
   守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
+- **Harness 更新由独立 LaunchAgent `com.dsh.harness-updater` 执行**：工具面只写入 `~/.dsh/dsh-updater/request.json` 并等待结果；更新器自身不依赖 8888、3080 或模型，安装完成后才 kickstart Harness，并等待 3080 恢复。这样更新过程中 Harness 停止不会连带杀掉更新流程。
 - 兜底临时目录 `~/Library/Application Support/DeepSeekHarness/ai/.tmp`：守护每天 0 点清理 2 天前的条目；无归属的中间产物放这里。
 
 ## 开发

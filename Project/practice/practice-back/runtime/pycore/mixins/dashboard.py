@@ -39,7 +39,8 @@ _ACTIVE_SESSION_SELECT = (
 class HealthMixin:
     def _health(self):
         # 健康检查只反映进程可用性，不因业务统计/迁移异常误报 500。
-        return ok({"schema_version": None})
+        # 曾经的 schema_version 字段恒为 None 且无人读取，已删（前端只把 /health 当存活探测）。
+        return ok({})
 
 
 class DashboardMixin:
@@ -119,7 +120,8 @@ class RecordsMixin:
             offset = int(query.get("offset", [0])[0])
         except (TypeError, ValueError):
             return fail(400, "分页参数必须是整数")
-        if not 1 <= limit <= 500 or offset < 0:
+        # 上限 1000：前端记录页按 limit=500 一次拉取，留一倍余量；超出直接 400，不再静默截断。
+        if not 1 <= limit <= 1000 or offset < 0:
             return fail(400, "分页参数超出范围")
         with with_db() as conn:
             rows = conn.execute(
@@ -191,46 +193,32 @@ class RecordsMixin:
 
 class ProgressMixin:
     def _progress(self):
+        # 批量口径：整棵 科目→考点 树一次取回、内存里按科目分组，
+        # 与历史「每科目 3 条 SQL」的 N+1 写法逐字段等价（返回结构不变）。
         with with_db() as conn:
             subjs = conn.execute(
                 _SUBJECT_SUMMARY_SQL
             ).fetchall()
+            topics_by_subject = {}
+            for r in conn.execute(_PROGRESS_TOPICS_SQL).fetchall():
+                topics_by_subject.setdefault(r[0], []).append(r)
+            recent_map = {
+                r[0]: (r[1], r[2]) for r in conn.execute(_PROGRESS_RECENT_SQL).fetchall()
+            }
+            weak_map = {
+                r[0]: r[1] for r in conn.execute(
+                    "SELECT topic_id,COUNT(*) FROM weak_points GROUP BY topic_id"
+                ).fetchall()
+            }
             subjects = []
             for s in subjs:
-                a, c = s[2], s[3]
-                topics = conn.execute(
-                    "SELECT t.id,t.name,COALESCE(m.answered_count,0),COALESCE(m.correct_count,0),"
-                    "COALESCE(m.wrong_count,0) FROM topics t "
-                    "LEFT JOIN topic_metrics m ON m.topic_id=t.id "
-                    "WHERE t.subject_id=? ORDER BY t.sort_order,t.name",
-                    (s[0],)
-                ).fetchall()
-                topic_ids = [t[0] for t in topics]
-                recent_map = {}
-                weak_map = {}
-                if topic_ids:
-                    marks = ",".join("?" for _ in topic_ids)
-                    recent_rows = conn.execute(
-                        "WITH ranked AS (SELECT i.topic_id,a.result,"
-                        "ROW_NUMBER() OVER (PARTITION BY i.topic_id ORDER BY a.answered_at DESC,a.id DESC) rn "
-                        "FROM practice_answers a JOIN practice_session_items i ON i.id=a.session_item_id "
-                        f"WHERE i.topic_id IN ({marks}) AND a.result!='unanswered') "
-                        "SELECT topic_id,COUNT(*),COALESCE(SUM(result='correct'),0) FROM ranked "
-                        "WHERE rn<=80 GROUP BY topic_id", topic_ids
-                    ).fetchall()
-                    recent_map = {r[0]: (r[1], r[2]) for r in recent_rows}
-                    weak_rows = conn.execute(
-                        f"SELECT topic_id,COUNT(*) FROM weak_points WHERE topic_id IN ({marks}) GROUP BY topic_id",
-                        topic_ids
-                    ).fetchall()
-                    weak_map = {r[0]: r[1] for r in weak_rows}
                 tdtos = []
-                for t in topics:
-                    ta, tc = t[2], t[3]
+                for t in topics_by_subject.get(s[0], []):
+                    ta, tc = t[3], t[4]
                     accuracy = ratio(tc, ta)
-                    recent_count, recent_correct = recent_map.get(t[0], (0, 0))
+                    recent_count, recent_correct = recent_map.get(t[1], (0, 0))
                     recent_accuracy = ratio(recent_correct, recent_count)
-                    weak_count = weak_map.get(t[0], 0)
+                    weak_count = weak_map.get(t[1], 0)
                     if ta == 0:
                         mastery = "not_started"
                     elif weak_count or (recent_count >= 40 and recent_accuracy < 0.90):
@@ -242,13 +230,14 @@ class ProgressMixin:
                     else:
                         mastery = "learning"
                     tdtos.append({
-                        "topic_id": t[0], "topic_name": t[1],
+                        "topic_id": t[1], "topic_name": t[2],
                         "answered_count": ta, "correct_count": tc,
-                        "wrong_count": t[4], "accuracy": accuracy,
+                        "wrong_count": t[5], "accuracy": accuracy,
                         "recent_answered_count": recent_count,
                         "recent_accuracy": recent_accuracy, "weak_count": weak_count,
                         "mastery_level": mastery,
                     })
+                a, c = s[2], s[3]
                 subjects.append({
                     "subject_id": s[0], "subject_name": s[1],
                     "answered_count": a, "correct_count": c,
@@ -309,6 +298,24 @@ class WeakPointsMixin:
                 "items": items,
             })
 
+
+# /progress 的两条批量取数：全部考点指标 / 每考点最近 80 次作答。
+# ROW_NUMBER 按 topic 分区，与逐科目 IN(...) 过滤的旧写法结果一致（跨科目互不影响）。
+_PROGRESS_TOPICS_SQL = (
+    "SELECT t.subject_id,t.id,t.name,COALESCE(m.answered_count,0),"
+    "COALESCE(m.correct_count,0),COALESCE(m.wrong_count,0) FROM topics t "
+    "LEFT JOIN topic_metrics m ON m.topic_id=t.id "
+    "ORDER BY t.subject_id,t.sort_order,t.name"
+)
+
+_PROGRESS_RECENT_SQL = (
+    "WITH ranked AS (SELECT i.topic_id,a.result,"
+    "ROW_NUMBER() OVER (PARTITION BY i.topic_id ORDER BY a.answered_at DESC,a.id DESC) rn "
+    "FROM practice_answers a JOIN practice_session_items i ON i.id=a.session_item_id "
+    "WHERE i.topic_id IS NOT NULL AND a.result!='unanswered') "
+    "SELECT topic_id,COUNT(*),COALESCE(SUM(result='correct'),0) FROM ranked "
+    "WHERE rn<=80 GROUP BY topic_id"
+)
 
 # Shared subject roll-up used by dashboard and progress.
 _SUBJECT_SUMMARY_SQL = (

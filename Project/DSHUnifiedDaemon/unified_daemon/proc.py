@@ -1,4 +1,5 @@
-"""受管服务进程的启停与监督（事件驱动：子进程退出即重启，不做定时轮询）。"""
+"""受管服务进程的启停与监督（事件驱动：退出后按自动拉起总开关与手动停止意图决定去留）。"""
+import json
 import os
 import pathlib
 import re
@@ -8,12 +9,57 @@ import tempfile
 import threading
 import time
 
-from . import config
-
 from . import config, log, runtime, snapshot, util
 
 # 启停互斥统一由 runtime 持有，控制面、监督线程和启动流程共享同一把锁。
 START_LOCK = runtime.START_LOCK
+
+# 设备令牌清单文件只是分发产物，真相是 config.DEVICE_TOKENS（守护 App 实测回显的
+# X-Android-ID，每台设备一个）。adb shell 读到的 ANDROID_ID 属于 shell 签名，App 从不
+# 发送它，历史上被误抄进清单造成两台幽灵设备（2026-09-14 审计清理）。
+def device_tokens():
+    """当前已知设备真实会发送的身份令牌：小写、去重、按 key 稳定排序。"""
+    out = []
+    for key in sorted(config.DEVICE_TOKENS):
+        token = str(config.DEVICE_TOKENS.get(key) or '').strip().lower()
+        if token and token not in out:
+            out.append(token)
+    return out
+
+
+def sync_device_allowlist():
+    """把设备令牌分发到共享允许清单，返回生效清单。
+
+    该文件同时被守护控制面（文件读写鉴权）和 Practice 设备白名单读取；每次启动受管
+    practice 都会先分发，改令牌后重启 practice 即生效，不必重启守护。
+    令牌为空时只告警不动文件：宁可维持上一次可用清单，也不把所有设备锁在门外。
+    """
+    ids = device_tokens()
+    if not ids:
+        log.get_logger().warning('DEVICE_TOKENS 为空，跳过设备允许清单分发')
+        return ids
+    path = pathlib.Path(config.DEVICE_ALLOWLIST)
+    try:
+        try:
+            current = [line.strip().lower()
+                       for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
+        except OSError:
+            current = None
+        if current != ids:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix='.allowlist-')
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+                    handle.write('\n'.join(ids) + '\n')
+                os.replace(tmp, path)
+            except OSError:
+                pathlib.Path(tmp).unlink(missing_ok=True)
+                raise
+            log.get_logger().info(
+                f'设备允许清单已按 DEVICE_TOKENS 分发：{len(ids)} 台 -> {path}')
+    except OSError as exc:
+        log.get_logger().warning(f'设备允许清单分发失败，沿用现有清单：{exc}')
+    return ids
 
 
 class ExistingProcess:
@@ -221,11 +267,10 @@ def _spawn_unlocked(name):
         # 开启 practice 自带的设备白名单校验：本机回环免检（handler 内判断），
         # 局域网/公网来源必须带清单内 X-Android-ID。改清单后重启 practice 生效。
         env['PRACTICE_REQUIRE_DEVICE_AUTH'] = '1'
-        try:
-            ids = [line.strip().lower() for line in
-                   config.DEVICE_ALLOWLIST.read_text(encoding='utf-8').splitlines() if line.strip()]
-        except OSError:
-            ids = []
+        # 清单由守护按 DEVICE_TOKENS 分发后注入，practice 侧只读环境变量。
+        ids = sync_device_allowlist()
+        if not ids:
+            log.get_logger().error('practice 设备白名单为空，仅本机回环可用')
         env['PRACTICE_PUBLIC_DEVICE_IDS'] = ','.join(ids)
     try:
         proc = subprocess.Popen(config.COMMANDS[name],
@@ -244,6 +289,8 @@ def _spawn_unlocked(name):
 def spawn(name):
     """统一启停锁，供 HTTP、监督线程和启动流程共享。"""
     with START_LOCK:
+        # 任何显式启动都撤销手动停止意图（含 start/restart 与隧道漂移换新）。
+        runtime.MANUAL_STOP.discard(name)
         return _spawn_unlocked(name)
 
 
@@ -256,11 +303,36 @@ def _close_log(name):
             pass
 
 
+def stop_external_pid(pid):
+    """关闭当前用户拥有的外部进程；禁止关闭守护自身、PID 1 或 root 进程。"""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False, 'pid 必须是整数'
+    if pid <= 1 or pid == os.getpid():
+        return False, '不能关闭守护进程或系统进程'
+    result = util.run_cmd(['/bin/ps', '-o', 'uid=', '-p', str(pid)], timeout=3)
+    owner = result.stdout.strip()
+    if not owner:
+        return False, '进程不存在'
+    if owner == '0' or owner != str(os.getuid()):
+        return False, '只能关闭当前用户拥有的进程'
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return False, '进程已结束'
+    except PermissionError:
+        return False, '没有权限关闭该进程'
+    return True, '已发送关闭信号'
+
+
 def stop_proc(name):
     """只停止本进程登记的实例；未登记实例绝不按端口/命令行误杀。"""
     if name in config.EXTERNAL_SERVICES or name in config.BUILTIN_SERVICES:
         return False
     with START_LOCK:
+        # 先立"手动停止"意图：即使此刻无登记实例（崩溃窗口期），也不许监督线程补拉。
+        runtime.MANUAL_STOP.add(name)
         proc = runtime.PROCS.get(name)
         if not proc or proc.poll() is not None:
             runtime.PROCS.pop(name, None)
@@ -278,6 +350,50 @@ def stop_proc(name):
             runtime.PROCS.pop(name, None)
             _close_log(name)
     return True
+
+
+def stop_all(deadline_seconds=4):
+    """停机/整体重启用的批量停止：一次齐发 SIGTERM，锁外共同等待，到期升 SIGKILL。
+
+    串行 stop_proc 每个最多等 8 秒，四个服务最坏 32 秒，远超 launchd ExitTimeOut=5——
+    守护会被 launchd 直接 SIGKILL，日志句柄没关、半截子进程可能留下（2026-09-14 审计）。
+    先批量发终止信号再统一等待，总耗时≈最慢一个服务的退出时间。
+    """
+    targets = {}
+    with START_LOCK:
+        for n in config.MANAGED_SERVICES:
+            runtime.MANUAL_STOP.add(n)  # 先立停止意图，杜绝监督线程在退出前补拉
+            proc = runtime.PROCS.get(n)
+            if proc is None or proc.poll() is not None:
+                runtime.PROCS.pop(n, None)
+                _close_log(n)
+                continue
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                targets[n] = proc
+            except OSError:
+                runtime.PROCS.pop(n, None)
+                _close_log(n)
+    deadline = time.time() + deadline_seconds
+    while targets:
+        for n, proc in list(targets.items()):
+            if proc.poll() is not None:
+                targets.pop(n)
+                runtime.PROCS.pop(n, None)
+                _close_log(n)
+        if not targets:
+            break
+        if time.time() >= deadline:
+            log.get_logger().warning(f'批量停止超时，强杀剩余: {",".join(targets)}')
+            for n, proc in targets.items():
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                runtime.PROCS.pop(n, None)
+                _close_log(n)
+            break
+        time.sleep(0.2)
 
 
 def harness_control(operation):
@@ -318,7 +434,7 @@ def builtin_control(operation):
 
 
 def _supervise(name):
-    """事件驱动的单服务监督：阻塞在子进程"退出"这个事件上，退出即自动重启。
+    """事件驱动的单服务监督：非预期退出自动重启；用户手动停止则挂起等待 start。
 
     真正由本守护拉起的子进程（Popen）用无超时 wait()——操作系统在该信号上唤醒，
     全程零轮询、零 CPU；只有"启动前就存在、被我们认领"的旧实例（ExistingProcess）
@@ -326,9 +442,13 @@ def _supervise(name):
     """
     while not runtime.STOPPING:
         try:
-            with runtime.LOCK:
-                if not runtime.PROCS.get(name) or runtime.PROCS[name].poll() is not None:
-                    spawn(name)
+            if name in runtime.MANUAL_STOP:
+                time.sleep(1)
+                continue
+            # 不加锁：spawn 自带 START_LOCK 且幂等（存活即直接返回）；PROCS 的读写
+            # 统一收敛到 START_LOCK 一把锁，杜绝跨秒级外部 IO 持任何全局锁。
+            if not runtime.PROCS.get(name) or runtime.PROCS[name].poll() is not None:
+                spawn(name)
         except Exception as exc:
             # 启动异常不能杀死监督线程；保留可诊断状态并退避后重试。
             log.get_logger().error(f'{name} 启动/监督异常: {exc}')
@@ -346,13 +466,70 @@ def _supervise(name):
                 time.sleep(2)
         if runtime.STOPPING:
             break
-        log.get_logger().warning(f'{name} 进程退出，自动重启')
-        with runtime.LOCK:
-            # 控制面可能已在 wait 返回前替换了实例；不能把新实例误删掉。
+        # 控制面可能已在 wait 返回前替换了实例（restart/换新）：实例已被换掉就不能再按
+        # "退出"处理，否则会把刚拉起的服务误标成停止意图。PROCS 的写者（spawn/stop）
+        # 都持 START_LOCK，读者必须同锁，否则"发现已退出→摘登记"与"拉起新实例"会竞态。
+        with START_LOCK:
             if runtime.PROCS.get(name) is proc:
                 runtime.PROCS.pop(name, None)
                 _close_log(name)
+                replaced = False
+            else:
+                cur = runtime.PROCS.get(name)
+                replaced = cur is not None and cur.poll() is None
+        if replaced:
+            continue
+        with START_LOCK:
+            # 保活关闭或用户手动停止：立停止意图并挂起，等待 start/restart 撤旗。
+            keep_down = (not runtime.AUTO_RELAUNCH) or (name in runtime.MANUAL_STOP)
+            if keep_down:
+                runtime.MANUAL_STOP.add(name)
+        if keep_down:
+            log.get_logger().info(f'{name} 进程退出；自动拉起关闭或为手动停止，保持停止等待启动指令')
+            while not runtime.STOPPING and name in runtime.MANUAL_STOP:
+                time.sleep(1)
+            continue
+        log.get_logger().warning(f'{name} 进程退出，自动重启')
         time.sleep(1)
+
+
+AUTO_RELAUNCH_FILE = config.AUTO_RELAUNCH_PATH  # 测试/演练用 DSH_AUTO_RELAUNCH_PATH 指到临时文件
+
+
+def load_auto_relaunch():
+    """启动时读取持久化的自动拉起总开关；缺失或损坏按默认开（传统保活行为）。"""
+    try:
+        data = json.loads(AUTO_RELAUNCH_FILE.read_text(encoding='utf-8'))
+        runtime.AUTO_RELAUNCH = bool(data.get('enabled', True))
+    except Exception:
+        runtime.AUTO_RELAUNCH = True
+
+
+def set_auto_relaunch(enabled):
+    """切保活总开关并落盘。开启瞬间把所有未运行的托管服务补拉起（含之前手动停下的）。"""
+    with START_LOCK:
+        runtime.AUTO_RELAUNCH = bool(enabled)
+        try:
+            AUTO_RELAUNCH_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp = AUTO_RELAUNCH_FILE.with_name(f'{AUTO_RELAUNCH_FILE.name}.tmp-{os.getpid()}')
+            tmp.write_text(json.dumps({'enabled': runtime.AUTO_RELAUNCH}) + '\n', encoding='utf-8')
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, AUTO_RELAUNCH_FILE)
+        except OSError:
+            # 落盘失败不回滚本次生效值；守护重启后按默认开兜底。
+            log.get_logger().error('自动拉起开关落盘失败，重启后将回到默认开启')
+        if runtime.AUTO_RELAUNCH:
+            for n in config.MANAGED_SERVICES:
+                runtime.MANUAL_STOP.discard(n)
+                cur = runtime.PROCS.get(n)
+                if cur is None or cur.poll() is not None:
+                    runtime.PROCS.pop(n, None)
+                    _close_log(n)
+                    try:
+                        _spawn_unlocked(n)
+                    except Exception as exc:
+                        log.get_logger().error(f'{n} 开启自动拉起时启动失败: {exc}')
+    return runtime.AUTO_RELAUNCH
 
 
 def _tunnel_drift_probe():
@@ -365,7 +542,9 @@ def _tunnel_drift_probe():
         time.sleep(60)
         if runtime.STOPPING:
             return
-        with runtime.LOCK:
+        # 不加锁：lan_address/stop/spawn 都是秒级外部操作，持全局锁会把 /status 卡住；
+        # 整段兜异常——探测线程若因一次异常死掉，IP 漂移换址功能会静默永久失效。
+        try:
             proc = runtime.PROCS.get('tunnel')
             if proc is None or proc.poll() is not None:
                 continue
@@ -376,6 +555,8 @@ def _tunnel_drift_probe():
                 log.get_logger().info(f'局域网 IP 变化 {_tunnel_lan_ip} → {ip}，重启隧道')
                 stop_proc('tunnel')
                 spawn('tunnel')
+        except Exception as exc:
+            log.get_logger().warning(f'隧道漂移探测异常（下轮重试）: {exc}')
 
 
 def start_supervisors():

@@ -14,6 +14,21 @@ import urllib.request
 
 from . import config, log, runtime, util
 
+# 面板 token 是本模块自己的运行态（2026-09-14 审计：此前藏在"只放常量"的 config 里）。
+# 缓存读写统一过锁：并发 401 时曾有检查后行动的窗口（旧 token 覆盖新 token）。
+PANEL_AUTH = {'token': None}
+_PANEL_LOCK = threading.Lock()
+
+
+def _panel_token():
+    with _PANEL_LOCK:
+        return PANEL_AUTH.get('token')
+
+
+def _panel_token_set(token):
+    with _PANEL_LOCK:
+        PANEL_AUTH['token'] = token
+
 
 def panel_account():
     data = util.read_json_file(config.PANEL_ACCOUNT_FILE)
@@ -35,14 +50,14 @@ def panel_login():
         token = (payload.get('data') or {}).get('token')
         if not token:
             return None, '面板登录响应缺少 token'
-        config.PANEL_AUTH['token'] = token
+        _panel_token_set(token)
         return token, None
     except Exception as exc:
         return None, f'面板登录失败：{exc}'
 
 
 def panel_call(path, method='GET', data=None):
-    token = config.PANEL_AUTH.get('token') or panel_login()[0]
+    token = _panel_token() or panel_login()[0]
     if not token:
         return None, '88FRP 面板账号未配置'
     for attempt in (0, 1):
@@ -56,8 +71,16 @@ def panel_call(path, method='GET', data=None):
                 return json.loads(resp.read().decode()), None
         except urllib.error.HTTPError as exc:
             if exc.code == 401 and attempt == 0:
-                config.PANEL_AUTH['token'] = None
-                token = panel_login()[0]
+                with _PANEL_LOCK:
+                    if PANEL_AUTH.get('token') == token:
+                        PANEL_AUTH['token'] = None
+                        relogin = True
+                    else:
+                        # 别的线程已换上新 token：直接复用，不再重复登录
+                        token = PANEL_AUTH['token']
+                        relogin = False
+                if relogin:
+                    token = panel_login()[0]
                 if not token:
                     return None, '面板登录失败'
                 continue

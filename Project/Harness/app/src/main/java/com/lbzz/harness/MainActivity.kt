@@ -350,7 +350,8 @@ class MainActivity : ComponentActivity() {
     private fun injectOpenFileInterception() {
         webView.evaluateJavascript("""(function(){
             if (window.__dshOpenFilePatched) return; window.__dshOpenFilePatched = true;
-            var nativeOpen = window.__dshNativeOpenFile;
+            // 文件拦截独立于输入法初始化：文件链接不能依赖 composer blur 是否执行。
+            var nativeOpen = function(p){ try { window.dshIme && window.dshIme.openFile(p); } catch(e) {} };
             var makeWrapper = function(orig){
                 return function(input, init){
                     try {

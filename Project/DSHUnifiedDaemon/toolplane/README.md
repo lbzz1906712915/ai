@@ -207,10 +207,10 @@ curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 
 ## 工具服务通用约定
 
-- 工具路由随 8888 单监听运行，且仅本机回环来源可调（非回环一律 403）；`DSH_TOOL_SERVICE_PORT` 可覆盖端口，默认与控制面一致。
+- 工具路由随 8888 单监听运行，仅本机回环来源可调（非回环 403；例外：允许清单设备可读 `GET /v1/market`）。端口只有 `DSH_CONTROL_PORT` 一个旋钮——`DSH_TOOL_SERVICE_PORT` 是双监听时代遗留，已删除。
 - 可传 `X-Request-Id`，服务会在响应 Envelope 和响应头中回传。
 - 成功响应 HTTP 200；错误响应仍返回 Envelope，`ok=false`，具体原因在 `error.code`、`error.message` 和可选 `error.details`。
-- CORS 当前允许 `*`；工具路由已有回环来源闸门，但本服务仍不应直接暴露到公网。
+- CORS 不再通配：只回显自有来源（本机/局域网/隧道地址）的 Origin，带外部 Origin 的浏览器跨站请求一律 403；原生 App、curl 等不发 Origin 的请求不受影响。
 - 更新、构建安装和插件持久化有副作用；行情和状态查询为只读。
 
 ## 错误码清单
@@ -239,7 +239,8 @@ curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 | `HARNESS_UNAVAILABLE` | 503 | 是 | Harness 本体不可达或 RPC 自签令牌被拒（/v1/archive/*、purge 取消驻留） |
 | `DIGEST_UNAVAILABLE` | 503 | 是 | 会话正文解析失败（zstd 解压失败/正文不可读，非"文件不存在"） |
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
-| `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源一律拒绝 |
+| `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源拒绝（例外：允许清单设备可读 GET /v1/market） |
+| `CROSS_ORIGIN_FORBIDDEN` | 403 | 否 | 浏览器带外部站点 Origin 的跨站请求被拒绝；原生 App/curl 无 Origin 不受影响 |
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
 | `DEVICE_BUSY` | 409 | 否 | 目标设备均已标记繁忙，构建安装整单止步（不跑构建）；解除见 POST /v1/android/busy |
 | `DEVICE_BUSY_STATE_UNREADABLE` | 500 | 否 | 繁忙状态文件损坏（~/.dsh/device-busy.json），修复或删除后重试 |

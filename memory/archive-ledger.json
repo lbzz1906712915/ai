@@ -1125,6 +1125,535 @@
    ],
    "note": "无新增——practice 前后端只读审计子代理，时点审计发现随项目整改",
    "at": "2026-09-10T07:44:21Z"
+  },
+  "ba09ddde-b171-420f-b983-5f3eb3b0f2d4": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "无新增——网关接口文档定性审查，时点审计发现随项目整改",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "4388958d-c150-4768-83a7-6bdbfdc7763c": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "无新增——网关三方一致性只读审计，时点审计记录",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "9ef03b24-fb95-403c-8e0f-639876a39aa9": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "无新增——DSHUnifiedDaemon Python 代码规范审查，时点审计记录",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "c5b4726d-5298-4842-bc1a-c6ce12bd362a": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——出题子代理执行流水，命题规律/格式由 wenzhi 与 practice 技能承载，题目内容不入记忆",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "43d21acf-2fcb-458b-926d-dbf246306084": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "4ccd57a9-a48c-4b3d-843e-37cfa5b64ec5": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "655242d3-c814-47e3-8088-baa0e9468c5e": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "965276f3-7b76-4a1c-8e20-a6d2db9f0167": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "d470df07-1325-427b-8ad0-c80c58183f04": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "5d36744e-605d-4a6f-b013-28ce32b72b86": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "249606f4-1034-49b6-bdcc-2e55a45b9fc1": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "7344a8fd-7b3a-4982-ae8e-7523f529f2de": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "09729546-da52-4b9d-8970-0e15b8d79fd6": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "1bddb739-5204-42a5-a54e-e1aae5b0db48": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "fa5488f9-8baf-4742-b602-b1d926a77827": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "810474af-baf6-417f-959a-c2822af476d9": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "ebae6a58-925a-4035-92b5-16e23109781a": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "c7546ef7-fb4a-4968-b61a-5bfe7c308f01": {
+   "memoryFiles": [
+    "88frp-tunnel-platform.md"
+   ],
+   "note": "88FRP 平台面板/签到/流量接口与本机 frpc 配置事实已提炼写入 88frp-tunnel-platform.md（新建）",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "e9f09676-8198-420f-b8c4-3268e2c8d9c0": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——单题生成流水，题目内容不入记忆",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "d170bde8-1861-40ae-bc02-fc36858a0bd8": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——整套重生成流水，题目内容不入记忆",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "62049ef9-3850-4d0b-b4cd-7b1d3f02ac98": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——第5套重生成流水，含模式/模型追问（临时信息）",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "13cd9d24-54ac-4ad5-b036-2af7400ed365": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "3f74dd4e-c70c-48d4-9bae-c85ca9465373": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "29a1e33f-046a-49b3-933d-805f32efa3da": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "9485b12e-0a66-4766-bd60-475f70e055bf": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "5076006b-f7fd-42b7-bb14-230d4e51390b": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "f8fcb959-59ff-47f3-a95e-920c333cc16a": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "453b347c-53e9-48b2-a5a0-57cced247d6e": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "a1e405bd-31a8-4da5-9e8a-4d1a18541e18": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "cfe12ad2-dc86-4c6e-95c5-c45ab541b766": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——出题子代理执行流水，命题规律/格式由 wenzhi 与 practice 技能承载，题目内容不入记忆",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "d0f96bd3-eba9-45f3-9cff-200e4e6a5a0f": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "c3cbdce7-6f05-451a-8e70-ea1d653e0d73": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "无新增——dsh daemon.js 日志接口调研，实现细节随代码",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "aa0f645e-aea0-4725-8197-f444116da7bc": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——契约审计提示词，无实质正文",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "6d489ae5-a651-4050-89b5-2bc5613f2e4d": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——公开题集生成子代理流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "0ea0e481-9cb8-4103-8567-8459953bd007": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集收网链规划流水，命题纪律由技能承载",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "1a8e94f1-2016-42ac-a8a3-0e1cf59d0cce": {
+   "memoryFiles": [
+    "user-practice-question-quality.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——题集生成/追问流水",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "ae3696bc-b322-4cc6-bdb2-8d41fef707b0": {
+   "memoryFiles": [
+    "88frp-tunnel-platform.md"
+   ],
+   "note": "隧道审计结论（Secrets 为生效配置、Practice 无认证不裸暴露）已并入 88frp-tunnel-platform.md",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "d7a48b9d-59c0-4acb-a8d8-028fb27125b2": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "无新增——dsh doctor 缺失/launchd 竞态审计，统一守护已接管守护职责",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "12b5046f-50c5-4a06-8766-c5cef0a4f55f": {
+   "memoryFiles": [
+    "bridge-proxy-host-identity-root-cause.md"
+   ],
+   "note": "无新增——Harness WebView closest 选择器只读审计，执行细节随代码",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "1e015d27-c97c-4e9e-8590-f9a1f655bb47": {
+   "memoryFiles": [
+    "user-storage-and-runtime-boundaries.md"
+   ],
+   "note": "无新增——动态发现接口方案调研，原则已由动态发现记忆覆盖",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "8f3e0d16-cb50-49e8-986a-eb8f54797ea5": {
+   "memoryFiles": [
+    "bridge-proxy-host-identity-root-cause.md"
+   ],
+   "note": "无新增——Harness 壳访问排查子代理，无有效产出（回复异常）",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "b719bc92-266c-4134-a975-75ae4a8e8e63": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——ClawDeck→Harness 改名影响面只读检查，执行记录",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "b26532b2-f06f-4d32-ab16-af4eb184e320": {
+   "memoryFiles": [
+    "bridge-proxy-host-identity-root-cause.md"
+   ],
+   "note": "无新增——18881 静态可开/数据 403 根因（Host 信任校验），已由 bridge-proxy 记忆覆盖",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "7b844f70-8539-4a36-9468-341683eda8f8": {
+   "memoryFiles": [
+    "bridge-proxy-host-identity-root-cause.md"
+   ],
+   "note": "无新增——安卓 WebView 局域网数据不通根因与 3082 代理结论，已由 bridge-proxy 记忆覆盖",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "79158d22-7230-4b70-aea5-946cbb6f009b": {
+   "memoryFiles": [
+    "bridge-proxy-host-identity-root-cause.md",
+    "android-ime-compose-text-snapshot.md"
+   ],
+   "note": "无新增——3082/pnpm 补丁/回退原始实现决策，已由 bridge-proxy 与构建安装记忆覆盖",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "387bbd8d-7ff6-459c-af6b-52cdc2caa8de": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "无新增——TCP 网关 18880-18883 改造记录，已被统一守护 8888 v2.0.0 单监听取代",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "ba34b169-8f99-4c38-8015-0440ffdf6e63": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——子代理提示词，无产出",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "a7f3d663-400a-4ae8-a7a0-6c77651dac11": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——子代理提示词，无产出",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "3c29bef6-c87c-41c4-8e1e-94707f7d62f4": {
+   "memoryFiles": [
+    "user-stock-timeline-windows.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——股票数据源提炼子代理；数据源规范由 stock-quote 技能承载，估值口径已有记忆",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "125ee758-f629-4757-8521-0c15c2e7b163": {
+   "memoryFiles": [
+    "workspace-location-and-operator.md",
+    "MEMORY.md"
+   ],
+   "note": "无新增——工作区/操作者提炼子代理，事实已由现行记忆 workspace-location-and-operator 覆盖（含操作前确认原则，落在全局规则与边界记忆）",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "e00f5bf1-b484-44d7-9c87-3c8c31767baa": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——技能迁移审计执行记录，迁移已完成、现役技能清单以运行时目录为准",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "77db6cf1-d228-4a57-8138-36f1c98b66f9": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——技能迁移调研提示词，无产出",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "f8480a0c-3e4d-4b32-8c1d-fd2392c60d48": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——技能迁移审计执行记录，随迁移完成失效",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "7567c4a3-573a-453a-9e5b-fd195e0e0b52": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——技能迁移审计执行记录，随迁移完成失效",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "8977af27-8698-4216-82a5-de969985651b": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——OpenClaw→DSH persona/记忆迁移调研执行记录，迁移已完成",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "02f7db4d-fd94-486a-95ab-52a77f94cddf": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——MobileClaw 五技能迁移性只读审查，结论已用于迁移执行",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "b99d0d4f-aac7-41e5-bce4-a48b1f48bae2": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——MobileClaw 四技能迁移性只读审查（skill-lifecycle-cli 排除），结论已用于迁移执行",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "4fd93f7a-67ab-453c-b82a-3926b83ac31a": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——技能迁移布局只读分析，staging/mount 方案已执行",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "a9c7d97c-71cc-4ff9-a451-257c98e75ff0": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——ai/skill 20 项迁移分类审查，结论已执行",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "ef373828-db35-4f02-b94d-0b8f419dcf4b": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——技能/预设挂载只读分析，结论已执行",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "aaa94ee3-17cb-42d3-b055-6e00e02beffc": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——persona/记忆迁移方案研究，执行记录",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "9dcb1fce-212e-4ee2-9f56-0d1ac3842d10": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——技能目录迁移布局分析，执行记录",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "b98fe3db-f2e2-4223-8aee-dc8c5bcf10bb": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——persona/记忆迁移执行记录，迁移已完成",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "f04edefc-fa18-4b01-b4b2-140d9ac0f043": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——迁移提示词，无产出",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "8897d7c2-a95d-4115-94bf-d6e273ea21e3": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——迁移提示词，无产出",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "713ba641-eac5-40f4-bb96-acb3a3b3051d": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——迁移提示词，无产出",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "session-28bf19e1-c0b7-45b8-be9c-5efdb5f6537f": {
+   "memoryFiles": [
+    "MEMORY.md"
+   ],
+   "note": "无新增——本提炼会话自身归档流水，其结论已实时落现行记忆与台账",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "session-de51a5e4-a789-4e09-8c51-b7831edab1f1": {
+   "memoryFiles": [
+    "android-ime-compose-text-snapshot.md",
+    "user-storage-and-runtime-boundaries.md"
+   ],
+   "note": "无新增——发送后清焦点（Lexical contenteditable/sendDone/InputConnection）已由 android-ime-compose-text-snapshot 记忆覆盖，动态连接原则已有记忆",
+   "at": "2026-09-10T19:36:04Z"
+  },
+  "session-6bab2017-53c9-4931-93bd-e3bd2681a20c": {
+   "memoryFiles": [
+    "android-ui-prototyping-preference.md",
+    "truthful-device-metrics.md",
+    "dynamic-device-identity.md",
+    "service-lifecycle-boundary.md"
+   ],
+   "note": "已读取完整正文，提炼长期事实并完成 dupcheck、verify",
+   "at": "2026-09-11T19:33:36Z"
+  },
+  "session-d86c6fbb-03fb-471d-bf89-0716a2c49417": {
+   "memoryFiles": [
+    "user-market-quote-preference.md",
+    "petrochemical-chain-analysis-method.md",
+    "futures-main-contract-interpretation.md"
+   ],
+   "note": "已读取完整正文，提炼长期事实并完成 dupcheck、verify",
+   "at": "2026-09-11T19:33:37Z"
   }
  }
 }

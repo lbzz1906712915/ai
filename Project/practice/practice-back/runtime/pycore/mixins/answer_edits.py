@@ -81,6 +81,10 @@ class AnswerEditsMixin:
         return row, None
 
     def _answer_target_dto(self, conn, row):
+        # 定位失败时返回 None，而不是抛 TypeError 冒成 500：commit 之后的 500
+        # 会让调用方误判「修改没生效」，而数据其实已经写进去了。
+        if row is None:
+            return None
         snapshot = json_loads(row["question_snapshot"], {})
         options = snapshot.get("options", [])
         if row["question_id"]:
@@ -426,8 +430,10 @@ class AnswerEditsMixin:
                     result = self._result_for(answer["selected_answer"], correct_set)
                     conn.execute("UPDATE practice_answers SET result=? WHERE id=?", (result, answer["id"]))
                 affected_sessions.update(x["session_id"] for x in answers)
-            for session_id in affected_sessions:
-                self._rebuild_session_counts(conn, session_id)
+            # 循环变量不得复用 session_id：它会顶掉本次请求的会话，
+            # 下一步的 after 快照就会读到别的会话（甚至读不到 → 500）。
+            for touched_session_id in affected_sessions:
+                self._rebuild_session_counts(conn, touched_session_id)
             if affected_sessions:
                 self._rebuild_answer_metrics(conn, stamp)
                 self._rebuild_weak_points(conn)

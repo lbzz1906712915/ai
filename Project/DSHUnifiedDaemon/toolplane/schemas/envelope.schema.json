@@ -12,7 +12,7 @@
     "service": {"const": "dsh-gateway"},
     "fetchedAt": {"type": "string", "format": "date-time"},
     "data": {},
-    "warnings": {"type": "array", "items": {"type": "object", "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}}, "additionalProperties": true}},
+    "warnings": {"type": "array", "items": {"oneOf": [{"type": "string"}, {"type": "object", "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}}, "additionalProperties": true}]}},
     "error": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["code", "message", "retryable"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "retryable": {"type": "boolean"}}, "additionalProperties": true}]}
   },
   "additionalProperties": true

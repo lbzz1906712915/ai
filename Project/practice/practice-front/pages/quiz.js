@@ -94,16 +94,15 @@ var SM = {
 
 /* ---- DOM 引用 ---- */
 var $quizArea, $qContainer;
-var $sidePanel, $numGrid, $progressBar, $prFill, $prText;
+var $numGrid, $progressBar, $prFill, $prText;
 var $submitBtn, $pauseBtn, $quizTimer, $timerWrap;
 var $sheetSubmitBtn, $sheetPauseBtn, $sheetTimer, $sheetStatus;
 var $resultOverlay, $resultIcon, $resultScore, $resultDetail, $resultStats, $resultActions;
-var $cbox, $fileInput, $quizStatus;
+var $quizStatus;
 
 function initQuizRefs(){
   $quizArea = $('quizArea');
   $qContainer = $('qContainer');
-  $sidePanel = $('sidePanel');
   $numGrid = $('numGrid');
   $progressBar = $('progressBar');
   $prFill = $('prFill');
@@ -118,8 +117,6 @@ function initQuizRefs(){
   $resultDetail = $('resultDetail');
   $resultStats = $('resultStats');
   $resultActions = $('resultActions');
-  $cbox = $('cbox');
-  $fileInput = $('fileInput');
   $quizStatus = $('quizStatus');
   $sheetSubmitBtn = $('quizNumSheetSubmitBtn');
   $sheetPauseBtn = $('quizNumSheetPauseBtn');
@@ -471,12 +468,12 @@ function loadFromURL(){
   var sessionIdParam = params.get('session');
   if(sessionIdParam){
     $quizStatus.textContent='加载中..';
-    var sessionTimer = setTimeout(function(){ if($qContainer) $qContainer.innerHTML = skeletonHtml('quiz'); }, SKELETON_DELAY_MS);
+    var sessionSkeleton = setUpSkeleton($qContainer, 'quiz');
     Promise.all([
       PracticeAPI.loadPractice(sessionIdParam),
       PracticeAPI.subjects().catch(function(){ return {subjects:[]}; })
     ]).then(function(results){
-      clearTimeout(sessionTimer);
+      sessionSkeleton.ready();
       var practice=results[0].practice;
       var questions=practice.items.map(mapPracticeItem);
       var subject=(results[1]&&results[1].subjects||[]).length ? '' : '自由练习';
@@ -489,17 +486,17 @@ function loadFromURL(){
         elapsedSeconds: practice.elapsed_seconds || 0
       });
       if((practice.elapsed_seconds||0) > 0) persistPracticeState('in_progress');
-    }).catch(function(error){ clearTimeout(sessionTimer); showLoadError(error); });
+    }).catch(function(error){ sessionSkeleton.ready(); showLoadError(error); });
     return true;
   }
   if(setId){
     $quizStatus.textContent='加载中..';
-    var setSkeletonTimer = setTimeout(function(){ if($qContainer) $qContainer.innerHTML = skeletonHtml('quiz'); }, SKELETON_DELAY_MS);
+    var setSkeleton = setUpSkeleton($qContainer, 'quiz');
     // 题目本身才是进入答题页的必要条件；题集列表只是补充标题，不能阻塞答题。
     // 手机 WebView 偶发卡住列表请求时，原来的 Promise.all 会让页面永久停在“加载中”。
     var setInfoPromise = PracticeAPI.questionSets().catch(function(){ return {question_sets:[]}; });
     PracticeAPI.startPractice(setId).then(function(practiceResult){
-      clearTimeout(setSkeletonTimer);
+      setSkeleton.ready();
       var practice=practiceResult.practice;
       if(!practice || !Array.isArray(practice.items) || !practice.items.length){
         throw new Error('题集没有可加载的题目');
@@ -515,23 +512,23 @@ function loadFromURL(){
           if($quizStatus && !QuizState.isHistoryMode) $quizStatus.textContent=QuizState.subject;
         }
       });
-    }).catch(function(error){ clearTimeout(setSkeletonTimer); showLoadError(error); });
+    }).catch(function(error){ setSkeleton.ready(); showLoadError(error); });
     return true;
   }
   if(recordId){
     $quizStatus.textContent='加载中..';
-    var recordSkeletonTimer = setTimeout(function(){ if($qContainer) $qContainer.innerHTML = skeletonHtml('quiz'); }, SKELETON_DELAY_MS);
+    var recordSkeleton = setUpSkeleton($qContainer, 'quiz');
     Promise.all([
       PracticeAPI.record(recordId),
       PracticeAPI.progress().catch(function(){ return {subjects:[]}; })
     ]).then(function(results){
-      clearTimeout(recordSkeletonTimer);
+      recordSkeleton.ready();
       cacheTopicNamesFromProgress(results[1]);
       var record=results[0].record;
       var questions=record.questions.map(mapRecordQuestion);
       // 历史记录仍需保留原会话 ID：草稿和正常答题页共用同一保存接口。
       loadQuizFile({subject:record.summary.subject_name||'未分类',questions:questions,sessionId:record.summary.session_id||recordId});
-    }).catch(function(error){ clearTimeout(recordSkeletonTimer); showLoadError(error); });
+    }).catch(function(error){ recordSkeleton.ready(); showLoadError(error); });
     return true;
   }
   if(params.has('submitted') && !setId && !recordId){
@@ -620,7 +617,8 @@ function renderAll(options){
     var hasPlot = Array.isArray(q.plotExpressions) && q.plotExpressions.some(function(value){ return typeof value === 'string' && value.trim(); });
     var draftTool='<button type="button" class="draft-stem-btn'+(q.draft&&q.draft.strokes&&q.draft.strokes.length?' has-draft':'')+'" data-action="open-draft" data-question-index="'+i+'" aria-label="本题草稿" title="本题草稿">✎</button>';
     var stemTools = draftTool+(hasPlot?'<button type="button" class="plot-stem-btn" data-action="open-function-plot" data-question-index="'+i+'" aria-label="预览函数图" title="函数图预览"><span class="plot-stem-symbol" aria-hidden="true">ƒ</span></button>':'')+
-      (HIST_MODE?'<button type="button" class="copy-stem-btn" data-action="copy-stem" data-question-index="'+i+'" aria-label="复制题干" title="复制题干"><svg aria-hidden="true"><use href="#clipboard"/></svg></button>':'');
+      // 复制题干和选项：作答中同样需要（只复制题面，不带正解与解析），不再限回顾态
+      '<button type="button" class="copy-stem-btn" data-action="copy-stem" data-question-index="'+i+'" aria-label="复制题干和选项" title="复制题干和选项"><svg aria-hidden="true"><use href="#clipboard"/></svg></button>';
     h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+'" data-i="'+i+'" style="--quiz-i:'+Math.min(i,7)+'">';
     h += '<div class="draft-write-area">';
     h += '<div class="qh"><span class="qt">'+qn+'</span>'+
@@ -1486,10 +1484,8 @@ function leaveQuizPage(){
   window.location.replace('questionbank.html');
 }
 
-window.submitQuiz = submitQuiz;
-window.gotoWrong = gotoWrong;
+// 安卓壳的返回键通过 window.leaveQuizPage 交还给页面处理，删掉会让物理返回失效。
 window.leaveQuizPage = leaveQuizPage;
-window.extractFunctionExpressions = extractFunctionExpressions;
 window.addEventListener('keydown', function(event){ if(event.key === 'Escape') closeFunctionPlot(); });
 
 window.addEventListener('pagehide', function(){ flushAnswerSaves(); });

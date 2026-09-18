@@ -20,8 +20,7 @@ def shutdown(*_):
     runtime.STOPPING = True
     # harness 由 launchd 独立保活、tool-service 内嵌于本进程，退出时都不需要单独处理；
     # 所有本守护托管的子服务都必须回收，避免新增服务在退出后遗留。
-    for n in config.MANAGED_SERVICES:
-        proc.stop_proc(n)
+    proc.stop_all()
     # serve_forever 只认 server.shutdown() 置位的停止标志；不在标志位上它永远轮询，
     # 进程就会挂着不退（SIGTERM 卡死）。shutdown() 会阻塞到循环退出，信号处理器
     # 运行在主线程，必须丢到独立线程执行，否则死锁。
@@ -67,16 +66,27 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
     _check_disk_access(logger)
+    # 先恢复自动拉起总开关的持久值再启动服务；守护自身启动不算"掉线"，无条件补齐全家桶。
+    # 单个服务起不来（二进制缺失、TCC 拦截）绝不能把整个守护拖进 launchd 崩溃循环：
+    # 监听 8888 还没绑定就退出，等于全部能力不可用——监督线程带退避会自行重试。
+    proc.load_auto_relaunch()
     for n in config.MANAGED_SERVICES:
-        proc.spawn(n)
+        try:
+            proc.spawn(n)
+        except Exception as exc:
+            logger.error(f'{n} 启动失败，监督线程将退避重试: {exc}')
     # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
     proc.start_supervisors()
     threading.Thread(target=frp88.checkin_loop, daemon=True).start()
+    # 元衡每日自动签到：与 88FRP 同款纪律（0 点后未签即补，重启当天也能补上）
+    threading.Thread(target=snapshot.meta_checkin_loop, daemon=True).start()
     threading.Thread(target=cleanup.cleanup_loop, daemon=True).start()
-    # 板块情绪面样本：工作日 03:30 抓一次入库（进程内线程，见 sentiment_job）
+    # 板块情绪面样本：工作日 15:30 收盘后抓一次入库（进程内线程，见 sentiment_job）
     threading.Thread(target=sentiment_job.snapshot_loop, daemon=True).start()
     # 每日自动提炼（只读版）：固定时刻给守护自建的专用会话投递 archive-learner 任务
     threading.Thread(target=learner.learner_loop, daemon=True).start()
+    # 额度页预热：启动即后台抓四家额度，页面刷新永远读缓存秒回
+    snapshot.start_quota_prefetch()
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。
     # 切走旧 tool-service 子进程的几秒空窗里端口可能仍被占用，
@@ -90,10 +100,21 @@ def main():
         except OSError:
             if attempt == 5:
                 raise
+            if runtime.STOPPING:  # 停机信号已触发，不再拖着重试
+                break
             logger.warning(f'网关 {config.CONTROL_HOST}:{config.CONTROL_PORT} 绑定失败，2 秒后重试')
             time.sleep(2)
+    if server is None:
+        shutdown()
+        return
     server.daemon_threads = True
     globals()['_CONTROL_SERVER'] = server
+    if runtime.STOPPING:
+        # SIGTERM 落在"绑定成功之前、赋值之后"的窗口：shutdown 当时拿不到 server，
+        # 只能在这里补查一次，否则会带着停止意图永久 serve_forever。
+        server.server_close()
+        shutdown()
+        return
     logger.info(f'unified supervisor {config.CONTROL_HOST}:{config.CONTROL_PORT} pid={os.getpid()}')
     try:
         server.serve_forever()

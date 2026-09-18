@@ -29,9 +29,13 @@
 - [feedback-engineering-execution-discipline.md](feedback-engineering-execution-discipline.md) — 客观 bug 直接修，功能完成立即清理试错残留
 - [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型配置以上游实时回报为准，不沿用旧默认值
 - [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳内不打开网页，外链交系统浏览器
+- [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — practice 壳仍走隧道的根因：路由锁死 + 发现接口漏带设备号被 401 抹掉局域网候选
 - [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 拼音组合态发送前必须避免读取旧文本快照
-- [practice-fact-review-stage.md](practice-fact-review-stage.md) — Practice 出题后独立复核事实，分歧才剔除
+- [practice-fact-review-stage.md](practice-fact-review-stage.md) — Practice 出题后按 6 题一条会话独立复核事实，四类结论分开记账
+- [practice-generation-retry-and-budget.md](practice-generation-retry-and-budget.md) — Practice 出题失败任务原地重跑同一条记录，单批失败不终止任务，预算按实测耗时定
 - [feedback-batch-review-discipline.md](feedback-batch-review-discipline.md) — 批量复核单会话、小批推进、逐批回读、并发最多 2
+- [feedback-list-rows-slim-detail-in-dialog.md](feedback-list-rows-slim-detail-in-dialog.md) — 列表行只留身份+时间且不做圆角，细节点行进弹窗
+- [practice-flat-list-detail-dialog-primitives.md](practice-flat-list-detail-dialog-primitives.md) — Practice 共享件 `.list-flat`、`PracticeShell.infoBox`、`PracticeShell.ico` 图标按钮、窄栏一行一动作与手机壳页头「工具」入口约定
 - [project-practice-record-snapshot.md](project-practice-record-snapshot.md) — 作答记录题面是只读快照，改题库不回写
 - [project-dsh-service-manager-prototype-contract.md](project-dsh-service-manager-prototype-contract.md) — 服务管理器原型的色板、导航、SSE 和 API 形状契约
 - [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的词典、通道颜色、按钮和加载态约定
@@ -41,3 +45,15 @@
 - [feedback-trial-models-rollback.md](feedback-trial-models-rollback.md) — 限时内测模型只试用，验证后回退正式版
 - [user-obsidian-pkm-vault.md](user-obsidian-pkm-vault.md) — 用户在 Obsidian 搭建跨投资/哲学/读书的个人知识库
 - [practice-set-naming-by-category.md](practice-set-naming-by-category.md) — 题集标题前缀用科目类别（数学类=「数学1」），命名规范先看既有条目
+- [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道平台签到/流量接口与本机 frpc 双隧道配置位置
+- [android-ui-prototyping-preference.md](android-ui-prototyping-preference.md) — Android 草稿先用真实参数定义，再按 XML 落地
+- [truthful-device-metrics.md](truthful-device-metrics.md) — 设备指标必须来自真实系统数据
+- [dynamic-device-identity.md](dynamic-device-identity.md) — 设备识别以守护端实时发现和物理序列号为准
+- [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — Harness 与守护程序的生命周期必须分离
+- [user-market-quote-preference.md](user-market-quote-preference.md) — 用户看原油通常以布伦特原油主连为准
+- [petrochemical-chain-analysis-method.md](petrochemical-chain-analysis-method.md) — 石化股判断需结合原油和上下游利润
+- [futures-main-contract-interpretation.md](futures-main-contract-interpretation.md) — 期货主连看趋势时需排除换月跳变
+- [android-ui-draft-first.md](android-ui-draft-first.md) — Android 界面以网页草稿为唯一事实源并逐项映射落地
+- [root-cause-debugging.md](root-cause-debugging.md) — 用户要求沿证据链修复第一处错误，不用重试掩盖症状
+- [practice-question-verification-methodology.md](practice-question-verification-methodology.md) — Practice 题目核验先验前提再分类修正并核对数据联动
+- [practice-audit-hard-constraints.md](practice-audit-hard-constraints.md) — 安卓壳 JS 桥、静态传输契约、骨架图标单入口与必须复跑的前后端回归门禁

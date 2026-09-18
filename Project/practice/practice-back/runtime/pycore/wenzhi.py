@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 WENZHI_DIR = Path(os.environ.get("WENZHI_DIR") or Path.home() / ".dsh" / "skills" / "wenzhi")
@@ -40,7 +42,12 @@ _TOPIC_SYNONYMS = {
     "国情国力": ("国情",),
 }
 
-_cache = {}  # path -> (mtime, text)
+# 知识文件缓存：最多 _CACHE_MAX 条（技能文件只有个位数，32 已宽裕），
+# 命中移到末尾、超限逐出最旧；mtime 变化照旧即时失效重读。
+# ThreadingHTTPServer 下多个出题任务可能并发读，加一把小锁。
+_CACHE_MAX = 32
+_cache = OrderedDict()  # path -> (mtime, text)
+_cache_lock = threading.Lock()
 
 
 def _read_cached(path):
@@ -48,14 +55,21 @@ def _read_cached(path):
         mtime = path.stat().st_mtime
     except OSError:
         return ""
-    hit = _cache.get(str(path))
-    if hit and hit[0] == mtime:
-        return hit[1]
+    key = str(path)
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and hit[0] == mtime:
+            _cache.move_to_end(key)
+            return hit[1]
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
-    _cache[str(path)] = (mtime, text)
+    with _cache_lock:
+        _cache[key] = (mtime, text)
+        _cache.move_to_end(key)
+        while len(_cache) > _CACHE_MAX:
+            _cache.popitem(last=False)
     return text
 
 

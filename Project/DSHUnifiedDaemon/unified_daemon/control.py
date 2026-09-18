@@ -11,7 +11,24 @@ import re
 import time
 import urllib.parse
 
-from . import config, files, frp88, health, proc, runtime, snapshot, tunnel, util
+from . import config, files, frp88, health, log, proc, runtime, snapshot, tunnel, util
+
+
+# ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
+# 回环免鉴权是有意设计（原生 App/curl 都没有 Origin 头），但通配 CORS 会让用户浏览器里
+# 打开的任意网页跨站读写 8888。凡带 Origin 的请求，必须属于本机自有来源：
+# 回环、局域网地址、frp 隧道公网地址（3080 仪表盘等经任意端口访问）。
+_OWN_ORIGIN_RE = re.compile(
+    r'^https?://(?:127\.0\.0\.1|localhost|\[::1\]|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|'
+    + re.escape(config.HARNESS_TUNNEL_HOST) + r')(?::[0-9]{1,5})?$')
+
+
+def request_origin(headers):
+    """None=非浏览器请求（无 Origin，放行）；''=外部站点（拒绝）；其余=自有来源（回显放行）。"""
+    origin = (headers.get('Origin') or '').strip()
+    if not origin:
+        return None
+    return origin if _OWN_ORIGIN_RE.match(origin) else ''
 
 # 健康检查轮询是高频噪音：日志页读取时统一过滤（原始日志文件不动）。
 HEALTH_LINE_RE = re.compile(r'\bGET\s+\S*health', re.IGNORECASE)
@@ -76,7 +93,7 @@ def control_help():
              'purpose': '工具路由与管理路由同监听，但仅本机回环来源可调（403 LOOPBACK_ONLY）；自述见 GET /help 的 tools 键'},
         ],
         'conventions': {
-            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务；POST /api/restart 只重启守护托管的业务服务，不触碰 Harness；Harness 启停必须指定 id=harness',
+            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务（自动拉起总开关开启时 stop 被 409 拒绝，先关开关才能手动停）；POST /api/restart 只重启守护托管的业务服务，不触碰 Harness；Harness 启停必须指定 id=harness',
             '重启': f'守护程序代码更新后只能由 launchd 重启（launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon）；不得用 POST /api/restart 代替。Harness 由独立 LaunchAgent com.dsh.harness 保活，守护重启不影响它；Harness 的启动、停止、重启只通过 /api/v1/services/harness/{{operation}}，不与 8888 生死绑定；工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
             '文档': '接口清单见本表 routes；AI 工具接口清单见本表 tools 键；工具面契约见 toolplane/openapi.yaml',
@@ -85,24 +102,29 @@ def control_help():
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
-            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态；devices[] 为已知设备（型号/身份令牌/serial/busy/self，self 与 busy 按请求头 X-Android-ID 与工具面繁忙清单实时判定）（注意：/health 现为工具面心跳，快照用本接口）'},
+            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态；devices[] 返回型号/身份令牌/serial/busy/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因（注意：/health 现为工具面心跳，快照用本接口）'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 摘要（方法/路径/状态/原始行号 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
+            {'method': 'GET', 'path': '/api/v1/providers/quota', 'purpose': '模型额度统一接口：TokenHub 套餐 + DeepSeek 余额 + 元衡控制台额度 + b.ai API Key 余额，一次调用返回四家（缓存秒回）；元衡条目带 checkin 三态：可签到 / 今日已签到 / 站点侧关闭（enabled=false, disabled=true，页面显示"签到已关闭"）；b.ai 条目 credits 是平台计费积分，按 1 USD = 1,500,000 Credits 反推美元；人民币显示按本次实付 ¥75.10 / $10 = 7.51 汇率换算，Credits 不直接等同人民币'},
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
+            {'method': 'GET', 'path': '/api/v1/mac/processes', 'purpose': 'Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（含后台挂起程序，程序粒度）'},
+            {'method': 'POST', 'path': '/api/v1/mac/processes/close', 'params': {'body': '{"pid": 123}'}, 'purpose': '关闭当前用户拥有的 Mac 进程（需二次确认，禁止系统和守护进程）'},
             {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=文稿；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/rename', 'params': {'path': '要改名的文件/目录绝对路径', 'name': '新名字（只写名字，不带路径）'}, 'purpose': '同目录内重命名，同名即拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
-            {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）'},
+            {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）；自动拉起开启时 stop 被 409 拒绝'},
+            {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务退出即自动重启、单服务 stop 拒绝；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch'},
             {'method': 'POST', 'path': '/api/v1/devices/{key}/busy', 'params': {'key': '设备键：tablet|phone', 'body': '{"busy": true|false}'}, 'purpose': '设备繁忙开关（守护 App 设备卡）：true 止步构建安装与落设备测试，false 恢复；回包 devices[] 为最新各设备繁忙态'},
             {'method': 'GET', 'path': '/api/v1/lowxi/stocks', 'purpose': '低吸自选列表（守护 App 低吸页；库存守护侧 SQLite，先加在前）'},
             {'method': 'POST', 'path': '/api/v1/lowxi/stocks', 'params': {'body': '{"symbol": "600346"}'}, 'purpose': '加自选（6 位数字代码，重复幂等）；写操作限允许清单设备'},
             {'method': 'DELETE', 'path': '/api/v1/lowxi/stocks/{symbol}', 'params': {'symbol': '6位股票代码'}, 'purpose': '删自选（不存在幂等成功）；回包 stocks 为删除后列表'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（守护每天 0 点自动执行）'},
+            {'method': 'POST', 'path': '/api/v1/providers/meta/checkin', 'purpose': '元衡控制台手动签到（守护每天 0 点自动执行；重复签到幂等回"今日已签到"，成功即刷新额度缓存）'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
         'dict': {
@@ -113,8 +135,11 @@ def control_help():
                 '/help': '接口自述',
                 '/api/v1/tunnel/overview': '隧道总览',
                 '/api/v1/tunnel/checkin': '隧道签到',
+                '/api/v1/providers/meta/checkin': '元衡签到',
                 '/api/v1/tunnel/quota': '隧道配额',
+                '/api/v1/providers/quota': '模型额度',
                 '/api/v1/discovery': '服务发现',
+                '/api/v1/services/auto-relaunch': '自动拉起开关',
             },
             'segments': {
                 'memory': '记忆', 'search': '检索', 'doc': '文档',
@@ -124,6 +149,7 @@ def control_help():
                 'files': '文件', 'content': '内容', 'rename': '重命名',
                 'delete': '删除', 'write': '写入', 'snapshot': '快照',
                 'devices': '设备', 'busy': '繁忙开关',
+                'auto-relaunch': '自动拉起',
                 'health': '健康', 'sentiment': '情绪', 'decision': '决策',
                 'announcement': '公告', 'bottom': '低吸',
                 'catalog': '能力清单', 'capabilities': '能力清单',
@@ -185,7 +211,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(raw)))
-        self.send_header('Access-Control-Allow-Origin', '*')
+        _cors = request_origin(self.headers)
+        if _cors:
+            self.send_header('Access-Control-Allow-Origin', _cors)
+            self.send_header('Vary', 'Origin')
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(raw)
@@ -194,9 +223,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:
             pass
 
+    def _cross_origin_denied(self):
+        # 语义：None=非浏览器（放行）；''=外部站点（拒绝）；其余=自有来源（放行）。
+        # 写成 != '' 会把无 Origin 的原生 App/curl 全灭、反放外部站（2026-09-14 实测回归）。
+        if request_origin(self.headers) == '':
+            self.send_json({'ok': False, 'error': 'cross-origin-forbidden',
+                            'message': '浏览器跨站请求被拒绝：只允许本机自有页面来源'}, 403)
+            return True
+        return False
+
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
+            if self._cross_origin_denied():
+                return
             self._handle_get()
         except Exception as exc:
             try:
@@ -240,7 +280,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
         self.send_header('Cache-Control', 'no-cache')
-        self.send_header('Access-Control-Allow-Origin', '*')
+        _cors = request_origin(self.headers)
+        if _cors:
+            self.send_header('Access-Control-Allow-Origin', _cors)
+            self.send_header('Vary', 'Origin')
         self.send_header('Connection', 'close')
         self.end_headers()
         self.close_connection = True
@@ -335,6 +378,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             total = 0
             before = 0
             start = 0
+            # details 必须与其余字段一并预初始化：读日志文件抛 OSError 时只留 lines 为空
+            # 曾是假象——details 从未赋值，末尾 send_json 引用它直接 NameError 变 500
+            # （日志文件被轮转/首启未生成即可触发，2026-09-14 审计）。
+            details = []
             if port and port.isdigit() and int(port) in {meta['port'] for meta in config.FIXED_SERVICES.values()}:
                 try:
                     # 隧道（10585）读 frpc 运行日志；其余服务读控制操作日志。
@@ -345,7 +392,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         all_lines = (config.LOGS / 'unified-goose.log').read_text(
                             encoding='utf-8', errors='replace').splitlines()
                     else:
-                        all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(encoding='utf-8').splitlines()
+                        all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(
+                            encoding='utf-8', errors='replace').splitlines()
                     pairs = service_log_pairs(all_lines)
                     total = len(pairs)
                     try:
@@ -403,6 +451,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 低吸自选列表（守护 App「低吸」页）：读开放，行情与信号仍实时抓 /v1/market
             from . import lowxi
             self.send_json({'ok': True, 'stocks': lowxi.list_stocks()})
+        elif parsed.path == '/api/v1/providers/quota':
+            self.send_json(snapshot.provider_quotas())
+        elif parsed.path == '/api/v1/mac/processes':
+            self.send_json({'ok': True, 'processes': snapshot.mac_processes(), 'apps': snapshot.mac_apps(), 'updatedAt': util.now_iso_utc()})
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content'):
             params = urllib.parse.parse_qs(parsed.query)
             device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
@@ -422,7 +474,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
-        elif parsed.path in ('/', '/health', '/status', '/api/status'):
+        elif parsed.path in ('/', '/status', '/api/status'):
+            # '/health' 别名已摘除：经 8888 网关时 /health 一律是工具面心跳（GatewayHandler
+            # 先截），管理面再保留同名分支只会造成"同一路径两种语义"的死码（2026-09-14 审计）。
             # 设备卡数据随请求头走：X-Android-ID 命中已知令牌的设备标 self（本机），
             # 并把收到的令牌原样回显（androidId），App 侧可核对实际在用的身份。
             self.send_json(snapshot.snapshot(android_id=self.headers.get('X-Android-ID', '')))
@@ -455,6 +509,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            if self._cross_origin_denied():
+                return
             self._handle_post()
         except Exception as exc:
             try:
@@ -465,6 +521,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_DELETE(self):
         """DELETE 只服务低吸自选删除；错误同样必须回 JSON，不让连接凭空中断。"""
         try:
+            if self._cross_origin_denied():
+                return
             self._handle_delete()
         except Exception as exc:
             try:
@@ -524,6 +582,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())
             return
+        if self.path.rstrip('/') in ('/api/v1/providers/meta/checkin',):
+            self.send_json(snapshot.meta_checkin())
+            return
         # 低吸自选增删（守护 App「低吸」页）：库在守护侧 SQLite；设备闸门已由顶部
         # _device_denied 统一过（回环免校验，局域网/公网需允许清单），此处不再重复拦。
         if self.path.rstrip('/') == '/api/v1/lowxi/stocks':
@@ -544,6 +605,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             removed, stocks = lowxi.remove_stock(lowxi_del.group(1))
             self.send_json({'ok': True, 'removed': removed, 'stocks': stocks})
             return
+        if self.path == '/api/v1/mac/processes/close':
+            if body is None or not isinstance(body.get('pid'), int):
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': 'pid 必须是整数'}, 400)
+                return
+            ok, message = proc.stop_external_pid(body['pid'])
+            self.send_json({'ok': ok, 'message': message, 'pid': body['pid']}, 200 if ok else 400)
+            return
         if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write'):
             device = self.headers.get('X-Android-ID', '')
             if not files.allowed_device(device):
@@ -558,18 +626,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path.endswith('/rename'):
                 payload = files.rename_entry(body.get('path', ''), body.get('name', ''))
             elif self.path.endswith('/write'):
-                payload = files.write_file(body.get('path', ''), body.get('content', ''))
+                # content 必须显式给且是字符串：旧写法 get('content','') 让漏传字段
+                # 变成"把整个文件清成空"（2026-09-14 审计，静默数据丢失路径）。
+                if not isinstance(body.get('content'), str):
+                    self.send_json({'ok': False, 'error': 'bad-request',
+                                    'message': '请求体要带 content 字段（整篇新正文，UTF-8 文本）'}, 400)
+                    return
+                payload = files.write_file(body.get('path', ''), body['content'])
             else:
                 payload = files.delete_entry(body.get('path', ''))
             self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
             return
+        # 自动拉起总开关：/api/v1/services/{id}/{operation} 之前先按整路径精确匹配，
+        # 单段 auto-relaunch 不会被当成服务 id。开关真相落守护（持久化），App 只渲染。
+        if self.path.rstrip('/') == '/api/v1/services/auto-relaunch':
+            if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体需为 {"enabled": true|false}'}, 400)
+                return
+            value = proc.set_auto_relaunch(body['enabled'])
+            self.send_json({'ok': True, 'autoRelaunch': value, 'services': snapshot.snapshot()}, 200)
+            return
         if self.path in ('/restart', '/api/restart'):
             # 这里只重启守护自己拥有的业务服务；绝不触碰独立 LaunchAgent 托管的 Harness。
-            for n in ('tunnel-relay', 'tunnel', 'practice'):
-                proc.stop_proc(n)
-            time.sleep(1)
+            # 停/起名单必须同为 MANAGED_SERVICES：旧写法硬编码三个名字，goose 停了不会
+            # 被这里重新拉起（HELP 却承诺"重启全部服务"，2026-09-14 审计）。
+            proc.stop_all()
             for n in config.MANAGED_SERVICES:
-                proc.spawn(n)
+                try:
+                    proc.spawn(n)
+                except Exception as exc:
+                    # 单服务起不来不能把整个重启请求炸成 500；监督线程会退避重试。
+                    log.get_logger().error(f'{n} 重启拉起失败: {exc}')
             self.send_json(snapshot.snapshot())
             return
         # 所有常用服务都走同一套真实进程控制，避免把 lsof 生成的 node-3082 等
@@ -589,16 +677,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': 'unsupported-operation', 'operation': operation}, 400)
                 return
             if target in config.EXTERNAL_SERVICES:
-                # 外部托管（launchd）服务：启停透传 launchctl，守护进程本身不介入。
+                # 外部托管（launchd）服务：先发起操作，再等待真实监听状态达到目标，
+                # 不能把 launchctl 已执行误报成服务已启动/已停止。
                 ok, message = proc.harness_control(operation)
-                self.send_json({'ok': ok, 'id': item_id, 'target': target, 'operation': operation,
-                                'managedBy': 'launchd', 'message': message, 'services': snapshot.snapshot()})
+                desired = operation == 'stop'
+                observed = None
+                if ok:
+                    deadline = time.time() + 30
+                    while time.time() < deadline:
+                        state = snapshot.snapshot().get('services', {}).get(target, {})
+                        observed = bool(state.get('running', False))
+                        if observed == (not desired):
+                            break
+                        time.sleep(0.5)
+                final_state = snapshot.snapshot()
+                observed = bool(final_state.get('services', {}).get(target, {}).get('running', False))
+                reached = ok and observed == (not desired)
+                self.send_json({'ok': reached, 'id': item_id, 'target': target, 'operation': operation,
+                                'managedBy': 'launchd', 'message': message if reached else f'操作已发起但状态未确认：{message}',
+                                'operationState': 'completed' if reached else ('failed' if not ok else 'timeout'),
+                                'services': final_state})
                 return
             if target in config.BUILTIN_SERVICES:
                 # 内置服务（工具面）：与守护同进程，无独立生命周期，做内置化应答。
                 ok, message = proc.builtin_control(operation)
                 self.send_json({'ok': ok, 'id': item_id, 'target': target, 'operation': operation,
                                 'managedBy': 'builtin', 'message': message, 'services': snapshot.snapshot()})
+                return
+            if operation == 'stop' and runtime.AUTO_RELAUNCH:
+                # 保活开启时"停住"没有意义（退出即回），直接拒绝，避免用户以为停了。
+                self.send_json({'ok': False, 'error': 'auto-relaunch-enabled',
+                                'message': '自动拉起开启中，服务退出会立即被拉回；请先关闭首页「自动拉起」再手动停止',
+                                'services': snapshot.snapshot()}, 409)
                 return
             if operation in ('stop', 'restart'):
                 proc.stop_proc(target)

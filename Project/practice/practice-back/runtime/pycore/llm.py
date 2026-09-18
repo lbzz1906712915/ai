@@ -11,12 +11,16 @@
   * bai 的 GLM 始终思考、不支持关闭，必须显式 {"type":"enabled"}，否则 400；
   * 其余 provider 不传该字段，由服务端用默认行为。
 - 只依赖标准库；网络失败/HTTP 非 200/响应缺字段都抛 LLMError，由调用方决定重试。
+- 配置读取有 5 秒 TTL 进程内缓存（provider 清单 + 选择文件），秘钥库/选择文件按 mtime
+  变化即时失效；改配置最迟 5 秒对出题流水线生效。
 - 凭证不写入项目文件、不进日志。
 """
 from __future__ import annotations
 
 import json
 import os
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -27,6 +31,27 @@ SELECTION_PATH = Path(os.environ.get(
     "PRACTICE_LLM_SELECTION",
     str(Path(__file__).resolve().parents[1] / "data" / "ai_llm.json"),
 ))
+
+# 配置缓存：出题流水线每批 chat 前都要解析 provider/selection，旧写法每次都
+# 打一次工具服务 + 读两个文件。5 秒 TTL 的进程内缓存把重读频率压到最多每 5 秒一次；
+# 秘钥库与选择文件额外按 mtime 即时失效（改文件不用等满 TTL），本进程内
+# save_selection 直接失效缓存，切换模型立刻生效。
+_CONFIG_TTL_SECONDS = 5.0
+_UNRESOLVED = object()
+
+
+def _file_mtime(path):
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+_providers_lock = threading.Lock()
+_providers_cache = {"at": 0.0, "value": None, "vault_mtime": None}  # value: None = 未解析过
+
+_selection_lock = threading.Lock()
+_selection_cache = {"at": 0.0, "value": None, "mtime": None}
 
 
 class LLMError(RuntimeError):
@@ -77,8 +102,31 @@ def _providers_from_vault():
     return providers or None
 
 
+def _cached_providers():
+    """TTL 内的问题服务商清单（工具服务优先，vault 兜底）。
+
+    连「两边都拿不到」的失败也缓存 5 秒，避免工具服务故障时每个批次都吃满
+    连接超时；vault 文件 mtime 一变（含失败期间被修好）立即强制重查。
+    """
+    now = time.monotonic()
+    vault_mtime = _file_mtime(VAULT_PATH)
+    with _providers_lock:
+        entry = _providers_cache
+        if entry.get("value") is not None and now - entry["at"] < _CONFIG_TTL_SECONDS \
+                and entry["vault_mtime"] == vault_mtime:
+            return None if entry["value"] is _UNRESOLVED else entry["value"]
+        providers = _providers_from_tool_service() or _providers_from_vault()
+        entry["at"] = time.monotonic()
+        entry["value"] = providers or _UNRESOLVED
+        entry["vault_mtime"] = vault_mtime
+        return providers or None
+
+
 def available_providers():
-    """返回 (脱敏 provider 清单, 来源)；/ai/llm/config 专用，绝不含 apiKey。"""
+    """返回 (脱敏 provider 清单, 来源)；/ai/llm/config 专用，绝不含 apiKey。
+
+    这是给人看的配置面板，保持每次直读（不走 TTL 缓存），切换后回显才是实况。
+    """
     providers = _providers_from_tool_service()
     if providers:
         return providers, "tool-service"
@@ -101,8 +149,7 @@ def _resolve_selection(provider_id, model_id):
     return provider_id or "", model_id or ""
 
 
-def load_selection():
-    """读出题模型选择文件；缺失/损坏时返回空选择。"""
+def _read_selection_file():
     try:
         data = json.loads(SELECTION_PATH.read_text(encoding="utf-8"))
     except (FileNotFoundError, ValueError, OSError):
@@ -110,6 +157,31 @@ def load_selection():
     if not isinstance(data, dict):
         return {"provider": "", "model": ""}
     return {"provider": str(data.get("provider") or ""), "model": str(data.get("model") or "")}
+
+
+def load_selection():
+    """读出题模型选择文件；缺失/损坏时返回空选择。
+
+    带 5 秒 TTL 的进程内缓存：mtime 一变立刻重读，本进程 save_selection 直接失效。
+    """
+    now = time.monotonic()
+    mtime = _file_mtime(SELECTION_PATH)
+    with _selection_lock:
+        entry = _selection_cache
+        if entry.get("value") is not None and now - entry["at"] < _CONFIG_TTL_SECONDS \
+                and entry["mtime"] == mtime:
+            return dict(entry["value"])
+        data = _read_selection_file()
+        entry["at"] = time.monotonic()
+        entry["value"] = data
+        entry["mtime"] = _file_mtime(SELECTION_PATH)
+        return dict(data)
+
+
+def invalidate_selection_cache():
+    """测试/外部改写选择文件后可显式失效（本进程 save_selection 会自动做）。"""
+    with _selection_lock:
+        _selection_cache["value"] = None
 
 
 def save_selection(provider_id, model_id):
@@ -128,12 +200,13 @@ def save_selection(provider_id, model_id):
     tmp.write_text(json.dumps({"provider": provider_id, "model": model_id},
                               ensure_ascii=False), encoding="utf-8")
     tmp.replace(SELECTION_PATH)
+    invalidate_selection_cache()
     return {"provider": provider_id, "model": model_id}
 
 
 def load_provider(provider_id=None, model_id=None):
     """解析出题用模型配置（含 apiKey）；缺配置或凭证时抛 LLMError。"""
-    providers = _providers_from_tool_service() or _providers_from_vault()
+    providers = _cached_providers()
     if not providers:
         raise LLMError("没有可用的 LLM 配置（工具服务不可达且本地秘钥库无配置）")
     want_p, want_m = _resolve_selection(provider_id, model_id)

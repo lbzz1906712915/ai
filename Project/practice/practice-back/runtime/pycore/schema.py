@@ -8,33 +8,29 @@ from .util import now_ts, with_db
 
 
 def _backfill_session_titles(conn):
-    rows = conn.execute(
-        "SELECT id, subject_id FROM practice_sessions "
-        "WHERE question_set_title IS NULL OR question_set_title=''"
-    ).fetchall()
-    if not rows:
-        return
-    subjects = {r[0]: r[1] for r in conn.execute("SELECT id,name FROM subjects")}
-    topics = {r[0]: r[1] for r in conn.execute("SELECT id,name FROM topics")}
-    for sid, subject_id in rows:
-        top = conn.execute(
-            "SELECT topic_id, COUNT(*) c FROM practice_session_items "
-            "WHERE session_id=? AND topic_id IS NOT NULL AND topic_id!='' "
-            "GROUP BY topic_id ORDER BY c DESC LIMIT 1",
-            (sid,),
-        ).fetchone()
-        parts = []
-        sname = subjects.get(subject_id or "")
-        if sname:
-            parts.append(sname)
-        if top and top[0] and topics.get(top[0]):
-            parts.append(topics[top[0]])
-        parts.append("练习")
-        title = "·".join(parts)
-        conn.execute(
-            "UPDATE practice_sessions SET question_set_title=? WHERE id=?",
-            (title, sid),
-        )
+    conn.execute(_SESSION_TITLE_BACKFILL_SQL)
+
+
+# 回填标题的旧写法是「每会话一条 SELECT + 一条 UPDATE」（启动期 N+1，212 会话≈424 条）。
+# 现在压成一条 UPDATE：标量子查询取该会话出现次数最多的考点，CASE 复刻原拼接规则
+# （有科目名加分科目名、有考点名加分考点名、恒以「练习」结尾）。
+# 并列最多考点时与原 LIMIT 1 同扫描序；空子查询经无 FROM 的 SELECT 保证恒有一行。
+_SESSION_TITLE_BACKFILL_SQL = (
+    "UPDATE practice_sessions SET question_set_title=("
+    "SELECT CASE"
+    " WHEN sub.name IS NOT NULL AND tp.name IS NOT NULL THEN sub.name||'·'||tp.name||'·练习'"
+    " WHEN sub.name IS NOT NULL THEN sub.name||'·练习'"
+    " WHEN tp.name IS NOT NULL THEN tp.name||'·练习'"
+    " ELSE '练习' END"
+    " FROM (SELECT ("
+    "SELECT i.topic_id FROM practice_session_items i "
+    "WHERE i.session_id=practice_sessions.id AND i.topic_id IS NOT NULL AND i.topic_id!='' "
+    "GROUP BY i.topic_id ORDER BY COUNT(*) DESC LIMIT 1"
+    ") AS top_topic_id) top"
+    " LEFT JOIN subjects sub ON sub.id=practice_sessions.subject_id"
+    " LEFT JOIN topics tp ON tp.id=top.top_topic_id"
+    ") WHERE question_set_title IS NULL OR question_set_title=''"
+)
 
 
 def ensure_schema():
@@ -146,5 +142,15 @@ def ensure_schema():
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(13,?,?)",
                 ("ai_generation_tasks", now_ts()),
+            )
+        if ver < 14:
+            # 历史同步客户端遗留表：当前源码（含前端/工具）零引用、库内零行，建表语句也不在
+            # 本仓库（无 DDL 可删，只清实体）。一次性迁移（version 记账）：万一哪天有旧客户端
+            # 重建它们，不会被每次启动反复对抗。material_nodes 仍有引用，保留。
+            for legacy in ("sync_files", "sync_conflicts", "app_metadata", "material_edges"):
+                conn.execute(f"DROP TABLE IF EXISTS {legacy}")
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(14,?,?)",
+                ("drop_legacy_sync_tables", now_ts()),
             )
         conn.commit()

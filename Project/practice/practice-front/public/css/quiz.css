@@ -82,8 +82,6 @@ body.quiz-page .sb{
   height:var(--viewport-h);
   padding:16px;
   background:var(--surface-2);
-  border-left:1px solid var(--divider);
-  border-right:0;
 }
 body.quiz-page .sb:after{left:0;right:auto;top:16px;bottom:16px}
 body.quiz-page .ly.has-sb .mn{margin-left:0!important;margin-right:216px}
@@ -110,9 +108,12 @@ body.quiz-page .quiz-num-sheet-actions .btn-icon .hdr-ic{
   margin:0;
 }
 body.quiz-page .quiz-side-status{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub);font-size:12px;font-weight:600}
-/* 函数图入口：与打印同为 .btn-icon（32×32 纯图标），不再独占一行。 */
-body.quiz-page .quiz-side-controls .tp{padding-left:10px;flex:1;min-width:0}
-body.quiz-page .quiz-side-controls #submitBtn{padding-left:12px;padding-right:12px}
+/* 侧栏净宽只有 183px：倒计时+暂停和交卷、函数图硬挤在同一行时，倒计时被压到 40px、按钮互相贴边。
+   改成一个动作一行的结构：第一行整条给计时（暂停收在计时胶囊右端），第二行才是交卷和函数图/打印图标。 */
+body.quiz-page .quiz-side-controls .tp{flex:1 1 100%;min-width:0;height:32px;padding:0 4px 0 10px;gap:8px}
+body.quiz-page .quiz-side-controls .tp .tm{flex:1;min-width:0;white-space:nowrap}
+body.quiz-page .quiz-side-controls #submitBtn{flex:1;min-width:0;padding-left:12px;padding-right:12px}
+/* 函数图与打印：同为 .btn-icon（32×32 纯图标），跟交卷排同一行。 */
 body.quiz-page .sbl{margin:0 4px 10px}
 body.quiz-page .sbg{
   padding:3px 4px 5px;
@@ -273,7 +274,7 @@ body.quiz-page .opt .ot{flex:0 1 auto}
 .draft-overlay canvas{position:absolute;pointer-events:auto;touch-action:none}
 .draft-overlay .draft-toolbar{pointer-events:auto}
 /* 草稿工具贴在正在编辑题目的右上角，使用 macOS 窗口控制般的小圆点。 */
-.draft-toolbar{position:absolute;z-index:2;display:flex;align-items:center;gap:6px;transform:translateX(-100%);padding:5px 7px;border:1px solid var(--divider);border-radius:999px;background:rgba(20,25,32,.92);box-shadow:0 4px 14px rgba(0,0,0,.24);white-space:nowrap}
+.draft-toolbar{position:absolute;z-index:2;display:flex;align-items:center;gap:6px;transform:translateX(-100%);padding:5px 7px;border-radius:999px;background:rgba(20,25,32,.92);box-shadow:0 4px 14px rgba(0,0,0,.24);white-space:nowrap}
 .draft-tool{width:20px;height:20px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:#8b949e;color:rgba(0,0,0,.72);font:700 13px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;cursor:pointer;opacity:.9}
 .draft-tool svg{display:block;width:10px;height:10px;fill:currentColor;flex:none}
 .draft-tool.close svg{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
@@ -332,7 +333,7 @@ html.print-ready .qc:has(.saved-draft-preview){overflow:visible!important}
   .quiz-num-fab:hover{transform:translateY(-2px);filter:brightness(1.06)}
 }
 .quiz-num-fab:active{transform:scale(.96)}
-.quiz-num-fab .fab-label{font-size: 10px; font-weight: 600; opacity: .9}
+
 .quiz-num-fab .fab-count{font-size: 14px; font-variant-numeric: tabular-nums}
 
 /* 显隐只走 opacity + visibility：display 切换会让面板的 translateY 和遮罩淡入在同一帧被跳过，
@@ -566,7 +567,7 @@ html.print-ready .qc:has(.saved-draft-preview){overflow:visible!important}
 .function-plot-modal{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:18px;background:var(--overlay-bg)}
 .function-plot-modal.open{display:flex}
 .function-plot-modal-bg{position:absolute;inset:0;z-index:0}
-.function-plot-modal-card{position:relative;z-index:1;display:flex;flex-direction:column;width:min(760px,100%);max-height:min(90vh,760px);padding:16px;border:1px solid var(--divider);border-radius:16px;background:var(--surface);box-shadow:var(--shadow-lg);overflow:hidden}
+.function-plot-modal-card{position:relative;z-index:1;display:flex;flex-direction:column;width:min(760px,100%);max-height:min(90vh,760px);padding:16px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow-lg);overflow:hidden}
 .function-plot-modal-hd{display:flex;align-items:flex-start;gap:14px;margin:0 0 12px;padding:0;background:transparent;border:0;height:auto;flex:none}
 .function-plot-modal-hd>div{min-width:0;flex:1}.function-plot-modal-hd h2{margin:0;color:var(--ink);font-size:18px;line-height:1.35}.function-plot-modal-hd p{margin:4px 0 0;color:var(--sub);font-size:12px;line-height:1.5}
 .function-plot-close{position:relative;z-index:2;width:36px;height:36px;border:0;border-radius:9px;background:var(--hover);color:var(--sub);font-size:26px;line-height:1;cursor:pointer;touch-action:manipulation;flex:none}
@@ -575,7 +576,7 @@ html.print-ready .qc:has(.saved-draft-preview){overflow:visible!important}
 .function-plot-range{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px}.function-plot-field{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;font-weight:600}.function-plot-num{width:76px;padding:7px 8px;border:1px solid var(--divider);border-radius:8px;background:var(--bg);color:var(--ink);font:500 13px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center}.function-plot-check{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;font-weight:600;cursor:pointer}
 .function-plot-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.function-plot-error{min-height:19px;margin:8px 0 4px;color:var(--err);font-size:12px;line-height:1.45}
 /* 图像由后端渲染返回，容器只做承载与滚动 */
-.function-plot-canvas{min-height:300px;flex:1;display:flex;align-items:center;justify-content:center;border:1px solid var(--divider);border-radius:10px;background:var(--bg);overflow:auto}.function-plot-image{display:block;width:100%;height:auto;-webkit-user-select:none;user-select:none}.function-plot-loading{color:var(--faint);font-size:12px;font-weight:600}
+.function-plot-canvas{min-height:300px;flex:1;display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--bg);overflow:auto}.function-plot-image{display:block;width:100%;height:auto;-webkit-user-select:none;user-select:none}.function-plot-loading{color:var(--faint);font-size:12px;font-weight:600}
 @media(max-width:760px){.function-plot-modal{align-items:flex-end;padding:0}.function-plot-modal-card{width:100%;max-height:92vh;padding:14px;border-radius:16px 16px 0 0;border-bottom:0}.function-plot-canvas{min-height:280px}.function-plot-modal-hd h2{font-size:17px}}
 
 /* ---- 解析/回顾页标签与解析区 ---- */
@@ -641,24 +642,14 @@ body.quiz-page .ex .et{
 }
 body.quiz-page .ex.we .et{color: var(--err)}
 body.quiz-page .ex.okx .et{color: var(--ok)}
-body.quiz-page .ex-line{
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.45;
-  margin-bottom: 2px;
-}
-body.quiz-page .ex-line.ex-ok{color: var(--ok)}
-body.quiz-page .ex-line.ex-bad,
-body.quiz-page .ex-line.ex-miss{color: var(--err)}
+
 body.quiz-page .ex-body{
   font-size: 14px;
   line-height: 1.65;
   color: var(--ink);
   word-break: break-word;
 }
-body.quiz-page .ex-empty{
-  color: var(--faint);
-}
+
 body.quiz-page.quiz-history .opt.oc .ot{color: var(--ok)!important}
 body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
 

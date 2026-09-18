@@ -1,5 +1,5 @@
 /* ================================================================
-   function-plot.js — 函数绘图公共模块（供 quiz 答题页与 function-plotter 工具页共用）
+   function-plot.js — 函数绘图公共模块（quiz 答题页的函数图预览使用）
 
    渲染改由后端完成：GET /plot/function 返回 PNG（base64 dataUrl），这里只把图塞进
    <img>。浏览器端不再自带 function-plot（D3）——表达式白名单、取值窗口、跨间断点、

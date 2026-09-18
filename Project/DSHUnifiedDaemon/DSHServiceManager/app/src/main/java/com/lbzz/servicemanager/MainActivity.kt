@@ -3,6 +3,7 @@ package com.lbzz.servicemanager
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.app.Dialog
+import android.app.AlertDialog
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
@@ -48,17 +49,27 @@ class MainActivity : ComponentActivity() {
     // 一个慢请求（如等局域网地址超时）把后面所有点击都堵上。
     private val executor = Executors.newFixedThreadPool(4)
     private val controlUrls = listOf("http://192.168.1.65:8888", "http://8.137.213.214:16178")
+    private val tunnelBase = "http://8.137.213.214:16178"
     // 连接方式按冷启动优先级选择：先局域网，局域网不可达才用隧道；选定后复用，避免每次请求重复探测。
     @Volatile private var resolvedBase: String? = null
+    @Volatile private var lastLanReprobe = 0L
     private val baseReady = CountDownLatch(1)
     private val baseRetryLock = Any()
 
-    /** 开屏按优先级选定连接方式：局域网成功时绝不被更快的隧道抢走；局域网失败才试公网。 */
+    /** 局域网优先补测：隧道在身（请求失败/回前台）时重探路由，15 秒去抖防风暴；探通即切回局域网。 */
+    private fun reprobeLan() {
+        if (System.currentTimeMillis() - lastLanReprobe < 15_000) return
+        lastLanReprobe = System.currentTimeMillis()
+        probeBase()?.let { resolvedBase = it }
+    }
+
+    /** 开屏按优先级选定连接方式：局域网成功时绝不被更快的隧道抢走；局域网失败才试公网。
+     *  探活用轻量的 /help（约 1ms）而非 /status（聚合设备要数秒），否则局域网会被自己的读超时误判为连不上。 */
     private fun probeBase(): String? {
         for (base in controlUrls) {
             try {
-                val c = URL("$base/status").openConnection() as HttpURLConnection
-                c.connectTimeout = 1200; c.readTimeout = 1800
+                val c = URL("$base/help").openConnection() as HttpURLConnection
+                c.connectTimeout = 1500; c.readTimeout = 2500
                 c.setRequestProperty("X-Android-ID", deviceId())
                 if (c.responseCode in 200..299) {
                     c.inputStream.use { it.readBytes() }
@@ -90,13 +101,21 @@ class MainActivity : ComponentActivity() {
     /** 设备卡状态（守护 /status devices[] 的本地镜像）；busy/self 一律以守护判定为准，这里的清单只做首帧占位。 */
     private data class DeviceCardState(
         val key: String, val name: String, val token: String,
-        val busy: Boolean, val self: Boolean, val metrics: String = "",
+        val busy: Boolean, val self: Boolean, val discovered: Boolean? = null, val metrics: String = "",
+        val statusText: String = "", val hint: String = "",
     )
     private var deviceStates = listOf(
         DeviceCardState("mac", "我的 Mac", "", busy = false, self = false, metrics = "正在读取监控指标…"),
         DeviceCardState("tablet", "Xiaomi Pad 7", "6b8f0f5ac0c7c504", busy = false, self = false),
         DeviceCardState("phone", "Redmi K80 Ultra", "7a5162abc530f941", busy = false, self = false),
     )
+
+    /** 自动拉起总开关：真相在守护侧持久化（/status.autoRelaunch），null=还没读到（呼吸加载态）；开启时服务卡隐藏启停按钮。 */
+    @Volatile private var autoRelaunch: Boolean? = null
+    private var daemonSlot: LinearLayout? = null
+    private var autoRelaunchBusy = false
+    private var autoRelaunchSwitch: Switch? = null
+    private var autoRelaunchDetail: TextView? = null
 
     // ---- 接口翻译词典：真相源在守护 /help 的 dict 字段，这里只缓存；拉不到就原样显示 ----
     private var dictPaths: Map<String, String> = emptyMap()
@@ -118,27 +137,42 @@ class MainActivity : ComponentActivity() {
         listOf(tabServices, tabFiles, tabQuota, tabBottom).forEach { pressScale(it) }  // dock 四键同享按压缩放
         tabServices.setOnClickListener { showServices() }
         tabFiles.setOnClickListener { showFiles() }
-        tabQuota.setOnClickListener { showTunnel() }
-        tabBottom.setOnClickListener { showBottom() }
-        // 服务/文件两页改用真实滑动组件（ViewPager2）：跟手拖动、边界自然停，替代 fling 触发的模拟滑动动画
+        tabQuota.setOnClickListener { pager.setCurrentItem(2, true) }
+        tabBottom.setOnClickListener { pager.setCurrentItem(3, true) }
+        // 四个主页面全部用真实滑动组件（ViewPager2）：跟手拖动、边界自然停、拖动中就近点亮 Tab
         pager.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-                val v = if (viewType == 0) buildServicesPage() else buildFilesPage()
+                val v = when (viewType) { 0 -> buildServicesPage(); 1 -> buildFilesPage(); 2 -> buildQuotaPage(); else -> buildBottomPage() }
                 // ViewPager2 要求每页严格 match_parent：null 父布局 inflate 出来的视图没有布局参数，会被当作 wrap_content 而崩溃
                 v.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 return object : RecyclerView.ViewHolder(v) {}
             }
             override fun getItemViewType(position: Int) = position
-            override fun getItemCount() = 2
+            override fun getItemCount() = 4
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {}
+            override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
+                // 文件页上屏而列表还是空的：补一次目录加载（首切时序的最后防线）
+                if (holder.itemViewType == 1 && fileRows.isEmpty())
+                    pager.post { if (pager.currentItem == 1 && fileRows.isEmpty()) loadDir(filePath) }
+            }
         }
+        val pageNames = arrayOf("services", "files", "tokenhub_quota", "bottom")
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageScrolled(position: Int, positionOffset: Float, offsetPx: Int) {
+                if (page != null) return
+                // 拖动中实时点亮：按最近一页高亮 dock，跟手切换
+                paintTabs(pageNames[if (positionOffset > 0.5f) position + 1 else position])
+            }
             override fun onPageSelected(position: Int) {
                 if (page != null) return  // 日志/阅读器覆盖页在上层时，页面命名由它们自己负责
-                pageName = if (position == 0) "services" else "files"
+                pageName = pageNames[position]
                 paintTabs(pageName)
-                // ViewPager2 页面懒创建：首切到文件页时其视图可能还没绑定，loadDir 会把请求挂起，视图就绪后自动补载
-                if (position == 0) { if (::message.isInitialized) refresh() } else loadDir(filePath)
+                when (position) {
+                    0 -> if (::message.isInitialized) refresh()
+                    1 -> loadDir(filePath)
+                    2 -> quotaPage?.let { loadQuotaInto(it) }
+                    else -> bottomPage?.let { loadLowxiInto(it) }
+                }
             }
         })
         setContentView(shell)
@@ -147,8 +181,10 @@ class MainActivity : ComponentActivity() {
                 when {
                     pageName == "reader" -> handleReaderBack()
                     pageName == "logs" -> { showServices(); refresh() }
+                    pageName == "mac_processes" -> { showServices(); refresh() }
                     pageName == "bottom" -> showServices()
                     pageName == "tunnel" -> showServices()
+                    pageName == "tokenhub_quota" -> { showServices(); refresh() }
                     pageName == "files" && fileSelectMode -> clearSelection()   // 先退选择态，再退目录
                     pageName == "files" && fileParent != null -> loadDir(fileParent!!)
                     pageName == "files" -> finish()
@@ -309,10 +345,46 @@ class MainActivity : ComponentActivity() {
     /** 服务页常驻视图：pager 的一页，只建一次。 */
     private fun buildServicesPage(): View {
         val root = LayoutInflater.from(this).inflate(R.layout.page_services, null)
-        message = root.findViewById(R.id.message); list = root.findViewById(R.id.service_list); servicesLoading = root.findViewById(R.id.services_loading)
+        message = root.findViewById(R.id.message); list = root.findViewById(R.id.service_list); servicesLoading = root.findViewById(R.id.servicesLoading)
         root.findViewById<View>(R.id.refresh_btn).also{pressScale(it)}.setOnClickListener { spin(it); refresh() }
+        root.findViewById<View>(R.id.tunnel_entry).also{pressScale(it)}.setOnClickListener { showTunnel() }  // 首页懒创建，入口必须随页绑
+        autoRelaunchSwitch = root.findViewById(R.id.auto_relaunch_switch)
+        autoRelaunchDetail = root.findViewById(R.id.auto_relaunch_detail)
+        daemonSlot = root.findViewById(R.id.daemon_slot)
+        root.findViewById<View>(R.id.auto_relaunch_row).also{pressScale(it)}.setOnClickListener { autoRelaunch?.let { postAutoRelaunch(!it) } }  // 未读到真相前点击无效
+        paintAutoRelaunch()
         paintDeviceCards(root)
         return root
+    }
+
+    /** 自动拉起行渲染：开关与副文案跟随守护真相；开启时服务卡隐藏启停按钮（由 addCard 判定）。还没读到真相时开关禁用+呼吸动画，绝不谎称"关"。 */
+    private fun paintAutoRelaunch() {
+        val on = autoRelaunch
+        val sw = autoRelaunchSwitch
+        if (on == null) {
+            sw?.isEnabled = false
+            sw?.contentDescription = "保活状态读取中"
+            sw?.startAnimation(android.view.animation.AnimationUtils.loadAnimation(this, R.anim.skeleton_pulse))
+            autoRelaunchDetail?.text = "读取守护保活状态…"
+            return
+        }
+        sw?.clearAnimation(); sw?.alpha = 1f
+        sw?.isEnabled = !autoRelaunchBusy
+        sw?.isChecked = on
+        autoRelaunchDetail?.text = if (on) "开 · 退出即拉回 · 禁手动停" else "关 · 手动停止会保持"
+    }
+
+    /** 切守护侧保活总开关；进行中防重入，结果一律以回包后的 /status 重画为准。 */
+    private fun postAutoRelaunch(on: Boolean) {
+        if (autoRelaunchBusy) return
+        autoRelaunchBusy = true
+        autoRelaunchSwitch?.isEnabled = false
+        request("POST", "/api/v1/services/auto-relaunch", JSONObject().put("enabled", on).toString()) { _, error -> runOnUiThread {
+            autoRelaunchBusy = false
+            autoRelaunchSwitch?.isEnabled = true
+            if (error != null) Toast.makeText(this, "切换失败：$error", Toast.LENGTH_SHORT).show()
+            refresh()
+        } }
     }
 
     /**
@@ -326,13 +398,14 @@ class MainActivity : ComponentActivity() {
         deviceStates.forEach { renderDeviceCard(root, it) }
     }
 
+    /** 指标值提取：没加载出来时是"读取中…"（配呼吸动画），只有守护真实回过失败才允许"不可用"。 */
     private fun metricValue(metrics: String, key: String): String {
         val value = when (key) {
             "cpu" -> Regex("CPU\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
             "temp" -> Regex("温度\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
-            "power" -> Regex("功耗\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
+            "memory" -> Regex("内存\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
             else -> Regex("电量\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
-        } ?: "不可用"
+        } ?: if (metrics.startsWith("正在")) "读取中…" else "不可用"
         return value
     }
 
@@ -340,56 +413,87 @@ class MainActivity : ComponentActivity() {
         val value = when (key) {
             "cpu" -> Regex("CPU\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
             "temp" -> Regex("温度\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
-            "power" -> Regex("功耗\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
+            "memory" -> Regex("内存\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
             else -> Regex("电量\\s+([^ ·]+)").find(metrics)?.groupValues?.get(1)
-        } ?: "不可用"
+        } ?: if (metrics.startsWith("正在")) "读取中…" else "不可用"
         return "$label\\n$value"
     }
 
     private fun renderDeviceCard(root: View, state: DeviceCardState) {
-        val box = root.findViewById<ViewGroup>(when (state.key) { "tablet" -> R.id.device_card_tablet; "phone" -> R.id.device_card_phone; else -> R.id.device_card_mac }) ?: return
+        val box = root.findViewById<ViewGroup>(when (state.key) { "tablet" -> R.id.device_card_tablet; "phone" -> R.id.device_card_phone; else -> R.id.mac_card }) ?: return
         box.removeAllViews()
         if (state.key == "mac") {
             val card = LayoutInflater.from(this).inflate(R.layout.view_mac_device_card, box, false)
             card.findViewById<TextView>(R.id.mac_name).text = state.name
             val metrics = state.metrics
+            // 值带"读取中…"的挂呼吸骨架动画，真数据/真失败静止显示
+            fun setMetric(idRes: Int, v: String) {
+                val tv = card.findViewById<TextView>(idRes); tv.text = v
+                if (v == "读取中…") tv.startAnimation(android.view.animation.AnimationUtils.loadAnimation(this, R.anim.skeleton_pulse)) else tv.clearAnimation()
+            }
             val cpu = metricValue(metrics, "cpu")
-            card.findViewById<TextView>(R.id.mac_cpu).text = cpu
-            card.findViewById<TextView>(R.id.mac_temperature).text = metricValue(metrics, "temp")
-            card.findViewById<TextView>(R.id.mac_power).text = metricValue(metrics, "power")
-            card.findViewById<TextView>(R.id.mac_battery).text = metricValue(metrics, "battery")
+            setMetric(R.id.mac_cpu, cpu)
+            setMetric(R.id.mac_temperature, metricValue(metrics, "temp"))
+            setMetric(R.id.mac_power, metricValue(metrics, "memory"))
+            setMetric(R.id.mac_battery, metricValue(metrics, "battery"))
+            card.findViewById<ProgressBar>(R.id.mac_battery_bar)?.progress = metricValue(metrics, "battery").removeSuffix("%").toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
             card.findViewById<ProgressBar>(R.id.mac_cpu_bar)?.progress = cpu.removeSuffix("%").toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
-            box.setBackgroundResource(android.R.color.transparent)
-            box.addView(card)
+            card.findViewById<ProgressBar>(R.id.mac_temp_bar)?.progress = metricValue(metrics, "temp").removeSuffix("°C").toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
+            card.findViewById<ProgressBar>(R.id.mac_mem_bar)?.progress = metricValue(metrics, "memory").removeSuffix("%").toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
+            card.findViewById<TextView>(R.id.mac_online).text = "在线"
+                box.addView(card)
             pressScale(box)
-            box.setOnClickListener { toggleDeviceBusy(state) }
-            return
+             box.setOnClickListener { showMacProcesses() }
+             return
         }
         val card = LayoutInflater.from(this).inflate(R.layout.view_device_card, box, false)
         card.findViewById<TextView>(R.id.device_name).text = state.name
         card.findViewById<View>(R.id.device_local).visibility = if (state.self) View.VISIBLE else View.GONE
-        card.findViewById<TextView>(R.id.device_detail).text = state.token
-        val pill = card.findViewById<TextView>(R.id.device_switch)
-        pill.text = if (state.busy) "繁忙" else "空闲"
-        pill.setTextColor(getColor(if (state.busy) R.color.red else R.color.muted_dim))
-        pill.setBackgroundResource(if (state.busy) R.drawable.tag_chip_red else R.drawable.tag_chip)
-        box.setBackgroundResource(if (state.busy) R.drawable.bg_card_busy else R.drawable.bg_card)
+         card.findViewById<View>(R.id.device_debug).visibility = if (state.discovered == false) View.VISIBLE else View.GONE
+        card.findViewById<TextView>(R.id.device_detail).text = listOf(state.statusText, state.hint).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { state.token }
+        val sw = card.findViewById<Switch>(R.id.device_switch)
+        // 开=空闲、关=繁忙（关时轨道淡红）；discovered=null 表示守护还没回话，开关禁用+呼吸，绝不谎称"繁忙关"
+        if (state.discovered == null) {
+            sw.isEnabled = false
+            sw.contentDescription = "状态读取中"
+            sw.startAnimation(android.view.animation.AnimationUtils.loadAnimation(this, R.anim.skeleton_pulse))
+        } else {
+            sw.clearAnimation(); sw.alpha = 1f
+            sw.isChecked = state.discovered && !state.busy
+            sw.isEnabled = state.discovered
+             sw.contentDescription = if (state.discovered) "切换繁忙" else "打开无线调试"
+             sw.setOnCheckedChangeListener { _, _ -> if (state.discovered == true) toggleDeviceBusy(state, sw) }
+        }
         box.addView(card)
         pressScale(box)
-        box.setOnClickListener { toggleDeviceBusy(state) }
+        box.setOnClickListener {
+             when (state.discovered) {
+                 null -> {}  // 读取中不响应，避免按猜测状态发指令
+                 false -> if (state.self) openWirelessDebugSettings() else Toast.makeText(this, "请在 ${state.name} 上开启：设置 → 开发者选项 → 无线调试", Toast.LENGTH_LONG).show()  // 非本机设备跳本机设置页没有意义
+                 true -> toggleDeviceBusy(state, box.findViewById(R.id.device_switch))
+             }
+         }
     }
 
-    /** 点卡片切繁忙（开关在守护侧，本机也能切另一台）；进行中徽标先给「切换中」，结果以守护回包为准。 */
-    private fun toggleDeviceBusy(state: DeviceCardState) {
+    /** 打开本机无线调试页：无成熟直达入口（见 memory 实测），稳定跳开发者选项。 */
+    private fun openWirelessDebugSettings() {
+        // HyperOS/MIUI 实测：SubSettings+fragment 会被重映射（AOSP 类名落设置首页、HyperOS 类名落开发者列表），
+        // 无导出组件/action 直达无线调试子页，社区也无成熟做法；只保留可靠路径：开发者选项。
+        val dev = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        if (runCatching { startActivity(dev); true }.getOrDefault(false)) return
+        startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+
+    /** 点卡片切繁忙（开关在守护侧，本机也能切另一台）；结果以守护回包为准。 */
+    private fun toggleDeviceBusy(state: DeviceCardState, sw: Switch? = null) {
         if (state.key == "mac") return
         val root = message.rootView  // 首页在 pager 里，覆盖页惯例同理从 rootView 找元素
-        val box = root.findViewById<ViewGroup>(if (state.key == "tablet") R.id.device_card_tablet else R.id.device_card_phone) ?: return
-        box.findViewById<TextView>(R.id.device_switch)?.text = "切换中…"
+        sw?.isEnabled = false
         request("POST", "/api/v1/devices/${state.key}/busy", """{"busy": ${!state.busy}}""") { body, error -> runOnUiThread {
             val devices = body?.let { runCatching { JSONObject(it).optJSONArray("devices") }.getOrNull() }
             if (error != null || devices == null) {
                 Toast.makeText(this, if (error != null) "切换失败：$error" else "切换失败", Toast.LENGTH_SHORT).show()
-                renderDeviceCard(root, state)  // 失败恢复原状态，界面不撒谎
+                sw?.isEnabled = true; sw?.isChecked = !state.busy  // 失败恢复原状态，界面不撒谎
                 return@runOnUiThread
             }
             applyDeviceCards(root, devices)
@@ -409,8 +513,13 @@ class MainActivity : ComponentActivity() {
                 name = d.optString("name").ifBlank { old?.name ?: "" },
                 token = d.optString("deviceId").ifBlank { old?.token ?: "" },
                 busy = d.optBoolean("busy"),
-                self = d.optBoolean("self"),
-                metrics = d.optJSONObject("metrics")?.let { m -> listOf("CPU ${m.opt("cpuPercent").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}", "温度 ${m.opt("temperatureC").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}", "功耗 ${m.opt("powerW").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}", "电量 ${m.opt("batteryPercent").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}").joinToString(" · ") }.orEmpty().ifBlank { "CPU 不可用 · 温度 不可用 · 功耗 不可用 · 电量 不可用" }
+                // 守护回了 devices[] 但缺 discovered=旧守护不报该字段，按"未调试"落实，不许永远假呼吸
+                discovered = if (d.has("discovered")) d.optBoolean("discovered") else (old?.discovered ?: false),
+                // 开关回包可能只带 busy，不重复带 self；缺字段时沿用已有本机判定，避免关掉开关后“本机”标志消失。
+                self = if (d.has("self")) d.optBoolean("self") else (old?.self ?: false),
+                metrics = d.optJSONObject("metrics")?.let { m -> listOf("CPU ${m.opt("cpuPercent").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}", "温度 ${m.opt("temperatureC").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}", "内存 ${m.opt("memoryPercent").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}", "电量 ${m.opt("batteryPercent").takeIf { it != JSONObject.NULL }?.toString() ?: "不可用"}").joinToString(" · ") }.orEmpty().ifBlank { "CPU 不可用 · 温度 不可用 · 内存 不可用 · 电量 不可用" },
+                statusText = d.optString("statusText").ifBlank { old?.statusText ?: "" },
+                hint = d.optString("hint").ifBlank { old?.hint ?: "" }
             )
         }
         if (next.isEmpty()) return
@@ -419,66 +528,92 @@ class MainActivity : ComponentActivity() {
     }
     /** 切到服务页：从覆盖页退出，必要时真实滚动过去（onPageSelected 会刷新数据）。 */
     private fun showServices() {
-        val fromOverlay = page != null
         closeOverlay(); pageName = "services"
-        paintTabs(if (fromOverlay) "" else "services")  // 覆盖页退场动画期间先不点亮 dock，落位后再亮
-        if (fromOverlay) tabsBar.postDelayed({ if (pageName == "services") paintTabs("services") }, 120)
+        paintTabs("services")
         if (pager.currentItem != 0) pager.setCurrentItem(0, true)
     }
     private fun paintTabs(active: String) {
-        // 配额/低吸页是覆盖层、盖在 dock 上面，所以整个 dock 藏起来；总览/文件两态照常互斥高亮
-        tabsBar.visibility = if (active == "services" || active == "files") View.VISIBLE else View.GONE
-        for ((v, on) in listOf(tabServices to (active == "services"), tabFiles to (active == "files"), tabQuota to (active == "quota"), tabBottom to (active == "bottom"))) {
-            v.setBackgroundResource(if (on) R.drawable.seg_btn_active else 0)
+        // 底部导航通栏常驻（草稿）：额度/行情/子页面点亮归属 Tab，不再隐藏 dock
+        tabsBar.visibility = View.VISIBLE
+        for ((v, on) in listOf(
+            tabServices to (active == "services" || active == "logs" || active == "tunnel" || active == "mac_processes"),
+            tabFiles to (active == "files"),
+            tabQuota to (active == "quota" || active == "tokenhub_quota"),
+            tabBottom to (active == "bottom"))) {
+            v.setBackgroundResource(0)
             v.findViewById<ImageView>(R.id.dock_icon).setColorFilter(getColor(if (on) R.color.accent else R.color.muted))
             v.findViewById<TextView>(R.id.dock_label).setTextColor(getColor(if (on) R.color.accent else R.color.muted))
         }
     }
-    private fun refresh() { if (list.childCount == 0) servicesLoading.visibility = View.VISIBLE; message.text = "正在同步服务状态…"; message.setTextColor(getColor(R.color.muted)); request("GET", "/status") { body, error -> runOnUiThread {
+    private fun refresh() { if (list.childCount == 0) servicesLoading.visibility = View.VISIBLE; message.text = "正在同步服务状态…"; message.setTextColor(getColor(R.color.muted)); message.visibility = View.VISIBLE; request("GET", "/status") { body, error -> runOnUiThread {
         servicesLoading.visibility = View.GONE
-        if (error != null) { paintBeacon(false, "连接失败：$error"); return@runOnUiThread }
-        try { val services = JSONObject(body!!).optJSONObject("services") ?: JSONObject(); list.removeAllViews(); var running=0; var bad=0
-            // 守护本体（8888）固定在顶部信标卡，不进下方列表；运行/健康计数把它算进去
-            paintDaemonCard(services.optJSONObject("tool-service"))
+        // 连不上守护时 Mac 卡与所有开关不许永远"读取中…"假象：连接失败就是真实不可用
+        fun markMacUnavailable() {
+            deviceStates = deviceStates.map { if (it.key == "mac") it.copy(metrics = "CPU 不可用 · 温度 不可用 · 内存 不可用 · 电量 不可用") else it }
+            deviceStates.firstOrNull { it.key == "mac" }?.let { renderDeviceCard(message.rootView, it) }
+            if (autoRelaunch == null) { autoRelaunchSwitch?.clearAnimation(); autoRelaunchSwitch?.alpha = 0.4f; autoRelaunchDetail?.text = "保活状态读取失败" }
+            listOf(R.id.device_card_tablet, R.id.device_card_phone).forEach { id ->
+                (message.rootView.findViewById<ViewGroup?>(id))?.findViewById<Switch>(R.id.device_switch)?.let { it.clearAnimation(); it.alpha = 0.4f; it.contentDescription = "状态读取失败" }
+            }
+        }
+        if (error != null) { message.text = "连接失败：$error"; message.setTextColor(getColor(R.color.red)); message.visibility = View.VISIBLE; markMacUnavailable(); return@runOnUiThread }
+        try { val snapshot = JSONObject(body!!); val services = snapshot.optJSONObject("services") ?: JSONObject(); list.removeAllViews(); var running=0; var bad=0
+            // 保活总开关跟守护真相走；守护在线但回包缺该字段=旧守护无保活，落实为关，不许永远假呼吸
+            if (snapshot.has("autoRelaunch")) autoRelaunch = snapshot.optBoolean("autoRelaunch") else autoRelaunch = autoRelaunch ?: false
+            paintAutoRelaunch()
+            paintDaemonCard(snapshot)
             // 设备组（繁忙开关）跟 /status 同步重画：busy/self 全按守护判定
-            JSONObject(body).optJSONArray("devices")?.let { applyDeviceCards(message.rootView, it) }
-            fixed.forEach { (id,name,port) -> val s=services.optJSONObject(id); if(s?.optBoolean("running")==true) running++; if(s?.optBoolean("healthy")!=true) bad++; addCard(id,name,port,s) }
+            snapshot.optJSONArray("devices")?.let { applyDeviceCards(message.rootView, it) }
+            fixed.forEach { (id,name,port) -> val s=services.optJSONObject(id); if(s?.optBoolean("running")==true) running++; if(s?.optBoolean("healthy")!=true) bad++; if (id != "tunnel") addCard(id,name,port,s) }
             val t=services.optJSONObject("tool-service"); if(t?.optBoolean("running")==true) running++; if(t?.optBoolean("healthy")!=true) bad++
-            // 「最近检查」摘要挪到页眉 kicker；守护本体卡的详情行留给真实进程·生命周期
-            message.rootView.findViewById<TextView>(R.id.daemon_kicker)?.text="最近检查：刚刚 · $running/${fixed.size+1} 个服务运行中" + if (bad>0) " · $bad 个需关注" else ""
-            paintBeacon(true, "")
-        } catch(e:Exception) { message.text="返回数据格式错误：${e.message}"; message.setTextColor(getColor(R.color.red)) }
+            // 「最近检查」摘要挪到页眉 kicker；守护本体单独成卡（回包成功即运行中），计数含它
+            message.rootView.findViewById<TextView>(R.id.daemon_kicker)?.text="最近检查：刚刚 · ${running+1}/${fixed.size+2} 个服务运行中" + if (bad>0) " · $bad 个需关注" else ""
+            message.visibility = View.GONE
+            loadTunnelEntry()
+        } catch(e:Exception) { message.text="返回数据格式错误：${e.message}"; message.setTextColor(getColor(R.color.red)); message.visibility = View.VISIBLE; markMacUnavailable() }
     } } }
-    /** 顶部守护本体卡：与其他卡同构（端口徽标+绿点在左，名称/详情在右），点开进 8888 日志页（无启停按钮）。 */
-    private fun paintDaemonCard(s: JSONObject?) {
+    /** 首页「常驻入口」卡的真实流量：已用/总额 + 百分比，只来自 /api/v1/tunnel/overview。 */
+    private fun loadTunnelEntry() {
         val root = message.rootView
-        val card = root.findViewById<View>(R.id.daemon_card) ?: return
-        val running=s?.optBoolean("running")==true
-        message.text = s?.optString("process","")?.takeIf{it.isNotBlank()} ?: "python3 · 守护自有"
-        root.findViewById<View>(R.id.beacon_dot)?.setBackgroundResource(if (running) R.drawable.alive_dot else R.drawable.alive_dot_down)
-        card.setBackgroundResource(if (running && s?.optBoolean("healthy")!=false) R.drawable.bg_card_ok else R.drawable.bg_card_bad)
-        card.setOnClickListener { showLogs("tool-service", "守护本体", 8888, running) }
-        pressScale(card)
+        val sub = root.findViewById<TextView>(R.id.tunnel_entry_sub) ?: return
+        val pct = root.findViewById<TextView>(R.id.tunnel_entry_pct)
+        request("GET", "/api/v1/tunnel/overview") { body, error -> runOnUiThread {
+            if (error != null) { pct?.text = "--"; sub.text = "流量获取失败"; return@runOnUiThread }
+            val d = try { JSONObject(body!!) } catch (_: Exception) { return@runOnUiThread }
+            if (!d.optBoolean("ok")) { pct?.text = "--"; sub.text = d.optString("message", "流量 -- / -- GB"); return@runOnUiThread }
+            val used = d.optDouble("usedGb", 0.0); val limit = d.optDouble("limitGb", 0.0)
+            pct?.text = if (limit > 0) "${(used / limit * 100).toInt()}%" else "--"
+            sub.text = "已用 " + "%.3f".format(used) + " / " + (if (limit > 0) "%.0f".format(limit) else "--") + " GB"
+        }}
     }
-    /** 守护信标：绿点常亮 = 守护在线；连接失败摘要变红并显示在守护本体卡详情行。 */
-    private fun paintBeacon(ok: Boolean, sub: String) {
-        val dot = message.rootView.findViewById<View>(R.id.beacon_dot) ?: return
-        dot.setBackgroundResource(if (ok) R.drawable.alive_dot else R.drawable.alive_dot_down)
-        if (!ok) { message.text = sub; message.setTextColor(getColor(R.color.red)) }
-    }
-    /** 服务卡列数：手机单列（卡内容多，两列会挤掉名称）；平板按宽度自适应，每列至少 230dp，最宽 4 列封顶。 */
+
+    /** 服务卡列数：手机单列；平板按宽度自适应，每列至少 230dp，最宽 4 列封顶。 */
     private fun serviceColumns(): Int {
         val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
         return if (widthDp >= 600) (widthDp / 230).toInt().coerceIn(1, 4) else 1
     }
 
+    /** 守护本体卡：只读展示（版本/pid）+ 点进其控制日志；不提供启停——守护生命周期归 launchd。 */
+    private fun paintDaemonCard(snap: JSONObject) {
+        val slot = daemonSlot ?: return
+        slot.removeAllViews()
+        val v = LayoutInflater.from(this).inflate(R.layout.service_card, slot, false)
+        val pid = snap.optJSONObject("control")?.optInt("pid") ?: 0
+        v.findViewById<TextView>(R.id.service_name).text = "守护 · ${snap.optString("service", "dsh-gateway")}"
+        v.findViewById<TextView>(R.id.service_tag).text = "8888"
+        v.findViewById<TextView>(R.id.service_detail).text = "v${snap.optString("version", "?")} · pid $pid · launchd 常驻"
+        val pill = v.findViewById<TextView>(R.id.service_status)
+        pill.text = "运行中"; pill.setTextColor(getColor(R.color.green)); pill.setBackgroundResource(R.drawable.pill_soft_green)
+        v.also { pressScale(it) }.setOnClickListener { showLogs("daemon", "守护程序", 8888, true) }
+        v.findViewById<View>(R.id.btn_row).visibility = View.GONE
+        v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(dp(5), 0, dp(5), dp(9)) }
+        slot.addView(v)
+    }
+
     private fun addCard(id:String,name:String,port:Int,s:JSONObject?) {
-        val running=s?.optBoolean("running")==true; val healthy=s?.optBoolean("healthy")==true
-        val detail=when(id){
-            // 副标题展示服务内部真实信息（进程 · 生命周期），来自 /status 原始字段，不编造
-            "tunnel"->"已用 -- / -- GB"
-            else-> listOfNotNull(s?.optString("process","")?.takeIf{it.isNotBlank()}, s?.optString("lifecycle","")?.takeIf{it.isNotBlank()}).joinToString(" · ").ifEmpty { "内置服 · 守护自有" }
-        }
+        val running=s?.optBoolean("running")==true
+        val detail=listOfNotNull(s?.optString("process","")?.takeIf{it.isNotBlank()}, s?.optString("lifecycle","")?.takeIf{it.isNotBlank()}).joinToString(" · ").ifEmpty { "内置服 · 守护自有" }
         val cols = serviceColumns()
         val last = if (list.childCount > 0) list.getChildAt(list.childCount - 1) as? LinearLayout else null
         val row: LinearLayout
@@ -489,23 +624,32 @@ class MainActivity : ComponentActivity() {
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val v=LayoutInflater.from(this).inflate(R.layout.service_card,list,false)
-        val tag=v.findViewById<TextView>(R.id.service_tag)
-        tag.text="$port"   // 徽标位直接放端口号
         v.findViewById<TextView>(R.id.service_name).text=name
+        v.findViewById<TextView>(R.id.service_tag).text="$port"
         v.findViewById<TextView>(R.id.service_detail).text=detail
-        val dot=v.findViewById<View>(R.id.service_dot)
-        dot.setBackgroundResource(if(running) R.drawable.alive_dot else R.drawable.alive_dot_down)
-        // 整卡描边即状态：健康=绿描边，断联=红描边；不再单独展示状态/健康文字列
-        v.setBackgroundResource(if (running && healthy) R.drawable.bg_card_ok else R.drawable.bg_card_bad)
-        val quotaBox=v.findViewById<View>(R.id.card_quota)
-        if (id == "tunnel") {   // 隧道卡：副标题下挂真实流量进度（/api/v1/tunnel/overview）
-            quotaBox.visibility = View.VISIBLE
-            loadTunnelQuota(v.findViewById(R.id.card_quota_bar), v.findViewById(R.id.service_detail))
-        } else quotaBox.visibility = View.GONE
-        pressScale(v)
-        v.setOnClickListener{
-            if(id=="tunnel") showTunnel()   // 隧道卡直达配额页，不再挤日志页
-            else showLogs(id,name,port,running)
+        val pill=v.findViewById<TextView>(R.id.service_status)
+        pill.text=if(running)"运行中" else "已停止"
+        pill.setTextColor(getColor(if(running)R.color.green else R.color.red))
+        pill.setBackgroundResource(if(running)R.drawable.pill_soft_green else R.drawable.pill_soft_red)
+        // 整卡可点=进该服务日志（替代原「日志」按钮），按压反馈与设备行一致
+        v.also{ pressScale(it) }.setOnClickListener{ showLogs(id,name,port,running) }
+        // 自动拉起开启时隐藏启停按钮行：手动停会被守护 409 拒绝，留着按钮只会误导
+        v.findViewById<View>(R.id.btn_row).visibility = if (autoRelaunch == false) View.VISIBLE else View.GONE  // 只有确认保活关闭才给手动启停按钮；读取中先不给，避免点了被守护否决
+        val btnPower=v.findViewById<Button>(R.id.btn_power)
+        btnPower.text=if(running)"停止" else "启动"
+        btnPower.setBackgroundResource(if(running)R.drawable.btn_warn else R.drawable.btn_ok)
+        btnPower.setTextColor(getColor(if(running)R.color.red else R.color.green))
+        btnPower.setOnClickListener{
+            val operation = if (running) "stop" else "start"
+             btnPower.buttonLoading(true)
+             pill.text = if (operation == "stop") "正在停止…" else "正在启动…"
+             pill.setTextColor(getColor(R.color.amber)); pill.setBackgroundResource(R.drawable.pill_soft_gold)
+            request("POST","/api/v1/services/$id/$operation"){body,e->runOnUiThread{
+                btnPower.buttonLoading(false)
+                 val ok = e == null && try { JSONObject(body ?: "").optBoolean("ok", true) } catch (_: Exception) { false }
+                Toast.makeText(this,if(ok) (if(operation == "stop") "服务已停止" else "服务已启动") else "操作失败：${e ?: "后端未确认状态"}",Toast.LENGTH_SHORT).show()
+                refresh()   // 结果以 /status 回包为准，重画整页
+            }}
         }
         // 单列卡片通栏铺满；多列时按权重均分，行间留 11dp
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -516,30 +660,92 @@ class MainActivity : ComponentActivity() {
         enterStagger(v, list.childCount)
         if (row.childCount >= cols) row.tag = 1  // 本行已满，下张卡开新行
     }
-
-    /** 隧道卡上的真实流量进度：文字已用/总额 + 细条 scaleX 生长，只来自 tunnel/overview。 */
-    private fun loadTunnelQuota(bar: View, detail: TextView) {
-        request("GET","/api/v1/tunnel/overview"){body,error->runOnUiThread{
-            if(error!=null){detail.text="流量获取失败";return@runOnUiThread}
-            val d=try{JSONObject(body!!)}catch(_:Exception){return@runOnUiThread}
-            if(!d.optBoolean("ok")){detail.text=d.optString("message","流量 -- / -- GB");return@runOnUiThread}
-            val used=d.optDouble("usedGb",0.0); val limit=d.optDouble("limitGb",0.0)
-            detail.text="已用 "+"%.3f".format(used)+" / "+(if(limit>0)"%.0f".format(limit) else "--")+" GB"
-            if(limit>0){bar.pivotX=0f;bar.scaleX=0f;bar.background?.setTint(getColor(R.color.purple))
-                bar.animate().scaleX((used/limit).toFloat().coerceIn(0.02f,1f)).setStartDelay(200).setDuration(500).setInterpolator(DecelerateInterpolator(1.2f)).start()}
-        }}
-    }
-    private fun showLogs(id:String,name:String,port:Int,running:Boolean) {
-        val root=LayoutInflater.from(this).inflate(R.layout.page_logs,null); root.findViewById<TextView>(R.id.log_title).visibility=View.GONE; root.tag=port
-        paintStatePill(root.findViewById(R.id.log_state), running, "$port"); loadServiceState(root, id)
-        root.findViewById<View>(R.id.back).also{pressScale(it)}.setOnClickListener{showServices()}
-        if(id=="tool-service"){root.findViewById<View>(R.id.actions).visibility=View.GONE}else{
-            fun op(idRes: Int, api: String) {
-                val b = root.findViewById<Button>(idRes)
-                b.setOnClickListener { b.buttonLoading(true); control(api, root, id, b) }
-            }
-            op(R.id.start, "/api/v1/services/$id/start"); op(R.id.stop, "/api/v1/services/$id/stop"); op(R.id.restart, "/api/v1/services/$id/restart")
+    private fun showMacProcesses() {
+        val root = LayoutInflater.from(this).inflate(R.layout.page_mac_processes, null)
+        val list = root.findViewById<LinearLayout>(R.id.mac_process_list)
+        val count = root.findViewById<TextView>(R.id.mac_process_count)
+        val tabApps = root.findViewById<TextView>(R.id.mac_tab_apps)
+        val tabProcs = root.findViewById<TextView>(R.id.mac_tab_procs)
+        // 两种粒度并存：apps=程序级（后台挂起程序也看得见），processes=旧的高占用进程级。
+        var mode = "apps"; var apps = listOf<JSONObject>(); var procs = listOf<JSONObject>()
+        // render 里关闭后要刷新，但本地函数不能前向引用 load，用变量兜一下。
+        var reload: () -> Unit = {}
+        fun paintTab() {
+            tabApps.setBackgroundResource(if (mode == "apps") R.drawable.chip_bg else 0)
+            tabApps.setTextColor(getColor(if (mode == "apps") R.color.accent else R.color.muted))
+            tabApps.setTypeface(null, if (mode == "apps") android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            tabProcs.setBackgroundResource(if (mode == "procs") R.drawable.chip_bg else 0)
+            tabProcs.setTextColor(getColor(if (mode == "procs") R.color.accent else R.color.muted))
+            tabProcs.setTypeface(null, if (mode == "procs") android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
+        fun render() {
+            list.removeAllViews()
+            val rows = if (mode == "apps") apps else procs
+            count.text = if (mode == "apps") "${apps.size} 个程序 · 第三方挂起在前" else "${procs.size} 个进程 · 按占用率降序"
+            for (p in rows) {
+                val row = LayoutInflater.from(this).inflate(R.layout.mac_process_row, list, false)
+                row.findViewById<TextView>(R.id.process_name).text = p.optString("name", "未知程序")
+                val pid = p.optInt("pid")
+                row.findViewById<TextView>(R.id.process_pid).text = if (mode == "apps") {
+                    val sub = if (p.optBoolean("background")) "后台挂起" else "前台"
+                    val extra = if (p.optInt("processCount", 1) > 1) " · ${p.optInt("processCount")} 进程" else ""
+                    "pid $pid · $sub$extra"
+                } else "pid $pid"
+                row.findViewById<TextView>(R.id.process_cpu).text = "${p.optDouble("cpuPercent", 0.0)}%"
+                row.findViewById<TextView>(R.id.process_memory).text = "内存 ${p.optDouble("memoryPercent", 0.0)}%"
+                val close = row.findViewById<Button>(R.id.process_close)
+                close.visibility = if (p.optBoolean("closable", false)) View.VISIBLE else View.GONE
+                close.setOnClickListener {
+                    AlertDialog.Builder(this).setTitle("关闭后台程序？").setMessage("关闭该程序可能导致未保存内容丢失。")
+                        .setNegativeButton("取消", null).setPositiveButton("确认关闭") { _, _ ->
+                            request("POST", "/api/v1/mac/processes/close", JSONObject().put("pid", pid).toString()) { _, e -> runOnUiThread {
+                                if (e != null) Toast.makeText(this, "关闭失败：$e", Toast.LENGTH_SHORT).show() else reload()
+                            } }
+                        }.show()
+                }; list.addView(row)
+            }
+        }
+        fun load() {
+            request("GET", "/api/v1/mac/processes") { body, error -> runOnUiThread {
+                if (error != null || body == null) { count.text = "读取失败"; list.removeAllViews(); return@runOnUiThread }
+                val data = JSONObject(body)
+                apps = (data.optJSONArray("apps") ?: JSONArray()).let { (0 until it.length()).map { i -> it.getJSONObject(i) } }
+                procs = (data.optJSONArray("processes") ?: JSONArray()).let { a -> (0 until a.length()).map { i -> a.getJSONObject(i) } }.sortedByDescending { it.optDouble("usagePercent", 0.0) }
+                render()
+            } }
+        }
+        reload = { load() }
+        tabApps.setOnClickListener { if (mode != "apps") { mode = "apps"; paintTab(); render() } }
+        tabProcs.setOnClickListener { if (mode != "procs") { mode = "procs"; paintTab(); render() } }
+        paintTab()
+        root.findViewById<View>(R.id.mac_process_back).setOnClickListener { showServices(); refresh() }
+        root.findViewById<View>(R.id.mac_process_refresh).setOnClickListener { load() }
+        pageName = "mac_processes"; mount(root); load()
+    }
+
+    private fun showLogs(id:String,name:String,port:Int,running:Boolean) {
+        val root=LayoutInflater.from(this).inflate(R.layout.page_logs,null)
+        root.findViewById<TextView>(R.id.log_title).text=name; root.findViewById<TextView>(R.id.log_sub).text="$port · 实时流 · 新行自动进入"; root.tag=port
+        paintStatePill(root.findViewById(R.id.log_state), running, if(running)"运行中" else "已停止"); loadServiceState(root, id)
+        root.findViewById<View>(R.id.back).also{pressScale(it)}.setOnClickListener{showServices()}
+        val updateButton = root.findViewById<Button>(R.id.log_update)
+         val updateState = root.findViewById<TextView>(R.id.log_update_state)
+         if (id == "harness") {
+             updateButton.visibility = View.VISIBLE
+             updateButton.also { pressScale(it) }.setOnClickListener {
+                 updateButton.buttonLoading(true); updateState.visibility = View.VISIBLE; updateState.text = "正在更新 Harness，等待安装与重启确认…"
+                 request("POST", "/v1/dsh", "{}") { body, error -> runOnUiThread {
+                     updateButton.buttonLoading(false)
+                     if (error != null) { updateState.text = "更新失败：$error"; updateState.setTextColor(getColor(R.color.red)); return@runOnUiThread }
+                     val result = try { JSONObject(body ?: "") } catch (_: Exception) { JSONObject() }
+                     val data = result.optJSONObject("data") ?: result
+                     val after = data.optString("after", "")
+                     updateState.text = if (data.optBoolean("changed", false)) "更新完成 · 当前版本 $after" else "已是最新版本 · 当前版本 ${after.ifBlank { data.optString("version", "未知") }}"
+                     updateState.setTextColor(getColor(R.color.green)); loadServiceState(root, id)
+                 }}
+             }
+         } else updateButton.visibility = View.GONE
+         // 启停挪到首页服务卡按钮，日志页只看流
         val scroll=root.findViewById<ScrollView>(R.id.log_scroll); val logs=root.findViewById<LinearLayout>(R.id.log_list); var before=Int.MAX_VALUE; var loading=false; var earlier=true
         // 历史接口和实时流有短暂重叠；按守护端行号去重，老日志没有行号时按原文去重。
         val shownLineNos=HashSet<Int>(); val shownLegacy=HashSet<String>()
@@ -555,61 +761,104 @@ class MainActivity : ComponentActivity() {
         }
         fun liveAppend(line:String, detail:JSONObject? = null) { val stick = atBottom(); if(appendUnique(line,detail) && stick) afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)} }
         fun load(old:Boolean){if(loading||(old&&!earlier))return;loading=true;val logLoad=root.findViewById<View>(R.id.log_loading);if(before==Int.MAX_VALUE)logLoad.visibility=View.VISIBLE;val c=if(before==Int.MAX_VALUE)"" else "&before=$before";request("GET","/api/v1/logs?port=$port&limit=20$c"){body,error->runOnUiThread{loading=false;logLoad.visibility=View.GONE;if(error!=null){logs.addView(logRow("日志加载失败：$error",null,port,-1),0);return@runOnUiThread};try{val d=JSONObject(body!!);val a=d.optJSONArray("lines")?:JSONArray();val det=d.optJSONArray("details");val h=logs.height;before=d.optInt("nextBefore",0);earlier=d.optBoolean("hasEarlier",false);for(i in a.length()-1 downTo 0){val detail=if(det!=null&&i<det.length())det.optJSONObject(i) else null;appendUnique(a.getString(i),detail,true)};if(!old)afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)}else afterLayout{scroll.scrollTo(0,(logs.height-h).coerceAtLeast(0))}}catch(e:Exception){logs.addView(logRow("日志解析失败：${e.message}",null,port,-1),0)}}}}
-        paintTabs("logs");scroll.setOnScrollChangeListener{_:View, _:Int,y:Int, _:Int, _:Int->if(y<60)load(true)};pageName="logs";mount(root);load(false);startLogStream(port){line,detail->runOnUiThread{if(pageName=="logs")liveAppend(line,detail)}}
+        paintTabs("services");scroll.setOnScrollChangeListener{_:View, _:Int,y:Int, _:Int, _:Int->if(y<60)load(true)};pageName="logs";mount(root);load(false);startLogStream(port){line,detail->runOnUiThread{if(pageName=="logs")liveAppend(line,detail)}}
     }
 
     // ---- 隧道配额页（v2 的 cover-tunnel）：独立整页浮层，dock 藏起；数据只来自 /api/v1/tunnel/overview，不编造 ----
+    // ---- 额度页：pager 第 3 页（随 dock 真实滑动切换），不再当覆盖层挂载 ----
+    private var quotaPage: View? = null
+
+    private fun buildQuotaPage(): View {
+        val root = LayoutInflater.from(this).inflate(R.layout.page_tokenhub_quota, null)
+        root.findViewById<View>(R.id.tokenhub_refresh).also { pressScale(it) }.setOnClickListener { v -> spin(v); loadQuotaInto(root) }
+        quotaPage = root
+        loadQuotaInto(root)  // 首次创建即拉数据
+        return root
+    }
+
+    /** 额度骨架卡：数据没回来前占位用，与真卡同外框，整卡挂呼吸动画（代码里挂动画）。 */
+    private fun quotaSkeletonRow(): View = LayoutInflater.from(this).inflate(R.layout.view_quota_skeleton, null)
+
+    /** 骨架动画跟随占位 View 的生命周期；换成真实卡前必须清掉，避免旧请求/旧页面留下呼吸动画。 */
+    private fun clearQuotaSkeletons(list: ViewGroup) {
+        for (i in 0 until list.childCount) {
+            list.getChildAt(i).clearAnimation()
+            list.getChildAt(i).alpha = 1f
+        }
+    }
+
+    private var quotaLoadSerial = 0L
+
+    private fun loadQuotaInto(root: View) {
+        val list = root.findViewById<LinearLayout>(R.id.tokenhub_list)
+        val msg = root.findViewById<TextView>(R.id.tokenhub_message)
+        val serial = ++quotaLoadSerial
+        msg.text = "正在读取四家模型额度…"
+        // 先上四张呼吸骨架（与守护返回的家数一致），绝不让列表空着或急着下"不可用"结论；每个 View 独立动画
+        clearQuotaSkeletons(list)
+        list.removeAllViews()
+        for (i in 0 until 4) {
+            val s = quotaSkeletonRow()
+            s.startAnimation(android.view.animation.AnimationUtils.loadAnimation(this, R.anim.skeleton_pulse))
+            list.addView(s)
+        }
+        request("GET", "/api/v1/providers/quota") { body, error -> runOnUiThread {
+            // 页面刷新可能同时发出多次请求，只认最后一次，旧回包不能把已完成页面重新变成加载态。
+            if (serial != quotaLoadSerial) return@runOnUiThread
+            clearQuotaSkeletons(list)
+            list.removeAllViews()
+            if (error != null || body == null) { msg.text = "四家额度获取失败：${error ?: "无响应"}"; return@runOnUiThread }
+            try {
+                val d = JSONObject(body); val rawProviders = d.optJSONArray("providers") ?: JSONArray(); val providers = (0 until rawProviders.length()).map { rawProviders.getJSONObject(it) }.sortedWith(compareBy<JSONObject> { when (it.optString("id")) { "tokenhub" -> 0; "bai" -> 1; "meta" -> 2; "deepseek" -> 3; else -> 4 } }.thenBy { it.optString("id") }); msg.text = "刚刚更新 · ${providers.size} 家服务"
+                fun fmt(n: Long): String = java.text.DecimalFormat("#,###").format(n)
+                for (p in providers) {
+                    val id = p.optString("id"); val ok = p.optBoolean("ok")
+                    val row = LayoutInflater.from(this).inflate(R.layout.tokenhub_quota_row, list, false)
+                    row.findViewById<TextView>(R.id.quota_name).text = p.optString("name", id)
+                    val pill = row.findViewById<TextView>(R.id.quota_pill); pill.text = if (ok) "正常" else "不可用"; pill.setTextColor(getColor(if (ok) R.color.green else R.color.red)); pill.setBackgroundResource(if (ok) R.drawable.pill_soft_green else R.drawable.pill_soft_red)
+                    val model = row.findViewById<TextView>(R.id.quota_model); val numbers = row.findViewById<TextView>(R.id.quota_numbers); val expire = row.findViewById<TextView>(R.id.quota_expire); val balance = row.findViewById<View>(R.id.quota_balance_block); val token = row.findViewById<View>(R.id.quota_token_block); val tokenExpire = row.findViewById<TextView>(R.id.quota_token_expire)
+                    if (id == "deepseek") { balance.visibility=View.VISIBLE; token.visibility=View.GONE; val x=p.optJSONArray("balance")?.optJSONObject(0); model.text="官方余额 · 可用 ${p.optBoolean("available")}"; numbers.text="余额 ¥${x?.optString("total_balance","--") ?: "--"}"; expire.text="充值 ${x?.optString("topped_up_balance","--") ?: "--"} · 赠送 ${x?.optString("granted_balance","--") ?: "--"}" }
+                    else if (id == "meta") { balance.visibility=View.VISIBLE; token.visibility=View.GONE; model.text="控制台余额"; if(ok && p.has("quota") && !p.isNull("quota")){val q=p.optLong("quota");numbers.text="¥${String.format("%.2f",p.optDouble("cny",0.0))}";expire.text="${fmt(q)} 点 · 调用 ${fmt(p.optLong("requestCount"))} 次"}else{numbers.text="--";expire.text=p.optString("message","余额读取失败")}
+                        // 右上角签到胶囊（与隧道页同规格）：守护每天 0 点自动签到，这里只留手动补签
+                        // 三档：今日已签到（绿·不可点）/ 签到（琥珀·可点补签）/ 签到已关闭（灰·站点侧关了，不可点）
+                        // 守护没给 checkin 字段 = 状态没读到，一律隐藏；未知不冒充关闭
+                        val ck=row.findViewById<TextView>(R.id.quota_checkin); val ci=p.optJSONObject("checkin")
+                        if(ci!=null&&ci.optBoolean("enabled")){ck.visibility=View.VISIBLE
+                            if(ci.optBoolean("checkedInToday")){ck.text="今日已签到";ck.setTextColor(getColor(R.color.green));ck.setBackgroundResource(R.drawable.pill_soft_green);ck.isClickable=false;ck.setOnClickListener(null)}
+                            else{ck.text="签到";ck.setTextColor(getColor(R.color.amber));ck.setBackgroundResource(R.drawable.pill_soft_gold);ck.isClickable=true;ck.also{pressScale(it)};ck.setOnClickListener{v->val btn=v as TextView;btn.buttonLoading(true);request("POST","/api/v1/providers/meta/checkin","{}"){body,err->runOnUiThread{btn.buttonLoading(false);if(err!=null&&body==null){Toast.makeText(this,"元衡签到失败：$err",Toast.LENGTH_SHORT).show()}else{try{val o=JSONObject(body?:"");Toast.makeText(this,"元衡签到：${o.optString("message","完成")}",Toast.LENGTH_SHORT).show()}catch(e:Exception){};loadQuotaInto(root)}}}}}
+                        }else if(ci!=null){ck.visibility=View.VISIBLE;ck.text="签到已关闭";ck.setTextColor(getColor(R.color.muted));ck.setBackgroundResource(R.drawable.pill_soft_muted);ck.isClickable=false;ck.setOnClickListener(null)
+                        }else ck.visibility=View.GONE }
+                    else if (id == "bai") { balance.visibility=View.VISIBLE; token.visibility=View.GONE; model.text="剩余额度 · 人民币"; if(ok && p.has("credits") && !p.isNull("credits")){val c=p.optLong("credits"); val rmb = c / 1_500_000.0 * 7.51; numbers.text="¥${String.format("%.2f", rmb)}"; expire.text="充值 $10 · 实付 ¥75.10 · ${fmt(c)} Credits · ${if(p.optString("activeStatus","active")=="active")"Key 正常" else "状态 "+p.optString("activeStatus","未知")}"}else{numbers.text="--";expire.text=p.optString("message","余额读取失败")} }
+                    else { balance.visibility=View.GONE; token.visibility=View.VISIBLE; val a=p.optJSONArray("packages"); val r=row.findViewById<TextView>(R.id.quota_remaining); val ratio=row.findViewById<TextView>(R.id.quota_ratio); val bar=row.findViewById<ProgressBar>(R.id.quota_total_bar); val usedV=row.findViewById<TextView>(R.id.quota_total_used); val limitV=row.findViewById<TextView>(R.id.quota_total_limit); val wv=row.findViewById<TextView>(R.id.quota_week_value); val mv=row.findViewById<TextView>(R.id.quota_month_value); val wb=row.findViewById<ProgressBar>(R.id.quota_week_bar); val mb=row.findViewById<ProgressBar>(R.id.quota_month_bar); val pkg=if(ok&&a!=null)(0 until a.length()).map{a.getJSONObject(it)}.firstOrNull{it.optString("status")=="active"}else null; model.text=if(pkg==null)"套餐额度" else ((pkg.optString("plan_display_name").ifBlank{pkg.optJSONArray("supported_models")?.optString(0)?:""}).ifBlank{"套餐"}+" · 请求额度"); if(pkg!=null){val total=pkg.optLong("total_quota").coerceAtLeast(0);val left=pkg.optLong("remaining_quota").coerceIn(0,total);val used=total-left;val wl=maxOf(pkg.optLong("weekly_limit"),pkg.optLong("wall_week_limit"));val wu=if(pkg.has("used_weekly"))pkg.optLong("used_weekly")else pkg.optLong("used_week");r.text=fmt(left);ratio.text=if(total>0)"${String.format("%.1f",left*100.0/total)}% 剩余" else "--";bar.progress=if(total>0)(used*100/total).toInt().coerceIn(0,100)else 0;usedV.text="已用 ${fmt(used)}";limitV.text="总额 ${fmt(total)}";mv.text="${fmt(used)} / ${fmt(total)}";mb.progress=bar.progress;if(wl>0){wv.text="${fmt(wu.coerceIn(0,wl))} / ${fmt(wl)}";wb.progress=(wu*100/wl).toInt().coerceIn(0,100)}else{wv.text="暂无上限";wb.progress=0};tokenExpire.text="周额度 ${pkg.optLong("weekly_reset_after_hours")} 小时后重置 · 到期 ${pkg.optString("absolute_expire_at","--").take(10)}"}else{r.text="--";ratio.text="暂无有效套餐";tokenExpire.text=p.optString("message","额度读取失败")} }
+                    list.addView(row)
+                }
+            } catch (e: Exception) { msg.text = "额度数据解析失败：${e.message}" }
+        } }
+    }
+
     private fun showTunnel() {
         val root=LayoutInflater.from(this).inflate(R.layout.page_tunnel,null)
         root.findViewById<View>(R.id.tunnel_back).also{pressScale(it)}.setOnClickListener{showServices()}
-        paintTabs(""); pageName="tunnel"; mount(root)
+        root.findViewById<View>(R.id.tunnel_refresh).also{pressScale(it)}.setOnClickListener{v->spin(v);loadTunnel(root)}
+        paintTabs("services"); pageName="tunnel"; mount(root)
         loadTunnel(root)
     }
 
-    // ---- 低吸页：自选存守护侧 SQLite（/api/v1/lowxi/stocks 增删查），行情/量能实时抓 /v1/market ----
+    // ---- 行情页：自选存守护侧 SQLite（/api/v1/lowxi/stocks 增删查），实时行情/量能分析抓 /v1/market ----
     private val lowxiNames = HashMap<String, String>()  // symbol → 名称（quote 回包缓存，列表回显用）
 
-    private fun showBottom() {
+    // ---- 行情页：pager 第 4 页（随 dock 真实滑动切换） ----
+    private var bottomPage: View? = null
+
+    private fun buildBottomPage(): View {
         val root = LayoutInflater.from(this).inflate(R.layout.page_bottom, null)
-        root.findViewById<View>(R.id.bottom_back).also { pressScale(it) }.setOnClickListener { showServices() }
         val symbolIn = root.findViewById<EditText>(R.id.bottom_symbol)
-        val loading = root.findViewById<View>(R.id.bottom_loading)
-        val result = root.findViewById<LinearLayout>(R.id.bottom_result)
         val error = root.findViewById<TextView>(R.id.bottom_error)
+        val result = root.findViewById<LinearLayout>(R.id.bottom_result)
         symbolIn.setOnEditorActionListener { _, action, _ ->
             if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
                 root.findViewById<View>(R.id.bottom_add).performClick(); true
             } else false
-        }
-        fun paintList(stocks: JSONArray) {
-            result.removeAllViews()
-            if (stocks.length() == 0) {
-                line(result, "还没有自选 · 上方输入 6 位代码加入", R.color.muted, 12.5f, padTop = 8)
-                return
-            }
-            for (i in 0 until stocks.length()) {
-                val s = stocks.optJSONObject(i) ?: continue
-                val sym = s.optString("symbol")
-                val row = LayoutInflater.from(this).inflate(R.layout.view_lowxi_row, result, false)
-                row.findViewById<TextView>(R.id.lowxi_symbol).text = sym
-                row.findViewById<TextView>(R.id.lowxi_name).text = lowxiNames[sym] ?: "点击载入实时行情"
-                row.findViewById<View>(R.id.lowxi_head).also { pressScale(it) }.setOnClickListener { toggleLowxiRow(sym, row) }
-                row.findViewById<View>(R.id.lowxi_remove).also { pressScale(it) }.setOnClickListener { v ->
-                    val del = v as TextView
-                    del.buttonLoading(true)
-                    request("DELETE", "/api/v1/lowxi/stocks/$sym") { body, err -> runOnUiThread {
-                        del.buttonLoading(false)
-                        if (err != null && body == null) { error.text = "删除失败：$err"; return@runOnUiThread }
-                        try {
-                            val o = JSONObject(body ?: "")
-                            if (!o.optBoolean("ok")) { error.text = o.optString("message", "删除失败"); return@runOnUiThread }
-                            error.text = ""
-                            paintList(o.optJSONArray("stocks") ?: JSONArray())  // 回包快照就地刷新
-                        } catch (e: Exception) { error.text = "返回解析失败：${e.message}" }
-                    } }
-                }
-                result.addView(row)
-            }
         }
         root.findViewById<Button>(R.id.bottom_add).also { pressScale(it) }.setOnClickListener { v ->
             val btn = v as Button
@@ -623,35 +872,79 @@ class MainActivity : ComponentActivity() {
                     val o = JSONObject(body ?: "")
                     if (!o.optBoolean("ok")) { error.text = o.optString("message", "加入失败"); return@runOnUiThread }
                     symbolIn.setText("")
-                    paintList(o.optJSONArray("stocks") ?: JSONArray())
+                    paintLowxiList(result, error, o.optJSONArray("stocks") ?: JSONArray())
                 } catch (e: Exception) { error.text = "返回解析失败：${e.message}" }
             } }
         }
-        paintTabs(""); pageName = "bottom"; mount(root)
+        bottomPage = root
+        loadLowxiInto(root)  // 首次创建即查列表
+        return root
+    }
+
+    private fun loadLowxiInto(root: View) {
+        val loading = root.findViewById<View>(R.id.bottom_loading)
+        val result = root.findViewById<LinearLayout>(R.id.bottom_result)
+        val error = root.findViewById<TextView>(R.id.bottom_error)
         // 进场即查列表（先给加载态不白屏）；每次进场重查，接口快照即时反映，无手动刷新
         loading.visibility = View.VISIBLE; error.text = ""
         request("GET", "/api/v1/lowxi/stocks") { body, err -> runOnUiThread {
             loading.visibility = View.GONE
             if (err != null && body == null) { error.text = "自选加载失败：$err"; return@runOnUiThread }
-            try { paintList(JSONObject(body ?: "").optJSONArray("stocks") ?: JSONArray()) }
+            try { paintLowxiList(result, error, JSONObject(body ?: "").optJSONArray("stocks") ?: JSONArray()) }
             catch (e: Exception) { error.text = "返回解析失败：${e.message}" }
         } }
+    }
+
+    private fun paintLowxiList(result: LinearLayout, error: TextView, stocks: JSONArray) {
+        result.removeAllViews()
+        if (stocks.length() == 0) {
+            line(result, "还没有自选 · 上方输入 6 位代码加入", R.color.muted, 12.5f, padTop = 8)
+            return
+        }
+        for (i in 0 until stocks.length()) {
+            val s = stocks.optJSONObject(i) ?: continue
+            val sym = s.optString("symbol")
+            val row = LayoutInflater.from(this).inflate(R.layout.view_lowxi_row, result, false)
+            row.findViewById<TextView>(R.id.lowxi_symbol).text = sym
+            row.findViewById<TextView>(R.id.lowxi_name).text = lowxiNames[sym] ?: "点击载入实时行情"
+            row.findViewById<View>(R.id.lowxi_head).also { pressScale(it) }.setOnClickListener { toggleLowxiRow(sym, row) }
+            row.findViewById<View>(R.id.lowxi_remove).also { pressScale(it) }.setOnClickListener { v ->
+                val del = v as TextView
+                del.buttonLoading(true)
+                request("DELETE", "/api/v1/lowxi/stocks/$sym") { body, err -> runOnUiThread {
+                    del.buttonLoading(false)
+                    if (err != null && body == null) { error.text = "删除失败：$err"; return@runOnUiThread }
+                    try {
+                        val o = JSONObject(body ?: "")
+                        if (!o.optBoolean("ok")) { error.text = o.optString("message", "删除失败"); return@runOnUiThread }
+                        error.text = ""
+                        paintLowxiList(result, error, o.optJSONArray("stocks") ?: JSONArray())  // 回包快照就地刷新
+                    } catch (e: Exception) { error.text = "返回解析失败：${e.message}" }
+                } }
+            }
+            result.addView(row)
+        }
     }
 
     /** 点行展开/收起详情；首次展开自动抓实时行情，信息到位后「分析」可用。 */
     private fun toggleLowxiRow(sym: String, row: View) {
         val detail = row.findViewById<View>(R.id.lowxi_detail)
-        val quote = row.findViewById<TextView>(R.id.lowxi_quote)
+        val quote = row.findViewById<View>(R.id.lowxi_quote)
         val analysis = row.findViewById<LinearLayout>(R.id.lowxi_analysis)
         if (detail.visibility == View.VISIBLE) {
             detail.visibility = View.GONE
             return
         }
         detail.visibility = View.VISIBLE
-        quote.text = "行情载入中…"
+        row.findViewById<TextView>(R.id.lowxi_price).text = "行情载入中…"
+        row.findViewById<TextView>(R.id.lowxi_pct).text = ""
+        row.findViewById<TextView>(R.id.lowxi_open).text = ""
+        row.findViewById<TextView>(R.id.lowxi_preclose).text = ""
+        row.findViewById<TextView>(R.id.lowxi_high).text = ""
+        row.findViewById<TextView>(R.id.lowxi_low).text = ""
         analysis.removeAllViews()
         request("GET", "/v1/market?kind=quote&symbol=$sym&intraday=true") { body, err -> runOnUiThread {
-            if (err != null && body == null) { quote.text = "行情获取失败"; return@runOnUiThread }
+            if (err != null && body == null) { row.findViewById<TextView>(R.id.lowxi_price).text = "行情获取失败"; return@runOnUiThread }
             try {
                 val top = JSONObject(body ?: "")
                 val d = top.optJSONObject("data")?.takeIf { it.has("realtime") } ?: top
@@ -661,29 +954,58 @@ class MainActivity : ComponentActivity() {
                 val pct = rt.optDouble("pct")
                 val pctTxt = (if (pct > 0) "+" else "") + String.format("%.2f%%", pct)
                 row.findViewById<TextView>(R.id.lowxi_name).text = name
-                quote.text = "¥${String.format("%.2f", rt.optDouble("price"))}  $pctTxt   今开 ${String.format("%.2f", rt.optDouble("open"))} · 昨收 ${String.format("%.2f", rt.optDouble("preClose"))}\n最高 ${String.format("%.2f", rt.optDouble("high"))} · 最低 ${String.format("%.2f", rt.optDouble("low"))}"
-            } catch (e: Exception) { quote.text = "行情解析失败" }
+                row.findViewById<TextView>(R.id.lowxi_price).text = "¥${String.format("%.2f", rt.optDouble("price"))}"
+                 row.findViewById<TextView>(R.id.lowxi_pct).text = pctTxt
+                 row.findViewById<TextView>(R.id.lowxi_open).text = "开 ${String.format("%.2f", rt.optDouble("open"))}"
+                 row.findViewById<TextView>(R.id.lowxi_preclose).text = "昨 ${String.format("%.2f", rt.optDouble("preClose"))}"
+                 row.findViewById<TextView>(R.id.lowxi_high).text = "高 ${String.format("%.2f", rt.optDouble("high"))}"
+                 row.findViewById<TextView>(R.id.lowxi_low).text = "低 ${String.format("%.2f", rt.optDouble("low"))}"
+            } catch (e: Exception) { row.findViewById<TextView>(R.id.lowxi_price).text = "行情解析失败" }
         } }
         row.findViewById<Button>(R.id.lowxi_analyze).also { pressScale(it) }.setOnClickListener { v ->
             val abtn = v as Button
             abtn.buttonLoading(true)
             analysis.removeAllViews()
-            val pending = line(analysis, "实时量能计算中…", R.color.muted, 12f, padTop = 4)
-            request("GET", "/v1/market?kind=lowxi-analysis&symbol=$sym") { body, err -> runOnUiThread {
-                abtn.buttonLoading(false)
-                if (err != null && body == null) { pending.text = "分析失败：$err"; return@runOnUiThread }
-                try {
-                    val top = JSONObject(body ?: "")
-                    val d = top.optJSONObject("data")?.takeIf { it.has("verdict") } ?: top
-                    val de = d.optJSONObject("error")
-                    if (de != null) { pending.text = de.optString("message", "分析失败"); return@runOnUiThread }
-                    paintLowxiAnalysis(d, analysis)
-                } catch (e: Exception) { pending.text = "分析解析失败：${e.message}" }
+            val pending = line(analysis, "正在刷新行情并计算分析…", R.color.muted, 12f, padTop = 4)
+            request("GET", "/v1/market?kind=quote&symbol=$sym&intraday=true") { quoteBody, quoteErr -> runOnUiThread {
+                if (quoteErr == null && quoteBody != null) updateLowxiQuote(row, sym, quoteBody)
+                request("GET", "/v1/market?kind=lowxi-analysis&symbol=$sym") { body, err -> runOnUiThread {
+                    abtn.buttonLoading(false)
+                    if (quoteErr != null && quoteBody == null) { pending.text = "行情刷新失败：$quoteErr"; return@runOnUiThread }
+                    if (err != null && body == null) { pending.text = "分析失败：$err"; return@runOnUiThread }
+                    try {
+                        val top = JSONObject(body ?: "")
+                        val d = top.optJSONObject("data")?.takeIf { it.has("verdict") } ?: top
+                        val de = d.optJSONObject("error")
+                        if (de != null) { pending.text = de.optString("message", "分析失败"); return@runOnUiThread }
+                        paintLowxiAnalysis(d, analysis)
+                        abtn.text = "刷新分析"
+                    } catch (e: Exception) { pending.text = "分析解析失败：${e.message}" }
+                } }
             } }
         }
     }
 
-    /** 量能分析结果渲染：结论一句话 + 现价/分时均价/日内低点/分钟量比。 */
+    private fun updateLowxiQuote(row: View, sym: String, body: String) {
+        runCatching {
+            val top = JSONObject(body)
+            val d = top.optJSONObject("data")?.takeIf { it.has("realtime") } ?: top
+            val rt = d.optJSONObject("realtime") ?: JSONObject()
+            val name = rt.optString("name").ifBlank { sym }
+            lowxiNames[sym] = name
+            val pct = rt.optDouble("pct")
+            val pctTxt = (if (pct > 0) "+" else "") + String.format("%.2f%%", pct)
+            row.findViewById<TextView>(R.id.lowxi_name).text = name
+            row.findViewById<TextView>(R.id.lowxi_price).text = "¥${String.format("%.2f", rt.optDouble("price"))}"
+            row.findViewById<TextView>(R.id.lowxi_pct).text = pctTxt
+            row.findViewById<TextView>(R.id.lowxi_open).text = "开 ${String.format("%.2f", rt.optDouble("open"))}"
+            row.findViewById<TextView>(R.id.lowxi_preclose).text = "昨 ${String.format("%.2f", rt.optDouble("preClose"))}"
+            row.findViewById<TextView>(R.id.lowxi_high).text = "高 ${String.format("%.2f", rt.optDouble("high"))}"
+            row.findViewById<TextView>(R.id.lowxi_low).text = "低 ${String.format("%.2f", rt.optDouble("low"))}"
+        }.onFailure { row.findViewById<TextView>(R.id.lowxi_price).text = "行情解析失败" }
+    }
+
+    /** 量能分析结果渲染：结论 + 分时依据 + 日线背景；现价只在上方行情区展示。 */
     private fun paintLowxiAnalysis(d: JSONObject, box: LinearLayout) {
         box.removeAllViews()
         val v = d.optJSONObject("verdict") ?: JSONObject()
@@ -694,12 +1016,10 @@ class MainActivity : ComponentActivity() {
             else -> R.color.muted
         }
         line(box, v.optString("text", "无结论"), toneColor, 14f, bold = true, padTop = 0)
-        val rt = d.optJSONObject("realtime")
-        if (rt != null) line(box, "现价 ${String.format("%.2f", rt.optDouble("price"))}（${String.format("%+.2f", rt.optDouble("pct"))}%） · 日内 ${String.format("%.2f", rt.optDouble("low"))}–${String.format("%.2f", rt.optDouble("high"))}", R.color.fg_soft, 11.5f, mono = true, padTop = 6)
         val intra = d.optJSONObject("intraday")
         if (intra != null) {
             val sl = intra.optJSONObject("sessionLow")
-            line(box, "分时均价 ${String.format("%.2f", intra.optDouble("vwap"))} · 现价偏离 ${String.format("%+.2f", intra.optDouble("priceVsVwapPct"))}%", R.color.fg_soft, 11.5f, mono = true)
+            line(box, "分时依据 · 均价偏离 ${String.format("%+.2f", intra.optDouble("priceVsVwapPct"))}%", R.color.fg_soft, 11.5f, mono = true)
             line(box, "日内低点 ${String.format("%.2f", sl?.optDouble("price") ?: Double.NaN)}@${sl?.optString("time") ?: "--"} · 距低点 ${String.format("%+.2f", intra.optDouble("liftFromLowPct"))}%", R.color.fg_soft, 11.5f, mono = true)
         }
         val vol = d.optJSONObject("volume")
@@ -723,7 +1043,7 @@ class MainActivity : ComponentActivity() {
                 "extreme" -> "极致缩量"; "decaying" -> "缩量衰减"; else -> "量能正常"
             }
             val mcText = mc?.optString("text") ?: "--"
-            line(box, "日线 · ${daily.optString("trendText")} · 量能$vsState ${vs?.optDouble("ratio") ?: "--"}× · MACD $mcText",
+            line(box, "日线背景 · ${daily.optString("trendText")} · 量能$vsState ${vs?.optDouble("ratio") ?: "--"}× · MACD $mcText",
                 R.color.fg_soft, 11.5f, mono = true, padTop = 6)
             if (zone != null && zone.has("dailyBandLow")) {
                 val dl = String.format("%.2f", zone.optDouble("dailyBandLow"))
@@ -736,12 +1056,10 @@ class MainActivity : ComponentActivity() {
         }
         val wk = d.optJSONObject("wyckoff")
         if (wk != null && wk.optString("phase", "neutral") != "neutral") {
-            line(box, "威氏盘口 · ${wk.optString("text", "")}", toneColor, 12f, bold = true, padTop = 6)
             val details = wk.optJSONArray("detail")
             if (details != null) for (i in 0 until details.length())
-                line(box, details.optString(i), R.color.muted, 10.5f, mono = true)
+                line(box, "盘口细节 · ${details.optString(i)}", R.color.muted, 10.5f, mono = true, padTop = 6)
         }
-        line(box, v.optString("note", ""), R.color.muted_dim, 10f, padTop = 6)
     }
 
     private fun line(parent: LinearLayout, text: String, color: Int, size: Float, bold: Boolean = false, mono: Boolean = false, padTop: Int = 3): TextView {
@@ -774,12 +1092,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadTunnel(root: View) {
-        val ring=root.findViewById<RingView>(R.id.quota_ring)
-        val bar=root.findViewById<ProgressBar>(R.id.quota_bar)
-        val traffic=root.findViewById<TextView>(R.id.quota_traffic)
-        val limitV=root.findViewById<TextView>(R.id.quota_limit)
         val leftV=root.findViewById<TextView>(R.id.quota_left)
-        val recent=root.findViewById<View>(R.id.recent_section)
+        val statToday=root.findViewById<TextView>(R.id.stat_today)
+        val statWeek=root.findViewById<TextView>(R.id.stat_week)
+        val statMonth=root.findViewById<TextView>(R.id.stat_month)
+        val pctV=root.findViewById<TextView>(R.id.quota_pct)
+        val bar=root.findViewById<ProgressBar>(R.id.quota_bar)
+        val detail=root.findViewById<TextView>(R.id.quota_detail)
+        val list=root.findViewById<ViewGroup>(R.id.quota_tunnel_list)
+        val statePill=root.findViewById<TextView>(R.id.checkin_state)
+        val remainingV=root.findViewById<TextView>(R.id.quota_remaining)
+        val giftDetailV=root.findViewById<TextView>(R.id.quota_gift_detail)
         var latencyBusy=false
         leftV.setOnClickListener {
             if (latencyBusy) return@setOnClickListener
@@ -790,47 +1113,26 @@ class MainActivity : ComponentActivity() {
                 leftV.text=if(error!=null) "延迟 失败 · 点击重试" else "延迟 ${((System.nanoTime()-started)/1_000_000).coerceAtLeast(1)} ms · 点击刷新"
             }}
         }
-        val statToday=root.findViewById<TextView>(R.id.stat_today)
-        val statWeek=root.findViewById<TextView>(R.id.stat_week)
-        val statMonth=root.findViewById<TextView>(R.id.stat_month)
-        val chart=root.findViewById<LineChartView>(R.id.traffic_chart)
-        val detail=root.findViewById<TextView>(R.id.quota_detail)
-        val list=root.findViewById<ViewGroup>(R.id.quota_tunnel_list)
-        val btn=root.findViewById<Button>(R.id.checkin)
-        pressScale(btn)   // v2 签到交互：按下即进"签到中…"，回包后按 signedInToday 定格
-        btn.setOnClickListener {
-            btn.buttonLoading(true)
-            request("POST","/api/v1/tunnel/checkin"){body,error->runOnUiThread{
-                btn.buttonLoading(false)
-                var msg=if(error!=null)"签到失败：$error" else try{JSONObject(body!!).optString("message","签到完成")}catch(_:Exception){"签到完成"}
-                val rd=try{JSONObject(body!!).optJSONObject("redeem")}catch(_:Exception){null}
-                if(rd?.optBoolean("ok")==true&&rd.optBoolean("redeemed"))msg+="，赠送 ${rd.opt("addedTrafficGb")}GB 已转套餐"
-                Toast.makeText(this,msg,Toast.LENGTH_SHORT).show()
-                loadTunnel(root)
-            }}
-        }
         val overviewStarted=System.nanoTime()
         leftV.text="延迟 测试中…"; leftV.isEnabled=false
         request("GET","/api/v1/tunnel/overview"){body,error->runOnUiThread{
             leftV.isEnabled=true
-            if(error==null) leftV.text="延迟 ${((System.nanoTime()-overviewStarted)/1_000_000).coerceAtLeast(1)} ms · 点击刷新"
-            if(error!=null){traffic.text="-- GB";ring.centerText="--";ring.centerUnit="GB 已用";ring.centerSecondary="总量 -- GB";ring.progress=0f;bar.progress=0;limitV.text="总量 -- GB";leftV.text="延迟 未测 · 点击刷新";recent.visibility=View.GONE;detail.text="获取失败：$error";detail.visibility=View.VISIBLE;list.removeAllViews();btn.text="重试";btn.isEnabled=true;return@runOnUiThread}
-            val d=try{JSONObject(body!!)}catch(_:Exception){traffic.text="-- GB";detail.text="返回数据格式错误";return@runOnUiThread}
-            if(!d.optBoolean("ok")){traffic.text="-- GB";detail.text=d.optString("message","读取失败");detail.visibility=View.VISIBLE;return@runOnUiThread}
+            leftV.text=if(error!=null) "延迟 失败 · 点击重试" else "延迟 ${((System.nanoTime()-overviewStarted)/1_000_000).coerceAtLeast(1)} ms · 点击刷新"
+            if(error!=null){statToday.text="--";statWeek.text="--";statMonth.text="--";pctV.text="--%";bar.progress=0;detail.text="获取失败：$error";detail.visibility=View.VISIBLE;list.removeAllViews();statePill.text="读取失败";statePill.setTextColor(getColor(R.color.muted));statePill.setBackgroundResource(R.drawable.tag_chip);remainingV.text="剩余流量 读取失败";return@runOnUiThread}
+            val d=try{JSONObject(body!!)}catch(_:Exception){detail.text="返回数据格式错误";detail.visibility=View.VISIBLE;return@runOnUiThread}
+            if(!d.optBoolean("ok")){detail.text=d.optString("message","读取失败");detail.visibility=View.VISIBLE;return@runOnUiThread}
             val used=d.optDouble("usedGb",0.0); val limit=d.optDouble("limitGb",0.0)
-            traffic.text="%.3f".format(used)+" GB"
-            ring.centerText="%.2f".format(used); ring.centerUnit="GB 已用"; ring.centerSecondary="总量 %.2f GB".format(limit)
-            if(!limit.isNaN()&&limit>0){val ratio=(used/limit).toFloat();ringGrow(ring,ratio);barGrow(bar,(used/limit*1000.0).toInt().coerceIn(0,1000));limitV.text="总量 %.2f GB".format(limit);leftV.text="延迟 未测 · 点击刷新"}else{ring.progress=0f;bar.progress=0;limitV.text="总量 -- GB";leftV.text="延迟 未测 · 点击刷新"}
-            // 最近使用流量：今日/近7日/近1月 + 近30天每日折线（官方面板按天数据，无分通道口径）
+            val remaining=(limit-used).coerceAtLeast(0.0)
             fun gb(v:Long):String{val m=v/1048576.0;return if(m>=1024)"%.2f".format(m/1024.0)+" GB" else "%.1f".format(m)+" MB"}
+            fun gbValue(v:Double):String = if (v >= 1.0) "%.2f GB".format(v) else "%.0f MB".format(v * 1024.0)
             val tr=d.optJSONObject("traffic")
-            if(tr!=null){
-                statToday.text=gb(tr.optLong("today")); statWeek.text=gb(tr.optLong("sevenDays")); statMonth.text=gb(tr.optLong("thirtyDays"))
-                val days=tr.optJSONArray("days")
-                if(days!=null&&days.length()>0){val data=(0 until days.length()).mapNotNull{i->val o=days.optJSONObject(i)?:return@mapNotNull null;Pair(o.optString("date").takeLast(5),o.optLong("bytes").toFloat())};chart.setData(data)}
-                recent.visibility=View.VISIBLE
-            } else recent.visibility=View.GONE
+            remainingV.text=if(limit>0) "剩余流量 ${gbValue(remaining)}" else "剩余流量 --"
             val gift=d.optDouble("giftTrafficGb",Double.NaN)
+            giftDetailV.text=if(!gift.isNaN()) "今日签到加了 ${gbValue(gift)} 流量" else "今日签到加了 -- 流量"
+            statToday.text=tr?.let{gb(it.optLong("today"))} ?: "--"
+            statWeek.text=tr?.let{gb(it.optLong("sevenDays"))} ?: "--"
+            statMonth.text=tr?.let{gb(it.optLong("thirtyDays"))} ?: "--"
+            if(!limit.isNaN()&&limit>0){val p=(used/limit*100).toInt().coerceIn(0,100);pctV.text="$p%";bar.progress=p}else{pctV.text="--%";bar.progress=0}
             if(!gift.isNaN()&&gift>0){detail.text="已获赠 $gift GB 流量";detail.visibility=View.VISIBLE}else detail.visibility=View.GONE
             list.removeAllViews()
             val arr=d.optJSONArray("tunnels")
@@ -838,24 +1140,27 @@ class MainActivity : ComponentActivity() {
                 val row=LayoutInflater.from(this).inflate(R.layout.view_tunnel_row,list,false)
                 val status=o.optString("status","状态未知")
                 val okRun=status=="运行中"&&o.optBoolean("active")
-                row.findViewById<View>(R.id.tunnel_dot).setBackgroundResource(if(okRun)R.drawable.alive_dot else R.drawable.alive_dot_down)
                 row.findViewById<TextView>(R.id.tunnel_name).text=o.optString("name")
                 row.findViewById<TextView>(R.id.tunnel_port).text="远端 :${o.optInt("remotePort")}"
                 val st=row.findViewById<TextView>(R.id.tunnel_status)
-                st.text=if(okRun)"运行中" else if(status=="已断开")"已断开" else if(status=="未知"||status=="状态未知")"状态未知" else if(status.length>14)status.take(13)+"…" else status
+                st.text=if(okRun)"在线" else if(status=="已断开")"离线" else if(status=="未知"||status=="状态未知")"未知" else if(status.length>4)status.take(3)+"…" else status
                 st.setTextColor(getColor(if(okRun)R.color.green else if(status=="未知"||status=="状态未知")R.color.muted else R.color.red))
-                row.isClickable=false;row.isLongClickable=false;row.isFocusable=false
+                st.setBackgroundResource(if(okRun)R.drawable.pill_soft_green else if(status=="未知"||status=="状态未知")R.drawable.tag_chip else R.drawable.pill_soft_red)
                 row.alpha=0f;row.animate().alpha(1f).setStartDelay(i*40L).setDuration(200).start()
                 list.addView(row)
             }
-            if(d.optBoolean("signedInToday",false)){btn.text="已签到";btn.isEnabled=false;btn.setTextColor(getColor(R.color.muted_dim))}else{btn.text="签到";btn.isEnabled=true;btn.setTextColor(getColor(R.color.green_ink))}
+            val signed=d.optBoolean("signedInToday",false)
+            statePill.text=if(signed)"已签到" else "未签到"
+            statePill.setTextColor(getColor(if(signed)R.color.green else R.color.red))
+            statePill.setBackgroundResource(if(signed)R.drawable.pill_soft_green else R.drawable.pill_soft_red)
         }}
     }
+
     /** 右上角状态胶囊：实心底 + 墨色字，颜色必须一起切，避免"字红了底还是绿的"。 */
     private fun paintStatePill(pill: TextView, running: Boolean, text: String) {
         pill.text = text
-        pill.setTextColor(getColor(if (running) R.color.green_ink else R.color.white))
-        pill.setBackgroundResource(if (running) R.drawable.bg_pill else R.drawable.bg_pill_red)
+        pill.setTextColor(getColor(if (running) R.color.green else R.color.red))
+        pill.setBackgroundResource(if (running) R.drawable.pill_soft_green else R.drawable.pill_soft_red)
     }
     /** 操作回包里就带着最新 services 快照：直接用，不再重新 GET /status（15s 健康缓存会让旧状态多挂 15 秒）。 */
     private fun applyStateSnapshot(root: View, id: String?, body: String?) {
@@ -864,9 +1169,9 @@ class MainActivity : ComponentActivity() {
         val port = root.tag as? Int ?: 0
         val s = try { JSONObject(body ?: return).optJSONObject("services")?.optJSONObject(id) } catch (_: Exception) { null }
         if (s == null) { loadServiceState(root, id); return }  // 回包没带快照才走旧路兜底
-        paintStatePill(state, s.optBoolean("running"), if (s.optBoolean("running")) "$port" else "已停止")
+        paintStatePill(state, s.optBoolean("running"), if (s.optBoolean("running")) "运行中" else "已停止")
     }
-    private fun loadServiceState(root: View, id: String) { request("GET", "/status") { body, _ -> runOnUiThread { val state=root.findViewById<TextView>(R.id.log_state); val port=root.tag as? Int ?: 0; val s=try { JSONObject(body!!).optJSONObject("services")?.optJSONObject(id) } catch(_:Exception) { null }; val running=s?.optBoolean("running")==true; paintStatePill(state, running, if(running) "$port" else "已停止") } } }
+    private fun loadServiceState(root: View, id: String) { request("GET", "/status") { body, _ -> runOnUiThread { val state=root.findViewById<TextView>(R.id.log_state); val running = if (id == "daemon") body != null else { val s=try { JSONObject(body!!).optJSONObject("services")?.optJSONObject(id) } catch(_:Exception) { null }; s?.optBoolean("running")==true }; paintStatePill(state, running, if(running) "运行中" else "已停止") } } }
     /** 日志行：详情面板不在构建时渲染——接口行点开时才按行号向守护查完整输入/输出。 */
     private fun logRow(raw:String, detail:JSONObject?, port:Int, lineNo:Int):View {
         val view=LayoutInflater.from(this).inflate(R.layout.log_row_expandable,null)
@@ -1012,7 +1317,7 @@ class MainActivity : ComponentActivity() {
         if(value.endsWith("Z")) { val parser=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX",Locale.US); parser.timeZone=TimeZone.getTimeZone("UTC"); val date=try { parser.parse(value) } catch(_:Exception) { val p2=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX",Locale.US); p2.timeZone=TimeZone.getTimeZone("UTC"); p2.parse(value) }; SimpleDateFormat("MM-dd HH:mm",Locale.US).format(date ?: Date()) }
         else { val norm=value.replace('T',' '); val date=try { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",Locale.US).parse(norm) } catch(_:Exception) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US).parse(norm) }; SimpleDateFormat("MM-dd HH:mm",Locale.US).format(date ?: Date()) }
     } catch(_:Exception) { value.take(19).replace('T',' ') } }
-    private fun control(path:String, root: View? = null, id: String? = null, opView: TextView? = null){request("POST",path){body,e->runOnUiThread{opView?.buttonLoading(false);Toast.makeText(this,if(e==null)"操作已完成" else "操作失败：$e",Toast.LENGTH_SHORT).show(); if(e==null && root!=null) applyStateSnapshot(root,id,body)}}}
+    private fun control(path:String, root: View? = null, id: String? = null, opView: TextView? = null){request("POST",path){body,e->runOnUiThread{opView?.buttonLoading(false);val operation=path.substringAfterLast('/');val ok=e==null&&(try{JSONObject(body?:"").optBoolean("ok",true)}catch(_:Exception){false});Toast.makeText(this,if(ok)(if(operation=="stop")"服务已停止" else "服务已启动") else "操作失败：${e ?: "后端未确认状态"}",Toast.LENGTH_SHORT).show(); if(e==null && root!=null) applyStateSnapshot(root,id,body)}}}
 
     // ---- 日志页实时流（SSE）：一条长连接挂在日志页上，新请求亚秒级出现，替代手动刷新 ----
     private fun startLogStream(port: Int, onLine: (String, JSONObject?) -> Unit) {
@@ -1077,7 +1382,7 @@ class MainActivity : ComponentActivity() {
         // 冷启动探测失败（局域网、公网同时不可达）时在请求路径上补探一次，之后仍失败才报未连接
         if (base == null) { synchronized(baseRetryLock) { if (resolvedBase == null) { resolvedBase = probeBase(); baseReady.countDown() }; base = resolvedBase } }
         if (base == null) { done(null, "未连接守护程序"); return@execute }
-        try{val c=URL("$base$path").openConnection() as HttpURLConnection;c.requestMethod=method;c.connectTimeout=6000;c.readTimeout=10000;c.setRequestProperty("Accept","application/json");c.setRequestProperty("X-Android-ID",deviceId());if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}};val code=c.responseCode;val st=if(code in 200..299)c.inputStream else c.errorStream;val resp=st?.bufferedReader()?.use{it.readText()};if(code in 200..299){done(resp,null);return@execute};val msg=try{if(resp!=null)JSONObject(resp).optString("message").ifBlank{"HTTP $code"}else"HTTP $code"}catch(_:Exception){"HTTP $code"};if(resp!=null){done(resp,msg);return@execute};done(null,msg)}catch(e:Exception){done(null,e.message?:"网络错误")}}}
+        try{val c=URL("$base$path").openConnection() as HttpURLConnection;c.requestMethod=method;c.connectTimeout=2500;c.readTimeout=15000;c.setRequestProperty("Accept","application/json");c.setRequestProperty("X-Android-ID",deviceId());if(body!=null){c.doOutput=true;c.setRequestProperty("Content-Type","application/json");c.outputStream.use{it.write(body.toByteArray(Charsets.UTF_8))}};val code=c.responseCode;val st=if(code in 200..299)c.inputStream else c.errorStream;val resp=st?.bufferedReader()?.use{it.readText()};if(code in 200..299){done(resp,null);return@execute};val msg=try{if(resp!=null)JSONObject(resp).optString("message").ifBlank{"HTTP $code"}else"HTTP $code"}catch(_:Exception){"HTTP $code"};if(resp!=null){done(resp,msg);return@execute};done(null,msg)}catch(e:Exception){if(base==tunnelBase) executor.execute{reprobeLan()};done(null,e.message?:"网络错误")}}}
     // ---- 文件页（走控制面 /api/v1/files*：列目录、读文件、改名、删除） ----
     private data class Row(val name: String, val path: String, val dir: Boolean, val meta: String, val icon: Int)
     private var filePath = ""
@@ -1091,11 +1396,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var fileEditBar: View
     private lateinit var fileList: ListView
     private lateinit var fileGridView: GridView
-    private lateinit var fileModeListBtn: TextView
-    private lateinit var fileModeGridBtn: TextView
-    private lateinit var fileRows: ArrayList<Row>
+    private lateinit var fileModeToggleBtn: TextView
+    private var fileRows = ArrayList<Row>()
     private lateinit var fileLoading: View
     private var pendingDirPath: String? = null  // 文件页视图未创建时到来的目录加载，就绪后补执行
+    private var filesLoadedOnce = false         // 是否成功发起过目录加载（首次打开兜底用）
     private lateinit var fileMessage: TextView
     private lateinit var filePathBar: TextView
     private lateinit var fileUp: TextView
@@ -1120,25 +1425,32 @@ class MainActivity : ComponentActivity() {
         }
         fileList = root.findViewById(R.id.file_list); rootsBar = root.findViewById(R.id.roots); fileLoading = root.findViewById(R.id.file_loading)
         fileGridView = root.findViewById(R.id.file_grid)
-        fileModeListBtn = root.findViewById(R.id.file_mode_list); fileModeGridBtn = root.findViewById(R.id.file_mode_grid)
+        fileModeToggleBtn = root.findViewById(R.id.file_mode_toggle)
         fileEditBar = root.findViewById(R.id.file_editbar)
-        // 平板默认图标排布，手机默认列表排布；分段控件「列表/图标」随时切换，选中项高亮
-        fileGrid = resources.displayMetrics.widthPixels / resources.displayMetrics.density >= 600
-        val segPaint: () -> Unit = {
-            fileModeListBtn.setTextColor(getColor(if (!fileGrid) R.color.accent else R.color.muted))
-            fileModeListBtn.setBackgroundResource(if (!fileGrid) R.drawable.seg_btn_active else 0)
-            fileModeGridBtn.setTextColor(getColor(if (fileGrid) R.color.accent else R.color.muted))
-            fileModeGridBtn.setBackgroundResource(if (fileGrid) R.drawable.seg_btn_active else 0)
+        // 平板默认图标排布，手机默认列表排布；单按钮每次点击切换布局
+        // 按设备最小宽度判断是否为平板，避免手机横屏时误切成网格导致首次看不到列表。
+        fileGrid = resources.configuration.smallestScreenWidthDp >= 600
+        val paintModeToggle: () -> Unit = {
+            fileModeToggleBtn.text = if (fileGrid) "☷" else "⊞"
+            fileModeToggleBtn.contentDescription = if (fileGrid) "切换到列表布局" else "切换到网格布局"
+            fileModeToggleBtn.setTextColor(getColor(R.color.accent))
         }
-        fileModeListBtn.setOnClickListener { if (fileGrid) { fileGrid = false; paintFileRows(); segPaint() } }
-        fileModeGridBtn.setOnClickListener { if (!fileGrid) { fileGrid = true; paintFileRows(); segPaint() } }
-        segPaint()
+        fileModeToggleBtn.setOnClickListener { fileGrid = !fileGrid; paintFileRows(); paintModeToggle() }
+        paintModeToggle()
         fileGridView.setOnItemClickListener { _, _, pos, _ -> val r = fileRows[pos]; if (fileSelectMode) toggleSelect(r) else if (r.dir) loadDir(r.path) else openFile(r.path, r.name) }
         fileGridView.setOnItemLongClickListener { _, _, pos, _ -> enterSelectMode(fileRows[pos]); true }
-        fileRows = ArrayList()
         fileUp = root.findViewById(R.id.file_up)
         fileUp.setOnClickListener { fileParent?.let { loadDir(it) } }
-        root.findViewById<TextView>(R.id.file_hidden).also { pressScale(it) }.setOnClickListener { spin(it); loadDir(filePath) }
+        root.findViewById<TextView>(R.id.file_hidden).also { button ->
+            pressScale(button)
+            button.setOnClickListener {
+                showHidden = !showHidden
+                button.text = if (showHidden) "◉" else "○"
+                button.contentDescription = if (showHidden) "隐藏隐藏文件" else "显示隐藏文件"
+                button.setTextColor(getColor(if (showHidden) R.color.green else R.color.muted))
+                loadDir(filePath)
+            }
+        }
         fileList.setOnItemClickListener { _, _, pos, _ -> val r = fileRows[pos]; if (fileSelectMode) toggleSelect(r) else if (r.dir) loadDir(r.path) else openFile(r.path, r.name) }
         fileList.setOnItemLongClickListener { _, _, pos, _ -> enterSelectMode(fileRows[pos]); true }
         root.findViewById<View>(R.id.edit_select_all).also{pressScale(it)}.setOnClickListener {
@@ -1160,7 +1472,9 @@ class MainActivity : ComponentActivity() {
                 clearSelection(); loadDir(filePath)
             } }
         }
-        pendingDirPath?.let { pendingDirPath = null; loadDir(it) }  // 补上视图就绪前错过的那次目录加载
+        val pend = pendingDirPath; pendingDirPath = null
+        if (fileRows.isNotEmpty()) paintFileRows()
+        if (pend != null) loadDir(pend) else if (!filesLoadedOnce) loadDir(filePath)  // 仅在没有已有数据时首次加载
         return root
     }
 
@@ -1186,8 +1500,7 @@ class MainActivity : ComponentActivity() {
     private fun showFiles(reload: Boolean = false) {
         val fromOverlay = page != null
         closeOverlay(); pageName = "files"
-        paintTabs(if (fromOverlay) "" else "files")  // 同 showServices：退场动画后再点亮 dock
-        if (fromOverlay) tabsBar.postDelayed({ if (pageName == "files") paintTabs("files") }, 120)
+        paintTabs("files")
         if (pager.currentItem != 1) pager.setCurrentItem(1, true) else if (reload) loadDir(filePath)
     }
 
@@ -1234,8 +1547,20 @@ class MainActivity : ComponentActivity() {
 
     /** 图标排布交给 GridView 的 auto_fit 自适应宽度，无需手算列数。 */
 
+    /** 渲染前把文件页视图引用重绑到当前挂载的那一份：RecyclerView 重建页面后，旧引用会指向已下屏的实例。 */
+    private fun rebindFilesToAttached() {
+        val rv = pager.getChildAt(0) as? RecyclerView ?: return
+        val v = rv.findViewHolderForAdapterPosition(1)?.itemView ?: return
+        fileMessage = v.findViewById(R.id.file_message); filePathBar = v.findViewById(R.id.file_path)
+        fileList = v.findViewById(R.id.file_list); fileGridView = v.findViewById(R.id.file_grid)
+        fileLoading = v.findViewById(R.id.file_loading); rootsBar = v.findViewById(R.id.roots)
+        fileUp = v.findViewById(R.id.file_up); fileModeToggleBtn = v.findViewById(R.id.file_mode_toggle)
+        fileEditBar = v.findViewById(R.id.file_editbar)
+    }
+
     private fun loadDir(path: String) {
         if (!::fileMessage.isInitialized) { pendingDirPath = path; return }  // 首切到文件页时视图还没绑定，先挂起
+        filesLoadedOnce = true
         fileSelectMode = false; selectedPaths.clear()  // 换目录即退出选择态，操作栏收回
         if (::fileEditBar.isInitialized) { fileEditBar.visibility = View.GONE }
         fileLoading.visibility = View.VISIBLE
@@ -1243,6 +1568,7 @@ class MainActivity : ComponentActivity() {
         fileMessage.setTextColor(getColor(R.color.muted))
         val query = if (path.isEmpty()) "" else "&path=" + enc(path)
         request("GET", "/api/v1/files?hidden=${if (showHidden) 1 else 0}$query") { body, error -> runOnUiThread {
+            rebindFilesToAttached()  // 回调落地前重绑，列表数据不会刷进已下屏的旧页面
             fileLoading.visibility = View.GONE
             if (error != null) { fileMessage.text = "读取失败：$error"; fileMessage.setTextColor(getColor(R.color.red)); return@runOnUiThread }
             val data = try { JSONObject(body!!) } catch (e: Exception) { fileMessage.text = "返回数据格式错误：${e.message}"; return@runOnUiThread }
@@ -1359,8 +1685,12 @@ class MainActivity : ComponentActivity() {
         web.settings.allowContentAccess = false
         web.settings.builtInZoomControls = true
         web.settings.displayZoomControls = false
+        // 宽内容横向可滑：让页面自己的 viewport 生效，且不自动缩到屏宽（缩完就没有可滑距离了）
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = false
+        web.isHorizontalScrollBarEnabled = true
         web.webViewClient = WebViewClient()
-        paintTabs("reader")
+        paintTabs("files")
         root.findViewById<TextView>(R.id.reader_title).text = name
         meta.text = pretty(path); area.text = "正在读取…"
         root.findViewById<View>(R.id.reader_back).also{pressScale(it)}.setOnClickListener { handleReaderBack() }
@@ -1526,6 +1856,8 @@ class MainActivity : ComponentActivity() {
     /** 服务页/文件页回到前台即自动刷新（原手动刷新按钮移除后的替代路径）。 */
     override fun onResume() {
         super.onResume()
+        // 回前台先补一次 LAN 重探：人在家回到 Wi-Fi 时，下一次刷新就走局域网（隧道失败历史不再锁定路由）
+        if (resolvedBase == tunnelBase) executor.execute { reprobeLan() }
         when (pageName) {
             "services" -> if (::message.isInitialized) refresh()
             "files" -> if (::fileMessage.isInitialized) loadDir(filePath)

@@ -109,6 +109,48 @@
     });
   }
 
+  /* 打印纸面题卡：类名与结构刻意和答题页一致（qc/qh/qt/qa-print/qst/opts/opt/ok-c/ot/myl），
+     这样 base.css 的 html.print-ready 纸面规则和 print-compact.css 的省纸排版能直接套上，
+     练习记录打印出来就是原来那张答题纸的版式。屏幕上由 .print-paper{display:none} 收着。 */
+  function paperQuestionHtml(q, index){
+    q = q || {};
+    var correct = String(q.correct_answer == null ? '' : q.correct_answer).trim();
+    var mine = String(q.selected_answer == null ? '' : q.selected_answer).trim();
+    var result = String(q.result || '').toLowerCase();
+    function keys(v){
+      return v.split(',').map(function(x){ return x.trim(); }).filter(Boolean);
+    }
+    var mineKeys = keys(mine), correctKeys = keys(correct);
+    var status = '';
+    if(result === 'correct') status = '<span class="myl s myl-ok">正确</span>';
+    else if(result === 'wrong')
+      status = '<span class="myl s myl-bad">你的答案 ' + (mine ? escapeHtml(mine) : '未答') +
+               ' · 正确 ' + escapeHtml(correct || '—') + '</span>';
+    else if(correct) status = '<span class="myl s myl-miss">未作答 · 正确 ' + escapeHtml(correct) + '</span>';
+    var h = '<div class="qc' + (result === 'correct' ? ' ct' : result === 'wrong' ? ' wr' : '') + '">';
+    h += '<div class="qh"><span class="qt">' + (Number(index) + 1) + '</span>' +
+         (correct ? '<span class="qa-print">' + escapeHtml(correct) + '</span>' : '') + status + '</div>';
+    h += '<div class="question-stem-row"><div class="qst" dir="auto">' +
+         renderContent(q.stem, q.stem_format) + '</div></div>';
+    h += renderAssets(assetList(q.assets, 'stem'));
+    var opts = Array.isArray(q.options) ? q.options : [];
+    if(opts.length){
+      h += '<div class="opts">';
+      opts.forEach(function(option){
+        var key = String(option.key == null ? '' : option.key).trim();
+        var sel = !!key && mineKeys.indexOf(key) >= 0;
+        var right = !!key && correctKeys.indexOf(key) >= 0;
+        var cls = 'opt ds' + (sel && right ? ' sl oc' : sel ? ' ow' : right ? ' oc' : '');
+        h += '<div class="' + cls + '" data-v="' + escapeHtml(key) + '">' +
+             '<span class="ok-c">' + escapeHtml(key) + '</span>' +
+             '<span class="ot">' + renderContent(option.content, option.content_format) + '</span></div>';
+        h += renderAssets(assetList(q.assets, 'option', key));
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
   window.PracticeRender = {
     ensureKatex: ensureKatex,
     containsMath: containsMath,
@@ -116,6 +158,7 @@
     renderAssets: renderAssets,
     assetList: assetList,
     needsMath: needsMath,
+    paperQuestionHtml: paperQuestionHtml,
     escapeHtml: escapeHtml
   };
 })();

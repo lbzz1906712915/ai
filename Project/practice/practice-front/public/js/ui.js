@@ -1,31 +1,4 @@
 var PracticeUI = (function(){
-  function Accordion(root){
-    this.root = root;
-    root.addEventListener('click', function(event){
-      var trigger = event.target.closest('[data-accordion-trigger]');
-      if(!trigger || !root.contains(trigger)) return;
-      var item = trigger.closest('[data-accordion-item]');
-      if(!item) return;
-      var panel = item.querySelector('[data-accordion-panel]');
-      var arrow = item.querySelector('[data-accordion-arrow]');
-      var expanded = !item.classList.contains('is-open');
-
-      if(expanded){
-        item.classList.add('is-open');
-        if(panel) panel.classList.add('open');
-        trigger.setAttribute('aria-expanded', 'true');
-        if(arrow) arrow.classList.add('open');
-        return;
-      }
-
-      /* 先去掉 open，子树立刻 visibility/opacity 关闭，再收高度，避免边框叠线 */
-      item.classList.remove('is-open');
-      if(panel) panel.classList.remove('open');
-      trigger.setAttribute('aria-expanded', 'false');
-      if(arrow) arrow.classList.remove('open');
-    });
-  }
-
   /* 指示器收起时的位移，与 base.css 中 .ptr-indicator 默认 transform 保持一致 */
   var PTR_HIDDEN = -48;
 
@@ -71,19 +44,34 @@ var PracticeUI = (function(){
     function syncScroll(){ cachedScrollY = window.pageYOffset || 0; }
     function onScroll(){ cachedScrollY = window.pageYOffset || 0; }
 
+    function isScroller(n){
+      var st = window.getComputedStyle ? window.getComputedStyle(n) : null;
+      if(!st) return false;
+      /* 必须真有余量：内容不足一屏的容器 scrollTop 恒为 0，不算滚动源。 */
+      return (st.overflowY === 'auto' || st.overflowY === 'scroll') && n.scrollHeight - n.clientHeight > 2;
+    }
+    /* 到顶判定：窗口在顶，且触点所在的每一级滚动容器也在顶。
+       改版后练习记录/学习进度/资料这些页面在 .list-pane 内部滚动、页面高度锁死一屏，
+       window.pageYOffset 永远是 0；只量窗口的话，列表滚到一半往下拽也会当成到顶触发刷新。 */
+    function atTop(target){
+      if((window.pageYOffset || document.documentElement.scrollTop || 0) > 2) return false;
+      var n = target;
+      while(n && n.nodeType === 1 && n !== document.documentElement){
+        if(n.scrollTop > 2 && isScroller(n)) return false;
+        n = n.parentNode;
+      }
+      return true;
+    }
+
     function canStart(target){
       if(busy) return false;
-      if(typeof options.canStart === 'function' && !options.canStart(target)) return false;
-      if(document.body.classList.contains('mat-detail-open')) return false;
-      if(document.body.classList.contains('mat-mindmap-open')) return false;
-      if(document.body.classList.contains('quiz-page')) return false;
-      if(document.body.classList.contains('tp-modal-open')) return false;
-      if(document.body.classList.contains('qb-swiping')) return false;
-      if(cachedScrollY > 2) return false;
       if(target && target.closest){
         if(target.closest('input, textarea, select, [contenteditable="true"]')) return false;
-        if(target.closest('.overlay.s, .quiz-num-sheet.open, .img-lightbox')) return false;
+        /* 弹窗、右键菜单、底部工具面板展开时不刷整页 */
+        if(target.closest('.overlay.s, .img-lightbox, .dlg, .ctx, .tool-sheet, .sheet-mask')) return false;
       }
+      if(!atTop(target)) return false;
+      if(typeof options.canStart === 'function' && !options.canStart(target)) return false;
       return true;
     }
 
@@ -208,7 +196,6 @@ var PracticeUI = (function(){
   }
 
   return {
-    accordion: function(root){ return root ? new Accordion(root) : null; },
     pullRefresh: pullRefresh
   };
 })();

@@ -3,7 +3,6 @@
   var chartInstances = [];
   var dashboardDto = null;
   var topicProgress = null;
-  var wrongAnswers = [];
   var echartsLoading = null;
   var resizeTimer = null;
 
@@ -55,9 +54,10 @@
         var correct = topic.correct_count || 0;
         if(!answered) return;
         var pct = typeof topic.accuracy === 'number'
-          ? Math.round(topic.accuracy * 100)
+          ? Math.round(topic.accuracy * 1000) / 10
           : safePct(correct, answered);
         rows.push({
+          id: topic.topic_id || '',
           name: topic.topic_name || '未命名考点',
           subject: subjectName,
           answered: answered,
@@ -80,7 +80,7 @@
 
     if(!dates.length || !$('chartDaily')){
       setChartEmpty(['chartDaily'], '暂无趋势数据');
-      renderWeakTopics(wrongAnswers, topicProgress);
+      renderWeakTopics([], topicProgress);
       return;
     }
 
@@ -100,6 +100,10 @@
     });
 
     var chart = echarts.init($('chartDaily'));
+    /* 练习量这根轴：默认 80 题起看，哪天超过 80 就把上限抬到刚好盖住最高柱（20 题一档取整），
+       否则每天二十几题时柱子顶满 60 的刻度，看不出量级差别。 */
+    var volPeak = Math.max.apply(null, days.map(function(d){ return d.v; }).concat([0]));
+    var volMax = Math.max(80, Math.ceil(volPeak / 20) * 20);
     chart.setOption({
       tooltip: {
         trigger: 'axis',
@@ -110,11 +114,12 @@
         }
       },
       legend: {
+        show: false,
         data: ['练习量', '正确率'], right: 0, top: 0,
         itemWidth: 10, itemHeight: 10, itemGap: 12,
         textStyle: { color: colors.faint, fontSize: 10 }
       },
-      grid: { left: 42, right: 40, top: 26, bottom: 24 },
+      grid: { left: 42, right: 40, top: 14, bottom: 24 },
       xAxis: {
         type: 'category',
         data: dates.map(function(date){ return date.slice(5); }),
@@ -131,7 +136,7 @@
           splitLine: { lineStyle: { color: colors.split } }
         },
         {
-          type: 'value', min: 0, minInterval: 1,
+          type: 'value', min: 0, max: volMax, minInterval: 1,
           axisLabel: { color: colors.ok, fontSize: 9, formatter: '{value}题' },
           axisLine: { show: false }, axisTick: { show: false },
           splitLine: { show: false }
@@ -158,14 +163,90 @@
     });
     chartInstances.push(chart);
 
-    renderWeakTopics(wrongAnswers, topicProgress);
+    renderWeakTopics([], topicProgress);
   }
 
-  function reviewHint(row){
-    var wrong = row.answered-row.correct;
-    if(row.pct < 60) return '建议优先补这一块';
-    if(wrong >= 12) return '错题较多，适合集中突破';
-    return '复习后再做一组巩固';
+  function renderToday(data, records){
+    var target=$('dashToday');
+    if(!target) return;
+    var overview=data.overview||{};
+    var active=data.active_session;
+    var latest=(records||[])[0];
+    var todayTotal=overview.today_answered_count||0;
+    var dayMap=buildDayMap(records);
+    var todayCorrect=dayMap[fmtDateDash(new Date())] ? dayMap[fmtDateDash(new Date())].c : 0;
+    var streak=learningStreak(records);
+    var lastLine=latest && latest.ts
+      ? '上次练习：'+PracticeShell.mdhm(latest.ts)+' · '+esc(latest.f||'自由练习')
+      : '还没有提交过练习';
+    var acts='<div style="display:flex;gap:var(--s2);margin-top:var(--s4)">'
+      + '<a class="btn pri" style="flex:1" href="questionbank.html">开始练习</a>'
+      + '<a class="btn" href="progress.html">看进度</a></div>';
+    /* 后端已过滤掉零作答的会话；这里再兜一层，避免缓存把空进度当成“继续练习”。 */
+    if(active && (active.answered_count||0) > 0){
+      var total=active.item_count||0, done=active.answered_count||0, remaining=Math.max(0,total-done);
+      target.innerHTML='<div class="today-num"><span class="kpi-v">练习未提交</span></div>'
+        +'<div class="today-note">'+esc(active.question_set_title||'')+'</div>'
+        +'<div class="today-line"><span>答题进度</span><b class="mono">'+done+' / '+total+' 题</b></div>'
+        +'<div class="today-line"><span>剩余</span><b>'+remaining+' 题</b></div>'
+        +'<div style="display:flex;gap:var(--s2);margin-top:var(--s4)">'
+          +'<a class="btn pri" style="flex:1" href="quiz.html?set='+encodeURIComponent(active.question_set_id)+'&resume=unanswered&from=dashboard">继续练习</a>'
+          +'<a class="btn" href="progress.html">看进度</a></div>';
+      return;
+    }
+    if(todayTotal){
+      target.innerHTML='<div class="today-num"><span class="kpi-v">今天已练 '+todayTotal+' 题</span></div>'
+        +'<div class="today-note">'+lastLine+'</div>'
+        +'<div class="today-line"><span>今日正确</span><b class="mono">'+todayCorrect+' / '+todayTotal+' 题</b></div>'
+        +'<div class="today-line"><span>连续学习</span><b>'+streak+' 天</b></div>'+acts;
+      return;
+    }
+    target.innerHTML='<div class="today-num"><span class="kpi-v" style="color:var(--sub)">今天还没开始</span></div>'
+      +'<div class="today-note">'+lastLine+'</div>'
+      +'<div class="today-line"><span>今日正确率</span><b style="color:var(--faint)">—</b></div>'
+      +'<div class="today-line"><span>连续学习</span><b>'+(streak?streak+' 天':'未开始')+'</b></div>'+acts;
+  }
+
+  function renderRecent(records){
+    var target = $('dashRecent');
+    if(!target) return;
+    var rows = (records||[]).slice(0, 5);
+    if(!rows.length){ target.innerHTML = '<div class="empty">还没有练习记录</div>'; return; }
+    target.innerHTML = rows.map(function(r){
+      var pct = safePct(r.c, r.t);
+      return '<a class="row-line" href="records.html?id='+encodeURIComponent(r.fp||'')+'">'
+        +'<div style="flex:1;min-width:0"><div class="rl-t">'+esc(r.f||'自由练习')+'</div>'
+        +'<div class="rl-m">'+PracticeShell.mdhm(r.ts)+(r.dur!=null?' · 用时 '+elapsedText(r.dur):'')+'</div></div>'
+        +'<span class="pill '+PracticeShell.tone(pct)+'">'+r.c+' / '+r.t+'</span></a>';
+    }).join('');
+  }
+
+  // 用时文案全站一份实现，见 PracticeShell.elapsed
+  var elapsedText = PracticeShell.elapsed;
+
+  var esc = PracticeShell.esc;
+
+  /* 优先复习 = 有作答的考点里，错题最多 / 正确率最低的前几条。 */
+  function renderWeakTopics(items, progressData){
+    var target = $('dashWeakTopics');
+    if(!target) return;
+    var rows = topicRows(progressData || {subjects:[]});
+    rows.sort(function(a,b){
+      var dw=(b.answered-b.correct)-(a.answered-a.correct);
+      if(dw) return dw;
+      return a.pct-b.pct;
+    });
+    rows = rows.slice(0, 5);
+    if(!rows.length){ target.innerHTML='<div class="empty">还没有考点练习数据</div>'; return; }
+    target.innerHTML = rows.map(function(row, i){
+      var tone = PracticeShell.tone(row.pct);
+      return '<a class="rank" href="progress.html?topic='+encodeURIComponent(row.id||'')+'">'
+        +'<span class="idx">'+(i+1)+'</span>'
+        +'<span class="nm">'+esc(row.name)+'</span>'
+        +'<span class="bar" style="width:72px"><i class="'+tone+'" style="width:'+Math.max(2,Math.min(100,row.pct))+'%"></i></span>'
+        +'<span class="meta">错 '+(row.answered-row.correct)+' · 正确率 '+row.pct.toFixed(1)+'%</span>'
+        +'<span class="go">→</span></a>';
+    }).join('');
   }
 
   function learningStreak(records){
@@ -182,105 +263,16 @@
     return streak;
   }
 
-  function renderToday(data, records){
-    var target=$('dashToday');
-    if(!target) return;
-    var overview=data.overview||{};
-    var active=data.active_session;
-    var latest=(records||[])[0];
-    // 后端已过滤掉零作答的会话；这里再兜一层，避免旧接口或缓存把空进度当成“继续练习”。
-    if(active && (active.answered_count || 0) > 0){
-      var total=active.item_count||0, done=active.answered_count||0, remaining=Math.max(0,total-done);
-      var pct=total ? Math.round(done*100/total) : 0;
-      target.innerHTML='<div class="today-eyebrow">今天的情况</div><div class="today-title">有一组练习在等你继续</div><div class="today-set">'+escapeHtml(active.question_set_title)+'</div><div class="today-progress"><span style="width:'+pct+'%"></span></div><div class="today-progress-meta"><span>已完成 '+done+' / '+total+' 题</span><span>还剩 '+remaining+' 题</span></div><div class="today-footer"><div class="today-meta">答题进度已保存</div><a class="today-action" href="quiz.html?set='+encodeURIComponent(active.question_set_id)+'&resume=unanswered&from=dashboard">继续练习 <span aria-hidden="true">→</span></a></div>';
-      return;
-    }
-    var streak=learningStreak(records);
-    if(streak){
-      var latestName=latest ? latest.f : '最近一次练习';
-      target.innerHTML='<div class="today-eyebrow">今天的情况</div><div class="today-title">已连续学习 '+streak+' 天</div><div class="today-set">最近完成：'+escapeHtml(latestName)+'</div><div class="today-meta">节奏保持得不错。接下来优先看看下面的薄弱考点，做针对性复习。</div><a class="btn btno today-action" href="progress.html">查看学习进度</a>';
-      return;
-    }
-    var lastDate=latest && latest.ts ? fmtDateDash(new Date(latest.ts)).slice(5).replace('-','月')+'日' : '最近';
-    target.innerHTML='<div class="today-eyebrow">今天的情况</div><div class="today-title">今天还没有开始练习</div><div class="today-set">上次练习：'+lastDate+'</div><div class="today-meta">从一组题开始，把学习节奏接回来。</div><a class="today-action" href="questionbank.html">开始练习 <span aria-hidden="true">→</span></a>';
-  }
-
-  function timeAgo(ts){
-    var diff = Date.now() - ts;
-    var min = Math.floor(diff / 60000);
-    if(min < 1) return '刚刚';
-    if(min < 60) return min + ' 分钟前';
-    var hr = Math.floor(min / 60);
-    if(hr < 24) return hr + ' 小时前';
-    var day = Math.floor(hr / 24);
-    if(day < 7) return day + ' 天前';
-    var d = new Date(ts);
-    return (d.getMonth() + 1) + '/' + d.getDate();
-  }
-
-  // 薄弱考点 = 最近练习里做错的题，按"具体错因标签"聚合；主标题=具体薄弱点，类型=所属考点，科目不显示。
-  // 例如：主标题"关键在党"，类型标签"时事政治"，科目"公共基础知识"隐藏。
-  function renderWeakTopics(items, progressData){
-    var target = $('dashWeakTopics');
-    if(!target) return;
-    items = items || [];
-    if(!items.length){ setChartEmpty(['dashWeakTopics'], '最近练习没有错题，继续保持'); return; }
-
-    // topic_id -> {topic:考点名, subject:科目名} 映射，只取考点名作类型标签。
-    var topicMeta = {};
-    (progressData && progressData.subjects || []).forEach(function(subject){
-      var sname = subject.subject_name || '未分类';
-      (subject.topics || []).forEach(function(topic){
-        if(topic.topic_id) topicMeta[topic.topic_id] = {topic: topic.topic_name || '未命名考点', subject: sname};
-      });
-    });
-
-    // 按「具体错因标签 + 所属考点」聚合：保留最近一次做错时间、错题数。
-    var groups = {};
-    items.forEach(function(it){
-      var tid = it.topic_id || '';
-      var when = new Date(it.submitted_at).getTime();
-      var meta = topicMeta[tid] || {topic:'—'};
-      var tags = (it.error_tags && it.error_tags.length) ? it.error_tags : [meta.topic];
-      tags.forEach(function(tag){
-        var key = tid + '|' + tag;
-        var g = groups[key] || (groups[key] = {name:tag, topic:meta.topic, latest:0, count:0});
-        if(when > g.latest) g.latest = when;
-        g.count++;
-      });
-    });
-
-    var rows = Object.keys(groups).map(function(key){ return groups[key]; });
-    rows.sort(function(a,b){ return b.latest - a.latest; });
-    rows = rows.slice(0, 6);
-    if(!rows.length){ setChartEmpty(['dashWeakTopics'], '最近练习没有错题，继续保持'); return; }
-
-    target.innerHTML = rows.map(function(row, index){
-      return '<a class="review-priority-item attention" href="progress.html" aria-label="复习 '+escapeHtml(row.topic)+' '+escapeHtml(row.name)+'">'+
-        '<span class="review-priority-num">'+(index+1)+'</span>'+
-        '<span class="review-priority-main"><span class="review-priority-name">'+escapeHtml(row.name)+'</span><span class="review-priority-meta">最近错 '+row.count+' 题</span></span>'+
-        '<span class="review-priority-side"><span class="review-priority-time">'+timeAgo(row.latest)+'</span><span class="review-priority-type">'+escapeHtml(row.topic)+'</span></span>'+
-      '</a>';
-    }).join('');
-  }
-
-  function rankPosClass(index){
-    if(index === 0) return 'gold';
-    if(index === 1) return 'silver';
-    if(index === 2) return 'bronze';
-    return '';
-  }
-
   function renderEmpty(){
     clearCharts();
     $('dashCards').innerHTML =
-      '<div class="empty-state dash-empty">' +
-        '<div class="empty-state-title">还没有练习数据</div>' +
-        '<div class="empty-state-desc">完成一次练习后，这里会显示正确率、趋势和考点排名</div>' +
-        '<a class="btn btnp btn-sm" href="questionbank.html">去题库练习</a>' +
-      '</div>';
-    setChartEmpty(['chartDaily'], '暂无数据');
-    setChartEmpty(['dashWeakTopics'], '暂无考点数据');
+      '<div class="card kpi"><div class="lb">总练习量</div><div class="kpi-v mono" style="color:var(--faint)">—</div><div class="sub2">还没有提交练习</div></div>'
+      +'<div class="card kpi"><div class="lb">总正确率</div><div class="kpi-v mono" style="color:var(--faint)">—</div><div class="sub2">还没有提交练习</div></div>'
+      +'<div class="card kpi"><div class="lb">今日练习量</div><div class="kpi-v mono" style="color:var(--faint)">—</div><div class="sub2">今天还没开始</div></div>'
+      +'<div class="card kpi"><div class="lb">今日正确率</div><div class="kpi-v mono" style="color:var(--faint)">—</div><div class="sub2">完成练习后更新</div></div>';
+    $('chartDaily').innerHTML='<div class="empty">暂无趋势数据</div>';
+    renderWeakTopics([], topicProgress);
+    renderRecent([]);
     renderToday({overview:{}}, []);
   }
 
@@ -305,44 +297,40 @@
       return;
     }
 
+    var overallPct10 = typeof overview.accuracy === 'number'
+      ? Math.round(overview.accuracy * 1000) / 10
+      : safePct(correct, total);
+    var streak = learningStreak(src);
+    PracticeShell.head('仪表盘', src.length ? '学习概览 · 数据截至 '+PracticeShell.mdhm(src[0].ts) : '学习概览');
     $('dashCards').innerHTML =
-      '<div class="d-card card">' +
-        '<div class="num">' + total + '<span class="u">题</span></div>' +
-        '<div class="lb">总练习量</div>' +
-        '<div class="lb2">' + sessions + ' 次练习 · ' + practiceDays + ' 个练习日</div>' +
-      '</div>' +
-      '<div class="d-card card">' +
-        '<div class="num ' + (total ? gradeClass(overallPct) : 'text-faint') + '">' + (total ? overallPct + '<span class="u">%</span>' : '—') + '</div>' +
-        '<div class="lb">总正确率</div>' +
-        '<div class="lb2">正确 ' + correct + ' · 错误 ' + wrong + '</div>' +
-      '</div>' +
-      '<div class="d-card card">' +
-        '<div class="num">' + todayTotal + '<span class="u">题</span></div>' +
-        '<div class="lb">今日练习量</div>' +
-        '<div class="lb2">' + (todayTotal ? ('正确 ' + todayCorrect + ' · 错误 ' + Math.max(0, todayTotal - todayCorrect)) : '今天暂未练习') + '</div>' +
-      '</div>' +
-      '<div class="d-card card">' +
-        '<div class="num ' + (todayTotal ? gradeClass(todayPct) : 'text-faint') + '">' + (todayTotal ? todayPct + '<span class="u">%</span>' : '—') + '</div>' +
-        '<div class="lb">今日正确率</div>' +
-        '<div class="lb2">' + (todayTotal ? ('正确 ' + todayCorrect + ' / ' + todayTotal) : '完成练习后更新') + '</div>' +
-      '</div>';
+      '<div class="card kpi"><div class="lb">总练习量</div>'
+        +'<div class="kpi-v mono">'+total+'<span class="kpi-u"> 题</span></div>'
+        +'<div class="sub2">'+sessions+' 套 · 正确 '+correct+'</div></div>'
+      +'<div class="card kpi"><div class="lb">总正确率</div>'
+        +'<div class="kpi-v mono" style="color:var(--'+PracticeShell.tone(overallPct10)+')">'+overallPct10.toFixed(1)+'%</div>'
+        +'<div class="sub2">错 '+wrong+' 题</div></div>'
+      +'<div class="card kpi"><div class="lb">今日练习量</div>'
+        +'<div class="kpi-v mono">'+todayTotal+'<span class="kpi-u"> 题</span></div>'
+        +'<div class="sub2">连续学习 '+streak+' 天</div></div>'
+      +'<div class="card kpi"><div class="lb">今日正确率</div>'
+        +(todayTotal
+          ? '<div class="kpi-v mono" style="color:var(--'+PracticeShell.tone(todayPct)+')">'+todayPct.toFixed(1)+'%</div><div class="sub2">错 '+Math.max(0,todayTotal-todayCorrect)+' 题</div>'
+          : '<div class="kpi-v mono" style="color:var(--faint)">—</div><div class="sub2">完成练习后更新</div>')+'</div>';
 
+    renderRecent(src);
     renderToday(data, src);
 
     chartSource = src;
     dashboardDto = data;
     if(src.length){
       loadECharts().then(renderCharts).catch(function(error){
-        setChartEmpty(['chartDaily', 'dashWeakTopics'], error.message);
+        setChartEmpty(['chartDaily'], error.message);
+        renderWeakTopics([], topicProgress);
       });
     } else {
-      setChartEmpty(['chartDaily', 'dashWeakTopics'], '暂无数据');
+      setChartEmpty(['chartDaily'], '暂无趋势数据');
+        renderWeakTopics([], topicProgress);
     }
-  }
-
-  function showDashSkeleton(){
-    /* 页面框架和标题始终可见；首次进入的静态占位只覆盖数据区。 */
-    return {ready:function(){ return Promise.resolve(); }};
   }
 
   function showDashContent(){
@@ -355,31 +343,15 @@
     });
   }
 
-  function toastMsg(text){
-    var toast = document.createElement('div');
-    toast.className = 'gen-toast';
-    toast.textContent = text;
-    document.body.appendChild(toast);
-    requestAnimationFrame(function(){ toast.classList.add('is-show'); });
-    setTimeout(function(){
-      toast.classList.remove('is-show');
-      setTimeout(function(){ toast.remove(); }, 300);
-    }, 2200);
-  }
-
   async function loadDashboard(){
-    var sk = showDashSkeleton();
     try{
       /* 三个接口互不依赖：串行 await 等于把多次网络往返加起来。 */
       var results = await Promise.all([
         PracticeAPI.dashboard(),
-        PracticeAPI.progress().catch(function(){ return null; }),
-        PracticeAPI.wrongAnswers(40).catch(function(){ return {items:[]}; })
+        PracticeAPI.progress().catch(function(){ return null; })
       ]);
       var data = results[0];
       topicProgress = results[1];
-      wrongAnswers = (results[2] && results[2].items) || [];
-      window.dashboardDto = data;
       dashboardDto = data;
       var src = (data.records || []).map(function(record){
         return {
@@ -392,17 +364,16 @@
           fp: record.session_id
         };
       });
-      await sk.ready();
       showDashContent();
       renderDash(data, src);
     } catch(error){
       clearCharts();
-      await sk.ready();
       showDashContent();
-      $('dashCards').innerHTML = '<div class="error-state">加载失败：' + escapeHtml(error.message) + ' <button type="button" class="btn btno retry-dashboard">重试</button></div>';
-      $('dashToday').innerHTML = '<div class="error-state">今日状态加载失败</div>';
-      setChartEmpty(['chartDaily'], '加载失败');
-      setChartEmpty(['dashWeakTopics'], '加载失败');
+      $('dashCards').innerHTML = '<div class="card kpi"><div class="lb">加载失败</div><div class="kpi-v mono" style="color:var(--err)">—</div><div class="sub2">'+escapeHtml(error.message)+' <button type="button" class="btn sm retry-dashboard">重试</button></div></div>';
+      $('dashToday').innerHTML = '<div class="empty">加载失败</div>';
+      $('chartDaily').innerHTML = '<div class="empty">加载失败</div>';
+      $('dashWeakTopics').innerHTML = '<div class="empty">加载失败</div>';
+      $('dashRecent').innerHTML = '<div class="empty">加载失败</div>';
     }
   }
 
@@ -414,9 +385,6 @@
     resizeTimer = setTimeout(function(){
       chartInstances.forEach(function(chart){ chart.resize(); });
     }, 120);
-  });
-  document.addEventListener('settings-ready', function(){
-    if(dashboardDto) renderCharts();
   });
 
   if(typeof PracticeUI !== 'undefined' && PracticeUI.pullRefresh){

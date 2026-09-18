@@ -2,15 +2,20 @@
 
 /status 被频繁查询时（App 开页、Web 刷新）每个端点在 TTL 内只真实探测一次，
 避免把服务日志刷满 /health 行。看板对状态延迟不敏感，15s 足够。
+
+缓存用本模块私有锁：曾经挂的是 runtime.LOCK（启停全局锁），而 spawn/stop 在
+runtime.LOCK 里做过秒级的 start_tls、隧道 frpc 配置刷新，/status 探测被迫排队，
+实测卡出 7.7 秒、整卡误显示已停止（2026-09-14 审计）。锁序就此收敛：
+health 永不触碰启停锁，启停路径只做启停。
 """
 import threading
 import time
+import urllib.error
 import urllib.request
-
-from . import runtime
 
 HEALTH_TTL = 15
 HEALTH_CACHE = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def probe_all(tasks):
@@ -37,12 +42,16 @@ def probe_all(tasks):
         threads.append(th)
     for th in threads:
         th.join(timeout=4)
+    # join 超时的线程曾让结果键静默缺失，消费端 .get 语义把"探测挂了"和"没探测"混为一谈；
+    # 统一按不健康记 False（2026-09-14 审计）。
+    for key, _fn in tasks:
+        results.setdefault(key, False)
     return results
 
 
 def healthy(url):
     now = time.monotonic()
-    with runtime.LOCK:
+    with _CACHE_LOCK:
         cached = HEALTH_CACHE.get(url)
         if cached and now - cached[0] < HEALTH_TTL:
             return cached[1]
@@ -52,7 +61,7 @@ def healthy(url):
             ok = 200 <= r.status < 300
     except Exception:
         ok = False
-    with runtime.LOCK:
+    with _CACHE_LOCK:
         HEALTH_CACHE[url] = (now, ok)
     return ok
 
@@ -65,7 +74,7 @@ def reachable(url):
     """
     now = time.monotonic()
     key = f'reachable:{url}'
-    with runtime.LOCK:
+    with _CACHE_LOCK:
         cached = HEALTH_CACHE.get(key)
         if cached and now - cached[0] < HEALTH_TTL:
             return cached[1]
@@ -78,6 +87,6 @@ def reachable(url):
         ok = True  # 4xx/5xx 响应也算网络可达
     except Exception:
         ok = False
-    with runtime.LOCK:
+    with _CACHE_LOCK:
         HEALTH_CACHE[key] = (now, ok)
     return ok

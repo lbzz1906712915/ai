@@ -52,6 +52,9 @@ _TOKEN_TTL_MS = 600_000
 _TOKEN_REFRESH_MARGIN_MS = 120_000
 
 _TOKEN_CACHE = {'authority': None, 'cookie': None, 'expires_at': 0, 'secret_key': None}
+# 缓存的查-签-存整段过锁（2026-09-14 审计）：并发请求曾双双临期重签、互踩 authority；
+# 函数体是纯计算+一次文件读，持锁代价可忽略。
+_TOKEN_LOCK = threading.Lock()
 
 
 class HarnessUnavailable(OSError):
@@ -89,21 +92,22 @@ def harness_cookie(authority=None, credentials_file=None):
     """返回 (Cookie 头值, expiresAt 毫秒)；带缓存，临期自动重签。"""
     authority = authority or f'127.0.0.1:{config.HARNESS_LOCAL_PORT}'
     now = int(time.time() * 1000)
-    cached = _TOKEN_CACHE
-    if (cached['authority'] == authority and cached['cookie']
-            and cached['expires_at'] - _TOKEN_REFRESH_MARGIN_MS > now):
-        return cached['cookie'], cached['expires_at']
-    key = cached['secret_key'] or _browser_secret_key(credentials_file)
-    payload = json.dumps({'version': 1, 'authority': authority,
-                          'issuedAt': now, 'expiresAt': now + _TOKEN_TTL_MS},
-                         separators=(',', ':'))
-    body = _b64u(payload.encode())
-    token = f'v1.{body}.{_b64u(hmac.new(key, body.encode(), hashlib.sha256).digest())}'
-    name = 'dsh-auth-' + _b64u(hashlib.sha256(authority.encode()).digest())
-    cookie = f'{name}={token}'
-    _TOKEN_CACHE.update({'authority': authority, 'cookie': cookie,
-                         'expires_at': now + _TOKEN_TTL_MS, 'secret_key': key})
-    return cookie, now + _TOKEN_TTL_MS
+    with _TOKEN_LOCK:
+        cached = _TOKEN_CACHE
+        if (cached['authority'] == authority and cached['cookie']
+                and cached['expires_at'] - _TOKEN_REFRESH_MARGIN_MS > now):
+            return cached['cookie'], cached['expires_at']
+        key = cached['secret_key'] or _browser_secret_key(credentials_file)
+        payload = json.dumps({'version': 1, 'authority': authority,
+                              'issuedAt': now, 'expiresAt': now + _TOKEN_TTL_MS},
+                             separators=(',', ':'))
+        body = _b64u(payload.encode())
+        token = f'v1.{body}.{_b64u(hmac.new(key, body.encode(), hashlib.sha256).digest())}'
+        name = 'dsh-auth-' + _b64u(hashlib.sha256(authority.encode()).digest())
+        cookie = f'{name}={token}'
+        _TOKEN_CACHE.update({'authority': authority, 'cookie': cookie,
+                             'expires_at': now + _TOKEN_TTL_MS, 'secret_key': key})
+        return cookie, now + _TOKEN_TTL_MS
 
 
 # ---- Harness 本地调用 ----
@@ -305,6 +309,10 @@ def digest(session_id, max_messages=200, max_chars=None):
 
 # ---- 提炼台账 ----
 
+# 台账是整档读-改-写：并发 add/remove 不排队就会互相覆盖丢条目（2026-09-14 审计）。
+_LEDGER_LOCK = threading.Lock()
+
+
 def _ledger_read():
     path = config.ARCHIVE_LEDGER_FILE
     try:
@@ -322,7 +330,7 @@ def _ledger_write(data):
     path = config.ARCHIVE_LEDGER_FILE
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix('.json.tmp')
+        tmp = path.with_suffix(f'.json.tmp-{os.getpid()}-{int(time.time() * 1000)}')
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
         tmp.replace(path)
     except OSError as exc:
@@ -348,22 +356,24 @@ def ledger_add(session_id, memory_files, note=''):
         if not f.endswith('.md') or '/' in f or f.startswith('.'):
             raise ValueError(f'memoryFiles 条目必须是同目录 .md 文件名: {f}')
         files.append(f)
-    data = _ledger_read()
-    data['version'] = LEDGER_VERSION
-    data['entries'][session_id] = {
-        'memoryFiles': files, 'note': str(note or '')[:200],
-        'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
-    _ledger_write(data)
+    with _LEDGER_LOCK:
+        data = _ledger_read()
+        data['version'] = LEDGER_VERSION
+        data['entries'][session_id] = {
+            'memoryFiles': files, 'note': str(note or '')[:200],
+            'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+        _ledger_write(data)
     return {'sessionId': session_id, 'entry': data['entries'][session_id],
             'count': len(data['entries'])}
 
 
 def ledger_remove(session_id):
-    data = _ledger_read()
-    removed = data['entries'].pop(str(session_id or '').strip(), None)
-    if removed is None:
-        raise FileNotFoundError(f'台账中没有该会话: {session_id}')
-    _ledger_write(data)
+    with _LEDGER_LOCK:
+        data = _ledger_read()
+        removed = data['entries'].pop(str(session_id or '').strip(), None)
+        if removed is None:
+            raise FileNotFoundError(f'台账中没有该会话: {session_id}')
+        _ledger_write(data)
     return {'sessionId': session_id, 'removed': removed, 'count': len(data['entries'])}
 
 

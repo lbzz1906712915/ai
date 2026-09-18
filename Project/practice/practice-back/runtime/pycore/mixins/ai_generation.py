@@ -25,27 +25,40 @@ from ..util import fail, json_loads, new_id, now_ts, ok, with_db
 MAX_BATCH_ATTEMPTS = 2       # 单批 LLM 重试上限（产量靠后续批次换角度补，不靠单批死磕）
 MAX_BATCHES_PER_SET = 20     # 单套批次数上限：事实复核会剔除算错题，必须给候选池留出补题空间
 LOG_LIMIT = 120              # 任务日志条数上限
-LLM_CALL_WATCHDOG = 460      # 单批 LLM 调用墙钟上限（秒）：套接字超时会被代理的零星字节不断重置，必须用墙钟兜底
-WAVE_MEMBER_BUDGET = 270     # 单批全部重试共享的预算（秒），超了放弃本批
-TASK_TOTAL_TIMEOUT = 20 * 60 # 每套 20 分钟预算；数学题查重和事实复核需要补题空间
+LLM_CALL_WATCHDOG = 300      # 单次 LLM 调用墙钟上限（秒）：套接字超时会被代理的零星字节不断重置，必须用墙钟兜底
+                             # 实测 5 题一批正常 100–226s，300s 已留三成余量；再慢的多半是卡死的连接
+WAVE_MEMBER_BUDGET = 620     # 单批（含重试）共享预算（秒）：必须够跑两次 300s 的尝试。
+                             # 之前是 270s，实测一批常常就要 220s+，结果是第一次尝试把正在返回的调用掐掉，
+                             # 第二次只剩几十秒必然超时——整批白烧，任务还被判死。
+TASK_TOTAL_TIMEOUT = 30 * 60 # 每套 30 分钟预算：6 批候选（每批实测 100–226s）+ 4 条复核会话，
+                             # 再算上单批失败换角度补一次，20 分钟会在一批慢调用上把整套判死
 # 多套出题全程串行：套间串行、套内批也串行。多套/多批同时打满模型并发会被限流，
 # 曾经导致整批任务失败；产量靠批间换角度补，不靠并发。
 
-# S4.5 独立事实复核：每套题一条全新会话，只看题干与选项，与出题上下文完全隔离。
+# S4.5 独立事实复核：每套题分几条全新小会话，只看题干与选项，与出题上下文完全隔离。
 # 设 PRACTICE_FACT_REVIEW=0 可整体关闭（复核调用异常/超时时题目保留，不阻断出题）。
 FACT_REVIEW_ENABLED = os.environ.get("PRACTICE_FACT_REVIEW", "1") != "0"
 FACT_REVIEW_SPARE = 4        # 候选池备份；事实复核剔除后由后续批次继续补题
-FACT_REVIEW_TIMEOUT = 120    # 单套复核会话墙钟（秒）
+FACT_REVIEW_TIMEOUT = 120    # 单条复核会话墙钟（秒）
+# 每条会话复核几题：一次塞 24 题时「逐题独立」只是提示词里的一句话，题与题互为线索，
+# 且长输出有被 max_tokens 截断的风险。默认 6 题/会话（20+4 候选 = 4 条会话）。
+FACT_REVIEW_CHUNK = max(1, int(os.environ.get("PRACTICE_FACT_REVIEW_CHUNK", "6") or 6))
+# 复核模型可与出题模型不同（同一个模型判自己的题，等于自己给自己打分）。
+# 留空表示沿用出题模型；填了但服务商不认这个模型时，复核整条会话失败并按 fail-open 保留。
+FACT_REVIEW_MODEL = os.environ.get("PRACTICE_FACT_REVIEW_MODEL", "").strip()
 FACT_REVIEW_SYSTEM_PROMPT = (
     "你是独立审题的事实核查员。你只能依据自己确有把握的公知事实判断，"
     "看不到任何出题背景，也没有参考资料可查。题目之间互不佐证，逐题独立判断。"
-    "只输出一个 JSON 数组，不输出任何其他文字。"
+    "只输出 JSON 数组，不输出任何其他文字。"
 )
-FACT_REVIEW_PROMPT_TEMPLATE = """下面 {count} 道单选题。逐题独立完成两步：先核实题干前提里的事件、时间、主体是否属实，再从该题 A–D 中选出事实层面唯一正确的选项；题干前提违背事实，或四个选项没有一个正确时该题选 none。题目之间不得互为佐证。没有把握的判断一律 confident=false，宁可存疑不可硬判。
+FACT_REVIEW_PROMPT_TEMPLATE = """下面 {count} 道单选题。逐题独立完成三步判断，题与题之间不得互为佐证：
+1. premise：题干陈述的前提（事件、时间、主体、条件、数据）是否属实——有一处不属实就是 false。
+2. choice：四个选项里有几项在事实层面成立——恰好一项成立给该字母；一项都不成立给 none；两项及以上同时成立给 multi（这是题目失败，不是你看漏）。
+3. confident：这条判断你有没有把握。没有把握就填 false，宁可存疑不可硬判。
 
 {listing}
 
-只输出一个 JSON 数组，按题号顺序，每个对象：{{"no":题号,"choice":"A|B|C|D|none","confident":true|false,"reason":"一句话不超过40字"}}"""
+只输出一个 JSON 数组，按题号顺序，每个对象：{{"no":题号,"premise":true|false,"choice":"A|B|C|D|none|multi","confident":true|false,"reason":"一句话不超过40字"}}"""
 
 
 def _subject_category(subject_name):
@@ -133,7 +146,7 @@ class AIGenerationMixin:
         provider = str((body or {}).get("provider") or "").strip()
         model = str((body or {}).get("model") or "").strip()
         if not provider or not model:
-            return fail("VALIDATION_ERROR", "provider 和 model 必填")
+            return fail(400, "provider 和 model 必填", error_code="VALIDATION_ERROR")
         try:
             selection = llm.save_selection(provider, model)
         except llm.LLMError as exc:
@@ -151,6 +164,7 @@ class AIGenerationMixin:
             result = {}
         return {
             "task_id": row["id"], "subject_id": row["subject_id"], "topic_id": row["topic_id"],
+            "model": result.get("model") or {},
             "context": row["context"], "set_count": row["set_count"],
             "dry_run": bool(row["dry_run"]), "allow_overwrite": bool(row["allow_overwrite"]),
             "status": row["status"], "error": row["error"],
@@ -179,9 +193,6 @@ class AIGenerationMixin:
             logs = result.get("logs") if isinstance(result.get("logs"), list) else []
             logs.append({"ts": now_ts(), "level": level, "message": str(message)[:300]})
             result["logs"] = logs[-LOG_LIMIT:]
-
-    def _gen_save_result(self, task_id, result):
-        self._gen_update(task_id, result=json_dumps_safe(result))
 
     # ---------- LLM 批次 ----------
 
@@ -244,10 +255,14 @@ class AIGenerationMixin:
         started = _time.monotonic()
         while attempt < MAX_BATCH_ATTEMPTS:
             attempt += 1
-            # 成员级预算：本批所有重试共享 240s，超了直接放弃，保住整波时限
+            # 成员级预算：本批所有重试共享 WAVE_MEMBER_BUDGET，并且不得越过任务总时限，
+            # 否则一次慢调用就能把整套拖到强制终止。
             spent = _time.monotonic() - started
-            if spent >= WAVE_MEMBER_BUDGET:
-                raise RuntimeError(f"本批成员预算 {WAVE_MEMBER_BUDGET}s 用尽，放弃重试")
+            left = WAVE_MEMBER_BUDGET - spent
+            if deadline:
+                left = min(left, deadline - _time.monotonic())
+            if left <= 10:
+                raise RuntimeError(f"本批剩余预算 {int(max(0.0, left))}s（成员预算 {WAVE_MEMBER_BUDGET}s 或任务时限）不足，放弃重试")
             existing_lines = gen.prompt_context(bank_stems + task_stems)
             box: dict = {}
             def _call():
@@ -261,7 +276,10 @@ class AIGenerationMixin:
                     box["err"] = llm.LLMError(str(exc))
             t = threading.Thread(target=_call, name=f"gen-llm-{task_id}-{attempt}", daemon=True)
             t.start()
-            join_cap = max(10, min(LLM_CALL_WATCHDOG, WAVE_MEMBER_BUDGET - (_time.monotonic() - started)))
+            now_left = WAVE_MEMBER_BUDGET - (_time.monotonic() - started)
+            if deadline:
+                now_left = min(now_left, deadline - _time.monotonic())
+            join_cap = max(10, min(LLM_CALL_WATCHDOG, now_left))
             t.join(timeout=join_cap)
             if t.is_alive():
                 last_error = f"LLM 调用超过 {join_cap}s 未返回（墙钟超时）"
@@ -296,68 +314,108 @@ class AIGenerationMixin:
             return deduped, meta
         raise RuntimeError(f"同一批重试 {MAX_BATCH_ATTEMPTS} 次仍失败：{last_error}")
 
-    def _gen_fact_review_items(self, provider, items, task_id, result):
-        """S4.5 独立事实复核：每套题一条全新会话，逐题重判正误，只剔除"自信且分歧"的题。
+    def _review_provider(self, provider, task_id, result):
+        """复核模型：默认沿用出题模型；设了 PRACTICE_FACT_REVIEW_MODEL 就用另一个。"""
+        if not FACT_REVIEW_MODEL or FACT_REVIEW_MODEL == provider.get("model"):
+            return provider
+        swapped = dict(provider)
+        swapped["model"] = FACT_REVIEW_MODEL
+        self._gen_log(task_id, result, f"事实复核改用独立模型：{FACT_REVIEW_MODEL}")
+        return swapped
+
+    def _review_listing(self, group, offset):
+        return "\n".join(
+            f"{offset + no}. {item['stem']}\n"
+            f"A. {item['options'][0]}\nB. {item['options'][1]}\n"
+            f"C. {item['options'][2]}\nD. {item['options'][3]}"
+            for no, item in enumerate(group, 1))
+
+    def _gen_fact_review_items(self, provider, items, task_id, result, deadline=None):
+        """S4.5 独立事实复核：候选题按 FACT_REVIEW_CHUNK 分几批，每批一条全新会话。
 
         隔离要求：不带出题上下文、命题依据、已有题干，只有题干与四个选项；看不到标注答案。
-        复核调用失败/超时/单题解析失败一律保留该题（fail-open），复核不阻断出题。
+        判定分四类分开落账：题干前提假（premise）/ 无正解（no_answer）/ 多项正解（multi）/
+        正解与标注不一致（answer）；只有复核员"自信"才剔除，不自信记存疑保留。
+        单条会话失败或超时只让该批全部保留（fail-open），复核不阻断出题。
+        台账（stats["items"]）记下每题结论，事后能区分"复核通过"和"没复核上"。
         """
-        stats = {"checked": 0, "dropped": 0, "unsure": 0, "errors": 0}
+        stats = {"checked": 0, "dropped": 0, "unsure": 0, "errors": 0,
+                 "chunks": 0, "by_kind": {}, "items": []}
         if not FACT_REVIEW_ENABLED or not items:
             stats["skipped"] = True
             return items, stats
-        listing = "\n".join(
-            f"{no}. {item['stem']}\n"
-            f"A. {item['options'][0]}\nB. {item['options'][1]}\n"
-            f"C. {item['options'][2]}\nD. {item['options'][3]}"
-            for no, item in enumerate(items, 1))
-        prompt = FACT_REVIEW_PROMPT_TEMPLATE.format(count=len(items), listing=listing)
-        verdicts = {}
-        try:
-            response = llm.chat(
-                provider, [
-                    {"role": "system", "content": FACT_REVIEW_SYSTEM_PROMPT},
-                    {"role": "user", "content": prompt},
-                ], max_tokens=4096, temperature=0.0, timeout=FACT_REVIEW_TIMEOUT,
-                thinking="disabled")
-            review_tokens = result.get("review_tokens")
-            if not isinstance(review_tokens, dict):
-                review_tokens = {"prompt": 0, "completion": 0}
-                result["review_tokens"] = review_tokens
-            review_tokens["prompt"] += response.get("prompt_tokens") or 0
-            review_tokens["completion"] += response.get("completion_tokens") or 0
-            verdicts = {v.get("no"): v for v in gen.extract_json_array(response["text"])
-                        if isinstance(v, dict) and isinstance(v.get("no"), int)}
-        except (llm.LLMError, gen.GateError, ValueError) as exc:
-            stats["errors"] += 1
-            self._gen_log(task_id, result, f"事实复核整批失败，全部保留：{str(exc)[:80]}", "warn")
-            stats["skipped"] = True
-            return items, stats
+        reviewer = self._review_provider(provider, task_id, result)
         kept = []
-        for no, item in enumerate(items, 1):
-            raw = verdicts.get(no)
-            if raw is None:
-                stats["errors"] += 1
-                self._gen_log(task_id, result, f"复核缺第 {no} 题结论，保留", "warn")
-                kept.append(item)
-                continue
+        chunk = FACT_REVIEW_CHUNK
+        for start in range(0, len(items), chunk):
+            group = items[start:start + chunk]
+            if deadline is not None and time.monotonic() > deadline:
+                stats["halted"] = True
+                self._gen_log(task_id, result, "任务时限将到，剩余候选题未经复核直接保留", "warn")
+                for offset, item in enumerate(items[start:], start + 1):
+                    stats["by_kind"]["unchecked"] = stats["by_kind"].get("unchecked", 0) + 1
+                    stats["items"].append({"no": offset, "stem": item["stem"][:28],
+                                           "verdict": "keep", "kind": "unchecked", "reason": ""})
+                kept.extend(items[start:])
+                break
+            stats["chunks"] += 1
+            prompt = FACT_REVIEW_PROMPT_TEMPLATE.format(count=len(group),
+                                                        listing=self._review_listing(group, start))
             try:
-                review = gen.parse_fact_review(raw)
-            except gen.GateError as exc:
-                stats["errors"] += 1
-                self._gen_log(task_id, result, f"复核第 {no} 题结论非法，保留：{exc}", "warn")
+                response = llm.chat(
+                    reviewer, [
+                        {"role": "system", "content": FACT_REVIEW_SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt},
+                    ], max_tokens=2048, temperature=0.0, timeout=FACT_REVIEW_TIMEOUT,
+                    thinking="disabled")
+                with self._GEN_RESULT_LOCK:
+                    review_tokens = result.get("review_tokens")
+                    if not isinstance(review_tokens, dict):
+                        review_tokens = {"prompt": 0, "completion": 0}
+                        result["review_tokens"] = review_tokens
+                    review_tokens["prompt"] += response.get("prompt_tokens") or 0
+                    review_tokens["completion"] += response.get("completion_tokens") or 0
+                verdicts = {v.get("no"): v for v in gen.extract_json_array(response["text"])
+                            if isinstance(v, dict) and isinstance(v.get("no"), int)}
+            except (llm.LLMError, gen.GateError, ValueError) as exc:
+                stats["errors"] += len(group)
+                self._gen_log(task_id, result,
+                              f"复核会话 {stats['chunks']} 整批失败，{len(group)} 题保留：{str(exc)[:80]}", "warn")
+                kept.extend(group)
+                continue
+            for offset, item in enumerate(group, 1):
+                no = start + offset
+                raw = verdicts.get(no)
+                if raw is None:
+                    stats["errors"] += 1
+                    stats["by_kind"]["missing"] = stats["by_kind"].get("missing", 0) + 1
+                    stats["items"].append({"no": no, "stem": item["stem"][:28], "verdict": "keep",
+                                           "kind": "missing", "reason": "复核未给出该题结论"})
+                    kept.append(item)
+                    continue
+                try:
+                    review = gen.parse_fact_review(raw)
+                except gen.GateError as exc:
+                    stats["errors"] += 1
+                    stats["by_kind"]["invalid"] = stats["by_kind"].get("invalid", 0) + 1
+                    stats["items"].append({"no": no, "stem": item["stem"][:28], "verdict": "keep",
+                                           "kind": "invalid", "reason": str(exc)[:60]})
+                    kept.append(item)
+                    continue
+                verdict, kind, reason = gen.fact_review_verdict(review, item["correct_index"])
+                stats["checked"] += 1
+                stats["by_kind"][kind or "pass"] = stats["by_kind"].get(kind or "pass", 0) + 1
+                stats["items"].append({"no": no, "stem": item["stem"][:28], "verdict": verdict,
+                                       "kind": kind, "choice": review["choice"],
+                                       "reason": review["reason"] or reason})
+                if verdict == "drop":
+                    stats["dropped"] += 1
+                    self._gen_log(task_id, result, f"事实复核剔除「{item['stem'][:16]}…」（{kind}）：{reason}", "warn")
+                    continue
+                if verdict == "unsure":
+                    stats["unsure"] += 1
+                    self._gen_log(task_id, result, f"复核存疑保留「{item['stem'][:16]}…」（{kind}）：{reason}", "warn")
                 kept.append(item)
-                continue
-            verdict, reason = gen.fact_review_verdict(review, item["correct_index"])
-            stats["checked"] += 1
-            if verdict == "drop":
-                stats["dropped"] += 1
-                self._gen_log(task_id, result, f"事实复核剔除「{item['stem'][:16]}…」：{reason}", "warn")
-                continue
-            if verdict == "unsure":
-                stats["unsure"] += 1
-                self._gen_log(task_id, result, f"复核存疑保留「{item['stem'][:16]}…」：{reason}", "warn")
-            kept.append(item)
         return kept, stats
 
     def _gen_batch_hints(self, batch_no, short):
@@ -410,7 +468,9 @@ class AIGenerationMixin:
             self._gen_log(task_id, result, f"无法启动：{exc}", "error")
             self._gen_update(task_id, status="failed", error=str(exc), finished_at=now_ts(), result=json_dumps_safe(result))
             return
+        result["model"] = {"provider": provider["id"], "model": provider["model"]}
         self._gen_log(task_id, result, f"模型：{provider['id']} / {provider['model']}")
+        self._gen_update(task_id, result=json_dumps_safe(result))
 
         with with_db() as conn:
             subject = conn.execute("SELECT name FROM subjects WHERE id=?", (task["subject_id"],)).fetchone()
@@ -446,22 +506,34 @@ class AIGenerationMixin:
 
         total_tokens = {"prompt": 0, "completion": 0}
         set_count = task["set_count"]
-        task_deadline = time.monotonic() + TASK_TOTAL_TIMEOUT * set_count
-        sets_result = []
+        # 同一条任务原地重试时，上一轮已成功导入的套不再重做，只补第一个未完成的套往后的部分。
+        sets_result = [s for s in (result.get("sets") or []) if s.get("imported")]
+        start_index = len(sets_result)
+        todo = max(0, set_count - start_index)
+        task_deadline = time.monotonic() + TASK_TOTAL_TIMEOUT * max(1, todo)
+        if todo == 0:
+            self._gen_log(task_id, result, "该任务的题集已全部导入，无需再生成")
+            self._gen_update(task_id, status="completed", finished_at=now_ts(), result=json_dumps_safe(result))
+            return
+        # 批次台账按任务累计（不是按套）：整套跑完才落一次 batches 的话，
+        # 前端在整个第一套期间都显示「第 0 批」，看起来像卡死；原地重试也据此续号。
+        all_batches = list(result.get("batches") or [])
         # 多套也全串行（默认 SET_CONCURRENCY=1）：并行多套会把模型并发打满触发限流，整批失败
         with with_db() as conn:
-            numbers = _next_set_numbers(conn, subject_name, topic_name, set_count)
-        for set_index in range(set_count):
+            numbers = _next_set_numbers(conn, subject_name, topic_name, todo)
+        for offset in range(todo):
+            set_index = start_index + offset
             # 取消检查：两套之间也响应
             if self._gen_cancel_requested(task_id):
                 self._gen_remove_placeholder(placeholder)
                 self._gen_finalize_cancel(task_id, result)
                 return
-            title = f"{_subject_category(subject_name)}·{topic_name}·第{numbers[set_index]}套"
+            title = f"{_subject_category(subject_name)}·{topic_name}·第{numbers[offset]}套"
             self._gen_log(task_id, result, f"第 {set_index + 1}/{set_count} 套「{title}」开始")
             set_items, set_batches = [], []
             task_stems = []
             batch_no = 0
+            failed_batches = 0
             # 复核启用时候选池多收 2 题备份：剔除后仍够 20 才能导入
             pool_target = gen.PLAN_COUNT + (FACT_REVIEW_SPARE if FACT_REVIEW_ENABLED else 0)
             while len(set_items) < pool_target and batch_no < MAX_BATCHES_PER_SET:
@@ -488,14 +560,25 @@ class AIGenerationMixin:
                         bank_stems, task_stems, hints, task_id, result, task_deadline,
                         weak_block=weak_block)
                 except Exception as exc:
-                    self._gen_remove_placeholder(placeholder)
-                    error = f"批 {batch_no + 1} 失败：{exc}"
-                    self._gen_log(task_id, result, error, "error")
-                    self._gen_update(task_id, status="failed", error=error[:500], finished_at=now_ts(), result=json_dumps_safe(result))
-                    return
+                    # 单批失败只算这一批的损失：换角度再补一批，够数就走。
+                    # 以前这里直接把整套乃至整个任务判死，前面几批已到手的好题一起作废。
+                    batch_no += 1
+                    failed_batches += 1
+                    failed_meta = {"batch": batch_no, "set_index": set_index, "requested": len(hints),
+                                   "generated": 0, "kept": 0, "gate_dropped": 0, "dup_dropped": 0,
+                                   "tokens": {"prompt": 0, "completion": 0}, "failed": True}
+                    set_batches.append(failed_meta)
+                    all_batches.append(failed_meta)
+                    result["batches"] = all_batches
+                    self._gen_log(task_id, result,
+                                  f"批 {batch_no} 失败：{exc}（已收 {len(set_items)} 题，换角度补批继续）", "warn")
+                    self._gen_update(task_id, result=json_dumps_safe(result))
+                    continue
                 batch_no += 1
                 meta.update({"set_index": set_index, "batch": len(set_batches) + 1})
                 set_batches.append(meta)
+                all_batches.append(meta)
+                result["batches"] = all_batches
                 self._gen_log(task_id, result,
                               f"批 {meta['batch']}：生成 {meta['generated']}，过闸门+查重 {meta['kept']}，耗时 {meta['duration_ms'] // 1000}s")
                 total_tokens["prompt"] += meta["tokens"]["prompt"]
@@ -513,15 +596,19 @@ class AIGenerationMixin:
             # S3 配平前先做独立事实复核：剔除后按顺序截到 20 题；不够 20 判失败，不拿疑题凑数
             if FACT_REVIEW_ENABLED:
                 set_items, review_stats = self._gen_fact_review_items(
-                    provider, set_items, task_id, result)
+                    provider, set_items, task_id, result, task_deadline)
                 result["fact_review"] = review_stats
                 if review_stats.get("skipped"):
                     self._gen_log(task_id, result, "事实复核未执行（关闭或整批失败），候选题全部保留", "warn")
                 else:
+                    kinds = review_stats.get("by_kind") or {}
+                    detail = "/".join(f"{k}{v}" for k, v in sorted(kinds.items())
+                                      if k not in ("pass",)) or "全部通过"
                     self._gen_log(
                         task_id, result,
-                        f"事实复核：查 {review_stats['checked']} 题，剔除 {review_stats['dropped']}，"
-                        f"存疑保留 {review_stats['unsure']}，复核异常 {review_stats['errors']}")
+                        f"事实复核：{review_stats.get('chunks', 0)} 条会话查 {review_stats['checked']} 题，"
+                        f"剔除 {review_stats['dropped']}，存疑保留 {review_stats['unsure']}，"
+                        f"复核异常 {review_stats['errors']}；分类：{detail}")
                 if len(set_items) < gen.PLAN_COUNT:
                     error = (f"事实复核剔除后只剩 {len(set_items)} 题（不足 {gen.PLAN_COUNT}），"
                              "候选池未能补足")
@@ -574,7 +661,7 @@ class AIGenerationMixin:
                 "dry_run": bool(task["dry_run"]),
             })
             result["sets"] = sets_result
-            result["batches"] = (result.get("batches") or []) + set_batches
+            result["batches"] = all_batches  # 每批已实时落台账，这里只是套末再确认一次
             result["tokens"] = total_tokens
             self._gen_update(task_id, result=json_dumps_safe(result))
 
@@ -639,25 +726,29 @@ class AIGenerationMixin:
             conn.commit()
 
     def _gen_recover_stale(self):
-        """重启恢复：进程里没有对应线程却仍挂着 pending/running 的任务判为失败并撤占位。
-        只对创建超过 3 分钟的任务生效，避免误伤刚创建、线程还没登记的任务。"""
+        """重启恢复：本进程没有对应线程、且超过 3 分钟无进展写入的 pending/running 任务判为失败并撤占位。
+
+        计时基准必须是 updated_at（每批都会刷新）而不是 created_at：
+        原地重试会把老任务退回 pending，按创建时间它一出生就"超时"，刚排队的重试会被误杀。
+        活着的任务由 _GEN_LIVE 兜住，慢调用期间不依赖时间判据。
+        """
         with self._GEN_LIVE_LOCK:
             live = set(self._GEN_LIVE)
         with with_db() as conn:
             rows = conn.execute(
-                "SELECT id, result, created_at FROM generation_tasks WHERE status IN ('pending','running')").fetchall()
+                "SELECT id, result, updated_at, created_at FROM generation_tasks WHERE status IN ('pending','running')").fetchall()
         now = time.time()
-        for tid, result_json, created_at in rows:
+        for tid, result_json, updated_at, created_at in rows:
             if tid in live:
                 continue
             try:
-                age = now - calendar.timegm(time.strptime((created_at or "")[:19], "%Y-%m-%dT%H:%M:%S"))
+                age = now - calendar.timegm(time.strptime((updated_at or created_at or "")[:19], "%Y-%m-%dT%H:%M:%S"))
             except ValueError:
                 age = 10**9
             if age < 180:
                 continue
             result = json_loads(result_json) or {}
-            self._gen_log(tid, result, "服务重启后任务中断，自动判为失败", "error")
+            self._gen_log(tid, result, f"{int(age // 60)} 分钟无进展且本进程无对应线程（多为服务重启），自动判为失败", "error")
             self._gen_remove_placeholder((result or {}).get("placeholder"))
             self._gen_update(tid, status="failed", error="任务中断（服务重启）", finished_at=now_ts(), result=json_dumps_safe(result))
 
@@ -720,7 +811,11 @@ class AIGenerationMixin:
         return ok({"operation": "generation_status", "progress": progress, "task": task})
 
     def _ai_generation_retry(self, task_id):
-        """保留原失败任务台账，创建只补缺失套数的新任务。"""
+        """失败/已取消的任务原地重跑：同一条记录退回第一个流程重新排队，不新开一条台账。
+
+        已经成功导入的套数保留在 result.sets 里，_gen_run 据此跳过，只补剩下的套。
+        上一轮的批次/复核/占位台账作废（那些进程已经死了），历史日志保留并在末尾追加一条重跑说明。
+        """
         with with_db() as conn:
             row = conn.execute("SELECT * FROM generation_tasks WHERE id=?", (task_id,)).fetchone()
             if not row:
@@ -728,7 +823,7 @@ class AIGenerationMixin:
             if row["status"] not in ("failed", "cancelled"):
                 return fail(409, "只有失败或已取消任务可以重试", error_code="GENERATION_NOT_RETRYABLE")
             done = json_loads(row["result"], {}) or {}
-            completed_sets = done.get("sets") or []
+            completed_sets = [s for s in (done.get("sets") or []) if s.get("imported")]
             remaining = max(0, int(row["set_count"]) - len(completed_sets))
             if remaining == 0:
                 return fail(409, "该任务的题集已全部导入，无需重试", error_code="GENERATION_ALREADY_COMPLETE")
@@ -737,16 +832,29 @@ class AIGenerationMixin:
                 (row["topic_id"],)).fetchone()
             if running:
                 return fail(409, "该考点已有出题任务在进行中", error_code="GENERATION_IN_PROGRESS", detail={"task_id": running[0]})
-            new_id_value = new_id("gen")
             stamp = now_ts()
-            conn.execute(
-                "INSERT INTO generation_tasks(id,subject_id,topic_id,title_prefix,context,set_count,allow_overwrite,dry_run,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?, 'pending', ?, ?)",
-                (new_id_value, row["subject_id"], row["topic_id"], "", row["context"], remaining,
-                 row["allow_overwrite"], row["dry_run"], stamp, stamp))
+            logs = (done.get("logs") or [])[-(LOG_LIMIT - 2):]
+            logs.append({"ts": stamp, "level": "info",
+                         "message": f"重试：本条任务重新流转到第一个流程，补第 {len(completed_sets) + 1}–{row['set_count']} 套"})
+            fresh = {"logs": logs, "sets": completed_sets,
+                     "retry": {"count": int((done.get("retry") or {}).get("count") or 0) + 1}}
+            conn.execute("UPDATE generation_tasks SET status='pending', error=NULL, finished_at=NULL, result=?, updated_at=? WHERE id=?",
+                         (json_dumps_safe(fresh), stamp, task_id))
             conn.commit()
-        threading.Thread(target=self._gen_worker, args=(new_id_value,), name=f"gen-{new_id_value}", daemon=True).start()
-        return ok({"operation": "generation_retry", "source_task_id": task_id, "task_id": new_id_value,
-                   "remaining_set_count": remaining})
+        threading.Thread(target=self._gen_worker, args=(task_id,), name=f"gen-{task_id}", daemon=True).start()
+        return ok({"operation": "generation_retry", "task_id": task_id,
+                   "remaining_set_count": remaining, "task": self._gen_get_task(task_id)})
+
+    def _ai_generation_delete(self, task_id):
+        with with_db() as conn:
+            row = conn.execute("SELECT status FROM generation_tasks WHERE id=?", (task_id,)).fetchone()
+            if not row:
+                return fail(404, "出题任务不存在", error_code="GENERATION_TASK_NOT_FOUND")
+            if row[0] not in ("failed", "cancelled"):
+                return fail(409, "只有失败或已取消任务可以删除", error_code="GENERATION_NOT_DELETABLE")
+            conn.execute("DELETE FROM generation_tasks WHERE id=?", (task_id,))
+            conn.commit()
+        return ok({"operation": "generation_delete", "task_id": task_id})
 
     def _ai_generation_cancel(self, task_id):
         with with_db() as conn:

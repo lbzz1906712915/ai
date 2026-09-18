@@ -1,4 +1,5 @@
 """control 控制面测试：/help 结构（路由与 /openapi 契约一致）+ 设备繁忙开关。"""
+import tempfile
 import pathlib
 import unittest
 from unittest import mock
@@ -12,9 +13,10 @@ class ControlHelpTest(unittest.TestCase):
         self.assertTrue(help_data['ok'])
         self.assertEqual(help_data['service'], config.GATEWAY_NAME)
         self.assertEqual(help_data['version'], config.GATEWAY_VERSION)
-        # 路由数量随契约新增自动同步（openapi.yaml 管理 path 当前 20 条），
-        # 具体路径一致性由下一条断言与 scripts/validate-contract.py 锁定。
-        self.assertEqual(len(help_data['routes']), 20)
+        # 路由数量随契约新增同步维护（openapi.yaml 管理 path 当前 24 条、方法 25 个：
+        # /api/v1/lowxi/stocks 一path两方法），具体路径一致性由下一条断言与
+        # scripts/validate-contract.py 锁定。
+        self.assertEqual(len(help_data['routes']), 25)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -27,6 +29,8 @@ class ControlHelpTest(unittest.TestCase):
         # 低吸自选三路由必须在自述里可见（守护 App 低吸页数据源）
         self.assertIn('/api/v1/lowxi/stocks', routes)
         self.assertIn('/api/v1/lowxi/stocks/{symbol}', routes)
+        # 自动拉起总开关必须可被外部发现（守护 App 首页保活开关数据源）
+        self.assertIn('/api/v1/services/auto-relaunch', routes)
         # 统一身份：faces 必须同时列出管理面与工具面
         self.assertEqual({f['id'] for f in help_data['faces']}, {'management', 'tools'})
 
@@ -116,6 +120,61 @@ class DeviceBusyToggleTest(unittest.TestCase):
         self.assertEqual(snapshot.snapshot(token)['androidId'], token)
 
 
+class AutoRelaunchToggleTest(unittest.TestCase):
+    """自动拉起总开关：路由校验、落盘持久、开启时拒绝单服务 stop。"""
+
+    def setUp(self):
+        import json
+        import tempfile
+        from unified_daemon import proc, runtime
+        self._tmp = pathlib.Path(tempfile.mkdtemp())
+        self.proc, self.runtime, self._json = proc, runtime, json
+        patchers = [
+            mock.patch.object(proc, 'AUTO_RELAUNCH_FILE', self._tmp / 'auto-relaunch.json'),
+            mock.patch.object(proc, '_spawn_unlocked', lambda name: None),
+            mock.patch.object(runtime, 'MANUAL_STOP', set()),
+            mock.patch.object(runtime, 'AUTO_RELAUNCH', True),
+        ]
+        for p in patchers:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _post(self, path, body):
+        h = control.Handler.__new__(control.Handler)
+        h.path = path
+        h._body_cache = body
+        h._device_denied = lambda: False
+        captured = {}
+        h.send_json = lambda data, code=200: captured.update(data=data, code=code)
+        h._handle_post()
+        return captured
+
+    def test_toggle_persists_and_resumes(self):
+        cap = self._post('/api/v1/services/auto-relaunch', {'enabled': False})
+        self.assertEqual(cap['code'], 200)
+        self.assertFalse(cap['data']['autoRelaunch'])
+        self.assertFalse(self.runtime.AUTO_RELAUNCH)
+        self.assertEqual(self._json.loads((self._tmp / 'auto-relaunch.json').read_text())['enabled'], False)
+        # 再开：状态恢复 True，未运行的托管服务被补拉起（_spawn_unlocked 已打桩）
+        cap = self._post('/api/v1/services/auto-relaunch', {'enabled': True})
+        self.assertTrue(cap['data']['autoRelaunch'] and self.runtime.AUTO_RELAUNCH)
+
+    def test_bad_body_rejected(self):
+        cap = self._post('/api/v1/services/auto-relaunch', {'enabled': 'yes'})
+        self.assertEqual(cap['code'], 400)
+        cap = self._post('/api/v1/services/auto-relaunch', None)
+        self.assertEqual(cap['code'], 400)
+
+    def test_stop_refused_while_enabled(self):
+        cap = self._post('/api/v1/services/practice/stop', None)
+        self.assertEqual(cap['code'], 409)
+        self.assertEqual(cap['data']['error'], 'auto-relaunch-enabled')
+        # 关掉总开关后 stop 不再被闸门拒绝（走到真实 stop_proc：无登记实例时返回 ok=False）
+        self._post('/api/v1/services/auto-relaunch', {'enabled': False})
+        cap = self._post('/api/v1/services/practice/stop', None)
+        self.assertNotEqual(cap['data'].get('error'), 'auto-relaunch-enabled')
+
+
 class LowxiStocksTest(unittest.TestCase):
     """低吸自选库与三路由（守护 App 低吸页：增删查走接口，库在守护侧 SQLite）。"""
 
@@ -197,6 +256,48 @@ class LowxiStocksTest(unittest.TestCase):
         # DELETE 路径只收 6 位数字，其他形状走 404 兜底
         cap = self._h('DELETE', '/api/v1/lowxi/stocks/abc')
         self.assertEqual(cap['code'], 404)
+
+
+class ControlLogsAndOriginTest(unittest.TestCase):
+    """日志路由 500 回归与来源自证三分支（2026-09-14 审计修复钉桩）。"""
+
+    def _get(self, path):
+        h = control.Handler.__new__(control.Handler)
+        h.path = path
+        h.command = 'GET'
+        h.client_address = ('127.0.0.1', 0)
+        h._device_denied = lambda params=None: False
+        h.record_api_call = lambda: None
+        h._req_in = {}
+        h._target_port = None
+        captured = {}
+
+        def fake_send(data, code=200):
+            captured['data'] = data
+            captured['code'] = code
+        h.send_json = fake_send
+        h._handle_get()
+        return captured
+
+    def test_missing_service_log_file_is_200_not_nameerror(self):
+        # 合法服务端口但日志文件未生成（首启/轮转后）：details 未初始化曾是 NameError→500
+        ports = {s['port'] for s in config.FIXED_SERVICES.values()}
+        port = next(p for p in ports
+                    if p not in (config.HARNESS_TUNNEL_PORT, config.GOOSE_PORT))
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(config, 'API_LOGS', pathlib.Path(tmp)):
+                cap = self._get(f'/api/v1/logs?port={port}&limit=5')
+        self.assertEqual(cap['code'], 200)
+        self.assertTrue(cap['data']['ok'])
+        self.assertEqual(cap['data'].get('lines'), [])
+
+    def test_request_origin_three_states(self):
+        self.assertIsNone(control.request_origin({}))
+        self.assertEqual(control.request_origin({'Origin': 'http://evil.example.com'}), '')
+        self.assertEqual(control.request_origin({'Origin': 'null'}), '')
+        for own in ('http://127.0.0.1:3080', 'http://localhost:8888',
+                    'http://192.168.1.65:8888', 'http://8.137.213.214:16178'):
+            self.assertEqual(control.request_origin({'Origin': own}), own)
 
 
 if __name__ == '__main__':

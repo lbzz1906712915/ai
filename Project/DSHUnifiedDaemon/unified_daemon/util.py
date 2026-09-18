@@ -3,6 +3,7 @@
 所有模块只通过本模块做通用操作，行为单点定义；本模块不依赖其他业务模块（config 除外）。
 """
 import json
+import os
 import re
 import subprocess
 import time
@@ -27,8 +28,17 @@ def seconds_until_midnight():
 
 
 def run_cmd(argv, timeout=2):
-    """统一样板执行子进程：静默捕获输出，超时 2 秒，失败不抛异常。"""
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    """统一样板执行子进程：静默捕获输出，超时 2 秒，失败不抛异常。
+
+    全仓几十个调用方都按"永不抛"的契约写（拿完 stdout 就走、超时 500 都不接），
+    而 subprocess.run 超时抛的是 TimeoutExpired（不是 OSError），启动路径与状态
+    路径都曾因此崩过（2026-09-14 审计）。超时/启动失败在内部转成 returncode=-1
+    的 CompletedProcess：returncode==0 判断、stdout 空遍历等既有写法自动落入失败分支。
+    """
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    except (subprocess.SubprocessError, OSError) as exc:
+        return subprocess.CompletedProcess(list(argv), returncode=-1, stdout='', stderr=str(exc))
 
 
 def read_json_file(path, default=None):
@@ -40,11 +50,24 @@ def read_json_file(path, default=None):
 
 
 def write_json_file(path, data):
-    """安全写 JSON 文件；失败静默（调用方不关心落盘失败）。"""
+    """安全写 JSON 文件（原子：同目录 tmp + replace）；失败静默。
+
+    直写会让读方撞上半截 JSON（进程被 SIGKILL 或磁盘满时），这些状态文件
+    （自动拉起开关、繁忙清单、签到记忆等）解析失败会静默回默认值——
+    半截 JSON 等于开关被无感重置，必须原子替换。"""
+    tmp = path.with_name(f'.{path.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
     try:
-        path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
     except OSError:
-        pass
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
 
 def append_api_log(port, line):
@@ -74,22 +97,45 @@ def compact_value(value, limit):
         return {'_text': str(value)}
     if len(s) <= limit:
         return value
-    return {'_truncated': True, '_bytes': len(s), '_text': s[:limit]}
+    # '_chars'：len(str) 是字符数不是字节数，旧字段名 '_bytes' 对落盘审计说谎（2026-09-14 审计）。
+    return {'_truncated': True, '_chars': len(s), '_text': s[:limit]}
+
+
+# 设备令牌是 bearer 凭据：GET 常以 ?android_id=xxx 携带，曾原样进 api-logs 落盘
+# （任何能读日志的进程即可冒用设备身份）。记账前统一打码（2026-09-14 审计）。
+_TOKEN_QUERY_RE = re.compile(r'([?&]android_id=)[^&]*')
+
+
+def redact_url(url):
+    """把一个 URL/路径里的设备令牌打码，供对外回显（错误 Envelope 的 operation 等）。"""
+    return _TOKEN_QUERY_RE.sub(r'\1***', str(url))
+
+
+def _redact_tokens(value):
+    if isinstance(value, str):
+        return _TOKEN_QUERY_RE.sub(r'\1***', value)
+    if isinstance(value, dict):
+        return {k: (['***'] if k == 'android_id' else _redact_tokens(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_tokens(v) for v in value]
+    return value
 
 
 def build_api_record(port, method, path, req_in, status, out, via='local'):
     """组装一条接口输入/输出记录（单行 JSON）。via 标记请求来源通道：local/tunnel/lan。"""
     t = now_iso_utc()
+    req_in = _redact_tokens(req_in or {})
+    safe_path = _TOKEN_QUERY_RE.sub(r'\1***', path)
     return {
         't': t,
         'port': port,
         'm': method,
-        'p': path,
-        'in': compact_value(req_in or {}, API_RECORD_IN_LIMIT),
+        'p': safe_path,
+        'in': compact_value(req_in, API_RECORD_IN_LIMIT),
         'status': status,
-        'out': compact_value(out, API_RECORD_OUT_LIMIT),
+        'out': compact_value(_redact_tokens(out), API_RECORD_OUT_LIMIT),
         'via': via,
-        'd': f'{t} :{port} {method} {path}',
+        'd': f'{t} :{port} {method} {safe_path}',
     }
 
 

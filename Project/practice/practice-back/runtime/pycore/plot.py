@@ -14,11 +14,13 @@ x^2、sin(x)、pi/e、多函数用 ; 分隔，并额外支持隐式乘法（2x�
 """
 import ast
 import base64
+import hashlib
 import io
 import math
 import os
 import re
 import threading
+from collections import OrderedDict
 
 from . import config
 
@@ -112,7 +114,11 @@ def _mpl():
 
 
 def availability():
-    """绘图依赖是否可用（不触发实际渲染），供 /health 之类的探测复用。"""
+    """绘图依赖（numpy/matplotlib）是否可导入；不做实际渲染。
+
+    注意：/health 不探测绘图（健康检查只反映进程可用性），
+    本函数目前只有 tests/test_plot.py 在渲染用例前用它决定跳过与否。
+    """
     import importlib.util
     try:
         return bool(importlib.util.find_spec('matplotlib') and importlib.util.find_spec('numpy'))
@@ -352,6 +358,49 @@ def _draw(plotted, x_min, x_max, window, options, colors):
     return buffer.getvalue()
 
 
+# ---- 渲染结果缓存（进程内 LRU）----
+# 前端反复请求同一公式（答题页/工具页来回切），旧行为每次都全量重画。
+# 只存内存，不落盘：runtime/cache/mpl 是 matplotlib 的字体缓存目录，与图像无关。
+# 命中直接返回，不进 _RENDER_LOCK；键含全部影响成图的输入（含求值窗口，随输入派生）。
+PLOT_CACHE_MAX_ITEMS = 64
+PLOT_CACHE_MAX_BYTES = 16 * 1024 * 1024
+_plot_cache = OrderedDict()  # key -> (approx_bytes, payload, warnings)
+_plot_cache_bytes = 0
+_plot_cache_lock = threading.Lock()
+
+
+def _plot_cache_key(curves, x_min, x_max, options, theme_name):
+    material = repr((tuple(curves), x_min, x_max, tuple(sorted(options.items())), theme_name))
+    return hashlib.sha256(material.encode('utf-8')).hexdigest()
+
+
+def _plot_cache_get(key):
+    with _plot_cache_lock:
+        hit = _plot_cache.get(key)
+        if hit is None:
+            return None
+        _plot_cache.move_to_end(key)
+        _size, payload, warnings = hit
+        # 返回浅拷贝：PlotMixin 会把 warnings 写回 payload，禁止污染缓存本体。
+        return dict(payload), list(warnings)
+
+
+def _plot_cache_put(key, payload, warnings):
+    global _plot_cache_bytes
+    # 近似字节数取 dataUrl（base64 后最大件）+ 原始 PNG 字节两段，覆盖真实占用。
+    size = len(payload['image']['dataUrl']) + payload['image']['bytes']
+    with _plot_cache_lock:
+        old = _plot_cache.pop(key, None)
+        if old is not None:
+            _plot_cache_bytes -= old[0]
+        _plot_cache[key] = (size, payload, list(warnings))
+        _plot_cache_bytes += size
+        while _plot_cache and (len(_plot_cache) > PLOT_CACHE_MAX_ITEMS
+                               or _plot_cache_bytes > PLOT_CACHE_MAX_BYTES):
+            _k, (evicted, _p, _w) = _plot_cache.popitem(last=False)
+            _plot_cache_bytes -= evicted
+
+
 # ---- 参数解析（查询串都是字符串） ----
 
 def _float(params, key, fallback):
@@ -426,6 +475,13 @@ def render(params):
                'log_y': _bool(single, 'log_y', False),
                'title': title.strip() if isinstance(title, str) and title.strip() else None}
     colors = THEME_DARK if str(single.get('theme') or '').lower() == 'dark' else THEME_LIGHT
+    theme_name = 'dark' if colors is THEME_DARK else 'light'
+
+    # 先查结果缓存：命中连 numpy 都不碰，也不进渲染锁。
+    cache_key = _plot_cache_key(curves, x_min, x_max, options, theme_name)
+    cached = _plot_cache_get(cache_key)
+    if cached is not None:
+        return cached
 
     np = _np()
     xs = np.linspace(x_min, x_max, options['samples'])
@@ -459,9 +515,11 @@ def render(params):
         'yRange': [round(window[0], 10), round(window[1], 10)],
         'samples': options['samples'],
         'curves': len(plotted),
-        'theme': 'dark' if colors is THEME_DARK else 'light',
+        'theme': theme_name,
         'image': {'mediaType': 'image/png', 'bytes': len(png),
                   'width': options['width'], 'height': options['height'],
                   'dataUrl': 'data:image/png;base64,' + base64.b64encode(png).decode()},
     }
+    # 存副本：调用方（PlotMixin）可能把 warnings 写进返回的 payload。
+    _plot_cache_put(cache_key, dict(payload), warnings)
     return payload, warnings

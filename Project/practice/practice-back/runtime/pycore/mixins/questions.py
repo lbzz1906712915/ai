@@ -82,7 +82,7 @@ class QuestionsMixin:
             "question_type=excluded.question_type,stem=excluded.stem,stem_format=excluded.stem_format,"
             "explanation=excluded.explanation,explanation_format=excluded.explanation_format,"
             "weight=excluded.weight,revision=revision+1,updated_at=excluded.updated_at,error_tags=excluded.error_tags,"
-            "plot_expressions=excluded.plot_expressions,deleted_at=NULL",
+            "plot_expressions=excluded.plot_expressions",
             (id, body["subject_id"], body.get("topic_id"), body["question_type"],
              body["stem"], body.get("stem_format", "plain"),
              body.get("explanation", ""), body.get("explanation_format", "plain"),
@@ -110,10 +110,18 @@ class QuestionsMixin:
                      a.get("mime", ""), a.get("sort_order", i), a.get("alt", "")))
 
     def _save_question(self):
-        """POST /questions：新建或按 id 整体覆盖保存（options/assets 必须整组提供）。"""
+        """POST /questions：新建或按 id 整体覆盖保存（options/assets 必须整组提供）。
+
+        已归档（deleted_at 非空）的题视为不存在：保存不复活归档题，返回 404。
+        """
         body = self._body()
         id = body.get("id") or new_id("question")
         with with_db() as conn:
+            archived = conn.execute(
+                "SELECT 1 FROM questions WHERE id=? AND deleted_at IS NOT NULL", (id,)
+            ).fetchone()
+            if archived:
+                return fail(404, "题目不存在")
             self._write_question(conn, id, body)
             snapshot_sync = self._sync_question_snapshots(conn, id)
             conn.commit()

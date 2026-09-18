@@ -3,13 +3,44 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import sqlite3
 from collections import Counter
 from pathlib import Path
 
 from ..util import fail, json_encode, json_loads, new_id, now_ts, ok, ratio, with_db
 from .. import config
+
+# 导入前快照只保留最近 5 份：它是回滚保险，不是归档。堆在临时目录里没人读，
+# 只会把磁盘吃满（2026-09-14 审计时在旧临时根里堆了 43 份 / 1.3GB）。
+IMPORT_BACKUP_KEEP = 5
+
+
+def is_import_snapshot(name, db_name):
+    """只认 <db>.YYYYMMDDTHHMMSSZ.bak 这种导入快照，别的 .bak 一律不碰。"""
+    if not name.startswith(db_name + ".") or not name.endswith(".bak"):
+        return False
+    stamp = name[len(db_name) + 1:-len(".bak")]
+    return (len(stamp) == 16 and stamp[8] == "T" and stamp.endswith("Z")
+            and stamp[:8].isdigit() and stamp[9:15].isdigit())
+
+
+def prune_import_backups(backup_dir, db_name, keep=IMPORT_BACKUP_KEEP):
+    """删除超出 keep 份的导入快照，返回留下的快照名。"""
+    def mtime(path):
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    snapshots = sorted((p for p in Path(backup_dir).iterdir()
+                        if p.is_file() and is_import_snapshot(p.name, db_name)),
+                       key=mtime, reverse=True)
+    for stale in snapshots[keep:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    return [p.name for p in snapshots[:keep]]
 
 
 class AIQuestionSetsMixin:
@@ -130,6 +161,7 @@ class AIQuestionSetsMixin:
                 target_conn.close()
         finally:
             source.close()
+        prune_import_backups(backup_dir, db_path.name)
         return str(target)
 
     def _ai_validate_question_set(self):

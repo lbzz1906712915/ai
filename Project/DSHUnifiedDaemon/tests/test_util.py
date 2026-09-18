@@ -32,6 +32,26 @@ class UtilCmdTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3)
 
 
+    def test_run_cmd_timeout_becodes_rc_minus_one(self):
+        # 全仓调用方按"永不抛"契约写：超时必须转成 returncode=-1，不能炸 TimeoutExpired
+        res = util.run_cmd(['sleep', '5'], timeout=0.2)
+        self.assertEqual(res.returncode, -1)
+        self.assertEqual(res.stdout, '')
+        self.assertIn('timed out', res.stderr)
+
+    def test_run_cmd_missing_binary_becomes_rc_minus_one(self):
+        res = util.run_cmd(['/nonexistent/dsh-nope'], timeout=2)
+        self.assertEqual(res.returncode, -1)
+
+
+class UtilRedactTest(unittest.TestCase):
+    def test_redact_url_masks_device_token(self):
+        out = util.redact_url('/v1/memory?kind=index&android_id=abc123def456abc123')
+        self.assertIn('android_id=***', out)
+        self.assertNotIn('abc123def456abc123', out)
+        self.assertEqual(out, '/v1/memory?kind=index&android_id=***')
+
+
 class UtilJsonTest(unittest.TestCase):
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())

@@ -82,6 +82,32 @@ class MemoryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             memory.dispatch({'kind': ['bogus']})
 
+class DupcheckChannelTest(unittest.TestCase):
+    """dupcheck 的 index-line 通道回归：指针行曾被按字符迭代成死代码（2026-09-14 审计）。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        (self.root / 'MEMORY.md').write_text(
+            '# 记忆索引\n\n- [Alpha](alpha.md) — 短描述\n'
+            '- [Beta](beta.md) — 这条指针行足够长以便索引通道的规范化比对能够命中它\n',
+            encoding='utf-8')
+        (self.root / 'alpha.md').write_text(
+            '---\nname: alpha\ndescription: 甲\n---\n\n正文与查重候选无关。\n', encoding='utf-8')
+        (self.root / 'beta.md').write_text(
+            '---\nname: beta\ndescription: 乙\n---\n\n正文同样与候选无关。\n', encoding='utf-8')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_index_line_channel_fires(self):
+        payload = memory.dupcheck(
+            {'facts': ['这条指针行足够长以便索引通道的规范化比对能够命中它']}, root=self.root)
+        items = payload['items'][0]
+        hits = [s for m in items['matches'] for s in m['signals']]
+        self.assertTrue(any(s.startswith('index-line@') for s in hits),
+                        f'index-line 通道未命中：{hits}')
+
 
 if __name__ == '__main__':
     unittest.main()

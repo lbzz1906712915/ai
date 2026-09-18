@@ -1,7 +1,6 @@
 """Materials handlers."""
 from ..util import (
-    fail, json_encode, json_loads, material_edge_dto, material_node_dto,
-    now_ts, ok, with_db,
+    fail, json_encode, json_loads, now_ts, ok, with_db,
 )
 
 

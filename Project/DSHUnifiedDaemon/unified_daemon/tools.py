@@ -106,7 +106,10 @@ def now_iso():
     return time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + f'.{int(time.time() * 1000) % 1000:03d}Z'
 
 
-ENVELOPE_RESERVED = ('schemaVersion', 'ok', 'requestId', 'service', 'fetchedAt', 'error', 'warnings')
+# Envelope 自有键一律不被 payload 平铺覆盖：data/operation 曾漏列，
+# GET /v1/secret/{cat} 这类 payload 自带 data 键的接口会把 envelope.data 顶掉。
+ENVELOPE_RESERVED = ('schemaVersion', 'ok', 'requestId', 'service', 'fetchedAt', 'error',
+                     'warnings', 'data', 'operation')
 
 
 def envelope(operation, rid, payload, warnings=None):
@@ -297,19 +300,37 @@ def market_announcement(query):
 _ADB_DEVICE_RE = re.compile(r'^(.+?)\s+(device|offline|unauthorized|recovery|sideload|bootloader|downloaded)(?:\s.*)?$')
 
 
+# adb 设备属性缓存：ro.serialno / ro.product.model 对同一传输是不变量，每次无线往返约
+# 200ms；/status 要给 tablet+phone 两卡各枚举一遍设备，不缓存就为同一属性付双倍网络代价
+# （实测把 /status 拖慢到 2.5-3s，超过 App 探测 1.8s 读超时→局域网被判连不上）。
+# 连接在否 / busy / 发现一律不缓存——adb devices 每次真跑，只缓存"这台设备叫什么、什么型号"。
+_ADB_PROP_TTL = 120
+_ADB_PROP_CACHE = {}  # (传输, 属性) -> (时间戳, 值)；读失败不写缓存，下次重试
+
+
+def _adb_prop(transport, prop, timeout_ms=8000):
+    """取设备 getprop 属性，按 (传输, 属性) 做 TTL 缓存，消除 /status 的重复无线往返。"""
+    key = (transport, prop)
+    now = time.time()
+    hit = _ADB_PROP_CACHE.get(key)
+    if hit and now - hit[0] < _ADB_PROP_TTL:
+        return hit[1]
+    out = run(config.ADB_BIN, ['-s', transport, 'shell', 'getprop', prop],
+              os.getcwd(), {}, timeout_ms)
+    value = out['stdout'].strip() if out['ok'] else ''
+    if value:
+        _ADB_PROP_CACHE[key] = (now, value)
+    return value
+
+
 def _physical_serial(transport):
     """物理序列号：同一台手机的多条传输（IP 直连 / mDNS 名）指向同一个序列号。"""
-    out = run(config.ADB_BIN, ['-s', transport, 'shell', 'getprop', 'ro.serialno'],
-              os.getcwd(), {}, 10000)
-    serial = out['stdout'].strip() if out['ok'] else ''
-    return serial or transport  # 读不到就用传输名兜底，宁多装一次也不漏装
+    return _adb_prop(transport, 'ro.serialno', 10000) or transport  # 读不到兜底，宁多装一次也不漏装
 
 
 def _device_model(transport):
     """读取当前传输对应的机型；失败只返回空，不把旧地址当成新设备。"""
-    out = run(config.ADB_BIN, ['-s', transport, 'shell', 'getprop', 'ro.product.model'],
-              os.getcwd(), {}, 8000)
-    return out['stdout'].strip() if out['ok'] else ''
+    return _adb_prop(transport, 'ro.product.model')
 
 
 def _dynamic_alias_transport(alias, transports, by_serial):
@@ -385,6 +406,11 @@ def _read_busy():
     return raw if isinstance(raw, dict) else {}
 
 
+# 状态文件唯一的"读-改-写"互斥锁：繁忙清单与密钥库都是整档覆盖落盘，
+# 两个并发请求各拿一份旧档、后写的会整档抹掉先写的改动（lost update）。
+STATE_STORE_LOCK = threading.Lock()
+
+
 def _write_busy(state):
     BUSY_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = BUSY_FILE.with_name(f'{BUSY_FILE.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
@@ -437,15 +463,16 @@ def set_busy(args):
     if not isinstance(busy, bool):
         raise ToolError('INVALID_BUSY', 'busy 必须是布尔值', 400)
     key = busy_key_for_device(serial)
-    state = _read_busy()
-    if busy:
-        if len(state) >= BUSY_MAX and key not in state:
-            raise ToolError('BUSY_LIST_FULL', f'繁忙清单已达上限 {BUSY_MAX} 条，请先解除不用的标记', 500)
-        state[key] = {'note': (note or '')[:NOTE_MAX], 'setAt': now_iso()}
-        _write_busy(state)
-    else:
-        state.pop(key, None)  # 未标记过的解除是幂等成功
-        _write_busy(state)
+    with STATE_STORE_LOCK:
+        state = _read_busy()
+        if busy:
+            if len(state) >= BUSY_MAX and key not in state:
+                raise ToolError('BUSY_LIST_FULL', f'繁忙清单已达上限 {BUSY_MAX} 条，请先解除不用的标记', 500)
+            state[key] = {'note': (note or '')[:NOTE_MAX], 'setAt': now_iso()}
+            _write_busy(state)
+        else:
+            state.pop(key, None)  # 未标记过的解除是幂等成功
+            _write_busy(state)
     # applied=本次动作（true 标记/false 解除）；busy 键让给清单列表，避免同名字段互相覆盖
     return dict(busy_devices(), deviceSerial=key, applied=busy)
 
@@ -470,8 +497,28 @@ def _busy_rejection(skipped):
     return ToolError('DEVICE_BUSY',
                      '目标设备均已标记繁忙，已停止构建安装与测试: '
                      + ', '.join(s['deviceSerial'] for s in skipped)
-                     + '（解除: POST /v1/android/busy {"deviceSerial":"…","busy":false}）',
+                     + '（设备卡开关关闭即不安装；解除: POST /v1/android/busy {"deviceSerial":"…","busy":false}）',
                      409, False, {'busyDevices': [s['deviceSerial'] for s in skipped]})
+
+
+def _process_failure_details(result, phase, command, cwd):
+    """保留失败原始证据，并给客户端一个可直接显示的诊断摘要。"""
+    stdout = str(result.get('stdout') or '')
+    stderr = str(result.get('stderr') or '')
+    combined = (stderr + '\n' + stdout).strip()
+    lines = [line.strip() for line in combined.splitlines() if line.strip()]
+    summary = lines[-1] if lines else ('进程超时' if result.get('timedOut') else '子进程未返回错误信息')
+    return {
+        'phase': phase,
+        'command': [str(x) for x in command],
+        'cwd': str(cwd),
+        'exitCode': result.get('exitCode'),
+        'timedOut': bool(result.get('timedOut')),
+        'summary': summary[:1000],
+        'stdout': stdout[-12000:],
+        'stderr': stderr[-12000:],
+        'output': combined[-16000:],
+    }
 
 
 def install_apk(project, device_serial):
@@ -494,17 +541,23 @@ def install_apk(project, device_serial):
             raise ToolError('INSTALL_TIMEOUT' if install['timedOut'] else 'INSTALL_FAILED',
                             f"APK安装超时: {serial}" if install['timedOut'] else f"APK安装失败: {serial}",
                             504 if install['timedOut'] else 500, install['timedOut'],
-                            {'deviceSerial': serial, 'exitCode': install['exitCode'],
-                             'stderr': error[-2000:]})
+                            _process_failure_details(
+                                install, 'install',
+                                [config.ADB_BIN, '-s', serial, 'install', '-r', str(apk)],
+                                project['root']) | {'deviceSerial': serial})
         verify = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'path',
                                                project['packageName']], project['root'], {}, 15000)
         if not verify['ok'] or 'package:' not in verify['stdout']:
             raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
-                            {'deviceSerial': serial, 'exitCode': verify['exitCode'] or 1,
-                             'stderr': error + (verify['stderr'] or f'安装校验失败: {serial}')})
+                            _process_failure_details(
+                                verify, 'verify',
+                                [config.ADB_BIN, '-s', serial, 'shell', 'pm', 'path', project['packageName']],
+                                project['root']) | {'deviceSerial': serial,
+                                                       'installOutput': error[-12000:]})
         installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
     return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
             'skippedDevices': skipped, 'stdout': output, 'stderr': error}
+
 
 
 def build_project(args):
@@ -512,9 +565,9 @@ def build_project(args):
     project = PROJECTS.get(pid)
     if not project:
         raise ToolError('PROJECT_NOT_FOUND', f'不支持的项目: {pid}', 404)
-    # device 是 deviceSerial 的友好层（phone/tablet/all），deviceSerial 优先级更高保持兼容
-    device = args.get('device') or 'all'
-    serial = args.get('deviceSerial') or (None if device == 'all' else device)
+    # 未指定单台目标时，按设备卡开关安装到全部已发现且未繁忙设备；明确目标才锁定单台。
+    device = args.get('device')
+    serial = args.get('deviceSerial') or (None if not device or str(device).strip().lower() == 'all' else device)
     # 繁忙守卫前置：目标全忙时连构建都不跑（构建含单元测试，落设备的动作全部止步），
     # 免得白等几分钟构建才发现设备不能碰；部分繁忙时照常构建，安装阶段逐台跳过并上报。
     targets, skipped = _filter_busy_targets(connected_devices(serial))
@@ -527,12 +580,16 @@ def build_project(args):
         result = run('/bin/zsh', [str(pathlib.Path(project['root'], project['script'])),
                                   '--no-install'], project['root'], env, 600000)
     if not result['ok']:
+        command = (project['build'] if project.get('build') else
+                   ['/bin/zsh', str(pathlib.Path(project['root'], project['script'])), '--no-install'])
+        details = _process_failure_details(result, 'build', command, project['root'])
         raise ToolError('BUILD_TIMEOUT' if result['timedOut'] else 'BUILD_FAILED',
-                        'Android构建超时' if result['timedOut'] else 'Android构建失败',
-                        504 if result['timedOut'] else 500, result['timedOut'],
-                        {'exitCode': result['exitCode'], 'stderr': result['stderr'][-2000:]})
+                        ('Android 构建超时（已等待 10 分钟）' if result['timedOut']
+                         else f"Android 构建失败：{details['summary']}"),
+                        504 if result['timedOut'] else 500, result['timedOut'], details)
     install = install_apk(project, serial)
-    install.update({'project': pid, 'projectName': project['name'], 'device': device,
+    install.update({'project': pid, 'projectName': project['name'],
+                    'device': device, 'requestedDevice': serial or 'all',
                     'artifact': {'kind': 'apk', 'relativePath': project['apk'], 'exists': True},
                     'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
                     'buildStderr': result['stderr']})
@@ -749,19 +806,20 @@ def secret_store(category, body):
         raise ToolError('INVALID_ARGUMENT', 'data 必须是对象或数组，且必填')
     note = _optional_text(body.get('note'), 'note', NOTE_MAX)
     source = _optional_text(body.get('source'), 'source', SOURCE_MAX)
-    doc = _read_secret_doc()
-    cats = doc.get('categories')
-    if not isinstance(cats, dict):
-        cats = doc['categories'] = {}
-    entry = {'updatedAt': now_iso(), 'data': data}
-    if note is not None:
-        entry['note'] = note
-    if source is not None:
-        entry['source'] = source
-    cats[category] = entry
-    doc['version'] = 1
-    doc['updatedAt'] = now_iso()
-    _write_secret_doc(doc)
+    with STATE_STORE_LOCK:  # 与繁忙清单同纪律：整档读-改-写必须互斥
+        doc = _read_secret_doc()
+        cats = doc.get('categories')
+        if not isinstance(cats, dict):
+            cats = doc['categories'] = {}
+        entry = {'updatedAt': now_iso(), 'data': data}
+        if note is not None:
+            entry['note'] = note
+        if source is not None:
+            entry['source'] = source
+        cats[category] = entry
+        doc['version'] = 1
+        doc['updatedAt'] = now_iso()
+        _write_secret_doc(doc)
     return {'exists': True, 'category': category, 'updatedAt': entry['updatedAt']}
 
 
@@ -823,7 +881,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/system', 'purpose': '工具面信息，action=version 版本/出处、validate 契约自校验'},
             {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects'},
             {'method': 'GET', 'path': '/v1/dsh', 'purpose': 'Harness 运行状态'},
-            {'method': 'POST', 'path': '/v1/dsh', 'purpose': '安装最新 Harness 并可选重启，body {restart?: bool}'},
+            {'method': 'POST', 'path': '/v1/dsh', 'purpose': '安装最新 Harness 并可选重启，body {restart?: bool}；返回真实安装、重启和恢复状态'},
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis'},
             {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟'},
             {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区'},
@@ -836,7 +894,7 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/archive/purge', 'purpose': '归档链路：批量删除已归档会话，body {sessionIds:[1..50]}；编排 先delete→被拒才cancel+重试→仍拒则本次响应送达后自动重启 Harness 并补删（当前对话会被中断）；归档会话未挂进程时 delete 直接成功'},
             {'method': 'GET', 'path': '/v1/archive/learner', 'purpose': '每日自动提炼（只读版）状态：enabled/触发时刻/nextRunAt/专用会话 scratchSessionId/lastRunAt/lastResult；调度只往专用会话投递任务，绝不注入既有会话'},
             {'method': 'POST', 'path': '/v1/archive/learner/run', 'purpose': '每日自动提炼手动触发一次：立即给专用会话投递 archive-learner 任务（enabled 只约束定时循环）；无 body'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK，body {project, device?: phone|tablet|all 默认 all；deviceSerial? 也接受，别名 phone/tablet 可用}；繁忙设备止步（全忙整单拒绝，部分忙逐台跳过并在 warnings 报 DEVICE_BUSY_SKIPPED）'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},
             {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
@@ -925,7 +983,9 @@ def capabilities():
          'params': {'（无 body）': '立即给专用提炼会话投递 archive-learner 任务；只写记忆与台账，不注入既有会话'}},
         {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort',
-         'params': {'project': 'harness/practice/service-manager', 'device': 'phone|tablet|all 默认 all，也兼容 deviceSerial'}},
+         'params': {'project': 'harness/practice/service-manager，缺省 service-manager',
+                    'device': 'phone|tablet 单台目标，可选；不传或 all=安装到所有已发现且开关打开的设备',
+                    'deviceSerial': '兼容旧参数名，与 device 同效'}},
         {'id': 'android.busy.list', 'method': 'GET', 'path': '/v1/android/busy',
          'readOnly': True, 'sideEffects': False},
         {'id': 'android.busy.set', 'method': 'POST', 'path': '/v1/android/busy',
@@ -1233,17 +1293,36 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('X-Request-Id', rid or value.get('requestId') or '')
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id')
-        self.send_header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+        # CORS 从通配收紧为白名单回显（2026-09-14 审计）：Origin 在 _handle 入口已验
+        # （外部来源 403），这里只回显自有来源并带 Vary，防止缓存串源。
+        origin = control.request_origin(self.headers)
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Credentials', 'false')
+            self.send_header('Vary', 'Origin')
+            if self.headers.get('Access-Control-Request-Private-Network'):
+                # Chrome 私网访问预检（本机页面调本机端口会带上）：白名单已过滤，直接放行
+                self.send_header('Access-Control-Allow-Private-Network', 'true')
         self.send_header('Content-Length', str(len(raw)))
         self.end_headers()
         if code != 204:
             self.wfile.write(raw)
 
     def _read_body(self):
-        length = int(self.headers.get('Content-Length') or 0)
+        raw = (self.headers.get('Content-Length') or '0').strip()
+        try:
+            length = int(raw)
+        except ValueError:
+            self.close_connection = True
+            raise ToolError('INVALID_JSON', 'Content-Length 非法', 400)
+        if length < 0:
+            # 负数会让 rfile.read(-1) 在 keep-alive 连接上永久阻塞（2026-09-14 审计）
+            self.close_connection = True
+            raise ToolError('INVALID_JSON', 'Content-Length 非法', 400)
         if length > MAX_BODY:
+            self.close_connection = True  # 超限不回读正文，残余字节会串乱下一请求，必须断链
             raise ToolError('BODY_TOO_LARGE', '请求体过大', 413)
         data = self.rfile.read(length) if length else b''
         if not data:
@@ -1260,6 +1339,16 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
         status = 200
         req_in = {'query': dict(urllib.parse.parse_qs(parsed.query, keep_blank_values=True))}
         out = None
+        # 浏览器跨站拦截：带 Origin 的请求只认自有来源（回环/局域网/隧道地址的任意端口）。
+        # /v1/* 虽已限回环，但用户浏览器里任意网页同样在回环上——通配 CORS 等于对全网页
+        # 开放了无鉴权的构建/重启/改档能力（2026-09-14 审计）。原生 App/curl 无 Origin，不受影响。
+        if control.request_origin(self.headers) == '':
+            status = 403
+            out = fail(f"{self.command} {util.redact_url(url)}", None,
+                       ToolError('CROSS_ORIGIN_FORBIDDEN', '跨站浏览器请求被拒绝：只允许本机自有页面来源', 403))
+            self._access_log(url, status, self.client_address[0], req_in, out)
+            self._write_json(403, out, None)
+            return
         try:
             rid = request_id(self.headers)
             if self.command == 'OPTIONS':
@@ -1280,9 +1369,13 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
             self._write_json(200, out, rid)
         except Exception as exc:  # noqa: BLE001 — 统一转 Envelope 错误
             status = exc.status if isinstance(exc, ToolError) else 500
-            out = fail(f'{self.command} {url}', rid, exc)
+            out = fail(f"{self.command} {util.redact_url(url)}", rid, exc)
             self._access_log(url, status, self.client_address[0], req_in, out)
-            self._write_json(status, out, rid)
+            try:
+                self._write_json(status, out, rid)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # 客户端超时断开时不再制造第二个 500/Traceback，原始构建错误已在 out 中记录。
+                self.close_connection = True
 
     def do_GET(self):
         self._handle()
@@ -1320,8 +1413,11 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
                 remote_ok = (self.command == 'GET' and path == '/v1/market'
                              and files.allowed_device(device))
                 if not remote_ok:
-                    rid = request_id(self.headers)
-                    out = fail(f'{self.command} {self.path}', rid,
+                    try:
+                        rid = request_id(self.headers)
+                    except ToolError:
+                        rid = None  # 非法 X-Request-Id 不能让 403 分支抛异常断链：拒绝本身比回显请求号重要
+                    out = fail(f'{self.command} {util.redact_url(self.path)}', rid,
                                ToolError('LOOPBACK_ONLY', '工具路由（/v1/*）仅本机回环可调', 403))
                     self._access_log(self.path, 403, self.client_address[0],
                                      {'query': dict(urllib.parse.parse_qs(parsed.query, keep_blank_values=True))}, out)
@@ -1329,7 +1425,9 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
                     return
             super()._handle()
             return
-        if path == '/help':
+        if path in ('/help', '/api/v1/help'):
+            # /api/v1/help 别名必须与 /help 同语义（HELP 承诺"见 GET /help"，
+            # 曾漏接导致别名只回管理面段落、无 tools 键，2026-09-14 审计）。
             try:
                 self._help_union()
             except Exception as exc:  # noqa: BLE001 — 与管理面同纪律：任何异常都回 JSON
@@ -1348,6 +1446,8 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
 
     def _help_union(self):
         """合并自述：先过管理面设备白名单（非回环需 X-Android-ID），再拼工具面段落。"""
+        if self._cross_origin_denied():
+            return
         parsed = urllib.parse.urlparse(self.path)
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
             return

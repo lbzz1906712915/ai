@@ -3,12 +3,6 @@ from ..util import (
     fail, json_encode, json_loads, new_id, now_ts, ok, today, with_db,
 )
 
-# A snapshot built from a question row used to seed practice_session_items and
-# to serve /practice-sessions item payloads. Options read as key/content only.
-_PRACTICE_ITEM_FIELDS = (
-    "stem", "stem_format", "question_type", "weight", "plot_expressions"
-)
-
 
 def _item_dto(item, snap, selected, draft):
     """Map a practice_session_items row + parsed snapshot to the API item DTO."""
@@ -209,13 +203,18 @@ class PracticeMixin:
         if selected is not None:
             selected = selected.strip() or None
         with with_db() as conn:
-            conn.execute(
+            changed = conn.execute(
                 "INSERT INTO practice_answer_drafts(session_item_id,session_id,selected_answer,updated_at) "
                 "SELECT i.id,i.session_id,?3,?4 FROM practice_session_items i JOIN practice_sessions s "
                 "ON s.id=i.session_id WHERE i.id=?2 AND i.session_id=?1 AND s.status IN ('in_progress','paused') "
                 "ON CONFLICT(session_item_id) DO UPDATE SET selected_answer=excluded.selected_answer,updated_at=excluded.updated_at",
                 (session_id, item_id, selected, now_ts())
             )
+            # 写不进去以前也回 ok：题号不属于该会话、或会话已提交时，前端以为
+            # 存上了，答案实际静默丢失。现在如实报错，让前端能提示。
+            if changed.rowcount == 0:
+                conn.rollback()
+                return fail(404, "该题不属于本次练习，或本次练习已提交")
             conn.commit()
             return ok({})
 
@@ -331,8 +330,8 @@ class PracticeMixin:
                     (aid, session_id, qid, rev, snap_raw, selected, result,
                      submitted_at if result != "unanswered" else None, iid)
                 )
+                # 外层已限定 result != "unanswered"，所以答题数恒 +1。
                 if tid and result != "unanswered":
-                    a_inc = 1 if result != "unanswered" else 0
                     c_inc = 1 if result == "correct" else 0
                     w_inc = 1 if result == "wrong" else 0
                     conn.execute(
@@ -341,7 +340,7 @@ class PracticeMixin:
                         "answered_count=answered_count+excluded.answered_count,"
                         "correct_count=correct_count+excluded.correct_count,"
                         "wrong_count=wrong_count+excluded.wrong_count,updated_at=excluded.updated_at",
-                        (tid, a_inc, c_inc, w_inc, submitted_at)
+                        (tid, 1, c_inc, w_inc, submitted_at)
                     )
                     error_tags = snap.get("error_tags", [])
                     if error_tags and result == "wrong":

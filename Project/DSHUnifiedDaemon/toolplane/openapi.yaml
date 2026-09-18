@@ -322,12 +322,31 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+    post:
+      tags: [Android]
+      operationId: fetchAndInstallMirrorPackage
+      summary: 按包名从国内镜像获取并安装应用
+      description: >-
+        使用配置的国内 APK 镜像适配器，按任意 packageName 获取最新可用文件，
+        校验包名、版本、签名、SHA-256 和 APK/APKS 类型，再经统一工具服务 ADB 安装并回读验证。
+        没有镜像适配器或产物校验失败时明确失败，不安装未经校验的文件。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GooglePlayInstallRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/android/build:
     post:
       tags: [Android]
       operationId: buildAndInstallAndroid
       summary: 构建并安装 Android APK
-      description: 不提供只构建模式；构建成功后安装到指定设备或所有已连接且已授权设备，并逐台校验包路径。
+      description: 不提供只构建模式；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -637,13 +656,21 @@ components:
         exitCode: { type: [integer, 'null'] }
         stdout: { type: string }
         stderr: { type: string }
+    GooglePlayInstallRequest:
+      type: object
+      required: [packageName]
+      additionalProperties: false
+      properties:
+        packageName: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$' }
+        device: { type: string, minLength: 1, default: tablet }
+        deviceSerial: { type: string, minLength: 1 }
     AndroidBuildRequest:
       type: object
       required: [project]
       additionalProperties: false
       properties:
         project: { type: string, enum: [harness, practice, service-manager] }
-        deviceSerial: { type: string, minLength: 1 }
+        deviceSerial: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备 }
     AndroidBusySetRequest:
       type: object
       required: [deviceSerial]
