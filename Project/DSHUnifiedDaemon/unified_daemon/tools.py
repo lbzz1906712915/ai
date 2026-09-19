@@ -29,7 +29,8 @@ SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema
 SERVICE_VERSION = config.GATEWAY_VERSION  # 与守护共用同一版本号（统一身份）
 STARTED_AT = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + 'Z'
 PRESETS_ROOT = config.PRESET_ROOT  # 线上默认 ~/.dsh/.agent-presets；演练用 DSH_PRESET_ROOT 指向临时目录
-DSH_ROOT = config.BASE / 'dsh'  # Harness 安装目录（npm 更新与运行对象），不再是脚本/契约的存放地
+DSH_ROOT = config.DSH_INSTALL_DIR  # Harness 安装目录（pnpm 更新与运行对象）；本体已迁出 ~/Documents，
+                                   # 再走 BASE/'dsh' 会把更新请求指到一个不存在的目录
 STOCK_SCRIPTS = config.MARKET_SCRIPTS  # 行情抓取脚本随实现同项目（scripts/market）
 MAX_BODY = 1024 * 1024
 NODE_BIN = config.NODE_BIN
@@ -231,10 +232,12 @@ def run_json_command(script, args, operation, timeout_ms=30000):
 
 
 def run_node_cli(mode, timeout_ms, body=None):
-    """调用项目内 scripts/update-dsh.js 的 CLI：--status / --update [--no-restart]。"""
+    """调用项目内 scripts/update-dsh.js 的 CLI：--status / --update [--to=版本] [--no-restart]。"""
     args = [str(config.UPDATE_SCRIPT), f'--{mode}']
     if mode == 'update' and body and body.get('restart') is False:
         args.append('--no-restart')
+    if mode == 'update' and body and body.get('version'):
+        args.append('--to=' + str(body['version']).strip())
     result = run(NODE_BIN, args, config.PROJECT_ROOT, {'DSH_INSTALL_DIR': str(DSH_ROOT)}, timeout_ms)
     if result['timedOut']:
         raise ToolError('UPSTREAM_TIMEOUT', 'DSH 更新执行超时', 504, True)
@@ -939,7 +942,9 @@ def capabilities():
         {'id': 'dsh.status', 'method': 'GET', 'path': '/v1/dsh', 'readOnly': True,
          'sideEffects': False},
         {'id': 'dsh.update', 'method': 'POST', 'path': '/v1/dsh', 'readOnly': False,
-         'sideEffects': True, 'idempotent': 'best-effort'},
+         'sideEffects': True, 'idempotent': 'best-effort',
+         'params': {'version': '可选：目标版本号或 latest（默认 latest）；装完自动校验启动，失败回滚原版本',
+                    'restart': '可选布尔，默认 true（重启 Harness 使新版生效）'}},
         {'id': 'market.query', 'method': 'GET', 'path': '/v1/market', 'readOnly': True,
          'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment', 'decision', 'bottom', 'lowxi-analysis'],
                      'sentiment': {'guba': 'true|false（可选）', 'boards': '逗号分隔 BK 板块代码（可选）'},
@@ -1234,7 +1239,9 @@ def dispatch(method, path, query, body):
         if path == '/v1/dsh':
             if 'restart' in body and not isinstance(body.get('restart'), bool):
                 raise ToolError('INVALID_ARGUMENT', 'restart 必须是布尔值')
-            return 'dsh.update', run_node_cli('update', 660000, body), []
+            if 'version' in body and not isinstance(body.get('version'), (str, int)):
+                raise ToolError('INVALID_ARGUMENT', 'version 必须是字符串（版本号或 latest）')
+            return 'dsh.update', run_node_cli('update', 900000, body), []
         if path == '/v1/android/build':
             payload = build_project(body)
             warnings = []

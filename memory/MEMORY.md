@@ -50,6 +50,8 @@
 - [truthful-device-metrics.md](truthful-device-metrics.md) — 设备指标必须来自真实系统数据
 - [dynamic-device-identity.md](dynamic-device-identity.md) — 设备识别以守护端实时发现和物理序列号为准
 - [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — Harness 与守护程序的生命周期必须分离
+- [launchd-sh-documents-tcc-denial.md](launchd-sh-documents-tcc-denial.md) — 文稿内的程序被后台自启静默拒绝；Harness 本体已迁出文稿，路径含空格须加引号
+- [dsh-harness-update-pipeline-pnpm.md](dsh-harness-update-pipeline-pnpm.md) — Harness 更新只走 pnpm+锁版本+启动校验，入口是守护 POST /v1/dsh，插件版本与宿主耦合
 - [user-market-quote-preference.md](user-market-quote-preference.md) — 用户看原油通常以布伦特原油主连为准
 - [petrochemical-chain-analysis-method.md](petrochemical-chain-analysis-method.md) — 石化股判断需结合原油和上下游利润
 - [futures-main-contract-interpretation.md](futures-main-contract-interpretation.md) — 期货主连看趋势时需排除换月跳变

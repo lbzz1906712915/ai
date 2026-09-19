@@ -84,11 +84,15 @@ paths:
     post:
       tags: [DSH]
       operationId: dshUpdate
-      summary: 安装最新 Harness 并可选重启 Web 服务
+      summary: 安装指定/最新 Harness 并重启 Web 服务，失败自动回滚
       description: >-
-        有文件系统、网络和进程副作用。执行 npm install @deepseek-ai/dsh@latest --save-exact，
-        默认 restart=true；LaunchAgent com.dsh.harness 托管时通过 launchctl kickstart -k 重启（launchd 自动拉起新代码），否则回退停止旧进程并经 deepseek-daemon.sh 启动。
-        接口为长耗时同步操作，安装超时为 10 分钟，停止等待约 8 秒。当前不提供自动回滚。
+        有文件系统、网络和进程副作用。请求只写入 ~/.dsh/dsh-updater/request.json，由常驻 LaunchAgent
+        com.dsh.harness-updater 执行：先删 pnpm-lock.yaml，把 package.json 与 pnpm-workspace.yaml 的
+        overrides 一起钉到目标版本，再 pnpm install（安装树是 pnpm 建的，用 npm 会整棵重算并堆溢出）。
+        装完重启 Harness 并校验「进程存活 + 首页非 404 + 启动后 stderr 无新增错误」，
+        任一条不满足就恢复快照、重装原版本并重新拉起，然后返回失败详情。
+        默认 restart=true、version=latest；restart=false 只落新版不重启（跳过校验，不回滚）。
+        接口为长耗时同步操作，单次安装超时 7 分钟，客户端等待上限 14 分钟。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: false
@@ -620,7 +624,8 @@ components:
       type: object
       additionalProperties: false
       properties:
-        restart: { type: boolean, default: true, description: 更新后是否重启 Harness Web 服务。 }
+        restart: { type: boolean, default: true, description: 更新后是否重启 Harness Web 服务（false 时跳过启动校验与回滚）。 }
+        version: { type: string, default: latest, description: 目标版本号或 latest；已是该版本且未强制时直接返回 changed=false。 }
     DshStatus:
       type: object
       required: [package, version, running, pid, startScript]
@@ -630,18 +635,43 @@ components:
         running: { type: boolean }
         pid: { type: [integer, 'null'] }
         startScript: { type: string }
+        pinned: { type: [string, 'null'], description: package.json 里钉住的版本（与 version 不一致说明装到一半）。 }
+        latest: { type: [string, 'null'], description: 注册表 dist-tags.latest，取不到为 null。 }
+        upToDate: { type: boolean }
+        updateAvailable: { type: boolean }
+        installDir: { type: string, description: Harness 安装本体目录（已迁出 ~/Documents）。 }
+        packageManager: { type: string, const: pnpm }
+        managedBy: { type: [string, 'null'], description: launchd 托管时返回 launchd。 }
+        updaterRunning: { type: boolean, description: com.dsh.harness-updater 是否在跑，false 时更新请求不会被执行。 }
     DshUpdateResult:
       type: object
-      required: [package, before, after, changed, restarted, install]
+      required: [ok, state, package, before, after, changed, restarted]
       properties:
         package: { type: string, const: '@deepseek-ai/dsh' }
+        ok: { type: boolean }
+        state: { type: string, enum: [completed] }
+        dryRun: { type: boolean }
         before: { type: [string, 'null'] }
         after: { type: [string, 'null'] }
+        target: { type: [string, 'null'] }
         changed: { type: boolean }
+        skipped: { type: string, description: 已是目标版本时的说明。 }
         restarted: { type: boolean }
-        stopped: { oneOf: [{ $ref: '#/components/schemas/ProcessAction' }, { type: 'null' }] }
-        started: { oneOf: [{ $ref: '#/components/schemas/ProcessAction' }, { type: 'null' }] }
-        install: { $ref: '#/components/schemas/CommandResult' }
+        pid: { type: [integer, 'null'] }
+        httpCode: { type: [integer, 'null'], description: 重启后本机首页探测结果，401/200/303 均视为已就绪。 }
+        buildsApproved: { type: array, items: { type: string }, description: 因 pnpm 跳过原生构建而自动写入 allowBuilds 的包。 }
+        localPatches:
+          type: array
+          description: pnpm 重装后重打的用户本地前端补丁（安装目录 patches/apply-*.js），逐条给出成败。
+          items:
+            type: object
+            properties:
+              file: { type: string }
+              ok: { type: boolean }
+              note: { type: string }
+        treeWarning: { type: [object, 'null'], description: 非目标版本的 dsh-* 残留目录（升级后未清理，不判失败）。 }
+        completedAt: { type: string }
+        requestedAt: { type: string }
     ProcessAction:
       type: object
       required: [started]

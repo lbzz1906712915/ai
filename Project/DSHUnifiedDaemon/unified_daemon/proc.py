@@ -275,7 +275,7 @@ def _spawn_unlocked(name):
     try:
         proc = subprocess.Popen(config.COMMANDS[name],
                                 cwd=str(config.PRACTICE_ROOT) if name == 'practice' else
-                                    ('/private/tmp' if name == 'tunnel' else str(config.BASE / 'dsh')),
+                                    ('/private/tmp' if name == 'tunnel' else str(config.DSH_INSTALL_DIR)),
                                 env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)
     except OSError as exc:

@@ -32,6 +32,14 @@ curl -fsS -X POST http://127.0.0.1:8888/v1/dsh \
   -d '{}'
 ```
 
+装指定版本（回滚演练、按版本固定都用这个）：
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8888/v1/dsh \
+  -H 'Content-Type: application/json' \
+  -d '{"version":"0.1.5-rc.2"}'
+```
+
 只安装、不重启：
 
 ```bash
@@ -40,7 +48,23 @@ curl -fsS -X POST http://127.0.0.1:8888/v1/dsh \
   -d '{"restart":false}'
 ```
 
-更新流程由 `scripts/update-dsh.js` 唯一负责：读取旧版本、执行 `npm install @deepseek-ai/dsh@latest --save-exact`、按需重启。Harness 状态以 3080 端口真实监听为准（pid 文件仅作缓存）；检测到 LaunchAgent `com.dsh.harness` 时通过 `launchctl kickstart -k` 重启（launchd 自动拉起新代码），否则回退到停止旧进程并启动 `deepseek-daemon.sh`。安装超时为 10 分钟，当前不自动回滚；完整结果会返回安装日志、版本变化和进程信息。
+更新流程分两段：`scripts/update-dsh.js` 只投递请求并等结果（写 `~/.dsh/dsh-updater/request.json`），
+真正干活的是常驻的 `scripts/dsh-updater.js`（LaunchAgent `com.dsh.harness-updater`）。安装器四步：
+
+1. **钉版本**：先删 `pnpm-lock.yaml`，把 `package.json` 与 `pnpm-workspace.yaml` 的
+   `overrides: {'@deepseek-ai/dsh-*': 目标版本}` 一起改写。兄弟包互相声明 `^0.1.x`，只要锁文件里
+   旧版本仍落在范围内 pnpm 就不再重算，光改 package.json 会装出「CLI 一个版本、231 个兄弟包另一个
+   版本」的混装树（2026-09-19 用 0.1.5-rc.1 实测），启动即 `ERR_PACKAGE_PATH_NOT_EXPORTED`。
+2. **pnpm install**：绝不用 npm——安装树是 pnpm 的软链结构，npm 会整棵重算，8G 内存下直接 V8 堆溢出。
+   pnpm 11 默认不跑依赖安装脚本，被跳过的原生包（node-pty / koffi 等）会自动补进 `allowBuilds` 并重装一次。
+3. **重打本地补丁**：`<安装目录>/patches/apply-*.js`（用户改前端的补丁）会被重装覆盖，装完逐个重跑，逐条回报成败。
+4. **校验 + 回滚**：重启后要求「3080 有进程、8 秒后还是同一个 pid、首页不是 404、启动后 stderr 无新增
+   Error」，任一条不满足就恢复快照、重装原版本并重新拉起，把回滚结果放进 `details.rollback`。
+   插件与宿主不兼容（如 `@wenbin_wb/dsh-bridge` 太旧）正是靠这一步兜住的：进程能起、端口能听，但页面 404。
+
+Harness 状态以 3080 真实监听为准（pid 文件仅作缓存）；`com.dsh.harness` 托管时通过 `launchctl kickstart -k`
+重启。单次安装超时 7 分钟，客户端等待上限 14 分钟。升级前先看一眼
+`~/.dsh/profiles/web` 里的插件是否需要一起升（`dsh-bridge` 的 releaseNotes 会写明宿主兼容区间）。
 
 Agent 侧对应工具：
 

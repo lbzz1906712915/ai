@@ -21,7 +21,7 @@ ai/
 
 相关但不在仓库内的运行时位置：
 
-- `~/Documents/dsh/` — DeepSeek Harness 安装与运行目录（3080 Web GUI；node_modules、package.json 与回退启动脚本
+- `~/Library/Application Support/DeepSeekHarness/dsh/` — DeepSeek Harness 安装与运行目录（3080 Web GUI；node_modules、package.json 与回退启动脚本
   `deepseek-daemon.sh` 为运行必需，本目录不受 git 跟踪）。网关的工具面契约与抓取/更新脚本已收进
   `Project/DSHUnifiedDaemon/`，本目录不再存放网关的接口文档或脚本
 - `~/.dsh/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 unified-daemon.py

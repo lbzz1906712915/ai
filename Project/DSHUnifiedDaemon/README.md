@@ -136,11 +136,11 @@ curl http://127.0.0.1:8888/help
   persist 对这种源码照写但在 `warnings` 里告警，看到告警必须当轮处理；清场后回查
   `~/.dsh/.agent-presets/<preset>/` 与 `agent.cordis.yml` 确认无残留登记。
 - **契约与脚本只有一个家**：工具面契约在 `toolplane/`、行情抓取与更新脚本在 `scripts/`，都由本项目持有；
-  `~/Documents/dsh/` 只留 Harness 安装本体（node_modules、package.json、回退启动脚本 `deepseek-daemon.sh`）。
+  `~/Library/Application Support/DeepSeekHarness/dsh/` 只留 Harness 安装本体（node_modules、package.json、回退启动脚本 `deepseek-daemon.sh`）。
   改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system?action=validate` 跑的就是同一个脚本。
 - **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
   守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
-- **Harness 更新由独立 LaunchAgent `com.dsh.harness-updater` 执行**：工具面只写入 `~/.dsh/dsh-updater/request.json` 并等待结果；更新器自身不依赖 8888、3080 或模型，安装完成后才 kickstart Harness，并等待 3080 恢复。这样更新过程中 Harness 停止不会连带杀掉更新流程。
+- **Harness 更新由独立 LaunchAgent `com.dsh.harness-updater` 执行**：工具面只写入 `~/.dsh/dsh-updater/request.json` 并等待结果；更新器自身不依赖 8888、3080 或模型。走 **pnpm**（安装树是 pnpm 软链结构，npm 重算会堆溢出）、先删锁再钉 `overrides` 保证 `@deepseek-ai/dsh-*` 整套同版本、装完重打 `安装目录/patches/apply-*.js`，再以「进程稳定 + 首页非 404 + stderr 无新增错误」判定成败，失败自动回滚到更新前的版本与配置（详见 `toolplane/README.md`）。更新期间把 `com.dsh.harness` 临时 bootout，避免 launchd 拿着改到一半的 node_modules 刷崩溃循环。
 - 兜底临时目录 `~/Library/Application Support/DeepSeekHarness/ai/.tmp`：守护每天 0 点清理 2 天前的条目；无归属的中间产物放这里。
 
 ## 开发

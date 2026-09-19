@@ -30,6 +30,9 @@ def _declared(root):
 
 # ---- 基础路径（DSH_* 可覆盖） ----
 BASE = _env_dir('DSH_BASE_DIR', str(pathlib.Path.home() / 'Documents'))
+# Harness 安装本体目录（2026-09-19 从文稿迁出：文稿受 macOS 隐私保护，
+# 后台自启的 /bin/sh 读不到，服务会静默崩溃重启）
+DSH_INSTALL_DIR = _env_dir('DSH_INSTALL_DIR', str(pathlib.Path.home() / 'Library/Application Support/DeepSeekHarness/dsh'))
 STATE_DIR = _env_dir('DSH_STATE_DIR', str(pathlib.Path.home() / '.dsh'))  # 守护运行时状态（日志/锁/签到）
 # 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
 DEVICE_ALLOWLIST = _env_dir('DSH_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
