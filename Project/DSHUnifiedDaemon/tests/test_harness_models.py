@@ -52,6 +52,13 @@ class HarnessModelsTest(unittest.TestCase):
         self.assertEqual([m['id'] for m in models], ['glm-5.3', 'qwen3.8'])
         self.assertEqual(models[1]['contextWindow'], 128000)
 
+    def test_never_allows_default_model_to_be_disabled(self):
+        self.namespace['value']['providers']['tokenhub-gpt']['models'] = [{'id': 'glm-5.3'}]
+        with mock.patch.object(harness_models, '_rpc', side_effect=[self.configurable,
+                                                                      {'namespaces': [self.namespace, {'ns': 'agent-default-model', 'value': {'provider': 'tokenhub-gpt', 'model': 'glm-5.3'}}]}]):
+            with self.assertRaisesRegex(ValueError, '默认模型不能关闭'):
+                harness_models.set_enabled('tokenhub-gpt', 'glm-5.3', False)
+
     def test_never_allows_last_model_to_be_disabled(self):
         self.namespace['value']['providers']['tokenhub-gpt']['models'] = [{'id': 'glm-5.3'}]
         with mock.patch.object(harness_models, '_rpc', side_effect=[self.configurable,

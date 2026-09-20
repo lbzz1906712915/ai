@@ -82,7 +82,7 @@ Agent 侧对应工具：
 ```bash
 curl -fsS -X POST http://127.0.0.1:8888/v1/git/sync \
   -H 'Content-Type: application/json' \
-  -d '{"repos":["ai","practice"]}'
+  -d '{"repos":["ai"]}'
 ```
 
 提交并推送（用户已明确说"推送"即视为授权，不再追问）：

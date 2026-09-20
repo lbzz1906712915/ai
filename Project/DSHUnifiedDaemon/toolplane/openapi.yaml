@@ -426,7 +426,7 @@ paths:
         安全判定全部本地完成、零网络探测：
         origin 必须属于本机 GitHub 账号否则 blocked；只对**新增**文件做高置信密钥特征检查
         （私钥头、GitHub/AWS/Slack token），命中即 blocked，force=true 可越过；
-        已跟踪文件的改动不触发密钥检查。仓库可用别名（ai、practice、Secrets、crush、MobileClaw）
+        已跟踪文件的改动不触发密钥检查。仓库可用别名（当前只有 ai）
         或绝对路径，最多 10 个。推送需要调用方已持有用户明确授权。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
@@ -729,7 +729,7 @@ components:
           minItems: 1
           maxItems: 10
           items: { type: string, minLength: 1, maxLength: 200 }
-          description: 仓库别名（ai、practice、Secrets、crush、MobileClaw）或绝对路径，可混用。
+          description: 仓库别名（当前只有 ai）或绝对路径，可混用。
         apply: { type: boolean, default: false, description: false 只盘点；true 提交并推送。 }
         message: { type: string, maxLength: 4000, description: 提交信息；apply=true 时必填。 }
         force: { type: boolean, default: false, description: 越过新增文件的密钥特征拦截。 }

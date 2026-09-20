@@ -135,6 +135,10 @@ def set_enabled(provider, model_id, enabled):
             raise ValueError(f'供应商配置路径不存在：{provider}')
         current = [m for m in (container.get('models') or []) if isinstance(m, dict) and m.get('id')]
         state = _read_state()
+        if not enabled:
+            selected = namespaces.get('agent-default-model', {}).get('value', {})
+            if selected.get('provider') == provider and selected.get('model') == model_id:
+                raise ValueError('当前 Harness 默认模型不能关闭，请先在 Harness 中更换默认模型')
         disabled = state.setdefault('disabled', {})
         disabled_for_provider = disabled.setdefault(provider, {})
         by_id = {m.get('id'): m for m in current}

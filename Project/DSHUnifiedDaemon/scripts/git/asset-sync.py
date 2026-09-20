@@ -19,11 +19,12 @@ from pathlib import Path
 
 OWNER = 'lbzz1906712915'
 AI_ROOT = Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai'
+# 别名表只放"本机确实是独立 Git 仓库"的名字。GitHub 上当前只有 ai 这一个仓库
+# （用户 2026-09-21 确认）：Project/practice 是它的子目录，不是仓库；旧的
+# Secrets / crush / MobileClaw 本地目录已不存在。再要纳管新仓库就加一行别名，
+# 或者调用时直接传绝对路径。
 ALIASES = {
     'ai': AI_ROOT,
-    'practice': AI_ROOT / 'Project' / 'practice',
-    'crush': Path.home() / 'Documents' / 'crush',
-    'MobileClaw': Path.home() / 'Documents' / 'MobileClaw',
 }
 SECRET_PATTERNS = (
     re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
@@ -178,7 +179,7 @@ def inspect(name: str, repo: Path, apply: bool, force: bool, message: str) -> di
 
 def main() -> int:
     parser = argparse.ArgumentParser(description='Git 资产盘点与推送（输出 JSON）')
-    parser.add_argument('--repos', required=True, help='逗号分隔：别名（ai/practice/Secrets）或绝对路径')
+    parser.add_argument('--repos', required=True, help='逗号分隔：仓库别名（ai）或绝对路径')
     parser.add_argument('--message', default='', help='提交信息；--apply 时必填')
     parser.add_argument('--apply', action='store_true', help='提交并推送（默认只盘点）')
     parser.add_argument('--force', action='store_true', help='越过新增密钥检查')

@@ -1,4 +1,5 @@
-"""tools 工具面测试：插件预设根可沙箱化 + 插件形状告警 + Git 资产同步入参与安全判定。"""
+"""tools 工具面测试：插件预设根可沙箱化 + 插件形状告警 + Git 资产同步入参、安全判定与别名表真实性。"""
+import importlib.util
 import json
 import pathlib
 import subprocess
@@ -89,6 +90,19 @@ class GitSyncTest(unittest.TestCase):
             subprocess.run(['git', *args], cwd=str(repo), check=True, capture_output=True)
         (repo / 'a.md').write_text('hello\n', encoding='utf-8')
         return repo
+
+    def test_alias_table_holds_only_real_repositories(self):
+        """别名表是仓库清单的真相源；死别名会让调用方误判"有仓库没推"
+        （2026-09-21 清理：practice 只是 ai 的子目录，Secrets/crush/MobileClaw 本机已不存在）。"""
+        spec = importlib.util.spec_from_file_location(
+            'asset_sync_probe', pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'git' / 'asset-sync.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for name, path in mod.ALIASES.items():
+            self.assertTrue(pathlib.Path(path).is_dir(), f'别名 {name} 指向不存在的目录')
+            probed = subprocess.run(['git', '-C', str(path), 'rev-parse', '--is-inside-work-tree'],
+                                    capture_output=True, text=True)
+            self.assertEqual(probed.stdout.strip(), 'true', f'别名 {name} 不是 Git 仓库')
 
     def test_argument_validation(self):
         cases = [({'repos': None}, 'INVALID_REPOS'), ({'repos': []}, 'INVALID_REPOS'),
