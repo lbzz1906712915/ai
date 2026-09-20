@@ -917,18 +917,29 @@ class MainActivity : ComponentActivity() {
         } }
     }
 
-    private fun loadHarnessModelsForProvider(provider: String, box: LinearLayout) {
+    private fun showHarnessModelsDialog(provider: String, providerName: String) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), dp(8)) }
+        val loading = TextView(this).apply { text = "正在读取供应商全部模型…"; setTextColor(getColor(R.color.muted_dim)); textSize = 12f; setPadding(0, dp(10), 0, dp(10)) }
+        box.addView(loading)
+        val dialog = AlertDialog.Builder(this).setTitle("$providerName · 模型").setView(box).setNegativeButton("关闭", null).create()
+        dialog.setOnShowListener { loadHarnessModelsForProvider(provider, box, dialog, loading) }
+        dialog.show()
+    }
+
+    private fun loadHarnessModelsForProvider(provider: String, box: LinearLayout, dialog: Dialog? = null, loading: TextView? = null) {
         box.removeAllViews()
+        loading?.let { box.addView(it) }
         val harnessProvider = harnessProviderId(provider)
         request("GET", "/api/v1/harness/models") { body, error -> runOnUiThread {
-            if (error != null || body == null) return@runOnUiThread
+            if (error != null || body == null || dialog?.isShowing == false) return@runOnUiThread
             try {
+                loading?.let { box.removeView(it) }
                 val groups = JSONObject(body).optJSONArray("providers") ?: return@runOnUiThread
                 for (i in 0 until groups.length()) {
                     val group = groups.getJSONObject(i)
                     if (group.optString("id") != harnessProvider) continue
                     val models = group.optJSONArray("models") ?: return@runOnUiThread
-                    val title = TextView(this).apply { text = "模型"; setTextColor(getColor(R.color.muted)); textSize = 11f }
+                    val title = TextView(this).apply { text = "供应商全部模型 · ${models.length()} 个"; setTextColor(getColor(R.color.muted)); textSize = 11f }
                     box.addView(title)
                     for (j in 0 until models.length()) {
                         val item = models.getJSONObject(j)
@@ -958,8 +969,8 @@ class MainActivity : ComponentActivity() {
                     pill.text = if (ok) "正常" else if (unproxied) "未代理" else "不可用"
                     pill.setTextColor(getColor(if (ok) R.color.green else if (unproxied) R.color.amber else R.color.red))
                     pill.setBackgroundResource(if (ok) R.drawable.pill_soft_green else if (unproxied) R.drawable.pill_soft_gold else R.drawable.pill_soft_red)
-                    val model = row.findViewById<TextView>(R.id.quota_model); val numbers = row.findViewById<TextView>(R.id.quota_numbers); val expire = row.findViewById<TextView>(R.id.quota_expire); val balance = row.findViewById<View>(R.id.quota_balance_block); val token = row.findViewById<View>(R.id.quota_token_block); val tokenExpire = row.findViewById<TextView>(R.id.quota_token_expire); val modelsBox = row.findViewById<LinearLayout>(R.id.quota_models)
-                    loadHarnessModelsForProvider(id, modelsBox)
+                    val model = row.findViewById<TextView>(R.id.quota_model); val numbers = row.findViewById<TextView>(R.id.quota_numbers); val expire = row.findViewById<TextView>(R.id.quota_expire); val balance = row.findViewById<View>(R.id.quota_balance_block); val token = row.findViewById<View>(R.id.quota_token_block); val tokenExpire = row.findViewById<TextView>(R.id.quota_token_expire)
+                    row.findViewById<TextView>(R.id.quota_models_entry).setOnClickListener { showHarnessModelsDialog(id, p.optString("name", id)) }
                     if (id == "deepseek") { balance.visibility=View.VISIBLE; token.visibility=View.GONE; val x=p.optJSONArray("balance")?.optJSONObject(0); model.text="官方余额 · 可用 ${p.optBoolean("available")}"; numbers.text="余额 ¥${x?.optString("total_balance","--") ?: "--"}"; expire.text="充值 ${x?.optString("topped_up_balance","--") ?: "--"} · 赠送 ${x?.optString("granted_balance","--") ?: "--"}" }
                     else if (id == "meta") { balance.visibility=View.VISIBLE; token.visibility=View.GONE; model.text="控制台余额"; if(ok && p.has("quota") && !p.isNull("quota")){val q=p.optLong("quota");numbers.text="¥${String.format("%.2f",p.optDouble("cny",0.0))}";expire.text="${fmt(q)} 点 · 调用 ${fmt(p.optLong("requestCount"))} 次"}else{numbers.text="--";expire.text=p.optString("message","余额读取失败")}
                         // 右上角签到胶囊（与隧道页同规格）：守护每天 0 点自动签到，这里只留手动补签

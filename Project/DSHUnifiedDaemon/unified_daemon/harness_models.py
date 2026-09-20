@@ -120,17 +120,19 @@ def _visible_rows():
         ns = settings.get(entry.get('settingsNs', ''))
         current = _model_list(entry, ns or {})
         value = _path_get(ns.get('value', {}) if ns else {}, entry.get('settingsPath', []))
-        discovered = _discover_provider(provider, value if isinstance(value, dict) else {})
-        if not discovered:
-            discovered = [{'id': m.get('id'), 'name': m.get('name') or m.get('id')} for m in current]
+        upstream_models = _discover_provider(provider, value if isinstance(value, dict) else {})
+        discovered = upstream_models or [{'id': m.get('id'), 'name': m.get('name') or m.get('id')} for m in current]
         disabled_for_provider = disabled.get(provider, {})
+        for model_id, model in disabled_for_provider.items():
+            if model_id not in {m.get('id') for m in discovered}:
+                discovered.append({'id': model_id, 'name': model.get('name') or model_id})
         models = [{
             'id': m['id'], 'name': m.get('name') or m['id'],
             'enabled': m['id'] in {x.get('id') for x in current} and m['id'] not in disabled_for_provider,
             'available': True,
         } for m in discovered if m.get('id')]
         rows.append({'id': provider, 'name': provider_info.get('name') or entry.get('displayName') or provider,
-                     'models': models, 'source': 'upstream' if discovered else 'configured'})
+                     'models': models, 'source': 'upstream' if upstream_models else 'configured'})
     return {'ok': True, 'providers': rows}
 
 
@@ -185,7 +187,7 @@ def set_enabled(provider, model_id, enabled):
                 raise ValueError('供应商目录中没有这个模型，无法启用')
             # 上游目录对象只取 id/name；其余参数沿用 Harness 默认值，避免伪造供应商参数。
             if model_id not in by_id:
-                current.append({'id': model_id, 'name': model.get('name') or model_id})
+                current.append(dict(model))
             disabled_for_provider.pop(model_id, None)
         else:
             model = by_id.get(model_id)
