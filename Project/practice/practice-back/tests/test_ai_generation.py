@@ -75,6 +75,13 @@ class GateTest(unittest.TestCase):
         self.assertTrue(any("长度" in e for e in gen.gate_question(make_item(options=["", "b", "c", "d"]))))
         self.assertTrue(any("解析" in e for e in gen.gate_question(make_item(explanation="太短"))))
 
+    def test_dollar_delimiters_not_counted_in_length_gate(self):
+        """长度闸门按渲染后可见长度算：成对 $ 撑长的题干不得被闸门剔除（阈值本身不放宽）。"""
+        stem = "函数 " + "$x^{2}$" * 20 + " 的最小值是多少，正确的是哪一项？"
+        self.assertGreater(len(stem), 140)                      # 原文长度超限
+        self.assertLessEqual(len(stem.replace("$", "")), 140)   # 可视长度未超
+        self.assertEqual([e for e in gen.gate_question(make_item(stem=stem)) if "长度" in e], [])
+
     def test_catchall_regex_does_not_kill_normal_options(self):
         """兜底话术必须整句指代全体；含「不」的正常选项不能被误杀（旧正则的实证误杀）。"""
         for options in (["并不必然导致", "b", "c", "d"],
@@ -174,6 +181,25 @@ class PayloadTest(unittest.TestCase):
         for q in payload["questions"]:
             self.assertEqual([o["key"] for o in q["options"]], ["A", "B", "C", "D"])
             self.assertIn(q["answer"], "ABCD")
+
+    def test_formula_items_get_markdown_math_format(self):
+        """含成对 $...$ 的字段标 markdown_math，不含 $ 的字段仍是 plain（前端内容驱动渲染）。"""
+        items = [make_item(0, stem="若 $x^{2}=4$，则下列正确的是哪一项？",
+                           options=["$x=2$ 或 $x=-2$", "选项W", "选项X", "选项Y"],
+                           explanation="解方程得 $x=\\pm 2$。")]
+        gen.repair_weights(items)
+        payload = gen.build_payload("s1", "t1", "标题", items)
+        q = payload["questions"][0]
+        self.assertEqual(q["stem_format"], "markdown_math")
+        self.assertEqual([o["content_format"] for o in q["options"]],
+                         ["markdown_math", "plain", "plain", "plain"])
+        self.assertEqual(q["explanation_format"], "markdown_math")
+        plain_items = [make_item(1)]
+        gen.repair_weights(plain_items)
+        plain_q = gen.build_payload("s1", "t1", "标题", plain_items)["questions"][0]
+        self.assertEqual(plain_q["stem_format"], "plain")
+        self.assertEqual(plain_q["explanation_format"], "plain")
+        self.assertTrue(all(o["content_format"] == "plain" for o in plain_q["options"]))
 
 
 class BatchPlanTest(unittest.TestCase):

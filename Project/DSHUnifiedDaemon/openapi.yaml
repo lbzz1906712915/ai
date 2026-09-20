@@ -27,6 +27,8 @@ tags:
     description: 88FRP 隧道（签到/额度）
   - name: Files
     description: 本机文件浏览（只读，需允许清单内的设备标识）
+  - name: Schedule
+    description: 定时任务（守护进程内到点自动跑的任务：清单、开关、触发时刻、手动运行）
 paths:
   /help:
     get:
@@ -330,16 +332,52 @@ paths:
           description: 通道列表、运行状态及今天/近7天/近30天流量
           content:
             application/json: { schema: { type: object } }
-  /api/v1/providers/quota:
+  /api/v1/providers/credentials:
     get:
       tags: [System]
-      operationId: providersQuota
-      summary: 模型额度统一查询（TokenHub 套餐 + DeepSeek 余额 + 元衡控制台 + b.ai API Key 余额）
+      operationId: providersCredentials
+      summary: 额度页密钥仓库：一次下发四家供应商 API Key/基址与元衡网页账号，供 App 直连读余额
       responses:
         '200':
-          description: 四家额度一次返回（秒级缓存）；b.ai 条目字段 credits（整数 Credits）与 usd（1 USD = 1,000,000 Credits）
+          description: providers.{tokenhub,deepseek,bai}.apiKey+base、providers.meta.{base,username,password}、units 换算口径（b.ai 1 USD = 1,500,000 Credits、¥7.51/$；元衡 2,500,000 点 = ¥1）；providers.bai.proxy{host,port,open,via} 是 Mac 侧借道出口：优先守护常驻的定向转发口（via=relay，只放行 api.b.ai:443），探不到退回 Clash 局域网端口（via=clash）；open=false 时 App 标「未代理」。守护不代跑额度，无缓存无预取
           content:
             application/json: { schema: { type: object } }
+  /api/v1/harness/models:
+    get:
+      tags: [System]
+      operationId: harnessModels
+      summary: 读取 Harness 实时供应商分组与模型展示清单
+      responses:
+        '200':
+          description: providers[].models[] 及 enabled 状态
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: Harness 不可用或模型目录读取失败
+  /api/v1/harness/models/toggle:
+    post:
+      tags: [System]
+      operationId: harnessModelsToggle
+      summary: 切换 Harness 模型选择器展示开关，不改变会话当前模型
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, model, enabled]
+              properties:
+                provider: { type: string }
+                model: { type: string }
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: 修改后的供应商模型清单
+          content:
+            application/json: { schema: { type: object } }
+        '400': { description: 请求格式错误 }
+        '409': { description: 当前配置冲突或无法恢复模型原配置 }
+        '502': { description: Harness 不可用或配置写入失败 }
   /api/v1/mac/processes:
     get:
       tags: [System]
@@ -559,7 +597,7 @@ paths:
     post:
       tags: [Tunnel]
       operationId: tunnelCheckin
-      summary: 88FRP 面板手动签到（守护每天 0 点自动执行）
+      summary: 88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关见 /api/v1/schedule/tasks）
       responses:
         '200':
           description: 签到结果
@@ -572,9 +610,234 @@ paths:
       summary: 元衡控制台手动签到（守护每天 0 点自动执行；重复签到幂等回"今日已签到"）
       responses:
         '200':
-          description: 签到结果（成功加点了会同步刷新额度缓存）
+          description: 签到结果 {ok,signed,disabled,message,quotaAwarded=本次加点点数}；额度余额不在守护侧，由 App 直连供应商读取
           content:
             application/json: { schema: { $ref: '#/components/schemas/CheckinResponse' } }
+  /api/v1/schedule/tasks:
+    get:
+      tags: [Schedule]
+      operationId: listScheduleTasks
+      summary: 定时任务清单（守护 App「定时任务」页）
+      description: >-
+        守护进程内所有"到点自己跑"的任务统一在调度器登记（unified_daemon/schedule.py）：
+        每日记忆提炼、板块情绪面样本、临时目录清理、88FRP 隧道签到、元衡签到。
+        回包只读排班与持久运行记录（~/.dsh/schedule-state.json），不请求任何上游，可放心高频刷新。
+      responses:
+        '200':
+          description: 任务清单，tasks[] 按登记顺序给出
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  serverTime: { type: integer, description: '服务器当前毫秒时间戳，客户端据此核对时差' }
+                  timeZone: { type: string, description: '服务器时区缩写（计划时刻一律按本地时区解释）' }
+                  tasks:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScheduleTask' }
+  /api/v1/schedule/tasks/{id}:
+    get:
+      tags: [Schedule]
+      operationId: getScheduleTaskDetail
+      summary: 单个定时任务的执行情况（守护 App 点进任务卡）
+      description: >-
+        task 与清单里同一条完全一致；runs 是这台守护留的最近运行流水（新→旧，最多
+        schedule.RUN_HISTORY_KEEP 条，删除任务时一并清空），每条给触发方式、成败、耗时和结果摘要；
+        runStats 给流水里成功/失败条数。只读本地状态文件，绝不请求上游，可放心刷新。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          description: 任务 id，见 GET /api/v1/schedule/tasks 的 tasks[].id
+      responses:
+        '200':
+          description: 单任务详情
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  serverTime: { type: integer, description: '服务器当前毫秒时间戳' }
+                  timeZone: { type: string, description: '服务器时区缩写' }
+                  task: { $ref: '#/components/schemas/ScheduleTask' }
+                  runs:
+                    type: array
+                    description: 最近的运行流水，新→旧
+                    items: { $ref: '#/components/schemas/ScheduleRun' }
+                  runStats:
+                    type: object
+                    description: 流水汇总（只统计保留下来的这些条）
+                    properties:
+                      kept: { type: integer, description: '保留的流水条数' }
+                      ok: { type: integer, description: '其中成功条数' }
+                      fail: { type: integer, description: '其中失败条数' }
+        '404':
+          description: 未知任务 id（error=unknown-task）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /api/v1/schedule/tasks/{id}/enabled:
+    post:
+      tags: [Schedule]
+      operationId: setScheduleTaskEnabled
+      summary: 定时任务开关
+      description: >-
+        停用=到点不再跑（已经在跑的那一班不中断；手动运行不受开关约束）；启用=按当前触发时刻立刻重排。
+        改完即时生效，不需要重启守护进程。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+          description: 任务 id，见 tasks[].id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: 改完后的任务最新状态
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleTaskResponse' } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '404':
+          description: 任务 id 不存在（error=unknown-task）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 任务已被删除，需先恢复（error=conflict）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/schedule/tasks/{id}/time:
+    post:
+      tags: [Schedule]
+      operationId: setScheduleTaskTime
+      summary: 改定时任务的触发时刻
+      description: >-
+        24 小时制 HH:MM，只到分钟；持久化后调度线程被唤醒、按新时刻重排下一次（不等守护重启）。
+        格式不合法回 400，不静默回退成默认值。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+          description: 任务 id，见 tasks[].id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [time]
+              properties:
+                time: { type: string, description: '触发时刻，HH:MM，例如 03:30' }
+      responses:
+        '200':
+          description: 改完后的任务最新状态
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleTaskResponse' } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '404':
+          description: 任务 id 不存在（error=unknown-task）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 任务已被删除，需先恢复（error=conflict）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/schedule/tasks/{id}/run:
+    post:
+      tags: [Schedule]
+      operationId: runScheduleTask
+      summary: 立刻手动跑一次定时任务
+      description: >-
+        不受开关限制；与定时那一班共用同一把任务锁，绝不双跑。同步等跑完再回包：
+        情绪面抓取约 30-60 秒（守护侧硬超时 5 分钟），客户端读超时要给足。
+        HTTP 200 只代表"跑完了"，这一班成功与否看 task.lastOk（抓取失败也是有效结果）。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+          description: 任务 id，见 tasks[].id
+      responses:
+        '200':
+          description: 本次耗时（seconds）与跑完后的任务最新状态（task）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ScheduleTaskResponse'
+                  - type: object
+                    properties:
+                      ran: { type: string, description: '本次运行的任务 id' }
+                      seconds: { type: number, description: '本次运行耗时（秒）' }
+        '404':
+          description: 任务 id 不存在（error=unknown-task）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 任务已被删除，需先恢复（error=conflict）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/schedule/tasks/{id}/remove:
+    post:
+      tags: [Schedule]
+      operationId: removeScheduleTask
+      summary: 删除定时任务（摘出排班）
+      description: >-
+        任务定义是代码登记的，删不掉本体，删的是"这台守护还认这条排班"：
+        立即止住排班与启动补跑，并抹掉这条任务的持久状态（自定义时刻、开关、上次运行记录）。
+        清单接口仍返回这一条并标 removed=true（守护侧留档 + 判 409 用），但守护 App 不再显示它——删掉即从列表消失；
+        restore 只存在于接口，没有 App 入口，恢复后才重新排班；对已删除任务重复调用幂等。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+          description: 任务 id，见 tasks[].id
+      responses:
+        '200':
+          description: 删除后的任务最新状态（removed=true）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleTaskResponse' } }
+        '404':
+          description: 任务 id 不存在（error=unknown-task）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/schedule/tasks/{id}/restore:
+    post:
+      tags: [Schedule]
+      operationId: restoreScheduleTask
+      summary: 恢复被删除的定时任务
+      description: >-
+        摘掉删除标记，按代码默认时刻与默认开关重新排班（删除时清掉的个性化不回流）；
+        调度线程立刻被唤醒重算，不等守护重启。未被删除的任务调用幂等。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, minLength: 1 }
+          description: 任务 id，见 tasks[].id
+      responses:
+        '200':
+          description: 恢复后的任务最新状态（removed=false）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ScheduleTaskResponse' } }
+        '404':
+          description: 任务 id 不存在（error=unknown-task）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/restart:
     post:
       tags: [Services]
@@ -731,6 +994,47 @@ components:
         quotaAwarded: { type: integer }
         raw: {}
         error: { type: string }
+    ScheduleTask:
+      type: object
+      required: [id, name, enabled, time, scheduleLabel]
+      properties:
+        id: { type: string, description: '任务 id（代码登记）：learner|sentiment|cleanup|frp88_checkin|meta_checkin' }
+        name: { type: string, description: '中文名，直接给客户端显示' }
+        tag: { type: string, description: '归类短标签：记忆|行情|运维|额度' }
+        purpose: { type: string, description: '这个任务干什么、失败怎么补，一句话说清' }
+        enabled: { type: boolean, description: '开关当前生效值（持久值优先，否则环境变量默认值）' }
+        time: { type: string, description: '触发时刻 HH:MM（本地时区）' }
+        defaultTime: { type: string, description: '未被改过时的默认时刻' }
+        weekdays:
+          type: array
+          items: { type: integer, minimum: 0, maximum: 6 }
+          description: '允许触发的星期（Python weekday：0=周一）'
+        scheduleLabel: { type: string, description: '人读计划，例如「工作日 15:30」' }
+        nextRunAt: { type: ['integer', 'null'], description: '下一次计划触发的毫秒时间戳；停用或已删除为 null' }
+        lastRunAt: { type: ['integer', 'null'], description: '上次实际运行（含手动）的毫秒时间戳' }
+        lastOk: { type: ['boolean', 'null'], description: '上次运行是否成功' }
+        lastResult: { type: ['string', 'null'], description: '上次运行结果（人读一句话）' }
+        lastTrigger: { type: ['string', 'null'], description: '上次运行来源：schedule|startup|manual|retry' }
+        runOnStart: { type: boolean, description: '守护启动时是否会先补一次' }
+        timeEditable: { type: boolean, description: '是否允许改触发时刻' }
+        removed: { type: boolean, description: '是否已被删除（摘出排班）：true 时不再排班、不可改配置或运行；清单仍返回这一条，但守护 App 不显示它，找回只能再调 restore' }
+        doneToday: { type: ['boolean', 'null'], description: '今天这一班是否已交差；只有本地可判定（不打网络）的任务才给值，否则 null' }
+        detail: { type: object, description: '任务自己的附加展示信息（如提炼专用会话 id）' }
+    ScheduleRun:
+      type: object
+      required: [at, trigger, ok]
+      properties:
+        at: { type: integer, description: '这次运行结束的毫秒时间戳' }
+        trigger: { type: string, enum: [schedule, startup, manual, retry], description: '这一班是谁触发的：到点、守护启动补跑、人手动点的、或失败后按计划补跑' }
+        ok: { type: boolean, description: '这次跑成功没有' }
+        seconds: { type: ['number', 'null'], description: '这次跑了多少秒' }
+        result: { type: string, description: '结果摘要（人读一句话，最长 200 字；失败时是错误原因）' }
+    ScheduleTaskResponse:
+      type: object
+      required: [ok, task]
+      properties:
+        ok: { type: boolean }
+        task: { $ref: '#/components/schemas/ScheduleTask' }
     ServiceControlResponse:
       type: object
       required: [ok, id, target, operation, services]

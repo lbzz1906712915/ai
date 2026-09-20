@@ -33,6 +33,18 @@ class SentimentStoreTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_missing_db_file_reads_as_zero_history(self):
+        """样本库文件被删掉后，只读路径要答"零天"，不许抛 no such table（情绪面接口 502 的根因）。"""
+        fresh = os.path.join(tempfile.mkdtemp(), 'brand-new.db')
+        old = sentiment_store.DB_PATH
+        sentiment_store.DB_PATH = fresh
+        try:
+            self.assertEqual(sentiment_store.count_days(), 0)
+            self.assertEqual(sentiment_store.load_history(), [])
+            self.assertTrue(os.path.exists(fresh))  # 读的时候顺手把空库建回来
+        finally:
+            sentiment_store.DB_PATH = old
+
     def test_save_count_load(self):
         sentiment_store.save_snapshot('20260904', MARKET, boards(), {'boards': 1})
         sentiment_store.save_snapshot('20260903', MARKET, boards(), None)

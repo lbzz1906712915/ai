@@ -27,6 +27,9 @@ def connect():
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA journal_mode=WAL')
     conn.execute('PRAGMA foreign_keys=ON')
+    # 库文件可能是全新的或被清空过：只读路径（load_history / count_days）也要问出「零天」，
+    # 不能因为表不存在就炸。建表是幂等的，重复调用零成本。
+    init(conn)
     return conn
 
 

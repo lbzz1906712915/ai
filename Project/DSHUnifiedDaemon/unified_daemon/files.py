@@ -19,6 +19,7 @@ from . import config
 QUICK_ROOTS = (
     ('AI', '~/Library/Application Support/DeepSeekHarness/ai'),
     ('下载', '~/Downloads'),
+    ('文稿', '~/Documents'),
     ('桌面', '~/Desktop'),
 )
 # 明确按文本读的后缀；不在表内的靠内容嗅探兜底

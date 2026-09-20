@@ -535,7 +535,7 @@ button,.btn{
     -webkit-font-smoothing:none!important;
   }
   header,.ns,.sb,.pr,#progressBar,.ft,.overlay,.tp,
-  .mobile-nav,.quiz-num-fab,.quiz-num-sheet,
+  .mobile-nav,.qz-bar,.qz-sub,.qz-dock,.qz-panel,.qz-scrim,
   .img-lightbox,.mn .hb,.sbs,.btn,button{
     display:none!important;
   }
@@ -686,7 +686,7 @@ html.print-ready body{
   overflow:visible!important;
   -webkit-font-smoothing:none;
 }
-html.print-ready header, html.print-ready .ns, html.print-ready .sb, html.print-ready .pr, html.print-ready #progressBar, html.print-ready .ft, html.print-ready .overlay, html.print-ready .tp, html.print-ready .mobile-nav, html.print-ready .quiz-num-fab, html.print-ready .quiz-num-sheet, html.print-ready .img-lightbox, html.print-ready .mn .hb, html.print-ready .sbs, html.print-ready .btn, html.print-ready button{
+html.print-ready header, html.print-ready .ns, html.print-ready .sb, html.print-ready .pr, html.print-ready #progressBar, html.print-ready .ft, html.print-ready .overlay, html.print-ready .tp, html.print-ready .mobile-nav, html.print-ready .qz-bar, html.print-ready .qz-sub, html.print-ready .qz-dock, html.print-ready .qz-panel, html.print-ready .qz-scrim, html.print-ready .img-lightbox, html.print-ready .mn .hb, html.print-ready .sbs, html.print-ready .btn, html.print-ready button{
   display:none!important;
 }
 html.print-ready .ly,

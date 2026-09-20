@@ -48,6 +48,17 @@ API_LOGS.mkdir(parents=True, exist_ok=True)
 TOKENHUB_API_BASE = os.environ.get('DSH_TOKENHUB_API_BASE', 'https://tokenhub.cash')
 # b.ai 只放行推理路径与 /v1/balance，其余 /v1/* 一律 403：额度走 API Key 直读，不用网页账号密码。
 BAI_API_BASE = os.environ.get('DSH_BAI_API_BASE', 'https://api.b.ai')
+# 额度页里 api.b.ai 手机直连不到（2026-09-18 实测：DNS 被投毒成 Facebook/Twitter 段地址，三档 IP 全部 TLS 握手失败），
+# 必须借这台 Mac 上 Clash Verge 的混合端口。守护把代理地址随凭证一起下发，App 只对这几家走代理，其余仍直连。
+QUOTA_PROXY_PORT = int(os.environ.get('DSH_QUOTA_PROXY_PORT', '7897'))
+QUOTA_PROXY_PROVIDERS = ('bai',)
+# 额度页 b.ai 的定向转发口（见 quota_relay.py）：守护常驻监听，只放行 api.b.ai:443 的 CONNECT
+# 转给上面的 QUOTA_PROXY_PORT。存在理由不是替代 Clash，而是不再赌 Clash Verge 那个会被它自己
+# 写回 false 的 allow-lan——Clash 只留环回也行，手机连的是守护这一口。
+QUOTA_RELAY_PORT = int(os.environ.get('DSH_QUOTA_RELAY_PORT', '8899'))
+# 单条隧道字节上限与同时在途隧道数：转发口对局域网开着，这两条把蹭出口的空间压掉
+QUOTA_RELAY_MAX_BYTES = int(os.environ.get('DSH_QUOTA_RELAY_MAX_BYTES', str(8 * 1024 * 1024)))
+QUOTA_RELAY_MAX_TUNNELS = int(os.environ.get('DSH_QUOTA_RELAY_MAX_TUNNELS', '4'))
 
 # ---- 配置库（vault）只读回落（2026-09-14 审计：三处硬编码副本收敛） ----
 # 旧写法三家凭据各抄一份 Path.home()/'.dsh' 硬路径：无视 DSH_STATE_DIR/DSH_VAULT_FILE
@@ -139,9 +150,9 @@ CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
 # 官方总用量只有两位小数；锚定（官方值+当日字节增量）推算精确用量，锚点落盘跨重启。
 TUNNEL_USED_ANCHOR_FILE = STATE_DIR / '88frp-used-anchor.json'
 
-# ---- 兜底临时目录（守护程序每天 0 点清理 2 天前的条目） ----
+# ---- 兜底临时目录（每天 0 点后清掉隔夜未动的条目；单位是自然日，1 = 只留当天） ----
 TMP_DIR = _env_dir('DSH_TMP_DIR', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / '.tmp'))
-TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '2'))
+TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '1'))
 
 # ---- 长期记忆真相源（engramory 管辖；工具面 /v1/memory 只读检索） ----
 MEMORY_ROOT = _env_dir('DSH_MEMORY_DIR', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'memory'))
@@ -159,6 +170,14 @@ ZSTD_BIN = os.environ.get('DSH_ZSTD_BIN', '/opt/homebrew/bin/zstd')
 LEARNER_ENABLED = os.environ.get('DSH_LEARNER_ENABLED', '1') == '1'
 LEARNER_TIME = os.environ.get('DSH_LEARNER_TIME', '03:30')
 LEARNER_STATE_FILE = _env_dir('DSH_LEARNER_STATE', str(STATE_DIR / 'archive-learner-state.json'))
+
+# ---- 定时任务统一调度（schedule.py：任务清单、开关、触发时刻与运行记录的唯一真相源）----
+# 环境变量只给默认值；守护 App 改过的开关/点分落在 SCHEDULE_STATE_PATH，优先级高于环境变量，
+# 改完即时生效（调度线程被唤醒重算，不等守护重启）。测试用 DSH_SCHEDULE_STATE_PATH 指到临时文件。
+SCHEDULE_STATE_PATH = _env_dir('DSH_SCHEDULE_STATE_PATH', str(STATE_DIR / 'schedule-state.json'))
+SENTIMENT_TIME = os.environ.get('DSH_SENTIMENT_TIME', '15:30')
+CLEANUP_TIME = os.environ.get('DSH_CLEANUP_TIME', '00:01')
+CHECKIN_TIME = os.environ.get('DSH_CHECKIN_TIME', '00:05')
 
 # ---- Harness / 隧道 ----
 

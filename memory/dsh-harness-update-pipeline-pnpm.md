@@ -23,3 +23,10 @@ Harness 本体的更新入口只有一个：守护工具面 `POST http://127.0.0
 - 装包期间把 `com.dsh.harness` 先 `bootout`、装完 `bootstrap` + `kickstart`，否则 launchd 会拿着改到一半的 node_modules 反复拉活、把 err 日志刷爆；任何失败路径都要兜底把作业装回去。
 - 当前实装：`@deepseek-ai/dsh` 0.1.5-rc.2、`@wenbin_wb/dsh-bridge` 2.10.12，本地/局域网(3082)/公网 FRP(10585) 三入口均通，`node_modules` 由 606M 收敛到 273M。
 - 契约随实现同步：`toolplane/openapi.yaml` 的 `DshUpdateRequest.version`、`DshStatus`、`DshUpdateResult` 已改写，改完跑 `python3 scripts/validate-contract.py`。
+
+**升级后新会话全起不来的三类残留（2026-09-19 实测，用户症状：无法发起会话、新会话选不了工作区）**
+- 守护 `GET /status`、首页 200、stderr 干净都**不能**证明可用：预设（`~/.dsh/.agent-presets/ai-agent`）是**每个新会话挂载一次**，老会话不受影响，所以只有 `session/create` 真调一次才看得见（复现口径：守护项目里 `python3 -c "from unified_daemon import archive; archive._rpc('session/create',{'request':{}})"`）。
+- 预设里插件用绝对路径 import `<安装目录>/node_modules/@deepseek-ai/dsh-tools/lib/index.js`：安装目录搬家（文稿→Application Support）后必须逐份改；pnpm 隔离树下 `dsh-tools` 不是顶层包，要在安装目录 `package.json` 里把它提成直依赖才有那条稳定软链（npm 时代是平铺的，所以以前碰巧能用到）。
+- `dsh-persona` 0.1.5 把配置字段 `text` 改名 `prefix`（新增 suffix/complete/includeRuntimeContext）；预设沿用旧字段 → 整个预设挂载失败。同类风险：任何一次升级都要顺手核对预设里每行的参数名。
+- pnpm 的 `minimumReleaseAgeExclude` 是**逐包点名**的清单：漏点名的包会被退回旧版本（dsh-tools 被装成 0.0.1-rc.1 即此因），overrides 也拦不住直依赖——直依赖的 spec 优先于 overrides。更新器现在钉版本时一并：所有 `@deepseek-ai/*` 直依赖同版本、整张排除清单按目标版本重写、装完发现版本不齐再补名重装一次。
+- 顺带：`POST /v1/dsh` 的 Agent 侧工具（预设里的 `dsh_update`）描述与参数也要跟着改口径，不然模型仍以为走 npm。

@@ -11,7 +11,7 @@ import re
 import time
 import urllib.parse
 
-from . import config, files, frp88, health, log, proc, runtime, snapshot, tunnel, util
+from . import config, files, frp88, harness_models, health, log, proc, runtime, schedule, snapshot, tunnel, util
 
 
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
@@ -21,6 +21,10 @@ from . import config, files, frp88, health, log, proc, runtime, snapshot, tunnel
 _OWN_ORIGIN_RE = re.compile(
     r'^https?://(?:127\.0\.0\.1|localhost|\[::1\]|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|'
     + re.escape(config.HARNESS_TUNNEL_HOST) + r')(?::[0-9]{1,5})?$')
+
+# 单个定时任务的执行情况：GET /api/v1/schedule/tasks/{id}。只匹配到尾段为止，
+# 带 enabled/time/run/remove/restore 后缀的写路由由 do_POST 自己 fullmatch，不共用自己的清单。
+_sched_detail_re = re.compile(r'^/api/v1/schedule/tasks/([^/]+)$')
 
 
 def request_origin(headers):
@@ -108,11 +112,13 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
-            {'method': 'GET', 'path': '/api/v1/providers/quota', 'purpose': '模型额度统一接口：TokenHub 套餐 + DeepSeek 余额 + 元衡控制台额度 + b.ai API Key 余额，一次调用返回四家（缓存秒回）；元衡条目带 checkin 三态：可签到 / 今日已签到 / 站点侧关闭（enabled=false, disabled=true，页面显示"签到已关闭"）；b.ai 条目 credits 是平台计费积分，按 1 USD = 1,500,000 Credits 反推美元；人民币显示按本次实付 ¥75.10 / $10 = 7.51 汇率换算，Credits 不直接等同人民币'},
+            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡每日签到仍由守护代跑（POST /api/v1/providers/meta/checkin）。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
+            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取 Harness 当前供应商分组与模型展示清单；模型来自 Harness 实时目录，开关状态来自守护保存的兼容覆盖层'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '切换 Harness 模型选择器展示开关；只改对应供应商 models 列表，保留关闭模型的完整原配置，带版本冲突保护，不改变任何会话当前模型'}, 
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
             {'method': 'GET', 'path': '/api/v1/mac/processes', 'purpose': 'Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（含后台挂起程序，程序粒度）'},
             {'method': 'POST', 'path': '/api/v1/mac/processes/close', 'params': {'body': '{"pid": 123}'}, 'purpose': '关闭当前用户拥有的 Mac 进程（需二次确认，禁止系统和守护进程）'},
-            {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=文稿；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
+            {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=AI 目录（快捷入口见 roots：AI/下载/文稿/桌面）；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/rename', 'params': {'path': '要改名的文件/目录绝对路径', 'name': '新名字（只写名字，不带路径）'}, 'purpose': '同目录内重命名，同名即拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
@@ -123,8 +129,15 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/lowxi/stocks', 'purpose': '低吸自选列表（守护 App 低吸页；库存守护侧 SQLite，先加在前）'},
             {'method': 'POST', 'path': '/api/v1/lowxi/stocks', 'params': {'body': '{"symbol": "600346"}'}, 'purpose': '加自选（6 位数字代码，重复幂等）；写操作限允许清单设备'},
             {'method': 'DELETE', 'path': '/api/v1/lowxi/stocks/{symbol}', 'params': {'symbol': '6位股票代码'}, 'purpose': '删自选（不存在幂等成功）；回包 stocks 为删除后列表'},
-            {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（守护每天 0 点自动执行）'},
-            {'method': 'POST', 'path': '/api/v1/providers/meta/checkin', 'purpose': '元衡控制台手动签到（守护每天 0 点自动执行；重复签到幂等回"今日已签到"，成功即刷新额度缓存）'},
+            {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关在 /api/v1/schedule/tasks 管理）'},
+            {'method': 'POST', 'path': '/api/v1/providers/meta/checkin', 'purpose': '元衡控制台手动签到（重复签到幂等回"今日已签到"；成功回 quotaAwarded=本次加点点数，余额本身由 App 直连读取，守护不留缓存；自动那一路是定时任务 meta_checkin）'},
+            {'method': 'GET', 'path': '/api/v1/schedule/tasks', 'purpose': '定时任务清单（守护 App「定时任务」页）：tasks[] 逐个给 id、名称、用途、开关、触发时刻与计划描述、下次触发时刻、上次运行时间/结果；只读本地排班与运行记录，绝不打上游'},
+            {'method': 'GET', 'path': '/api/v1/schedule/tasks/{id}', 'params': {'id': '任务 id，见 tasks[].id'}, 'purpose': '单个定时任务的执行情况：task=排班状态（同清单），runs=最近最多 20 次运行流水（时间、触发方式、成败、耗时、结果摘要，新→旧），runStats=流水里成功/失败条数；只读本地记录，绝不打上游；未知 id 404'},
+            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/enabled', 'params': {'id': '任务 id，见 tasks[].id', 'body': '{"enabled": true|false}'}, 'purpose': '定时任务开关：停用=到点不再跑（已在跑的那一班不中断，手动运行也不受影响）；改完即时生效，调度线程被唤醒重算，不等守护重启；未知 id 404'},
+            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/time', 'params': {'id': '任务 id', 'body': '{"time": "HH:MM"}'}, 'purpose': '改定时任务的触发时刻（24 小时制，只到分钟）；持久化后立即按新时刻重排；格式不合法 400'},
+            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/run', 'params': {'id': '任务 id'}, 'purpose': '立刻手动跑一次（不受开关限制，与定时那一班共用同一把任务锁，绝不双跑）；同步等跑完再回包，情绪面抓取约 30-60 秒，客户端读超时要给足；回包 seconds=本次耗时、task=最新状态（成功与否看 task.lastOk）'},
+            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并抹掉它的个性化时刻/开关与运行记录；清单接口仍返回这条并标 removed=true，但守护 App 不再显示它，找回只能再调 restore'},
+            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id'}, 'purpose': '恢复被删除的定时任务：重新按代码默认时刻与默认开关排班（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
         'dict': {
@@ -137,9 +150,10 @@ def control_help():
                 '/api/v1/tunnel/checkin': '隧道签到',
                 '/api/v1/providers/meta/checkin': '元衡签到',
                 '/api/v1/tunnel/quota': '隧道配额',
-                '/api/v1/providers/quota': '模型额度',
+                '/api/v1/providers/credentials': '额度密钥',
                 '/api/v1/discovery': '服务发现',
                 '/api/v1/services/auto-relaunch': '自动拉起开关',
+                '/api/v1/schedule/tasks': '定时任务清单',
             },
             'segments': {
                 'memory': '记忆', 'search': '检索', 'doc': '文档',
@@ -156,6 +170,10 @@ def control_help():
                 'market': '行情', 'quote': '行情', 'global': '全球指数', 'gold': '上海金',
                 'sox': '费城半导体', 'stock': '个股',
                 'quota': '配额', 'overview': '总览', 'checkin': '签到',
+                'schedule': '定时任务', 'tasks': '任务清单', 'enabled': '开关', 'time': '时刻',
+                'run': '立即运行', 'remove': '删除排班', 'restore': '恢复排班',
+                'learner': '记忆提炼', 'cleanup': '临时清理',
+                'frp88_checkin': '隧道签到', 'meta_checkin': '元衡签到',
                 'status': '状态', 'help': '帮助', 'discovery': '服务发现',
                 'static': '静态文件', 'assets': '静态文件', 'staticfiles': '静态文件',
                 'img': '静态文件', 'images': '静态文件', 'media': '静态文件',
@@ -451,8 +469,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 低吸自选列表（守护 App「低吸」页）：读开放，行情与信号仍实时抓 /v1/market
             from . import lowxi
             self.send_json({'ok': True, 'stocks': lowxi.list_stocks()})
-        elif parsed.path == '/api/v1/providers/quota':
-            self.send_json(snapshot.provider_quotas())
+        elif parsed.path == '/api/v1/providers/credentials':
+            # 额度页密钥仓库：App 首次进页面取一次，之后四家供应商接口由手机自己直连（守护不再代跑、不再缓存）
+            self.send_json(snapshot.provider_credentials())
+        elif parsed.path == '/api/v1/harness/models':
+            try:
+                self.send_json(harness_models.list_models())
+            except Exception as exc:
+                self.send_json({'ok': False, 'error': 'harness-models-unavailable', 'message': str(exc)}, 502)
         elif parsed.path == '/api/v1/mac/processes':
             self.send_json({'ok': True, 'processes': snapshot.mac_processes(), 'apps': snapshot.mac_apps(), 'updatedAt': util.now_iso_utc()})
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content'):
@@ -472,6 +496,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     params.get('path', [''])[0],
                     limit=files.int_param(params, 'limit', files.MAX_TEXT_BYTES, 1, files.MAX_TEXT_BYTES))
             self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
+        elif parsed.path == '/api/v1/schedule/tasks':
+            # 定时任务清单（守护 App「定时任务」页）：只读排班与持久运行记录，绝不打上游
+            self.send_json(schedule.tasks_payload())
+        elif _sched_detail_re.fullmatch(parsed.path):
+            # 单个任务的执行情况：排班状态 + 最近运行流水（守护 App 点进任务卡看的那一屏）
+            job_id = _sched_detail_re.fullmatch(parsed.path).group(1)
+            detail = schedule.task_detail(job_id)
+            if detail is None:
+                self.send_json({'ok': False, 'error': 'unknown-task',
+                                'message': f'没有这个定时任务：{job_id}，可选 id 见 GET /api/v1/schedule/tasks'}, 404)
+            else:
+                self.send_json(detail)
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
         elif parsed.path in ('/', '/status', '/api/status'):
@@ -578,6 +614,70 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 'note': '守护 App 设备卡开关'})
             self.send_json({'ok': True, 'device': device_key, 'applied': busy,
                             'devices': snapshot.devices()}, 200)
+            return
+        if self.path.rstrip('/') == '/api/v1/harness/models/toggle':
+            if not isinstance(body, dict) or not isinstance(body.get('provider'), str) \
+                    or not isinstance(body.get('model'), str) or not isinstance(body.get('enabled'), bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体需为 {"provider":"...","model":"...","enabled":true|false}'}, 400)
+                return
+            try:
+                self.send_json(harness_models.set_enabled(body['provider'], body['model'], body['enabled']))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'conflict', 'message': str(exc)}, 409)
+            except Exception as exc:
+                self.send_json({'ok': False, 'error': 'harness-models-unavailable', 'message': str(exc)}, 502)
+            return
+        # 定时任务管理（守护 App「定时任务」页）：清单/开关/点分/立即运行/删除/恢复。
+        # 任务本体是代码登记的，删不掉定义只能删排班，所以只认这五个动作；未知 id 一律 404。
+        sched = re.fullmatch(r'/api/v1/schedule/tasks/([^/]+)/(enabled|time|run|remove|restore)',
+                             self.path.rstrip('/'))
+        if sched:
+            job_id = urllib.parse.unquote(sched.group(1)).strip().lower()
+            action = sched.group(2)
+            if job_id not in schedule.JOBS:
+                shown = job_id or '（空）'
+                self.send_json({'ok': False, 'error': 'unknown-task',
+                                'message': f'没有这个定时任务：{shown}，'
+                                           '可选 id 见 GET /api/v1/schedule/tasks'}, 404)
+                return
+            if action == 'enabled':
+                if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
+                    self.send_json({'ok': False, 'error': 'bad-request',
+                                    'message': '请求体需为 {"enabled": true|false}'}, 400)
+                    return
+                try:
+                    self.send_json({'ok': True, 'task': schedule.set_enabled(job_id, body['enabled'])})
+                except ValueError as exc:
+                    self.send_json({'ok': False, 'error': 'conflict', 'message': str(exc)}, 409)
+                return
+            if action == 'time':
+                if not isinstance(body, dict) or not isinstance(body.get('time'), str):
+                    self.send_json({'ok': False, 'error': 'bad-request',
+                                    'message': '请求体需为 {"time": "HH:MM"}，24 小时制'}, 400)
+                    return
+                try:
+                    self.send_json({'ok': True, 'task': schedule.set_time(job_id, body['time'])})
+                except ValueError as exc:
+                    self.send_json({'ok': False, 'error': 'conflict' if schedule.is_removed(job_id)
+                                    else 'bad-request', 'message': str(exc)},
+                                   409 if schedule.is_removed(job_id) else 400)
+                return
+            if action == 'remove':
+                self.send_json({'ok': True, 'task': schedule.remove_task(job_id)})
+                return
+            if action == 'restore':
+                self.send_json({'ok': True, 'task': schedule.restore_task(job_id)})
+                return
+            # 手动运行：与定时那一班共用任务锁，跑完回最新状态（runNow 的 HTTP 200
+            # 只代表"跑完了"，成功与否看 task.lastOk——抓取失败也是有效结果，不是接口错）。
+            try:
+                out = schedule.run_now(job_id)
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'conflict', 'message': str(exc)}, 409)
+                return
+            self.send_json({'ok': True, 'ran': job_id, 'seconds': out.get('seconds'),
+                            'task': schedule.task(job_id)})
             return
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())

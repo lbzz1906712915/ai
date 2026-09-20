@@ -252,7 +252,8 @@ class MutateTest(unittest.TestCase):
 
     def test_quick_roots_drop_media_folders(self):
         names = [r[0] for r in files.QUICK_ROOTS]
-        self.assertEqual(names, ['AI', '下载', '桌面'])
+        self.assertEqual(names, ['AI', '下载', '文稿', '桌面'])
+        self.assertEqual(dict(files.QUICK_ROOTS)['文稿'], '~/Documents')
         self.assertEqual(files.QUICK_ROOTS[0][1], '~/Library/Application Support/DeepSeekHarness/ai')
 
 

@@ -85,19 +85,54 @@ function writePins(target) {
   const pkg = readJson(PKG_FILE) || { name: 'dsh', private: true, dependencies: {} }
   if (pkg.pnpm) delete pkg.pnpm // pnpm 11 不再读 package.json 的 pnpm 字段，留着只会告警
   pkg.dependencies = pkg.dependencies || {}
-  pkg.dependencies[PACKAGE] = target
+  // 直依赖里的每个 @deepseek-ai/* 都要钉到同一目标版本：overrides 只管传递依赖，
+  // 直依赖写死的旧 spec 会被 pnpm 当真（2026-09-19 实测：preset 插件用的
+  // @deepseek-ai/dsh-tools 留在 package.json 里，pnpm 给它装了 0.0.1-rc.1）。
+  for (const name of Object.keys(pkg.dependencies)) {
+    if (name === PACKAGE || name.startsWith('@deepseek-ai/')) pkg.dependencies[name] = target
+  }
   fs.writeFileSync(PKG_FILE, JSON.stringify(pkg, null, 2) + '\n')
-  // 覆盖式写 overrides，整棵 @deepseek-ai/dsh-* 锁到同一版本
-  const overrideKey = `'@deepseek-ai/dsh-*': ${target}`
+  // 覆盖式写 overrides，整棵 @deepseek-ai/dsh-* 锁到同一版本；
+  // minimumReleaseAgeExclude 整块按目标版本重写，否则 pnpm 的「新版本冷却」会把
+  // 清单里没有的包退回旧版本（同样实测踩过）。
   let ws = ''
   try { ws = fs.readFileSync(WS_FILE, 'utf8') } catch {}
-  const block = /^overrides:[ \t]*\r?\n(?:[ \t]+.*\r?\n)*/m
-  if (block.test(ws)) {
-    ws = ws.replace(block, `overrides:\n  ${overrideKey}\n`)
-  } else {
-    ws = `overrides:\n  ${overrideKey}\n\n` + ws
-  }
+  ws = rewriteOverrides(ws, target)
+  ws = rewriteReleaseAge(ws, target, Object.keys(pkg.dependencies))
   fs.writeFileSync(WS_FILE, ws)
+}
+
+function rewriteOverrides(ws, target) {
+  const overrideKey = `'@deepseek-ai/dsh-*': ${target}`
+  const block = /^overrides:[ \t]*\r?\n(?:[ \t]+.*\r?\n)*/m
+  if (block.test(ws)) return ws.replace(block, `overrides:\n  ${overrideKey}\n`)
+  return `overrides:\n  ${overrideKey}\n\n` + ws
+}
+
+// 把 minimumReleaseAgeExclude 里所有 @deepseek-ai/* 条目改写成目标版本，
+// 并补上直依赖里出现的 @deepseek-ai/* 包名。
+function rewriteReleaseAge(ws, target, directDeps) {
+  const block = /^minimumReleaseAgeExclude:[ \t]*\r?\n((?:[ \t]*-.*\r?\n)*)/m
+  const kept = []
+  const names = new Set()
+  const matched = ws.match(block)
+  if (matched) {
+    for (const line of matched[1].split('\n')) {
+      const raw = line.replace(/^\s*-\s*/, '').trim().replace(/^'(.*)'$/, '$1').replace(/^"(.*)"$/, '$1')
+      if (!raw) continue
+      const at = raw.lastIndexOf('@')
+      if (at <= 0) { kept.push('  - ' + raw); continue }
+      const name = raw.slice(0, at)
+      if (name.startsWith('@deepseek-ai/')) names.add(name)
+      else kept.push('  - ' + raw)
+    }
+  }
+  for (const n of directDeps || []) if (n.startsWith('@deepseek-ai/')) names.add(n)
+  if (!names.size && !kept.length) return ws
+  const lines = [...names].sort().map(n => `  - '${n}@${target}'`)
+    .concat(kept)
+  const out = `minimumReleaseAgeExclude:\n${lines.join('\n')}\n`
+  return block.test(ws) ? ws.replace(block, out) : ws + '\n' + out
 }
 
 // ---- pnpm 跳过的原生构建：回写 allowBuilds 后重试 ----
@@ -330,6 +365,23 @@ async function update(request) {
         { code: result.timedOut ? 'INSTALL_TIMEOUT' : 'INSTALL_FAILED',
           details: { exitCode: result.code, target, rollback: rb,
             stderr: String(result.stderr || '').slice(-1500), stdout: String(result.stdout || '').slice(-1500) } })
+    }
+    // 兄弟包不齐 = pnpm 的「新版本冷却」把排除清单里没点名的包退回旧版本（实测：
+    // preset 插件依赖的 @deepseek-ai/dsh-tools 被装成 0.0.1-rc.1）。把实际装出来的
+    // 旧版本包名按目标版本补进排除清单，趁 Harness 还没起来再装一次。
+    const stale = dshTreeMismatch(target)
+    let treeRepair = null
+    if (stale.length) {
+      const names = stale.map(s => '@deepseek-ai/' + s.split('@')[0])
+      fs.writeFileSync(WS_FILE, rewriteReleaseAge(fs.readFileSync(WS_FILE, 'utf8'), target, names))
+      log(`release-age 排除清单补 ${names.length} 个包名后重装：${names.slice(0, 3).join(', ')}${names.length > 3 ? ' 等' : ''}`)
+      const again = await pnpmInstall({})
+      if (!again.result.ok) {
+        const rb = await rollbackTo(snap, before, request, '补齐同版本后重装失败')
+        throw Object.assign(new Error(`补齐 dsh-* 同版本后安装失败（目标 ${target}）`),
+          { code: 'INSTALL_FAILED', details: { target, rollback: rb, stderr: String(again.result.stderr || '').slice(-1500) } })
+      }
+      treeRepair = { pinnedNames: names.length, stillMismatched: dshTreeMismatch(target).length }
     }
     const patched = applyLocalPatches()
     if (request.restart === false) {

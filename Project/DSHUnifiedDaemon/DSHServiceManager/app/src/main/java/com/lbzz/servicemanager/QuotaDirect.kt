@@ -1,0 +1,257 @@
+package com.lbzz.servicemanager
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReferenceArray
+
+/**
+ * 额度页数据源：手机自己直连四家供应商接口，不经守护、不留缓存、不轮询。
+ *
+ * 调用信息原先在守护 snapshot.py 里，为了喂额度页还挂了一个每 5 分钟的预取线程，
+ * 结果就是"刷新"永远读内存旧数（2026-09-18 排查）。现在守护只当密钥仓库：
+ * App 首次进额度页取一次 /api/v1/providers/credentials（只在内存里），之后每次都是真打供应商。
+ *
+ * 换算口径与守护旧实现逐条对齐，两处都改必然对不上，所以钉在这里：
+ *  - b.ai：1 USD = 1,500,000 Credits，人民币按本次实付 ¥75.10 / $10 = 7.51 折算，Credits 不直接等同人民币。
+ *  - 元衡：实际人民币 = 原始点数 / 2,500,000。
+ */
+object QuotaDirect {
+    private const val UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+    private const val CONNECT_MS = 6000
+    private const val PROXY_CONNECT_MS = 15000  // b.ai 那一跳要经 Mac 代理：实测代理到目标 5.7 秒，6 秒会误判
+    private const val READ_MS = 20000
+    private const val OVERALL_S = 40L          // 四家并行：元衡要登录+两跳读取（Mac 实测 18.5s），手机网络再放宽些
+    // 4 家各自一发 + 1 发装配收口，留 5 条线程免得看门狗排在供应商后面
+    private val pool = Executors.newFixedThreadPool(5)
+
+    /** creds = 守护 provider_credentials 的回包；done 回的就是额度页原来那套 providers 结构。 */
+    fun fetchAll(creds: JSONObject, done: (JSONObject) -> Unit) {
+        val providers = creds.optJSONObject("providers") ?: JSONObject()
+        val slots = AtomicReferenceArray<JSONObject>(4)
+        val latch = CountDownLatch(4)
+        val ids = arrayOf("tokenhub", "bai", "meta", "deepseek")
+        val jobs = arrayOf(
+            { slots.set(0, tokenhub(providers.optJSONObject("tokenhub"))) },
+            { slots.set(1, bai(providers.optJSONObject("bai"))) },
+            { slots.set(2, meta(providers.optJSONObject("meta"))) },
+            { slots.set(3, deepseek(providers.optJSONObject("deepseek"))) })
+        for (i in ids.indices) {
+            val id = ids[i]
+            pool.execute {
+                try { jobs[i]() } catch (e: Exception) {
+                    slots.set(i, failure(id, "直连失败：${e.message ?: "网络错误"}"))
+                } finally { latch.countDown() }
+            }
+        }
+        pool.execute {
+            val finished = latch.await(OVERALL_S, TimeUnit.SECONDS)
+            if (!finished) for (i in ids.indices) if (slots.get(i) == null) slots.set(i, failure(ids[i], "读取超时（$OVERALL_S 秒未返回）"))
+            val arr = JSONArray()
+            for (i in ids.indices) if (slots.get(i) != null) arr.put(slots.get(i))
+            done(JSONObject().put("ok", true).put("updatedAt", nowIsoUtc()).put("providers", arr)
+                    .put("message", if (finished) "" else "部分供应商未在 ${OVERALL_S} 秒内返回"))
+        }
+    }
+
+    private const val BAI_CREDITS_PER_USD = 1_500_000.0
+    private const val BAI_RMB_PER_USD = 75.10 / 10.0
+    private const val META_QUOTA_PER_CNY = 2_500_000.0
+
+    // ---- 四家各自一次调用 -------------------------------------------------
+
+    private fun tokenhub(cfg: JSONObject?): JSONObject {
+        val id = "tokenhub"; val name = "TokenHub"
+        val key = cfg?.optString("apiKey").orEmpty()
+        if (key.isBlank()) return failure(id, name, "未配置 API Token")
+        val base = cfg?.optString("base")?.ifBlank { null } ?: "https://tokenhub.cash"
+        val d = getJson("$base/api/me/packages", mapOf("Authorization" to "Bearer $key"))
+            ?: return failure(id, name, "TokenHub 读取超时或失败")
+        return ok(id, name).put("packages", d.optJSONArray("packages") ?: JSONArray())
+    }
+
+    private fun deepseek(cfg: JSONObject?): JSONObject {
+        val id = "deepseek"; val name = "DeepSeek"
+        val key = cfg?.optString("apiKey").orEmpty()
+        if (key.isBlank()) return failure(id, name, "未配置 API Token")
+        val base = cfg?.optString("base")?.ifBlank { null } ?: "https://api.deepseek.com"
+        val d = getJson("$base/user/balance", mapOf("Authorization" to "Bearer $key"))
+            ?: return failure(id, name, "余额读取失败")
+        return ok(id, name).put("balance", d.optJSONArray("balance_infos") ?: JSONArray())
+            .put("available", d.optBoolean("is_available"))
+    }
+
+    /**
+     * b.ai：API Key 读 /v1/balance，但必须借 Mac 上的代理。
+     *
+     * 2026-09-18 实测：api.b.ai 直连不通（本机 DNS 被污染成 Facebook/Twitter 段 IP，三档地址全部 TLS 握手失败），
+     * 走 Clash Verge 的混合端口 6.2 秒就拿到 200。守护从前能读，是因为 Python 自动继承了 macOS 系统代理；
+     * 手机没有那层系统代理，所以这一路要显式指定代理——地址由守护在 credentials 里下发 proxy{host,port,open}。
+     * 代理不可用（没开或连不通）标 proxyUnavailable：页面显示「未代理」，不冒充「不可用」。
+     */
+    private fun bai(cfg: JSONObject?): JSONObject {
+        val id = "bai"; val name = "b.ai"
+        val key = cfg?.optString("apiKey").orEmpty()
+        if (key.isBlank()) return failure(id, name, "未配置 API Token")
+        val base = cfg?.optString("base")?.ifBlank { null } ?: "https://api.b.ai"
+        val proxy = cfg?.optJSONObject("proxy")
+        val host = proxy?.optString("host")?.ifBlank { null }
+        // Mac 侧给的出口开着就借那一跳；没开就先自己直连试一次——手机上挂着代理/VPN 时直连是能通的
+        val via = if (host != null && proxy.optBoolean("open")) proxy else null
+        val tag = if (via == null) "直连" else "${via.optString("host")}:${via.optInt("port")}"
+        val (d, why) = getJsonE("$base/v1/balance", mapOf("Authorization" to "Bearer $key"), via)
+        if (d == null) {
+            return failure(id, name,
+                    if (via == null) "未代理：手机直连不到 b.ai，Mac 侧守护转发口和局域网代理都没通（${why ?: "无响应"}）"
+                    else "未代理：$tag 连不通（${why ?: "无响应"}）").put("proxyUnavailable", true)
+        }
+        val data = d.optJSONObject("data")
+        if (data == null || d.optBoolean("success") != true) {
+            return failure(id, name, d.optString("message").ifBlank { "额度读取失败" })
+        }
+        val kind = data.optString("api_key_type")
+        val team = data.optJSONObject("team") ?: JSONObject()
+        var credits = numOrNull(data.opt("personal_balance"))
+        if (kind == "team") {
+            if (team.optString("team_role") == "admin") {
+                credits = numOrNull(team.opt("team_balance"))
+            } else if (team.optString("quota_limit_type") == "limited") {
+                val limit = numOrNull(team.opt("member_quota_limit"))
+                val used = numOrNull(team.opt("member_quota_used")) ?: 0.0
+                credits = if (limit != null) limit - used else null
+            }
+        }
+        if (credits == null) return failure(id, name, "接口未返回可读额度字段").put("apiKeyType", kind)
+        return ok(id, name).put("credits", credits.toLong())
+            .put("usd", round(credits / BAI_CREDITS_PER_USD, 2))
+            .put("apiKeyType", kind)
+            // 字段缺了就不写：写成 JSON null 会被渲染侧的 optString 读成字符串 "null"
+            .also {
+                data.opt("active_status")?.takeIf { v -> v != JSONObject.NULL }?.let { v -> it.put("activeStatus", v) }
+                team.opt("quota_reset_at")?.takeIf { v -> v != JSONObject.NULL }?.let { v -> it.put("quotaResetAt", v) }
+            }
+    }
+
+    /**
+     * 元衡是网页登录体系：手机自己 POST /api/user/login 拿 cookie 会话，
+     * 再带 New-Api-User 头读 /api/user/self 与 /api/user/checkin。
+     * 会话不缓存——本页只在进页面和点刷新时各取一次，登录一次也就一次，省掉跨次状态失效问题。
+     */
+    private fun meta(cfg: JSONObject?): JSONObject {
+        val id = "meta"; val name = "元衡"
+        val user = cfg?.optString("username").orEmpty()
+        val pass = cfg?.optString("password").orEmpty()
+        if (pass.isBlank()) return failure(id, name, "未配置网页登录密码")
+        val base = cfg?.optString("base")?.ifBlank { null } ?: "https://cn.meta-api.vip"
+        val login = postJson("$base/api/user/login", JSONObject().put("username", user).put("password", pass).toString(), null)
+            ?: return failure(id, name, "登录或额度读取失败")
+        val uid = login.optJSONObject("data")?.opt("id")?.toString().orEmpty()
+        val cookie = login.optString("cookie")
+        if (uid.isBlank() || cookie.isBlank()) return failure(id, name, "登录失败")
+        val headers = mapOf("New-Api-User" to uid, "Cookie" to cookie)
+        val self = getJson("$base/api/user/self", headers)
+        if (self == null || self.optBoolean("success") != true) {
+            return failure(id, name, self?.optString("message")?.ifBlank { null } ?: "登录或额度读取失败")
+        }
+        val account = self?.optJSONObject("data") ?: JSONObject()
+        val quota = numOrNull(account.opt("quota"))
+        val out = ok(id, name)
+            .put("quota", quota?.toLong() ?: 0L)
+            .put("cny", if (quota != null) round(quota / META_QUOTA_PER_CNY, 2) else JSONObject.NULL)
+            .put("requestCount", account.opt("request_count"))
+            .put("email", account.opt("email"))
+        // 签到状态顺带取出：余额卡右上角按钮的"未签到/已签到/签到已关闭"由此渲染。
+        // 站点关了签到时接口回 success:false + "签到功能未启用"，那是确定事实不是请求失败。
+        getJson("$base/api/user/checkin", headers)?.let { st ->
+            if (st.optBoolean("success")) {
+                val data = st.optJSONObject("data") ?: JSONObject()
+                val stats = data.optJSONObject("stats") ?: JSONObject()
+                out.put("checkin", JSONObject().put("enabled", data.optBoolean("enabled"))
+                        .put("disabled", data.optBoolean("disabled"))
+                        .put("checkedInToday", stats.optBoolean("checked_in_today"))
+                        .put("message", data.optString("message")))
+            } else if (st.optString("message").contains("未启用")) {
+                out.put("checkin", JSONObject().put("enabled", false).put("disabled", true)
+                        .put("checkedInToday", false).put("message", st.optString("message")))
+            }
+        }
+        return out
+    }
+
+    // ---- HTTP 小工具（一次调用一个连接，绝不用守护那条通道） ----------------
+
+    private fun open(url: String, method: String, headers: Map<String, String>, proxy: JSONObject? = null): HttpURLConnection {
+        // 走代理时 TCP 连的是局域网里的 Mac，慢的是代理到目标的握手，所以放宽连接超时
+        val addr = proxy?.optString("host")?.ifBlank { null }?.let {
+            java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(it, proxy.optInt("port")))
+        }
+        val c = (if (addr != null) URL(url).openConnection(addr) else URL(url).openConnection()) as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = if (addr != null) PROXY_CONNECT_MS else CONNECT_MS
+        c.readTimeout = READ_MS
+        c.instanceFollowRedirects = false
+        c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("User-Agent", UA)
+        for ((k, v) in headers) c.setRequestProperty(k, v)
+        return c
+    }
+
+    private fun readJson(c: HttpURLConnection): Pair<JSONObject, String>? {
+        val code = c.responseCode
+        val stream = if (code in 200..299) c.inputStream else c.errorStream
+        val text = stream?.let { s -> BufferedInputStream(s).bufferedReader().use { it.readText() } } ?: return null
+        val obj = try { JSONObject(text) } catch (e: Exception) { null } ?: return null
+        val cookie = c.getHeaderFields()["Set-Cookie"]?.firstOrNull()?.substringBefore(';').orEmpty()
+        return obj to cookie
+    }
+
+    /** 取不回 JSON 时把网络层原因带出来（proxyUnavailable 要写进提示，不能只报"失败"）。 */
+    private fun getJsonE(url: String, headers: Map<String, String>, proxy: JSONObject?): Pair<JSONObject?, String?> =
+        try { open(url, "GET", headers, proxy).let { readJson(it)?.first to null } } catch (e: Exception) { null to (e.message ?: e.javaClass.simpleName) }
+
+    private fun getJson(url: String, headers: Map<String, String>): JSONObject? =
+        getJsonE(url, headers, null).first
+
+    /** 返回的 JSONObject 额外带一个 cookie 字段，供下一跳带会话用。 */
+    private fun postJson(url: String, body: String, headers: Map<String, String>?): JSONObject? {
+        return try {
+            val c = open(url, "POST", (headers ?: emptyMap()) + mapOf("Content-Type" to "application/json"))
+            c.doOutput = true
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val (obj, cookie) = readJson(c) ?: return null
+            obj.put("cookie", cookie)
+        } catch (e: Exception) { null }
+    }
+
+    // ---- 结果装配 ---------------------------------------------------------
+
+    private fun numOrNull(v: Any?): Double? = when (v) {
+        is Number -> v.toDouble()
+        else -> null      // bool 不是额度，字符串也不是额度
+    }
+
+    private fun round(v: Double, digits: Int): Double {
+        val m = Math.pow(10.0, digits.toDouble())
+        return Math.round(v * m) / m
+    }
+
+    private fun ok(id: String, name: String = NAMES[id] ?: id): JSONObject =
+        JSONObject().put("id", id).put("name", name).put("ok", true).put("message", "")
+
+    private fun failure(id: String, name: String = NAMES[id] ?: id, message: String): JSONObject =
+        JSONObject().put("id", id).put("name", name).put("ok", false).put("message", message)
+
+    private fun failure(id: String, message: String) = failure(id, NAMES[id] ?: id, message)
+
+    private fun nowIsoUtc(): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .format(java.util.Date())
+
+    private val NAMES = mapOf("tokenhub" to "TokenHub", "deepseek" to "DeepSeek", "meta" to "元衡", "bai" to "b.ai")
+}

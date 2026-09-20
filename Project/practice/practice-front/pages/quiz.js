@@ -14,6 +14,7 @@ var QuizState = {
   remainingSeconds: 0,    // 剩余秒数
   timerStarted: false,    // 计时器是否已启动
   archivedFile: '',       // 归档后的记录 ID
+  isSubmitting: false,    // 交卷请求已发出，按钮区不再重排
   sessionId: '',
   startedAt: 0,
   setId: '',
@@ -94,34 +95,54 @@ var SM = {
 
 /* ---- DOM 引用 ---- */
 var $quizArea, $qContainer;
-var $numGrid, $progressBar, $prFill, $prText;
-var $submitBtn, $pauseBtn, $quizTimer, $timerWrap;
-var $sheetSubmitBtn, $sheetPauseBtn, $sheetTimer, $sheetStatus;
+var $numGrid, $prFill, $quizTitle, $plotEntryBtn;
+// 顶栏工具胶囊与草稿条：胶囊在手机上会被整组搬进草稿条，两个位置由同一批 DOM 复用。
+var $barTools, $barDraftBtn, $copyBarBtn, $draftSub, $draftSubLabel, $draftSubHost, $barTail;
+var $submitBtn, $pauseBtn, $quizTimer;
+var $prevBtn, $nextBtn;
+var $recPanel, $recScrim, $recBtn, $recClose, $recBadge, $recSum, $recStrip, $recFilters, $recRows, $panelMeta;
 var $resultOverlay, $resultIcon, $resultScore, $resultDetail, $resultStats, $resultActions;
-var $quizStatus;
+/* 一屏一题的翻页状态：已作答题目的先后顺序只在本页内存活（库里没有分题时间戳）。 */
+var advanceTimer = null;
+var answerOrder = [];
+var REC_FILTER = { state:'all', topic:'' };
 
 function initQuizRefs(){
   $quizArea = $('quizArea');
   $qContainer = $('qContainer');
   $numGrid = $('numGrid');
-  $progressBar = $('progressBar');
   $prFill = $('prFill');
-  $prText = $('prText');
+  $quizTitle = $('quizTitle');
+  $plotEntryBtn = $('plotEntryBtn');
+  $barTools = $('barTools');
+  $barDraftBtn = $('barDraftBtn');
+  $copyBarBtn = $('copyBarBtn');
+  $draftSub = $('draftSub');
+  $draftSubLabel = $('draftSubLabel');
+  $draftSubHost = $('draftSubHost');
+  // 顶栏末尾那颗计时药丸就是工具胶囊的归位锚点：手机上草稿条收起来后胶囊要插回它前面。
+  $barTail = $('pauseBtn');
   $submitBtn = $('submitBtn');
   $pauseBtn = $('pauseBtn');
   $quizTimer = $('quizTimer');
-  $timerWrap = $('timerWrap');
+  $prevBtn = $('prevBtn');
+  $nextBtn = $('nextBtn');
+  $recPanel = $('recPanel');
+  $recScrim = $('recScrim');
+  $recBtn = $('recBtn');
+  $recClose = $('recClose');
+  $recBadge = $('recBadge');
+  $recSum = $('recSum');
+  $recStrip = $('recStrip');
+  $recFilters = $('recFilters');
+  $recRows = $('recRows');
+  $panelMeta = $('panelMeta');
   $resultOverlay = $('resultOverlay');
   $resultIcon = $('resultIcon');
   $resultScore = $('resultScore');
   $resultDetail = $('resultDetail');
   $resultStats = $('resultStats');
   $resultActions = $('resultActions');
-  $quizStatus = $('quizStatus');
-  $sheetSubmitBtn = $('quizNumSheetSubmitBtn');
-  $sheetPauseBtn = $('quizNumSheetPauseBtn');
-  $sheetTimer = $('quizNumSheetTimer');
-  $sheetStatus = $('quizNumSheetStatus');
 }
 
 /* ---- 时长预算：按真卷节奏等比例换算，供整卷限时与单题建议用时共用 ---- */
@@ -169,13 +190,11 @@ function persistPracticeState(status, keepalive){
 function setPausedUI(paused){
   document.body.classList.toggle('quiz-paused', paused);
   if($submitBtn) $submitBtn.disabled = paused;
-  if($sheetSubmitBtn) $sheetSubmitBtn.disabled = paused;
-  if($sheetPauseBtn){
-    $sheetPauseBtn.setAttribute('aria-label', paused ? '继续' : '暂停');
-    $sheetPauseBtn.title = paused ? '继续' : '暂停/继续';
+  if($pauseBtn){
+    $pauseBtn.setAttribute('aria-label', paused ? '继续' : '暂停');
+    $pauseBtn.title = paused ? '继续' : '暂停/继续';
   }
-  if($sheetTimer) $sheetTimer.className = 'quiz-num-sheet-timer' + (paused ? ' paused' : '');
-  document.querySelectorAll('#qContainer button, #qContainer input, #qContainer select, #qContainer textarea, #draftOverlay button').forEach(function(control){
+  document.querySelectorAll('#qContainer button, #qContainer input, #qContainer select, #qContainer textarea, #draftOverlay button, #draftSub button').forEach(function(control){
     control.disabled = paused;
     control.setAttribute('aria-disabled', paused ? 'true' : 'false');
   });
@@ -184,36 +203,36 @@ function setPausedUI(paused){
 /* ================================================================
    计时器（倒计时，仅作答模式使用）
    ================================================================ */
-function renderTimerUI(){
+function timerText(){
   var m = Math.floor(QuizState.remainingSeconds / 60), s = QuizState.remainingSeconds % 60;
-  var text = QuizState.timeLimit ? pad(m)+':'+pad(s) : '--:--';
-  if($quizTimer) $quizTimer.textContent = text;
-  if($sheetTimer) $sheetTimer.textContent = text;
-  if($quizTimer) $quizTimer.className = 'tm' + (QuizState.remainingSeconds <= 0 ? ' danger' : '');
+  return QuizState.timeLimit ? pad(m)+':'+pad(s) : '不限时';
+}
+
+function renderTimerUI(){
+  if(!$quizTimer) return;
+  $quizTimer.textContent = timerText();
+  $quizTimer.className = 'tm' + (QuizState.remainingSeconds <= 0 ? ' danger' : '');
 }
 
 function startTimer(){
   SM.startTimer();
   renderTimerUI();
-  $timerWrap.classList.toggle('is-hidden', QuizState.isHistoryMode);
-  $pauseBtn.classList.remove('is-hidden');
+  if($pauseBtn) $pauseBtn.classList.toggle('is-hidden', QuizState.isHistoryMode);
   if(QuizState.timerHandle) clearInterval(QuizState.timerHandle);
+  // 回顾态没有倒计时：以前这里也起表，倒计时归零会对着已归档会话触发 autoSubmit。
+  if(QuizState.isHistoryMode){ QuizState.timerHandle = null; return; }
   QuizState.timerHandle = setInterval(function(){
     var timeout = SM.tick();
-    var m = Math.floor(QuizState.remainingSeconds/60), s = QuizState.remainingSeconds%60;
-    $quizTimer.textContent = pad(m)+':'+pad(s);
-    if($sheetTimer) $sheetTimer.textContent = $quizTimer.textContent;
     var warn = QuizState.timeLimit > 0 && QuizState.remainingSeconds < QuizState.timeLimit * 0.2;
     var danger = QuizState.remainingSeconds <= 0;
+    $quizTimer.textContent = danger ? '00:00' : timerText();
     $quizTimer.className = 'tm' + (danger?' danger':(warn?' warn':''));
-    if(danger || timeout){
-      $quizTimer.textContent = '00:00';
-      autoSubmit();
-    }
+    if(danger || timeout) autoSubmit();
   }, 1000);
 }
 
 function setPauseIcon(paused){
+  if($pauseBtn) $pauseBtn.classList.toggle('paused', paused);
   var use = document.getElementById('pauseIconUse');
   if(use){
     use.setAttribute('href', paused ? '#play' : '#pause');
@@ -223,12 +242,6 @@ function setPauseIcon(paused){
   if($pauseBtn){
     $pauseBtn.setAttribute('aria-label', paused ? '继续' : '暂停');
     $pauseBtn.title = paused ? '继续' : '暂停/继续';
-  }
-  if($sheetPauseBtn){
-    var sheetUse = document.getElementById('quizNumSheetPauseIconUse');
-    if(sheetUse) sheetUse.setAttribute('href', paused ? '#play' : '#pause');
-    $sheetPauseBtn.setAttribute('aria-label', paused ? '继续' : '暂停');
-    $sheetPauseBtn.title = paused ? '继续' : '暂停/继续';
   }
 }
 
@@ -241,45 +254,22 @@ function pauseTimer(){
 
 function resetTimer(){
   SM.resetTimer();
-  var m = QuizState.timeLimit ? Math.floor(QuizState.timeLimit/60) : 0;
-  var s = QuizState.timeLimit ? QuizState.timeLimit%60 : 0;
-  $quizTimer.textContent = QuizState.timeLimit ? pad(m)+':'+pad(s) : '--:--';
-  if($sheetTimer) $sheetTimer.textContent = $quizTimer.textContent;
+  renderTimerUI();
   $quizTimer.className = 'tm';
   setPauseIcon(false);
-  if(QuizState.isHistoryMode) $timerWrap.classList.add('is-hidden');
 }
 
-/* ---- 打印：统一桌面/手机/WebView 准备与触发 ---- */
-function preparePrintLayout(){
-  document.documentElement.classList.add('print-ready');
-  // 纸面保留右侧作答空白。草稿按原比例缩到这块区域而非被题卡宽度强行压扁。
-  document.querySelectorAll('.saved-draft-preview').forEach(function(canvas){
-    var nativeWidth=canvas.width||1, nativeHeight=canvas.height||1;
-    // 草稿等比缩放到打印页面宽度的 40%，最大不放大超过原始尺寸。
-    var sideWidth=Math.round(window.innerWidth*0.40);
-    var scale=Math.min(1, sideWidth/nativeWidth);
-    canvas.style.setProperty('--print-draft-scale', String(scale));
-    canvas.style.width=nativeWidth+'px'; canvas.style.height=nativeHeight+'px';
-  });
-  document.querySelectorAll('.quiz-img').forEach(function(img){
-    try{
-      if(typeof img.decode === 'function') img.decode().catch(function(){});
-    }catch(_e){}
-    img.classList.add('is-hidden');
-    void img.offsetHeight;
-    img.classList.remove('is-hidden');
-  });
-  document.querySelectorAll('.katex-display').forEach(function(node){
-    node.style.overflow = 'visible';
-  });
-}
-function cleanupPrintLayout(){
-  document.documentElement.classList.remove('print-ready');
-  document.querySelectorAll('.saved-draft-preview').forEach(function(canvas){canvas.style.removeProperty('--print-draft-scale');});
-}
-window.addEventListener('beforeprint', preparePrintLayout);
-window.addEventListener('afterprint', cleanupPrintLayout);
+/* ---- 打印：作答页不再有第二套纸面，系统菜单/原生打印也走外面那一张纸。
+   beforeprint 只负责在没人挂过纸时补挂同一张；页内按钮走的仍是 PracticeShell.printPaper。 ---- */
+window.addEventListener('beforeprint', function(){
+  if(PracticeShellReady() && PracticeShell.paperMount) PracticeShell.paperMount(paperHtml);
+});
+window.addEventListener('afterprint', function(){
+  if(PracticeShellReady() && PracticeShell.paperUnmount && !document.documentElement.classList.contains('print-ready')){
+    PracticeShell.paperUnmount();
+  }
+});
+function PracticeShellReady(){ return !!(window.PracticeShell && PracticeShell.paperMount); }
 
 /* ---- 自动交卷 ---- */
 function autoSubmit(){
@@ -292,15 +282,11 @@ function autoSubmit(){
    ================================================================ */
 function loadQuizFile(data){
   SM.load(data);
+  answerOrder = [];
+  QuizState.questions.forEach(function(q,i){ if(QuizState.userAnswers[i]) answerOrder.push(i); });
   document.body.classList.add('quiz-ready');
   document.body.classList.toggle('quiz-history', !!QuizState.isHistoryMode);
-  $quizStatus.textContent = QuizState.subject + (QuizState.isHistoryMode?'（回顾模式）':'');
-  if($sheetStatus) $sheetStatus.textContent = $quizStatus.textContent;
-  if(QuizState.isHistoryMode){
-    $progressBar.classList.add('is-hidden');
-  } else {
-    $progressBar.classList.remove('is-hidden');
-  }
+  $quizTitle.textContent = QuizState.subject + (QuizState.isHistoryMode ? ' · 回顾' : '');
   transitionToQuiz();
   startTimer();
 }
@@ -309,24 +295,17 @@ function transitionToQuiz(){
   $quizArea.classList.add('show');
   var ml = document.getElementById('mainLayout');
   ml.classList.add('ready');
-  ml.classList.add('has-sb');
   var needMath = window.PracticeRender && (QuizState.questions||[]).some(function(q){ return PracticeRender.needsMath(q); });
   var after = function(){
-    renderAll();
     buildNumGrid();
-    if(QuizState.resumeToUnanswered) resumeAtFirstUnanswered();
+    buildRecFilters();
+    renderQuestion(0);
+    updateNavButtons();
     updateProgress();
+    if(QuizState.resumeToUnanswered) resumeAtFirstUnanswered();
     if(QuizState.isHistoryMode){
       $submitBtn.classList.add('is-hidden');
       $pauseBtn.classList.add('is-hidden');
-      $timerWrap.classList.add('is-hidden');
-      if($sheetSubmitBtn) $sheetSubmitBtn.classList.add('is-hidden');
-      if($sheetPauseBtn) $sheetPauseBtn.classList.add('is-hidden');
-      if($sheetTimer) $sheetTimer.classList.add('is-hidden');
-      var printBtn = $('printBtn');
-      var sheetPrintBtn = $('quizNumSheetPrintBtn');
-      if(printBtn) printBtn.classList.remove('is-hidden');
-      if(sheetPrintBtn) sheetPrintBtn.classList.remove('is-hidden');
     }
   };
   if(needMath) PracticeRender.ensureKatex().then(after).catch(after);
@@ -467,7 +446,7 @@ function loadFromURL(){
   var recordId = params.get('record');
   var sessionIdParam = params.get('session');
   if(sessionIdParam){
-    $quizStatus.textContent='加载中..';
+    $quizTitle.textContent='加载中..';
     var sessionSkeleton = setUpSkeleton($qContainer, 'quiz');
     Promise.all([
       PracticeAPI.loadPractice(sessionIdParam),
@@ -490,7 +469,7 @@ function loadFromURL(){
     return true;
   }
   if(setId){
-    $quizStatus.textContent='加载中..';
+    $quizTitle.textContent='加载中..';
     var setSkeleton = setUpSkeleton($qContainer, 'quiz');
     // 题目本身才是进入答题页的必要条件；题集列表只是补充标题，不能阻塞答题。
     // 手机 WebView 偶发卡住列表请求时，原来的 Promise.all 会让页面永久停在“加载中”。
@@ -509,14 +488,14 @@ function loadFromURL(){
         var set=(setInfo.question_sets||[]).find(function(item){ return item.id===setId; })||{};
         if(set.subject_name||set.title){
           QuizState.subject=set.subject_name||set.title;
-          if($quizStatus && !QuizState.isHistoryMode) $quizStatus.textContent=QuizState.subject;
+          if($quizTitle && !QuizState.isHistoryMode) $quizTitle.textContent=QuizState.subject;
         }
       });
     }).catch(function(error){ setSkeleton.ready(); showLoadError(error); });
     return true;
   }
   if(recordId){
-    $quizStatus.textContent='加载中..';
+    $quizTitle.textContent='加载中..';
     var recordSkeleton = setUpSkeleton($qContainer, 'quiz');
     Promise.all([
       PracticeAPI.record(recordId),
@@ -527,7 +506,7 @@ function loadFromURL(){
       var record=results[0].record;
       var questions=record.questions.map(mapRecordQuestion);
       // 历史记录仍需保留原会话 ID：草稿和正常答题页共用同一保存接口。
-      loadQuizFile({subject:record.summary.subject_name||'未分类',questions:questions,sessionId:record.summary.session_id||recordId});
+      loadQuizFile({subject:record.summary.subject_name||'未分类',questions:questions,sessionId:record.summary.session_id||recordId,elapsedSeconds:record.summary.elapsed_seconds||0});
     }).catch(function(error){ recordSkeleton.ready(); showLoadError(error); });
     return true;
   }
@@ -542,7 +521,7 @@ function showLoadError(error){
   var layout=document.getElementById('mainLayout');
   if(layout) layout.classList.add('ready');
   var msg = String(error && error.message || error || '加载失败');
-  $quizStatus.textContent='加载失败: '+msg;
+  $quizTitle.textContent='加载失败: '+msg;
   var deadSet = /题集不存在|尚未就绪/.test(msg);
   if(deadSet){
     // 交卷后题集已删：勿停在死页，给明确出口
@@ -590,80 +569,84 @@ function renderImgHTML(img){
   }).join('');
 }
 
-function renderAll(options){
-  options=options||{};
-  var restoreScroll=options.restoreScroll ? window.scrollY : null;
-  var h = '';
-  var Q = QuizState.questions, ua = QuizState.userAnswers, HIST_MODE = QuizState.isHistoryMode;
+/* 单张题卡：卡内结构与此前整卷渲染完全一致，草稿/函数图/复制/选项委托照旧工作。 */
+function questionCardHtml(q, i){
+  var ua = QuizState.userAnswers, HIST_MODE = QuizState.isHistoryMode;
   var render = window.PracticeRender || {renderContent:function(t){return escapeHtml(t);},renderAssets:function(){return '';},assetList:function(){return [];}};
-  Q.forEach(function(q, i){
-    var qn = i+1;
-    var tags = [];
-    if(q.type){
-      var typeLabels = {single_choice:'单选题', multiple_choice:'多选题', true_false:'判断题'};
-      tags.push('<span class="qs qs-type">'+(typeLabels[q.type]||escapeHtml(String(q.type)))+'</span>');
-    }
-    var topicName = displayTopicName(q.p);
-    if(topicName) tags.push('<span class="qs qs-topic">'+escapeHtml(topicName)+'</span>');
-    if(q.weight) tags.push(weightLabel(q.weight)+'<span class="qs qs-time" title="按本题难度换算的建议用时">约'+Math.max(1,Math.ceil(questionTimeSeconds(q)/10)*10)+'秒</span>');
-    if(q.tags&&q.tags.length) q.tags.forEach(function(t){
-      var label = displayTopicName(t);
-      if(label) tags.push('<span class="qs qs-extra">'+escapeHtml(label)+'</span>');
-    });
-    var my = ua[i]||'';
-    var isCorrect = HIST_MODE && q.ok===true;
-    var isWrong = HIST_MODE && q.ok===false;
-    var correctKeys = String(q.a||'').split(',').map(function(v){ return v.trim(); }).filter(Boolean);
-    var hasPlot = Array.isArray(q.plotExpressions) && q.plotExpressions.some(function(value){ return typeof value === 'string' && value.trim(); });
-    var draftTool='<button type="button" class="draft-stem-btn'+(q.draft&&q.draft.strokes&&q.draft.strokes.length?' has-draft':'')+'" data-action="open-draft" data-question-index="'+i+'" aria-label="本题草稿" title="本题草稿">✎</button>';
-    var stemTools = draftTool+(hasPlot?'<button type="button" class="plot-stem-btn" data-action="open-function-plot" data-question-index="'+i+'" aria-label="预览函数图" title="函数图预览"><span class="plot-stem-symbol" aria-hidden="true">ƒ</span></button>':'')+
-      // 复制题干和选项：作答中同样需要（只复制题面，不带正解与解析），不再限回顾态
-      '<button type="button" class="copy-stem-btn" data-action="copy-stem" data-question-index="'+i+'" aria-label="复制题干和选项" title="复制题干和选项"><svg aria-hidden="true"><use href="#clipboard"/></svg></button>';
-    h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+'" data-i="'+i+'" style="--quiz-i:'+Math.min(i,7)+'">';
-    h += '<div class="draft-write-area">';
-    h += '<div class="qh"><span class="qt">'+qn+'</span>'+
-      (HIST_MODE?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
-      tags.join('')+
-      '<span class="question-tag-tools">'+stemTools+'</span>'+
-      (HIST_MODE ? historyStatusHtml(q, my) : '')+'</div>';
-    h += '<div class="question-stem-row"><div class="qst" dir="auto">'+render.renderContent(q.q||'', q.stemFormat||'plain')+'</div></div>';
-    h += render.renderAssets(render.assetList(q.assets, 'stem'));
-    if(q.img) h += '<div class="quiz-img-wrap">'+renderImgHTML(q.img)+'</div>';
-    h += '<div class="opts" data-q="'+i+'">';
-    var optionModels = q.optionModels || normalizeOptions(q.o);
-    optionModels.forEach(function(option){
-      var k=option.key, txt=option.content;
-      var selectedKeys=my.split(',').map(function(value){ return value.trim(); }).filter(Boolean);
-      var sel=selectedKeys.indexOf(k)>=0, oc='opt';
-      var isKeyCorrect = correctKeys.indexOf(k)>=0;
-      if(HIST_MODE){
-        if(sel && isKeyCorrect) oc+=' sl oc ds';
-        else if(sel && !isKeyCorrect) oc+=' ow ds';
-        else if(!sel && isKeyCorrect) oc+=' oc ds';
-        else oc+=' ds';
-      } else if(sel) oc+=' sl';
-      h += '<div class="'+oc+'" data-v="'+k+'"><span class="ok-c">'+k+'</span><span class="ot">'+render.renderContent(txt, option.contentFormat||'plain')+'</span></div>';
-      h += render.renderAssets(render.assetList(q.assets, 'option', k));
-    });
-    if(q.oimgs){
-      var imgHtml = '';
-      Object.keys(q.oimgs).forEach(function(k){
-        imgHtml += '<div class="quiz-opt-img-row"><span class="quiz-opt-img-label">'+k+'</span>'+renderImgHTML(q.oimgs[k])+'</div>';
-      });
-      if(imgHtml) h += '<div class="quiz-opt-imgs">'+imgHtml+'</div>';
-    }
-    h += '</div>';
-    h += '</div>';
-    h += explanationBlockHtml(q, my, isCorrect, isWrong, HIST_MODE, render);
-    h += render.renderAssets(render.assetList(q.assets, 'explanation'));
-    if(q.eimg) h += '<div class="quiz-img-wrap ex-img">'+renderImgHTML(q.eimg)+'</div>';
-    h += '</div>';
+  var qn = i+1;
+  var tags = [];
+  if(q.type){
+    var typeLabels = {single_choice:'单选题', multiple_choice:'多选题', true_false:'判断题'};
+    tags.push('<span class="qs qs-type">'+(typeLabels[q.type]||escapeHtml(String(q.type)))+'</span>');
+  }
+  var topicName = displayTopicName(q.p);
+  if(topicName) tags.push('<span class="qs qs-topic">'+escapeHtml(topicName)+'</span>');
+  if(q.weight) tags.push(weightLabel(q.weight)+'<span class="qs qs-time" title="按本题难度换算的建议用时">约'+Math.max(1,Math.ceil(questionTimeSeconds(q)/10)*10)+'秒</span>');
+  if(q.tags&&q.tags.length) q.tags.forEach(function(t){
+    var label = displayTopicName(t);
+    if(label) tags.push('<span class="qs qs-extra">'+escapeHtml(label)+'</span>');
   });
-  $qContainer.innerHTML = h||'<div style="padding:30px;text-align:center;color:var(--faint)">无题目数据</div>';
-  renderSavedDraftPreviews();
+  var my = ua[i]||'';
+  var isCorrect = HIST_MODE && q.ok===true;
+  var isWrong = HIST_MODE && q.ok===false;
+  var correctKeys = String(q.a||'').split(',').map(function(v){ return v.trim(); }).filter(Boolean);
+  var h = '';
+  h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+'" data-i="'+i+'" style="--quiz-i:0">';
+  h += '<div class="draft-write-area">';
+  h += '<div class="qh"><span class="qt">'+qn+'</span>'+
+    (HIST_MODE?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
+    tags.join('')+
+    (HIST_MODE ? historyStatusHtml(q, my) : '')+'</div>';
+  h += '<div class="question-stem-row"><div class="qst" dir="auto">'+render.renderContent(q.q||'', q.stemFormat||'plain')+'</div></div>';
+  h += render.renderAssets(render.assetList(q.assets, 'stem'));
+  if(q.img) h += '<div class="quiz-img-wrap">'+renderImgHTML(q.img)+'</div>';
+  h += '<div class="opts" data-q="'+i+'">';
+  var optionModels = q.optionModels || normalizeOptions(q.o);
+  optionModels.forEach(function(option){
+    var k=option.key, txt=option.content;
+    var selectedKeys=my.split(',').map(function(value){ return value.trim(); }).filter(Boolean);
+    var sel=selectedKeys.indexOf(k)>=0, oc='opt';
+    var isKeyCorrect = correctKeys.indexOf(k)>=0;
+    if(HIST_MODE){
+      if(sel && isKeyCorrect) oc+=' sl oc ds';
+      else if(sel && !isKeyCorrect) oc+=' ow ds';
+      else if(!sel && isKeyCorrect) oc+=' oc ds';
+      else oc+=' ds';
+    } else if(sel) oc+=' sl';
+    h += '<div class="'+oc+'" data-v="'+k+'"><span class="ok-c">'+k+'</span><span class="ot">'+render.renderContent(txt, option.contentFormat||'plain')+'</span></div>';
+    h += render.renderAssets(render.assetList(q.assets, 'option', k));
+  });
+  if(q.oimgs){
+    var imgHtml = '';
+    Object.keys(q.oimgs).forEach(function(k){
+      imgHtml += '<div class="quiz-opt-img-row"><span class="quiz-opt-img-label">'+k+'</span>'+renderImgHTML(q.oimgs[k])+'</div>';
+    });
+    if(imgHtml) h += '<div class="quiz-opt-imgs">'+imgHtml+'</div>';
+  }
+  h += '</div>';
+  h += '</div>';
+  h += explanationBlockHtml(q, my, isCorrect, isWrong, HIST_MODE, render);
+  h += render.renderAssets(render.assetList(q.assets, 'explanation'));
+  if(q.eimg) h += '<div class="quiz-img-wrap ex-img">'+renderImgHTML(q.eimg)+'</div>';
+  h += '</div>';
+  return h;
+}
+
+/* 一屏一题：只渲染当前题，滚动位置归零。 */
+function renderQuestion(i){
+  var q = QuizState.questions[i];
+  if(!$qContainer) return;
+  if(!q){
+    $qContainer.innerHTML = '<div style="padding:30px;text-align:center;color:var(--faint)">无题目数据</div>';
+    return;
+  }
+  QuizState.currentQuestionIndex = i;
+  SM.setIdx(i);
+  $qContainer.innerHTML = questionCardHtml(q, i);
+  refreshSavedDraftPreview(i);
   var scroller = quizScroller();
-  if(restoreScroll != null) scroller.scrollTo(0,restoreScroll);
-  else scroller.scrollTo(0,0);
+  if(scroller === window) window.scrollTo(0,0);
+  else scroller.scrollTop = 0;
 }
 
 /* ---- 图片灯箱 ---- */
@@ -683,7 +666,7 @@ function openImgLightbox(src){
 }
 window.openImgLightbox = openImgLightbox;
 
-/* ---- 选项选择 ---- */
+/* ---- 选项选择：单选/判断选完自动翻下一题，多选留在本题继续勾 ---- */
 $('quizArea')&&document.addEventListener('click',function(e){
   var opt=e.target.closest('.opt:not(.ds)');
   if(!opt || QuizState.isPaused) return;
@@ -692,6 +675,7 @@ $('quizArea')&&document.addEventListener('click',function(e){
   var kv=opt.dataset.v; if(!kv||QuizState.isHistoryMode) return;
   var multiple=QuizState.questions[qi].type==='multiple_choice';
   var values=(SM.getAns(qi)||'').split(',').map(function(value){ return value.trim(); }).filter(Boolean);
+  var previous=values.join(',');
   if(multiple){
     var valueIndex=values.indexOf(kv);
     if(valueIndex>=0) values.splice(valueIndex,1); else values.push(kv);
@@ -704,16 +688,30 @@ $('quizArea')&&document.addEventListener('click',function(e){
   var selectedValue=values.join(',');
   SM.ans(qi,selectedValue);
   queueAnswerSave(QuizState.questions[qi].id, selectedValue||null);
+  if(selectedValue && previous!==selectedValue && answerOrder.indexOf(qi)<0) answerOrder.push(qi);
   updateNumGrid();
   updateProgress();
+  if(!multiple && selectedValue) scheduleAdvance(qi);
 });
 
-/* ---- 题号网格 ---- */
+/* 选完就地翻页：留一点时间让选中态被看到。 */
+function scheduleAdvance(qi){
+  if(QuizState.isPaused || QuizState.isHistoryMode) return;
+  if(qi>=QuizState.questions.length-1) return;
+  if(draftOverlay() && draftOverlay().classList.contains('open')) return;
+  if(advanceTimer) clearTimeout(advanceTimer);
+  advanceTimer=setTimeout(function(){
+    advanceTimer=null;
+    if(!QuizState.isPaused && !QuizState.isHistoryMode) gotoQuestion(qi+1);
+  }, 280);
+}
+/* ---- 题号格子（在记录栏内） ---- */
 function numButtonClass(i){
   var Q = QuizState.questions, ua = QuizState.userAnswers, HIST_MODE = QuizState.isHistoryMode;
   var cl = '';
   if(HIST_MODE) cl = Q[i].ok===true?'ct':(Q[i].ok===false?'wr':'');
   else if(ua[i]) cl = 'ct';
+  if(i===QuizState.currentQuestionIndex) cl = cl ? cl+' sl' : 'sl';
   return cl;
 }
 
@@ -721,7 +719,7 @@ function fillNumButtons(container){
   if(!container) return;
   var h = '';
   for(var i=0;i<QuizState.questions.length;i++){
-    h += '<button type="button" class="sbi '+numButtonClass(i)+'" data-i="'+i+'">'+(i+1)+'</button>';
+    h += '<button type="button" class="sbi '+numButtonClass(i)+'" data-i="'+i+'" aria-label="第'+(i+1)+'题">'+(i+1)+'</button>';
   }
   container.innerHTML = h;
 }
@@ -735,97 +733,64 @@ function syncNumButtons(container){
   });
 }
 
-function buildNumGrid(){
-  fillNumButtons($numGrid);
-  fillNumButtons($('quizNumSheetGrid'));
-  updateNumFab();
-}
+function buildNumGrid(){ fillNumButtons($numGrid); }
 
 function updateNumGrid(){
   syncNumButtons($numGrid);
-  syncNumButtons($('quizNumSheetGrid'));
-  updateNumFab();
+  highlightRecRow();
 }
 
-function updateNumFab(){
-  var fabCount = $('quizNumFabCount');
-  var sheetMeta = $('quizNumSheetMeta');
-  var ans = SM.answered();
-  var total = QuizState.totalQuestions || 0;
-  var text = ans + '/' + total;
-  if(fabCount) fabCount.textContent = text;
-  if(sheetMeta) sheetMeta.textContent = text + (QuizState.isHistoryMode ? ' · 回顾' : ' · 作答');
-}
-
-function openNumSheet(){
-  var sheet = $('quizNumSheet');
-  if(!sheet) return;
-  updateNumGrid();
-  sheet.classList.add('open');
-  sheet.setAttribute('aria-hidden', 'false');
-  document.body.style.overflow = 'hidden';
-}
-
-function closeNumSheet(){
-  var sheet = $('quizNumSheet');
-  if(!sheet) return;
-  sheet.classList.remove('open');
-  sheet.setAttribute('aria-hidden', 'true');
-  if(!$('resultOverlay') || !$('resultOverlay').classList.contains('s')){
-    document.body.style.overflow = '';
-  }
-}
-
-/* ---- 题号/侧栏 ---- */
-document.addEventListener('click',function(e){
-  var sbi=e.target.closest('.sbi');
-  if(sbi){
-    if(QuizState.isPaused) return;
-    var i=parseInt(sbi.dataset.i);
-    if(!isNaN(i)){
-      var fromSheet = !!sbi.closest('#quizNumSheetGrid');
-      if(fromSheet) closeNumSheet();
-      // 先解除抽屉的滚动锁定，再定位到目标题目。
-      if(fromSheet){
-        window.requestAnimationFrame(function(){ scrollToQuestion(i); });
-      }else{
-        scrollToQuestion(i);
-      }
-    }
-    return;
-  }
-  if(e.target.closest('#quizNumFab')){ openNumSheet(); return; }
-  if(e.target.closest('#quizNumSheetClose') || e.target.closest('#quizNumSheetBg')){ closeNumSheet(); return; }
-});
-
-function quizStickyOffset(){
-  // 答题页已取消顶栏，只需避开顶部进度条。
-  var progress = 0;
-  if($progressBar && !$progressBar.classList.contains('is-hidden') && getComputedStyle($progressBar).display !== 'none'){
-    progress = $progressBar.getBoundingClientRect().height || 0;
-  }
-  return progress + 12;
-}
-
+/* ---- 一屏一题翻页 ---- */
 function quizScroller(){
   // 移动端题面恢复为页面自然滚动；桌面端仍使用 .mn 独立滚动。
   if(window.matchMedia && window.matchMedia('(max-width: 760px)').matches) return window;
   return document.querySelector('body.quiz-page .mn') || window;
 }
 
-function scrollToQuestion(i, behavior){
-  SM.setIdx(i);
-  var qc=$qContainer.querySelector('.qc[data-i="'+QuizState.currentQuestionIndex+'"]');
-  if(qc){
-    var scroller=quizScroller();
-    var rect=qc.getBoundingClientRect();
-    var scrollerTop=scroller === window ? 0 : scroller.getBoundingClientRect().top;
-    var currentTop=scroller === window ? window.pageYOffset : scroller.scrollTop;
-    var offset=currentTop + rect.top - scrollerTop - quizStickyOffset();
-    scroller.scrollTo({top:Math.max(0, offset),behavior:behavior || 'smooth'});
-  }
-  updateNumGrid();
+function gotoQuestion(i){
+  var n = QuizState.questions.length;
+  if(!n) return;
+  i = Math.max(0, Math.min(i, n-1));
+  if(advanceTimer){ clearTimeout(advanceTimer); advanceTimer = null; }
+  // 草稿画布与预览都挂在当前题卡上，翻页前必须先收尾。
+  if(draftOverlay() && draftOverlay().classList.contains('open')){ saveDraft(); closeDraft(); }
+  renderQuestion(i);
+  updateNavButtons();
   updateProgress();
+  updateNumGrid();
+}
+
+function stepQuestion(delta){ gotoQuestion(QuizState.currentQuestionIndex + delta); }
+
+/* 交卷只在整套题都答完时才出现；没答完就让位给「下一题」，不留空槽。 */
+function submitReady(){
+  if(QuizState.isHistoryMode) return false;
+  var total=QuizState.totalQuestions||0;
+  return total>0 && SM.answered()>=total;
+}
+function updateSubmitVisibility(){
+  if(!$submitBtn) return;
+  // 交卷请求已发出（或成绩已归档）就不再改这条，避免过程中按钮又冒出来。
+  if(QuizState.archivedFile || QuizState.isSubmitting) return;
+  var ready=submitReady();
+  $submitBtn.classList.toggle('is-hidden', !ready);
+  // 底栏右半只有一个坑：答完且已在末题，「下一题」收起，交卷独占；没答完则反过来。
+  if($nextBtn) $nextBtn.classList.toggle('is-hidden', ready && QuizState.currentQuestionIndex>=QuizState.questions.length-1);
+}
+
+function updateNavButtons(){
+  var i = QuizState.currentQuestionIndex, n = QuizState.questions.length;
+  var last = i >= n-1;
+  if($prevBtn){
+    $prevBtn.disabled = i <= 0;
+    $prevBtn.setAttribute('aria-label', '上一题');
+  }
+  if($nextBtn){
+    // 最后一题且已答完：交卷键要占满右半条，「下一题」再摆个禁用态没意义。
+    $nextBtn.classList.toggle('is-hidden', last && submitReady());
+    $nextBtn.disabled = last;
+    $nextBtn.textContent = last ? '已是最后一题' : '下一题';
+  }
 }
 
 function firstUnansweredIndex(){
@@ -837,12 +802,222 @@ function firstUnansweredIndex(){
 
 function resumeAtFirstUnanswered(){
   var index=firstUnansweredIndex();
-  if(index < 0) return;
-  // renderAll 已完成布局后再定位，避免题卡尚未插入导致定位失效。
-  window.requestAnimationFrame(function(){
-    window.requestAnimationFrame(function(){ scrollToQuestion(index, 'auto'); });
-  });
+  if(index < 0 || index === 0) return;
+  window.requestAnimationFrame(function(){ gotoQuestion(index); });
 }
+
+/* ---- 答题记录栏：手机底部抽屉，宽屏常驻右栏 ---- */
+var REC_TYPE_LABEL = { single_choice:'单选', multiple_choice:'多选', true_false:'判断' };
+
+function recPanelIsDock(){
+  return !(window.matchMedia && window.matchMedia('(min-width: 1000px)').matches);
+}
+
+function recPanelOpen(){
+  return !!$recPanel && $recPanel.classList.contains('open');
+}
+
+function openRecPanel(){
+  if(!$recPanel) return;
+  refreshRecPanel();
+  $recPanel.classList.add('open');
+  $recPanel.setAttribute('aria-hidden','false');
+  if(!recPanelIsDock()) return;
+  if($recScrim) $recScrim.classList.add('on');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeRecPanel(){
+  if(!$recPanel) return;
+  $recPanel.classList.remove('open');
+  $recPanel.setAttribute('aria-hidden','true');
+  if($recScrim) $recScrim.classList.remove('on');
+  var overlayOpen = ($('resultOverlay') && $('resultOverlay').classList.contains('s'))
+    || ($('functionPlotModal') && $('functionPlotModal').classList.contains('open'));
+  if(!overlayOpen) document.body.style.overflow = '';
+}
+
+function plainStemText(raw){
+  return String(raw||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
+}
+
+function shellElapsed(sec){
+  if(window.PracticeShell && typeof PracticeShell.elapsed === 'function') return PracticeShell.elapsed(sec);
+  var s=Math.max(0,Math.floor(sec||0));
+  return Math.floor(s/60)+' 分 '+pad(s%60)+' 秒';
+}
+
+function recCounts(){
+  var correct=0, wrong=0;
+  if(QuizState.isHistoryMode){
+    QuizState.questions.forEach(function(q){
+      if(q.ok===true) correct++;
+      else if(q.ok===false) wrong++;
+    });
+  }
+  var answered=SM.answered();
+  return {
+    total: QuizState.totalQuestions||0,
+    answered: answered,
+    unanswered: Math.max(0,(QuizState.totalQuestions||0)-answered),
+    correct: correct,
+    wrong: wrong
+  };
+}
+
+function updatePanelSummary(){
+  var c = recCounts();
+  var cells = QuizState.isHistoryMode
+    ? [['对',c.correct],['错',c.wrong],['正确率', c.total?Math.round(c.correct/c.total*100)+'%':'—']]
+    : [['已答',c.answered],['未答',c.unanswered]];
+  if($recSum){
+    // 作答态用时已经由顶栏那颗计时药丸负责，概览不再重复一格，格子跟着数量收。
+    $recSum.classList.toggle('cols-2', cells.length===2);
+    $recSum.innerHTML = cells.map(function(cell){
+      return '<div class="dt-stat"><span class="lb">'+cell[0]+'</span><span class="v">'+cell[1]+'</span></div>';
+    }).join('');
+  }
+  if($recStrip){
+    var segs = QuizState.isHistoryMode
+      ? [['s-ok',c.correct],['s-bad',c.wrong],['s-miss',Math.max(0,c.total-c.correct-c.wrong)]]
+      : [['s-ans',c.answered],['s-miss',c.unanswered]];
+    $recStrip.innerHTML = segs.map(function(seg){
+      return '<i class="'+seg[0]+'" style="width:'+(c.total?seg[1]/c.total*100:0)+'%"></i>';
+    }).join('');
+  }
+  if($panelMeta){
+    $panelMeta.textContent = (QuizState.isHistoryMode?'回顾':'作答')+' · '+c.answered+'/'+c.total;
+  }
+  if($recBadge){
+    var badge = QuizState.isHistoryMode ? c.wrong : c.answered;
+    $recBadge.textContent = badge;
+    $recBadge.classList.toggle('is-hidden', !badge);
+  }
+}
+
+function recRowMatches(i, c){
+  var my = QuizState.userAnswers[i]||'';
+  if(REC_FILTER.topic){
+    var topic = displayTopicName(QuizState.questions[i].p)||'';
+    if(topic !== REC_FILTER.topic) return false;
+  }
+  if(REC_FILTER.state==='all') return true;
+  if(REC_FILTER.state==='answered') return !!my;
+  if(REC_FILTER.state==='unanswered') return !my;
+  if(REC_FILTER.state==='correct') return QuizState.questions[i].ok===true;
+  if(REC_FILTER.state==='wrong') return QuizState.questions[i].ok===false;
+  return true;
+}
+
+function recRowHtml(i){
+  var q = QuizState.questions[i], my = QuizState.userAnswers[i]||'', HIST = QuizState.isHistoryMode;
+  var state = '';
+  if(HIST) state = q.ok===true ? ' r' : (q.ok===false ? ' w' : '');
+  var ans;
+  if(HIST){
+    ans = '<span>'+(my?('你 <b>'+escapeHtml(my)+'</b>'):'未答')+'</span><span>正解 <b>'+escapeHtml(String(q.a||'').trim())+'</b></span>';
+  } else {
+    ans = '<span>'+(my?('已选 <b>'+escapeHtml(my)+'</b>'):'未作答')+'</span>';
+  }
+  var topic = displayTopicName(q.p);
+  var metaBits = [];
+  if(topic) metaBits.push(topic);
+  if(REC_TYPE_LABEL[q.type]) metaBits.push(REC_TYPE_LABEL[q.type]);
+  if(q.weight) metaBits.push(q.weight+'分');
+  var ord = answerOrder.indexOf(i);
+  return '<button type="button" class="q-row'+state+(i===QuizState.currentQuestionIndex?' cur':'')+'" data-i="'+i+'">'+
+    '<span class="q-no">'+(i+1)+'</span>'+
+    '<span class="q-bd"><span class="stem">'+escapeHtml(plainStemText(q.q))+'</span>'+
+    '<span class="ans">'+ans+'<span>'+escapeHtml(metaBits.join(' · '))+'</span></span></span>'+
+    (ord>=0?'<span class="ord">#'+(ord+1)+'</span>':'')+
+    '</button>';
+}
+
+function buildRecRows(){
+  if(!$recRows) return;
+  var h='';
+  QuizState.questions.forEach(function(q,i){
+    if(recRowMatches(i)) h += recRowHtml(i);
+  });
+  $recRows.innerHTML = h || '<div class="empty">没有符合筛选条件的题目</div>';
+}
+
+function buildRecFilters(){
+  if(!$recFilters) return;
+  var HIST = QuizState.isHistoryMode;
+  var chips = [['all','全部']];
+  if(HIST){
+    chips.push(['correct','对'],['wrong','错'],['unanswered','未答']);
+  } else {
+    chips.push(['answered','已答'],['unanswered','未答']);
+  }
+  var h = chips.map(function(chip){
+    return '<button type="button" class="f'+(REC_FILTER.state===chip[0]?' on':'')+'" data-state="'+chip[0]+'">'+chip[1]+'</button>';
+  }).join('');
+  var topics = [];
+  QuizState.questions.forEach(function(q){
+    var t = displayTopicName(q.p);
+    if(t && topics.indexOf(t)<0) topics.push(t);
+  });
+  if(topics.length>1){
+    topics.sort();
+    h += '<select class="f f-topic" id="recTopicSel" aria-label="按考点筛选">'+
+      '<option value="">考点 全部</option>'+
+      topics.map(function(t){
+        return '<option value="'+escapeHtml(t)+'"'+(REC_FILTER.topic===t?' selected':'')+'>'+escapeHtml(t)+'</option>';
+      }).join('')+'</select>';
+  }
+  $recFilters.innerHTML = h;
+}
+
+function refreshRecPanel(){
+  updatePanelSummary();
+  buildRecRows();
+}
+
+function highlightRecRow(){
+  if(!$recRows) return;
+  var current = -1;
+  $recRows.querySelectorAll('.q-row').forEach(function(row){
+    var i = parseInt(row.dataset.i,10);
+    var on = i===QuizState.currentQuestionIndex;
+    row.classList.toggle('cur', on);
+    if(on) current = i;
+  });
+  // 抽屉打开时把当前题滚进视野，长题集里不必手动找。
+  if(recPanelOpen() && current>=0){
+    var row = $recRows.querySelector('.q-row[data-i="'+current+'"]');
+    if(row && row.scrollIntoView) row.scrollIntoView({block:'nearest'});
+  }
+}
+
+/* ---- 格子 / 流水行 / 筛选的事件 ---- */
+document.addEventListener('click',function(e){
+  var cell = e.target.closest('.qz-grid .sbi');
+  var row = cell ? null : e.target.closest('.qz-rows .q-row');
+  if(cell || row){
+    if(QuizState.isPaused) return;
+    var i = parseInt((cell||row).dataset.i,10);
+    if(isNaN(i)) return;
+    gotoQuestion(i);
+    if(recPanelIsDock()) closeRecPanel();
+    return;
+  }
+  var chip = e.target.closest('.qz-filters .f:not(.f-topic)');
+  if(chip){
+    REC_FILTER.state = chip.dataset.state||'all';
+    buildRecFilters();
+    buildRecRows();
+    return;
+  }
+  if(e.target.closest('#recBtn')){ recPanelOpen()?closeRecPanel():openRecPanel(); return; }
+  if(e.target.closest('#recClose') || e.target.closest('#recScrim')){ closeRecPanel(); return; }
+});
+
+document.addEventListener('change',function(e){
+  var sel = e.target.closest('#recTopicSel');
+  if(sel){ REC_FILTER.topic = sel.value; buildRecRows(); }
+});
 
 /* ---- 单题手写草稿（仅显式保存写库） ---- */
 var DraftState={index:-1,strokes:[],active:null,eraser:false,canvas:null,ctx:null,resizeObserver:null,coordWidth:0,coordHeight:0,saving:false,scrollFrame:0,pointers:[],multitouch:false};
@@ -869,12 +1044,35 @@ function draftWritableHeight(card){
   return Math.max(1,area ? area.clientHeight : card.clientHeight);
 }
 function draftPreviewHost(card){ return draftWriteArea(card)||card; }
+/* 答题区下沿：一屏一题时屏幕上方的空白也该能写，但别写到固定底栏下面去。 */
+function draftAreaBottom(){
+  var scroller=quizScroller();
+  var bottom=scroller===window?window.innerHeight:scroller.getBoundingClientRect().bottom;
+  var dock=document.querySelector('.qz-dock');
+  if(dock) bottom=Math.min(bottom,dock.getBoundingClientRect().top);
+  return bottom-6;
+}
+/* 可写区撑满答题区只在这一次计算：编辑画布和已存笔迹预览都读同一个 min-height，
+   所以开草稿、存草稿、翻题、改窗口大小后笔迹都落回原位。回顾态下面还挂着解析，
+   不主动铺屏，只按保存时记下的画布高度留位，避免笔迹被压扁。 */
+function expandDraftArea(card,draft){
+  var area=draftWriteArea(card); if(!area) return;
+  area.style.minHeight='';
+  var box=area.getBoundingClientRect();
+  // 每次都按当前视口重量：顶部草稿条开合会把题卡挪动几十像素，宁可让笔迹跟着缩放一点，
+  // 也不能把画布留成固定高度——那样开草稿时画布底边会压到固定底栏上，挡住交卷/下一题。
+  var target=QuizState.isHistoryMode
+    ? Math.max(box.height,(draft&&draft.coord_height)||0)
+    : Math.max(box.height,Math.round(draftAreaBottom()-box.top));
+  if(target>box.height+1) area.style.minHeight=Math.round(target)+'px';
+}
 function resizeDraftCanvas(){
   var c=DraftState.canvas;
   var card=$qContainer && $qContainer.querySelector('.qc[data-i="'+DraftState.index+'"]');
   if(!c||!card) return;
+  expandDraftArea(card,(QuizState.questions[DraftState.index]||{}).draft);
   var writeArea=draftWriteArea(card), area=(writeArea||card).getBoundingClientRect();
-  // 草稿只覆盖题干和选项，解析区不参与高度计算，避免笔迹被纵向拉伸。
+  // 可写区已由 expandDraftArea 撑到答题区下沿，画布与预览取同一片区域。
   var width=Math.max(1,(writeArea||card).clientWidth), height=draftWritableHeight(card);
   c.width=width; c.height=height;
   // 草稿层打开时已挂到实际滚动容器 .mn 内。画布坐标改为容器内容坐标，
@@ -886,11 +1084,6 @@ function resizeDraftCanvas(){
   c.style.left=(area.left-(scrollerRect ? scrollerRect.left : 0)+scrollLeft)+'px';
   c.style.top=(area.top-(scrollerRect ? scrollerRect.top : 0)+scrollTop)+'px';
   c.style.width=width+'px'; c.style.height=height+'px';
-  var toolbar=$('draftToolbar');
-  if(toolbar){
-    toolbar.style.left=(area.right-10-(scrollerRect ? scrollerRect.left : 0)+scrollLeft)+'px';
-    toolbar.style.top=(area.top+10-(scrollerRect ? scrollerRect.top : 0)+scrollTop)+'px';
-  }
   DraftState.ctx=c.getContext('2d'); drawDraft();
 }
 function openDraft(i){
@@ -900,12 +1093,16 @@ function openDraft(i){
     setDraftTool(false);
     var card=$qContainer.querySelector('.qc[data-i="'+i+'"]'); if(card) card.classList.add('drafting');
     // 历史记录与作答页共用同一套草稿编辑器；历史模式只锁定选项作答，不锁定草稿。
-    var overlay=draftOverlay(); DraftState.canvas=$('draftCanvas'); overlay.classList.remove('readonly');
+    var overlay=draftOverlay(); DraftState.canvas=$('draftCanvas'); setDraftReadonly(overlay, false);
+    document.body.classList.add('in-draft');
+    if($draftSubLabel) $draftSubLabel.textContent = 'Q' + (i + 1);
+    setDraftToolHost(true);
     // 草稿层必须和题卡位于同一滚动容器；否则 .mn 滚动只能靠 JS 逐帧搬动画布，必然掉帧。
     var scroller=quizScroller();
     if(scroller !== window && overlay.parentNode !== scroller) scroller.appendChild(overlay);
     overlay.classList.add('open'); overlay.setAttribute('aria-hidden','false');
-    // 编辑画布与展示预览均以当前可书写区为坐标系，解析区不参与。
+    // 先把可写区撑到答题区下沿，再量坐标系，保证与关闭后的预览完全一致。
+    expandDraftArea(card,(QuizState.questions[i]||{}).draft);
     var writeArea=draftWriteArea(card);
     DraftState.coordWidth=Math.max(1,writeArea ? writeArea.clientWidth : 1);
     DraftState.coordHeight=card ? draftWritableHeight(card) : 1;
@@ -921,7 +1118,14 @@ function openDraft(i){
     }
   }, 0);
 }
+function setDraftReadonly(overlay, flag){
+  if(!overlay) return;
+  overlay.classList.toggle('readonly', !!flag);
+  if($draftSub) $draftSub.classList.toggle('readonly', !!flag);
+}
 function closeDraft(){
+  document.body.classList.remove('in-draft');
+  setDraftToolHost(false);
   var o=draftOverlay(); if(o){o.classList.remove('open');o.setAttribute('aria-hidden','true');}
   if($qContainer) $qContainer.querySelectorAll('.qc.drafting').forEach(function(card){card.classList.remove('drafting');});
   if(DraftState.resizeObserver){DraftState.resizeObserver.disconnect();DraftState.resizeObserver=null;}
@@ -932,7 +1136,7 @@ function closeDraft(){
 function setDraftTool(eraser){
   DraftState.eraser=!!eraser;
   var overlay=draftOverlay(); if(!overlay) return;
-  document.querySelectorAll('#draftToolbar [data-action="draft-pen"],#draftToolbar [data-action="draft-eraser"]').forEach(function(button){
+  document.querySelectorAll('#draftSub [data-action="draft-pen"],#draftSub [data-action="draft-eraser"]').forEach(function(button){
     button.classList.toggle('active', button.getAttribute('data-action') === (DraftState.eraser?'draft-eraser':'draft-pen'));
   });
 }
@@ -985,7 +1189,10 @@ function bindDraftCanvas(){
     }
   }
   c.addEventListener('pointerdown',start); c.addEventListener('pointermove',move); c.addEventListener('pointerup',end); c.addEventListener('pointercancel',end);
-  window.addEventListener('resize',function(){ if(draftOverlay()&&draftOverlay().classList.contains('open')) resizeDraftCanvas(); });
+  window.addEventListener('resize',function(){
+    if(draftOverlay()&&draftOverlay().classList.contains('open')) resizeDraftCanvas();
+    else refreshSavedDraftPreview(QuizState.currentQuestionIndex);
+  });
 }
 function drawDraftOnCanvas(canvas,draft){
   var ctx=canvas.getContext('2d'); ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -1002,20 +1209,9 @@ function drawDraftOnCanvas(canvas,draft){
   });
   ctx.globalCompositeOperation='source-over';
 }
+/* 一屏一题：已存草稿只画在当前卡上，作答页不再有整卷铺开的打印态。 */
 function renderSavedDraftPreviews(){
-  if(!$qContainer) return;
-  QuizState.questions.forEach(function(question,index){
-    var draft=question.draft;
-    if(!draft||!Array.isArray(draft.strokes)||!draft.strokes.length) return;
-    var card=$qContainer.querySelector('.qc[data-i="'+index+'"]'); if(!card) return;
-    var canvas=document.createElement('canvas');
-    // 展示预览与编辑画布都严格使用当前可书写区的尺寸，避免两者切换时笔迹跳动。
-    var area=draftWriteArea(card);
-    var width=Math.max(1,area ? area.clientWidth : card.clientWidth), height=draftWritableHeight(card);
-    canvas.className='saved-draft-preview'; canvas.width=width; canvas.height=height;
-    canvas.style.width=width+'px'; canvas.style.height=height+'px';
-    draftPreviewHost(card).appendChild(canvas); drawDraftOnCanvas(canvas,draft);
-  });
+  refreshSavedDraftPreview(QuizState.currentQuestionIndex);
 }
 function refreshSavedDraftPreview(index){
   if(!$qContainer) return;
@@ -1023,6 +1219,8 @@ function refreshSavedDraftPreview(index){
   var card=$qContainer.querySelector('.qc[data-i="'+index+'"]'); if(!card||!question) return;
   card.querySelectorAll('.saved-draft-preview').forEach(function(canvas){canvas.remove();});
   var draft=question.draft;
+  // 先撑可写区再量尺寸：没有笔迹时也要撑开，翻到这一题直接落笔就是同一片区域。
+  expandDraftArea(card,draft);
   if(!draft||!Array.isArray(draft.strokes)||!draft.strokes.length) return;
   var area=draftWriteArea(card);
   var width=Math.max(1,area ? area.clientWidth : card.clientWidth), height=draftWritableHeight(card);
@@ -1069,13 +1267,48 @@ window.addEventListener('scroll',followDraftWhileScrolling,{passive:true});
 // 滚动只检查题目是否离开可视区；不再在滚动帧重绘画布。
 var quizScrollContainer=document.querySelector('body.quiz-page .mn');
 if(quizScrollContainer) quizScrollContainer.addEventListener('scroll',followDraftWhileScrolling,{passive:true});
-window.addEventListener('resize',function(){if(draftOverlay()&&draftOverlay().classList.contains('open'))resizeDraftCanvas();});
+window.addEventListener('resize',function(){
+  var open=!!(draftOverlay()&&draftOverlay().classList.contains('open'));
+  // 横竖屏切换会改变手机/平板布局判定，工具胶囊要跟着回到该在的那一行。
+  setDraftToolHost(open && window.matchMedia('(max-width: 760px)').matches);
+  if(open) resizeDraftCanvas();
+});
 
+function updateBarTools(){
+  var i = QuizState.currentQuestionIndex, q = QuizState.questions[i];
+  var has = !!q;
+  if($barDraftBtn){
+    $barDraftBtn.setAttribute('data-question-index', i);
+    $barDraftBtn.classList.toggle('is-hidden', !has);
+    $barDraftBtn.classList.toggle('on', !!(q && q.draft && q.draft.strokes && q.draft.strokes.length));
+  }
+  if($copyBarBtn){
+    $copyBarBtn.setAttribute('data-question-index', i);
+    $copyBarBtn.classList.toggle('is-hidden', !has);
+    $copyBarBtn.classList.remove('copied');
+  }
+}
 function updateProgress(){
-  var ans = SM.answered();
-  $prText.innerHTML='<b>'+ans+'</b> / '+QuizState.totalQuestions+' · '+(QuizState.isHistoryMode?'回顾':'作答');
-  $prFill.style.transform='scaleX('+(QuizState.totalQuestions?ans/QuizState.totalQuestions:0)+')';
-  updateNumFab();
+  var i = QuizState.currentQuestionIndex, total = QuizState.totalQuestions||0;
+  updateSubmitVisibility();
+  if($prFill) $prFill.style.transform = 'scaleX('+(total?(i+1)/total:0)+')';
+  updatePanelSummary();
+  if($plotEntryBtn){
+    var q = QuizState.questions[i];
+    var hasPlot = !!(q && Array.isArray(q.plotExpressions) && q.plotExpressions.some(function(v){ return typeof v==='string' && v.trim(); }));
+    $plotEntryBtn.classList.toggle('is-hidden', !hasPlot);
+  }
+  updateBarTools();
+}
+/* 手机布局（≤760px）顶栏放不下两排动作，进草稿时把工具胶囊整组搬进草稿条；宽屏留在顶栏不重复。 */
+function setDraftToolHost(intoSub){
+  if(!$barTools) return;
+  if(intoSub){
+    if(!$draftSubHost || !window.matchMedia('(max-width: 760px)').matches) return;
+    if($barTools.parentNode !== $draftSubHost) $draftSubHost.appendChild($barTools);
+  }else if($barTail && $barTools.parentNode !== $barTail.parentNode){
+    $barTail.parentNode.insertBefore($barTools, $barTail);
+  }
 }
 
 /* ================================================================
@@ -1135,12 +1368,26 @@ function verifyArchivedRecord(sessionId){
   });
 }
 
+/* 交卷是单向门：先给一次带数据摘要的确认，避免误触。 */
+function requestSubmit(){
+  if(QuizState.isPaused) return;
+  var c = recCounts();
+  var msg = '已答 '+c.answered+'/'+c.total+' 题'+(c.unanswered?('，未答 '+c.unanswered+' 题'):'')+
+    '，用时 '+shellElapsed(elapsedSeconds())+'。交卷后这份题集会被删除，不能重做。';
+  if(!(window.PracticeShell && typeof PracticeShell.confirm === 'function')){
+    if(window.confirm(msg)) submitQuiz();
+    return;
+  }
+  PracticeShell.confirm('确认交卷？', msg, {okText:'交卷'}).then(function(ok){
+    if(ok) submitQuiz();
+  });
+}
+
 function submitQuiz(){
   if(QuizState.isPaused) return;
+  QuizState.isSubmitting = true;
   SM.stopTimer();
   $submitBtn.classList.add('is-hidden'); $pauseBtn.classList.add('is-hidden');
-  if($sheetSubmitBtn) $sheetSubmitBtn.classList.add('is-hidden');
-  if($sheetPauseBtn) $sheetPauseBtn.classList.add('is-hidden');
   if(QuizState.sessionId){
     var sessionId=QuizState.sessionId;
     var setId=QuizState.setId;
@@ -1189,52 +1436,39 @@ function submitQuiz(){
         return;
       }
       alert('交卷失败：'+(error&&error.message?error.message:error)+'\n题集未删除。');
-      $submitBtn.classList.remove('is-hidden');
+      QuizState.isSubmitting = false;
+      updateSubmitVisibility();
       $pauseBtn.classList.remove('is-hidden');
-      if($sheetSubmitBtn) $sheetSubmitBtn.classList.remove('is-hidden');
-      if($sheetPauseBtn) $sheetPauseBtn.classList.remove('is-hidden');
       $resultOverlay.classList.remove('s');
       document.body.style.overflow='';
     });
     return;
   }
   alert('当前练习未由后端创建，无法交卷');
-  $submitBtn.classList.remove('is-hidden');
+  QuizState.isSubmitting = false;
+  updateSubmitVisibility();
   $pauseBtn.classList.remove('is-hidden');
-  if($sheetSubmitBtn) $sheetSubmitBtn.classList.remove('is-hidden');
-  if($sheetPauseBtn) $sheetPauseBtn.classList.remove('is-hidden');
 }
 
-/* ---- 打印：先铺开全文布局，再调系统/浏览器打印（WebView 常不吃 @media print） ---- */
-function printQuiz(){
-  var title = document.title || '答题记录';
-  if(window.AndroidApp && typeof AndroidApp.printPage === 'function'){
-    AndroidApp.printPage(title);
-    return;
-  }
-  preparePrintLayout();
-  var finished = false;
-  function done(){
-    if(finished) return;
-    finished = true;
-    cleanupPrintLayout();
-  }
-  window.addEventListener('afterprint', done, {once:true});
-  setTimeout(done, 60000);
-  requestAnimationFrame(function(){
-    requestAnimationFrame(function(){
-      setTimeout(function(){
-        try{ window.print(); }catch(_e){ done(); }
-      }, 50);
-    });
-  });
+/* ---- 作答页不再有打印入口：整卷统一从「答题记录」页打印（pages/records.js）。
+   这里只保留纸面拼装，给 beforeprint 兜底用，保证万一被系统直接打印也是外面那一张纸。 ---- */
+function printPaperModel(q){
+  // 答题页内部的题目对象字段很短，共享版式吃的是接口原字段，这里只做一次换算。
+  return {
+    stem:q.q, stem_format:q.stemFormat,
+    options:Array.isArray(q.optionModels)?q.optionModels:[],
+    assets:Array.isArray(q.assets)?q.assets:[],
+    correct_answer:q.a, selected_answer:q.my,
+    result:q.ok===true?'correct':q.ok===false?'wrong':''
+  };
 }
-function prepareNativePrintLayout(){
-  preparePrintLayout();
-  void document.documentElement.offsetHeight;
+
+function paperHtml(){
+  var qs=QuizState.questions||[], h='';
+  for(var i=0;i<qs.length;i++){ h+=PracticeRender.paperQuestionHtml(printPaperModel(qs[i]),i); }
+  return h;
 }
-window.printQuiz = printQuiz;
-window.prepareNativePrintLayout = prepareNativePrintLayout;
+
 /* ---- 尾调用 ---- */
 
 /* ================================================================
@@ -1247,23 +1481,23 @@ window.prepareNativePrintLayout = prepareNativePrintLayout;
   // Previously this was never called: the overlay opened but never received pen/touch events.
   bindDraftCanvas();
   // 主题切换由 utils.js 的 applyTheme() 统一处理，此处不重复绑定
-  if($submitBtn) $submitBtn.onclick = submitQuiz;
+  if($submitBtn) $submitBtn.onclick = requestSubmit;
   if($pauseBtn) $pauseBtn.onclick = pauseTimer;
-  if($sheetSubmitBtn) $sheetSubmitBtn.onclick = submitQuiz;
-  if($sheetPauseBtn) $sheetPauseBtn.onclick = pauseTimer;
-  var sheetPrintBtn = $('quizNumSheetPrintBtn');
-  if(sheetPrintBtn) sheetPrintBtn.onclick = printQuiz;
+  if($prevBtn) $prevBtn.onclick = function(){ stepQuestion(-1); };
+  if($nextBtn) $nextBtn.onclick = function(){ stepQuestion(1); };
+  window.addEventListener('keydown', function(event){
+    if(event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    var t=event.target;
+    if(t && (t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable)) return;
+    if(event.key==='ArrowLeft') stepQuestion(-1);
+    else if(event.key==='ArrowRight'||event.key===' '){ event.preventDefault(); stepQuestion(1); }
+  });
   window.addEventListener('pagehide', function(){
     if(!QuizState.isPaused && !QuizState.isHistoryMode) persistPracticeState('paused');
   });
-  if(!window.location.search){
-    $('printBtn').classList.add('is-hidden');
-    if($('quizNumSheetPrintBtn')) $('quizNumSheetPrintBtn').classList.add('is-hidden');
-  }
 
   if(loadFromURL()) return;
-
-  // 如果没有任何入口方式，仍可等待拖拽
+  // 没有 set / record 参数时停在空题区，等后端数据到达（保持原行为）
 })();
 
 function copyQuestionStem(index, button){
@@ -1433,8 +1667,8 @@ function openFunctionPlot(index){
   var modal = $('functionPlotModal'), list = $('quizFunctionList'), hint = $('functionPlotHint');
   var question = QuizState.questions[index];
   if(!modal || !list || !question) return;
-  // 从题号面板内的入口进来时先收起面板，避免两层浮层叠加。
-  if(typeof closeNumSheet === 'function') closeNumSheet();
+  // 记录栏可能盖在题面上，先收起再开浮层，避免两层叠加。
+  closeRecPanel();
   activePlotQuestionIndex = index;
   var storedExpressions = Array.isArray(question.plotExpressions) ? question.plotExpressions.filter(function(value){ return typeof value === 'string' && value.trim(); }) : [];
   var expressions = storedExpressions.length ? storedExpressions : extractFunctionExpressions(question.q || '');
@@ -1465,6 +1699,8 @@ function closeFunctionPlot(){
 
 function leaveQuizPage(){
   try{ flushAnswerSaves(); }catch(_e){}
+  // 草稿开着时返回键的语义是"先退出草稿"，再按才离开答题页。
+  if(draftOverlay() && draftOverlay().classList.contains('open')){ saveDraft(); closeDraft(); return; }
   var params = new URLSearchParams(window.location.search);
   // 回顾/错题/已交卷：一律回答题记录，禁止 history.back 落到已删题集
   var isHist = QuizState.isHistoryMode
@@ -1501,7 +1737,6 @@ document.addEventListener('click', function(event){
   var openPlot = event.target.closest('[data-action="open-function-plot"]');
   var openDraftBtn = event.target.closest('[data-action="open-draft"]');
   if(openDraftBtn){ event.preventDefault(); openDraft(parseInt(openDraftBtn.dataset.questionIndex,10)); return; }
-  if(event.target.closest('[data-action="draft-close"]')){ closeDraft(); return; }
   if(event.target.closest('[data-action="draft-undo"]')){ DraftState.strokes.pop(); drawDraft(); return; }
   if(event.target.closest('[data-action="draft-clear"]')){ DraftState.strokes=[]; drawDraft(); return; }
   if(event.target.closest('[data-action="draft-pen"]')){ setDraftTool(false); return; }
@@ -1516,12 +1751,10 @@ document.addEventListener('click', function(event){
   }
   if(event.target.closest('[data-action="draw-plot-function"]')){ drawQuizFunctionPlot(); return; }
   if(event.target.closest('[data-action="reset-plot-view"]')){ resetQuizPlotRange(); return; }
-  var plotEntry = event.target.closest('#plotEntryBtn') || event.target.closest('#quizNumSheetPlotBtn');
+  var plotEntry = event.target.closest('#plotEntryBtn');
   if(plotEntry){ openFunctionPlot(QuizState.currentQuestionIndex); return; }
   var wrong = event.target.closest('[data-action="goto-wrong"]');
   if(wrong){ gotoWrong(); return; }
-  var printBtn = event.target.closest('#printBtn');
-  if(printBtn && typeof printQuiz === 'function'){ printQuiz(); return; }
   var backBtn = event.target.closest('#quizBackBtn');
   if(backBtn){ leaveQuizPage(); }
 });

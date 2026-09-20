@@ -895,7 +895,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源'},
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[1..20个.md文件名], note?}；带 remove:true 时删除该会话条目'},
             {'method': 'POST', 'path': '/v1/archive/purge', 'purpose': '归档链路：批量删除已归档会话，body {sessionIds:[1..50]}；编排 先delete→被拒才cancel+重试→仍拒则本次响应送达后自动重启 Harness 并补删（当前对话会被中断）；归档会话未挂进程时 delete 直接成功'},
-            {'method': 'GET', 'path': '/v1/archive/learner', 'purpose': '每日自动提炼（只读版）状态：enabled/触发时刻/nextRunAt/专用会话 scratchSessionId/lastRunAt/lastResult；调度只往专用会话投递任务，绝不注入既有会话'},
+            {'method': 'GET', 'path': '/v1/archive/learner', 'purpose': '每日自动提炼状态：排班与运行记录（enabled/scheduleTime/nextRunAt/lastRunAt/lastOk/lastTrigger/lastResult）全部取自统一调度器，本接口只补专用会话身份 scratchSessionId；调度只往专用会话投递任务，绝不注入既有会话。注意 lastResult 只代表投递，提炼本身的进展看 archive-learner 台账'},
             {'method': 'POST', 'path': '/v1/archive/learner/run', 'purpose': '每日自动提炼手动触发一次：立即给专用会话投递 archive-learner 任务（enabled 只约束定时循环）；无 body'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},

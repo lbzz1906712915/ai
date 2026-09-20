@@ -6,12 +6,12 @@ import re
 import json
 import time
 import threading
-import concurrent.futures
 import urllib.request
 import urllib.error
 import http.cookiejar
+import socket
 
-from . import config, health, log, runtime, util
+from . import config, health, log, quota_relay, runtime, util
 
 
 def discover_listeners():
@@ -276,102 +276,8 @@ def mac_apps():
     return out
 
 
-def _json_get(url, headers, timeout=8):
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return json.loads(response.read().decode('utf-8'))
-
-
-def _tokenhub_provider():
-    # 密钥走 config.provider_api_key：调用时读 vault，改密钥不必重启守护
-    key = config.provider_api_key('tokenhub')
-    if not key:
-        return {'id': 'tokenhub', 'name': 'TokenHub', 'ok': False, 'packages': [], 'message': '未配置 API Token'}
-    try:
-        packages = _json_get(config.TOKENHUB_API_BASE + '/api/me/packages', {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}, timeout=9).get('packages', [])
-        return {'id': 'tokenhub', 'name': 'TokenHub', 'ok': True, 'packages': packages}
-    except Exception:
-        return {'id': 'tokenhub', 'name': 'TokenHub', 'ok': False, 'packages': [], 'message': 'TokenHub 读取超时或失败'}
-
-
-def _deepseek_provider():
-    key = config.provider_api_key('deepseek')
-    if not key:
-        return {'id': 'deepseek', 'name': 'DeepSeek', 'ok': False, 'message': '未配置 API Token'}
-    try:
-        d = _json_get('https://api.deepseek.com/user/balance', {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}, timeout=6)
-        return {'id': 'deepseek', 'name': 'DeepSeek', 'ok': True, 'balance': d.get('balance_infos', []), 'available': d.get('is_available')}
-    except Exception:
-        return {'id': 'deepseek', 'name': 'DeepSeek', 'ok': False, 'message': '余额读取失败'}
-
-
-# b.ai 余额单位是整数 Credits，官方口径 1 USD = 1,000,000 Credits（docs.b.ai/llmservice/pricing-and-usage）。
-# b.ai 账单口径：本次实际支付 ¥75.10 购买 $10，平台按 1 USD 赠送 1.5M Credits。
-# Credits 只用于反推剩余美元额度，再按本次真实人民币汇率折回人民币；不把 Credits 当人民币。
-BAI_CREDITS_PER_USD = 1_500_000.0
-BAI_PURCHASE_USD = 10.0
-BAI_PURCHASE_RMB = 75.10
-BAI_RMB_PER_USD = BAI_PURCHASE_RMB / BAI_PURCHASE_USD
-
-
-def _num(value):
-    """数值原样返回（0 算数值）；bool 不是额度，字符串不是额度。"""
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def _first_num(*values):
-    for v in values:
-        n = _num(v)
-        if n is not None:
-            return n
-    return None
-
-
-def _bai_provider():
-    """b.ai：API Key 直读 GET /v1/balance，不需要网页账号密码。
-
-    个人 Key 回 personal_balance；团队 Key 管理员看 team_balance，普通成员只有
-    限额时才换算剩余额度（字段缺省不等于 0，按官方文档不猜）。
-    """
-    key = config.provider_api_key('bai')
-    if not key:
-        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'message': '未配置 API Token'}
-    try:
-        d = _json_get(config.BAI_API_BASE + '/v1/balance',
-                      {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}, timeout=8)
-    except Exception:
-        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'message': '额度读取失败'}
-    data = d.get('data') if isinstance(d.get('data'), dict) else None
-    if not d.get('success') or data is None:
-        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'message': str(d.get('message') or '额度读取失败')}
-    kind = str(data.get('api_key_type') or '')
-    team = data.get('team') if isinstance(data.get('team'), dict) else {}
-    credits = _num(data.get('personal_balance'))
-    if kind == 'team':
-        if str(team.get('team_role')) == 'admin':
-            credits = _num(team.get('team_balance'))
-        elif str(team.get('quota_limit_type')) == 'limited':
-            limit = _num(team.get('member_quota_limit'))
-            used = _first_num(team.get('member_quota_used'), 0)
-            credits = limit - used if limit is not None and used is not None else None
-    if credits is None:
-        return {'id': 'bai', 'name': 'b.ai', 'ok': False, 'apiKeyType': kind,
-                'message': '接口未返回可读额度字段'}
-    return {'id': 'bai', 'name': 'b.ai', 'ok': True, 'credits': int(credits),
-            'usd': round(credits / BAI_CREDITS_PER_USD, 2),
-            'apiKeyType': kind,
-            'activeStatus': data.get('active_status'),
-            'quotaResetAt': team.get('quota_reset_at'), 'message': ''}
-
-
 # 元衡登录会话在内存复用（网页 session 有效期 30 天）；失败时重登一次，不落盘。
 _META_SESSION = {'opener': None, 'uid': '', 'at': 0.0}
-
-
-def _meta_self(opener, uid, base):
-    user_req = urllib.request.Request(base + '/api/user/self', headers={'New-Api-User': uid, 'Accept': 'application/json'})
-    user = json.loads(opener.open(user_req, timeout=6).read().decode('utf-8'))
-    return bool(user.get('success')), (user.get('data') or {}), user.get('message', '')
 
 
 def _meta_login(meta):
@@ -455,159 +361,87 @@ def meta_checkin():
     # 站点把签到关了（"签到功能未启用"）：不是失败，是关闭，回给页面同一个口径。
     disabled = '未启用' in message
     awarded = (d.get('data') or {}).get('quota_awarded')
-    if d.get('success') is True:
-        # 签到真的加了点：额度缓存作废并后台重取，页面刷新即见新余额
-        _invalidate_quota()
+    # 签到成功不需要在这里作废什么：额度由 App 直连供应商读取，按钮点完它自己会再取一次。
     return {'ok': True, 'configured': True, 'signed': signed, 'disabled': disabled,
             'message': message or '签到完成', 'quotaAwarded': awarded}
 
 
-def meta_checkin_loop():
-    """元衡每日自动签到（与 88FRP 隧道同款纪律）：0 点后未签即补，守护重启当天也能补上。"""
-    logger = log.get_logger()
-    while not runtime.STOPPING:
-        try:
-            meta = config.meta_console()
-            if not meta['password']:
-                time.sleep(3600)
-                continue
-            opener, uid, err = _meta_ensure(meta)
-            if err:
-                time.sleep(600)
-                continue
-            st = meta_checkin_status(opener, uid, meta['base'])
-            if st is None:
-                time.sleep(600)
-                continue
-            stats = st.get('stats') or {}
-            if st.get('enabled') is False:
-                # 站点侧关了签到：留一行日志不静默（排查时看得出循环还活着），睡到明天再看。
-                logger.info(f"元衡签到已关闭（站点侧）：{st.get('message') or '未启用'}，明天再看")
-                time.sleep(util.seconds_until_midnight() + 90)
-                continue
-            if stats.get('checked_in_today'):
-                time.sleep(util.seconds_until_midnight() + 90)
-                continue
-            result = meta_checkin()
-            logger.info(f"元衡自动签到：{result.get('message')}")
-            if not result.get('signed'):
-                time.sleep(600)
-        except Exception as exc:
-            logger.error(f"元衡自动签到异常：{exc}")
-            time.sleep(600)
+def meta_checked_in_today():
+    """今天是否已经没有可签的班（已签或站点侧关闭签到）；查不清按"没签"处理。
 
-
-def _meta_provider():
-    # 元衡是网页登录体系：会话只在内存复用，读取账户自身接口，不保存密码。
+    元衡没有本地签到状态文件，只能问站点，所以这个判定要联网——只给调度线程用，
+    定时任务列表接口不碰它（App 列表必须秒开）。站点关签到按"已交差"处理：
+    那是确定事实，不该让排班反复重试。
+    """
     meta = config.meta_console()
     if not meta['password']:
-        return {'id': 'meta', 'name': '元衡', 'ok': False, 'message': '未配置网页登录密码'}
-    err, message = '', ''
+        return False
+    opener, uid, err = _meta_ensure(meta)
+    if err:
+        return False
+    st = meta_checkin_status(opener, uid, meta['base'])
+    if not st:
+        return False
+    if st.get('enabled') is False:
+        return True
+    return bool((st.get('stats') or {}).get('checked_in_today'))
+
+# 每日自动签到的排班（未签即补、失败 10 分钟重试）统一在 schedule.py；
+# 本模块只提供 meta_checkin / meta_checked_in_today 两个动作与判定。
+
+
+# 额度不再由守护代跑：守护只做密钥仓库，App 首次进额度页取一次凭证，
+# 之后四家供应商接口由手机自己直连，既无 5 分钟预取也无缓存（见 DSHServiceManager QuotaDirect.kt）。
+def _tcp_open(host, port):
     try:
-        opener, uid, err = _meta_ensure(meta)
-        if not err:
-            try:
-                ok, account, message = _meta_self(opener, uid, meta['base'])
-            except Exception:
-                ok, account = False, {}
-            if not ok:
-                # 服务端回 success:false 或会话请求炸了（远端已失效）：丢会话重登一次再取
-                # （2026-09-14 审计：旧逻辑把失败直接透给页面且不重登）。
-                _META_SESSION.update({'opener': None, 'uid': '', 'at': 0.0})
-                opener, uid, err = _meta_ensure(meta)
-                if not err:
-                    ok, account, message = _meta_self(opener, uid, meta['base'])
-            if ok:
-                # 实际人民币额度 = 原始点数 / 2,500,000（按用户口径：控制台换算再除以 5）。
-                quota = account.get('quota')
-                usd = round(quota / 2500000.0, 2) if isinstance(quota, (int, float)) else None
-                out = {'id': 'meta', 'name': '元衡', 'ok': True, 'quota': quota, 'cny': usd,
-                       'requestCount': account.get('request_count'), 'email': account.get('email'),
-                       'message': message or ''}
-                # 签到状态顺带透出：余额卡右上角按钮的"未签到/已签到/签到已关闭"由此渲染。
-                st = meta_checkin_status(opener, uid, meta['base'])
-                if st is not None:
-                    stats = st.get('stats') or {}
-                    out['checkin'] = {'enabled': bool(st.get('enabled')),
-                                      'disabled': bool(st.get('disabled')),
-                                      'checkedInToday': bool(stats.get('checked_in_today')),
-                                      'message': str(st.get('message') or '')}
-                return out
-        return {'id': 'meta', 'name': '元衡', 'ok': False, 'message': err or message or '登录或额度读取失败'}
-    except Exception:
-        return {'id': 'meta', 'name': '元衡', 'ok': False, 'message': '登录或额度读取失败'}
+        with socket.create_connection((host, port), timeout=0.6):
+            return True
+    except OSError:
+        return False
 
 
-# 额度读取有缓存：四家并行最坏 ~9 秒，缓存 60 秒内刷新直接秒回；过期后用旧数据立即返回、后台补新。
-_QUOTA_CACHE = {'data': None, 'at': 0.0, 'ttl': 60.0}
-_QUOTA_LOCK = threading.Lock()
-_QUOTA_TTL = 60.0
-_QUOTA_FAIL_TTL = 15.0  # 全失败是外网抖动居多：只锁 15 秒，红"不可用"不许挂一分钟
-_QUOTA_REFRESHING = threading.Event()
+def quota_proxy():
+    """额度页要借道代理的那几家用的出口，按局域网地址下发给 App。
+
+    优先给守护自己的定向转发口（quota_relay：只放行 api.b.ai:443），它随守护常驻，
+    不赌 Clash Verge 那个会被它自己写回 false 的局域网开关；转发口探不到才退回 Clash 的局域网端口。
+    守护从前能读 b.ai 是靠 Python 继承 macOS 系统代理，手机没这层代理，只能被显式指过来。
+    open=false 就是两条路都没通。App 拿到 false 仍会先试一次直连——手机上自己挂着代理就能通——
+    两条路都不通才标「未代理」，所以这里只报可达性，不替它判成败。
+    """
+    host = lan_address()
+    if not host:
+        return {'host': '', 'port': config.QUOTA_PROXY_PORT, 'open': False, 'via': ''}
+    if _tcp_open(host, config.QUOTA_RELAY_PORT):
+        return {'host': host, 'port': config.QUOTA_RELAY_PORT, 'open': True, 'via': 'relay'}
+    return {'host': host, 'port': config.QUOTA_PROXY_PORT,
+            'open': _tcp_open(host, config.QUOTA_PROXY_PORT), 'via': 'clash'}
 
 
-def _fetch_provider_quotas():
-    out = {'ok': True, 'updatedAt': util.now_iso_utc(), 'providers': []}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(fn) for fn in (_tokenhub_provider, _deepseek_provider, _meta_provider, _bai_provider)]
-        for future in futures:
-            out['providers'].append(future.result())
-    return out
+def provider_credentials():
+    """额度页所需的四家凭证与口径常量，一次下发给允许清单内的设备。
 
+    元衡是网页登录体系（cookie 会话），签到仍由守护每天代跑；这里连账号一起给出，
+    App 才能自己登进去读余额。回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Android-ID。
 
-def _store_quota_cache(data):
-    ok_count = sum(1 for p in data.get('providers', []) if p.get('ok'))
-    ttl = _QUOTA_TTL if ok_count else _QUOTA_FAIL_TTL
-    with _QUOTA_LOCK:
-        _QUOTA_CACHE['data'], _QUOTA_CACHE['at'], _QUOTA_CACHE['ttl'] = data, time.time(), ttl
-
-
-def _invalidate_quota():
-    # 签到加了点之后调用：作废缓存并后台立刻重取，页面下一帧就是新余额。
-    with _QUOTA_LOCK:
-        _QUOTA_CACHE['data'], _QUOTA_CACHE['at'] = None, 0.0
-    threading.Thread(target=_refresh_quota_cache, daemon=True).start()
-
-
-def _refresh_quota_cache():
-    # 去重标志的读+写在同一把锁里做，否则两个后台线程能同时通过 is_set 检查、重复打四家外网接口。
-    with _QUOTA_LOCK:
-        if _QUOTA_REFRESHING.is_set():
-            return
-        _QUOTA_REFRESHING.set()
-    try:
-        data = _fetch_provider_quotas()
-    except Exception:
-        _QUOTA_REFRESHING.clear()
-        return
-    _QUOTA_REFRESHING.clear()
-    _store_quota_cache(data)
-
-
-def _quota_prefetch_loop():
-    # 守护启动即预热，之后每 5 分钟后台刷新一次；页面刷新永远秒回。
-    while True:
-        _refresh_quota_cache()
-        time.sleep(300)
-
-
-def start_quota_prefetch():
-    threading.Thread(target=_quota_prefetch_loop, daemon=True).start()
-
-
-def provider_quotas():
-    with _QUOTA_LOCK:
-        cached, at, ttl = _QUOTA_CACHE['data'], _QUOTA_CACHE['at'], _QUOTA_CACHE['ttl']
-        fresh_enough = cached is not None and time.time() - at < ttl
-    if cached is not None and not fresh_enough:
-        # 过期也立即返回旧数据，同时后台补新，绝不让页面等外网接口。
-        threading.Thread(target=_refresh_quota_cache, daemon=True).start()
-        return cached
-    if cached is not None:
-        return cached
-    _store_quota_cache(_fetch_provider_quotas())
-    with _QUOTA_LOCK:
-        return _QUOTA_CACHE['data']
+    个别家（b.ai）手机直连不到，另挂 proxy{host,port,open}：open=false 表示这台 Mac 的代理没对局域网开放，
+    App 那一行会显示「未代理」而不是「不可用」——代理没开不是供应商坏了，不许混为一谈。
+    """
+    meta = config.meta_console()
+    proxy = quota_proxy()
+    providers = {}
+    for pid, base in (('tokenhub', config.TOKENHUB_API_BASE), ('deepseek', 'https://api.deepseek.com'),
+                      ('bai', config.BAI_API_BASE)):
+        key = config.provider_api_key(pid)
+        providers[pid] = {'base': base, 'apiKey': key or '', 'configured': bool(key)}
+        if pid in config.QUOTA_PROXY_PROVIDERS:
+            # 只有实测手机直连不到的家才挂代理；其余家不给，避免 App 把内网可达的也绕一圈
+            providers[pid]['proxy'] = proxy
+    providers['meta'] = {'base': meta['base'], 'username': meta['username'],
+                         'password': meta['password'], 'configured': bool(meta['password'])}
+    return {'ok': True, 'updatedAt': util.now_iso_utc(), 'providers': providers,
+            'units': {'baiCreditsPerUsd': 1500000.0, 'baiRmbPerUsd': 75.10 / 10.0,
+                      'metaQuotaPerCny': 2500000.0}}
 
 
 def mac_metrics():

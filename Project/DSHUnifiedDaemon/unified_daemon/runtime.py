@@ -16,6 +16,6 @@ MANUAL_STOP = set()
 # 真相只在守护侧（持久化见 config.AUTO_RELAUNCH_PATH），App 与调用方都读 /status.autoRelaunch。
 AUTO_RELAUNCH = True
 # 所有启动、停止路径共享同一把锁，避免控制请求与监督线程竞态。
-# （曾有的全局 LOCK 已退役：健康探测/额度缓存改用各自私有锁，PROCS 读写统一收敛到 START_LOCK。）
+# （曾有的全局 LOCK 已退役：健康探测改用私有锁，PROCS 读写统一收敛到 START_LOCK。）
 START_LOCK = threading.RLock()
 INSTANCE_LOCK_FILE = None

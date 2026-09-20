@@ -43,7 +43,10 @@ DSHUnifiedDaemon/
     ├── frp88.py                 # 88FRP 面板：登录/签到/额度 + 每日自动签到循环
     ├── tunnel.py                # 隧道（frpc）运行日志读取
     ├── cleanup.py               # 兜底临时目录 ai/.tmp 定期清理
-    ├── snapshot.py              # 状态快照、端口发现、网关服务发现
+    ├── learner.py               # 每日记忆提炼：起专用会话跑提炼，跑完自动归档（schedule 的任务本体）
+    ├── sentiment_job.py         # 板块情绪面样本：抓取脚本的守护侧包装（含股吧原料，慢，300s 上限）
+    ├── schedule.py              # 统一调度器：代码登记任务清单 + 排班/开关/时刻/立即运行/删除恢复，状态持久化
+    ├── snapshot.py              # 状态快照、端口发现、网关服务发现、额度页密钥下发、元衡签到
     ├── control.py               # HTTP 控制面：Handler 路由 + /help（对外唯一入口）
     ├── log.py                   # 统一日志：RotatingFileHandler 轮转
     ├── util.py                  # 公共方法：时间/子进程/JSON 容错/控制日志/ANSI
@@ -51,7 +54,8 @@ DSHUnifiedDaemon/
 ```
 
 依赖方向单向：`config` 被所有模块引用；`runtime` 被 proc/health/snapshot 等引用；
-`control` 聚合 proc/frp88/snapshot/tunnel/health。改动功能只动对应模块。
+`control` 聚合 proc/frp88/snapshot/tunnel/health/schedule；`schedule` 只做排班与状态，任务本体在
+learner/sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖它。改动功能只动对应模块。
 
 ## 配置（环境变量）
 
@@ -62,8 +66,8 @@ DSHUnifiedDaemon/
 | `DSH_BASE_DIR` | `/Users/mac/Documents` | 文稿根目录；AI 资产根为 `~/Library/Application Support/DeepSeekHarness/ai` |
 | `DSH_STATE_DIR` | `/Users/mac/.dsh` | 守护运行时状态（日志/锁/签到） |
 | `DSH_API_LOGS_DIR` | `~/.dsh/api-logs` | 服务控制操作日志目录 |
-| `DSH_TMP_DIR` | `~/Library/Application Support/DeepSeekHarness/ai/.tmp` | 兜底临时目录（每天清 2 天前） |
-| `DSH_TMP_MAX_AGE_DAYS` | `2` | 临时文件保留天数 |
+| `DSH_TMP_DIR` | `~/Library/Application Support/DeepSeekHarness/ai/.tmp` | 兜底临时目录（每天清掉隔夜未动的条目） |
+| `DSH_TMP_MAX_AGE_DAYS` | `1` | 保留几个**自然日**：1 = 只留当天，2 = 昨天和今天都留 |
 | `DSH_CONTROL_PORT` | `8888` | 控制面端口 |
 | `DSH_PRESET_ROOT` | `~/.dsh/.agent-presets` | Agent 插件预设根；测试/演练写插件时指到临时目录，产物不污染线上预设 |
 | `DSH_INSTANCE_LOCK` | `~/.dsh/unified-daemon.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
@@ -72,6 +76,9 @@ DSHUnifiedDaemon/
 | `DSH_HOMEBREW_PREFIX`（派生 `DSH_NODE_BIN`/`DSH_ADB_BIN`/`DSH_GRADLE_BIN`/`DSH_JAVA_HOME`/`DSH_ANDROID_HOME`） | `/opt/homebrew` | 构建工具链前缀，换机只改这一个 |
 | `DSH_PRACTICE_PORT` / `DSH_PRACTICE_TUNNEL_PORT` / `DSH_HARNESS_PORT` | 19531 / 13981 / 3080 | 被管服务端口（管理面自述与服务发现都从这里取） |
 | `DSH_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
+| `DSH_SCHEDULE_STATE_PATH` | `~/.dsh/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
+| `DSH_SENTIMENT_TIME` / `DSH_CLEANUP_TIME` / `DSH_CHECKIN_TIME` / `DSH_LEARNER_TIME` | 15:30 / 00:01 / 00:05 / 03:30 | 各任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
+| `DSH_LEARNER_ENABLED` | `1` | 每日记忆提炼的出厂开关（同样只给默认值，App 改过就以持久值为准） |
 
 ## 控制面接口
 
@@ -85,7 +92,8 @@ curl http://127.0.0.1:8888/help
 
 ### 接口契约（机器可读）
 
-`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，覆盖管理面的全部 13 个方法级接口，
+`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，覆盖管理面的全部 30 条路径 / 31 个方法级接口
+（`/api/v1/lowxi/stocks` 一path两方法），
 供客户端代码生成（如 DSHServiceManager 消费 8888 时）、契约校验与工具集成使用。
 `/help` 面向人工、openapi.yaml 面向机器，两者与实现保持一致，改动接口时需同步更新。
 常用操作：
@@ -96,8 +104,34 @@ curl http://127.0.0.1:8888/help
 | 单服务启停/重启 | `POST /api/v1/services/{id}/{operation}`，operation ∈ start\|stop\|restart |
 | 服务日志 | `GET /api/v1/logs?port=19531&limit=20&before=N` |
 | 隧道额度 | `GET /api/v1/tunnel/quota` |
-| 模型额度（TokenHub / DeepSeek / 元衡 / b.ai 四家） | `GET /api/v1/providers/quota` |
+| 额度页密钥（App 拿一次后自己直连四家供应商读余额；b.ai 直连不到，另带 Mac 侧借道出口（守护定向转发口优先，Clash 局域网端口兜底），两条路都不通那一行显示「未代理」） | `GET /api/v1/providers/credentials` |
 | 隧道签到 | `POST /api/v1/tunnel/checkin` |
+| 定时任务清单 | `GET /api/v1/schedule/tasks`（只读本地排班与运行记录，不碰上游，秒回） |
+| 单个任务执行情况 | `GET /api/v1/schedule/tasks/{id}`（`task` + `runs` 最近运行流水 + `runStats` 成败计数） |
+| 定时任务管理 | `POST /api/v1/schedule/tasks/{id}/{action}`，action ∈ enabled（开关）\| time（改时刻）\| run（立即运行）\| remove（删除排班）\| restore（恢复排班） |
+
+### 定时任务（unified_daemon/schedule.py）
+
+任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项（当前 5 项：
+learner、sentiment、cleanup、frp88_checkin、meta_checkin），接口不提供新建。排班状态落在
+`~/.dsh/schedule-state.json`（`DSH_SCHEDULE_STATE_PATH`），优先级高于 `DSH_*_TIME` 环境默认值，
+改完即时生效（调度线程被唤醒重算，不等守护重启）。
+
+- **删除的语义**：任务定义删不掉（在代码里），`remove` 删的是"这台守护还认这条排班"——置 `removed` 标记、
+  停止排班与启动补跑、`nextRunAt` 变 null，并把该任务的个性化与运行记录（`time`/`enabled`/lastRun）一并抹掉。
+  清单接口仍返回这一行并带 `removed: true`（守护侧要留档、也靠它判 409），但守护 App **不再显示已删除的行**——
+  删掉就等于从列表消失；`restore` 只在接口上提供，恢复后回到代码里的默认时刻重新开始排班。
+- 已删除的任务对 `enabled`/`time`/`run` 一律回 **409 `conflict`**（中文原因），未知 id 回 404 `unknown-task`。
+- **运行流水**：每次跑完（定时、启动补跑、手动、失败重试）都往状态文件里追加一条 `runs`（新→旧，最多
+  `schedule.RUN_HISTORY_KEEP=20` 条，结果摘要截到 200 字）。清单接口只给最后一次（`lastRunAt`/`lastOk`/
+  `lastResult`/`lastTrigger`），详情接口 `GET /api/v1/schedule/tasks/{id}` 才给整条流水；守护 App 点任务卡
+  看的就是这个。删除任务连流水一起清空，恢复后从空记录重新开始。
+- 手动运行与定时运行共用同一把任务锁，绝不双跑；回包 `seconds` 在顶层（不在 `task` 里），HTTP 200 只代表
+  "跑完了"，成败看 `task.lastOk`。守护侧单次运行硬上限 300 秒，客户端读超时要给到 320 秒。
+- `doneToday` 只对本地可判定的任务给值，需要登录上游才能查的一律 `null`（未知），不许渲染成"今天没跑"。
+- **learner 的口径**：它的运行记录也只由调度器记，`~/.dsh/archive-learner-state.json` 里只留专用会话身份
+  `scratchSessionId`（不再自存 lastRun*，两处各记一份必然漂移）；`lastResult` 说的是"这一班投递成功"，
+  提炼本身在会话里异步跑，成不成看技能落的台账（`GET /v1/archive/ledger`）。
 
 ### 新增/改工具面接口的同步清单
 
@@ -141,7 +175,11 @@ curl http://127.0.0.1:8888/help
 - **harness(3080) 由 LaunchAgent `com.dsh.harness` 独立保活（launchd KeepAlive），守护不拥有它**：
   守护崩溃/升级重启都不影响 Harness；启停控制（8888 的 `/api/v1/services/harness/{op}`）透传 launchctl。
 - **Harness 更新由独立 LaunchAgent `com.dsh.harness-updater` 执行**：工具面只写入 `~/.dsh/dsh-updater/request.json` 并等待结果；更新器自身不依赖 8888、3080 或模型。走 **pnpm**（安装树是 pnpm 软链结构，npm 重算会堆溢出）、先删锁再钉 `overrides` 保证 `@deepseek-ai/dsh-*` 整套同版本、装完重打 `安装目录/patches/apply-*.js`，再以「进程稳定 + 首页非 404 + stderr 无新增错误」判定成败，失败自动回滚到更新前的版本与配置（详见 `toolplane/README.md`）。更新期间把 `com.dsh.harness` 临时 bootout，避免 launchd 拿着改到一半的 node_modules 刷崩溃循环。
-- 兜底临时目录 `~/Library/Application Support/DeepSeekHarness/ai/.tmp`：守护每天 0 点清理 2 天前的条目；无归属的中间产物放这里。
+- 兜底临时目录 `~/Library/Application Support/DeepSeekHarness/ai/.tmp`：守护每天 0 点清掉隔夜未动的条目（默认只留当天；分界取零点而非"往前 24 小时"，否则上午建的文件要等到第三天凌晨才清）；无归属的中间产物放这里。
+- **定时排班只有一个循环**：所有到点触发都走 `schedule.py`（一任务一线程），任务本体模块只提供"跑一次"的函数，
+  不要再各自起 `*_loop`——旧的多处循环已收拢掉，加回来就会出现同一任务两处排班、时刻改了不生效。
+  App 侧的删除也只改排班标记，不动代码里的任务定义；排查"某任务不跑了"先看清单里 `removed`，再看 `enabled` 与
+  `~/.dsh/unified-daemon.log` 里那条任务的排班/待命行。
 
 ## 开发
 

@@ -6,27 +6,33 @@
 """
 import logging
 import logging.handlers
+import threading
 
 from . import config
 
 LOG_FILE = config.STATE_DIR / 'unified-daemon.log'
 
 _logger = None
+_setup_lock = threading.Lock()
 
 
 def setup_logging():
     global _logger
     if _logger is not None:
         return _logger
-    logger = logging.getLogger('unified-daemon')
-    logger.setLevel(logging.INFO)
-    fmt = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
-    file_handler = logging.handlers.RotatingFileHandler(
-        LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=3, encoding='utf-8')
-    file_handler.setFormatter(fmt)
-    logger.addHandler(file_handler)
-    _logger = logger
-    return logger
+    # 两个线程同时首次取 logger（额度预热线程和第一个 HTTP 请求就会撞上）时，
+    # 没有这把锁会各挂一份 handler，之后每条日志都被写两遍。
+    with _setup_lock:
+        if _logger is None:
+            logger = logging.getLogger('unified-daemon')
+            logger.setLevel(logging.INFO)
+            fmt = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
+            file_handler = logging.handlers.RotatingFileHandler(
+                LOG_FILE, maxBytes=5 * 1024 * 1024, backupCount=3, encoding='utf-8')
+            file_handler.setFormatter(fmt)
+            logger.addHandler(file_handler)
+            _logger = logger
+    return _logger
 
 
 def get_logger():

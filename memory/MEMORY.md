@@ -10,6 +10,8 @@
 - [android-app-identify-by-label-not-package-guess.md](android-app-identify-by-label-not-package-guess.md) — 定位 App 先验证中文显示名，禁止凭包名猜测
 - [bridge-proxy-host-identity-root-cause.md](bridge-proxy-host-identity-root-cause.md) — dsh-bridge 代理需声明本机身份，避免模型页误判远程浏览器
 - [dsh-archive-learner-daemon-scheduler.md](dsh-archive-learner-daemon-scheduler.md) — 每日提炼走守护侧专用会话调度，dsh-better 注入式定时任务已停用
+- [dsh-unified-schedule-management.md](dsh-unified-schedule-management.md) — 守护统一调度器与定时任务管理接口：删除即从 App 列表消失、运行流水走详情接口，路由契约三处同步
+- [dsh-market-sentiment-store.md](dsh-market-sentiment-store.md) — 板块情绪面样本库：2026-09-20 样本清零且排班已删；桌面板块吧被风控（手机站可取），历史不可回溯
 - [valuation-expectation-framework.md](valuation-expectation-framework.md) — 价格反映预期，涨跌取决于预期与业绩兑现的差值
 - [leek-index-methodology.md](leek-index-methodology.md) — 韭菜指数的指标构成、等级和热度判读规则
 - [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利 4% 年化通道与不抄顶回测规则
@@ -59,3 +61,10 @@
 - [root-cause-debugging.md](root-cause-debugging.md) — 用户要求沿证据链修复第一处错误，不用重试掩盖症状
 - [practice-question-verification-methodology.md](practice-question-verification-methodology.md) — Practice 题目核验先验前提再分类修正并核对数据联动
 - [practice-audit-hard-constraints.md](practice-audit-hard-constraints.md) — 安卓壳 JS 桥、静态传输契约、骨架图标单入口与必须复跑的前后端回归门禁
+- [practice-quiz-auto-submit-hazard.md](practice-quiz-auto-submit-hazard.md) — 答题页倒计时归零自动交卷并删题集，探针禁点卡片本体防不可逆写
+- [practice-quiz-bar-dock-rules.md](practice-quiz-bar-dock-rules.md) — 答题页顶栏去题号比例、计时+暂停合成一颗药丸，交卷答满才出现且不占位红底
+- [android-webview-wide-html-zoom-scroll.md](android-webview-wide-html-zoom-scroll.md) — WebView 宽 HTML 横滑：文档真超视口、zoom 非 transform、overview 关闭
+- [hyperos-wireless-debug-no-deeplink.md](hyperos-wireless-debug-no-deeplink.md) — HyperOS 第三方应用跳无线调试唯一必达落点是开发者选项页
+- [user-ui-no-instructional-copy.md](user-ui-no-instructional-copy.md) — 产品 UI 不放教程式提示文案，说明留在界面外文档
+- [webview-corner-safe-area-inset.md](webview-corner-safe-area-inset.md) — 手机固定条必须留 max(14px/8px, env()) 四角安全区，防圆角吃掉贴边按钮
+- [practice-print-entry-archived-only.md](practice-print-entry-archived-only.md) — 打印入口只给已归档套题，纸面必须复用记录页那套共享版式，不改共享件

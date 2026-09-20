@@ -13,10 +13,10 @@ class ControlHelpTest(unittest.TestCase):
         self.assertTrue(help_data['ok'])
         self.assertEqual(help_data['service'], config.GATEWAY_NAME)
         self.assertEqual(help_data['version'], config.GATEWAY_VERSION)
-        # 路由数量随契约新增同步维护（openapi.yaml 管理 path 当前 24 条、方法 25 个：
-        # /api/v1/lowxi/stocks 一path两方法），具体路径一致性由下一条断言与
-        # scripts/validate-contract.py 锁定。
-        self.assertEqual(len(help_data['routes']), 25)
+        # 路由数量随契约新增同步维护（openapi.yaml 管理 path 当前 31 条、方法 32 个：
+        # /api/v1/lowxi/stocks 一 path 两方法；定时任务 2 条 GET + 5 条 POST），
+        # 具体路径一致性由下一条断言与 scripts/validate-contract.py 锁定。
+        self.assertEqual(len(help_data['routes']), 34)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -298,6 +298,167 @@ class ControlLogsAndOriginTest(unittest.TestCase):
         for own in ('http://127.0.0.1:3080', 'http://localhost:8888',
                     'http://192.168.1.65:8888', 'http://8.137.213.214:16178'):
             self.assertEqual(control.request_origin({'Origin': own}), own)
+
+
+class ScheduleTasksRouteTest(unittest.TestCase):
+    """定时任务管理路由（守护 App「定时任务」页数据源）：清单/开关/时刻/手动运行。"""
+
+    def setUp(self):
+        import tempfile
+        from unified_daemon import schedule
+        self._tmp = pathlib.Path(tempfile.mkdtemp())
+        self.schedule = schedule
+        patchers = [
+            # 排班状态、签到记忆、临时目录全部指到临时路径：
+            # 测试既不改线上计划，手动跑清理也不会真删 ai/.tmp
+            mock.patch.object(config, 'SCHEDULE_STATE_PATH', self._tmp / 'schedule-state.json'),
+            mock.patch.object(config, 'CHECKIN_STATE_FILE', self._tmp / 'checkin.json'),
+            mock.patch.object(config, 'LEARNER_STATE_FILE', self._tmp / 'learner.json'),
+            mock.patch.object(config, 'TMP_DIR', self._tmp / 'tmp'),
+            mock.patch('unified_daemon.schedule.log.get_logger', lambda: mock.Mock()),
+        ]
+        for p in patchers:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _h(self, method, path, body=None):
+        h = control.Handler.__new__(control.Handler)
+        h.path = path
+        h.command = method
+        h._body_cache = body
+        h.client_address = ('127.0.0.1', 0)
+        h._device_denied = lambda params=None: False
+        h.record_api_call = lambda: None
+        h._req_in = {}
+        h._target_port = None
+        captured = {}
+        h.send_json = lambda data, code=200: captured.update(data=data, code=code)
+        if method == 'POST':
+            h._handle_post()
+        else:
+            h._handle_get()
+        return captured
+
+    def test_list_route_returns_every_registered_job(self):
+        cap = self._h('GET', '/api/v1/schedule/tasks')
+        self.assertEqual(cap['code'], 200)
+        tasks = cap['data']['tasks']
+        self.assertEqual([t['id'] for t in tasks],
+                         ['learner', 'sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin'])
+        by_id = {t['id']: t for t in tasks}
+        # App 直接渲染这些字段，不需要内置字典
+        self.assertTrue(by_id['learner']['name'].startswith('每日'))
+        self.assertIn('工作日', by_id['sentiment']['scheduleLabel'])
+        self.assertIsInstance(by_id['learner']['nextRunAt'], int)
+        self.assertIsNone(by_id['meta_checkin']['doneToday'])   # 要登录才查得到的，列表不给探测值
+        self.assertIn('serverTime', cap['data'])
+
+    def test_enabled_toggle_persists(self):
+        cap = self._h('POST', '/api/v1/schedule/tasks/sentiment/enabled', {'enabled': False})
+        self.assertEqual(cap['code'], 200)
+        self.assertFalse(cap['data']['task']['enabled'])
+        self.assertIsNone(cap['data']['task']['nextRunAt'])     # 停用后不再有下一次
+        state = self.schedule._load_state()
+        self.assertIs(state['sentiment']['enabled'], False)
+        cap = self._h('POST', '/api/v1/schedule/tasks/sentiment/enabled', {'enabled': True})
+        self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
+
+    def test_time_edit_and_validation(self):
+        cap = self._h('POST', '/api/v1/schedule/tasks/learner/time', {'time': '05:10'})
+        self.assertEqual(cap['code'], 200)
+        self.assertEqual(cap['data']['task']['time'], '05:10')
+        self.assertIn('05:10', cap['data']['task']['scheduleLabel'])
+        for bad in ({'time': '25:00'}, {'time': 'abc'}, {'time': 330}, None, {}):
+            cap = self._h('POST', '/api/v1/schedule/tasks/learner/time', bad)
+            self.assertEqual(cap['code'], 400, bad)
+            self.assertEqual(cap['data']['error'], 'bad-request')
+        self.assertEqual(self.schedule._load_state()['learner']['time'], '05:10')  # 非法值不落盘
+
+    def test_run_now_reports_finished_state(self):
+        cap = self._h('POST', '/api/v1/schedule/tasks/cleanup/run')
+        self.assertEqual(cap['code'], 200)
+        self.assertEqual(cap['data']['ran'], 'cleanup')
+        self.assertEqual(cap['data']['task']['lastTrigger'], 'manual')
+        self.assertTrue(cap['data']['task']['lastOk'])
+        self.assertIn('临时文件', cap['data']['task']['lastResult'])
+
+    def test_detail_route_shows_run_history(self):
+        # 点进任务卡看执行情况：跑一次之后详情里要有这条流水
+        self._h('POST', '/api/v1/schedule/tasks/cleanup/run')
+        cap = self._h('GET', '/api/v1/schedule/tasks/cleanup')
+        self.assertEqual(cap['code'], 200)
+        self.assertEqual(cap['data']['task']['id'], 'cleanup')
+        runs = cap['data']['runs']
+        self.assertEqual(len(runs), 1)                        # 只属于这个任务，不串台
+        self.assertEqual(runs[0]['trigger'], 'manual')
+        self.assertTrue(runs[0]['ok'])
+        self.assertIn('临时文件', runs[0]['result'])
+        self.assertEqual(cap['data']['runStats'], {'kept': 1, 'ok': 1, 'fail': 0})
+        self.assertEqual(self.schedule.runs('sentiment'), [])   # 别的任务没被带上记录
+        # 没跑过的任务：空流水，不是"看起来跑过"
+        cap = self._h('GET', '/api/v1/schedule/tasks/learner')
+        self.assertEqual(cap['data']['runs'], [])
+        self.assertEqual(cap['data']['runStats']['kept'], 0)
+        self.assertEqual(self._h('GET', '/api/v1/schedule/tasks/nope')['code'], 404)
+        self.assertEqual(self._h('GET', '/api/v1/schedule/tasks/nope')['data']['error'], 'unknown-task')
+
+    def test_remove_stops_scheduling_and_blocks_writes(self):
+        # 先给 meta_checkin 攒点个性化和一条运行流水，删除要把它们一起抹掉
+        self._h('POST', '/api/v1/schedule/tasks/meta_checkin/time', {'time': '07:15'})
+        self.schedule._update_state('meta_checkin', {'runs': [{'at': 1, 'trigger': 'schedule',
+                                                              'ok': True, 'seconds': 0.5,
+                                                              'result': '签到成功'}]})
+        cap = self._h('POST', '/api/v1/schedule/tasks/meta_checkin/remove')
+        self.assertEqual(cap['code'], 200)
+        self.assertTrue(cap['data']['task']['removed'])
+        self.assertIsNone(cap['data']['task']['nextRunAt'])       # 不再排班
+        self.assertEqual(self.schedule._load_state()['meta_checkin'], {'removed': True})  # 连流水一起抹
+        # 清单仍然返回这一行：守护侧要留档，恢复接口也靠它认得这条
+        cap = self._h('GET', '/api/v1/schedule/tasks')
+        row = [t for t in cap['data']['tasks'] if t['id'] == 'meta_checkin'][0]
+        self.assertTrue(row['removed'])
+        # 已删除的任务不接受改开关/改时刻/手动运行，一律 409
+        for suffix, body in (('enabled', {'enabled': False}), ('time', {'time': '08:00'}),
+                             ('run', None)):
+            cap = self._h('POST', f'/api/v1/schedule/tasks/meta_checkin/{suffix}', body)
+            self.assertEqual(cap['code'], 409, suffix)
+            self.assertEqual(cap['data']['error'], 'conflict', suffix)
+            self.assertIn('已删除', cap['data']['message'], suffix)
+        # 删除幂等
+        self.assertEqual(self._h('POST', '/api/v1/schedule/tasks/meta_checkin/remove')['code'], 200)
+
+    def test_restore_back_to_code_defaults(self):
+        self._h('POST', '/api/v1/schedule/tasks/meta_checkin/time', {'time': '07:15'})
+        self._h('POST', '/api/v1/schedule/tasks/meta_checkin/remove')
+        cap = self._h('POST', '/api/v1/schedule/tasks/meta_checkin/restore')
+        self.assertEqual(cap['code'], 200)
+        self.assertFalse(cap['data']['task']['removed'])
+        self.assertEqual(cap['data']['task']['time'], '00:05')     # 删除抹掉的个性化不回流
+        self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
+        self.assertIsNone(cap['data']['task']['lastRunAt'])
+        # 未删除的任务调用恢复：幂等，不动计划
+        cap = self._h('POST', '/api/v1/schedule/tasks/meta_checkin/restore')
+        self.assertEqual(cap['code'], 200)
+        self.assertFalse(cap['data']['task']['removed'])
+
+    def test_unknown_job_is_404_on_every_write(self):
+        for suffix, body in (('enabled', {'enabled': True}), ('time', {'time': '03:30'}),
+                             ('run', None), ('remove', None), ('restore', None)):
+            cap = self._h('POST', f'/api/v1/schedule/tasks/nope/{suffix}', body)
+            self.assertEqual(cap['code'], 404, suffix)
+            self.assertEqual(cap['data']['error'], 'unknown-task')
+
+    def test_help_advertises_schedule_routes(self):
+        routes = {(r['method'], r['path']) for r in control.control_help()['routes']}
+        self.assertIn(('GET', '/api/v1/schedule/tasks'), routes)
+        self.assertIn(('GET', '/api/v1/schedule/tasks/{id}'), routes)   # 点进任务卡看执行情况
+        for suffix in ('enabled', 'time', 'run', 'remove', 'restore'):
+            self.assertIn(('POST', f'/api/v1/schedule/tasks/{{id}}/{suffix}'), routes)
+        # 路径段中文翻译走 /help dict：App 不内置字典，日志与标题都靠它
+        dictionary = control.control_help()['dict']
+        self.assertEqual(dictionary['segments']['schedule'], '定时任务')
+        self.assertEqual(dictionary['segments']['remove'], '删除排班')
+        self.assertEqual(dictionary['paths']['/api/v1/schedule/tasks'], '定时任务清单')
 
 
 if __name__ == '__main__':

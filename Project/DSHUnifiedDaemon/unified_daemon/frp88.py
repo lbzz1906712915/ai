@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import config, log, runtime, util
+from . import config, util
 
 # 面板 token 是本模块自己的运行态（2026-09-14 审计：此前藏在"只放常量"的 config 里）。
 # 缓存读写统一过锁：并发 401 时曾有检查后行动的窗口（旧 token 覆盖新 token）。
@@ -409,25 +409,10 @@ def tunnel_checkin():
     return result
 
 
-def checkin_loop():
-    logger = log.get_logger()
-    # 88FRP 每日自动签到：每天本地 0 点后触发；守护程序中途重启时若当天还没签，
-    # 启动即补签（面板对重复签到返回"今日已签到"，不会重复领奖）。失败 10 分钟后重试。
-    while not runtime.STOPPING:
-        try:
-            state_date = ''
-            state = util.read_json_file(config.CHECKIN_STATE_FILE)
-            if isinstance(state, dict):
-                state_date = state.get('date', '')
-            if state_date == util.today_local():
-                time.sleep(util.seconds_until_midnight() + 60)
-                continue
-            result = tunnel_checkin()
-            logger.info(f"88FRP 自动签到：{result.get('message') or result.get('error')}")
-            if result.get('signed'):
-                continue
-            # 未配置账号时 1 小时后再看，其他失败 10 分钟重试。
-            time.sleep(3600 if result.get('configured') is False else 600)
-        except Exception as exc:
-            logger.error(f"88FRP 自动签到异常：{exc}")
-            time.sleep(600)
+def checkin_done_today():
+    """当天是否已签到成功（只读本地状态文件，供调度判定，不打网络）。"""
+    state = util.read_json_file(config.CHECKIN_STATE_FILE)
+    return isinstance(state, dict) and state.get('date') == util.today_local()
+
+# 每日自动签到的排班（当天没签成就一直补、未配置账号一小时后再看）统一在 schedule.py：
+# 本模块只提供签到动作与"今天签没签"的判定，不再自带 while 循环。

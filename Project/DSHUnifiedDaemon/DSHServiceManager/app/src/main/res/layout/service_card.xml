@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 服务卡（草稿 .svc）：名称+状态 pill+端口/进程副行；整卡可点进日志，按钮行只在保活关闭时显示启停 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/bg_card" android:padding="14dp" android:clickable="true" android:focusable="true">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/service_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="14.5sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView android:id="@+id/service_tag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace"/>
-                <TextView android:id="@+id/service_detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:maxLines="1" android:ellipsize="end"/>
-            </LinearLayout>
+<!-- 服务卡（草稿 .svc）紧凑排法：第一行「服务名 + 状态」，第二行端口/进程，右侧一枚启停开关纵向居中；
+     整卡可点进日志，开关只在保活关闭时出现。比原来省下独占一行的按钮位，卡片矮约 40dp。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingStart="12dp" android:paddingEnd="10dp" android:paddingTop="9dp" android:paddingBottom="9dp" android:clickable="true" android:focusable="true">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <!-- 名称按内容收宽（超 12 格才省略），状态贴在名称右边，不被推到行尾 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/service_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxEms="12" android:textColor="@color/white" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/service_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="7dp" android:paddingStart="7dp" android:paddingEnd="7dp" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="已停止" android:textColor="@color/red" android:textSize="10sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_red"/>
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
         </LinearLayout>
-        <TextView android:id="@+id/service_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="已停止" android:textColor="@color/red" android:textSize="10.5sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_red"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/service_tag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace"/>
+            <TextView android:id="@+id/service_detail" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="6dp" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:maxLines="1" android:ellipsize="end"/>
+        </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:id="@+id/btn_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal">
-        <Button android:id="@+id/btn_power" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:text="停止" android:textColor="@color/red" android:textSize="12sp" android:textStyle="bold" android:background="@drawable/btn_warn" android:minHeight="0dp" android:minWidth="0dp" android:stateListAnimator="@null"/>
-    </LinearLayout>
+    <!-- 操作=开关，与设备行同款轨道/滑块：开=运行中，关=已停止；只在保活关闭时出现 -->
+    <Switch android:id="@+id/sw_power" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:minWidth="0dp" android:minHeight="0dp" android:showText="false" android:switchMinWidth="44dp" android:thumb="@drawable/switch_thumb" android:track="@drawable/switch_track" android:contentDescription="启停服务"/>
 </LinearLayout>

@@ -83,6 +83,46 @@ html.print-ready .toast{display:none!important}
 @media print{
   .ly.md-page,.ns ~ .ly.md-page,.ns.cl ~ .ly.md-page,.page-hd,.hd-tool,.tool-sheet,.sheet-mask,.dlg,.toast{display:none}
 }
+/* 下拉刷新容器：fixed、水平居中、带转圈，任何打印状态都不许上纸（旧版只在答题页关过）。 */
+html.print-ready .ptr-indicator,html.printing-paper .ptr-indicator{display:none!important}
+@media print{.ptr-indicator{display:none!important}}
 /* 居中公式在屏上有横向滚动盒，纸上要摊开，否则长公式被裁掉 */
 html.print-ready .katex-display{overflow:visible!important}
 @media print{.katex-display{overflow:visible!important}}
+
+/* ---- 纸面唯一：屏幕上那一层整块不上纸（答题页 / 记录页共用，只关屏上层，不动 .print-paper 版式） ----
+   选择器与上面 html.print-ready .ns.cl ~ .ly 同权重，本文件在最后一页加载，故后写者胜。 */
+html.printing-paper,html.printing-paper body,html.printing-paper body.quiz-page{background:#fff!important;padding:0!important;margin:0!important;height:auto!important;min-height:0!important;overflow:visible!important}
+html.printing-paper #mainLayout,
+html.printing-paper .ly,
+html.printing-paper .ns ~ .ly,
+html.printing-paper .ns.cl ~ .ly,
+html.printing-paper .ns.op ~ .ly,
+html.printing-paper .ly.md-page,
+html.printing-paper .mn,
+html.printing-paper .page-hd,
+html.printing-paper .hd-tool,
+html.printing-paper .pane-hd,
+html.printing-paper .list-pane,
+html.printing-paper .detail-pane,
+html.printing-paper #recFoot,
+html.printing-paper #recList,
+html.printing-paper #recDetail,
+html.printing-paper .tool-sheet,
+html.printing-paper .sheet-mask,
+html.printing-paper .dlg,
+html.printing-paper .toast,
+html.printing-paper .overlay,
+html.printing-paper .qz-bar,
+html.printing-paper .qz-sub,
+html.printing-paper .qz-dock,
+html.printing-paper .qz-panel,
+html.printing-paper .qz-scrim,
+html.printing-paper .mobile-nav,
+html.printing-paper .img-lightbox,
+html.printing-paper .function-plot-modal,
+html.printing-paper .draft-overlay,
+html.printing-paper .sk-bone,
+html.printing-paper .spinner,
+html.printing-paper .spin{display:none!important}
+html.printing-paper .print-paper{display:block!important}

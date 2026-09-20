@@ -20,10 +20,18 @@
     menu: function(w){
       var items = [];
       if(!w.dataset.generating) items.push({label:'去练习', onClick:function(){ goPractice(w); }});
+      items.push({label:'复制ID', onClick:function(){ copySetId(w); }});
       items.push({label:'删除', danger:true, onClick:function(){ askDelete(w); }});
       return items;
     }
   });
+
+  // 题集 ID 是接口里认套题的号，复制走统一降级；复制不成也把号显示出来，肉眼还能读。
+  function copySetId(w){
+    var id = w.dataset.id || '';
+    if(!id){ PracticeShell.toast('这一条没有 ID'); return; }
+    PracticeShell.copyText(id).then(function(ok){ PracticeShell.toast(ok ? 'ID 已复制：'+id : id); });
+  }
 
   function subjectById(id){
     for(var i=0;i<subjectList.length;i++){ if(subjectList[i].id === id) return subjectList[i]; }

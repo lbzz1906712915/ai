@@ -1,31 +1,48 @@
-"""sentiment_job：工作日 03:30 调度计算（不碰网络）。"""
-import datetime
-import pathlib
-import sys
+"""sentiment_job 任务本体：抓取子进程的每种结局都要收敛成布尔值（排班计算已归 schedule，见 test_schedule.py）。"""
+import json
+import subprocess
 import unittest
+from unittest import mock
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-
-from unified_daemon.sentiment_job import _next_run_seconds  # noqa: E402
+from unified_daemon import config, sentiment_job
 
 
-class SentimentJobScheduleTest(unittest.TestCase):
-    # 2026-09-04 周五、09-05 周六、09-07 周一；收盘后 15:30
-    def test_weekday_before_run(self):
-        now = datetime.datetime(2026, 9, 4, 14, 0)  # 周五 14:00 → 当天 15:30
-        self.assertEqual(_next_run_seconds(now), 1.5 * 3600)
+class SnapshotOnceTest(unittest.TestCase):
+    def _run(self, result=None, side_effect=None):
+        logger = mock.Mock()
+        with mock.patch.object(sentiment_job.subprocess, 'run',
+                              return_value=result, side_effect=side_effect) as run:
+            return sentiment_job.snapshot_once(logger), logger, run
 
-    def test_weekday_after_run_goes_to_next_weekday(self):
-        now = datetime.datetime(2026, 9, 4, 16, 0)  # 周五 16:00 → 下周一 15:30
-        self.assertEqual(_next_run_seconds(now), 71.5 * 3600)
+    def test_stored_sample_is_success(self):
+        out = mock.Mock(returncode=0, stderr='',
+                        stdout=json.dumps({'ok': True, 'tradeDate': '2026-09-04', 'stored': 30}))
+        ok, logger, run = self._run(result=out)
+        self.assertTrue(ok)
+        self.assertIn('2026-09-04', logger.info.call_args.args[0])
 
-    def test_weekend_goes_to_monday(self):
-        now = datetime.datetime(2026, 9, 5, 10, 0)  # 周六 10:00 → 下周一 15:30
-        self.assertEqual(_next_run_seconds(now), 53.5 * 3600)
+    def test_upstream_failure_is_failure(self):
+        out = mock.Mock(returncode=0, stderr='',
+                        stdout=json.dumps({'ok': False, 'errorCode': 'UPSTREAM_TIMEOUT',
+                                           'message': '板块接口超时'}))
+        ok, logger, _ = self._run(result=out)
+        self.assertFalse(ok)
+        self.assertIn('UPSTREAM_TIMEOUT', logger.error.call_args.args[0])
 
-    def test_exactly_at_run_time_skips_to_next_day(self):
-        now = datetime.datetime(2026, 9, 7, 15, 30)  # 周一 15:30 整 → 周二 15:30
-        self.assertEqual(_next_run_seconds(now), 24 * 3600)
+    def test_nonzero_rc_non_json_and_timeout_all_false(self):
+        self.assertFalse(self._run(result=mock.Mock(returncode=1, stdout='', stderr='boom'))[0])
+        self.assertFalse(self._run(result=mock.Mock(returncode=0, stdout='not json', stderr=''))[0])
+        self.assertFalse(self._run(side_effect=subprocess.TimeoutExpired('fetch', 300))[0])
+
+    def test_command_uses_declared_python_and_store_flag(self):
+        out = mock.Mock(returncode=0, stdout='{"ok": true}', stderr='')
+        _, _, run = self._run(result=out)
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[0], config.PYTHON_BIN)     # 用配置里的 Python 真身，不绕 TCC 授权
+        self.assertEqual(argv[1], sentiment_job.FETCH_SCRIPT)
+        self.assertIn('--store', argv)
+        self.assertIn('--guba', argv)
+        self.assertEqual(run.call_args.kwargs['timeout'], sentiment_job.FETCH_TIMEOUT)
 
 
 if __name__ == '__main__':

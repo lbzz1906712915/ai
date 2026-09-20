@@ -13,7 +13,8 @@ class ConfigDefaultsTest(unittest.TestCase):
     def test_defaults_match_this_machine(self):
         self.assertEqual(config.CONTROL_PORT, 8888)
         self.assertEqual(config.CONTROL_HOST, '0.0.0.0')
-        self.assertEqual(config.TMP_MAX_AGE_DAYS, 2)
+        # 临时目录保留 1 个自然日：每天清掉隔夜及更早的中间产物
+        self.assertEqual(config.TMP_MAX_AGE_DAYS, 1)
         self.assertEqual(config.HARNESS_TUNNEL_PORT, 10585)
         # 四个受管服务槽位齐全
         for sid in ('practice', 'harness', 'tool-service', 'tunnel'):

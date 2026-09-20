@@ -164,21 +164,26 @@ def normalize_raw(raw):
     }
 
 
+def _visible_len(text):
+    """长度口径：先去掉 $ 定界符再计数，按渲染后可见长度算，防止加 $ 包公式的题被闸门误杀。"""
+    return len((text or "").replace("$", ""))
+
+
 def gate_question(item):
     """单题质量闸门；返回原因列表（空 = 通过）。只判定，不改写。"""
     errors = []
     stem = item["stem"]
-    if len(stem) < 8 or len(stem) > 140:
+    if _visible_len(stem) < 8 or _visible_len(stem) > 140:
         errors.append("题干长度须在 8–140 字")
     if TAIL_RE.search(stem):
         errors.append("题干带尾巴（题号/分值/引用材料）")
     if CATCHALL_RE.search(" ".join(item["options"])):
         errors.append("选项含兜底话术（以上都对/都不对）")
-    if any(len(opt) < 1 or len(opt) > 40 for opt in item["options"]):
+    if any(_visible_len(opt) < 1 or _visible_len(opt) > 40 for opt in item["options"]):
         errors.append("选项长度须在 1–40 字")
     if len(set(item["options"])) != 4:
         errors.append("选项内容重复")
-    if not (4 <= len(item["explanation"]) <= 80):
+    if not (4 <= _visible_len(item["explanation"]) <= 80):
         errors.append("解析长度须在 4–80 字")
     if len(item["error_tags"]) > 2:
         errors.append("error_tags 超过 2 个")
@@ -373,21 +378,27 @@ def fact_review_verdict(review, correct_index):
     return ("drop" if sure else "unsure"), ("answer" if sure else "answer_unsure"), reason
 
 
+# 前端渲染是内容驱动的：只有文本里出现成对 $...$ 才会走 KaTeX，所以格式标记必须与内容一致
+def detect_format(text):
+    """有成对 $...$ 标 markdown_math，否则 plain。"""
+    return "markdown_math" if re.search(r"\$[^$]+\$", text or "") else "plain"
+
+
 def build_payload(subject_id, topic_id, title, items):
     """组装成与手工导入一致的题集载荷（经 _validate_question_set 校验后写入）。"""
     questions = []
     for item in items:
         questions.append({
             "stem": item["stem"],
-            "stem_format": "plain",
+            "stem_format": detect_format(item["stem"]),
             "answer": LETTERS[item["correct_index"]],
             "weight": item["weight"],
             "options": [
-                {"key": key, "content": content, "content_format": "plain"}
+                {"key": key, "content": content, "content_format": detect_format(content)}
                 for key, content in zip(LETTERS, item["options"])
             ],
             "explanation": item["explanation"],
-            "explanation_format": "plain",
+            "explanation_format": detect_format(item["explanation"]),
             "error_tags": item["error_tags"],
         })
     return {"subject_id": subject_id, "topic_id": topic_id, "title": title, "source": "ai_generated", "questions": questions}

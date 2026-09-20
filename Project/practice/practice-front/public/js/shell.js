@@ -359,8 +359,66 @@ var PracticeShell = (function(){
     }); });
   }
 
+  /* ---------- 纸面：全站唯一的一张「打印页」 ----------
+     屏幕上那一层永远不上纸，任何打印路径（页内按钮、原生桥、系统菜单/快捷键）都只出这一张。
+     html 由调用方给一个"现拼"函数：必须等公式库就绪后再拼，否则纸上印的是 $...$ 原文。 */
+  var paperBusy = false;
+  var paperPrevTheme = null;
+  function sweepPaper(){
+    var old = document.querySelectorAll('.print-paper');
+    for(var i=0;i<old.length;i++){ if(old[i].parentNode) old[i].parentNode.removeChild(old[i]); }
+  }
+  function paperHtmlOf(build){
+    var h = (typeof build === 'function') ? build() : String(build == null ? '' : build);
+    return h || '';
+  }
+  /* 挂上唯一一张纸。已有纸时返回 false，绝不出现第二张。 */
+  function paperMount(build){
+    var root = document.documentElement;
+    if(root.querySelector('.print-paper')) return false;
+    var html = paperHtmlOf(build);
+    if(!html) return false;
+    paperPrevTheme = root.getAttribute('data-theme');
+    root.classList.add('printing-paper');
+    // 系统打印是黑白的，题卡样式吃主题变量，先切浅色。
+    root.setAttribute('data-theme', 'light');
+    var paper = document.createElement('div');
+    paper.className = 'print-paper';
+    paper.innerHTML = html;
+    document.body.appendChild(paper);
+    if(!window.katex && window.PracticeRender && PracticeRender.ensureKatex){
+      // 公式库迟到（系统菜单直接打印时最常见）：到位后把这张纸现拼重建一次。
+      PracticeRender.ensureKatex().then(function(){
+        var p = document.querySelector('.print-paper');
+        if(p) p.innerHTML = paperHtmlOf(build);
+      }, function(){});
+    }
+    return true;
+  }
+  function paperUnmount(){
+    var root = document.documentElement;
+    sweepPaper();
+    root.classList.remove('printing-paper');
+    if(paperPrevTheme) root.setAttribute('data-theme', paperPrevTheme);
+    else root.removeAttribute('data-theme');
+    paperPrevTheme = null;
+  }
+  function printPaper(title, build){
+    var html = paperHtmlOf(build);
+    if(!html || paperBusy) return false;
+    paperBusy = true;
+    function go(){
+      printPage(title, function(){ paperMount(build); }, function(){ paperBusy = false; paperUnmount(); });
+    }
+    // 公式要先渲染好，所以先等公式库到位再现拼纸面。
+    if(window.PracticeRender && PracticeRender.ensureKatex) PracticeRender.ensureKatex().then(go, go);
+    else go();
+    return true;
+  }
+
   return {
     head:head, toast:toast, confirm:confirmBox, menu:menu,
+    printPaper:printPaper, paperMount:paperMount, paperUnmount:paperUnmount,
     infoBox:infoBox, closeInfo:closeInfo,
     swipe:function(cfg){ Object.keys(cfg||{}).forEach(function(k){ swipeCfg[k]=cfg[k]; }); },
     pick:pick, closeDetail:closeDetail,

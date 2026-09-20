@@ -4,7 +4,7 @@ description: 守护 APP（DSHServiceManager）用户确认的机制约定：词�
 type: project
 scope: global
 created: 2026-09-09
-updated: 2026-09-10
+updated: 2026-09-20
 ---
 
 **Fact:** 守护 APP 用户确认的机制约定：
@@ -15,12 +15,15 @@ updated: 2026-09-10
 5. 低吸分析判据框架（2026-09-10 用户认可按威克夫操盘法超短线完善）：分时级四判据按优先级 spring 弹簧假破位（破位≥15分钟的前低后10分钟内收回+破位段量≥1.2×均量=洗盘，good）> upthrust 上冲回落（缩量冲上分时均价≥0.5%后跌回且现价仍在均价下方，warn）> st-pass 二次测试（贴日内低点≤1.2%不破+回踩段缩量，good）> no-supply 供给枯竭（近20分钟下行均量<前段0.85×，watch）；量比/均价规则兜底；低吸参考带=日内低点~分时均价。全部状态描述非买卖指令。
 6. 接口输入输出按字段渲染成网页式结构，不直接抛原始 JSON；历史记录没有输入输出时不显示展开入口，也不加括号说明。
 7. 连接路由局域网优先、隧道兜底（2026-09-14）：`controlUrls` 局域网地址在前、隧道在后，`probeBase()` 按序探通即选、局域网成功绝不被更快隧道抢走。但冷启动一旦落到隧道就锁死是 practice 壳翻过车的老坑（见 feedback-practice-shell-lan-reroute），本 APP 同步补防：隧道在身时请求网络异常 catch 里 `executor.execute{reprobeLan()}`、onResume 若 `resolvedBase==tunnelBase` 主动补测；`reprobeLan` 用 `lastLanReprobe` 15 秒去抖防风暴，重新 `probeBase` 探通则把 `resolvedBase` 切回局域网。局域网 IP 当前为 192.168.1.65:8888（直连 HTTP 200），过期会让"优先"形同虚设，换网环境需同步这个地址。
+8. 底部 dock 五键一律走 `goTab(index)`：**先 `popOverlays()` 把浮在 pager 之上的二级页（日志/隧道/服务进程/阅读器）摘掉，再 `setCurrentItem`**。只调 `setCurrentItem` 等于在覆盖页背后换了一页——dock 画在最上层看得见、页也真换了，用户看到的就是"点菜单没反应"（2026-09-20 定时/额度/行情三键就是这个病）。退覆盖页的实现全局只留 `popOverlays()` 一份（旧 `closeOverlay()` 已删，两套实现必然漂移：它按 `page != null` 判空，遇到摘不干净的残留层就直接 return）；退场必须把 `pager.isUserInputEnabled` 恢复 true，否则横滑永久失效。`pageNames` 数组是 pager 五页身份的唯一真相源，dock 与 `OnPageChangeCallback` 共用，不许两处各写一份。
+9. 额度页 TokenHub 那张卡**只留周额度，不显示月额度**（2026-09-20 用户要求，`quota_month_block` 已连同绑定一起删）：旧实现里"月额度"那行的数字与进度条就是上方总额度（已用/总额）的复制，同一屏讲两遍只让人以为是另一个周期口径。上游字段照旧返回，只是不渲染。
+10. `showDialog(content)` **只构造不显示**：调用方接完控件必须自己 `d.show()`。漏掉这句时点击链路全跑通（请求都发了）但屏幕毫无反应，而回包回调里 `if (!d.isShowing) return` 还会把错误一起吞掉，看起来就像"功能完全没接上"（2026-09-20 定时任务执行情况弹窗踩过）。
 
 **Why:** 2026-09-08 APP 多轮迭代中用户逐条确认：词典集中放守护可随 /help 更新、APP 不用发版；通道三色让用户一眼分清流量走哪条链路；按钮椭圆被点名"太丑"，视觉资产必须跟着主题黑底冰蓝体系走。
 
 **How to apply:** 迭代该 APP 或同类运维界面时：新增接口先补守护词典而不是硬编码中文；通道/链路标识沿用三色语义；新按钮从 btn_primary/btn_quiet/btn_danger_soft 三档里选，主操作字色配 accent_ink，异步按钮加载态一律 buttonLoading() 别整钮转；改类型列时验证手机单列布局下不被换行挤压。
 
-**数据未加载先给骨架，不许急着下"不可用"结论（2026-09-14 用户确认）：** 任何列表/卡片页发起异步读取时，第一帧就渲染与真卡同外框的占位骨架（res/layout/view_quota_skeleton.xml + res/anim/skeleton_pulse.xml 呼吸动画），数据到一帧换一帧；红色"不可用/失败"胶囊只允许出现在**真实拿到过该条失败数据**之后。配套守护侧纪律：额度类聚合缓存若本轮全部 provider 都失败，缓存 TTL 降到 15 秒（_QUOTA_FAIL_TTL），外网抖动不许把红状态钉死一分钟。
+**数据未加载先给骨架，不许急着下"不可用"结论（2026-09-14 用户确认）：** 任何列表/卡片页发起异步读取时，第一帧就渲染与真卡同外框的占位骨架（res/layout/view_quota_skeleton.xml + res/anim/skeleton_pulse.xml 呼吸动画），数据到一帧换一帧；红色"不可用/失败"胶囊只允许出现在**真实拿到过该条失败数据**之后。（2026-09-18 起守护侧额度缓存/失败降 TTL 那套已整体删除，额度改由 App 直连供应商，见 dsh-daemon-merge-plan；骨架纪律不变。）
 
 **Why:** 2026-09-14 用户看到额度页加载瞬间直接呈现"不可用"，明确要求改成先骨架/加载态——空白或误报失败比慢更伤信任。
 

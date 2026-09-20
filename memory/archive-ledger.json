@@ -1654,6 +1654,44 @@
    ],
    "note": "已读取完整正文，提炼长期事实并完成 dupcheck、verify",
    "at": "2026-09-11T19:33:37Z"
+  },
+  "session-419cff84-3170-49a0-b3f2-2801c3421a53": {
+   "memoryFiles": [
+    "practice-quiz-auto-submit-hazard.md",
+    "android-webview-wide-html-zoom-scroll.md",
+    "user-ui-no-instructional-copy.md",
+    "android-ui-draft-first.md"
+   ],
+   "note": "Practice改版+WebView大集：探针红线、横滑三前提、UI提示文案与px/dp边界，共4条（1条并档）",
+   "at": "2026-09-18T19:36:47Z"
+  },
+  "session-a65eee5f-f060-402d-9f9a-43a67cafdbf6": {
+   "memoryFiles": [
+    "hyperos-wireless-debug-no-deeplink.md"
+   ],
+   "note": "守护端迭代大集：仅HyperOS直达推翻链入库；选设备纪律/骨架三态/探活缓存均已有档",
+   "at": "2026-09-18T19:36:47Z"
+  },
+  "session-f71911e6-ee94-4671-b93e-f983c2c7afba": {
+   "memoryFiles": [
+    "project-practice-record-snapshot.md"
+   ],
+   "note": "补测事实：套题删除后历史答案修正仍可用，并入快照文档",
+   "at": "2026-09-18T19:36:47Z"
+  },
+  "session-6e203676-dad2-4dd0-a8d5-623687089360": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "更新链路脱离AI独立launchd更新器定案并入完成态文档；BAI换算口径该文档已有档不重复",
+   "at": "2026-09-18T19:36:47Z"
+  },
+  "session-e735d223-ab49-4f02-82ff-fa6343fa1fc2": {
+   "memoryFiles": [
+    "dsh-daemon-merge-plan.md"
+   ],
+   "note": "Google Play通用安装路线用户定案放弃并清理(87a73bd)，边界入完成态文档",
+   "at": "2026-09-18T19:36:47Z"
   }
  }
 }

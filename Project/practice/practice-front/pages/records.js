@@ -275,39 +275,27 @@
       panel.innerHTML=panelHtml(q);
     }
   }
-  /* 打印：纸面走答题页那套版式（print-compact.css），只印题目和作答，不印解析与界面 */
+  /* 打印：全站唯一的用户可见打印入口（PracticeShell.printPaper + paperQuestionHtml）。
+     作答页不再有打印键，只留 beforeprint 兜底走同一张纸；纸面始终只挂一张，
+     屏幕那一层（含底部加载容器）整块不上纸。 */
   function printRecord(){
     var row=findRow(selId);
     var data=cache[selId];
     if(!row||!data||!data.qs||!data.qs.length){ PracticeShell.toast('这条记录没有可打印的题目'); return; }
+    // 只看错题时先筛一遍，没错题就不该拉起打印。
+    var list=wrongOnly?data.qs.filter(function(q){ return q.result==='wrong'; }):data.qs;
+    if(!list.length){ PracticeShell.toast('这套题没有错题'); return; }
     var title=displayTitle(row.question_set_title,row.subject_name)+' · 练习记录';
-    var paper=null;
-    var prevTheme=document.documentElement.getAttribute('data-theme');
-    function prepare(){
+    // 纸面现拼：等公式库就绪后由 PracticeShell 调用，纸上才是排版好的式子而不是 $...$ 原文。
+    function build(){
       var h='';
-      for(var i=0;i<data.qs.length;i++){
-        if(wrongOnly&&data.qs[i].result!=='wrong') continue;
-        h+=PracticeRender.paperQuestionHtml(data.qs[i],i);
-      }
-      if(!h){ PracticeShell.toast('这套题没有错题'); return; }
-      // 系统打印是黑白的，题卡样式吃主题变量，先切浅色
-      document.documentElement.setAttribute('data-theme','light');
-      paper=document.createElement('div');
-      paper.className='print-paper';
-      paper.innerHTML=h;
-      document.body.appendChild(paper);
+      for(var i=0;i<list.length;i++){ h+=PracticeRender.paperQuestionHtml(list[i],i); }
+      return h;
     }
-    function cleanup(){
-      if(paper&&paper.parentNode) paper.parentNode.removeChild(paper);
-      paper=null;
-      if(prevTheme) document.documentElement.setAttribute('data-theme',prevTheme);
-      else document.documentElement.removeAttribute('data-theme');
-    }
-    function go(){ PracticeShell.printPage(title,prepare,cleanup); }
-    // 公式要先生成好，否则纸上印的是 $...$ 原文
-    if(window.PracticeRender&&PracticeRender.ensureKatex) PracticeRender.ensureKatex().then(go,go);
-    else go();
+    if(PracticeShell.printPaper){ PracticeShell.printPaper(title,build); return; }
+    PracticeShell.printPage(title,function(){},function(){});
   }
+
   function setWrongOnly(on){
     wrongOnly=!!on;
     var btn=document.getElementById('recWrong');

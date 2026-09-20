@@ -10,7 +10,7 @@ import signal
 import threading
 import time
 
-from . import cleanup, config, control, frp88, learner, log, proc, runtime, sentiment_job, snapshot, tools
+from . import config, control, log, proc, quota_relay, runtime, schedule, snapshot, tools
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -21,6 +21,8 @@ def shutdown(*_):
     # harness 由 launchd 独立保活、tool-service 内嵌于本进程，退出时都不需要单独处理；
     # 所有本守护托管的子服务都必须回收，避免新增服务在退出后遗留。
     proc.stop_all()
+    # 额度转发口跑在本进程的线程里，退出时显式收掉，不让 LISTEN 留在端口上
+    quota_relay.stop()
     # serve_forever 只认 server.shutdown() 置位的停止标志；不在标志位上它永远轮询，
     # 进程就会挂着不退（SIGTERM 卡死）。shutdown() 会阻塞到循环退出，信号处理器
     # 运行在主线程，必须丢到独立线程执行，否则死锁。
@@ -77,16 +79,11 @@ def main():
             logger.error(f'{n} 启动失败，监督线程将退避重试: {exc}')
     # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
     proc.start_supervisors()
-    threading.Thread(target=frp88.checkin_loop, daemon=True).start()
-    # 元衡每日自动签到：与 88FRP 同款纪律（0 点后未签即补，重启当天也能补上）
-    threading.Thread(target=snapshot.meta_checkin_loop, daemon=True).start()
-    threading.Thread(target=cleanup.cleanup_loop, daemon=True).start()
-    # 板块情绪面样本：工作日 15:30 收盘后抓一次入库（进程内线程，见 sentiment_job）
-    threading.Thread(target=sentiment_job.snapshot_loop, daemon=True).start()
-    # 每日自动提炼（只读版）：固定时刻给守护自建的专用会话投递 archive-learner 任务
-    threading.Thread(target=learner.learner_loop, daemon=True).start()
-    # 额度页预热：启动即后台抓四家额度，页面刷新永远读缓存秒回
-    snapshot.start_quota_prefetch()
+    # 定时任务统一排班：提炼/情绪面样本/临时目录清理/88FRP 签到/元衡签到，
+    # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。
+    schedule.start()
+    quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
+    # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后四家余额由手机直连（见 snapshot.provider_credentials）
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。
     # 切走旧 tool-service 子进程的几秒空窗里端口可能仍被占用，
