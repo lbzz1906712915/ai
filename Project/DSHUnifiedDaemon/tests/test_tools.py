@@ -91,13 +91,18 @@ class GitSyncTest(unittest.TestCase):
         (repo / 'a.md').write_text('hello\n', encoding='utf-8')
         return repo
 
-    def test_alias_table_holds_only_real_repositories(self):
-        """别名表是仓库清单的真相源；死别名会让调用方误判"有仓库没推"
-        （2026-09-21 清理：practice 只是 ai 的子目录，Secrets/crush/MobileClaw 本机已不存在）。"""
+    @staticmethod
+    def _asset_sync():
         spec = importlib.util.spec_from_file_location(
             'asset_sync_probe', pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'git' / 'asset-sync.py')
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        return mod
+
+    def test_alias_table_holds_only_real_repositories(self):
+        """别名表是仓库清单的真相源；死别名会让调用方误判"有仓库没推"
+        （2026-09-21 清理：practice 只是 ai 的子目录，Secrets/crush/MobileClaw 本机已不存在）。"""
+        mod = self._asset_sync()
         for name, path in mod.ALIASES.items():
             self.assertTrue(pathlib.Path(path).is_dir(), f'别名 {name} 指向不存在的目录')
             probed = subprocess.run(['git', '-C', str(path), 'rev-parse', '--is-inside-work-tree'],
@@ -113,6 +118,18 @@ class GitSyncTest(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(tools.ToolError) as ctx:
                 tools.git_sync(args)
             self.assertEqual(ctx.exception.code, code)
+
+    def test_backup_filter_keeps_source_named_backup(self):
+        """备份排除只认"这名字本身是备份件"；源码类文件带 backup 一词必须照常提交
+        （2026-09-21 实测：test_backup_retention.py 被整词判定退回，卡在本地没推上去）。"""
+        is_backup = self._asset_sync().is_backup
+        for path in ('Project/practice/practice-back/tests/test_backup_retention.py',
+                     'unified_daemon/backup_job.py', 'notes/backup.md', 'db/main.sqlite3',
+                     'scripts/backup.py', 'pages/quiz.js'):
+            self.assertFalse(is_backup(path), f'{path} 是正式文件，不该被当备份退回')
+        for path in ('frpc-mac.toml.bak', 'seed.sql.bak', 'backup/2026-09-20.sql',
+                     'PracticeBackup.zip', 'data-backup-2026.tar', 'notes.txt~'):
+            self.assertTrue(is_backup(path), f'{path} 是备份件，不该进提交')
 
     def test_inventory_reports_changes_without_writing(self):
         with tempfile.TemporaryDirectory() as td:

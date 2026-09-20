@@ -33,12 +33,27 @@ SECRET_PATTERNS = (
     re.compile(r'\bxox[baprs]-[A-Za-z0-9-]{20,}\b'),
 )
 SCAN_LIMIT = 400_000  # 单个新增文件最多读 400KB
-BACKUP_HINTS = ('.bak', 'backup')  # 备份类改动一律不提交（技能约定：全量提交，仅排除备份）
+# 备份类改动一律不提交（技能约定：全量提交，仅排除备份）。判定必须偏保守：宁可放过一个
+# 漏网的备份件，也不能把正式源码卡在本地——2026-09-21 就因"路径含 backup 整词"误退过
+# practice-back/tests/test_backup_retention.py。所以源码类文件名一律不算备份。
+BACKUP_SUFFIXES = ('.bak', '.backup', '.old', '.save', '.orig', '.rej', '~')
+SOURCE_EXTS = ('.py', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.css', '.scss', '.html',
+               '.sh', '.md', '.txt', '.json', '.yaml', '.yml', '.toml', '.ini', '.kt', '.kts',
+               '.java', '.swift', '.go', '.rs', '.rb', '.sql', '.pyi')
 
 
 def is_backup(path: str) -> bool:
     lowered = path.lower()
-    return any(hint in lowered for hint in BACKUP_HINTS)
+    if lowered.endswith(BACKUP_SUFFIXES):
+        return True
+    parts = lowered.split('/')
+    if any(seg in ('backup', 'backups') for seg in parts[:-1]):  # 备份目录里的一切
+        return True
+    leaf = Path(parts[-1])
+    stem, ext = leaf.stem, leaf.suffix
+    if ext in SOURCE_EXTS:
+        return False
+    return stem == 'backup' or stem.endswith('backup') or 'backup' in stem
 
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess:

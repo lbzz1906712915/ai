@@ -7,8 +7,10 @@
 - 不调用 session/selectModel，不改变任何会话当前模型。
 """
 import json
-import pathlib
+import os
 import threading
+import urllib.error
+import urllib.request
 
 from . import archive, config, util
 
@@ -51,10 +53,49 @@ def _model_key(provider, model):
     return f'{provider}\x00{model}'
 
 
-def _catalog_rows():
-    catalog = _rpc('session/modelCatalog')
-    groups = catalog.get('groups', []) if isinstance(catalog, dict) else []
-    return {g.get('id'): g for g in groups if isinstance(g, dict) and g.get('id')}
+def _provider_key(provider, value):
+    env_name = value.get('apiKeyEnv') if isinstance(value, dict) else None
+    if isinstance(env_name, str) and os.environ.get(env_name):
+        return os.environ[env_name]
+    aliases = {'deepseek-official': 'deepseek', 'tokenhub-gpt': 'tokenhub', 'bai': 'bai', 'meta': 'meta'}
+    return config.provider_api_key(aliases.get(provider, provider))
+
+
+def _discover_provider(provider, value):
+    """从供应商兼容的 GET /models 读取完整目录，不修改 Harness 配置。"""
+    base = (value or {}).get('baseURL') or (value or {}).get('baseUrl')
+    if not isinstance(base, str) or not base.strip():
+        return []
+    url = base.rstrip('/') + '/models'
+    headers = {'Accept': 'application/json', 'User-Agent': 'DSH-ServiceManager/1.0'}
+    key = _provider_key(provider, value or {})
+    if key:
+        headers['Authorization'] = 'Bearer ' + key
+    req = urllib.request.Request(url, headers=headers, method='GET')
+    try:
+        with urllib.request.urlopen(req, timeout=12) as response:
+            payload = json.loads(response.read(4 * 1024 * 1024 + 1).decode('utf-8'))
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return []
+    raw = payload.get('data') if isinstance(payload, dict) else None
+    if not isinstance(raw, list):
+        raw = payload.get('models') if isinstance(payload, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out = []
+    seen = set()
+    for item in raw:
+        if isinstance(item, str):
+            model_id, name = item, item
+        elif isinstance(item, dict):
+            model_id = item.get('id') or item.get('model')
+            name = item.get('name') or model_id
+        else:
+            continue
+        if isinstance(model_id, str) and model_id.strip() and model_id not in seen:
+            seen.add(model_id)
+            out.append({'id': model_id, 'name': name or model_id})
+    return out
 
 
 def _model_list(entry, namespace):
@@ -67,37 +108,29 @@ def _model_list(entry, namespace):
 def _visible_rows():
     configurable = _configurable()
     settings = _settings((_rpc('settings/describe') or {}).get('namespaces', []))
-    catalog = _catalog_rows()
     state = _read_state()
     disabled = state.get('disabled', {}) if isinstance(state.get('disabled'), dict) else {}
+    providers = _rpc('llm/listProviders')
     rows = []
-    provider_ids = list(catalog)
-    for provider in disabled:
-        if provider not in provider_ids:
-            provider_ids.append(provider)
-    for provider in provider_ids:
-        group = catalog.get(provider, {})
+    for provider_info in providers if isinstance(providers, list) else []:
+        provider = provider_info.get('id') if isinstance(provider_info, dict) else None
+        if not provider:
+            continue
         entry = configurable.get(provider, {})
         ns = settings.get(entry.get('settingsNs', ''))
         current = _model_list(entry, ns or {})
+        value = _path_get(ns.get('value', {}) if ns else {}, entry.get('settingsPath', []))
+        discovered = _discover_provider(provider, value if isinstance(value, dict) else {})
+        if not discovered:
+            discovered = [{'id': m.get('id'), 'name': m.get('name') or m.get('id')} for m in current]
         disabled_for_provider = disabled.get(provider, {})
-        by_id = {m.get('id'): m for m in current}
-        for model_id, model in disabled_for_provider.items():
-            if model_id not in by_id and isinstance(model, dict):
-                by_id[model_id] = model
-        live_models = {m.get('id'): m for m in group.get('models', []) if isinstance(m, dict)}
-        models = []
-        for model_id, model in by_id.items():
-            models.append({
-                'id': model_id,
-                'name': model.get('name') or live_models.get(model_id, {}).get('name') or model_id,
-                'enabled': model_id not in disabled_for_provider,
-                'available': model_id in live_models or model_id in by_id,
-            })
-        if not models:
-            continue
-        rows.append({'id': provider, 'name': group.get('name') or entry.get('displayName') or provider,
-                     'models': models})
+        models = [{
+            'id': m['id'], 'name': m.get('name') or m['id'],
+            'enabled': m['id'] in {x.get('id') for x in current} and m['id'] not in disabled_for_provider,
+            'available': True,
+        } for m in discovered if m.get('id')]
+        rows.append({'id': provider, 'name': provider_info.get('name') or entry.get('displayName') or provider,
+                     'models': models, 'source': 'upstream' if discovered else 'configured'})
     return {'ok': True, 'providers': rows}
 
 
@@ -134,6 +167,8 @@ def set_enabled(provider, model_id, enabled):
         if not isinstance(container, dict):
             raise ValueError(f'供应商配置路径不存在：{provider}')
         current = [m for m in (container.get('models') or []) if isinstance(m, dict) and m.get('id')]
+        discovered = _discover_provider(provider, container)
+        discovered_by_id = {m['id']: m for m in discovered}
         state = _read_state()
         if not enabled:
             selected = namespaces.get('agent-default-model', {}).get('value', {})
@@ -145,9 +180,12 @@ def set_enabled(provider, model_id, enabled):
         if enabled:
             model = disabled_for_provider.get(model_id)
             if not isinstance(model, dict):
-                raise ValueError('该模型没有可恢复的原始配置，请先在 Harness 模型设置中配置它')
+                model = discovered_by_id.get(model_id)
+            if not isinstance(model, dict):
+                raise ValueError('供应商目录中没有这个模型，无法启用')
+            # 上游目录对象只取 id/name；其余参数沿用 Harness 默认值，避免伪造供应商参数。
             if model_id not in by_id:
-                current.append(model)
+                current.append({'id': model_id, 'name': model.get('name') or model_id})
             disabled_for_provider.pop(model_id, None)
         else:
             model = by_id.get(model_id)

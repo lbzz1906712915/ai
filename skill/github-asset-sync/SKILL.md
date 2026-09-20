@@ -18,7 +18,7 @@ description: "按用户明确要求盘点、提交和推送指定 Git 仓库；�
 - 不探测仓库是不是私有、不打 api.github.com：本机这几个仓库默认私有，origin 归属由服务端本地字符串判定。
 - 不自己 grep 密钥：服务端只对**新增**文件做高置信密钥特征检查，命中就返回 `blocked` + `secretPaths`。
 - 不挑文件、不拆 commit：`add -A` 把同仓库全部未提交改动（含遗留改动）收进一个提交，只有备份类路径被退回。
-- 不手工排除备份：`.bak`、路径含 `backup` 的改动由工具退回并列入 `excluded`。
+- 不手工排除备份：`.bak` 等备份后缀、`backup/` 目录、非源码文件名含 backup 的改动由工具退回并列入 `excluded`；源码类文件（`.py`/`.js`/`.md` 等）名字里带 backup 不算备份，例如 `test_backup_retention.py` 必须提交。
 - 不手工核对推送结果：`synced: true` 表示 origin 分支已无落后提交。
 
 ## 边界

@@ -95,7 +95,7 @@ curl -fsS -X POST http://127.0.0.1:8888/v1/git/sync \
 
 每个仓库返回一个 `status`：`ready`（有改动待推）、`clean`（无改动）、`pushed`（已推且核对同步）、
 `blocked`（安全判定拦下，附 `reason`）、`failed`（某步失败，附 `stage`）、`skipped`（目录不存在）。
-`apply=true` 时服务端按顺序做 `add -A` → 退回备份类路径（`.bak` / 名字含 `backup`）→ commit →
+`apply=true` 时服务端按顺序做 `add -A` → 退回备份类路径（`.bak` 等备份后缀、`backup/` 目录、非源码文件名含 backup）→ commit →
 `push -u origin HEAD` → 回读 `origin/<分支>..HEAD` 确认为 0；调用方只看 `status` 和 `commit`，
 不必再自己跑 `git status`、`git log`、`git push` 逐条核对。
 
