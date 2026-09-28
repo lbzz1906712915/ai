@@ -150,6 +150,11 @@ CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
 # 官方总用量只有两位小数；锚定（官方值+当日字节增量）推算精确用量，锚点落盘跨重启。
 TUNNEL_USED_ANCHOR_FILE = STATE_DIR / '88frp-used-anchor.json'
 
+# b.ai 上游只给余额、没有"今日用量"（/v1/* 除推理路径与 /v1/balance 一律 403），今日消耗只能做差值：
+# 每天 0 点记一次余额当基线，App 读到的当前余额减基线就是今天花的（见 bai_quota.py）。
+BAI_BASELINE_FILE = _env_dir('DSH_BAI_BASELINE_FILE', str(STATE_DIR / 'bai-quota-baseline.json'))
+BAI_BASELINE_TIME = os.environ.get('DSH_BAI_BASELINE_TIME', '00:00')
+
 # ---- 兜底临时目录（每天 0 点后清掉隔夜未动的条目；单位是自然日，1 = 只留当天） ----
 TMP_DIR = _env_dir('DSH_TMP_DIR', str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / '.tmp'))
 TMP_MAX_AGE_DAYS = int(os.environ.get('DSH_TMP_MAX_AGE_DAYS', '1'))
@@ -261,6 +266,11 @@ GOOSE_CREDENTIAL_REF = pathlib.Path(os.environ.get(
     'DSH_CREDENTIALS_FILE', str(pathlib.Path.home() / '.dsh' / '.credentials.yaml')))
 # goose serve 的 ACP 密钥：环境变量优先，否则读/建一个持久密钥文件（proc 启动时补齐）。
 GOOSE_SERVE_SECRET_FILE = STATE_DIR / 'goose-serve-secret'
+# goose 自定义供应商目录（模型清单的投影目标）：Harness 的模型经守护模型库投影到这里，
+# 只为目录下已存在的供应商文件投影，不凭空造供应商。测试用 DSH_GOOSE_PROVIDERS_DIR 覆写。
+GOOSE_PROVIDERS_DIR = pathlib.Path(os.environ.get(
+    'DSH_GOOSE_PROVIDERS_DIR',
+    str(pathlib.Path(GOOSE_RUNTIME_ENV['GOOSE_PATH_ROOT']) / 'config' / 'custom_providers')))
 
 # ---- 受管服务 ----
 # harness 的生死由 LaunchAgent com.dsh.harness 直接保活（launchd），守护不拥有它：
@@ -321,6 +331,8 @@ DEVICE_BUSY_PATH = _env_dir('DSH_DEVICE_BUSY_PATH', str(STATE_DIR / 'device-busy
 AUTO_RELAUNCH_PATH = _env_dir('DSH_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-relaunch.json'))
 # 低吸自选股库（守护 App「低吸」页）：SQLite 单表，测试用 DSH_LOWXI_DB_PATH 指到临时文件。
 LOWXI_DB_PATH = _env_dir('DSH_LOWXI_DB_PATH', str(STATE_DIR / 'lowxi.db'))
+# 模型库（Harness 与 Goose 模型清单的唯一真相源）：SQLite 单表，测试用 DSH_MODELS_DB_PATH 覆写。
+MODELS_DB_PATH = _env_dir('DSH_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
 # 已知设备身份（守护 App 首页设备卡 + 繁忙开关数据源）：
 # - DEVICE_ALIASES（上节）值 = adb 物理序列号，是繁忙清单的键；
 # - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个

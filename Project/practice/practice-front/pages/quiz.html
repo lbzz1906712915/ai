@@ -20,18 +20,46 @@
 <script src="../public/js/nav.js" data-page="quiz"></script>
 
 <!-- ① 题集条：退出 / 题集名 / 工具 / 计时暂停，整条 44px，底边 2px 就是进度。
-     题号比例不在这里显示（题卡自己有「第 N 题」，右侧栏也有分布），省下的位置给标题。 -->
+     题号比例不在这里显示（题卡自己有「第 N 题」，左侧栏也有分布），省下的位置给标题。 -->
 <header class="qz-bar" id="quizBar">
   <button type="button" class="bar-btn" id="quizBackBtn" aria-label="退出答题" title="退出答题">
     <svg class="hdr-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
   </button>
   <div class="bar-title" id="quizTitle">等待加载题目..</div>
-  <!-- 一屏一题：草稿/函数图/复制三个动作钉在顶栏工具胶囊里，进草稿时整组搬进下方草稿条。 -->
+  <!-- 草稿态标题位换成草稿标签：同一格，不再为草稿另起一排。 -->
+  <span class="slabel" id="draftSubLabel">草稿 · Q1</span>
+  <!-- 一屏一题：非草稿态时草稿/函数图/复制/打印钉在顶栏工具胶囊里。
+       草稿态整组会被下面那组换掉，所以复制、打印在下面胶囊里各另有一颗，两种状态都在末位。 -->
   <span class="tgroup" id="barTools">
-    <button type="button" class="tbtn" id="barDraftBtn" data-action="open-draft" data-question-index="0" title="本题草稿" aria-label="本题草稿">✎</button>
+    <button type="button" class="tbtn" id="barDraftBtn" data-action="open-draft" data-question-index="0" title="本题草稿" aria-label="本题草稿"><svg class="hdr-ic" aria-hidden="true"><use href="#pencil"/></svg></button>
     <button type="button" class="tbtn is-hidden" id="plotEntryBtn" title="函数图预览" aria-label="打开函数图"><span class="tf">ƒ</span></button>
     <button type="button" class="tbtn" id="copyBarBtn" data-action="copy-stem" data-question-index="0" title="复制题干和选项" aria-label="复制题干和选项">
       <svg class="hdr-ic" aria-hidden="true"><use href="#clipboard"/></svg>
+    </button>
+    <!-- 打印只给已成记录的套题（回顾态），平时收起不占位。 -->
+    <button type="button" class="tbtn is-hidden" id="printBarBtn" data-action="print-record" title="打印这套题" aria-label="打印这套题">
+      <svg class="hdr-ic" aria-hidden="true"><use href="#printer"/></svg>
+    </button>
+  </span>
+  <!-- 草稿态就地换掉上面那组：书写/橡皮/撤销/清空 + 复制/打印，仍在顶栏这一排里。 -->
+  <span class="tgroup draft-tools" id="draftTools" role="toolbar" aria-label="草稿工具">
+    <button type="button" class="tbtn active" data-action="draft-pen" title="书写" aria-label="书写">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L19 8.5 15.5 5 4 16.5Zm12.2-12.2 1.3-1.3a2 2 0 0 1 2.8 2.8L19 7.1l-2.8-2.8Z"/></svg>
+    </button>
+    <button type="button" class="tbtn" data-action="draft-eraser" title="橡皮擦" aria-label="橡皮擦">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16.2 3.8 4 4a2 2 0 0 1 0 2.8L10.8 20H4a2 2 0 0 1-1.4-3.4L13.4 3.8a2 2 0 0 1 2.8 0ZM6.4 18h3.6l4-4-4-4-5.6 5.6a.4.4 0 0 0 .3.7H6.4Z"/></svg>
+    </button>
+    <button type="button" class="tbtn" data-action="draft-undo" title="撤销" aria-label="撤销">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7V3L1 9l6 6v-4c6-.4 10 1.5 13 6-.9-7-5.3-10.3-13-10Z"/></svg>
+    </button>
+    <button type="button" class="tbtn" data-action="draft-clear" title="清空" aria-label="清空">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9Zm3 3v6h2v-6H9Zm4 0v6h2v-6h2Z"/></svg>
+    </button>
+    <button type="button" class="tbtn" id="copyDraftBtn" data-action="copy-stem" data-question-index="0" title="复制题干和选项" aria-label="复制题干和选项">
+      <svg class="hdr-ic" aria-hidden="true"><use href="#clipboard"/></svg>
+    </button>
+    <button type="button" class="tbtn is-hidden" id="printDraftBtn" data-action="print-record" title="打印这套题" aria-label="打印这套题">
+      <svg class="hdr-ic" aria-hidden="true"><use href="#printer"/></svg>
     </button>
   </span>
   <!-- 时间与暂停合成一颗：整颗药丸就是暂停/继续键，点开就停，再点就走。 -->
@@ -44,25 +72,6 @@
   <i class="bar-prog" id="prFill"></i>
 </header>
 
-<!-- 草稿条：只在草稿态出现，钉在顶栏下沿；手机会把上面的工具胶囊整组搬进 #draftSubHost。 -->
-<div class="qz-sub" id="draftSub" role="toolbar" aria-label="草稿工具" aria-hidden="true">
-  <span class="slabel">草稿 · <b id="draftSubLabel">Q1</b></span>
-  <button type="button" class="sbtn active" data-action="draft-pen" title="书写" aria-label="书写">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.8 4.3 4.3-.8L19 8.5 15.5 5 4 16.5Zm12.2-12.2 1.3-1.3a2 2 0 0 1 2.8 2.8L19 7.1l-2.8-2.8Z"/></svg>
-  </button>
-  <button type="button" class="sbtn" data-action="draft-eraser" title="橡皮擦" aria-label="橡皮擦">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16.2 3.8 4 4a2 2 0 0 1 0 2.8L10.8 20H4a2 2 0 0 1-1.4-3.4L13.4 3.8a2 2 0 0 1 2.8 0ZM6.4 18h3.6l4-4-4-4-5.6 5.6a.4.4 0 0 0 .3.7H6.4Z"/></svg>
-  </button>
-  <button type="button" class="sbtn" data-action="draft-undo" title="撤销" aria-label="撤销">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7V3L1 9l6 6v-4c6-.4 10 1.5 13 6-.9-7-5.3-10.3-13-10Z"/></svg>
-  </button>
-  <button type="button" class="sbtn" data-action="draft-clear" title="清空" aria-label="清空">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9Zm3 3v6h2v-6H9Zm4 0v6h2v-6h2Z"/></svg>
-  </button>
-  <span class="tsubhost" id="draftSubHost"></span>
-  <button type="button" class="sbtn save" data-action="draft-save" title="保存草稿" aria-label="保存草稿">保存</button>
-</div>
-
 <div class="ly" id="mainLayout">
   <!-- ② 题身：一屏一题，渲染进 #qContainer -->
   <div class="mn">
@@ -70,7 +79,7 @@
       <div class="qc-wrap" id="qContainer"></div>
     </div>
   </div>
-  <!-- ③ 答题记录：手机是底部抽屉，≥1000px 常驻右栏，同一份 DOM -->
+  <!-- ③ 答题记录（含题号导航）：手机是底部抽屉，≥1000px 常驻左栏，同一份 DOM -->
   <aside class="qz-panel" id="recPanel" aria-hidden="true" role="dialog" aria-label="答题记录">
     <div class="qz-panel-hd">
       <div class="qz-panel-title">答题记录</div>
@@ -88,9 +97,11 @@
 <!-- ④ 底部动作条：记录入口 / 上一题 / 下一题 / 交卷 -->
 <footer class="qz-dock" id="quizDock">
   <button type="button" class="dock-rec" id="recBtn" aria-label="打开答题记录">
-    <span class="dock-ic" aria-hidden="true">≡</span><span class="dock-rec-txt">答题记录</span><b class="dock-badge" id="recBadge">0</b>
+    <span class="dock-ic" aria-hidden="true">≡</span><span class="dock-rec-txt" id="recLabel">记录</span><b class="dock-badge" id="recBadge">0</b>
   </button>
-  <button type="button" class="dock-step" id="prevBtn" aria-label="上一题" title="上一题">‹</button>
+  <button type="button" class="dock-step" id="prevBtn" aria-label="上一题" title="上一题">
+    <svg class="dock-step-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
   <button type="button" class="dock-next btn btnp" id="nextBtn">下一题 →</button>
   <button type="button" class="dock-submit btn" id="submitBtn">交卷</button>
 </footer>

@@ -1,8 +1,13 @@
-/* 出题条（学习进度详情 / AI 出题页共用）：模型两级下拉 + 套数 seg + 开始生成
+/* 出题条（学习进度详情 / AI 出题页共用）：模型两级下拉 + 套数/难度 seg + 开始生成
    模型一律取自 GET /ai/llm/config，绝不写死。
    下拉自己画：系统 select 在平板上会露出原生样式，两个下拉的宽度还会互相牵动。 */
 window.PracticeGenBar = (function(){
   var SET_COUNTS = [1,2,3];
+  var DIFFICULTIES = [
+    { key: 'low', label: '低', hint: '基础记忆' },
+    { key: 'medium', label: '中', hint: '理解应用' },
+    { key: 'high', label: '高', hint: '综合易错' }
+  ];
   var CHEV = '<svg class="gb-sel-c" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
 
   function esc(s){ return PracticeShell ? PracticeShell.esc(s) : String(s == null ? '' : s); }
@@ -163,19 +168,25 @@ window.PracticeGenBar = (function(){
 
   function create(mount, opts){
     opts = opts || {};
-    var state = { sets: 1, busy: false };
+    var state = { sets: 1, difficulty: 'medium', busy: false };
 
     mount.className = 'gen-bar';
     mount.innerHTML =
       '<div class="gb-models-slot"></div>' +
       '<div class="gb-sep"></div>' +
-      '<div class="gb-grp seg" data-grp="sets">' +
-        SET_COUNTS.map(function(n){ return '<button type="button"'+(n===1?' class="on"':'')+' data-sets="'+n+'">'+n+' 套</button>'; }).join('') +
-      '</div>' +
+      '<div class="gb-choice gb-difficulty"><span class="gb-label">难度</span>' +
+        '<div class="gb-grp seg" data-grp="difficulty" aria-label="题目难度选择">' +
+          DIFFICULTIES.map(function(d){ return '<button type="button"'+(d.key==='medium'?' class="on"':'')+' data-difficulty="'+d.key+'" title="'+d.hint+'">'+d.label+'</button>'; }).join('') +
+        '</div></div>' +
+      '<div class="gb-choice"><span class="gb-label">套数</span>' +
+        '<div class="gb-grp seg" data-grp="sets">' +
+          SET_COUNTS.map(function(n){ return '<button type="button"'+(n===1?' class="on"':'')+' data-sets="'+n+'">'+n+' 套</button>'; }).join('') +
+        '</div></div>' +
       '<button type="button" class="btn pri gb-go">开始生成</button>';
 
     var pickers = modelPickers(mount.querySelector('.gb-models-slot'), { onChange: opts.onModelChange });
     var grpSets = mount.querySelector('[data-grp="sets"]');
+    var grpDifficulty = mount.querySelector('[data-grp="difficulty"]');
     var goBtn = mount.querySelector('.gb-go');
 
     function setBusy(v){
@@ -183,6 +194,7 @@ window.PracticeGenBar = (function(){
       goBtn.disabled = !!v;
       goBtn.textContent = v ? '生成中…' : '开始生成';
       grpSets.querySelectorAll('button').forEach(function(c){ c.disabled = !!v; });
+      grpDifficulty.querySelectorAll('button').forEach(function(c){ c.disabled = !!v; });
       pickers.setBusy(v);
     }
 
@@ -192,6 +204,12 @@ window.PracticeGenBar = (function(){
       grpSets.querySelectorAll('button').forEach(function(c){ c.classList.toggle('on', c === b); });
     });
 
+    grpDifficulty.addEventListener('click', function(e){
+      var b = e.target.closest('button[data-difficulty]'); if(!b || state.busy) return;
+      state.difficulty = b.dataset.difficulty || 'medium';
+      grpDifficulty.querySelectorAll('button').forEach(function(c){ c.classList.toggle('on', c === b); });
+    });
+
     goBtn.addEventListener('click', function(){
       if(state.busy || !opts.topic) return;
       var topic = opts.topic;
@@ -199,9 +217,10 @@ window.PracticeGenBar = (function(){
       PracticeAPI.generationStart({
         subject_id: topic.subject_id,
         topic_id: topic.topic_id,
-        set_count: state.sets
+        set_count: state.sets,
+        difficulty: state.difficulty
       }).then(function(){
-        PracticeShell.toast('已开始生成 ' + state.sets + ' 套', {
+        PracticeShell.toast('已开始生成 ' + state.sets + ' 套 · 难度' + ({low:'低', medium:'中', high:'高'}[state.difficulty] || '中'), {
           actionLabel: '看任务',
           onAction: function(){ location.href = 'generation.html'; }
         });

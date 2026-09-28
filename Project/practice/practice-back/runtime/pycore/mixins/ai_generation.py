@@ -55,10 +55,19 @@ FACT_REVIEW_PROMPT_TEMPLATE = """下面 {count} 道单选题。逐题独立完�
 1. premise：题干陈述的前提（事件、时间、主体、条件、数据）是否属实——有一处不属实就是 false。
 2. choice：四个选项里有几项在事实层面成立——恰好一项成立给该字母；一项都不成立给 none；两项及以上同时成立给 multi（这是题目失败，不是你看漏）。
 3. confident：这条判断你有没有把握。没有把握就填 false，宁可存疑不可硬判。
-
+{math_note}
 {listing}
 
 只输出一个 JSON 数组，按题号顺序，每个对象：{{"no":题号,"premise":true|false,"choice":"A|B|C|D|none|multi","confident":true|false,"reason":"一句话不超过40字"}}"""
+
+# 数学题的复核必须落到演算上：不真算一遍就没资格判 choice（复核员迁就标注，
+# 和出题模型自己判自己的题是同一类失效）。
+MATH_REVIEW_NOTE = (
+    "\n【数学题必须真算】先在草稿上把题干给出的对象独立算出来（行列式按定义或按行展开、"
+    "矩阵乘法按行×列、求导积分按法则、概率按分布），再拿自己算的结果对四个选项：对得上的一项给该字母，"
+    "一项都对不上给 none，两项以上都说得通给 multi。没有亲自算出结果的一律 confident=false；"
+    "不要因为「这看着像教材里的性质」就判定题目成立。\n"
+)
 
 
 def _subject_category(subject_name):
@@ -88,6 +97,35 @@ SYSTEM_PROMPT = (
     "题目围绕给定考点的高频命题点，难度贴合分值，干扰项似是而非但正确项唯一。"
 )
 
+DIFFICULTY_HINTS = {
+    "low": "低难度：以基础记忆、概念辨析和直接判断为主；选项差异清楚，避免跨考点综合。",
+    "medium": "中难度：以理解应用、常见变式和一步推理为主；干扰项围绕典型混淆点设计。",
+    "high": "高难度：以综合应用、易错细节和多条件判断为主；需要辨析多个命题点，但必须唯一可解。",
+}
+
+# 数学1 的三档全部落在计算量上：通用档位里的"基础记忆/概念辨析"正是上一版数学卷
+# 一半题目只背性质不动笔的直接原因（12/20 槽位被提示成"基础记忆"）。
+MATH_DIFFICULTY_HINTS = {
+    "low": "低难度：给具体对象后一步代入即得的直算题（算一个行列式的值、求某元素的代数余子式）；"
+           "低档不等于背概念，照样要算出一个结果。",
+    "medium": "中难度：两到三步计算，或先用一次性质化简再算（按行展开、提公因子、拆项、换序）；"
+              "干扰项取典型算错结果。",
+    "high": "高难度：含参数讨论、多性质联用或需要构造的计算题（求使行列式为 0 的参数、"
+            "余子式线性组合、克莱姆法则反求）；必须唯一可解。",
+}
+
+# 数学命题方式的兜底：技能 references 缺失（或那段被删）时仍然把硬要求写进提示词，
+# 与 generation.py 的确定性闸门同一口径。正常情况下这段被文件里的完整版替换。
+MATH_RULES_FALLBACK = (
+    "数学题一律以计算为载体：题干必须给出可算对象（具体矩阵、行列式、函数式、积分式、分布与参数、"
+    "带数字的条件），答对靠算不靠记。禁止三类提法：①记号/定义/公式背诵（\"通常表示\"\"是如何得到的\""
+    "\"正确的计算公式是哪个\"）；②没有具体对象的性质判断（\"若交换两行，新行列式与原行列式的关系是\"）；"
+    "③抽象命题辨析（\"设 $A$ 为 $n$ 阶方阵，关于 $A$ 与 $|A|$ 的说法正确的是\"）。"
+    "要考性质就把它装进一次计算里：给含参数 $\\lambda$ 的三阶行列式求使 $D=0$ 的 $\\lambda$，"
+    "而不是问\"两行成比例行列式为 0\"这句话对不对。四个选项至少三项是算出来的数值或表达式，"
+    "错项取自典型算错（符号反、行列混、少乘因子、代错行）。每套纯概念题不超过 2 道。"
+)
+
 USER_PROMPT_TEMPLATE = """科目：{subject_name}
 考点：{topic_name}
 命题补充要点：{context}
@@ -98,7 +136,7 @@ USER_PROMPT_TEMPLATE = """科目：{subject_name}
 - correct_index：正确项下标 0–3
 - explanation：解析，一句话 4–80 字，点破考点并说明错误项为何错
 - error_tags：0–2 个易错标签短语，如 ["时间混淆"]
-- weight_hint：难度提示 1（基础记忆）/2（理解应用）/3（综合易错）
+- weight_hint：难度提示 1（基础记忆）/2（理解应用）/3（综合易错）；数学科目按下面「数学命题方式」的三档计算量理解，1 档也是计算题
 - point：本题主考的考点短语
 - 公式写法（stem / options / explanation 三个字段一律适用）：凡出现公式、函数、指数下标、区间集合、比较号、根号、分数、复合函数等数学表达式，一律用 LaTeX 并用单个 $...$ 包住（如 $x^{{2}}$、$a \\leq b$、$\\sqrt{{x+1}}$），公式与中文之间留一个空格；复合函数必须写成 $(g\\circ f)(x)$ 这种形式，禁止写裸 Unicode 数学字符（² ³ ∘ √ ≤ ≥ ≠ ∈ ∉ ∪ ∩ ⊆ ∅ ± ∞ π －）；纯数字、纯中文不要包 $。长度均按渲染后可见字符计，$ 符号本身不计入上面各字段的字数。
 
@@ -107,11 +145,12 @@ USER_PROMPT_TEMPLATE = """科目：{subject_name}
 
 【出题技巧（生成时逐条自查）】
 {technique}
-{weak_block}
+{math_rules}{weak_block}
 【已有题目开头】（新题不得与它们相似，也不得重复它们已考查的提法或角度：下面出现过的会议、提法、数字、人物一律不要再出，改从本考点的其他侧面命题）：
 {existing}
 
-【本批难度提示】按顺序对应每题的 weight_hint：{hints}"""
+【本批难度提示】按顺序对应每题的 weight_hint：{hints}
+【整套难度档位】{difficulty_hint}"""
 
 
 class AIGenerationMixin:
@@ -167,6 +206,7 @@ class AIGenerationMixin:
             "task_id": row["id"], "subject_id": row["subject_id"], "topic_id": row["topic_id"],
             "model": result.get("model") or {},
             "context": row["context"], "set_count": row["set_count"],
+            "difficulty": row["difficulty"] if "difficulty" in row.keys() else "medium",
             "dry_run": bool(row["dry_run"]), "allow_overwrite": bool(row["allow_overwrite"]),
             "status": row["status"], "error": row["error"],
             "created_at": row["created_at"], "updated_at": row["updated_at"],
@@ -214,10 +254,18 @@ class AIGenerationMixin:
         return ("【练习者易错点（进度页「待加强细点」同源）】本考点练习者曾多次答错以下细点，"
                 "请优先围绕它们出变式题，干扰项针对这些易错处设计：\n" + "\n".join(f"- {p}" for p in parts))
 
-    def _gen_call_llm(self, provider, subject_name, topic_name, context, existing_lines, hints, task_id, result, weak_block=""):
+    def _gen_call_llm(self, provider, subject_name, topic_name, context, existing_lines, hints, task_id, result, weak_block="", difficulty="medium"):
         """调一次 LLM 生成一批；返回 (normalized 题目列表, usage)。"""
         blocks = wenzhi.build_blocks(subject_name, topic_name)
         knowledge_block = f"\n【命题依据预览】{blocks['knowledge'][:160]}\n" if blocks["knowledge"] else ""
+        math_mode = wenzhi.is_math_subject(subject_name)
+        # 数学卷单独挂"计算为主"这一段：技能 references 有就用它，缺失时用内置兜底，
+        # 两版内容与 generation.py 的闸门口径一致（数学题不得靠背概念作答）。
+        math_rules = ""
+        if math_mode:
+            math_rules = ("\n【数学命题方式（本批逐条遵守：违反的题会被闸门剔除，整套会因此多补几批）】\n"
+                          + (blocks.get("math") or MATH_RULES_FALLBACK) + "\n")
+        difficulty_hints = MATH_DIFFICULTY_HINTS if math_mode else DIFFICULTY_HINTS
         prompt = USER_PROMPT_TEMPLATE.format(
             subject_name=subject_name, topic_name=topic_name,
             context=context or "无", count=len(hints),
@@ -225,8 +273,10 @@ class AIGenerationMixin:
             weak_block=weak_block + "\n" if weak_block else "",
             knowledge=blocks["knowledge"] or "（本考点没有命中蒸馏资料，按通行教材与大纲出题）",
             technique=blocks["technique"] or "（无附加技巧）",
+            math_rules=math_rules,
             existing=existing_lines or "-（该考点暂无已有题目）",
             hints="、".join(str(h) for h in hints),
+             difficulty_hint=difficulty_hints.get(difficulty, difficulty_hints["medium"]),
         )
         response = llm.chat(provider, [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -246,7 +296,7 @@ class AIGenerationMixin:
             raise ValueError("本批没有可用的题目")
         return items, usage
 
-    def _gen_generate_batch(self, provider, subject_name, topic_name, context, bank_stems, task_stems, hints, task_id, result, deadline=None, weak_block=""):
+    def _gen_generate_batch(self, provider, subject_name, topic_name, context, bank_stems, task_stems, hints, task_id, result, deadline=None, weak_block="", difficulty="medium"): 
         """带重试的一批生成；返回 (items, batch_meta)。items 已过闸门、去重。
         deadline：任务总墙钟（time.monotonic 基准），成员预算据此收敛。"""
         import time as _time
@@ -270,7 +320,7 @@ class AIGenerationMixin:
                 try:
                     box["res"] = self._gen_call_llm(
                         provider, subject_name, topic_name, context, existing_lines, hints, task_id, result,
-                        weak_block=weak_block)
+                        weak_block=weak_block, difficulty=difficulty)
                 except (llm.LLMError, ValueError) as exc:
                     box["err"] = exc
                 except Exception as exc:  # 防御：任何异常都归一为批次失败
@@ -291,10 +341,13 @@ class AIGenerationMixin:
                 self._gen_log(task_id, result, f"第 {attempt}/{MAX_BATCH_ATTEMPTS} 次尝试失败：{last_error}", "warn")
                 continue
             items, usage = box["res"]
-            # 闸门：只判定不改写
+            # 闸门：只判定不改写。数学科目多加一条硬判：题干没有可算对象的纯文字概念题不进池。
+            math_mode = wenzhi.is_math_subject(subject_name)
             kept, gate_dropped = [], []
             for item in items:
                 errors = gen.gate_question(item)
+                if math_mode:
+                    errors = errors + gen.math_gate_errors(item)
                 if errors:
                     gate_dropped.append({"stem": item["stem"][:20], "reasons": errors})
                 else:
@@ -331,7 +384,7 @@ class AIGenerationMixin:
             f"C. {item['options'][2]}\nD. {item['options'][3]}"
             for no, item in enumerate(group, 1))
 
-    def _gen_fact_review_items(self, provider, items, task_id, result, deadline=None):
+    def _gen_fact_review_items(self, provider, items, task_id, result, deadline=None, math_mode=False):
         """S4.5 独立事实复核：候选题按 FACT_REVIEW_CHUNK 分几批，每批一条全新会话。
 
         隔离要求：不带出题上下文、命题依据、已有题干，只有题干与四个选项；看不到标注答案。
@@ -361,6 +414,7 @@ class AIGenerationMixin:
                 break
             stats["chunks"] += 1
             prompt = FACT_REVIEW_PROMPT_TEMPLATE.format(count=len(group),
+                                                        math_note=MATH_REVIEW_NOTE if math_mode else "",
                                                         listing=self._review_listing(group, start))
             try:
                 response = llm.chat(
@@ -480,11 +534,17 @@ class AIGenerationMixin:
             self._gen_update(task_id, status="failed", error="科目或考点不存在", finished_at=now_ts(), result=json_dumps_safe(result))
             return
         subject_name, topic_name = subject[0], topic[0]
+        # 数学科目走单独的命题口径：概念只能在计算中考查（提示词 + 闸门 + 配额三处同时生效）。
+        math_mode = wenzhi.is_math_subject(subject_name)
         blocks = wenzhi.build_blocks(subject_name, topic_name)
         if blocks["knowledge"]:
             self._gen_log(task_id, result, f"已注入 wenzhi 蒸馏 {len(blocks['knowledge'])} 字 + 命题技巧 {len(blocks['technique'])} 字")
         else:
             self._gen_log(task_id, result, "wenzhi 蒸馏未命中该考点，按通行教材出题")
+        if math_mode:
+            self._gen_log(task_id, result,
+                          f"数学科目：启用计算命题口径（提示词 {len(blocks.get('math') or MATH_RULES_FALLBACK)} 字 + "
+                          f"无可算对象闸门 + 纯概念题每套上限 {gen.MATH_CONCEPT_MAX} 道）")
         weak_block = self._gen_weak_hints(task["topic_id"])
         if weak_block:
             self._gen_log(task_id, result, "已注入练习者易错点（进度页「待加强细点」同源），本批将侧重出变式题")
@@ -535,6 +595,7 @@ class AIGenerationMixin:
             task_stems = []
             batch_no = 0
             failed_batches = 0
+            concept_dropped = 0   # 数学卷：被配额剔除的纯概念题累计
             # 复核启用时候选池多收 2 题备份：剔除后仍够 20 才能导入
             pool_target = gen.PLAN_COUNT + (FACT_REVIEW_SPARE if FACT_REVIEW_ENABLED else 0)
             while len(set_items) < pool_target and batch_no < MAX_BATCHES_PER_SET:
@@ -559,7 +620,7 @@ class AIGenerationMixin:
                     items, meta = self._gen_generate_batch(
                         provider, subject_name, topic_name, task["context"],
                         bank_stems, task_stems, hints, task_id, result, task_deadline,
-                        weak_block=weak_block)
+                        weak_block=weak_block, difficulty=task.get("difficulty", "medium"))
                 except Exception as exc:
                     # 单批失败只算这一批的损失：换角度再补一批，够数就走。
                     # 以前这里直接把整套乃至整个任务判死，前面几批已到手的好题一起作废。
@@ -586,10 +647,26 @@ class AIGenerationMixin:
                 total_tokens["completion"] += meta["tokens"]["completion"]
                 set_items.extend(items)
                 task_stems.extend(item["stem"] for item in items)
+                # 数学卷按配额剔除超额概念题（每套最多 MATH_CONCEPT_MAX 道）：从候选池拿掉后
+                # while 条件不满足，会自动换角度补批直到计算题填满——缺口由流水线补，不靠模型自觉。
+                if math_mode:
+                    kept_pool, over_concept = gen.cap_math_concepts(set_items)
+                    if over_concept:
+                        set_items = kept_pool
+                        concept_dropped += len(over_concept)
+                        for d in over_concept:
+                            self._gen_log(task_id, result,
+                                          f"概念超额剔除「{d['stem'][:18]}…」（纯概念题每套上限 "
+                                          f"{gen.MATH_CONCEPT_MAX} 道，改为出计算题）", "warn")
                 result["tokens"] = total_tokens
                 self._gen_update(task_id, result=json_dumps_safe(result))
             if len(set_items) < gen.PLAN_COUNT:
                 error = f"{MAX_BATCHES_PER_SET} 批后仍只有 {len(set_items)} 题可用（考点库存题已饱和）"
+                if math_mode and concept_dropped:
+                    # 数学卷补满 20 题失败时，最常见的原因不是库存饱和，而是模型连着出概念题被配额剔除：
+                    # 报同一个原因会把人引向错误的修法（去加题，而不是改提示词/换模型）。
+                    error = (f"{MAX_BATCHES_PER_SET} 批后仍只有 {len(set_items)} 题可用："
+                             f"计算题不足（候选里 {concept_dropped} 道纯概念题被配额剔除）")
                 self._gen_remove_placeholder(placeholder)
                 self._gen_log(task_id, result, error, "error")
                 self._gen_update(task_id, status="failed", error=error, finished_at=now_ts(), result=json_dumps_safe(result))
@@ -597,7 +674,7 @@ class AIGenerationMixin:
             # S3 配平前先做独立事实复核：剔除后按顺序截到 20 题；不够 20 判失败，不拿疑题凑数
             if FACT_REVIEW_ENABLED:
                 set_items, review_stats = self._gen_fact_review_items(
-                    provider, set_items, task_id, result, task_deadline)
+                    provider, set_items, task_id, result, task_deadline, math_mode=math_mode)
                 result["fact_review"] = review_stats
                 if review_stats.get("skipped"):
                     self._gen_log(task_id, result, "事实复核未执行（关闭或整批失败），候选题全部保留", "warn")
@@ -623,6 +700,14 @@ class AIGenerationMixin:
             gen.repair_weights(set_items)
             moved = gen.balance_letters(set_items, seed=f"{task_id}:{set_index}")
             self._gen_log(task_id, result, f"配平完成：{len(moved)} 题正确项换位，权重 12/6/2，答案 A–D×5")
+            if math_mode:
+                concepts = sum(1 for it in set_items if gen.is_math_concept(it["stem"]))
+                self._gen_log(task_id, result,
+                              f"数学计算占比：本套 {len(set_items) - concepts} 题需算出结果、{concepts} 题为概念题"
+                              f"（配额上限 {gen.MATH_CONCEPT_MAX}），候选阶段另剔除纯概念题 {concept_dropped} 道")
+                result["math_ratio"] = {"computed": len(set_items) - concepts,
+                                        "concept": concepts,
+                                        "concept_dropped_in_pool": concept_dropped}
 
             # S5 校验 + 导入（dry_run 只校验不写）
             payload = gen.build_payload(task["subject_id"], task["topic_id"], title, set_items)
@@ -767,6 +852,9 @@ class AIGenerationMixin:
             return fail(400, "set_count 必须是整数", error_code="GENERATION_PARAM_INVALID")
         set_count = max(1, min(set_count, 5))
         context = str(body.get("context") or "").strip()[:500]
+        difficulty = str(body.get("difficulty") or "medium").strip().lower()
+        if difficulty not in DIFFICULTY_HINTS:
+            return fail(400, "difficulty 必须是 low、medium 或 high", error_code="GENERATION_PARAM_INVALID")
         dry_run = body.get("dry_run") is True
         allow_overwrite = body.get("allow_overwrite") is True
 
@@ -785,9 +873,9 @@ class AIGenerationMixin:
             stamp = now_ts()
             # title_prefix 是历史数据库列，保留空值兼容旧 schema；不再读取或暴露。
             conn.execute(
-                "INSERT INTO generation_tasks(id,subject_id,topic_id,title_prefix,context,set_count,allow_overwrite,dry_run,status,created_at,updated_at) "
-                "VALUES(?,?,?,?,?,?,?,?, 'pending', ?, ?)",
-                (task_id, subject_id, topic_id, "", context, set_count,
+                "INSERT INTO generation_tasks(id,subject_id,topic_id,title_prefix,context,set_count,difficulty,allow_overwrite,dry_run,status,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?, 'pending', ?, ?)",
+                (task_id, subject_id, topic_id, "", context, set_count, difficulty,
                  1 if allow_overwrite else 0, 1 if dry_run else 0, stamp, stamp))
             conn.commit()
         task = self._gen_get_task(task_id)

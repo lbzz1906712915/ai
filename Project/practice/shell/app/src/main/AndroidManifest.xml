@@ -11,6 +11,7 @@
         android:label="备考系统"
         android:icon="@drawable/ic_launcher_pen"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
         android:usesCleartextTraffic="true"
         android:roundIcon="@drawable/ic_launcher_pen">
         <activity

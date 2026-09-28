@@ -49,15 +49,17 @@ def read_json_file(path, default=None):
         return default
 
 
-def write_json_file(path, data):
+def write_json_file(path, data, indent=None):
     """安全写 JSON 文件（原子：同目录 tmp + replace）；失败静默。
 
     直写会让读方撞上半截 JSON（进程被 SIGKILL 或磁盘满时），这些状态文件
     （自动拉起开关、繁忙清单、签到记忆等）解析失败会静默回默认值——
-    半截 JSON 等于开关被无感重置，必须原子替换。"""
+    半截 JSON 等于开关被无感重置，必须原子替换。
+
+    indent 给人工要看的生成物（Goose 供应商配置）用；状态文件留默认紧凑格式。"""
     tmp = path.with_name(f'.{path.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
     try:
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=indent), encoding='utf-8')
         try:
             os.chmod(tmp, 0o600)
         except OSError:

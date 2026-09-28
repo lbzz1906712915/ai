@@ -16,7 +16,9 @@ class ControlHelpTest(unittest.TestCase):
         # 路由数量随契约新增同步维护（openapi.yaml 管理 path 当前 31 条、方法 32 个：
         # /api/v1/lowxi/stocks 一 path 两方法；定时任务 2 条 GET + 5 条 POST），
         # 具体路径一致性由下一条断言与 scripts/validate-contract.py 锁定。
-        self.assertEqual(len(help_data['routes']), 34)
+        # 2026-09-21 模型管理改为库为真相源：2 条 → 4 条（去掉拉上游目录的 sync），34 → 36。
+        # 2026-09-22 b.ai 今日消耗加基线两条（GET 读基线 + POST 补锚），36 → 38。
+        self.assertEqual(len(help_data['routes']), 38)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -118,6 +120,85 @@ class DeviceBusyToggleTest(unittest.TestCase):
         self.assertEqual(by_key['tablet']['name'], 'Xiaomi Pad 7')
         self.assertEqual(by_key['phone']['deviceId'], token)
         self.assertEqual(snapshot.snapshot(token)['androidId'], token)
+
+    def _fake_discovery(self, online=('tablet', 'phone')):
+        """把实时发现打桩成指定的在线集合（传输名直接就是物理序列号），
+        让"调试目标"判定不依赖真机是否插着、也不依赖 adb。"""
+        from unified_daemon import tools
+        keys = {str(k).lower() for k in online}
+
+        def connected(key):
+            key = str(key).lower()
+            if key in keys:
+                return [tools.DEVICE_ALIASES[key]]
+            raise tools.ToolError('DEVICE_NOT_FOUND', f'设备未连接或未授权: {key}', 409)
+
+        for p in (mock.patch.object(tools, 'connected_devices', side_effect=connected),
+                  mock.patch.object(tools, '_physical_serial', side_effect=lambda t: t)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_debug_target_is_the_unique_idle_online_device(self):
+        """平板开关关（繁忙）时，调试目标唯一落在空闲在线的手机上。"""
+        from unified_daemon import tools
+        tools.set_busy({'deviceSerial': 'tablet', 'busy': True})
+        self._fake_discovery()
+        got = tools.debug_targets()
+        by_key = {c['key']: c for c in got['devices']}
+        self.assertTrue(by_key['tablet']['discovered'] and by_key['tablet']['busy'])
+        self.assertFalse(by_key['tablet']['debuggable'])
+        self.assertTrue(by_key['phone']['debuggable'])
+        self.assertTrue(got['debugTarget']['usable'])
+        self.assertEqual(got['debugTarget']['key'], 'phone')
+        self.assertEqual(got['debugTarget']['serial'], tools.DEVICE_ALIASES['phone'])
+
+    def test_debug_target_withheld_when_ambiguous_or_busy_or_offline(self):
+        """给不出唯一目标时不许猜：两台都空闲 / 都繁忙 / 一台不在线，都要 usable=false 带原因。"""
+        from unified_daemon import tools
+        self._fake_discovery()
+        got = tools.debug_targets()
+        self.assertFalse(got['debugTarget']['usable'])
+        self.assertIn('多台', got['debugTarget']['reason'])
+
+    def test_debug_target_withheld_when_all_busy(self):
+        from unified_daemon import tools
+        tools.set_busy({'deviceSerial': 'tablet', 'busy': True})
+        tools.set_busy({'deviceSerial': 'phone', 'busy': True})
+        self._fake_discovery()
+        got = tools.debug_targets()
+        self.assertFalse(got['debugTarget']['usable'])
+        self.assertIn('繁忙', got['debugTarget']['reason'])
+        self.assertFalse(any(c['debuggable'] for c in got['devices']))
+
+    def test_debug_target_withheld_when_no_device_online(self):
+        from unified_daemon import tools
+        self._fake_discovery(online=())
+        got = tools.debug_targets()
+        self.assertFalse(got['debugTarget']['usable'])
+        self.assertIn('没有已连接', got['debugTarget']['reason'])
+        self.assertFalse(any(c['debuggable'] for c in got['devices']))
+
+    def test_debug_target_fails_closed_when_busy_file_unreadable(self):
+        """繁忙清单读不了：展示面照旧出卡，调试判定一律不给目标（宁可不给，不放行）。"""
+        from unified_daemon import tools
+        self._busy_file.write_text('{ 坏档', encoding='utf-8')
+        self._fake_discovery()
+        got = tools.debug_targets()
+        self.assertFalse(got['debugTarget']['usable'])
+        self.assertIn('繁忙清单读不了', got['debugTarget']['reason'])
+        self.assertFalse(any(c['debuggable'] for c in got['devices']))
+
+    def test_status_carries_debug_target(self):
+        """快照顶层 debugTarget 与 devices[].debuggable 必须同源同结论。"""
+        from unified_daemon import snapshot, tools
+        tools.set_busy({'deviceSerial': 'tablet', 'busy': True})
+        self._fake_discovery()
+        state = snapshot.snapshot(config.DEVICE_TOKENS['phone'])
+        self.assertEqual(state['debugTarget']['key'], 'phone')
+        self.assertTrue(state['debugTarget']['usable'])
+        cards = {c['key']: c for c in state['devices']}
+        self.assertTrue(cards['phone']['debuggable'])
+        self.assertFalse(cards['tablet']['debuggable'])
 
 
 class AutoRelaunchToggleTest(unittest.TestCase):
@@ -344,7 +425,8 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
-                         ['learner', 'sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin'])
+                         ['learner', 'sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
+                          'bai_baseline'])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典
         self.assertTrue(by_id['learner']['name'].startswith('每日'))
@@ -412,11 +494,16 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         self.assertTrue(cap['data']['task']['removed'])
         self.assertIsNone(cap['data']['task']['nextRunAt'])       # 不再排班
-        self.assertEqual(self.schedule._load_state()['meta_checkin'], {'removed': True})  # 连流水一起抹
-        # 清单仍然返回这一行：守护侧要留档，恢复接口也靠它认得这条
+        # 排班表里不再留它的行：个性化与流水一起抹掉，只在状态文件的 deleted 清单里记一个 id
+        self.assertNotIn('meta_checkin', self.schedule._load_state())
+        self.assertIn('meta_checkin', self.schedule.deleted_ids())
+        # 清单接口与排班完全同步：已删除的任务不出现在 tasks[] 里
         cap = self._h('GET', '/api/v1/schedule/tasks')
-        row = [t for t in cap['data']['tasks'] if t['id'] == 'meta_checkin'][0]
-        self.assertTrue(row['removed'])
+        self.assertNotIn('meta_checkin', [t['id'] for t in cap['data']['tasks']])
+        # 但按 id 点名的详情仍查得到（恢复靠它，"消失"是可逆的而不是伪装删除）
+        cap = self._h('GET', '/api/v1/schedule/tasks/meta_checkin')
+        self.assertEqual(cap['code'], 200)
+        self.assertTrue(cap['data']['task']['removed'])
         # 已删除的任务不接受改开关/改时刻/手动运行，一律 409
         for suffix, body in (('enabled', {'enabled': False}), ('time', {'time': '08:00'}),
                              ('run', None)):

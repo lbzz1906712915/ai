@@ -8,7 +8,9 @@
 - 接口形态：OpenAI chat.completions 兼容（`{base_url}/chat/completions`）。
 - thinking 差异（实测教训）：
   * deepseek 必须显式 disabled——思考型模型会把 max_tokens 耗在推理上导致正文为空；
-  * bai 的 GLM 始终思考、不支持关闭，必须显式 {"type":"enabled"}，否则 400；
+  * bai 按模型分：GLM 始终思考、不支持关闭，必须显式 {"type":"enabled"}（关思考会 400，
+    不传字段它自己思考）；qwen 类模型支持关闭，关不掉就等于每批多烧一千个 reasoning token
+    并把一批题的耗时推到 300s 以上（详见 `_thinking_payload` 的实测数字）；
   * 其余 provider 不传该字段，由服务端用默认行为。
 - 只依赖标准库；网络失败/HTTP 非 200/响应缺字段都抛 LLMError，由调用方决定重试。
 - 配置读取有 5 秒 TTL 进程内缓存（provider 清单 + 选择文件），秘钥库/选择文件按 mtime
@@ -219,11 +221,23 @@ def load_provider(provider_id=None, model_id=None):
 
 
 def _thinking_payload(provider, thinking):
-    """按 provider 决定 thinking 字段：见模块 docstring 的实测教训。"""
+    """按 provider + 模型决定 thinking 字段：见模块 docstring 的实测教训。
+
+    bai 不能按服务商一刀切（2026-09-25 实测）：
+    - GLM 关不掉思考，传 disabled 直接 400，必须显式 enabled；
+    - qwen 类模型 disabled 有效且差距巨大：同一道 2 题小请求，disabled 12.5s / 508 completion
+      token，enabled 15.9s / 649，不传字段 23.9s / 1225（其中 958 是 reasoning token）。
+      按服务商强制 enabled 时，出题一批 5 题要 265–539s，正好撞在 300s 墙钟上反复重试，
+      一整套还没生成完就把 30 分钟任务预算烧光（任务 gen-827f5f733b 即此因判死）。
+    """
     if provider.get("id") == "deepseek":
         return {"type": "disabled"}
     if provider.get("id") == "bai":
-        return {"type": "enabled"}  # GLM 始终思考：不支持 disabled，必须显式 enabled
+        if "glm" in str(provider.get("model") or "").lower():
+            return {"type": "enabled"}   # GLM 始终思考：不支持 disabled，必须显式 enabled
+        # 其余 bai 模型：关得掉就关掉。注意不能像别的 provider 那样"不传字段"——
+        # 实测不传时服务端仍自己思考（2 题小请求多烧 958 个 reasoning token、耗时翻倍）。
+        return {"type": "disabled" if thinking == "disabled" else thinking}
     if thinking == "disabled":
         return None  # 其他 provider 缺省不传
     return {"type": thinking}

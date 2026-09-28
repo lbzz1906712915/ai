@@ -1,6 +1,39 @@
 """Question-set handlers."""
 from ..util import fail, json_loads, ok, with_db
 
+# 题集「已答」的唯一取数口径：按题集 id 数这套题里已经答过的题（去重到题）。
+# 两条来源必须都在：
+#   1) 已交卷会话——practice_sessions.answered_count 只在交卷时写，是整段计数；
+#   2) 进行中/暂停会话——未交卷的作答逐题存在 practice_answer_drafts，
+#      此时 answered_count 列恒为 0（旧写法用这一列过滤，正在做的套题一律显示已答 0，
+#      与答题页的「已答 N」自相矛盾）。
+# 关联一律走 question_set_id：按标题关联会把已删除旧题集的历史作答算到同名新题集头上
+# （题库里出现同标题的题集是常态：删一套再出一套）。
+# 题目被软删（归档）后不计入：与下面 question_count 的 q.deleted_at IS NULL 同口径。
+_SET_ANSWERED_SQL = (
+    "SELECT t.question_set_id,COUNT(DISTINCT t.question_id) "
+    "FROM ("
+    "SELECT s.question_set_id,i.question_id "
+    "FROM practice_sessions s "
+    "JOIN practice_session_items i ON i.session_id=s.id "
+    "JOIN practice_answers a ON a.session_item_id=i.id "
+    "WHERE s.status='submitted' AND s.question_set_id IS NOT NULL "
+    "AND i.question_id IS NOT NULL AND a.result IN ('correct','wrong') "
+    "UNION ALL "
+    "SELECT s.question_set_id,i.question_id "
+    "FROM practice_sessions s "
+    "JOIN practice_session_items i ON i.session_id=s.id "
+    "JOIN practice_answer_drafts d ON d.session_item_id=i.id "
+    "WHERE s.status IN ('in_progress','paused') AND s.question_set_id IS NOT NULL "
+    "AND i.question_id IS NOT NULL "
+    "AND TRIM(COALESCE(d.selected_answer,''))<>''"
+    ") t "
+    "JOIN questions q ON q.id=t.question_id AND q.deleted_at IS NULL "
+    "JOIN question_set_items qsi ON qsi.question_set_id=t.question_set_id "
+    "AND qsi.question_id=t.question_id "
+    "GROUP BY t.question_set_id"
+)
+
 
 class QuestionSetsMixin:
     def _question_sets(self):
@@ -15,17 +48,8 @@ class QuestionSetsMixin:
                 "GROUP BY qs.id ORDER BY qs.updated_at DESC,qs.title"
             ).fetchall()
             subjects = {r[0]: r[1] for r in conn.execute("SELECT id,name FROM subjects").fetchall()}
-            # 每套题最近一次有作答的会话进度（按提交/开始时间取最新）。
-            # 历史会话大多只存 question_set_title 没有 set id，故按标题关联。
-            progress = {}
-            for title, answered in conn.execute(
-                "SELECT COALESCE(ps.question_set_title, qs.title), ps.answered_count "
-                "FROM practice_sessions ps LEFT JOIN question_sets qs ON qs.id=ps.question_set_id "
-                "WHERE ps.answered_count>0 "
-                "ORDER BY COALESCE(ps.submitted_at, ps.started_at) DESC"
-            ).fetchall():
-                if title and title not in progress:
-                    progress[title] = answered
+            # 每题集已答题数：见 _SET_ANSWERED_SQL（进行中草稿 + 已交卷作答，按题集 id 归集）
+            progress = {r[0]: r[1] for r in conn.execute(_SET_ANSWERED_SQL).fetchall()}
             active_models = {}
             for topic_id, result_json in conn.execute("SELECT topic_id,result FROM generation_tasks WHERE status IN ('pending','running','cancel_requested')").fetchall():
                 model = (json_loads(result_json, {}) or {}).get("model") or {}
@@ -42,7 +66,7 @@ class QuestionSetsMixin:
                     "question_count": r[7],
                     "created_at": r[5],
                     "updated_at": r[6],
-                    "answered_count": progress.get(r[2], 0),
+                    "answered_count": progress.get(r[0], 0),
                 })
             return ok({"question_sets": sets})
 

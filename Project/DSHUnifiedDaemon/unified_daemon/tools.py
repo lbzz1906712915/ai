@@ -504,6 +504,54 @@ def _busy_rejection(skipped):
                      409, False, {'busyDevices': [s['deviceSerial'] for s in skipped]})
 
 
+def debug_targets():
+    """设备侧调试（adb shell / am start / dumpsys / uiautomator / screencap 等一切直连设备的操作）
+    该用哪台：唯一判定出口。真相源只有设备卡开关（繁忙清单）与实时发现——开关打开（未标记繁忙）
+    且当前可发现，才算可调试；唯一可用设备才给 debugTarget，多台可用或没有可用设备时 usable=false
+    并给出原因，由调用方停下问用户，不猜。禁止拿安装回执或本机 adb devices 反推调试目标：
+    安装事实不等于调试授权。繁忙清单读不了时调试目标按 fail-closed 处理（宁可不给，不放行）。"""
+    busy, busy_known = set(), True
+    try:
+        busy = {str(k).strip().lower() for k in _read_busy()}
+    except ToolError:
+        busy_known = False  # 展示面照旧出卡，调试判定不给目标
+    cards = []
+    for key in ('tablet', 'phone'):
+        serial = str(DEVICE_ALIASES.get(key, ''))  # 离线时按别名展开，繁忙态仍可按序列号判
+        transport, discovered = '', False
+        try:
+            transports = connected_devices(key)
+        except Exception:
+            transports = []  # 没连、没授权、adb 不可用：一律按"当前不可发现"处理
+        if transports:
+            transport = transports[0]
+            serial = _physical_serial(transport)
+            discovered = True
+        hit_busy = bool(serial) and serial.strip().lower() in busy
+        if not hit_busy and transport:
+            hit_busy = transport.strip().lower() in busy  # 双通道匹配，与安装守卫同口径
+        cards.append({'key': key, 'name': config.DEVICE_MODELS.get(key, key), 'serial': serial,
+                      'transport': transport, 'discovered': discovered, 'busy': hit_busy,
+                      'debuggable': discovered and not hit_busy and busy_known})
+    usable = [c for c in cards if c['debuggable']]
+    if len(usable) == 1:
+        only = usable[0]
+        target = {'usable': True, 'key': only['key'], 'name': only['name'], 'serial': only['serial'],
+                  'transport': only['transport'],
+                  'reason': '唯一空闲在线设备（设备卡开关打开），设备侧调试就用它'}
+    else:
+        if not busy_known:
+            reason = '繁忙清单读不了，无法判定调试目标（先修 ~/.dsh/device-busy.json）'
+        elif not any(c['discovered'] for c in cards):
+            reason = '没有已连接且已授权的 Android 设备，先连上再调试'
+        elif not usable:
+            reason = '在线设备都已标记繁忙（设备卡开关关闭），要调试先解除繁忙'
+        else:
+            reason = '多台设备都空闲在线，需明确指定调试哪台（不猜）'
+        target = {'usable': False, 'key': '', 'name': '', 'serial': '', 'transport': '', 'reason': reason}
+    return {'devices': cards, 'debugTarget': target}
+
+
 def _process_failure_details(result, phase, command, cwd):
     """保留失败原始证据，并给客户端一个可直接显示的诊断摘要。"""
     stdout = str(result.get('stdout') or '')
@@ -524,6 +572,45 @@ def _process_failure_details(result, phase, command, cwd):
     }
 
 
+# ---- 横竖屏锁定复原（厂商安装器会改，边界钉在自己这侧）----
+# HyperOS/MIUI 的系统安装器（adb install 会拉起竖屏的"安装确认"页）在安装期间改掉
+# Settings.System 的 accelerometer_rotation / user_rotation，装完不还原：用户 2026-09-10 与
+# 2026-09-26 两次点名"不要改变我手机的锁定状态，有可能是已锁定也可能是未锁定"。
+# 厂商的行为我们改不动，就把不变量做在自己身上：装前记基准、装后核对，
+# 只有被安装期改掉的那一项才写回用户自己的原值；没改掉就一个字节都不写；
+# 装前读不到基准（离线、无权限）一律不复原——没有基准的"复原"就是瞎猜，宁可不写。
+ROTATION_KEYS = ('accelerometer_rotation', 'user_rotation')
+
+
+def read_rotation_lock(serial):
+    """读设备当前的横竖屏锁定两项设置；读不到的项直接不出现在结果里，不编值。"""
+    values = {}
+    for key in ROTATION_KEYS:
+        got = run(config.ADB_BIN, ['-s', serial, 'shell', 'settings', 'get', 'system', key],
+                  config.PROJECT_ROOT, {}, 15000)
+        value = (got['stdout'] or '').strip()
+        if got['ok'] and value and value != 'null':
+            values[key] = value
+    return values
+
+
+def restore_rotation_lock(serial, before):
+    """装后核对：被安装期改掉的写回用户原值，没改掉的零写入；结果原样回报供调用方核对。"""
+    after = read_rotation_lock(serial)
+    restored = []
+    if before:
+        for key, want in before.items():
+            now = after.get(key)
+            if now is None or now == want:
+                continue
+            back = run(config.ADB_BIN, ['-s', serial, 'shell', 'settings', 'put', 'system', key, want],
+                       config.PROJECT_ROOT, {}, 15000)
+            if back['ok']:
+                restored.append({'key': key, 'flippedTo': now, 'restoredTo': want})
+                after[key] = want
+    return {'baseline': bool(before), 'before': before, 'afterInstall': after, 'restored': restored}
+
+
 def install_apk(project, device_serial):
     apk = pathlib.Path(project['root'], project['apk'])
     if not apk.exists():
@@ -532,34 +619,41 @@ def install_apk(project, device_serial):
     keep, skipped = _filter_busy_targets(devices)
     if not keep:
         raise _busy_rejection(skipped)
-    installed, output, error = [], '', ''
+    installed, output, error, rotation = [], '', '', []
     for serial in keep:
         # 安装只执行 APK 覆盖安装；严禁在工具服务里写入 Android 系统设置，
         # 特别是 accelerometer_rotation / user_rotation 等屏幕旋转开关。
-        install = run(config.ADB_BIN, ['-s', serial, 'install', '-r', str(apk)],
-                      project['root'], {}, 180000)
-        output += install['stdout']
-        error += install['stderr']
-        if not install['ok']:
-            raise ToolError('INSTALL_TIMEOUT' if install['timedOut'] else 'INSTALL_FAILED',
-                            f"APK安装超时: {serial}" if install['timedOut'] else f"APK安装失败: {serial}",
-                            504 if install['timedOut'] else 500, install['timedOut'],
-                            _process_failure_details(
-                                install, 'install',
-                                [config.ADB_BIN, '-s', serial, 'install', '-r', str(apk)],
-                                project['root']) | {'deviceSerial': serial})
-        verify = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'path',
-                                               project['packageName']], project['root'], {}, 15000)
-        if not verify['ok'] or 'package:' not in verify['stdout']:
-            raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
-                            _process_failure_details(
-                                verify, 'verify',
-                                [config.ADB_BIN, '-s', serial, 'shell', 'pm', 'path', project['packageName']],
-                                project['root']) | {'deviceSerial': serial,
-                                                       'installOutput': error[-12000:]})
-        installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
+        # 装前先记下用户的横竖屏锁定，装后只把"被安装期改掉的那一项"复原成他自己的原值。
+        before = read_rotation_lock(serial)
+        try:
+            install = run(config.ADB_BIN, ['-s', serial, 'install', '-r', str(apk)],
+                          project['root'], {}, 180000)
+            output += install['stdout']
+            error += install['stderr']
+            if not install['ok']:
+                raise ToolError('INSTALL_TIMEOUT' if install['timedOut'] else 'INSTALL_FAILED',
+                                f"APK安装超时: {serial}" if install['timedOut'] else f"APK安装失败: {serial}",
+                                504 if install['timedOut'] else 500, install['timedOut'],
+                                _process_failure_details(
+                                    install, 'install',
+                                    [config.ADB_BIN, '-s', serial, 'install', '-r', str(apk)],
+                                    project['root']) | {'deviceSerial': serial})
+            verify = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'path',
+                                                   project['packageName']], project['root'], {}, 15000)
+            if not verify['ok'] or 'package:' not in verify['stdout']:
+                raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
+                                _process_failure_details(
+                                    verify, 'verify',
+                                    [config.ADB_BIN, '-s', serial, 'shell', 'pm', 'path', project['packageName']],
+                                    project['root']) | {'deviceSerial': serial,
+                                                           'installOutput': error[-12000:]})
+            installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
+        finally:
+            # 装失败时厂商安装器也可能已经改过开关，复原照做，不让用户回来发现"锁定被取消"
+            rotation.append(dict(restore_rotation_lock(serial, before), deviceSerial=_physical_serial(serial)))
     return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
-            'skippedDevices': skipped, 'stdout': output, 'stderr': error}
+            'skippedDevices': skipped, 'stdout': output, 'stderr': error,
+            'rotationGuard': rotation}
 
 
 
@@ -591,8 +685,12 @@ def build_project(args):
                          else f"Android 构建失败：{details['summary']}"),
                         504 if result['timedOut'] else 500, result['timedOut'], details)
     install = install_apk(project, serial)
+    # 装完最自然的下一步是"到设备上核对"，但安装事实不等于调试授权：这里给的是按设备卡开关
+    # 与实时发现算出的调试目标（与 /status 的 debugTarget 同一判定），不是"装过哪台"。
+    judgment = debug_targets()
     install.update({'project': pid, 'projectName': project['name'],
                     'device': device, 'requestedDevice': serial or 'all',
+                    'debugTarget': judgment['debugTarget'],
                     'artifact': {'kind': 'apk', 'relativePath': project['apk'], 'exists': True},
                     'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
                     'buildStderr': result['stderr']})
@@ -717,7 +815,10 @@ def git_sync(args):
     if not isinstance(repos, list) or not (1 <= len(repos) <= 10):
         raise ToolError('INVALID_REPOS', 'repos 必须是 1-10 个仓库别名或绝对路径')
     for repo in repos:
-        if not isinstance(repo, str) or not re.fullmatch(r'[\w./-]{1,200}', repo):
+        # 绝对路径允许空格（常见于 macOS Application Support）；别名仍限制为安全字符。
+        if not isinstance(repo, str) or not repo or len(repo) > 400:
+            raise ToolError('INVALID_REPOS', f'仓库标识无效: {repo!r}')
+        if not (repo.startswith('/') or re.fullmatch(r'[\w.-]{1,200}', repo)):
             raise ToolError('INVALID_REPOS', f'仓库标识无效: {repo!r}')
     apply_changes = args.get('apply') is True
     message = args.get('message') or ''
@@ -802,7 +903,11 @@ def secret_list():
 
 
 def secret_store(category, body):
-    """保存某一分类的密钥/配置，整分类替换（同分类覆盖）。body {data, note?, source?}。"""
+    """保存某一分类的密钥/配置，整分类替换（同分类覆盖）。body {data, note?, source?}。
+
+    llm 分类额外同步旧顶层 doc['llm']：Practice 的 _providers_from_vault 仍读 doc['llm']，
+    只写 categories.llm 会让 Practice 退回一份过期快照（其它分类只需 categories.*）。
+    """
     _check_category(category)
     data = body.get('data')
     if not isinstance(data, (dict, list)):
@@ -820,6 +925,9 @@ def secret_store(category, body):
         if source is not None:
             entry['source'] = source
         cats[category] = entry
+        # llm 分类同步旧顶层 doc['llm']（Practice 的 _providers_from_vault 仍读 doc['llm']）
+        if category == 'llm' and isinstance(data, dict) and isinstance(data.get('providers'), list):
+            doc['llm'] = {'providers': data['providers']}
         doc['version'] = 1
         doc['updatedAt'] = now_iso()
         _write_secret_doc(doc)
@@ -897,7 +1005,7 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/archive/purge', 'purpose': '归档链路：批量删除已归档会话，body {sessionIds:[1..50]}；编排 先delete→被拒才cancel+重试→仍拒则本次响应送达后自动重启 Harness 并补删（当前对话会被中断）；归档会话未挂进程时 delete 直接成功'},
             {'method': 'GET', 'path': '/v1/archive/learner', 'purpose': '每日自动提炼状态：排班与运行记录（enabled/scheduleTime/nextRunAt/lastRunAt/lastOk/lastTrigger/lastResult）全部取自统一调度器，本接口只补专用会话身份 scratchSessionId；调度只往专用会话投递任务，绝不注入既有会话。注意 lastResult 只代表投递，提炼本身的进展看 archive-learner 台账'},
             {'method': 'POST', 'path': '/v1/archive/learner/run', 'purpose': '每日自动提炼手动触发一次：立即给专用会话投递 archive-learner 任务（enabled 只约束定时循环）；无 body'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},
             {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定'},
             {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},

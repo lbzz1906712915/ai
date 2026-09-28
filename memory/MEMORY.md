@@ -23,13 +23,14 @@
 - [user-practice-question-quality.md](user-practice-question-quality.md) — 时政题偏好政策内涵、重大事件与去重考点
 - [user-interactive-prototype-first.md](user-interactive-prototype-first.md) — 交互先网页草稿确认，滑动必须真实可拖动
 - [user-audit-and-model-discipline.md](user-audit-and-model-discipline.md) — 工程审计全链路核对，模型从守护程序动态选择
+- [user-primary-interface-harness.md](user-primary-interface-harness.md) — 用户主打 Harness，配置统一走守护 upsert 接口，双投影到 Harness 与 Goose
 - [user-storage-and-runtime-boundaries.md](user-storage-and-runtime-boundaries.md) — 统一配置存档、动态发现连接、第三方插件外围接入
 - [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件为唯一真相源，召回由接口和插件确定性注入
 - [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象优先加载记忆/技能，网页搜索只作核对
 - [feedback-confirm-project-boundary.md](feedback-confirm-project-boundary.md) — 功能归属不明先核对项目定位，防错装和过度设计
 - [feedback-question-audit-distill.md](feedback-question-audit-distill.md) — Practice 核题：定位硬事实、分类修正、按 session_id 改答案
 - [feedback-engineering-execution-discipline.md](feedback-engineering-execution-discipline.md) — 客观 bug 直接修，功能完成立即清理试错残留
-- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型配置以上游实时回报为准，不沿用旧默认值
+- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型参数以上游实测口径为准，且只走守护 upsert 写入口（手改 settings.yaml 会被"配置赢"吸收回旧值）
 - [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳内不打开网页，外链交系统浏览器
 - [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — practice 壳仍走隧道的根因：路由锁死 + 发现接口漏带设备号被 401 抹掉局域网候选
 - [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 拼音组合态发送前必须避免读取旧文本快照
@@ -62,7 +63,10 @@
 - [practice-question-verification-methodology.md](practice-question-verification-methodology.md) — Practice 题目核验先验前提再分类修正并核对数据联动
 - [practice-audit-hard-constraints.md](practice-audit-hard-constraints.md) — 安卓壳 JS 桥、静态传输契约、骨架图标单入口与必须复跑的前后端回归门禁
 - [practice-quiz-auto-submit-hazard.md](practice-quiz-auto-submit-hazard.md) — 答题页倒计时归零自动交卷并删题集，探针禁点卡片本体防不可逆写
-- [practice-quiz-bar-dock-rules.md](practice-quiz-bar-dock-rules.md) — 答题页顶栏去题号比例、计时+暂停合成一颗药丸，交卷答满才出现且不占位红底
+- [practice-generation-throughput-gotchas.md](practice-generation-throughput-gotchas.md) — 出题换模型先测耗时：bai thinking 要按模型分、长度闸门按渲染后可见字符算，否则整套任务静默烧预算判死
+- [practice-set-answered-count-rule.md](practice-set-answered-count-rule.md) — 题库页「已答」按题集 id 统计（进行中草稿+已交卷，去重到题），显示 已答 N/M，不再读 answered_count 列或按标题猜
+- [practice-math-computation-first.md](practice-math-computation-first.md) — 数学1 概念只能装进计算里考：提示词分档 + 无可算对象闸门 + 每套概念题 ≤2 道，复核必须真算
+- [practice-quiz-bar-dock-rules.md](practice-quiz-bar-dock-rules.md) — 答题页顶栏去题号比例、计时+暂停合成一颗药丸，交卷答满才出现且不占位红底，宽屏题号导航栏常驻左栏
 - [android-webview-wide-html-zoom-scroll.md](android-webview-wide-html-zoom-scroll.md) — WebView 宽 HTML 横滑：文档真超视口、zoom 非 transform、overview 关闭
 - [hyperos-wireless-debug-no-deeplink.md](hyperos-wireless-debug-no-deeplink.md) — HyperOS 第三方应用跳无线调试唯一必达落点是开发者选项页
 - [user-ui-no-instructional-copy.md](user-ui-no-instructional-copy.md) — 产品 UI 不放教程式提示文案，说明留在界面外文档

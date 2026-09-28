@@ -78,12 +78,36 @@ else
   fi
 fi
 
+read_setting() {  # read_setting SERIAL KEY：读不到（含返回 "null"）一律回空串
+  local value
+  value="$("$ADB" -s "$1" shell settings get system "$2" 2>/dev/null | tr -d '\r\n')"
+  [[ -n "$value" && "$value" != "null" ]] && print -r -- "$value" || print -r -- ""
+}
+
+restore_setting() {  # restore_setting SERIAL WANT KEY：只在装机期间被厂商安装器改掉时写回原值
+  local now
+  [[ -n "$2" ]] || return 0                 # 装前没读到基准：宁可不写，瞎猜比不动更伤
+  now="$(read_setting "$1" "$3")"
+  [[ -n "$now" && "$now" != "$2" ]] || return 0
+  "$ADB" -s "$1" shell settings put system "$3" "$2" >/dev/null
+  print "已复原 $3：$now → $2（装机期间被系统安装器改掉）"
+}
+
 for serial in "${devices[@]}"; do
   print "==> 安装到 $serial"
-  # 仅停止本应用并覆盖安装；不写入任何 Android 系统设置（包括自动旋转）。
+  # 横竖屏锁定归用户，不归工具：装前记原值，装后只把"被安装期改掉的那一项"写回（HyperOS/MIUI
+  # 的安装器是竖屏确认页，会顺手关掉自动旋转且不还原；2026-09-10、2026-09-26 用户两次点名）。
+  rot_auto="$(read_setting "$serial" accelerometer_rotation)"
+  rot_user="$(read_setting "$serial" user_rotation)"
+  # 设备侧主动动作只有三条：停本应用、覆盖安装、读包路径校验；不唤醒、不解锁、不启动 APP。
   "$ADB" -s "$serial" shell am force-stop com.lbzz.servicemanager >/dev/null
-  "$ADB" -s "$serial" install -r "$APK" >/dev/null
+  # 安装失败也不能跳过复原：厂商安装器改掉的开关是在安装过程中发生的，装失败时同样已经改过。
+  install_code=0
+  "$ADB" -s "$serial" install -r "$APK" >/dev/null || install_code=$?
+  restore_setting "$serial" "$rot_auto" accelerometer_rotation
+  restore_setting "$serial" "$rot_user" user_rotation
+  (( install_code == 0 )) || { print -u2 "安装失败：$serial（adb 退出码 $install_code）"; exit 5; }
   installed="$($ADB -s "$serial" shell pm path com.lbzz.servicemanager 2>/dev/null || true)"
-  [[ "$installed" == package:* ]] || { print -u2 "安装校验失败：$serial"; exit 5; }
+  [[ "$installed" == package:* ]] || { print -u2 "安装校验失败：$serial"; exit 6; }
   print "已安装，未启动应用：$serial"
 done

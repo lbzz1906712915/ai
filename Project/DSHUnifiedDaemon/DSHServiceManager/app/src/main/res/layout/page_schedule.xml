@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 定时任务页：守护进程内置排班的清单与管理（整卡点开看流水；开关/改时刻/立即运行/删除各有按钮），行卡由代码按回包渲染 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="96dp">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="0dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+        <include layout="@layout/chip_back"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
             <TextView android:id="@+id/schedule_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="守护进程内置排班 · /api/v1/schedule/tasks" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:letterSpacing="0.05" android:maxLines="1" android:ellipsize="end"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="定时任务" android:textColor="@color/white" android:textSize="21sp" android:textStyle="bold"/>
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="点任务卡看每一次运行情况" android:textColor="@color/muted" android:textSize="11sp"/>
@@ -11,9 +12,10 @@
             <ImageView android:layout_width="19dp" android:layout_height="19dp" android:layout_gravity="center" android:src="@drawable/ic_refresh" android:tint="@color/accent" android:contentDescription="刷新"/>
         </FrameLayout>
     </LinearLayout>
-    <ProgressBar android:id="@+id/schedule_loading" android:layout_width="22dp" android:layout_height="22dp" android:layout_marginTop="10dp" android:visibility="gone" android:indeterminateTint="@color/accent"/>
+    <!-- 加载态统一走 view_loading 的加载卡，落在列表里（showLoading），页头不再单独挂转圈 -->
     <TextView android:id="@+id/schedule_error" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:visibility="gone" android:textColor="@color/red" android:textSize="10.5sp" android:fontFamily="monospace"/>
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="12dp" android:scrollbars="none" android:overScrollMode="never" android:fillViewport="true">
-        <LinearLayout android:id="@+id/schedule_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="8dp"/>
+        <!-- 卡片流容器：手机单列、平板横向铺开，列数由代码按屏幕宽度定（applyCardFlow） -->
+        <GridLayout android:id="@+id/schedule_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="1" android:paddingBottom="8dp"/>
     </ScrollView>
 </LinearLayout>

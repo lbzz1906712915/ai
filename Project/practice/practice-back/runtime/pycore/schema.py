@@ -103,6 +103,7 @@ def ensure_schema():
             "title_prefix TEXT NOT NULL,"
             "context TEXT NOT NULL DEFAULT '',"
             "set_count INTEGER NOT NULL DEFAULT 1,"
+            "difficulty TEXT NOT NULL DEFAULT 'medium',"
             "allow_overwrite INTEGER NOT NULL DEFAULT 0,"
             "dry_run INTEGER NOT NULL DEFAULT 0,"
             "status TEXT NOT NULL DEFAULT 'pending',"
@@ -143,6 +144,10 @@ def ensure_schema():
                 "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(13,?,?)",
                 ("ai_generation_tasks", now_ts()),
             )
+        # 难度字段是向后兼容的小迁移：旧库不依赖 schema_migrations 版本号也能补齐。
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(generation_tasks)").fetchall()]
+        if columns and "difficulty" not in columns:
+            conn.execute("ALTER TABLE generation_tasks ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'medium'")
         if ver < 14:
             # 历史同步客户端遗留表：当前源码（含前端/工具）零引用、库内零行，建表语句也不在
             # 本仓库（无 DDL 可删，只清实体）。一次性迁移（version 记账）：万一哪天有旧客户端

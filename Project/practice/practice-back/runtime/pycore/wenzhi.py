@@ -19,6 +19,8 @@ WENZHI_DIR = Path(os.environ.get("WENZHI_DIR") or Path.home() / ".dsh" / "skills
 PRACTICE_SKILL_DIR = Path(os.environ.get("PRACTICE_SKILL_DIR") or Path.home() / ".dsh" / "skills" / "practice")
 KNOWLEDGE_MAX = 1600
 TECHNIQUE_MAX = 900
+# 数学命题方式一段带改写对照，比通用必检项长；只有数学科目会注入它，单独放宽上限。
+MATH_TECHNIQUE_MAX = 1500
 
 # 科目 → 知识文件。公共科目与岗位能力都在 01（含命题通则/易混点），05 是扫描精华互补。
 _MATH_MARKS = ("高等数学", "线性代数", "概率论", "概率统计", "数学")
@@ -73,8 +75,13 @@ def _read_cached(path):
     return text
 
 
+def is_math_subject(subject_name):
+    """数学类科目判定（与选知识文件同一份标记，避免两处口径漂移）。"""
+    return any(mark in (subject_name or "") for mark in _MATH_MARKS)
+
+
 def _files_for_subject(subject_name):
-    if any(mark in subject_name for mark in _MATH_MARKS):
+    if is_math_subject(subject_name):
         return _FILES_MATH
     return _FILES_PUBLIC
 
@@ -178,9 +185,19 @@ def technique_excerpt(topic_name, cap=TECHNIQUE_MAX):
     return "\n\n".join(blocks)[:cap]
 
 
+def math_technique_excerpt(cap=MATH_TECHNIQUE_MAX):
+    """数学命题方式（计算为主，概念只能在计算中考查）。
+
+    只注入数学科目的出题提示词：公共科目带上这段既占 token 又容易被模型套错。
+    技能文件缺失时返回空串，由调用方的内置兜底规则顶上。
+    """
+    return _reference_section("question-quality.md", "## 数学命题方式", cap)
+
+
 def build_blocks(subject_name, topic_name):
     """出题提示词的两个注入块；没有就给空串，调用方省略对应段落。"""
     return {
         "knowledge": knowledge_excerpt(subject_name, topic_name),
         "technique": technique_excerpt(topic_name),
+        "math": math_technique_excerpt() if is_math_subject(subject_name) else "",
     }

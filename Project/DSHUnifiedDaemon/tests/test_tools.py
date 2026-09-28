@@ -109,6 +109,13 @@ class GitSyncTest(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertEqual(probed.stdout.strip(), 'true', f'别名 {name} 不是 Git 仓库')
 
+    def test_absolute_repo_path_with_spaces_is_valid(self):
+        """Application Support 路径含空格时仍能进入仓库脚本，由脚本判断仓库状态。"""
+        with mock.patch.object(tools, 'run', return_value={
+                'timedOut': False, 'stdout': '{"ok":true,"repos":[]}', 'stderr': ''}) as run:
+            tools.git_sync({'repos': ['/Users/mac/Library/Application Support/DeepSeekHarness/ai']})
+        self.assertIn('/Users/mac/Library/Application Support/DeepSeekHarness/ai', run.call_args.args[1])
+
     def test_argument_validation(self):
         cases = [({'repos': None}, 'INVALID_REPOS'), ({'repos': []}, 'INVALID_REPOS'),
                  ({'repos': ['a'] * 11}, 'INVALID_REPOS'), ({'repos': [';rm -rf /']}, 'INVALID_REPOS'),
@@ -302,7 +309,8 @@ class DeviceBusyTest(unittest.TestCase):
         ok = {'ok': True, 'stdout': 'Success', 'stderr': '', 'exitCode': 0, 'timedOut': False}
         verify = {'ok': True, 'stdout': 'package:/data/app/com.drill/base.apk',
                   'stderr': '', 'exitCode': 0, 'timedOut': False}
-        run_stub = lambda *a, **k: verify if 'pm' in a[1] else ok
+        run_stub = lambda *a, **k: (verify if 'pm' in a[1]
+                                    else ({**ok, 'stdout': ''} if 'settings' in a[1] else ok))
         dev = mock.patch.object(tools, 'connected_devices', return_value=['t-busy', 't-free'])
         phys = mock.patch.object(tools, '_physical_serial',
                                  side_effect=lambda t: 'PHYS-BUSY' if t == 't-busy' else 'PHYS-FREE')
@@ -340,6 +348,103 @@ class DeviceBusyTest(unittest.TestCase):
         with self.assertRaises(tools.ToolError) as ctx:
             tools.busy_devices()
         self.assertEqual(ctx.exception.code, 'DEVICE_BUSY_STATE_UNREADABLE')
+
+    def test_build_reply_carries_debug_target_judgment(self):
+        """装完回执带的是开关判定出来的调试目标（可能不是装过的那台），不是"装过哪台"。"""
+        ok = {'ok': True, 'stdout': '', 'stderr': '', 'exitCode': 0, 'timedOut': False}
+        judged = {'devices': [], 'debugTarget': {
+            'usable': True, 'key': 'phone', 'name': 'Redmi K80 Ultra', 'serial': 'PHYS-PHONE',
+            'transport': 't-phone', 'reason': '唯一空闲在线设备（设备卡开关打开），设备侧调试就用它'}}
+        with mock.patch.object(tools, 'connected_devices', return_value=['t-free']), \
+             mock.patch.object(tools, '_physical_serial', return_value='PHYS-FREE'), \
+             mock.patch.object(tools, 'run', return_value=ok), \
+             mock.patch.object(tools, 'install_apk', return_value={'installedDeviceIds': ['PHYS-FREE']}), \
+             mock.patch.object(tools, 'debug_targets', return_value=judged):
+            payload = tools.build_project({'project': 'harness'})
+        self.assertEqual(payload['installedDeviceIds'], ['PHYS-FREE'])
+        self.assertEqual(payload['debugTarget'], judged['debugTarget'])
+
+
+class RotationGuardTest(unittest.TestCase):
+    """横竖屏锁定复原：厂商安装器装机期间会改掉它，工具必须装后写回用户装前的值（全打桩，不碰真机）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(tools, 'BUSY_FILE', pathlib.Path(self.tmp.name) / 'device-busy.json')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        apk = pathlib.Path(self.tmp.name) / 'drill.apk'
+        apk.write_bytes(b'apk')
+        self.project = {'root': self.tmp.name, 'apk': str(apk), 'packageName': 'com.drill'}
+
+    def _adb(self, states, writes, flip=None, install_ok=True):
+        def done(stdout=''):
+            return {'ok': True, 'exitCode': 0, 'signal': None, 'stdout': stdout,
+                    'stderr': '', 'timedOut': False}
+
+        def fake(command, args, cwd, env=None, timeout_ms=120000):
+            if 'install' in args:
+                if flip:
+                    states.update(flip)   # 装机过程中厂商安装器把开关改了
+                return done('Success') if install_ok else {'ok': False, 'exitCode': 1, 'signal': None,
+                                                           'stdout': '', 'stderr': 'INSTALL_FAILED_TO_USER',
+                                                           'timedOut': False}
+            if 'get' in args:
+                return done(states.get(args[-1], 'null'))
+            if 'put' in args:
+                writes.append((args[-2], args[-1]))
+                states[args[-2]] = args[-1]
+                return done()
+            if 'pm' in args:
+                return done('package:/data/app/com.drill/base.apk')
+            return done('')
+        return fake
+
+    def _install(self, states, flip=None, install_ok=True):
+        self.states, self.writes = states, []
+        with mock.patch.object(tools, 'connected_devices', return_value=['t1']), \
+             mock.patch.object(tools, '_physical_serial', return_value='PHYS-1'), \
+             mock.patch.object(tools, 'run',
+                               side_effect=self._adb(states, self.writes, flip, install_ok)):
+            payload = tools.install_apk(self.project, None)
+        return payload
+
+    def test_flip_during_install_is_restored(self):
+        """被改动就复原：写回的是用户装前的值，回执里说清动了哪几项。"""
+        payload = self._install({'accelerometer_rotation': '1', 'user_rotation': '0'},
+                                flip={'accelerometer_rotation': '0'})
+        self.assertEqual(self.writes, [('accelerometer_rotation', '1')], '只写被改掉的那一项')
+        self.assertEqual(self.states, {'accelerometer_rotation': '1', 'user_rotation': '0'},
+                         '设备状态回到装前')
+        guard = payload['rotationGuard'][0]
+        self.assertEqual(guard['deviceSerial'], 'PHYS-1')
+        self.assertEqual(guard['before'], {'accelerometer_rotation': '1', 'user_rotation': '0'})
+        self.assertEqual([r['key'] for r in guard['restored']], ['accelerometer_rotation'])
+        self.assertEqual(guard['restored'][0]['flippedTo'], '0')
+
+    def test_unchanged_lock_writes_nothing(self):
+        """没人改动时一个字节都不写：守卫不是"每次装完都 put 一遍"。"""
+        payload = self._install({'accelerometer_rotation': '0', 'user_rotation': '0'})
+        self.assertEqual(self.writes, [])
+        guard = payload['rotationGuard'][0]
+        self.assertTrue(guard['baseline'])
+        self.assertEqual(guard['restored'], [])
+
+    def test_no_baseline_never_writes(self):
+        """装前读不到基准（旧系统、无权限）就不许写：没有基准的"复原"就是瞎猜。"""
+        payload = self._install({}, flip={'accelerometer_rotation': '0'})
+        self.assertEqual(self.writes, [])
+        guard = payload['rotationGuard'][0]
+        self.assertFalse(guard['baseline'])
+        self.assertEqual(guard['restored'], [])
+
+    def test_failed_install_still_restores(self):
+        """装失败也要收尾复原：厂商安装器可能已经改过了，异常不能把活儿漏掉。"""
+        with self.assertRaises(tools.ToolError):
+            self._install({'accelerometer_rotation': '1'}, flip={'accelerometer_rotation': '0'},
+                          install_ok=False)
+        self.assertEqual(self.writes, [('accelerometer_rotation', '1')])
 
 
 class BiliExtractTest(unittest.TestCase):

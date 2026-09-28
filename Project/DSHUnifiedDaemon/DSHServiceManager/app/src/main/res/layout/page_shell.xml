@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 壳层：pager 在下，overlay 中间，底部导航最后（z 序最高，所有页面常驻可见） -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
-    <androidx.viewpager2.widget.ViewPager2 android:id="@+id/pager" android:layout_width="match_parent" android:layout_height="match_parent"/>
-    <FrameLayout android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent"/>
-    <include android:id="@+id/tabs" layout="@layout/view_tabs" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom"/>
-</FrameLayout>
+<!-- 壳层：内容区（pager 在下、overlay 在上）与底部导航**上下分区、互不重叠**。
+     旧实现把 dock 画成浮在内容之上的整屏层，每一页都得自己猜一段底部留白：
+     服务页没猜，最后一张隧道卡就被 dock 挡掉一截（2026-09-26 用户点名）。
+     现在留白只由这一层布局决定，页面只管填满内容区，新页面不可能再被底栏挡住。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <androidx.viewpager2.widget.ViewPager2 android:id="@+id/pager" android:layout_width="match_parent" android:layout_height="match_parent"/>
+        <FrameLayout android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent"/>
+    </FrameLayout>
+    <include android:id="@+id/tabs" layout="@layout/view_tabs" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+</LinearLayout>

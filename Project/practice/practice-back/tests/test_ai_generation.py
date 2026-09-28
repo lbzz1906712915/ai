@@ -82,6 +82,20 @@ class GateTest(unittest.TestCase):
         self.assertLessEqual(len(stem.replace("$", "")), 140)   # 可视长度未超
         self.assertEqual([e for e in gen.gate_question(make_item(stem=stem)) if "长度" in e], [])
 
+    def test_latex_markup_not_counted_in_length_gate(self):
+        """LaTeX 结构（环境名、控制序列、{}、矩阵的 & 与 \\\\）渲染后不占字：
+        数学题的解析爱写 $\begin{vmatrix}…$，旧口径按原始串计数会把好题成批判死。"""
+        expl = ("利用公式 $D=\\sum a_{ij}A_{ij}$，注意 $A_{ij}=(-1)^{i+j}M_{ij}$，"
+                "计算 $1(2)-(-1)(1)+2(0)+3(-4)=-11$。")
+        self.assertGreater(len(expl), 80)                       # 原始串超 80（旧口径直接判死）
+        self.assertLessEqual(gen._visible_len(expl), 80)        # 渲染后没超
+        item = make_item(stem="设 $D=\\begin{vmatrix}1&2&3\\\\4&5&6\\\\7&8&9\\end{vmatrix}$，则元素 $a_{23}$ 的代数余子式 $A_{23}$ 等于多少？",
+                         explanation=expl,
+                         options=["$3$", "$-3$", "$-1$", "$1$"])
+        self.assertEqual(gen.gate_question(item), [])
+        # 中文题干该长的仍然要长：闸门阈值本身没放宽
+        self.assertIn("题干长度须在 8–140 字", gen.gate_question(make_item(stem="短")))
+
     def test_catchall_regex_does_not_kill_normal_options(self):
         """兜底话术必须整句指代全体；含「不」的正常选项不能被误杀（旧正则的实证误杀）。"""
         for options in (["并不必然导致", "b", "c", "d"],
@@ -551,3 +565,147 @@ class BatchBudgetTest(unittest.TestCase):
             def _gen_call_llm(self, *a, **kw):  # pragma: no cover - 不该被调用
                 raise AssertionError("不应发起模型调用")
         return R()
+
+
+# 2026-09-25 从线上题库（数学1·行列式·第1套）摘的真实题干：当时的分类结果就是
+# 用户投诉"数学题净是背概念"的原始证据，拿它钉住判定口径，改判定必须连带改这里。
+MATH_CONCEPT_STEMS = [
+    "二阶行列式 $\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}$ 的正确计算公式是哪个？",
+    "若 $A$ 是一个方阵，则符号 $|A|$ 通常表示（）。",
+    "三阶行列式 $D$ 按第一行展开时，正确的表达式是哪个？",
+    "设 $A$ 为方阵，关于 $A$ 与其转置矩阵的行列式，下列等式正确的是哪个？",
+    "设 $A$ 和 $B$ 是同阶方阵，关于乘积矩阵 $AB$ 的行列式，下列关系正确的是哪个？",
+    "设 $A$ 为 $n$ 阶方阵，关于 $A$ 与 $|A|$ 的说法正确的是",
+    "设 $A$ 为方阵，则转置矩阵的行列式与原矩阵的行列式满足",
+    "设 $A$ 与 $B$ 为同阶方阵，则乘积矩阵的行列式满足",
+    "一个行列式的某一行乘以 $2$ 后，所得行列式与原行列式 $D$ 的关系是",
+    "在行列式中，元素 $a_{ij}$ 的余子式 $M_{ij}$ 是如何得到的",
+]
+MATH_COMPUTE_STEMS = [
+    "设 $A=\\begin{pmatrix}1&2&0\\\\0&3&4\\\\5&6&7\\end{pmatrix}$，则元素 $a_{23}$ 的代数余子式 $A_{23}$ 等于多少？",
+    "范德蒙德行列式 $D=\\begin{vmatrix}1&1&1\\\\1&2&4\\\\1&4&16\\end{vmatrix}$ 的值是多少？",
+    "计算三阶行列式 $\\begin{vmatrix}1&2&3\\\\0&1&4\\\\2&0&1\\end{vmatrix}$ 的值为（）。",
+    "若某行列式第 $i$ 行的元素分别为向量 $u+v$，其余各行不变，且对应行列式分别记为 $D_u$ 和 $D_v$，则原行列式为多少？",
+    "若将行列式 $D$ 的一行所有元素同乘常数 $k$，所得新行列式的值为",
+    "用克莱姆法则解方程组 $Ax=b$ 时，若 $|A|\\ne 0$，将 $A$ 的第 $i$ 列替换为 $b$ 得 $D_i$，则未知数 $x_i$ 等于",
+]
+MATH_BARE_STEMS = [
+    "若交换行列式中的两行，所得新行列式与原行列式的关系是（）。",
+    "若一个行列式的两行成比例，则该行列式的值必然是哪个？",
+    "若一个行列式含有一行全为零，则该行列式的值是",
+]
+
+
+class MathComputationRulesTest(unittest.TestCase):
+    """数学题必须把概念装进计算里：硬闸门 + 概念题配额 + 提示词三处口径。"""
+
+    def _item(self, stem):
+        return {"stem": stem, "options": ["$1$", "$-1$", "$2$", "$-2$"], "correct_index": 0,
+                "explanation": "按定义展开算得。", "error_tags": [], "weight_hint": 1, "point": "行列式"}
+
+    def test_纯文字题被硬闸门判死(self):
+        for stem in MATH_BARE_STEMS:
+            with self.subTest(stem=stem[:18]):
+                self.assertTrue(gen.is_math_object_free(stem))
+                self.assertTrue(gen.math_gate_errors(self._item(stem)))
+
+    def test_有可算对象的题不判死(self):
+        for stem in MATH_CONCEPT_STEMS + MATH_COMPUTE_STEMS:
+            with self.subTest(stem=stem[:18]):
+                self.assertFalse(gen.is_math_object_free(stem))
+                self.assertEqual(gen.math_gate_errors(self._item(stem)), [])
+
+    def test_背诵型问法判概念题(self):
+        for stem in MATH_CONCEPT_STEMS:
+            with self.subTest(stem=stem[:18]):
+                self.assertTrue(gen.is_math_concept(stem))
+
+    def test_计算型问法判计算题(self):
+        for stem in MATH_COMPUTE_STEMS:
+            with self.subTest(stem=stem[:18]):
+                self.assertFalse(gen.is_math_concept(stem))
+
+    def test_概念题超额只留配额内的道数(self):
+        items = [self._item(s) for s in MATH_COMPUTE_STEMS] \
+            + [self._item(s) for s in MATH_CONCEPT_STEMS]
+        kept, dropped = gen.cap_math_concepts(items, limit=2)
+        self.assertEqual(len(dropped), len(MATH_CONCEPT_STEMS) - 2)
+        # 计算题一道不能少，且保留顺序不变
+        self.assertEqual([it["stem"] for it in kept][:len(MATH_COMPUTE_STEMS)], MATH_COMPUTE_STEMS)
+        self.assertEqual(sum(1 for it in kept if gen.is_math_concept(it["stem"])), 2)
+
+    def test_全是概念题时也只留两道的空间(self):
+        items = [self._item(s) for s in MATH_CONCEPT_STEMS]
+        kept, dropped = gen.cap_math_concepts(items, limit=2)
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(len(dropped), len(MATH_CONCEPT_STEMS) - 2)
+
+
+class MathPromptWiringTest(unittest.TestCase):
+    """提示词接线：数学卷注入计算口径与计算档位，公共科目一律不带这段。"""
+
+    PROVIDER = {"id": "test", "model": "m", "base_url": "u", "api_key": "k"}
+    REPLY = json.dumps([{
+        "stem": "计算三阶行列式 $\\begin{vmatrix}1&2\\\\3&5\\end{vmatrix}$ 的值",
+        "options": ["$-1$", "$1$", "$0$", "$2$"], "correct_index": 0,
+        "explanation": "按 $ad-bc$ 算得 $-1$。", "error_tags": [], "weight_hint": 1,
+        "point": "二阶行列式",
+    }])
+
+    def _prompt(self, subject_name, blocks):
+        captured = {}
+
+        def fake_chat(provider, messages, **kwargs):
+            captured["messages"] = messages
+            return {"text": self.REPLY, "prompt_tokens": 1, "completion_tokens": 1}
+
+        with mock.patch.object(ai_gen.wenzhi, "build_blocks", return_value=blocks), \
+                mock.patch.object(ai_gen.llm, "chat", side_effect=fake_chat):
+            _ReviewRunner()._gen_call_llm(self.PROVIDER, subject_name, "行列式", "", "", [1],
+                                          "t1", {}, difficulty="low")
+        return captured["messages"][1]["content"]
+
+    def test_数学卷带命题方式与计算档位(self):
+        prompt = self._prompt("线性代数", {"knowledge": "K", "technique": "T",
+                                          "math": "## 数学命题方式\n1. 题干必须给出可算对象"})
+        self.assertIn("【数学命题方式", prompt)
+        self.assertIn("题干必须给出可算对象", prompt)
+        self.assertIn("低档不等于背概念", prompt)          # 数学档位：低难度也要算
+        self.assertNotIn("以基础记忆、概念辨析和直接判断为主", prompt)
+
+    def test_数学卷在技能文件缺失时用内置兜底(self):
+        prompt = self._prompt("高等数学", {"knowledge": "K", "technique": "T", "math": ""})
+        self.assertIn("【数学命题方式", prompt)
+        self.assertIn("答对靠算不靠记", prompt)
+
+    def test_公共科目不带数学段也不改档位(self):
+        prompt = self._prompt("公共基础知识", {"knowledge": "K", "technique": "T",
+                                              "math": "不该出现的一段"})
+        self.assertNotIn("【数学命题方式", prompt)
+        self.assertIn("以基础记忆、概念辨析和直接判断为主", prompt)
+
+
+class MathReviewNoteTest(unittest.TestCase):
+    """数学卷的独立复核必须真演算一遍，不再"看着像性质就放行"。"""
+
+    PROVIDER = {"id": "test", "name": "T", "base_url": "http://x", "api_key": "k", "model": "m"}
+
+    def _prompts(self, math_mode):
+        calls = []
+
+        def fake_chat(provider, messages, **kwargs):
+            calls.append(messages[1]["content"])
+            return {"text": "[]", "prompt_tokens": 1, "completion_tokens": 1}
+
+        items = [make_item(i, stem=f"计算行列式 $D_{i}$ 的值是多少？") for i in range(3)]
+        with mock.patch.object(ai_gen.llm, "chat", side_effect=fake_chat), \
+                mock.patch.object(ai_gen, "FACT_REVIEW_CHUNK", 3):
+            _ReviewRunner()._gen_fact_review_items(self.PROVIDER, items, "t1", {},
+                                                  math_mode=math_mode)
+        return calls
+
+    def test_数学题复核要求先算(self):
+        self.assertIn("数学题必须真算", self._prompts(True)[0])
+
+    def test_非数学题不注入(self):
+        self.assertNotIn("数学题必须真算", self._prompts(False)[0])

@@ -112,16 +112,17 @@ curl http://127.0.0.1:8888/help
 
 ### 定时任务（unified_daemon/schedule.py）
 
-任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项（当前 5 项：
-learner、sentiment、cleanup、frp88_checkin、meta_checkin），接口不提供新建。排班状态落在
-`~/.dsh/schedule-state.json`（`DSH_SCHEDULE_STATE_PATH`），优先级高于 `DSH_*_TIME` 环境默认值，
-改完即时生效（调度线程被唤醒重算，不等守护重启）。
+任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项（当前 6 项：
+learner、sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不提供新建。排班状态落在
+`~/.dsh/schedule-state.json`（`DSH_SCHEDULE_STATE_PATH`，version 2：`jobs` 只装还在排班的任务，
+`deleted` 记已删除的 id），优先级高于 `DSH_*_TIME` 环境默认值，改完即时生效（调度线程被唤醒重算，不等守护重启）。
 
-- **删除的语义**：任务定义删不掉（在代码里），`remove` 删的是"这台守护还认这条排班"——置 `removed` 标记、
-  停止排班与启动补跑、`nextRunAt` 变 null，并把该任务的个性化与运行记录（`time`/`enabled`/lastRun）一并抹掉。
-  清单接口仍返回这一行并带 `removed: true`（守护侧要留档、也靠它判 409），但守护 App **不再显示已删除的行**——
-  删掉就等于从列表消失；`restore` 只在接口上提供，恢复后回到代码里的默认时刻重新开始排班。
-- 已删除的任务对 `enabled`/`time`/`run` 一律回 **409 `conflict`**（中文原因），未知 id 回 404 `unknown-task`。
+- **删除的语义**：任务定义删不掉（在代码里），`remove` 删的是"这台守护还认这条排班"——它的整行从 `jobs`
+  里拿掉（个性化 `time`/`enabled` 与 `runs` 流水一起抹掉），id 记进 `deleted`，停止排班与启动补跑、`nextRunAt` 变 null。
+  **排班表与定时任务完全同步**：清单接口不再返回已删除的任务，App 也不再自己过滤——表里有的就是在排的；
+  `restore` 只在接口上提供（按 id 点名），恢复后回到代码里的默认时刻重新开始排班。
+- 已删除的任务不在清单里，但 `GET /api/v1/schedule/tasks/{id}` 按 id 仍查得到（`task.removed=true`、流水为空），
+  对 `enabled`/`time`/`run` 一律回 **409 `conflict`**（中文原因），未知 id 回 404 `unknown-task`。
 - **运行流水**：每次跑完（定时、启动补跑、手动、失败重试）都往状态文件里追加一条 `runs`（新→旧，最多
   `schedule.RUN_HISTORY_KEEP=20` 条，结果摘要截到 200 字）。清单接口只给最后一次（`lastRunAt`/`lastOk`/
   `lastResult`/`lastTrigger`），详情接口 `GET /api/v1/schedule/tasks/{id}` 才给整条流水；守护 App 点任务卡

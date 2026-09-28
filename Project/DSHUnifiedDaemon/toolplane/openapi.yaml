@@ -350,7 +350,7 @@ paths:
       tags: [Android]
       operationId: buildAndInstallAndroid
       summary: 构建并安装 Android APK
-      description: 不提供只构建模式；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径。
+      description: 不提供只构建模式；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径。回包的 debugTarget 是按设备卡开关与实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同判定），不是「装过哪台」——安装事实不等于调试授权。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -372,6 +372,7 @@ paths:
         返回当前标记为繁忙的设备（物理序列号、标记时间、备注）：构建安装入口对这些设备一律止步
         （不装包、不跑测试）。未标记的设备默认可安装调试；清单为空时所有设备放行。
         状态落盘 ~/.dsh/device-busy.json（DSH_DEVICE_BUSY_PATH 可覆盖），守护重启不丢。
+        设备侧调试该用哪台不在这里判：看管理面 /status 的 debugTarget（开关打开且可发现的唯一设备）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }

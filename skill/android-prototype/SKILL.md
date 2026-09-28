@@ -7,6 +7,14 @@ description: 创建可直接落地到原生 Android 的网页草稿；先定义�
 
 网页草稿不是独立视觉稿，而是原生 Android 布局的可视化预览。任何草稿参数都必须能一一映射到 Android XML/Kotlin，避免“网页看起来对、APP 落地后变样”。
 
+## 路径硬约束（高于本技能其他交付习惯）
+
+- HTML 草稿、Android 参数表、截图、一次性校验文件和其他中间产物，统一写入 `~/Library/Application Support/DeepSeekHarness/ai/.tmp/`；不得写入项目根、项目 `design/`、`tmp/`、`.tmp/` 或技能目录。
+- 临时文件名必须带项目与用途，例如 `.tmp/DSHServiceManager-tool-page-draft.html`、`.tmp/DSHServiceManager-tool-page-android-spec.md`，避免跨项目覆盖。
+- 只有用户确认并要求落地后，正式 XML、Kotlin、drawable、可长期维护文档才允许写入项目目录；确认前不修改正式 APP。
+- 动手前先做路径预检：凡是草稿/规格/截图/一次性文件，目标路径不在 `~/Library/Application Support/DeepSeekHarness/ai/.tmp/` 就停止并改正；完成后复查项目 Git 状态，不能留下这些文件。
+- 本节优先级高于“同目录交付”“同目录参数表”等默认写法；交付时用 `ai/.tmp/` 的完整路径告知用户。
+
 ## 固定流程
 
 1. **先读真实项目**：读取项目 README、现有 XML、colors.xml、dimens.xml、drawable 和动态渲染代码；确认页面父容器、屏幕方向、最小宽度和现有主题。
@@ -72,9 +80,9 @@ success   #70DEA7
 
 完成草稿时同时交付：
 
-1. 可直接打开的 HTML 草稿。
-2. 同目录 `*-android-spec.md` 参数表。
+1. 写入 `~/Library/Application Support/DeepSeekHarness/ai/.tmp/` 的可直接打开 HTML 草稿。
+2. 写入同一 `.tmp/` 目录、带项目名前缀的 `*-android-spec.md` 参数表。
 3. 草稿中使用的 Android 映射注释。
 4. 落地验收清单：XML 层级、resource-id、bounds、颜色、文字、动态字段和空值状态。
 
-用户确认后才修改正式 APP；确认前只修改草稿和规格文件。功能完成后清理一次性草稿，除非用户要求保留。
+用户确认后才修改正式 APP；确认前只修改 `.tmp/` 下的草稿和规格文件。用户确认后落地完成，要删除一次性草稿和规格文件；用户明确要求保留时才转为正式设计文档。

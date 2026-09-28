@@ -174,12 +174,14 @@
 .q-exp{position:relative}
 .q-copy{position:absolute;top:2px;right:2px;width:26px;height:26px;display:inline-flex;align-items:center;
   justify-content:center;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;
-  color:var(--faint);cursor:pointer}
+  color:var(--faint);cursor:pointer;transition:color 140ms ease,background 140ms ease,border-color 140ms ease}
 .q-copy svg{width:15px;height:15px}
 .q-copy:hover{color:var(--accent2);background:var(--surface-3);border-color:var(--line)}
-.q-copy.done{color:var(--ok);border-color:var(--ok)}
-.q-copy.done svg{display:none}
-.q-copy.done::after{content:"✓";font-size:13px;font-weight:700}
+/* 复制成功：只把图标转成蓝（和答题页顶栏那颗复制键同一口径），不画勾、不给底色。
+   画勾等于把图标整颗换掉，眼睛要先认出新形状才知道发生了什么；触屏点完 :hover 还会挂着，
+   那条残留底色比 15px 图标显眼，容易被误当成反馈本身。 */
+.q-copy.done,
+.q-copy.done:hover{color:var(--accent2);background:transparent;border-color:transparent}
 /* 出题模型：两个自绘下拉（分组 + 模型）。系统 select 在平板上会露原生样式，所以不用。 */
 .gb-models{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 .gb-sel{position:relative}
@@ -228,7 +230,9 @@
 /* 出题选择条：模型胶囊 + 套数分段；不用原生 select */
 .gb-grp{display:flex;gap:6px;flex-wrap:wrap}
 .gb-grp.seg{gap:2px;flex-wrap:nowrap;align-items:center}
-.gen-bar{display:flex;align-items:center;gap:var(--s2);padding:12px var(--pad) var(--s4);flex-wrap:wrap}
+.gb-choice{display:flex;align-items:center;gap:var(--s2)}
+.gb-label{font-size:var(--f-label);color:var(--sub);white-space:nowrap}
+.gen-bar{display:flex;align-items:center;gap:var(--s3);padding:12px var(--pad) var(--s4);flex-wrap:wrap}
 .gb-sep{width:1px;height:22px;background:var(--line)}
 .gb-go{margin-left:auto}
 .grp-hd{display:flex;align-items:center;gap:var(--s2);padding:0 2px var(--s2);margin-top:var(--s4)}
@@ -507,3 +511,56 @@ body.dlg-open{overflow:hidden}
 @media(max-width:860px){
   .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ---------- 无边框界面：用背景层级代替描边 ---------- */
+[data-theme="dark"] body{--button-bg:#2a3038;--button-bg-hover:#343c46}
+[data-theme="light"] body{--button-bg:#d8dee6;--button-bg-hover:#c8d0da}
+/* 公式由 KaTeX 自己绘制，排除公式树，避免把分数线、根号线等误当界面边框。 */
+body:not(.quiz-page) :where(*):not(.katex,.katex *){
+  border:0!important;outline:0!important;
+}
+body:not(.quiz-page) :where(*):not(.katex,.katex *)::before,
+body:not(.quiz-page) :where(*):not(.katex,.katex *)::after{
+  border:0!important;outline:0!important;
+}
+body:not(.quiz-page) .katex .frac-line{
+  border-bottom:.04em solid currentColor!important;
+}
+body:not(.quiz-page) .katex .sqrt-line{
+  border-top:.04em solid currentColor!important;
+}
+body:not(.quiz-page) .katex .overline-line,
+body:not(.quiz-page) .katex .underline-line{
+  border-bottom:.04em solid currentColor!important;
+}
+body:not(.quiz-page) button,body:not(.quiz-page) .btn,body:not(.quiz-page) input,
+body:not(.quiz-page) select,body:not(.quiz-page) textarea,
+body:not(.quiz-page) .card,body:not(.quiz-page) .pick,body:not(.quiz-page) .chip,
+body:not(.quiz-page) .seg,body:not(.quiz-page) .field,body:not(.quiz-page) .swipe,
+body:not(.quiz-page) .swipe-card,body:not(.quiz-page) .q-row,body:not(.quiz-page) .task,
+body:not(.quiz-page) .rank,body:not(.quiz-page) .row-line,body:not(.quiz-page) .srow,
+body:not(.quiz-page) .kpi,body:not(.quiz-page) .set-card,body:not(.quiz-page) .topic-card{
+  border:0!important;outline:0!important;
+}
+body:not(.quiz-page) .btn,body:not(.quiz-page) .btn.sm,body:not(.quiz-page) .btn.ico,
+body:not(.quiz-page) .gb-sel-btn,body:not(.quiz-page) .chip,
+body:not(.quiz-page) .seg,body:not(.quiz-page) .field,body:not(.quiz-page) .info-x,
+body:not(.quiz-page) .mobile-nav-a{
+  background:var(--button-bg);color:var(--ink);
+}
+body:not(.quiz-page) .btn:hover,body:not(.quiz-page) .gb-sel-btn:hover,
+body:not(.quiz-page) .chip:hover,body:not(.quiz-page) .field:focus-within,
+body:not(.quiz-page) .info-x:hover{background:var(--button-bg-hover);color:var(--ink)}
+body:not(.quiz-page) .btn.pri,body:not(.quiz-page) .btnp{
+  background:var(--accent);color:var(--btn-text);border:0!important;
+}
+body:not(.quiz-page) .btn.pri:hover,body:not(.quiz-page) .btnp:hover{background:var(--accent2);color:#fff}
+body:not(.quiz-page) .btn.danger{background:var(--err-dim);color:var(--err);border:0!important}
+body:not(.quiz-page) input,body:not(.quiz-page) select,body:not(.quiz-page) textarea{background:var(--input-bg);color:var(--ink)}
+body:not(.quiz-page) .list-flat .swipe + .swipe .swipe-card,
+body:not(.quiz-page) .task,body:not(.quiz-page) .rank,body:not(.quiz-page) .row-line,
+body:not(.quiz-page) .q-row,body:not(.quiz-page) .sk-row,body:not(.quiz-page) .srow{border:0!important}
+body:not(.quiz-page) .srow:hover,body:not(.quiz-page) .pick:hover,
+body:not(.quiz-page) .q-row:hover,body:not(.quiz-page) .task:hover,
+body:not(.quiz-page) .rank:hover,body:not(.quiz-page) .row-line:hover{background:var(--surface-2)}
+body:not(.quiz-page) .seg button.on,body:not(.quiz-page) .gb-sel-menu button.on{background:var(--accent-dim);color:var(--accent2)}

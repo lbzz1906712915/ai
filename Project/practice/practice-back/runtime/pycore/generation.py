@@ -35,6 +35,75 @@ class GateError(ValueError):
     """题目未过闸门；message 为具体原因。"""
 
 
+# ---------- 数学题：概念只能在计算中考查 ----------
+# 背景（2026-09-25 实盘）：数学1·行列式·第1套 20 题里，「符号 |A| 表示什么」
+# 「交换两行行列式怎么变」「余子式是如何得到的」这类纯背性质题占到一半——题干没有一个可算的
+# 对象，答对靠记忆而不是算对。官方大纲这一段考的是"定义、性质及计算方法"，性质本身不单独成题。
+# 这里只做确定性下限：判不出好题，但能把"整张卷子都在背概念"挡在导入之前；
+# 上限靠提示词（MATH 规则块，见 mixins/ai_generation.py）把模型往计算上推。
+
+# 可算对象：LaTeX 公式 $...$ 或任意数字。都没有就是纯文字题（"下列说法正确的是"型）。
+MATH_OBJECT_RE = re.compile(r"\$[^$]+\$|\d")
+# 计算问法：题干要求算出一个结果（值、等于、最值、面积、个数、化简……）。
+MATH_COMPUTE_RE = re.compile(
+    r"(计算|求解|求得|代入|化简|等于|值|结果|面积|体积|长度|模长|个数|零点|极大|极小|"
+    r"最大|最小|取值范围|比较|是（|为（|＝|=[^=]|则[^，。]{0,20}[为是])"
+)
+# 背诵型问法：问公式长什么样、记号表示什么、性质/说法对不对。命中即算概念题，
+# 与「无计算问法」是或的关系——两条任一成立就判概念题。
+MATH_RECALL_RE = re.compile(
+    r"(记作|称为|指的是|的含义|表示什么|通常表示|定义是|什么意思|是什么符号|"
+    r"(计算|展开|运算|求逆)?公式|法则是|法则为|条件是|"
+    r"(下列|哪[一个些])[^。]{0,25}(说法|表述|命题|结论|等式|关系|性质|判断|正确|错误)|"
+    r"关于[^。]{2,24}(说法|结论|命题|关系|表述)|"
+    r"(正确的是|错误的是|成立的是|关系是|满足什么|如何得到|怎样得到|怎么得到))"
+)
+# 每套 20 题允许保留的概念题上限：数学卷以计算为主，概念只留 1 成，
+# 且必须带具体对象（纯文字的在 MATH_OBJECT_RE 那关已经被判死）。
+MATH_CONCEPT_MAX = 2
+
+
+def is_math_object_free(stem):
+    """题干没有任何可算对象（无公式、无数字）——纯文字概念题。"""
+    return not MATH_OBJECT_RE.search(stem or "")
+
+
+def is_math_concept(stem):
+    """数学题是否属于「靠背概念就能答」：背问法命中，或压根没有计算问法。
+
+    判定只用来设上限（MATH_CONCEPT_MAX），不单独判死一题：误判最多多留一道，
+    不会放过纯文字题——那类由 is_math_object_free 硬闸门挡掉。
+    """
+    text = stem or ""
+    if MATH_RECALL_RE.search(text):
+        return True
+    return not MATH_COMPUTE_RE.search(text)
+
+
+def math_gate_errors(item):
+    """数学专属闸门项：只判「题干无可算对象」这一条硬伤。"""
+    if is_math_object_free(item["stem"]):
+        return ["数学题题干无可算对象（无公式无数字，纯文字概念题）"]
+    return []
+
+
+def cap_math_concepts(items, limit=MATH_CONCEPT_MAX):
+    """概念题超额剔除：保留计算题，概念题最多留 limit 道（按出现顺序保留）。
+
+    只丢题不改题，返回 (保留列表, 被丢的题列表)；非数学卷不要调用它。
+    """
+    kept, dropped, concepts = [], [], 0
+    for item in items:
+        if is_math_concept(item["stem"]):
+            concepts += 1
+            if concepts > limit:
+                dropped.append(item)
+                continue
+        kept.append(item)
+    return kept, dropped
+
+
+
 def extract_json_array(text):
     """从模型输出里抠出第一个完整 JSON 数组；容忍代码围栏与前后闲话。
 
@@ -164,9 +233,24 @@ def normalize_raw(raw):
     }
 
 
+# LaTeX 结构标记：\begin{vmatrix} … \end{vmatrix} 这类环境名、控制序列、花括号、
+# 矩阵换行 \\ 与列分隔 &。渲染后都不占字。中文、数字、字母和普通标点照算。
+_LATEX_MARKUP_RE = re.compile(
+    r"\\(?:begin|end)\s*\{[^{}]*\}|\\\\|\\[a-zA-Z]+|[{}&]"
+)
+
+
 def _visible_len(text):
-    """长度口径：先去掉 $ 定界符再计数，按渲染后可见长度算，防止加 $ 包公式的题被闸门误杀。"""
-    return len((text or "").replace("$", ""))
+    """长度口径：按"渲染后可见字符"算，不是原始字符串长度。
+
+    先去 `$` 定界符，再去 LaTeX 结构（\\begin{…}/\\end{…}、控制序列、花括号、矩阵里的 & 与 \\\\ 换行）：
+    `$\\begin{vmatrix}1&2\\\\3&4\\end{vmatrix}$` 在纸上渲染出来是一个 2×2 行列式（4 个数字），
+    原始串却有 40 多字。旧口径只去 `$`，于是题面里矩阵写得多一点的数学题会被
+    "解析 4–80 字"、"选项 ≤40 字"这类长度闸门成批误杀（实测关掉模型思考后一批 5 题能杀掉 4 题）。
+    """
+    t = (text or "").replace("$", "")
+    t = _LATEX_MARKUP_RE.sub("", t)
+    return len(t)
 
 
 def gate_question(item):

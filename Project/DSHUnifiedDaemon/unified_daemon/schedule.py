@@ -17,7 +17,8 @@ import datetime
 import threading
 import time
 
-from . import cleanup, config, frp88, learner, log, runtime, sentiment_job, snapshot, util
+from . import (bai_quota, cleanup, config, frp88, learner, log, runtime, sentiment_job,
+               snapshot, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -34,10 +35,45 @@ def _state_path():
     return config.SCHEDULE_STATE_PATH
 
 
-def _load_state():
+def _load_doc():
+    """读整档并归一：jobs = 只装**还在排班里**的任务的状态，deleted = 已删除的任务 id 清单。
+
+    旧格式（version 1）把删除写成 jobs 里一个 `{'removed': true}` 存根，等于"已经删掉的任务
+    还在排班表里占一行"——用户 2026-09-27 点名要排班表与定时任务完全同步：删除的任务不留行，
+    只在 deleted 里记一个 id。读到旧存根就地挪走（行丢掉、id 进 deleted），下次写盘自然收敛。
+    """
     data = util.read_json_file(_state_path())
-    jobs = data.get('jobs') if isinstance(data, dict) else None
-    return jobs if isinstance(jobs, dict) else {}
+    if not isinstance(data, dict):
+        return {}, []
+    raw = data.get('jobs') if isinstance(data.get('jobs'), dict) else {}
+    deleted = [str(x) for x in (data.get('deleted') or []) if isinstance(x, str)]
+    jobs = {}
+    for jid, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        if entry.get('removed'):
+            if str(jid) not in deleted:
+                deleted.append(str(jid))
+            continue
+        entry = dict(entry)
+        entry.pop('removed', None)   # 删除凭据只留一份（deleted 清单），活行里不留半截标记
+        jobs[str(jid)] = entry
+    return jobs, deleted
+
+
+def _write_doc(jobs, deleted):
+    """整档原子替换（util.write_json_file）：并发读改写由 _STATE_LOCK 串行，不留半截 JSON。"""
+    util.write_json_file(_state_path(), {'version': 2, 'jobs': jobs, 'deleted': sorted(set(deleted))})
+
+
+def _load_state():
+    """还在排班里的任务状态（jobs 段）；已删除的任务不在这里，看 deleted_ids()。"""
+    return _load_doc()[0]
+
+
+def deleted_ids():
+    """这台守护已删除（不再排班）的任务 id；顺序稳定，供清单与恢复判定。"""
+    return _load_doc()[1]
 
 
 def _job_state(job_id, jobs=None):
@@ -46,13 +82,15 @@ def _job_state(job_id, jobs=None):
 
 
 def _update_state(job_id, patch):
-    """读—改—写一次任务状态；整档原子替换（util.write_json_file），不留半截 JSON。"""
+    """读—改—写一次任务状态；已删除的任务不留行（它的个性化与运行记录早该清空）。"""
     with _STATE_LOCK:
-        jobs = _load_state()
+        jobs, deleted = _load_doc()
+        if job_id in deleted:
+            return
         entry = dict(jobs.get(job_id) or {})
         entry.update(patch)
         jobs[job_id] = entry
-        util.write_json_file(_state_path(), {'version': 1, 'jobs': jobs})
+        _write_doc(jobs, deleted)
 
 
 # 每次运行都留一条流水，最多留这么多：状态文件按 5 个任务 × 20 条算不过几十 KB，
@@ -61,12 +99,17 @@ RUN_HISTORY_KEEP = 20
 
 
 def _record_run(job_id, trigger, out):
-    """落一次运行记录：lastRun* 给列表用，runs[] 是给「点进去看执行情况」的流水（新→旧）。"""
+    """落一次运行记录：lastRun* 给列表用，runs[] 是给「点进去看执行情况」的流水（新→旧）。
+
+    已删除的任务不留行：删除就是把它从排班表里彻底拿掉，别在写运行记录时又偷偷塞回去。
+    """
     at = int(time.time() * 1000)
     run = {'at': at, 'trigger': trigger, 'ok': bool(out.get('ok')),
            'seconds': out.get('seconds'), 'result': (out.get('result') or '')[:200]}
     with _STATE_LOCK:
-        jobs = _load_state()
+        jobs, deleted = _load_doc()
+        if job_id in deleted:
+            return
         entry = dict(jobs.get(job_id) or {})
         history = entry.get('runs')
         history = list(history) if isinstance(history, list) else []
@@ -75,7 +118,7 @@ def _record_run(job_id, trigger, out):
         entry.update({'lastRunAt': at, 'lastOk': run['ok'], 'lastResult': out.get('result'),
                       'lastTrigger': trigger, 'runs': history})
         jobs[job_id] = entry
-        util.write_json_file(_state_path(), {'version': 1, 'jobs': jobs})
+        _write_doc(jobs, deleted)
 
 
 def runs(job_id):
@@ -214,6 +257,13 @@ _register('meta_checkin', '元衡每日签到', '额度',
           '额度余额由守护 App 直连供应商读取，与本任务无关。',
           lambda logger: _normalize('meta_checkin', _run_meta_checkin), config.CHECKIN_TIME,
           done=snapshot.meta_checked_in_today, retry_in=600, max_retries=None, run_on_start=True)
+_register('bai_baseline', 'b.ai 余额快照', '额度',
+          '每天 0 点读一次 b.ai 余额记成当天基线：上游只给余额、没有"今日用量"接口，'
+          'App 上那行"今日消耗"就是这个基线与当前余额的差值。当天没记上会每 10 分钟补跑（最多 6 次）；'
+          '补跑也没记上时，App 第一次进额度页会拿当时读到的余额补锚（那时起算，页面上会标出来）。',
+          lambda logger: _normalize('bai_baseline', bai_quota.snapshot), config.BAI_BASELINE_TIME,
+          done=bai_quota.anchored_today, done_local=True,
+          retry_in=600, max_retries=6, run_on_start=True)
 
 
 # ---------------------------------------------------------------- 读：开关 / 点分 / 排班
@@ -267,10 +317,11 @@ def _default_enabled(job_id):
 def is_removed(job_id):
     """删除标记：任务清单是代码登记的，删不掉定义本体，删的是"这台守护还认这条排班"。
 
-    删掉之后：不再排班、不再启动补跑、手动运行和改配置一律拒绝，App 里归到「已删除」。
-    恢复只是把标记摘掉：被删除时清掉的个性化（时刻/开关）不回滚，回到代码默认值。
+    删掉之后：不再排班、不再启动补跑、手动运行和改配置一律拒绝；排班表里也不留它的行
+    （只在状态文件的 deleted 清单里记一个 id，那是"删除"这件事本身的唯一凭据）。
+    恢复只是把 id 从 deleted 摘掉：被删除时清掉的个性化（时刻/开关）不回滚，回到代码默认值。
     """
-    return bool(_job_state(job_id).get('removed'))
+    return job_id in deleted_ids()
 
 
 def is_scheduled(job_id):
@@ -319,15 +370,34 @@ def seconds_to_next(job_id, now=None):
     return max(0.0, (nxt - (now or datetime.datetime.now())).total_seconds())
 
 
-def is_done_today(job_id):
-    """当天这一班是否已交差；没有 done 判定的任务永远按"未完成"排下一次。"""
+def _due_today(job_id, now=None):
+    """今天的计划时刻已到（且今天排班）；跑没跑过不归这里管，由 is_done_today 判定。
+    没有专用 done 判定的任务（清理、抓取）也要能补跑，所以这里不再要求配了 done。"""
     j = JOBS.get(job_id)
-    if not j or not j['done']:
+    if not j or not is_scheduled(job_id):
         return False
-    try:
-        return bool(j['done']())
-    except Exception:  # noqa: BLE001 — 判定失败按未完成，交给正常排班再跑一次
+    now = now or datetime.datetime.now()
+    if now.weekday() not in set(j['weekdays']):
         return False
+    hour, minute = parse_time(schedule_time(job_id), j['timeDefault'])
+    return (now.hour, now.minute) >= (hour, minute)
+
+
+def is_done_today(job_id):
+    """当天这一班是否已交差。有专用判定（签到类读站点/本地状态）就用它；
+    没有的任务按"今天跑过一次"算，否则 `_due_today` 会让它一整天反复重跑。"""
+    j = JOBS.get(job_id)
+    if not j:
+        return False
+    if j['done']:
+        try:
+            return bool(j['done']())
+        except Exception:  # noqa: BLE001 — 判定失败按未完成，交给正常排班再跑一次
+            return False
+    last = _job_state(job_id).get('lastRunAt')
+    if not isinstance(last, (int, float)):
+        return False
+    return datetime.datetime.fromtimestamp(last / 1000).date() == datetime.date.today()
 
 
 def task(job_id):
@@ -367,8 +437,13 @@ def task(job_id):
 
 
 def tasks():
-    """全部任务状态，按登记顺序；纯本地读取，不打网络。"""
-    return [task(jid) for jid in _ORDER]
+    """排班表：只给还在排班里的任务，按登记顺序；纯本地读取，不打网络。
+
+    已删除的不在这里出现——清单接口、守护 App 与状态文件三者口径一致（2026-09-27 用户要求
+    "排班表要完全同步定时任务"）。要看某条已删除任务或恢复它，走详情/restore 路由按 id 点名。
+    """
+    gone = set(deleted_ids())
+    return [task(jid) for jid in _ORDER if jid not in gone]
 
 
 def tasks_payload():
@@ -418,25 +493,31 @@ def set_time(job_id, text):
 
 
 def remove_task(job_id):
-    """删除任务：登记定义在代码里删不掉，删除的是这条排班——抹掉它的全部个性化状态与运行记录。
+    """删除任务：定义在代码里删不掉，删的是这条排班——整行从排班表里拿掉，
+    个性化（时刻/开关）与运行记录一并抹掉，只在状态文件的 deleted 清单里留一个 id 作凭据。
 
     恢复后回到代码默认时刻与默认开关，等于"刚出厂"；删除动作本身是可逆的。
     """
     j = _require(job_id)
     with _STATE_LOCK:
-        jobs = _load_state()
+        jobs, deleted = _load_doc()
         jobs.pop(job_id, None)
-        jobs[job_id] = {'removed': True}
-        util.write_json_file(_state_path(), {'version': 1, 'jobs': jobs})
+        if job_id not in deleted:
+            deleted.append(job_id)
+        _write_doc(jobs, deleted)
     j['startupPending'] = False   # 已删除的任务不再欠守护一次启动补跑
     _wake()
     return task(job_id)
 
 
 def restore_task(job_id):
-    """恢复被删除的任务：摘掉删除标记，个性化仍是代码默认值。"""
+    """恢复被删除的任务：把 id 从 deleted 清单摘掉，按代码默认时刻与开关重新排班（个性化不回流）。"""
     j = _require(job_id)
-    _update_state(job_id, {'removed': False})
+    with _STATE_LOCK:
+        jobs, deleted = _load_doc()
+        if job_id in deleted:
+            deleted.remove(job_id)
+        _write_doc(jobs, deleted)   # 没删过也回写一次：顺手把老存根收敛掉，重复调用幂等
     _wake()   # 立刻重算下次触发，不等下一轮轮询
     return task(job_id)
 
@@ -483,13 +564,16 @@ def _wait(seconds):
 
 
 def _sleep_to_next(job_id):
-    """睡到下一个计划时刻；期间开关或点分变了就立刻醒来重算。"""
-    while not runtime.STOPPING:
-        delay = seconds_to_next(job_id)
-        if delay is None or delay <= 0:
-            return
-        if _wait(delay):
-            return
+    """睡到下一个计划时刻，然后交回排班循环判断"这一班跑不跑"；返回 True=该停机了。
+
+    中间绝不再重算"下一次"：到点醒来后再算一遍 next_run_at，`candidate > now` 已不成立，
+    班次会被顺延到明天，今天这一班就此凭空消失
+    （2026-09-27 隧道签到整日不自动跑、App 显示"未签到"就是这个坑）。
+    """
+    delay = seconds_to_next(job_id)
+    if delay is None or delay <= 0:
+        return False
+    return _wait(delay)
 
 
 def _run_occurrence(j, trigger):
@@ -531,7 +615,19 @@ def _job_loop(job_id):
                         _run_occurrence(j, 'startup')
                 continue
             if is_done_today(job_id):
-                _sleep_to_next(job_id)
+                if _sleep_to_next(job_id):
+                    return
+                continue
+            # 过了今天的计划时刻但没交差，必须马上补跑；next_run_at() 会把它算到明天，
+            # 这是签到反复出现"未签到"的根因：错过一次后整天没有机会再执行。
+            if _due_today(job_id):
+                with j['lock']:
+                    out = _run_occurrence(j, 'schedule')
+                # 跑完仍没交差（面板拒绝、重试次数用完）：先歇一分钟再判，
+                # 否则 _due_today 会一直成立，循环贴着打上游。
+                if not out.get('ok') and not is_done_today(job_id):
+                    if _wait(j['retryIn'] or 60):
+                        return
                 continue
             delay = seconds_to_next(job_id)
             if delay is None:
@@ -539,7 +635,9 @@ def _job_loop(job_id):
                     return
                 continue
             if delay > 0:
-                _sleep_to_next(job_id)
+                # 醒来后一律回到循环顶上重判：到点这一班由 _due_today 兜住，不在这里顺延
+                if _sleep_to_next(job_id):
+                    return
                 continue
             with j['lock']:
                 _run_occurrence(j, 'schedule')
@@ -549,8 +647,20 @@ def _job_loop(job_id):
                 return
 
 
+def _migrate_state():
+    """守护启动时把状态文件收敛成新格式：老格式里 `{'removed': true}` 的存根换成 deleted 清单条目。
+
+    读侧本来就会归一化（`_load_doc`），这里落一次盘，避免线上一直挂着旧行、
+    也让"排班表 = 还在排的任务"这条在文件里就成立。
+    """
+    with _STATE_LOCK:
+        jobs, deleted = _load_doc()
+        _write_doc(jobs, deleted)
+
+
 def start():
     """为每个任务起一条排班线程（守护启动调用；任务数就是线程数）。"""
+    _migrate_state()
     threads = []
     for job_id in _ORDER:
         t = threading.Thread(target=_job_loop, args=(job_id,), daemon=True,

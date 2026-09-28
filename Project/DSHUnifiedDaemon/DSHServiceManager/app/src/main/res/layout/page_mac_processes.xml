@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Mac 进程页（草稿 page-mac）：kicker=进程数说明，大标题，圆形刷新，进程卡列表 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="96dp">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="0dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:id="@+id/mac_process_back" android:layout_width="44dp" android:layout_height="44dp" android:gravity="center" android:text="‹" android:textSize="22sp" android:textColor="@color/muted" android:background="@drawable/chip_bg" android:clickable="true" android:focusable="true" android:contentDescription="返回"/>
+        <include layout="@layout/chip_back"/>
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
             <TextView android:id="@+id/mac_process_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="正在读取…" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:letterSpacing="0.05" android:maxLines="1" android:ellipsize="end"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Mac 进程" android:textColor="@color/white" android:textSize="21sp" android:textStyle="bold"/>
@@ -17,6 +17,7 @@
         <TextView android:id="@+id/mac_tab_procs" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="5dp" android:paddingBottom="5dp" android:text="高占用进程" android:textColor="@color/muted" android:textSize="11sp" android:clickable="true" android:focusable="true"/>
     </LinearLayout>
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="12dp" android:scrollbars="none" android:overScrollMode="never" android:fillViewport="true">
-        <LinearLayout android:id="@+id/mac_process_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="8dp"/>
+        <!-- 卡片流容器：手机单列、平板横向铺开，列数由代码按屏幕宽度定（applyCardFlow） -->
+        <GridLayout android:id="@+id/mac_process_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="1" android:paddingBottom="8dp"/>
     </ScrollView>
 </LinearLayout>

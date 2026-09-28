@@ -4,6 +4,20 @@ from ..util import (
 )
 
 
+def _canon_answer(value):
+    """统一单选/多选答案：大小写、中文逗号和空白全部归一。"""
+    if value is None:
+        return frozenset()
+    return frozenset(part.strip() for part in str(value).upper().replace('，', ',').split(',') if part.strip())
+
+
+def _answer_result(selected, correct):
+    selected_set = _canon_answer(selected)
+    if not selected_set:
+        return 'unanswered'
+    return 'correct' if selected_set == _canon_answer(correct) else 'wrong'
+
+
 def _item_dto(item, snap, selected, draft):
     """Map a practice_session_items row + parsed snapshot to the API item DTO."""
     return {
@@ -298,29 +312,13 @@ class PracticeMixin:
                 selected = supplied[iid] if iid in supplied else draft
                 snap = json_loads(snap_raw, {})
                 qt = snap.get("question_type", "single_choice")
-                if selected:
-                    if qt == "multiple_choice":
-                        user_set = set(selected.split(",")) if selected else set()
-                        correct_set = set(correct_ans.split(",")) if correct_ans else set()
-                        if user_set == correct_set:
-                            result = "correct"
-                            answered += 1
-                            correct += 1
-                        else:
-                            result = "wrong"
-                            answered += 1
-                            wrong += 1
+                result = _answer_result(selected, correct_ans)
+                if result != "unanswered":
+                    answered += 1
+                    if result == "correct":
+                        correct += 1
                     else:
-                        if selected == correct_ans:
-                            result = "correct"
-                            answered += 1
-                            correct += 1
-                        else:
-                            result = "wrong"
-                            answered += 1
-                            wrong += 1
-                else:
-                    result = "unanswered"
+                        wrong += 1
 
                 aid = f"{session_id}:{iid}"
                 conn.execute(

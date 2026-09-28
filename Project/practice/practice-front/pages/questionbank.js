@@ -75,8 +75,10 @@
       foot = '<span class="m"><span class="spin" aria-hidden="true"></span>生成中'
         + (model ? ' · '+escapeHtml(model) : '') + '</span>';
     } else {
-      // 题数不占行了（考点标签上已有汇总），这行改标"什么时候生成的"，作答进度保留
-      var meta = [genTime(set) || ((set.question_count||0)+' 题'), '已答 '+(set.answered_count||0)];
+      // 题数不占单独一行了（考点标签上已有汇总），已答直接带分母：
+      // 与答题页的「已答 N / 共 M 题」同一口径，0/20 也显示，免得看起来像没统计。
+      var meta = [genTime(set) || ((set.question_count||0)+' 题'),
+        '已答 '+(set.answered_count||0)+'/'+(set.question_count||0)];
       if(model) meta.push(model);
       foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span><span class="to">去练习</span>';
     }

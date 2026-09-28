@@ -87,6 +87,28 @@ object QuotaDirect {
     }
 
     /**
+     * b.ai 回包 → 可读余额（Credits）：个人 Key 读 personal_balance，团队 Key 按角色/成员限额折算。
+     *
+     * 守护侧 b.ai 每日基线（/api/v1/quota/baseline 回包里的 data）也走这一处折算：
+     * 同一套口径只留一份，两边各写一份必然漂移。
+     */
+    fun creditsOf(data: JSONObject?): Long? {
+        if (data == null) return null
+        val team = data.optJSONObject("team") ?: JSONObject()
+        var credits = numOrNull(data.opt("personal_balance"))
+        if (data.optString("api_key_type") == "team") {
+            if (team.optString("team_role") == "admin") {
+                credits = numOrNull(team.opt("team_balance"))
+            } else if (team.optString("quota_limit_type") == "limited") {
+                val limit = numOrNull(team.opt("member_quota_limit"))
+                val used = numOrNull(team.opt("member_quota_used")) ?: 0.0
+                credits = if (limit != null) limit - used else null
+            }
+        }
+        return credits?.toLong()
+    }
+
+    /**
      * b.ai：API Key 读 /v1/balance，但必须借 Mac 上的代理。
      *
      * 2026-09-18 实测：api.b.ai 直连不通（本机 DNS 被污染成 Facebook/Twitter 段 IP，三档地址全部 TLS 握手失败），
@@ -116,18 +138,9 @@ object QuotaDirect {
         }
         val kind = data.optString("api_key_type")
         val team = data.optJSONObject("team") ?: JSONObject()
-        var credits = numOrNull(data.opt("personal_balance"))
-        if (kind == "team") {
-            if (team.optString("team_role") == "admin") {
-                credits = numOrNull(team.opt("team_balance"))
-            } else if (team.optString("quota_limit_type") == "limited") {
-                val limit = numOrNull(team.opt("member_quota_limit"))
-                val used = numOrNull(team.opt("member_quota_used")) ?: 0.0
-                credits = if (limit != null) limit - used else null
-            }
-        }
+        val credits = creditsOf(data)
         if (credits == null) return failure(id, name, "接口未返回可读额度字段").put("apiKeyType", kind)
-        return ok(id, name).put("credits", credits.toLong())
+        return ok(id, name).put("credits", credits)
             .put("usd", round(credits / BAI_CREDITS_PER_USD, 2))
             .put("apiKeyType", kind)
             // 字段缺了就不写：写成 JSON null 会被渲染侧的 optString 读成字符串 "null"

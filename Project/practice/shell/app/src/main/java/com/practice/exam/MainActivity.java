@@ -1,6 +1,7 @@
 package com.practice.exam;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
@@ -62,6 +63,8 @@ public class MainActivity extends Activity {
     private volatile boolean failoverInProgress = false;
     private volatile long lastBackendKickAt = 0L;
     private volatile long lastReloadRetryAt = 0L;
+    private boolean backConfirmPending = false;
+    private long lastQuizBackAt = 0L;
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -515,20 +518,49 @@ public class MainActivity extends Activity {
             super.onBackPressed();
             return;
         }
-        // 优先让页面 leaveQuizPage 处理（错题/回顾直达记录列表，避免回到已删题集）
+        // 只在正在作答时启用二次返回；查看答题记录（回顾态）直接按普通页面返回。
+        this.webView.evaluateJavascript(
+                "(function(){var b=document.body;if(!b||!b.classList.contains('quiz-page')||b.classList.contains('quiz-records-open'))return '0';var p=new URLSearchParams(location.search);return !b.classList.contains('quiz-history')&&!p.has('record')&&!p.has('submitted')?'1':'0';})()",
+                new android.webkit.ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (value != null && value.contains("1")) {
+                            showQuizBackConfirm();
+                            return;
+                        }
+                        leaveWebPageOrFinish();
+                    }
+                });
+    }
+
+    private void showQuizBackConfirm() {
+        if (backConfirmPending || isFinishing()) return;
+        long now = System.currentTimeMillis();
+        if (now - lastQuizBackAt < 1800L) {
+            lastQuizBackAt = 0L;
+            leaveWebPageOrFinish();
+            return;
+        }
+        lastQuizBackAt = now;
+        this.webView.evaluateJavascript(
+                "(function(){var e=document.createElement('div');e.className='quiz-exit-hint';e.textContent='再按一次退出';document.body.appendChild(e);setTimeout(function(){if(e.parentNode)e.parentNode.removeChild(e);},1800);})()",
+                null);
+    }
+
+    private void leaveWebPageOrFinish() {
+        if (this.webView == null) {
+            super.onBackPressed();
+            return;
+        }
+        // 优先让页面 leaveQuizPage 处理（错题/回顾直达记录列表，避免回到已删题集）。
         this.webView.evaluateJavascript(
                 "(function(){try{if(typeof window.leaveQuizPage==='function'){window.leaveQuizPage();return '1';}return '0';}catch(e){return '0';})()",
                 new android.webkit.ValueCallback<String>() {
                     @Override
                     public void onReceiveValue(String value) {
-                        if (value != null && value.contains("1")) {
-                            return;
-                        }
-                        if (webView.canGoBack()) {
-                            webView.goBack();
-                        } else {
-                            MainActivity.super.onBackPressed();
-                        }
+                        if (value != null && value.contains("1")) return;
+                        if (webView.canGoBack()) webView.goBack();
+                        else MainActivity.super.onBackPressed();
                     }
                 });
     }

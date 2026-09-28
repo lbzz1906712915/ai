@@ -4,7 +4,7 @@ description: DSH 网关完成态：统一身份 dsh-gateway v2.0.0，单监听 8
 type: project
 scope: repo
 created: 2026-08-31
-updated: 2026-09-19
+updated: 2026-09-23
 ---
 目标：把独立 Node 工具服务(tool-service.js)与统一守护(8888, Python)合并为一个服务，对外行为与身份一致。
 
@@ -54,6 +54,7 @@ updated: 2026-09-19
 - **b.ai 的借道出口改成守护自己的定向转发口 `quota_relay.py`（2026-09-19 定案）**：Clash 那个局域网开关靠不住——实测 17:36 生效、19:46 Verge 重写 `clash-verge.yaml` 时把 `allow-lan` 写回 false，监听退回 127.0.0.1，手机那一行当场掉「未代理」；这个版本 Verge 的 `IVerge` 结构里根本没有局域网开关的存档键，改配置文件也持久不了。守护常驻，就由它在 `QUOTA_RELAY_PORT`（默认 8899，`main.start()` 里 `quota_relay.start()`、退出 `stop()`）上只做一条窄 CONNECT 隧道，上游写死 `127.0.0.1:QUOTA_PROXY_PORT`，所以 **Clash 的局域网共享可以一直关着**（实测关回 false 后，经 8899 仍 200 读到余额）。`quota_proxy()` 先探转发口、探不到才退回探 Clash 局域网口，回 `via=relay|clash`。
 - 转发口的门禁只有目标白名单：`bai_host()` 从 `config.BAI_API_BASE` 取主机名，非 443、非那家一律 403；另加 `_slots` 信号量（`QUOTA_RELAY_MAX_TUNNELS`=4）和单条隧道 `QUOTA_RELAY_MAX_BYTES`=8MiB 上限，每条隧道结束记一行审计。**故意不加口令**：实测 JDK 的 HttpURLConnection 建隧道时只发 CONNECT/Host/Proxy-Connection，自定义头（含 Proxy-Authorization）根本不会出现在 CONNECT 上（带 `X-Dsh-Relay` 一样被自己判 403），押口令等于手机端永远连不通。这条端口对局域网开着的暴露面就是"以本机为出口去连 api.b.ai"，TLS 端到端，带不走本机凭据。
 - 测 curl 时别加 `--noproxy '*'`——它会把 `-x` 顶掉，看起来像代理坏了（本轮就这么误判过一次）。
+- **轮询全量复审定案（2026-09-19 归档提炼，用户令"定时任务不用管、隧道签到必须保留"）：** APP 侧零定时器——Handler/Timer/TimerTask/ScheduledExecutor/coroutine delay 循环/WorkManager/AlarmManager 全量 grep 零命中，唯一持续外发是日志页 SSE 断线 2 秒重连；守护侧剩的 7 条循环全是功能性作业（frp88 签到、元衡签到、每日 .tmp 清理、工作日 15:30 情绪面入库、03:30 夜间提炼、`_supervise` 保活、60 秒本地 IP 漂移探），没有一条是为刷界面轮询。今后再遇"清除轮询"诉求，按此清单对账即可，勿把功能性定时当轮询误删。
 - 换算口径现在两处各写一份（守护 units 与 QuotaDirect 常量），b.ai 1 USD=1,500,000 Credits、¥7.51/$、元衡 2,500,000 点=¥1；改一边必须同步。
 **Why:** 根因是"实时"名不副实——UI 打的是守护内存缓存，缓存只被 300 秒后台预取喂，刷新永远秒回旧数；把外网调用挪到手机、去掉一切定时器，才是用户要的"刷新=真取"。元衡 24 小时会话失效、缓存 TTL、单飞排队这类问题随缓存一起消失。
 **更新链路脱离 AI（2026-09-18 归档提炼，用户指令"整个链路应该脱离 AI，因为 Harness 服务停了之后模型也会同步停掉"）：** Harness 升级不得由模型会话进程直接驱动——更新请求先写本机队列，由独立 launchd 更新器 `com.dsh.harness-updater`（`scripts/dsh-updater.js`）安装新版后才重启 Harness 并等 3080 恢复；Harness 或 8888 中途停摆不连带终止更新流程。2026-09-18 实测 `launchctl list` 该 Label 在跑（pid 67311）。上面 How to apply 的 `POST /v1/dsh` 直装语义以队列+独立更新器为准。

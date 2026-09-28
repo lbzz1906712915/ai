@@ -5,3 +5,7 @@
   25%{box-shadow:0 0 0 2px var(--accent)}
 }
 #modelChips .chip{margin-bottom:2px}
+
+/* 难度是生成前的核心决策，紧跟模型与套数放在同一条操作带；中档默认降低误触成本。 */
+.gb-difficulty .seg button[data-difficulty="low"]{color:var(--ok)}
+.gb-difficulty .seg button[data-difficulty="high"]{color:var(--gold)}

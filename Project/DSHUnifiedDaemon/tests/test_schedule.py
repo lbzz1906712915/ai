@@ -43,10 +43,60 @@ class ScheduleBase(unittest.TestCase):
         return schedule.JOBS[job_id]
 
 
+class ScheduleLoopTest(ScheduleBase):
+    """排班线程的到点判定：错过一次必须当天补回来，不能顺延成明天。"""
+
+    def test_missed_slot_runs_today_not_next_day(self):
+        """回归 2026-09-27：旧 _sleep_to_next 在内部重算"下一次"，到点醒来时今天这一班已过期，
+        于是直接睡到明天——隧道签到整日不自动跑、App 显示"未签到"。"""
+        calls = []
+        self._add_job('_t_late', lambda logger: calls.append(1) or {'ok': True})
+        schedule.set_time('_t_late', '00:01')      # 今天的计划时刻早就过了
+        with mock.patch.object(schedule, '_wait', side_effect=[False, True]):
+            schedule._job_loop('_t_late')
+        self.assertEqual(calls, [1], '当天没交差就得立刻补跑一次')
+        self.assertEqual(self._stored('_t_late').get('lastTrigger'), 'schedule')
+
+    def test_sleep_to_next_hands_control_back_once(self):
+        """_sleep_to_next 只睡一次并把控制权交回循环：绝不在里面重算下一次。"""
+        self._add_job('_t_sleep', lambda logger: {'ok': True})
+        with mock.patch.object(schedule, 'seconds_to_next', return_value=120), \
+             mock.patch.object(schedule, '_wait', return_value=False) as w:
+            self.assertFalse(schedule._sleep_to_next('_t_sleep'))
+        self.assertEqual(w.call_count, 1)
+
+    def test_done_less_task_counts_one_run_per_day(self):
+        """没配 done 的任务（清理、抓取）按"今天跑过一次"交差：否则补跑判定会让它反复重跑。"""
+        self._add_job('_t_day', lambda logger: {'ok': True})
+        schedule.run_now('_t_day')
+        self.assertTrue(schedule.is_done_today('_t_day'))
+        schedule._update_state('_t_day', {'lastRunAt': int((time.time() - 86400) * 1000)})
+        self.assertFalse(schedule.is_done_today('_t_day'))
+
+    def test_unfinished_occurrence_waits_between_attempts(self):
+        """跑了但没交差（面板拒绝）：两次尝试之间必须歇一下，不许贴着循环反复打上游。"""
+        calls = []
+        self._add_job('_t_stub', lambda logger: calls.append(1) or {'ok': False, 'result': '面板拒绝'},
+                      done=lambda: False)
+        schedule.set_time('_t_stub', '00:01')     # 今天的班次已过点
+
+        waits = []
+
+        def fake_wait(seconds):
+            waits.append(seconds)
+            return len(waits) >= 2               # 第二次等待当停机信号，让循环收尾
+
+        with mock.patch.object(schedule, '_wait', side_effect=fake_wait):
+            schedule._job_loop('_t_stub')
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(waits, [60, 60], '每次未交差的尝试之间要等 retryIn/60 秒')
+
+
 class RegistrationTest(ScheduleBase):
-    def test_five_jobs_registered_in_display_order(self):
+    def test_six_jobs_registered_in_display_order(self):
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['learner', 'sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin'])
+                         ['learner', 'sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
+                          'bai_baseline'])
 
     def test_payload_shape(self):
         payload = schedule.tasks_payload()
@@ -91,6 +141,11 @@ class NextRunTest(ScheduleBase):
         self.assertIsNone(schedule.seconds_to_next('learner'))
         schedule.set_enabled('learner', True)
         self.assertIsNotNone(schedule.next_run_at('learner'))
+
+    def test_due_today_after_scheduled_time(self):
+        now = datetime.datetime(2026, 9, 24, 8, 14)
+        self.assertTrue(schedule._due_today('frp88_checkin', now))
+        self.assertFalse(schedule._due_today('frp88_checkin', datetime.datetime(2026, 9, 24, 0, 4)))
 
     def test_workday_jobs_skip_weekend(self):
         # 2026-09-04 周五、09-05 周六；情绪面默认工作日 15:30（临时状态文件里没设过 → 用默认）
@@ -165,12 +220,47 @@ class RemoveTaskTest(ScheduleBase):
         schedule.set_enabled('sentiment', True)
         task = schedule.remove_task('sentiment')
         self.assertTrue(task['removed'])
-        self.assertEqual(self._stored('sentiment'), {'removed': True})   # 时刻/开关/运行记录全清
+        # 排班表里不再留它的行：删除凭据只在状态文件的 deleted 清单里记一个 id
+        self.assertEqual(self._stored('sentiment'), {})
+        self.assertIn('sentiment', schedule.deleted_ids())
         self.assertEqual(task['time'], schedule.JOBS['sentiment']['timeDefault'])
         self.assertIsNone(schedule.next_run_at('sentiment'))
         self.assertFalse(schedule.is_scheduled('sentiment'))
-        # 仍在清单里（守护侧留档 + restore 靠它认得这条），App 侧不显示已删除的行
+        # 清单接口与排班完全同步：删掉的任务不出现在 tasks[] 里
+        self.assertNotIn('sentiment', [t['id'] for t in schedule.tasks()])
+        self.assertNotIn('sentiment', [t['id'] for t in schedule.tasks_payload()['tasks']])
+
+    def test_deleted_task_still_readable_and_restorable_by_id(self):
+        """不在清单里，不等于查不到：详情接口按 id 点名仍可看，restore 也走 id。"""
+        schedule.remove_task('sentiment')
+        detail = schedule.task_detail('sentiment')
+        self.assertTrue(detail['ok'])
+        self.assertTrue(detail['task']['removed'])
+        task = schedule.restore_task('sentiment')
+        self.assertFalse(task['removed'])
+        self.assertNotIn('sentiment', schedule.deleted_ids())
         self.assertIn('sentiment', [t['id'] for t in schedule.tasks()])
+
+    def test_legacy_removed_stub_migrates_into_deleted_list(self):
+        """老状态文件把删除写成 jobs 里的 {'removed': true} 存根：读时要挪进 deleted，别继续在排班表占一行。"""
+        self.state.write_text(json.dumps({'version': 1, 'jobs': {
+            'sentiment': {'removed': True},
+            'cleanup': {'time': '02:20', 'enabled': True, 'removed': False},
+        }}), encoding='utf-8')
+        self.assertTrue(schedule.is_removed('sentiment'))
+        self.assertIn('sentiment', schedule.deleted_ids())
+        self.assertNotIn('sentiment', [t['id'] for t in schedule.tasks()])
+        self.assertFalse(schedule.is_removed('cleanup'))
+        self.assertEqual(schedule.schedule_time('cleanup'), '02:20')      # 活行的配置照常留着
+        self.assertNotIn('removed', schedule._load_doc()[0]['cleanup'])   # 活行里不留半截删除标记
+        # 下一次写盘就收敛：老存根消失、版本升到 2、deleted 落档
+        schedule.set_time('cleanup', '02:25')
+        doc = json.loads(self.state.read_text(encoding='utf-8'))
+        self.assertEqual(doc['version'], 2)
+        self.assertEqual(doc['deleted'], ['sentiment'])
+        self.assertNotIn('removed', doc['jobs']['cleanup'])
+        self.assertEqual(doc['jobs']['cleanup']['time'], '02:25')
+        self.assertNotIn('sentiment', doc['jobs'])
 
     def test_restore_returns_to_code_defaults(self):
         schedule.set_time('sentiment', '04:40')

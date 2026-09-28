@@ -151,9 +151,11 @@ class DeviceGateTest(unittest.TestCase):
             self.assertFalse(files.allowed_device('deadbeef'))
 
     def test_real_allowlist_present_on_this_machine(self):
-        # 清单文件缺失时功能不可用，属于部署问题，必须被测试发现
-        self.assertTrue(config.DEVICE_ALLOWLIST.exists(),
-                        f'缺少设备允许清单：{config.DEVICE_ALLOWLIST}')
+        """部署前提：这台 Mac 上真的有设备允许清单（与 Practice 共用一份）。
+        跑测试时整个状态目录被指到临时目录（见 tests/__init__.py），所以这条必须按机器的真实路径查；
+        用 config.DEVICE_ALLOWLIST 会永远指向沙箱空目录，等于没测。"""
+        real = pathlib.Path.home() / '.dsh' / 'practice-device-allowlist'
+        self.assertTrue(real.exists(), f'缺少设备允许清单：{real}')
 
 
 class HelperTest(unittest.TestCase):

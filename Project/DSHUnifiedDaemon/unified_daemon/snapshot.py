@@ -480,32 +480,26 @@ def mac_metrics():
     return out
 
 
-def devices(android_id=''):
+def devices(android_id='', android=None):
     """守护 App 首页设备卡数据：两台已知设备与 Mac 的型号 / 身份令牌 / 繁忙态 / 本机标记。
     self 由请求头（X-Android-ID）与 config.DEVICE_TOKENS 比对得出——App 端不自行猜测本机；
-    busy 实时读工具面繁忙清单（键=物理序列号），清单读不了时按全部空闲展示（展示面降级，
-    不影响构建安装入口的 fail-closed 守卫）。"""
+    busy / discovered / debuggable 一律复用 tools.debug_targets（设备卡开关 + 实时发现）这一套判定，
+    展示面与"设备侧调试该用哪台"不再各算一遍；清单读不了时只降级展示，不放行调试。
+    android 传入已算好的设备卡时直接复用，避免 /status 对同一批设备探测两遍。"""
     try:
         from . import tools as toolplane  # 局部导入防环：tools 反向依赖本模块族
-        busy = {str(e.get('deviceSerial', '')).strip().lower()
-                for e in toolplane.busy_devices()['busy']}
-        aliases = {k: str(v) for k, v in toolplane.DEVICE_ALIASES.items()}
+        cards = toolplane.debug_targets()['devices'] if android is None else android
     except Exception:
-        busy, aliases = set(), {}
+        cards = []
+    if not cards:  # 判定整体不可用时的展示兜底：卡片照出，一律标未发现、不繁忙
+        cards = [{'key': k, 'serial': '', 'transport': '', 'discovered': False,
+                  'busy': False, 'debuggable': False} for k in ('tablet', 'phone')]
     token = (android_id or '').strip().lower()
     out = []
-    for key in ('tablet', 'phone'):
-        serial = aliases.get(key, '')
-        discovered = False
-        transport = ''
-        try:
-            transports = toolplane.connected_devices(key)
-            if transports:
-                transport = transports[0]
-                serial = toolplane._physical_serial(transport)
-                discovered = True
-        except Exception:
-            pass
+    for card in cards:
+        key = card['key']
+        transport = card.get('transport', '')
+        discovered = bool(card.get('discovered'))
         if discovered:
             connection = 'wireless' if transport.startswith('adb-') or '_adb-tls-connect' in transport else 'usb'
             status_text = '已连接·无线调试' if connection == 'wireless' else '已连接·USB'
@@ -517,9 +511,10 @@ def devices(android_id=''):
         out.append({
             'key': key, 'name': config.DEVICE_MODELS.get(key, key),
             'deviceId': config.DEVICE_TOKENS.get(key, ''),
-            'serial': serial, 'discovered': discovered, 'connection': connection,
+            'serial': card.get('serial', ''), 'discovered': discovered, 'connection': connection,
             'statusText': status_text, 'hint': hint,
-            'busy': serial.strip().lower() in busy,
+            'busy': bool(card.get('busy')),
+            'debuggable': bool(card.get('debuggable')),
             'self': bool(token) and config.DEVICE_TOKENS.get(key, '').lower() == token,
         })
     out.append({'key': 'mac', 'name': '我的 Mac', 'deviceId': 'mac', 'serial': '',
@@ -528,6 +523,14 @@ def devices(android_id=''):
 
 
 def snapshot(android_id=''):
+    # 设备判定只算一次：devices[] 与顶层 debugTarget 共用（同一批 getprop 缓存，不额外付探测代价）。
+    try:
+        from . import tools as toolplane
+        device_judgment = toolplane.debug_targets()
+    except Exception:
+        device_judgment = {'devices': [], 'debugTarget': {
+            'usable': False, 'key': '', 'name': '', 'serial': '', 'transport': '',
+            'reason': '设备判定不可用（工具面异常），先看守护日志'}}
     discovered, _temporary = discover_listeners()
     discovered_by_port = {item.get('port'): item for item in discovered.values()}
     # 固定服务槽位的状态必须以真实监听端口/健康探针为准，而不是只看本守护进程是否持有 Popen。
@@ -582,7 +585,8 @@ def snapshot(android_id=''):
         'full_disk_access': full_disk_access(),
         'services': services,
         'autoRelaunch': runtime.AUTO_RELAUNCH,
-        'devices': devices(android_id),
+        'devices': devices(android_id, device_judgment['devices']),
+        'debugTarget': device_judgment['debugTarget'],
         'macProcesses': mac_processes(),
         'androidId': android_id or '',
         'temporary_services': _temporary,

@@ -116,7 +116,7 @@ HELP_ROUTES = [
     ("POST", "/ai/question-plans/validate", "出题计划只读校验 {plan:[20项 '字母:权重' 或 {key,weight[,point]}]}；答案 A-D 各5、权重 12/6/2，写正文前先过"),
     ("GET", "/ai/llm/config", "出题模型配置：工具服务下发的服务商与模型清单（不含密钥）+ 当前出题模型"),
     ("POST", "/ai/llm/config", "切换出题模型 {provider, model}，写盘后流水线按此调用"),
-    ("POST", "/ai/generation/start", "系统主导 AI 出题：{subject_id, topic_id[, context, set_count 1-5, dry_run, allow_overwrite]}；多套按套串行、套内批串行（防模型限流）；后台生成→配平→闸门→导入，返回任务"),
+    ("POST", "/ai/generation/start", "系统主导 AI 出题：{subject_id, topic_id[, context, set_count 1-5, difficulty low/medium/high, dry_run, allow_overwrite]}；多套按套串行、套内批串行（防模型限流）；后台生成→配平→闸门→导入，返回任务"),
     ("GET", "/ai/generation/tasks", "出题任务列表（最近 20 条，倒序）"),
     ("GET", "/ai/generation/tasks/{id}", "出题任务状态：status/progress/result（含日志、批次、token、题集 id）"),
     ("POST", "/ai/generation/tasks/{id}/retry", "重试失败/已取消出题任务：同一条记录退回第一个流程重新排队（不新开台账），只补尚未导入的套数"),

@@ -234,7 +234,8 @@
                 ['发起', t.created_at ? fmtDateTime(new Date(t.created_at)) : '—'],
                 [isActive(t) ? '已跑' : '结束', isActive(t) ? usedText(t).replace('已跑 ', '')
                   : (t.finished_at ? fmtDateTime(new Date(t.finished_at)) : '—')],
-                ['套数', imported.length + ' / ' + (t.set_count || 1) + ' 套' + (t.dry_run ? '（仅校验不入库）' : '')],
+                ['难度', ({low:'低', medium:'中', high:'高'}[t.difficulty] || '中')],
+                 ['套数', imported.length + ' / ' + (t.set_count || 1) + ' 套' + (t.dry_run ? '（仅校验不入库）' : '')],
                 ['题数', qcount + ' 题']];
     var model = modelName(t); if(model) rows.push(['模型', model]);
     if(tk.prompt || tk.completion) rows.push(['token', 'prompt ' + (tk.prompt || 0) + ' · completion ' + (tk.completion || 0)]);

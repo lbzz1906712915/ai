@@ -11,7 +11,8 @@ import re
 import time
 import urllib.parse
 
-from . import config, files, frp88, harness_models, health, log, proc, runtime, schedule, snapshot, tunnel, util
+from . import (bai_quota, config, files, frp88, harness_models, health, log, proc, runtime,
+               schedule, snapshot, tunnel, util)
 
 
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
@@ -106,15 +107,17 @@ def control_help():
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
-            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态；devices[] 返回型号/身份令牌/serial/busy/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因（注意：/health 现为工具面心跳，快照用本接口）'},
+            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态；devices[] 返回型号/身份令牌/serial/busy/debuggable/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因；顶层 debugTarget 是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且可发现的唯一设备才 usable=true，多台或没有时 usable=false 并给 reason，不猜）（注意：/health 现为工具面心跳，快照用本接口）'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 摘要（方法/路径/状态/原始行号 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
             {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡每日签到仍由守护代跑（POST /api/v1/providers/meta/checkin）。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
-            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取 Harness 当前供应商分组与模型展示清单；模型来自 Harness 实时目录，开关状态来自守护保存的兼容覆盖层'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '切换 Harness 模型选择器展示开关；只改对应供应商 models 列表，保留关闭模型的完整原配置，带版本冲突保护，不改变任何会话当前模型'}, 
+            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取模型清单：真相源是守护侧模型库（~/.dsh/models.db，现有 Harness 模型配置的整理结果），只读本地、不访问任何供应商上游；供应商名称取自配置里的 displayName，enabled 即库里开关'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型的展示（库里改 + 立刻投影到 Harness 配置与 Goose 供应商 JSON）；默认模型与每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；写库后立刻投影到 Harness 与 Goose，参数一律以厂商实时口径为准，不填不猜'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从模型库删除一个模型并同步投影；默认模型与每组最后一个启用模型不能删（要删先关掉再删）'},
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
             {'method': 'GET', 'path': '/api/v1/mac/processes', 'purpose': 'Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（含后台挂起程序，程序粒度）'},
             {'method': 'POST', 'path': '/api/v1/mac/processes/close', 'params': {'body': '{"pid": 123}'}, 'purpose': '关闭当前用户拥有的 Mac 进程（需二次确认，禁止系统和守护进程）'},
@@ -125,19 +128,21 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）；自动拉起开启时 stop 被 409 拒绝'},
             {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务退出即自动重启、单服务 stop 拒绝；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch'},
-            {'method': 'POST', 'path': '/api/v1/devices/{key}/busy', 'params': {'key': '设备键：tablet|phone', 'body': '{"busy": true|false}'}, 'purpose': '设备繁忙开关（守护 App 设备卡）：true 止步构建安装与落设备测试，false 恢复；回包 devices[] 为最新各设备繁忙态'},
+            {'method': 'POST', 'path': '/api/v1/devices/{key}/busy', 'params': {'key': '设备键：tablet|phone', 'body': '{"busy": true|false}'}, 'purpose': '设备繁忙开关（守护 App 设备卡）：true 止步构建安装与落设备测试，false 恢复；回包 devices[] 为最新各设备繁忙态（设备侧调试该用哪台，看 /status 的 debugTarget）'},
             {'method': 'GET', 'path': '/api/v1/lowxi/stocks', 'purpose': '低吸自选列表（守护 App 低吸页；库存守护侧 SQLite，先加在前）'},
             {'method': 'POST', 'path': '/api/v1/lowxi/stocks', 'params': {'body': '{"symbol": "600346"}'}, 'purpose': '加自选（6 位数字代码，重复幂等）；写操作限允许清单设备'},
             {'method': 'DELETE', 'path': '/api/v1/lowxi/stocks/{symbol}', 'params': {'symbol': '6位股票代码'}, 'purpose': '删自选（不存在幂等成功）；回包 stocks 为删除后列表'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关在 /api/v1/schedule/tasks 管理）'},
             {'method': 'POST', 'path': '/api/v1/providers/meta/checkin', 'purpose': '元衡控制台手动签到（重复签到幂等回"今日已签到"；成功回 quotaAwarded=本次加点点数，余额本身由 App 直连读取，守护不留缓存；自动那一路是定时任务 meta_checkin）'},
-            {'method': 'GET', 'path': '/api/v1/schedule/tasks', 'purpose': '定时任务清单（守护 App「定时任务」页）：tasks[] 逐个给 id、名称、用途、开关、触发时刻与计划描述、下次触发时刻、上次运行时间/结果；只读本地排班与运行记录，绝不打上游'},
-            {'method': 'GET', 'path': '/api/v1/schedule/tasks/{id}', 'params': {'id': '任务 id，见 tasks[].id'}, 'purpose': '单个定时任务的执行情况：task=排班状态（同清单），runs=最近最多 20 次运行流水（时间、触发方式、成败、耗时、结果摘要，新→旧），runStats=流水里成功/失败条数；只读本地记录，绝不打上游；未知 id 404'},
+            {'method': 'GET', 'path': '/api/v1/quota/baseline', 'params': {}, 'purpose': 'b.ai 今日消耗的差值基准：b.ai 上游只放行推理路径与 /v1/balance，回包里只有余额、没有"今日用量"（/v1/usage 等一律 403），所以"今天花了多少"只能拿当天最早一次余额减当前余额。守护每天 0 点（定时任务 bai_baseline）读一次余额记成当天基线，回包 date/at/source/credits/data，data 是上游原样回包、怎么折算 credits 由 App 决定（与读实时余额同一套派生）；今天还没有基线时 date/credits 为 null，App 那行就不显示今日消耗'},
+            {'method': 'POST', 'path': '/api/v1/quota/baseline', 'params': {'body': '{"credits": 13979053}'}, 'purpose': '0 点那一班没跑成时（Mac 睡了、代理不通、任务被停用）由 App 补锚：App 读到余额顺手报一次，守护只在当天还没有基线时落笔，已有基线就原样回它——基线的定义是当天最早一次余额，晚到的值不许覆盖更早的，否则今日消耗会算少；补锚记 source=first-read，App 那行会标"自 HH:MM 起算"（自动那一路是定时任务 bai_baseline）'},
+            {'method': 'GET', 'path': '/api/v1/schedule/tasks', 'purpose': '定时任务清单（守护 App「定时任务」页）：tasks[] 逐个给 id、名称、用途、开关、触发时刻与计划描述、下次触发时刻、上次运行时间/结果；**这张表就是排班本身**——删除掉的任务不在这张表里（也不在状态文件的排班行里，只在 deleted 清单留一个 id），调用方不必再自己过滤 removed；要看或恢复已删除的按 id 走下面两条；只读本地排班与运行记录，绝不打上游'},
+            {'method': 'GET', 'path': '/api/v1/schedule/tasks/{id}', 'params': {'id': '任务 id，见 tasks[].id；已删除的要按 id 点名'}, 'purpose': '单个定时任务的执行情况：task=排班状态（同清单），runs=最近最多 20 次运行流水（时间、触发方式、成败、耗时、结果摘要，新→旧），runStats=流水里成功/失败条数；已删除的任务也仍可按 id 查到（task.removed=true、流水已被清空），恢复靠这条认得它；只读本地记录，绝不打上游；未知 id 404'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/enabled', 'params': {'id': '任务 id，见 tasks[].id', 'body': '{"enabled": true|false}'}, 'purpose': '定时任务开关：停用=到点不再跑（已在跑的那一班不中断，手动运行也不受影响）；改完即时生效，调度线程被唤醒重算，不等守护重启；未知 id 404'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/time', 'params': {'id': '任务 id', 'body': '{"time": "HH:MM"}'}, 'purpose': '改定时任务的触发时刻（24 小时制，只到分钟）；持久化后立即按新时刻重排；格式不合法 400'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/run', 'params': {'id': '任务 id'}, 'purpose': '立刻手动跑一次（不受开关限制，与定时那一班共用同一把任务锁，绝不双跑）；同步等跑完再回包，情绪面抓取约 30-60 秒，客户端读超时要给足；回包 seconds=本次耗时、task=最新状态（成功与否看 task.lastOk）'},
-            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并抹掉它的个性化时刻/开关与运行记录；清单接口仍返回这条并标 removed=true，但守护 App 不再显示它，找回只能再调 restore'},
-            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id'}, 'purpose': '恢复被删除的定时任务：重新按代码默认时刻与默认开关排班（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
+            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并把它的行从排班表里整条拿掉（个性化时刻/开关与运行流水一起抹掉，状态文件只在 deleted 清单留一个 id 作凭据）；清单接口从此不再返回它，找回按 id 调 restore'},
+            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id（不在清单里，只能按 id 点名）'}, 'purpose': '恢复被删除的定时任务：把 id 从 deleted 清单摘掉，重新按代码默认时刻与默认开关排班并回到清单里（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
         'dict': {
@@ -151,6 +156,7 @@ def control_help():
                 '/api/v1/providers/meta/checkin': '元衡签到',
                 '/api/v1/tunnel/quota': '隧道配额',
                 '/api/v1/providers/credentials': '额度密钥',
+                '/api/v1/quota/baseline': 'b.ai 基线',
                 '/api/v1/discovery': '服务发现',
                 '/api/v1/services/auto-relaunch': '自动拉起开关',
                 '/api/v1/schedule/tasks': '定时任务清单',
@@ -472,6 +478,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == '/api/v1/providers/credentials':
             # 额度页密钥仓库：App 首次进页面取一次，之后四家供应商接口由手机自己直连（守护不再代跑、不再缓存）
             self.send_json(snapshot.provider_credentials())
+        elif parsed.path == '/api/v1/quota/baseline':
+            # b.ai 今日消耗的差值基准（当天 0 点那一班记的余额）；今天还没有基线时 date/credits 为 null
+            self.send_json(bai_quota.baseline())
         elif parsed.path == '/api/v1/harness/models':
             try:
                 self.send_json(harness_models.list_models())
@@ -615,18 +624,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json({'ok': True, 'device': device_key, 'applied': busy,
                             'devices': snapshot.devices()}, 200)
             return
-        if self.path.rstrip('/') == '/api/v1/harness/models/toggle':
-            if not isinstance(body, dict) or not isinstance(body.get('provider'), str) \
-                    or not isinstance(body.get('model'), str) or not isinstance(body.get('enabled'), bool):
+        # 模型管理（守护 App「模型」页 + 外部接口）：真相源是守护侧模型库，
+        # 每次改动立刻投影回 Harness（官方 settings/mutate）与 Goose（供应商 JSON + 重启）。
+        model_action = {'/api/v1/harness/models/toggle': 'toggle',
+                        '/api/v1/harness/models/upsert': 'upsert',
+                        '/api/v1/harness/models/remove': 'remove'}.get(self.path.rstrip('/'))
+        if model_action:
+            if not isinstance(body, dict):
                 self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体需为 {"provider":"...","model":"...","enabled":true|false}'}, 400)
+                                'message': '请求体要是一段 JSON'}, 400)
                 return
             try:
-                self.send_json(harness_models.set_enabled(body['provider'], body['model'], body['enabled']))
+                if model_action == 'toggle':
+                    if not isinstance(body.get('provider'), str) or not isinstance(body.get('model'), str) \
+                            or not isinstance(body.get('enabled'), bool):
+                        raise ValueError('请求体需为 {"provider":"...","model":"...","enabled":true|false}')
+                    payload = harness_models.set_enabled(body['provider'], body['model'], body['enabled'])
+                elif model_action == 'upsert':
+                    if not isinstance(body.get('provider'), str) or not isinstance(body.get('model'), str):
+                        raise ValueError('请求体需含 provider 与 model；可选 name/contextWindow/maxTokens/enabled')
+                    payload = harness_models.upsert_model(
+                        body['provider'], body['model'], name=body.get('name'),
+                        context_window=body.get('contextWindow'), max_tokens=body.get('maxTokens'),
+                        enabled=body.get('enabled'))
+                elif model_action == 'remove':
+                    if not isinstance(body.get('provider'), str) or not isinstance(body.get('model'), str):
+                        raise ValueError('请求体需为 {"provider":"...","model":"..."}')
+                    payload = harness_models.remove_model(body['provider'], body['model'])
             except ValueError as exc:
                 self.send_json({'ok': False, 'error': 'conflict', 'message': str(exc)}, 409)
+                return
             except Exception as exc:
                 self.send_json({'ok': False, 'error': 'harness-models-unavailable', 'message': str(exc)}, 502)
+                return
+            # 库已改但 Harness 没写进去时不能报成功：开关在界面上会显得"没生效"。
+            harness_projection = (payload.get('projection') or {}).get('harness') or {}
+            if payload.get('projection') and not harness_projection.get('ok', True):
+                payload['ok'] = False
+                payload['error'] = 'harness-models-unavailable'
+                self.send_json(payload, 502)
+                return
+            self.send_json(payload)
             return
         # 定时任务管理（守护 App「定时任务」页）：清单/开关/点分/立即运行/删除/恢复。
         # 任务本体是代码登记的，删不掉定义只能删排班，所以只认这五个动作；未知 id 一律 404。
@@ -684,6 +722,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path.rstrip('/') in ('/api/v1/providers/meta/checkin',):
             self.send_json(snapshot.meta_checkin())
+            return
+        if self.path.rstrip('/') in ('/api/v1/quota/baseline',):
+            # App 读到余额顺手补锚：只在今天还没有基线时落笔（基线的定义是当天最早一次余额，
+            # 晚到的值不许覆盖更早的），已经有就原样回它。credits 非法一律不落笔。
+            credits = body.get('credits') if isinstance(body, dict) else None
+            self.send_json(bai_quota.anchor_from_app(credits))
             return
         # 低吸自选增删（守护 App「低吸」页）：库在守护侧 SQLite；设备闸门已由顶部
         # _device_denied 统一过（回环免校验，局域网/公网需允许清单），此处不再重复拦。
