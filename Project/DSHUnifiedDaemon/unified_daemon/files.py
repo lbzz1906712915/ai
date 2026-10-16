@@ -181,23 +181,27 @@ def read_file(raw_path, limit=MAX_TEXT_BYTES):
         return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
 
     suffix = os.path.splitext(target.name)[1].lower()
+    if suffix == '.pdf':
+        # 预览只需把受控文件内容交给 Android 的内置 PDF 渲染器；限制大小避免占满守护内存。
+        preview_limit = 32 * 1024 * 1024
+        if size > preview_limit:
+            return {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'pdf',
+                    'size': size, 'sizeText': size_text(size), 'data': None,
+                    'message': 'PDF 超过 32 MB，暂不支持预览'}
+        try:
+            with target.open('rb') as handle:
+                return {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'pdf',
+                        'size': size, 'sizeText': size_text(size),
+                        'data': base64.b64encode(handle.read()).decode('ascii')}
+        except OSError as exc:
+            fail = _classify_fs_error(exc, target, '读取文件')
+            return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
     kind = 'html' if suffix in HTML_SUFFIXES else ('text' if suffix in TEXT_SUFFIXES else 'unknown')
     try:
         with target.open('rb') as handle:
             head = handle.read(65536)
             if kind == 'unknown':
                 kind = 'text' if _looks_textual(head) else 'binary'
-            if suffix == '.pdf':
-                # 预览只需把受控文件内容交给 Android 的内置 PDF 渲染器；限制大小避免占满守护内存。
-                preview_limit = 32 * 1024 * 1024
-                if size > preview_limit:
-                    return {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'pdf',
-                            'size': size, 'sizeText': size_text(size), 'data': None,
-                            'message': 'PDF 超过 32 MB，暂不支持预览'}
-                handle.seek(0)
-                return {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'pdf',
-                        'size': size, 'sizeText': size_text(size),
-                        'data': base64.b64encode(handle.read()).decode('ascii')}
             if kind not in ('text', 'html'):
                 return {'ok': True, 'path': str(target), 'name': target.name, 'kind': kind,
                         'size': size, 'sizeText': size_text(size), 'text': None,

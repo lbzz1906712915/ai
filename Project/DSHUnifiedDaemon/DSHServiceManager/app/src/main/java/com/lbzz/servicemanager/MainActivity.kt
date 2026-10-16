@@ -2901,6 +2901,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var fileModeToggleBtn: TextView
     private lateinit var fileSortToggleBtn: TextView
     private var fileRows = ArrayList<Row>()
+    private var fileAdapter: BaseAdapter? = null   // 当前列表/网格适配器：勾选变化靠它重绘行，不整套重建
     private lateinit var fileLoading: View
     private var pendingDirPath: String? = null  // 文件页视图未创建时到来的目录加载，就绪后补执行
     private var filesLoadedOnce = false         // 是否成功发起过目录加载（首次打开兜底用）
@@ -2945,10 +2946,10 @@ class MainActivity : ComponentActivity() {
             val inset = h + dp(6)
             if (fileList.paddingBottom != inset) fileList.setPadding(fileList.paddingLeft, fileList.paddingTop, fileList.paddingRight, inset)
             if (fileGridView.paddingBottom != inset) fileGridView.setPadding(dp(10), dp(10), dp(10), inset)
-            // 编辑栏永远压在地址条上方，字号或换行把条撑高也不重叠
+            // 编辑栏紧贴地址条上方：地址条自身 8dp 底距 + 高度 + 10dp 间距；地址条撑高也不重叠（2026-10-16 用户点名位置）
             if (::fileEditBar.isInitialized) {
                 val lp = fileEditBar.layoutParams as FrameLayout.LayoutParams
-                val m = dp(84) + h + dp(8)
+                val m = h + dp(18)
                 if (lp.bottomMargin != m) { lp.bottomMargin = m; fileEditBar.layoutParams = lp }
             }
             syncPathScroll()   // 宽度变化（转屏、分栏）后重算滚动边界
@@ -2993,23 +2994,34 @@ class MainActivity : ComponentActivity() {
         fileList.setOnItemClickListener { _, _, pos, _ -> val r = fileRows[pos]; if (fileSelectMode) toggleSelect(r) else if (r.dir) loadDir(r.path) else openFile(r.path, r.name) }
         fileList.setOnItemLongClickListener { _, _, pos, _ -> enterSelectMode(fileRows[pos]); true }
         root.findViewById<View>(R.id.edit_select_all).also{pressScale(it)}.setOnClickListener {
-            if (selectedPaths.size == fileRows.size) clearSelection() else { fileRows.forEach { selectedPaths.add(it.path) }; paintSelection() }
+            // 全选/取消全选改完必须重绘行，否则勾选框不刷新，看起来"点了没反应"
+            if (selectedPaths.size == fileRows.size) clearSelection()
+            else { selectedPaths.clear(); fileRows.forEach { selectedPaths.add(it.path) }; paintSelection(); repaintRows() }
         }
         root.findViewById<View>(R.id.edit_rename).also{pressScale(it)}.setOnClickListener {
             if (selectedPaths.size == 1) fileRows.firstOrNull { it.path == selectedPaths.first() }?.let { clearSelection(); promptRename(it) } else Toast.makeText(this, "重命名只能选中一项", Toast.LENGTH_SHORT).show()
         }
         root.findViewById<View>(R.id.edit_delete).also{pressScale(it)}.setOnClickListener {
-            if (selectedPaths.isEmpty()) return@setOnClickListener
-            val names = fileRows.filter { it.path in selectedPaths }.joinToString("、") { it.name }
+            val targets = fileRows.filter { it.path in selectedPaths }
+            if (targets.isEmpty()) return@setOnClickListener
             val root2 = LayoutInflater.from(this).inflate(R.layout.dialog_confirm, null)
             val d = showDialog(root2)
-            root2.findViewById<TextView>(R.id.dg_title).text = "删除 ${selectedPaths.size} 项？"
+            root2.findViewById<TextView>(R.id.dg_title).text = "删除 ${targets.size} 项？"
             root2.findViewById<TextView>(R.id.dg_cancel).apply { text = "取消"; setOnClickListener { d.dismiss() } }
             root2.findViewById<TextView>(R.id.dg_ok).apply { text = "删除"; setOnClickListener { d.dismiss()
-                selectedPaths.forEach { p -> request("POST", "/api/v1/files/delete", JSONObject().put("path", p).toString()) { _, _ -> } }
-                Toast.makeText(this@MainActivity, "已删除：$names", Toast.LENGTH_SHORT).show()
-                clearSelection(); loadDir(filePath)
+                // 等每一项都删完再刷新；成功不弹提示，只有失败才报原因（2026-10-16 用户点名）
+                var pending = targets.size
+                val failed = ArrayList<String>()
+                targets.forEach { t -> request("POST", "/api/v1/files/delete", JSONObject().put("path", t.path).toString()) { _, err -> runOnUiThread {
+                    if (err != null) failed.add("${t.name}：$err")
+                    pending--
+                    if (pending == 0) {
+                        loadDir(filePath)
+                        if (failed.isNotEmpty()) Toast.makeText(this@MainActivity, "删除失败：${failed.joinToString("、")}", Toast.LENGTH_LONG).show()
+                    }
+                } } }
             } }
+            d.show()  // showDialog 只构造不显示，漏了这句点删除就毫无反应（2026-10-16 用户点名）
         }
         root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { loadDir(filePath) }
         val pend = pendingDirPath; pendingDirPath = null
@@ -3091,20 +3103,24 @@ class MainActivity : ComponentActivity() {
     // ---- 文件选择态（v2 编辑操作栏）：长按进入，点行勾选，操作栏由选中数驱动 ----
     private fun enterSelectMode(first: Row) {
         fileSelectMode = true; selectedPaths.clear(); selectedPaths.add(first.path)
-        paintSelection(); paintFileRows()
+        paintSelection(); repaintRows()
     }
     private fun toggleSelect(r: Row) {
         if (!selectedPaths.add(r.path)) selectedPaths.remove(r.path)
-        if (selectedPaths.isEmpty()) clearSelection() else paintSelection()
+        if (selectedPaths.isEmpty()) clearSelection() else { paintSelection(); repaintRows() }
     }
     private fun clearSelection() {
         fileSelectMode = false; selectedPaths.clear()
-        paintSelection(); paintFileRows()
+        paintSelection(); repaintRows()
     }
     private fun paintSelection() {
         if (!::fileEditBar.isInitialized) return
         fileEditBar.visibility = if (fileSelectMode) View.VISIBLE else View.GONE
         fileEditBar.findViewById<TextView>(R.id.edit_count).text = "已选 ${selectedPaths.size} 项"
+    }
+    /** 勾选变化只重绘可见行：notifyDataChanged 比整套重建 adapter 稳，不丢滚动位置。 */
+    private fun repaintRows() {
+        if (fileAdapter != null) fileAdapter?.notifyDataSetChanged() else paintFileRows()
     }
 
     /**
@@ -3166,6 +3182,7 @@ class MainActivity : ComponentActivity() {
             }
             fileList.setSelection(0)
         }
+        fileAdapter = (if (fileGrid) fileGridView.adapter else fileList.adapter) as? BaseAdapter  // 实际就是 ArrayAdapter，取 notify 用
     }
     /** 选择态上色：勾选框只在选择模式出现，选中行加中性淡底（选中态禁 accent）。 */
     private fun paintSelect(v: View, r: Row) {
@@ -3299,10 +3316,12 @@ class MainActivity : ComponentActivity() {
         val root = LayoutInflater.from(this).inflate(R.layout.page_reader, null)
         val area = root.findViewById<TextView>(R.id.reader_text)
         val web = root.findViewById<WebView>(R.id.reader_web)
-        val pdf = root.findViewById<FrameLayout>(R.id.reader_pdf)
-        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = {
+        val pdf = root.findViewById<com.lbzz.servicemanager.PdfPageView>(R.id.reader_pdf)
+        val pullRefresh = root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh)
+        pullRefresh.onRefresh = {
             if (web.visibility == View.VISIBLE) web.reload() else request("GET", "/api/v1/files/content?path=" + enc(path)) { text, error -> runOnUiThread {
                 if (error != null) area.text = "读取失败：$error" else try { val fresh = JSONObject(text ?: ""); val source = fresh.optString("text"); area.text = if (editMarkdown) renderMarkdown(source) else source } catch (e: Exception) { area.text = "读取失败：${e.message}" }
+                pullRefresh.finishRefresh()
             } }
         }
         val meta = TextView(this).apply { visibility = View.GONE }
@@ -3343,20 +3362,40 @@ class MainActivity : ComponentActivity() {
             val kind = data.optString("kind")
             if (kind == "pdf") {
                 area.visibility = View.GONE; scroll.visibility = View.GONE; web.visibility = View.GONE
-                pdf.visibility = View.VISIBLE; rawBtn.visibility = View.GONE
+                pdf.visibility = View.VISIBLE; rawBtn.visibility = View.GONE; pullRefresh.refreshEnabled = false
+                pdf.reset()
                 val bytes = try { Base64.decode(data.optString("data"), Base64.DEFAULT) } catch (_: Exception) { null }
-                if (bytes == null || bytes.isEmpty()) { area.text = data.optString("message", "PDF 暂不支持预览"); area.visibility = View.VISIBLE; pdf.visibility = View.GONE; return@runOnUiThread }
+                if (bytes == null || bytes.isEmpty()) { area.text = data.optString("message", "PDF 暂不支持预览"); area.visibility = View.VISIBLE; pdf.visibility = View.GONE; pullRefresh.refreshEnabled = true; return@runOnUiThread }
+                val file = java.io.File(cacheDir, "preview-${System.currentTimeMillis()}.pdf")
                 try {
-                    val file = java.io.File(cacheDir, "preview-${System.currentTimeMillis()}.pdf"); file.writeBytes(bytes)
-                    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY); val renderer = PdfRenderer(descriptor)
-                    for (index in 0 until renderer.pageCount) {
-                        val page = renderer.openPage(index); val image = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.WHITE); contentDescription = "PDF 第 ${index + 1} 页" }
-                        val bitmap = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888); bitmap.eraseColor(Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); page.close(); image.setImageBitmap(bitmap)
-                        pdf.addView(image, FrameLayout.LayoutParams(-1, dp(420)).apply { setMargins(0, dp(6), 0, dp(6)) })
-                    }
-                    renderer.close(); descriptor.close(); file.delete(); meta.text = pretty(path) + " · " + data.optString("sizeText") + " · ${pdf.childCount} 页"
-                } catch (e: Exception) { pdf.removeAllViews(); pdf.visibility = View.GONE; area.visibility = View.VISIBLE; area.text = "PDF 预览失败：${e.message}" }
+                    file.writeBytes(bytes)
+                    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    val renderer = PdfRenderer(descriptor)
+                    val pageCount = renderer.pageCount
+                    // 只读第一页拿尺寸，关闭后按需异步打开各页
+                    val first = renderer.openPage(0)
+                    val pageW = first.width; val pageH = first.height; first.close()
+                    renderer.close(); descriptor.close()
+                    meta.text = pretty(path) + " · " + data.optString("sizeText") + " · $pageCount 页"
+                    pdf.setSource(PdfPageView.PageSource { index, targetWidth, callback ->
+                        try {
+                            val d2 = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                            val r2 = PdfRenderer(d2)
+                            val p = r2.openPage(index)
+                            val scale = targetWidth.toFloat() / p.width
+                            val w = (p.width * scale).toInt().coerceAtLeast(1)
+                            val h = (p.height * scale).toInt().coerceAtLeast(1)
+                            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                            bmp.eraseColor(Color.WHITE)
+                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); p.close()
+                            r2.close(); d2.close()
+                            callback(bmp)
+                        } catch (e: Exception) {
+                            try { file.delete() } catch (_: Exception) {}
+                            callback(null)
+                        }
+                    }, pageCount, pageW, pageH)
+                } catch (e: Exception) { try { file.delete() } catch (_: Exception) {}; pdf.reset(); pdf.visibility = View.GONE; area.visibility = View.VISIBLE; area.text = "PDF 预览失败：${e.message}"; pullRefresh.refreshEnabled = true }
                 return@runOnUiThread
             }
             if (kind != "text" && kind != "html") { area.text = data.optString("message", "这个文件不是文本"); rawBtn.visibility = View.GONE; return@runOnUiThread }

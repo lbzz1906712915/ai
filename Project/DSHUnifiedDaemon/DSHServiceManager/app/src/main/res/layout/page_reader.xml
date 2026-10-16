@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingTop="4dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
             <Button android:id="@+id/reader_raw" android:layout_width="64dp" android:layout_height="32dp" android:text="编辑" android:textColor="@color/accent_ink" android:textSize="12sp" android:textStyle="bold" android:background="@drawable/btn_primary" android:minHeight="0dp" android:minWidth="0dp" android:paddingStart="0dp" android:paddingEnd="0dp" android:stateListAnimator="@null"/>
         </LinearLayout>
@@ -9,6 +9,6 @@
         </ScrollView>
         <EditText android:id="@+id/reader_edit" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@drawable/bg_inner" android:padding="12dp" android:layout_marginTop="12dp" android:layout_marginBottom="22dp" android:gravity="top" android:inputType="textMultiLine|textNoSuggestions" android:textColor="@color/fg_soft" android:textSize="10.5sp" android:lineSpacingMultiplier="1.75" android:fontFamily="monospace" android:scrollbars="vertical" android:scrollbarStyle="insideOverlay" android:scrollbarSize="3dp" android:scrollbarThumbVertical="@drawable/scroll_thumb" android:textCursorDrawable="@null"/>
         <WebView android:id="@+id/reader_web" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white"/>
-        <FrameLayout android:id="@+id/reader_pdf" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white"/>
+        <com.lbzz.servicemanager.PdfPageView android:id="@+id/reader_pdf" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white"/>
     </LinearLayout>
 </com.lbzz.servicemanager.PullRefreshLayout>

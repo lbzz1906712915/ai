@@ -30,6 +30,14 @@ class PullRefreshLayout @JvmOverloads constructor(
     private var pull = 0f
     var onRefresh: (() -> Unit)? = null
     val isRefreshing: Boolean get() = refreshing
+    /** 关掉时禁止下拉刷新（手势与刷新钩子都走这条线），不与 View.isEnabled 冲突 */
+    var refreshEnabled: Boolean = true
+        set(value) {
+            field = value
+            isClickable = value
+            // 显式还原一次偏移，避免从关闭切回开启时还卡在中间
+            if (!value) { content?.translationY = 0f; header.translationY = -headerHeight.toFloat(); refreshing = false }
+        }
 
     init {
         clipChildren = false
@@ -66,6 +74,7 @@ class PullRefreshLayout @JvmOverloads constructor(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (!refreshEnabled) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { startY = ev.y }
             MotionEvent.ACTION_MOVE -> {
@@ -80,6 +89,7 @@ class PullRefreshLayout @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!refreshEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { startY = event.y; return true }
             MotionEvent.ACTION_MOVE -> {
