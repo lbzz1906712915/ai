@@ -93,10 +93,23 @@ class ScheduleLoopTest(ScheduleBase):
 
 
 class RegistrationTest(ScheduleBase):
-    def test_six_jobs_registered_in_display_order(self):
+    def test_five_jobs_registered_in_display_order(self):
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['learner', 'sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
+                         ['sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
                           'bai_baseline'])
+
+    def test_daily_learner_is_not_scheduled_here(self):
+        """每日提炼的触发点在 Harness 侧「自动化任务」：守护再排一班就是一天跑两遍。
+
+        守护只保留专用会话身份与启动对账（learner.ensure_daily_task），排班表里没有它。
+        """
+        self.assertNotIn('learner', [t['id'] for t in schedule.tasks()])
+        self.assertIsNone(schedule.task('learner'))
+        for call in (lambda: schedule.set_time('learner', '03:30'),
+                     lambda: schedule.run_now('learner'),
+                     lambda: schedule.remove_task('learner')):
+            with self.assertRaises(KeyError):
+                call()
 
     def test_payload_shape(self):
         payload = schedule.tasks_payload()
@@ -114,10 +127,9 @@ class RegistrationTest(ScheduleBase):
         with mock.patch('unified_daemon.schedule.frp88.tunnel_checkin') as a, \
              mock.patch('unified_daemon.schedule.snapshot.meta_checkin') as b, \
              mock.patch('unified_daemon.schedule.sentiment_job.snapshot_once') as c, \
-             mock.patch('unified_daemon.schedule.learner.run_once') as d, \
              mock.patch('unified_daemon.schedule.cleanup.cleanup_tmp_once') as e:
             schedule.tasks_payload()
-        for m in (a, b, c, d, e):
+        for m in (a, b, c, e):
             m.assert_not_called()
 
     def test_done_today_only_when_local(self):
@@ -130,17 +142,17 @@ class RegistrationTest(ScheduleBase):
         self.assertIsNone(tasks['cleanup']['doneToday'])
 
     def test_schedule_labels(self):
-        self.assertTrue(schedule.schedule_label('learner').startswith('每天 '))
+        self.assertTrue(schedule.schedule_label('cleanup').startswith('每天 '))
         self.assertTrue(schedule.schedule_label('sentiment').startswith('工作日 '))
 
 
 class NextRunTest(ScheduleBase):
     def test_disabled_task_has_no_next_run(self):
-        schedule.set_enabled('learner', False)
-        self.assertIsNone(schedule.next_run_at('learner'))
-        self.assertIsNone(schedule.seconds_to_next('learner'))
-        schedule.set_enabled('learner', True)
-        self.assertIsNotNone(schedule.next_run_at('learner'))
+        schedule.set_enabled('cleanup', False)
+        self.assertIsNone(schedule.next_run_at('cleanup'))
+        self.assertIsNone(schedule.seconds_to_next('cleanup'))
+        schedule.set_enabled('cleanup', True)
+        self.assertIsNotNone(schedule.next_run_at('cleanup'))
 
     def test_due_today_after_scheduled_time(self):
         now = datetime.datetime(2026, 9, 24, 8, 14)
@@ -164,8 +176,8 @@ class NextRunTest(ScheduleBase):
 
     def test_daily_job_crosses_month(self):
         now = datetime.datetime(2026, 9, 30, 4, 0)
-        self.assertEqual(schedule.next_run_at('learner', now),
-                         datetime.datetime(2026, 10, 1, 3, 30))
+        self.assertEqual(schedule.next_run_at('cleanup', now),
+                         datetime.datetime(2026, 10, 1, 0, 1))
 
 
 class WriteTest(ScheduleBase):
@@ -193,12 +205,11 @@ class WriteTest(ScheduleBase):
         self.assertIs(self._stored('sentiment')['enabled'], False)
         self.assertTrue(schedule.set_enabled('sentiment', True)['enabled'])
 
-    def test_learner_default_follows_env_flag(self):
-        with mock.patch.object(config, 'LEARNER_ENABLED', False):
-            self.assertFalse(schedule.is_enabled('learner'))
-            # 用户在 App 里打开过（持久值）就不再看环境变量
-            schedule.set_enabled('learner', True)
-            self.assertTrue(schedule.is_enabled('learner'))
+    def test_every_registered_job_defaults_enabled(self):
+        """learner 走了之后，清单里不再有"出厂开关看环境变量"的特例。"""
+        self.assertEqual([t['id'] for t in schedule.tasks() if not t['enabled']], [])
+        for job_id in schedule.JOBS:
+            self.assertTrue(schedule.is_enabled(job_id), job_id)
 
     def test_unknown_job_rejected_everywhere(self):
         for call in (lambda: schedule.set_enabled('nope', True),

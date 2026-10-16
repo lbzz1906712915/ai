@@ -7,7 +7,7 @@ Connections use the shared with_db() scope instead of try/finally.
 import json
 
 from ..util import (
-    fail, ok, ratio, today, with_db,
+    fail, ok, ratio, today, with_db, now_ts,
 )
 
 # Common "submitted session summary" SELECT projection used by records,
@@ -16,13 +16,31 @@ _RECORD_SELECT = (
     "SELECT s.id,COALESCE(NULLIF(s.question_set_title,''),qs.title),"
     "s.subject_id,sub.name,s.started_at,s.submitted_at,"
     "s.elapsed_seconds,s.answered_count,s.correct_count,s.wrong_count,"
-    "(SELECT COUNT(*) FROM practice_session_items i WHERE i.session_id=s.id)-s.answered_count "
+    "(SELECT COUNT(*) FROM practice_session_items i WHERE i.session_id=s.id)-s.answered_count,"
+    "qs.difficulty,s.printed_at "
     "FROM practice_sessions s LEFT JOIN question_sets qs ON qs.id=s.question_set_id "
     "LEFT JOIN subjects sub ON sub.id=s.subject_id "
 )
 
 # 仪表盘「继续练习」的唯一取数口径：只认已经答过题的未完成会话。
 # 打开题集就会落一条 in_progress 会话，一题没答不算“在等你继续”。
+_TODAY_COMPLETION_COUNTS_SQL = (
+    "SELECT COALESCE(SUM(s.answered_count),0),COUNT(*),"
+    "COALESCE(SUM(s.correct_count),0),COALESCE(SUM(s.wrong_count),0) "
+    "FROM practice_sessions s WHERE s.status='submitted' "
+    "AND date(s.submitted_at,'+8 hours')=?"
+)
+
+
+_TODAY_MATH_SESSION_COUNT_SQL = (
+    "SELECT COUNT(*) FROM practice_sessions s "
+    "LEFT JOIN subjects sub ON sub.id=s.subject_id "
+    "WHERE s.status='submitted' AND date(s.submitted_at,'+8 hours')=? "
+    "AND (sub.name IN ('高等数学','线性代数','概率论与数理统计') "
+    "OR COALESCE(s.question_set_title,'') LIKE '数学1·%')"
+)
+
+
 _ACTIVE_SESSION_SELECT = (
     "SELECT s.id,s.question_set_id,COALESCE(NULLIF(s.question_set_title,''),qs.title),"
     "COALESCE((SELECT COUNT(*) FROM practice_answer_drafts d "
@@ -50,10 +68,15 @@ class DashboardMixin:
                 "SELECT COALESCE(SUM(answered_count),0),COALESCE(SUM(correct_count),0),"
                 "COALESCE(SUM(wrong_count),0),COALESCE(SUM(session_count),0) FROM daily_metrics"
             ).fetchone()
+            # 今日统计按用户本地自然日从已提交会话聚合；不要使用 UTC 日汇总表，
+            # 否则本地 00:00–07:59 完成的会话会落在前一天。
             today_v = conn.execute(
-                "SELECT COALESCE(answered_count,0),COALESCE(session_count,0) "
-                "FROM daily_metrics WHERE metric_date=?", (today(),)
-            ).fetchone() or (0, 0)
+                _TODAY_COMPLETION_COUNTS_SQL, (today(),)
+            ).fetchone() or (0, 0, 0, 0)
+            # 数学完成套数也从全部已完成会话聚合，不能依赖 records 最近 200 条列表。
+            today_math_sessions = conn.execute(
+                _TODAY_MATH_SESSION_COUNT_SQL, (today(),)
+            ).fetchone()[0]
             overview = {
                 "answered_count": total[0],
                 "correct_count": total[1],
@@ -61,7 +84,10 @@ class DashboardMixin:
                 "session_count": total[3],
                 "accuracy": ratio(total[1], total[0]),
                 "today_answered_count": today_v[0],
+                "today_correct_count": today_v[2],
+                "today_wrong_count": today_v[3],
                 "today_session_count": today_v[1],
+                "today_math_session_count": today_math_sessions,
             }
             records = conn.execute(
                 _RECORD_SELECT + "WHERE s.status='submitted' ORDER BY s.submitted_at DESC LIMIT 200"
@@ -111,6 +137,9 @@ class RecordsMixin:
             "correct_count": r[8],
             "wrong_count": r[9],
             "unanswered_count": r[10],
+            "difficulty": r[11],
+            "printed_at": r[12],
+            "printed": bool(r[12]),
         }
 
     def _records(self, query):
@@ -130,6 +159,24 @@ class RecordsMixin:
                 (subject_id, limit, offset)
             ).fetchall()
             return ok({"records": [self._record_dto(r) for r in rows]})
+
+    def _record_printed(self, session_id):
+        """Mark that printing was triggered; idempotent and preserves the first trigger time."""
+        with with_db() as conn:
+            cur = conn.execute(
+                "UPDATE practice_sessions SET printed_at=COALESCE(printed_at,?) "
+                "WHERE id=? AND status='submitted'",
+                (now_ts(), session_id),
+            )
+            if cur.rowcount == 0:
+                exists = conn.execute(
+                    "SELECT 1 FROM practice_sessions WHERE id=? AND status='submitted'", (session_id,)
+                ).fetchone()
+                if not exists:
+                    return fail(404, "已完成练习记录不存在")
+            conn.commit()
+            row = conn.execute(_RECORD_SELECT + "WHERE s.id=? AND s.status='submitted'", (session_id,)).fetchone()
+            return ok({"record": self._record_dto(row)})
 
     def _record_detail(self, session_id):
         with with_db() as conn:
@@ -170,6 +217,7 @@ class RecordsMixin:
                     "question_type": snap.get("question_type", ""),
                     "weight": snap.get("weight", 1),
                     "plot_expressions": snap.get("plot_expressions", []),
+                    "multi_select_count": snap.get("multi_select_count", 0) if snap.get("question_type") == "multiple_choice" else 0,
                     "options": [{"key": o.get("option_key", ""), "content": o.get("content", ""),
                                  "content_format": o.get("content_format", "plain")} for o in opts],
                     "assets": [{"role": a2.get("role", ""), "option_key": a2.get("option_key"),
@@ -305,6 +353,7 @@ _PROGRESS_TOPICS_SQL = (
     "SELECT t.subject_id,t.id,t.name,COALESCE(m.answered_count,0),"
     "COALESCE(m.correct_count,0),COALESCE(m.wrong_count,0) FROM topics t "
     "LEFT JOIN topic_metrics m ON m.topic_id=t.id "
+    "WHERE t.id NOT LIKE 'unified-slot-%' "
     "ORDER BY t.subject_id,t.sort_order,t.name"
 )
 

@@ -1,23 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mac 进程页（草稿 page-mac）：kicker=进程数说明，大标题，圆形刷新，进程卡列表 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="0dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <include layout="@layout/chip_back"/>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
-            <TextView android:id="@+id/mac_process_count" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="正在读取…" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:letterSpacing="0.05" android:maxLines="1" android:ellipsize="end"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Mac 进程" android:textColor="@color/white" android:textSize="21sp" android:textStyle="bold"/>
+<com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp" android:paddingBottom="0dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
+            <TextView android:id="@+id/mac_tab_apps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="5dp" android:paddingBottom="5dp" android:text="常驻程序" android:textColor="@color/accent" android:textSize="11sp" android:textStyle="bold" android:background="@drawable/chip_bg" android:clickable="true" android:focusable="true"/>
+            <TextView android:id="@+id/mac_tab_procs" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="5dp" android:paddingBottom="5dp" android:text="高占用进程" android:textColor="@color/muted" android:textSize="11sp" android:clickable="true" android:focusable="true"/>
         </LinearLayout>
-        <FrameLayout android:id="@+id/mac_process_refresh" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/refresh_btn_bg" android:clickable="true" android:focusable="true" android:contentDescription="刷新">
-            <ImageView android:layout_width="19dp" android:layout_height="19dp" android:layout_gravity="center" android:src="@drawable/ic_refresh" android:tint="@color/accent" android:contentDescription="刷新"/>
-        </FrameLayout>
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp" android:scrollbars="none" android:overScrollMode="never" android:fillViewport="true">
+            <GridLayout android:id="@+id/mac_process_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="1" android:paddingBottom="8dp"/>
+        </ScrollView>
     </LinearLayout>
-    <!-- 视图切换：常驻程序=lsappinfo 程序粒度（含后台挂起），高占用进程=ps 进程粒度 -->
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:orientation="horizontal">
-        <TextView android:id="@+id/mac_tab_apps" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="5dp" android:paddingBottom="5dp" android:text="常驻程序" android:textColor="@color/accent" android:textSize="11sp" android:textStyle="bold" android:background="@drawable/chip_bg" android:clickable="true" android:focusable="true"/>
-        <TextView android:id="@+id/mac_tab_procs" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="5dp" android:paddingBottom="5dp" android:text="高占用进程" android:textColor="@color/muted" android:textSize="11sp" android:clickable="true" android:focusable="true"/>
-    </LinearLayout>
-    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="12dp" android:scrollbars="none" android:overScrollMode="never" android:fillViewport="true">
-        <!-- 卡片流容器：手机单列、平板横向铺开，列数由代码按屏幕宽度定（applyCardFlow） -->
-        <GridLayout android:id="@+id/mac_process_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="1" android:paddingBottom="8dp"/>
-    </ScrollView>
-</LinearLayout>
+</com.lbzz.servicemanager.PullRefreshLayout>

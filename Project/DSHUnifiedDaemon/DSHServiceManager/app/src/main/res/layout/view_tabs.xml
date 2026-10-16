@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 底部导航：当前仅保留服务、工具两个入口 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@drawable/dock_bar_bg" android:paddingBottom="12dp">
-    <LinearLayout android:id="@+id/tab_services" android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@drawable/dock_bar_bg" android:paddingBottom="6dp">
+    <LinearLayout android:id="@+id/tab_services" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
         <ImageView android:id="@+id/dock_icon" android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/ic_dock_home" android:tint="@color/muted" android:contentDescription="服务"/>
-        <TextView android:id="@+id/dock_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="服务" android:textColor="@color/muted" android:textSize="10sp" android:fontFamily="monospace"/>
     </LinearLayout>
-    <LinearLayout android:id="@+id/tab_tools" android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
+    <LinearLayout android:id="@+id/tab_tools" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center" android:clickable="true" android:focusable="true">
         <ImageView android:id="@+id/dock_icon" android:layout_width="21dp" android:layout_height="21dp" android:src="@drawable/ic_dock_bottom" android:tint="@color/muted" android:contentDescription="工具"/>
-        <TextView android:id="@+id/dock_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="工具" android:textColor="@color/muted" android:textSize="10sp" android:fontFamily="monospace"/>
     </LinearLayout>
 </LinearLayout>

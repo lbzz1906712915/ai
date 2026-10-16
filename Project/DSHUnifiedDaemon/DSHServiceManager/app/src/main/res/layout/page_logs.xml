@@ -1,21 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 日志页：标题、服务状态、Harness 更新状态和日志流 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="16dp" android:paddingBottom="0dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <include layout="@layout/chip_back"/>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="10dp" android:orientation="vertical">
-            <TextView android:id="@+id/log_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="21sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
-            <TextView android:id="@+id/log_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="实时流 · 新行自动进入" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:maxLines="1" android:ellipsize="end"/>
+<com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp" android:paddingBottom="0dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/log_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:text="" android:textColor="@color/green" android:textSize="10.5sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_green"/>
+            <Button android:id="@+id/log_update" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginStart="8dp" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="检查更新" android:textSize="11sp" android:textColor="@color/accent" android:background="@drawable/chip_bg" android:minHeight="0dp" android:minWidth="0dp" android:stateListAnimator="@null"/>
         </LinearLayout>
-        <TextView android:id="@+id/log_state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:text="" android:textColor="@color/green" android:textSize="10.5sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_green"/>
-        <Button android:id="@+id/log_update" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginStart="8dp" android:paddingStart="10dp" android:paddingEnd="10dp" android:text="检查更新" android:textSize="11sp" android:textColor="@color/accent" android:background="@drawable/chip_bg" android:minHeight="0dp" android:minWidth="0dp" android:stateListAnimator="@null"/>
+        <TextView android:id="@+id/log_update_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="" android:textColor="@color/muted" android:textSize="11sp" android:visibility="gone"/>
+        <ScrollView android:id="@+id/log_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp" android:fillViewport="true" android:scrollbars="none" android:overScrollMode="never">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <LinearLayout android:id="@+id/log_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="8dp"/>
+                <include android:id="@+id/log_loading" layout="@layout/view_loading" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:visibility="gone"/>
+            </FrameLayout>
+        </ScrollView>
     </LinearLayout>
-    <TextView android:id="@+id/log_update_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="" android:textColor="@color/muted" android:textSize="11sp" android:visibility="gone"/>
-    <ScrollView android:id="@+id/log_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="12dp" android:fillViewport="true" android:scrollbars="none" android:overScrollMode="never">
-        <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-            <LinearLayout android:id="@+id/log_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="8dp"/>
-            <!-- 全局加载组件：日志读取中（单点占位，转圈+文案统一走 view_loading） -->
-            <include android:id="@+id/log_loading" layout="@layout/view_loading" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:visibility="gone"/>
-        </FrameLayout>
-    </ScrollView>
-</LinearLayout>
+</com.lbzz.servicemanager.PullRefreshLayout>

@@ -50,11 +50,14 @@
     var ans=num(row.answered_count), cor=num(row.correct_count);
     var p=safePct(cor,ans), tone=PracticeShell.tone(p);
     var id=row.session_id==null?'':String(row.session_id);
+    var difficulty={low:'低',medium:'中',high:'高'}[row.difficulty];
     return '<button type="button" class="pick'+(id&&id===selId?' on':'')+'" data-id="'+esc(id)+'"'+
       (id===selId?' aria-current="true"':'')+'>'+
-      '<div class="l1"><span class="nm">'+esc(displayTitle(row.question_set_title,row.subject_name))+'</span>'+
+      '<div class="l1"><span class="nm">'+esc(displayTitle(row.question_set_title,row.subject_name))+'</span>'+(!row.printed_at?'<span class="print-status">未打印</span>':'')+
         '<span class="pill '+tone+'">'+cor+'/'+ans+'</span></div>'+
-      '<div class="l2"><span>'+esc(fmtStamp(row.submitted_at))+'</span><span>·</span><span>'+esc(dur(row.elapsed_seconds))+'</span>'+
+      '<div class="l2"><span>完成 '+esc(fmtStamp(row.submitted_at))+'</span></div>'+
+      '<div class="l2"><span>作答用时 '+esc(dur(row.elapsed_seconds))+'</span>'+
+        (difficulty?'<span>·</span><span>难度 '+difficulty+'</span>':'')+
         '<span class="bar"><i class="'+tone+'" style="width:'+p+'%"></i></span></div>'+
       '</button>';
   }
@@ -117,22 +120,25 @@
   function stat(lb, value, tone){
     return '<div class="dt-stat"><div class="lb">'+esc(lb)+'</div><div class="v'+(tone?' '+tone:'')+'">'+esc(value)+'</div></div>';
   }
+
   function renderDetail(row){
     var ans=num(row.answered_count), cor=num(row.correct_count), wrg=num(row.wrong_count);
     var p=safePct(cor,ans), tone=PracticeShell.tone(p);
     var meta='<span class="pill">'+esc(row.subject_name||'未分类')+'</span>'+
-      '<span>'+esc(fmtStamp(row.submitted_at))+' 提交</span>'+
-      '<span>用时 '+esc(dur(row.elapsed_seconds))+'</span>';
+      '<span>'+esc(fmtStamp(row.submitted_at))+' 提交</span>';
     if(row.started_at) meta+='<span>'+esc(fmtStamp(row.started_at))+' 开始</span>';
     if(row.generation_model) meta+='<span>'+esc(row.generation_model)+'</span>';
+    var difficultyLabel={low:'低',medium:'中',high:'高'}[row.difficulty];
+    var statCols=difficultyLabel ? 3 : 2;
+    var detailData=cache[row.session_id];
     var h='<div class="dt-hd">'+
       '<button type="button" class="md-back" data-back>← 返回</button>'+
       '<h3>'+esc(displayTitle(row.question_set_title,row.subject_name))+'</h3>'+
       '<div class="meta">'+meta+'</div>'+
-      '<div class="dt-stats" style="--dt-cols:3">'+
-        stat('正确率',PracticeShell.pct(p),tone)+stat('答对',cor)+stat('答错',wrg)+
+      '<div class="dt-stats" style="--dt-cols:'+statCols+'">'+
+        stat('正确率',PracticeShell.pct(p),tone)+stat('作答时间',dur(row.elapsed_seconds))+
+        (difficultyLabel ? stat('难度',difficultyLabel) : '')+
       '</div>'+
-      // 三个动作全走图标，题数进 title/aria-label，不占行宽
       '<div class="dt-acts" role="group" aria-label="这条记录的操作">'+
         '<button type="button" class="btn sm ico" id="recReview" title="答题回顾" aria-label="答题回顾">'+ico('pencil')+'</button>'+
         '<button type="button" class="btn sm ico" id="recPrint" title="打印" aria-label="打印">'+ico('printer')+'</button>'+
@@ -224,6 +230,7 @@
       console.error(error);
       cache[id]={qs:[], err:String(error&&error.message||error)};
     }
+    if(selId===id) renderDetail(row);
     paintQuestions(id);
   }
   function findRow(id){
@@ -245,9 +252,64 @@
     loadDetail(row);
   }
 
+  var pressTimer=null, pressTarget=null, longPressed=false;
+  function closeRecordMenu(){
+    var menu=document.getElementById('recordContextMenu');
+    if(menu) menu.remove();
+  }
+  function openRecordMenu(button){
+    closeRecordMenu();
+    var id=button.dataset.id;
+    var menu=document.createElement('div');
+    menu.id='recordContextMenu'; menu.className='record-context-menu'; menu.setAttribute('role','menu');
+    menu.innerHTML='<button type="button" role="menuitem" data-record-action="copy">复制 ID</button>'+
+      '<button type="button" role="menuitem" data-record-action="delete" class="danger">删除</button>';
+    document.body.appendChild(menu);
+    var rect=button.getBoundingClientRect();
+    menu.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-menu.offsetWidth-8))+'px';
+    menu.style.top=Math.max(8,Math.min(rect.top,window.innerHeight-menu.offsetHeight-8))+'px';
+    menu.dataset.id=id;
+  }
+  list.addEventListener('pointerdown',function(event){
+    var button=event.target.closest('.pick');
+    if(!button||event.button!==0) return;
+    clearTimeout(pressTimer); pressTarget=button; longPressed=false;
+    pressTimer=setTimeout(function(){ longPressed=true; openRecordMenu(button); },520);
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(function(type){
+    list.addEventListener(type,function(){ clearTimeout(pressTimer); });
+  });
+  list.addEventListener('contextmenu',function(event){
+    var button=event.target.closest('.pick');
+    if(!button) return;
+    event.preventDefault(); longPressed=true; openRecordMenu(button);
+  });
   list.addEventListener('click', function(event){
     var pick=event.target.closest('.pick');
-    if(pick&&pick.dataset.id) select(pick.dataset.id,true);
+    if(pick&&pick.dataset.id){
+      if(longPressed){ event.preventDefault(); longPressed=false; return; }
+      select(pick.dataset.id,true);
+    }
+  });
+  document.addEventListener('click',function(event){
+    var item=event.target.closest('#recordContextMenu [data-record-action]');
+    if(!item){ if(!event.target.closest('#recordContextMenu')) closeRecordMenu(); return; }
+    var menu=item.closest('#recordContextMenu'), id=menu.dataset.id;
+    var action=item.dataset.recordAction; closeRecordMenu();
+    if(action==='copy'){
+      PracticeShell.copyText(id).then(function(ok){PracticeShell.toast(ok?'已复制 ID':'复制失败');});
+      return;
+    }
+    var row=findRow(id);
+    if(!row||!window.confirm('确定删除这条练习记录？此操作不可恢复。')) return;
+    PracticeAPI.deleteRecord(id).then(function(){
+      pool=pool.filter(function(r){return String(r.session_id)!==id;});
+      cache[id]=null; fetched=Math.max(0,fetched-1); shown=Math.max(0,shown-1);
+      closeRecordMenu();
+      if(!pool.length){ selId=''; list.innerHTML='<div class="empty">暂无练习记录</div>'; detail.innerHTML=''; setFoot(''); totalText='0'; setCount(); }
+      else { list.innerHTML=''; shown=0; appendChunk(); select(String(pool[0].session_id),false); }
+      PracticeShell.toast('记录已删除');
+    }).catch(function(error){PracticeShell.toast('删除失败：'+String(error.message||error));});
   });
   foot.addEventListener('click', function(event){
     if(event.target.closest('#recMore')) loadMore();
@@ -260,6 +322,14 @@
       row.setAttribute('aria-expanded','false');
       panel.hidden=true;
       return;
+    }
+    // 逐题详情采用手风琴：打开当前题前，先折叠同一记录中其他已展开题。
+    var expanded=document.querySelectorAll('#recQs .q-row[aria-expanded="true"]');
+    for(var i=0;i<expanded.length;i++){
+      if(expanded[i]===row) continue;
+      expanded[i].setAttribute('aria-expanded','false');
+      var other=expanded[i].nextElementSibling;
+      if(other) other.hidden=true;
     }
     row.setAttribute('aria-expanded','true');
     panel.hidden=false;
@@ -285,7 +355,34 @@
     // 只看错题时先筛一遍，没错题就不该拉起打印。
     var list=wrongOnly?data.qs.filter(function(q){ return q.result==='wrong'; }):data.qs;
     if(!list.length){ PracticeShell.toast('这套题没有错题'); return; }
-    var title=displayTitle(row.question_set_title,row.subject_name)+' · 练习记录';
+    var title=displayTitle(row.question_set_title,row.subject_name);
+    // 用户触发打印即视为已打印状态（不等待浏览器打印对话框是否完成）。
+    if(!row.printed_at){
+      var wasPrintedAt=row.printed_at;
+      // Update the current view immediately; the backend remains authoritative.
+      row.printed_at='triggered';
+      var visibleRows=document.querySelectorAll('#recList .pick');
+      for(var j=0;j<visibleRows.length;j++){
+        if(visibleRows[j].dataset.id===String(selId)){ visibleRows[j].outerHTML=rowHtml(row); break; }
+      }
+      PracticeAPI.markRecordPrinted(selId).then(function(result){
+        var updated=result&&result.record;
+        if(updated){
+          Object.keys(updated).forEach(function(key){row[key]=updated[key];});
+          var buttons=document.querySelectorAll('#recList .pick');
+          for(var i=0;i<buttons.length;i++){
+            if(buttons[i].dataset.id===String(selId)){ buttons[i].outerHTML=rowHtml(row); break; }
+          }
+        }
+      }).catch(function(error){
+        console.error('记录打印状态失败',error);
+        row.printed_at=wasPrintedAt;
+        var rows=document.querySelectorAll('#recList .pick');
+        for(var k=0;k<rows.length;k++) if(rows[k].dataset.id===String(selId)){ rows[k].outerHTML=rowHtml(row); break; }
+      });
+      row.printed=true;
+      row.printed_at='pending';
+    }
     // 纸面现拼：等公式库就绪后由 PracticeShell 调用，纸上才是排版好的式子而不是 $...$ 原文。
     function build(){
       var h='';

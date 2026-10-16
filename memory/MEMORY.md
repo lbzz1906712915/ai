@@ -1,74 +1,52 @@
 # MEMORY.md
 
-> 只索引已确认、可跨任务复用的事实；具体事实放对应文件。端口、路由、调用约定和当前状态走守护 `GET /help` 等接口，不存历史日志或临时过程。
+> 只索引已确认、可跨任务复用的事实；具体事实放对应文件。工具接口、端口、路由和实时状态以服务自描述为准，不在此保存历史日志或一次性过程。
 
+## 用户与协作方式
+- [user-system-boundaries.md](user-system-boundaries.md) — Harness 与守护/App/Goose 配置边界、受管配置和第三方插件原则
+- [user-interface-preferences.md](user-interface-preferences.md) — 先确认可操作草稿，按目标平台真实参数落地，不塞教程式 UI 文案
+- [user-audit-and-model-discipline.md](user-audit-and-model-discipline.md) — 全链路审计、动态模型选择和项目归属边界
+- [user-practice-question-quality.md](user-practice-question-quality.md) — 时政考政策内涵，数学题优先真实计算，输出去重考点
 - [workspace-location-and-operator.md](workspace-location-and-operator.md) — 用户主要在 Mac 上操作，不能假定手机端能执行终端命令
-- [diagnose-tools-from-evidence.md](diagnose-tools-from-evidence.md) — 工具和网络故障先按原始报错与实测链路定位
-- [feedback-content-driven-math-rendering.md](feedback-content-driven-math-rendering.md) — 公式渲染检测实际内容，不盲信格式元数据
-- [dsh-daemon-merge-plan.md](dsh-daemon-merge-plan.md) — DSH 网关统一身份、端口边界与设备守卫的项目完成态
-- [feedback-android-build-install-discipline.md](feedback-android-build-install-discipline.md) — Android 构建走守护入口、锁定设备、静默安装不自动启动
-- [android-app-identify-by-label-not-package-guess.md](android-app-identify-by-label-not-package-guess.md) — 定位 App 先验证中文显示名，禁止凭包名猜测
-- [bridge-proxy-host-identity-root-cause.md](bridge-proxy-host-identity-root-cause.md) — dsh-bridge 代理需声明本机身份，避免模型页误判远程浏览器
-- [dsh-archive-learner-daemon-scheduler.md](dsh-archive-learner-daemon-scheduler.md) — 每日提炼走守护侧专用会话调度，dsh-better 注入式定时任务已停用
-- [dsh-unified-schedule-management.md](dsh-unified-schedule-management.md) — 守护统一调度器与定时任务管理接口：删除即从 App 列表消失、运行流水走详情接口，路由契约三处同步
-- [dsh-market-sentiment-store.md](dsh-market-sentiment-store.md) — 板块情绪面样本库：2026-09-20 样本清零且排班已删；桌面板块吧被风控（手机站可取），历史不可回溯
-- [valuation-expectation-framework.md](valuation-expectation-framework.md) — 价格反映预期，涨跌取决于预期与业绩兑现的差值
-- [leek-index-methodology.md](leek-index-methodology.md) — 韭菜指数的指标构成、等级和热度判读规则
-- [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利 4% 年化通道与不抄顶回测规则
-- [liehuo-yanjing-methodology.md](liehuo-yanjing-methodology.md) — 箱体低买高卖、放量出货、不割肉与分仓纪律
-- [xiaoyu-sell-framework.md](xiaoyu-sell-framework.md) — 逻辑、估值、机会成本和睡眠指数四项卖出框架
-- [persona/原则.md](persona/原则.md) — 用户本人确认的原则；决策/取舍类请求必读
-- [persona/模式.md](persona/模式.md) — 基于证据的用户行为模式，仅用于提出质疑
-- [persona/决策日志.md](persona/决策日志.md) — 用户原话记录的操作与理由，不代写
-- [user-practice-question-quality.md](user-practice-question-quality.md) — 时政题偏好政策内涵、重大事件与去重考点
-- [user-interactive-prototype-first.md](user-interactive-prototype-first.md) — 交互先网页草稿确认，滑动必须真实可拖动
-- [user-audit-and-model-discipline.md](user-audit-and-model-discipline.md) — 工程审计全链路核对，模型从守护程序动态选择
-- [user-primary-interface-harness.md](user-primary-interface-harness.md) — 用户主打 Harness，配置统一走守护 upsert 接口，双投影到 Harness 与 Goose
-- [user-storage-and-runtime-boundaries.md](user-storage-and-runtime-boundaries.md) — 统一配置存档、动态发现连接、第三方插件外围接入
-- [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件为唯一真相源，召回由接口和插件确定性注入
-- [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象优先加载记忆/技能，网页搜索只作核对
-- [feedback-confirm-project-boundary.md](feedback-confirm-project-boundary.md) — 功能归属不明先核对项目定位，防错装和过度设计
-- [feedback-question-audit-distill.md](feedback-question-audit-distill.md) — Practice 核题：定位硬事实、分类修正、按 session_id 改答案
-- [feedback-engineering-execution-discipline.md](feedback-engineering-execution-discipline.md) — 客观 bug 直接修，功能完成立即清理试错残留
-- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型参数以上游实测口径为准，且只走守护 upsert 写入口（手改 settings.yaml 会被"配置赢"吸收回旧值）
-- [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳内不打开网页，外链交系统浏览器
-- [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — practice 壳仍走隧道的根因：路由锁死 + 发现接口漏带设备号被 401 抹掉局域网候选
-- [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 拼音组合态发送前必须避免读取旧文本快照
-- [practice-fact-review-stage.md](practice-fact-review-stage.md) — Practice 出题后按 6 题一条会话独立复核事实，四类结论分开记账
-- [practice-generation-retry-and-budget.md](practice-generation-retry-and-budget.md) — Practice 出题失败任务原地重跑同一条记录，单批失败不终止任务，预算按实测耗时定
-- [feedback-batch-review-discipline.md](feedback-batch-review-discipline.md) — 批量复核单会话、小批推进、逐批回读、并发最多 2
-- [feedback-list-rows-slim-detail-in-dialog.md](feedback-list-rows-slim-detail-in-dialog.md) — 列表行只留身份+时间且不做圆角，细节点行进弹窗
-- [practice-flat-list-detail-dialog-primitives.md](practice-flat-list-detail-dialog-primitives.md) — Practice 共享件 `.list-flat`、`PracticeShell.infoBox`、`PracticeShell.ico` 图标按钮、窄栏一行一动作与手机壳页头「工具」入口约定
-- [project-practice-record-snapshot.md](project-practice-record-snapshot.md) — 作答记录题面是只读快照，改题库不回写
-- [project-dsh-service-manager-prototype-contract.md](project-dsh-service-manager-prototype-contract.md) — 服务管理器原型的色板、导航、SSE 和 API 形状契约
-- [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的词典、通道颜色、按钮和加载态约定
-- [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页的自选、行情和分析三段结构
-- [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物只读，行为变化走配置或上游
-- [user-stock-timeline-windows.md](user-stock-timeline-windows.md) — 估值看十年，操作看半年，牛熊分界因标的而异
-- [feedback-trial-models-rollback.md](feedback-trial-models-rollback.md) — 限时内测模型只试用，验证后回退正式版
-- [user-obsidian-pkm-vault.md](user-obsidian-pkm-vault.md) — 用户在 Obsidian 搭建跨投资/哲学/读书的个人知识库
-- [practice-set-naming-by-category.md](practice-set-naming-by-category.md) — 题集标题前缀用科目类别（数学类=「数学1」），命名规范先看既有条目
-- [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道平台签到/流量接口与本机 frpc 双隧道配置位置
-- [android-ui-prototyping-preference.md](android-ui-prototyping-preference.md) — Android 草稿先用真实参数定义，再按 XML 落地
-- [truthful-device-metrics.md](truthful-device-metrics.md) — 设备指标必须来自真实系统数据
-- [dynamic-device-identity.md](dynamic-device-identity.md) — 设备识别以守护端实时发现和物理序列号为准
-- [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — Harness 与守护程序的生命周期必须分离
-- [launchd-sh-documents-tcc-denial.md](launchd-sh-documents-tcc-denial.md) — 文稿内的程序被后台自启静默拒绝；Harness 本体已迁出文稿，路径含空格须加引号
-- [dsh-harness-update-pipeline-pnpm.md](dsh-harness-update-pipeline-pnpm.md) — Harness 更新只走 pnpm+锁版本+启动校验，入口是守护 POST /v1/dsh，插件版本与宿主耦合
-- [user-market-quote-preference.md](user-market-quote-preference.md) — 用户看原油通常以布伦特原油主连为准
-- [petrochemical-chain-analysis-method.md](petrochemical-chain-analysis-method.md) — 石化股判断需结合原油和上下游利润
-- [futures-main-contract-interpretation.md](futures-main-contract-interpretation.md) — 期货主连看趋势时需排除换月跳变
-- [android-ui-draft-first.md](android-ui-draft-first.md) — Android 界面以网页草稿为唯一事实源并逐项映射落地
-- [root-cause-debugging.md](root-cause-debugging.md) — 用户要求沿证据链修复第一处错误，不用重试掩盖症状
-- [practice-question-verification-methodology.md](practice-question-verification-methodology.md) — Practice 题目核验先验前提再分类修正并核对数据联动
-- [practice-audit-hard-constraints.md](practice-audit-hard-constraints.md) — 安卓壳 JS 桥、静态传输契约、骨架图标单入口与必须复跑的前后端回归门禁
-- [practice-quiz-auto-submit-hazard.md](practice-quiz-auto-submit-hazard.md) — 答题页倒计时归零自动交卷并删题集，探针禁点卡片本体防不可逆写
-- [practice-generation-throughput-gotchas.md](practice-generation-throughput-gotchas.md) — 出题换模型先测耗时：bai thinking 要按模型分、长度闸门按渲染后可见字符算，否则整套任务静默烧预算判死
-- [practice-set-answered-count-rule.md](practice-set-answered-count-rule.md) — 题库页「已答」按题集 id 统计（进行中草稿+已交卷，去重到题），显示 已答 N/M，不再读 answered_count 列或按标题猜
-- [practice-math-computation-first.md](practice-math-computation-first.md) — 数学1 概念只能装进计算里考：提示词分档 + 无可算对象闸门 + 每套概念题 ≤2 道，复核必须真算
-- [practice-quiz-bar-dock-rules.md](practice-quiz-bar-dock-rules.md) — 答题页顶栏去题号比例、计时+暂停合成一颗药丸，交卷答满才出现且不占位红底，宽屏题号导航栏常驻左栏
-- [android-webview-wide-html-zoom-scroll.md](android-webview-wide-html-zoom-scroll.md) — WebView 宽 HTML 横滑：文档真超视口、zoom 非 transform、overview 关闭
-- [hyperos-wireless-debug-no-deeplink.md](hyperos-wireless-debug-no-deeplink.md) — HyperOS 第三方应用跳无线调试唯一必达落点是开发者选项页
-- [user-ui-no-instructional-copy.md](user-ui-no-instructional-copy.md) — 产品 UI 不放教程式提示文案，说明留在界面外文档
-- [webview-corner-safe-area-inset.md](webview-corner-safe-area-inset.md) — 手机固定条必须留 max(14px/8px, env()) 四角安全区，防圆角吃掉贴边按钮
-- [practice-print-entry-archived-only.md](practice-print-entry-archived-only.md) — 打印入口只给已归档套题，纸面必须复用记录页那套共享版式，不改共享件
+- [user-obsidian-pkm-vault.md](user-obsidian-pkm-vault.md) — Obsidian 中文个人知识库偏好
+- [persona/原则.md](persona/原则.md) — 用户本人确认的投资原则，决策类请求必读
+- [persona/决策日志.md](persona/决策日志.md) — 用户以原话留下的操作与理由记录
+
+## 通用执行纪律
+- [root-cause-debugging.md](root-cause-debugging.md) — 按证据链找第一处错误，复用统一能力，直接修客观问题并及时清理
+- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型参数先按上游实测，Harness 与守护分开维护
+- [feedback-android-build-install-discipline.md](feedback-android-build-install-discipline.md) — Android 构建安装和调试只走守护工具，设备状态以实时事实为准
+- [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳应用外链交系统浏览器，不在壳内承担网页浏览
+- [feedback-probe-tools-must-be-verified.md](feedback-probe-tools-must-be-verified.md) — 子 agent 自述必须用原始响应、文件或测试产物核验
+- [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象先读长期记忆，网页搜索只作核对
+- [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物和第三方插件只读，行为改动走配置或适配层
+
+## DSH 运行边界
+- [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件是真相源，系统负责确定性检索和注入
+- [dsh-harness-update-pipeline-pnpm.md](dsh-harness-update-pipeline-pnpm.md) — Harness 更新走受管 pnpm 流程并校验首页、新会话和启动错误
+- [dsh-unified-schedule-management.md](dsh-unified-schedule-management.md) — 守护定时任务由单一调度器管理，清单与排班一致
+- [dsh-archive-learner-daemon-scheduler.md](dsh-archive-learner-daemon-scheduler.md) — 归档提炼使用独立未归档专用会话，失败保留原会话
+- [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — Harness、守护程序和业务服务生命周期分开
+- [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的动态词典、链路颜色、诚实状态和统一页面壳层
+- [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页按自选、行情、分析三段流展示状态
+- [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道的远程访问边界和签到原则
+
+## Practice 长期约束
+- [practice-generation-quality.md](practice-generation-quality.md) — 出题事实复核、可恢复重试、数学计算和后端持久化规则
+- [practice-question-audit-method.md](practice-question-audit-method.md) — 核题先核前提/硬事实，再分类修正并同步数据
+- [practice-record-integrity.md](practice-record-integrity.md) — 题库、进行中作答和历史记录按同一题集身份贯通
+- [practice-ui-contract.md](practice-ui-contract.md) — 平铺列表、共享弹窗/图标、唯一纸面和答题页布局契约
+- [practice-audit-hard-constraints.md](practice-audit-hard-constraints.md) — 跨层依赖、传输契约、共享入口和审计门禁
+- [practice-set-naming-by-category.md](practice-set-naming-by-category.md) — 题集标题按科目类别、考点和套数命名
+- [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — Practice 壳局域网优先、隧道兜底并支持运行中重探
+- [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 发送时处理输入法组合态，避免旧文本和误清空
+- [android-webview-wide-html-zoom-scroll.md](android-webview-wide-html-zoom-scroll.md) — WebView 横滑必须产生真实溢出，不能用 transform 冒充
+
+## 市场与知识蒸馏
+- [user-market-analysis-preferences.md](user-market-analysis-preferences.md) — 布伦特原油、石化产业链、期货换月和股票双周期分析口径
+- [valuation-expectation-framework.md](valuation-expectation-framework.md) — 先看价格预支的预期，再看业绩兑现
+- [liehuo-yanjing-methodology.md](liehuo-yanjing-methodology.md) — 箱体低买高卖、量价出货和分仓纪律
+- [xiaoyu-sell-framework.md](xiaoyu-sell-framework.md) — 逻辑、估值、机会成本和可承受波动的卖出框架
+- [leek-index-methodology.md](leek-index-methodology.md) — 热度、资金和韭菜浓度的情绪判读边界
+- [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利长期通道的位置判断边界
+- [harness-tokenhub-glm-thinking-effort.md](harness-tokenhub-glm-thinking-effort.md) — TokenHub glm-5.3 的思考载荷必须按上游实测适配

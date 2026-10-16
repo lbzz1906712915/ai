@@ -4,7 +4,6 @@ import pathlib
 import time
 import re
 import json
-import time
 import threading
 import urllib.request
 import urllib.error
@@ -69,7 +68,6 @@ def harness_launch_token():
     dsh web 每次启动随机重发 token（进程存活期内稳定），壳写死 token 必然失效；
     壳经发现服务动态取用，3080 重启后壳下一次冷启动即恢复局域网直连。
     """
-    import re
     try:
         text = pathlib.Path('/Users/mac/.dsh/harness.out.log').read_text(
             encoding='utf-8', errors='replace')
@@ -501,7 +499,9 @@ def devices(android_id='', android=None):
         transport = card.get('transport', '')
         discovered = bool(card.get('discovered'))
         if discovered:
-            connection = 'wireless' if transport.startswith('adb-') or '_adb-tls-connect' in transport else 'usb'
+            # ADB 直接 IP:port（无线调试）与 mDNS adb-* 都是无线；仅 USB 传输名才显示 USB。
+            connection = 'wireless' if (transport.startswith('adb-') or '_adb-tls-connect' in transport
+                                        or re.fullmatch(r'(?:[0-9]{1,3}\.){3}[0-9]{1,3}:\d+', transport)) else 'usb'
             status_text = '已连接·无线调试' if connection == 'wireless' else '已连接·USB'
             hint = ''
         else:

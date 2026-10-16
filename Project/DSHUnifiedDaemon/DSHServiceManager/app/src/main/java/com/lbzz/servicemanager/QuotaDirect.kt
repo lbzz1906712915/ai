@@ -27,20 +27,19 @@ object QuotaDirect {
     private const val PROXY_CONNECT_MS = 15000  // b.ai 那一跳要经 Mac 代理：实测代理到目标 5.7 秒，6 秒会误判
     private const val READ_MS = 20000
     private const val OVERALL_S = 40L          // 四家并行：元衡要登录+两跳读取（Mac 实测 18.5s），手机网络再放宽些
-    // 4 家各自一发 + 1 发装配收口，留 5 条线程免得看门狗排在供应商后面
-    private val pool = Executors.newFixedThreadPool(5)
+    // 四家供应商并发；Meta 登录后还会并发请求余额、统计和签到，必须预留子任务线程。
+    private val pool = Executors.newFixedThreadPool(8)
 
     /** creds = 守护 provider_credentials 的回包；done 回的就是额度页原来那套 providers 结构。 */
     fun fetchAll(creds: JSONObject, done: (JSONObject) -> Unit) {
         val providers = creds.optJSONObject("providers") ?: JSONObject()
-        val slots = AtomicReferenceArray<JSONObject>(4)
-        val latch = CountDownLatch(4)
-        val ids = arrayOf("tokenhub", "bai", "meta", "deepseek")
+        val slots = AtomicReferenceArray<JSONObject>(3)
+        val latch = CountDownLatch(3)
+        val ids = arrayOf("tokenhub", "bai", "meta")
         val jobs = arrayOf(
             { slots.set(0, tokenhub(providers.optJSONObject("tokenhub"))) },
             { slots.set(1, bai(providers.optJSONObject("bai"))) },
-            { slots.set(2, meta(providers.optJSONObject("meta"))) },
-            { slots.set(3, deepseek(providers.optJSONObject("deepseek"))) })
+            { slots.set(2, meta(providers.optJSONObject("meta"))) })
         for (i in ids.indices) {
             val id = ids[i]
             pool.execute {
@@ -56,6 +55,37 @@ object QuotaDirect {
             for (i in ids.indices) if (slots.get(i) != null) arr.put(slots.get(i))
             done(JSONObject().put("ok", true).put("updatedAt", nowIsoUtc()).put("providers", arr)
                     .put("message", if (finished) "" else "部分供应商未在 ${OVERALL_S} 秒内返回"))
+        }
+    }
+
+    /**
+     * 四家并发、各自独立回调：每家一回包立即 onOne(provider JSONObject)，让 UI 那一卡
+     * 先到先渲染，余额则统一搬到「读取中…」骨架。全到齐再 onAll() 给 UI 释放全局锁。
+     *
+     * 相比 fetchAll：fetchAll 等三屏齐才一并回包，UI 整页一起刷新——对手机直连 40 秒总超时，
+     * 早期已到的供应商还要等最慢一家。fetchEach 把整页加载时长砍到「最慢一家」而不是「
+     * 整组串行总耗时」。
+     */
+    fun fetchEach(creds: JSONObject, onOne: (JSONObject) -> Unit, onAll: (Boolean) -> Unit = {}) {
+        val providers = creds.optJSONObject("providers") ?: JSONObject()
+        val ids = arrayOf("tokenhub", "bai", "meta", "deepseek")
+        val jobs = arrayOf(
+            { tokenhub(providers.optJSONObject("tokenhub")) },
+            { bai(providers.optJSONObject("bai")) },
+            { meta(providers.optJSONObject("meta")) },
+            { deepseek(providers.optJSONObject("deepseek")) })
+        val latch = CountDownLatch(ids.size)
+        for (i in ids.indices) {
+            val id = ids[i]
+            pool.execute {
+                val r = try { jobs[i]() } catch (e: Exception) { failure(id, "直连失败：${e.message ?: "网络错误"}") }
+                onOne(r)
+                latch.countDown()
+            }
+        }
+        pool.execute {
+            val finished = latch.await(OVERALL_S, TimeUnit.SECONDS)
+            onAll(finished)
         }
     }
 
@@ -171,16 +201,33 @@ object QuotaDirect {
         if (self == null || self.optBoolean("success") != true) {
             return failure(id, name, self?.optString("message")?.ifBlank { null } ?: "登录或额度读取失败")
         }
-        val account = self?.optJSONObject("data") ?: JSONObject()
+        val account = self.optJSONObject("data") ?: JSONObject()
         val quota = numOrNull(account.opt("quota"))
         val out = ok(id, name)
             .put("quota", quota?.toLong() ?: 0L)
             .put("cny", if (quota != null) round(quota / META_QUOTA_PER_CNY, 2) else JSONObject.NULL)
             .put("requestCount", account.opt("request_count"))
             .put("email", account.opt("email"))
+        // 元衡控制台的“日志统计”就是供应商提供的真实消耗，不用余额差值猜测。
+        // type=2 只统计消费；时间戳按上海自然日计算，7 日口径为今天起向前 6 个自然日。
+        val now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))
+        val todayStart = now.toLocalDate().atStartOfDay(java.time.ZoneId.of("Asia/Shanghai"))
+        fun stat(start: java.time.ZonedDateTime, end: java.time.ZonedDateTime): Long? {
+            val query = "?type=2&start_timestamp=${start.toEpochSecond()}&end_timestamp=${end.toEpochSecond()}"
+            return getJson("$base/api/log/self/stat$query", headers)?.let { st ->
+                if (st.optBoolean("success")) numOrNull(st.optJSONObject("data")?.opt("quota"))?.toLong() else null
+            }
+        }
+        // 三个慢接口同时发出：原先两个统计串行，再加签到，Meta 卡会被最慢接口叠加拖慢。
+        val todayFuture = pool.submit<Long?> { stat(todayStart, now) }
+        val sevenFuture = pool.submit<Long?> { stat(todayStart.minusDays(6), now) }
+        val checkinFuture = pool.submit<JSONObject?> { getJson("$base/api/user/checkin", headers) }
+        try { todayFuture.get(READ_MS.toLong(), TimeUnit.MILLISECONDS)?.let { out.put("todayQuota", it).put("todayCny", round(it / META_QUOTA_PER_CNY, 2)) } } catch (_: Exception) { }
+        try { sevenFuture.get(READ_MS.toLong(), TimeUnit.MILLISECONDS)?.let { out.put("sevenDayQuota", it).put("sevenDayCny", round(it / META_QUOTA_PER_CNY, 2)) } } catch (_: Exception) { }
         // 签到状态顺带取出：余额卡右上角按钮的"未签到/已签到/签到已关闭"由此渲染。
         // 站点关了签到时接口回 success:false + "签到功能未启用"，那是确定事实不是请求失败。
-        getJson("$base/api/user/checkin", headers)?.let { st ->
+        try { checkinFuture.get(READ_MS.toLong(), TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
+            ?.let { st ->
             if (st.optBoolean("success")) {
                 val data = st.optJSONObject("data") ?: JSONObject()
                 val stats = data.optJSONObject("stats") ?: JSONObject()

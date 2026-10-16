@@ -56,20 +56,31 @@ class AIQuestionSetsMixin:
         topic_id = body.get("topic_id")
         title = body.get("title")
         questions = body.get("questions")
+        # 联合套题（source=ai_generated_unified）：每题自带 topic_id，题目数是 20/50/100。
+        is_unified = body.get("source") == "ai_generated_unified"
         if not isinstance(subject_id, str) or not subject_id.strip():
             errors.append({"field": "subject_id", "code": "REQUIRED", "message": "subject_id 必填"})
-        if not isinstance(topic_id, str) or not topic_id.strip():
+        # 联合模式允许顶层 topic_id 为空字符串占位（每题自带 topic_id）；其它情况必填
+        if is_unified:
+            if not isinstance(topic_id, str):
+                errors.append({"field": "topic_id", "code": "TYPE", "message": "联合套题 topic_id 必须是字符串（可为占位空串）"})
+        elif not isinstance(topic_id, str) or not topic_id.strip():
             errors.append({"field": "topic_id", "code": "REQUIRED", "message": "topic_id 必填"})
         if not isinstance(title, str) or not title.strip():
             errors.append({"field": "title", "code": "REQUIRED", "message": "title 必填"})
         if not isinstance(questions, list):
             errors.append({"field": "questions", "code": "REQUIRED", "message": "questions 必须是数组"})
             return errors, warnings, {"question_count": 0}
-        if len(questions) != 20:
+        # 联合套题允许 20/50/100 题；110 是真卷（军队文职公共科目）整卷尺寸，单独放行；普通题集必须是 20
+        if is_unified:
+            if len(questions) not in (20, 50, 100, 110):
+                errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"联合套题题目数必须是 20/50/100/110，当前为{len(questions)}"})
+        elif len(questions) != 20:
             errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"题目数量必须是20，当前为{len(questions)}"})
         if isinstance(subject_id, str) and conn.execute("SELECT 1 FROM subjects WHERE id=?", (subject_id,)).fetchone() is None:
             errors.append({"field": "subject_id", "code": "NOT_FOUND", "message": f"科目不存在：{subject_id}"})
-        if isinstance(topic_id, str) and conn.execute("SELECT 1 FROM topics WHERE id=? AND subject_id=?", (topic_id, subject_id)).fetchone() is None:
+        # 联合模式跳过顶层 topic_id 校验；普通题集必查
+        if not is_unified and isinstance(topic_id, str) and topic_id.strip() and conn.execute("SELECT 1 FROM topics WHERE id=? AND subject_id=?", (topic_id, subject_id)).fetchone() is None:
             errors.append({"field": "topic_id", "code": "NOT_FOUND", "message": f"考点不存在或不属于该科目：{topic_id}"})
 
         weights = []
@@ -90,25 +101,44 @@ class AIQuestionSetsMixin:
                 stems.append((index, stem.strip()))
             if not isinstance(explanation, str) or not explanation.strip():
                 errors.append({"question_index": index, "field": "explanation", "code": "REQUIRED", "message": "解析不能为空"})
-            if item.get("question_type", "single_choice") != "single_choice":
-                errors.append({"question_index": index, "field": "question_type", "code": "UNSUPPORTED", "message": "目前只支持 single_choice"})
+            question_type = item.get("question_type", "single_choice")
+            if question_type not in ("single_choice", "multiple_choice"):
+                errors.append({"question_index": index, "field": "question_type", "code": "UNSUPPORTED", "message": "question_type 只支持 single_choice 或 multiple_choice"})
             weight = item.get("weight")
             if weight not in (1, 2, 3):
                 errors.append({"question_index": index, "field": "weight", "code": "INVALID", "message": "weight 必须是 1、2 或 3"})
             else:
                 weights.append(weight)
-            if not isinstance(options, list) or len(options) != 4:
-                errors.append({"question_index": index, "field": "options", "code": "OPTION_COUNT", "message": "必须正好有4个选项"})
+            is_multi = question_type == "multiple_choice"
+            max_opts = 5 if is_multi else 4
+            if not isinstance(options, list) or not (4 <= len(options) <= max_opts):
+                errors.append({"question_index": index, "field": "options", "code": "OPTION_COUNT",
+                               "message": "多选题必须有4-5个选项" if is_multi else "必须正好有4个选项"})
                 continue
             keys = [o.get("key") if isinstance(o, dict) else None for o in options]
-            if keys != ["A", "B", "C", "D"]:
-                errors.append({"question_index": index, "field": "options", "code": "OPTION_ORDER", "message": "选项必须按 A、B、C、D 顺序提供"})
-            if len({o.get("content") for o in options if isinstance(o, dict)}) != 4:
+            expected_keys = ["A", "B", "C", "D", "E"][:len(options)]
+            if keys != expected_keys:
+                errors.append({"question_index": index, "field": "options", "code": "OPTION_ORDER",
+                               "message": "多选题选项必须按 A 起连续顺序提供" if is_multi else "选项必须按 A、B、C、D 顺序提供"})
+            if len({o.get("content") for o in options if isinstance(o, dict)}) != len(options):
                 errors.append({"question_index": index, "field": "options", "code": "DUPLICATE_OPTION", "message": "选项内容不能重复"})
-            if not isinstance(answer, str) or answer.upper() not in keys:
-                errors.append({"question_index": index, "field": "answer", "code": "ANSWER_NOT_FOUND", "message": f"答案必须是该题选项中的 A-D，当前为 {answer!r}"})
+            if not isinstance(answer, str) or not answer.strip():
+                errors.append({"question_index": index, "field": "answer", "code": "ANSWER_NOT_FOUND",
+                               "message": f"答案必须是选项字母，当前为 {answer!r}"})
             else:
-                answers.append(answer.upper())
+                ans = answer.upper()
+                if is_multi:
+                    ok_answer = all(c in keys for c in ans) and len(set(ans)) == len(ans) and len(ans) >= 2
+                    if not ok_answer:
+                        errors.append({"question_index": index, "field": "answer", "code": "ANSWER_NOT_FOUND",
+                                       "message": f"多选答案必须是2个及以上不重复的选项字母，当前为 {answer!r}"})
+                else:
+                    if len(ans) != 1 or ans not in keys:
+                        errors.append({"question_index": index, "field": "answer", "code": "ANSWER_NOT_FOUND",
+                                       "message": f"答案必须是该题选项中的 A-D，当前为 {answer!r}"})
+                    else:
+                        # 答案分布只统计单选，避免多选组合字母污染 A-D 各5题的口径
+                        answers.append(ans)
             for opt in options:
                 if not isinstance(opt, dict) or not isinstance(opt.get("content"), str) or not opt["content"].strip():
                     errors.append({"question_index": index, "field": "options", "code": "REQUIRED", "message": "每个选项都必须有非空 content"})
@@ -278,18 +308,22 @@ class AIQuestionSetsMixin:
                 for index, item in enumerate(body["questions"], 1):
                     qid = item.get("id") or self._stable_id("question", f"{title}:{index}:{item['stem']}")
                     question_ids.append(qid)
+                    # 联合套题 payload 的每题自带 topic_id；普通题集统一从 body["topic_id"] 拿
+                    item_topic_id = item.get("topic_id") or body["topic_id"]
+                    item_subject_id = item.get("subject_id") or subject_id
                     conn.execute(
                         "INSERT INTO questions(id,subject_id,topic_id,question_type,stem,stem_format,explanation,explanation_format,weight,revision,created_at,updated_at,error_tags,plot_expressions) "
                         "VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject_id=excluded.subject_id,topic_id=excluded.topic_id,question_type=excluded.question_type,stem=excluded.stem,stem_format=excluded.stem_format,explanation=excluded.explanation,explanation_format=excluded.explanation_format,weight=excluded.weight,revision=questions.revision+1,updated_at=excluded.updated_at,error_tags=excluded.error_tags,plot_expressions=excluded.plot_expressions,deleted_at=NULL",
-                        (qid, subject_id, body["topic_id"], "single_choice", item["stem"], item.get("stem_format", "plain"), item["explanation"], item.get("explanation_format", "plain"), item["weight"], stamp, stamp, json_encode(item.get("error_tags", [])), json_encode(item.get("plot_expressions", []))),
+                        (qid, item_subject_id, item_topic_id, item.get("question_type", "single_choice"), item["stem"], item.get("stem_format", "plain"), item["explanation"], item.get("explanation_format", "plain"), item["weight"], stamp, stamp, json_encode(item.get("error_tags", [])), json_encode(item.get("plot_expressions", []))),
                     )
                     conn.execute("DELETE FROM question_options WHERE question_id=?", (qid,))
+                    answer_keys = item["answer"].upper()
                     for order, opt in enumerate(item["options"]):
-                        conn.execute("INSERT INTO question_options(id,question_id,option_key,content,content_format,is_correct,sort_order) VALUES(?,?,?,?,?,?,?)", (opt.get("id") or new_id("option"), qid, opt["key"], opt["content"], opt.get("content_format", "plain"), 1 if opt["key"] == item["answer"].upper() else 0, order))
+                        conn.execute("INSERT INTO question_options(id,question_id,option_key,content,content_format,is_correct,sort_order) VALUES(?,?,?,?,?,?,?)", (opt.get("id") or new_id("option"), qid, opt["key"], opt["content"], opt.get("content_format", "plain"), 1 if opt["key"].upper() in answer_keys else 0, order))
                     conn.execute("DELETE FROM question_assets WHERE question_id=?", (qid,))
                     for order, asset in enumerate(item.get("assets", [])):
                         conn.execute("INSERT INTO question_assets(id,question_id,option_key,role,path,mime,sort_order,alt) VALUES(?,?,?,?,?,?,?,?)", (asset.get("id") or new_id("asset"), qid, asset.get("option_key"), asset["role"], asset["path"], asset.get("mime", ""), asset.get("sort_order", order), asset.get("alt", "")))
-                conn.execute("INSERT INTO question_sets(id,subject_id,title,source,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject_id=excluded.subject_id,title=excluded.title,source=excluded.source,status=excluded.status,updated_at=excluded.updated_at", (set_id, subject_id, title, body.get("source", "ai_generated"), "ready", stamp, stamp))
+                conn.execute("INSERT INTO question_sets(id,subject_id,title,source,status,created_at,updated_at,difficulty) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET subject_id=excluded.subject_id,title=excluded.title,source=excluded.source,status=excluded.status,updated_at=excluded.updated_at,difficulty=COALESCE(excluded.difficulty,question_sets.difficulty)", (set_id, subject_id, title, body.get("source", "ai_generated"), "ready", stamp, stamp, body.get("difficulty")))
                 conn.execute("DELETE FROM question_set_items WHERE question_set_id=?", (set_id,))
                 for order, qid in enumerate(question_ids):
                     conn.execute("INSERT INTO question_set_items(question_set_id,question_id,sort_order) VALUES(?,?,?)", (set_id, qid, order))
@@ -324,13 +358,15 @@ class AIQuestionSetsMixin:
                     "SELECT option_key,content,content_format,is_correct FROM question_options WHERE question_id=? ORDER BY sort_order",
                     (q[0],),
                 ).fetchall()
+                correct_keys = [o[0] for o in options if o[3]]
                 questions.append({
                     "question_number": q[8] + 1, "question_id": q[0], "stem": q[1],
                     "stem_format": q[2], "question_type": q[3], "weight": q[4],
                     "explanation": q[5], "explanation_format": q[6],
                     "error_tags": json_loads(q[7], []),
-                    "correct_answer": next((o[0] for o in options if o[3]), None),
-                    "options": [{"key": o[0], "content": o[1], "content_format": o[2]} for o in options],
+                    "correct_answer": ",".join(correct_keys),
+                    "multi_select_count": len(correct_keys) if q[3] == "multiple_choice" else 0,
+                    "options": [{"key": o[0], "content": o[1], "content_format": o[2], "is_correct": bool(o[3])} for o in options],
                 })
             return ok({
                 "operation": "question_set_detail",

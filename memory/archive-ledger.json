@@ -1699,6 +1699,621 @@
    ],
    "note": "额度App直连/零轮询/b.ai代理链路该会话自档已全，本轮补轮询复审对账清单",
    "at": "2026-09-23T04:40:26Z"
+  },
+  "session-0ac25bb7-2276-4fb4-bf9a-662731b4e235": {
+   "memoryFiles": [],
+   "note": "无长期价值：b.ai 额度接入的具体实现（unified_daemon/snapshot.py 加 _bai_provider、MainActivity.kt 加 b.ai 行、Credits 单位换算 1 USD = 1,000,000 Credits 等）属于项目一次性接入细节，可由代码与官方接口直接反查，不构成跨项目方法论或长期偏好",
+   "at": "2026-10-04T09:48:57Z"
+  },
+  "session-9769e24b-b86d-4b08-a04e-0733662cdeba": {
+   "memoryFiles": [],
+   "note": "无长期价值：BAI 模型 max_completion_tokens 触发 400 的具体调试与配置修正（qwen3.8-flash 上限 131072、TokenHub 8192 区分），属于一次性事故修复，可由配置代码直接反查",
+   "at": "2026-10-04T09:49:22Z"
+  },
+  "session-7e713c74-1757-492b-8c68-f8cc0150c4c5": {
+   "memoryFiles": [],
+   "note": "无长期价值：Practice 出题公式渲染闭环（题库裸 Unicode → LaTeX + detect_format + 长度按可见字符）已落地 SKILL.md/practice-format.md 与后端 generation.py，且 feedback-content-driven-math-rendering 与 feedback-practice-generation-changes-",
+   "at": "2026-10-04T09:50:57Z"
+  },
+  "session-b9886395-28fd-455d-812a-0c0ecefb0465": {
+   "memoryFiles": [],
+   "note": "无价值：digest messageCount=0，会话正文为空，无任何可提炼内容",
+   "at": "2026-10-04T09:51:10Z"
+  },
+  "session-cdb82323-c99f-4289-a514-fc4888bf9407": {
+   "memoryFiles": [],
+   "note": "无价值：仅一次版本号问答，无任何长期事实",
+   "at": "2026-10-04T09:51:25Z"
+  },
+  "session-1c63c766-7b80-4065-a03b-0f7e7d603501": {
+   "memoryFiles": [],
+   "note": "无长期价值：Practice 答题页一屏一题 + 记录抽屉的落地执行，所有具体规则（顶栏药丸、底栏右半坑、交卷红底、宽屏左栏、草稿扩展、上一题SVG/黄底、记录按钮改记录、字体符号换矢量等）已全部沉淀在 practice-quiz-bar-dock-rules.md 的 Follow-up 序列中",
+   "at": "2026-10-04T09:51:55Z"
+  },
+  "session-e7d16f40-6f88-4253-8b7f-24043f5a21d5": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护 App 定时任务管理 + 删除/恢复语义的原始实现，已沉淀于 dsh-unified-schedule-management.md（删除=摘出排班、不在清单、409 中文原因、状态文件 v2 等全部记录），本会话只是其执行流水",
+   "at": "2026-10-04T09:52:20Z"
+  },
+  "session-1cc3f9ab-d6c8-4835-a560-216e6fba886a": {
+   "memoryFiles": [],
+   "note": "无价值：两次单题重选作答，无长期事实",
+   "at": "2026-10-04T09:52:31Z"
+  },
+  "session-cbe45b76-3816-44a3-b0a0-72d19caaf54b": {
+   "memoryFiles": [],
+   "note": "无长期价值：Practice 出题通用三档难度（低/中/高）的 UI/接口落地与一次线性代数 20 题导入，且难度档定义已与 practice-math-computation-first.md 中 MATH_DIFFICULTY_HINTS 的数学口径统一；其余均为一次性问答与字段迁移",
+   "at": "2026-10-04T09:53:05Z"
+  },
+  "session-3780a57e-0736-445b-af02-c133453e819f": {
+   "memoryFiles": [],
+   "note": "无长期价值：mc=130 大会话涵盖 BAI 分组加 DeepSeek Flash、守护模型库做真相源并投影到 Harness 与 Goose、BAI 今日消耗（守护 0 点余额快照）、平板卡片间距、调试设备纪律、安装链路、88FRP 签到过期等子任务，所有触及的关键事实已沉淀于 feedback-model-config-from-upstream.md（2026-10-04 更新版含真相源/写",
+   "at": "2026-10-04T09:54:21Z"
+  },
+  "session-5f26c382-010b-461e-8d62-61931181b005": {
+   "memoryFiles": [],
+   "note": "无长期价值：会话触及的AGENTS.md 最高优先级 + 下游链同步对齐纪律已在 feedback-engineering-execution-discipline.md（真实数据修改/对外发布由 Agent 判断、方向明确就直接执行并回读确认）+ 实际已删的AGENTS.md 不可逆动作确认节中固化；具体题库圆桌/B选项文字修复、选项样式去横线+命中区真实文本宽+选中态圆角+答题区可滚修复均已合",
+   "at": "2026-10-04T09:56:05Z"
+  },
+  "session-ded9b8ae-eb71-430d-923a-9b71ac8df1ea": {
+   "memoryFiles": [],
+   "note": "无长期价值：题库单点维护流水（核实第10题、记录页加 ID 显示/复制后撤销、圆桌题题干反复重写、按考点重新出题替换）",
+   "at": "2026-10-04T09:56:25Z"
+  },
+  "session-94d92c42-1ad9-4c37-bb13-24c71ee5b95e": {
+   "memoryFiles": [],
+   "note": "mc=41 守护 App：88FRP 签到过期根因修复、文件隐藏设置持久化、加载态显示读取中…、工具页 UI 草稿落地、临时文件必须 .tmp 加固 android-prototype 技能、工具页线性 SVG 图标、菜单收敛服务/工具两页、文件页闪退反复根因修复、题号导航每排 5、答题记录草稿高度保持、第4题解析分数未显示待查。无新方法论；临时文件纪律、加载态纪律、根因优先于打补丁教训均已被既有",
+   "at": "2026-10-04T09:57:59Z"
+  },
+  "session-21b8dc8e-ea6d-4863-aefc-d8d445d346c1": {
+   "memoryFiles": [],
+   "note": "mc=6 一次性问答：评估 MacBook Air M1 256GB 本地部署 DeepSeek V4.1 Flash、推荐 Mac Studio 等成品、成本 8000~20000 元。无新方法论；落档。",
+   "at": "2026-10-04T09:58:16Z"
+  },
+  "session-31b5f3b8-2548-4115-a63b-42037fbb0404": {
+   "memoryFiles": [],
+   "note": "mc=11 BAI/TokenHub/SOL/LUNA 模型上下文窗口与输出上限实测对齐：b.ai 三家 524288/131072（qwen3.8 69w 通过、deepseek-v4.1-flash 65.5w 通过、glm-5.3 81.9w 通过）；DeepSeek 官方 v4-flash 1048576/393216（厂商自报）；元衡 SOL 524288/128000（实测）；元衡 L",
+   "at": "2026-10-04T09:58:31Z"
+  },
+  "session-05167304-cdca-4687-b66a-235360c800d9": {
+   "memoryFiles": [],
+   "note": "mc=9 题库已答 N/20 修复（按题集编号数真正答过几题）+ 数学命题硬收口（question-quality.md 热读、概念装进计算、math_gate_errors 闸门、配额、独立复核必须先算）+ 切到 BAI 后修两处吞吐（思考开关按服务商+模型、长度闸门先剥 LaTeX 标记再计字数）。所有触及事实已被既有项目记忆覆盖：practice-set-answered-count-rul",
+   "at": "2026-10-04T09:59:08Z"
+  },
+  "session-b953cbb4-ca2b-40fe-9ce3-b9b1c821990a": {
+   "memoryFiles": [
+    "feedback-webview-clipboard-uses-shared-copytext.md"
+   ],
+   "note": "WebView 复制走共享 PracticeShell.copyText；新事实已写入 feedback-webview-clipboard-uses-shared-copytext.md 并同步 MEMORY.md",
+   "at": "2026-10-04T10:01:14Z"
+  },
+  "session-8e827665-db91-4e20-93fd-620e6eac8edb": {
+   "memoryFiles": [],
+   "note": "一次落地多个老问题（工具页子页返回/隧道被底栏盖/锁屏不碰/排班补跑+状态v2同步），均已沉淀在 feedback-android-build-install-discipline / dsh-unified-schedule-management / feedback-engineering-execution-discipline",
+   "at": "2026-10-04T10:01:29Z"
+  },
+  "session-7b51ba2d-8422-43ee-a8fe-e89d02d31485": {
+   "memoryFiles": [
+    "feedback-practice-success-feedback-by-icon-not-background.md"
+   ],
+   "note": "成功反馈靠图标变色、触屏 :hover 必须压透明；已写入 feedback-practice-success-feedback-by-icon-not-background.md 并同步 MEMORY.md",
+   "at": "2026-10-04T10:02:07Z"
+  },
+  "session-fa056e39-554e-4030-82fe-159399ee3547": {
+   "memoryFiles": [],
+   "note": "一次性查询当前配置；会话正文含明文 API key 与账号密码（已提示用户尽快轮换），不允许复述明文与会话必须删除",
+   "at": "2026-10-04T10:02:23Z"
+  },
+  "session-b47aa118-ca31-4166-a28c-499e7eb73148": {
+   "memoryFiles": [],
+   "note": "守护APP首页重构+GLM-5.3 参数修正+Harness 主接口写记忆+Practice vault 同步+路由探测字典改名+DSH/Practice 双端只读审计；长期成果已落地为 user-primary-interface-harness.md / practice-audit-hard-constraints.md / 多个修复；本会话本身无额外长期事实",
+   "at": "2026-10-04T10:02:36Z"
+  },
+  "session-3313b051-e44c-400e-a127-bed84199a544": {
+   "memoryFiles": [],
+   "note": "二次返回拦截（答题 vs 回顾路由区分）+ 军纲考点重排（公共/数学1按官方 2023-08 大纲梯度；线代从行列式起步）+ 去练习按钮长模型名改右上角绝对定位 + 答题回顾草稿编辑层改成解析之上的透明覆盖（不再自动展开盖住解析）+ 核题 2 道代数余子式题（第4题为 C=2 已修）+ Git 同步路径空格修复；以上事实分别沉淀于 feedback-confirm-project-boundary",
+   "at": "2026-10-04T10:02:51Z"
+  },
+  "session-c29d1cff-327f-4b31-8fea-58ef84e7bb4f": {
+   "memoryFiles": [],
+   "note": "守护程序额度页改版：删除 DeepSeek 额度，TokenHub 周额度上移到总额度之上，额度卡整张可点弹出深色主题模型弹窗（不再单独模型设置按钮）；BAI 折扣信息只发现页面 serverConfig 与定价字段，未找到折扣弹窗接口/响应字段；功能由现场 UI 完成，事实分别沉淀于 feedback-android-build-install-discipline.md 与未落地的 BAI 折",
+   "at": "2026-10-04T10:03:24Z"
+  },
+  "session-12a8475f-072a-4d9a-b923-c7c6d246be17": {
+   "memoryFiles": [],
+   "note": "Practice 出题三轮优化迭代：3 轮共成功导入 9 套 180 题（数学矩阵/线代、言语语法、公基人民军队/国防、判断类比）；差距已缩到中等但仍偏模板；后端温度从 0.85 调到 1.0（事实复核保持 0.0，ai_generation.py）；第二轮三轮优化（考点检索修正/模板查重门槛/质量台账可复盘）181 测试通过，dry-run 成功；用户硬约束：所有出题改动必须改进 Practic",
+   "at": "2026-10-04T10:03:35Z"
+  },
+  "session-53e6fad3-8027-4d70-86c0-5d40d1e0b455": {
+   "memoryFiles": [],
+   "note": "守护 APP TokenHump 额度卡周/月对齐改版：多轮反复（>6 轮用户纠正）才收敛到周/月同构（额度值+进度条+比例+截止），布局位置 tokenhub_quota_row.xml + MainActivity.kt；后半段还有把所有页面页头换下拉刷新（未完成）；功能由现场 UI 完成，事实覆盖于 feedback-android-build-install-discipline.md（多",
+   "at": "2026-10-04T10:03:52Z"
+  },
+  "session-08b6a077-e1e0-43a7-a6b3-24a2e819fb60": {
+   "memoryFiles": [],
+   "note": "Practice 前端仪表盘调整：每日任务卡片（手机顶 / 平板不动，5 套含数学 3 套必须）+ 移除 今天的情况 + 学习进度考点筛选（按已训练题数 60/120/0）+ 交卷按钮（全答完直接交，交完只跳答题记录）；纯 UI 调整，事实覆盖于 practice-quiz-bar-dock-rules.md / practice-flat-list-detail-dialog-primitive",
+   "at": "2026-10-04T10:04:13Z"
+  },
+  "session-695826bf-79d4-446d-bfef-078ffdab6bc0": {
+   "memoryFiles": [],
+   "note": "用户询问 /home/ubuntu/.dsh/.credentials.yaml 与环境变量 API key，助手拒绝读取并提示用户自行迁移；事实已知（当前会话在 macOS `mac` 用户 $HOME=/Users/mac，非 Ubuntu 环境），无新增长期事实",
+   "at": "2026-10-04T10:04:33Z"
+  },
+  "session-3326a39a-6e22-4ee1-834d-dae5761656ba": {
+   "memoryFiles": [],
+   "note": "用户询问会话里另外两个未完成任务是否意外中断，助手核对清单/任务板并澄清是已结束的历史会话子代理，不是后台运行进程；事实属于一次性协调，无长期价值",
+   "at": "2026-10-04T10:04:45Z"
+  },
+  "session-eb77d83f-1d6e-43ed-bce0-079f0f237ae7": {
+   "memoryFiles": [],
+   "note": "用户问当前 Harness 版本（0.2.0-rc.2 / 2026-10-01 14:21 升级 0.1.5-rc.2 → 0.2.0-rc.2 / pnpm + launchd 管理）+ 要求更新插件商店插件（未完成）；版本事实动态查询、版本随升级变化，沉淀价值低",
+   "at": "2026-10-04T10:05:09Z"
+  },
+  "session-728cd359-4ef9-4f42-8871-3aa8cdd31b0f": {
+   "memoryFiles": [],
+   "note": "升级 0.2.0-rc.2 后自定义 Agent 预设『狗蛋』不显示，根因为新版不再读取 ~/.dsh/.agent-presets/ 旧目录，必须迁移成 bundle 并通过 plugin_manager.install_bundle 安装；当前会话无 plugin_manager 工具，未完成；用户后续在 plugin_manager 会话执行；动态升级行为已属于 dsh-update-kno",
+   "at": "2026-10-04T10:05:28Z"
+  },
+  "session-260286a5-031a-4c4e-b1cf-be2326fe3d84": {
+   "memoryFiles": [],
+   "note": "Practice 前端题库：题集标题断行（不预留右侧空白）+ 数学类（高数/线代/概率统计）卡片加蓝色渐变描边区分公共科目；纯 UI 调整，questionbank.js 语法通过；事实属一次性 UI 调整，无新增长期知识",
+   "at": "2026-10-04T10:05:42Z"
+  },
+  "session-db0ea625-b447-4bd2-a285-a5657f658f89": {
+   "memoryFiles": [],
+   "note": "升级 0.2.0-rc.2 后『狗蛋』自定义 Agent 预设迁移长跑（多轮）：迁移流程为旧 ~/.dsh/.agent-presets/ai-agent/ → AI 资产 ~/Library/Application Support/DeepSeekHarness/ai/AgentPresets/dogdan/agent.cordis.yml + profile patch preset-dogd",
+   "at": "2026-10-04T10:05:56Z"
+  },
+  "session-d25c708f-971e-4199-9574-4740917d104c": {
+   "memoryFiles": [],
+   "note": "用户确认 AI 资产目录两份 AGENTS.md（全局 + practice 项目）存在，但狗蛋模式能否自动加载不确定；属于狗蛋迁移遗留的状态确认，无新增长期事实",
+   "at": "2026-10-04T10:06:08Z"
+  },
+  "session-bb46b6de-71ec-492b-9b11-2251671f8bcf": {
+   "memoryFiles": [],
+   "note": "狗蛋预设第二次重迁按官方 bundle 流程成功：旧目录 ~/.dsh/.agent-presets/ai-agent/ 已不再被读；新建 bundle 在 ~/Library/Application Support/DeepSeekHarness/ai/AgentPresets/dogdan-preset/（cordis.patch.yml + package.json + dsh-servic",
+   "at": "2026-10-04T10:06:25Z"
+  },
+  "session-d21ae5e9-b12a-4811-b954-9baf94d19bcb": {
+   "memoryFiles": [],
+   "note": "Harness 插件登记外部隧道 8.137.213.214:10585（实为用户自己的 88FRP 隧道，节点 8.137.213.214/frp 端口 1210/隧道名 W1SggfLy3eqc/本机目标端口 3083/配置文件 ~/.dsh/frpc/frpc-mac.toml）；本机目标 3080 走隧道中继 127.0.0.1:3083；事实属于动态网络配置，应在 dsh-bridge-",
+   "at": "2026-10-04T10:06:43Z"
+  },
+  "session-c964b49c-74b5-4bc2-a7d2-1a75f6807cab": {
+   "memoryFiles": [],
+   "note": "用户要求：守护自动化 ↔ Harness 自动化双向绑定 + 每日 03:00 自动跑 archive-learner 提炼并通过删除插件清理；本会话进度：守护侧 learner 排班已恢复并 03:00 触发（HARNESS_UNAVAILABLE 时只投递未删除），双向绑定未实现（接口按会话隔离），文档与技能说明已改为『两边目前相互独立』；后续用户要求用 DeepSeek 官方推荐方式在 Ha",
+   "at": "2026-10-04T10:07:00Z"
+  },
+  "session-74699680-ff72-4cde-bcc6-918b25658e7d": {
+   "memoryFiles": [],
+   "note": "守护 APP 工具页新增『修复连接』入口（Harness 优先自诊，降级 Goose）；统一接口新增 POST /v1/android/pair（动态 host/pairPort/connectPort/code，成功后自动 connect 并拉设备列表，配对失败返回 PAIR_FAILED + 真实错误阶段）；平板 Xiaomi Pad 7（192.168.1.64:44211）识别为无线调试（",
+   "at": "2026-10-04T10:07:17Z"
+  },
+  "session-c18ae908-5782-4b50-a8ad-c28379aa9401": {
+   "memoryFiles": [],
+   "note": "会话仅含用户给的明文 API key v2XlL9e0Q9gdYr8GJNOjI2PF5Cd6M9aA（仅前缀，无法判断归属）+ 继续请求；不允许复述明文 key，会话必须删；不写 memoryFiles",
+   "at": "2026-10-04T10:07:31Z"
+  },
+  "session-67a79428-8054-4e58-ab59-7ce2bccf1d11": {
+   "memoryFiles": [],
+   "note": "会话仅含用户给的明文 API key v2XlL9e0Q9gdYr8GJNOjI2PF5Cd6M9aA + 继续请求 + 模型切换记录；不允许复述明文 key，会话必须删",
+   "at": "2026-10-04T10:07:49Z"
+  },
+  "session-0ec41a46-85f6-4938-b298-aae18c0c23c9": {
+   "memoryFiles": [],
+   "note": "Practice 前端/出题/打印/SearXNG 长会话（mc=111）：出题模型卡片紧凑（去标题，手机 Tab 平铺）+ 答题记录难度显示（错题位改难度、答对位改作答时间、删上方的用时）+ 答题记录 A/B 面打印按钮（字母图标、Android 原生 PrintManager、单面 DUPLEX_MODE_NONE、详情加载未完成渲染 data 报错修复 + 手风琴折叠）+ 出题任务多套验收加",
+   "at": "2026-10-04T10:08:25Z"
+  },
+  "session-305bf0f9-09b4-4e3b-8866-463c3502ad95": {
+   "memoryFiles": [],
+   "note": "Practice 前端手机右上『工具』改『AI』（直跳 AI 出题记录）+ BAI/TokenHub 模型与 Harness 路由长跑修复：deepseek-v4-flash → deepseek-v4.1-flash；tokenhub-gpt glm-5.3 contextWindow 1048576→524288 + 增 compat.thinkingFormat=deepseek 与 sup",
+   "at": "2026-10-04T10:08:39Z"
+  },
+  "session-7bb4d70e-ee2a-424c-92f8-9eb8262c26ef": {
+   "memoryFiles": [],
+   "note": "会话仅含 你好 + 时间戳；纯打招呼，无长期价值",
+   "at": "2026-10-04T10:09:13Z"
+  },
+  "session-a17cf021-87f4-49cd-bbfc-1a5fe2a88023": {
+   "memoryFiles": [],
+   "note": "Practice 前端打印 A/B 面仍两页（系统打印预览固定行为），单条问题；事实已沉淀于 practice-print-entry-archived-only.md",
+   "at": "2026-10-04T10:09:29Z"
+  },
+  "session-1adf67de-fea9-4d34-b6fe-965deff5ec4f": {
+   "memoryFiles": [],
+   "note": "会话仅含用户『只回复两个字：好』与助手回复『好』；无任何长期价值",
+   "at": "2026-10-04T10:09:46Z"
+  },
+  "session-fca04df4-ab37-45e2-ae34-d2535e795b4c": {
+   "memoryFiles": [],
+   "note": "会话仅含用户『只回复两个字：好』与助手回复『好』；无任何长期价值",
+   "at": "2026-10-04T10:10:05Z"
+  },
+  "session-d6c2dbcb-5ac6-49fc-b092-73ea14a91efd": {
+   "memoryFiles": [],
+   "note": "会话仅含用户『只回复两个字：好』与助手回复『好』；无任何长期价值",
+   "at": "2026-10-04T10:10:19Z"
+  },
+  "session-ad50b399-c1e5-4a6b-984f-c668b1a3a8a8": {
+   "memoryFiles": [],
+   "note": "Harness b.ai 分组重写长跑（mc=57）：根因为用户从 Harness 误删 bai 整组（守护库与 Harness 解耦，守护库不是真相），修复路径必须走 Harness 官方 settings/mutate API（ns=llm-pi-ai, expectedRevision=3, op=set, path=providers/bai）写回（自签 browser-session c",
+   "at": "2026-10-04T10:10:35Z"
+  },
+  "session-aebd12a6-0a63-4af8-9bd4-dda241809b06": {
+   "memoryFiles": [],
+   "note": "会话仅含『你好』问候；无长期价值",
+   "at": "2026-10-04T10:10:57Z"
+  },
+  "session-32e134d8-af0c-4faf-a8e8-b2beb527b893": {
+   "memoryFiles": [],
+   "note": "Practice 前端打印 A/B 面回滚长跑（mc=79）：真实前端在 ~/Library/Application Support/DeepSeekHarness/ai/Project/practice/practice-front/ 而非 /Users/mac/.dsh/practice-front；A/B 拆分（recPrintA/recPrintB）位于 pages/records.js:",
+   "at": "2026-10-04T10:11:09Z"
+  },
+  "session-2962c187-0ca2-4c81-b98d-c21e7b52df6c": {
+   "memoryFiles": [],
+   "note": "旧版提炼专用会话（守护自建，非用户内容）：正文只有提炼投递与\"无归档会话\"回执，无长期价值",
+   "at": "2026-10-04T10:13:56Z"
+  },
+  "session-877895cb-d6c7-417d-b6c0-414d7cb809e1": {
+   "memoryFiles": [],
+   "note": "无长期价值：整条会话只有两次守护 503 拿不到归档清单的失败记录，无跨会话可复用事实；该 503 结论已被本轮实测推翻（HTTP 200、count=4）",
+   "at": "2026-10-04T12:50:12Z"
+  },
+  "session-b835cf8c-8dac-4d90-8212-613b8f0d19a4": {
+   "memoryFiles": [
+    "dsh-archive-learner-daemon-scheduler.md"
+   ],
+   "note": "每日归档提炼的触发链改用 Harness 侧边栏「自动化任务」每天 03:00 提醒（守护不再排 learner 班次），已更新原文档 dsh-archive-learner-daemon-scheduler.md，并在 Why 处反证 2026-09-20 的“Harness 不接管”旧结论",
+   "at": "2026-10-04T12:50:05Z"
+  },
+  "session-6c5077ca-287f-49dd-8d70-902545f3b6cd": {
+   "memoryFiles": [
+    "dsh-agent-preset-default-dogdan.md"
+   ],
+   "note": "长期事实：用户只用「狗蛋」(dogdan) 预设；默认 preset 在 profile 层 cordis.patch.yml 的 agent-preset-registry.default/selectedDefault，selectedDefault 是内存 volatile 值，手改文件对运行中 GUI 无效——新增 dsh-agent-preset-default-dogdan.md（前置",
+   "at": "2026-10-04T12:50:05Z"
+  },
+  "session-2bd3f1e1-17e3-460d-aa5a-5fca6fcc1976": {
+   "memoryFiles": [
+    "feedback-probe-tools-must-be-verified.md"
+   ],
+   "note": "事故教训：子 agent 工具集可能不含 bash/文件工具，却会给出编造的“已执行”结果，主会话据此产生伪进度（题库 0 题真改）；新增 feedback-probe-tools-must-be-verified.md，含用户原话“不再通过子Agent去干活 你自己亲力亲为”",
+   "at": "2026-10-04T12:50:05Z"
+  },
+  "session-eaaa9933-86de-41a9-b3e4-95ace58d4384": {
+   "memoryFiles": [],
+   "note": "无长期价值：这是已被替换的旧专用提炼会话，正文 88 条里 50 条处理流水、2 条新记忆（feedback-webview-clipboard-uses-shared-copytext、feedback-practice-success-feedback-by-icon-not-background）当时已写入且现存于 MEMORY.md 索引，其余为提醒配置回执与工具不可用时的失败输出；ses",
+   "at": "2026-10-05T00:53:57Z"
+  },
+  "69f03499-f156-42b7-9c72-f140318294a3": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "8af16212-fe60-440d-aee9-d521da823d87": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "f5e79b28-be3b-4314-8371-21c83f6e87e7": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "c87e95e7-df75-47d5-93b2-c32019c40c81": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "1e3e0763-f78e-4cd5-a636-80e7b2a9676d": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "a58bc78e-2c86-4146-9c1d-3dd4df1d95d9": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "eec738ea-d62b-4df5-9195-0d03b23764b2": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "ed82cb02-e0b9-4afe-8291-ebae53c20c39": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "8f31b446-8d67-4e22-a5ce-36222cf4a779": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护程序只读代码审计子代理会话，正文是一次性审计工单与压缩摘要（发现指向具体文件行号，可由源码反查），多数轮次未产出结论；无跨会话可复用事实",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "63d30516-d4aa-4b8e-a148-46b7aa7506e0": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "712a3a27-a92c-495b-8468-9ee4c7181ff2": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "4002dc28-4b45-4b67-b36e-60524c7101d9": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "bec56a53-9cca-4dd5-bc31-8fb7818f7998": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "2d4332b0-d4da-47d3-849a-b87f9dfbf649": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "dfa21112-ceed-43b3-b7f9-7ab7483d8402": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "45fa27fe-4623-4481-9324-b9f35868ee1e": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "80c297ca-31b2-414a-8806-46a3befa8b8f": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:37Z"
+  },
+  "c152e0b5-b499-4efb-85ec-531a6435ad1b": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "4a61f01d-0676-4b9e-aeab-5879be12879c": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "84db6dab-e040-4f39-a9f5-c85f15b7155c": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "000ae6fa-931c-43d2-8484-196b8da56095": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "42597758-695e-49c0-aa78-26903b0b644f": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "bdf4d18e-79a7-4a41-b3be-c1a69fa74dbe": {
+   "memoryFiles": [],
+   "note": "无长期价值：单条审计发现的逐行复核子代理会话，结论是某个具体代码行的真伪/严重度（代码可反查的一次性判定），既非用户偏好也非项目边界",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "9b8e1a36-9e3d-4165-815c-efe2ab7ad5c8": {
+   "memoryFiles": [],
+   "note": "无长期价值：提炼子代理的中间产物，其候选事实与既有记忆一一对应（android-ui-draft-first / truthful-device-metrics / dynamic-device-identity / service-lifecycle-boundary / practice-question-verification-methodology / user-market-quote",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "f6acbcdc-5506-431c-91a0-ea942be95080": {
+   "memoryFiles": [],
+   "note": "无长期价值：提炼子代理的中间产物，其候选事实与既有记忆一一对应（android-ui-draft-first / truthful-device-metrics / dynamic-device-identity / service-lifecycle-boundary / practice-question-verification-methodology / user-market-quote",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "8ad1ab11-6c73-4a7a-804a-b8389a328dcd": {
+   "memoryFiles": [],
+   "note": "无长期价值：提炼子代理的中间产物，其候选事实与既有记忆一一对应（android-ui-draft-first / truthful-device-metrics / dynamic-device-identity / service-lifecycle-boundary / practice-question-verification-methodology / user-market-quote",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "2b3f50e3-daaa-4b37-b4fb-301f8edbee5b": {
+   "memoryFiles": [],
+   "note": "无长期价值：提炼子代理的中间产物，其候选事实与既有记忆一一对应（android-ui-draft-first / truthful-device-metrics / dynamic-device-identity / service-lifecycle-boundary / practice-question-verification-methodology / user-market-quote",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "f626d7cb-d3b9-4ce9-a243-94f4eaa91d3d": {
+   "memoryFiles": [],
+   "note": "无长期价值：提炼子代理的中间产物，其候选事实与既有记忆一一对应（android-ui-draft-first / truthful-device-metrics / dynamic-device-identity / service-lifecycle-boundary / practice-question-verification-methodology / user-market-quote",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "a9ffd0d7-84bc-43e2-b2a7-e012459a786e": {
+   "memoryFiles": [],
+   "note": "无长期价值：一次性只读的 UI 布局对比/设备指标核查子任务，结论已被既有记忆覆盖（Practice 前端共享件规则与 truthful-device-metrics 的真实指标纪律）",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "3c0c7a82-d94e-4703-9892-4ae400eaa610": {
+   "memoryFiles": [],
+   "note": "无长期价值：一次性只读的 UI 布局对比/设备指标核查子任务，结论已被既有记忆覆盖（Practice 前端共享件规则与 truthful-device-metrics 的真实指标纪律）",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "c5b42d18-7c21-4ee8-bc8a-cf49dd1eba36": {
+   "memoryFiles": [],
+   "note": "无长期价值：一次性只读的 UI 布局对比/设备指标核查子任务，结论已被既有记忆覆盖（Practice 前端共享件规则与 truthful-device-metrics 的真实指标纪律）",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "c9f4ba1c-d625-4ed0-a48a-6d4aad547c74": {
+   "memoryFiles": [],
+   "note": "无长期价值：一次性只读的 UI 布局对比/设备指标核查子任务，结论已被既有记忆覆盖（Practice 前端共享件规则与 truthful-device-metrics 的真实指标纪律）",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "9066d8c7-f64e-4caf-bed3-2154fa80b91d": {
+   "memoryFiles": [],
+   "note": "无长期价值：一次性只读的 UI 布局对比/设备指标核查子任务，结论已被既有记忆覆盖（Practice 前端共享件规则与 truthful-device-metrics 的真实指标纪律）",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "session-518efe14-0122-4b98-b028-db5c3a289dbf": {
+   "memoryFiles": [
+    "dsh-archive-learner-daemon-scheduler.md"
+   ],
+   "note": "长期事实：归档提炼链路的 4 个断点修复（官方 workspaceRegistry RPC 替换已下线的 dsh-better 路由、会话正文 session.vN.jsonl.zstd 版本名识别、提炼专用会话自身被归档导致空转、worker 照抄历史 503 幻觉）与台账只认当前清单内 sessionId；已将『提示词必须保留本轮实测硬条款』并入 dsh-archive-learner-dae",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "session-a523a50c-b27a-42fe-b0ca-9d65802a066a": {
+   "memoryFiles": [],
+   "note": "无长期价值：Practice 每日任务卡在平板端的一次性 CSS 布局调整（≥861px 断点），属可由代码反查的实现细节",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "1a2a04f2-23a9-46fb-86b2-868290dfcc64": {
+   "memoryFiles": [],
+   "note": "无长期价值：teammate 确认自身无执行工具、按指令立即回报并停止的协调会话（未 claim 任务、未做改动）；同一教训已于 2026-10-04 记入 feedback-probe-tools-must-be-verified.md",
+   "at": "2026-10-05T01:14:38Z"
+  },
+  "session-694c7b68-4962-4247-9eae-1cc3e2e41667": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-09ad3318-0bb6-44cc-97ca-f2fc8ab4f94b": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-f1ab0273-b28f-4991-9089-94cf0422b396": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-2753294c-97cb-42e1-bfee-1cf53ab5e3e0": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-89f3d89b-f6c9-4b96-9e6b-96f64cdc903d": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-6722358e-0e51-48a8-8196-5711726de630": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-9d9e965b-9e5d-47d5-a771-82ed65683caa": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-84f29950-69b2-4828-8ed1-e585caf85811": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-14d2c9b9-5df9-4888-b6e2-6f060ed2a0b9": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-cceadb39-1ff4-4a4d-b804-da74c7739721": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-fdeb5596-726a-4c8b-9db8-754fe64d499d": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-8bfa9a29-c43e-4edf-9729-bef0e097c3fa": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-bea869b4-21fd-42ba-8c99-05d0c4c146d0": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-1eee38a7-12e3-47a1-8168-2c1a57e076a9": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-69163574-6b18-49a4-810c-df830bb23c0b": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-95df26fd-1a28-4407-9f9d-f0fa860ccc32": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-2e5f980a-90d2-4917-a9be-c4ac8b99bb10": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:15Z"
+  },
+  "session-95222901-47fa-4b7b-9076-d1c35f18baae": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-0f5c61be-c2e9-4ad3-9013-fd470b7160f8": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-0d42624c-616b-4705-9420-6959183b2811": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-a5720664-a2a9-4e18-9256-ee432f768728": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-84e4e995-248f-41df-988f-ba9a0ecd070e": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-083ad22e-c483-4639-a94e-02cb1b77e70d": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-94e291d7-838e-45d6-806c-a3b2dc545898": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-b31d1b33-4c52-49da-8c11-759a311d5854": {
+   "memoryFiles": [],
+   "note": "已阅读干净正文；内容为一次性任务、当前项目改动或已有记忆覆盖，未发现同时满足跨任务复用、脱离原文可独立适用且非时点性的长期事实，判定无长期价值。",
+   "at": "2026-10-10T02:43:16Z"
+  },
+  "session-45e784e8-a4ac-4783-88cf-a20d36afe200": {
+   "memoryFiles": [],
+   "note": "无长期价值：内容是特定题库中的一次性答案修正与页面调整，具体事实可由题库和代码追溯，未发现跨项目可复用的稳定原则。",
+   "at": "2026-10-12T19:00:26Z"
+  },
+  "session-4fd122e6-d4b7-410e-8ab6-cd2ea2da4030": {
+   "memoryFiles": [],
+   "note": "无长期价值：内容是一次性归档提炼与记忆整理过程记录，结论已过时且无独立跨项目复用价值。",
+   "at": "2026-10-12T19:00:26Z"
+  },
+  "session-8e367a93-71fc-4b36-b14c-e9b77488bcac": {
+   "memoryFiles": [],
+   "note": "无长期价值：内容是特定项目中移动布局草稿编辑的一次性需求与过程上下文，具体改动可由代码追溯，不具备跨项目复用价值。",
+   "at": "2026-10-12T19:00:26Z"
+  },
+  "session-745c39d3-1296-49c5-8910-c6aa5bca0f53": {
+   "memoryFiles": [
+    "project-lowxi-page-design.md",
+    "MEMORY.md"
+   ],
+   "note": "已将行情分析长期约束并入 project-lowxi-page-design.md：多周期、确定性可审计计算、数据缺失时诚实降级；dupcheck 确认更新既有事实而非另建重复条目，verify 全项通过。",
+   "at": "2026-10-14T19:00:49Z"
   }
  }
 }

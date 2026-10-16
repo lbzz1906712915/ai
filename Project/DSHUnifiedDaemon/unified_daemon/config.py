@@ -173,8 +173,14 @@ HARNESS_CREDENTIALS_FILE = _env_dir('DSH_CREDENTIALS_FILE', str(pathlib.Path.hom
 ZSTD_BIN = os.environ.get('DSH_ZSTD_BIN', '/opt/homebrew/bin/zstd')
 # 每日自动提炼（只读版调度）：只往守护自建的专用会话发提示词，绝不注入既有会话。
 LEARNER_ENABLED = os.environ.get('DSH_LEARNER_ENABLED', '1') == '1'
-LEARNER_TIME = os.environ.get('DSH_LEARNER_TIME', '03:30')
+LEARNER_TIME = os.environ.get('DSH_LEARNER_TIME', '03:00')
 LEARNER_STATE_FILE = _env_dir('DSH_LEARNER_STATE', str(STATE_DIR / 'archive-learner-state.json'))
+# 专用提炼会话跑哪个 Agent 预设。必须点名工具面完整的内置预设：会话的组合在第一条消息之后
+# 就被 Harness 锁死（agent-preset/locked），建会话时不点名就是"当时的部署默认"，一旦那个组合
+# 挂载失败，这个会话就被永久钉在残缺工具面上——2026-10-04 实录：老专用会话只剩 19 个插件工具，
+# 没有 bash/read/skill/run_code，每晚照投递、每晚一步活也干不了。默认 standard（纯内置组合：
+# bash/文件/skill/todo/web 齐全，不依赖用户本地预设插件）；置空串=不点名，交回部署默认。
+LEARNER_AGENT_PRESET = os.environ.get('DSH_LEARNER_AGENT_PRESET', 'standard').strip()
 
 # ---- 定时任务统一调度（schedule.py：任务清单、开关、触发时刻与运行记录的唯一真相源）----
 # 环境变量只给默认值；守护 App 改过的开关/点分落在 SCHEDULE_STATE_PATH，优先级高于环境变量，
@@ -333,6 +339,11 @@ AUTO_RELAUNCH_PATH = _env_dir('DSH_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-re
 LOWXI_DB_PATH = _env_dir('DSH_LOWXI_DB_PATH', str(STATE_DIR / 'lowxi.db'))
 # 模型库（Harness 与 Goose 模型清单的唯一真相源）：SQLite 单表，测试用 DSH_MODELS_DB_PATH 覆写。
 MODELS_DB_PATH = _env_dir('DSH_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
+# 静默播放（创作者任务自循环）运行目录：state/meta/持久浏览器登录档都在这，测试用
+# DSH_NETEASE_LOOP_DIR 指到临时目录；引擎与登录目录必须留在 ~/.dsh——launchd 读 Documents 撞 TCC（09-05 实录）。
+LOOP_DIR = _env_dir('DSH_NETEASE_LOOP_DIR', str(STATE_DIR / 'netease-loop'))
+LOOP_PLAYER_DIR = PROJECT_ROOT / 'player'
+LOOP_ENGINE = PROJECT_ROOT / 'player' / 'loop.mjs'
 # 已知设备身份（守护 App 首页设备卡 + 繁忙开关数据源）：
 # - DEVICE_ALIASES（上节）值 = adb 物理序列号，是繁忙清单的键；
 # - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个

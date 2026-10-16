@@ -6,6 +6,38 @@
 }
 #modelChips .chip{margin-bottom:2px}
 
+/* 出题模型选择只需两颗紧凑下拉，降低卡片的上下留白。 */
+.model-card .card-hd{display:none}
+.model-card .card-bd{padding:8px 12px}
+.model-card .gb-models{gap:6px;flex-wrap:nowrap}
+.model-card .gb-sel{flex:1;min-width:0}
+.model-card .gb-sel-btn{width:100%;height:30px;max-width:none;padding:0 7px;gap:4px;justify-content:space-between}
+.model-card .gb-sel-v{min-width:0}
+
 /* 难度是生成前的核心决策，紧跟模型与套数放在同一条操作带；中档默认降低误触成本。 */
 .gb-difficulty .seg button[data-difficulty="low"]{color:var(--ok)}
 .gb-difficulty .seg button[data-difficulty="high"]{color:var(--gold)}
+
+/* 详情弹窗：模型行的链接与切换提示 */
+.kv-link{color:var(--accent);text-decoration:none}
+.kv-link:hover{text-decoration:underline}
+.kv-hint{color:var(--faint);font-size:var(--f-cap);margin-left:4px}
+
+/* 模型切换选择器（出题详情弹窗里点「模型」行触发） */
+.picker-list{display:flex;flex-direction:column;gap:14px}
+.picker-group h5{margin:0 0 6px;font-size:var(--f-cap);color:var(--faint);font-weight:500}
+.picker-group ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.picker-item{display:block;padding:8px 10px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:var(--f-sm);border:1px solid transparent}
+.picker-item:hover{background:var(--chip);border-color:var(--line)}
+.picker-item.active{background:var(--accent);color:#fff;font-weight:500}
+.picker-item.active:hover{background:var(--accent);border-color:transparent}
+.picker-hint{margin:14px 0 0;color:var(--faint);font-size:var(--f-cap);line-height:1.5}
+
+/* 模型切换浮层（独立遮罩，与详情弹窗并存） */
+.picker-box{width:420px;max-width:calc(100vw - 32px);max-height:min(78vh,560px);padding:0;
+  display:flex;flex-direction:column}
+.picker-hd{display:flex;align-items:center;gap:var(--s3);padding:14px var(--s5) 10px;border-bottom:1px solid var(--line)}
+.picker-hd h4{margin:0;flex:1;min-width:0;font-size:var(--f-h4);color:var(--ink)}
+.picker-x{background:none;border:0;color:var(--faint);font-size:22px;line-height:1;padding:0 6px;cursor:pointer}
+.picker-x:hover{color:var(--ink)}
+.picker-bd{padding:14px var(--s5);overflow:auto;-webkit-overflow-scrolling:touch}

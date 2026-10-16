@@ -5,6 +5,10 @@
 要列出来并管理它们，就必须先有单一真相源：本模块（清单与排班）+ SCHEDULE_STATE_PATH
 （开关、触发时刻、上次运行结果）。
 
+例外（2026-10-04）：每日记忆提炼不在这里排班。Harness 侧边栏「自动化任务」读的是 Harness
+自带调度器，与本表互不相通，所以那条提醒建在专用提炼会话里、由 Harness 每天 03:00 投递，
+守护只在启动时对账（learner.ensure_daily_task）——两处都排就是一天跑两遍。详见 learner.py。
+
 纪律：
 - 任务本体仍归各业务模块（learner.run_once、sentiment_job.snapshot_once 等），
   本模块只决定"什么时候跑、跑完记什么、失败隔多久重试"；
@@ -17,7 +21,7 @@ import datetime
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, frp88, learner, log, runtime, sentiment_job,
+from . import (bai_quota, cleanup, config, frp88, log, runtime, sentiment_job,
                snapshot, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
@@ -206,13 +210,6 @@ def _run_meta_checkin(logger):
     return r
 
 
-def _run_learner(logger):
-    # 这一班能确证的只有"投递成功"：提炼在专用会话里异步跑，成不成看技能落的台账。
-    out = learner.run_once(logger)
-    tail = '复用专用会话' if out.get('delivered') == 'reused' else '新建专用会话'
-    return {'ok': True, 'result': f'提炼任务已投递（{tail}），进展看 archive-learner 台账'}
-
-
 def _run_sentiment(logger):
     ok = sentiment_job.snapshot_once(logger)
     return {'ok': bool(ok), 'result': '样本已入库' if ok else '抓取失败（见守护日志）'}
@@ -225,18 +222,6 @@ def _run_cleanup(logger):
                       if removed.get('removed') else '无超期临时文件'}
 
 
-def _learner_detail():
-    state = util.read_json_file(config.LEARNER_STATE_FILE)
-    if not isinstance(state, dict):
-        return {}
-    return {'scratchSessionId': state.get('scratchSessionId')}
-
-
-_register('learner', '每日记忆提炼', '记忆',
-          '每天给守护自建的专用提炼会话投递 archive-learner 任务，把已归档会话提炼进长期记忆并清理；'
-          '只投递给自己的专用会话，绝不注入既有会话。',
-          lambda logger: _normalize('learner', _run_learner), config.LEARNER_TIME,
-          run_on_start=False, detail=_learner_detail)
 _register('sentiment', '板块情绪面样本', '行情',
           '工作日收盘后抓一次全市场板块情绪面（含板块吧讨论）写进守护侧 SQLite，'
           '攒日线样本供低吸决策使用；守护每次启动都会先补抓一次，失败再重试 2 次。',
@@ -267,8 +252,8 @@ _register('bai_baseline', 'b.ai 余额快照', '额度',
 
 
 # ---------------------------------------------------------------- 读：开关 / 点分 / 排班
-def parse_time(text, fallback='03:30'):
-    """'HH:MM' → (hour, minute)；非法值回退（默认 03:30，与提炼任务的历史口径一致）。"""
+def parse_time(text, fallback='03:00'):
+    """'HH:MM' → (hour, minute)；非法值回退到 fallback（默认 03:00）。"""
     parts = str(text or '').split(':')
     try:
         hour, minute = int(parts[0]), int(parts[1])
@@ -309,8 +294,6 @@ def is_enabled(job_id):
 
 
 def _default_enabled(job_id):
-    if job_id == 'learner':
-        return bool(config.LEARNER_ENABLED)
     return True
 
 

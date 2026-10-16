@@ -10,14 +10,18 @@ import signal
 import threading
 import time
 
-from . import config, control, log, proc, quota_relay, runtime, schedule, snapshot, tools
+from . import config, control, learner, log, loop, proc, quota_relay, runtime, schedule, snapshot, tools
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
+# 静默播放监督线程的停止事件（见 loop.supervisor_forever）
+_LOOP_STOP_EVENT = None
 
 
 def shutdown(*_):
     runtime.STOPPING = True
+    if _LOOP_STOP_EVENT is not None:
+        _LOOP_STOP_EVENT.set()
     # harness 由 launchd 独立保活、tool-service 内嵌于本进程，退出时都不需要单独处理；
     # 所有本守护托管的子服务都必须回收，避免新增服务在退出后遗留。
     proc.stop_all()
@@ -62,6 +66,38 @@ def _check_disk_access(logger):
         )
 
 
+def _reconcile_learner_task(logger):
+    """启动对账：Harness 侧那条「每日归档提炼」提醒必须还在，专用提炼会话不能被归档。
+
+    提炼的排班真相在 Harness 侧（守护不再排 03:00 那一班，原因见 learner.py），
+    守护只负责"提醒还在不在、专用会话能不能跑起来"。Harness 比自己起得晚是常态，
+    所以退避重试，绝不拖住 8888 的绑定（这个函数跑在独立线程里）。
+    """
+    for attempt in range(6):
+        try:
+            result = learner.ensure_daily_task(logger)
+        except Exception as exc:  # noqa: BLE001 — 对账失败只影响提炼，不许掀翻守护启动
+            result = {'ok': False, 'pending': False, 'error': str(exc)[:200]}
+        if result.get('ok'):
+            logger.info(f'Harness 每日提炼提醒就绪：{result.get("taskId")}'
+                        f'（专用会话 {result.get("scratchSessionId")}）')
+            return
+        if result.get('pending'):
+            # 指令已发出、只是还没回读确认：重发会把同一件事排两遍，交给下次启动/查询再认领。
+            logger.warning(f'Harness 每日提炼提醒待确认：{result.get("error")}')
+            return
+        logger.warning(f'Harness 每日提炼提醒对账未通过（第 {attempt + 1} 次）：{result.get("error")}')
+        if runtime.STOPPING:
+            return
+        time.sleep(20)
+    logger.error('Harness 每日提炼提醒对账连续失败：提炼不会自动跑，先在 Harness「自动化任务」里确认它还在')
+
+
+def _start_learner_reconcile(logger):
+    threading.Thread(target=_reconcile_learner_task, args=(logger,), daemon=True,
+                     name='dsh-learner-reconcile').start()
+
+
 def main():
     logger = log.setup_logging()
     acquire_instance_lock()
@@ -79,10 +115,19 @@ def main():
             logger.error(f'{n} 启动失败，监督线程将退避重试: {exc}')
     # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
     proc.start_supervisors()
-    # 定时任务统一排班：提炼/情绪面样本/临时目录清理/88FRP 签到/元衡签到，
+    # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到/元衡签到等，
     # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。
+    # 每日提炼不在其中：它由 Harness 侧「自动化任务」每天 03:00 投递给专用会话，
+    # 守护只在启动时对账那条提醒还在不在（learner.ensure_daily_task）。
     schedule.start()
+    _start_learner_reconcile(logger)
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
+    # 静默播放监督：引擎意外死掉且还显式处于启动态时重拉（限流）；引擎进程独立于守护，
+    # 守护升级重启不打断正在循环的播放，本线程只负责"死了再拉活"。
+    global _LOOP_STOP_EVENT
+    _LOOP_STOP_EVENT = threading.Event()
+    threading.Thread(target=loop.supervisor_forever, args=(_LOOP_STOP_EVENT,), daemon=True,
+                     name='dsh-loop-supervisor').start()
     # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后四家余额由手机直连（见 snapshot.provider_credentials）
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。

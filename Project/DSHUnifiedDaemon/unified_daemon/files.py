@@ -9,6 +9,7 @@ import errno
 import hmac
 import os
 import pathlib
+import base64
 import shutil
 import time
 import urllib.parse
@@ -186,6 +187,17 @@ def read_file(raw_path, limit=MAX_TEXT_BYTES):
             head = handle.read(65536)
             if kind == 'unknown':
                 kind = 'text' if _looks_textual(head) else 'binary'
+            if suffix == '.pdf':
+                # 预览只需把受控文件内容交给 Android 的内置 PDF 渲染器；限制大小避免占满守护内存。
+                preview_limit = 32 * 1024 * 1024
+                if size > preview_limit:
+                    return {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'pdf',
+                            'size': size, 'sizeText': size_text(size), 'data': None,
+                            'message': 'PDF 超过 32 MB，暂不支持预览'}
+                handle.seek(0)
+                return {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'pdf',
+                        'size': size, 'sizeText': size_text(size),
+                        'data': base64.b64encode(handle.read()).decode('ascii')}
             if kind not in ('text', 'html'):
                 return {'ok': True, 'path': str(target), 'name': target.name, 'kind': kind,
                         'size': size, 'sizeText': size_text(size), 'text': None,

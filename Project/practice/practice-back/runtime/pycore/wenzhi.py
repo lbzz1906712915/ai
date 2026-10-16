@@ -29,6 +29,20 @@ _FILES_PUBLIC = ("knowledge/01-公共科目.md", "knowledge/05-扫描精华笔�
 
 # 考点名 → 追加检索关键词（章节标题与考点名不是字面一致时用）。
 _TOPIC_SYNONYMS = {
+    # 数学1专业考点名称与知识库分章标题并非总是同名；映射到稳定的章节检索词，
+    # 避免只按整串考点名搜索时命中空或误取过宽章节。
+    "函数、极限和连续": ("函数", "极限", "连续"),
+    "一元函数微分学": ("一元函数微分", "导数", "微分中值定理", "极值"),
+    "一元函数积分学": ("一元函数积分", "不定积分", "定积分", "反常积分"),
+    "多元函数微分学": ("多元函数微分", "偏导数", "全微分", "极值"),
+    "多元函数积分学": ("多元函数积分", "二重积分", "三重积分", "曲线积分", "曲面积分"),
+    "向量代数与空间解析几何": ("向量", "平面方程", "直线方程", "位置关系"),
+    "行列式": ("行列式", "代数余子式", "克莱姆法则"),
+    "矩阵": ("矩阵", "秩", "逆矩阵", "初等变换"),
+    "线性方程组": ("线性方程组", "有解", "基础解系", "增广矩阵"),
+    "矩阵的相似化简": ("相似", "特征值", "特征向量", "对角化"),
+    "二次型": ("二次型", "正定", "规范形", "合同"),
+    "概率论与数理统计": ("概率", "随机变量", "数字特征", "参数估计"),
     "时事政治": ("时事政治", "时政"),
     "中国国防": ("国防",),
     "人民军队": ("人民军队", "军队", "武装力量"),
@@ -119,22 +133,46 @@ def _section_text(sections, index, cap):
 
 
 def _best_section(text, keywords, cap):
-    """标题命中关键词的最短（最具体）章节；无标题命中再退回正文命中行。"""
+    """优先取标题最具体的单节；没有标题命中时，合并若干高相关正文行。"""
     sections = _split_sections(text)
-    hits = [(i, len(title)) for i, (title, _level, _body) in enumerate(sections)
-            if title and any(k in title for k in keywords)]
+    hits = []
+    for i, (title, _level, _body) in enumerate(sections):
+        if not title:
+            continue
+        matched = [k for k in keywords if k and k in title]
+        if matched:
+            # 多关键词覆盖通常代表该节更贴近完整考点；再优先具体标题，
+            # 避免“函数、极限和连续”被过宽的“函数”小节截走。
+            hits.append((i, len(matched), len(title)))
     if hits:
-        hits.sort(key=lambda pair: pair[1])
+        hits.sort(key=lambda row: (-row[1], row[2]))
         return _section_text(sections, hits[0][0], cap)
-    # 标题没命中：正文里找含关键词的行，连同下一行拼一小段
+    # 标题没命中：按命中词数和行的覆盖度排序，不再因关键词首项/文件顺序截断。
+    # 对多个同义关键词设置轻微多样性：优先取每个不同命中词的最佳行，再补高分行。
     lines = text.splitlines()
-    picked = []
+    ranked = []
     for i, line in enumerate(lines):
-        if any(k in line for k in keywords):
-            picked.append(line.strip())
-            if i + 1 < len(lines) and lines[i + 1].strip() and not lines[i + 1].startswith("#"):
-                picked.append(lines[i + 1].strip())
-        if len("\n".join(picked)) >= 600:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        matched = [k for k in keywords if k and k in stripped]
+        if not matched:
+            continue
+        score = sum(min(len(k), 10) for k in matched) + min(len(stripped), 180) / 100
+        ranked.append((score, i, matched, stripped))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    picked, seen_terms = [], set()
+    for _score, index, matched, line in ranked:
+        new_terms = set(matched) - seen_terms
+        if not new_terms and len(picked) >= 2:
+            continue
+        picked.append(line)
+        seen_terms.update(matched)
+        if index + 1 < len(lines):
+            nxt = lines[index + 1].strip()
+            if nxt and not nxt.startswith("#") and len("\n".join(picked)) + len(nxt) < cap:
+                picked.append(nxt)
+        if len("\n".join(picked)) >= cap:
             break
     return "\n".join(picked)[:cap]
 

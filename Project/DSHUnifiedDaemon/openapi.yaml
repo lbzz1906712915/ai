@@ -29,6 +29,8 @@ tags:
     description: 本机文件浏览（只读，需允许清单内的设备标识）
   - name: Schedule
     description: 定时任务（守护进程内到点自动跑的任务：清单、开关、触发时刻、手动运行）
+  - name: Loop
+    description: 静默播放（音乐人任务自循环：本机静音加载官方网页播放器，放完一遍计一次）
 paths:
   /help:
     get:
@@ -142,7 +144,7 @@ paths:
           description: 连接建立后先补发的最新行数
       responses:
         '200':
-          description: text/event-stream；data 行为 {"line": 展示行, "detail": 请求输入/输出或 null}，每 15 秒一条 ": ping" 心跳注释行
+          description: "text/event-stream；data 行为 {line: 展示行, detail: 请求输入/输出或 null}，每 15 秒一条 : ping 心跳注释行"
         '400':
           $ref: '#/components/responses/ClientError'
   /api/v1/files:
@@ -347,19 +349,19 @@ paths:
     get:
       tags: [System]
       operationId: harnessModels
-      summary: 读取模型清单：真相源是守护侧模型库（现有 Harness 模型配置的整理结果），不访问任何供应商上游
+      summary: 读取守护侧模型清单：真相源是模型库，不访问供应商上游、也不读写 Harness
       responses:
         '200':
-          description: providers[].{id,name,configured} 与 models[].{id,name,enabled}；name 是配置里的供应商名称；读取时若发现 Harness 配置被手工改过会补一次投影，回包带 reconciled
+          description: providers[].{id,name,configured} 与 models[].{id,name,enabled}；name 取 Goose 供应商文件的 display_name，没有就用内置表或供应商 id
           content:
             application/json: { schema: { type: object } }
         '502':
-          description: Harness 不可用（读不到供应商配置）
+          description: 模型库不可读
   /api/v1/harness/models/toggle:
     post:
       tags: [System]
       operationId: harnessModelsToggle
-      summary: 开关模型展示（改库并投影到 Harness 与 Goose），不改变会话当前模型
+      summary: 开关模型（改库并投影到 Goose），不碰 Harness、不改变会话当前模型
       requestBody:
         required: true
         content:
@@ -373,17 +375,17 @@ paths:
                 enabled: { type: boolean }
       responses:
         '200':
-          description: 修改后的供应商模型清单 + projection（harness/goose 各自落没落）
+          description: 修改后的供应商模型清单 + projection.goose
           content:
             application/json: { schema: { type: object } }
         '400': { description: 请求格式错误 }
-        '409': { description: 当前配置冲突或无法恢复模型原配置 }
-        '502': { description: Harness 不可用或配置写入失败 }
+        '409': { description: 库里没有这个模型，或触到最后一个启用模型的硬线 }
+        '502': { description: 模型库或 Goose 配置写入失败 }
   /api/v1/harness/models/upsert:
     post:
       tags: [System]
       operationId: harnessModelsUpsert
-      summary: 新增或改写模型（写库后投影到 Harness 与 Goose）
+      summary: 新增或改写模型（写库后投影到 Goose）
       requestBody:
         required: true
         content:
@@ -404,13 +406,13 @@ paths:
           content:
             application/json: { schema: { type: object } }
         '400': { description: 请求格式错误 }
-        '409': { description: 参数非法或触到默认模型/最后一个启用模型的硬线 }
-        '502': { description: Harness 不可用或配置写入失败 }
+        '409': { description: 参数非法，或触到未知供应商/最后一个启用模型的硬线 }
+        '502': { description: 模型库或 Goose 配置写入失败 }
   /api/v1/harness/models/remove:
     post:
       tags: [System]
       operationId: harnessModelsRemove
-      summary: 从模型库删除模型并同步投影
+      summary: 从模型库删除模型并同步投影到 Goose
       requestBody:
         required: true
         content:
@@ -428,7 +430,7 @@ paths:
             application/json: { schema: { type: object } }
         '400': { description: 请求格式错误 }
         '409': { description: 模型不存在，或触到默认模型/最后一个启用模型的硬线 }
-        '502': { description: Harness 不可用或配置写入失败 }
+        '502': { description: 模型库或 Goose 配置写入失败 }
   /api/v1/mac/processes:
     get:
       tags: [System]
@@ -706,7 +708,10 @@ paths:
       summary: 定时任务清单（守护 App「定时任务」页）
       description: >-
         守护进程内所有"到点自己跑"的任务统一在调度器登记（unified_daemon/schedule.py）：
-        每日记忆提炼、板块情绪面样本、临时目录清理、88FRP 隧道签到、元衡签到、b.ai 余额快照。
+        板块情绪面样本、临时目录清理、88FRP 隧道签到、元衡签到、b.ai 余额快照。
+        每日记忆提炼**不在本表内**：Harness 侧边栏「自动化任务」读的是 Harness 自带调度器，
+        与本地表互不相通，因此那条每日 03:00 提醒建在专用提炼会话里、由 Harness 投递，
+        守护只在启动时对账（状态见 /api/v1/archive/learner）；两边都排就是一天跑两遍。
         **这张表就是排班本身**：删除过的任务不在此表内（状态文件里也只留 deleted 清单的一个 id），
         调用方不必再自己过滤 removed；要看或恢复已删除任务按其 id 走 /api/v1/schedule/tasks/{id} 与 .../restore。
         回包只读排班与持久运行记录（~/.dsh/schedule-state.json），不请求任何上游，可放心高频刷新。
@@ -927,6 +932,176 @@ paths:
           description: 任务 id 不存在（error=unknown-task）
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/loop/status:
+    get:
+      tags: [Loop]
+      operationId: getLoopStatus
+      summary: 静默播放状态（守护 App「静默播放」页轮询）
+      description: >-
+        只读本机引擎落盘的状态文件（~/.dsh/netease-loop/state.json）与 meta（pid/active），
+        绝不打网易云或任何上游，可放心高频刷新。state 语义：idle=从没跑过，starting=引擎刚拉起，
+        running=循环中（count 随每遍放完递增），login-required=缺网易云登录态（用 login 补），
+        done=已达标自动收尾，stopped=手动停（计数保留，可 start 续播），error/stalled=异常（看 message）。
+        progressSec/progressDur 是当前这一遍的秒数进度，供进度条画"本遍内"的小进度。
+      responses:
+        '200':
+          description: 状态对象（active/engineAlive/state/count/target/songId/songName/message 等）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  active: { type: boolean }
+                  engineAlive: { type: boolean }
+                  authWindowOpen: { type: boolean }
+                  state: { type: string }
+                  songId: { type: [string, "null"] }
+                  songName: { type: [string, "null"] }
+                  count: { type: integer }
+                  target: { type: integer }
+                  gap: { type: integer }
+                  progressSec: { type: [integer, "null"] }
+                  progressDur: { type: [integer, "null"] }
+                  message: { type: string }
+                  tickAt: { type: [integer, "null"] }
+                  lastProgressAt: { type: [integer, "null"] }
+                  kind: { type: string, description: 'song 或 playlist/artist/album（来自 /resolve）' }
+                  name: { type: string, description: '歌单/歌手/专辑名（来自 /resolve）' }
+                  playlistSize: { type: integer, description: '歌单歌曲数（单曲时=1）' }
+                  playlistIndex: { type: integer, description: '当前正播到第几首（0 起）' }
+                  playlistRound: { type: integer, description: '当前是第几遍（0 起）' }
+                  songs: { type: array, description: 'playlist 数组（[{id,name,durationSec}]）', items: { type: object } }
+  /api/v1/loop/resolve:
+    post:
+      tags: [Loop]
+      operationId: resolveLoop
+      summary: 解析网易云链接 / 数字 ID → 歌单清单
+      description: >-
+        把 163cn.tv 短链（HEAD 跳 music.163.com）/ music.163.com 网页直链 / 5+ 位纯数字 ID 拆成 kind
+        + songs[]；kind ∈ song/playlist/artist/album。歌单 / 歌手 / 专辑都会拿全曲目并按网易云原顺序。
+        所有网易云公开 JSON 都用官方未鉴权 endpoint + UA + Referer，与浏览器开发者工具看到的一致。
+        App 进页前调一次预览，确认是单曲还是歌单再点启动。错误一律 {ok:false, error, message}。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [input]
+              properties:
+                input: { type: string, description: '网易云短链/直链/纯数字 ID（任意一种）' }
+      responses:
+        '200':
+          description: 解析成功或失败（看 ok）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  kind: { type: string, enum: [song, playlist, artist, album] }
+                  id: { type: string }
+                  name: { type: string }
+                  source: { type: string, description: '与 kind 同步字段（保留兼容）' }
+                  songs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        durationSec: { type: integer }
+  /api/v1/loop/start:
+    post:
+      tags: [Loop]
+      operationId: startLoop
+      summary: 启动静默播放（单曲或歌单）
+      description: >-
+        守护在本机拉起播放器引擎 player/loop.mjs（playwright-core 驱动缓存 Chromium，静音加载
+        网易云官方网页播放器，走官方播放与上报链路）；target 是「整张歌单循环的遍数」（旧接口则
+        是单曲循环次数）；target 遍自动收尾；计数持久化，守护或引擎重启后按同 playlist 续。
+        前提：持久浏览器目录里已有网易云登录态（先走 /api/v1/loop/login 扫码一次）。已在跑时 409。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                songId: { type: string, pattern: '^[0-9]{5,}$', description: '网易云歌曲 id（单曲旧入口；与 playlist 二选一）' }
+                playlist:
+                  type: array
+                  description: '歌单清单（优先于 songId；每项至少含 id 与 name）'
+                  items:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
+                      durationSec: { type: integer }
+                name: { type: string, description: '歌单名（status 回显用，可选）' }
+                kind: { type: string, enum: [song, playlist, artist, album] }
+                target: { type: integer, minimum: 1, maximum: 10000, default: 650 }
+                gap: { type: integer, minimum: 0, maximum: 600, default: 20, description: 每遍播放完后的间隔秒数 }
+      responses:
+        '200':
+          description: 已拉起引擎
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+                  enginePid: { type: integer }
+        '400':
+          description: 参数不合法（error=bad-request）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 引擎已在跑（error=already-running）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/loop/stop:
+    post:
+      tags: [Loop]
+      operationId: stopLoop
+      summary: 停止静默播放（计数保留）
+      description: 向引擎进程组发 SIGTERM，状态改 stopped 但**不清计数**；之后 start 同一首可续播。
+      responses:
+        '200':
+          description: 已停止（killed=是否真的终止过一个活进程）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  killed: { type: boolean }
+                  count: { type: integer }
+                  message: { type: string }
+  /api/v1/loop/login:
+    post:
+      tags: [Loop]
+      operationId: loopLogin
+      summary: 打开 Mac 上的网易云扫码登录窗口（一次性）
+      description: >-
+        在 Mac 屏幕上有头打开网易云官方网页，用户用手机网易云 App 扫码登录一次；
+        登录态存进持久浏览器目录 ~/.dsh/netease-loop/profile，之后无头引擎复用。窗口 5 分钟内有效，
+        重复调用幂等（窗口已开时直接回"已开着"）。
+      responses:
+        '200':
+          description: 窗口已打开或已复用
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+                  authPid: { type: [integer, "null"] }
+                  reused: { type: boolean }
   /api/restart:
     post:
       tags: [Services]

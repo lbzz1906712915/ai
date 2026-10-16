@@ -31,7 +31,11 @@
         <div class="card kpi"><div class="lb">今日正确率</div><div class="sk-bone sk-num"></div><div class="sub2">　</div></div>
       </div>
       <div class="dash-cols">
-        <div class="dash-col">
+        <div class="dash-col dash-main-col">
+          <section class="card daily-task-card">
+            <div class="card-hd"><h3>每日任务</h3><span class="hint">完成 100 题练习</span></div>
+            <div class="card-bd" id="dashDailyTasks" aria-busy="true"><div class="sk-bone sk-w-72"></div><div class="sk-bone sk-w-48 sk-sm"></div></div>
+          </section>
           <section class="card">
             <div class="card-hd"><h3>每日练习量与正确率</h3><span class="hint">近 10 天 · 双轴</span></div>
             <div class="card-bd">
@@ -48,12 +52,6 @@
           </section>
         </div>
         <aside class="dash-col">
-          <section class="card">
-            <div class="card-hd"><h3>今天的情况</h3></div>
-            <div class="card-bd" id="dashToday" aria-busy="true">
-              <div class="sk-bone sk-w-72"></div><div class="sk-bone sk-w-48 sk-sm"></div>
-            </div>
-          </section>
           <section class="card">
             <div class="card-hd"><h3>最近练习</h3><a class="link" href="records.html">全部记录 →</a></div>
             <div class="list-rows" id="dashRecent" aria-busy="true">

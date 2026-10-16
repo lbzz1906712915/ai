@@ -1,24 +1,13 @@
 ---
 name: dsh-unified-schedule-management
-description: 守护统一调度器与定时任务管理接口（含删除=摘出排班的语义、路由契约三处同步、App 定时任务页口径）
+description: 守护定时任务由单一调度器管理，界面清单必须与实际排班一致
 type: project
 scope: global
 created: 2026-09-20
-updated: 2026-09-27
+updated: 2026-10-10
 ---
+守护定时任务只由一个调度器登记和执行；任务本体只提供“一次执行”，不再各自起循环。排班页展示的就是当前实际排班：删除后从清单消失并停止运行，恢复回到默认配置；运行记录与任务配置分开保存。
 
-**Fact:** 守护进程（`DSHUnifiedDaemon`，8888 单监听）的定时排班只有一个实现：`unified_daemon/schedule.py`。任务清单是**代码登记**的——`_register()` 注册的那 6 项（learner / sentiment / cleanup / frp88_checkin / meta_checkin / bai_baseline）就是全部，接口与 App 都不提供新建。一任务一线程，`~/.dsh/schedule-state.json`（`DSH_SCHEDULE_STATE_PATH`）存持久值，优先级高于 `DSH_*_TIME` 环境默认值；写操作即时生效（`_wake()` 唤醒长眠线程重算，不等守护重启）。管理面路由：`GET /api/v1/schedule/tasks`（清单，只读本地，秒回）+ `GET /api/v1/schedule/tasks/{id}`（单任务执行情况）+ `POST /api/v1/schedule/tasks/{id}/{enabled|time|run|remove|restore}`。其中 `bai_baseline`（b.ai 余额快照，每天 0 点，`runOnStart=True` 补跑、失败每 10 分钟重试 6 次、`done_local=True`：当天基线文件在就算今天跑过、不碰上游）是 2026-09-22 为额度页「今日消耗」加的，差值与补锚语义见 `project-service-manager-app-conventions` 第 11 条。
+**Why:** 多处排班会造成重复执行和改时刻不一致；把已删除任务继续显示会让用户误以为它仍在运行。
 
-**执行情况与运行流水（2026-09-20 加）：** 每次跑完（`schedule` 到点 / `startup` 启动补跑 / `manual` 手动 / `retry` 失败重试）都由 `_record_run()` 往状态文件追加一条 `runs`，新→旧、最多 `RUN_HISTORY_KEEP=20` 条、结果摘要截 200 字。**清单只给最后一次**（`lastRunAt/lastOk/lastResult/lastTrigger`），整条流水走详情接口 `GET /api/v1/schedule/tasks/{id}`（`task` + `runs` + `runStats{kept,ok,fail}`），删除时连流水一起抹掉。守护 App 的点击分工（2026-09-20 定稿）：**整张任务卡（含时刻那一格）=弹运行情况**，只有开关本身=启用/停用、「改时刻」字样按钮=改时刻、「立即运行/删除」=各自动作；排版容器 `sch_time_box` 不许 `clickable`（它会把整卡手势吞掉），卡根带按压水波纹。行内不放"执行记录"按钮（用户否过，见 feedback-list-rows-slim-detail-in-dialog 的 Follow-up 4）。详情弹窗即使还没有流水也要给出可读信息（learner 显示它的专用会话 id），不许只留一句空态。
-
-**删除的语义（2026-09-20 定稿，2026-09-27 用户第三次修正为"排班表与定时任务完全同步"）：** 定义在代码里删不掉，所以「删除」删的是**这台守护还认不认这条排班**。状态文件升到 version 2：`jobs` 只装**还在排班里的任务**，删除凭据只在顶层 `deleted` 清单里留一个 id——被删任务的整行（`time`/`enabled`/lastRun*/`runs` 流水）从 `jobs` 里拿掉，`_update_state`/`_record_run` 也拒绝给已删除的 id 补写行（否则删掉又会偷偷长回来）。**清单接口 `GET /api/v1/schedule/tasks` 不再返回已删除的条目**，守护 App 也不再自己过滤 `removed`（此前两处各过滤一套，用户明确要求"表里有的就是在排的"）；`schedule.tasks()` 就是排班表本身。老 version 1 的 `{'removed': true}` 存根在读取时自动挪进 `deleted`，守护启动 `_migrate_state()` 落一次盘收敛（读侧归一 + 启动收敛两道的理由是：不启动也想看到同一张表）。删除后停排班、停启动补跑、`nextRunAt` 为 null；`GET /api/v1/schedule/tasks/{id}` 按 id 仍查得到（`task.removed=true`、流水空），`POST .../restore` 也只按 id 点名——**不在清单里 ≠ 伪装成没删过**。对已删除任务的 `enabled`/`time`/`run` 一律 409 `conflict` + 中文原因（不是 400，400 留给格式非法），未知 id 404 `unknown-task`。恢复只是把 id 从 `deleted` 摘掉：删除时清掉的个性化不回流，回到代码默认值。App 侧没有恢复按钮（用户早先就否掉"折叠在下方可恢复"，找回由 agent 调接口）。
-
-**Why:** 三个设计点各有原因。① 排班只留一个循环：早先 learner/frp88/cleanup 各自起 `*_loop`，改时刻要改多处、还出现同一任务两处排班，收拢后 App 一次写入即全链路生效。② 删除写成标记而不是真删：定义在代码里，真删就等于这台守护从此不认识它、也没法恢复；把个性化一起清空是为了恢复时不带上次的残缺配置。③ 列表不显示已删除行（用户否掉了我先做的"折叠在下方可恢复"）：删除操作的用户预期是"从此不见"，留一个恢复按钮等于替用户保留他没要的东西；恢复能力放在接口层，需要时由 agent 执行。④ 409 而不是 400：状态冲突和入参非法是两回事，App 直接把 `message` 上屏才不会把"已删除"报成"参数错"。
-
-**坑（2026-09-27 修）：到点醒来后又把自己睡到明天，签到整日不跑。** `_sleep_to_next()` 原来是个 while：睡完 `seconds_to_next()` 给的 delay，再重算一次 delay 接着睡。而 `next_run_at()` 要求 `candidate > now`——到点这一刻今天的班次已不算"未来"，重算出来就是明天，线程于是连睡 24 小时，循环顶上那句"过点未交差立刻补跑"（`_due_today`）永远拿不到控制权。表现正是用户报的"隧道签到又出问题了"：`frp88_checkin` 的 `lastRunAt` 停在 4 天前、App 隧道页一直"未签到"，而 `POST /api/v1/tunnel/checkin` 手动一调就成功（面板、账号、网络都没问题）。改法：`_sleep_to_next()` 只睡一次并返回"是否该停机"，睡醒一律回到循环顶上重判。配套两处必须同时改，否则会从"一天不跑"翻成"一天反复跑"：① `_due_today()` 不再要求任务配了 `done`（清理、抓取类此前根本进不了补跑分支）；② 没配 `done` 的任务由 `is_done_today()` 按"今天最后一次 `lastRunAt`"算交差；③ 兜底：一次班次跑完仍判没交差（面板拒绝、重试次数用完）时先 `_wait(retryIn or 60)` 再回循环，不许贴着循环反复打上游。三条钉在 `tests/test_schedule.py::ScheduleLoopTest`。
-
-**坑（2026-09-27 修）：跑一次单元测试就能把线上守护骗成"今天已签到"。** `config` 在 import 时就把 `~/.dsh` 下的派生路径全算出来（签到记忆 `88frp-checkin-state.json`、排班状态、守护日志、api 日志），测试只要碰到真实函数就往线上目录里落笔：2026-09-26 19:32 一次 `unittest discover` 真写了 `{"date":"2026-09-26"}`，守护据此认定当天班次已交差，那一整天没跑自动签到——也就是上面那条现象的直接起因。现在 `tests/__init__.py` 在任何测试 import `config` 之前把 `DSH_STATE_DIR`、`DSH_PRESET_ROOT` 指到临时目录，兜底不再依赖每个用例记得 mock。副作用要处理：断言"这台机器上真有某文件"的用例（如设备允许清单）**必须显式走 `Path.home()/'.dsh'/...`**，用 `config.*` 会永远指向沙箱空目录，等于没测。验收办法：跑完 `stat` 比对 `~/.dsh` 关键文件的 mtime，必须一个都没动。
-
-**How to apply:** 改任何管理面路由必须三处同步，漏一处 `python3 scripts/validate-contract.py` 或 `tests/test_control.py` 就报红：`control.control_help()['routes']`（当前 38 条，`test_control.py` 里硬断言）+ `openapi.yaml`（36 path，`Legacy` 结尾的 operationId 可不在 /help）+ `tests/test_control.py` 的数量与路径断言；`/help dict.segments` 还要给新动词配中文翻译（App 不内置字典）。加新任务只在 `schedule.py` 里 `_register()`，任务本体模块只提供"跑一次"的函数、不反向依赖调度器、不再自起循环；新任务要么给 `done`（签到类去重），要么清楚它按"今天跑过一次"交差。手动运行与定时共用同一把任务锁，回包 `seconds` 在**顶层**不在 `task` 里，HTTP 200 只代表"跑完了"、成败看 `task.lastOk`；情绪面抓取实测十几到几十秒（`FETCH_TIMEOUT=300`），客户端读超时给 320 秒。`doneToday` 只对本地可判定的任务给值，需登录上游的一律 `null`，App 不许把未知渲染成"今天没跑"。守护代码改完只能 `launchctl kickstart -k gui/$(id -u)/com.deepseek.unified-daemon` 生效，重启会触发 `runOnStart` 任务的启动补跑（属预期）。排查"某任务不跑了"的顺序：清单里 `removed` → `enabled` → `nextRunAt` → `lastRunAt` 停在几天前（说明循环没把班次交回来，看本节第一条）→ `~/.dsh/unified-daemon.log` 的「排班中 / 已被删除线程待命 / [schedule] ok|fail」行 → 再查 `~/.dsh/*.json` 有没有被测试污染（第二条）。
-
-**坑（2026-09-20 修）:** 临时目录保留期 `DSH_TMP_MAX_AGE_DAYS` 的单位是**自然日**（分界取当天零点，1 = 隔夜即清），不是"往前推 N×24 小时"。清理每天只跑一次，用滚动窗口时上午 10 点建的中间产物要等到第三天凌晨才满 48 小时，用户看到的就是"两天才清一次"。要再调松紧只改这个数，别把分界改回滚动小时。
+**How to apply:** 新任务先进入统一登记，再同步自描述和界面；修改排班后立即回读实际状态，不凭界面缓存判断。

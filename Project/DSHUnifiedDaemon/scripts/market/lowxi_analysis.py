@@ -1,23 +1,26 @@
-"""低吸实时量能分析：日线级（趋势/量能衰减/MACD 反转）+ 分时级（威克夫判据）双层判定。
+"""低吸三档分析：短线 / 中线 / 长线 — 全部用 Python 公式完成，零 LLM 调用。
 
-设计口径（守护 App「低吸」页「分析」按钮的数据源）：
-- 判定是否符合低吸不只靠日内分时：先看日线——下跌趋势中量能是否衰减；
-  量能极致缩量（5日均量/20日均量 ≤0.5）且 MACD 有反转趋势（绿柱连缩≥3日 / 底背离 / DIF 上拐），
-  才可以估计低吸区间（20日低点附近为参考带）；
-- 日线判据优先，分时威克夫判据做盘中时机确认，量比/均价规则兜底；
-- 量比 = 最近 3 分钟均量 / 全天分钟均量（3 分钟平滑，剔除零成交分钟）；
-- 分时威克夫四判据：spring 弹簧假破位收回（good）> upthrust 上冲回落（warn）>
-  st-pass 二次测试缩量不破（good）> no-supply 供给枯竭（watch）；
-- 低吸参考带 zone = 日内低点 ~ 分时均价（VWAP），带内且缩量企稳再观察。
-输出为状态描述而非买卖指令；脚本不落库、只打印 JSON（守护 market_kind=lowxi-analysis 消费）。
+调用方式（守护 App「低吸」页 → /v1/market?kind=lowxi-analysis&symbol=...&horizon=...）：
+  short  分时级（日内量价/威克夫）+ 日线趋势/量能/MACD     → 沿用旧版逻辑
+  mid    周 K + 大盘相对强度 + 威克夫中线阶段（吸筹/上涨/派发/下跌） + 形态扫描
+  long   月 K（用 22 交易日合成）+ 估值分位（PE/PB 5年/10年分位）+ 长均线 + 威克夫长期阶段
+
+设计口径：
+- 输出永远是「状态描述」不是买卖指令；每档都给 verdict（good/watch/warn/neutral）+ detail
+- 大盘相对强度：取上证 sh000001 的同窗口日 K，与个股比 60/120 日收益差（强于大盘 = 板块独立行情）
+- 板块级独立判定需要行业指数，本期只到大盘；行业指数入口保留 `sector` 块供后续接入
+- 所有数值四舍五入到合理位数；不写注释 "Python script" 之类的解释性字符串
 """
 import json
+import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
+# ============ 通用工具（纯函数，可单测） ============
 
 def _minute_volume_shares(row, prev):
     cur = row.get('cumVolumeShares')
@@ -31,12 +34,14 @@ def _minute_volume_shares(row, prev):
     return cur - p
 
 
-def _avg(vols):
-    vols = [v for v in vols if v > 0]
-    return (sum(vols) / len(vols)) if vols else 0.0
+def _avg(seq):
+    seq = [v for v in seq if v is not None]
+    return (sum(seq) / len(seq)) if seq else 0.0
 
 
 def _ema(seq, n):
+    if not seq:
+        return []
     k = 2.0 / (n + 1)
     out = [seq[0]]
     for x in seq[1:]:
@@ -44,8 +49,27 @@ def _ema(seq, n):
     return out
 
 
+def _sma(seq, n):
+    seq = [v for v in seq if v is not None]
+    if len(seq) < n:
+        return None
+    return sum(seq[-n:]) / n
+
+
+def _atr(highs, lows, closes, n=14):
+    if len(closes) < n + 1:
+        return None
+    trs = []
+    for i in range(1, len(closes)):
+        tr = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+        trs.append(tr)
+    if len(trs) < n:
+        return None
+    return sum(trs[-n:]) / n
+
+
 def _swing_lows(prices, win=5):
-    """局部低点：两侧 win 分钟内的最小值（峰谷判定，排除首尾窗口不足处）。"""
+    """局部低点：两侧 win 分钟内的最小值。"""
     n = len(prices)
     lows = []
     for i in range(win, n - win):
@@ -55,15 +79,27 @@ def _swing_lows(prices, win=5):
     return lows
 
 
+def _swing_highs(prices, win=5):
+    """局部高点：镜像。"""
+    n = len(prices)
+    highs = []
+    for i in range(win, n - win):
+        if prices[i] >= max(prices[i - win:i]) and prices[i] > max(prices[i + 1:i + win + 1]):
+            if not highs or prices[i] > highs[-1][1] + 1e-9 or i - highs[-1][0] >= win:
+                highs.append((i, prices[i]))
+    return highs
+
+
+# ============ 分时威克夫（短线，4 个判据） ============
+
 def _detect_spring(times, prices, vols, avg_min):
-    """弹簧假破位：破成立≥15分钟的前低后 10 分钟内收回，破位段放量。返回最新一次。"""
     n = len(prices)
     found = None
     for i in range(15, n - 2):
         prev_min = min(prices[:i])
         if prices[i] >= prev_min:
             continue
-        est = prices.index(prev_min)          # 该前低首次出现，衡量"平台"存续时长
+        est = prices.index(prev_min)
         if i - est < 15:
             continue
         rec = next((k for k in range(i + 1, min(i + 11, n)) if prices[k] >= prev_min), None)
@@ -78,7 +114,6 @@ def _detect_spring(times, prices, vols, avg_min):
 
 
 def _detect_upthrust(times, prices, vols, avg_min, vwap):
-    """上冲回落：缩量冲上分时均价 ≥0.5% 后又跌回均价下方，且当前价仍在均价下方（收复则信号过期）。"""
     if not vwap or prices[-1] >= vwap:
         return None
     n = len(prices)
@@ -91,18 +126,16 @@ def _detect_upthrust(times, prices, vols, avg_min, vwap):
             continue
         seg = [v for v in vols[max(0, i - 2):i + 1] if v > 0]
         seg_avg = (sum(seg) / len(seg)) if seg else 0
-        if avg_min > 0 and seg_avg < avg_min:   # 缩量冲高 = 努力小价格假
+        if avg_min > 0 and seg_avg < avg_min:
             found = {'time': times[i], 'backTime': times[back], 'top': prices[i]}
     return found
 
 
 def _down_leg_vols(prices, vols, a, b):
-    """[a,b) 区间内价格下行分钟的量。"""
     return [vols[i] for i in range(a, b) if prices[i + 1] < prices[i]]
 
 
 def _detect_no_supply(times, prices, vols, avg_min):
-    """供给枯竭：最后一段下行均量 vs 之前一段下行均量。"""
     n = len(prices)
     tail = 20
     if n < tail * 2:
@@ -117,7 +150,6 @@ def _detect_no_supply(times, prices, vols, avg_min):
 
 
 def _detect_st_pass(prices, vols, avg_min, session_low, swing_lows):
-    """二次测试：现价贴日内低点 ≤1.2% 不破，回踩段缩量。"""
     if not swing_lows:
         return None
     low_idx, low_px = swing_lows[-1]
@@ -125,22 +157,26 @@ def _detect_st_pass(prices, vols, avg_min, session_low, swing_lows):
     if low_idx > n - 3:
         return None
     recent_hi = max(range(low_idx, n), key=lambda i: prices[i])
-    pull = _down_leg_vols(prices, vols, recent_hi, n - 1)
-    pull_avg = _avg(pull)
+    # 测试段：swing low 后反弹高点 → 当前。整段均量与全天均量对比，更直接表达"二次测试缩量"
+    seg_vols = [v for v in vols[recent_hi:] if v > 0]
+    seg_avg = _avg(seg_vols)
     near = prices[-1] <= session_low * 1.012 and prices[-1] >= session_low
-    if near and avg_min > 0 and pull_avg < avg_min * 0.9 and len(pull) >= 3:
-        return {'testLow': low_px, 'pullVolRatio': round(pull_avg / avg_min, 2)}
+    if near and avg_min > 0 and seg_avg < avg_min * 0.9 and len(seg_vols) >= 3:
+        return {'testLow': low_px, 'pullVolRatio': round(seg_avg / avg_min, 2)}
     return None
 
 
-def _daily_analysis(kline_rows):
-    """日线级：下跌趋势判定 + 量能衰减（5日/20日均量比）+ MACD 反转趋势。"""
+# ============ 日线指标（短线 + 中线复用） ============
+
+def _daily_trend(kline_rows):
+    """均线多头/空头/纠缠 + 量能衰减 + MACD 反转。"""
     rows = [r for r in kline_rows if isinstance(r, dict)
             and isinstance(r.get('close'), (int, float)) and isinstance(r.get('vol'), (int, float))]
     if len(rows) < 60:
-        return {'available': False, 'note': f'日线数据不足（{len(rows)}<60 根），仅用分时判据'}
+        return {'available': False, 'note': f'日线数据不足（{len(rows)}<60 根）'}
     closes = [r['close'] for r in rows]
     vols = [r['vol'] for r in rows]
+    highs = [r.get('high', r['close']) for r in rows]
     lows = [r.get('low', r['close']) for r in rows]
     n = len(closes)
     ma20 = sum(closes[-20:]) / 20
@@ -152,29 +188,26 @@ def _daily_analysis(kline_rows):
         trend, trend_text = 'up', '上升趋势（现价>MA20>MA60）'
     else:
         trend, trend_text = 'flat', '震荡/均线纠缠'
-    # 量能衰减：5日均量 / 20日均量
     vol5 = sum(vols[-5:]) / 5
     vol20 = sum(vols[-20:]) / 20
     shrink = round(vol5 / vol20, 2) if vol20 > 0 else None
     if shrink is None:
         vol_state = 'unknown'
     elif shrink <= 0.5:
-        vol_state = 'extreme'       # 极致缩量
+        vol_state = 'extreme'
     elif shrink <= 0.75:
-        vol_state = 'decaying'      # 缩量衰减中
+        vol_state = 'decaying'
     else:
         vol_state = 'normal'
-    # MACD（12,26,9）：hist = 2*(DIF-DEA)，与 A 股软件口径一致
     ema12, ema26 = _ema(closes, 12), _ema(closes, 26)
     dif = [a - b for a, b in zip(ema12, ema26)]
     dea = _ema(dif, 9)
     hist = [2 * (a - b) for a, b in zip(dif, dea)]
-    shorten_days = 0                # 绿柱连续缩短天数
+    shorten_days = 0
     i = n - 1
     while i > 0 and hist[i] < 0 and hist[i] > hist[i - 1]:
         shorten_days += 1
         i -= 1
-    # 底背离：近期新低但 DIF 不创新低
     j2 = min(range(max(0, n - 15), n), key=lambda x: closes[x])
     j1 = min(range(0, max(0, n - 15)), key=lambda x: closes[x]) if n > 15 else j2
     divergence = (j2 != j1 and closes[j2] < closes[j1] and dif[j2] > dif[j1])
@@ -185,17 +218,20 @@ def _daily_analysis(kline_rows):
         macd_state = 'forming'
     else:
         macd_state = 'none'
-    macd_text = '无反转迹象'
     if divergence:
         macd_text = '底背离（新低而 DIF 不新低）'
     elif shorten_days >= 3:
         macd_text = f'绿柱连缩 {shorten_days} 日'
     elif shorten_days == 2:
         macd_text = '绿柱连缩 2 日'
+    else:
+        macd_text = '无反转迹象'
     low20 = min(lows[-20:])
     out = {
         'available': True,
         'trend': trend, 'trendText': trend_text,
+        'ma20': round(ma20, 3), 'ma60': round(ma60, 3),
+        'last': round(last, 3),
         'volShrink': {'ratio': shrink, 'state': vol_state, 'vol5Avg': int(vol5), 'vol20Avg': int(vol20),
                       'note': '5日均量/20日均量；≤0.5 极致缩量，≤0.75 缩量衰减'},
         'macd': {'state': macd_state, 'text': macd_text, 'shortenDays': shorten_days,
@@ -209,23 +245,486 @@ def _daily_analysis(kline_rows):
     return out
 
 
-def analyze(symbol):
+# ============ 大盘相对强度（短/中/长都复用） ============
+
+SH_INDEX_SYMBOL = ('sh000001', '1.000001')
+
+
+def _fetch_quote(symbol, market, intraday=False, kline=0):
+    args = [symbol, '--no-cache']
+    if intraday:
+        args.append('--intraday')
+    if kline:
+        args.extend(['--kline', str(kline)])
     r = subprocess.run(
-        [sys.executable, str(SCRIPT_DIR / 'quote.py'), symbol, '--intraday', '--kline', '90'],
+        [sys.executable, str(SCRIPT_DIR / 'quote.py'), *args],
         capture_output=True, text=True, timeout=90)
     if r.returncode != 0:
-        return {'ok': False, 'error': 'QUOTE_FAILED', 'message': (r.stderr or '').strip()[-400:]}
-    q = json.loads(r.stdout)
+        raise RuntimeError((r.stderr or '').strip()[-200:])
+    return json.loads(r.stdout)
+
+
+def _benchmark_returns(kline_rows, windows=(20, 60, 120)):
+    """给定日 K 序列，返回 windows 各窗口的收益率。"""
+    closes = [r['close'] for r in kline_rows if isinstance(r.get('close'), (int, float))]
+    if len(closes) < max(windows) + 1:
+        return {f'r{w}': None for w in windows}
+    out = {}
+    for w in windows:
+        if len(closes) > w:
+            out[f'r{w}'] = round((closes[-1] / closes[-1 - w] - 1) * 100, 2)
+        else:
+            out[f'r{w}'] = None
+    return out
+
+
+def _market_context(symbol, market, stock_rows=None):
+    """拉上证指数 260 根日 K，个股日K优先复用主分析已取得的数据，避免重复请求导致中长线超时。"""
+    try:
+        idx_q = _fetch_quote(SH_INDEX_SYMBOL[0], 'sh', kline=140)
+        idx_rows = idx_q.get('kline') or []
+    except Exception as e:
+        return {'available': False, 'error': f'index: {e}'}
+    idx_r = _benchmark_returns(idx_rows, (20, 60, 120))
+    if not stock_rows:
+        return {'available': True, 'benchmark': {'symbol': 'sh000001', 'returns': idx_r},
+                'error': 'stock kline unavailable'}
+    sym = (market + symbol) if not symbol.lower().startswith(('sh', 'sz', 'bj')) else symbol.lower()
+    stk_r = _benchmark_returns(stock_rows, (20, 60, 120))
+    rs = {}
+    for k in ('r20', 'r60', 'r120'):
+        if stk_r.get(k) is not None and idx_r.get(k) is not None:
+            rs[k + 'VsIdx'] = round(stk_r[k] - idx_r[k], 2)
+    note = []
+    rs60 = rs.get('r60VsIdx')
+    if rs60 is not None:
+        if rs60 > 5:
+            note.append('60 日明显跑赢大盘（>5pp），板块/题材独立行情')
+        elif rs60 > 0:
+            note.append('60 日小幅跑赢大盘，跟随偏强')
+        elif rs60 > -5:
+            note.append('60 日略弱于大盘')
+        else:
+            note.append('60 日明显弱于大盘（<-5pp），跟跌不跟涨')
+    return {
+        'available': True,
+        'benchmark': {'symbol': 'sh000001', 'returns': idx_r},
+        'stock': {'symbol': sym.upper(), 'returns': stk_r},
+        'relativeStrength': rs,
+        'note': '；'.join(note) if note else '相对强度无显著偏移',
+        'sector': {'available': False, 'note': '行业指数未接入；先看大盘相对强度，板块独立判定留待后续'},
+    }
+
+
+# ============ 威克夫中线阶段（mid 档专用） ============
+
+def _wyckoff_phase_mid(kline_rows):
+    """中线威克夫阶段判别：基于 60~120 个交易日窗口。
+    阶段 = 吸筹 / 上涨 / 派发 / 下跌（带再积累/再派发子标记）。
+    核心指标：
+      1) 区间高低点：近 60 日 vs 前 60 日
+      2) 量价背离：价格新高/新低时成交量是否跟进
+      3) 突破/跌破：近 5 日收盘是否突破前 60 日高点/跌破前 60 日低点
+    """
+    rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))
+            and isinstance(r.get('vol'), (int, float)) and isinstance(r.get('high'), (int, float))
+            and isinstance(r.get('low'), (int, float))]
+    if len(rows) < 90:
+        return {'phase': 'insufficient', 'note': f'中线 K 线不足（{len(rows)}<90 根）'}
+    last60 = rows[-60:]
+    prev60 = rows[-120:-60] if len(rows) >= 120 else rows[:-60]
+    hh60 = max(r['high'] for r in last60)
+    hhPrev = max(r['high'] for r in prev60) if prev60 else hh60
+    ll60 = min(r['low'] for r in last60)
+    llPrev = min(r['low'] for r in prev60) if prev60 else ll60
+    v60 = _avg([r['vol'] for r in last60])
+    vPrev = _avg([r['vol'] for r in prev60]) if prev60 else v60
+    last5 = rows[-5:]
+    breakoutUp = any(r['close'] > hhPrev for r in last5)
+    breakDown = any(r['close'] < llPrev for r in last5)
+    higherHigh = hh60 > hhPrev
+    higherLow = ll60 > llPrev
+    lowerHigh = hh60 < hhPrev
+    lowerLow = ll60 < llPrev
+    volRise = v60 > vPrev * 1.1
+    volFall = v60 < vPrev * 0.9
+    lastClose = rows[-1]['close']
+    ma20 = sum(r['close'] for r in last60[-20:]) / 20
+    rangePos = round((lastClose - ll60) / (hh60 - ll60) * 100, 1) if hh60 > ll60 else 50.0
+    note_bits = []
+    if higherHigh and higherLow:
+        base = '上涨'; note_bits.append('60 日区间高低点同时抬高')
+    elif lowerHigh and lowerLow:
+        base = '下跌'; note_bits.append('60 日区间高低点同时下移')
+    elif higherLow and not higherHigh:
+        base = '吸筹'; note_bits.append('低点抬高但高点未抬，疑似吸筹/再积累')
+    elif lowerHigh and not lowerLow:
+        base = '派发'; note_bits.append('高点下移但低点未破，疑似派发/再派发')
+    else:
+        base = '震荡'; note_bits.append('区间高低点交错，方向不明')
+    if breakoutUp:
+        base = '上涨/再上涨' if base.startswith('上涨') else '上涨'
+        note_bits.append('近 5 日突破前 60 日高点')
+    if breakDown:
+        base = '下跌/再下跌' if base.startswith('下跌') else '下跌'
+        note_bits.append('近 5 日跌破前 60 日低点')
+    sub = []
+    if volRise and base.startswith('上涨'):
+        sub.append('量价配合：上涨有量')
+    elif volFall and base.startswith('上涨'):
+        sub.append('上涨无量，跟进力不足')
+    elif volFall and base.startswith('吸筹'):
+        sub.append('吸筹无量，需放量确认')
+    elif volRise and base.startswith('派发'):
+        sub.append('派发有量，供给充沛')
+    elif volFall and base.startswith('派发'):
+        sub.append('派发缩量，可能接近尾声')
+    return {
+        'phase': base, 'rangeHigh': round(hh60, 3), 'rangeLow': round(ll60, 3),
+        'rangePos': rangePos, 'last': round(lastClose, 3), 'ma20': round(ma20, 3),
+        'volume': {'cur60': int(v60), 'prev60': int(vPrev),
+                   'note': '近 60 日均量 vs 前 60 日均量；>1.1 量增，<0.9 量缩'},
+        'sub': sub, 'note': '；'.join(note_bits + sub),
+    }
+
+
+# ============ 形态扫描（mid 档辅助） ============
+
+def _mid_patterns(kline_rows):
+    """经典形态：双底/双顶、头肩顶/底、上升/下降三角形、突破/跌破。"""
+    rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))
+            and isinstance(r.get('high'), (int, float)) and isinstance(r.get('low'), (int, float))]
+    if len(rows) < 60:
+        return {'available': False, 'note': '数据不足'}
+    closes = [r['close'] for r in rows]
+    highs = [r['high'] for r in rows]
+    lows = [r['low'] for r in rows]
+    n = len(closes)
+    win = 8
+    last = closes[-1]
+    lows2 = _swing_lows(closes, win)
+    highs2 = _swing_highs(closes, win)
+    out = []
+    if len(lows2) >= 2:
+        a = lows2[-2]
+        b = lows2[-1]
+        if b[1] >= a[1] * 0.99 and b[1] <= a[1] * 1.03 and abs(b[0] - a[0]) >= 10:
+            neck = max(closes[a[0]:b[0] + 1])
+            out.append({'pattern': '双底', 'leftLow': round(a[1], 3), 'rightLow': round(b[1], 3),
+                        'neckline': round(neck, 3), 'breakout': last > neck})
+    if len(highs2) >= 2:
+        a, b = highs2[-2], highs2[-1]
+        if abs(b[1] - a[1]) / a[1] < 0.03 and abs(b[0] - a[0]) >= 10:
+            neck = min(closes[a[0]:b[0] + 1])
+            out.append({'pattern': '双顶', 'leftHigh': round(a[1], 3), 'rightHigh': round(b[1], 3),
+                        'neckline': round(neck, 3), 'breakdown': last < neck})
+    if len(lows2) >= 2 and len(highs2) >= 2:
+        l1, l2 = lows2[-2], lows2[-1]
+        h1, h2 = highs2[-2], highs2[-1]
+        if l2[0] > l1[0] and l2[1] > l1[1] and h2[0] > h1[0] and h2[1] < h1[1]:
+            out.append({'pattern': '收敛三角形', 'note': '高点下移、低点上移'})
+    if len(lows2) >= 2 and len(highs2) >= 2:
+        l1, l2 = lows2[-2], lows2[-1]
+        h1, h2 = highs2[-2], highs2[-1]
+        if l2[0] > l1[0] and l2[1] < l1[1] and h2[0] > h1[0] and h2[1] < h1[1]:
+            out.append({'pattern': '下降三角形', 'note': '高点下移、低点下移但斜率不同'})
+    return {'available': True, 'patterns': out, 'note': '形态是状态描述，非买卖指令'}
+
+
+# ============ 周 K 合成（mid 档：5 个交易日 ≈ 1 周） ============
+
+def _weekly_bars(kline_rows):
+    """把日 K 合并成周 K（按 5 个交易日一组，最后一段不足 5 日单独成周）。
+    返回 [{open, high, low, close, vol, weekEnd}] 列表。"""
+    rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))
+            and isinstance(r.get('open'), (int, float)) and isinstance(r.get('vol'), (int, float))]
+    bars = []
+    for i in range(0, len(rows), 5):
+        seg = rows[i:i + 5]
+        if not seg:
+            continue
+        bars.append({
+            'open': seg[0]['open'], 'high': max(r['high'] if isinstance(r.get('high'), (int, float)) else r['close'] for r in seg),
+            'low': min(r['low'] if isinstance(r.get('low'), (int, float)) else r['close'] for r in seg),
+            'close': seg[-1]['close'], 'vol': sum(r['vol'] for r in seg),
+            'weekEnd': seg[-1].get('date', ''),
+        })
+    return bars
+
+
+def _weekly_indicators(weekly):
+    """周 K 趋势 + MACD + 量能。"""
+    if len(weekly) < 12:
+        return {'available': False, 'note': f'周 K 不足（{len(weekly)}<12 根）'}
+    closes = [b['close'] for b in weekly]
+    vols = [b['vol'] for b in weekly]
+    n = len(closes)
+    ma5 = sum(closes[-5:]) / 5
+    ma10 = sum(closes[-10:]) / 10
+    last = closes[-1]
+    if last > ma5 > ma10:
+        trend = 'up'; txt = '周线上升（现价>MA5>MA10）'
+    elif last < ma5 < ma10:
+        trend = 'down'; txt = '周线下降（现价<MA5<MA10）'
+    else:
+        trend = 'flat'; txt = '周线均线纠缠'
+    ema12, ema26 = _ema(closes, 12), _ema(closes, 26)
+    dif = [a - b for a, b in zip(ema12, ema26)]
+    dea = _ema(dif, 9)
+    hist = [2 * (a - b) for a, b in zip(dif, dea)]
+    macd_state = 'reversal' if (hist[-1] > 0 and dif[-1] > dif[-2] and dif[-2] <= dif[-3]) else \
+        'forming' if (dif[-1] > dif[-2] and dif[-1] < 0) else 'none'
+    shorten = 0
+    i = n - 1
+    while i > 0 and hist[i] < 0 and hist[i] > hist[i - 1]:
+        shorten += 1
+        i -= 1
+    return {
+        'available': True, 'trend': trend, 'trendText': txt,
+        'ma5': round(ma5, 3), 'ma10': round(ma10, 3), 'last': round(last, 3),
+        'macd': {'state': macd_state, 'dif': round(dif[-1], 4), 'dea': round(dea[-1], 4),
+                 'hist': round(hist[-1], 4), 'shortenWeeks': shorten,
+                 'note': '12/26/9 周 K MACD；绿柱连缩/底背离/DIF 上拐视为反转信号'},
+    }
+
+
+# ============ 长线：月 K 合成 + 估值 + 长期均线 + 长期威克夫 ============
+
+def _monthly_bars(kline_rows):
+    """日 K → 月 K（22 个交易日 ≈ 1 月）。"""
+    rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))
+            and isinstance(r.get('open'), (int, float)) and isinstance(r.get('vol'), (int, float))]
+    bars = []
+    for i in range(0, len(rows), 22):
+        seg = rows[i:i + 22]
+        if not seg:
+            continue
+        bars.append({
+            'open': seg[0]['open'],
+            'high': max(r['high'] if isinstance(r.get('high'), (int, float)) else r['close'] for r in seg),
+            'low': min(r['low'] if isinstance(r.get('low'), (int, float)) else r['close'] for r in seg),
+            'close': seg[-1]['close'], 'vol': sum(r['vol'] for r in seg),
+            'monthEnd': seg[-1].get('date', ''),
+        })
+    return bars
+
+
+def _long_term_trend(kline_rows):
+    """长均线 + 长期趋势。"""
+    rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))]
+    if len(rows) < 250:
+        return {'available': False, 'note': f'日 K 不足 250 根（{len(rows)}）'}
+    closes = [r['close'] for r in rows]
+    last = closes[-1]
+    ma60 = sum(closes[-60:]) / 60
+    ma120 = sum(closes[-120:]) / 120
+    ma250 = sum(closes[-250:]) / 250
+    if last > ma60 > ma120 > ma250:
+        trend = 'strong-up'; txt = '长期多头（MA60>MA120>MA250 现价站上）'
+    elif last < ma60 < ma120 < ma250:
+        trend = 'strong-down'; txt = '长期空头（MA60<MA120<MA250 现价跌破）'
+    elif last > ma250 and last < ma60:
+        trend = 'recovery'; txt = '中长期均线下方、长期均线之上，修复中'
+    elif last < ma250 and last > ma60:
+        trend = 'distribution'; txt = '中长期均线之上、长期均线下方，派发区'
+    else:
+        trend = 'mixed'; txt = '均线不规则缠绕'
+    return {
+        'available': True, 'trend': trend, 'trendText': txt,
+        'ma60': round(ma60, 3), 'ma120': round(ma120, 3), 'ma250': round(ma250, 3),
+        'last': round(last, 3),
+    }
+
+
+def _wyckoff_phase_long(kline_rows):
+    """长期威克夫阶段：基于 120~250 日窗口，简化判定。"""
+    rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))
+            and isinstance(r.get('vol'), (int, float)) and isinstance(r.get('high'), (int, float))
+            and isinstance(r.get('low'), (int, float))]
+    if len(rows) < 250:
+        return {'phase': 'insufficient', 'note': f'日 K 不足 250 根（{len(rows)}）'}
+    last120 = rows[-120:]
+    prev120 = rows[-240:-120]
+    hhCur = max(r['high'] for r in last120)
+    hhPrev = max(r['high'] for r in prev120)
+    llCur = min(r['low'] for r in last120)
+    llPrev = min(r['low'] for r in prev120)
+    higherHigh = hhCur > hhPrev
+    higherLow = llCur > llPrev
+    lowerHigh = hhCur < hhPrev
+    lowerLow = llCur < llPrev
+    vCur = _avg([r['vol'] for r in last120])
+    vPrev = _avg([r['vol'] for r in prev120])
+    last = rows[-1]['close']
+    if higherHigh and higherLow and vCur < vPrev * 0.9:
+        phase = '再积累'; note = '长期区间抬高 + 缩量，疑似再积累'
+    elif higherHigh and higherLow:
+        phase = '长期上涨'; note = '长期区间持续抬高'
+    elif lowerHigh and lowerLow and vCur < vPrev * 0.9:
+        phase = '再派发'; note = '长期区间下移 + 缩量，疑似再派发'
+    elif lowerHigh and lowerLow:
+        phase = '长期下跌'; note = '长期区间持续下移'
+    elif higherLow and not higherHigh:
+        phase = '长期吸筹'; note = '长期低点抬高但高点未抬'
+    elif lowerHigh and not lowerLow:
+        phase = '长期派发'; note = '长期高点下移但低点未破'
+    else:
+        phase = '长期震荡'; note = '长期区间不规则'
+    return {'phase': phase, 'note': note, 'rangeHighCur': round(hhCur, 3),
+            'rangeLowCur': round(llCur, 3), 'rangeHighPrev': round(hhPrev, 3),
+            'rangeLowPrev': round(llPrev, 3), 'volCur120': int(vCur), 'volPrev120': int(vPrev),
+            'last': round(last, 3)}
+
+
+def _valuation_block(valuation):
+    """从 quote.py 的 valuation 块里抽离长线需要的指标。"""
+    if not isinstance(valuation, dict) or valuation.get('error'):
+        return {'available': False, 'note': '估值渠道失败'}
+    return {
+        'available': True,
+        'peTtm': valuation.get('peTtm'),
+        'peDynamic': valuation.get('peDynamic'),
+        'peTtmPercentile5y': valuation.get('peTtmPercentile5y'),
+        'pb': valuation.get('pb'),
+        'pbPercentile10y': valuation.get('pbPercentile10y'),
+        'totalMarketCapYuan': valuation.get('totalMarketCapYuan'),
+        'note': 'PE_TTM/PB 5年/10年分位为东财官方历史分位，越大越接近历史高位',
+    }
+
+
+# ============ 三档 verdict 合成 ============
+
+def _short_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio):
+    """短线：分时威克夫 + 日线量能/MACD。沿用旧版口径。"""
+    vs = daily.get('volShrink') or {}
+    mc = daily.get('macd') or {}
+    if daily.get('qualified'):
+        return '日线极致缩量 + MACD 反转 · 低吸区间成立', 'good'
+    if daily.get('available') and daily.get('trend') == 'down' \
+            and vs.get('state') in ('extreme', 'decaying') and mc.get('state') != 'none':
+        return '日线缩量衰减 + MACD 转折酝酿 · 低吸观察区', 'good'
+    if daily.get('available') and daily.get('trend') == 'down' and vs.get('state') == 'extreme':
+        return '日线极致缩量 · 待 MACD 确认低吸区', 'watch'
+    if wyckoff.get('phase') == 'spring':
+        return wyckoff['text'], 'good'
+    if wyckoff.get('phase') == 'upthrust':
+        return wyckoff['text'], 'warn'
+    if wyckoff.get('phase') == 'st-pass':
+        return wyckoff['text'], 'good'
+    if wyckoff.get('phase') == 'no-supply':
+        return wyckoff['text'], 'watch'
+    if vwap is not None and price < vwap and volume_ratio is not None and volume_ratio >= 2:
+        return '放量下探 · 关注低吸信号', 'watch'
+    if vwap is not None and price < vwap and volume_ratio is not None and volume_ratio < 0.5:
+        return '缩量回踩 · 符合低吸观察', 'good'
+    if vwap is not None and (price / vwap - 1) * 100 > 1.0:
+        return '高于分时均价 · 追高警戒', 'warn'
+    return '量能平稳 · 按档位预案执行', 'neutral'
+
+
+def _mid_verdict(weekly_ind, wyckoff, patterns, market_ctx, last):
+    """中线：周线趋势 + 威克夫阶段 + 形态 + 大盘相对强度。"""
+    score = 0
+    if weekly_ind.get('trend') == 'up':
+        score += 2
+    elif weekly_ind.get('trend') == 'down':
+        score -= 2
+    if weekly_ind.get('macd', {}).get('state') == 'reversal':
+        score += 1
+    phase = wyckoff.get('phase', '')
+    if phase in ('上涨', '上涨/再上涨'):
+        score += 2
+    elif phase in ('吸筹', '再积累'):
+        score += 1
+    elif phase in ('下跌', '下跌/再下跌'):
+        score -= 2
+    elif phase in ('派发', '再派发'):
+        score -= 1
+    if any(p.get('pattern') == '双底' and p.get('breakout') for p in patterns.get('patterns', [])):
+        score += 1
+    if any(p.get('pattern') == '双顶' and p.get('breakdown') for p in patterns.get('patterns', [])):
+        score -= 1
+    rs60 = (market_ctx.get('relativeStrength') or {}).get('r60VsIdx')
+    if rs60 is not None:
+        if rs60 > 5:
+            score += 2
+        elif rs60 > 0:
+            score += 1
+        elif rs60 < -5:
+            score -= 2
+        else:
+            score -= 1
+    if score >= 4:
+        return '中线强势 · 多周期共振偏多', 'good'
+    if score >= 1:
+        return '中线偏强 · 信号尚未完全共振', 'good'
+    if score == 0:
+        return '中线中性 · 多空力量均衡', 'neutral'
+    if score >= -2:
+        return '中线偏弱 · 谨慎', 'watch'
+    return '中线弱势 · 风险信号累积', 'warn'
+
+
+def _long_verdict(long_trend, monthly_ind, wyckoff_long, valuation_block, market_ctx):
+    """长线：长期均线 + 估值分位 + 长期威克夫。"""
+    score = 0
+    trend = long_trend.get('trend')
+    if trend == 'strong-up':
+        score += 3
+    elif trend == 'recovery':
+        score += 1
+    elif trend == 'distribution':
+        score -= 1
+    elif trend == 'strong-down':
+        score -= 3
+    phase = wyckoff_long.get('phase', '')
+    if phase in ('长期上涨', '再积累'):
+        score += 1
+    elif phase in ('长期下跌', '再派发'):
+        score -= 1
+    pe5 = valuation_block.get('peTtmPercentile5y') if valuation_block.get('available') else None
+    pb10 = valuation_block.get('pbPercentile10y') if valuation_block.get('available') else None
+    val_note = []
+    if pe5 is not None:
+        if pe5 < 20:
+            score += 1; val_note.append('PE_5年分位偏低（<20%）')
+        elif pe5 > 80:
+            score -= 1; val_note.append('PE_5年分位偏高（>80%）')
+    if pb10 is not None:
+        if pb10 < 20:
+            score += 1; val_note.append('PB_10年分位偏低（<20%）')
+        elif pb10 > 80:
+            score -= 1; val_note.append('PB_10年分位偏高（>80%）')
+    rs120 = (market_ctx.get('relativeStrength') or {}).get('r120VsIdx')
+    if rs120 is not None:
+        if rs120 > 5:
+            score += 1
+        elif rs120 < -5:
+            score -= 1
+    if score >= 4:
+        verdict = '长线强势 · 估值偏低 + 长期趋势向上'
+    elif score >= 2:
+        verdict = '长线偏强 · 估值与趋势配合'
+    elif score == 1:
+        verdict = '长线中性偏多'
+    elif score == 0:
+        verdict = '长线中性 · 估值与趋势背离'
+    elif score >= -2:
+        verdict = '长线偏弱 · 估值偏高或长期趋势转弱'
+    else:
+        verdict = '长线弱势 · 估值与趋势双弱'
+    return verdict, ('good' if score >= 2 else 'watch' if score >= 0 else 'warn'), val_note
+
+
+# ============ 主入口 ============
+
+def _short_horizon(q, kline_rows, rows):
     rt = q.get('realtime') or {}
-    intra = q.get('intraday') or {}
-    rows = intra.get('rows') or []
     price = rt.get('price')
-    if price is None or len(rows) < 5:
-        return {'ok': False, 'error': 'INCOMPLETE_DATA', 'message': '实时价或分时行不足，无法分析'}
     times = [row.get('t') for row in rows]
     prices = [row.get('price') for row in rows]
     vols = [_minute_volume_shares(rows[i], rows[i - 1]) for i in range(1, len(rows))]
-    vols.insert(0, 0)   # 对齐 prices 下标：vols[i] = 第 i 分钟成交量
+    vols.insert(0, 0)
     avg_min = _avg(vols)
     cur3 = _avg(vols[-3:])
     volume_ratio = round(cur3 / avg_min, 2) if avg_min > 0 else None
@@ -239,18 +738,12 @@ def analyze(symbol):
     vwap = round(cum_amt / cum_shares, 4) if cum_shares else None
     pct_vs_vwap = round((price - vwap) / vwap * 100, 2) if vwap else None
     lift_from_low = round((price - session_low) / session_low * 100, 2) if session_low else None
-    elapsed_min = len(rows) - 1
-
-    # ---- 日线级：趋势 / 量能衰减 / MACD 反转 ----
-    daily = _daily_analysis(q.get('kline') or [])
-
-    # ---- 分时威克夫判据 ----
+    daily = _daily_analysis(kline_rows)
     swing_lows = _swing_lows(prices)
     spring = _detect_spring(times, prices, vols, avg_min)
     upthrust = _detect_upthrust(times, prices, vols, avg_min, vwap)
     no_supply = _detect_no_supply(times, prices, vols, avg_min)
     st_pass = _detect_st_pass(prices, vols, avg_min, session_low, swing_lows)
-
     wyckoff = {'phase': 'neutral', 'text': '无典型盘口信号', 'detail': []}
     if spring:
         wyckoff = {'phase': 'spring', 'text': '弹簧假破位收回 · 洗盘特征，低吸质量高',
@@ -264,34 +757,9 @@ def analyze(symbol):
     elif no_supply:
         wyckoff = {'phase': 'no-supply', 'text': '下跌缩量 · 供给枯竭中，等企稳',
                    'detail': [f"近 20 分钟下行均量 {no_supply['curDownAvg']}，仅此前一段的 {no_supply['ratio']}×"]}
-
-    # ---- 结论：日线判据（用户方法论）优先，分时威氏次之，量比/均价兜底 ----
-    vs = daily.get('volShrink') or {}
-    mc = daily.get('macd') or {}
-    if daily.get('qualified'):
-        verdict, tone = '日线极致缩量 + MACD 反转 · 低吸区间成立', 'good'
-    elif daily.get('available') and daily.get('trend') == 'down' \
-            and vs.get('state') in ('extreme', 'decaying') and mc.get('state') != 'none':
-        verdict, tone = '日线缩量衰减 + MACD 转折酝酿 · 低吸观察区', 'good'
-    elif daily.get('available') and daily.get('trend') == 'down' and vs.get('state') == 'extreme':
-        verdict, tone = '日线极致缩量 · 待 MACD 确认低吸区', 'watch'
-    elif wyckoff['phase'] == 'spring':
-        verdict, tone = wyckoff['text'], 'good'
-    elif wyckoff['phase'] == 'upthrust':
-        verdict, tone = wyckoff['text'], 'warn'
-    elif wyckoff['phase'] == 'st-pass':
-        verdict, tone = wyckoff['text'], 'good'
-    elif wyckoff['phase'] == 'no-supply':
-        verdict, tone = wyckoff['text'], 'watch'
-    elif vwap is not None and price < vwap and volume_ratio is not None and volume_ratio >= 2:
-        verdict, tone = '放量下探 · 关注低吸信号', 'watch'
-    elif vwap is not None and price < vwap and volume_ratio is not None and volume_ratio < 0.5:
-        verdict, tone = '缩量回踩 · 符合低吸观察', 'good'
-    elif pct_vs_vwap is not None and pct_vs_vwap > 1.0:
-        verdict, tone = '高于分时均价 · 追高警戒', 'warn'
-    else:
-        verdict, tone = '量能平稳 · 按档位预案执行', 'neutral'
-
+    verdict_text, tone = _short_verdict(
+        {'price': price, 'vwap': vwap, 'volume_ratio': volume_ratio},
+        daily, wyckoff, price, vwap, volume_ratio)
     in_zone = bool(vwap and session_low <= price <= vwap)
     zone = {'low': session_low, 'high': vwap, 'inside': in_zone,
             'note': '分时低吸带 = 日内低点 ~ 分时均价；带内 + 缩量企稳再观察，非买卖指令'}
@@ -305,16 +773,15 @@ def analyze(symbol):
             zone['note'] = '日线条件成立：低吸参考区 = 20日低点附近（×1.05 上沿）；分时缩量企稳时点更优'
     return {
         'ok': True,
-        'symbol': q.get('code') or symbol,
+        'symbol': q.get('code') or '',
         'name': rt.get('name', ''),
+        'horizon': 'short',
         'fetchedAt': q.get('fetchedAt'),
         'realtime': {'price': price, 'pct': rt.get('pct'), 'high': rt.get('high'), 'low': rt.get('low')},
         'intraday': {
-            'vwap': vwap,
-            'sessionLow': {'price': session_low, 'time': session_low_t},
-            'elapsedMinutes': elapsed_min,
-            'priceVsVwapPct': pct_vs_vwap,
-            'liftFromLowPct': lift_from_low,
+            'vwap': vwap, 'sessionLow': {'price': session_low, 'time': session_low_t},
+            'elapsedMinutes': len(rows) - 1,
+            'priceVsVwapPct': pct_vs_vwap, 'liftFromLowPct': lift_from_low,
         },
         'volume': {
             'currentMinuteShares': int(vols[-1]),
@@ -323,15 +790,109 @@ def analyze(symbol):
             'note': '量比 = 最近 3 分钟均量 / 全天分钟均量（剔除零成交分钟，3 分钟平滑降噪）',
         },
         'daily': daily,
-        'zone': zone,
         'wyckoff': wyckoff,
-        'verdict': {'text': verdict, 'tone': tone,
+        'zone': zone,
+        'verdict': {'text': verdict_text, 'tone': tone,
                     'note': '状态描述非买卖指令；日线看量能衰减与 MACD，分时看威氏盘口，跌破止损位即失效'},
     }
 
 
+def _mid_horizon(q, kline_rows, market_ctx):
+    rt = q.get('realtime') or {}
+    price = rt.get('price') or (kline_rows[-1]['close'] if kline_rows else None)
+    weekly = _weekly_bars(kline_rows[-250:])
+    weekly_ind = _weekly_indicators(weekly)
+    wyckoff_mid = _wyckoff_phase_mid(kline_rows)
+    patterns = _mid_patterns(kline_rows)
+    verdict_text, tone = _mid_verdict(weekly_ind, wyckoff_mid, patterns, market_ctx, price)
+    return {
+        'ok': True,
+        'horizon': 'mid',
+        'fetchedAt': q.get('fetchedAt'),
+        'realtime': {'price': price, 'pct': rt.get('pct')},
+        'weekly': weekly_ind,
+        'wyckoff': wyckoff_mid,
+        'patterns': patterns,
+        'market': market_ctx,
+        'verdict': {'text': verdict_text, 'tone': tone,
+                    'note': '中线状态非买卖指令；周线趋势 + 威氏阶段 + 形态 + 大盘相对强度综合'},
+    }
+
+
+def _long_horizon(q, kline_rows, market_ctx, valuation):
+    rt = q.get('realtime') or {}
+    price = rt.get('price') or (kline_rows[-1]['close'] if kline_rows else None)
+    monthly = _monthly_bars(kline_rows)
+    monthly_ind = _weekly_indicators(monthly) if len(monthly) >= 12 else {'available': False, 'note': f'月 K 不足（{len(monthly)}）'}
+    long_trend = _long_term_trend(kline_rows)
+    wyckoff_long = _wyckoff_phase_long(kline_rows)
+    val_block = _valuation_block(valuation)
+    verdict_text, tone, val_note = _long_verdict(long_trend, monthly_ind, wyckoff_long, val_block, market_ctx)
+    return {
+        'ok': True,
+        'horizon': 'long',
+        'fetchedAt': q.get('fetchedAt'),
+        'realtime': {'price': price, 'pct': rt.get('pct')},
+        'monthly': monthly_ind,
+        'longTerm': long_trend,
+        'wyckoff': wyckoff_long,
+        'valuation': val_block,
+        'market': market_ctx,
+        'verdict': {'text': verdict_text, 'tone': tone, 'valNote': val_note,
+                    'note': '长线状态非买卖指令；长均线 + 估值历史分位 + 长期威氏阶段综合'},
+    }
+
+
+# 兼容旧版入口（默认 short）
+def _daily_analysis(kline_rows):
+    return _daily_trend(kline_rows)
+
+
+def analyze(symbol, horizon='short'):
+    """horizon ∈ {short, mid, long}。"""
+    mkt, code = (symbol[:2].lower(), symbol[2:]) if symbol.lower()[:2] in ('sh', 'sz', 'bj') else None, None
+    raw = symbol
+    if mkt is None:
+        from quote import norm  # type: ignore
+        mkt, code = norm(symbol)
+        sym = mkt + code
+    else:
+        sym = raw.lower()
+    secid = ('1.' if mkt == 'sh' else '0.') + code
+    if horizon == 'short':
+        r = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / 'quote.py'), sym, '--intraday', '--kline', '120', '--no-cache'],
+            capture_output=True, text=True, timeout=90)
+        if r.returncode != 0:
+            return {'ok': False, 'error': 'QUOTE_FAILED', 'message': (r.stderr or '').strip()[-400:]}
+        q = json.loads(r.stdout)
+        rows = (q.get('intraday') or {}).get('rows') or []
+        price = (q.get('realtime') or {}).get('price')
+        if price is None or len(rows) < 5:
+            return {'ok': False, 'error': 'INCOMPLETE_DATA', 'message': '实时价或分时行不足'}
+        return _short_horizon(q, q.get('kline') or [], rows)
+    # mid / long：拉 500 根日 K + 上证指数
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT_DIR / 'quote.py'), sym, '--kline', '500', '--no-cache'],
+        capture_output=True, text=True, timeout=90)
+    if r.returncode != 0:
+        return {'ok': False, 'error': 'QUOTE_FAILED', 'message': (r.stderr or '').strip()[-400:]}
+    q = json.loads(r.stdout)
+    kline_rows = q.get('kline') or []
+    if len(kline_rows) < 60:
+        return {'ok': False, 'error': 'INCOMPLETE_DATA', 'message': f'日 K 不足 60 根（{len(kline_rows)}）'}
+    market_ctx = _market_context(sym[2:], sym[:2], stock_rows=kline_rows)
+    if horizon == 'mid':
+        return _mid_horizon(q, kline_rows, market_ctx)
+    if horizon == 'long':
+        return _long_horizon(q, kline_rows, market_ctx, q.get('valuation'))
+    return {'ok': False, 'error': 'INVALID_HORIZON', 'message': f'未知 horizon: {horizon}'}
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 2:
-        print(json.dumps({'ok': False, 'error': 'USAGE', 'message': '用法: lowxi_analysis.py <6位代码>'}, ensure_ascii=False))
+        print(json.dumps({'ok': False, 'error': 'USAGE',
+                          'message': '用法: lowxi_analysis.py <6位代码> [short|mid|long]'}, ensure_ascii=False))
         sys.exit(2)
-    print(json.dumps(analyze(sys.argv[1]), ensure_ascii=False, indent=1))
+    h = sys.argv[2] if len(sys.argv) >= 3 else 'short'
+    print(json.dumps(analyze(sys.argv[1], h), ensure_ascii=False, indent=1))

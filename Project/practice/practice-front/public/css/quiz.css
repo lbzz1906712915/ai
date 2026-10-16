@@ -215,10 +215,13 @@ body.quiz-page .qz-strip .s-ok{background:var(--ok)}
 body.quiz-page .qz-strip .s-ans{background:var(--accent)}
 body.quiz-page .qz-strip .s-bad{background:var(--err)}
 body.quiz-page .qz-strip .s-miss{background:var(--faint)}
-/* 题号导航：固定每排 5 个，窄侧栏也保持清晰可点。 */
+/* 题号导航：固定每排 5 个，窄侧栏也保持清晰可点。
+   真题 110 题时格子远超一屏：自己做滚动区（基准 0 才不会把下方流水挤没，
+   min-height:0 放开 flex 收缩，overflow 让自动最小高度归零），题号全部够得着。 */
 body.quiz-page .sbg.qz-grid{
   display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;
-  padding:12px 10px;overflow:visible;
+  padding:12px 10px;
+  flex:1 1 0;min-height:0;overflow-y:auto;align-content:start;overscroll-behavior:contain;
 }
 body.quiz-page .sbg.qz-grid .sbi{height:36px;border-radius:9px;font-size:13px}
 body.quiz-page .qz-filters{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 auto;padding:0 14px 10px}
@@ -341,9 +344,27 @@ body.quiz-page .draft-overlay canvas{transform:none!important;max-width:none!imp
 /* 回顾记录时草稿层直接覆盖题面，不参加文档排版，答案/解析保持原位。 */
 body.quiz-page.quiz-history .draft-overlay{z-index:1220!important}
 body.quiz-page.quiz-history .qc.drafting .draft-write-area{position:relative;z-index:1}
+/* 手机布局默认就处于草稿编辑态，与平板的唯一差别是工具只留「撤销 / 清空 / 复制」三颗
+   （书写只认手写笔，笔/橡皮不用切换；打印仍按约定收起）。
+   草稿层压在题面之上、顶栏/底栏/记录抽屉之下：笔迹滚到栏后被栏自然挡住，
+   栏上的按钮永远点得到（画布铺到栏后也无所谓）。 */
 @media(max-width:760px){
-  body.quiz-page .draft-overlay{display:none!important}
-  body.quiz-page .draft-tools,body.quiz-page #draftSubLabel{display:none!important}
+  /* 手机手指用于滚动和点选，草稿画布不应覆盖整张题卡拦截触摸；移动端工具已隐藏，
+     草稿仍可作为只读笔迹预览，书写编辑交给带手写笔的平板/桌面布局。 */
+  body.quiz-page .draft-overlay,
+  body.quiz-page.quiz-history .draft-overlay{z-index:50!important;pointer-events:none!important}
+  body.quiz-page .draft-overlay canvas{pointer-events:none!important;touch-action:auto!important}
+  body.quiz-page .draft-tools [data-action="draft-pen"],
+  body.quiz-page .draft-tools [data-action="draft-eraser"],
+  body.quiz-page .draft-tools #printDraftBtn{display:none!important}
+}
+
+/* 平板仍保留手写笔草稿层，但手指必须能拖动答题列；touch-action:none 会让 .mn 的
+   overflow-y:auto 失去触摸滚动。笔/鼠标事件仍由 quiz.js 的书写链路处理。 */
+@media (hover:none) and (any-pointer:coarse) and (min-width:761px){
+  body.quiz-page .mn{touch-action:pan-y}
+  /* 画布独占笔划手势，避免纵向笔画被父级答题列解释成滚动。 */
+  body.quiz-page .draft-overlay canvas{touch-action:none}
 }
 .draft-overlay.readonly canvas{pointer-events:none}
 
@@ -474,6 +495,27 @@ body.quiz-page .qs{
 body.quiz-page .qs-type{
   background: var(--tag-bg);
   color: var(--sub);
+}
+body.quiz-page .qc.multi .qs-type{
+  background: var(--accent-soft, rgba(131,201,244,.18));
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-border, rgba(131,201,244,.4));
+}
+body.quiz-page .qs-multi-count{
+  background: var(--accent-soft, rgba(131,201,244,.18));
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-border, rgba(131,201,244,.4));
+  font-variant-numeric: tabular-nums;
+}
+/* 多选题点选已达上限时短暂晃一下，不让用户以为没反应 */
+body.quiz-page .opt.shake{animation:qs-opt-shake .32s ease-out}
+@keyframes qs-opt-shake{
+  0%{transform:translateX(0)}
+  20%{transform:translateX(-6px)}
+  40%{transform:translateX(5px)}
+  60%{transform:translateX(-3px)}
+  80%{transform:translateX(2px)}
+  100%{transform:translateX(0)}
 }
 body.quiz-page .qs-topic{
   background: var(--accent-dim);
@@ -869,9 +911,7 @@ html.print-ready body.quiz-page .qs{display:none!important}
 }
 
 @media(max-width: 760px){
-  /* 手机整页改回自然滚动：软键盘/状态栏变化时不会出现"滑了但页面不动"。
-     底栏的让位空间必须留在滚动内容内部（.quiz-area 的下内边距），不能留在 body 上：
-     滚动容器自己的 padding-bottom 不计进可滚动区域，等于没留，最后一屏内容就永久压在底栏下面。 */
+  /* 手机与窄窗：记录栏是底部抽屉，题身铺满整宽。 */
   body.quiz-page{
     min-height:var(--viewport-h);
     padding-top:var(--qz-bar-h)!important;
@@ -959,9 +999,8 @@ body.quiz-page .qz-panel .dt-stat .v{font-size:14px;line-height:1.2;font-weight:
 /* 数学公式的分数线不是界面边框，恢复 KaTeX 的分数横线。 */
 body.quiz-page .katex .frac-line{border-bottom:.04em solid currentColor!important}
 
-/* 手机布局不在顶栏展示草稿入口，避免答题页上方出现草稿按钮。 */
+/* 手机布局保留顶栏草稿入口：移动布局同样可编辑草稿，不再锁死。 */
 @media(max-width:760px){
-  body.quiz-page #barDraftBtn{display:none!important}
   body.quiz-page #recBtn{min-width:74px;justify-content:center}
   body.quiz-page #recBtn .dock-ic{display:none}
 }

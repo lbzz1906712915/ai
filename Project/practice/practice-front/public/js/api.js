@@ -58,6 +58,7 @@
   };
   API.questionSets = function(){ return request('/question-sets'); };
   API.deleteQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id),{method:'DELETE'}); };
+  API.resetQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id)+'/reset',jsonOptions('POST',{})); };
   API.startPractice = function(questionSetId){ return request('/practice-sessions',jsonOptions('POST',{question_set_id:questionSetId})); };
   API.loadPractice = function(id){ return request('/practice-sessions/'+encodeURIComponent(id)); };
   API.saveAnswer = function(sessionId,itemId,answer){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/answers/'+encodeURIComponent(itemId),jsonOptions('PUT',{selected_answer:answer||null})); };
@@ -66,6 +67,8 @@
   API.submitPractice = function(sessionId,elapsedSeconds,answers){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/submit',jsonOptions('POST',{elapsed_seconds:elapsedSeconds,answers:answers||[]})); };
   API.records = function(limit, offset){ return request('/records?limit='+(limit||15)+'&offset='+(offset||0)); };
   API.record = function(id){ return request('/records/'+encodeURIComponent(id)); };
+  API.markRecordPrinted = function(id){ return request('/records/'+encodeURIComponent(id)+'/printed',jsonOptions('POST',{})); };
+  API.deleteRecord = function(id){ return request('/records/'+encodeURIComponent(id),{method:'DELETE'}); };
   API.progress = function(){ return request('/progress'); };
   // AI 出题：启动用长超时（start 本身很快返回，超时兜底防网关挂起）；轮询/取消用普通请求。
   API.generationStart = function(body){

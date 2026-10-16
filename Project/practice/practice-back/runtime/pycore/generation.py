@@ -14,6 +14,7 @@ import re
 LETTERS = "ABCD"
 CHOICES = tuple(LETTERS)   # 单字母成员判定：`"AB" in "ABCD"` 是 True，字符串包含判不得
 PLAN_COUNT = 20
+QUESTION_SOLVE_LIMIT_SECONDS = 180  # 单题上限 3 分钟，按普通考生阅读、推理和计算总时长验收
 # 权重配额 12/6/2 的唯一生效点已收敛到 ai_question_sets.py 的 _PLAN_WEIGHTS
 # （校验与导入共用同一份）；这里曾有一份重复的 PLAN_WEIGHTS，删除以防双源漂移。
 
@@ -29,6 +30,14 @@ CATCHALL_RE = re.compile(
     r"|(?:全部|全都)(?:正确|错误|对|错)"
     r"|(?:都|均)(?:对|错|正确|不正确|不对)"
 )
+
+# 结构模板重复不等于考点重复。以模板形态命中时适度提高阈值；明显相同文本仍拦截。
+TEMPLATE_STEM_MARKERS = (
+    "下列哪项正确", "下列说法正确", "下列哪项表述正确", "正确的一项是",
+    "下列哪一项正确", "哪句话没有语病", "哪句话表述规范",
+)
+DUPLICATE_DICE_THRESHOLD = 0.65
+TEMPLATE_DUPLICATE_DICE_THRESHOLD = 0.82
 
 
 class GateError(ValueError):
@@ -330,8 +339,21 @@ def _numbers(text):
     return re.findall(r"\d+(?:[.,]\d+)?", text or "")
 
 
+def _template_stem(text):
+    text = text or ""
+    return any(marker in text for marker in TEMPLATE_STEM_MARKERS)
+
+
+def _dice_duplicate(a, b, threshold):
+    ga, gb = _bigrams(a), _bigrams(b)
+    if not ga or not gb:
+        return False
+    overlap = len(ga & gb)
+    return overlap * 2 >= threshold * (len(ga) + len(gb))
+
+
 def stem_pair_dup(a, b):
-    """疑似重复判定：归一后字符二元组 Dice 相似度 ≥0.65，或短题干（<8 字）完全相同。
+    """疑似重复判定：普通题 Dice≥0.65，模板型泛化题提高到0.82；短题干完全相同则判重。
 
     旧的「前 10 字互含」会把"2026年上半年，我国…"这类公式化开头的不同题全判重；
     二元组重合度衡量的是整体措辞，套话开头只占小部分。
@@ -346,11 +368,8 @@ def stem_pair_dup(a, b):
         return False
     if len(a) < 8 and len(b) < 8:
         return a == b
-    ga, gb = _bigrams(a), _bigrams(b)
-    if not ga or not gb:
-        return False
-    overlap = len(ga & gb)
-    return overlap * 2 >= 0.65 * (len(ga) + len(gb))
+    threshold = TEMPLATE_DUPLICATE_DICE_THRESHOLD if (_template_stem(a) or _template_stem(b)) else DUPLICATE_DICE_THRESHOLD
+    return _dice_duplicate(a, b, threshold)
 
 
 def dedupe_items(items, existing_stems):
@@ -409,12 +428,9 @@ def _extract_json_object(text):
 
 
 def parse_fact_review(raw):
-    """把复核结论归一成 {choice, premise, confident, reason}。
+    """归一复核结论；除事实字段外，保留可选的 180 秒作答时限判断。
 
-    raw 可以是已解析的 dict（批量数组元素）或原始文本（单对象输出）。
-    choice：A–D（该题唯一正解）/ none（没有一项成立）/ multi（两项及以上都成立）；
-    其它取值抛 GateError。premise 表示题干前提是否属实，只有明确 false 才判假
-    （缺失一律按真，避免复核员没填就误杀）。
+    老任务/旧复核输出没有 time_ok 字段时按未评估处理（None），不因兼容逻辑误删题。
     """
     raw_obj = raw if isinstance(raw, dict) else _extract_json_object(raw)
     if not isinstance(raw_obj, dict):
@@ -431,7 +447,25 @@ def parse_fact_review(raw):
         confident = confident.strip().lower() in ("true", "1", "yes")
     if not isinstance(confident, bool):
         confident = False
+
+    def optional_bool(value):
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if normalized in ("true", "1", "yes", "是"):
+                return True
+            if normalized in ("false", "0", "no", "否"):
+                return False
+        return None
+
     return {"choice": choice, "premise": premise, "confident": confident,
+            "time_assessed": "time_ok" in raw_obj or "time_confident" in raw_obj,
+            "time_ok": optional_bool(raw_obj.get("time_ok")),
+            "time_confident": optional_bool(raw_obj.get("time_confident")),
+            "time_reason": str(raw_obj.get("time_reason") or "").strip()[:80],
             "reason": str(raw_obj.get("reason") or "").strip()[:80]}
 
 
@@ -441,12 +475,35 @@ def parse_fact_review(raw):
 REVIEW_KINDS = ("premise", "no_answer", "multi", "answer")
 
 
+def summarize_quality(items, review_stats=None, dedupe_dropped=0, gate_dropped=0):
+    """生成可比较的轻量质量账本摘要；不留题目原文或额外个人数据。"""
+    items = items or []
+    counts = {"items": len(items), "dedupe_dropped": int(dedupe_dropped),
+              "gate_dropped": int(gate_dropped)}
+    tags = {}
+    for item in items:
+        for tag in item.get("error_tags", [])[:2]:
+            tags[tag] = tags.get(tag, 0) + 1
+    counts["error_tags"] = dict(sorted(tags.items(), key=lambda x: (-x[1], x[0]))[:20])
+    if review_stats:
+        counts["review"] = {
+            "checked": int(review_stats.get("checked", 0)),
+            "dropped": int(review_stats.get("dropped", 0)),
+            "unsure": int(review_stats.get("unsure", 0)),
+            "errors": int(review_stats.get("errors", 0)),
+            "drop_rate": review_stats.get("drop_rate", 0.0),
+            "unsure_rate": review_stats.get("unsure_rate", 0.0),
+            "error_rate": review_stats.get("error_rate", 0.0),
+            "by_kind": dict(sorted((review_stats.get("by_kind") or {}).items())),
+        }
+    return counts
+
+
 def fact_review_verdict(review, correct_index):
     """复核结论判定：返回 ("pass"|"drop"|"unsure", kind, reason)。
 
-    题干前提假、无正解、多项正解、正解不同——四类分开落账。
-    只有复核员"自信"才剔除；不自信的一律降级为存疑保留（kind 带 _unsure 后缀），
-    防止复核模型自己拿不准时误杀好题。
+    除原有事实/答案复核外，只有独立复核员明确且有把握认为超过 180 秒的题才剔除；
+    缺失或不确定的用时判断只标存疑，不因模型未返回新字段误删历史候选。
     """
     choice = review.get("choice", "")
     reason = review.get("reason") or "复核未给出理由"
@@ -457,9 +514,14 @@ def fact_review_verdict(review, correct_index):
         return ("drop" if sure else "unsure"), ("multi" if sure else "multi_unsure"), reason
     if choice == "NONE":
         return ("drop" if sure else "unsure"), ("no_answer" if sure else "no_answer_unsure"), reason
-    if choice == LETTERS[correct_index]:
-        return "pass", "", reason
-    return ("drop" if sure else "unsure"), ("answer" if sure else "answer_unsure"), reason
+    if choice != LETTERS[correct_index]:
+        return ("drop" if sure else "unsure"), ("answer" if sure else "answer_unsure"), reason
+    if review.get("time_ok") is False and review.get("time_confident") is True:
+        return "drop", "time_limit", review.get("time_reason") or "预计作答超过 180 秒"
+    if review.get("time_assessed") and (review.get("time_ok") is not True
+                                         or review.get("time_confident") is not True):
+        return "unsure", "time_limit_unsure", review.get("time_reason") or "作答用时判断不确定"
+    return "pass", "", reason
 
 
 # 前端渲染是内容驱动的：只有文本里出现成对 $...$ 才会走 KaTeX，所以格式标记必须与内容一致
@@ -492,6 +554,48 @@ def batch_plan():
     """20 题分 4 批，每批 ≤5 题并携带该批各槽位的提示权重。"""
     weights = [1] * 12 + [2] * 6 + [3] * 2
     return [weights[i:i + 5] for i in range(0, PLAN_COUNT, 5)]
+
+
+# 考点侧面解析：把 context 字符串切成 N 个独立侧面，每批 prompt 钉一个，避免模型连续几批
+# 撞同一提法（实测：4 批语法题全出"下列句子中，没有语病的一项是"导致 100 题全被查重剔除）。
+# 解析规则：
+#   1. 中式分隔符「、；,，;」或换行/句号切出多个非空片段；
+#   2. 切不出（单段且无明显分隔）时整段作为一个侧面「综合侧面」；
+#   3. 切出的侧面数 ≥1 时按出现顺序轮转分配给批次；
+#   4. 长度 >120 字的「侧面」直接拒绝（context 单段过长说明不是侧面清单，保留原文原样下发）。
+_ASPECT_SEP_RE = re.compile(r"[、；，,;；\n\r。]+")
+
+
+def parse_aspects(context):
+    """把 context 解析为考点侧面列表；解析失败时退回 ['综合侧面']。
+
+    例子：
+        '主谓搭配、成分残缺、关联词、句式杂糅' → 4 个侧面
+        '重点覆盖极限计算与连续性判断'        → ['综合侧面']
+        '...'（空串）                          → ['综合侧面']
+    """
+    text = (context or "").strip()
+    if not text:
+        return ["综合侧面"]
+    parts = [p.strip(" 　\t:：") for p in _ASPECT_SEP_RE.split(text)]
+    parts = [p for p in parts if p]
+    if not parts:
+        return ["综合侧面"]
+    # 任一片段超长视为非侧面清单（很可能是整段补充说明），整段作一个综合侧面下发
+    if any(len(p) > 120 for p in parts):
+        return [text]
+    return parts
+
+
+def aspect_for_batch(aspects, batch_no, want):
+    """按 batch_no 把侧面列表轮转分配给 want 道题；同一批内不同题可换用不同侧面。
+
+    返回长度等于 want 的列表；侧面不足时循环复用。批号作为起点偏移保证不同批次起侧面错开。
+    """
+    if not aspects:
+        return ["综合侧面"] * max(1, want)
+    n = len(aspects)
+    return [aspects[(batch_no + i) % n] for i in range(max(1, want))]
 
 
 def prompt_context(existing_stems, limit=40, head=12):

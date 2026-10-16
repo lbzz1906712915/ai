@@ -6,3 +6,11 @@
 @media(max-width:599px){
   #progDetail .gen-bar{padding:0 var(--pad) var(--s5)}
 }
+/* 考点详情只保留难度和估分两行，位于出题区上方 */
+#progDetail .exam-facts{margin:var(--s4) 0 0;padding:10px 12px;background:var(--surface);border-radius:var(--r-row);display:grid;gap:6px}
+#progDetail .exam-facts .ef{display:flex;align-items:center;gap:8px;min-width:0}
+#progDetail .exam-facts .lb{font-size:var(--f-cap);color:var(--faint);flex:none;width:64px}
+#progDetail .exam-facts .v{font-size:var(--f-h3);font-weight:700;color:var(--ink);white-space:nowrap}
+@media(max-width:599px){
+  #progDetail .exam-facts .ef{align-items:flex-start}
+}

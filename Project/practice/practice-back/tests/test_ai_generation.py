@@ -262,6 +262,32 @@ class FactReviewTest(unittest.TestCase):
         review = {"choice": "NONE", "confident": True, "reason": "四项全错"}
         self.assertEqual(gen.fact_review_verdict(review, 2), ("drop", "no_answer", "四项全错"))
 
+    def test_explicit_confident_time_over_limit_drops(self):
+        review = gen.parse_fact_review({"choice": "A", "confident": True,
+                                        "time_ok": False, "time_confident": True,
+                                        "time_reason": "需三轮分类讨论", "reason": "事实无误"})
+        self.assertEqual(gen.fact_review_verdict(review, 0),
+                         ("drop", "time_limit", "需三轮分类讨论"))
+        self.assertEqual(gen.fact_review_verdict(review, 0)[1], "time_limit")
+
+    def test_uncertain_time_does_not_drop_candidate(self):
+        review = gen.parse_fact_review({"choice": "A", "confident": True,
+                                        "time_ok": False, "time_confident": False})
+        self.assertEqual(gen.fact_review_verdict(review, 0)[0:2],
+                         ("unsure", "time_limit_unsure"))
+
+    def test_legacy_review_without_time_fields_remains_compatible(self):
+        review = gen.parse_fact_review({"choice": "A", "confident": True})
+        self.assertIsNone(review["time_ok"])
+        self.assertFalse(review["time_assessed"])
+        self.assertEqual(gen.fact_review_verdict(review, 0)[0], "pass")
+
+    def test_time_review_requires_both_fields(self):
+        review = gen.parse_fact_review({"choice": "A", "confident": True,
+                                        "time_confident": False})
+        self.assertEqual(gen.fact_review_verdict(review, 0)[0:2],
+                         ("unsure", "time_limit_unsure"))
+
 
 class FactReview出口Test(unittest.TestCase):
     """前提假 / 无正解 / 多项正解 三类各自分开落账，不再挤成一个 none。"""
@@ -346,6 +372,8 @@ class FactReviewOrchestrationTest(unittest.TestCase):
         self.assertIn("下面 6 道单选题", calls[0][1])       # 每批一条会话，只有 6 题
         self.assertIn("下面 2 道单选题", calls[2][1])       # 末批只有 2 题
         self.assertIn("multi", calls[0][1])                # 出口里写了多项正解
+        self.assertIn("180秒", calls[0][1])
+        self.assertIn("time_confident", calls[0][1])
 
     def test_reviewer_can_use_a_different_model(self):
         with mock.patch.object(ai_gen, "FACT_REVIEW_MODEL", "judge-model"):
@@ -506,7 +534,7 @@ class RetryInPlaceTest(unittest.TestCase):
         self.assertEqual(row["created_at"], "2026-09-13T06:14:25Z")  # 同一身份，列表位置不变
         result = json.loads(row["result"])
         self.assertEqual(len(result["sets"]), 1)                      # 已导入的套保留
-        self.assertNotIn("batches", result)                           # 上一轮批次/复核/占位台账作废
+        self.assertEqual(result["batches"], [{"batch": 1}])          # 保留批次台账供续跑续号
         self.assertNotIn("placeholder", result)
         self.assertNotIn("retried_to", result)
         self.assertEqual(result["retry"]["count"], 1)
@@ -670,19 +698,21 @@ class MathPromptWiringTest(unittest.TestCase):
                                           "math": "## 数学命题方式\n1. 题干必须给出可算对象"})
         self.assertIn("【数学命题方式", prompt)
         self.assertIn("题干必须给出可算对象", prompt)
-        self.assertIn("低档不等于背概念", prompt)          # 数学档位：低难度也要算
+        self.assertIn("一次代入", prompt)                 # 数学短算档位
+        self.assertIn("180秒", prompt)                   # 明确总作答时间边界
         self.assertNotIn("以基础记忆、概念辨析和直接判断为主", prompt)
 
     def test_数学卷在技能文件缺失时用内置兜底(self):
         prompt = self._prompt("高等数学", {"knowledge": "K", "technique": "T", "math": ""})
         self.assertIn("【数学命题方式", prompt)
-        self.assertIn("答对靠算不靠记", prompt)
+        self.assertIn("一步" , prompt)
+        self.assertIn("180秒", prompt)
 
     def test_公共科目不带数学段也不改档位(self):
         prompt = self._prompt("公共基础知识", {"knowledge": "K", "technique": "T",
                                               "math": "不该出现的一段"})
         self.assertNotIn("【数学命题方式", prompt)
-        self.assertIn("以基础记忆、概念辨析和直接判断为主", prompt)
+        self.assertIn("直接识别一个高频核心知识", prompt)
 
 
 class MathReviewNoteTest(unittest.TestCase):
@@ -704,8 +734,11 @@ class MathReviewNoteTest(unittest.TestCase):
                                                   math_mode=math_mode)
         return calls
 
-    def test_数学题复核要求先算(self):
-        self.assertIn("数学题必须真算", self._prompts(True)[0])
+    def test_数学题复核要求短算并估计时限(self):
+        prompt = self._prompts(True)[0]
+        self.assertIn("数学题必须真算", prompt)
+        self.assertIn("180秒", prompt)
+        self.assertIn("time_confident", prompt)
 
     def test_非数学题不注入(self):
         self.assertNotIn("数学题必须真算", self._prompts(False)[0])

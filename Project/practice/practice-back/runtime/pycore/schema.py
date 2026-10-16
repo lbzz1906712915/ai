@@ -44,11 +44,16 @@ def ensure_schema():
             conn.execute(
                 "ALTER TABLE practice_sessions ADD COLUMN question_set_title TEXT"
             )
+        if "printed_at" not in cols:
+            conn.execute("ALTER TABLE practice_sessions ADD COLUMN printed_at TEXT")
         question_cols = {r[1] for r in conn.execute("PRAGMA table_info(questions)")}
         if "plot_expressions" not in question_cols:
             conn.execute(
                 "ALTER TABLE questions ADD COLUMN plot_expressions TEXT NOT NULL DEFAULT '[]'"
             )
+        set_cols = {r[1] for r in conn.execute("PRAGMA table_info(question_sets)")}
+        if "difficulty" not in set_cols:
+            conn.execute("ALTER TABLE question_sets ADD COLUMN difficulty TEXT")
         material_cols = {r[1] for r in conn.execute("PRAGMA table_info(materials)")}
         if "category" not in material_cols:
             conn.execute(
@@ -91,6 +96,13 @@ def ensure_schema():
         # Query shapes used by the scalable session/record flows.
         conn.execute("CREATE INDEX IF NOT EXISTS idx_set_items_set_order ON question_set_items(question_set_id,sort_order)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_set_status_started ON practice_sessions(question_set_id,status,started_at DESC)")
+        # One open attempt per set. Clean legacy duplicates above, then enforce
+        # the invariant even for write paths outside the start-session endpoint.
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_one_open_per_set "
+            "ON practice_sessions(question_set_id) "
+            "WHERE status IN ('in_progress','paused') AND question_set_id IS NOT NULL"
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_questions_active_lookup ON questions(subject_id,topic_id,updated_at DESC) WHERE deleted_at IS NULL")
         # 统计表是运行时缓存，只在明确的迁移阶段重建；服务每次启动不再扫描整库。
         # 正常交卷路径会增量维护 subject_metrics/daily_metrics/topic_metrics。
@@ -117,6 +129,9 @@ def ensure_schema():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_generation_tasks_created ON generation_tasks(created_at DESC)"
         )
+        # Only one durable active generation task may exist per topic (按考点模式)。
+        # 联合模式（mode='unified'）走自己的并发控制：subject 维度而不是 topic 维度。
+        conn.execute("DROP INDEX IF EXISTS idx_generation_tasks_one_active_per_topic")
         row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
         ver = row[0] if row and row[0] is not None else 0
         if ver < 9:
@@ -148,6 +163,17 @@ def ensure_schema():
         columns = [r[1] for r in conn.execute("PRAGMA table_info(generation_tasks)").fetchall()]
         if columns and "difficulty" not in columns:
             conn.execute("ALTER TABLE generation_tasks ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'medium'")
+        # 「联合套题」模式：跨该科目下所有考点合并出题；topic_id 留空字符串占位
+        if columns and "mode" not in columns:
+            conn.execute("ALTER TABLE generation_tasks ADD COLUMN mode TEXT NOT NULL DEFAULT 'topic'")
+        if columns and "question_count" not in columns:
+            conn.execute("ALTER TABLE generation_tasks ADD COLUMN question_count INTEGER")
+        # 联合模式的并发控制只约束按考点任务，不影响 topic_id=" 的联合任务
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_generation_tasks_one_active_per_topic "
+            "ON generation_tasks(topic_id) "
+            "WHERE status IN ('pending','running','cancel_requested') AND mode='topic'"
+        )
         if ver < 14:
             # 历史同步客户端遗留表：当前源码（含前端/工具）零引用、库内零行，建表语句也不在
             # 本仓库（无 DDL 可删，只清实体）。一次性迁移（version 记账）：万一哪天有旧客户端

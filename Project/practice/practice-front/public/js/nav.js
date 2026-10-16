@@ -93,31 +93,18 @@
   tabs.innerHTML = MAIN.map(function(it){
     return '<a href="'+it.id+'.html" class="mobile-nav-a'+(it.id===page?' act':'')+'">'
       + '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+ICON[it.id]+'"/></svg>'
-      + '<b>'+it.label+'</b></a>';
+      + '<b class="mobile-nav-label">'+it.label+'</b></a>';
   }).join('');
   document.body.appendChild(tabs);
 
-  /* 「工具」只有学习进度一处入口：手机页头右上角一个按钮，其余页面不摆，
-     悬浮那颗会压住列表最后一行右侧的数字，已经整个去掉。 */
+  /* 学习进度页的手机页头只保留一个 AI 入口，不再显示「工具」或弹出浮层；
+     点击后直接进入 AI 出题记录页。 */
   if(page !== 'progress') return;
-  var mask = document.createElement('div');
-  mask.className = 'sheet-mask';
-  var sheet = document.createElement('div');
-  sheet.className = 'tool-sheet';
-  sheet.setAttribute('role', 'dialog');
-  sheet.setAttribute('aria-label', '工具');
-  /* 工具浮层只留 AI 出题：出题模型设置指向的是同一个页面，重复一行没有意义 */
-  sheet.innerHTML = '<div class="sheet-hd"><h3>工具</h3></div>'
-    + '<button class="srow" data-go="generation.html">'+ico('generation','sic')
-    +   '<span class="stx"><span class="st">AI 出题</span></span><span class="arr">›</span></button>';
-  var tool = document.createElement('button');
-  tool.type = 'button';
+  var tool = document.createElement('a');
   tool.className = 'btn sm hd-tool';
-  tool.setAttribute('aria-label', '工具');
-  tool.setAttribute('aria-expanded', 'false');
-  tool.innerHTML = ico('generation','ti') + '<span>工具</span>';
-  document.body.appendChild(mask);
-  document.body.appendChild(sheet);
+  tool.href = 'generation.html';
+  tool.setAttribute('aria-label', 'AI');
+  tool.innerHTML = ico('generation','ti') + '<span>AI</span>';
 
   /* 页头由 PracticeShell.head() 渲染，每次重绘都会换掉整段 innerHTML，
      所以挂载点暴露给它，重绘后原样补回来。 */
@@ -128,19 +115,5 @@
   }
   window.__navToolMount = mountTool;
   mountTool();
-
-  function setSheet(on){
-    document.body.classList.toggle('sheet-open', on);
-    mask.style.display = on ? 'block' : '';
-    tool.setAttribute('aria-expanded', String(on));
-  }
-  tool.addEventListener('click', function(){ setSheet(!document.body.classList.contains('sheet-open')); });
-  mask.addEventListener('click', function(){ setSheet(false); });
-  sheet.addEventListener('click', function(e){
-    var row = e.target.closest('[data-go]');
-    if(!row) return;
-    setSheet(false);
-    location.href = row.dataset.go;
-  });
 
 })();

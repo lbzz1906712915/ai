@@ -5,13 +5,13 @@
 - digest()：会话正文确定性解析（zstd → 过滤注入段 → 分角色消息），消灭手写解析脚本的
   "字段路径错/0 字符"类错误；
 - ledger：提炼台账（sessionId → 产出的记忆文件），跨轮去重的唯一事实源；
-- purge()：批量删除编排（查驻留 → 官方 RPC cancel → dsh-better delete → 复核清单），
-  409 session-live 语义在这里消化。
+- purge()：批量删除编排（官方 typert RPC：cancel 解卡 → workspaceRegistry/
+  deleteArchivedSessions 批量删 → 复核清单），session-live 语义在这里消化。
 
 鉴权：Harness 本地 RPC 需要 browser-session 签名 cookie（dsh web 401 保护）。这里不依赖
 浏览器 cookie 文件：从 ~/.dsh/.credentials.yaml 的 client-connection/browser-session.secret
 自签短时令牌（HMAC-SHA256，key 为 base64url 解码后的 32 字节原始密钥，签名对象是
-"v1.<b64url(payload)>" 的 payload 段本体）。dsh-better 路由不走这层鉴权。
+"v1.<b64url(payload)>" 的 payload 段本体）。
 """
 import base64
 import hashlib
@@ -31,7 +31,7 @@ from . import config
 
 MAX_BATCH = 50
 LEDGER_VERSION = 1
-# session-live 补删 worker：驻留会话 cancel 后 dsh-better 仍拒删（409 session-live）时，
+# session-live 补删 worker：驻留会话 cancel 后官方删除仍拒删时，
 # 起后台线程重启 Harness（launchd kickstart）→ 端口恢复后自动重试 delete。
 RESTART_DELETE_DELAY_S = 20          # 等本次 HTTP 响应（含给用户的回复）送达后再动手
 RESTART_HEALTH_TIMEOUT_S = 180       # 端口恢复等待上限
@@ -94,10 +94,14 @@ def harness_cookie(authority=None, credentials_file=None):
     now = int(time.time() * 1000)
     with _TOKEN_LOCK:
         cached = _TOKEN_CACHE
+        key = _browser_secret_key(credentials_file)
         if (cached['authority'] == authority and cached['cookie']
+                and cached['secret_key'] == key
                 and cached['expires_at'] - _TOKEN_REFRESH_MARGIN_MS > now):
             return cached['cookie'], cached['expires_at']
-        key = cached['secret_key'] or _browser_secret_key(credentials_file)
+        if cached['secret_key'] != key:
+            cached['cookie'] = None
+            cached['expires_at'] = 0
         payload = json.dumps({'version': 1, 'authority': authority,
                               'issuedAt': now, 'expiresAt': now + _TOKEN_TTL_MS},
                              separators=(',', ':'))
@@ -126,7 +130,7 @@ def _request(url, body=None, cookie=None, timeout=20):
     except urllib.error.HTTPError as exc:
         if exc.code == 401:
             raise HarnessUnavailable('Harness RPC 鉴权被拒（自签令牌无效，凭据可能已轮换）') from None
-        # 业务错误（如 dsh-better 删除时的 409 session-live）在响应体里带 JSON 语义，
+        # 业务错误（如删除驻留会话时的 session-live）在响应体里带 JSON 语义，
         # 交给调用方消化，不当成"服务不可达"。
         if exc.code in (400, 404, 409):
             try:
@@ -155,21 +159,41 @@ def _rpc(method, args):
     return result.get('value')
 
 
-def _dsh_better(path, body=None):
-    """调 dsh-better 插件路由（无鉴权层）；失败同样归为 Harness 不可达。"""
-    url = f'http://127.0.0.1:{config.HARNESS_LOCAL_PORT}/api/dsh-better/{path}'
-    answer = _request(url, body)
-    if not isinstance(answer, dict):
-        raise HarnessUnavailable(f'dsh-better/{path} 响应不是 JSON 对象')
-    return answer
-
-
 def _archived_items():
-    answer = _dsh_better('archived')
-    items = answer.get('items') if isinstance(answer, dict) else None
+    """官方归档清单：typert RPC workspaceRegistry/archivedSessionMetadata。
+
+    2026-10-02 起 Harness 0.2.0 的归档/删除由官方 workspaceRegistry 提供
+    （@michengai/dsh-archive-manager 只是它的界面），旧的 dsh-better 路由已下线。
+    archivedSessionMetadata 描述符没有参数，多传任何字段都会被 gateway/arguments-invalid 拒。
+    """
+    value = _rpc('workspaceRegistry/archivedSessionMetadata', {})
+    items = value.get('items') if isinstance(value, dict) else None
     if not isinstance(items, list):
-        raise HarnessUnavailable('dsh-better/archived 响应缺少 items')
-    return [it for it in items if isinstance(it, dict) and it.get('id')]
+        raise HarnessUnavailable('workspaceRegistry/archivedSessionMetadata 响应缺少 items')
+    out = []
+    for it in items:
+        if isinstance(it, dict) and it.get('sessionId'):
+            out.append({'id': str(it['sessionId']), 'createdAt': it.get('createdAt')})
+    return out
+
+
+def _delete_archived(session_ids):
+    """官方批量删除归档会话，返回 {deleted, skipped, failures:{sid: message}}。
+
+    target.scope=sessions 是官方删除接口的批量语义；skipped 表示归档登记项指向的
+    会话已不存在（陈旧登记），同样达到"从归档清单里清掉"的目的。
+    """
+    value = _rpc('workspaceRegistry/deleteArchivedSessions',
+                 {'target': {'scope': 'sessions',
+                             'sessionIds': [str(s) for s in session_ids]}})
+    value = value if isinstance(value, dict) else {}
+    deleted = {str(s) for s in (value.get('deletedSessionIds') or [])}
+    skipped = {str(s) for s in (value.get('skippedSessionIds') or [])}
+    failures = {}
+    for f in value.get('failures') or []:
+        if isinstance(f, dict) and f.get('sessionId'):
+            failures[str(f['sessionId'])] = str(f.get('message') or 'unknown')
+    return {'deleted': deleted, 'skipped': skipped, 'failures': failures}
 
 
 def _live_session_ids():
@@ -181,6 +205,12 @@ def _live_session_ids():
 # ---- 会话正文（digest） ----
 
 def _session_file(session_id):
+    """定位会话正文：session(.vN)?.jsonl(.zstd)，版本号大的优先。
+
+    DSH 0.2.0 起正文文件名带存储单元版本（当前 session.v4.jsonl.zstd）；旧代码只认
+    session.jsonl.zstd，会把 47/55 个归档会话误判成 headerFound:false，digest 直接报
+    "会话正文不存在" → 提炼链路卡死。这里按版本号取最新，回退无版本号与明文。
+    """
     root = config.SESSIONS_ROOT
     if not root.is_dir():
         raise FileNotFoundError(f'会话目录不存在: {root}')
@@ -190,9 +220,15 @@ def _session_file(session_id):
         direct = workspace / session_id
         if not direct.is_dir():
             continue
-        packed = direct / 'session.jsonl.zstd'
-        if packed.is_file():
-            return packed, workspace.name
+        best = None  # (版本号, 路径)：0 = 无版本号
+        for cand in direct.iterdir():
+            match = re.fullmatch(r'session(?:\.v(\d+))?\.jsonl\.zstd', cand.name)
+            if match and cand.is_file():
+                version = int(match.group(1) or 0)
+                if best is None or version > best[0]:
+                    best = (version, cand)
+        if best is not None:
+            return best[1], workspace.name
         plain = direct / 'session.jsonl'
         if plain.is_file():
             return plain, workspace.name
@@ -348,8 +384,12 @@ def ledger_add(session_id, memory_files, note=''):
     session_id = str(session_id or '').strip()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{7,120}', session_id):
         raise ValueError('sessionId 格式非法')
-    if not isinstance(memory_files, list) or not (1 <= len(memory_files) <= 20):
-        raise ValueError('memoryFiles 必须是 1..20 个记忆文件名的数组')
+    if not isinstance(memory_files, list) or len(memory_files) > 20:
+        raise ValueError('memoryFiles 必须是 0..20 个记忆文件名的数组')
+    note = str(note or '').strip()
+    if not memory_files and not note:
+        # 0 条 = 判定"无长期价值"，必须留判定依据，否则台账无法区分"看过判定无用"与"漏做"
+        raise ValueError('memoryFiles 为空时必须用 note 写明"无长期价值"的判定依据')
     files = []
     for f in memory_files:
         f = str(f).strip()
@@ -359,8 +399,20 @@ def ledger_add(session_id, memory_files, note=''):
     with _LEDGER_LOCK:
         data = _ledger_read()
         data['version'] = LEDGER_VERSION
+        if session_id not in data['entries']:
+            # 防写错 id：台账一旦把记忆记到别的会话上，提炼真实性就无法自证（曾把记忆记到
+            # b953cbb4-5b0b-... 这种残缺 id 上而接口照收）。新条目只认当前归档清单里的 id；
+            # 已在台账中的 id 允许更新/纠错。harness 不可用时 fail-open，不挡记录。
+            try:
+                known = {str(it['id']) for it in _archived_items()}
+            except (ValueError, HarnessUnavailable, OSError):
+                known = None
+            if known is not None and session_id not in known:
+                raise ValueError(
+                    f'sessionId 不在当前归档清单里，疑似写错 id：{session_id} '
+                    f'（先用 GET /v1/archive/sessions 核对）')
         data['entries'][session_id] = {
-            'memoryFiles': files, 'note': str(note or '')[:200],
+            'memoryFiles': files, 'note': note[:200],
             'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
         _ledger_write(data)
     return {'sessionId': session_id, 'entry': data['entries'][session_id],
@@ -386,9 +438,15 @@ def sessions():
     for it in _archived_items():
         sid = str(it['id'])
         entry = entries.get(sid)
+        try:
+            artifact, _workspace = _session_file(sid)
+            header_found, artifact_path = True, str(artifact)
+        except (FileNotFoundError, OSError):
+            header_found, artifact_path = False, None
         items.append({'id': sid,
-                      'headerFound': bool(it.get('headerFound')),
-                      'artifact': it.get('artifact'),
+                      'createdAt': it.get('createdAt'),
+                      'headerFound': header_found,
+                      'artifact': artifact_path,
                       'extracted': entry is not None,
                       'memoryFiles': (entry or {}).get('memoryFiles', []),
                       'extractedAt': (entry or {}).get('at')})
@@ -399,7 +457,7 @@ def sessions():
 def purge(session_ids):
     """批量删除归档会话：先删；删不掉（驻留/运行中）再 cancel+重试；仍不行排重启补删。
 
-    dsh-better 语义：归档会话若未挂在进程内存（session/list 有名字 ≠ 挂载），
+    官方删除语义：归档会话若未挂在进程内存（session/list 有名字 ≠ 挂载），
     delete 直接成功；只有"挂载且 agent running"或"挂载且 dispose 失败"才 409。
     所以 delete 放最前，cancel 只作为 delete 被拒后的解卡手段，cancel 接口本身
     对未挂载会话会报错，不能当作删除前置条件。
@@ -413,36 +471,59 @@ def purge(session_ids):
             raise ValueError(f'sessionId 格式非法: {sid!r}')
         ids.append(sid)
     archived_ids = {str(it['id']) for it in _archived_items()}
-    results = []
+    by_id = {}
     stale = []
     for sid in ids:
         if sid not in archived_ids:
-            results.append({'sessionId': sid, 'deleted': False, 'error': 'not-archived'})
+            by_id[sid] = {'sessionId': sid, 'deleted': False, 'error': 'not-archived'}
+    pending = [sid for sid in ids if sid in archived_ids]
+    for start in range(0, len(pending), MAX_BATCH):
+        chunk = pending[start:start + MAX_BATCH]
+        try:
+            outcome = _delete_archived(chunk)
+        except (ValueError, HarnessUnavailable) as exc:
+            for sid in chunk:
+                by_id[sid] = {'sessionId': sid, 'deleted': False, 'error': str(exc)[:200]}
             continue
-        answer = _dsh_better('delete', {'sessionId': sid})
-        cancelled = None
-        if not answer.get('ok'):
-            # 解卡：正式 cancel（会中断该会话正在跑的轮次）后再试一次删除
-            try:
-                value = _rpc('session/cancel', {'request': {'sessionId': sid}})
-                cancelled = bool(value.get('accepted')) if isinstance(value, dict) else None
-            except ValueError:
-                cancelled = False
-            if cancelled:
-                answer = _dsh_better('delete', {'sessionId': sid})
-        if answer.get('ok'):
-            results.append({'sessionId': sid, 'deleted': True,
-                            'removedArtifact': answer.get('removedArtifact') is True,
-                            'cancelled': cancelled})
-        elif str(answer.get('error') or 'unknown') == 'session-live':
-            stale.append(sid)
-            results.append({'sessionId': sid, 'deleted': False, 'cancelled': cancelled,
-                            'error': 'session-live', 'willRetryAfterRestart': True,
-                            'hint': '会话驻留且删除被拒，已排定后台任务：稍后重启'
-                                    ' Harness 并自动补删，无需再调一次'})
-        else:
-            results.append({'sessionId': sid, 'deleted': False, 'cancelled': cancelled,
-                            'error': str(answer.get('error') or 'unknown')})
+        retry = [sid for sid in chunk
+                 if sid not in outcome['deleted'] and sid not in outcome['skipped']]
+        cancelled = {}
+        if retry:
+            # 解卡：正式 cancel（会中断该会话正在跑的轮次）后再整体重试一次
+            for sid in retry:
+                try:
+                    value = _rpc('session/cancel', {'request': {'sessionId': sid}})
+                    cancelled[sid] = bool(value.get('accepted')) if isinstance(value, dict) else None
+                except ValueError:
+                    cancelled[sid] = False
+            again_ids = [s for s in retry if cancelled.get(s)]
+            if again_ids:
+                try:
+                    again = _delete_archived(again_ids)
+                except (ValueError, HarnessUnavailable):
+                    again = {'deleted': set(), 'skipped': set(), 'failures': {}}
+                outcome['deleted'] |= again['deleted']
+                outcome['skipped'] |= again['skipped']
+                outcome['failures'].update(again['failures'])
+        for sid in chunk:
+            if sid in outcome['deleted']:
+                by_id[sid] = {'sessionId': sid, 'deleted': True,
+                              'cancelled': cancelled.get(sid)}
+            elif sid in outcome['skipped']:
+                by_id[sid] = {'sessionId': sid, 'deleted': True, 'clearedStale': True}
+            else:
+                err = outcome['failures'].get(sid, 'unknown')
+                if 'live' in err.lower() or 'running' in err.lower():
+                    stale.append(sid)
+                    by_id[sid] = {'sessionId': sid, 'deleted': False,
+                                  'cancelled': cancelled.get(sid), 'error': err,
+                                  'willRetryAfterRestart': True,
+                                  'hint': '会话驻留且删除被拒，已排定后台任务：稍后重启'
+                                          ' Harness 并自动补删，无需再调一次'}
+                else:
+                    by_id[sid] = {'sessionId': sid, 'deleted': False,
+                                  'cancelled': cancelled.get(sid), 'error': err}
+    results = [by_id[sid] for sid in ids if sid in by_id]
     scheduled = _spawn_restart_delete_worker(stale)
     remaining = [str(it['id']) for it in _archived_items()]
     payload = {'results': results,
@@ -498,8 +579,8 @@ def _spawn_restart_delete_worker(session_ids):
             return
         for sid in stale:
             try:
-                _dsh_better('delete', {'sessionId': sid})
-            except HarnessUnavailable:
+                _delete_archived([sid])
+            except (ValueError, HarnessUnavailable):
                 return  # Harness 又挂了：留待下次 purge
 
     threading.Thread(target=worker, name='archive-purge-restart', daemon=True).start()

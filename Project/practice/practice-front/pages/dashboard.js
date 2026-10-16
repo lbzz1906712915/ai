@@ -166,6 +166,52 @@
     renderWeakTopics([], topicProgress);
   }
 
+  function renderDailyTasks(data, records){
+    var target=$('dashDailyTasks');
+    if(!target) return;
+    var active=data.active_session;
+    var todayKey=fmtDateDash(new Date());
+    var completed=Math.min(5,(records||[]).filter(function(row){
+      return row.ts && fmtDateDash(new Date(row.ts))===todayKey;
+    }).length);
+    var todayRows=(records||[]).filter(function(row){
+      return row.ts && fmtDateDash(new Date(row.ts))===todayKey;
+    });
+    // 数学完成套数用后端按全部已完成会话聚合的数据，避免受仪表盘最近 200 条记录截断影响。
+    var mathCount=(data.overview||{}).today_math_session_count;
+    if(typeof mathCount!=='number'){
+      mathCount=todayRows.filter(function(row){
+        return /数学1|高等数学|线性代数|概率论与数理统计/.test((row.f||'')+' '+(row.s||''));
+      }).length;
+    }
+    var mathDone=Math.min(3,mathCount);
+    var current=active && (active.answered_count||0)>0 ? active : null;
+    var content;
+    if(completed>=5 && mathCount>=3){
+      content='<div class="daily-task-done"><span class="daily-task-check">✓</span>'
+        +'<div><b>今日任务已完成</b></div></div>';
+    } else if(current){
+      var title=esc(current.question_set_title||'未命名题集');
+      var done=current.answered_count||0, total=current.item_count||0;
+      content='<div class="daily-task-current"><div class="daily-task-current-copy">'
+        +'<span class="daily-task-eyebrow">待完成题集</span><b class="daily-task-title" title="'+title+'">'+title+'</b>'
+        +'<small>已答 '+done+(total?' / '+total+' 题':' 题')+' · 完成后计入今日任务</small></div>'
+        +'<a class="btn pri" href="quiz.html?set='+encodeURIComponent(current.question_set_id)+'&resume=unanswered&from=dashboard">继续练习</a></div>';
+    } else {
+      content='<div class="daily-task-empty"><div><b>今日任务进度</b><small>开始练习，完成 100 题（其中至少 60 题数学）。</small></div>'
+        +'<a class="btn pri" href="questionbank.html">去练习</a></div>';
+    }
+    var allPct=Math.round(completed/5*100), mathPct=Math.round(mathDone/3*100);
+    var allDoneQ=Math.min(100, completed*20), mathDoneQ=Math.min(60, mathDone*20);
+    target.innerHTML='<div class="daily-task-metrics">'
+      +'<div class="daily-task-metric"><div><b>'+allDoneQ+'<small> / 100 题</small></b><span>今日练习</span></div>'
+      +'<i class="daily-task-track"><i style="width:'+allPct+'%"></i></i></div>'
+      +'<div class="daily-task-metric math"><div><b>'+mathDoneQ+'<small> / 60 题</small></b><span>数学</span></div>'
+      +'<i class="daily-task-track"><i style="width:'+mathPct+'%"></i></i></div></div>'
+      +'<div class="daily-task-content">'+content+'</div>';
+  }
+
+  /* 今日摘要已并入每日任务卡片，不再单独渲染。 */
   function renderToday(data, records){
     var target=$('dashToday');
     if(!target) return;
@@ -174,7 +220,9 @@
     var latest=(records||[])[0];
     var todayTotal=overview.today_answered_count||0;
     var dayMap=buildDayMap(records);
-    var todayCorrect=dayMap[fmtDateDash(new Date())] ? dayMap[fmtDateDash(new Date())].c : 0;
+    var todayCorrect=typeof overview.today_correct_count==='number'
+      ? overview.today_correct_count
+      : (dayMap[fmtDateDash(new Date())] ? dayMap[fmtDateDash(new Date())].c : 0);
     var streak=learningStreak(records);
     var lastLine=latest && latest.ts
       ? '上次练习：'+PracticeShell.mdhm(latest.ts)+' · '+esc(latest.f||'自由练习')
@@ -273,7 +321,7 @@
     $('chartDaily').innerHTML='<div class="empty">暂无趋势数据</div>';
     renderWeakTopics([], topicProgress);
     renderRecent([]);
-    renderToday({overview:{}}, []);
+    renderDailyTasks({overview:{}}, []);
   }
 
   function renderDash(data, src){
@@ -287,7 +335,9 @@
     var todayTotal = overview.today_answered_count || 0;
     var dayMap = buildDayMap(src);
     var todayKey = fmtDateDash(new Date());
-    var todayCorrect = dayMap[todayKey] ? dayMap[todayKey].c : 0;
+    var todayCorrect = typeof overview.today_correct_count==='number'
+      ? overview.today_correct_count
+      : (dayMap[todayKey] ? dayMap[todayKey].c : 0);
     var todayPct = safePct(todayCorrect, todayTotal);
     var practiceDays = Object.keys(dayMap).length;
     var sessions = overview.session_count || 0;
@@ -318,7 +368,7 @@
           : '<div class="kpi-v mono" style="color:var(--faint)">—</div><div class="sub2">完成练习后更新</div>')+'</div>';
 
     renderRecent(src);
-    renderToday(data, src);
+    renderDailyTasks(data, src);
 
     chartSource = src;
     dashboardDto = data;

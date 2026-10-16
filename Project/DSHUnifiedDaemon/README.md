@@ -32,25 +32,23 @@ DSHUnifiedDaemon/
 ├── openapi.yaml                 # 管理面（8888）机器可读契约，与 /help 同步
 ├── toolplane/                   # 工具路由契约：README.md + openapi.yaml + schemas/
 ├── scripts/                     # 工具面脚本：market/ 行情抓取、git/asset-sync.py 资产同步、update-dsh.js、validate-contract.py
-├── tests/                       # 单元与契约测试（util/cleanup/health/frp88/control/tools）
+├── tests/                       # 标准库 unittest；模块覆盖范围以实际 test_*.py 为准
 ├── DSHServiceManager/           # 守护程序的 Java/Android 管理 App（独立 Gradle 工程，见其 README.md）
 └── unified_daemon/              # Python 包（按功能拆分，勿退回单文件）
-    ├── __init__.py              # 包版本与边界说明
-    ├── config.py                # 配置：DSH_* 环境变量优先，未设置回落本机默认值
-    ├── runtime.py               # 跨模块共享状态：PROCS/STOPPING/LOCK/实例锁
-    ├── proc.py                  # 进程启停：spawn/stop_proc/ExistingProcess/monitor
-    ├── health.py                # 健康探测（15s 短缓存）
-    ├── frp88.py                 # 88FRP 面板：登录/签到/额度 + 每日自动签到循环
-    ├── tunnel.py                # 隧道（frpc）运行日志读取
-    ├── cleanup.py               # 兜底临时目录 ai/.tmp 定期清理
-    ├── learner.py               # 每日记忆提炼：起专用会话跑提炼，跑完自动归档（schedule 的任务本体）
-    ├── sentiment_job.py         # 板块情绪面样本：抓取脚本的守护侧包装（含股吧原料，慢，300s 上限）
-    ├── schedule.py              # 统一调度器：代码登记任务清单 + 排班/开关/时刻/立即运行/删除恢复，状态持久化
-    ├── snapshot.py              # 状态快照、端口发现、网关服务发现、额度页密钥下发、元衡签到
-    ├── control.py               # HTTP 控制面：Handler 路由 + /help（对外唯一入口）
-    ├── log.py                   # 统一日志：RotatingFileHandler 轮转
-    ├── util.py                  # 公共方法：时间/子进程/JSON 容错/控制日志/ANSI
-    └── main.py                  # 入口编排：实例锁/信号/线程/HTTP 服务
+    ├── __init__.py              # 包边界
+    ├── config.py                # DSH_* 配置与运行时路径
+    ├── runtime.py / proc.py     # 进程共享状态与生命周期
+    ├── health.py / snapshot.py  # 健康探测、服务发现与状态快照
+    ├── control.py / tools.py    # 管理面与本机工具面路由
+    ├── model_store.py / harness_models.py # 守护侧模型库与 Goose 投影（与 Harness 无关）
+    ├── files.py / memory.py / archive.py # 文件、记忆与会话归档
+    ├── schedule.py              # 统一排班与运行记录
+    ├── cleanup.py / learner.py / sentiment_job.py # 调度任务本体
+    ├── frp88.py / tunnel.py     # 隧道平台与运行日志
+    ├── quota_relay.py / tunnel_relay.py # 定向转发与隧道代理
+    ├── bai_quota.py / lowxi.py  # b.ai 基线与低吸自选分析
+    ├── log.py / util.py         # 日志和公共方法
+    └── main.py                  # 实例锁、信号、线程与 HTTP 服务
 ```
 
 依赖方向单向：`config` 被所有模块引用；`runtime` 被 proc/health/snapshot 等引用；
@@ -72,13 +70,15 @@ learner/sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反�
 | `DSH_PRESET_ROOT` | `~/.dsh/.agent-presets` | Agent 插件预设根；测试/演练写插件时指到临时目录，产物不污染线上预设 |
 | `DSH_INSTANCE_LOCK` | `~/.dsh/unified-daemon.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
 | `DSH_PANEL_ACCOUNT_FILE` | `~/.dsh/88frp-account.json` | 88FRP 面板账号 |
-| `DSH_HARNESS_SCRIPT` / `DSH_FRPC_CONFIG` | 本机默认 | 各服务启动脚本/配置 |
+| `DSH_FRPC_CONFIG` / `DSH_FRPC_RUNTIME_CONFIG` | 项目 `config/frpc-mac.toml` / `~/.dsh/frpc/frpc-mac.toml` | 隧道源配置与运行时副本 |
 | `DSH_HOMEBREW_PREFIX`（派生 `DSH_NODE_BIN`/`DSH_ADB_BIN`/`DSH_GRADLE_BIN`/`DSH_JAVA_HOME`/`DSH_ANDROID_HOME`） | `/opt/homebrew` | 构建工具链前缀，换机只改这一个 |
 | `DSH_PRACTICE_PORT` / `DSH_PRACTICE_TUNNEL_PORT` / `DSH_HARNESS_PORT` | 19531 / 13981 / 3080 | 被管服务端口（管理面自述与服务发现都从这里取） |
 | `DSH_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
 | `DSH_SCHEDULE_STATE_PATH` | `~/.dsh/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
-| `DSH_SENTIMENT_TIME` / `DSH_CLEANUP_TIME` / `DSH_CHECKIN_TIME` / `DSH_LEARNER_TIME` | 15:30 / 00:01 / 00:05 / 03:30 | 各任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
-| `DSH_LEARNER_ENABLED` | `1` | 每日记忆提炼的出厂开关（同样只给默认值，App 改过就以持久值为准） |
+| `DSH_SENTIMENT_TIME` / `DSH_CLEANUP_TIME` / `DSH_CHECKIN_TIME` | 15:30 / 00:01 / 00:05 | 各任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
+| `DSH_LEARNER_TIME` | `03:00` | 每日记忆提炼在 Harness 侧「自动化任务」里的**默认**触发时刻（点分）：守护启动对账、发现那条提醒不在时才用得上；改时刻在 Harness 那一页改 |
+| `DSH_LEARNER_ENABLED` | `1` | 守护是否负责创建/自愈那条 Harness 提醒；置 0 后只在 `/v1/archive/learner` 里报缺，不自动建 |
+| `DSH_LEARNER_AGENT_PRESET` | `standard` | 专用提炼会话建在哪套 Agent 预设上。必须点名工具面完整的内置预设：会话的组合在第一条消息之后就被 Harness 锁死，不点名就等于"当时的部署默认"，组合一挂载失败这个会话就被永久钉在残缺工具面上（实录：只剩 19 个插件工具、没有 bash/read/run_code，每晚照投递、每晚空转）；置空串=不点名、交回部署默认 |
 
 ## 控制面接口
 
@@ -92,8 +92,8 @@ curl http://127.0.0.1:8888/help
 
 ### 接口契约（机器可读）
 
-`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，覆盖管理面的全部 30 条路径 / 31 个方法级接口
-（`/api/v1/lowxi/stocks` 一path两方法），
+`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，目前覆盖管理面的 38 条路径 / 39 个方法级接口
+（`/api/v1/lowxi/stocks` 与 `/api/v1/quota/baseline` 各一条路径两种方法），
 供客户端代码生成（如 DSHServiceManager 消费 8888 时）、契约校验与工具集成使用。
 `/help` 面向人工、openapi.yaml 面向机器，两者与实现保持一致，改动接口时需同步更新。
 常用操作：
@@ -112,8 +112,10 @@ curl http://127.0.0.1:8888/help
 
 ### 定时任务（unified_daemon/schedule.py）
 
-任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项（当前 6 项：
-learner、sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不提供新建。排班状态落在
+任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项（当前 5 项：
+sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不提供新建。**每日归档提炼不在这张表里**：
+它由 Harness 侧「自动化任务」那条每日提醒驱动（见下面 learner 的口径），守护排得再准那一页也看不到。
+排班状态落在
 `~/.dsh/schedule-state.json`（`DSH_SCHEDULE_STATE_PATH`，version 2：`jobs` 只装还在排班的任务，
 `deleted` 记已删除的 id），优先级高于 `DSH_*_TIME` 环境默认值，改完即时生效（调度线程被唤醒重算，不等守护重启）。
 
@@ -130,9 +132,16 @@ learner、sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline）�
 - 手动运行与定时运行共用同一把任务锁，绝不双跑；回包 `seconds` 在顶层（不在 `task` 里），HTTP 200 只代表
   "跑完了"，成败看 `task.lastOk`。守护侧单次运行硬上限 300 秒，客户端读超时要给到 320 秒。
 - `doneToday` 只对本地可判定的任务给值，需要登录上游才能查的一律 `null`（未知），不许渲染成"今天没跑"。
-- **learner 的口径**：它的运行记录也只由调度器记，`~/.dsh/archive-learner-state.json` 里只留专用会话身份
-  `scratchSessionId`（不再自存 lastRun*，两处各记一份必然漂移）；`lastResult` 说的是"这一班投递成功"，
-  提炼本身在会话里异步跑，成不成看技能落的台账（`GET /v1/archive/ledger`）。
+- **learner 的口径**：它的运行记录只由 Harness 侧那条提醒记，`~/.dsh/archive-learner-state.json` 里只留
+  专用会话身份两件——`scratchSessionId` 与建它会话时点名的 `agentPreset`（会话的组合在第一条消息之后就被
+  Harness 锁死，预设换了只能换会话，不记这一件就判不出过期）；记过的预设与配置不符时守护自动换会话并重绑
+  那条提醒，没记过预设的旧状态不猜、不强换。不再自存 lastRun*，两处各记一份必然漂移。`lastResult` 说的是"这一班投递成功"，
+  提炼本身在会话里异步跑，成不成看技能落的台账（`GET /v1/archive/ledger`）。默认每天 03:00 投递技能任务，处理未提炼归档。
+  `GET /v1/archive/learner` 里 `agentPreset` / `presetStale` 就是这两件的回显，排班字段一律回读 Harness 那条真提醒。
+  专用会话被永久删除（正文文件不在）时守护同样换会话并重绑提醒，`scratchMissing` 回显这一判断——否则那条提醒
+  会一直绑在不存在的会话上，每天 03:00 投递落空而状态还显示 `enabled=true`。
+  Harness 自带的会话内自动化提醒与守护 App 排班目前相互独立；`schedule_create/list/delete` 按会话隔离，不能作为无人值守守护排班的双向同步接口。
+  具体提炼与删除仍严格走 `archive-learner` 技能，只有记忆校验、台账回读成功后才调用守护归档接口（内部复用插件删除能力）；失败项保留。
 
 ### 新增/改工具面接口的同步清单
 

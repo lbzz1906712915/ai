@@ -1,1 +1,0 @@
-DSH 技能根分两层：全局 ~/.dsh/skills 与项目本地 <proj>/.dsh/skills；技能只放真相源（见 skills-root-is-symlink-to-repo）。Practice 是独立项目：DSH 只通过 HTTP API（127.0.0.1:19531/api/v1/practice）访问，有完整读/写权限供 AI 出题，但禁止直接改其 SQLite；Practice 由自身 supervisor 托管（LaunchAgent com.lbzz.practice-supervisor，控制端口 19532）。用户偏好根因修复、可恢复备份、中文结论先行。

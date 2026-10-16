@@ -53,7 +53,8 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | PUT | `/practice-sessions/{id}/state` | 保存练习状态 |
 | POST | `/practice-sessions/{id}/submit` | 提交练习 |
 | POST | `/practice-sessions/{id}/restore-unanswered` | 还原为未作答 |
-| GET | `/records`、`/records/{id}` | 练习记录列表 / 详情 |
+| GET | `/records`、`/records/{id}` | 练习记录列表 / 详情（含 `printed`、`printed_at`） |
+| POST | `/records/{id}/printed` | 标记该已提交记录已触发打印；幂等，首次时间保留 |
 | GET | `/progress`、`/weak-points` | 进度 / 薄弱点 |
 | GET | `/ai/sessions/latest/detail` | AI：最近一次已提交练习详情 |
 | GET | `/ai/wrong-answers/latest?limit=` | AI：最近错题 |
@@ -123,9 +124,12 @@ DELETE /questions/{question_id}
 ```http
 GET /question-sets
 DELETE /question-sets/{set_id}
+POST /question-sets/{set_id}/reset
 ```
 
 `DELETE /question-sets/{id}` 只删除题集本身及其条目关联，**不会删除题目**；题目仍保留在题库中。若要连题目一起清理，需先按题目 id 调用 `DELETE /questions/{id}`。
+
+`POST /question-sets/{id}/reset` 清空该题集下进行中和已提交练习的作答、草稿及记录，保留题集和题目，并重建统计缓存；操作不可恢复。
 
 ## 题集流程
 

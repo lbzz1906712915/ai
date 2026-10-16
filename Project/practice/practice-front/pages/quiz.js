@@ -314,9 +314,9 @@ function transitionToQuiz(){
     updateNavButtons();
     updateProgress();
     if(QuizState.resumeToUnanswered) resumeAtFirstUnanswered();
-    // 非手机布局默认打开当前题草稿；手机端不创建草稿层，也不显示草稿入口。
-    // 历史记录页也默认进入草稿编辑态；手机端仍不启用草稿。
-    if(!isPhoneLayout()) ensureDraftForCurrent();
+    // 桌面/平板默认打开草稿编辑层；手机没有草稿工具，不能创建覆盖题面的画布，
+    // 否则画布的 touch-action:none 会拦截页面上下滑动。
+    if(!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) ensureDraftForCurrent();
     if(QuizState.isHistoryMode){
       $submitBtn.classList.add('is-hidden');
       $pauseBtn.classList.add('is-hidden');
@@ -434,6 +434,7 @@ function mapPracticeItem(item){
     type: item.question_type,
     weight: item.weight || 1,
     plotExpressions: Array.isArray(item.plot_expressions) ? item.plot_expressions : [],
+    multiSelectCount: item.question_type === 'multiple_choice' ? Math.max(2, parseInt(item.multi_select_count || 0, 10) || 2) : 0,
     o: optionsToText(options),
     optionModels: options,
     assets: item.assets || [],
@@ -453,6 +454,7 @@ function mapRecordQuestion(question){
     type: question.question_type,
     weight: question.weight || 1,
     plotExpressions: Array.isArray(question.plot_expressions) ? question.plot_expressions : [],
+    multiSelectCount: question.question_type === 'multiple_choice' ? Math.max(2, parseInt(question.multi_select_count || 0, 10) || 2) : 0,
     o: optionsToText(optionModels),
     optionModels: optionModels,
     assets: question.assets || [],
@@ -614,7 +616,7 @@ function questionCardHtml(q, i){
   }
   var topicName = displayTopicName(q.p);
   if(topicName) tags.push('<span class="qs qs-topic">'+escapeHtml(topicName)+'</span>');
-  if(q.weight) tags.push(weightLabel(q.weight)+'<span class="qs qs-time" title="按本题难度换算的建议用时">约'+Math.max(1,Math.ceil(questionTimeSeconds(q)/10)*10)+'秒</span>');
+  if(q.weight) tags.push(weightLabel(q.weight));
   if(q.tags&&q.tags.length) q.tags.forEach(function(t){
     var label = displayTopicName(t);
     if(label) tags.push('<span class="qs qs-extra">'+escapeHtml(label)+'</span>');
@@ -623,8 +625,10 @@ function questionCardHtml(q, i){
   var isCorrect = HIST_MODE && q.ok===true;
   var isWrong = HIST_MODE && q.ok===false;
   var correctKeys = String(q.a||'').split(',').map(function(v){ return v.trim(); }).filter(Boolean);
+  // 多选题的「需选几项」从题库来：正解有几项就勾几项；后端传 0 时按 2 兜底。
+  var multiNeed = q.type === 'multiple_choice' ? Math.max(2, parseInt(q.multiSelectCount || 0, 10) || 2) : 0;
   var h = '';
-  h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+((q.draft&&Array.isArray(q.draft.strokes)&&q.draft.strokes.length)?' has-draft':'')+'" data-i="'+i+'" style="--quiz-i:0">';
+  h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+((q.draft&&Array.isArray(q.draft.strokes)&&q.draft.strokes.length)?' has-draft':'')+(q.type==='multiple_choice'?' multi':'')+'" data-i="'+i+'" data-need="'+(multiNeed||0)+'" style="--quiz-i:0">';
   h += '<div class="draft-write-area">';
   h += '<div class="qh"><span class="qt">'+qn+'</span>'+
     (HIST_MODE?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
@@ -690,7 +694,10 @@ function openImgLightbox(src){
     lb.id = 'imgLightbox';
     lb.className = 'img-lightbox';
     lb.innerHTML = '<img />';
-    lb.addEventListener('click', function(){ lb.classList.remove('s'); document.body.style.overflow=''; });
+    lb.addEventListener('click', function(event){
+      if(Date.now()<DraftState.suppressLightboxCloseUntil){ event.stopPropagation(); return; }
+      lb.classList.remove('s'); document.body.style.overflow='';
+    });
     document.body.appendChild(lb);
   }
   lb.querySelector('img').src = src;
@@ -699,7 +706,7 @@ function openImgLightbox(src){
 }
 window.openImgLightbox = openImgLightbox;
 
-/* ---- 选项选择：单选/判断选完自动翻下一题，多选留在本题继续勾 ---- */
+/* ---- 选项选择：单选/判断选完自动翻下一题；多选勾满指定数量（默认 2）后翻下一题；点选未达上限留在本题继续勾 ---- */
 $('quizArea')&&document.addEventListener('click',function(e){
   var opt=e.target.closest('.opt:not(.ds)');
   if(!opt || QuizState.isPaused) return;
@@ -709,9 +716,22 @@ $('quizArea')&&document.addEventListener('click',function(e){
   var multiple=QuizState.questions[qi].type==='multiple_choice';
   var values=(SM.getAns(qi)||'').split(',').map(function(value){ return value.trim(); }).filter(Boolean);
   var previous=values.join(',');
+  // 多选题的「需选几项」从题卡拿，缺省 2；到上限后再点选就给提示，不覆盖已选项。
+  var multiNeed = multiple ? Math.max(2, parseInt(qc.dataset.need||'2', 10) || 2) : 0;
   if(multiple){
     var valueIndex=values.indexOf(kv);
-    if(valueIndex>=0) values.splice(valueIndex,1); else values.push(kv);
+    if(valueIndex>=0) values.splice(valueIndex,1);
+    else if(values.length < multiNeed) values.push(kv);
+    else {
+      // 已达上限：晃一下提示用户；不强行覆盖，避免悄悄丢掉已选答案。
+      if(window.PracticeShell && typeof PracticeShell.toast==='function'){
+        PracticeShell.toast('本题最多选 '+multiNeed+' 项');
+      }
+      opt.classList.remove('shake');
+      // 触发一帧后再加 class，确保重放动画
+      window.requestAnimationFrame(function(){ opt.classList.add('shake'); });
+      return;
+    }
     values.sort();
   } else {
     values=opt.classList.contains('sl')?[]:[kv];
@@ -732,10 +752,11 @@ $('quizArea')&&document.addEventListener('click',function(e){
   }
   if(selectedValue && previous!==selectedValue && answerOrder.indexOf(qi)<0) answerOrder.push(qi);
   updateNumGrid();
-  // 列表里每行的"已选 X / 未作答"跟着这次点选一起更新。
+  // 列表里每行的作答状态跟着这次点选一起更新。
   buildRecRows();
   updateProgress();
-  if(!multiple && selectedValue) scheduleAdvance(qi, saved);
+  // 单选/判断选中就翻页；多选勾满需选数量才翻页（取消勾选到不满不翻）。
+  if(multiple ? values.length === multiNeed : !!selectedValue) scheduleAdvance(qi, saved);
 });
 
 /* 选完就地翻页：等这道题的作答接口确认落库（拿到回调），再留一点时间让选中态被看到。
@@ -802,7 +823,7 @@ function updateNumGrid(){
 
 /* ---- 一屏一题翻页 ---- */
 function quizScroller(){
-  // 移动端题面恢复为页面自然滚动；桌面端仍使用 .mn 独立滚动。
+  // 手机端 CSS 使用页面自然滚动；桌面端题面才由 .mn 独立滚动。
   if(window.matchMedia && window.matchMedia('(max-width: 760px)').matches) return window;
   return document.querySelector('body.quiz-page .mn') || window;
 }
@@ -824,7 +845,7 @@ function gotoQuestion(i){
   updateNavButtons();
   updateProgress();
   updateNumGrid();
-  if(!isPhoneLayout()) ensureDraftForCurrent();
+  if(!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) ensureDraftForCurrent();
 }
 
 function stepQuestion(delta){ gotoQuestion(QuizState.currentQuestionIndex + delta); }
@@ -1006,7 +1027,11 @@ function recRowHtml(i){
   if(HIST){
     ans = '<span>'+(my?('你 <b>'+escapeHtml(my)+'</b>'):'未答')+'</span><span>正解 <b>'+escapeHtml(String(q.a||'').trim())+'</b></span>';
   } else {
-    ans = '<span>'+(my?('已选 <b>'+escapeHtml(my)+'</b>'):'未作答')+'</span>';
+    if(q.type === 'multiple_choice'){
+      ans = '<span>'+(my?('已作答 <b>'+escapeHtml(my)+'</b>'):'未作答')+'</span>';
+    } else {
+      ans = '<span>'+(my?('已选 <b>'+escapeHtml(my)+'</b>'):'未作答')+'</span>';
+    }
   }
   var topic = displayTopicName(q.p);
   var metaBits = [];
@@ -1109,29 +1134,74 @@ document.addEventListener('change',function(e){
 });
 
 /* ---- 单题手写草稿（仅显式保存写库） ---- */
-var DraftState={index:-1,strokes:[],active:null,eraser:false,canvas:null,ctx:null,resizeObserver:null,coordWidth:0,coordHeight:0,saving:false,scrollFrame:0,pointers:[],multitouch:false};
-var DRAFT_PEN_WIDTH=2, DRAFT_ERASER_WIDTH=18;
+var DraftState={index:-1,strokes:[],active:null,eraser:false,canvas:null,ctx:null,resizeObserver:null,coordWidth:0,coordHeight:0,saving:false,scrollFrame:0,pointers:[],multitouch:false,suppressLightboxCloseUntil:0,touchImageTarget:null,touchImageX:0,touchImageY:0,suppressImageClickUntil:0,touchScrollY:0,touchScrollX:0,touchScrolling:false};
+var DRAFT_PEN_MIN_WIDTH=0.8, DRAFT_PEN_MAX_WIDTH=4, DRAFT_ERASER_WIDTH=18;
+/* 低压区用小于 1 的曲线指数展开：轻轻落笔也能看出粗细变化，重压区仍平顺收至 4px。 */
+var DRAFT_PRESSURE_CURVE=0.65, DRAFT_PRESSURE_NEUTRAL=Math.pow(3/8,1/DRAFT_PRESSURE_CURVE);
 function draftOverlay(){ return $('draftOverlay'); }
-function drawDraft(){
-  var ctx=DraftState.ctx, canvas=DraftState.canvas; if(!ctx||!canvas) return;
-  ctx.clearRect(0,0,canvas.width,canvas.height); ctx.lineCap='round'; ctx.lineJoin='round';
-  // 笔迹按当前可书写区的实际尺寸绘制；预览与编辑共用同一坐标系，切换时不会跳动。
-  var coordWidth=canvas.width, coordHeight=canvas.height;
-  DraftState.strokes.forEach(function(s){
+/* ---- 线条粗细按落笔轻重走 ----
+   每个点带一个 0–1 的原始落笔压力：0 对应 0.8px，1 对应 4px；曲线后中性压力约 0.375 对应 2px。
+   低压区被展开，高压区保持平顺；只认压感笔上报的 pressure，不按速度推算。
+   没有压感上报的设备、以及旧笔迹的 [x,y] 点，按中性粗细画。 */
+function draftPressureOf(point){
+  var f=point&&point[2];
+  if(!(typeof f==='number'&&isFinite(f))) f=DRAFT_PRESSURE_NEUTRAL;
+  f=Math.max(0,Math.min(1,f));
+  return Math.pow(f,DRAFT_PRESSURE_CURVE);
+}
+function draftWidthOf(point){
+  return DRAFT_PEN_MIN_WIDTH+(DRAFT_PEN_MAX_WIDTH-DRAFT_PEN_MIN_WIDTH)*draftPressureOf(point);
+}
+/* 预览与编辑共用同一套画法：笔迹按当前可书写区的实际尺寸绘制，切换时不会跳动。 */
+function paintDraftStrokes(ctx,strokes,coordWidth,coordHeight){
+  ctx.lineCap='round'; ctx.lineJoin='round';
+  (strokes||[]).forEach(function(s){
     var points=s.points||[]; if(points.length<2) return;
     ctx.globalCompositeOperation=s.eraser?'destination-out':'source-over';
-    ctx.strokeStyle=s.eraser?'rgba(0,0,0,1)':'#1677ff'; ctx.lineWidth=s.eraser?DRAFT_ERASER_WIDTH:DRAFT_PEN_WIDTH;
-    ctx.beginPath(); ctx.moveTo(points[0][0]*coordWidth,points[0][1]*coordHeight);
-    for(var j=1;j<points.length;j++) ctx.lineTo(points[j][0]*coordWidth,points[j][1]*coordHeight);
-    ctx.stroke();
+    if(s.eraser){
+      ctx.strokeStyle='rgba(0,0,0,1)'; ctx.lineWidth=DRAFT_ERASER_WIDTH;
+      ctx.beginPath(); ctx.moveTo(points[0][0]*coordWidth,points[0][1]*coordHeight);
+      for(var j=1;j<points.length;j++) ctx.lineTo(points[j][0]*coordWidth,points[j][1]*coordHeight);
+      ctx.stroke();
+      return;
+    }
+    ctx.fillStyle='#1677ff';
+    paintDraftStroke(ctx,points,coordWidth,coordHeight);
   });
   ctx.globalCompositeOperation='source-over';
 }
-function isPhoneLayout(){
-  return !!(window.matchMedia && window.matchMedia('(max-width:760px)').matches);
+/* 粗细不一的笔迹：按每点压力换算线宽，朝法线两侧各撑半个线宽，围成一条闭合带子一次填满，两端补圆头。
+   不按线段逐段 stroke——那种画法每帧的绘制调用会随点数翻几十倍，平板上写字会掉帧。 */
+function paintDraftStroke(ctx,points,coordWidth,coordHeight){
+  var n=points.length, i, pts=[];
+  for(i=0;i<n;i++) pts.push([points[i][0]*coordWidth,points[i][1]*coordHeight,Math.max(0.25,draftWidthOf(points[i])/2)]);
+  var left=[], right=[];
+  for(i=0;i<n;i++){
+    // 顶点处取前后两点的连线方向作法线，转角也是圆滑过渡。
+    var prev=pts[i>0?i-1:i], next=pts[i<n-1?i+1:i];
+    var dx=next[0]-prev[0], dy=next[1]-prev[1], len=Math.sqrt(dx*dx+dy*dy)||1;
+    var nx=-dy/len, ny=dx/len, half=pts[i][2];
+    left.push([pts[i][0]+nx*half,pts[i][1]+ny*half]);
+    right.push([pts[i][0]-nx*half,pts[i][1]-ny*half]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(left[0][0],left[0][1]);
+  for(i=1;i<n;i++) ctx.lineTo(left[i][0],left[i][1]);
+  for(i=n-1;i>=0;i--) ctx.lineTo(right[i][0],right[i][1]);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(pts[0][0],pts[0][1],pts[0][2],0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(pts[n-1][0],pts[n-1][1],pts[n-1][2],0,Math.PI*2); ctx.fill();
+}
+function drawDraft(){
+  var ctx=DraftState.ctx, canvas=DraftState.canvas; if(!ctx||!canvas) return;
+  var width=canvas._draftLogicalWidth||canvas.width, height=canvas._draftLogicalHeight||canvas.height;
+  ctx.clearRect(0,0,width,height);
+  paintDraftStrokes(ctx,DraftState.strokes,width,height);
 }
 function ensureDraftForCurrent(){
-  if(isPhoneLayout() || document.body.classList.contains('in-draft')) return;
+  // 所有布局默认就处于草稿编辑态：书写只认手写笔/鼠标，手指只负责点选项，
+  // 所以常驻画布不会挡住作答，无需先退出草稿。
+  if(document.body.classList.contains('in-draft')) return;
   openDraft(QuizState.currentQuestionIndex);
 }
 function draftWriteArea(card){ return card && card.querySelector('.draft-write-area'); }
@@ -1165,20 +1235,15 @@ function draftHasStrokes(draft){
 function expandDraftArea(card,draft){
   var area=draftWriteArea(card); if(!area) return;
   area.style.minHeight='';
-  if(QuizState.isHistoryMode){
-    var savedHeight=Number(draft&&draft.coord_height)||0;
-    if(savedHeight>0 && draftHasStrokes(draft)) area.style.minHeight=savedHeight+'px';
-  }
+  // 历史回顾中的草稿画布是透明覆盖层，不参与题卡排版；解析紧接题面显示，
+  // 旧草稿高度只决定覆盖画布尺寸，不给写入区撑高，否则解析会被推到首屏外。
+  if(QuizState.isHistoryMode) return;
   var box=area.getBoundingClientRect();
   var bottom=draftAreaBottom();
   // 每次都按当前视口重量：顶部草稿条开合会把题卡挪动几十像素，宁可让笔迹跟着缩放一点，
   // 也不能把画布留成固定高度——那样开草稿时画布底边会压到固定底栏上，挡住交卷/下一题。
-  // 回顾页的草稿只覆盖题面和解析，不参与正常排版；否则它会把下面的答案/解析推到屏幕外。
-  // 作答页仍把写入区撑到答题列下沿，保证新建草稿的坐标稳定。
-  if(QuizState.isHistoryMode){
-    // 回顾记录的笔迹按保存时的画布尺寸展示，不按当前视口或题目布局压缩。
-    return;
-  }
+  // 回顾页草稿画布独立浮在题面和解析上层，不参与文档排版；作答页仍把写入区撑到答题列下沿。
+  if(QuizState.isHistoryMode) return;
   var target=Math.max(box.height,Math.round(bottom-box.top));
   var stretched=target>box.height+1, finalH=stretched?Math.round(target):box.height;
   if(stretched) area.style.minHeight=finalH+'px';
@@ -1205,13 +1270,17 @@ function resizeDraftCanvas(){
   var writeArea=draftWriteArea(card), area=(writeArea||card).getBoundingClientRect();
   // 可写区已由 expandDraftArea 撑到答题区下沿，画布与预览取同一片区域。
   var savedDraft=QuizState.questions[DraftState.index]&&QuizState.questions[DraftState.index].draft;
-  // 历史模式下只有真有笔迹的草稿才沿用保存尺寸：空草稿沿用会把画布铺到解析上面（见 draftHasStrokes）。
+  // 有历史笔迹时沿用其保存尺寸；空草稿用当前题面尺寸，避免空画布凭旧尺寸遮住整块解析。
   var reuseSize=QuizState.isHistoryMode && draftHasStrokes(savedDraft);
   var width=reuseSize && Number(savedDraft.coord_width)
     ? Number(savedDraft.coord_width) : Math.max(1,(writeArea||card).clientWidth);
   var height=reuseSize && Number(savedDraft.coord_height)
     ? Number(savedDraft.coord_height) : draftWritableHeight(card);
-  c.width=width; c.height=height;
+  // 逻辑尺寸仍按 CSS 像素保存，内部按屏幕像素密度放大，细线边缘不再被低分辨率画布锯掉。
+  var dpr=Math.min(3,Math.max(1,window.devicePixelRatio||1));
+  c._draftLogicalWidth=width; c._draftLogicalHeight=height; c._draftDpr=dpr;
+  c.width=Math.round(width*dpr); c.height=Math.round(height*dpr);
+  c.getContext('2d').setTransform(dpr,0,0,dpr,0,0);
   // 草稿层打开时已挂到实际滚动容器 .mn 内。画布坐标改为容器内容坐标，
   // 浏览器滚动时会原生带着它移动，无需逐帧重绘。
   var scroller=quizScroller();
@@ -1224,7 +1293,6 @@ function resizeDraftCanvas(){
   DraftState.ctx=c.getContext('2d'); drawDraft();
 }
 function openDraft(i){
-  if(isPhoneLayout()) return;
   if(i<0||!QuizState.questions[i]) return;
   setTimeout(function(){
     DraftState.index=i; DraftState.strokes=JSON.parse(JSON.stringify((QuizState.questions[i].draft||{}).strokes||[]));
@@ -1232,6 +1300,8 @@ function openDraft(i){
     var card=$qContainer.querySelector('.qc[data-i="'+i+'"]'); if(card) card.classList.add('drafting');
     // 历史记录与作答页共用同一套草稿编辑器；历史模式只锁定选项作答，不锁定草稿。
     var overlay=draftOverlay(); DraftState.canvas=$('draftCanvas'); setDraftReadonly(overlay, false);
+    // 画布只接收草稿笔划，手指仍由答题列负责滚动。
+    if(DraftState.canvas) DraftState.canvas.style.touchAction='none';
     document.body.classList.add('in-draft');
     if($draftSubLabel) $draftSubLabel.textContent = '草稿 · Q' + (i + 1);
     // 草稿层必须和题卡位于同一滚动容器；否则 .mn 滚动只能靠 JS 逐帧搬动画布，必然掉帧。
@@ -1276,10 +1346,19 @@ function setDraftTool(eraser){
     button.classList.toggle('active', button.getAttribute('data-action') === (DraftState.eraser?'draft-eraser':'draft-pen'));
   });
 }
-function pointFromEvent(e){
-  var r=DraftState.canvas.getBoundingClientRect(), p=e.touches?e.touches[0]:e;
+function pointFromEvent(e,rect){
+  var r=rect||DraftState.canvas.getBoundingClientRect(), p=e.touches?e.touches[0]:e;
   // 相对可书写区保存，展示和编辑都按同一比例还原。
   return [(p.clientX-r.left)/r.width,(p.clientY-r.top)/r.height];
+}
+/* 落笔压力采样：只取压感笔上报的 pointer pressure（0–1），直接映射到 0.5–4px。
+   没有压感上报（鼠标、或只报固定值的笔）按中性压力画，不按速度推算；中间没有档位，压力变化多少，线宽就跟着变化多少。
+   只做轻微平滑（新压力占 70%），减少硬件采样抖动但不制造明显滞后。 */
+function sampleDraftPressure(e,stroke){
+  var pressure=(e.pointerType==='pen'||e.pointerType==='stylus')?Number(e.pressure):NaN;
+  var raw=(!isFinite(pressure)||pressure<0)?DRAFT_PRESSURE_NEUTRAL:Math.max(0,Math.min(1,pressure));
+  stroke.pressure=stroke.pressure==null?raw:stroke.pressure*0.3+raw*0.7;
+  return Math.round(stroke.pressure*1000)/1000;
 }
 function bindDraftCanvas(){
   var c=$('draftCanvas'); if(!c||c.dataset.bound) return; c.dataset.bound='1';
@@ -1296,22 +1375,38 @@ function bindDraftCanvas(){
   }
   function isWritingPointer(e){
     // 小米 Pad 的手写笔通过 Pointer Events 上报为 pen；掌根/手指是 touch。
-    // 允许 mouse 只为桌面调试，真实触屏不进书写链路，避免污触落笔。
+    // 允许 mouse 只为桌面调试；手指不书写，任何布局下都把点击交给下面的选项。
     return e.pointerType==='pen' || e.pointerType==='stylus' || e.pointerType==='mouse' || !e.pointerType;
   }
   function start(e){
-    // 草稿画布覆盖题面时，手指仍应把点击交给下面的选项；只有笔/鼠标进入书写链路。
-    if(e.pointerType==='touch'){
+    // 触屏需要把手势交给答题列滚动；手写笔一旦落在画布上则锁定为草稿手势，
+    // 不允许浏览器把笔迹拖动解释成页面滚动。
+    if(e.pointerType==='pen' || e.pointerType==='stylus' || e.pointerType==='mouse' || !e.pointerType){
+      // 笔划由画布独占，不能让父级 .mn 启动滚动手势。
+      c.style.touchAction='none';
+    }else if(e.pointerType==='touch'){
+      // 画布禁止原生手势是为了隔离手写笔；手指由这里接管并滚动真正的 .mn 容器。
+      c.style.touchAction='none';
+      DraftState.touchScrollY=e.clientY; DraftState.touchScrollX=e.clientX; DraftState.touchScrolling=true;
       var oldPointerEvents=c.style.pointerEvents;
       c.style.pointerEvents='none';
       var underneath=document.elementFromPoint(e.clientX,e.clientY);
       c.style.pointerEvents=oldPointerEvents;
       if(underneath){
-        underneath.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY,view:window}));
+        var lightboxTarget=underneath.closest && underneath.closest('img[data-lightbox-src]');
+        if(lightboxTarget){
+          // 延迟到抬指再打开，避开 WebView 在 pointerdown 后补发的 click，短按和长按都一致。
+          DraftState.touchImageTarget=lightboxTarget;
+          DraftState.touchImageX=e.clientX; DraftState.touchImageY=e.clientY;
+        }else{
+          underneath.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY,view:window}));
+        }
       }
       return;
     }
     if(!isWritingPointer(e)) return;
+    // 触屏手指用于滚动答题列；只有手写笔/鼠标进入书写链路。
+    if(e.pointerType==='touch') return;
     e.preventDefault();
     var id=e.pointerId;
     if(hasPointer(id)) return;
@@ -1328,21 +1423,47 @@ function bindDraftCanvas(){
     if(c.setPointerCapture && e.pointerId!=null){
       try{ c.setPointerCapture(e.pointerId); }catch(_e){}
     }
-    DraftState.active={eraser:DraftState.eraser,points:[pointFromEvent(e)]};
+    DraftState.active={eraser:DraftState.eraser,points:[],pressure:null};
+    var rect=DraftState.canvas.getBoundingClientRect();
+    var point=pointFromEvent(e,rect);
+    point.push(sampleDraftPressure(e,DraftState.active));
+    DraftState.active.points.push(point);
     DraftState.strokes.push(DraftState.active);
   }
   function move(e){
+    if(e.pointerType==='touch' && DraftState.touchScrolling){
+      var host=quizScroller();
+      if(host && host!==window){ host.scrollTop += DraftState.touchScrollY-e.clientY; host.scrollLeft += DraftState.touchScrollX-e.clientX; }
+      else window.scrollBy(DraftState.touchScrollX-e.clientX,DraftState.touchScrollY-e.clientY);
+      DraftState.touchScrollY=e.clientY; DraftState.touchScrollX=e.clientX;
+      DraftState.touchImageTarget=null;
+      return;
+    }
     if(DraftState.multitouch || !DraftState.active || !hasPointer(e.pointerId)) return;
     e.preventDefault();
-    DraftState.active.points.push(pointFromEvent(e));
+    var rect=DraftState.canvas.getBoundingClientRect();
+    var point=pointFromEvent(e,rect);
+    point.push(sampleDraftPressure(e,DraftState.active));
+    DraftState.active.points.push(point);
     drawDraft();
   }
   function end(e){
+    if(e.pointerType==='touch') DraftState.touchScrolling=false;
+    if(e.pointerType==='touch' && DraftState.touchImageTarget){
+      var target=DraftState.touchImageTarget;
+      var dx=e.clientX-DraftState.touchImageX, dy=e.clientY-DraftState.touchImageY;
+      DraftState.touchImageTarget=null;
+      if(dx*dx+dy*dy<18*18 && target.isConnected){
+        DraftState.suppressImageClickUntil=Date.now()+700;
+        openImgLightbox(target.getAttribute('data-lightbox-src'));
+      }
+    }
     if(c.releasePointerCapture && e.pointerId!=null){
       try{ if(c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId); }catch(_e){}
     }
     removePointer(e.pointerId);
     if(DraftState.pointers.length===0){
+      c.style.touchAction='none';
       DraftState.active=null;
       DraftState.multitouch=false;
     }
@@ -1354,19 +1475,11 @@ function bindDraftCanvas(){
   });
 }
 function drawDraftOnCanvas(canvas,draft){
-  var ctx=canvas.getContext('2d'); ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.lineCap='round'; ctx.lineJoin='round';
+  var ctx=canvas.getContext('2d');
+  var width=canvas._draftLogicalWidth||canvas.width, height=canvas._draftLogicalHeight||canvas.height;
+  ctx.clearRect(0,0,width,height);
   // 历史草稿也按当前可书写区重绘，保证和开启后的编辑画布完全一致。
-  var coordWidth=canvas.width, coordHeight=canvas.height;
-  ((draft&&draft.strokes)||[]).forEach(function(s){
-    var points=s.points||[]; if(points.length<2) return;
-    ctx.globalCompositeOperation=s.eraser?'destination-out':'source-over';
-    ctx.strokeStyle=s.eraser?'rgba(0,0,0,1)':'#1677ff'; ctx.lineWidth=s.eraser?DRAFT_ERASER_WIDTH:DRAFT_PEN_WIDTH;
-    ctx.beginPath(); ctx.moveTo(points[0][0]*coordWidth,points[0][1]*coordHeight);
-    for(var j=1;j<points.length;j++) ctx.lineTo(points[j][0]*coordWidth,points[j][1]*coordHeight);
-    ctx.stroke();
-  });
-  ctx.globalCompositeOperation='source-over';
+  paintDraftStrokes(ctx,(draft&&draft.strokes)||[],width,height);
 }
 /* 一屏一题：已存草稿只画在当前卡上，作答页不再有整卷铺开的打印态。 */
 function refreshSavedDraftPreview(index){
@@ -1384,8 +1497,12 @@ function refreshSavedDraftPreview(index){
   var height=QuizState.isHistoryMode && Number(draft.coord_height)
     ? Number(draft.coord_height) : draftWritableHeight(card);
   var canvas=document.createElement('canvas');
-  canvas.className='saved-draft-preview'; canvas.width=width; canvas.height=height;
+  canvas.className='saved-draft-preview';
+  var dpr=Math.min(3,Math.max(1,window.devicePixelRatio||1));
+  canvas._draftLogicalWidth=width; canvas._draftLogicalHeight=height; canvas._draftDpr=dpr;
+  canvas.width=Math.round(width*dpr); canvas.height=Math.round(height*dpr);
   canvas.style.width=width+'px'; canvas.style.height=height+'px';
+  canvas.getContext('2d').setTransform(dpr,0,0,dpr,0,0);
   draftPreviewHost(card).appendChild(canvas); drawDraftOnCanvas(canvas,draft);
 }
 function saveDraft(){
@@ -1393,7 +1510,8 @@ function saveDraft(){
   if(!q) return Promise.resolve();
   if(DraftState.saving) return DraftState.savePromise || Promise.resolve();
   DraftState.saving=true;
-  var draft={version:3,coord_width:DraftState.coordWidth,coord_height:DraftState.coordHeight,strokes:DraftState.strokes};
+  // version 4：笔画点从 [x,y] 变成 [x,y,落笔压力]（0–1，见 sampleDraftPressure）；旧草稿的 [x,y] 仍按中性 2px 渲染。
+  var draft={version:4,coord_width:DraftState.coordWidth,coord_height:DraftState.coordHeight,strokes:DraftState.strokes};
   var scroller=quizScroller();
   var scrollTop=scroller === window ? window.scrollY : scroller.scrollTop;
   DraftState.savePromise=PracticeAPI.saveDraft(QuizState.sessionId,q.id,draft).then(function(){
@@ -1489,9 +1607,7 @@ function stripSetFromHistory(){
 
 /* 启用弹窗按钮（归档完成后调用） */
 function enableResultButtons(){
-  $resultActions.innerHTML =
-    '<button type="button" class="btn btnp" data-action="goto-wrong">查看错题</button>'+
-    '<a href="records.html" class="btn btno">返回答题记录</a>';
+  $resultActions.innerHTML = '<a href="records.html" class="btn btnp">答题记录</a>';
 }
 window.enableResultButtons = enableResultButtons;
 
@@ -1528,6 +1644,7 @@ function requestSubmit(){
   var c = recCounts();
   var msg = '已答 '+c.answered+'/'+c.total+' 题'+(c.unanswered?('，未答 '+c.unanswered+' 题'):'')+
     '，用时 '+shellElapsed(elapsedSeconds())+'。交卷后这份题集会被删除，不能重做。';
+  if(c.unanswered===0){ submitQuiz(); return; }
   if(!(window.PracticeShell && typeof PracticeShell.confirm === 'function')){
     if(window.confirm(msg)) submitQuiz();
     return;
@@ -1553,7 +1670,7 @@ function submitQuiz(){
       if(answer) list.push({session_item_id:question.id,selected_answer:answer});
       return list;
     },[]);
-    var draftSave = (!isPhoneLayout() && draftOverlay() && draftOverlay().classList.contains('open'))
+    var draftSave = (draftOverlay() && draftOverlay().classList.contains('open'))
       ? saveDraft() : Promise.resolve();
     draftSave.then(function(){
       return flushAnswerSaves();
@@ -1860,8 +1977,8 @@ function closeFunctionPlot(){
 
 function leaveQuizPage(){
   try{ flushAnswerSaves(); }catch(_e){}
-  // 离开答题页前保存当前题草稿；草稿是常驻能力，不再把第一次返回当成关闭草稿。
-  if(!isPhoneLayout() && draftOverlay() && draftOverlay().classList.contains('open')){
+  // 离开答题页前保存当前题草稿；草稿是常驻能力（所有布局默认开着），返回键不把它当开关。
+  if(draftOverlay() && draftOverlay().classList.contains('open')){
     saveDraft().then(function(){ leaveQuizPageAfterDraftSave(); }).catch(function(){});
     return;
   }
@@ -1895,6 +2012,10 @@ window.addEventListener('pagehide', function(){ flushAnswerSaves(); });
 window.addEventListener('beforeunload', function(){ flushAnswerSaves(); });
 
 document.addEventListener('click', function(event){
+  if(Date.now()<DraftState.suppressImageClickUntil && event.target.closest('.img-lightbox')){
+    event.stopPropagation();
+    return;
+  }
   var img = event.target.closest('img[data-lightbox-src]');
   if(img){ openImgLightbox(img.getAttribute('data-lightbox-src')); return; }
   var toRec = event.target.closest('[data-action="leave-to-records"]');

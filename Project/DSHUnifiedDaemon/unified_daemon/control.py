@@ -11,8 +11,8 @@ import re
 import time
 import urllib.parse
 
-from . import (bai_quota, config, files, frp88, harness_models, health, log, proc, runtime,
-               schedule, snapshot, tunnel, util)
+from . import (bai_quota, config, files, frp88, harness_models, health, log, loop, proc, repair,
+               runtime, schedule, snapshot, tunnel, util)
 
 
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
@@ -114,10 +114,10 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
             {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡每日签到仍由守护代跑（POST /api/v1/providers/meta/checkin）。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
-            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取模型清单：真相源是守护侧模型库（~/.dsh/models.db，现有 Harness 模型配置的整理结果），只读本地、不访问任何供应商上游；供应商名称取自配置里的 displayName，enabled 即库里开关'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型的展示（库里改 + 立刻投影到 Harness 配置与 Goose 供应商 JSON）；默认模型与每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；写库后立刻投影到 Harness 与 Goose，参数一律以厂商实时口径为准，不填不猜'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从模型库删除一个模型并同步投影；默认模型与每组最后一个启用模型不能删（要删先关掉再删）'},
+            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.dsh/models.db），只读本地、不访问任何供应商上游、也不读 Harness；供应商名称取 Goose 供应商文件里的 display_name（没有就用库里的 id），enabled 即库里开关。这份清单与 Harness 的模型分组无关——Harness 的模型只在 Harness 自己那里配'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（库里改 + 立刻投影到 Goose 供应商 JSON）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来；不影响 Harness'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；写库后立刻投影到 Goose，参数一律以厂商实时口径为准，不填不猜；不影响 Harness'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型并同步投影到 Goose；每组最后一个启用模型不能删（要删先关掉再删）；不影响 Harness'},
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
             {'method': 'GET', 'path': '/api/v1/mac/processes', 'purpose': 'Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（含后台挂起程序，程序粒度）'},
             {'method': 'POST', 'path': '/api/v1/mac/processes/close', 'params': {'body': '{"pid": 123}'}, 'purpose': '关闭当前用户拥有的 Mac 进程（需二次确认，禁止系统和守护进程）'},
@@ -143,6 +143,11 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/run', 'params': {'id': '任务 id'}, 'purpose': '立刻手动跑一次（不受开关限制，与定时那一班共用同一把任务锁，绝不双跑）；同步等跑完再回包，情绪面抓取约 30-60 秒，客户端读超时要给足；回包 seconds=本次耗时、task=最新状态（成功与否看 task.lastOk）'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并把它的行从排班表里整条拿掉（个性化时刻/开关与运行流水一起抹掉，状态文件只在 deleted 清单留一个 id 作凭据）；清单接口从此不再返回它，找回按 id 调 restore'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id（不在清单里，只能按 id 点名）'}, 'purpose': '恢复被删除的定时任务：把 id 从 deleted 清单摘掉，重新按代码默认时刻与默认开关排班并回到清单里（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
+            {'method': 'GET', 'path': '/api/v1/loop/status', 'purpose': '静默播放（音乐人任务自循环）状态：engineAlive/state/count/target/songName/progressSec/progressDur/message；数据来自本机 player 引擎写的 ~/.dsh/netease-loop/state.json，纯本地读不打任何上游，可放心轮询'},
+            {'method': 'POST', 'path': '/api/v1/loop/resolve', 'params': {'body': '{"input":"https://163cn.tv/bh334ikI"}'}, 'purpose': '解析网易云链接 / 数字 ID → kind+songs[]：163cn.tv 短链（HEAD 跳 music.163.com）/ music.163.com 直链 / 纯数字 ID 都识别；歌单 / 歌手 / 专辑都拉全曲目并按网易云原顺序；走网易云官方未鉴权 JSON，与浏览器开发者工具一致'},
+            {'method': 'POST', 'path': '/api/v1/loop/start', 'params': {'body': '{"songId":"3436855494","target":650,"gap":20}'}, 'purpose': '启动静默播放：守护在本机拉起播放器引擎（静音加载网易云**官方网页播放器**，走官方播放与上报链路，只不出声、不伪造请求）；一遍放完计一次，计数落盘、重启断点续计；需先有网易云登录态，没有时 status 回 login-required，用下面的 login 补；除 songId（单曲旧入口）外还支持 playlist（[{id,name}]，歌单循环）'},
+            {'method': 'POST', 'path': '/api/v1/loop/stop', 'purpose': '停止静默播放（保留当前计数，之后可 start 续播同一首）'},
+            {'method': 'POST', 'path': '/api/v1/loop/login', 'purpose': '在 Mac 屏幕上打开有头网易云登录窗口：用户用手机网易云 App 扫码一次，登录态存进持久浏览器目录（~/.dsh/netease-loop/profile），之后无头引擎复用；5 分钟内有效'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
         'dict': {
@@ -157,9 +162,14 @@ def control_help():
                 '/api/v1/tunnel/quota': '隧道配额',
                 '/api/v1/providers/credentials': '额度密钥',
                 '/api/v1/quota/baseline': 'b.ai 基线',
-                '/api/v1/discovery': '服务发现',
+                '/api/v1/discovery': '路由探测',
                 '/api/v1/services/auto-relaunch': '自动拉起开关',
                 '/api/v1/schedule/tasks': '定时任务清单',
+                '/api/v1/loop/status': '静默播放状态',
+                '/api/v1/loop/resolve': '解析网易云链接 → 歌单',
+                '/api/v1/loop/start': '静默播放启动',
+                '/api/v1/loop/stop': '静默播放停止',
+                '/api/v1/loop/login': '静默播放登录',
             },
             'segments': {
                 'memory': '记忆', 'search': '检索', 'doc': '文档',
@@ -179,8 +189,9 @@ def control_help():
                 'schedule': '定时任务', 'tasks': '任务清单', 'enabled': '开关', 'time': '时刻',
                 'run': '立即运行', 'remove': '删除排班', 'restore': '恢复排班',
                 'learner': '记忆提炼', 'cleanup': '临时清理',
+                'loop': '静默播放', 'start': '启动',
                 'frp88_checkin': '隧道签到', 'meta_checkin': '元衡签到',
-                'status': '状态', 'help': '帮助', 'discovery': '服务发现',
+                'status': '状态', 'help': '帮助', 'discovery': '路由探测',
                 'static': '静态文件', 'assets': '静态文件', 'staticfiles': '静态文件',
                 'img': '静态文件', 'images': '静态文件', 'media': '静态文件',
                 'dashboard': '仪表盘', 'latest': '最新', 'wrong-answers': '错题',
@@ -481,11 +492,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == '/api/v1/quota/baseline':
             # b.ai 今日消耗的差值基准（当天 0 点那一班记的余额）；今天还没有基线时 date/credits 为 null
             self.send_json(bai_quota.baseline())
+        elif parsed.path == '/api/v1/repair/models':
+            try:
+                self.send_json(repair.models())
+            except Exception as exc:
+                self.send_json({'ok': False, 'error': 'repair-models-unavailable', 'message': str(exc)}, 502)
         elif parsed.path == '/api/v1/harness/models':
             try:
                 self.send_json(harness_models.list_models())
             except Exception as exc:
-                self.send_json({'ok': False, 'error': 'harness-models-unavailable', 'message': str(exc)}, 502)
+                self.send_json({'ok': False, 'error': 'models-unavailable', 'message': str(exc)}, 502)
         elif parsed.path == '/api/v1/mac/processes':
             self.send_json({'ok': True, 'processes': snapshot.mac_processes(), 'apps': snapshot.mac_apps(), 'updatedAt': util.now_iso_utc()})
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content'):
@@ -517,6 +533,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 'message': f'没有这个定时任务：{job_id}，可选 id 见 GET /api/v1/schedule/tasks'}, 404)
             else:
                 self.send_json(detail)
+        elif parsed.path == '/api/v1/loop/status':
+            # 静默播放进度（守护 App「静默播放」页轮询）：只读本机状态文件，绝不打上游
+            self.send_json(loop.status())
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
         elif parsed.path in ('/', '/status', '/api/status'):
@@ -599,6 +618,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._target_port = None
         if self._device_denied():
             return
+        if self.path.rstrip('/') == '/api/v1/repair/run':
+            if not isinstance(body, dict):
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': '请求体要是一段 JSON，可选 model'}, 400)
+                return
+            model = body.get('model')
+            if model is not None and not isinstance(model, str):
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': 'model 必须是字符串'}, 400)
+                return
+            self.send_json(repair.run(model))
+            return
         # 设备繁忙开关：App 首页设备卡点击切换（tablet/phone），键折算复用工具面逻辑。
         # 本机/非本机都能控制——开关保护的是「构建安装与落设备测试」，与发起方无关。
         # tools 反向继承 control.Handler，只能在这里惰性导入（进程早已加载完，无循环成本）。
@@ -625,7 +654,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             'devices': snapshot.devices()}, 200)
             return
         # 模型管理（守护 App「模型」页 + 外部接口）：真相源是守护侧模型库，
-        # 每次改动立刻投影回 Harness（官方 settings/mutate）与 Goose（供应商 JSON + 重启）。
+        # 每次改动只投影到 Goose（供应商 JSON + 重启）；Harness 的模型配置与这里无关。
         model_action = {'/api/v1/harness/models/toggle': 'toggle',
                         '/api/v1/harness/models/upsert': 'upsert',
                         '/api/v1/harness/models/remove': 'remove'}.get(self.path.rstrip('/'))
@@ -655,14 +684,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': 'conflict', 'message': str(exc)}, 409)
                 return
             except Exception as exc:
-                self.send_json({'ok': False, 'error': 'harness-models-unavailable', 'message': str(exc)}, 502)
-                return
-            # 库已改但 Harness 没写进去时不能报成功：开关在界面上会显得"没生效"。
-            harness_projection = (payload.get('projection') or {}).get('harness') or {}
-            if payload.get('projection') and not harness_projection.get('ok', True):
-                payload['ok'] = False
-                payload['error'] = 'harness-models-unavailable'
-                self.send_json(payload, 502)
+                self.send_json({'ok': False, 'error': 'models-unavailable', 'message': str(exc)}, 502)
                 return
             self.send_json(payload)
             return
@@ -722,6 +744,41 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path.rstrip('/') in ('/api/v1/providers/meta/checkin',):
             self.send_json(snapshot.meta_checkin())
+            return
+        # 静默播放（音乐人任务自循环）启停与登录：本路由只做进程管理与状态回包，
+        # 播放与上报全在 player/loop.mjs 里走网易云官方网页播放器完成。
+        # /api/v1/loop/resolve 把「163cn.tv / music.163.com / 数字 ID」拆成 kind+songs[],
+        # 让 App 进页前能预览「是不是歌单 / 几首 / 哪几首」，避免「我以为是单曲结果点完才看见循环歌单」。
+        loop_action = {'/api/v1/loop/resolve': 'resolve',
+                       '/api/v1/loop/start': 'start',
+                       '/api/v1/loop/stop': 'stop',
+                       '/api/v1/loop/login': 'login'}.get(self.path.rstrip('/'))
+        if loop_action:
+            if loop_action == 'resolve':
+                inp = body.get('input', '') if isinstance(body, dict) else ''
+                payload = loop.resolve(inp)
+            elif loop_action == 'start':
+                playlist = body.get('playlist') if isinstance(body, dict) else None
+                song = str(body.get('songId', '')).strip() if isinstance(body, dict) else ''
+                kind = str(body.get('kind', '')).strip() if isinstance(body, dict) else ''
+                name = str(body.get('name', '')).strip() if isinstance(body, dict) else ''
+                try:
+                    target = int(body.get('target', 650)) if isinstance(body, dict) else 650
+                    gap = int(body.get('gap', 20)) if isinstance(body, dict) else 20
+                except (TypeError, ValueError):
+                    self.send_json({'ok': False, 'error': 'bad-request',
+                                    'message': 'target 与 gap 必须是整数'}, 400)
+                    return
+                if isinstance(playlist, list) and playlist:
+                    payload = loop.start('', target, gap, playlist=playlist, name=name, kind=kind)
+                else:
+                    payload = loop.start(song, target, gap)
+            elif loop_action == 'stop':
+                payload = loop.stop()
+            else:
+                payload = loop.login()
+            code = 200 if payload.get('ok') else (400 if payload.get('error') == 'bad-request' else 409)
+            self.send_json(payload, code)
             return
         if self.path.rstrip('/') in ('/api/v1/quota/baseline',):
             # App 读到余额顺手补锚：只在今天还没有基线时落笔（基线的定义是当天最早一次余额，

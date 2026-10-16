@@ -128,6 +128,7 @@ paths:
         announcement 的 symbol 只接受纯 6 位数字（不带 sh/sz/bj 前缀）。
       parameters:
         - $ref: '#/components/parameters/MarketKind'
+        - $ref: '#/components/parameters/MarketHorizon'
         - $ref: '#/components/parameters/Symbol'
         - $ref: '#/components/parameters/Symbols'
         - $ref: '#/components/parameters/BooleanAll'
@@ -577,7 +578,13 @@ components:
       in: query
       required: true
       schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）。
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）。
+    MarketHorizon:
+      name: horizon
+      in: query
+      required: false
+      schema: { type: string, enum: [short, mid, long], default: short }
+      description: kind=lowxi-analysis 时生效。short=分时威氏+日线量能/MACD；mid=周 K 趋势+威克夫中线阶段+形态+大盘相对强度；long=月 K 合成+长均线(60/120/250)+长期威克夫阶段+PE_5y/PB_10y 分位。
     BiliUrl:
       name: url
       in: query

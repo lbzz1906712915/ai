@@ -170,7 +170,7 @@ def safe_part(value, label):
 
 # ---- 子进程执行 ----
 
-def run(command, args, cwd, env=None, timeout_ms=120000):
+def run(command, args, cwd, env=None, timeout_ms=120000, input_text=None):
     merged = dict(os.environ)
     merged.setdefault('JAVA_HOME', config.JAVA_HOME_DEFAULT)
     merged.setdefault('ANDROID_HOME', config.ANDROID_HOME_DEFAULT)
@@ -180,13 +180,13 @@ def run(command, args, cwd, env=None, timeout_ms=120000):
     stdout, stderr, timed_out = '', '', False
     try:
         proc = subprocess.Popen([command, *args], cwd=str(cwd), env=merged,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, errors='replace')
+                                stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace')
     except OSError as exc:
         return {'ok': False, 'exitCode': None, 'signal': None, 'stdout': '', 'stderr': str(exc),
                 'timedOut': False}
     try:
-        stdout, stderr = proc.communicate(timeout=timeout_ms / 1000)
+        stdout, stderr = proc.communicate(input=input_text, timeout=timeout_ms / 1000)
     except subprocess.TimeoutExpired:
         timed_out = True
         proc.terminate()
@@ -346,6 +346,40 @@ def _dynamic_alias_transport(alias, transports, by_serial):
         if model and (model == expected or expected in model or model in expected):
             return transport
     return None
+
+
+def pair_android_device(args):
+    """受控完成无线调试配对并连接；地址只用于本次操作，不写死旧设备别名。"""
+    host = args.get('host') or args.get('address')
+    pair_port = args.get('pairPort')
+    connect_port = args.get('connectPort') or args.get('wirelessPort')
+    code = args.get('code') or args.get('pairCode')
+    if not all(isinstance(v, (str, int)) for v in (host, pair_port, connect_port, code)):
+        raise ToolError('INVALID_ARGUMENT', 'host、pairPort、connectPort、code 均必填')
+    host = str(host).strip()
+    try:
+        pair_port = int(pair_port); connect_port = int(connect_port)
+    except (TypeError, ValueError):
+        raise ToolError('INVALID_ARGUMENT', '端口必须是整数') from None
+    if not re.fullmatch(r'[A-Za-z0-9.:-]+', host) or not (1 <= pair_port <= 65535) or not (1 <= connect_port <= 65535):
+        raise ToolError('INVALID_ARGUMENT', '主机地址或端口无效')
+    code = str(code).strip()
+    if not re.fullmatch(r'\d{6}', code):
+        raise ToolError('INVALID_ARGUMENT', '配对码必须是 6 位数字')
+    # adb 新版支持把配对码作为位置参数；不用交互式 stdin，避免守护进程 DEVNULL/管道导致 protocol fault。
+    pair = run(config.ADB_BIN, ['pair', f'{host}:{pair_port}', code], os.getcwd(), {}, 30000)
+    if not pair['ok']:
+        raise ToolError('PAIR_FAILED', pair['stderr'] or pair['stdout'] or '无线调试配对失败', 409, True,
+                        {'phase': 'pair', 'host': host, 'port': pair_port, 'exitCode': pair['exitCode']})
+    connect = run(config.ADB_BIN, ['connect', f'{host}:{connect_port}'], os.getcwd(), {}, 30000)
+    if not connect['ok']:
+        raise ToolError('CONNECT_FAILED', connect['stderr'] or connect['stdout'] or '无线调试连接失败', 409, True,
+                        {'phase': 'connect', 'host': host, 'port': connect_port, 'exitCode': connect['exitCode']})
+    devices = connected_devices(None)
+    return {'ok': True, 'paired': True, 'connected': True, 'host': host,
+            'pairPort': pair_port, 'connectPort': connect_port,
+            'output': (pair['stdout'] + connect['stdout']).strip(),
+            'devices': devices}
 
 
 def connected_devices(device_serial):
@@ -1001,10 +1035,11 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/archive/sessions', 'purpose': '归档链路：归档会话清单+台账标记（是否已提炼/产出哪些记忆文件），一次拿全'},
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息'},
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源'},
-            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[1..20个.md文件名], note?}；带 remove:true 时删除该会话条目'},
+            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。新条目的 sessionId 必须是当前归档清单里的会话（防写错 id 把记忆记到别的会话上），台账中已有该 id 时允许更新纠错'},
             {'method': 'POST', 'path': '/v1/archive/purge', 'purpose': '归档链路：批量删除已归档会话，body {sessionIds:[1..50]}；编排 先delete→被拒才cancel+重试→仍拒则本次响应送达后自动重启 Harness 并补删（当前对话会被中断）；归档会话未挂进程时 delete 直接成功'},
-            {'method': 'GET', 'path': '/v1/archive/learner', 'purpose': '每日自动提炼状态：排班与运行记录（enabled/scheduleTime/nextRunAt/lastRunAt/lastOk/lastTrigger/lastResult）全部取自统一调度器，本接口只补专用会话身份 scratchSessionId；调度只往专用会话投递任务，绝不注入既有会话。注意 lastResult 只代表投递，提炼本身的进展看 archive-learner 台账'},
-            {'method': 'POST', 'path': '/v1/archive/learner/run', 'purpose': '每日自动提炼手动触发一次：立即给专用会话投递 archive-learner 任务（enabled 只约束定时循环）；无 body'},
+            {'method': 'GET', 'path': '/v1/archive/learner', 'purpose': '每日自动提炼状态：排班字段（enabled/scheduleTime/timeZone/kind/taskId/nextRunAt/promptMatches）回读 Harness 侧「自动化任务」里那条真实提醒（source=harness-schedule），Harness 不可达或提醒不在时 enabled=false 且 error 说明原因；本接口只补专用会话身份 scratchSessionId。提醒由守护启动时对账自愈，投递只进专用会话，绝不注入既有会话。lastResult 只代表投递，提炼本身的进展看 archive-learner 台账'},
+            {'method': 'POST', 'path': '/v1/archive/learner/run', 'purpose': '每日自动提炼手动触发一次：立即给专用会话投递 archive-learner 任务，与每天 03:00 那一班共用投递锁不双投；无 body'},
+            {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},
             {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定'},
@@ -1084,8 +1119,10 @@ def capabilities():
          'readOnly': True, 'sideEffects': False},
         {'id': 'archive.ledger.set', 'method': 'POST', 'path': '/v1/archive/ledger',
          'readOnly': False, 'sideEffects': True, 'idempotent': True,
-         'params': {'sessionId': '会话ID（必填）', 'memoryFiles': '1..20 个 .md 文件名',
-                    'note': '备注（可选）', 'remove': 'true 时删除该条目'}},
+         'params': {'sessionId': '会话ID（必填）；新条目必须在当前归档清单内，已在台账中的 id 可更新纠错',
+                    'memoryFiles': '0..20 个 .md 文件名；0 条表示判定无长期价值',
+                    'note': '备注；memoryFiles 为空时必填写明无价值的判定依据',
+                    'remove': 'true 时删除该条目'}},
         {'id': 'archive.purge', 'method': 'POST', 'path': '/v1/archive/purge',
          'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort',
          'params': {'sessionIds': '1..50 个会话ID；只删归档清单内的，逐条返回结果；驻留被拒时自动重启 Harness 后补删（会中断当前对话）'}},
@@ -1135,8 +1172,12 @@ def validate_contract():
 
 # ---- 路由分发 ----
 
-def _choice(query, name, allowed):
+def _choice(query, name, allowed, default=None):
     raw = (query.get(name, [None])[0] or '').strip().lower()
+    if not raw:
+        if default is None:
+            raise ToolError('INVALID_ARGUMENT', f'{name} 必须是: {" / ".join(sorted(allowed))}')
+        return default
     if raw not in allowed:
         raise ToolError('INVALID_ARGUMENT', f'{name} 必须是: {" / ".join(sorted(allowed))}')
     return raw
@@ -1212,11 +1253,18 @@ def market_bottom(query):
 
 
 def market_lowxi_analysis(query):
-    """低吸实时量能分析（守护 App「低吸」页分析按钮）：现价/VWAP、量比与结论。"""
+    """低吸三档分析（守护 App「低吸」页分析按钮）：短线 / 中线 / 长线。
+
+    horizon=short（默认，沿用原行为）：日线级（下跌趋势中量能衰减 + MACD 反转）+ 分时威克夫（弹簧/二次测试/供给枯竭/上冲回落）
+    horizon=mid：周 K 趋势 + 威克夫中线阶段（吸筹/上涨/派发/下跌）+ 形态扫描 + 大盘相对强度
+    horizon=long：月 K 合成 + 长均线（60/120/250）+ 长期威克夫阶段 + PE_5y / PB_10y 历史分位
+
+    输出永远只是状态描述，不是买卖指令；最终决策按 ai/memory/persona/ 原则。"""
     symbol = query.get('symbol', query.get('code', [None]))[0]
     if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
         raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
-    payload = run_json_command('lowxi_analysis.py', [symbol], '低吸实时量能分析', timeout_ms=60000)
+    horizon = _choice(query, 'horizon', {'short', 'mid', 'long'}, default='short')
+    payload = run_json_command('lowxi_analysis.py', [symbol, horizon], '低吸' + horizon + '档分析', timeout_ms=90000)
     if isinstance(payload, dict) and not payload.get('ok'):
         raise ToolError(payload.get('error') or 'ANALYSIS_FAILED',
                         payload.get('message') or '分析失败', 502, True)
@@ -1350,6 +1398,8 @@ def dispatch(method, path, query, body):
             if 'version' in body and not isinstance(body.get('version'), (str, int)):
                 raise ToolError('INVALID_ARGUMENT', 'version 必须是字符串（版本号或 latest）')
             return 'dsh.update', run_node_cli('update', 900000, body), []
+        if path == '/v1/android/pair':
+            return 'android.pair', pair_android_device(body), []
         if path == '/v1/android/build':
             payload = build_project(body)
             warnings = []

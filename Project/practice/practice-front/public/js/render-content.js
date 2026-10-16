@@ -128,11 +128,16 @@
                ' · 正确 ' + escapeHtml(correct || '—') + '</span>';
     else if(correct) status = '<span class="myl s myl-miss">未作答 · 正确 ' + escapeHtml(correct) + '</span>';
     var h = '<div class="qc' + (result === 'correct' ? ' ct' : result === 'wrong' ? ' wr' : '') + '">';
+    if(q.printSide === 'A') status = '';
     h += '<div class="qh"><span class="qt">' + (Number(index) + 1) + '</span>' +
          (correct ? '<span class="qa-print">' + escapeHtml(correct) + '</span>' : '') + status + '</div>';
     h += '<div class="question-stem-row"><div class="qst" dir="auto">' +
          renderContent(q.stem, q.stem_format) + '</div></div>';
     h += renderAssets(assetList(q.assets, 'stem'));
+    if(q.printSide === 'B'){
+      h += '<div class="explanation" dir="auto">' + renderContent(q.explanation, q.explanation_format) + '</div>';
+      return h + '</div>';
+    }
     var opts = Array.isArray(q.options) ? q.options : [];
     if(opts.length){
       h += '<div class="opts">';

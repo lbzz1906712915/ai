@@ -1,5 +1,5 @@
 """Question-set handlers."""
-from ..util import fail, json_loads, ok, with_db
+from ..util import fail, json_loads, now_ts, ok, with_db
 
 # 题集「已答」的唯一取数口径：按题集 id 数这套题里已经答过的题（去重到题）。
 # 两条来源必须都在：
@@ -40,7 +40,8 @@ class QuestionSetsMixin:
         with with_db() as conn:
             rows = conn.execute(
                 "SELECT qs.id,qs.subject_id,qs.title,qs.source,qs.status,qs.created_at,qs.updated_at,"
-                "COUNT(q.id), MIN(q.topic_id) FROM question_sets qs "
+                "COUNT(q.id), MIN(q.topic_id), qs.difficulty "
+                "FROM question_sets qs "
                 "LEFT JOIN question_set_items qsi ON qsi.question_set_id=qs.id "
                 # 归档题不计入题集统计：与 /ai/question-sets/{id}/detail 的
                 # q.deleted_at IS NULL 口径保持一致（题目计数、考点归属同出一源）。
@@ -64,11 +65,36 @@ class QuestionSetsMixin:
                     "status": r[4],
                     "generation_model": active_models.get(r[8]) or {},
                     "question_count": r[7],
+                    "difficulty": r[9],
                     "created_at": r[5],
                     "updated_at": r[6],
                     "answered_count": progress.get(r[0], 0),
                 })
             return ok({"question_sets": sets})
+
+    def _reset_question_set(self, id):
+        """清空指定题集的所有练习作答，保留题集和题目。"""
+        with with_db() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM question_sets WHERE id=? AND status='ready'", (id,)
+            ).fetchone()
+            if not row:
+                return fail(404, "题集不存在")
+            session_rows = conn.execute(
+                "SELECT id,status FROM practice_sessions WHERE question_set_id=?", (id,)
+            ).fetchall()
+            session_ids = [r[0] for r in session_rows]
+            if session_ids:
+                marks = ",".join("?" for _ in session_ids)
+                for table in ("practice_answers", "practice_answer_drafts", "practice_item_drafts", "practice_session_items"):
+                    conn.execute("DELETE FROM %s WHERE session_id IN (%s)" % (table, marks), session_ids)
+                conn.execute("DELETE FROM practice_sessions WHERE id IN (%s)" % marks, session_ids)
+            # 统计表是可重建缓存；清理记录后按剩余已提交历史重算，避免累计数残留。
+            stamp = now_ts()
+            self._rebuild_answer_metrics(conn, stamp)
+            self._rebuild_weak_points(conn)
+            conn.commit()
+            return ok({"reset": True, "question_set_id": id, "session_count": len(session_ids)})
 
     def _delete_question_set(self, id):
         with with_db() as conn:

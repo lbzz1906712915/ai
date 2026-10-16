@@ -8,7 +8,12 @@
 /* ---------- 列表底部 ---------- */
 
 /* ---------- 列表行：.pick 是按钮，补上 UA 不继承的字体 ---------- */
-button.pick{font-family:inherit;font-size:var(--f-sm)}
+button.pick{font-family:inherit;font-size:var(--f-sm);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.print-status{flex:0 0 auto;color:var(--gold);font-size:var(--f-cap);font-weight:600;padding:2px 6px;border:1px solid color-mix(in srgb,var(--gold) 40%,transparent);white-space:nowrap}
+.record-context-menu{position:fixed;z-index:1200;display:flex;min-width:144px;flex-direction:column;padding:4px;background:var(--surface);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.record-context-menu button{border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;padding:11px 14px;cursor:pointer}
+.record-context-menu button:active{background:var(--surface-2)}
+.record-context-menu button.danger{color:var(--err)}
 
 /* ---------- 逐题行：.q-row 是按钮，补上按钮缺失的重置 ---------- */
 button.q-row{width:100%;background:none;color:var(--ink);font-family:inherit;font-size:var(--f-sm);text-align:left;cursor:pointer}

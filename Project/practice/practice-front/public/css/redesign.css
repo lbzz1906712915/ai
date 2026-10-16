@@ -123,6 +123,12 @@
 .pane-hd .cnt{font-size:var(--f-cap);color:var(--faint);white-space:nowrap}
 .pane-hd .tags{display:flex;align-items:center;gap:4px;margin-left:auto}
 .pane-hd > .cnt + .tags,.pane-hd .tags + .cnt{margin-left:0}
+.progress-pane-hd{gap:8px;min-width:0}
+.progress-filters{display:flex;align-items:center;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none}
+.progress-filters::-webkit-scrollbar{display:none}
+.progress-filter{height:28px;padding:0 9px;border:0;border-radius:var(--r-pill);background:var(--surface-2);color:var(--sub);font-size:var(--f-cap);font-weight:600;white-space:nowrap;cursor:pointer}
+.progress-filter.on{background:var(--accent-dim);color:var(--accent2)}
+.progress-pane-hd .cnt{margin-left:auto;flex:0 0 auto}
 .pane-hd .cnt:first-of-type{margin-left:auto}
 
 /* ---------- 4. 通用件（与草稿同名同值） ---------- */.card{background:var(--surface);border-radius:var(--r-card);overflow:hidden}
@@ -234,6 +240,7 @@
 .gb-label{font-size:var(--f-label);color:var(--sub);white-space:nowrap}
 .gen-bar{display:flex;align-items:center;gap:var(--s3);padding:12px var(--pad) var(--s4);flex-wrap:wrap}
 .gb-sep{width:1px;height:22px;background:var(--line)}
+.gb-eta{font-size:11px;color:var(--accent);font-weight:600;margin-left:8px;font-variant-numeric:tabular-nums}
 .gb-go{margin-left:auto}
 .grp-hd{display:flex;align-items:center;gap:var(--s2);padding:0 2px var(--s2);margin-top:var(--s4)}
 .grp-hd:first-child{margin-top:0}
@@ -409,8 +416,29 @@ body.dlg-open{overflow:hidden}
 .dash-cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--s3);align-items:start}
 .dash-col{display:flex;flex-direction:column;gap:var(--s3);min-width:0}
 .chart{width:100%;height:220px;display:block}
+/* 每日任务：双指标左右并排 + 待完成卡，全端同源（手机/平板/桌面只差尺寸档）。
+   指标格口径：标签在左、数值在右、进度条通栏在下，数字用等宽数位避免跳动。 */
+.daily-task-metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.daily-task-metric{min-width:0;padding:12px 14px;border-radius:var(--r-row);background:var(--surface-2)}
+.daily-task-metric>div{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-bottom:9px}
+.daily-task-metric span{font-size:var(--f-cap);color:var(--sub);white-space:nowrap}
+.daily-task-metric b{font-size:18px;font-weight:700;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+.daily-task-metric b small{font-size:var(--f-cap);font-weight:500;color:var(--faint)}
+.daily-task-track{display:block;height:5px;border-radius:4px;background:var(--surface-3);overflow:hidden}
+.daily-task-track i{display:block;height:100%;border-radius:inherit;background:var(--accent2);transition:width .25s var(--ease)}
+.daily-task-metric.math .daily-task-track i{background:var(--purple)}
+.daily-task-content{padding:14px;border-radius:var(--r-row);background:var(--surface-2)}
+.daily-task-current,.daily-task-empty{display:flex;align-items:center;gap:12px}
+.daily-task-current-copy,.daily-task-empty>div{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.daily-task-eyebrow{font-size:var(--f-cap);color:var(--faint)}
+.daily-task-title{font-size:var(--f-sm);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.daily-task-current-copy small,.daily-task-empty small,.daily-task-done small{font-size:var(--f-cap);color:var(--faint);line-height:1.4}
+.daily-task-current .btn,.daily-task-empty .btn{flex:0 0 auto;min-width:84px;height:38px}
+.daily-task-done{display:flex;align-items:center;gap:12px;min-height:48px}
+.daily-task-done>div{display:flex;flex-direction:column;gap:4px}
+.daily-task-check{width:30px;height:30px;display:grid;place-items:center;flex:0 0 30px;border-radius:50%;background:var(--ok-dim);color:var(--ok);font-weight:700}
 
-/* ---------- 9. 手机壳（<600px）：底部标签 + 工具浮层 + 推入详情 ---------- */
+/* ---------- 9. 手机壳（<600px）：底部标签 + AI 入口 + 推入详情 ---------- */
 .hd-tool,.tool-sheet,.sheet-mask,.mobile-nav{display:none}
 @media(max-width:599px){
   /* 底栏是盖在内容上的固定层：容器高度按底栏真实高度自适应，内容贴住它的上沿。
@@ -459,7 +487,11 @@ body.dlg-open{overflow:hidden}
     background:var(--surface);box-shadow:none}
   .mobile-nav-a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
     color:var(--faint);font-size:10px;text-decoration:none;background:none;border-radius:0;box-shadow:none}
-  .mobile-nav-a svg{width:20px;height:20px}
+  .mobile-nav-a svg{width:22px;height:22px}
+  .mobile-nav-a .mobile-nav-label{display:none}
+  /* 每日任务只在手机上提前，平板沿用原有两栏顺序；组件样式在「8. 仪表盘」，全端同源。 */
+  .dash-main-col{display:contents}
+  .daily-task-card{order:-1}
   .mobile-nav-a.act{color:var(--accent2);background:none;box-shadow:none}
   .mobile-nav-a.act b{font-weight:600}
   /* 页头右上角的「工具」：套共享 .btn.sm，这里只补图标与文字的排布 */
@@ -507,6 +539,27 @@ body.dlg-open{overflow:hidden}
   .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .dash-cols{grid-template-columns:minmax(0,1fr) 260px}
   .set-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+}
+/* 平板/桌面（≥861px）：每日任务和手机端同一套「双指标左右并排 + 待完成卡在下」，
+   只是内边距、字号、按钮高度整体放大一档；600–860 竖屏直接吃全局样式，无需特判。 */
+@media(min-width:861px){
+  .daily-task-metrics{gap:14px;margin-bottom:14px}
+  .daily-task-metric{padding:16px 18px}
+  .daily-task-metric>div{margin-bottom:10px}
+  .daily-task-metric span{font-size:var(--f-label)}
+  .daily-task-metric b{font-size:22px}
+  .daily-task-metric b small{font-size:var(--f-label)}
+  .daily-task-content{padding:16px 18px}
+  .daily-task-current,.daily-task-empty,.daily-task-done{gap:18px}
+  .daily-task-current-copy,.daily-task-empty>div,.daily-task-done>div{gap:6px}
+  .daily-task-eyebrow{font-size:var(--f-label)}
+  .daily-task-title{font-size:var(--f-body)}
+  .daily-task-current-copy small,.daily-task-empty small,.daily-task-done small{font-size:var(--f-label)}
+  .daily-task-current .btn,.daily-task-empty .btn{min-width:112px;height:40px}
+  .daily-task-check{width:36px;height:36px;flex:0 0 36px;font-size:16px}
+}
+@media(min-width:1120px){
+  .dash-cols{grid-template-columns:minmax(0,1fr) 380px}
 }
 @media(max-width:860px){
   .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

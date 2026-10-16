@@ -82,6 +82,7 @@ HELP_ROUTES = [
     ("DELETE", "/questions/{id}", "删除题目（软删除，全链路不可见）"),
     ("GET", "/question-sets", "题集列表"),
     ("DELETE", "/question-sets/{id}", "删除题集本身，不删题目"),
+    ("POST", "/question-sets/{id}/reset", "清空题集的作答进度与练习记录，保留题目"),
     ("POST", "/ai/question-sets/validate", "题集只读校验（导入前必须先过）"),
     ("POST", "/ai/question-sets/import", "题集原子导入；覆盖需 allow_overwrite=true"),
     ("GET", "/ai/question-sets/{id}/detail", "题集详情（题干/选项/正解/解析/权重）"),
@@ -101,8 +102,10 @@ HELP_ROUTES = [
     ("PUT", "/practice-sessions/{id}/state", "保存练习状态"),
     ("POST", "/practice-sessions/{id}/submit", "提交练习"),
     ("POST", "/practice-sessions/{id}/restore-unanswered", "还原为未作答"),
-    ("GET", "/records", "练习记录列表"),
-    ("GET", "/records/{id}", "练习记录详情"),
+    ("GET", "/records", "练习记录列表（含 printed/printed_at 打印状态）"),
+    ("GET", "/records/{id}", "练习记录详情，含 printed 与 printed_at 状态"),
+    ("POST", "/records/{id}/printed", "标记某条已提交练习已触发打印（幂等）"),
+    ("DELETE", "/records/{id}", "删除练习记录及关联作答"),
     ("GET", "/progress", "整体进度：完成率、题量、覆盖科目"),
     ("GET", "/weak-points", "薄弱点列表，需带 subject_id"),
     ("GET", "/ai/sessions/latest/detail", "最近一次已提交练习详情"),
@@ -116,7 +119,7 @@ HELP_ROUTES = [
     ("POST", "/ai/question-plans/validate", "出题计划只读校验 {plan:[20项 '字母:权重' 或 {key,weight[,point]}]}；答案 A-D 各5、权重 12/6/2，写正文前先过"),
     ("GET", "/ai/llm/config", "出题模型配置：工具服务下发的服务商与模型清单（不含密钥）+ 当前出题模型"),
     ("POST", "/ai/llm/config", "切换出题模型 {provider, model}，写盘后流水线按此调用"),
-    ("POST", "/ai/generation/start", "系统主导 AI 出题：{subject_id, topic_id[, context, set_count 1-5, difficulty low/medium/high, dry_run, allow_overwrite]}；多套按套串行、套内批串行（防模型限流）；后台生成→配平→闸门→导入，返回任务"),
+    ("POST", "/ai/generation/start", "系统主导 AI 出题：{subject_id, topic_id[, context, set_count 1-5, difficulty low/medium/high, dry_run, allow_overwrite]}；多套按套串行、套内批串行（防模型限流）；后台生成→配平→闸门→导入，返回任务。传 mode='unified' + question_count=20/50/100 走联合套题：跨该科目所有考点一次性合并出题、落 1 套题集；20 题仅覆盖约 1/3 考点，50/100 题覆盖全部"),
     ("GET", "/ai/generation/tasks", "出题任务列表（最近 20 条，倒序）"),
     ("GET", "/ai/generation/tasks/{id}", "出题任务状态：status/progress/result（含日志、批次、token、题集 id）"),
     ("POST", "/ai/generation/tasks/{id}/retry", "重试失败/已取消出题任务：同一条记录退回第一个流程重新排队（不新开台账），只补尚未导入的套数"),
@@ -262,6 +265,8 @@ class DispatchMixin(UtilsMixin):
             return self._question_sets()
         if len(segments) == 2 and segments[0] == "question-sets" and method == "DELETE":
             return self._delete_question_set(segments[1])
+        if len(segments) == 3 and segments[0] == "question-sets" and segments[2] == "reset" and method == "POST":
+            return self._reset_question_set(segments[1])
 
         # answer editing: targets the latest submitted practice session by
         # default; an explicit session_id pins any other submitted session.
@@ -301,8 +306,12 @@ class DispatchMixin(UtilsMixin):
         # records
         if path == "/records" and method == "GET":
             return self._records(query)
+        if len(segments) == 3 and segments[0] == "records" and segments[2] == "printed" and method == "POST":
+            return self._record_printed(segments[1])
         if len(segments) == 2 and segments[0] == "records" and method == "GET":
             return self._record_detail(segments[1])
+        if len(segments) == 2 and segments[0] == "records" and method == "DELETE":
+            return self._delete_record(segments[1])
 
         # progress
         if path == "/progress" and method == "GET":

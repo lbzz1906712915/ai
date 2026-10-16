@@ -168,7 +168,9 @@ window.PracticeGenBar = (function(){
 
   function create(mount, opts){
     opts = opts || {};
-    var state = { sets: 1, difficulty: 'medium', busy: false };
+    var isUnified = !!opts.unified;
+    var QUESTION_COUNTS = isUnified ? [20, 50, 100] : SET_COUNTS;
+    var state = { sets: isUnified ? 20 : 1, difficulty: 'medium', busy: false, unified: isUnified, questionCount: isUnified ? 20 : null };
 
     mount.className = 'gen-bar';
     mount.innerHTML =
@@ -178,32 +180,58 @@ window.PracticeGenBar = (function(){
         '<div class="gb-grp seg" data-grp="difficulty" aria-label="题目难度选择">' +
           DIFFICULTIES.map(function(d){ return '<button type="button"'+(d.key==='medium'?' class="on"':'')+' data-difficulty="'+d.key+'" title="'+d.hint+'">'+d.label+'</button>'; }).join('') +
         '</div></div>' +
-      '<div class="gb-choice"><span class="gb-label">套数</span>' +
-        '<div class="gb-grp seg" data-grp="sets">' +
-          SET_COUNTS.map(function(n){ return '<button type="button"'+(n===1?' class="on"':'')+' data-sets="'+n+'">'+n+' 套</button>'; }).join('') +
-        '</div></div>' +
+      (isUnified
+        ? '<div class="gb-choice"><span class="gb-label">题数</span>' +
+            '<div class="gb-grp seg" data-grp="qcount" aria-label="联合套题题数选择">' +
+              QUESTION_COUNTS.map(function(n){ return '<button type="button"'+(n===state.questionCount?' class="on"':'')+' data-qcount="'+n+'" title="约 '+n+' 分钟">'+n+' 题</button>'; }).join('') +
+            '</div>' +
+            '<span class="gb-eta" id="gbEta">约 ' + state.questionCount + ' 分钟</span>' +
+          '</div>'
+        : '<div class="gb-choice"><span class="gb-label">套数</span>' +
+            '<div class="gb-grp seg" data-grp="sets">' +
+              QUESTION_COUNTS.map(function(n){ return '<button type="button"'+(n===1?' class="on"':'')+' data-sets="'+n+'">'+n+' 套</button>'; }).join('') +
+            '</div></div>'
+      ) +
       '<button type="button" class="btn pri gb-go">开始生成</button>';
 
     var pickers = modelPickers(mount.querySelector('.gb-models-slot'), { onChange: opts.onModelChange });
     var grpSets = mount.querySelector('[data-grp="sets"]');
+    var grpQcount = mount.querySelector('[data-grp="qcount"]');
     var grpDifficulty = mount.querySelector('[data-grp="difficulty"]');
     var goBtn = mount.querySelector('.gb-go');
+    var etaEl = mount.querySelector('#gbEta');
+
+    function refreshEta(){
+      if(!etaEl) return;
+      var qc = state.questionCount || 20;
+      etaEl.textContent = '约 ' + Math.max(5, Math.round(qc * 1.4)) + ' 分钟';
+    }
 
     function setBusy(v){
       state.busy = !!v;
       goBtn.disabled = !!v;
       goBtn.textContent = v ? '生成中…' : '开始生成';
-      grpSets.querySelectorAll('button').forEach(function(c){ c.disabled = !!v; });
+      if(grpSets) grpSets.querySelectorAll('button').forEach(function(c){ c.disabled = !!v; });
+      if(grpQcount) grpQcount.querySelectorAll('button').forEach(function(c){ c.disabled = !!v; });
       grpDifficulty.querySelectorAll('button').forEach(function(c){ c.disabled = !!v; });
       pickers.setBusy(v);
     }
 
-    grpSets.addEventListener('click', function(e){
-      var b = e.target.closest('button[data-sets]'); if(!b || state.busy) return;
-      state.sets = parseInt(b.dataset.sets, 10) || 1;
-      grpSets.querySelectorAll('button').forEach(function(c){ c.classList.toggle('on', c === b); });
-    });
-
+    if(grpSets){
+      grpSets.addEventListener('click', function(e){
+        var b = e.target.closest('button[data-sets]'); if(!b || state.busy) return;
+        state.sets = parseInt(b.dataset.sets, 10) || 1;
+        grpSets.querySelectorAll('button').forEach(function(c){ c.classList.toggle('on', c === b); });
+      });
+    }
+    if(grpQcount){
+      grpQcount.addEventListener('click', function(e){
+        var b = e.target.closest('button[data-qcount]'); if(!b || state.busy) return;
+        state.questionCount = parseInt(b.dataset.qcount, 10) || 20;
+        grpQcount.querySelectorAll('button').forEach(function(c){ c.classList.toggle('on', c === b); });
+        refreshEta();
+      });
+    }
     grpDifficulty.addEventListener('click', function(e){
       var b = e.target.closest('button[data-difficulty]'); if(!b || state.busy) return;
       state.difficulty = b.dataset.difficulty || 'medium';
@@ -211,7 +239,32 @@ window.PracticeGenBar = (function(){
     });
 
     goBtn.addEventListener('click', function(){
-      if(state.busy || !opts.topic) return;
+      if(state.busy) return;
+      if(isUnified){
+        if(!opts.subject) return;
+        var subj = opts.subject;
+        setBusy(true);
+        PracticeAPI.generationStart({
+          subject_id: subj.subject_id,
+          subject_ids: subj.subject_ids || [subj.subject_id],
+          mode: 'unified',
+          question_count: state.questionCount,
+          difficulty: state.difficulty
+        }).then(function(res){
+          var eta = (res && res.estimated_minutes) || Math.max(5, Math.round(state.questionCount * 1.4));
+          PracticeShell.toast('已开始生成联合套题 · ' + state.questionCount + ' 题 · 约 ' + eta + ' 分钟', {
+            actionLabel: '看任务',
+            onAction: function(){ location.href = 'generation.html'; }
+          });
+          if(opts.onStarted) opts.onStarted();
+          else setBusy(false);
+        }).catch(function(err){
+          setBusy(false);
+          PracticeShell.toast('启动失败：' + ((err && err.message) || '未知错误'));
+        });
+        return;
+      }
+      if(!opts.topic) return;
       var topic = opts.topic;
       setBusy(true);
       PracticeAPI.generationStart({
@@ -232,7 +285,8 @@ window.PracticeGenBar = (function(){
       });
     });
 
-    if(opts.topic && opts.topic.running) setBusy(true);
+    if(isUnified && opts.subject && opts.subject.running) setBusy(true);
+    if(!isUnified && opts.topic && opts.topic.running) setBusy(true);
     return { reload: pickers.reload, setBusy: setBusy, state: state };
   }
 

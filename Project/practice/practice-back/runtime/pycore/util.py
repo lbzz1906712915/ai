@@ -22,7 +22,8 @@ def now_ts():
 
 
 def today():
-    return datetime.datetime.utcnow().strftime("%Y-%m-%d")
+    # Practice 的每日练习按用户本地考试日历日（中国标准时间）归档。
+    return (datetime.datetime.utcnow() + datetime.timedelta(hours=8)).strftime("%Y-%m-%d")
 
 
 def new_id(prefix="id"):
@@ -48,6 +49,23 @@ def json_loads(value, default=None):
 
 def ratio(n, d):
     return 0.0 if d == 0 else round(n / d, 4)
+
+
+def canon_answer(value):
+    """Normalize single/multiple choice selections to an option-key set."""
+    if value is None:
+        return frozenset()
+    return frozenset(
+        part.strip() for part in str(value).upper().replace("，", ",").split(",")
+        if part.strip()
+    )
+
+
+def answer_result(selected, correct):
+    selected_set = canon_answer(selected)
+    if not selected_set:
+        return "unanswered"
+    return "correct" if selected_set == canon_answer(correct) else "wrong"
 
 
 def ok(data):
@@ -163,7 +181,11 @@ def json_body(handler):
 
 def question_row_dto(r, options, assets):
     """Map a questions row plus its options/assets rows to the /questions DTO."""
-    return {
+    option_dtos = [{
+        "id": o[0], "option_key": o[2], "content": o[3],
+        "content_format": o[4], "is_correct": bool(o[5]), "sort_order": o[6],
+    } for o in options]
+    dto = {
         "id": r[0],
         "subject_id": r[1],
         "topic_id": r[2],
@@ -178,15 +200,17 @@ def question_row_dto(r, options, assets):
         "updated_at": r[11],
         "error_tags": json_loads(r[12], []),
         "plot_expressions": json_loads(r[13], []),
-        "options": [{
-            "id": o[0], "option_key": o[2], "content": o[3],
-            "content_format": o[4], "is_correct": bool(o[5]), "sort_order": o[6],
-        } for o in options],
+        "options": option_dtos,
         "assets": [{
             "role": a[0], "option_key": a[1], "path": a[2], "mime": a[3],
             "sort_order": a[4], "alt": a[5],
         } for a in assets],
     }
+    # 多选题在题面/答题页需要「需选几项」提示，但不暴露具体哪几项。
+    # 用正解数推一次给前端，单选题不出这一字段以免打扰。
+    if r[3] == "multiple_choice":
+        dto["multi_select_count"] = sum(1 for o in option_dtos if o["is_correct"])
+    return dto
 
 
 def subject_dto(r):

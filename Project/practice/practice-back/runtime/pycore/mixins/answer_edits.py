@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 
 from .. import config
-from ..util import fail, json_encode, json_loads, now_ts, ok, with_db
+from ..util import canon_answer, fail, json_encode, json_loads, now_ts, ok, with_db
 
 
 class AnswerEditsMixin:
@@ -137,11 +137,8 @@ class AnswerEditsMixin:
 
     @staticmethod
     def _canon_selection(value):
-        """选项字母串归一化成集合：大写、去空白、按逗号拆分，与交卷判定同口径。"""
-        if value is None:
-            return frozenset()
-        text = str(value).upper().replace("，", ",")
-        return frozenset(x.strip() for x in text.split(",") if x.strip())
+        """答案修正沿用交卷的唯一选项集合归一化实现。"""
+        return canon_answer(value)
 
     def _same_selection(self, left, right):
         return self._canon_selection(left) == self._canon_selection(right)

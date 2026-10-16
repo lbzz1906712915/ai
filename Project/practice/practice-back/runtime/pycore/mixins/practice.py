@@ -1,32 +1,21 @@
 """Practice-session lifecycle handlers (start / load / answer / draft / submit)."""
 from ..util import (
-    fail, json_encode, json_loads, new_id, now_ts, ok, today, with_db,
+    answer_result, canon_answer, fail, json_encode, json_loads, new_id, now_ts,
+    ok, today, with_db,
 )
-
-
-def _canon_answer(value):
-    """统一单选/多选答案：大小写、中文逗号和空白全部归一。"""
-    if value is None:
-        return frozenset()
-    return frozenset(part.strip() for part in str(value).upper().replace('，', ',').split(',') if part.strip())
-
-
-def _answer_result(selected, correct):
-    selected_set = _canon_answer(selected)
-    if not selected_set:
-        return 'unanswered'
-    return 'correct' if selected_set == _canon_answer(correct) else 'wrong'
 
 
 def _item_dto(item, snap, selected, draft):
     """Map a practice_session_items row + parsed snapshot to the API item DTO."""
+    qt = snap.get("question_type", "")
     return {
         "session_item_id": item[0],
         "stem": snap.get("stem", ""),
         "stem_format": snap.get("stem_format", "plain"),
-        "question_type": snap.get("question_type", ""),
+        "question_type": qt,
         "weight": snap.get("weight", 1),
         "plot_expressions": snap.get("plot_expressions", []),
+        "multi_select_count": snap.get("multi_select_count", 0) if qt == "multiple_choice" else 0,
         "options": [{"key": o.get("option_key", ""),
                      "content": o.get("content", ""),
                      "content_format": o.get("content_format", "plain")}
@@ -65,6 +54,9 @@ class PracticeMixin:
         if not isinstance(qs_id, str) or not qs_id.strip():
             return fail(400, "question_set_id 无效")
         with with_db() as conn:
+            # Serialize the read-existing-or-create transition; the unique index in
+            # ensure_schema remains the final invariant guard for other writers.
+            conn.execute("BEGIN IMMEDIATE")
             qs = conn.execute(
                 "SELECT subject_id,title FROM question_sets WHERE id=? AND status='ready'",
                 (qs_id,),
@@ -73,35 +65,6 @@ class PracticeMixin:
                 return fail(400, "题集不存在或尚未就绪")
             subject_id = qs[0]
             qs_title = qs[1] or ""
-
-            # Reuse latest open session for this set; abandon older open siblings.
-            existing = conn.execute(
-                "SELECT id,elapsed_seconds FROM practice_sessions "
-                "WHERE question_set_id=? AND status IN ('in_progress','paused') "
-                "ORDER BY started_at DESC LIMIT 1",
-                (qs_id,),
-            ).fetchone()
-            if existing:
-                session_id = existing[0]
-                conn.execute(
-                    "UPDATE practice_sessions SET status='abandoned' "
-                    "WHERE question_set_id=? AND status IN ('in_progress','paused') AND id!=?",
-                    (qs_id, session_id),
-                )
-                # Keep title snapshot even if set is later deleted.
-                conn.execute(
-                    "UPDATE practice_sessions SET question_set_title=COALESCE(NULLIF(question_set_title,''),?) "
-                    "WHERE id=?",
-                    (qs_title, session_id),
-                )
-                conn.commit()
-                return ok({
-                    "practice": {
-                        "session_id": session_id,
-                        "elapsed_seconds": existing[1] or 0,
-                        "items": self._practice_items_for_session(conn, session_id),
-                    }
-                })
 
             questions = conn.execute(
                 "SELECT q.id,q.subject_id,q.topic_id,q.question_type,q.stem,q.stem_format,q.explanation,"
@@ -112,6 +75,57 @@ class PracticeMixin:
             ).fetchall()
             if not questions:
                 return fail(400, "空题集不能开始练习")
+
+            # Reuse latest open session for this set; abandon older open siblings.
+            existing = conn.execute(
+                "SELECT id,elapsed_seconds FROM practice_sessions "
+                "WHERE question_set_id=? AND status IN ('in_progress','paused') "
+                "ORDER BY started_at DESC LIMIT 1",
+                (qs_id,),
+            ).fetchone()
+            if existing:
+                session_id = existing[0]
+                current_ids = [r[0] for r in conn.execute(
+                    "SELECT question_id FROM practice_session_items WHERE session_id=? ORDER BY sort_order",
+                    (session_id,),
+                )]
+                set_ids = [q[0] for q in questions]
+                has_attempts = conn.execute(
+                    "SELECT (SELECT COUNT(*) FROM practice_answers WHERE session_id=?)"
+                    "+(SELECT COUNT(*) FROM practice_answer_drafts WHERE session_id=?)"
+                    "+(SELECT COUNT(*) FROM practice_item_drafts WHERE session_id=?)",
+                    (session_id, session_id, session_id),
+                ).fetchone()[0] > 0
+                if current_ids == set_ids or has_attempts:
+                    if current_ids != set_ids:
+                        # 题集条目变了（如真题补入多选/系列题）：已有作答痕迹的会话
+                        # 只追加新题并按题集顺序重排，作答、草稿与题目绑定一概不动。
+                        self._sync_session_to_set(conn, session_id, questions)
+                    conn.execute(
+                        "UPDATE practice_sessions SET status='abandoned' "
+                        "WHERE question_set_id=? AND status IN ('in_progress','paused') AND id!=?",
+                        (qs_id, session_id),
+                    )
+                    # Keep title snapshot even if set is later deleted.
+                    conn.execute(
+                        "UPDATE practice_sessions SET question_set_title=COALESCE(NULLIF(question_set_title,''),?) "
+                        "WHERE id=?",
+                        (qs_title, session_id),
+                    )
+                    conn.commit()
+                    return ok({
+                        "practice": {
+                            "session_id": session_id,
+                            "elapsed_seconds": existing[1] or 0,
+                            "items": self._practice_items_for_session(conn, session_id),
+                        }
+                    })
+                # 没有任何作答痕迹：作废旧会话，按题集现状重建，题号顺序与题集一致。
+                conn.execute(
+                    "UPDATE practice_sessions SET status='abandoned' "
+                    "WHERE question_set_id=? AND status IN ('in_progress','paused')",
+                    (qs_id,),
+                )
 
             question_ids = [q[0] for q in questions]
             marks = ",".join("?" for _ in question_ids)
@@ -150,20 +164,7 @@ class PracticeMixin:
                 q_id, q_subj_id, t_id, qt, stem, sf, expl, ef, wt, rev, so, et, pe = q
                 opts = options_by_q.get(q_id, [])
                 assets = assets_by_q.get(q_id, [])
-                correct = ",".join(o[0] for o in opts if o[3])
-                tname = topic_names.get(t_id, "")
-                snap = {
-                    "schema_version": 2, "question_id": q_id, "subject_id": q_subj_id,
-                    "topic_id": t_id, "topic_name": tname, "question_type": qt, "weight": wt,
-                    "stem": stem, "stem_format": sf, "explanation": expl,
-                    "explanation_format": ef, "revision": rev,
-                    "error_tags": json_loads(et, []),
-                    "plot_expressions": json_loads(pe, []),
-                    "options": [{"option_key": o[0], "content": o[1],
-                                 "content_format": o[2], "sort_order": o[4]} for o in opts],
-                    "assets": [{"role": a[0], "option_key": a[1], "path": a[2],
-                                "mime": a[3], "sort_order": a[4], "alt": a[5]} for a in assets],
-                }
+                correct, snap = self._session_snap(q, opts, assets, topic_names)
                 item_id = f"{session_id}:{so}"
                 conn.execute(
                     "INSERT INTO practice_session_items(id,session_id,question_id,topic_id,"
@@ -178,6 +179,7 @@ class PracticeMixin:
                     "question_type": qt,
                     "weight": wt,
                     "plot_expressions": json_loads(pe, []),
+                    "multi_select_count": snap["multi_select_count"],
                     "options": [{"key": o[0], "content": o[1],
                                  "content_format": o[2]} for o in opts],
                     "assets": [{"role": a[0], "option_key": a[1], "path": a[2],
@@ -192,6 +194,92 @@ class PracticeMixin:
                     "items": items,
                 }
             })
+
+    def _session_snap(self, q, opts, assets, topic_names):
+        """从题库行构建会话题面快照与标准答案；新建会话与追加新题共用同一口径。"""
+        q_id, q_subj_id, t_id, qt, stem, sf, expl, ef, wt, rev, so, et, pe = q
+        correct = ",".join(o[0] for o in opts if o[3])
+        tname = topic_names.get(t_id, "")
+        # 多选题在快照里塞 multi_select_count（正解数），供答题页判断「需选几项」；
+        # 不会泄露具体哪几项，判分时按正解 set 比较。
+        multi_select_count = sum(1 for o in opts if o[3]) if qt == "multiple_choice" else 0
+        snap = {
+            "schema_version": 2, "question_id": q_id, "subject_id": q_subj_id,
+            "topic_id": t_id, "topic_name": tname, "question_type": qt, "weight": wt,
+            "stem": stem, "stem_format": sf, "explanation": expl,
+            "explanation_format": ef, "revision": rev,
+            "multi_select_count": multi_select_count,
+            "error_tags": json_loads(et, []),
+            "plot_expressions": json_loads(pe, []),
+            "options": [{"option_key": o[0], "content": o[1],
+                         "content_format": o[2], "sort_order": o[4]} for o in opts],
+            "assets": [{"role": a[0], "option_key": a[1], "path": a[2],
+                        "mime": a[3], "sort_order": a[4], "alt": a[5]} for a in assets],
+        }
+        return correct, snap
+
+    def _sync_session_to_set(self, conn, session_id, questions):
+        """题集条目变化后同步进行中会话：只追加新题、只改排序，作答与草稿一概不动。
+        sort_order 有 UNIQUE(session_id, sort_order)：先整体平移到高位再回填目标位，
+        避免换位过程中撞唯一约束。"""
+        offset = 1000000
+        rows = conn.execute(
+            "SELECT id, question_id FROM practice_session_items WHERE session_id=? ORDER BY sort_order",
+            (session_id,)).fetchall()
+        current_ids = [r[1] for r in rows]
+        set_ids = [q[0] for q in questions]
+        set_set = set(set_ids)
+        conn.execute(
+            "UPDATE practice_session_items SET sort_order=sort_order+? WHERE session_id=?",
+            (offset, session_id))
+        missing = [q for q in questions if q[0] not in set(current_ids)]
+        if missing:
+            mids = [q[0] for q in missing]
+            marks = ",".join("?" for _ in mids)
+            option_rows = conn.execute(
+                "SELECT question_id,option_key,content,content_format,is_correct,sort_order "
+                f"FROM question_options WHERE question_id IN ({marks}) "
+                "ORDER BY question_id,sort_order,option_key", mids).fetchall()
+            asset_rows = conn.execute(
+                "SELECT question_id,role,option_key,path,mime,sort_order,alt "
+                f"FROM question_assets WHERE question_id IN ({marks}) "
+                "ORDER BY question_id,role,sort_order", mids).fetchall()
+            tids = [q[2] for q in missing if q[2]]
+            topic_names = {}
+            if tids:
+                tm = ",".join("?" for _ in tids)
+                topic_names = {r[0]: r[1] for r in conn.execute(
+                    f"SELECT id,name FROM topics WHERE id IN ({tm})", tids).fetchall()}
+            options_by_q = {}
+            assets_by_q = {}
+            for r in option_rows:
+                options_by_q.setdefault(r[0], []).append(r[1:])
+            for r in asset_rows:
+                assets_by_q.setdefault(r[0], []).append(r[1:])
+            for pos, q in enumerate(missing):
+                q_id, t_id, rev = q[0], q[2], q[9]
+                opts = options_by_q.get(q_id, [])
+                assets = assets_by_q.get(q_id, [])
+                correct, snap = self._session_snap(q, opts, assets, topic_names)
+                conn.execute(
+                    "INSERT INTO practice_session_items(id,session_id,question_id,topic_id,"
+                    "question_revision,snapshot_schema_version,question_snapshot,correct_answer,sort_order) "
+                    "VALUES(?,?,?,?,?,2,?,?,?)",
+                    (f"{session_id}:m{set_ids.index(q_id)}", session_id, q_id, t_id, rev,
+                     json_encode(snap), correct, 2 * offset + pos))
+        # 回填：题集内的条目按题集顺序占 0..n-1，题集外的旧条目（如题集收缩）依次排在后面。
+        for pos, qid in enumerate(set_ids):
+            conn.execute(
+                "UPDATE practice_session_items SET sort_order=? WHERE session_id=? AND question_id=?",
+                (pos, session_id, qid))
+        extra_ids = [r[0] for r in rows if r[1] not in set_set]
+        for k, rid in enumerate(extra_ids):
+            conn.execute("UPDATE practice_session_items SET sort_order=? WHERE id=?",
+                         (len(set_ids) + k, rid))
+        conn.execute(
+            "UPDATE practice_sessions SET item_count="
+            "(SELECT COUNT(*) FROM practice_session_items WHERE session_id=?) WHERE id=?",
+            (session_id, session_id))
 
     def _load_session(self, session_id):
         with with_db() as conn:
@@ -277,6 +365,9 @@ class PracticeMixin:
         submitted_at = now_ts()
         metric_date = today()
         with with_db() as conn:
+            # Claim the session before reading drafts or updating aggregates so two
+            # simultaneous submit requests cannot count the same answers twice.
+            conn.execute("BEGIN IMMEDIATE")
             status = conn.execute(
                 "SELECT status FROM practice_sessions WHERE id=?", (session_id,)
             ).fetchone()
@@ -312,7 +403,7 @@ class PracticeMixin:
                 selected = supplied[iid] if iid in supplied else draft
                 snap = json_loads(snap_raw, {})
                 qt = snap.get("question_type", "single_choice")
-                result = _answer_result(selected, correct_ans)
+                result = answer_result(selected, correct_ans)
                 if result != "unanswered":
                     answered += 1
                     if result == "correct":
@@ -410,6 +501,43 @@ class PracticeMixin:
                     "unanswered_count": unanswered,
                 }
             })
+
+    def _delete_record(self, session_id):
+        """只删除已提交的练习记录；还原题集不是删除记录的副作用。"""
+        with with_db() as conn:
+            row = conn.execute(
+                "SELECT status,subject_id,submitted_at FROM practice_sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if not row:
+                return fail(404, "练习记录不存在")
+            status, subject_id, submitted_at = row
+            if status != "submitted":
+                return fail(400, "只有已提交的练习记录可以删除")
+            answers = conn.execute(
+                "SELECT result FROM practice_answers WHERE session_id=?", (session_id,)
+            ).fetchall()
+            answered = sum(1 for r in answers if r[0] in ("correct", "wrong"))
+            correct = sum(1 for r in answers if r[0] == "correct")
+            wrong = sum(1 for r in answers if r[0] == "wrong")
+            stamp = now_ts()
+            if subject_id:
+                conn.execute(
+                    "UPDATE subject_metrics SET answered_count=MAX(answered_count-?,0),"
+                    "correct_count=MAX(correct_count-?,0),wrong_count=MAX(wrong_count-?,0),updated_at=? WHERE subject_id=?",
+                    (answered, correct, wrong, stamp, subject_id),
+                )
+            conn.execute(
+                "UPDATE daily_metrics SET answered_count=MAX(answered_count-?,0),"
+                "correct_count=MAX(correct_count-?,0),wrong_count=MAX(wrong_count-?,0),"
+                "session_count=MAX(session_count-1,0),updated_at=? WHERE metric_date=date(?)",
+                (answered, correct, wrong, stamp, submitted_at or stamp),
+            )
+            for table in ("practice_answers", "practice_answer_drafts", "practice_item_drafts", "practice_session_items"):
+                conn.execute("DELETE FROM %s WHERE session_id=?" % table, (session_id,))
+            conn.execute("DELETE FROM practice_sessions WHERE id=?", (session_id,))
+            conn.commit()
+            return ok({"deleted": True, "session_id": session_id})
 
     def _restore_session_to_unanswered(self, session_id):
         """把练习中的题目恢复到题库，并删除这次练习记录。

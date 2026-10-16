@@ -489,7 +489,7 @@ public class MainActivity extends Activity {
                                     PrintDocumentAdapter adapter = MainActivity.this.webView.createPrintDocumentAdapter(jobName);
                                     PrintAttributes attributes = new PrintAttributes.Builder()
                                             .setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME)
-                                            .setDuplexMode(PrintAttributes.DUPLEX_MODE_LONG_EDGE)
+                                            .setDuplexMode(PrintAttributes.DUPLEX_MODE_NONE)
                                             .build();
                                     manager.print(jobName, adapter, attributes);
                                 }

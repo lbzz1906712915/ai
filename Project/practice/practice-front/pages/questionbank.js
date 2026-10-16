@@ -19,8 +19,9 @@
     onDelete: askDelete,
     menu: function(w){
       var items = [];
-      if(!w.dataset.generating) items.push({label:'去练习', onClick:function(){ goPractice(w); }});
+      
       items.push({label:'复制ID', onClick:function(){ copySetId(w); }});
+       if(!w.dataset.generating) items.push({label:'重置作答', danger:true, onClick:function(){ askReset(w); }});
       items.push({label:'删除', danger:true, onClick:function(){ askDelete(w); }});
       return items;
     }
@@ -47,6 +48,19 @@
     window.location.href = 'quiz.html?set=' + encodeURIComponent(w.dataset.id) + '&from=questionbank';
   }
 
+  function askReset(w){
+    var name = w.dataset.name || '该题集';
+    PracticeShell.confirm('重置《'+name+'》','将清空这套题的进行中作答、草稿和历史练习记录，但保留题目。此操作不可恢复。',{okText:'重置',danger:true}).then(function(yes){
+      if(!yes) return;
+      PracticeAPI.resetQuestionSet(w.dataset.id).then(function(){
+        PracticeShell.toast('已重置作答');
+        return load();
+      }).catch(function(error){
+        PracticeShell.toast('重置失败：'+(error.message||'未知错误'));
+      });
+    });
+  }
+
   function askDelete(w){
     var name = w.dataset.name || '该题集';
     PracticeShell.confirm('删除《'+name+'》','删除后不可恢复，题目本身保留在题库中。',{okText:'删除',danger:true}).then(function(yes){
@@ -70,22 +84,22 @@
     var generating = set.status === 'generating';
     var name = set.title || '未命名题集';
     var model = modelName(set);
+    var isMath = /^(高等数学|线性代数|概率论与数理统计)$/.test(subjectNameOf(set));
     var foot;
     if(generating){
-      foot = '<span class="m"><span class="spin" aria-hidden="true"></span>生成中'
-        + (model ? ' · '+escapeHtml(model) : '') + '</span>';
+      foot = '<span class="m"><span class="spin" aria-hidden="true"></span>生成中</span>';
     } else {
-      // 题数不占单独一行了（考点标签上已有汇总），已答直接带分母：
-      // 与答题页的「已答 N / 共 M 题」同一口径，0/20 也显示，免得看起来像没统计。
-      var meta = [genTime(set) || ((set.question_count||0)+' 题'),
-        '已答 '+(set.answered_count||0)+'/'+(set.question_count||0)];
-      if(model) meta.push(model);
-      foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span><span class="to">去练习</span>';
+      // 题数不占单独一行了（考点标签上已有汇总）。
+      var meta = [genTime(set) || ((set.question_count||0)+' 题')];
+      var difficulty = {low:'低', medium:'中', high:'高'}[set.difficulty];
+      if(difficulty) meta.push('难度 '+difficulty);
+      foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span>';
     }
     return '<div class="swipe" data-id="'+escapeHtml(set.id)+'" data-name="'+escapeHtml(name)+'"'
       + (generating ? ' data-generating="1"' : '') + '>'
       + '<div class="swipe-acts"><button type="button" class="act del" tabindex="-1">'+DEL_SVG+'删除</button></div>'
-      + '<div class="swipe-card'+(generating ? ' busy' : '')+'">'
+      + '<div class="swipe-card qb-set-card'+(isMath ? ' is-math' : '')+(generating ? ' busy' : '')+'">'
+      +   (model ? '<span class="qb-model" title="'+escapeHtml(model)+'">'+escapeHtml(model)+'</span>' : '')
       +   '<div class="t">'+escapeHtml(name)+'</div>'
       +   '<div class="f">'+foot+'</div>'
       + '</div></div>';

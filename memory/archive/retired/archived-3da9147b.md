@@ -1,1 +1,0 @@
-DSH 用户自有 profile 补丁只改 ~/.dsh/profiles/web/cordis.patch.yml，不改随包 preset；官方装插件用 `dsh plugin --profile web add <pkg>`（转发到 profile pnpm 并核对声明 dsh.bundle 的 bundle 包）。Cordis 插件在 ctx 用到的服务必须在 inject 声明或经 ctx.inject 注入，工具用 ctx.tools.register 注册；「已被记录则中断」这类错误发生在 Harness 工具调用层，不是 DSH 的 LLM provider 请求层，DSH 内置重试策略覆盖不到。

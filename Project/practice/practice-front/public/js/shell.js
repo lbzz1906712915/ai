@@ -310,16 +310,39 @@ var PracticeShell = (function(){
   }
 
   /* ---------- 主从两栏：选中 + 窄屏推入 ---------- */
+  var DETAIL_HISTORY_KEY = '__practiceDetailOverlay';
+  function isStackedLayout(){ return !!(window.matchMedia && window.matchMedia('(max-width:860px)').matches); }
   function pick(root, id){
     $$('.pick', root).forEach(function(b){ b.classList.toggle('on', b.dataset.id === id); });
+    var wasOpen = document.body.classList.contains('detail-open');
     document.body.classList.add('detail-open');
+    /* 手机/平板竖屏的详情是盖在列表上的同页子页；压入一条仅用于关闭详情的历史记录，
+       Android 系统返回、浏览器返回和页面内「返回」统一先退回列表，不离开当前 HTML 页面。 */
+    if(isStackedLayout() && !wasOpen){
+      var state = window.history.state && typeof window.history.state === 'object'
+        ? Object.assign({}, window.history.state) : {};
+      state[DETAIL_HISTORY_KEY] = true;
+      window.history.pushState(state, '', window.location.href);
+    }
   }
-  function closeDetail(){ document.body.classList.remove('detail-open'); }
+  function closeDetail(fromPopState){
+    if(!document.body.classList.contains('detail-open')) return;
+    var state = window.history.state;
+    if(!fromPopState && isStackedLayout() && state && state[DETAIL_HISTORY_KEY]){
+      document.body.classList.remove('detail-open');
+      window.history.back();
+      return;
+    }
+    document.body.classList.remove('detail-open');
+  }
   function bindDetail(root){
     (root||document).addEventListener('click', function(e){
-      if(e.target.closest('[data-back]')) closeDetail();
+      if(e.target.closest('[data-back]')) closeDetail(false);
     });
   }
+  window.addEventListener('popstate', function(e){
+    if(document.body.classList.contains('detail-open')) closeDetail(true);
+  });
 
   var swipeBound = false;
   function initOnce(){

@@ -1,9 +1,4 @@
-"""thinking 载荷按「服务商 + 模型」决定：bai 不能按服务商一刀切。
-
-钉住 2026-09-25 实测：bai/GLM 传 disabled 会 400（只能显式 enabled）；
-bai/qwen3.8-flash 支持 disabled，强制 enabled 会让出题一批 5 题烧到 265–539s
-（reasoning token 挤爆 max_tokens），撞墙钟重试后把整套任务的 30 分钟预算烧光。
-"""
+"""Practice 出题调用无论调用方参数如何都必须开启模型思考。"""
 import pathlib
 import sys
 import unittest
@@ -18,29 +13,30 @@ def provider(pid, model):
 
 
 class ThinkingPayloadTest(unittest.TestCase):
-    def test_bai_glm_must_stay_enabled(self):
-        # GLM 关思考直接 400，必须替它显式 enabled
-        self.assertEqual(llm._thinking_payload(provider("bai", "glm-5.3-flash"), "disabled"),
-                         {"type": "enabled"})
-        self.assertEqual(llm._thinking_payload(provider("bai", "GLM-5.3"), "disabled"),
-                         {"type": "enabled"})
+    def test_all_supported_providers_force_thinking_enabled(self):
+        cases = [
+            ("bai", "glm-5.3-flash"),
+            ("bai", "qwen3.8-flash"),
+            ("bai", "deepseek-v4.1-flash"),
+            ("deepseek", "deepseek-v4-flash"),
+            ("tokenhub", "other-model"),
+            ("meta", "gpt-5.6-luna"),
+            ("unknown", "model"),
+        ]
+        for pid, model in cases:
+            with self.subTest(provider=pid, model=model):
+                self.assertEqual(llm._thinking_payload(provider(pid, model), "disabled"),
+                                 {"type": "enabled"})
 
-    def test_bai_qwen_honours_disabled(self):
-        # 一刀切 enabled 的旧写法会把这道题变成 400→重试→超预算
+    def test_tokenhub_glm_uses_reasoning_effort(self):
+        # TokenHub glm-5.3 的 enabled 对象会 400；reasoning_effort 才能启用思考。
+        self.assertEqual(llm._thinking_payload(provider("tokenhub", "glm-5.3"), "disabled"),
+                         {"reasoning_effort": "low"})
+
+    def test_explicit_disabled_cannot_turn_thinking_off(self):
         self.assertEqual(llm._thinking_payload(provider("bai", "qwen3.8-flash"), "disabled"),
-                         {"type": "disabled"})
-
-    def test_bai_explicit_enabled_still_sent(self):
-        self.assertEqual(llm._thinking_payload(provider("bai", "qwen3.8-flash"), "enabled"),
                          {"type": "enabled"})
-
-    def test_deepseek_forces_disabled(self):
-        self.assertEqual(llm._thinking_payload(provider("deepseek", "deepseek-v4-flash"), "enabled"),
-                         {"type": "disabled"})
-
-    def test_other_providers_omit_field_when_disabled(self):
-        self.assertIsNone(llm._thinking_payload(provider("tokenhub", "glm-5.3"), "disabled"))
-        self.assertEqual(llm._thinking_payload(provider("tokenhub", "glm-5.3"), "enabled"),
+        self.assertEqual(llm._thinking_payload(provider("deepseek", "deepseek-v4-flash"), "disabled"),
                          {"type": "enabled"})
 
 

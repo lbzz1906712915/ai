@@ -46,6 +46,25 @@ class HarnessCookieTest(unittest.TestCase):
             hmac.new(key, body.encode(), hashlib.sha256).digest()).decode().rstrip('=')
         self.assertEqual(parts[2], expect)
 
+    def test_cached_key_is_refreshed_after_credentials_rotation(self):
+        """凭据轮换后，即使签名仍在有效期内，也必须使用当前 secret。"""
+        old = base64.urlsafe_b64encode(b'a' * 32).decode().rstrip('=')
+        new = base64.urlsafe_b64encode(b'b' * 32).decode().rstrip('=')
+        with tempfile.TemporaryDirectory() as td:
+            cred = pathlib.Path(td) / 'cred.yaml'
+            with mock.patch.object(archive.config, 'HARNESS_LOCAL_PORT', 3080):
+                archive._TOKEN_CACHE.update({'authority': None, 'cookie': None, 'expires_at': 0,
+                                             'secret_key': None})
+                cred.write_text(f'records:\n  client-connection/browser-session:\n'
+                                f'    payload:\n      secret: {old}\n', encoding='utf-8')
+                old_cookie, _ = archive.harness_cookie(credentials_file=cred)
+                cred.write_text(f'records:\n  client-connection/browser-session:\n'
+                                f'    payload:\n      secret: {new}\n', encoding='utf-8')
+                new_cookie, _ = archive.harness_cookie(credentials_file=cred)
+                archive._TOKEN_CACHE.update({'authority': None, 'cookie': None, 'expires_at': 0,
+                                             'secret_key': None})
+        self.assertNotEqual(old_cookie, new_cookie)
+
     def test_missing_record_raises_harness_unavailable(self):
         with tempfile.TemporaryDirectory() as td:
             cred = pathlib.Path(td) / 'cred.yaml'
@@ -61,6 +80,13 @@ class LedgerTest(unittest.TestCase):
         self._patch = mock.patch.object(archive.config, 'ARCHIVE_LEDGER_FILE', self.ledger)
         self._patch.start()
         self.addCleanup(self._patch.stop)
+        # ledger_add 只接受"当前归档清单里的 id（或台账中已有的 id）"作为新条目
+        self._arch = mock.patch.object(archive, '_archived_items', return_value=[
+            {'id': 'session-aaaaaaaa-1', 'createdAt': 1},
+            {'id': 'session-bbbbbbbb-2', 'createdAt': 1},
+            {'id': 'session-novalue-1', 'createdAt': 1}])
+        self._arch.start()
+        self.addCleanup(self._arch.stop)
         self.addCleanup(self._tmp.cleanup)
 
     def test_add_get_roundtrip_and_overwrite(self):
@@ -77,15 +103,47 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(removed['removed']['memoryFiles'], ['m-a.md', 'm-b.md'])
         self.assertEqual(archive.ledger_get()['count'], 1)
 
+    def test_add_records_no_value_verdict_with_empty_files(self):
+        """0 条记忆 = 判定"无长期价值"：必须带 note，才和"漏做"区分得开。"""
+        archive.ledger_add('session-novalue-1', [], '无长期价值：一次性调试过程，无复用面')
+        entry = archive.ledger_get()['entries']['session-novalue-1']
+        self.assertEqual(entry['memoryFiles'], [])
+        self.assertIn('无长期价值', entry['note'])
+
     def test_add_validates_inputs(self):
         with self.assertRaises(ValueError):
             archive.ledger_add('bad id', ['a.md'])
         with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', [])
+            archive.ledger_add('session-aaaaaaaa-1', [])  # 空列表必须给 note
+        with self.assertRaises(ValueError):
+            archive.ledger_add('session-aaaaaaaa-1', [], '   ')
+        with self.assertRaises(ValueError):
+            archive.ledger_add('session-aaaaaaaa-1', [f'm-{i}.md' for i in range(21)])
         with self.assertRaises(ValueError):
             archive.ledger_add('session-aaaaaaaa-1', ['../escape.md'])
         with self.assertRaises(ValueError):
             archive.ledger_add('session-aaaaaaaa-1', ['a.json'])
+
+    def test_add_rejects_id_not_in_archive_list(self):
+        """写错 id 会把记忆记到别的会话上，之后无法自证：新条目必须命中归档清单。"""
+        with self.assertRaises(ValueError) as ctx:
+            archive.ledger_add('session-zzzzzzzz-9', ['m-a.md'], '记错会话')
+        self.assertIn('归档清单', str(ctx.exception))
+
+    def test_add_allows_update_of_existing_entry_after_session_deleted(self):
+        """已删除会话的台账条目仍可更新/纠错：只在首次落账时校验归档清单。"""
+        archive.ledger_add('session-aaaaaaaa-1', ['m-a.md'])
+        with mock.patch.object(archive, '_archived_items', return_value=[]):
+            archive.ledger_add('session-aaaaaaaa-1', ['m-a.md', 'm-b.md'], '补记')
+        self.assertEqual(archive.ledger_get()['entries']['session-aaaaaaaa-1']['memoryFiles'],
+                         ['m-a.md', 'm-b.md'])
+
+    def test_add_fails_open_when_archive_list_unavailable(self):
+        """harness 不可用时不能因为校验而丢掉台账记录。"""
+        with mock.patch.object(archive, '_archived_items',
+                               side_effect=archive.HarnessUnavailable('rpc down')):
+            entry = archive.ledger_add('session-cccccccc-3', [], '无长期价值：会话为空')['entry']
+        self.assertEqual(entry['memoryFiles'], [])
 
     def test_remove_missing_raises_not_found(self):
         with self.assertRaises(FileNotFoundError):
@@ -115,14 +173,14 @@ class DigestTest(unittest.TestCase):
         self.root = pathlib.Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def _write_session(self, sid, lines, compress=True):
+    def _write_session(self, sid, lines, compress=True, packed_name='session.jsonl.zstd'):
         d = self.root / 'ws-key' / sid
         d.mkdir(parents=True)
         raw = '\n'.join(json.dumps(o, ensure_ascii=False) for o in lines) + '\n'
         if compress:
             src = d / 'session.jsonl'
             src.write_text(raw, encoding='utf-8')
-            packed = d / 'session.jsonl.zstd'
+            packed = d / packed_name
             with open(src, 'rb') as f_in:
                 proc = subprocess.run([archive.config.ZSTD_BIN, '-f', '-q', '-o', str(packed)],
                                       stdin=f_in, check=True)
@@ -130,6 +188,37 @@ class DigestTest(unittest.TestCase):
         else:
             (d / 'session.jsonl').write_text(raw, encoding='utf-8')
         return d
+
+    @unittest.skipUnless(_zstd_available(), 'zstd 工具不可用')
+    def test_session_file_prefers_highest_version(self):
+        """DSH 0.2.0 正文叫 session.vN.jsonl.zstd：取版本号最大的，别只认无版本号。"""
+        sid = 'session-22222222-2222-2222-2222-222222222222'
+        real = [self.LINES[0], self.LINES[1], self.LINES[4]]
+        d = self._write_session(sid, real, packed_name='session.v4.jsonl.zstd')
+        # 同目录再放一份更低版本的 v3：必须仍然选 v4
+        plain = d / 'session.jsonl'
+        plain.write_text('\n'.join(json.dumps(o, ensure_ascii=False) for o in real) + '\n',
+                         encoding='utf-8')
+        with open(plain, 'rb') as f_in:
+            subprocess.run([archive.config.ZSTD_BIN, '-f', '-q', '-o',
+                            str(d / 'session.v3.jsonl.zstd')], stdin=f_in, check=True)
+        plain.unlink()
+        with mock.patch.object(archive.config, 'SESSIONS_ROOT', self.root):
+            artifact, workspace = archive._session_file(sid)
+            payload = archive.digest(sid)
+        self.assertEqual(artifact.name, 'session.v4.jsonl.zstd')
+        self.assertEqual(workspace, 'ws-key')
+        self.assertEqual(payload['messageCount'], 2)
+
+    @unittest.skipUnless(_zstd_available(), 'zstd 工具不可用')
+    def test_session_file_falls_back_to_unversioned(self):
+        sid = 'session-33333333-3333-3333-3333-333333333333'
+        d = self._write_session(sid, self.LINES,
+                                packed_name='session.jsonl.zstd')
+        with mock.patch.object(archive.config, 'SESSIONS_ROOT', self.root):
+            artifact, _ = archive._session_file(sid)
+        self.assertEqual(artifact.name, 'session.jsonl.zstd')
+        self.assertTrue((d / 'session.jsonl.zstd').is_file())
 
     @unittest.skipUnless(_zstd_available(), 'zstd 工具不可用')
     def test_digest_filters_and_dedupes(self):
@@ -280,52 +369,58 @@ class PurgeOrchestrationTest(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
 
     def test_delete_first_cancel_only_when_refused(self):
-        """新编排：先 delete；仅当 delete 被拒才 cancel+重试；未挂载会话直接成功。"""
+        """新编排：先批量 delete；仅对被拒会话 cancel+重试一次；未挂载会话直接成功。"""
         calls = []
 
         def fake_archived():
-            return [{'id': 'session-aaaaaaaa-1', 'headerFound': True, 'artifact': {'kind': 'zstd'}},
-                    {'id': 'session-bbbbbbbb-2', 'headerFound': True, 'artifact': {'kind': 'zstd'}}]
+            return [{'id': 'session-aaaaaaaa-1'}, {'id': 'session-bbbbbbbb-2'}]
 
         def fake_rpc(method, args):
-            calls.append((method, args))
+            calls.append((method, {'sessionId': args['request']['sessionId']}))
             return {'accepted': True}
 
-        def fake_delete(path, body=None):
-            calls.append(('delete', body))
-            if body['sessionId'] == 'session-aaaaaaaa-1':
-                return {'ok': False, 'error': 'session-live'}
-            return {'ok': True, 'removedArtifact': True}
+        def fake_delete(ids):
+            ids = list(ids)
+            calls.append(('delete', list(ids)))
+            if 'session-aaaaaaaa-1' in ids:
+                return {'deleted': {i for i in ids if i != 'session-aaaaaaaa-1'},
+                        'skipped': set(),
+                        'failures': {'session-aaaaaaaa-1': 'session is live'}}
+            return {'deleted': set(ids), 'skipped': set(), 'failures': {}}
 
         with mock.patch.object(archive, '_archived_items', fake_archived), \
              mock.patch.object(archive, '_rpc', fake_rpc), \
-             mock.patch.object(archive, '_dsh_better', fake_delete), \
+             mock.patch.object(archive, '_delete_archived', fake_delete), \
              mock.patch.object(archive, '_spawn_restart_delete_worker') as spawn:
             spawn.return_value = False
             payload = archive.purge(['session-aaaaaaaa-1', 'session-bbbbbbbb-2',
                                      'session-notarchv-9'])
         self.assertEqual(payload['deletedCount'], 1)
         self.assertEqual(payload['results'][0]['cancelled'], True)
-        self.assertEqual(payload['results'][1]['cancelled'], None)  # 一次就成，不 cancel
+        self.assertTrue(payload['results'][0]['willRetryAfterRestart'])
+        self.assertTrue(payload['results'][1]['deleted'])
+        self.assertIsNone(payload['results'][1]['cancelled'])  # 一次就成，不 cancel
         self.assertEqual(payload['results'][2]['error'], 'not-archived')
         self.assertEqual([c[0] for c in calls],
-                         ['delete', 'session/cancel', 'delete', 'delete'])
+                         ['delete', 'session/cancel', 'delete'])
+        spawn.assert_called_once_with(['session-aaaaaaaa-1'])
 
     def test_session_live_after_cancel_is_reported_not_raised(self):
         def fake_archived():
-            return [{'id': 'session-cccccccc-3', 'headerFound': True, 'artifact': {}}]
+            return [{'id': 'session-cccccccc-3'}]
 
         with mock.patch.object(archive, '_archived_items', fake_archived), \
              mock.patch.object(archive, '_rpc',
                                lambda m, a: (_ for _ in ()).throw(ValueError('x'))), \
-             mock.patch.object(archive, '_dsh_better',
-                               lambda p, b=None: {'ok': False, 'error': 'session-live'}), \
+             mock.patch.object(archive, '_delete_archived',
+                               lambda ids: {'deleted': set(), 'skipped': set(),
+                                            'failures': {i: 'session is live' for i in ids}}), \
              mock.patch.object(archive, '_spawn_restart_delete_worker') as spawn:
             spawn.return_value = False
             payload = archive.purge(['session-cccccccc-3'])
         result = payload['results'][0]
         self.assertFalse(result['deleted'])
-        self.assertEqual(result['error'], 'session-live')
+        self.assertEqual(result['error'], 'session is live')
         self.assertTrue(result['willRetryAfterRestart'])
         self.assertIn('重启', result['hint'])
         spawn.assert_called_once_with(['session-cccccccc-3'])
@@ -341,15 +436,18 @@ class PurgeOrchestrationTest(unittest.TestCase):
             def start(self):
                 pass
 
-        with mock.patch.object(archive, '_dsh_better',
-                               lambda p, b=None: deletes.append(p) or {'ok': True}), \
+        def fake_delete(ids):
+            deletes.append(list(ids))
+            return {'deleted': set(ids), 'skipped': set(), 'failures': {}}
+
+        with mock.patch.object(archive, '_delete_archived', fake_delete), \
              mock.patch.object(archive, '_restart_harness_and_wait', lambda: True), \
              mock.patch.object(archive.threading, 'Thread', FakeThread), \
              mock.patch.object(archive.time, 'sleep'):
             self.assertTrue(archive._spawn_restart_delete_worker(['s1', 's1', 's2']))
             self.assertFalse(archive._spawn_restart_delete_worker([]))
             targets[0]()
-        self.assertEqual(deletes, ['delete', 'delete'])
+        self.assertEqual(deletes, [['s1'], ['s2']])
 
     def test_session_live_worker_aborts_when_restart_fails(self):
         targets = []
@@ -363,9 +461,9 @@ class PurgeOrchestrationTest(unittest.TestCase):
 
         def fail(*_a, **_k):
             calls.append(True)
-            raise AssertionError('重启失败后不应调用 dsh-better')
+            raise AssertionError('重启失败后不应调用官方删除')
 
-        with mock.patch.object(archive, '_dsh_better', fail), \
+        with mock.patch.object(archive, '_delete_archived', fail), \
              mock.patch.object(archive, '_restart_harness_and_wait', lambda: False), \
              mock.patch.object(archive.threading, 'Thread', FakeThread), \
              mock.patch.object(archive.time, 'sleep'):
@@ -393,6 +491,66 @@ class PurgeOrchestrationTest(unittest.TestCase):
         item = payload['items'][0]
         self.assertTrue(item['extracted'])
         self.assertEqual(item['memoryFiles'], ['m.md'])
+
+
+class OfficialArchiveRpcTest(unittest.TestCase):
+    """官方 workspaceRegistry RPC 封装：清单映射、批量删除结果解析、清单标记来源。
+
+    2026-10-02 起归档/删除走 Harness 官方 workspaceRegistry（dsh-better 路由已下线），
+    这些用例锁住请求形状，防止退回插件私有路由。
+    """
+
+    def test_archived_items_maps_official_metadata(self):
+        def fake_rpc(method, args):
+            self.assertEqual(method, 'workspaceRegistry/archivedSessionMetadata')
+            return {'items': [{'sessionId': 'session-a', 'createdAt': 123},
+                              {'sessionId': 'session-b', 'createdAt': 456},
+                              {'createdAt': 789}, 'junk']}
+
+        with mock.patch.object(archive, '_rpc', fake_rpc):
+            items = archive._archived_items()
+        self.assertEqual([it['id'] for it in items], ['session-a', 'session-b'])
+        self.assertEqual(items[0]['createdAt'], 123)
+
+    def test_archived_items_requires_items(self):
+        with mock.patch.object(archive, '_rpc', lambda m, a: {'nope': 1}):
+            with self.assertRaises(archive.HarnessUnavailable):
+                archive._archived_items()
+
+    def test_delete_archived_parses_official_result(self):
+        seen = {}
+
+        def fake_rpc(method, args):
+            seen['method'] = method
+            seen['args'] = args
+            return {'requestedSessionIds': ['session-a', 'session-b'],
+                    'deletedSessionIds': ['session-a'],
+                    'skippedSessionIds': ['session-b'],
+                    'failures': [{'sessionId': 'session-c', 'message': 'live'}]}
+
+        with mock.patch.object(archive, '_rpc', fake_rpc):
+            out = archive._delete_archived(['session-a', 'session-b', 'session-c'])
+        self.assertEqual(seen['method'], 'workspaceRegistry/deleteArchivedSessions')
+        self.assertEqual(seen['args'], {'target': {'scope': 'sessions',
+                                                   'sessionIds': ['session-a',
+                                                                  'session-b',
+                                                                  'session-c']}})
+        self.assertEqual(out['deleted'], {'session-a'})
+        self.assertEqual(out['skipped'], {'session-b'})
+        self.assertEqual(out['failures'], {'session-c': 'live'})
+
+    def test_sessions_marks_header_found_from_session_file(self):
+        with mock.patch.object(archive, '_archived_items',
+                               lambda: [{'id': 'session-a', 'createdAt': 11}]), \
+             mock.patch.object(archive, '_session_file',
+                               lambda sid: (pathlib.Path('/tmp/ws/session-a/session.jsonl.zstd'),
+                                            'ws')), \
+             mock.patch.object(archive, '_ledger_read', lambda: {'entries': {}}):
+            item = archive.sessions()['items'][0]
+        self.assertTrue(item['headerFound'])
+        self.assertEqual(item['artifact'], '/tmp/ws/session-a/session.jsonl.zstd')
+        self.assertFalse(item['extracted'])
+        self.assertEqual(item['createdAt'], 11)
 
 
 if __name__ == '__main__':

@@ -42,7 +42,9 @@ class SubjectsMixin:
     def _list_topics(self, subject_id):
         with with_db() as conn:
             rows = conn.execute(
-                "SELECT id,subject_id,name,sort_order,created_at,updated_at FROM topics WHERE subject_id=? ORDER BY sort_order,name",
+                "SELECT id,subject_id,name,sort_order,created_at,updated_at FROM topics "
+                "WHERE subject_id=? AND id NOT LIKE 'unified-slot-%' "
+                "ORDER BY sort_order,name",
                 (subject_id,)
             ).fetchall()
             return ok({"topics": [topic_dto(r) for r in rows]})

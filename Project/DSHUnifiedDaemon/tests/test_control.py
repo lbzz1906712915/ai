@@ -18,7 +18,9 @@ class ControlHelpTest(unittest.TestCase):
         # 具体路径一致性由下一条断言与 scripts/validate-contract.py 锁定。
         # 2026-09-21 模型管理改为库为真相源：2 条 → 4 条（去掉拉上游目录的 sync），34 → 36。
         # 2026-09-22 b.ai 今日消耗加基线两条（GET 读基线 + POST 补锚），36 → 38。
-        self.assertEqual(len(help_data['routes']), 38)
+        # 2026-10-07 静默播放（创作者任务自循环）加 4 条（status/start/stop/login），38 → 42；
+        # 2026-10-07 加 1 条 /api/v1/loop/resolve（歌单/歌手/专辑链接解析），42 → 43。
+        self.assertEqual(len(help_data['routes']), 43)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -425,13 +427,13 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
-                         ['learner', 'sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
+                         ['sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
                           'bai_baseline'])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典
-        self.assertTrue(by_id['learner']['name'].startswith('每日'))
+        self.assertTrue(by_id['cleanup']['name'].startswith('临时'))
         self.assertIn('工作日', by_id['sentiment']['scheduleLabel'])
-        self.assertIsInstance(by_id['learner']['nextRunAt'], int)
+        self.assertIsInstance(by_id['cleanup']['nextRunAt'], int)
         self.assertIsNone(by_id['meta_checkin']['doneToday'])   # 要登录才查得到的，列表不给探测值
         self.assertIn('serverTime', cap['data'])
 
@@ -446,15 +448,15 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
 
     def test_time_edit_and_validation(self):
-        cap = self._h('POST', '/api/v1/schedule/tasks/learner/time', {'time': '05:10'})
+        cap = self._h('POST', '/api/v1/schedule/tasks/cleanup/time', {'time': '05:10'})
         self.assertEqual(cap['code'], 200)
         self.assertEqual(cap['data']['task']['time'], '05:10')
         self.assertIn('05:10', cap['data']['task']['scheduleLabel'])
         for bad in ({'time': '25:00'}, {'time': 'abc'}, {'time': 330}, None, {}):
-            cap = self._h('POST', '/api/v1/schedule/tasks/learner/time', bad)
+            cap = self._h('POST', '/api/v1/schedule/tasks/cleanup/time', bad)
             self.assertEqual(cap['code'], 400, bad)
             self.assertEqual(cap['data']['error'], 'bad-request')
-        self.assertEqual(self.schedule._load_state()['learner']['time'], '05:10')  # 非法值不落盘
+        self.assertEqual(self.schedule._load_state()['cleanup']['time'], '05:10')  # 非法值不落盘
 
     def test_run_now_reports_finished_state(self):
         cap = self._h('POST', '/api/v1/schedule/tasks/cleanup/run')
@@ -478,7 +480,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['data']['runStats'], {'kept': 1, 'ok': 1, 'fail': 0})
         self.assertEqual(self.schedule.runs('sentiment'), [])   # 别的任务没被带上记录
         # 没跑过的任务：空流水，不是"看起来跑过"
-        cap = self._h('GET', '/api/v1/schedule/tasks/learner')
+        cap = self._h('GET', '/api/v1/schedule/tasks/frp88_checkin')
         self.assertEqual(cap['data']['runs'], [])
         self.assertEqual(cap['data']['runStats']['kept'], 0)
         self.assertEqual(self._h('GET', '/api/v1/schedule/tasks/nope')['code'], 404)
@@ -546,6 +548,8 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(dictionary['segments']['schedule'], '定时任务')
         self.assertEqual(dictionary['segments']['remove'], '删除排班')
         self.assertEqual(dictionary['paths']['/api/v1/schedule/tasks'], '定时任务清单')
+        self.assertEqual(dictionary['paths']['/api/v1/discovery'], '路由探测')
+        self.assertEqual(dictionary['segments']['discovery'], '路由探测')
 
 
 if __name__ == '__main__':

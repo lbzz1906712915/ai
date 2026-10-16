@@ -1,11 +1,11 @@
-"""模型库：Harness 与 Goose 的模型清单唯一真相源。
+"""模型库：守护侧模型清单的唯一真相源（只投影到 Goose，与 Harness 无关）。
 
 - 存储：SQLite 单表（~/.dsh/models.db，DSH_MODELS_DB_PATH 可覆写），表 models：
   provider + model_id 主键，name/context_window/max_tokens/enabled/extra/updated_at。
   进程内单连接 + 锁，建表幂等（与 lowxi.db 同一套惯例）。
-- 只存模型清单：供应商的 baseURL/apiKeyEnv/displayName 仍以 Harness 配置为准，
-  不在这里抄第二份，避免两处漂移。
-- extra 存 Harness 模型对象里我们不管理的字段（JSON），投影时原样带回，
+- 只存模型清单：供应商的 baseURL/apiKeyEnv/displayName 不在这里抄第二份，
+  投影层直接沿用 Goose 供应商文件里现有的值。
+- extra 存模型对象里我们不管理的字段（JSON），需要时原样带回，
   免得接口改一个 maxTokens 就把别的字段吃掉。
 - 本模块不对外：外部一律走 HTTP（/api/v1/harness/models/*），投影层是唯一调用方。
 """
