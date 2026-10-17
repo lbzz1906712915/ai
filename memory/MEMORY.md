@@ -9,6 +9,7 @@
 - [user-practice-question-quality.md](user-practice-question-quality.md) — 时政考政策内涵，数学题优先真实计算，输出去重考点
 - [workspace-location-and-operator.md](workspace-location-and-operator.md) — 用户主要在 Mac 上操作，不能假定手机端能执行终端命令
 - [user-obsidian-pkm-vault.md](user-obsidian-pkm-vault.md) — Obsidian 中文个人知识库偏好
+- [user-execution-not-confirm.md](user-execution-not-confirm.md) — 执行类任务不中途停下确认，只在重大决策才询问
 - [persona/原则.md](persona/原则.md) — 用户本人确认的投资原则，决策类请求必读
 - [persona/决策日志.md](persona/决策日志.md) — 用户以原话留下的操作与理由记录
 

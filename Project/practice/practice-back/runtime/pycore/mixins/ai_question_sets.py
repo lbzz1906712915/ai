@@ -71,10 +71,17 @@ class AIQuestionSetsMixin:
         if not isinstance(questions, list):
             errors.append({"field": "questions", "code": "REQUIRED", "message": "questions 必须是数组"})
             return errors, warnings, {"question_count": 0}
-        # 联合套题允许 20/50/100 题；110 是真卷（军队文职公共科目）整卷尺寸，单独放行；普通题集必须是 20
+        # 联合套题允许 20/50/100/110；真题导入按考试整卷规格放行：公共科目110题、数学1历年真题60题。
+        # 普通练习题集仍固定20题，避免把个人练习数量误当成考试题量。
+        is_true_exam = body.get("source") == "true_exam_import"
         if is_unified:
             if len(questions) not in (20, 50, 100, 110):
-                errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"联合套题题目数必须是 20/50/100/110，当前为{len(questions)}"})
+                errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"联合套题题目数必须是20/50/100/110，当前为{len(questions)}"})
+        elif is_true_exam:
+            # 真题整卷按各年份原卷实际规格：2015公共110、2014公共100、2018数学1为69题等；
+            # 用50-120区间卡住“截断半卷”，具体题量由导入前逐题闸门对照原卷核实。
+            if not (50 <= len(questions) <= 120):
+                errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"真题整卷题数须按原卷规格落在50-120题区间，当前为{len(questions)}"})
         elif len(questions) != 20:
             errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"题目数量必须是20，当前为{len(questions)}"})
         if isinstance(subject_id, str) and conn.execute("SELECT 1 FROM subjects WHERE id=?", (subject_id,)).fetchone() is None:
@@ -111,10 +118,20 @@ class AIQuestionSetsMixin:
                 weights.append(weight)
             is_multi = question_type == "multiple_choice"
             max_opts = 5 if is_multi else 4
+            # 判断题按原卷只设 A/B（正确、错误）两个选项，放行；其余单选仍须正好4个
+            is_judge = False
+            if not is_multi and isinstance(options, list) and len(options) == 2:
+                is_judge = all(
+                    isinstance(o, dict) and isinstance(o.get("content"), str)
+                    and ("正确" in o["content"] or "错误" in o["content"]
+                         or "<img" in o["content"])
+                    for o in options
+                )
             if not isinstance(options, list) or not (4 <= len(options) <= max_opts):
-                errors.append({"question_index": index, "field": "options", "code": "OPTION_COUNT",
-                               "message": "多选题必须有4-5个选项" if is_multi else "必须正好有4个选项"})
-                continue
+                if not is_judge:
+                    errors.append({"question_index": index, "field": "options", "code": "OPTION_COUNT",
+                                   "message": "多选题必须有4-5个选项；判断题须为 A/B 两选项；其余单选必须正好4个选项"})
+                    continue
             keys = [o.get("key") if isinstance(o, dict) else None for o in options]
             expected_keys = ["A", "B", "C", "D", "E"][:len(options)]
             if keys != expected_keys:
@@ -359,6 +376,10 @@ class AIQuestionSetsMixin:
                     (q[0],),
                 ).fetchall()
                 correct_keys = [o[0] for o in options if o[3]]
+                assets = conn.execute(
+                    "SELECT role,option_key,path,mime,sort_order,alt FROM question_assets WHERE question_id=? ORDER BY sort_order",
+                    (q[0],),
+                ).fetchall()
                 questions.append({
                     "question_number": q[8] + 1, "question_id": q[0], "stem": q[1],
                     "stem_format": q[2], "question_type": q[3], "weight": q[4],
@@ -367,6 +388,7 @@ class AIQuestionSetsMixin:
                     "correct_answer": ",".join(correct_keys),
                     "multi_select_count": len(correct_keys) if q[3] == "multiple_choice" else 0,
                     "options": [{"key": o[0], "content": o[1], "content_format": o[2], "is_correct": bool(o[3])} for o in options],
+                    "assets": [{"role": a[0], "option_key": a[1], "path": a[2], "mime": a[3], "sort_order": a[4], "alt": a[5]} for a in assets],
                 })
             return ok({
                 "operation": "question_set_detail",

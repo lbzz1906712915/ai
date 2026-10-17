@@ -163,6 +163,9 @@ class AIGenerationMixin:
     # 任务在跑的注册表（类级：与实例无关，worker/recover 都看它）
     _GEN_LIVE = set()
     _GEN_LIVE_LOCK = threading.Lock()
+    # 全局串行闸门：不同考点/科目的任务也必须排队，避免同时占用模型通道触发限流。
+    # worker 线程可先注册为 live，再在此处等待；取消请求仍可由轮询处理。
+    _GEN_SERIAL_LOCK = threading.Lock()
     # result 字典的写入锁：并行波次里多个线程会同时打日志
     _GEN_RESULT_LOCK = threading.Lock()
 
@@ -491,10 +494,13 @@ class AIGenerationMixin:
     def _gen_worker(self, task_id):
         # Claim liveness before opening/reading task state. Status polling can invoke
         # stale recovery concurrently as soon as the thread is scheduled.
+        # 实际模型调用由下方全局串行闸门保护，多个任务只排队不并发。
         with self._GEN_LIVE_LOCK:
             self._GEN_LIVE.add(task_id)
         try:
-            self._gen_run(task_id)
+            # 全局串行：同一时刻只允许一个出题任务实际调用模型，避免多个任务触发通道限流。
+            with self._GEN_SERIAL_LOCK:
+                self._gen_run(task_id)
         except Exception as exc:  # 线程内任何异常都要落到任务状态上
             try:
                 traceback.print_exc()

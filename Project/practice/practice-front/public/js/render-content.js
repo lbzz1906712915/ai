@@ -27,6 +27,8 @@
   function renderPlain(text){
     // 轻量 markdown 处理：保留原有转义，额外支持 **加粗** 与 --- 分隔线清理。
     var html = escapeHtml(text);
+    // 允许题库用 <u>文字</u> 标出原卷下划线；先整体转义，再只还原这组安全标签。
+    html = html.replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi, '<u>$1</u>');
     // 基础 markdown 加粗：**文字** → <strong>文字</strong>
     html = html.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
     // 移除独立的 --- 分隔线行（题库导入时常在解析末尾附加 markdown 分隔线）

@@ -85,12 +85,19 @@
     var name = set.title || '未命名题集';
     var model = modelName(set);
     var isMath = /^(高等数学|线性代数|概率论与数理统计)$/.test(subjectNameOf(set));
+    // 作答了部分（0<已答<总题）= 正在进行中：卡片粉底 + 比例显示（已答/总题、百分比、进度条）
+    var answered = set.answered_count || 0;
+    var total = set.question_count || 0;
+    var ing = !generating && answered > 0 && total > 0 && answered < total;
+    var pct = total ? Math.min(100, Math.round(answered * 100 / total)) : 0;
     var foot;
     if(generating){
       foot = '<span class="m"><span class="spin" aria-hidden="true"></span>生成中</span>';
     } else {
-      // 题数不占单独一行了（考点标签上已有汇总）。
-      var meta = [genTime(set) || ((set.question_count||0)+' 题')];
+      // 题数不占单独一行了（考点标签上已有汇总）；进行中的比例排最前，长尾被省略也先看到。
+      var meta = [];
+      if(ing) meta.push('已答 '+answered+'/'+total+' · '+pct+'%');
+      meta.push(genTime(set) || (total+' 题'));
       var difficulty = {low:'低', medium:'中', high:'高'}[set.difficulty];
       if(difficulty) meta.push('难度 '+difficulty);
       foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span>';
@@ -98,9 +105,10 @@
     return '<div class="swipe" data-id="'+escapeHtml(set.id)+'" data-name="'+escapeHtml(name)+'"'
       + (generating ? ' data-generating="1"' : '') + '>'
       + '<div class="swipe-acts"><button type="button" class="act del" tabindex="-1">'+DEL_SVG+'删除</button></div>'
-      + '<div class="swipe-card qb-set-card'+(isMath ? ' is-math' : '')+(generating ? ' busy' : '')+'">'
+      + '<div class="swipe-card qb-set-card'+(isMath ? ' is-math' : '')+(ing ? ' qb-ing' : '')+(generating ? ' busy' : '')+'">'
       +   (model ? '<span class="qb-model" title="'+escapeHtml(model)+'">'+escapeHtml(model)+'</span>' : '')
       +   '<div class="t">'+escapeHtml(name)+'</div>'
+      +   (ing ? '<span class="bar qb-bar" role="img" aria-label="已答 '+answered+' 题，共 '+total+' 题"><i style="width:'+pct+'%"></i></span>' : '')
       +   '<div class="f">'+foot+'</div>'
       + '</div></div>';
   }

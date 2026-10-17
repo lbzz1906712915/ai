@@ -22,6 +22,20 @@
 .qb-set-card .f{min-width:0;flex-wrap:nowrap}
 .qb-set-card .f .m{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* 正在进行中（已答部分题）：粉色随明暗主题各一档，
+   淡染比例与 --accent-dim 同一族（暗 .16 / 亮 .12），渐变+内描边写法与 .is-math 同构。
+   与 .is-math 同时命中时粉底在后定义者胜：进行中比科目底色更需要先被看到。 */
+:root{--qb-pink:#f472b6;--qb-pink-dim:rgba(244,114,182,.16)}
+[data-theme="light"]{--qb-pink:#db2777;--qb-pink-dim:rgba(219,39,119,.12)}
+.qb-set-card.qb-ing{
+  background:linear-gradient(135deg,var(--qb-pink-dim),transparent 72%),var(--surface);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--qb-pink) 30%,transparent)
+}
+.qb-set-card.qb-ing .qb-model{color:var(--qb-pink)}
+/* 比例条：题名与脚注之间，填充取进行中的粉色 */
+.qb-set-card .qb-bar{flex:0 0 auto;height:4px;border-radius:2px;background:var(--surface-3);overflow:hidden}
+.qb-set-card .qb-bar i{display:block;height:100%;border-radius:2px;background:var(--qb-pink)}
+
 /* <600px：筛选行改横向单列滚动（草稿手机 .chips 规则） */
 @media(max-width:599px){
   .qb-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;margin-bottom:10px}

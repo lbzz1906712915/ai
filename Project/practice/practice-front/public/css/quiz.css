@@ -42,9 +42,17 @@ body.quiz-page .bar-btn{
 body.quiz-page .bar-btn:hover{background:var(--hover-2);color:var(--ink)}
 body.quiz-page .bar-btn svg{width:15px;height:15px;display:block}
 body.quiz-page .bar-title{
-  flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  display:flex;align-items:center;gap:7px;flex:1;min-width:0;
   font-size:13px;font-weight:700;color:var(--ink);
 }
+body.quiz-page .quiz-bar-no,
+body.quiz-page .quiz-bar-type,
+body.quiz-page .qh .qs-type{
+  display:inline-flex;align-items:center;min-height:22px;padding:0 8px;
+  border:1px solid var(--accent-border, var(--divider));border-radius:999px;
+  background:var(--accent-soft, var(--tag-bg));color:var(--accent);font-size:12px;font-weight:650;
+}
+body.quiz-page .quiz-bar-no{font-variant-numeric:tabular-nums;}
 /* 计时与暂停合成一个控件：整颗药丸就是暂停/继续键，圆底图标提示可点，读数等宽不抖。 */
 body.quiz-page .qz-clock{
   display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;
@@ -112,9 +120,11 @@ body.quiz-page #qContainer .qc.has-draft{animation:none!important}
   from{opacity:0;transform:translateY(8px)}
   to{opacity:1;transform:translateY(0)}
 }
-body.quiz-page .qh{padding:0 2px 8px}
+body.quiz-page .qh{padding:0 2px 8px;border-bottom:1px solid var(--divider);margin-bottom:12px}
 body.quiz-page .question-stem-row{margin-bottom:14px}
 body.quiz-page .qst{font-size:17px;line-height:1.68}
+body.quiz-page .qst u,
+body.quiz-page .opt .ot u{color:var(--err,#ef4444);text-decoration-color:var(--err,#ef4444);text-decoration-thickness:2px;text-underline-offset:3px;}
 /* 选项去掉分隔线，命中区只包住字母圆点和文字本身；高亮态是带 12px 内边距的圆角块。 */
 body.quiz-page .opts{gap:4px!important}
 body.quiz-page .opt{
@@ -349,13 +359,13 @@ body.quiz-page.quiz-history .qc.drafting .draft-write-area{position:relative;z-i
    草稿层压在题面之上、顶栏/底栏/记录抽屉之下：笔迹滚到栏后被栏自然挡住，
    栏上的按钮永远点得到（画布铺到栏后也无所谓）。 */
 @media(max-width:760px){
-  /* 手机手指用于滚动和点选，草稿画布不应覆盖整张题卡拦截触摸；移动端工具已隐藏，
-     草稿仍可作为只读笔迹预览，书写编辑交给带手写笔的平板/桌面布局。 */
+  /* 窄窗口草稿层压在题面之上、顶栏/底栏之下：笔迹滚到栏后被栏自然挡住，
+     栏上的按钮永远点得到；画布之外的区域整层放行，手指照常滚动和点选。 */
   body.quiz-page .draft-overlay,
   body.quiz-page.quiz-history .draft-overlay{z-index:50!important;pointer-events:none!important}
-  body.quiz-page .draft-overlay canvas{pointer-events:none!important;touch-action:auto!important}
-  body.quiz-page .draft-tools [data-action="draft-pen"],
-  body.quiz-page .draft-tools [data-action="draft-eraser"],
+  /* 窄窗口手写笔必须能落笔：画布保持基线的 pointer-events:auto / touch-action:none，
+     手指滚动与点选仍由 quiz.js 的 touch 分支手动接管（10-13 前的可用写法）。
+     书写/橡皮两颗随笔迹工具一起给出来；打印按约定仍在窄窗口收起。 */
   body.quiz-page .draft-tools #printDraftBtn{display:none!important}
 }
 
@@ -496,10 +506,11 @@ body.quiz-page .qs-type{
   background: var(--tag-bg);
   color: var(--sub);
 }
-body.quiz-page .qc.multi .qs-type{
-  background: var(--accent-soft, rgba(131,201,244,.18));
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent-border, rgba(131,201,244,.4));
+body.quiz-page .qc.multi .qs-type,
+body.quiz-page .quiz-bar-type.quiz-bar-multi{
+  background: var(--gold-dim, rgba(234,179,8,.18));
+  color: var(--gold, #eab308);
+  box-shadow: inset 0 0 0 1px var(--gold-border, rgba(234,179,8,.42));
 }
 body.quiz-page .qs-multi-count{
   background: var(--accent-soft, rgba(131,201,244,.18));

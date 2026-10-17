@@ -1,0 +1,836 @@
+{
+ "math1": {
+  "label": "数学1",
+  "title_format": "数学1·{year}年真题",
+  "top_subject_id": "legacy-subject-1f5bbead8f95db8326b94125",
+  "top_topic_id": "legacy-topic-f3ae7befa3de408edce5b473",
+  "classification": "vision",
+  "topics": {
+   "函数、极限和连续": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-f3ae7befa3de408edce5b473"
+   ],
+   "一元函数微分学": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-5ec6fe6466cb7b8ba79db31d"
+   ],
+   "一元函数积分学": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-186b87ac3edd1a1cf5e7ce01"
+   ],
+   "向量代数与空间解析几何": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-3a2864ccd51f4518b197d495"
+   ],
+   "多元函数微分学": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-36909dd4f13fe6deb37b7a97"
+   ],
+   "多元函数积分学": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-3308a0691c09d4432097ad8d"
+   ],
+   "无穷级数": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-23589cc75cd040f0b61f6d3b"
+   ],
+   "常微分方程": [
+    "legacy-subject-1f5bbead8f95db8326b94125",
+    "legacy-topic-1d698750c47eee4aabf07434"
+   ],
+   "行列式": [
+    "legacy-subject-f830684c231eea3e841db454",
+    "legacy-topic-6bfef808de147e525e80fea5"
+   ],
+   "矩阵": [
+    "legacy-subject-f830684c231eea3e841db454",
+    "legacy-topic-bcd1579ad8c42e4c619ee01e"
+   ],
+   "向量": [
+    "legacy-subject-f830684c231eea3e841db454",
+    "legacy-topic-c711efe3a7284a2288e33c7c"
+   ],
+   "线性方程组": [
+    "legacy-subject-f830684c231eea3e841db454",
+    "legacy-topic-56baa5357767851ccc8e7395"
+   ],
+   "矩阵的相似化简": [
+    "legacy-subject-f830684c231eea3e841db454",
+    "legacy-topic-226e15897122f2d6647b3a78"
+   ],
+   "二次型": [
+    "legacy-subject-f830684c231eea3e841db454",
+    "legacy-topic-19e51b149c81cad4b2da46b2"
+   ],
+   "概率论的基本概念": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-7e1e4a1c404940e894a33ee2"
+   ],
+   "随机变量及其分布": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-c74fd901db0945a8ba907c30"
+   ],
+   "多维随机变量及其分布": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-71713edbfb314730a88e1225"
+   ],
+   "随机变量的数字特征": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-b156ba9b51b64364916fb337"
+   ],
+   "大数定律及中心极限定理": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-d1272185139443d18e2ff04d"
+   ],
+   "样本及抽样分布": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-72ca45a664f44639afe65c27"
+   ],
+   "参数估计": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-16c0641431c7498a9ea508d4"
+   ],
+   "假设检验": [
+    "legacy-subject-fdd9b600eaf5443b881b5ffaef0bb79d",
+    "legacy-topic-79d5ed698c7d4e15bd7ebe1f"
+   ]
+  },
+  "topic_aliases": {
+   "函数": "函数、极限和连续",
+   "极限": "函数、极限和连续",
+   "极限和连续": "函数、极限和连续",
+   "导数": "一元函数微分学",
+   "微分": "一元函数微分学",
+   "定积分": "一元函数积分学",
+   "重积分": "多元函数积分学",
+   "级数": "无穷级数",
+   "微分方程": "常微分方程",
+   "空间解析几何": "向量代数与空间解析几何",
+   "特征值": "矩阵的相似化简",
+   "相似": "矩阵的相似化简",
+   "方程组": "线性方程组",
+   "分布": "随机变量及其分布",
+   "期望": "随机变量的数字特征",
+   "方差": "随机变量的数字特征",
+   "抽样": "样本及抽样分布",
+   "估计": "参数估计",
+   "检验": "假设检验",
+   "二重积分": "多元函数积分学",
+   "三重积分": "多元函数积分学",
+   "二重积分的次序交换": "多元函数积分学",
+   "次序交换": "多元函数积分学",
+   "累次积分": "多元函数积分学"
+  }
+ },
+ "public": {
+  "label": "公共科目",
+  "title_format": "公共科目·{year}年真题",
+  "top_subject_id": "legacy-subject-5dae4086a096c3dd6810b050",
+  "top_topic_id": "legacy-topic-be2f4d37caa327dfcef91069",
+  "classification": "keyword",
+  "subjects": {
+   "legacy-subject-5dae4086a096c3dd6810b050": {
+    "name": "公共基础知识",
+    "topics": {
+     "马克思主义哲学": "legacy-topic-726653d6f052584e805734cd",
+     "马克思主义政治经济学": "legacy-topic-3ac43dec5144570806fee040",
+     "科学社会主义与共产主义": "topic-f77f2aca6b9748feb23e5539bffd8507",
+     "毛泽东思想": "legacy-topic-e713110d29b0bba18e129031",
+     "中国特色社会主义理论体系": "legacy-topic-29b1db3588987b09504ac517",
+     "习近平新时代中国特色社会主义思想": "legacy-topic-e0a7219b80b4b081d5772099",
+     "中国历史": "legacy-topic-e0db0150bdc53062de6d51d2",
+     "文化常识": "legacy-topic-709fe5d10b44a469aa6510be",
+     "思想道德": "legacy-topic-4161b9a5276bd8f92df8ddba",
+     "法治知识": "legacy-topic-c1b057941aba1f74f3cabf50",
+     "科学技术": "legacy-topic-dfebefd9766016b283896b90",
+     "国情国力": "legacy-topic-0f2c7bc8e31942295bb21f4f",
+     "中国国防": "legacy-topic-a6fd0d95cbcbd4ed2c95f998",
+     "人民军队": "legacy-topic-48f448df67ad7608c9df3f07",
+     "时事政治": "legacy-topic-be2f4d37caa327dfcef91069"
+    },
+    "keywords": {
+     "习近平新时代中国特色社会主义思想": [
+      "习近平",
+      "两个确立",
+      "四个全面",
+      "五位一体",
+      "强军",
+      "中国梦",
+      "两个维护",
+      "中华民族伟大复兴"
+     ],
+     "毛泽东思想": [
+      "毛泽东",
+      "新民主主义",
+      "三大法宝",
+      "《矛盾论》",
+      "《实践论》",
+      "土地革命",
+      "武装斗争",
+      "古田",
+      "瓦窑堡",
+      "遵义"
+     ],
+     "中国特色社会主义理论体系": [
+      "邓小平",
+      "三个代表",
+      "科学发展观",
+      "社会主义初级阶段",
+      "市场经济体制",
+      "改革开放",
+      "南方谈话"
+     ],
+     "马克思主义哲学": [
+      "辩证",
+      "唯物",
+      "唯心",
+      "矛盾",
+      "实践",
+      "认识论",
+      "历史唯物",
+      "否定之否定",
+      "马克思",
+      "马原"
+     ],
+     "马克思主义政治经济学": [
+      "剩余价值",
+      "资本",
+      "劳动力",
+      "价值规律",
+      "资本有机构成",
+      "扩大再生产",
+      "生产关系",
+      "生产资料",
+      "商品经济"
+     ],
+     "科学社会主义与共产主义": [
+      "共产主义",
+      "空想社会主义",
+      "无产阶级专政",
+      "科学社会主义"
+     ],
+     "中国历史": [
+      "甲午",
+      "鸦片",
+      "辛亥",
+      "抗战",
+      "解放战争",
+      "新中国",
+      "三大改造",
+      "土地改革",
+      "八国联军",
+      "五四"
+     ],
+     "文化常识": [
+      "古代",
+      "文学家",
+      "诗人",
+      "《诗经》",
+      "《史记》",
+      "成语",
+      "传统节日",
+      "京剧",
+      "书法",
+      "文人",
+      "代表作"
+     ],
+     "思想道德": [
+      "社会主义核心价值观",
+      "公民道德",
+      "职业道德",
+      "社会公德",
+      "传统美德",
+      "个人品德",
+      "社会主义荣辱观"
+     ],
+     "法治知识": [
+      "法律",
+      "宪法",
+      "民法",
+      "刑法",
+      "行政法",
+      "合同",
+      "劳动法",
+      "知识产权",
+      "诉讼法",
+      "物权",
+      "民法典",
+      "《劳动法》",
+      "《国防法》",
+      "《著作权法》",
+      "《劳动合同法》"
+     ],
+     "科学技术": [
+      "计算机",
+      "云计算",
+      "网络",
+      "信息",
+      "纳米",
+      "基因",
+      "量子",
+      "新能源",
+      "光年",
+      "光速",
+      "CPU",
+      "主板",
+      "硬件",
+      "软件",
+      "操作系统",
+      "电场",
+      "磁场",
+      "引力",
+      "加速度",
+      "原子",
+      "细胞",
+      "种群",
+      "核酸"
+     ],
+     "国情国力": [
+      "人口",
+      "面积",
+      "民族",
+      "水电",
+      "地形",
+      "气候",
+      "GDP",
+      "人均",
+      "资源"
+     ],
+     "中国国防": [
+      "国防法",
+      "国防政策",
+      "国防建设",
+      "国防体制",
+      "国防白皮书",
+      "兵役",
+      "积极防御",
+      "后备力量",
+      "民兵"
+     ],
+     "人民军队": [
+      "文职人员",
+      "军队",
+      "军费",
+      "保密",
+      "部队",
+      "军种",
+      "士兵",
+      "军衔",
+      "联合作战",
+      "解放军",
+      "军改",
+      "军政",
+      "军委",
+      "军乐队",
+      "将军",
+      "军乐团"
+     ],
+     "时事政治": [
+      "二十大",
+      "二十届",
+      "中央军委",
+      "国务院",
+      "十四五",
+      "全会",
+      "习主席",
+      "新时代",
+      "21",
+      "22",
+      "23",
+      "24",
+      "25",
+      "26",
+      "今年",
+      "去年",
+      "本年",
+      "最近",
+      "中央",
+      "国家主席"
+     ]
+    },
+    "fallback": "legacy-topic-be2f4d37caa327dfcef91069"
+   },
+   "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1": {
+    "name": "言语理解与表达",
+    "topics": {
+     "词语使用及辨析": "legacy-topic-16f8515a9c0b47afa0249027",
+     "语法与语句运用": "legacy-topic-405fe8769bb847d786909330",
+     "材料阅读与理解": "legacy-topic-f8d7db9973344859a3bc7cdd"
+    },
+    "keywords": {
+     "词语使用及辨析": [
+      "成语",
+      "词语",
+      "近义词",
+      "辨析",
+      "用词",
+      "词义",
+      "语义",
+      "填入词语",
+      "词形"
+     ],
+     "语法与语句运用": [
+      "病句",
+      "语病",
+      "标点",
+      "句式",
+      "语法",
+      "成分",
+      "语句衔接",
+      "连贯",
+      "语句表达",
+      "文段中没有",
+      "下列各句",
+      "没有语病"
+     ],
+     "材料阅读与理解": [
+      "文段",
+      "段落",
+      "作者",
+      "文章",
+      "意图",
+      "主旨",
+      "阅读",
+      "概括",
+      "文意",
+      "标题",
+      "语句填空",
+      "填入",
+      "文意判断"
+     ]
+    },
+    "fallback": "legacy-topic-16f8515a9c0b47afa0249027"
+   },
+   "legacy-subject-93b9657ef36745c7852846142c17a64d": {
+    "name": "数量关系",
+    "topics": {
+     "数列": "legacy-topic-099d7107927642228c9b43be",
+     "集合与函数": "legacy-topic-4efc6eb84272478990e9a158",
+     "排列组合": "legacy-topic-8137ac8fa3e04e4bb2b31986",
+     "概率统计": "legacy-topic-2eed9aade73d4caebfb640ac",
+     "几何": "legacy-topic-c1158642ed494aac87f32aeb",
+     "工程与行程": "legacy-topic-e96359ee014449b09f0e261e"
+    },
+    "keywords": {
+     "数列": [
+      "数列",
+      "等差",
+      "等比",
+      "通项",
+      "前n项",
+      "项数",
+      "公差",
+      "公比",
+      "等差数列",
+      "等比数列"
+     ],
+     "集合与函数": [
+      "集合",
+      "函数",
+      "定义域",
+      "值域",
+      "图象",
+      "奇函数",
+      "偶函数",
+      "单调"
+     ],
+     "排列组合": [
+      "排列",
+      "组合",
+      "概率",
+      "甲乙",
+      "若干",
+      "随机抽取",
+      "概率为"
+     ],
+     "概率统计": [
+      "方差",
+      "标准差",
+      "抽样",
+      "随机变量",
+      "分布",
+      "期望",
+      "频率",
+      "大数定律",
+      "正态"
+     ],
+     "几何": [
+      "图形",
+      "面积",
+      "体积",
+      "周长",
+      "矩形",
+      "圆",
+      "三角形",
+      "正方形",
+      "几何",
+      "边长",
+      "高"
+     ],
+     "工程与行程": [
+      "工程",
+      "行程",
+      "速度",
+      "时间",
+      "距离",
+      "工作",
+      "单独完成",
+      "甲乙合作",
+      "修路",
+      "工厂",
+      "火车",
+      "路程",
+      "全程",
+      "相向"
+     ]
+    },
+    "fallback": "legacy-topic-4efc6eb84272478990e9a158"
+   },
+   "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b": {
+    "name": "判断推理",
+    "topics": {
+     "图形推理": "legacy-topic-f089bed34a1b4bbda3800ff5",
+     "定义判断": "legacy-topic-3b291e9478bc4c1583bceb54",
+     "类比推理": "legacy-topic-2978d4be32d24d5fb443ccdb",
+     "逻辑判断": "legacy-topic-e0664fbf5c8b490eb6b47166"
+    },
+    "keywords": {
+     "图形推理": [
+      "图形",
+      "规律",
+      "样式",
+      "折叠",
+      "旋转",
+      "对称",
+      "正方体",
+      "展开",
+      "从所给四个选项"
+     ],
+     "定义判断": [
+      "定义",
+      "符合",
+      "不属于",
+      "根据定义",
+      "下列哪项",
+      "不正确的",
+      "正确的"
+     ],
+     "类比推理": [
+      "类比",
+      "对应",
+      "相似",
+      "类比推理",
+      "对应关系"
+     ],
+     "逻辑判断": [
+      "如果",
+      "则",
+      "推出",
+      "前提",
+      "条件",
+      "结论",
+      "假设",
+      "论证",
+      "必须",
+      "矛盾",
+      "必然",
+      "说假话",
+      "医生",
+      "全部",
+      "部分"
+     ]
+    },
+    "fallback": "legacy-topic-e0664fbf5c8b490eb6b47166"
+   },
+   "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58": {
+    "name": "资料分析",
+    "topics": {
+     "文字材料分析": "legacy-topic-23c1e26eb6f54978b2020652",
+     "数字与图表分析": "legacy-topic-d4038e89cb3d49e68dfd2005",
+     "统计图与流程图": "legacy-topic-a39d28a04b924cc48e998710",
+     "综合分析": "legacy-topic-c23eb94d34e74b12bea93427"
+    },
+    "keywords": {
+     "文字材料分析": [
+      "文字材料",
+      "资料"
+     ],
+     "数字与图表分析": [
+      "图表",
+      "增长率",
+      "增长量",
+      "比重",
+      "占",
+      "亿元",
+      "万人",
+      "万吨"
+     ],
+     "统计图与流程图": [
+      "统计图",
+      "柱形图",
+      "饼图",
+      "折线图",
+      "流程图",
+      "图示"
+     ],
+     "综合分析": [
+      "综合",
+      "根据材料",
+      "下列说法",
+      "错误的是",
+      "正确的是",
+      "能够推出",
+      "材料可以",
+      "下列哪项"
+     ]
+    },
+    "fallback": "legacy-topic-c23eb94d34e74b12bea93427"
+   }
+  },
+  "segments": {
+   "_default": [
+    [
+     1,
+     50,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     51,
+     75,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     76,
+     80,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     81,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2015": [
+    [
+     1,
+     50,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     51,
+     75,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     76,
+     80,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     81,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2018": [
+    [
+     1,
+     60,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     61,
+     75,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     76,
+     85,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     86,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2013": [
+    [
+     1,
+     59,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     60,
+     74,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     75,
+     84,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     85,
+     94,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     95,
+     106,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2019": [
+    [
+     1,
+     60,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     61,
+     75,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     76,
+     85,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     86,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2021": [
+    [
+     1,
+     60,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     61,
+     75,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     76,
+     85,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     86,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2022": [
+    [
+     1,
+     60,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     61,
+     75,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     76,
+     85,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     86,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2023": [
+    [
+     1,
+     60,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     61,
+     75,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     76,
+     85,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     86,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ],
+   "2024": [
+    [
+     1,
+     60,
+     "legacy-subject-5dae4086a096c3dd6810b050"
+    ],
+    [
+     61,
+     80,
+     "legacy-subject-913c8ff80eea4dfa92fc3e76227d84a1"
+    ],
+    [
+     81,
+     90,
+     "legacy-subject-93b9657ef36745c7852846142c17a64d"
+    ],
+    [
+     91,
+     95,
+     "legacy-subject-64ebf618bc5b48f4a4c642024d50d20b"
+    ],
+    [
+     96,
+     110,
+     "legacy-subject-35e6590cb6564ef5aa29de9327ac3c58"
+    ]
+   ]
+  }
+ }
+}

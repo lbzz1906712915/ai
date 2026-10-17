@@ -96,9 +96,9 @@ var SM = {
 /* ---- DOM 引用 ---- */
 var $quizArea, $qContainer;
 var $numGrid, $prFill, $quizTitle, $plotEntryBtn;
-// 顶栏两组工具胶囊：平时是草稿/函数图/复制/打印，进草稿态换成书写/橡皮/撤销/清空+复制/打印，同一排不换行。
+// 顶栏工具胶囊：默认就在草稿编辑态，整组直接被草稿条（#draftTools）顶掉，只在初始化前保留函数图/复制/打印作为兜底。
 // 复制、打印两组各一颗（同一时刻只有一组可见），草稿态才不会被整组换掉而消失。
-var $barTools, $barDraftBtn, $copyBarBtns, $printBarBtns, $draftTools, $draftSubLabel;
+var $barTools, $copyBarBtns, $printBarBtns, $draftTools, $draftSubLabel;
 var $submitBtn, $pauseBtn, $quizTimer;
 var $prevBtn, $nextBtn;
 var $recPanel, $recScrim, $recBtn, $recLabel, $recClose, $recBadge, $recSum, $recStrip, $recFilters, $recRows, $panelMeta;
@@ -116,7 +116,6 @@ function initQuizRefs(){
   $quizTitle = $('quizTitle');
   $plotEntryBtn = $('plotEntryBtn');
   $barTools = $('barTools');
-  $barDraftBtn = $('barDraftBtn');
   $copyBarBtns = [$('copyBarBtn'), $('copyDraftBtn')].filter(Boolean);
   $printBarBtns = [$('printBarBtn'), $('printDraftBtn')].filter(Boolean);
   $draftTools = $('draftTools');
@@ -288,7 +287,8 @@ function loadQuizFile(data){
   QuizState.questions.forEach(function(q,i){ if(QuizState.userAnswers[i]) answerOrder.push(i); });
   document.body.classList.add('quiz-ready');
   document.body.classList.toggle('quiz-history', !!QuizState.isHistoryMode);
-  $quizTitle.textContent = QuizState.subject + (QuizState.isHistoryMode ? ' · 回顾' : '');
+  // 顶栏只展示当前题号和题型，不再显示套题类别或难度。
+  updateQuizBarQuestion(QuizState.isHistoryMode ? 0 : firstUnansweredIndex());
   transitionToQuiz();
   startTimer();
 }
@@ -311,12 +311,14 @@ function transitionToQuiz(){
     // 以前只有抽屉打开时才建行，所以默认「全部」选着、下面的题却是空的。
     buildRecRows();
     renderQuestion(QuizState.isHistoryMode ? 0 : firstUnansweredIndex());
+    // 初始题可能是中间的未答题，渲染题卡后再把题号导航同步到当前题。
+    updateNumGrid();
     updateNavButtons();
     updateProgress();
     if(QuizState.resumeToUnanswered) resumeAtFirstUnanswered();
-    // 桌面/平板默认打开草稿编辑层；手机没有草稿工具，不能创建覆盖题面的画布，
-    // 否则画布的 touch-action:none 会拦截页面上下滑动。
-    if(!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) ensureDraftForCurrent();
+    // 默认就在草稿编辑态：手机画布仍为只读预览（pointer-events:none 不拦截滚动），
+    // 桌面/平板才有完整书写能力，所以不做布局分支，整页统一进草稿层。
+    ensureDraftForCurrent();
     if(QuizState.isHistoryMode){
       $submitBtn.classList.add('is-hidden');
       $pauseBtn.classList.add('is-hidden');
@@ -517,7 +519,7 @@ function loadFromURL(){
         var set=(setInfo.question_sets||[]).find(function(item){ return item.id===setId; })||{};
         if(set.subject_name||set.title){
           QuizState.subject=set.subject_name||set.title;
-          if($quizTitle && !QuizState.isHistoryMode) $quizTitle.textContent=QuizState.subject;
+          // 顶栏不显示套题类别，当前题渲染时会写入题号和题型。
         }
       });
     }).catch(function(error){ setSkeleton.ready(); showLoadError(error); });
@@ -569,12 +571,18 @@ function showLoadError(error){
 /* ================================================================
    渲染题目
    ================================================================ */
-function weightLabel(w){
-  if(!w) return '';
-  if(w === 1) return '<span class="qs qs-weight" title="权重 1 · 基础">基础</span>';
-  if(w === 2) return '<span class="qs qs-weight" title="权重 2 · 常规">常规</span>';
-  if(w === 3) return '<span class="qs qs-weight" title="权重 3 · 提高">提高</span>';
-  return '<span class="qs qs-weight" title="权重 '+w+'">权重'+w+'</span>';
+function questionTypeLabel(type){
+  return {single_choice:'单选', multiple_choice:'多选', true_false:'判断'}[type] || '';
+}
+
+function updateQuizBarQuestion(i){
+  if(!$quizTitle) return;
+  var q = QuizState.questions[i];
+  if(!q){ $quizTitle.textContent = '答题'; return; }
+  var type = questionTypeLabel(q.type);
+  var typeClass = q.type === 'multiple_choice' ? ' quiz-bar-multi' : '';
+  $quizTitle.innerHTML = '<span class="quiz-bar-no">#'+(i+1)+'</span>'+
+    (type ? '<span class="quiz-bar-type'+typeClass+'">'+type+'</span>' : '');
 }
 
 function historyStatusHtml(q, my){
@@ -608,19 +616,8 @@ function renderImgHTML(img){
 function questionCardHtml(q, i){
   var ua = QuizState.userAnswers, HIST_MODE = QuizState.isHistoryMode;
   var render = window.PracticeRender || {renderContent:function(t){return escapeHtml(t);},renderAssets:function(){return '';},assetList:function(){return [];}};
-  var qn = i+1;
+  // 题号和题型统一放在左上角顶栏，题干上方不再重复显示。
   var tags = [];
-  if(q.type){
-    var typeLabels = {single_choice:'单选题', multiple_choice:'多选题', true_false:'判断题'};
-    tags.push('<span class="qs qs-type">'+(typeLabels[q.type]||escapeHtml(String(q.type)))+'</span>');
-  }
-  var topicName = displayTopicName(q.p);
-  if(topicName) tags.push('<span class="qs qs-topic">'+escapeHtml(topicName)+'</span>');
-  if(q.weight) tags.push(weightLabel(q.weight));
-  if(q.tags&&q.tags.length) q.tags.forEach(function(t){
-    var label = displayTopicName(t);
-    if(label) tags.push('<span class="qs qs-extra">'+escapeHtml(label)+'</span>');
-  });
   var my = ua[i]||'';
   var isCorrect = HIST_MODE && q.ok===true;
   var isWrong = HIST_MODE && q.ok===false;
@@ -630,8 +627,7 @@ function questionCardHtml(q, i){
   var h = '';
   h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+((q.draft&&Array.isArray(q.draft.strokes)&&q.draft.strokes.length)?' has-draft':'')+(q.type==='multiple_choice'?' multi':'')+'" data-i="'+i+'" data-need="'+(multiNeed||0)+'" style="--quiz-i:0">';
   h += '<div class="draft-write-area">';
-  h += '<div class="qh"><span class="qt">'+qn+'</span>'+
-    (HIST_MODE?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
+  h += '<div class="qh">'+(HIST_MODE?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
     tags.join('')+
     (HIST_MODE ? historyStatusHtml(q, my) : '')+'</div>';
   h += '<div class="question-stem-row"><div class="qst" dir="auto">'+render.renderContent(q.q||'', q.stemFormat||'plain')+'</div></div>';
@@ -679,6 +675,7 @@ function renderQuestion(i){
   }
   QuizState.currentQuestionIndex = i;
   SM.setIdx(i);
+  updateQuizBarQuestion(i);
   $qContainer.innerHTML = questionCardHtml(q, i);
   refreshSavedDraftPreview(i);
   var scroller = quizScroller();
@@ -814,10 +811,37 @@ function syncNumButtons(container){
   });
 }
 
-function buildNumGrid(){ fillNumButtons($numGrid); }
+function scrollNumGridToCurrent(){
+  if(!$numGrid) return;
+  var current = $numGrid.querySelector('.sbi[data-i="'+QuizState.currentQuestionIndex+'"]');
+  if(!current) return;
+  // 当前题下方固定留出两排题号预览，方便继续作答；靠近末尾时由滚动边界自然收紧。
+  var style = window.getComputedStyle ? window.getComputedStyle($numGrid) : null;
+  var rowGap = style ? (parseFloat(style.rowGap || style.gap) || 0) : 0;
+  var previewRows = 2;
+  var previewHeight = previewRows * current.offsetHeight + (previewRows - 1) * rowGap;
+  var visibleBottom = $numGrid.clientHeight - previewHeight;
+  var currentBottom = current.offsetTop + current.offsetHeight;
+  if(currentBottom > $numGrid.scrollTop + visibleBottom){
+    $numGrid.scrollTop = Math.min(
+      $numGrid.scrollHeight - $numGrid.clientHeight,
+      Math.max(0, currentBottom - visibleBottom)
+    );
+  } else if(current.offsetTop < $numGrid.scrollTop){
+    $numGrid.scrollTop = current.offsetTop;
+  }
+}
+
+function buildNumGrid(){
+  fillNumButtons($numGrid);
+  // 首次进入或恢复到未答题时，当前题也要立即定位到可见范围。
+  scrollNumGridToCurrent();
+}
 
 function updateNumGrid(){
   syncNumButtons($numGrid);
+  // 题号很多时，始终把当前题保持在导航滚动区可见，避免继续作答时找不到题号。
+  scrollNumGridToCurrent();
   highlightRecRow();
 }
 
@@ -845,7 +869,8 @@ function gotoQuestion(i){
   updateNavButtons();
   updateProgress();
   updateNumGrid();
-  if(!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches)) ensureDraftForCurrent();
+  // 默认就在草稿编辑态，整页统一进草稿层：手机画布只读预览，不拦截滚动。
+  ensureDraftForCurrent();
 }
 
 function stepQuestion(delta){ gotoQuestion(QuizState.currentQuestionIndex + delta); }
@@ -1558,11 +1583,6 @@ window.addEventListener('resize',function(){
 function updateBarTools(){
   var i = QuizState.currentQuestionIndex, q = QuizState.questions[i];
   var has = !!q;
-  if($barDraftBtn){
-    $barDraftBtn.setAttribute('data-question-index', i);
-    $barDraftBtn.classList.toggle('is-hidden', !has);
-    $barDraftBtn.classList.toggle('on', !!(q && q.draft && q.draft.strokes && q.draft.strokes.length));
-  }
   $copyBarBtns.forEach(function(btn){
     btn.setAttribute('data-question-index', i);
     btn.classList.toggle('is-hidden', !has);
@@ -2025,13 +2045,11 @@ document.addEventListener('click', function(event){
   var printRec = event.target.closest('[data-action="print-record"]');
   if(printRec){ printQuizRecord(); return; }
   var openPlot = event.target.closest('[data-action="open-function-plot"]');
-  var openDraftBtn = event.target.closest('[data-action="open-draft"]');
-  if(openDraftBtn){ event.preventDefault(); openDraft(parseInt(openDraftBtn.dataset.questionIndex,10)); return; }
+  if(openPlot){ openFunctionPlot(Number(openPlot.dataset.questionIndex)); return; }
   if(event.target.closest('[data-action="draft-undo"]')){ DraftState.strokes.pop(); drawDraft(); return; }
   if(event.target.closest('[data-action="draft-clear"]')){ DraftState.strokes=[]; drawDraft(); return; }
   if(event.target.closest('[data-action="draft-pen"]')){ setDraftTool(false); return; }
   if(event.target.closest('[data-action="draft-eraser"]')){ setDraftTool(true); return; }
-   if(openPlot){ openFunctionPlot(Number(openPlot.dataset.questionIndex)); return; }
   if(event.target.closest('[data-action="close-function-plot"]')){ event.preventDefault(); closeFunctionPlot(); return; }
   if(event.target.closest('[data-action="add-plot-function"]')){
     var plotList = $('quizFunctionList');

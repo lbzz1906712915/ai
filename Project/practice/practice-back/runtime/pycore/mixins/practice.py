@@ -97,6 +97,8 @@ class PracticeMixin:
                     (session_id, session_id, session_id),
                 ).fetchone()[0] > 0
                 if current_ids == set_ids or has_attempts:
+                    # 题库图片/解析更新时刷新快照，但不触碰答案、草稿或判定记录。
+                    self._refresh_session_assets(conn, session_id, set_ids)
                     if current_ids != set_ids:
                         # 题集条目变了（如真题补入多选/系列题）：已有作答痕迹的会话
                         # 只追加新题并按题集顺序重排，作答、草稿与题目绑定一概不动。
@@ -218,6 +220,16 @@ class PracticeMixin:
         }
         return correct, snap
 
+    def _refresh_session_assets(self, conn, session_id, set_ids):
+        """只刷新进行中快照的图片路径，绝不改答案/草稿/判定。"""
+        for qid in set_ids:
+            row = conn.execute("SELECT id,question_snapshot FROM practice_session_items WHERE session_id=? AND question_id=?", (session_id, qid)).fetchone()
+            if not row: continue
+            snap = json_loads(row[1], {})
+            assets = conn.execute("SELECT role,option_key,path,mime,sort_order,alt FROM question_assets WHERE question_id=? ORDER BY sort_order", (qid,)).fetchall()
+            snap["assets"] = [{"role":a[0],"option_key":a[1],"path":a[2],"mime":a[3],"sort_order":a[4],"alt":a[5]} for a in assets]
+            conn.execute("UPDATE practice_session_items SET question_snapshot=? WHERE id=?", (json_encode(snap), row[0]))
+
     def _sync_session_to_set(self, conn, session_id, questions):
         """题集条目变化后同步进行中会话：只追加新题、只改排序，作答与草稿一概不动。
         sort_order 有 UNIQUE(session_id, sort_order)：先整体平移到高位再回填目标位，
@@ -265,7 +277,7 @@ class PracticeMixin:
                     "INSERT INTO practice_session_items(id,session_id,question_id,topic_id,"
                     "question_revision,snapshot_schema_version,question_snapshot,correct_answer,sort_order) "
                     "VALUES(?,?,?,?,?,2,?,?,?)",
-                    (f"{session_id}:m{set_ids.index(q_id)}", session_id, q_id, t_id, rev,
+                    (f"{session_id}:m{set_ids.index(q_id)}:{new_id('session_item')}", session_id, q_id, t_id, rev,
                      json_encode(snap), correct, 2 * offset + pos))
         # 回填：题集内的条目按题集顺序占 0..n-1，题集外的旧条目（如题集收缩）依次排在后面。
         for pos, qid in enumerate(set_ids):
@@ -273,9 +285,14 @@ class PracticeMixin:
                 "UPDATE practice_session_items SET sort_order=? WHERE session_id=? AND question_id=?",
                 (pos, session_id, qid))
         extra_ids = [r[0] for r in rows if r[1] not in set_set]
-        for k, rid in enumerate(extra_ids):
-            conn.execute("UPDATE practice_session_items SET sort_order=? WHERE id=?",
-                         (len(set_ids) + k, rid))
+        # 题集被重新导入后，旧会话可能残留已不属于当前题集的重复题。
+        # 当前题集是唯一权威范围：删除旧会话题及其草稿/作答关联，保证界面题数等于题集题数。
+        if extra_ids:
+            marks = ",".join("?" for _ in extra_ids)
+            conn.execute(f"DELETE FROM practice_answer_drafts WHERE session_item_id IN ({marks})", extra_ids)
+            conn.execute(f"DELETE FROM practice_answers WHERE session_item_id IN ({marks})", extra_ids)
+            conn.execute(f"DELETE FROM practice_item_drafts WHERE session_item_id IN ({marks})", extra_ids)
+            conn.execute(f"DELETE FROM practice_session_items WHERE id IN ({marks})", extra_ids)
         conn.execute(
             "UPDATE practice_sessions SET item_count="
             "(SELECT COUNT(*) FROM practice_session_items WHERE session_id=?) WHERE id=?",

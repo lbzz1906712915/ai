@@ -22,7 +22,7 @@ import threading
 import time
 import urllib.parse
 
-from . import archive, config, control, files, learner, memory, util
+from . import archive, config, control, exam_import, files, learner, memory, util
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -1028,6 +1028,9 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/dsh', 'purpose': 'Harness 运行状态'},
             {'method': 'POST', 'path': '/v1/dsh', 'purpose': '安装最新 Harness 并可选重启，body {restart?: bool}；返回真实安装、重启和恢复状态'},
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis'},
+            {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}'},
+            {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}'},
+            {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}'},
             {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟'},
             {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区'},
             {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号'},
@@ -1398,6 +1401,52 @@ def dispatch(method, path, query, body):
             if 'version' in body and not isinstance(body.get('version'), (str, int)):
                 raise ToolError('INVALID_ARGUMENT', 'version 必须是字符串（版本号或 latest）')
             return 'dsh.update', run_node_cli('update', 900000, body), []
+        if path == '/v1/practice/exam/inspect':
+            source = str(body.get('path') or '').strip()
+            if not source:
+                raise ToolError('INVALID_ARGUMENT', 'path 必填')
+            # 真题导入工具只允许访问文稿目录内的军队文职资料，避免把任意本机文件暴露给工具面。
+            allowed_root = (pathlib.Path.home() / 'Documents' / '军队文职').resolve()
+            candidate = pathlib.Path(source).expanduser().resolve()
+            try:
+                candidate.relative_to(allowed_root)
+            except ValueError:
+                raise ToolError('FORBIDDEN', 'path 必须位于文稿/军队文职目录内') from None
+            try:
+                return 'practice.exam.inspect', exam_import.inspect(candidate, bool(body.get('includePages')), int(body.get('maxPageChars', 12000))), []
+            except (ValueError, RuntimeError) as exc:
+                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+        if path == '/v1/practice/exam/parse':
+            source = str(body.get('path') or '').strip()
+            answer_source = str(body.get('answerPath') or '').strip()
+            count = body.get('questionCount')
+            if not source or not answer_source or not count:
+                raise ToolError('INVALID_ARGUMENT', 'path、answerPath、questionCount 必填')
+            allowed_root = (pathlib.Path.home() / 'Documents' / '军队文职').resolve()
+            candidates = [pathlib.Path(source).expanduser().resolve(), pathlib.Path(answer_source).expanduser().resolve()]
+            for candidate in candidates:
+                try:
+                    candidate.relative_to(allowed_root)
+                except ValueError:
+                    raise ToolError('FORBIDDEN', 'PDF 路径必须位于文稿/军队文职目录内') from None
+            try:
+                return 'practice.exam.parse', exam_import.parse_exam(candidates[0], candidates[1], int(count), body.get('multiStart'), bool(body.get('includePageImages', True))), []
+            except (ValueError, RuntimeError) as exc:
+                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+        if path == '/v1/practice/exam/page-images':
+            source = str(body.get('path') or '').strip()
+            if not source:
+                raise ToolError('INVALID_ARGUMENT', 'path 必填')
+            allowed_root = (pathlib.Path.home() / 'Documents' / '军队文职').resolve()
+            candidate = pathlib.Path(source).expanduser().resolve()
+            try:
+                candidate.relative_to(allowed_root)
+            except ValueError:
+                raise ToolError('FORBIDDEN', 'path 必须位于文稿/军队文职目录内') from None
+            try:
+                return 'practice.exam.page_images', exam_import.extract_page_images(candidate, body.get('page'), int(body.get('maxImages', 20))), []
+            except (ValueError, RuntimeError, TypeError) as exc:
+                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
         if path == '/v1/android/pair':
             return 'android.pair', pair_android_device(body), []
         if path == '/v1/android/build':

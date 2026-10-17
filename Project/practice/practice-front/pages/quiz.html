@@ -19,8 +19,7 @@
 
 <script src="../public/js/nav.js" data-page="quiz"></script>
 
-<!-- ① 题集条：退出 / 题集名 / 工具 / 计时暂停，整条 44px，底边 2px 就是进度。
-     题号比例不在这里显示（题卡自己有「第 N 题」，左侧栏也有分布），省下的位置给标题。 -->
+<!-- ① 题集条：退出 / 当前题号与题型 / 工具 / 计时暂停，整条 44px，底边 2px 就是进度。 -->
 <header class="qz-bar" id="quizBar">
   <button type="button" class="bar-btn" id="quizBackBtn" aria-label="退出答题" title="退出答题">
     <svg class="hdr-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
@@ -28,10 +27,9 @@
   <div class="bar-title" id="quizTitle">等待加载题目..</div>
   <!-- 草稿态标题位换成草稿标签：同一格，不再为草稿另起一排。 -->
   <span class="slabel" id="draftSubLabel">草稿 · Q1</span>
-  <!-- 一屏一题：非草稿态时草稿/函数图/复制/打印钉在顶栏工具胶囊里。
-       草稿态整组会被下面那组换掉，所以复制、打印在下面胶囊里各另有一颗，两种状态都在末位。 -->
+  <!-- 默认就在草稿编辑态：进入答题页就把顶栏换成像草稿条（书写/橡皮/撤销/清空 + 复制/打印），
+       所以顶栏不再保留打开草稿的开关，避免出现「再点一下才进草稿」的中间态。 -->
   <span class="tgroup" id="barTools">
-    <button type="button" class="tbtn" id="barDraftBtn" data-action="open-draft" data-question-index="0" title="本题草稿" aria-label="本题草稿"><svg class="hdr-ic" aria-hidden="true"><use href="#pencil"/></svg></button>
     <button type="button" class="tbtn is-hidden" id="plotEntryBtn" title="函数图预览" aria-label="打开函数图"><span class="tf">ƒ</span></button>
     <button type="button" class="tbtn" id="copyBarBtn" data-action="copy-stem" data-question-index="0" title="复制题干和选项" aria-label="复制题干和选项">
       <svg class="hdr-ic" aria-hidden="true"><use href="#clipboard"/></svg>

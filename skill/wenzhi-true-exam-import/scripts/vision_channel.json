@@ -1,0 +1,10 @@
+{
+  "note": "真题导入视觉通道偏好（2026-10-17 用户指定）：用当前 agent 同款 MiMo 模型（b.ai 渠道，配置见 config-vault 的 BAI_API_KEY），不再使用 TokenHub/GLM；对感知型转录关闭思考以省 token 和时间。prefer 命中的模型会带 extra 载荷先实测，被上游拒绝时自动去掉 extra 再试。",
+  "prefer": [
+    {"model": "mimo-v2.6-flash", "provider_env": "BAI_API_KEY",
+     "extra": {"thinking": {"type": "disabled"}}}
+  ],
+  "deny_provider_env": ["TOKENHUB_API_KEY"],
+  "probe_max_tokens": {"read": 800, "latex": 800},
+  "batch": 2
+}
