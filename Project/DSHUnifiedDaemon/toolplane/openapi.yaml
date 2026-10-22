@@ -351,7 +351,7 @@ paths:
       tags: [Android]
       operationId: buildAndInstallAndroid
       summary: 构建并安装 Android APK
-      description: 不提供只构建模式；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径。回包的 debugTarget 是按设备卡开关与实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同判定），不是「装过哪台」——安装事实不等于调试授权。
+      description: 不提供只构建模式；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径。回包的 debugTarget 是按设备卡开关与实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同判定），不是「装过哪台」——安装事实不等于调试授权。厂商 ROM 拦截 adb install（INSTALL_FAILED_USER_RESTRICTED）时自动改走 shell 身份安装（推送到 /data/local/tmp 后 pm install -r）。项目在守护侧显式声明 permissions / launch 时，装完只做该应用自身的权限授予与组件启动，结果分别回在 permissionGrants / launches，不触碰系统设置。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true

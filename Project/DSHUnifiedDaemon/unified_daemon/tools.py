@@ -68,6 +68,13 @@ PROJECTS = {
                         'script': 'build-install-debug.sh',
                         'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                         'packageName': 'com.lbzz.servicemanager'},
+    'vog-capture': {'name': 'VOG 采集端（相机推流）',
+                    'root': str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'Project' / 'vog-capture'),
+                    'apk': 'app/build/outputs/apk/debug/app-debug.apk',
+                    'build': [config.GRADLE_BIN, ':app:assembleDebug', '--console=plain'],
+                    'packageName': 'com.lbzz.vogcapture',
+                    'permissions': ['android.permission.CAMERA'],
+                    'launch': 'com.lbzz.vogcapture/.MainActivity'},
 }
 
 
@@ -654,6 +661,7 @@ def install_apk(project, device_serial):
     if not keep:
         raise _busy_rejection(skipped)
     installed, output, error, rotation = [], '', '', []
+    grants, launches = [], []
     for serial in keep:
         # 安装只执行 APK 覆盖安装；严禁在工具服务里写入 Android 系统设置，
         # 特别是 accelerometer_rotation / user_rotation 等屏幕旋转开关。
@@ -664,6 +672,12 @@ def install_apk(project, device_serial):
                           project['root'], {}, 180000)
             output += install['stdout']
             error += install['stderr']
+            if not install['ok'] and 'INSTALL_FAILED_USER_RESTRICTED' in (install['stderr'] or ''):
+                # 厂商 ROM（MIUI 等）会拦掉 adb install：弹确认框，超时即判定为用户取消。
+                # 改走 shell 身份安装：先推到 /data/local/tmp，再 pm install -r。
+                install = install_via_shell(project, serial, apk)
+                output += install['stdout']
+                error += install['stderr']
             if not install['ok']:
                 raise ToolError('INSTALL_TIMEOUT' if install['timedOut'] else 'INSTALL_FAILED',
                                 f"APK安装超时: {serial}" if install['timedOut'] else f"APK安装失败: {serial}",
@@ -682,12 +696,41 @@ def install_apk(project, device_serial):
                                     project['root']) | {'deviceSerial': serial,
                                                            'installOutput': error[-12000:]})
             installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
+            # 项目显式声明的权限与启动动作：只对本项目生效，装完即做，不碰系统设置。
+            for perm in project.get('permissions', []):
+                grant = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'grant',
+                                             project['packageName'], perm],
+                            project['root'], {}, 20000)
+                grants.append({'permission': perm, 'ok': grant['ok'],
+                               'detail': (grant['stdout'] or grant['stderr']).strip()[:200],
+                               'deviceSerial': _physical_serial(serial)})
+            launch = project.get('launch')
+            if launch:
+                started = run(config.ADB_BIN, ['-s', serial, 'shell', 'am', 'start', '-n', launch],
+                              project['root'], {}, 30000)
+                launches.append({'component': launch, 'ok': started['ok'],
+                                 'detail': (started['stdout'] or started['stderr']).strip()[:300],
+                                 'deviceSerial': _physical_serial(serial)})
         finally:
             # 装失败时厂商安装器也可能已经改过开关，复原照做，不让用户回来发现"锁定被取消"
             rotation.append(dict(restore_rotation_lock(serial, before), deviceSerial=_physical_serial(serial)))
     return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
             'skippedDevices': skipped, 'stdout': output, 'stderr': error,
-            'rotationGuard': rotation}
+            'rotationGuard': rotation, 'permissionGrants': grants, 'launches': launches}
+
+
+def install_via_shell(project, serial, apk):
+    """厂商 ROM 拦掉 adb install 时的兜底：推送到 /data/local/tmp 后用 shell 身份 pm install。"""
+    remote = f"/data/local/tmp/{project['packageName']}.apk"
+    push = run(config.ADB_BIN, ['-s', serial, 'push', str(apk), remote],
+               project['root'], {}, 120000)
+    if not push['ok']:
+        return push
+    result = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'install', '-r', remote],
+                 project['root'], {}, 180000)
+    run(config.ADB_BIN, ['-s', serial, 'shell', 'rm', '-f', remote],
+        project['root'], {}, 20000)
+    return result
 
 
 
