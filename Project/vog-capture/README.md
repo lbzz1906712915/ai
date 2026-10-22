@@ -14,9 +14,21 @@
 | `/stream` | `multipart/x-mixed-replace` 的 MJPEG 流（OpenCV / ffmpeg 直接可读） |
 | `/photo.jpg` | 最新单帧 JPEG |
 | `/info` | JSON：分辨率、累计帧数、客户端数、原始 YUV 抽样统计 |
-| `/status` | 纯文本运行状态（推流地址、相机、画幅、fps、客户端数、错误信息） |
+| `/status` | 纯文本运行状态（推流地址、相机、画幅、fps、客户端数、标记、错误信息） |
+| `/mark` | `POST` 接收电脑端回传的指尖坐标 `{"x":..,"y":..,"conf":..,"speed":..}`，`GET` 查最后一条 |
 | `/camera?side=front\|back` | 切换前后摄像头 |
 | `/` | 内置预览页 |
+
+## 画面上的指尖标记
+
+标记不是端上算的，而是**电脑端算完回传**（`POST /mark`），App 负责画：
+
+- App 屏幕显示的就是它推流出去的那一帧（分析帧 640×480），所以标记与画面严格对齐，不会因为取景裁切偏移
+- 叠加层 `FingertipOverlay` 画：红色圈 + 十字（当前指尖）、绿色轨迹（最近 60 帧路径）、左上角 `tip conf / v`
+- 坐标按显示层 `fitCenter` 的规则换算，视图留边（letterbox）也算在内
+- 没有电脑端回传时，状态栏显示「标记 无」
+
+电脑端跑 `run_tablet_capture.py` 时会自动回传每一帧的指尖坐标。
 
 ## 构建与安装（走守护工具）
 

@@ -47,6 +47,8 @@ class MjpegServer(private val port: Int) : Thread("mjpeg-server") {
     @Volatile var statusProvider: (() -> String)? = null
     @Volatile var rawStats: String = ""
     @Volatile var cameraSwitch: ((String) -> Unit)? = null
+    @Volatile var markSink: ((String) -> Boolean)? = null
+    @Volatile var latestMark: String = ""
 
     fun clientCount(): Int = clients.get()
 
@@ -78,14 +80,32 @@ class MjpegServer(private val port: Int) : Thread("mjpeg-server") {
             socket.soTimeout = 5000
             val reader = socket.getInputStream().bufferedReader()
             val requestLine = reader.readLine() ?: run { socket.close(); return }
+            var contentLength = 0
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isEmpty()) break
+                if (line.lowercase().startsWith("content-length:")) {
+                    contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
+                }
             }
             val raw = requestLine.split(" ").getOrNull(1) ?: "/"
             val path = raw.substringBefore('?')
             val query = raw.substringAfter('?', "")
             when {
+                path.startsWith("/mark") -> {
+                    if (requestLine.startsWith("POST")) {
+                        val body = if (contentLength > 0) {
+                            val buf = CharArray(contentLength)
+                            reader.read(buf)
+                            String(buf)
+                        } else ""
+                        latestMark = body
+                        val handled = markSink?.invoke(body) ?: false
+                        serveText(socket, if (handled) "ok" else "ignored")
+                    } else {
+                        serveText(socket, latestMark.ifEmpty { "no mark yet" })
+                    }
+                }
                 path.startsWith("/camera") -> {
                     val side = query.split("&").firstOrNull { it.startsWith("side=") }
                         ?.substringAfter('=') ?: "back"

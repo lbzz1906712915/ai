@@ -15,7 +15,10 @@ cd ~/Library/Application\ Support/DeepSeekHarness/ai/Project/vog-practice
 
 它会：读 adb 在线设备拿到平板局域网 IP → 确认平板上的采集端 App 在跑（不在就通过
 守护工具 `POST /v1/android/build {"project":"vog-capture"}` 构建+安装+启动）→ 切摄像头 →
-拉 `http://<平板IP>:8080/stream` → 跑指尖追踪 → 落盘 CSV / 轨迹图 / 标注视频。
+拉 `http://<平板IP>:8080/stream` → 跑指尖追踪 → **把每帧指尖坐标回传给平板 App（`POST /mark`）**，
+平板画面上会直接画出红圈与运动轨迹 → 落盘 CSV / 轨迹图 / 标注视频。
+
+「标记」只在这条链路跑着时才有：算法在电脑端，电脑不跑，App 就没有标记可画（App 状态栏会显示「标记 无」）。
 
 ## 目录
 

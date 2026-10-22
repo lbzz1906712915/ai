@@ -5,11 +5,26 @@
     android:orientation="vertical"
     android:background="#000000">
 
-    <androidx.camera.view.PreviewView
-        android:id="@+id/preview"
+    <FrameLayout
+        android:id="@+id/stage"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#000000"
+            android:contentDescription="camera preview"
+            android:scaleType="fitCenter" />
+
+        <com.lbzz.vogcapture.FingertipOverlay
+            android:id="@+id/overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+    </FrameLayout>
 
     <TextView
         android:id="@+id/status"

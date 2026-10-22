@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import time
@@ -91,11 +92,37 @@ def ensure_app(ip: str) -> None:
     sys.exit(1)
 
 
+def make_mark_sender(ip: str):
+    """把电脑端算出的指尖坐标实时回传给平板 App，让它在画面上画标记。"""
+    url = f"http://{ip}:8080/mark"
+    state = {"sent": 0, "fail": 0}
+
+    def send(rec):
+        if not rec.get("ok"):
+            return
+        body = json.dumps({
+            "x": rec["x"], "y": rec["y"],
+            "conf": rec.get("conf", 0.0),
+            "speed": math.hypot(rec.get("vx", 0.0), rec.get("vy", 0.0)),
+        }).encode()
+        req = urllib.request.Request(url, data=body,
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            OPENER.open(req, timeout=3).read()
+            state["sent"] += 1
+        except Exception:
+            state["fail"] += 1
+
+    send.state = state  # type: ignore[attr-defined]
+    return send
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="平板摄像头 → 电脑端指尖追踪")
     ap.add_argument("ip", nargs="?", default=None, help="平板 IP（默认从 adb 在线设备读取）")
     ap.add_argument("--camera", default="front", choices=["front", "back"])
     ap.add_argument("--no-window", action="store_true", help="不显示实时窗口")
+    ap.add_argument("--no-mark", action="store_true", help="不把标记回传给平板 App")
     ap.add_argument("--max-frames", type=int, default=None)
     ap.add_argument("--out", default=None, help="输出前缀")
     args = ap.parse_args()
@@ -119,11 +146,15 @@ def main() -> None:
 
     import fingertip_tracker as ft
     out = Path(args.out) if args.out else HERE / "out" / f"tablet_{time.strftime('%H%M%S')}"
+    sender = make_mark_sender(ip) if not args.no_mark else None
     rows = ft.run_video(f"http://{ip}:8080/stream", out, show=not args.no_window,
-                         max_frames=args.max_frames)
+                         max_frames=args.max_frames, on_frame=sender)
     ok = [r for r in rows if r.get("ok")]
     print(f"\n处理 {len(rows)} 帧，检出 {len(ok)} 帧（{len(ok)/max(1,len(rows))*100:.1f}%），"
           f"平均置信度 {sum(r['conf'] for r in ok)/max(1,len(ok)):.2f}")
+    if sender is not None:
+        print(f"回传标记: 成功 {sender.state['sent']} 帧，失败 {sender.state['fail']} 帧"
+              f"（平板画面上的圈就是电脑端算出来的指尖）")
     print(f"输出: {out}.csv / {out}.png / {out}.mp4")
 
 

@@ -232,7 +232,9 @@ def write_outputs(rows: list, out_prefix: Path) -> None:
         print(f"[warn] 绘图跳过: {exc}")
 
 
-def run_video(src, out_prefix: Path | None, show: bool, max_frames: int | None = None) -> list:
+def run_video(src, out_prefix: Path | None, show: bool, max_frames: int | None = None,
+              on_frame=None) -> list:
+    """处理视频流。on_frame: 每帧回调，可用于把检测结果实时回传给平板 App。"""
     if isinstance(src, str) and src.lower().startswith(("http://", "https://", "rtsp://")):
         # 网络流（手机推流）：用 FFMPEG 后端 + 小缓冲，降低延迟
         cap = cv2.VideoCapture(src, cv2.CAP_FFMPEG)
@@ -267,6 +269,11 @@ def run_video(src, out_prefix: Path | None, show: bool, max_frames: int | None =
         rec, overlay = process_frame(frame, tracker)
         rec["frame"] = shown
         rows.append(rec)
+        if on_frame is not None:
+            try:
+                on_frame(rec)
+            except Exception:
+                pass
         if writer is not None:
             writer.write(overlay)
         if show:
