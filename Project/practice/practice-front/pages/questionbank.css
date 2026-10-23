@@ -43,3 +43,39 @@
   .qb-toolbar .chip{flex:0 0 auto}
   .qb-toolbar .qb-search{flex:1 0 150px;min-width:150px}
 }
+
+/* ================================================================
+   三大板块（公共科目 / 数学 / 时政）：表头整条可点，折叠状态存本地。
+   板内表头沿用 redesign 的 .grp-hd；这里只管板块壳与箭头。
+   ================================================================ */
+.qb-board{margin-top:var(--s4)}
+.qb-board:first-child{margin-top:0}
+.qb-board-hd{
+  display:flex;align-items:center;gap:var(--s2);width:100%;
+  padding:2px 2px var(--s2);margin-top:var(--s3);
+  background:none;border:0;cursor:pointer;color:inherit;font:inherit;text-align:left;
+}
+.qb-board:first-child .qb-board-hd{margin-top:0}
+.qb-board-hd:active{opacity:.65}
+.qb-board-hd h3{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+.qb-board-hd .cnt{font-size:var(--f-cap);color:var(--faint);white-space:nowrap}
+.qb-board-hd .ln{flex:1;height:1px;background:var(--line)}
+.qb-board-hd .qb-caret{flex:0 0 auto;color:var(--faint);transform:rotate(90deg);transition:transform .16s ease}
+.qb-board.is-closed .qb-board-hd .qb-caret{transform:none}
+.qb-board.is-closed .qb-board-body{display:none}
+.qb-board-body{display:block}
+/* 板内只有单科目时（时政）没有 grp-hd，网格直接跟在表头后 */
+.qb-board-body>.set-grid:first-child{margin-top:2px}
+
+/* ================================================================
+   时政卡片右侧「学习」按钮：跳答题页学习模式（quiz.html?set=..&study=1）。
+   按钮只在 .f 脚注行里占位：脚注文字可省略号收缩，按钮不收缩，
+   长模型名/进行中比例都不会把它挤出卡片。
+   ================================================================ */
+.qb-set-card .f .qb-study{
+  flex:0 0 auto;margin-left:auto;height:24px;padding:0 11px;
+  border:0;border-radius:var(--r-pill);cursor:pointer;
+  background:var(--accent-dim);color:var(--accent2);
+  font-size:var(--f-label);font-weight:650;line-height:1;
+}
+.qb-set-card .f .qb-study:active{opacity:.7}

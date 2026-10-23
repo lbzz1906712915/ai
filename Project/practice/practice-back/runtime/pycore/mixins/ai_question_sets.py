@@ -74,6 +74,9 @@ class AIQuestionSetsMixin:
         # 联合套题允许 20/50/100/110；真题导入按考试整卷规格放行：公共科目110题、数学1历年真题60题。
         # 普通练习题集仍固定20题，避免把个人练习数量误当成考试题量。
         is_true_exam = body.get("source") == "true_exam_import"
+        # 时政月度题集（source=current_affairs_import）：题量随原资料，1-120 题，
+        # 每题必须自带属于该科目的 topic_id（考点归类），逐题校验见下。
+        is_monthly = body.get("source") == "current_affairs_import"
         if is_unified:
             if len(questions) not in (20, 50, 100, 110):
                 errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"联合套题题目数必须是20/50/100/110，当前为{len(questions)}"})
@@ -82,6 +85,9 @@ class AIQuestionSetsMixin:
             # 用50-120区间卡住“截断半卷”，具体题量由导入前逐题闸门对照原卷核实。
             if not (50 <= len(questions) <= 120):
                 errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"真题整卷题数须按原卷规格落在50-120题区间，当前为{len(questions)}"})
+        elif is_monthly:
+            if not (1 <= len(questions) <= 120):
+                errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"时政月度题集题数须落在1-120题区间，当前为{len(questions)}"})
         elif len(questions) != 20:
             errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"题目数量必须是20，当前为{len(questions)}"})
         if isinstance(subject_id, str) and conn.execute("SELECT 1 FROM subjects WHERE id=?", (subject_id,)).fetchone() is None:
@@ -98,6 +104,14 @@ class AIQuestionSetsMixin:
             if not isinstance(item, dict):
                 errors.append({"question_index": index, "field": prefix, "code": "TYPE", "message": "每道题必须是对象"})
                 continue
+            if is_monthly:
+                # 时政月度题集逐题带考点：topic_id 缺失或不属于该科目直接拦下，考点统计才有数据
+                q_topic = item.get("topic_id")
+                if not (isinstance(q_topic, str) and q_topic.strip()
+                        and conn.execute("SELECT 1 FROM topics WHERE id=? AND subject_id=?",
+                                         (q_topic, subject_id)).fetchone() is not None):
+                    errors.append({"question_index": index, "field": f"{prefix}.topic_id", "code": "NOT_FOUND",
+                                   "message": "每题必须带属于该科目的考点 topic_id"})
             stem = item.get("stem")
             explanation = item.get("explanation")
             answer = item.get("answer")
@@ -161,15 +175,25 @@ class AIQuestionSetsMixin:
                     errors.append({"question_index": index, "field": "options", "code": "REQUIRED", "message": "每个选项都必须有非空 content"})
                     break
 
-        if len(weights) == 20 and Counter(weights) != Counter({1: 12, 2: 6, 3: 2}):
+        # 答案/权重配平是 AI 出题的质量闸门，只约束出题侧；
+        # 真题整卷与时政月度题集按原卷答案分布导入，不人为改配平。
+        is_material_import = is_true_exam or is_monthly
+        if not is_material_import and len(weights) == 20 and Counter(weights) != Counter({1: 12, 2: 6, 3: 2}):
             errors.append({"field": "questions.weight", "code": "WEIGHT_DISTRIBUTION", "message": f"权重分布必须为1×12、2×6、3×2，当前为{dict(Counter(weights))}"})
-        if len(answers) == 20 and any(Counter(answers)[key] != 5 for key in "ABCD"):
+        if not is_material_import and len(answers) == 20 and any(Counter(answers)[key] != 5 for key in "ABCD"):
             errors.append({"field": "questions.answer", "code": "ANSWER_DISTRIBUTION", "message": f"答案 A-D 必须各5题，当前为{dict(Counter(answers))}"})
 
         # 覆盖题目/题集会改变历史快照或统计，必须显式声明允许覆盖。
         if isinstance(title, str) and isinstance(subject_id, str) and isinstance(topic_id, str):
             stable_set = self._stable_id("set", f"{subject_id}:{topic_id}:{title.strip()}")
             set_exists = conn.execute("SELECT 1 FROM question_sets WHERE id=?", (body.get("set_id") or stable_set,)).fetchone() is not None
+            # 题集 id 是「科目:考点:标题」的哈希：题集改过名之后 id 与标题脱钩，
+            # 只按 id 查会漏判「本卷已导入过」，同一份卷子换个标题再导一次就重复入库。
+            # 同科目同名即同一份卷子（导入脚本的口径也是「同名题集已在 Practice 中」），按标题一并认。
+            if not set_exists:
+                set_exists = conn.execute(
+                    "SELECT 1 FROM question_sets WHERE subject_id=? AND title=?", (subject_id, title.strip())
+                ).fetchone() is not None
             question_exists = False
             for index, item in enumerate(questions, 1):
                 if isinstance(item, dict):
@@ -319,11 +343,25 @@ class AIQuestionSetsMixin:
                     raise ValueError("导入前二次校验未通过")
                 subject_id = body["subject_id"]
                 title = body["title"].strip()
-                # 未显式指定 set_id 时使用稳定 ID；AI 重试不会重复创建题集。
-                set_id = body.get("set_id") or self._stable_id("set", f"{subject_id}:{body['topic_id']}:{title}")
+                # 未显式指定 set_id 时，优先认库里同科目同名的题集：题集 id 由标题派生，
+                # 题集改名后 id 与新标题对不上，只按标题哈希会另起一套重复题集。
+                set_id = body.get("set_id")
+                if not set_id:
+                    row = conn.execute(
+                        "SELECT id FROM question_sets WHERE subject_id=? AND title=? "
+                        "ORDER BY updated_at DESC LIMIT 1", (subject_id, title)
+                    ).fetchone()
+                    set_id = row[0] if row else self._stable_id("set", f"{subject_id}:{body['topic_id']}:{title}")
+                # 覆盖已有题集时沿用集内原题 id：题干没变的题保持身份，作答记录与统计继续指向同一道题。
+                existing_qids = {}
+                for qid, stem in conn.execute(
+                    "SELECT q.id,q.stem FROM question_set_items qsi JOIN questions q ON q.id=qsi.question_id "
+                    "WHERE qsi.question_set_id=? AND q.deleted_at IS NULL", (set_id,)
+                ).fetchall():
+                    existing_qids.setdefault(stem, qid)
                 question_ids = []
                 for index, item in enumerate(body["questions"], 1):
-                    qid = item.get("id") or self._stable_id("question", f"{title}:{index}:{item['stem']}")
+                    qid = item.get("id") or existing_qids.pop(item["stem"], None) or self._stable_id("question", f"{title}:{index}:{item['stem']}")
                     question_ids.append(qid)
                     # 联合套题 payload 的每题自带 topic_id；普通题集统一从 body["topic_id"] 拿
                     item_topic_id = item.get("topic_id") or body["topic_id"]
@@ -402,6 +440,7 @@ class AIQuestionSetsMixin:
         with with_db() as conn:
             row = conn.execute(
                 "SELECT id FROM practice_sessions WHERE status='submitted' AND submitted_at IS NOT NULL "
+                "AND archived_at IS NULL "
                 "ORDER BY submitted_at DESC LIMIT 1"
             ).fetchone()
             if not row:
@@ -436,7 +475,8 @@ class AIQuestionSetsMixin:
         except (TypeError, ValueError):
             return fail(400, "limit 必须是整数", error_code="INVALID_LIMIT")
         with with_db() as conn:
-            rows = conn.execute("SELECT ps.id,ps.question_set_title,ps.submitted_at,si.sort_order,si.topic_id,si.question_snapshot,pa.selected_answer,si.correct_answer FROM practice_answers pa JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted' JOIN practice_session_items si ON si.id=pa.session_item_id WHERE pa.result='wrong' ORDER BY ps.submitted_at DESC,si.sort_order LIMIT ?", (limit,)).fetchall()
+            # 最近错题是考点口径：归档（生成题时代）的作答不展示。
+            rows = conn.execute("SELECT ps.id,ps.question_set_title,ps.submitted_at,si.sort_order,si.topic_id,si.question_snapshot,pa.selected_answer,si.correct_answer FROM practice_answers pa JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted' AND ps.archived_at IS NULL JOIN practice_session_items si ON si.id=pa.session_item_id WHERE pa.result='wrong' ORDER BY ps.submitted_at DESC,si.sort_order LIMIT ?", (limit,)).fetchall()
             items = []
             for r in rows:
                 snap = json_loads(r[5], {})

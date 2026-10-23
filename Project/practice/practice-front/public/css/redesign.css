@@ -176,6 +176,9 @@
 /* 详情区操作行：草稿没有固定样式，按 .btn.sm 组排；按下态用选中色 */
 .dt-acts{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
 .dt-acts:empty{display:none}
+/* 操作行里的按钮统一内容居中；带字的打印键（奇/偶）图标跟字同行，图标定尺14px */
+.dt-acts .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px}
+.dt-acts .btn svg{width:14px;height:14px;display:block;flex:0 0 14px}
 /* 展开题目右上角的复制：只点图标，不碰题面 */
 .q-exp{position:relative}
 .q-copy{position:absolute;top:2px;right:2px;width:26px;height:26px;display:inline-flex;align-items:center;
@@ -416,17 +419,19 @@ body.dlg-open{overflow:hidden}
 .dash-cols{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--s3);align-items:start}
 .dash-col{display:flex;flex-direction:column;gap:var(--s3);min-width:0}
 .chart{width:100%;height:220px;display:block}
-/* 每日任务：双指标左右并排 + 待完成卡，全端同源（手机/平板/桌面只差尺寸档）。
-   指标格口径：标签在左、数值在右、进度条通栏在下，数字用等宽数位避免跳动。 */
-.daily-task-metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+/* 每日任务：今日练习进度 + 错题回顾进度两个指标 + 待完成卡，全端同源（手机/平板/桌面只差尺寸档）。
+   进度指标：标题与数值同排，进度条通栏展示。手机上下叠一块，宽屏左右并排。 */
+.daily-task-metrics{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:10px}
 .daily-task-metric{min-width:0;padding:12px 14px;border-radius:var(--r-row);background:var(--surface-2)}
 .daily-task-metric>div{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-bottom:9px}
 .daily-task-metric span{font-size:var(--f-cap);color:var(--sub);white-space:nowrap}
 .daily-task-metric b{font-size:18px;font-weight:700;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
 .daily-task-metric b small{font-size:var(--f-cap);font-weight:500;color:var(--faint)}
+.daily-task-note{display:block;margin-top:8px;font-size:var(--f-cap);color:var(--faint);line-height:1.4}
+.daily-task-note a{color:var(--accent2);text-decoration:none;font-weight:600}
+.daily-task-note.done{color:var(--ok);font-weight:600}
 .daily-task-track{display:block;height:5px;border-radius:4px;background:var(--surface-3);overflow:hidden}
 .daily-task-track i{display:block;height:100%;border-radius:inherit;background:var(--accent2);transition:width .25s var(--ease)}
-.daily-task-metric.math .daily-task-track i{background:var(--purple)}
 .daily-task-content{padding:14px;border-radius:var(--r-row);background:var(--surface-2)}
 .daily-task-current,.daily-task-empty{display:flex;align-items:center;gap:12px}
 .daily-task-current-copy,.daily-task-empty>div{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
@@ -540,10 +545,10 @@ body.dlg-open{overflow:hidden}
   .dash-cols{grid-template-columns:minmax(0,1fr) 260px}
   .set-grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
 }
-/* 平板/桌面（≥861px）：每日任务和手机端同一套「双指标左右并排 + 待完成卡在下」，
-   只是内边距、字号、按钮高度整体放大一档；600–860 竖屏直接吃全局样式，无需特判。 */
+/* 平板/桌面（≥861px）：每日任务两个进度指标（今日练习进度、错题回顾进度）左右并排，
+   待完成卡在下；只是内边距、字号、按钮高度整体放大一档；600–860 竖屏直接吃全局样式，无需特判。 */
 @media(min-width:861px){
-  .daily-task-metrics{gap:14px;margin-bottom:14px}
+  .daily-task-metrics{grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:14px}
   .daily-task-metric{padding:16px 18px}
   .daily-task-metric>div{margin-bottom:10px}
   .daily-task-metric span{font-size:var(--f-label)}

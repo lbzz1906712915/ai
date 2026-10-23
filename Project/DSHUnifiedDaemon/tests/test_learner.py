@@ -22,6 +22,10 @@ class LearnerBase(unittest.TestCase):
             mock.patch.object(learner.config, 'LEARNER_STATE_FILE', str(self.state_file)),
             mock.patch.object(config, 'LEARNER_ENABLED', True),
             mock.patch.object(config, 'LEARNER_AGENT_PRESET', 'standard'),
+            # 工作区台账默认"读不到"→ 建会话不点名 workspaceId（旧行为）；
+            # 点名工作区的用例自己把这份台账写出来。
+            mock.patch.object(learner.config, 'WORKSPACES_FILE',
+                              str(Path(self._tmp.name) / 'workspaces.json')),
         ]
         for p in patchers:
             p.start()
@@ -127,6 +131,28 @@ class RunOnceTest(LearnerBase):
         self.assertEqual(create_args, {'request': {'agentPreset': 'standard'}})
         self.assertEqual(self._state(), {'scratchSessionId': 'session-new',
                                          'agentPreset': 'standard'})
+
+    def test_creates_scratch_attached_to_default_workspace(self):
+        """建专用会话点名默认工作区：不点名时 cwd 落 Harness 安装目录、不挂任何工作区，
+        侧边栏每次重建都多一条「未分组」（2026-10-22 用户反馈）；目录不存在的工作区跳过。"""
+        ws_dir = Path(self._tmp.name) / 'proj'
+        ws_dir.mkdir()
+        Path(learner.config.WORKSPACES_FILE).write_text(json.dumps({
+            'tables': {'workspaces': {
+                'ws-gone': {'path': '/nonexistent/dir'},
+                'ws-live': {'path': str(ws_dir), 'title': 'Proj'},
+            }}}), encoding='utf-8')
+        self.rpc.side_effect = [{'sessionId': 'session-new'}, {'accepted': True}]
+        learner.run_once(self.logger)
+        create_args = self.rpc.call_args_list[0].args[1]['request']
+        self.assertEqual(create_args.get('workspaceId'), 'ws-live')
+        self.assertEqual(create_args.get('agentPreset'), 'standard')
+
+    def test_missing_workspaces_ledger_keeps_old_behaviour(self):
+        """台账缺失/无可用工作区：退回不点名 workspaceId，投递不能因此被拦。"""
+        self.rpc.side_effect = [{'sessionId': 'session-new'}, {'accepted': True}]
+        learner.run_once(self.logger)
+        self.assertNotIn('workspaceId', self.rpc.call_args_list[0].args[1]['request'])
 
     def test_blank_preset_lets_deployment_decide(self):
         """配置留空=不点名，交回部署默认（老 deployment 的行为，保留可用）。"""

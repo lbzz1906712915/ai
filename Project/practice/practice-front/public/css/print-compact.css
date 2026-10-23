@@ -37,6 +37,37 @@ html.print-ready .quiz-img-wrap,html.print-ready .quiz-opt-imgs{margin:1px 0 2px
 html.print-ready .quiz-img{max-width:58%!important;max-height:105px!important;margin:1px auto!important}
 
 /* 纸面必须是纯白无外框；第一题紧贴纸张起始位置。 */
+.paper-title{
+  font-size:18pt;
+  font-weight:700;
+  margin:0 0 14px;
+  padding:0 0 8px;
+  border-bottom:1px solid #000;
+  text-align:left;
+  color:#000;
+}
+html.print-ready .paper-title{
+  font-size:18pt;
+  font-weight:700;
+  margin:0 0 14px;
+  padding:0 0 8px;
+  border-bottom:1px solid #000;
+  text-align:left;
+  color:#000;
+}
+@media print{
+  .paper-title{
+    font-size:18pt;
+    font-weight:700;
+    margin:0 0 14px;
+    padding:0 0 8px;
+    border-bottom:1px solid #000;
+    text-align:left;
+    color:#000;
+    page-break-after:avoid;
+    break-after:avoid;
+  }
+}
 @media print{
   /* 真实纸张页边距：上下 30px，左右 20px；由原生打印时的白色 WebView 底色承接。 */
   @page{margin:30px 20px}
@@ -67,6 +98,10 @@ html.print-ready body.quiz-page .qc+.qc{border-top:0!important}
 .print-paper{display:none}
 html.print-ready .print-paper{display:block!important}
 @media print{.print-paper{display:block}}
+/* 奇/偶两按钮分页：每个 .pp-page 必须独占一个系统页——块后强制换页、块内不许断，
+   否则块跨两页会把奇/偶归属打乱。WebView 打印层不吃 @media print，规则挂顶层。 */
+.pp-page{break-after:page;page-break-after:always;break-inside:avoid;page-break-inside:avoid}
+.pp-page:last-child{break-after:auto;page-break-after:auto}
 /* 屏幕上那一屏（页头、分栏、浮层、按钮）整块不上纸，纸面只留 .print-paper。
    选择器要压过 base.css 给答题页用的 html.print-ready .ns.cl ~ .ly{display:block!important}（(0,4,1)）：
    纸面上把 .ly 撑开是对的（答题页要通栏），记录页则整屏都不该上纸，所以补一组更长的同义选择器。 */

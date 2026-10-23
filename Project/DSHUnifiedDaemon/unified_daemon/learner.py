@@ -13,13 +13,16 @@
 与旧 dsh-better 定时任务的本质区别（2026-09-10 事故的根治）不变：
 - 提示词只进守护自建的专用"提炼会话"，绝不注入既有会话；
 - 提炼会话不进归档清单（万一进了，_ensure_scratch_unarchived 用官方接口摘出来），
-  purge 不会删它；每晚复用同一个，不积累驻留。
+  purge 不会删它；每晚复用同一个，不积累驻留；
+- 建专用会话点名默认工作区（workspaceId）：不点名时 cwd 落到 Harness 进程工作目录、
+  不挂任何工作区，侧边栏就每次重建都多一条「未分组」会话（2026-10-22 用户反馈）。
 
 专用会话身份落 LEARNER_STATE_FILE（`scratchSessionId` + 建它会话时点名的 `agentPreset`：
 会话的组合在第一条消息之后就被 Harness 锁死，预设换了只能换会话，不记下这一件就判不出过期）；
 排班真相在 Harness（~/.dsh/storages/schedule.json），本模块只回读、不另存一份以免漂移。
 """
 import json
+import os
 import threading
 import time
 import uuid
@@ -110,15 +113,40 @@ def _ensure_scratch_unarchived(session_id, logger=None):
     return True
 
 
+def _default_workspace_id():
+    """默认工作区 id：读 Harness 工作区台账里第一个目录还在的工作区。
+
+    session/create 不给 workspaceId 时，cwd 用 Harness 进程工作目录、且不挂任何工作区，
+    专用会话每次重建都会落到侧边栏「未分组」。点名 workspaceId 会同时拿到工作区 cwd 并
+    被官方 attachSession 挂进分组。台账读不到、没有可用目录的工作区时返回 None，
+    退回旧行为（宁可还是未分组，也不因此拦住投递）。
+    """
+    try:
+        with open(config.WORKSPACES_FILE, encoding='utf-8') as fh:
+            data = json.load(fh)
+        workspaces = ((data if isinstance(data, dict) else {}).get('tables') or {}).get('workspaces') or {}
+        for workspace_id, record in workspaces.items():
+            path = str((record or {}).get('path') or '')
+            if workspace_id and path and os.path.isdir(path):
+                return workspace_id
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return None
+
+
 def _create_scratch():
-    """新建专用提炼会话，显式点名预设。
+    """新建专用提炼会话，显式点名预设与工作区。
 
     不点名等于"部署当时的默认预设"，而会话的组合在第一条消息之后就锁死
     （agent-preset/locked）：2026-10-04 那个专用会话建在 ptc 上，后来组合挂载失败，
     被永久钉成"只剩 19 个插件工具、没有 bash/read/run_code"——每晚照投递、每晚空转。
     点名纯内置的 standard 预设，才敢把无人值守的一班交给它。
+    不点名工作区则会让每次重建的专用会话都掉进侧边栏「未分组」（2026-10-22 反馈）。
     """
     request = {'agentPreset': config.LEARNER_AGENT_PRESET} if config.LEARNER_AGENT_PRESET else {}
+    workspace_id = _default_workspace_id()
+    if workspace_id:
+        request['workspaceId'] = workspace_id
     answer = archive._rpc('session/create', {'request': request})
     session_id = (answer or {}).get('sessionId')
     if not session_id:

@@ -12,10 +12,13 @@
 | 路径 | 用途 |
 |---|---|
 | `/stream` | `multipart/x-mixed-replace` 的 MJPEG 流（OpenCV / ffmpeg 直接可读） |
+| `/next.jpg?after=<frameId>` | 等待并返回比指定帧更新的最新 JPEG；响应含 `X-Frame-Id`、`X-Capture-Ns`，实时追踪用它跳过排队旧帧 |
 | `/photo.jpg` | 最新单帧 JPEG |
-| `/info` | JSON：分辨率、累计帧数、客户端数、原始 YUV 抽样统计 |
-| `/status` | 纯文本运行状态（推流地址、相机、画幅、fps、客户端数、标记、错误信息） |
-| `/mark` | `POST` 接收电脑端回传的指尖坐标 `{"x":..,"y":..,"conf":..,"speed":..}`，`GET` 查最后一条 |
+| `/info` | JSON：分辨率、累计帧数、客户端数、CameraX→JPEG 耗时、相机采集时间戳 |
+| `/status` | 纯文本运行状态（相机、fps、帧龄、屏幕预览龄、标记及绘制统计） |
+| `/clock` | Android `elapsedRealtimeNanos`，供电脑与平板单调时钟校准 |
+| `/timing` | JSON：相机采集→平板叠画 `onDraw`、标记接收→绘制，以及预览与标记帧差 |
+| `/mark` | `POST` 接收指尖坐标，也接收 `frameId`、`captureNs`；返回 App 收到标记的单调时间戳 |
 | `/camera?side=front\|back` | 切换前后摄像头 |
 | `/` | 内置预览页 |
 

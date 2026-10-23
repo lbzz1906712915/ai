@@ -395,6 +395,9 @@ button,.btn{
 .opt.oc .ot{color:var(--ok)}
 .opt.ow{background:var(--err-dim)}.opt.ow .ok-c{border-color:var(--err);background:var(--err);color:var(--btn-text)}
 .opt.ow .ot{color:var(--err)}
+/* 漏选的正解：多选题里我本来该选却没勾的那一项，用黄色区别于「我选对了」的绿色。 */
+.opt.om{background:var(--gold-dim)}.opt.om .ok-c{border-color:var(--gold);background:var(--gold);color:var(--btn-text)}
+.opt.om .ot{color:var(--gold)}
 .opt.ds{cursor:default;pointer-events:none}
 .ex{
   display:grid;grid-template-rows:0fr;margin-top:0;
@@ -464,6 +467,22 @@ button,.btn{
 .ocard .rstat div{font-size:14px;color:var(--faint)}
 .ocard .rstat div b{display:block;font-size:20px;color:var(--ink);margin-top:2px;font-weight:600}
 .ocard .rstat .sg{color:var(--ok)}.ocard .rstat .sr{color:var(--err)}
+/* 交卷后的考点统计表：考点 / 对错 / 正确率 + 一条比率条（只在有多个考点时出现） */
+.ocard .rtopics{margin:-6px 0 18px;text-align:left}
+.ocard .rtopics .rt-hd{display:flex;align-items:center;gap:var(--s2,8px);font-size:12px;color:var(--faint);margin-bottom:4px}
+.ocard .rtopics .rt-hd .ln{flex:1;height:1px;background:var(--line,var(--divider))}
+.ocard .rtopics .rt-row{display:grid;grid-template-columns:1fr auto auto;gap:3px 10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line,var(--divider))}
+.ocard .rtopics .rt-row:last-child{border-bottom:0}
+.ocard .rtopics .n{font-size:13px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.ocard .rtopics .v{font-size:12px;color:var(--faint);white-space:nowrap}
+.ocard .rtopics .p{font-size:13px;font-weight:700;color:var(--sub);min-width:38px;text-align:right}
+.ocard .rtopics .rt-row.ok .p{color:var(--ok)}
+.ocard .rtopics .rt-row.bad .p{color:var(--err)}
+.ocard .rtopics .rt-row.na .p{color:var(--faint)}
+.ocard .rtopics .bar{grid-column:1/-1;height:4px;border-radius:2px;background:var(--surface-3,var(--divider));overflow:hidden}
+.ocard .rtopics .bar i{display:block;height:100%;border-radius:2px;background:var(--sub)}
+.ocard .rtopics .rt-row.ok .bar i{background:var(--ok)}
+.ocard .rtopics .rt-row.bad .bar i{background:var(--err)}
 .ocard .ra{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:nowrap;flex-direction:row}
 .ocard .ra .btn{font-size:13px;padding:8px 16px;white-space:nowrap}
 

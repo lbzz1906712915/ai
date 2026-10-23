@@ -29,6 +29,7 @@ from .mixins.practice import PracticeMixin
 from .mixins.question_sets import QuestionSetsMixin
 from .mixins.questions import QuestionsMixin
 from .mixins.subjects import SubjectsMixin
+from .mixins.wrong_book import WrongBookMixin
 
 
 # 静态文本资源压缩白名单：这些类型压完仍是纯赚（一次仪表盘约 1.25MB → 约 250KB）。
@@ -81,10 +82,11 @@ HELP_ROUTES = [
     ("PUT", "/questions/{id}", "局部更新题目（改题干/解析/答案标签，并同步全部历史作答快照）"),
     ("DELETE", "/questions/{id}", "删除题目（软删除，全链路不可见）"),
     ("GET", "/question-sets", "题集列表"),
+    ("PUT", "/question-sets/titles", "批量改题集标题 {sets:[{id, title}]}：只改显示名，题集与题目身份不变；会话里的题集名一并同步"),
     ("DELETE", "/question-sets/{id}", "删除题集本身，不删题目"),
     ("POST", "/question-sets/{id}/reset", "清空题集的作答进度与练习记录，保留题目"),
     ("POST", "/ai/question-sets/validate", "题集只读校验（导入前必须先过）"),
-    ("POST", "/ai/question-sets/import", "题集原子导入；覆盖需 allow_overwrite=true"),
+    ("POST", "/ai/question-sets/import", "题集原子导入；题量按 source 分档（current_affairs_import 时政月度题集 1-120 题且逐题带考点 topic_id）；覆盖需 allow_overwrite=true"),
     ("GET", "/ai/question-sets/{id}/detail", "题集详情（题干/选项/正解/解析/权重）"),
     ("GET", "/ai/topics/{tid}/question-summary", "专题题目摘要（含作答情况）"),
     ("GET", "/materials", "资料列表"),
@@ -102,10 +104,13 @@ HELP_ROUTES = [
     ("PUT", "/practice-sessions/{id}/state", "保存练习状态"),
     ("POST", "/practice-sessions/{id}/submit", "提交练习"),
     ("POST", "/practice-sessions/{id}/restore-unanswered", "还原为未作答"),
-    ("GET", "/records", "练习记录列表（含 printed/printed_at 打印状态）"),
+    ("GET", "/records", "练习记录列表（仅未归档的记录：最近保留的真题/模拟/时政练习；归档记录数据保留但只进仪表盘统计，含 printed/printed_at 打印状态）"),
     ("GET", "/records/{id}", "练习记录详情，含 printed 与 printed_at 状态"),
     ("POST", "/records/{id}/printed", "标记某条已提交练习已触发打印（幂等）"),
     ("DELETE", "/records/{id}", "删除练习记录及关联作答"),
+    ("GET", "/wrong-book", "错题本：未划掉的错题（按最近一次交卷时间倒序，含题干/选项/解析快照）+ 进行中错题练习状态；只统计真题/时政/模拟卷来源，AI 出题的题不入本"),
+    ("POST", "/wrong-book/practice", "开始或继续错题练习：把当前错题本组成练习会话（不挂题集），作答/暂停/交卷走既有 /practice-sessions/{id} 流程；交卷答对的题从错题本划掉，交卷生成一条普通练习记录"),
+    ("DELETE", "/wrong-book/{question_id}", "从错题本和进行中的错题练习会话同步删除指定题目"),
     ("GET", "/progress", "整体进度：完成率、题量、覆盖科目"),
     ("GET", "/weak-points", "薄弱点列表，需带 subject_id"),
     ("GET", "/ai/sessions/latest/detail", "最近一次已提交练习详情"),
@@ -263,6 +268,10 @@ class DispatchMixin(UtilsMixin):
         # question-sets
         if path == "/question-sets" and method == "GET":
             return self._question_sets()
+        # 批量改名走独立路径，不复用 /question-sets/{id}：
+        # 改的是标题显示名，与删除题集不是一回事。
+        if path == "/question-sets/titles" and method == "PUT":
+            return self._rename_question_sets()
         if len(segments) == 2 and segments[0] == "question-sets" and method == "DELETE":
             return self._delete_question_set(segments[1])
         if len(segments) == 3 and segments[0] == "question-sets" and segments[2] == "reset" and method == "POST":
@@ -313,6 +322,18 @@ class DispatchMixin(UtilsMixin):
         if len(segments) == 2 and segments[0] == "records" and method == "DELETE":
             return self._delete_record(segments[1])
 
+        # 错题本（真题/时政/模拟卷错题的回忆与练习）
+        if path == "/wrong-book" and method == "GET":
+            return self._wrong_book(query)
+        if path == "/wrong-book/practice" and method == "POST":
+            return self._start_wrong_book()
+        if len(segments) == 2 and segments[0] == "wrong-book" and method == "DELETE":
+            return self._delete_wrong_book_item(segments[1])
+        if path == "/wrong-book/recall/state" and method == "GET":
+            return self._wrong_recall_state()
+        if path == "/wrong-book/recall/state" and method == "PUT":
+            return self._update_wrong_recall_state()
+
         # progress
         if path == "/progress" and method == "GET":
             return self._progress()
@@ -338,6 +359,7 @@ MIXINS = (
     PlotMixin,
     QuestionSetsMixin,
     PracticeMixin,
+    WrongBookMixin,
     AnswerEditsMixin,
     AIQuestionSetsMixin,
     AIGenerationMixin,
@@ -594,7 +616,7 @@ class PracticeHandler(*(MIXINS + (http.server.BaseHTTPRequestHandler,))):
         if path == "/health" or path == "/help" or path.startswith((
             "/dashboard", "/subjects", "/questions", "/materials",
             "/question-sets", "/ai", "/practice-sessions", "/answer-edits", "/records",
-            "/progress", "/weak-points", "/plot",
+            "/progress", "/weak-points", "/plot", "/wrong-book",
         )):
             return path
         return None

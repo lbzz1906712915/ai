@@ -1,10 +1,14 @@
 package com.lbzz.servicemanager
 
 import android.animation.ValueAnimator
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.app.Dialog
 import android.app.AlertDialog
+import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -38,6 +42,8 @@ import android.view.animation.OvershootInterpolator
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.viewpager2.widget.ViewPager2
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONArray
@@ -1220,7 +1226,7 @@ class MainActivity : ComponentActivity() {
         list.removeAllViews()
         quotaRowMap.clear()
         // 四家全部摆出来 + 骨架呼吸态：先到先展示，进度一眼能看
-        for (id in arrayOf("tokenhub", "bai", "meta", "deepseek")) addQuotaRowSkeleton(list, id)
+        for (id in arrayOf("tokenhub", "bai", "meta")) addQuotaRowSkeleton(list, id)
         quotaProvidersPending = quotaRowMap.size
         quotaUpdatedAt = ""
         quotaMsgOverridden = false
@@ -1379,7 +1385,6 @@ class MainActivity : ComponentActivity() {
         row.findViewById<View>(R.id.quota_token_block).visibility = View.GONE
         row.findViewById<View>(R.id.quota_skeleton).visibility = View.VISIBLE
         row.findViewById<TextView>(R.id.quota_model).text = when (id) {
-            "deepseek" -> "官方余额"
             "tokenhub" -> "套餐额度"
             "bai" -> "余额"
             "meta" -> "控制台余额"
@@ -1419,13 +1424,7 @@ class MainActivity : ComponentActivity() {
             val tokenExpire = row.findViewById<TextView>(R.id.quota_week_expire)
             // 骨架先收：拿到真值无论成功失败都收，呼吸停
             skeleton.visibility = View.GONE
-            if (id == "deepseek") {
-                balance.visibility = View.VISIBLE; token.visibility = View.GONE
-                val x = p.optJSONArray("balance")?.optJSONObject(0)
-                model.text = "官方余额 · 可用 ${p.optBoolean("available")}"
-                numbers.text = "余额 ¥${x?.optString("total_balance", "--") ?: "--"}"
-                expire.text = "充值 ${x?.optString("topped_up_balance", "--") ?: "--"} · 赠送 ${x?.optString("granted_balance", "--") ?: "--"}"
-            } else if (id == "meta") {
+            if (id == "meta") {
                 balance.visibility = View.VISIBLE; token.visibility = View.GONE
                 model.text = "控制台余额"
                 if (ok && p.has("quota") && !p.isNull("quota")) {
@@ -1532,6 +1531,7 @@ class MainActivity : ComponentActivity() {
             ToolEntry("额度", R.drawable.ic_tools_wallet, "供应商余额 · 隧道流量", { openQuotaPage() }),
             ToolEntry("定时任务", R.drawable.ic_tools_schedule, "排班 · 开关 · 执行记录", { openSchedulePage() }),
             ToolEntry("静默播放", R.drawable.ic_tools_loop, "音乐人任务 · 静音循环计数", { openLoopPage() }),
+            ToolEntry("番茄钟", R.drawable.ic_tools_pomodoro, "25/5/15 · 时间到闹铃", { openPomodoroPage() }),
             ToolEntry("文件", R.drawable.ic_tools_folder, "浏览 · 编辑 · 隐藏文件", { showFiles() }),
             ToolEntry("修复连接", R.drawable.ic_tools_repair, "Harness 自诊断 · Goose 备用", { openRepairDialog() })
         )
@@ -1631,6 +1631,218 @@ class MainActivity : ComponentActivity() {
         loopPage = view
         loadLoopStatus(view, first = true)
         startLoopPolling()
+    }
+
+    // ===== 番茄钟：本地前台服务，UI 通过 bindService 同步状态；离开页面只解绑、不停服。
+    //      start 顺带会拉起服务（如果之前已经停过）；reset 不停服、仅清状态。 =====
+    private var pomodoroPage: View? = null
+    private var pomodoroService: PomodoroService? = null
+    private var pomodoroBound = false
+    private val pomodoroStateListener: (PomodoroService.State) -> Unit = { paintPomodoroState(it) }
+    private val pomodoroConn = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val s = (service as? PomodoroService.LocalBinder)?.getService() ?: return
+            pomodoroService = s
+            s.addListener(pomodoroStateListener)
+            paintPomodoroState(s.snapshot())
+        }
+        override fun onServiceDisconnected(name: ComponentName?) {
+            pomodoroService?.removeListener(pomodoroStateListener)
+            pomodoroService = null
+        }
+    }
+    /** Android 13+ 需要运行时通知权限；先请求再启动服务，否则前台通知被屏蔽就没人会响应。 */
+    private val pomodoroNotifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) actuallyStartPomodoro()
+        else pomodoroPage?.let { showPomoError(it, "未授予通知权限，开始会失败") }
+    }
+
+    private fun openPomodoroPage() {
+        val view = buildPomodoroPage()
+        openPage("pomodoro", view, "tools", onLeave = { unbindPomodoroService(); pomodoroPage = null })
+        pomodoroPage = view
+        bindPomodoroService()
+    }
+
+    private fun bindPomodoroService() {
+        if (pomodoroBound) return
+        bindService(Intent(this, PomodoroService::class.java), pomodoroConn, BIND_AUTO_CREATE)
+        pomodoroBound = true
+    }
+
+    private fun unbindPomodoroService() {
+        if (!pomodoroBound) return
+        pomodoroService?.removeListener(pomodoroStateListener)
+        pomodoroService = null
+        runCatching { unbindService(pomodoroConn) }
+        pomodoroBound = false
+    }
+
+    /** 用户点「开始 / 继续」入口：先校验通知权限（Android 13+），拿到权限再真发 start。 */
+    private fun onPomodoroStartClicked() {
+        val ps = pomodoroService
+        val s = ps?.snapshot()
+        if (s != null && s.running) return  // 已经在跑，按钮就该被禁用
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) { pomodoroNotifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS); return }
+        }
+        actuallyStartPomodoro()
+    }
+
+    private fun actuallyStartPomodoro() {
+        val view = pomodoroPage ?: return
+        val workMin = view.findViewById<EditText>(R.id.pomo_work).text.toString().toIntOrNull() ?: 25
+        val shortMin = view.findViewById<EditText>(R.id.pomo_short).text.toString().toIntOrNull() ?: 5
+        val longMin = view.findViewById<EditText>(R.id.pomo_long).text.toString().toIntOrNull() ?: 15
+        val longEvery = view.findViewById<EditText>(R.id.pomo_long_every).text.toString().toIntOrNull() ?: 4
+        if (workMin < 1 || shortMin < 1 || longMin < 1 || longEvery < 1) { showPomoError(view, "时长都得是正整数"); return }
+        val svc = pomodoroService
+        if (svc == null) {
+            // 服务还没起（第一次进入页面时按了开始）：先 start 再 startService.ACTION_START
+            startService(Intent(this, PomodoroService::class.java).setAction(PomodoroService.ACTION_START)
+                .putExtra(PomodoroService.EXTRA_WORK_SEC, workMin * 60)
+                .putExtra(PomodoroService.EXTRA_SHORT_SEC, shortMin * 60)
+                .putExtra(PomodoroService.EXTRA_LONG_SEC, longMin * 60)
+                .putExtra(PomodoroService.EXTRA_LONG_EVERY, longEvery))
+            bindPomodoroService()
+        } else {
+            // 服务已起：把新配置 + ACTION_START 一起塞进去；服务内部会决定开始 vs 继续
+            svc.configureFromActivity(workMin * 60, shortMin * 60, longMin * 60, longEvery)
+            svc.resumeFromActivity()
+        }
+    }
+
+    private fun onPomodoroPauseClicked() {
+        pomodoroService?.pauseFromActivity()
+    }
+    private fun onPomodoroResetClicked() {
+        pomodoroService?.resetFromActivity()
+    }
+    private fun onPomodoroSkipClicked() {
+        pomodoroService?.skipFromActivity()
+    }
+
+    /** EditText 失焦时把当前四个时长写回服务；运行中也写，只是不影响当前阶段的剩余秒数。 */
+    private fun pushPomodoroConfig() {
+        val view = pomodoroPage ?: return
+        val workMin = view.findViewById<EditText>(R.id.pomo_work).text.toString().toIntOrNull() ?: return
+        val shortMin = view.findViewById<EditText>(R.id.pomo_short).text.toString().toIntOrNull() ?: return
+        val longMin = view.findViewById<EditText>(R.id.pomo_long).text.toString().toIntOrNull() ?: return
+        val longEvery = view.findViewById<EditText>(R.id.pomo_long_every).text.toString().toIntOrNull() ?: return
+        if (workMin < 1 || shortMin < 1 || longMin < 1 || longEvery < 1) return
+        pomodoroService?.configureFromActivity(workMin * 60, shortMin * 60, longMin * 60, longEvery)
+    }
+
+    private fun showPomoError(view: View, msg: String) {
+        val e = view.findViewById<TextView>(R.id.pomo_error) ?: return
+        e.text = msg; e.visibility = View.VISIBLE
+        view.postDelayed({ e.visibility = View.GONE }, 2500)
+    }
+
+    private fun buildPomodoroPage(): View {
+        val root = LayoutInflater.from(this).inflate(R.layout.page_pomodoro, null)
+        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { /* 番茄钟无远端数据 */ }
+        val ring = root.findViewById<PomodoroRingView>(R.id.pomo_ring)
+        val work = root.findViewById<EditText>(R.id.pomo_work)
+        val short = root.findViewById<EditText>(R.id.pomo_short)
+        val long = root.findViewById<EditText>(R.id.pomo_long)
+        val longEvery = root.findViewById<EditText>(R.id.pomo_long_every)
+        val start = root.findViewById<Button>(R.id.pomo_start)
+        val pause = root.findViewById<Button>(R.id.pomo_pause)
+        val reset = root.findViewById<Button>(R.id.pomo_reset)
+        val skip = root.findViewById<Button>(R.id.pomo_skip)
+        listOf(start, pause, reset, skip).forEach { pressScale(it) }
+        // 失焦时同步到服务，避免每次按键都触发一次重配
+        listOf(work, short, long, longEvery).forEach { et ->
+            et.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) pushPomodoroConfig() }
+        }
+        start.setOnClickListener { onPomodoroStartClicked() }
+        pause.setOnClickListener { onPomodoroPauseClicked() }
+        reset.setOnClickListener { onPomodoroResetClicked() }
+        skip.setOnClickListener { onPomodoroSkipClicked() }
+        // 默认填 25/5/15/4；服务连上后 paintPomodoroState 会用真相覆盖
+        work.setText("25"); short.setText("5"); long.setText("15"); longEvery.setText("4")
+        // 给 ringView 提前放一个静态值，避免首帧空白
+        ring.centerText = "25:00"; ring.centerSub = "工作中"
+        return root
+    }
+
+    /** 唯一状态落点：服务推一次、Activity 画一次；UI 上所有数字/按钮可用度都从这里走。 */
+    private fun paintPomodoroState(s: PomodoroService.State) {
+        val view = pomodoroPage ?: return
+        val ring = view.findViewById<PomodoroRingView>(R.id.pomo_ring)
+        val work = view.findViewById<EditText>(R.id.pomo_work)
+        val short = view.findViewById<EditText>(R.id.pomo_short)
+        val long = view.findViewById<EditText>(R.id.pomo_long)
+        val longEvery = view.findViewById<EditText>(R.id.pomo_long_every)
+        val phaseTv = view.findViewById<TextView>(R.id.pomo_phase)
+        val cycleTv = view.findViewById<TextView>(R.id.pomo_cycle)
+        val runningTv = view.findViewById<TextView>(R.id.pomo_running_chip)
+        val stateTv = view.findViewById<TextView>(R.id.pomo_state_chip)
+        val start = view.findViewById<Button>(R.id.pomo_start)
+        val pause = view.findViewById<Button>(R.id.pomo_pause)
+        val reset = view.findViewById<Button>(R.id.pomo_reset)
+        val skip = view.findViewById<Button>(R.id.pomo_skip)
+        val doneTv = view.findViewById<TextView>(R.id.pomo_today_done)
+        val minTv = view.findViewById<TextView>(R.id.pomo_today_min)
+        // 计时环：剩余 / 阶段总 → 进度 + 颜色 + 中心字
+        val total = s.phaseTotalSec.coerceAtLeast(1)
+        val elapsed = (total - s.remainingSec).coerceAtLeast(0)
+        ring.progress = elapsed.toFloat() / total
+        ring.centerText = fmtClock(s.remainingSec)
+        ring.centerSub = when (s.phase) { PomodoroService.Phase.WORK -> "工作中"; PomodoroService.Phase.SHORT -> "短休中"; PomodoroService.Phase.LONG -> "长休中" }
+        ring.valueColor = when (s.phase) {
+            PomodoroService.Phase.WORK -> getColor(R.color.red)
+            PomodoroService.Phase.SHORT -> getColor(R.color.green)
+            PomodoroService.Phase.LONG -> getColor(R.color.purple)
+        }
+        // 阶段徽章 + 周期
+        when (s.phase) {
+            PomodoroService.Phase.WORK -> { phaseTv.text = "工作"; phaseTv.setBackgroundResource(R.drawable.pill_soft_red); phaseTv.setTextColor(getColor(R.color.red_ink)) }
+            PomodoroService.Phase.SHORT -> { phaseTv.text = "短休"; phaseTv.setBackgroundResource(R.drawable.pill_soft_green); phaseTv.setTextColor(getColor(R.color.green_ink)) }
+            PomodoroService.Phase.LONG -> { phaseTv.text = "长休"; phaseTv.setBackgroundResource(R.drawable.pill_soft_muted); phaseTv.setTextColor(getColor(R.color.purple)) }
+        }
+        cycleTv.text = when (s.phase) {
+            PomodoroService.Phase.WORK -> "第 ${s.roundCount + 1}/${s.longEvery} 个"
+            PomodoroService.Phase.SHORT -> "已完成 ${s.roundCount}/${s.longEvery} · 短休"
+            PomodoroService.Phase.LONG -> "已完成 ${s.longEvery}/${s.longEvery} · 长休"
+        }
+        // 顶栏状态徽章
+        stateTv.text = when {
+            s.running -> "运行中"
+            s.remainingSec in 1 until s.phaseTotalSec -> "已暂停"
+            else -> "未启动"
+        }
+        stateTv.setTextColor(getColor(when {
+            s.running -> R.color.green
+            s.remainingSec in 1 until s.phaseTotalSec -> R.color.amber
+            else -> R.color.muted
+        }))
+        // 右下角小徽章
+        runningTv.text = when {
+            s.running -> "运行"
+            s.remainingSec in 1 until s.phaseTotalSec -> "暂停"
+            else -> "待机"
+        }
+        // 四个时长：只填一次（服务刚连上、用户没动过输入框时）；焦点在输入框里绝不去覆盖
+        if (!work.hasFocus()) work.setText((s.workSec / 60).toString())
+        if (!short.hasFocus()) short.setText((s.shortSec / 60).toString())
+        if (!long.hasFocus()) long.setText((s.longSec / 60).toString())
+        if (!longEvery.hasFocus()) longEvery.setText(s.longEvery.toString())
+        // 按钮可用度：运行中只能暂停/重置/跳过，待机才能开始
+        start.isEnabled = !s.running
+        pause.isEnabled = s.running
+        reset.isEnabled = true
+        skip.isEnabled = true
+        start.text = when {
+            s.running -> "运行中"
+            s.remainingSec in 1 until s.phaseTotalSec -> "继续"
+            else -> "开始"
+        }
+        // 今日统计
+        doneTv.text = s.todayDone.toString()
+        minTv.text = s.todayMinutes.toString()
     }
 
     private fun startLoopPolling() {
@@ -2627,6 +2839,12 @@ class MainActivity : ComponentActivity() {
     private fun fmtTs(ms: Long): String =
         if (ms <= 0L) "--" else SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(ms))
 
+    /** 秒 → "MM:SS"，番茄钟中心数字专用。 */
+    private fun fmtClock(sec: Int): String {
+        val s = sec.coerceAtLeast(0)
+        return "%d:%02d".format(s / 60, s % 60)
+    }
+
     private fun fmtIn(ms: Long): String {
         var left = ((ms - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
         val d = left / 86400; left %= 86400
@@ -3340,6 +3558,8 @@ class MainActivity : ComponentActivity() {
         web.isHorizontalScrollBarEnabled = true
         web.webViewClient = WebViewClient()
         meta.text = pretty(path); area.text = "正在读取…"
+        // PDF cache 文件路径：异步接口返回后赋值，离开阅读页时删掉（renderer/fd 由每页 lambda 自管，不在此处持有）
+        val pdfHolder = arrayOfNulls<java.io.File>(1)
         // 阅读器叠在打开它的那一页之上（文件页；从壳跳转也是先落文件页），页头 ‹ 退一层就回到那一页
         openPage("reader", root, onLeave = {
             if (editTarget != null && ::editArea.isInitialized) {
@@ -3347,6 +3567,8 @@ class MainActivity : ComponentActivity() {
                 kb.hideSoftInputFromWindow(editArea.windowToken, 0)
             }
             editTarget = null; editDirty = false   // 退场即丢草稿，编辑态不跨页留存
+            pdfHolder[0]?.let { try { it.delete() } catch (_: Exception) {} }
+            pdfHolder[0] = null
         })
         request("GET", "/api/v1/files/content?path=" + enc(path)) { text, error -> runOnUiThread {
             if (error != null) {
@@ -3369,32 +3591,42 @@ class MainActivity : ComponentActivity() {
                 val file = java.io.File(cacheDir, "preview-${System.currentTimeMillis()}.pdf")
                 try {
                     file.writeBytes(bytes)
+                    // 复用 PdfRenderer：仅用于读 pageCount / 第一页尺寸后关闭；PageSource 内每页独立 renderer+fd，避免单 renderer 与多页并发 openPage 冲突导致 native 抛异常卡在"加载中"
                     val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                    val renderer = PdfRenderer(descriptor)
-                    val pageCount = renderer.pageCount
-                    // 只读第一页拿尺寸，关闭后按需异步打开各页
-                    val first = renderer.openPage(0)
+                    val measureRenderer = PdfRenderer(descriptor)
+                    val pageCount = measureRenderer.pageCount
+                    val first = measureRenderer.openPage(0)
                     val pageW = first.width; val pageH = first.height; first.close()
-                    renderer.close(); descriptor.close()
+                    measureRenderer.close(); descriptor.close()
                     meta.text = pretty(path) + " · " + data.optString("sizeText") + " · $pageCount 页"
                     pdf.setSource(PdfPageView.PageSource { index, targetWidth, callback ->
+                        var d2: ParcelFileDescriptor? = null
+                        var r2: PdfRenderer? = null
+                        var p: PdfRenderer.Page? = null
                         try {
-                            val d2 = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                            val r2 = PdfRenderer(d2)
-                            val p = r2.openPage(index)
-                            val scale = targetWidth.toFloat() / p.width
+                            d2 = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                            r2 = PdfRenderer(d2)
+                            p = r2.openPage(index)
+                            // 限制目标宽度 ≤ 1080，避免大屏扫描版 PDF 一次性吃 GB 级 bitmap；PdfRenderer 仅支持 ARGB_8888（RGB_565 会抛 Unsupported pixel format）
+                            val target = targetWidth.coerceAtMost(1080).coerceAtLeast(360)
+                            val scale = target.toFloat() / p.width
                             val w = (p.width * scale).toInt().coerceAtLeast(1)
                             val h = (p.height * scale).toInt().coerceAtLeast(1)
                             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                             bmp.eraseColor(Color.WHITE)
-                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); p.close()
-                            r2.close(); d2.close()
+                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             callback(bmp)
                         } catch (e: Exception) {
-                            try { file.delete() } catch (_: Exception) {}
+                            android.util.Log.e("PdfPreview", "render page=$index failed: ${e.javaClass.simpleName}: ${e.message}", e)
                             callback(null)
+                        } finally {
+                            try { p?.close() } catch (_: Exception) {}
+                            try { r2?.close() } catch (_: Exception) {}
+                            try { d2?.close() } catch (_: Exception) {}
                         }
                     }, pageCount, pageW, pageH)
+                    pdfHolder[0] = file   // 留给 onLeave 统一删 cache 文件（renderer/fd 由每页 lambda 自管）
+                    return@runOnUiThread
                 } catch (e: Exception) { try { file.delete() } catch (_: Exception) {}; pdf.reset(); pdf.visibility = View.GONE; area.visibility = View.VISIBLE; area.text = "PDF 预览失败：${e.message}"; pullRefresh.refreshEnabled = true }
                 return@runOnUiThread
             }

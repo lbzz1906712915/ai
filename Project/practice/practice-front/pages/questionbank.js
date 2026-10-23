@@ -7,6 +7,21 @@
   var activeTopic = 'all'; // 'all' | 考点标签（只列题集里真的出现的考点）
   var keyword = '';
   var genPollTimer = null;
+  /* 三个板块：公共科目 / 数学 / 时政。折叠状态记在本地，重进题库保持上次的样子。 */
+  var BOARDS = [
+    {key: 'public', name: '公共科目'},
+    {key: 'math', name: '数学'},
+    {key: 'shizheng', name: '时政'}
+  ];
+  var MATH_SUBJECTS = /^(高等数学|线性代数|概率论与数理统计)$/;
+  var collapsed = {};
+  try{
+    var saved = JSON.parse(localStorage.getItem('qb-board-collapsed') || '{}');
+    if(saved && typeof saved === 'object') collapsed = saved;
+  }catch(_e){ collapsed = {}; }
+  function saveCollapsed(){
+    try{ localStorage.setItem('qb-board-collapsed', JSON.stringify(collapsed)); }catch(_e){}
+  }
   // 骨架只在慢请求（>160ms）时出现：接口快就直接出真实列表
   var skeleton = setUpSkeleton(section, 'list');
 
@@ -80,6 +95,13 @@
     return (d && !isNaN(d.getTime())) ? fmtMonthDayTime(d) : '';
   }
 
+  /* ---------- 学习入口（时政题卡片右侧「学习」）----------
+     不做弹窗：直接跳答题页的学习模式 quiz.html?set=<id>&study=1，
+     只读看题（题干 + 标绿正解 + 解析），选项顺序打乱，全程不进草稿层。 */
+  function goStudy(setId){
+    window.location.href = 'quiz.html?set=' + encodeURIComponent(setId) + '&study=1';
+  }
+
   function setCard(set){
     var generating = set.status === 'generating';
     var name = set.title || '未命名题集';
@@ -102,14 +124,19 @@
       if(difficulty) meta.push('难度 '+difficulty);
       foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span>';
     }
+    // 时政题卡片右侧「学习」：跳答题页学习模式（只读看题，不进答题）
+    var studyBtn = (!generating && boardOf(set) === 'shizheng')
+      ? '<button type="button" class="qb-study">学习</button>' : '';
+    // 学习按钮占住右下角时不再叠模型名角标（同位会互相压字）
+    var showModel = model && !studyBtn;
     return '<div class="swipe" data-id="'+escapeHtml(set.id)+'" data-name="'+escapeHtml(name)+'"'
       + (generating ? ' data-generating="1"' : '') + '>'
       + '<div class="swipe-acts"><button type="button" class="act del" tabindex="-1">'+DEL_SVG+'删除</button></div>'
       + '<div class="swipe-card qb-set-card'+(isMath ? ' is-math' : '')+(ing ? ' qb-ing' : '')+(generating ? ' busy' : '')+'">'
-      +   (model ? '<span class="qb-model" title="'+escapeHtml(model)+'">'+escapeHtml(model)+'</span>' : '')
+      +   (showModel ? '<span class="qb-model" title="'+escapeHtml(model)+'">'+escapeHtml(model)+'</span>' : '')
       +   '<div class="t">'+escapeHtml(name)+'</div>'
       +   (ing ? '<span class="bar qb-bar" role="img" aria-label="已答 '+answered+' 题，共 '+total+' 题"><i style="width:'+pct+'%"></i></span>' : '')
-      +   '<div class="f">'+foot+'</div>'
+      +   '<div class="f">'+foot+studyBtn+'</div>'
       + '</div></div>';
   }
 
@@ -153,6 +180,15 @@
     return sets.reduce(function(sum,s){ return sum + (s.question_count||0); }, 0);
   }
 
+  /* 题集归属哪个板块：看科目名，数学三科归数学，时政归时政，其余（公共基础/言语/数量/判断/资料）归公共科目 */
+  function boardOf(set){
+    var name = subjectNameOf(set);
+    if(name === '时政') return 'shizheng';
+    if(MATH_SUBJECTS.test(name)) return 'math';
+    return 'public';
+  }
+
+  /* 板块内仍按科目分组；板内只有一个科目时不再套一层表头，避免「时政 / 时政」重复。 */
   function groupsFor(sets){
     var groups = [];
     var bucket = {};
@@ -169,6 +205,13 @@
     return groups.filter(function(g){ return g.items.length; }).concat(none.items.length ? [none] : []);
   }
 
+  function boardsOf(sets){
+    return BOARDS.map(function(b){
+      var items = sets.filter(function(s){ return boardOf(s) === b.key; });
+      return {key:b.key, name:b.name, items:items};
+    }).filter(function(b){ return b.items.length; });
+  }
+
   /* 角标是题数：标签存在与否、数字大小都只由题集里真实的题目决定，一题都没有就不出现 */
   function chipHtml(){
     var buckets = topicBuckets();
@@ -182,22 +225,40 @@
     }).join('');
   }
 
+  var CARET_SVG = '<svg class="qb-caret" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+
   function render(){
     var chips = $('qbChips');
     if(chips) chips.innerHTML = chipHtml();
     PracticeShell.head('题库', allSets.length+' 套 · '+questionTotal(allSets)+' 题',
       '<a class="btn sm" href="generation.html">AI 出题</a>');
     var sets = visibleSets();
-    var groups = groupsFor(sets);
+    var boards = boardsOf(sets);
     var html = '';
-    if(!groups.length){
+    if(!boards.length){
       html += '<div class="empty">'+(keyword.trim() ? '没有匹配的题集'
         : (activeTopic==='all' ? '没有题集' : '该考点没有题集'))+'</div>';
     } else {
-      groups.forEach(function(g){
-        html += '<div class="grp-hd"><h4>'+escapeHtml(g.name)+'</h4><span class="cnt">'
-          + g.items.length+' 套 · '+questionTotal(g.items)+' 题</span><span class="ln"></span></div>'
-          + '<div class="set-grid">'+g.items.map(setCard).join('')+'</div>';
+      boards.forEach(function(b){
+        var isClosed = !!collapsed[b.key];
+        var groups = groupsFor(b.items);
+        var single = groups.length === 1;
+        html += '<section class="qb-board'+(isClosed?' is-closed':'')+'">'
+          + '<button type="button" class="qb-board-hd" data-board="'+escapeHtml(b.key)+'"'
+          +   ' aria-expanded="'+(!isClosed)+'">'
+          +   CARET_SVG
+          +   '<h3>'+escapeHtml(b.name)+'</h3>'
+          +   '<span class="cnt">'+b.items.length+' 套 · '+questionTotal(b.items)+' 题</span>'
+          +   '<span class="ln"></span></button>'
+          + '<div class="qb-board-body">';
+        groups.forEach(function(g){
+          if(!single){
+            html += '<div class="grp-hd"><h4>'+escapeHtml(g.name)+'</h4><span class="cnt">'
+              + g.items.length+' 套 · '+questionTotal(g.items)+' 题</span><span class="ln"></span></div>';
+          }
+          html += '<div class="set-grid">'+g.items.map(setCard).join('')+'</div>';
+        });
+        html += '</div></section>';
       });
     }
     section.innerHTML = html;
@@ -247,11 +308,21 @@
 
   section.addEventListener('click', function(event){
     if(event.target.closest('.retry-questionbank')){ load(); return; }
+    var boardHd = event.target.closest('.qb-board-hd');
+    if(boardHd && boardHd.dataset.board){
+      var key = boardHd.dataset.board;
+      collapsed[key] = !collapsed[key];
+      saveCollapsed();
+      render();
+      return;
+    }
     var card = event.target.closest('.swipe-card');
     if(!card) return;
     var wrap = card.closest('.swipe');
     if(!wrap || wrap.dataset.justDrag || wrap.classList.contains('open')) return; // 滑开状态由共享层收起
     if(wrap.dataset.generating) return; // AI 生成中不可进入
+    // 卡片右侧「学习」：跳答题页学习模式（只读看题），不进答题、不弹窗
+    if(event.target.closest('.qb-study')){ goStudy(wrap.dataset.id); return; }
     goPractice(wrap);
   });
 

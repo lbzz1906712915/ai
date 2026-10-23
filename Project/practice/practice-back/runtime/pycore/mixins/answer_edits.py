@@ -203,13 +203,17 @@ class AnswerEditsMixin:
         )
 
     def _rebuild_weak_points(self, conn):
-        """Replay submitted answer snapshots so weak points match answer history."""
+        """Replay submitted answer snapshots so weak points match answer history.
+
+        薄弱点属考点口径：只回放保留的提交会话，归档记录不产生薄弱细点。
+        """
         conn.execute("DELETE FROM weak_points")
         rows = conn.execute(
             """SELECT ps.submitted_at, ps.subject_id, si.topic_id, si.question_id,
                       pa.result, si.question_snapshot
                FROM practice_answers pa
                JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted'
+                  AND ps.archived_at IS NULL
                JOIN practice_session_items si ON si.id=pa.session_item_id
                WHERE ps.submitted_at IS NOT NULL
                ORDER BY ps.submitted_at, si.sort_order, pa.id"""
@@ -247,8 +251,12 @@ class AnswerEditsMixin:
                                 (row[0], weak[0]),
                             )
 
-    def _rebuild_answer_metrics(self, conn, stamp):
-        """Rebuild all derived answer metrics from submitted answer history."""
+    def _rebuild_topic_metrics(self, conn, stamp):
+        """考点（topic_metrics）只统计保留的提交会话：归档记录属于仪表盘口径。
+
+        生成题时代的练习在归档后不再进入考点数字；subject/daily（仪表盘）
+        仍按全量重建，见 _rebuild_answer_metrics。
+        """
         conn.execute("DELETE FROM topic_metrics")
         conn.execute(
             """INSERT INTO topic_metrics(topic_id,answered_count,correct_count,wrong_count,updated_at)
@@ -258,10 +266,16 @@ class AnswerEditsMixin:
                       COALESCE(SUM(pa.result='wrong'),0), ?
                FROM practice_answers pa
                JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted'
+                  AND ps.archived_at IS NULL
                JOIN practice_session_items si ON si.id=pa.session_item_id
                WHERE si.topic_id IS NOT NULL
                GROUP BY si.topic_id""", (stamp,),
         )
+
+    def _rebuild_answer_metrics(self, conn, stamp):
+        """Rebuild all derived answer metrics from submitted answer history."""
+        # 考点口径只算保留会话；subject/daily 是仪表盘统计，全量照算。
+        self._rebuild_topic_metrics(conn, stamp)
         conn.execute("DELETE FROM subject_metrics")
         conn.execute(
             """INSERT INTO subject_metrics(subject_id,answered_count,correct_count,wrong_count,updated_at)
@@ -427,6 +441,8 @@ class AnswerEditsMixin:
                     result = self._result_for(answer["selected_answer"], correct_set)
                     conn.execute("UPDATE practice_answers SET result=? WHERE id=?", (result, answer["id"]))
                 affected_sessions.update(x["session_id"] for x in answers)
+            # 错题本：作答或正解改动可能翻转错题练习的判定，按最近一次错题练习结果对齐。
+            self._wrong_book_reconcile(conn, qid, stamp)
             # 循环变量不得复用 session_id：它会顶掉本次请求的会话，
             # 下一步的 after 快照就会读到别的会话（甚至读不到 → 500）。
             for touched_session_id in affected_sessions:
@@ -494,6 +510,8 @@ class AnswerEditsMixin:
                 self._rebuild_session_counts(conn, session_id)
             self._rebuild_answer_metrics(conn, stamp)
             self._rebuild_weak_points(conn)
+            # 正解变了会翻转历史判定，错题本按最近一次错题练习结果对齐。
+            self._wrong_book_reconcile(conn, question_id, stamp)
         return {"refreshed": len(items), "recomputed": recomputed, "sessions": sessions}
 
     def _refresh_snapshots(self):
@@ -602,6 +620,9 @@ class AnswerEditsMixin:
                 self._rebuild_session_counts(conn, session_id)
                 self._rebuild_answer_metrics(conn, stamp)
                 self._rebuild_weak_points(conn)
+                # 判定被新正解重算后，错题本按最近一次错题练习结果对齐。
+                for touched in {r["question_id"] for r in recomputed}:
+                    self._wrong_book_reconcile(conn, touched, stamp)
             conn.commit()
             return ok({"mode": "refresh_snapshots", "session_id": session_id,
                        "refreshed": refreshed, "missing": missing, "recomputed": recomputed,

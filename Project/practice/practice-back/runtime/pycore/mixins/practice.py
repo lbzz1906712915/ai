@@ -3,6 +3,7 @@ from ..util import (
     answer_result, canon_answer, fail, json_encode, json_loads, new_id, now_ts,
     ok, today, with_db,
 )
+from .wrong_book import _session_eligible
 
 
 def _item_dto(item, snap, selected, draft):
@@ -301,7 +302,7 @@ class PracticeMixin:
     def _load_session(self, session_id):
         with with_db() as conn:
             sess = conn.execute(
-                "SELECT question_set_id,subject_id,status,started_at,elapsed_seconds "
+                "SELECT question_set_id,subject_id,status,started_at,elapsed_seconds,kind "
                 "FROM practice_sessions WHERE id=?", (session_id,)
             ).fetchone()
             if not sess:
@@ -310,6 +311,7 @@ class PracticeMixin:
                 "practice": {
                     "session_id": session_id,
                     "elapsed_seconds": sess[4],
+                    "kind": sess[5] or "",
                     "items": self._practice_items_for_session(conn, session_id),
                 }
             })
@@ -385,15 +387,23 @@ class PracticeMixin:
             # Claim the session before reading drafts or updating aggregates so two
             # simultaneous submit requests cannot count the same answers twice.
             conn.execute("BEGIN IMMEDIATE")
-            status = conn.execute(
-                "SELECT status FROM practice_sessions WHERE id=?", (session_id,)
+            sess = conn.execute(
+                "SELECT status,kind,question_set_id,question_set_title "
+                "FROM practice_sessions WHERE id=?", (session_id,)
             ).fetchone()
-            if not status or status[0] not in ("in_progress", "paused"):
+            if not sess or sess[0] not in ("in_progress", "paused"):
                 return fail(400, "练习会话不存在或已交卷")
+            sess_kind = sess[1] or ""
+            sess_set_id = sess[2]
+            sess_title = sess[3] or ""
+            # 归档口径：真题/模拟/时政（及错题练习）保留；生成题时代的练习只做
+            # 仪表盘统计——记录列表与考点统计都不算它。
+            sess_archived = None if _session_eligible(
+                conn, sess_kind, sess_set_id, sess_title) else submitted_at
 
             items = conn.execute(
                 "SELECT i.id,i.question_id,i.topic_id,i.question_revision,i.question_snapshot,"
-                "i.correct_answer,d.selected_answer "
+                "i.correct_answer,d.selected_answer,i.sort_order "
                 "FROM practice_session_items i LEFT JOIN practice_answer_drafts d "
                 "ON d.session_item_id=i.id WHERE i.session_id=? ORDER BY i.sort_order,i.id",
                 (session_id,)
@@ -415,8 +425,9 @@ class PracticeMixin:
                     supplied[sid] = selected
 
             answered = correct = wrong = 0
+            wb_wrongs, wb_corrects = [], []
             for item in items:
-                iid, qid, tid, rev, snap_raw, correct_ans, draft = item
+                iid, qid, tid, rev, snap_raw, correct_ans, draft, sort_order = item
                 selected = supplied[iid] if iid in supplied else draft
                 snap = json_loads(snap_raw, {})
                 qt = snap.get("question_type", "single_choice")
@@ -427,6 +438,12 @@ class PracticeMixin:
                         correct += 1
                     else:
                         wrong += 1
+                    # 错题本成员与「划掉」都在这条事务里判定（见 wrong_book.py）。
+                    if result == "wrong":
+                        wb_wrongs.append((qid, snap_raw, selected, correct_ans,
+                                          (sort_order + 1) if sort_order is not None else None))
+                    elif sess_kind == "wrong_book":
+                        wb_corrects.append(qid)
 
                 aid = f"{session_id}:{iid}"
                 conn.execute(
@@ -436,8 +453,8 @@ class PracticeMixin:
                     (aid, session_id, qid, rev, snap_raw, selected, result,
                      submitted_at if result != "unanswered" else None, iid)
                 )
-                # 外层已限定 result != "unanswered"，所以答题数恒 +1。
-                if tid and result != "unanswered":
+                # 考点统计只算保留会话；归档练习的 subject/daily（仪表盘口径）照常累计。
+                if tid and result != "unanswered" and sess_archived is None:
                     c_inc = 1 if result == "correct" else 0
                     w_inc = 1 if result == "wrong" else 0
                     conn.execute(
@@ -476,6 +493,10 @@ class PracticeMixin:
                                         (submitted_at, row[0])
                                     )
 
+            # 错题本：合格来源的错题入本；错题练习答对的题在这里被划掉。
+            self._wrong_book_apply(conn, sess_kind, sess_set_id, sess_title,
+                                   submitted_at, session_id, wb_wrongs, wb_corrects)
+
             unanswered = len(items) - answered
             subject_row = conn.execute(
                 "SELECT subject_id FROM practice_sessions WHERE id=?", (session_id,)
@@ -484,10 +505,11 @@ class PracticeMixin:
 
             conn.execute(
                 "UPDATE practice_sessions SET status='submitted',submitted_at=?,elapsed_seconds=?,"
-                "answered_count=?,correct_count=?,wrong_count=?,item_count=?,unanswered_count=? "
+                "answered_count=?,correct_count=?,wrong_count=?,item_count=?,unanswered_count=?,"
+                "archived_at=? "
                 "WHERE id=? AND status IN ('in_progress','paused')",
                 (submitted_at, body.get("elapsed_seconds", 0),
-                 answered, correct, wrong, len(items), unanswered, session_id)
+                 answered, correct, wrong, len(items), unanswered, sess_archived, session_id)
             )
             conn.execute(
                 "INSERT INTO daily_metrics(metric_date,answered_count,correct_count,wrong_count,"
@@ -552,6 +574,8 @@ class PracticeMixin:
             )
             for table in ("practice_answers", "practice_answer_drafts", "practice_item_drafts", "practice_session_items"):
                 conn.execute("DELETE FROM %s WHERE session_id=?" % table, (session_id,))
+            # 这条记录若划掉过错题，删除记录等于那次练习没发生：把题请回错题本。
+            self._wrong_book_revert_session(conn, session_id)
             conn.execute("DELETE FROM practice_sessions WHERE id=?", (session_id,))
             conn.commit()
             return ok({"deleted": True, "session_id": session_id})
@@ -633,6 +657,8 @@ class PracticeMixin:
             conn.execute("DELETE FROM practice_answer_drafts WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM practice_item_drafts WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM practice_session_items WHERE session_id=?", (session_id,))
+            # 与删除记录同口径：这条会话划掉的题请回错题本。
+            self._wrong_book_revert_session(conn, session_id)
             conn.execute("DELETE FROM practice_sessions WHERE id=?", (session_id,))
             conn.commit()
             return ok({

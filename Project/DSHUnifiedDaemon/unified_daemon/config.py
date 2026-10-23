@@ -169,6 +169,9 @@ ARCHIVE_LEDGER_FILE = _env_dir('DSH_ARCHIVE_LEDGER',
                                str(pathlib.Path.home() / 'Library' / 'Application Support' / 'DeepSeekHarness' / 'ai' / 'memory' / 'archive-ledger.json'))
 # Harness 本地 RPC（/api/<namespace>/<method>）鉴权：从凭据文件 browser-session 记录自签短时令牌。
 HARNESS_CREDENTIALS_FILE = _env_dir('DSH_CREDENTIALS_FILE', str(pathlib.Path.home() / '.dsh' / '.credentials.yaml'))
+# Harness 工作区台账（侧边栏分组的唯一事实源）。建会话点名 workspaceId 才会挂进分组；
+# 不点名时 cwd 落到 Harness 进程工作目录、不挂任何工作区，侧边栏就多一条「未分组」会话。
+WORKSPACES_FILE = _env_dir('DSH_WORKSPACES_FILE', str(STATE_DIR / 'storages' / 'workspace.json'))
 # 会话正文是 zstd 压缩的 JSONL；解压工具固定走 Homebrew 真身（CommandLineTools 无 zstd）。
 ZSTD_BIN = os.environ.get('DSH_ZSTD_BIN', '/opt/homebrew/bin/zstd')
 # 每日自动提炼（只读版调度）：只往守护自建的专用会话发提示词，绝不注入既有会话。

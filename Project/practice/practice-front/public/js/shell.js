@@ -309,6 +309,33 @@ var PracticeShell = (function(){
     });
   }
 
+  /* ---------- 问豆包：把题面交给豆包 App ----------
+     豆包没有「带问题打开」的链接参数，但声明了 ACTION_SEND text/*，
+     原生桥 askDoubao 把题面直接递过去（真机实测可进豆包）。
+     没装豆包才退回浏览器；旧壳没有桥时不硬跳，避免 WebView 把当前页顶掉。
+     opts.quiet：静默跳转——只递题面，不弹提示（答题页用，图标变色已是反馈；
+     记录页不传，保持原有提示）。 */
+  function askDoubao(text, opts){
+    var quiet = !!(opts && opts.quiet);
+    var url = 'https://www.doubao.com/chat/';
+    if(window.AndroidApp && typeof window.AndroidApp.askDoubao === 'function'){
+      var sent = false;
+      try{ sent = window.AndroidApp.askDoubao(text); }catch(e){}
+      if(sent){ if(!quiet) toast('已复制，题面已发到豆包'); return 'sent'; }
+      if(typeof window.AndroidApp.openExternal === 'function'){
+        window.AndroidApp.openExternal(url);
+        if(!quiet) toast('未装豆包，已用浏览器打开');
+        return 'browser';
+      }
+      if(!quiet) toast('已复制，打开 doubao.com 粘贴发送');
+      return 'copied';
+    }
+    var w = null;
+    try{ w = window.open(url, '_blank'); }catch(e){}
+    if(!quiet) toast(w ? '已复制，到豆包粘贴发送' : '已复制，打开 doubao.com 粘贴发送');
+    return 'copied';
+  }
+
   /* ---------- 主从两栏：选中 + 窄屏推入 ---------- */
   var DETAIL_HISTORY_KEY = '__practiceDetailOverlay';
   function isStackedLayout(){ return !!(window.matchMedia && window.matchMedia('(max-width:860px)').matches); }
@@ -354,22 +381,201 @@ var PracticeShell = (function(){
   document.addEventListener('DOMContentLoaded', initOnce);
   if(document.readyState !== 'loading') initOnce();
 
+  /* ---------- 分页打印盒（奇/偶两按钮用）：原生锁 A4 + 上下30px、左右20px 边距
+     （见 MainActivity 的 PrintAttributes）。边距可能被 CSS @page 再叠一份，这里按
+     "叠满两份"取保守下界：实际可打印区只会比盒子大，切出的块绝不会溢到第二页——
+     一旦溢出，块就占两页，奇/偶页归属立刻错掉。 */
+  var PAGED_BOX = {w: 710, h: 1000};
+
+  /* 纸面里的图片必须解码完再量高度，否则量到的是没展开的塌缩高度。单图最多等 4 秒。 */
+  function waitForPaperImages(){
+    var imgs = [].slice.call(document.querySelectorAll('.print-paper img'));
+    if(!imgs.length) return Promise.resolve();
+    return Promise.all(imgs.map(function(img){
+      if(img.complete && img.naturalWidth){
+        return img.decode ? img.decode().catch(function(){}) : Promise.resolve();
+      }
+      return new Promise(function(res){
+        var t = setTimeout(res, 4000);
+        function done(){ clearTimeout(t); if(img.decode) img.decode().then(res, res); else res(); }
+        img.addEventListener('load', done, {once:true});
+        img.addEventListener('error', done, {once:true});
+      });
+    }));
+  }
+
+  /* 单个节点在当前流里的占高（含自己的下外边距）。文本节点用 Range 量行盒。 */
+  function heightOf(n){
+    if(n.nodeType === 3){
+      var r = document.createRange();
+      r.selectNodeContents(n);
+      return r.getBoundingClientRect().height;
+    }
+    var cs = window.getComputedStyle(n);
+    return n.getBoundingClientRect().height
+      + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+  }
+
+  /* 文本节点在 avail 高度内能放到哪个断点：二分前缀 Range 的行盒高度。
+     断点 = 空白后的词首（西文不拆词）+ 汉字之间（中文没有空格，逐字可断），
+     标点前不断（，。、」之类不许落在行首……这里按"不在标点前断"处理）。
+     返回 0 = 一个断点都放不下。 */
+  function fitTextPrefix(t, avail){
+    var s = t.data;
+    var CJK = /[　-〿㐀-䶿一-鿿豈-﫿＀-￯]/;
+    var PUNCT = /[　-〿！-／：-＠［-｀｛-･]/;
+    var offs = [0];
+    for(var i = 1; i < s.length; i++){
+      var prev = s.charAt(i - 1), cur = s.charAt(i);
+      if(/\s/.test(prev)){ if(!/\s/.test(cur)) offs.push(i); }
+      else if(!/\s/.test(cur) && (CJK.test(prev) || CJK.test(cur)) && !PUNCT.test(cur)) offs.push(i);
+    }
+    if(offs.length < 2) return 0;
+    var r = document.createRange();
+    var lo = 1, hi = offs.length - 1, best = 0;
+    while(lo <= hi){
+      var mid = (lo + hi) >> 1;
+      r.setStart(t, 0);
+      r.setEnd(t, offs[mid]);
+      if(r.getBoundingClientRect().height <= avail + 0.5){ best = offs[mid]; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    return best;
+  }
+
+  /* 从 list 的开头尽量取一段放进 avail 的空间：
+     - 整个节点放得下 → 收下继续；
+     - 放不下 → 从内部切（元素递归孩子、文本按词/字切），切出的首段收下、
+       剩余部分做成续段插回原位之后，作为下一页的起点；
+     - 连一个孩子都放不下 → 本页到此为止，整块留给下一页（full=true 的整页调用
+       且首节点都放不下时才是真超框，收下并告警）。
+     返回 [已收节点数组, 是否提前截断]。只在成功放入后才动 DOM，失败路径零修改。 */
+  function takePage(list, avail, full){
+    var taken = [], h = 0;
+    for(var i = 0; i < list.length; i++){
+      var n = list[i];
+      if(!n.parentNode) continue;
+      var nh = heightOf(n);
+      if(h + nh <= avail + 0.5){ taken.push(n); h += nh; continue; }
+      if(avail - h <= 0.5) return [taken, true];
+      // 放不下：文本按词/字切；元素递归孩子；都不行就关页（真超框才硬收）。
+      if(n.nodeType === 3){
+        var off = fitTextPrefix(n, avail - h);
+        if(off > 0){ n.splitText(off); taken.push(n); return [taken, true]; }
+        if(full && h === 0){ taken.push(n); console.warn('打印分页：超框文本未切分', n); return [taken, true]; }
+        return [taken, true];
+      }
+      if(n.nodeType === 1 && n.childNodes.length){
+        var sub = takePage([].slice.call(n.childNodes), avail - h, false);
+        if(sub[0].length){
+          var cut = sub[0].length;
+          var restKids = [].slice.call(n.childNodes).slice(cut);
+          while(n.childNodes.length > cut) n.removeChild(n.lastChild);
+          taken.push(n);
+          h += heightOf(n);
+          if(restKids.length){
+            var cont = n.cloneNode(false);
+            for(var k = 0; k < restKids.length; k++) cont.appendChild(restKids[k]);
+            n.parentNode.insertBefore(cont, n.nextSibling);
+            return [taken, true];
+          }
+          continue; // n 整块恰好放完，余地还在，继续看后面的兄弟
+        }
+        // 孩子一个都放不下：本页到此为止，整块 n 留给下一页
+        if(full && h === 0){ taken.push(n); console.warn('打印分页：超框元素未切分', n); return [taken, true]; }
+        return [taken, true];
+      }
+      if(full && h === 0){ taken.push(n); console.warn('打印分页：超框原子元素', n); return [taken, true]; }
+      return [taken, true];
+    }
+    return [taken, false];
+  }
+
+  /* 把唯一一张纸按盒子切成一页页 .pp-page，再按模式取页：
+     odd = 第1,3,5…页正序；even = 第2,4,6…页且整段倒序（后打的页先出手）。
+     逐行填满：整题放不下就从题内部（题干/选项/文本行）续到下一页，
+     页底不会因为"必须整题换页"留出大块空白。返回页块数。 */
+  function paginatePaper(mode){
+    var paper = document.querySelector('.print-paper');
+    if(!paper || !paper.children.length) return 0;
+    paper.style.width = PAGED_BOX.w + 'px';
+    paper.style.margin = '0 auto';
+    void paper.offsetHeight;
+    var pages = [], guard = 0;
+    while(guard++ < 3000){
+      var remaining = [].slice.call(paper.children).slice(pages.length);
+      if(!remaining.length) break;
+      var seg = takePage(remaining, PAGED_BOX.h, true);
+      var page = seg[0];
+      if(!page.length){ page = [remaining[0]]; } // 兜底：绝不死循环
+      var wrap = document.createElement('div');
+      wrap.className = 'pp-page';
+      paper.insertBefore(wrap, page[0]);
+      for(var i = 0; i < page.length; i++) wrap.appendChild(page[i]);
+      pages.push(wrap);
+      if(!seg[1] && page.length === remaining.length) break; // 一次取完
+    }
+    var picked = [], x;
+    if(mode === 'even'){ for(x = 1; x < pages.length; x += 2) picked.unshift(pages[x]); }
+    else { for(x = 0; x < pages.length; x += 2) picked.push(pages[x]); }
+    for(x = 0; x < pages.length; x++){
+      if(picked.indexOf(pages[x]) < 0 && pages[x].parentNode) pages[x].parentNode.removeChild(pages[x]);
+    }
+    // 按取页顺序物理重排：偶数页是倒序出场，光筛不排就还是正的。
+    for(x = 0; x < picked.length; x++) paper.appendChild(picked[x]);
+    return picked.length;
+  }
+
   /* ---------- 打印：先把版面切成纸样，再拉系统打印 ----------
-     WebView 不一定吃 @media print，所以版面靠 body.print-doc 这个类驱动；
-     原生桥（AndroidApp.printPage）只负责拉起打印，准备和还原仍然走这里。 */
-  function printPage(title, prepare, cleanup){
+     WebView 不一定吃 @media print，所以版面靠 html.print-ready 这个类驱动；
+     原生桥（AndroidApp.printPage）只负责拉起打印，准备和还原仍然走这里。
+     mode：'odd'/'even' 走奇偶分页（偶数倒序），空 = 整篇（作答页 beforeprint 兜底）。 */
+  function printPage(title, prepare, cleanup, mode){
     prepare = prepare || function(){};
     cleanup = cleanup || function(){};
+    mode = (mode === 'odd' || mode === 'even') ? mode : '';
     var root = document.documentElement;
     function on(){ root.classList.add('print-ready'); prepare(); }
     function off(){ root.classList.remove('print-ready'); cleanup(); }
+    function ready(){
+      // 先等字体（KaTeX 的字体没到位会量矮）再等图片，最后才量页。
+      var fonts = (document.fonts && document.fonts.ready) ? document.fonts.ready.catch(function(){}) : Promise.resolve();
+      return fonts.then(waitForPaperImages).then(function(){
+        var n = mode ? paginatePaper(mode) : 1;
+        if(mode && n < 1){
+          var msg = mode === 'even' ? '这套题没有偶数页' : '这套题没有可打印的题目';
+          setTimeout(function(){ toast(msg); }, 0);
+          throw new Error(msg);
+        }
+        return n;
+      });
+    }
     if(window.AndroidApp && typeof window.AndroidApp.printPage === 'function'){
-      window.prepareNativePrintLayout = function(){ on(); void root.offsetHeight; };
+      /* 原生不等 Promise（老 WebView 的 evaluateJavascript 不一定 await），切页结果写进
+         window.__nativePrintState，壳侧轮询读到 ok 才拉系统打印。 */
+      window.prepareNativePrintLayout = function(){
+        window.__nativePrintState = 'pending';
+        try{ on(); }catch(e){
+          console.error('打印版面准备失败', e);
+          window.__nativePrintState = 'fail';
+          root.classList.remove('print-ready');
+          return 'fail';
+        }
+        return ready().then(function(){
+          window.__nativePrintState = 'ok';
+          return 'ok';
+        }, function(e){
+          console.error('打印分页失败', e);
+          window.__nativePrintState = 'fail';
+          root.classList.remove('print-ready');
+          return 'fail';
+        });
+      };
       var mo = new MutationObserver(function(){
         if(!root.classList.contains('print-ready')){ mo.disconnect(); off(); }
       });
       mo.observe(root, {attributes:true, attributeFilter:['class']});
-      window.AndroidApp.printPage(title || document.title || '打印');
+      window.AndroidApp.printPage(title || document.title || '打印', mode);
       return;
     }
     on();
@@ -377,9 +583,11 @@ var PracticeShell = (function(){
     function finish(){ if(done) return; done = true; off(); }
     window.addEventListener('afterprint', finish, {once:true});
     setTimeout(finish, 60000);
-    requestAnimationFrame(function(){ requestAnimationFrame(function(){
-      setTimeout(function(){ try{ window.print(); }catch(e){ finish(); } }, 50);
-    }); });
+    ready().then(function(){
+      requestAnimationFrame(function(){ requestAnimationFrame(function(){
+        setTimeout(function(){ try{ window.print(); }catch(e){ finish(); } }, 50);
+      }); });
+    }, function(){ finish(); });
   }
 
   /* ---------- 纸面：全站唯一的一张「打印页」 ----------
@@ -426,12 +634,12 @@ var PracticeShell = (function(){
     else root.removeAttribute('data-theme');
     paperPrevTheme = null;
   }
-  function printPaper(title, build){
+  function printPaper(title, build, mode){
     var html = paperHtmlOf(build);
     if(!html || paperBusy) return false;
     paperBusy = true;
     function go(){
-      printPage(title, function(){ paperMount(build); }, function(){ paperBusy = false; paperUnmount(); });
+      printPage(title, function(){ paperMount(build); }, function(){ paperBusy = false; paperUnmount(); }, mode);
     }
     // 公式要先渲染好，所以先等公式库到位再现拼纸面。
     if(window.PracticeRender && PracticeRender.ensureKatex) PracticeRender.ensureKatex().then(go, go);
@@ -446,6 +654,8 @@ var PracticeShell = (function(){
     swipe:function(cfg){ Object.keys(cfg||{}).forEach(function(k){ swipeCfg[k]=cfg[k]; }); },
     pick:pick, closeDetail:closeDetail,
     printPage:printPage,
-    tone:tone, pct:pct, esc:esc, mdhm:mdhm, elapsed:elapsed, copyText:copyText, ico:ico
+    printBox:PAGED_BOX,
+    tone:tone, pct:pct, esc:esc, mdhm:mdhm, elapsed:elapsed, copyText:copyText, ico:ico,
+    askDoubao:askDoubao
   };
 })();

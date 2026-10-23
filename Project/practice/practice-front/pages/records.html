@@ -24,6 +24,22 @@
 <div class="ly md-page">
   <div class="mn">
     <header class="page-hd" id="pageHd"></header>
+    <!-- 错题本：回忆与练习并排放在一个容器里，两个按钮各一个颜色。
+         题数只在标题处报一次；按钮下方各写自己的进度，不重复同一句话。
+         错题本为空或读取失败时整块隐藏，页面回到纯练习记录。 -->
+    <section class="wb" id="wbMods" hidden>
+      <div class="sect wb-sect">错题本<span class="ln"></span><span class="cnt" id="wbRecallCnt"></span></div>
+      <div class="wb-box">
+        <div class="wb-act">
+          <button type="button" class="btn wb-btn wb-btn-recall" id="wbRecallGo">回忆</button>
+          <small class="wb-act-cap" id="wbRecallStat">—</small>
+        </div>
+        <div class="wb-act">
+          <button type="button" class="btn wb-btn wb-btn-practice" id="wbGo">练习</button>
+          <small class="wb-act-cap" id="wbPracticeStat">—</small>
+        </div>
+      </div>
+    </section>
     <div class="md" id="recMd" style="--split-list:400px">
       <div class="list-pane" id="recListPane">
         <div class="pane-hd"><h3>练习记录</h3><span class="cnt" id="recCnt"></span></div>

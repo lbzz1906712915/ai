@@ -19,7 +19,9 @@ var QuizState = {
   startedAt: 0,
   setId: '',
   savedElapsedSeconds: 0,
-  resumeToUnanswered: false
+  resumeToUnanswered: false,
+  isWrongRecall: false,
+  isStudy: false          // 学习模式（题库「学习」入口）：只读看题，不建会话不写进度
 };
 
 /* 状态操作方法集 */
@@ -42,6 +44,8 @@ var SM = {
     QuizState.setId = '';
     QuizState.savedElapsedSeconds = 0;
     QuizState.resumeToUnanswered = false;
+    QuizState.isWrongRecall = false;
+    QuizState.isStudy = false;
   },
   load: function(data){
     QuizState.questions = data.questions || [];
@@ -54,9 +58,11 @@ var SM = {
     QuizState.timeLimit = data.timeLimit || calculateTimeLimit(QuizState.subject, QuizState.questions);
     QuizState.savedElapsedSeconds = Math.max(0, Math.floor(data.elapsedSeconds || 0));
     QuizState.resumeToUnanswered = data.resumeToUnanswered === true;
+    QuizState.isStudy = data.study === true;
     QuizState.remainingSeconds = Math.max(0, QuizState.timeLimit - QuizState.savedElapsedSeconds);
     var hasOk = QuizState.questions.some(function(q){ return q.ok === true || q.ok === false; });
-    QuizState.isHistoryMode = hasOk;
+    // 学习模式借回顾态排版：正解标绿、解析直出、选项锁死、不计时不交卷。
+    QuizState.isHistoryMode = hasOk || QuizState.isStudy;
     // Both active sessions and completed records may carry `my`.
     // The old condition restored it only in history mode, making successfully
     // persisted live answers look like they had vanished after reopening.
@@ -279,6 +285,15 @@ function autoSubmit(){
 /* ================================================================
    加载文件
    ================================================================ */
+/* ---- 错题回忆进度存取（后端接口） ---- */
+function wrSaveState(state){
+  // keepalive：退出路径（leaveQuizPage/beforeunload）紧跟页面卸载，普通 fetch
+  // 会被掐掉导致标记丢失、下次落回旧位置；体积远小于 keepalive 的 64KB 上限。
+  PracticeAPI.updateWrongRecallState({mark_read:state.read||[]},{keepalive:true}).catch(function(){});
+}
+function wrMarkRead(qid){
+  if(qid&&window.__wrReviewedIds) window.__wrReviewedIds.add(qid);
+}
 function loadQuizFile(data){
   SM.load(data);
   // 每次进入一套练习都从完整题目开始，避免上一套练习留下“已答/未答/考点”筛选。
@@ -287,8 +302,13 @@ function loadQuizFile(data){
   QuizState.questions.forEach(function(q,i){ if(QuizState.userAnswers[i]) answerOrder.push(i); });
   document.body.classList.add('quiz-ready');
   document.body.classList.toggle('quiz-history', !!QuizState.isHistoryMode);
+  // 学习模式专用类：草稿工具与画布即使被误开也整组不出现（见 quiz.css）。
+  document.body.classList.toggle('quiz-study', !!QuizState.isStudy);
   // 顶栏只展示当前题号和题型，不再显示套题类别或难度。
-  updateQuizBarQuestion(QuizState.isHistoryMode ? 0 : firstUnansweredIndex());
+  // 错题回忆时 startIndex 由"第一条未标记"逻辑决定，直接用它初始化 currentQuestionIndex。
+  var barIdx = (data.startIndex !== undefined) ? data.startIndex : (QuizState.isHistoryMode ? 0 : firstUnansweredIndex());
+  QuizState.currentQuestionIndex = barIdx;
+  updateQuizBarQuestion(barIdx);
   transitionToQuiz();
   startTimer();
 }
@@ -310,7 +330,7 @@ function transitionToQuiz(){
     // 题号导航里的题目列表在这里就要铺好：宽屏是常驻左栏，不走 openRecPanel()，
     // 以前只有抽屉打开时才建行，所以默认「全部」选着、下面的题却是空的。
     buildRecRows();
-    renderQuestion(QuizState.isHistoryMode ? 0 : firstUnansweredIndex());
+    renderQuestion(QuizState.currentQuestionIndex);
     // 初始题可能是中间的未答题，渲染题卡后再把题号导航同步到当前题。
     updateNumGrid();
     updateNavButtons();
@@ -323,6 +343,10 @@ function transitionToQuiz(){
       $submitBtn.classList.add('is-hidden');
       $pauseBtn.classList.add('is-hidden');
     }
+    // 错题回忆模式：显示删除按钮。整颗胶囊（#wrongBookTools）一起显隐——
+    // 它不进 #barTools/#draftTools，草稿态把那两组整组藏掉也不会连累它。
+    var $wrongBookTools = $('wrongBookTools');
+    if($wrongBookTools) $wrongBookTools.classList.toggle('is-hidden', !QuizState.isWrongRecall);
   };
   if(needMath) PracticeRender.ensureKatex().then(after).catch(after);
   else after();
@@ -426,6 +450,46 @@ function optionsToText(models){
   return (models || []).map(function(opt){ return opt.key + '. ' + opt.content; });
 }
 
+/* ---- 错题练习选项乱序：只换屏上的顺序与字母 ----
+   落库、判分、草稿、历史记录一律仍用题库原字母（data-v 保持 option.key），
+   屏上另按 dispKey 标 A/B/C/D。顺序按 session_item_id 定种：同一会话刷新后
+   不变（草稿、已选高亮都对得上），换一套新的错题练习就换一种顺序。 */
+function hashStr(s){
+  var h = 2166136261 >>> 0;
+  for(var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function shuffleWrongBookOptions(q){
+  var models = q.optionModels;
+  if(!models || models.length < 2) return;
+  var rnd = mulberry32(hashStr(String(q.id || q.q || '')));
+  for(var i = models.length - 1; i > 0; i--){
+    var j = Math.floor(rnd() * (i + 1));
+    var t = models[i]; models[i] = models[j]; models[j] = t;
+  }
+  // dispKey 是屏上字母，key 仍是题库原字母；origToDisp 供列表/复制等处换算。
+  // q.o 兜底的是 data-v 口径（原字母），保持不动。
+  q.origToDisp = {};
+  models.forEach(function(m, idx){
+    m.dispKey = String.fromCharCode(65 + idx);
+    q.origToDisp[m.key] = m.dispKey;
+  });
+}
+// 把落库的原字母答案换算成屏上字母（未乱序的题原样返回）。
+function displayLetters(q, value){
+  if(!q || !q.origToDisp || !value) return value;
+  return String(value).split(',').map(function(v){ return q.origToDisp[v.trim()] || v.trim(); })
+    .filter(Boolean).sort().join(',');
+}
+
 function mapPracticeItem(item){
   var options = normalizeOptions(item.options);
   return {
@@ -469,12 +533,154 @@ function mapRecordQuestion(question){
   };
 }
 
+/* ---- 学习模式：题集详情原字段 → 答题页题目模型（只读，无会话无草稿无对错） ---- */
+function mapStudyQuestion(question){
+  var optionModels = normalizeOptions(Array.isArray(question.options) ? question.options : []);
+  return {
+    id: question.question_id || question.id,
+    p: displayTopicName(question.topic_name || question.topic || ''),
+    q: question.stem,
+    stemFormat: question.stem_format || 'plain',
+    type: question.question_type,
+    weight: question.weight || 1,
+    plotExpressions: Array.isArray(question.plot_expressions) ? question.plot_expressions : [],
+    multiSelectCount: question.question_type === 'multiple_choice' ? Math.max(2, parseInt(question.multi_select_count || 0, 10) || 2) : 0,
+    o: optionsToText(optionModels),
+    optionModels: optionModels,
+    assets: question.assets || [],
+    a: question.correct_answer,
+    e: question.explanation,
+    explanationFormat: question.explanation_format || 'plain',
+    my: null,
+    ok: null,
+    draft: null
+  };
+}
+/* 学习模式选项乱序：屏上顺序打乱，并按新位置重编 A/B/C/D（dispKey），
+   字母永远从上到下排开；key/data-v 仍留题库原字母、不落库不判分——原题不动。
+   origToDisp 记录「原字母→屏上字母」，供正解行/解析引用/复制题面换算。 */
+function shuffleStudyOptions(q){
+  var models = q.optionModels;
+  if(!models || models.length < 2) return;
+  for(var i = models.length - 1; i > 0; i--){
+    var j = Math.floor(Math.random() * (i + 1));
+    var t = models[i]; models[i] = models[j]; models[j] = t;
+  }
+  q.origToDisp = {};
+  models.forEach(function(m, idx){
+    m.dispKey = String.fromCharCode(65 + idx);
+    q.origToDisp[m.key] = m.dispKey;
+  });
+}
+/* 屏上重编字母后，解析里引用原字母的句子（选项 C / 答案为 C / C 项 / A、B、D 组合）
+   换成屏上字母——只改显示文本，题库原题的解释一个字不动。
+   没乱序（无 origToDisp）时原样返回，记录回顾/错题回忆不受影响。 */
+function displayExplanation(q, text){
+  var map = q && q.origToDisp;
+  if(!map || text == null) return text;
+  function swap(letter){ return map[letter] || letter; }
+  return String(text)
+    .replace(/选项\s*([A-E])/g, function(m, L){ return m.replace(L, swap(L)); })
+    .replace(/答案\s*(?:为|是|选)?\s*([A-E])/g, function(m, L){ return m.replace(L, swap(L)); })
+    .replace(/([A-E])\s*项/g, function(m, L){ return m.replace(L, swap(L)); })
+    .replace(/选\s*([A-E])/g, function(m, L){ return m.replace(L, swap(L)); })
+    .replace(/([A-E])(?:\s*[、,，]\s*[A-E])+/g, function(m){ return m.replace(/[A-E]/g, swap); });
+}
+
 /* ---- URL 参数加载（回顾/入口） ---- */
 function loadFromURL(){
   var params = new URLSearchParams(window.location.search);
   var setId = params.get('set');
   var recordId = params.get('record');
   var sessionIdParam = params.get('session');
+  /* 错题回忆模式：直接从错题本 API 取全部错题，导航 1-N。 */
+  if(params.has('wrong-recall')){
+    $quizTitle.textContent='加载中..';
+    var recallSkeleton=setUpSkeleton($qContainer,'quiz');
+    Promise.all([
+      PracticeAPI.wrongBook(),
+      PracticeAPI.wrongRecallState()
+    ]).then(function(results){
+      recallSkeleton.ready();
+      var wb=(results[0]&&results[0].wrong_book)||{};
+      var state=results[1]||{};
+      var items=Array.isArray(wb.items)?wb.items:[];
+      var reviewedIds=new Set(state.reviewed_ids||[]);
+      // 构建题目时同步收集已读 ID（从 recall_reviewed_at 字段补充）
+      var questions=items.map(function(item){
+        var optionModels=normalizeOptions(Array.isArray(item.options)?item.options:[]);
+        var qid=item.question_id||item.session_item_id;
+        if(item.recall_reviewed_at) reviewedIds.add(qid);
+        return{
+          id:qid,
+          // 原题身份：翻页保存草稿写回原始会话的原始条目（错题本是原题的映射，不建副本）。
+          origSessionId:item.session_id||'',
+          origItemId:item.session_item_id||'',
+          p:item.topic_name||'',
+          q:item.stem,
+          stemFormat:item.stem_format||'plain',
+          type:item.question_type,
+          weight:item.weight||1,
+          plotExpressions:Array.isArray(item.plot_expressions)?item.plot_expressions:[],
+          multiSelectCount:item.question_type==='multiple_choice'?Math.max(2,parseInt(item.multi_select_count||0,10)||2):0,
+          o:optionsToText(optionModels),
+          optionModels:optionModels,
+          assets:item.assets||[],
+          a:item.correct_answer,
+          e:item.explanation,
+          explanationFormat:item.explanation_format||'plain',
+          my:item.selected_answer,
+          ok:item.result==='correct'?true:(item.result==='wrong'?false:null),
+          draft:item.draft||null
+        };
+      });
+      // 进入时跳到第一条未读题；全部已读则从第 1 题开始。
+      var startIndex=0;
+      for(var si=0;si<questions.length;si++){
+        if(!reviewedIds.has(questions[si].id)){ startIndex=si; break; }
+      }
+      // 到达即标记：落点这道当场算已读并落库。
+      // 只在翻页时标记会漏掉"停留过但没翻走"的题——上次退出时停的那道
+      // 仍是未标，重进又落回它，看起来就是"跳到最后看过的那道"而不是
+      // "没看过的第一题"。
+      var arriveQ=questions[startIndex];
+      if(arriveQ&&arriveQ.id&&!reviewedIds.has(arriveQ.id)){
+        reviewedIds.add(arriveQ.id);
+        wrSaveState({read:Array.from(reviewedIds)});
+      }
+      window.__wrReviewedIds=reviewedIds;
+      document.body.classList.add('quiz-history');
+      document.body.classList.add('wrong-recall');
+      QuizState.isHistoryMode=true;
+      QuizState.isWrongRecall=true;
+      loadQuizFile({subject:'错题回忆',questions:questions,sessionId:'wrong-recall',elapsedSeconds:0,startIndex:startIndex});
+    }).catch(function(error){recallSkeleton.ready();showLoadError(error);});
+    return true;
+  }
+  /* 学习模式（题库时政卡片「学习」按钮）：quiz.html?set=<id>&study=1。
+     只读题集详情，不建练习会话、不写进度；进页按回顾态排版——
+     正解标绿、解析直出、选项乱序且锁死，全程不进草稿层。 */
+  if(setId && params.has('study')){
+    $quizTitle.textContent='加载中..';
+    var studySkeleton = setUpSkeleton($qContainer,'quiz');
+    PracticeAPI.questionSetDetail(setId).then(function(result){
+      studySkeleton.ready();
+      var setInfo = result.question_set || {};
+      var raws = Array.isArray(setInfo.questions) ? setInfo.questions : [];
+      if(!raws.length) throw new Error('题集没有可加载的题目');
+      var questions = raws.map(mapStudyQuestion);
+      questions.forEach(shuffleStudyOptions);
+      loadQuizFile({
+        subject: setInfo.subject_name || setInfo.title || '',
+        questions: questions,
+        sessionId: '',
+        setId: setId,
+        elapsedSeconds: 0,
+        study: true
+      });
+    }).catch(function(error){ studySkeleton.ready(); showLoadError(error); });
+    return true;
+  }
   if(sessionIdParam){
     $quizTitle.textContent='加载中..';
     var sessionSkeleton = setUpSkeleton($qContainer, 'quiz');
@@ -485,6 +691,11 @@ function loadFromURL(){
       sessionSkeleton.ready();
       var practice=results[0].practice;
       var questions=practice.items.map(mapPracticeItem);
+      // 错题练习：选项顺序打乱（只换屏上顺序与字母，落库/判分仍用题库原字母）。
+      // 历史记录、错题回忆、普通练习都不乱序。
+      if(practice.kind === 'wrong_book'){
+        questions.forEach(shuffleWrongBookOptions);
+      }
       var subject=(results[1]&&results[1].subjects||[]).length ? '' : '自由练习';
       loadQuizFile({
         subject: subject || '自由练习',
@@ -586,6 +797,8 @@ function updateQuizBarQuestion(i){
 }
 
 function historyStatusHtml(q, my){
+  /* 学习模式没有作答对错：只报正解，不出现「未作答」的红字。 */
+  if(QuizState.isStudy) return q.a ? '<span class="myl s myl-ok">正解 '+escapeHtml(displayLetters(q, q.a))+'</span>' : '';
   if(q.ok === true) return '<span class="myl s myl-ok">正确</span>';
   if(q.ok === false){
     var mine = my ? escapeHtml(my) : '未答';
@@ -601,7 +814,9 @@ function explanationBlockHtml(q, my, isCorrect, isWrong, HIST_MODE, render){
      状态条用 ::before 的色块画：这页是「无边框」口径，全局把 border/box-shadow 都清了，
      只有背景色块不受影响。 */
   var hd = HIST_MODE ? '<div class="ex-hd"><span class="ex-tag">解析</span></div>' : '';
-  return '<div class="ex'+(isWrong?' we':'')+(isCorrect?' okx':'')+(HIST_MODE?' s':'')+'"><div>'+hd+'<div class="ex-body">'+render.renderContent(q.e, q.explanationFormat||'plain')+'</div></div></div>';
+  // 学习模式乱序后按屏上字母读解析（未乱序时原样返回）。
+  var body = displayExplanation(q, q.e);
+  return '<div class="ex'+(isWrong?' we':'')+(isCorrect?' okx':'')+(HIST_MODE?' s':'')+'"><div>'+hd+'<div class="ex-body">'+render.renderContent(body, q.explanationFormat||'plain')+'</div></div></div>';
 }
 
 /* ---- 图片HTML渲染辅助 ---- */
@@ -643,10 +858,15 @@ function questionCardHtml(q, i){
     if(HIST_MODE){
       if(sel && isKeyCorrect) oc+=' sl oc ds';
       else if(sel && !isKeyCorrect) oc+=' ow ds';
-      else if(!sel && isKeyCorrect) oc+=' oc ds';
+      // 多选的正解没选到是"漏选"，标黄（om/金）而不是绿——绿只留给选中的正解。
+      // 单选的正解保持整项绿色（它就是唯一正解，没有漏选一说）。
+      // 学习模式没人作答，多选正解也不能算"漏选"：一律标绿直出。
+      else if(!sel && isKeyCorrect) oc+= (multiNeed && !QuizState.isStudy ? ' om' : ' oc') + ' ds';
       else oc+=' ds';
     } else if(sel) oc+=' sl';
-    h += '<div class="'+oc+'" data-v="'+k+'"><span class="ok-c">'+k+'</span><span class="ot">'+render.renderContent(txt, option.contentFormat||'plain')+'</span></div>';
+    // 屏上字母用乱序后的 dispKey；data-v 仍是题库原字母（落库与判分口径）。
+    var showKey = option.dispKey || k;
+    h += '<div class="'+oc+'" data-v="'+k+'"><span class="ok-c">'+showKey+'</span><span class="ot">'+render.renderContent(txt, option.contentFormat||'plain')+'</span></div>';
     h += render.renderAssets(render.assetList(q.assets, 'option', k));
   });
   if(q.oimgs){
@@ -666,6 +886,37 @@ function questionCardHtml(q, i){
 }
 
 /* 一屏一题：只渲染当前题，滚动位置归零。 */
+/* 错题回忆：把题卡撑到答题列下沿（与作答页写入区同一 draftAreaBottom 口径——
+   手机整页滚动时 .ly/.mn 是 auto 高，CSS 百分比链撑不满，只能走 JS）。
+   两条纪律都在这一个函数里：
+   1) 幂等：每次先摘掉已设的 min-height 按内容自然高度判断。拿"已撑高的高度"比目标
+      会得出"已满足→清掉→又不够→再撑上"，ResizeObserver 每轮对倒一次，文字上下抖。
+   2) 目标按未变换的布局位置算（扣除入场动画的 transform 位移）：动画期间解析底边
+      随卡片平滑滑到位，结束时无需二次修正，不会出现"先沉一段再跳回来"。 */
+function fillWrongRecallCard(card){
+  if(!card) return false;
+  var ty=0;
+  try{
+    var tf=window.getComputedStyle(card).transform;
+    if(tf&&tf!=='none'){
+      var m3=tf.match(/matrix3d\(([^)]+)\)/);
+      if(m3){ ty=parseFloat(m3[1].split(',')[13])||0; }
+      else{
+        var m2=tf.match(/matrix\(([^)]+)\)/);
+        if(m2){ ty=parseFloat(m2[1].split(',')[5])||0; }
+      }
+    }
+  }catch(_e){}
+  card.style.minHeight='';
+  var rect=card.getBoundingClientRect();
+  // 撑到答题列下沿后与底栏留一段呼吸间距，解析不贴死底栏。
+  var target=Math.round(draftAreaBottom()-(rect.top-ty)-14);
+  var filled=target>rect.height+1;
+  card.style.minHeight=filled?(target+'px'):'';
+  var wrap=card.closest?card.closest('.quiz-area'):null;
+  if(wrap) wrap.classList.toggle('qz-filled',filled);
+  return filled;
+}
 function renderQuestion(i){
   var q = QuizState.questions[i];
   if(!$qContainer) return;
@@ -681,6 +932,10 @@ function renderQuestion(i){
   var scroller = quizScroller();
   if(scroller === window) window.scrollTo(0,0);
   else scroller.scrollTop = 0;
+  // 错题回忆：插卡、归零滚动后在同一个同步块里立刻撑高题卡。
+  // 撑高如果拖到 openDraft 的 setTimeout 才做，进页第一帧解析先贴着选项渲染，
+  // 下一帧才被推到屏幕下方——用户看到的就是"解析向下跳一段"。
+  if(QuizState.isWrongRecall) fillWrongRecallCard($qContainer.querySelector('.qc'));
 }
 
 /* ---- 图片灯箱 ---- */
@@ -789,6 +1044,8 @@ function numButtonClass(i){
   var cl = '';
   if(HIST_MODE) cl = Q[i].ok===true?'ct':(Q[i].ok===false?'wr':'');
   else if(ua[i]) cl = 'ct';
+  /* 错题回忆模式：已读题加 .read 样式区分（从 API 加载的 reviewed_ids）。 */
+  if(QuizState.isWrongRecall&&Q[i]&&Q[i].id&&window.__wrReviewedIds&&window.__wrReviewedIds.has(Q[i].id)) cl+=(cl?' ':'')+'read';
   if(i===QuizState.currentQuestionIndex) cl = cl ? cl+' sl' : 'sl';
   return cl;
 }
@@ -857,6 +1114,27 @@ function gotoQuestion(i){
   if(!n) return;
   i = Math.max(0, Math.min(i, n-1));
   if(advanceTimer){ clearTimeout(advanceTimer); advanceTimer = null; }
+  /* 错题回忆模式：标记当前正在看的题（离开的那道），把草稿保存回原题，再翻到目标题。 */
+  if(QuizState.isWrongRecall){
+    var curQ=QuizState.questions[QuizState.currentQuestionIndex];
+    if(curQ&&curQ.id) wrMarkRead(curQ.id);
+    wrSaveState({read:Array.from(window.__wrReviewedIds||[])});
+    // 保存成功/失败都继续翻题。必须先收旧草稿层：in-draft 还挂着时
+    // ensureDraftForCurrent 直接返回，新题会拿着旧画布和旧笔迹停在屏幕上方。
+    var wrProceed=function(){
+      closeDraft();
+      renderQuestion(i);
+      updateNavButtons();
+      updateProgress();
+      updateNumGrid();
+      ensureDraftForCurrent();
+    };
+    var wrOverlay=draftOverlay();
+    var wrSave=(wrOverlay&&wrOverlay.classList.contains('open'))?saveDraft():null;
+    if(wrSave&&typeof wrSave.then==='function'){ wrSave.then(wrProceed).catch(wrProceed); }
+    else wrProceed();
+    return;
+  }
   // 翻题前先把当前题草稿落库；保存完成后立即切到下一题并继续显示草稿层。
   if(draftOverlay() && draftOverlay().classList.contains('open')){
     var draftSaved=saveDraft();
@@ -906,7 +1184,8 @@ function updateNavButtons(){
     $prevBtn.setAttribute('aria-label', '上一题');
   }
   if($nextBtn){
-    var historyNext = QuizState.isHistoryMode;
+    // 回顾记录按错题跳；学习模式没有对错，按整套题顺序翻页（同作答态）。
+    var historyNext = QuizState.isHistoryMode && !QuizState.isStudy;
     var nextWrong = historyNext ? nextWrongIndex(i) : -1;
     var hasNextWrong = nextWrong >= 0;
     // 回顾记录只在还有下一道错题时可继续跳转；作答态仍按整套题顺序翻页。
@@ -996,8 +1275,37 @@ function recCounts(){
   };
 }
 
+/* 错题回忆里"已标记"才有进度意义：__wrReviewedIds 可能混有历史测试写入的
+   僵尸 id，必须和本题单的题 id 求交集，不能直接数集合大小。 */
+function wrongRecallMarkedCount(){
+  var ids=window.__wrReviewedIds, n=0;
+  if(!ids) return 0;
+  QuizState.questions.forEach(function(q){ if(q&&q.id&&ids.has(q.id)) n++; });
+  return n;
+}
 function updatePanelSummary(){
   var c = recCounts();
+  /* 学习模式没有对错与作答：概览只报题量与当前位置，不画作答分布条。 */
+  if(QuizState.isStudy){
+    var pos = QuizState.currentQuestionIndex + 1;
+    if($recSum){
+      $recSum.classList.add('cols-2');
+      $recSum.innerHTML =
+        '<div class="dt-stat"><span class="lb">题数</span><span class="v">'+c.total+'</span></div>'+
+        '<div class="dt-stat"><span class="lb">当前位置</span><span class="v">'+pos+'/'+c.total+'</span></div>';
+    }
+    if($recStrip) $recStrip.style.display = 'none';
+    if($panelMeta) $panelMeta.textContent = '学习 · '+pos+'/'+c.total;
+    if($recLabel){
+      var studyMobile = window.matchMedia && window.matchMedia('(max-width:760px)').matches;
+      $recLabel.textContent = studyMobile ? (pos+'/'+c.total) : '记录';
+    }
+    if($recBadge){ $recBadge.textContent = '0'; $recBadge.classList.add('is-hidden'); }
+    return;
+  }
+  if($recStrip) $recStrip.style.display = '';
+  // 错题回忆不走"已答 142/142"的作答进度口径：左边的数字改为实际已标记题数。
+  var shownAnswered = QuizState.isWrongRecall ? wrongRecallMarkedCount() : c.answered;
   var cells = QuizState.isHistoryMode
     ? [['对',c.correct],['错',c.wrong],['正确率', c.total?Math.round(c.correct/c.total*100)+'%':'—']]
     : [['已答',c.answered],['未答',c.unanswered]];
@@ -1017,14 +1325,15 @@ function updatePanelSummary(){
     }).join('');
   }
   if($panelMeta){
-    $panelMeta.textContent = (QuizState.isHistoryMode?'回顾':'作答')+' · '+c.answered+'/'+c.total;
+    $panelMeta.textContent = (QuizState.isHistoryMode?'回顾':'作答')+' · '+shownAnswered+'/'+c.total;
   }
   if($recLabel){
     var mobile = window.matchMedia && window.matchMedia('(max-width:760px)').matches;
-    $recLabel.textContent = mobile ? (c.answered+'/'+c.total) : '记录';
+    $recLabel.textContent = mobile ? (shownAnswered+'/'+c.total) : '记录';
   }
   if($recBadge){
-    var badge = QuizState.isHistoryMode ? c.wrong : c.answered;
+    // 错题回忆的角标也跟已标记走：错题数恒等于总数（142），没有信息量。
+    var badge = QuizState.isWrongRecall ? shownAnswered : (QuizState.isHistoryMode ? c.wrong : c.answered);
     $recBadge.textContent = badge;
     $recBadge.classList.toggle('is-hidden', !badge || (window.matchMedia && window.matchMedia('(max-width:760px)').matches));
   }
@@ -1049,13 +1358,18 @@ function recRowHtml(i){
   var state = '';
   if(HIST) state = q.ok===true ? ' r' : (q.ok===false ? ' w' : '');
   var ans;
-  if(HIST){
+  if(QuizState.isStudy){
+    // 学习模式没有"我的作答"，行里只报正解（乱序后换算成屏上字母）。
+    ans = '<span>正解 <b>'+escapeHtml(displayLetters(q, String(q.a||'').trim()))+'</b></span>';
+  } else if(HIST){
     ans = '<span>'+(my?('你 <b>'+escapeHtml(my)+'</b>'):'未答')+'</span><span>正解 <b>'+escapeHtml(String(q.a||'').trim())+'</b></span>';
   } else {
+    // 作答态：错题练习乱序后，列表里的已选字母换算成屏上字母，跟题面一致。
+    var shown = displayLetters(q, my);
     if(q.type === 'multiple_choice'){
-      ans = '<span>'+(my?('已作答 <b>'+escapeHtml(my)+'</b>'):'未作答')+'</span>';
+      ans = '<span>'+(shown?('已作答 <b>'+escapeHtml(shown)+'</b>'):'未作答')+'</span>';
     } else {
-      ans = '<span>'+(my?('已选 <b>'+escapeHtml(my)+'</b>'):'未作答')+'</span>';
+      ans = '<span>'+(shown?('已选 <b>'+escapeHtml(shown)+'</b>'):'未作答')+'</span>';
     }
   }
   var topic = displayTopicName(q.p);
@@ -1085,7 +1399,9 @@ function buildRecFilters(){
   if(!$recFilters) return;
   var HIST = QuizState.isHistoryMode;
   var chips = [['all','全部']];
-  if(HIST){
+  if(QuizState.isStudy){
+    // 学习模式没有对错/作答状态，筛选只留「全部」（考点筛选照常）。
+  } else if(HIST){
     chips.push(['correct','对'],['wrong','错'],['unanswered','未答']);
   } else {
     chips.push(['answered','已答'],['unanswered','未答']);
@@ -1159,7 +1475,7 @@ document.addEventListener('change',function(e){
 });
 
 /* ---- 单题手写草稿（仅显式保存写库） ---- */
-var DraftState={index:-1,strokes:[],active:null,eraser:false,canvas:null,ctx:null,resizeObserver:null,coordWidth:0,coordHeight:0,saving:false,scrollFrame:0,pointers:[],multitouch:false,suppressLightboxCloseUntil:0,touchImageTarget:null,touchImageX:0,touchImageY:0,suppressImageClickUntil:0,touchScrollY:0,touchScrollX:0,touchScrolling:false};
+var DraftState={index:-1,strokes:[],active:null,eraser:false,canvas:null,ctx:null,resizeObserver:null,coordWidth:0,coordHeight:0,saving:false,scrollFrame:0,pointers:[],multitouch:false,suppressLightboxCloseUntil:0,touchImageTarget:null,touchImageX:0,touchImageY:0,suppressImageClickUntil:0,touchScrollY:0,touchScrollX:0,touchScrolling:false,touchTapTarget:null,touchTapPointerId:null,touchTapX:0,touchTapY:0};
 var DRAFT_PEN_MIN_WIDTH=0.8, DRAFT_PEN_MAX_WIDTH=4, DRAFT_ERASER_WIDTH=18;
 /* 低压区用小于 1 的曲线指数展开：轻轻落笔也能看出粗细变化，重压区仍平顺收至 4px。 */
 var DRAFT_PRESSURE_CURVE=0.65, DRAFT_PRESSURE_NEUTRAL=Math.pow(3/8,1/DRAFT_PRESSURE_CURVE);
@@ -1224,6 +1540,8 @@ function drawDraft(){
   paintDraftStrokes(ctx,DraftState.strokes,width,height);
 }
 function ensureDraftForCurrent(){
+  // 学习模式全程不进草稿层：草稿工具条、画布整组不出现（见 quiz.css 的 quiz-study 兜底）。
+  if(QuizState.isStudy) return;
   // 所有布局默认就处于草稿编辑态：书写只认手写笔/鼠标，手指只负责点选项，
   // 所以常驻画布不会挡住作答，无需先退出草稿。
   if(document.body.classList.contains('in-draft')) return;
@@ -1262,13 +1580,26 @@ function expandDraftArea(card,draft){
   area.style.minHeight='';
   // 历史回顾中的草稿画布是透明覆盖层，不参与题卡排版；解析紧接题面显示，
   // 旧草稿高度只决定覆盖画布尺寸，不给写入区撑高，否则解析会被推到首屏外。
-  if(QuizState.isHistoryMode) return;
+  if(QuizState.isHistoryMode){
+    if(QuizState.isWrongRecall){
+      // 撑高幂等逻辑统一在 fillWrongRecallCard；这里只在开草稿/尺寸变化时复用它。
+      fillWrongRecallCard(card);
+    }
+    // 错题回忆：题卡有 200ms 入场位移动画，动画途中量到的坐标会差 8px；
+    // 落定后按最终位置重量一次画布，让笔迹与题面/解析逐像素对齐。
+    if(QuizState.isWrongRecall && card.getAnimations && card.getAnimations().some(function(a){ return a.playState==='running'; })){
+      card.addEventListener('animationend',function(){
+        var ov=draftOverlay();
+        if(ov&&ov.classList.contains('open')) resizeDraftCanvas();
+      },{once:true});
+    }
+    return;
+  }
   var box=area.getBoundingClientRect();
   var bottom=draftAreaBottom();
   // 每次都按当前视口重量：顶部草稿条开合会把题卡挪动几十像素，宁可让笔迹跟着缩放一点，
   // 也不能把画布留成固定高度——那样开草稿时画布底边会压到固定底栏上，挡住交卷/下一题。
-  // 回顾页草稿画布独立浮在题面和解析上层，不参与文档排版；作答页仍把写入区撑到答题列下沿。
-  if(QuizState.isHistoryMode) return;
+  // （历史回顾态在上面已经返回，这里只走作答页把写入区撑到答题列下沿的分支。）
   var target=Math.max(box.height,Math.round(bottom-box.top));
   var stretched=target>box.height+1, finalH=stretched?Math.round(target):box.height;
   if(stretched) area.style.minHeight=finalH+'px';
@@ -1301,6 +1632,16 @@ function resizeDraftCanvas(){
     ? Number(savedDraft.coord_width) : Math.max(1,(writeArea||card).clientWidth);
   var height=reuseSize && Number(savedDraft.coord_height)
     ? Number(savedDraft.coord_height) : draftWritableHeight(card);
+  // 错题回忆：画布从写入区顶边一路盖到题卡底边（含解析区），解析上层也能落笔；
+  // 有历史笔迹时与保存尺寸取大，既不裁旧笔迹也不留写不到的死角。
+  if(QuizState.isWrongRecall){
+    var need=Math.max(1,Math.round(card.getBoundingClientRect().bottom-area.top));
+    if(height<need) height=need;
+    // 保存坐标系跟画布实际尺寸对齐：解析区落笔的点也在坐标系内，
+    // 写回原题后记录页按 coord_width/height 渲染预览才不会裁掉解析上的笔迹。
+    DraftState.coordWidth=width;
+    DraftState.coordHeight=height;
+  }
   // 逻辑尺寸仍按 CSS 像素保存，内部按屏幕像素密度放大，细线边缘不再被低分辨率画布锯掉。
   var dpr=Math.min(3,Math.max(1,window.devicePixelRatio||1));
   c._draftLogicalWidth=width; c._draftLogicalHeight=height; c._draftDpr=dpr;
@@ -1424,7 +1765,14 @@ function bindDraftCanvas(){
           DraftState.touchImageTarget=lightboxTarget;
           DraftState.touchImageX=e.clientX; DraftState.touchImageY=e.clientY;
         }else{
-          underneath.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY,view:window}));
+          /* 按在选项上不等于点了选项：这里只记下目标，等抬手时再看手指有没有移动。
+             画布铺满整张题卡，答题列的上下滑动也从画布起手——按下即派发 click 的话，
+             滑动时划过的选项会被顺带选中。按下/滑动/抬起都不选，只有原地轻点才选。 */
+          if(!DraftState.touchTapTarget){
+            DraftState.touchTapTarget=underneath;
+            DraftState.touchTapPointerId=e.pointerId;
+            DraftState.touchTapX=e.clientX; DraftState.touchTapY=e.clientY;
+          }
         }
       }
       return;
@@ -1483,6 +1831,17 @@ function bindDraftCanvas(){
         openImgLightbox(target.getAttribute('data-lightbox-src'));
       }
     }
+    /* 手指轻点选项：抬手时位移在阈值内才把 click 补发给按下时记下的目标；
+       移动过就是滑动，不选。位移阈值 18px 与图片灯箱同一口径。
+       pointercancel 是手势被系统打断，不当成点击。 */
+    if(e.pointerType==='touch' && DraftState.touchTapTarget){
+      var tapTarget=DraftState.touchTapTarget;
+      var tapDx=e.clientX-DraftState.touchTapX, tapDy=e.clientY-DraftState.touchTapY;
+      DraftState.touchTapTarget=null; DraftState.touchTapPointerId=null;
+      if(e.type==='pointerup' && tapDx*tapDx+tapDy*tapDy<18*18 && tapTarget.isConnected){
+        tapTarget.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:e.clientX,clientY:e.clientY,view:window}));
+      }
+    }
     if(c.releasePointerCapture && e.pointerId!=null){
       try{ if(c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId); }catch(_e){}
     }
@@ -1534,12 +1893,18 @@ function saveDraft(){
   var i=DraftState.index, q=QuizState.questions[i];
   if(!q) return Promise.resolve();
   if(DraftState.saving) return DraftState.savePromise || Promise.resolve();
+  // 错题回忆：草稿写回原会话的原始条目（错题本是原题的映射，不写假会话）；身份缺失时静默跳过，不打断翻题。
+  var sid=QuizState.sessionId, iid=q.id;
+  if(QuizState.isWrongRecall){
+    sid=q.origSessionId||''; iid=q.origItemId||'';
+    if(!sid||!iid) return Promise.resolve();
+  }
   DraftState.saving=true;
   // version 4：笔画点从 [x,y] 变成 [x,y,落笔压力]（0–1，见 sampleDraftPressure）；旧草稿的 [x,y] 仍按中性 2px 渲染。
   var draft={version:4,coord_width:DraftState.coordWidth,coord_height:DraftState.coordHeight,strokes:DraftState.strokes};
   var scroller=quizScroller();
   var scrollTop=scroller === window ? window.scrollY : scroller.scrollTop;
-  DraftState.savePromise=PracticeAPI.saveDraft(QuizState.sessionId,q.id,draft).then(function(){
+  DraftState.savePromise=PracticeAPI.saveDraft(sid,iid,draft).then(function(){
     // 只更新当前题的草稿数据，不关闭常驻草稿层；翻题/离开时由调用方决定是否收尾。
     q.draft=draft;
     DraftState.saving=false;
@@ -1589,7 +1954,8 @@ function updateBarTools(){
     btn.classList.remove('copied');
   });
   // 打印键只给已成记录的套题（回顾态）：未作答交卷的套题不出现，也不占位。
-  $printBarBtns.forEach(function(btn){ btn.classList.toggle('is-hidden', !has || !QuizState.isHistoryMode); });
+  // 学习模式不是记录，不给打印键（打出的纸会带"未作答"字样，语义不对）。
+  $printBarBtns.forEach(function(btn){ btn.classList.toggle('is-hidden', !has || !QuizState.isHistoryMode || QuizState.isStudy); });
 }
 function updateProgress(){
   var i = QuizState.currentQuestionIndex, total = QuizState.totalQuestions||0;
@@ -1790,7 +2156,7 @@ function printQuizRecord(){
   if($pauseBtn) $pauseBtn.onclick = pauseTimer;
   if($prevBtn) $prevBtn.onclick = function(){ stepQuestion(-1); };
   if($nextBtn) $nextBtn.onclick = function(){
-    if(QuizState.isHistoryMode){
+    if(QuizState.isHistoryMode && !QuizState.isStudy){
       var next = nextWrongIndex(QuizState.currentQuestionIndex);
       if(next >= 0) gotoQuestion(next);
       return;
@@ -1819,17 +2185,30 @@ function copyQuestionStem(index, button){
   var options = question.optionModels || normalizeOptions(question.o);
   if(options && options.length){
     text += '\n\n' + options.map(function(opt){
-      return opt.key + '. ' + opt.content;
+      // 错题练习乱序后，复制出去的字母跟屏上一致（dispKey），问豆包看到的题面才对得上。
+      return (opt.dispKey || opt.key) + '. ' + opt.content;
     }).join('\n');
+  }
+  // 回顾态（错题回忆/记录回看/学习模式）补上我的选择和正解，题面和记录页问豆包一致；
+  // 乱序题（有 origToDisp）换算成屏上字母，未乱序时原样返回。
+  if(QuizState.isHistoryMode){
+    var mine = displayLetters(question, String(question.my || '').trim());
+    var right = displayLetters(question, String(question.a || '').trim());
+    if(mine) text += '\n\n我的选择：' + mine;
+    if(right) text += '\n正确答案：' + right;
   }
   if(!text) return;
   /* 复制走共享的 PracticeShell.copyText：答题页在 App 里是 http 非安全上下文，
      navigator.clipboard 不存在；本页原先自带的降级 textarea 没有 setSelectionRange，
      execCommand('copy') 直接返回 false，成功回调永远不触发——所以点了毫无反应。 */
   PracticeShell.copyText(text).then(function(ok){
+    // 失败必须有反馈；成功只用图标变色。
     if(!ok){ PracticeShell.toast('复制失败，请长按题干手动复制'); return; }
     button.classList.add('copied');
     window.setTimeout(function(){ button.classList.remove('copied'); }, 1600);
+    // 把题面递给豆包直接分析（真机原生桥进豆包 App，浏览器开 doubao.com 粘贴发送），
+    // 静默执行不弹提示；text 在点击瞬间取自当前渲染题，不会带上一题。
+    if(window.PracticeShell && typeof PracticeShell.askDoubao === 'function') PracticeShell.askDoubao(text, {quiet:true});
   });
 }
 
@@ -1995,8 +2374,100 @@ function closeFunctionPlot(){
   if(!$('resultOverlay') || !$('resultOverlay').classList.contains('s')) document.body.style.overflow = '';
 }
 
+// 删除错题本里的当前题
+function handleDeleteWrongBookItem(){
+  var q = QuizState.questions[QuizState.currentQuestionIndex];
+  if(!q || !q.id){
+    alert('无法获取当前题目信息');
+    return;
+  }
+  /* 二次确认走共享对话框（贴主题），不再用原生 confirm；壳缺失时才降级原生。 */
+  var proceed = function(){
+    if(window.PracticeShell && typeof PracticeShell.confirm === 'function'){
+      PracticeShell.confirm('删除这道错题？','删除后将同时从错题练习中移除此题。',{okText:'删除',danger:true})
+        .then(function(ok){ if(ok) performDelete(); });
+    }else{
+      if(!confirm('确定要从错题本删除这道题吗？\n删除后将同时从错题练习中移除此题。')) return;
+      performDelete();
+    }
+  };
+
+  function performDelete(){
+    var qid = q.id;
+    PracticeAPI.deleteWrongBookItem(qid).then(function(result){
+      if(result && result.ok){
+        var idx = QuizState.currentQuestionIndex;
+        QuizState.questions.splice(idx, 1);
+        QuizState.totalQuestions = QuizState.questions.length;
+
+        // 删完没有题了：留在错题回忆里给空态，不弹提醒、不跳记录页。
+        if(QuizState.questions.length === 0){
+          QuizState.currentQuestionIndex = 0;
+          closeDraft();
+          buildNumGrid();
+          if($qContainer) $qContainer.innerHTML = '<div class="empty">错题本已清空</div>';
+          updateNumGrid();
+          updateNavButtons();
+          updateProgress();
+          refreshRecPanel();
+          return;
+        }
+
+        // 少了一道题，后面题目的下标整体前移：作答、作答顺序、已读标记跟着搬，
+        // 否则渲染下一道时会读到错位的答案。
+        var answers = {};
+        Object.keys(QuizState.userAnswers).forEach(function(key){
+          var i = parseInt(key, 10);
+          if(isNaN(i) || i === idx) return;
+          answers[i > idx ? i - 1 : i] = QuizState.userAnswers[key];
+        });
+        QuizState.userAnswers = answers;
+        answerOrder = answerOrder.filter(function(i){ return i !== idx; })
+          .map(function(i){ return i > idx ? i - 1 : i; });
+        if(window.__wrReviewedIds) window.__wrReviewedIds.delete(qid);
+
+        // 删除位置上的新题就是原来的下一题；删的是最后一题时回落到新的末题。
+        if(idx >= QuizState.questions.length){
+          QuizState.currentQuestionIndex = QuizState.questions.length - 1;
+        }
+
+        // 与翻题同一套重渲染链：先收草稿层（画布还挂在被删的旧题卡上），
+        // 题号导航按新题数重建，再刷新底栏/进度/记录栏，最后重新开草稿。
+        // 删完不弹任何提醒、不退出错题回忆：直接落在被删题的下一题上。
+        closeDraft();
+        buildNumGrid();
+        renderQuestion(QuizState.currentQuestionIndex);
+        updateNumGrid();
+        updateNavButtons();
+        updateProgress();
+        refreshRecPanel();
+        ensureDraftForCurrent();
+      } else {
+        alert('删除失败：' + (result.error || '未知错误'));
+      }
+    }).catch(function(error){
+      console.error('删除错题失败', error);
+      alert('删除失败，请稍后重试');
+    });
+  }
+
+  proceed();
+}
+
 function leaveQuizPage(){
   try{ flushAnswerSaves(); }catch(_e){}
+  /* 错题回忆模式：离开前把停留的这道也标上（看过=标记），连同已读列表、草稿一起落库。 */
+  if(QuizState.isWrongRecall){
+    var wrLeaveQ=QuizState.questions[QuizState.currentQuestionIndex];
+    if(wrLeaveQ&&wrLeaveQ.id) wrMarkRead(wrLeaveQ.id);
+    wrSaveState({read:Array.from(window.__wrReviewedIds||[])});
+    var wrLeaveOverlay=draftOverlay();
+    var wrLeaveSave=(wrLeaveOverlay&&wrLeaveOverlay.classList.contains('open'))?saveDraft():null;
+    if(wrLeaveSave&&typeof wrLeaveSave.then==='function'){
+      wrLeaveSave.then(function(){ leaveQuizPageAfterDraftSave(); }).catch(function(){ leaveQuizPageAfterDraftSave(); });
+    } else leaveQuizPageAfterDraftSave();
+    return;
+  }
   // 离开答题页前保存当前题草稿；草稿是常驻能力（所有布局默认开着），返回键不把它当开关。
   if(draftOverlay() && draftOverlay().classList.contains('open')){
     saveDraft().then(function(){ leaveQuizPageAfterDraftSave(); }).catch(function(){});
@@ -2006,6 +2477,15 @@ function leaveQuizPage(){
 }
 function leaveQuizPageAfterDraftSave(){
   var params = new URLSearchParams(window.location.search);
+  /* 学习模式不是答题记录：原路返回（来路是题库），不能被"回顾态→答题记录"的规则劫走。 */
+  if(QuizState.isStudy || params.has('study')){
+    if(window.history.length > 1){
+      window.history.back();
+      return;
+    }
+    window.location.replace('questionbank.html');
+    return;
+  }
   // 回顾/错题/已交卷：一律回答题记录，禁止 history.back 落到已删题集
   var isHist = QuizState.isHistoryMode
     || document.body.classList.contains('quiz-history')
@@ -2029,7 +2509,40 @@ window.leaveQuizPage = leaveQuizPage;
 window.addEventListener('keydown', function(event){ if(event.key === 'Escape') closeFunctionPlot(); });
 
 window.addEventListener('pagehide', function(){ flushAnswerSaves(); });
-window.addEventListener('beforeunload', function(){ flushAnswerSaves(); });
+window.addEventListener('beforeunload', function(){
+  flushAnswerSaves();
+  if(QuizState.isWrongRecall){
+    var wrQuitQ=QuizState.questions[QuizState.currentQuestionIndex];
+    if(wrQuitQ&&wrQuitQ.id) wrMarkRead(wrQuitQ.id);
+    wrSaveState({read:Array.from(window.__wrReviewedIds||[])});
+  }
+});
+
+/* 从后台/历史恢复的错题回忆页（bfcache 或壳没销毁的旧页）不会重跑 loadFromURL，
+   会停在离开时的位置。恢复时拉最新已读集合，重新落位到第一条未标记的题，
+   让"任何方式进入"都等于"没看过的第一题"。 */
+window.addEventListener('pageshow', function(ev){
+  if(!ev.persisted || !QuizState.isWrongRecall || !QuizState.questions.length) return;
+  PracticeAPI.wrongRecallState().then(function(res){
+    var ids=new Set((res&&res.reviewed_ids)||[]);
+    var idx=0;
+    for(var k=0;k<QuizState.questions.length;k++){
+      var q=QuizState.questions[k];
+      if(!(q&&q.id&&ids.has(q.id))){ idx=k; break; }
+    }
+    window.__wrReviewedIds=ids;
+    var needMove=idx!==QuizState.currentQuestionIndex;
+    var settle=function(){
+      if(needMove){ closeDraft(); renderQuestion(idx); ensureDraftForCurrent(); }
+      updateNavButtons(); updateProgress(); updateNumGrid();
+    };
+    // 换位前先把恢复页上可能新写的草稿存回原题，避免 closeDraft 丢笔迹。
+    var ov=draftOverlay();
+    var pending=(needMove&&ov&&ov.classList.contains('open'))?saveDraft():null;
+    if(pending&&typeof pending.then==='function') pending.then(settle).catch(settle);
+    else settle();
+  }).catch(function(){});
+});
 
 document.addEventListener('click', function(event){
   if(Date.now()<DraftState.suppressImageClickUntil && event.target.closest('.img-lightbox')){
@@ -2041,7 +2554,9 @@ document.addEventListener('click', function(event){
   var toRec = event.target.closest('[data-action="leave-to-records"]');
   if(toRec){ window.location.replace('records.html'); return; }
   var copyStem = event.target.closest('[data-action="copy-stem"]');
-  if(copyStem){ copyQuestionStem(Number(copyStem.dataset.questionIndex), copyStem); return; }
+  // 点击时实时取当前题号：data-question-index 是 DOM 上的缓存，翻页窗口里可能滞后成上一题，
+  // 有概率把上一题复制进剪贴板；currentQuestionIndex 与渲染永远同步。
+  if(copyStem){ copyQuestionStem(QuizState.currentQuestionIndex, copyStem); return; }
   var printRec = event.target.closest('[data-action="print-record"]');
   if(printRec){ printQuizRecord(); return; }
   var openPlot = event.target.closest('[data-action="open-function-plot"]');
@@ -2064,6 +2579,8 @@ document.addEventListener('click', function(event){
   if(wrong){ gotoWrong(); return; }
   var backBtn = event.target.closest('#quizBackBtn');
   if(backBtn){ leaveQuizPage(); }
+  var deleteWrongBookBtn = event.target.closest('#deleteWrongBookBtn');
+  if(deleteWrongBookBtn){ handleDeleteWrongBookItem(); return; }
 });
 
 // 区间与对数轴控件：改动即实时重绘。

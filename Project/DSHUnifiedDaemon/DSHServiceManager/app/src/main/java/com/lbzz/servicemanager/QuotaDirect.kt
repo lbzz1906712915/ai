@@ -68,12 +68,11 @@ object QuotaDirect {
      */
     fun fetchEach(creds: JSONObject, onOne: (JSONObject) -> Unit, onAll: (Boolean) -> Unit = {}) {
         val providers = creds.optJSONObject("providers") ?: JSONObject()
-        val ids = arrayOf("tokenhub", "bai", "meta", "deepseek")
+        val ids = arrayOf("tokenhub", "bai", "meta")
         val jobs = arrayOf(
             { tokenhub(providers.optJSONObject("tokenhub")) },
             { bai(providers.optJSONObject("bai")) },
-            { meta(providers.optJSONObject("meta")) },
-            { deepseek(providers.optJSONObject("deepseek")) })
+            { meta(providers.optJSONObject("meta")) })
         val latch = CountDownLatch(ids.size)
         for (i in ids.indices) {
             val id = ids[i]
@@ -103,17 +102,6 @@ object QuotaDirect {
         val d = getJson("$base/api/me/packages", mapOf("Authorization" to "Bearer $key"))
             ?: return failure(id, name, "TokenHub 读取超时或失败")
         return ok(id, name).put("packages", d.optJSONArray("packages") ?: JSONArray())
-    }
-
-    private fun deepseek(cfg: JSONObject?): JSONObject {
-        val id = "deepseek"; val name = "DeepSeek"
-        val key = cfg?.optString("apiKey").orEmpty()
-        if (key.isBlank()) return failure(id, name, "未配置 API Token")
-        val base = cfg?.optString("base")?.ifBlank { null } ?: "https://api.deepseek.com"
-        val d = getJson("$base/user/balance", mapOf("Authorization" to "Bearer $key"))
-            ?: return failure(id, name, "余额读取失败")
-        return ok(id, name).put("balance", d.optJSONArray("balance_infos") ?: JSONArray())
-            .put("available", d.optBoolean("is_available"))
     }
 
     /**
@@ -313,5 +301,5 @@ object QuotaDirect {
             .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
             .format(java.util.Date())
 
-    private val NAMES = mapOf("tokenhub" to "TokenHub", "deepseek" to "DeepSeek", "meta" to "元衡", "bai" to "b.ai")
+    private val NAMES = mapOf("tokenhub" to "TokenHub", "meta" to "元衡", "bai" to "b.ai")
 }

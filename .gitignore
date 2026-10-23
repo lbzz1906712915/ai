@@ -38,6 +38,9 @@ dist/
 *.apk
 *.aab
 
+# Gradle build caches
+.gradle/
+
 # goose runtime
 goose/
 .goose/

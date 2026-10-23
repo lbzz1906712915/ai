@@ -4,26 +4,49 @@
 亚像素拟合 → 时间序列 → 速度 → 事件检测。手指和瞳孔在几何上同构，这套代码的每一环
 都能直接迁移到瞳孔检测。
 
-## 一键跑通（平板摄像头 → 电脑端识别）
+## 手指轨迹识别（推荐 MediaPipe）
+
+实拍视频 `clips/VID_20261022_222745.mp4` 显示，固定肤色阈值会把大块暖色背景误当成手；旧几何法会选到背景边缘。因此真实摄像头建议用 MediaPipe 手部关键点模型：识别整只手后直接取食指尖，轨迹在 Mac 端平滑并绘制。旧几何法仍保留作算法练习和对照。
+
+首次安装。下方使用 CommandLineTools Python 真身建立独立环境，避免与旧几何环境的 OpenCV/NumPy 版本冲突：
 
 ```bash
 cd ~/Library/Application\ Support/DeepSeekHarness/ai/Project/vog-practice
-./.venv/bin/python run_tablet_capture.py                 # 自动找平板、前摄、实时窗口
-./.venv/bin/python run_tablet_capture.py --no-window      # 只出统计与文件
-./.venv/bin/python run_tablet_capture.py 192.168.1.64 --camera back
+PYTHON="/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"
+"$PYTHON" -m venv .venv-mp
+./.venv-mp/bin/pip install "mediapipe==0.10.14" "numpy<2" matplotlib
+mkdir -p models
+curl -L https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task -o models/hand_landmarker.task
 ```
 
-它会：读 adb 在线设备拿到平板局域网 IP → 确认平板上的采集端 App 在跑（不在就通过
-守护工具 `POST /v1/android/build {"project":"vog-capture"}` 构建+安装+启动）→ 切摄像头 →
-拉 `http://<平板IP>:8080/stream` → 跑指尖追踪 → **把每帧指尖坐标回传给平板 App（`POST /mark`）**，
-平板画面上会直接画出红圈与运动轨迹 → 落盘 CSV / 轨迹图 / 标注视频。
+本地视频分析（生成标出手骨架、食指尖和渐隐轨迹的 MP4、CSV 与轨迹图）：
 
-「标记」只在这条链路跑着时才有：算法在电脑端，电脑不跑，App 就没有标记可画（App 状态栏会显示「标记 无」）。
+```bash
+./.venv-mp/bin/python hand_tracker.py --source clips/VID_20261022_222745.mp4 --out out/clip_mp
+```
+
+平板实时摄像头识别并把指尖标记和轨迹回传到平板画面：
+
+```bash
+./.venv-mp/bin/python run_tablet_capture.py --detector mediapipe --camera front
+```
+
+Mac 自带摄像头可直接运行 `./.venv-mp/bin/python hand_tracker.py --source 0 --show --out out/live`。默认追踪食指尖；用 `--finger thumb|index|middle|ring|pinky` 可切换手指。无手时不会延长旧轨迹，重新识别后另起一段。视频文件会按旋转信息校正；实时流不旋转，保证回传坐标与平板画面一致。
+
+## 平板摄像头旧几何算法（练习 / 对照）
+
+```bash
+./.venv/bin/python run_tablet_capture.py --detector geometry  # 几何法，自动找平板
+./.venv/bin/python run_tablet_capture.py --detector geometry --no-window
+```
+
+几何法只适合背景与肤色有明显区别、单手近距离的场景；复杂背景或肤色接近背景时，请用 MediaPipe。两种模式都可以用 `--no-mark` 禁止回传平板标记。
 
 ## 目录
 
-- `fingertip_tracker.py` — 全部实现（采集、检测、亚像素、速度、落盘、绘图、自检）
-- `run_tablet_capture.py` — 一键：平板摄像头 → 电脑端指尖追踪
+- `hand_tracker.py` — MediaPipe 手部关键点、指尖平滑、轨迹绘制与视频/摄像头输出
+- `fingertip_tracker.py` — 旧几何法（肤色分割、突起评分、速度估计、自检）
+- `run_tablet_capture.py` — 平板摄像头 → Mac 识别；默认 MediaPipe，可选几何法
 - `probe_stream.py` — 探测局域网里可用的推流地址（也兼容第三方推流 App 的 URL）
 
 ## 跑法
@@ -31,19 +54,16 @@ cd ~/Library/Application\ Support/DeepSeekHarness/ai/Project/vog-practice
 ```bash
 cd ~/Library/Application\ Support/DeepSeekHarness/ai/Project/vog-practice
 
-# 1) 无摄像头自检（合成数据，验证检测精度与速度估计）
+# 1) 实时摄像头识别食指尖（--show 开窗口，ESC 退出）
+./.venv-mp/bin/python hand_tracker.py --source 0 --show --out out/live
+
+# 2) 离线视频：方向按手机旋转信息自动校正
+./.venv-mp/bin/python hand_tracker.py --source clip.mp4 --out out/clip
+
+# 3) 无摄像头自检（旧几何算法）
 ./.venv/bin/python fingertip_tracker.py --selftest
 
-# 2) 实时摄像头（--show 开窗口，ESC 退出）
-./.venv/bin/python fingertip_tracker.py --source 0 --show --out out/live
-
-# 3) 离线视频
-./.venv/bin/python fingertip_tracker.py --source clip.mp4 --out out/clip
-
-# 4) 生成合成测试视频（无摄像头时用）
-./.venv/bin/python fingertip_tracker.py --make-synthetic synthetic_clip.mp4
-
-# 5) 列出本机视频源（平板以 UVC 接入后用这里确认索引）
+# 4) 列出本机视频源（平板以 UVC 接入时）
 ./.venv/bin/python fingertip_tracker.py --list-devices
 ```
 

@@ -9,6 +9,7 @@ import json
 from ..util import (
     fail, ok, ratio, today, with_db, now_ts,
 )
+from .wrong_book import recall_progress
 
 # Common "submitted session summary" SELECT projection used by records,
 # record-detail and dashboard. Kept here so it stays in one obvious place.
@@ -89,8 +90,11 @@ class DashboardMixin:
                 "today_session_count": today_v[1],
                 "today_math_session_count": today_math_sessions,
             }
+            # 仪表盘统计（overview/today/subjects）是全量口径；这里的「最近记录」
+            # 是展示列表，与答题记录页同口径：归档（生成题时代）的记录不展示。
             records = conn.execute(
-                _RECORD_SELECT + "WHERE s.status='submitted' ORDER BY s.submitted_at DESC LIMIT 200"
+                _RECORD_SELECT + "WHERE s.status='submitted' AND s.archived_at IS NULL "
+                "ORDER BY s.submitted_at DESC LIMIT 200"
             ).fetchall()
             active_session = conn.execute(_ACTIVE_SESSION_SELECT).fetchone()
             subjects = conn.execute(
@@ -110,6 +114,8 @@ class DashboardMixin:
                 })
             return ok({
                 "overview": overview,
+                # 错题回顾进度：今日任务卡显示"已回顾 x / y 题"，全部标记完即回顾任务完成。
+                "wrong_recall": recall_progress(conn),
                 "active_session": ({
                     "session_id": active_session[0], "question_set_id": active_session[1],
                     "question_set_title": active_session[2] or "未命名练习",
@@ -153,8 +159,11 @@ class RecordsMixin:
         if not 1 <= limit <= 1000 or offset < 0:
             return fail(400, "分页参数超出范围")
         with with_db() as conn:
+            # 答题记录列表只展示保留的会话；归档记录（生成题时代）数据仍在，
+            # 仅从列表隐藏，其统计照常进仪表盘的 subject/daily 口径。
             rows = conn.execute(
-                _RECORD_SELECT + "WHERE s.status='submitted' AND (?1 IS NULL OR s.subject_id=?1) "
+                _RECORD_SELECT + "WHERE s.status='submitted' AND s.archived_at IS NULL "
+                "AND (?1 IS NULL OR s.subject_id=?1) "
                 "ORDER BY s.submitted_at DESC LIMIT ?2 OFFSET ?3",
                 (subject_id, limit, offset)
             ).fetchall()
@@ -243,9 +252,10 @@ class ProgressMixin:
     def _progress(self):
         # 批量口径：整棵 科目→考点 树一次取回、内存里按科目分组，
         # 与历史「每科目 3 条 SQL」的 N+1 写法逐字段等价（返回结构不变）。
+        # 考点视图只算保留会话（科目汇总与 topic_metrics 同口径）。
         with with_db() as conn:
             subjs = conn.execute(
-                _SUBJECT_SUMMARY_SQL
+                _SUBJECT_SUMMARY_KEPT_SQL
             ).fetchall()
             topics_by_subject = {}
             for r in conn.execute(_PROGRESS_TOPICS_SQL).fetchall():
@@ -367,9 +377,20 @@ _PROGRESS_RECENT_SQL = (
 )
 
 # Shared subject roll-up used by dashboard and progress.
+# 仪表盘科目卡是「统计」→ 全量（含归档）；学习进度是「考点」→ 只算保留会话，
+# 见 _SUBJECT_SUMMARY_KEPT_SQL。两份口径有意不同，不要互相替换。
 _SUBJECT_SUMMARY_SQL = (
     "SELECT sub.id,sub.name,COALESCE(SUM(ps.answered_count),0),"
     "COALESCE(SUM(ps.correct_count),0),COALESCE(SUM(ps.wrong_count),0) "
     "FROM subjects sub LEFT JOIN practice_sessions ps ON ps.subject_id=sub.id "
     "AND ps.status='submitted' GROUP BY sub.id ORDER BY sub.sort_order,sub.name"
+)
+
+# 学习进度页（考点视图）的科目汇总：只统计保留的提交会话。
+_SUBJECT_SUMMARY_KEPT_SQL = (
+    "SELECT sub.id,sub.name,COALESCE(SUM(ps.answered_count),0),"
+    "COALESCE(SUM(ps.correct_count),0),COALESCE(SUM(ps.wrong_count),0) "
+    "FROM subjects sub LEFT JOIN practice_sessions ps ON ps.subject_id=sub.id "
+    "AND ps.status='submitted' AND ps.archived_at IS NULL "
+    "GROUP BY sub.id ORDER BY sub.sort_order,sub.name"
 )

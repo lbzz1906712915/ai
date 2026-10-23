@@ -141,6 +141,7 @@ body.quiz-page .opt .ot{color:var(--ink)}
 body.quiz-page .opt.sl{background:var(--accent-dim)!important}
 body.quiz-page .opt.oc{background:var(--ok-dim)!important}
 body.quiz-page .opt.ow{background:var(--err-dim)!important}
+body.quiz-page .opt.om{background:var(--gold-dim)!important}
 body.quiz-page .quiz-img-wrap,body.quiz-page .quiz-img-grid{margin:0 0 12px}
 body.quiz-page .ex{margin-top:14px}
 
@@ -184,6 +185,8 @@ body.quiz-page .ex{margin-top:14px}
   background:rgba(239,68,68,.13);color:#fca5a5;border-color:rgba(248,113,113,.24);
 }
 [data-theme="dark"] body.quiz-page .qz-grid .sbi.sl{outline:2px solid #60a5fa;outline-offset:1px}
+/* 错题回忆模式：已读题淡化，不抢注意力。 */
+body.quiz-page .qz-grid .sbi.read{opacity:.42}
 
 /* ③ 记录栏（含题号导航）：手机是底部抽屉（78% 高，向上推），≥1000px 变成常驻左栏。 */
 body.quiz-page .qz-panel{
@@ -234,7 +237,7 @@ body.quiz-page .sbg.qz-grid{
   flex:1 1 0;min-height:0;overflow-y:auto;align-content:start;overscroll-behavior:contain;
 }
 body.quiz-page .sbg.qz-grid .sbi{height:36px;border-radius:9px;font-size:13px}
-body.quiz-page .qz-filters{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 auto;padding:0 14px 10px}
+body.quiz-page .qz-filters{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 auto;padding:8px 14px 10px}
 body.quiz-page .qz-filters .f{
   height:26px;padding:0 10px;border:1px solid var(--divider);border-radius:999px;
   background:var(--surface);color:var(--sub);font-size:12px;cursor:pointer;
@@ -383,6 +386,12 @@ body.quiz-page .tgroup{
   display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;
   padding:2px;border:1px solid var(--divider);border-radius:10px;background:var(--surface);
 }
+/* 错题回忆的删除胶囊：外观与 .tgroup 同款，但不挂 .tgroup——草稿态把 .tgroup/#barTools
+   整组收走，而答题默认就在草稿态，挂进去等于按钮永远点不到。它只认自己的 is-hidden。 */
+body.quiz-page .wb-tools{
+  display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;
+  padding:2px;border:1px solid var(--divider);border-radius:10px;background:var(--surface);
+}
 body.quiz-page .tbtn{
   display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
   width:28px;height:28px;padding:0;border:0;border-radius:8px;
@@ -407,10 +416,10 @@ body.quiz-page .tf{font-family:Georgia,serif;font-size:15px;font-style:italic;fo
 body.quiz-page .draft-tools{display:none}
 body.quiz-page.in-draft .draft-tools{display:inline-flex}
 body.quiz-page.in-draft #barTools{display:none}
-/* 草稿标签占的正是标题那一格：进草稿换文字，宽度零成本。 */
-body.quiz-page .slabel{display:none;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--faint)}
-body.quiz-page.in-draft .slabel{display:block}
-body.quiz-page.in-draft .bar-title{display:none}
+/* 学习模式兜底：整页不进草稿编辑态，草稿工具与画布即使被误开也整组钉死不出现。 */
+body.quiz-page.quiz-study .draft-tools{display:none!important}
+body.quiz-page.quiz-study .draft-overlay{display:none!important}
+/* 草稿态标题格保持题号与题型（与手机同款），不再换成「草稿 · Q」文字。 */
 body.quiz-page .draft-tools .tbtn svg{width:15px;height:15px;display:block;fill:currentColor}
 /* 笔和橡皮切换时宽度要跟着变，给个短过渡，胶囊整排不会一跳一跳。 */
 body.quiz-page .draft-tools .tbtn{transition:width 120ms ease,background 120ms ease,color 120ms ease}
@@ -437,6 +446,20 @@ body.quiz-page .draft-write-area{
 /* 手机题面上内缩是 12px，写入区同样向上补齐到 .mn 的顶边。 */
 @media(max-width:760px){
   body.quiz-page .draft-write-area{margin-top:-12px;padding-top:12px}
+  /* 手机答题时左侧仍显示题号和题型；题干上方不重复留空。 */
+  body.quiz-page.in-draft .bar-title{display:block;flex:0 1 auto;min-width:0}
+  /* 默认手写笔直接书写，不显示笔/橡皮切换按钮。 */
+  body.quiz-page.in-draft .draft-tools [data-action="draft-pen"],
+  body.quiz-page.in-draft .draft-tools [data-action="draft-eraser"]{display:none}
+  body.quiz-page.in-draft .qh{display:none}
+  /* 操作按钮紧跟题号，倒计时固定在顶栏最右侧。 */
+  body.quiz-page.in-draft .bar-title{flex:0 1 auto}
+  body.quiz-page .qz-bar > .tgroup,
+  body.quiz-page .qz-bar > .draft-tools{order:2;margin-left:auto}
+  /* 删除胶囊跟着工具组同排同侧，但不抢 margin-left:auto——
+     两个 auto 会把剩余空隙对半分，草稿条就不再贴右。 */
+  body.quiz-page .qz-bar > .wb-tools{order:2;margin-left:0}
+  body.quiz-page .qz-clock{order:3;margin-left:0}
 }
 body.quiz-page .qc.drafting .draft-write-area{background:transparent!important;box-shadow:none!important}
 /* 编辑时隐藏该题已保存的底层预览，避免透明画布上的橡皮擦只擦掉上层、旧笔迹仍留在下层。 */
@@ -566,6 +589,23 @@ body.quiz-page .ex{
   border-radius:12px;background:var(--surface);
   color:var(--ink);font-size:14.5px;line-height:1.7;
 }
+/* 错题回忆：解析落到题卡下沿（屏幕下方），不再贴着最后一个选项。
+   题卡由 quiz.js 按 draftAreaBottom() 撑到答题列下沿（手机整页滚动，CSS 百分比链撑不满，
+   必须和作答页写入区同一套 JS 口径），.ex 靠 margin-top:auto 吸收空隙；
+   题面超一屏时题卡自然变高、解析跟在题面后滚动，不回到 fixed 面板的老路。
+   只给错题回忆（body.wrong-recall），记录回看保持原排版不动。 */
+body.quiz-page.wrong-recall #qContainer .qc .ex{margin-top:auto;padding-bottom:4px}
+/* 解析与选项之间同样留一段固定距离：.ex 的 margin-top:auto 只在题卡被撑高、
+   有空隙时才拉开；题面超一屏时 auto 归 0，解析会直接贴上选项，靠这段内边距兜底。 */
+body.quiz-page.wrong-recall .draft-write-area{padding-bottom:14px}
+/* 题卡撑满后答题列自己的底部留白整段落在可视区外，归零，避免解析下方多出可滚动死区。 */
+body.quiz-page.wrong-recall .quiz-area.qz-filled{padding-bottom:0!important}
+/* 手机：错题回忆的稳态就是草稿态（.qh 题头行隐藏）。渲染首帧 body 还没挂上 in-draft，
+   .qh 先露一帧、openDraft 挂上后再藏，题面上移，解析相对题面像"向下跳一段"。
+   把稳态样式提到首帧生效，渲染与开草稿之间不再有布局差。 */
+@media(max-width:760px){
+  body.quiz-page.wrong-recall .qh{display:none}
+}
 /* 展开仍走 base.css 的 grid 轨道（0fr→1fr），所以状态条画在展开层上：
    收起时那一层被压成 0 高，条子跟着一起消失，不会在题目下面留一道竖杠。 */
 body.quiz-page .ex > *{position:relative;min-height:0;overflow:hidden;padding:0}
@@ -600,6 +640,7 @@ body.quiz-page .ex-body strong{color:var(--ink);font-weight:700}
 
 body.quiz-page.quiz-history .opt.oc .ot{color: var(--ok)!important}
 body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
+body.quiz-page.quiz-history .opt.om .ot{color: var(--gold)!important}
 
 @media(max-width: 760px){
   body.quiz-page .myl{
@@ -685,6 +726,7 @@ body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
   body.quiz-page .opt.sl,
   body.quiz-page .opt.oc,
   body.quiz-page .opt.ow,
+  body.quiz-page .opt.om,
   body.quiz-page .opt.sl.oc,
   body.quiz-page .opt.sl.ow,
   body.quiz-page.quiz-history .opt.oc,
@@ -698,6 +740,7 @@ body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
   body.quiz-page .opt.sl .ot,
   body.quiz-page .opt.oc .ot,
   body.quiz-page .opt.ow .ot,
+  body.quiz-page .opt.om .ot,
   body.quiz-page.quiz-history .opt.oc .ot,
   body.quiz-page.quiz-history .opt.ow .ot{
     color:#000!important;
@@ -706,7 +749,8 @@ body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
   body.quiz-page .ok-c,
   body.quiz-page .opt.sl .ok-c,
   body.quiz-page .opt.oc .ok-c,
-  body.quiz-page .opt.ow .ok-c{
+  body.quiz-page .opt.ow .ok-c,
+  body.quiz-page .opt.om .ok-c{
     color:#000!important;
     -webkit-text-fill-color:#000!important;
     background:transparent!important;
@@ -730,7 +774,9 @@ body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
     margin-left:4px;
   }
   body.quiz-page .opt.oc:not(.sl) .ok-c,
-  body.quiz-page .opt.oc:not(.sl) .ot{
+  body.quiz-page .opt.oc:not(.sl) .ot,
+  body.quiz-page .opt.om .ok-c,
+  body.quiz-page .opt.om .ot{
     font-weight:400!important;
     text-decoration:none!important;
   }
@@ -822,6 +868,7 @@ html.print-ready body.quiz-page .opt,
 html.print-ready body.quiz-page .opt.sl,
 html.print-ready body.quiz-page .opt.oc,
 html.print-ready body.quiz-page .opt.ow,
+html.print-ready body.quiz-page .opt.om,
 html.print-ready body.quiz-page .opt.sl.oc,
 html.print-ready body.quiz-page .opt.sl.ow,
 html.print-ready body.quiz-page.quiz-history .opt.oc,
@@ -835,6 +882,7 @@ html.print-ready body.quiz-page .opt .ot,
 html.print-ready body.quiz-page .opt.sl .ot,
 html.print-ready body.quiz-page .opt.oc .ot,
 html.print-ready body.quiz-page .opt.ow .ot,
+html.print-ready body.quiz-page .opt.om .ot,
 html.print-ready body.quiz-page.quiz-history .opt.oc .ot,
 html.print-ready body.quiz-page.quiz-history .opt.ow .ot{
   color:#000!important;
@@ -843,7 +891,8 @@ html.print-ready body.quiz-page.quiz-history .opt.ow .ot{
 html.print-ready body.quiz-page .ok-c,
 html.print-ready body.quiz-page .opt.sl .ok-c,
 html.print-ready body.quiz-page .opt.oc .ok-c,
-html.print-ready body.quiz-page .opt.ow .ok-c{
+html.print-ready body.quiz-page .opt.ow .ok-c,
+html.print-ready body.quiz-page .opt.om .ok-c{
   color:#000!important;
   -webkit-text-fill-color:#000;
   background:transparent!important;
@@ -867,7 +916,9 @@ html.print-ready body.quiz-page .opt.sl.oc .ok-c::after{
   margin-left:4px;
 }
 html.print-ready body.quiz-page .opt.oc:not(.sl) .ok-c,
-html.print-ready body.quiz-page .opt.oc:not(.sl) .ot{
+html.print-ready body.quiz-page .opt.oc:not(.sl) .ot,
+html.print-ready body.quiz-page .opt.om .ok-c,
+html.print-ready body.quiz-page .opt.om .ot{
   font-weight:400!important;
   text-decoration:none;
 }
@@ -982,6 +1033,7 @@ body.quiz-page .qz-grid .sbi.sl{outline:0!important;background:var(--accent-dim)
 body.quiz-page .ok-c{border:0!important;background:var(--surface-2);color:transparent}
 body.quiz-page .opt.sl .ok-c{background:var(--accent);color:var(--btn-text)}
 body.quiz-page .opt.oc .ok-c{background:var(--ok);color:var(--btn-text)}
+body.quiz-page .opt.om .ok-c{background:var(--gold);color:var(--btn-text)}
 body.quiz-page .opt.ow .ok-c{background:var(--err);color:var(--btn-text)}
 /* 记录栏概览改成紧凑信息条：标签和数字同排，不再用大块卡片占高度。 */
 body.quiz-page .qz-panel .dt-stats{

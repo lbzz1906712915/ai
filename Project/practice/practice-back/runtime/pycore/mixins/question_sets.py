@@ -105,3 +105,68 @@ class QuestionSetsMixin:
                 return fail(404, "题集不存在")
             conn.commit()
             return ok({})
+
+    def _rename_question_sets(self):
+        """批量改题集标题：只动显示名，题集与题目身份一律不变。
+
+        题集 id 与题目 id 都不改（改名不是重建题集），所以题目、作答、
+        统计、历史快照全部原地保留；历史记录页显示的题集名来自
+        practice_sessions.question_set_title，会话快照一并同步，避免
+        同一套题在题库页和记录页出现两个名字。
+        """
+        body = self._body()
+        items = body.get("sets")
+        if not isinstance(items, list) or not items:
+            return fail(400, "sets 必填：[{id, title}] 形式的批量改名列表")
+        if len(items) > 200:
+            return fail(400, "一次最多改 200 个题集")
+        pairs = []
+        for index, item in enumerate(items):
+            if not isinstance(item, dict):
+                return fail(400, f"sets[{index}] 必须是对象")
+            set_id = item.get("id")
+            title = item.get("title")
+            if not isinstance(set_id, str) or not set_id.strip():
+                return fail(400, f"sets[{index}].id 必填")
+            if not isinstance(title, str) or not title.strip():
+                return fail(400, f"sets[{index}].title 必填")
+            title = title.strip()
+            if len(title) > 100:
+                return fail(400, f"sets[{index}].title 超长（最多 100 字）")
+            pairs.append((set_id.strip(), title))
+        # 同一批次里出现两个同名题集会让题库页和恢复练习按标题找题集时挑错，
+        # 直接拦下；与库内其它题集同名不拦（删一套再出一套是题库常态）。
+        titles = [t for _, t in pairs]
+        if len(set(titles)) != len(titles):
+            return fail(400, "同一次批量改名里不能有两个题集改成同一个名字")
+        stamp = now_ts()
+        with with_db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            renamed = []
+            missing = []
+            for set_id, title in pairs:
+                row = conn.execute(
+                    "SELECT title FROM question_sets WHERE id=?", (set_id,)
+                ).fetchone()
+                if not row:
+                    missing.append(set_id)
+                    continue
+                old_title = row[0]
+                if old_title == title:
+                    renamed.append({"id": set_id, "title": title, "old_title": old_title, "changed": False})
+                    continue
+                conn.execute(
+                    "UPDATE question_sets SET title=?,updated_at=? WHERE id=?", (title, stamp, set_id)
+                )
+                # 会话里的题集名是快照：历史记录页按它显示，题集改名后一并跟上。
+                conn.execute(
+                    "UPDATE practice_sessions SET question_set_title=? WHERE question_set_id=?", (title, set_id)
+                )
+                renamed.append({"id": set_id, "title": title, "old_title": old_title, "changed": True})
+            if missing:
+                conn.rollback()
+                return fail(404, f"题集不存在：{', '.join(missing)}", error_code="QUESTION_SET_NOT_FOUND",
+                            missing=missing, written=False)
+            conn.commit()
+            return ok({"operation": "question_set_rename", "written": True,
+                       "renamed": renamed, "renamed_count": sum(1 for r in renamed if r["changed"])})

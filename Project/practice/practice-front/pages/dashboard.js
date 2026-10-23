@@ -171,23 +171,12 @@
     if(!target) return;
     var active=data.active_session;
     var todayKey=fmtDateDash(new Date());
-    var completed=Math.min(5,(records||[]).filter(function(row){
-      return row.ts && fmtDateDash(new Date(row.ts))===todayKey;
-    }).length);
-    var todayRows=(records||[]).filter(function(row){
-      return row.ts && fmtDateDash(new Date(row.ts))===todayKey;
-    });
-    // 数学完成套数用后端按全部已完成会话聚合的数据，避免受仪表盘最近 200 条记录截断影响。
-    var mathCount=(data.overview||{}).today_math_session_count;
-    if(typeof mathCount!=='number'){
-      mathCount=todayRows.filter(function(row){
-        return /数学1|高等数学|线性代数|概率论与数理统计/.test((row.f||'')+' '+(row.s||''));
-      }).length;
-    }
-    var mathDone=Math.min(3,mathCount);
+    var todayAnswered=(data.overview||{}).today_answered_count||0;
+    var doneQuestions=Math.min(100,todayAnswered);
+    var progressPct=Math.round(doneQuestions);
     var current=active && (active.answered_count||0)>0 ? active : null;
     var content;
-    if(completed>=5 && mathCount>=3){
+    if(doneQuestions>=100){
       content='<div class="daily-task-done"><span class="daily-task-check">✓</span>'
         +'<div><b>今日任务已完成</b></div></div>';
     } else if(current){
@@ -198,16 +187,28 @@
         +'<small>已答 '+done+(total?' / '+total+' 题':' 题')+' · 完成后计入今日任务</small></div>'
         +'<a class="btn pri" href="quiz.html?set='+encodeURIComponent(current.question_set_id)+'&resume=unanswered&from=dashboard">继续练习</a></div>';
     } else {
-      content='<div class="daily-task-empty"><div><b>今日任务进度</b><small>开始练习，完成 100 题（其中至少 60 题数学）。</small></div>'
+      content='<div class="daily-task-empty"><div><b>今日任务进度</b><small>今日已完成 '+doneQuestions+' / 100 题</small></div>'
         +'<a class="btn pri" href="questionbank.html">去练习</a></div>';
     }
-    var allPct=Math.round(completed/5*100), mathPct=Math.round(mathDone/3*100);
-    var allDoneQ=Math.min(100, completed*20), mathDoneQ=Math.min(60, mathDone*20);
+    /* 错题回顾进度：错题本里已标记/总数，全部标记完即回顾任务完成。
+       数据来自 /dashboard 的 wrong_recall（按题目 id 计数，与回忆页同一口径）。 */
+    var wr=data.wrong_recall||null;
+    var reviewMetric='';
+    if(wr&&wr.total>0){
+      var wrPct=Math.round(wr.marked/wr.total*100);
+      reviewMetric='<div class="daily-task-metric"><div><span>错题回顾</span><b>'+wr.marked
+        +'<small> / '+wr.total+' 题</small></b></div>'
+        +'<i class="daily-task-track"><i style="width:'+wrPct+'%"></i></i>'
+        +(wr.completed
+          ? '<small class="daily-task-note done">回顾任务已完成</small>'
+          : '<small class="daily-task-note">还有 '+wr.unmarked+' 题没回顾 · '
+            +'<a href="quiz.html?wrong-recall=1">去回顾 →</a></small>')
+        +'</div>';
+    }
     target.innerHTML='<div class="daily-task-metrics">'
-      +'<div class="daily-task-metric"><div><b>'+allDoneQ+'<small> / 100 题</small></b><span>今日练习</span></div>'
-      +'<i class="daily-task-track"><i style="width:'+allPct+'%"></i></i></div>'
-      +'<div class="daily-task-metric math"><div><b>'+mathDoneQ+'<small> / 60 题</small></b><span>数学</span></div>'
-      +'<i class="daily-task-track"><i style="width:'+mathPct+'%"></i></i></div></div>'
+      +'<div class="daily-task-metric"><div><span>今日练习进度</span><b>'+doneQuestions+'<small> / 100 题</small></b></div>'
+      +'<i class="daily-task-track"><i style="width:'+progressPct+'%"></i></i></div>'
+      +reviewMetric+'</div>'
       +'<div class="daily-task-content">'+content+'</div>';
   }
 

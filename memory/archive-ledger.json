@@ -2334,6 +2334,153 @@
    "memoryFiles": [],
    "note": "无长期价值：会话集中于特定 APP 的 PDF 预览实现、迭代修复、推送和目录清理；项目代码可反查实现，任务进度与一次性结论不写长期记忆。",
    "at": "2026-10-16T19:00:19Z"
+  },
+  "session-92cebdbb-5c12-4197-9ccf-b56b93252d81": {
+   "memoryFiles": [],
+   "note": "无长期价值：军队文职目录的清理与文件结构重排属一次性文件整理，目录结构可从磁盘现状查证，不构成可复用事实。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-eea405e3-1a87-4897-bf20-7530ef279014": {
+   "memoryFiles": [],
+   "note": "无长期价值：每日任务卡去掉数学60题指标、只留今日练习100题进度并改单条横向布局，属一次性 UI 调整，规则可由前端代码反查。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-1dd79d78-0e48-4105-998d-6935656daf62": {
+   "memoryFiles": [],
+   "note": "无长期价值：守护 APP PDF 预览闪退（ConcurrentModificationException 根因、预载窗口与位图释放）属具体代码修复，实现细节在 PdfPageView.kt 里可查。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-2e6b46cd-3e12-4037-8a58-d3b9a8524494": {
+   "memoryFiles": [],
+   "note": "无长期价值：手机答题页草稿控制栏与顶栏按钮靠右/倒计时最右等具体布局调整，属一次性 UI 变更，相关规则已由 practice-ui-contract 覆盖。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-37d5f54a-aba4-4ff8-9266-d6ed67f4d8fc": {
+   "memoryFiles": [],
+   "note": "无长期价值：接管中断会话并把 MIMO 2.6 上下文配置改为 1M/128K、按实测设压缩阈值；方法论已由 feedback-model-config-from-upstream（以当前上游实测口径为准）覆盖，具体放行/拒绝 token 数为时点实测值，不入记忆。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-9b5cb0cf-b85f-4fd1-b6ed-26a7c61f5eb6": {
+   "memoryFiles": [],
+   "note": "无长期价值：2026 年 1—9 月时政 264 题导入、8 类考点归类与题库三板块折叠属一次性数据与页面改动，题集与归类结果可从题库数据反查。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-762cbd8b-6987-40fd-99e0-065e2e2538b2": {
+   "memoryFiles": [],
+   "note": "无长期价值：草稿书写失败修复、默认编辑态与批量修正真题答案；答案与解析的正确改法已写入 wenzhi-true-exam-import 技能正文（--drops 重映射、串题残留按占位拦截），文档可查不另建记忆。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-226f5b66-3d8f-49f1-a0a7-7b52e0af3707": {
+   "memoryFiles": [],
+   "note": "无长期价值：接管因上下文配置中断的真题解析补齐任务，按原卷逐题重建对齐并修串题答案与占位解析；结论与工具参数已落入 wenzhi-true-exam-import SKILL.md，属可查文档。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-f61a0038-0078-4405-90fb-42f5d407f7b4": {
+   "memoryFiles": [],
+   "note": "无长期价值：2014 真题第 87/98 题核对、98 题软删与多题重选为正确答案属一次性题目核对与作答修改，统计可由作答记录查证。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-7c59f818-b47e-41a2-b283-9ab054e47847": {
+   "memoryFiles": [],
+   "note": "无长期价值：番茄钟集成守护 APP 工具页与移除 DeepSeek 官方额度卡属一次性功能与页面删改，代码可反查。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-f1b4774d-a3c4-4505-a607-8e6eb29331ea": {
+   "memoryFiles": [],
+   "note": "无长期价值：第 12 题重选为正解与打印纸面加题集标题属一次性修改与需求，纸面入口规则已由 practice-ui-contract 覆盖。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-ff1a60ce-9013-4af9-b425-20a01eb289ed": {
+   "memoryFiles": [],
+   "note": "无长期价值：手机系统打印组件奇偶页/倒序能力调研与奇偶双按钮方案属一次调研与功能实现，方案细节在代码与设计中；系统组件可否升级是时点设备信息。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-5c4334a2-ee7e-4755-999b-1a7edccc67f8": {
+   "memoryFiles": [],
+   "note": "无长期价值：万科当前性价比与企稳判断属时点行情分析，不写长期记忆。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-f9044a23-4032-4a29-8dcc-307a6010d947": {
+   "memoryFiles": [],
+   "note": "无长期价值：练习记录多选题选项三色标注属一次性 UI 实现，色彩与反馈语义已由 practice-ui-contract 覆盖。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-7e03d08a-5c60-4502-8a0e-f9185b795479": {
+   "memoryFiles": [],
+   "note": "无长期价值：整套真题第 31 题选项与答案核实属一次性题目校对，未产生跨会话可复用事实。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-6ffc7ca8-5bb6-4409-bf36-33d121fc3b41": {
+   "memoryFiles": [],
+   "note": "无长期价值：恒力石化第三季度业绩预告分析属时点财报解读，不写长期记忆。",
+   "at": "2026-10-20T03:19:27Z"
+  },
+  "session-278fd0c2-7c17-49cf-b1a5-4fbfa7e302b5": {
+   "memoryFiles": [],
+   "note": "无长期价值：单轮环境探针会话（echo $DSH_HOME / ls -la），无对话内容可提炼，属外部客户端在未选工作区时新建的杂项会话。",
+   "at": "2026-10-22T03:10:16Z"
+  },
+  "session-0cb1eda4-288f-48c8-bc6e-b7fdfc2d54ef": {
+   "memoryFiles": [],
+   "note": "无长期价值：单轮环境探针会话（echo $DSH_HOME / ls -la），无对话内容可提炼，属外部客户端在未选工作区时新建的杂项会话。",
+   "at": "2026-10-22T03:10:16Z"
+  },
+  "session-de64b928-95b7-47a4-bf76-c89b41f27002": {
+   "memoryFiles": [],
+   "note": "无长期价值：单轮环境探针会话（echo $DSH_HOME / ls -la），无对话内容可提炼，属外部客户端在未选工作区时新建的杂项会话。",
+   "at": "2026-10-22T03:10:17Z"
+  },
+  "session-23fe8011-a2cc-4169-8b05-635d74f96c0f": {
+   "memoryFiles": [],
+   "note": "无长期价值：单轮环境探针会话（echo $DSH_HOME / ls -la），无对话内容可提炼，属外部客户端在未选工作区时新建的杂项会话。",
+   "at": "2026-10-22T03:10:17Z"
+  },
+  "session-848db28b-5859-42e8-bcc8-816bd5fdfa5d": {
+   "memoryFiles": [],
+   "note": "无长期价值：单轮环境探针会话（echo $DSH_HOME / ls -la），无对话内容可提炼，属外部客户端在未选工作区时新建的杂项会话。",
+   "at": "2026-10-22T03:10:17Z"
+  },
+  "session-df349ee6-e3a2-46cc-8a97-26371f902c10": {
+   "memoryFiles": [],
+   "note": "无长期价值：单轮环境探针会话（echo $DSH_HOME / ls -la），无对话内容可提炼，属外部客户端在未选工作区时新建的杂项会话。",
+   "at": "2026-10-22T03:10:17Z"
+  },
+  "session-162bf0fe-f07e-4d5a-8f07-8d2047d8aec3": {
+   "memoryFiles": [],
+   "note": "无长期价值：错题本（错题回忆/错题练习）首版实现 + 生成题软归档迁移；长期事实已由既有 practice-wrong-book.md 与 practice-archive-boundary.md 覆盖（入本口径、跳转按钮、最近5套软归档边界），其余为可由代码反查的执行流水，本轮不新增记忆。",
+   "at": "2026-10-22T03:47:40Z"
+  },
+  "session-3926a2e9-1325-4e8f-8609-2577642ef7cb": {
+   "memoryFiles": [
+    "user-state-persist-via-api.md",
+    "MEMORY.md"
+   ],
+   "note": "错题回忆长跑：用户红线「所有数据走接口持久化、不要使用 Local Storage（含标记/草稿/进度）」已写入 user-state-persist-via-api.md 并同步 MEMORY.md；其余为 bug 修复流水与既有 practice-wrong-book.md 覆盖的 UI 细节。",
+   "at": "2026-10-22T03:47:40Z"
+  },
+  "session-0e8e73ed-2eaa-443f-9ac0-33be13e05faf": {
+   "memoryFiles": [
+    "user-study-materials-in-practice.md",
+    "MEMORY.md"
+   ],
+   "note": "用户纠正交付位置：备考考点思维导图/学习资料要加进 Practice 资料库，不另存独立 markdown；已写入 user-study-materials-in-practice.md 并同步 MEMORY.md。",
+   "at": "2026-10-22T03:47:40Z"
+  },
+  "session-c7b397a5-24de-48ec-9000-2c3440015895": {
+   "memoryFiles": [
+    "practice-wrong-book.md",
+    "MEMORY.md"
+   ],
+   "note": "错题练习选项乱序边界（只乱答题页展示、屏上恒 A→D、按题号做种子；落库与判分永远用题库原字母、历史记录不乱序）已并入既有 practice-wrong-book.md；删除按钮两处根因修复与测试误删恢复属可由代码反查的执行流水，不另建记忆。",
+   "at": "2026-10-22T03:47:40Z"
+  },
+  "session-4328494f-b96b-4bf4-9505-f1dac5c77586": {
+   "memoryFiles": [
+    "user-no-devtools-self-debug.md",
+    "MEMORY.md"
+   ],
+   "note": "删除按钮排查中用户红线「我不方便看控制台 你自己看代码」（前端排查自取证，不让用户开 DevTools）已写入 user-no-devtools-self-debug.md 并同步 MEMORY.md。",
+   "at": "2026-10-22T03:47:40Z"
   }
  }
 }

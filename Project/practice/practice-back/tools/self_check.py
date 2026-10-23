@@ -4,7 +4,8 @@
 验证 GET /help 返回的路由表与后端 _dispatch 真实路由一致：
 对表中每条路由用占位符发一次探测请求，断言响应不是 "no route" 404。
 纯 HTTP，不 import 后端模块，不读写 SQLite；POST 发空 body（必填校验会 400，
-不会创建真实数据）。路由被删或路径改写而未同步 HELP_ROUTES 时，本脚本报错。
+不会创建真实数据；唯一例外 POST /wrong-book/practice：空 body 幂等地开始/继续
+错题练习会话，不产生重复数据）。路由被删或路径改写而未同步 HELP_ROUTES 时，本脚本报错。
 另附失败响应形状断言：全服务只允许 util.fail() 那一种错误写法。
 
 用法：python3 self_check.py [base_url]

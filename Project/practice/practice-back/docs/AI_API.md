@@ -37,6 +37,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | POST | `/questions/fix-stem` | 修改题干/解析文字：题库与全部历史快照一起改，不动作答、判定与统计 |
 | DELETE | `/questions/{id}` | 删除题目（应用内全链路不可见） |
 | GET | `/question-sets` | 题集列表 |
+| PUT | `/question-sets/titles` | 批量改题集标题（只改显示名） |
 | DELETE | `/question-sets/{id}` | 删除题集（不删除题目本身） |
 | POST | `/ai/question-sets/validate` | 题集只读校验 |
 | POST | `/ai/question-sets/import` | 题集原子导入 |
@@ -53,8 +54,10 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | PUT | `/practice-sessions/{id}/state` | 保存练习状态 |
 | POST | `/practice-sessions/{id}/submit` | 提交练习 |
 | POST | `/practice-sessions/{id}/restore-unanswered` | 还原为未作答 |
-| GET | `/records`、`/records/{id}` | 练习记录列表 / 详情（含 `printed`、`printed_at`） |
+| GET | `/records`、`/records/{id}` | 练习记录列表（仅未归档记录；归档数据只进仪表盘统计）/ 详情（含 `printed`、`printed_at`，按 id 可读到归档记录——数据不删） |
 | POST | `/records/{id}/printed` | 标记该已提交记录已触发打印；幂等，首次时间保留 |
+| GET | `/wrong-book` | 错题本：未划掉的错题（按最近一次交卷时间倒序，题面为入本快照）+ 进行中错题练习状态；只统计真题 / 时政 / 模拟卷来源，AI 出题的题不入本 |
+| POST | `/wrong-book/practice` | 开始或继续错题练习：错题本组成练习会话（不挂题集），作答 / 暂停 / 交卷走既有 `/practice-sessions/{id}` 流程；交卷答对的题从错题本划掉，交卷生成一条普通练习记录 |
 | GET | `/progress`、`/weak-points` | 进度 / 薄弱点 |
 | GET | `/ai/sessions/latest/detail` | AI：最近一次已提交练习详情 |
 | GET | `/ai/wrong-answers/latest?limit=` | AI：最近错题 |
@@ -131,6 +134,23 @@ POST /question-sets/{set_id}/reset
 
 `POST /question-sets/{id}/reset` 清空该题集下进行中和已提交练习的作答、草稿及记录，保留题集和题目，并重建统计缓存；操作不可恢复。
 
+### 批量改题集标题
+
+```http
+PUT /question-sets/titles
+Content-Type: application/json
+
+{"sets": [{"id": "set-xxxx", "title": "数学1·2018年真题"}, {"id": "set-yyyy", "title": "时政·2026年1月"}]}
+```
+
+只改题集的显示名，**题集 id、题目 id、题目内容、已有作答与统计一律不变**——改名不是重建题集。历史记录页显示的题集名来自 `practice_sessions.question_set_title`，改名时会按 `question_set_id` 一并同步，同一套题不会出现两个名字。
+
+约束：一次最多 200 条；`id` 和 `title` 都必填，标题最长 100 字；同一次请求里不能有两个题集改成同一个名字；库内与其它题集同名不拦（删一套再出一套是题库常态）。任一 `id` 不存在则整批不写并返回 404。
+
+响应 `{"ok": true, "operation": "question_set_rename", "written": true, "renamed": [{"id", "title", "old_title", "changed"}], "renamed_count": n}`。
+
+改名与重新导入的关系：题集 id、题目 id 原本由标题哈希派生，改名后 id 与新标题脱钩。导入侧按「同科目 + 同标题」认定同一份卷子，因此改名过的卷子再导一次照样被 `OVERWRITE_REQUIRED` 拦下；带 `allow_overwrite=true` 覆盖时落回原题集 id，题干没变的题沿用原题目 id，作答记录与统计不分裂。
+
 ## 题集流程
 
 ### 1. 只读校验
@@ -166,6 +186,8 @@ Content-Type: application/json
 ```json
 {"duplicate_policy": "error"}
 ```
+
+题量按 `source` 分档：不传或 AI 出题固定 20 题；`true_exam_import`（真题整卷）50-120 题；`ai_generated_unified`（联合套题）20/50/100/110 题；`current_affairs_import`（时政月度题集）1-120 题，且每题必须带属于该科目的 `topic_id`（考点归类），否则校验失败。交卷后按考点统计的口径就来自逐题 `topic_id`。
 
 ### 3. 题集详情
 
@@ -344,6 +366,27 @@ GET /ai/topics/{topic_id}/question-summary
 status='submitted' AND submitted_at IS NOT NULL
 ORDER BY submitted_at DESC LIMIT 1
 ```
+
+### 错题本（错题回忆 / 错题练习）
+
+前端「答题记录」页上方的两个模块共用一个错题本：
+
+```text
+GET  /wrong-book            # 错题回忆数据：{count, items[], open_session}
+POST /wrong-book/practice   # 开始/继续错题练习：{practice:{session_id, kind, items}}
+```
+
+- **入本口径**：只统计整卷导入来源的错题——题集 `source ∈ {true_exam_import, current_affairs_import}`（真题与模拟卷走 `true_exam_import`，时政月度走 `current_affairs_import`）；题集已被删除的历史会话按标题兜底（含「真题」/「模拟预测」/ 以「时政·」开头），AI 出题的题一律不入本。交卷时在同一事务里判定入库，历史错题由启动迁移一次性回填。
+- **`items[]`**：按最近一次交卷时间倒序的未划掉错题，字段名与 `/records/{id}` 的逐题明细一致（`stem`、`options`、`explanation`、`selected_answer`、`correct_answer`、`question_set_title`、`submitted_at`），题面为入本时的快照。
+- **划掉**：`POST /practice-sessions/{id}/submit` 对 `kind='wrong_book'` 的会话按判定写 `wrong_book.resolved_at`——答对划掉、再答错重新入本；普通练习答对不改错题本。删除该记录会撤销它产生的划掉；历史答案修正（`/answer-edits`、题库正解重判）会按该题最近一次错题练习交卷结果对齐。
+- **练习会话**：`POST /wrong-book/practice` 幂等——已有进行中的错题练习会话就续用并按最新错题本补齐新题；会话 `question_set_id` 为空、`question_set_title='错题练习'`、`kind='wrong_book'`，交卷后与普通记录一样出现在 `/records`。错题本为空时返回 400 `WRONG_BOOK_EMPTY`。
+
+### 数据归档口径（生成题时代）
+
+- **保留 = 最近 5 套已提交练习**（迁移一次性划定：2015/2014 真题、模拟预测1、时政 3 月/1 月）+ 之后新交的真题/模拟/时政（按题集 source 或标题口径判定）与错题练习。
+- **归档 = 打标不删数**：`practice_sessions.archived_at` 非空的记录不出现在 `/records`、仪表盘记录列表与 `/ai/wrong-answers/latest`；对应生成题 `questions.deleted_at` 软删，题库/考点不可见——但记录、作答、题目、快照全部保留，`/records/{id}` 仍可按 id 读取。
+- **统计分两套口径**：考点（`/progress`、`topic_metrics`、薄弱点）只算未归档会话；仪表盘（`/dashboard` 的 overview、今日、科目卡，`subject_metrics`、`daily_metrics`）永远全量，归档数据只在这里计数。
+- 交卷时判定：非保留来源的会话当场打 `archived_at` 并跳过考点统计（subject/daily 照常累计）；错题本只认未归档题。
 
 ## 改答案（历史记录修正）
 

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 番茄钟页：阶段环 + 大字倒计时 + 时长配置 + 启停控行 + 今日统计。
+     风格沿用 page_loop：黑底面板、iconfont 风格、卡片背景 bg_card、强调色 accent。 -->
+<com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp" android:paddingBottom="0dp">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="番茄钟" android:textColor="@color/white" android:textSize="14sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/pomo_state_chip" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="end" android:layout_marginStart="10dp" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="未启动" android:textColor="@color/muted" android:textSize="10.5sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/tag_chip"/>
+            <include layout="@layout/chip_back"/>
+        </LinearLayout>
+
+        <TextView android:id="@+id/pomo_error" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:visibility="gone" android:textColor="@color/red" android:textSize="10.5sp" android:fontFamily="monospace"/>
+
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp" android:scrollbars="none" android:overScrollMode="never" android:fillViewport="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="8dp">
+
+                <!-- 计时器环 + 阶段标识 + 大字 MM:SS + 进度条 -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/bg_card" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:padding="18dp" android:gravity="center_horizontal">
+                    <com.lbzz.servicemanager.PomodoroRingView android:id="@+id/pomo_ring" android:layout_width="220dp" android:layout_height="220dp" android:layout_marginTop="6dp"/>
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal" android:gravity="center_vertical">
+                        <TextView android:id="@+id/pomo_phase" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="4dp" android:paddingBottom="4dp" android:text="工作" android:textColor="@color/accent_ink" android:textSize="11sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_gold"/>
+                        <TextView android:id="@+id/pomo_cycle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="第 1/4 个" android:textColor="@color/muted" android:textSize="11sp" android:fontFamily="monospace"/>
+                        <TextView android:id="@+id/pomo_running_chip" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="待机" android:textColor="@color/muted" android:textSize="10sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_muted"/>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 时长配置（min）：工作 / 短休 / 长休 + 几个一长休。
+                     数字过小（<1）或过大（>180）由代码层校验并提示。 -->
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginTop="18dp" android:layout_marginBottom="6dp" android:text="时长（分钟）" android:textColor="@color/muted_dim" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.08"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:padding="12dp" android:orientation="vertical">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="工作" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                            <EditText android:id="@+id/pomo_work" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="4dp" android:background="@drawable/bg_input" android:paddingStart="6dp" android:paddingEnd="6dp" android:gravity="center" android:hint="25" android:text="25" android:textColorHint="@color/muted_dim" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold" android:fontFamily="monospace" android:inputType="number" android:maxLines="1" android:imeOptions="actionNext"/>
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical" android:gravity="center_horizontal">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="短休" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                            <EditText android:id="@+id/pomo_short" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="4dp" android:background="@drawable/bg_input" android:paddingStart="6dp" android:paddingEnd="6dp" android:gravity="center" android:hint="5" android:text="5" android:textColorHint="@color/muted_dim" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold" android:fontFamily="monospace" android:inputType="number" android:maxLines="1" android:imeOptions="actionNext"/>
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical" android:gravity="center_horizontal">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="长休" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                            <EditText android:id="@+id/pomo_long" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="4dp" android:background="@drawable/bg_input" android:paddingStart="6dp" android:paddingEnd="6dp" android:gravity="center" android:hint="15" android:text="15" android:textColorHint="@color/muted_dim" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold" android:fontFamily="monospace" android:inputType="number" android:maxLines="1" android:imeOptions="actionNext"/>
+                        </LinearLayout>
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical" android:gravity="center_horizontal">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="几个一长休" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                            <EditText android:id="@+id/pomo_long_every" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="4dp" android:background="@drawable/bg_input" android:paddingStart="6dp" android:paddingEnd="6dp" android:gravity="center" android:hint="4" android:text="4" android:textColorHint="@color/muted_dim" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold" android:fontFamily="monospace" android:inputType="number" android:maxLines="1" android:imeOptions="actionDone"/>
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 启停控行：开始 / 暂停 / 重置 / 跳过。
+                     开始 = 主色按钮，暂停/重置 = 次按钮，跳过 = 静默按钮。
+                     开始期间「开始」被「暂停」顶替（按 running 状态切换文案 + 显隐）。 -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:layout_marginTop="14dp" android:orientation="horizontal">
+                    <Button android:id="@+id/pomo_start" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1.2" android:text="开始" android:textColor="@color/accent_ink" android:textSize="13sp" android:textStyle="bold" android:background="@drawable/btn_primary" android:minHeight="0dp" android:minWidth="0dp" android:stateListAnimator="@null"/>
+                    <Button android:id="@+id/pomo_pause" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:layout_marginStart="8dp" android:text="暂停" android:textColor="@color/muted" android:textSize="12sp" android:textStyle="bold" android:background="@drawable/btn_quiet" android:minHeight="0dp" android:minWidth="0dp" android:stateListAnimator="@null"/>
+                    <Button android:id="@+id/pomo_reset" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:layout_marginStart="8dp" android:text="重置" android:textColor="@color/muted" android:textSize="12sp" android:textStyle="bold" android:background="@drawable/btn_quiet" android:minHeight="0dp" android:minWidth="0dp" android:stateListAnimator="@null"/>
+                    <Button android:id="@+id/pomo_skip" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:layout_marginStart="8dp" android:text="跳过" android:textColor="@color/accent" android:textSize="12sp" android:textStyle="bold" android:background="@drawable/btn_quiet" android:minHeight="0dp" android:minWidth="0dp" android:stateListAnimator="@null"/>
+                </LinearLayout>
+
+                <!-- 今日统计：今日完成 + 累计专注分钟。 -->
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginTop="20dp" android:layout_marginBottom="6dp" android:text="今日" android:textColor="@color/muted_dim" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.08"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@drawable/bg_card" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:padding="14dp">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+                        <TextView android:id="@+id/pomo_today_done" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="@color/white" android:textSize="22sp" android:textStyle="bold" android:fontFamily="monospace"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="完成番茄" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
+                        <TextView android:id="@+id/pomo_today_min" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="@color/white" android:textSize="22sp" android:textStyle="bold" android:fontFamily="monospace"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="专注分钟" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 口径说明 -->
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginTop="20dp" android:layout_marginBottom="6dp" android:text="口径" android:textColor="@color/muted_dim" android:textSize="11sp" android:textStyle="bold" android:letterSpacing="0.08"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/bg_card" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:padding="14dp">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="计时走前台服务：退到后台或锁屏，通知栏始终显示剩余时间与阶段；时间到会发一条带系统默认闹铃与振动的通知，同时屏幕内也会响铃振动。开始需要通知权限（Android 13+）。" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:lineSpacingExtra="3dp"/>
+                </LinearLayout>
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</com.lbzz.servicemanager.PullRefreshLayout>

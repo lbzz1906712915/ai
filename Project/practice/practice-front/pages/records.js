@@ -141,7 +141,8 @@
       '</div>'+
       '<div class="dt-acts" role="group" aria-label="这条记录的操作">'+
         '<button type="button" class="btn sm ico" id="recReview" title="答题回顾" aria-label="答题回顾">'+ico('pencil')+'</button>'+
-        '<button type="button" class="btn sm ico" id="recPrint" title="打印" aria-label="打印">'+ico('printer')+'</button>'+
+        '<button type="button" class="btn sm" id="recPrintOdd" title="打印奇数页（正序）" aria-label="打印奇数页，正序">'+ico('printer')+'奇</button>'+
+        '<button type="button" class="btn sm" id="recPrintEven" title="打印偶数页（倒序）" aria-label="打印偶数页，倒序">'+ico('printer')+'偶</button>'+
         '<button type="button" class="btn sm ico" id="recWrong" aria-pressed="'+(wrongOnly?'true':'false')+'"'+
           ' title="只看错题'+(wrg?'（'+wrg+'）':'')+'" aria-label="只看错题'+(wrg?'，'+wrg+' 题':'')+'">'+ico('funnel')+'</button>'+
       '</div></div>'+
@@ -157,36 +158,55 @@
       return '<img src="'+esc(asset.path)+'" alt="'+esc(asset.alt||'')+'" loading="lazy">';
     }).join('')+'</div>';
   }
+  function answerKeySet(value){
+    var set={};
+    String(value==null?'':value).split(/[,，、\s]+/).forEach(function(k){
+      k=k.trim(); if(k) set[k]=true;
+    });
+    return set;
+  }
   function optionHtml(q, option, correct, mine){
     var key=String(option.key==null?'':option.key).trim();
-    var cls='q-opt'+(key&&key===correct?' right':'')+(key&&key===mine?' mine':'');
+    /* 多选题的正解和作答是「A,C,E」这种串，直接整串比永远比不中，得拆成字母集合。 */
+    var correctSet=answerKeySet(correct), mineSet=answerKeySet(mine);
+    var isMulti=q.question_type==='multiple_choice';
+    var inCorrect=!!(key&&correctSet[key]), inMine=!!(key&&mineSet[key]);
+    var cls='q-opt';
+    /* 多选：正解没选到标黄（漏选），我选中但不是正解标红（多选错项），选对的正解标绿。 */
+    if(inCorrect) cls+= (isMulti && !inMine) ? ' missed' : ' right';
+    else if(inMine) cls+= isMulti ? ' wrong' : ' mine';
     return '<div class="'+cls+'"><span class="k">'+esc(key)+'</span>'+
       '<span class="c">'+imgHtml(q.assets,'option',key)+
       PracticeRender.renderContent(option.content,option.content_format)+'</span></div>';
   }
-  var COPY_SVG = PracticeShell.ico('clipboard');
-  /* 复制用的是题面原文（含 $...$ 公式源码），不带正解、作答和解析 */
-  function copyTextOf(q){
+  var DOUBAO_SVG = PracticeShell.ico('doubao');
+  /* 问豆包用的题面：题面原文（含 $...$ 公式源码）+ 我的选择 + 正确答案，选项只留字母。 */
+  function doubaoTextOf(q){
     var lines=[String(q.stem==null?'':q.stem).trim()];
     (Array.isArray(q.options)?q.options:[]).forEach(function(o){
       var k=String(o.key==null?'':o.key).trim();
       var c=String(o.content==null?'':o.content).trim();
       if(c) lines.push((k?k+'. ':'')+c);
     });
+    var mine=String(q.selected_answer==null?'':q.selected_answer).trim();
+    var right=String(q.correct_answer==null?'':q.correct_answer).trim();
+    if(mine) lines.push('我的选择：'+mine);
+    if(right) lines.push('正确答案：'+right);
     return lines.filter(Boolean).join('\n');
   }
-  function copyQuestion(btn,q){
+  function askDoubaoQuestion(btn,q){
     if(!q){ PracticeShell.toast('题目还没加载完'); return; }
-    PracticeShell.copyText(copyTextOf(q)).then(function(ok){
-      PracticeShell.toast(ok?'已复制题干和选项':'复制失败，长按题目文字手动复制');
-      if(ok){ btn.classList.add('done'); setTimeout(function(){ btn.classList.remove('done'); },1200); }
+    PracticeShell.copyText(doubaoTextOf(q)).then(function(ok){
+      if(!ok){ PracticeShell.toast('复制失败，长按题目文字手动复制'); return; }
+      btn.classList.add('done'); setTimeout(function(){ btn.classList.remove('done'); },1200);
+      if(window.PracticeShell && typeof PracticeShell.askDoubao === 'function') PracticeShell.askDoubao(doubaoTextOf(q));
     });
   }
   function panelHtml(q){
     var correct=String(q.correct_answer==null?'':q.correct_answer).trim();
     var mine=String(q.selected_answer==null?'':q.selected_answer).trim();
     var opts=Array.isArray(q.options)?q.options:[];
-    var h='<button type="button" class="q-copy" data-copy aria-label="复制本题题干和选项" title="复制题干和选项">'+COPY_SVG+'</button>';
+    var h='<button type="button" class="q-copy" data-copy aria-label="问豆包" title="问豆包">'+DOUBAO_SVG+'</button>';
     h+='<div class="stem">'+imgHtml(q.assets,'stem')+
       PracticeRender.renderContent(q.stem,q.stem_format)+'</div>';
     if(opts.length) h+='<div class="q-opts">'+opts.map(function(o){return optionHtml(q,o,correct,mine);}).join('')+'</div>';
@@ -203,6 +223,40 @@
       '<span class="stem">'+esc(brief(q.stem))+'</span></button>'+
       '<div class="q-exp" hidden></div>';
   }
+  /* 考点统计：把这条记录的题目按考点归类，给出各类对错与正确率。
+     只有一个考点时不铺表（单行没有比较意义），「只看错题」也不影响这里的全卷口径。 */
+  function topicStatsHtml(qs){
+    var buckets={};
+    for(var i=0;i<qs.length;i++){
+      var q=qs[i];
+      var name=(q && (q.topic_name || q.topic)) || '未归类';
+      var b=buckets[name];
+      if(!b){ b=buckets[name]={name:name,total:0,answered:0,correct:0,wrong:0}; }
+      b.total++;
+      var r=q && q.result;
+      if(r==='correct'||r==='wrong'){
+        b.answered++;
+        if(r==='correct') b.correct++; else b.wrong++;
+      }
+    }
+    var rows=Object.keys(buckets).map(function(k){ return buckets[k]; })
+      .sort(function(a,b){ return (b.wrong-a.wrong) || (b.answered-a.answered) || (b.total-a.total); });
+    if(rows.length<2) return '';
+    var h='<div class="sect">考点统计<span class="ln"></span></div><div class="q-topics">';
+    for(var j=0;j<rows.length;j++){
+      var b2=rows[j];
+      var pct=b2.answered ? Math.round(b2.correct*100/b2.answered) : -1;
+      var tone=pct<0 ? 'na' : (pct>=60 ? 'ok' : 'bad');
+      var extra=b2.total>b2.answered ? ' · 未答 '+(b2.total-b2.answered) : '';
+      h+='<div class="tp-card '+tone+'">'
+        + '<span class="n">'+esc(b2.name)+'</span>'
+        + '<span class="p">'+(pct<0?'—':pct+'%')+'</span>'
+        + '<span class="v">对 '+b2.correct+' · 错 '+b2.wrong+extra+'</span>'
+        + '</div>';
+    }
+    return h+'</div>';
+  }
+
   function paintQuestions(id){
     if(selId!==id) return;
     var box=$('recQs');
@@ -214,7 +268,8 @@
       if(wrongOnly&&data.qs[i].result!=='wrong') continue;
       rows.push(qRowHtml(data.qs[i],i));   // 序号仍按整卷原题号，方便回查
     }
-    var h='<div class="sect">原题与解析<span class="ln"></span></div>';
+    var h=topicStatsHtml(data.qs);
+    h+='<div class="sect">原题与解析<span class="ln"></span></div>';
     h+=rows.length? '<div class="q-list">'+rows.join('')+'</div>'
                   : '<div class="empty">这套题没有错题，全对</div>';
     box.innerHTML=h;
@@ -345,10 +400,12 @@
       panel.innerHTML=panelHtml(q);
     }
   }
-  /* 打印：全站唯一的用户可见打印入口（PracticeShell.printPaper + paperQuestionHtml）。
-     作答页不再有打印键，只留 beforeprint 兜底走同一张纸；纸面始终只挂一张，
-     屏幕那一层（含底部加载容器）整块不上纸。 */
-  function printRecord(){
+  /* 打印：全站唯一的用户可见打印入口（PracticeShell.printPaper + paperQuestionHtml），
+     分「奇（正序）」「偶（倒序）」两个键，没有整篇键：由 Shell 按盒子切页后只交对应页。
+      作答页不再有打印键，只留 beforeprint 兜底走同一张纸；纸面始终只挂一张，
+      屏幕那一层（含底部加载容器）整块不上纸。 */
+  function printRecord(mode){
+    mode = mode === 'even' ? 'even' : 'odd';
     var row=findRow(selId);
     var data=cache[selId];
     if(!row||!data||!data.qs||!data.qs.length){ PracticeShell.toast('这条记录没有可打印的题目'); return; }
@@ -385,12 +442,14 @@
     }
     // 纸面现拼：等公式库就绪后由 PracticeShell 调用，纸上才是排版好的式子而不是 $...$ 原文。
     function build(){
-      var h='';
+      var h='<h1 class="paper-title">'+esc(title)+'</h1>';
       for(var i=0;i<list.length;i++){ h+=PracticeRender.paperQuestionHtml(list[i],i); }
       return h;
     }
-    if(PracticeShell.printPaper){ PracticeShell.printPaper(title,build); return; }
-    PracticeShell.printPage(title,function(){},function(){});
+    // 作业名带上奇/偶，打印机队列里能分清是哪一趟。
+    var jobTitle = title + (mode === 'even' ? ' · 偶数页' : ' · 奇数页');
+    if(PracticeShell.printPaper){ PracticeShell.printPaper(jobTitle, build, mode); return; }
+    PracticeShell.printPage(jobTitle, function(){}, function(){}, mode);
   }
 
   function setWrongOnly(on){
@@ -406,7 +465,8 @@
       if(selId) window.location.href='quiz.html?record='+encodeURIComponent(selId);
       return;
     }
-    if(event.target.closest('#recPrint')){ printRecord(); return; }
+    if(event.target.closest('#recPrintOdd')){ printRecord('odd'); return; }
+    if(event.target.closest('#recPrintEven')){ printRecord('even'); return; }
     if(event.target.closest('#recWrong')){ setWrongOnly(!wrongOnly); return; }
     var copy=event.target.closest('[data-copy]');
     if(copy){
@@ -414,7 +474,7 @@
       var trigger=host&&host.previousElementSibling;
       var data=cache[selId];
       var q=data&&data.qs?data.qs[Number(trigger&&trigger.dataset.i)]:null;
-      copyQuestion(copy,q);
+      askDoubaoQuestion(copy,q);
       return;
     }
     var row=event.target.closest('.q-row');
@@ -427,6 +487,7 @@
     if(loading) return;
     var keep=selId;
     loading=true;
+    loadWrongBook();   // 下拉刷新同时刷新错题本两模块（交卷划掉后计数要跟上）
     try{
       pool=[]; fetched=0; shown=0; ended=false; totalText=''; cache={};
       await fetchChunk();
@@ -444,8 +505,90 @@
     }finally{ loading=false; }
   }
 
+  /* ================================================================
+     错题本：答题记录上方的一个容器，两行分别是「错题回忆」「错题练习」。
+     题数只在容器标题报一次（wbRecallCnt），两行各显示自己的进度：
+       · 错题回忆 —— 已回顾 x / n 题（全部标记完显示"已全部回顾"）；
+       · 错题练习 —— 已答 x / n 题（答满显示"去交卷"）。
+     两个动作共用同一个错题本：回忆按标记逐题过，练习重做并答对划掉。
+     数据都来自 /wrong-book；错题本为空或读取失败时整块隐藏，页面回到纯练习记录。
+     ================================================================ */
+  var wbItems=[], wbCount=0, wbOpen=null, wbRecallProg=null;
+  var wbMods=$('wbMods'), wbCnt=$('wbRecallCnt'),
+      wbRecallStat=$('wbRecallStat'), wbPracticeStat=$('wbPracticeStat'),
+      wbRecallGo=$('wbRecallGo'), wbGo=$('wbGo');
+
+  function renderWbRecall(){
+    if(!wbRecallStat) return;
+    var prog=wbRecallProg||{total:wbCount,marked:0,completed:false};
+    var total=prog.total||wbCount, marked=prog.marked||0;
+    // 按钮只写「回忆」两字，进度写在按钮下方：按钮短、状态不挤。
+    wbRecallStat.textContent = prog.completed
+      ? ('全部 '+total+' 题已回顾')
+      : ('已回顾 '+marked+' / '+total+' 题');
+  }
+
+  /* 错题回忆：跳到答题页，直接从错题本 API 加载全部错题，题号导航 1-N。 */
+  function startWbRecall(btn){
+    if(!btn||btn.disabled) return;
+    window.location.href='quiz.html?wrong-recall=1';
+  }
+  function renderWbPractice(){
+    if(!wbPracticeStat) return;
+    /* 分母与回忆行同源：用错题本实时总数（wbCount），不用会话快照的 item_count——
+       进行中会话是入本时的快照，新错题入本后它会落后，两行题数就对不上了。
+       已答数由后端按「会话 ∩ 错题本」联查，点「练习」时后端再把会话补齐到同数。 */
+    var n=wbCount;
+    var a=wbOpen?(wbOpen.answered_count||0):0;
+    var done=!!wbOpen&&n>0&&a>=n;
+    // 按钮固定「练习」两字；答完的状态说明放在按钮下方。
+    wbPracticeStat.textContent = wbOpen
+      ? (done?('已答满 '+n+' 题 · 去交卷'):('已答 '+a+' / '+n+' 题'))
+      : (wbCount+' 道错题待练');
+  }
+  function startWbPractice(btn){
+    if(!btn||btn.disabled) return;
+    btn.disabled=true;
+    PracticeAPI.startWrongBookPractice().then(function(res){
+      var sid=res&&res.practice&&res.practice.session_id;
+      if(!sid) throw new Error('未返回练习会话');
+      window.location.href='quiz.html?session='+encodeURIComponent(sid);
+    }).catch(function(error){
+      btn.disabled=false;
+      PracticeShell.toast('无法进入错题练习：'+String(error&&error.message||error));
+    });
+  }
+  async function loadWrongBook(){
+    if(!wbMods) return;
+    var wb;
+    try{
+      var res=await PracticeAPI.wrongBook();
+      wb=(res&&res.wrong_book)||{};
+    }catch(error){
+      console.error('错题本加载失败',error);
+      wbMods.hidden=true;
+      return;
+    }
+    wbItems=Array.isArray(wb.items)?wb.items:[];
+    wbCount=Number(wb.count)||0;
+    wbOpen=wb.open_session||null;
+    wbRecallProg=wb.recall||null;
+    if(!wbCount){ wbMods.hidden=true; return; }
+    wbMods.hidden=false;
+    if(wbCnt) wbCnt.textContent=wbCount+' 题';
+    renderWbRecall();
+    renderWbPractice();
+  }
+  if(wbMods) wbMods.addEventListener('click',function(e){
+    var recallBtn=e.target.closest('#wbRecallGo');
+    if(recallBtn){ startWbRecall(recallBtn); return; }
+    var go=e.target.closest('#wbGo');
+    if(go) startWbPractice(go);
+  });
+
   if(typeof PracticeUI !== 'undefined' && PracticeUI.pullRefresh){
     PracticeUI.pullRefresh({onRefresh: refresh});
   }
   start();
+  loadWrongBook();
 })();

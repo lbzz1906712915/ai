@@ -25,14 +25,13 @@
     <svg class="hdr-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
   </button>
   <div class="bar-title" id="quizTitle">等待加载题目..</div>
-  <!-- 草稿态标题位换成草稿标签：同一格，不再为草稿另起一排。 -->
-  <span class="slabel" id="draftSubLabel">草稿 · Q1</span>
+  <!-- 平板与手机同款：返回键右侧始终是当前题号与题型，草稿态也不换文字。 -->
   <!-- 默认就在草稿编辑态：进入答题页就把顶栏换成像草稿条（书写/橡皮/撤销/清空 + 复制/打印），
        所以顶栏不再保留打开草稿的开关，避免出现「再点一下才进草稿」的中间态。 -->
   <span class="tgroup" id="barTools">
     <button type="button" class="tbtn is-hidden" id="plotEntryBtn" title="函数图预览" aria-label="打开函数图"><span class="tf">ƒ</span></button>
-    <button type="button" class="tbtn" id="copyBarBtn" data-action="copy-stem" data-question-index="0" title="复制题干和选项" aria-label="复制题干和选项">
-      <svg class="hdr-ic" aria-hidden="true"><use href="#clipboard"/></svg>
+    <button type="button" class="tbtn" id="copyBarBtn" data-action="copy-stem" data-question-index="0" title="复制题干并问豆包" aria-label="复制题干并问豆包">
+      <svg class="hdr-ic" aria-hidden="true"><use href="#doubao"/></svg>
     </button>
     <!-- 打印只给已成记录的套题（回顾态），平时收起不占位。 -->
     <button type="button" class="tbtn is-hidden" id="printBarBtn" data-action="print-record" title="打印这套题" aria-label="打印这套题">
@@ -53,11 +52,18 @@
     <button type="button" class="tbtn" data-action="draft-clear" title="清空" aria-label="清空">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9Zm3 3v6h2v-6H9Zm4 0v6h2v-6h2Z"/></svg>
     </button>
-    <button type="button" class="tbtn" id="copyDraftBtn" data-action="copy-stem" data-question-index="0" title="复制题干和选项" aria-label="复制题干和选项">
-      <svg class="hdr-ic" aria-hidden="true"><use href="#clipboard"/></svg>
+    <button type="button" class="tbtn" id="copyDraftBtn" data-action="copy-stem" data-question-index="0" title="复制题干并问豆包" aria-label="复制题干并问豆包">
+      <svg class="hdr-ic" aria-hidden="true"><use href="#doubao"/></svg>
     </button>
     <button type="button" class="tbtn is-hidden" id="printDraftBtn" data-action="print-record" title="打印这套题" aria-label="打印这套题">
       <svg class="hdr-ic" aria-hidden="true"><use href="#printer"/></svg>
+    </button>
+  </span>
+  <!-- 错题回忆专属：从错题本删除当前题。独立容器——#barTools/#draftTools 在草稿态整组
+       display:none 会把按钮连坐藏掉（默认就在草稿态），所以它谁都不进，只看自己的 is-hidden。 -->
+  <span class="wb-tools is-hidden" id="wrongBookTools">
+    <button type="button" class="tbtn" id="deleteWrongBookBtn" title="从错题本删除此题" aria-label="从错题本删除此题">
+      <svg class="hdr-ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
     </button>
   </span>
   <!-- 时间与暂停合成一颗：整颗药丸就是暂停/继续键，点开就停，再点就走。 -->
@@ -146,6 +152,8 @@
     <div class="rs" id="resultScore"></div>
     <div class="rd" id="resultDetail"></div>
     <div class="rstat" id="resultStats"></div>
+    <!-- 交卷后的考点统计：按题目所属考点归类对错，只有一个考点时不显示 -->
+    <div class="rtopics" id="resultTopics" hidden></div>
     <div class="ra" id="resultActions"></div>
   </div>
 </div>

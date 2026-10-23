@@ -59,6 +59,50 @@ def ensure_schema():
             conn.execute(
                 "ALTER TABLE materials ADD COLUMN category TEXT NOT NULL DEFAULT '其他'"
             )
+        # 错题本（真题/时政/模拟卷错题的回忆与练习）：条目表 + 会话类型标记。
+        # 必须建在下面「孤儿开放会话清理」之前：错题练习会话 question_set_id 恒为空，
+        # 清理规则要按 kind 把它排除掉，否则每次启动都会把进行中的练习作废。
+        # 条目在交卷事务与版本回填里维护，题面快照随条目保存，删记录不丢题面。
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS wrong_book ("
+            "question_id TEXT PRIMARY KEY,"
+            "first_wrong_at TEXT NOT NULL,"
+            "last_wrong_at TEXT NOT NULL,"
+            "last_session_id TEXT,"
+            "set_title TEXT,"
+            "question_number INTEGER,"
+            "snapshot TEXT NOT NULL DEFAULT '{}',"
+            "selected_answer TEXT,"
+            "correct_answer TEXT,"
+            "resolved_at TEXT,"
+            "resolved_session_id TEXT,"
+            "recall_reviewed_at TEXT)"
+        )
+        # 列清单必须在建表之后读：全新库 CREATE 已带该列，建表前读到的是空集，
+        # 再跑 ALTER 会报 duplicate column。
+        wb_cols = {r[1] for r in conn.execute("PRAGMA table_info(wrong_book)").fetchall()}
+        if "recall_reviewed_at" not in wb_cols:
+            conn.execute("ALTER TABLE wrong_book ADD COLUMN recall_reviewed_at TEXT")
+        # 错题回忆状态表：存储当前位置和已读列表
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS wrong_recall_state ("
+            "id INTEGER PRIMARY KEY CHECK (id=1),"
+            "recall_index INTEGER NOT NULL DEFAULT 0,"
+            "reviewed_ids TEXT NOT NULL DEFAULT '[]')"
+        )
+        # 初始化状态行（如不存在）
+        if not conn.execute("SELECT 1 FROM wrong_recall_state WHERE id=1").fetchone():
+            conn.execute("INSERT INTO wrong_recall_state(id,recall_index,reviewed_ids) VALUES(1,0,'[]')")
+        if "kind" not in cols:
+            conn.execute(
+                "ALTER TABLE practice_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT ''"
+            )
+        # 归档标记：非空 = 这条提交记录是「生成题」时代的练习——数据全量保留
+        # （题目、记录、仪表盘统计都在），但不出现在答题记录列表，也不进考点统计。
+        if "archived_at" not in cols:
+            conn.execute(
+                "ALTER TABLE practice_sessions ADD COLUMN archived_at TEXT"
+            )
         conn.execute(
             "UPDATE practice_sessions AS s SET question_set_title=("
             "SELECT title FROM question_sets qs WHERE qs.id=s.question_set_id"
@@ -67,10 +111,12 @@ def ensure_schema():
         )
         _backfill_session_titles(conn)
         # Drop open sessions whose set is gone; keep one open per remaining set.
+        # 错题练习会话（kind='wrong_book'）本来就不挂题集，不在此列。
         conn.execute(
             "UPDATE practice_sessions SET status='abandoned' "
             "WHERE status IN ('in_progress','paused') AND ("
-            "question_set_id IS NULL OR question_set_id NOT IN (SELECT id FROM question_sets))"
+            "(question_set_id IS NULL AND kind<>'wrong_book') OR "
+            "(question_set_id IS NOT NULL AND question_set_id NOT IN (SELECT id FROM question_sets)))"
         )
         conn.execute(
             "UPDATE practice_sessions SET status='abandoned' WHERE id IN ("
@@ -183,5 +229,70 @@ def ensure_schema():
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(14,?,?)",
                 ("drop_legacy_sync_tables", now_ts()),
+            )
+        if ver < 15:
+            # 一次性回填历史错题进错题本（真题/时政/模拟卷口径见 wrong_book.backfill）。
+            # 幂等由「题已在 wrong_book 就跳过」保证，重复执行不会复活已划掉的题。
+            from .mixins.wrong_book import backfill as _wrong_book_backfill
+            _wrong_book_backfill(conn)
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(15,?,?)",
+                ("wrong_book", now_ts()),
+            )
+        if ver < 16:
+            # 数据归档（用户口径：最近 5 套已提交练习 = 真题/模拟/时政，其余全是生成题）：
+            # 只打归档标记 + 软删题目，任何数据都不物理删除；仪表盘统计仍用全量。
+            stamp16 = now_ts()
+            # 1) 最近 5 套已提交练习保留，其余提交记录整体归档（含标题像真题的旧生成套）。
+            conn.execute(
+                "UPDATE practice_sessions SET archived_at=? WHERE status='submitted' "
+                "AND id NOT IN (SELECT id FROM practice_sessions WHERE status='submitted' "
+                "ORDER BY submitted_at DESC,id DESC LIMIT 5)",
+                (stamp16,),
+            )
+            # 2) 题目归档：不在导入题集、不在保留会话的题 → 软删（deleted_at）。
+            #    保留会话的题哪怕同时出现在旧生成套里也保留；错题本条目不豁免
+            #    （已归档题的错题本行自然隐藏，数据仍在表里）。
+            conn.execute(
+                "UPDATE questions SET deleted_at=? WHERE deleted_at IS NULL "
+                "AND id NOT IN (SELECT qsi.question_id FROM question_set_items qsi "
+                "JOIN question_sets qs ON qs.id=qsi.question_set_id "
+                "WHERE qs.source IN ('true_exam_import','current_affairs_import')) "
+                "AND id NOT IN (SELECT DISTINCT si.question_id FROM practice_session_items si "
+                "JOIN practice_sessions ps ON ps.id=si.session_id "
+                "WHERE ps.status='submitted' AND ps.archived_at IS NULL)",
+                (stamp16,),
+            )
+            # 3) 进行中的会话把刚归档的题清出去（作答/草稿随题一起清，题数对齐）；
+            #    已提交记录的题目快照一律不动——记录是数据本体，不删。
+            stale = conn.execute(
+                "SELECT i.id,i.session_id FROM practice_session_items i "
+                "JOIN questions q ON q.id=i.question_id "
+                "WHERE q.deleted_at IS NOT NULL AND i.session_id IN "
+                "(SELECT id FROM practice_sessions WHERE status IN ('in_progress','paused'))"
+            ).fetchall()
+            if stale:
+                item_ids = [r[0] for r in stale]
+                for start in range(0, len(item_ids), 400):
+                    chunk = item_ids[start:start + 400]
+                    marks = ",".join("?" for _ in chunk)
+                    for table in ("practice_answer_drafts", "practice_item_drafts"):
+                        conn.execute(f"DELETE FROM {table} WHERE session_item_id IN ({marks})", chunk)
+                    conn.execute(f"DELETE FROM practice_session_items WHERE id IN ({marks})", chunk)
+                for sid in sorted({r[1] for r in stale}):
+                    conn.execute(
+                        "UPDATE practice_sessions SET item_count="
+                        "(SELECT COUNT(*) FROM practice_session_items WHERE session_id=?) WHERE id=?",
+                        (sid, sid),
+                    )
+            # 4) 考点统计（topic_metrics / 薄弱点）只按保留会话重算；
+            #    subject/daily（仪表盘口径）保持全量，不重建。
+            from .mixins.answer_edits import AnswerEditsMixin
+            editor = AnswerEditsMixin()
+            editor._rebuild_topic_metrics(conn, stamp16)
+            editor._rebuild_weak_points(conn)
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(16,?,?)",
+                ("archive_generated_keep_recent5", stamp16),
             )
         conn.commit()

@@ -30,8 +30,13 @@ CR_MIN, CR_MAX = 133, 180
 CB_MIN, CB_MAX = 75, 130
 
 MIN_MASK_AREA = 1200        # 太小视为没检出手
+MIN_BLOB_AREA = 800         # 单个肤色块的最小面积
+PROTRUSION_DEPTH = 4.0      # 采样局部厚度时向内偏移的像素
+MOTION_BONUS = 60.0         # 正在运动的像素对突起评分的加成
+MOTION_THRESHOLD = 18       # 帧间差分阈值（灰度）
 BAND_WIDTH = 1.5            # 指尖圆帽在轴向上的取样带宽（像素）
 GAP_LIMIT_MS = 50.0         # 超过此时长的间断，速度不可信
+TRAIL_LEN = 90              # 画面上保留的轨迹点数（约 3 秒）
 
 
 def skin_mask(bgr: np.ndarray) -> np.ndarray:
@@ -47,100 +52,125 @@ def skin_mask(bgr: np.ndarray) -> np.ndarray:
     return m
 
 
-def _major_axis(mask: np.ndarray) -> tuple[float, float]:
-    """用图像矩求手部主轴方向（单位向量）。伸出一根手指时，主轴 ≈ 手指指向。"""
-    m = cv2.moments(mask, binaryImage=True)
-    mu20, mu02, mu11 = m["mu20"], m["mu02"], m["mu11"]
-    theta = 0.5 * math.atan2(2 * mu11, mu20 - mu02)
+def _axis_from_points(pts: np.ndarray) -> tuple[float, float]:
+    """用轮廓点自身的二阶矩求主轴方向（单位向量）。"""
+    m = cv2.moments(pts.reshape(-1, 1, 2).astype(np.float32))
+    theta = 0.5 * math.atan2(2 * m["mu11"], m["mu20"] - m["mu02"])
     return math.cos(theta), math.sin(theta)
 
 
-def _cap_vertex(along: np.ndarray, perp: np.ndarray, pmax: float) -> tuple[float, float]:
-    """在指尖圆帽上做二次拟合，求圆帽顶点（亚像素）。
-
-    圆帽边界满足 along ≈ A - B·(perp - perp_c)²，A 就是顶点位置。
-    这与「用椭圆拟合瞳孔边界取中心」是同一类操作。
-    """
-    band = along >= pmax - BAND_WIDTH
-    if band.sum() < 4:
-        band = along >= pmax - (BAND_WIDTH * 3)
-    if band.sum() < 3:
-        return float(pmax), 0.0
-    perp_c = 0.5 * (perp[band].min() + perp[band].max())
-    x = perp[band] - perp_c
-    y = along[band]
-    A = np.stack([np.ones_like(x), x * x], axis=1)
+def _parabola_vertex(x: np.ndarray, y: np.ndarray) -> float:
+    """对 y(x) 做抛物面拟合，返回顶点横坐标（亚像素）。"""
+    if len(x) < 3:
+        return 0.0
+    A = np.stack([np.ones_like(x), x, x * x], axis=1)
     try:
         coef, *_ = np.linalg.lstsq(A, y, rcond=None)
     except np.linalg.LinAlgError:
-        return float(pmax), float(perp_c)
-    c0, cb = coef
-    if cb >= 0:                      # 不是开口向外的圆帽，退回投影极值
-        return float(pmax), float(perp_c)
-    return float(c0), float(perp_c)
+        return 0.0
+    a, b, c = coef
+    if c <= 1e-9:
+        return 0.0
+    v = -b / (2 * c)
+    return float(v) if abs(v) <= abs(x).max() else 0.0
 
 
-def find_tip(mask: np.ndarray) -> dict | None:
-    """在掩膜轮廓上定位指尖。
+def _blob_candidates(mask: np.ndarray) -> list[dict]:
+    """把掩膜拆成若干肤色块，逐块算出「突起评分」。
 
-    步骤（与瞳孔检测同构）：
-      1. 取手部外轮廓；
-      2. 用图像矩求主轴 a，手指沿 a 伸出；
-      3. 沿主轴的投影 along 达到最大的那一段轮廓 = 指尖圆帽；
-      4. 对圆帽做二次拟合 → 亚像素顶点；
-      5. 输出顶点坐标、置信度（手指伸得越长越可信）。
+    关键思路：**指尖 = 细长突起的最远端**，而不是「最大肤色块的某个极值」。
+    所以对每个轮廓点算两个量：
+      depth       —— 该点到「厚实主体」（距离变换高值区）的距离，越大越是末端；
+      local_thick —— 该点内侧的局部厚度，脸/手掌很厚，指尖很薄。
+    score = depth − 2·local_thick，把脸和手掌排除掉，只留下手指尖。
     """
     cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
-    if not cnts:
+    out = []
+    for cnt in cnts:
+        area = cv2.contourArea(cnt)
+        if area < MIN_BLOB_AREA:
+            continue
+        pts = cnt.reshape(-1, 2).astype(np.float64)
+        if len(pts) < 12:
+            continue
+        filled = np.zeros_like(mask)
+        cv2.drawContours(filled, [cnt], -1, 1, -1)
+        dt = cv2.distanceTransform(filled, cv2.DIST_L2, 5)
+        dmax = float(dt.max())
+        if dmax < 3.0:
+            continue
+        core = (dt >= 0.5 * dmax).astype(np.uint8)
+        core_dist = cv2.distanceTransform((1 - core).astype(np.uint8), cv2.DIST_L2, 5)
+        # 局部厚度：轮廓点向内偏移几像素处的距离变换值
+        center = pts.mean(axis=0)
+        direction = center - pts
+        norm = np.linalg.norm(direction, axis=1, keepdims=True)
+        norm[norm < 1e-6] = 1.0
+        inner = pts + direction / norm * PROTRUSION_DEPTH
+        inner[:, 0] = np.clip(inner[:, 0], 0, mask.shape[1] - 1)
+        inner[:, 1] = np.clip(inner[:, 1], 0, mask.shape[0] - 1)
+        local_thick = dt[inner[:, 1].astype(int), inner[:, 0].astype(int)]
+        depth = core_dist[pts[:, 1].astype(int), pts[:, 0].astype(int)]
+        out.append({"pts": pts, "area": area, "dmax": dmax,
+                    "score": depth - 2.0 * local_thick,
+                    "depth": depth, "local_thick": local_thick})
+    return out
+
+
+def _tip_from_blob(blob: dict, motion_mask: np.ndarray | None) -> dict | None:
+    """在一块肤色里定位指尖，并做亚像素拟合。"""
+    pts = blob["pts"]
+    score = blob["score"].copy()
+    if motion_mask is not None:
+        hit = motion_mask[pts[:, 1].astype(int), pts[:, 0].astype(int)] > 0
+        score = score + np.where(hit, MOTION_BONUS, 0.0)   # 优先跟正在动的那块
+    seg = np.linalg.norm(np.roll(pts, -1, axis=0) - pts, axis=1)
+    total = float(seg.sum())
+    s = np.concatenate([[0.0], np.cumsum(seg)[:-1]])
+    ismax = (score > np.roll(score, 1)) & (score > np.roll(score, -1))
+    idx = np.where(ismax)[0]
+    if len(idx) == 0:
+        idx = np.array([int(np.argmax(score))])
+    i = int(idx[np.argmax(score[idx])])
+    # 亚像素：沿弧长对 score 做抛物面拟合
+    w = 8
+    widx = np.array([(i + k) % len(pts) for k in range(-w, w + 1)])
+    rel = s[widx] - s[i]
+    rel = np.where(rel > total / 2, rel - total, rel)
+    v = _parabola_vertex(rel, score[widx])
+    tang = pts[(i + 1) % len(pts)] - pts[(i - 1) % len(pts)]
+    tn = np.linalg.norm(tang)
+    if tn > 1e-6:
+        tang = tang / tn
+    x = float(pts[i][0] + tang[0] * v)
+    y = float(pts[i][1] + tang[1] * v)
+    conf = float(np.clip(score[i] / max(blob["dmax"], 1.0) / 2.0, 0.0, 1.0))
+    return {"x": x, "y": y, "conf": conf, "score": float(score[i]),
+            "area": float(blob["area"]), "thickness": float(blob["dmax"])}
+
+
+def find_tip(mask: np.ndarray, motion_mask: np.ndarray | None = None) -> dict | None:
+    """在掩膜里定位指尖。
+
+    步骤：
+      1. 肤色掩膜拆成若干块（脸、手、手指可能是分开的两块，也可能连成一块）；
+      2. 每块按「突起评分」找出最可能的指尖位置；
+      3. 在多块之间选突起最深的那一块；
+      4. 若给了运动掩膜，正在动的那块优先。
+    """
+    blobs = _blob_candidates(mask)
+    if not blobs:
         return None
-    cnt = max(cnts, key=cv2.contourArea)
-    if cv2.contourArea(cnt) < MIN_MASK_AREA:
+    best = None
+    for blob in blobs:
+        tip = _tip_from_blob(blob, motion_mask)
+        if tip is None:
+            continue
+        if best is None or tip["score"] > best["score"]:
+            best = tip
+    if best is None:
         return None
-    pts = cnt.reshape(-1, 2).astype(np.float64)
-    if len(pts) < 12:
-        return None
-
-    ax, ay = _major_axis(mask)
-
-    # 掌心核心（距离变换高值区）中心，用于把主轴方向修正到「指尖指向」
-    filled = np.zeros_like(mask)
-    cv2.drawContours(filled, [cnt], -1, 1, -1)
-    dt = cv2.distanceTransform(filled, cv2.DIST_L2, 5)
-    dmax = float(dt.max())
-    if dmax < 3.0:
-        return None
-    core = (dt >= 0.5 * dmax).astype(np.uint8)
-    mo = cv2.moments(core, binaryImage=True)
-    core_c = (np.array([mo["m10"] / mo["m00"], mo["m01"] / mo["m00"]])
-              if mo["m00"] > 0 else pts.mean(axis=0))
-
-    tip_x = tip_y = 0.0
-    pmax = pmin = 0.0
-    for _ in range(2):                       # 方向修正迭代
-        along = pts[:, 0] * ax + pts[:, 1] * ay
-        perp = -pts[:, 0] * ay + pts[:, 1] * ax
-        pmax, pmin = float(along.max()), float(along.min())
-        tip_along, perp_c = _cap_vertex(along, perp, pmax)
-        tip_x = tip_along * ax - perp_c * ay
-        tip_y = tip_along * ay + perp_c * ax
-        vx, vy = tip_x - core_c[0], tip_y - core_c[1]
-        n = math.hypot(vx, vy)
-        if n < 5.0:
-            break
-        ax, ay = vx / n, vy / n               # 用「掌心→指尖」方向替换矩主轴
-
-    # 置信度：手的延展程度（主轴跨度 / 平均厚度）
-    elong = (pmax - pmin) / max(2.0 * dmax, 1e-6)
-    conf = float(np.clip(elong / 2.0, 0.0, 1.0))
-
-    return {
-        "x": float(tip_x), "y": float(tip_y),
-        "axis": (ax, ay),
-        "elongation": float(elong),
-        "thickness": dmax,
-        "conf": conf,
-        "area": int(mask.sum()),
-    }
+    return best
 
 
 @dataclass
@@ -149,6 +179,8 @@ class Tracker:
     alpha: float = 0.35
     prev: tuple[float, float] | None = None
     history: list = field(default_factory=list)
+    prev_gray: np.ndarray | None = None
+    trail: list = field(default_factory=list)   # 轨迹点，None 表示断点
 
     def update(self, x: float, y: float, t: float, conf: float) -> dict:
         if self.prev is not None:
@@ -156,7 +188,28 @@ class Tracker:
             y = self.alpha * y + (1 - self.alpha) * self.prev[1]
         self.prev = (x, y)
         self.history.append((t, x, y, conf))
+        self.trail.append((x, y))
+        if len(self.trail) > TRAIL_LEN:
+            self.trail.pop(0)
         return {"t": t, "x": x, "y": y, "conf": conf}
+
+    def break_trail(self) -> None:
+        """丢帧时在轨迹里插一个断点，避免把两段不相连的轨迹连成一条线。"""
+        if self.trail and self.trail[-1] is not None:
+            self.trail.append(None)
+
+
+def motion_mask(bgr: np.ndarray, prev_gray: np.ndarray | None) -> np.ndarray | None:
+    """帧间差分：正在动的地方。用来在脸和手同时出现时优先跟手。"""
+    if prev_gray is None:
+        return None
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    if gray.shape != prev_gray.shape:
+        return None
+    diff = cv2.absdiff(gray, prev_gray)
+    _, m = cv2.threshold(diff, MOTION_THRESHOLD, 255, cv2.THRESH_BINARY)
+    m = cv2.dilate(m, np.ones((5, 5), np.uint8), iterations=2)
+    return m
 
 
 def estimate_velocity(history: list) -> tuple[float, float, bool]:
@@ -171,23 +224,49 @@ def estimate_velocity(history: list) -> tuple[float, float, bool]:
     return (x2 - x0) / dt, (y2 - y0) / dt, True
 
 
+def draw_trail(overlay: np.ndarray, trail: list) -> None:
+    """画渐隐轨迹带；在单独图层绘制后只混合一次，适合实时高分辨率画面。"""
+    if sum(p is not None for p in trail) < 2:
+        return
+    n = len(trail)
+    layer = overlay.copy()
+    drawn = False
+    for i in range(n - 1):
+        a, b = trail[i], trail[i + 1]
+        if a is None or b is None:
+            continue
+        age = (n - 1 - i) / max(1, n - 1)
+        strength = 0.18 + 0.82 * (1.0 - age) ** 1.4
+        thick = max(1, int(round(1 + 5 * (1.0 - age))))
+        color = (0, int((60 + 195 * (1.0 - age)) * strength), int(255 * strength))
+        cv2.line(layer, (int(a[0]), int(a[1])), (int(b[0]), int(b[1])),
+                 color, thick, cv2.LINE_AA)
+        drawn = True
+    if drawn:
+        cv2.addWeighted(layer, 0.82, overlay, 0.18, 0, overlay)
+        p = trail[-1]
+        if p is not None:
+            cv2.circle(overlay, (int(p[0]), int(p[1])), 5, (0, 200, 255), 1, cv2.LINE_AA)
+
+
 def process_frame(bgr: np.ndarray, tracker: Tracker) -> tuple[dict, np.ndarray]:
     mask = skin_mask(bgr)
-    det = find_tip(mask)
+    mm = motion_mask(bgr, tracker.prev_gray)
+    det = find_tip(mask, mm)
+    tracker.prev_gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     overlay = bgr.copy()
     vis_mask = cv2.cvtColor(mask * 255, cv2.COLOR_GRAY2BGR)
     overlay = cv2.addWeighted(overlay, 0.75, vis_mask, 0.25, 0)
     if det is None:
         tracker.prev = None
+        tracker.break_trail()
         return {"ok": False, "t": time.time()}, overlay
     rec = tracker.update(det["x"], det["y"], time.time(), det["conf"])
     vx, vy, valid = estimate_velocity(tracker.history)
     rec.update({"ok": True, "vx": vx, "vy": vy, "v_valid": valid,
                 "conf": det["conf"], "thickness": det["thickness"],
                 "area": det["area"]})
-    ax, ay = det["axis"]
-    cv2.line(overlay, (int(det["x"] - 40 * ax), int(det["y"] - 40 * ay)),
-             (int(det["x"] + 40 * ax), int(det["y"] + 40 * ay)), (255, 200, 0), 1)
+    draw_trail(overlay, tracker.trail)
     cv2.circle(overlay, (int(round(det["x"])), int(round(det["y"]))), 9, (0, 0, 255), 2)
     cv2.putText(overlay, f"conf {det['conf']:.2f}", (12, 28),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)

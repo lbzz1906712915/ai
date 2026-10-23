@@ -166,6 +166,15 @@
             config:
               - id: compaction-basic
                 name: '@deepseek-ai/dsh-compaction-basic'
+                config:
+                  # b.ai 中转对本路由实测输入上限约 80.6 万 token（80.7 万起报
+                  # "Input token exceed the limit"，系统不会当作上下文溢出自动压缩），
+                  # 官方 1M 窗口的默认阈值 0.8x1048576 会越过该上限，故按实测口径
+                  # 把本路由压缩阈值压到 0.7x1048576=734003，先压缩再请求。
+                  modelPolicies:
+                    - provider: bai
+                      model: mimo-v2.6-flash
+                      thresholdRatio: 0.7
 
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'

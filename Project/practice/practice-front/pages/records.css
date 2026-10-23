@@ -44,6 +44,12 @@ button.q-row{width:100%;background:none;color:var(--ink);font-family:inherit;fon
 .q-opt.right .k{color:var(--ok)}
 .q-opt.mine .k{color:var(--ink)}
 .q-opt.mine{color:var(--ink)}
+/* 多选题里漏选的正解标黄，和「我选对了」的绿色区分开。 */
+.q-opt.missed{color:var(--gold)}
+.q-opt.missed .k{color:var(--gold)}
+/* 多选题里我选中的错项标红。 */
+.q-opt.wrong{color:var(--err)}
+.q-opt.wrong .k{color:var(--err)}
 .q-ans{display:flex;gap:var(--s3);margin-top:8px;font-size:var(--f-cap);color:var(--faint)}
 .q-ans b{color:var(--sub);font-weight:600;font-variant-numeric:tabular-nums}
 /* 解析只比选项小一号，不回到原来的 12px：同一块面板里跳两档会显得是另一套字号。 */
@@ -59,3 +65,44 @@ button.q-row{width:100%;background:none;color:var(--ink);font-family:inherit;fon
 .dt-stat .v.ok{color:var(--ok)}
 .dt-stat .v.warn{color:var(--gold)}
 .dt-stat .v.bad{color:var(--err)}
+
+/* ---------- 错题本：页面顶部一个容器，两个动作并排 ----------
+   版式与 page-hd 同一进出边距（全幅 + 自带左右内边距），手机上跟页头一样把负边距归零。
+   题数只在容器标题报一次；两个按钮各一个颜色（回忆紫、练习蓝），按钮下方各写自己的进度。
+   记录页有全局规则把所有元素的 border 清零（body:not(.quiz-page) :where(*){border:0!important}），
+   外框与分隔线一律用 box-shadow 画，不依赖 border。 */
+.wb{flex:0 0 auto;margin:0 calc(-1 * var(--page-pad-x));
+  padding:0 var(--page-pad-x) var(--s2);border-bottom:1px solid var(--line)}
+.wb .wb-sect{margin-top:var(--s3)}
+.wb-sect .cnt{font-size:var(--f-cap);color:var(--faint);white-space:nowrap}
+.wb-box{display:grid;grid-template-columns:1fr 1fr;border-radius:var(--r-row);
+  background:var(--surface-2);overflow:hidden;box-shadow:0 0 0 1px var(--line)}
+.wb-act{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 10px}
+.wb-act+.wb-act{box-shadow:inset 1px 0 0 var(--line)}
+body:not(.quiz-page) .wb-box .btn.wb-btn{width:100%;max-width:150px;height:38px;font-size:var(--f-body)}
+/* 回忆=紫（只读回顾），练习=蓝（主行动，作答动作用主色）。
+   选择器带上 .wb-box 与 .btn 是为了压过 redesign.css 的通用按钮底色
+   （那条规则在 redesign.css 里后加载，同特异性会赢）。 */
+body:not(.quiz-page) .wb-box .btn.wb-btn-recall{background:rgba(167,139,250,.18);color:var(--purple)}
+body:not(.quiz-page) .wb-box .btn.wb-btn-recall:hover{background:rgba(167,139,250,.30);color:var(--purple)}
+body:not(.quiz-page) .wb-box .btn.wb-btn-practice{background:var(--accent);color:var(--btn-text)}
+body:not(.quiz-page) .wb-box .btn.wb-btn-practice:hover{background:var(--accent2);color:var(--btn-text)}
+.wb-act-cap{font-size:var(--f-cap);color:var(--faint);line-height:1.35;text-align:center;
+  font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+@media(max-width:599px){
+  .wb{margin-left:0;margin-right:0}
+  .wb-btn{height:34px}
+}
+
+/* ---------- 考点统计（交卷后按考点归类的对错与正确率） ---------- */
+/* 紧凑小卡片多列排布：不再用整行进度条，考点多时一屏能看完。 */
+.q-topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:2px var(--pad) var(--s3);border-bottom:1px solid var(--line)}
+.tp-card{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:center;gap:1px 8px;padding:7px 9px;border:1px solid var(--line);border-left:3px solid var(--faint);border-radius:var(--r-row);background:var(--surface-2)}
+.tp-card .n{grid-column:1;grid-row:1;font-size:var(--f-cap);font-weight:600;color:var(--ink);overflow-wrap:anywhere;line-height:1.35}
+.tp-card .p{grid-column:2;grid-row:1/3;align-self:center;text-align:right;font-size:var(--f-sm);font-weight:700;color:var(--sub);font-variant-numeric:tabular-nums}
+.tp-card .v{grid-column:1;grid-row:2;font-size:var(--f-cap);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tp-card.ok{border-left-color:var(--ok)}
+.tp-card.ok .p{color:var(--ok)}
+.tp-card.bad{border-left-color:var(--err)}
+.tp-card.bad .p{color:var(--err)}
+.tp-card.na .p{color:var(--faint)}

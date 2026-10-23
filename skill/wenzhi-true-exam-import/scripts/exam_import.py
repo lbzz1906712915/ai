@@ -14,9 +14,12 @@ DSH_VISION_MODEL 显式指定（仍会做一次最小实测防配错）。
   exam_import.py build <workdir> <subject> <year>    合并+质量闸门 → payload_<year>.json
   exam_import.py import <workdir> [--validate-only] [--delete-exam <pdf>]
                                                      validate→import→detail 回读
+  exam_import.py explain <workdir> <解析.pdf> --set-id <set-id>
+                                                     给已入库题集补解析（只写解析字段，
+                                                     逐题以文字层/视觉/题库正解三方校验）
 
 workdir 为相对 ai/.tmp 的目录名或绝对路径；subject 取 topics.json 的键（math1/public）。
-本脚本不写 Practice 数据库，唯一写入口是 Practice HTTP validate/import。
+本脚本不写 Practice 数据库，唯一写入口是 Practice HTTP validate/import/questions PUT。
 """
 import argparse
 import base64
@@ -523,7 +526,8 @@ def _transcribe_stream(subject):
     return stopped is not None
 
 
-def _answers_stream():
+def _answers_stream(pages=None):
+    """转录解析页图；pages 给定时只转录这些页（省视觉消耗）。"""
     total = count_prefix('ans')
     if not total:
         raise SystemExit('no ans_p*.png found in workdir — run render first')
@@ -537,6 +541,9 @@ def _answers_stream():
     missing = [(p, path(f'ans_p{p:02d}.png'), path(f'ans_p{p:02d}.txt'))
                for p in range(start, total + 1)
                if not os.path.exists(path(f'ans_p{p:02d}.txt', mkdir=False))]
+    if pages:
+        want = set(pages)
+        missing = [m for m in missing if m[0] in want]
 
     def per_page(n):
         return ANS_PROMPT.replace('{n}', str(n))
@@ -659,9 +666,7 @@ def collect():
                 no = int(a.get('no'))
             except Exception:  # noqa: BLE001
                 continue
-            ans = (a.get('answer') or '').strip().upper()
-            if ans and not re.fullmatch(r'[A-E]{1,5}', ans):
-                continue
+            ans = _norm_letters(a.get('answer'))  # 判断题“对/错”也归一，字母非法仅置空不丢条目
             exp = (a.get('explanation') or '').strip()
             cur = answers.get(no)
             if cur is None:
@@ -1076,6 +1081,296 @@ def cmd_fixpages(args):
           ' -> rm pages ' + ','.join(map(str, sorted(pages))))
 
 
+# ---------- 已入库题集解析回填（explain） ----------
+INSPECT8888 = 'http://127.0.0.1:8888/v1/practice/exam/inspect'
+
+
+def _put(api_path, body):
+    req = urllib.request.Request(PRACTICE + api_path, data=json.dumps(body).encode(),
+                                 headers={'Content-Type': 'application/json'}, method='PUT')
+    try:
+        return json.load(urllib.request.urlopen(req, timeout=120)), None
+    except urllib.error.HTTPError as e:
+        return None, e.read().decode()[:1500]
+
+
+def _inspect_pages(pdf):
+    """8888 inspect 读文字层页；失败返回 []（随后走视觉路径）。"""
+    body = json.dumps({'path': pdf, 'includePages': True, 'maxPageChars': 20000}).encode()
+    req = urllib.request.Request(INSPECT8888, data=body,
+                                 headers={'Content-Type': 'application/json'}, method='POST')
+    d = json.load(urllib.request.urlopen(req, timeout=300))
+    r = d.get('result') if isinstance(d.get('result'), dict) else (d.get('data') or d)
+    return (r or {}).get('pages') or []
+
+
+def _norm_letters(s):
+    t = (s or '').strip()
+    if t in ('对', '正确', '√', '✓'):   # 判断题文字答案按 A=正确 / B=错误 归一（选项核对仍走闸门）
+        return 'A'
+    if t in ('错', '错误', '×', '✗'):
+        return 'B'
+    return ''.join(sorted(set(c for c in t.upper() if c in 'ABCDE')))
+
+
+def _flat_body(s):
+    return re.sub(r' {2,}', ' ', re.sub(r'\s*\n\s*', '', s or '')).strip()
+
+
+def _text_answers(pages):
+    """文字层解析（模板通用：'N 解析' 行、'N  内容…' 行都认，按题号 1..N 顺序选段）
+    → ({no: 正文}, {no: 字母}, 总字符数)。免费。段证据：题号 1、段首“本题考查”
+    或上一非空行以“故正确答案为X”收尾，防止正文折行处的行首数字被误当题号。"""
+    text = '\n'.join(p.get('text') or '' for p in pages)
+    lines = text.splitlines()
+    heads = []  # (no, header_line, body_line, same_line, rest)
+    for i, ln in enumerate(lines):
+        m = re.match(r'^[ \t]*(\d{1,3})([ \t]*)(.*)$', ln)
+        if not m:
+            continue
+        no, gap, rest = int(m.group(1)), m.group(2), m.group(3).strip()
+        if rest == '解析':
+            heads.append((no, i, i + 1, False, rest))
+        elif re.match(r'^[、．.]?\s*(单选题|多选题|选择题)', rest):  # 题库卷“N 、 单选题”模板
+            heads.append((no, i, i + 1, False, rest))
+        elif rest:
+            heads.append((no, i, i, True, rest))
+        elif gap != '' or m.group(1) == ln.strip():
+            heads.append((no, i, i + 1, False, rest))  # 独行题号，正文从下一行起
+    selected, want = [], 1
+    for no, h, b, same, rest in heads:
+        if no != want:
+            continue
+        if (want == 1 or rest == '解析'
+                or re.match(r'本题考查', rest)
+                or re.match(r'^[、．.]?\s*(单选题|多选题|选择题)', rest)):  # 无歧义段头无需旁证
+            selected.append((no, b, same))
+            want += 1
+            continue
+        prev_lines = []
+        for j in range(h - 1, -1, -1):
+            t = lines[j].strip()
+            if not t or re.match(r'^\d{1,3}/\d{1,3}$', t):  # 空行与页码行不算证据
+                continue
+            prev_lines.append(t)
+            if len(prev_lines) >= 3:
+                break
+        if any(re.search(r'(正确答案为|答案是|故选)[ \t]*[A-E]|本题为选非题', p) or '【文段出处】' in p
+               for p in prev_lines):
+            selected.append((no, b, same))
+            want += 1
+    ents = {}
+    letters = {}
+    for k, (no, b, same) in enumerate(selected):
+        end = selected[k + 1][1] if k + 1 < len(selected) else len(lines)
+        seg = lines[b:end]
+        while seg and (not seg[0].strip() or re.match(r'^\s*\d{1,3}/\d{1,3}\s*$', seg[0])):
+            seg.pop(0)
+        raw = '\n'.join(seg)
+        if same:
+            raw = re.sub(r'^[ \t]*\d{1,3}[ \t]+', '', raw, count=1)
+        flat = re.sub(r'\s+', '', raw)
+        lm = re.findall(r'正确答案(?:为|是|:|：)?([A-E](?:[、,，]?[A-E]){0,4}|正确|错误|对|错)', flat)
+        if lm:
+            letters[no] = _norm_letters(lm[-1])
+        # 题库卷模板：正文含“正确答案：X … 解析：”，只存“解析：”之后的正文
+        am = re.search(r'正确答案[：:]', raw)
+        if am:
+            em = re.search(r'解析[：:]', raw[am.end():])
+            if em:
+                raw = raw[am.end() + em.end():]
+        ents[no] = raw.strip()
+    return ents, letters, len(text)
+
+
+def _collect_vision_answers():
+    answers = {}
+    for p in range(1, count_prefix('ans') + 1):
+        d, err = load_items(path(f'ans_p{p:02d}.txt', mkdir=False))
+        if err:
+            continue
+        for a in d.get('answers', []):
+            try:
+                no = int(a.get('no'))
+            except Exception:  # noqa: BLE001
+                continue
+            ans = _norm_letters(a.get('answer'))  # 判断题“对/错”也归一，字母非法仅置空不丢条目
+            exp = (a.get('explanation') or '').strip()
+            cur = answers.setdefault(no, {'answer': '', 'explanation': ''})
+            if not cur['answer'] and ans:
+                cur['answer'] = ans
+            if not cur['explanation'] and exp:
+                cur['explanation'] = exp
+    return answers
+
+
+# 解析字段的垃圾形态：文字层把「下一题题号头 / 选项行 / 答案行」当正文写进来的串题残留
+JUNK_EXPL_RE = re.compile(r'\d{1,3}\s*[、.．]\s*(?:单选题|多选题|判断题|选择题)'
+                          r'|(?m)^\s*正确答案\s*[：:]|(?m)^\s*解析\s*[：:]|(?m)^\s*[A-D]\s*[：:]')
+# 只指路没有讲解的短占位（“解析在第X页/题干延续下一页/解析空白”），够短才算缺
+POINTER_EXPL_RE = re.compile(r'解析(?:在|位于|见)[^。；\n]{0,14}页|题干延续至|解析空白|解析为空|解析缺失')
+# 够短且只是“本题考查…/只给答案/题干在前页”这类空壳，同样按缺解析处理（有实质讲解的短句不受影响）
+THIN_EXPL_RE = re.compile(r'^本题考查|^考查|^故正确答案为|^本页仅|^题目延续|^题目内容在前一页'
+                          r'|^根据前文选项设置|解析未完整|见p\d+')
+
+
+def _is_gap_expl(e):
+    e = (e or '').strip()
+    if (not e) or ('解析见配套' in e) or ('未做改写' in e) or ('原卷解析见' in e):
+        return True
+    if JUNK_EXPL_RE.search(e):  # 串题残留同样视为待补，允许被真实解析覆盖
+        return True
+    if len(e) < 40 and POINTER_EXPL_RE.search(e):
+        return True
+    return bool(len(e) < 20 and THIN_EXPL_RE.search(e))
+
+
+def cmd_explain(args):
+    """给已入库题集补解析：只写解析字段，不动答案/选项/作答；题号=集内序号，
+    以“文字层字母 + 视觉字母 + 题库正解”逐题交叉校验，失配率 >10% 整集不出手。"""
+    src = os.path.abspath(args.src)
+    if not os.path.exists(src):
+        raise SystemExit(f'src not found: {src}')
+    det = _get(f'/ai/question-sets/{args.set_id}/detail')
+    qs = (det.get('question_set') or {}).get('questions') or []
+    if not qs:
+        raise SystemExit('set not found or has no questions')
+    title = (det.get('question_set') or {}).get('title')
+    targets = [i for i, q in enumerate(qs) if _is_gap_expl(q.get('explanation'))]
+    print(f'explain set={title} questions={len(qs)} gaps={len(targets)} style={args.style}', flush=True)
+    if not targets:
+        print('EXPLAIN DONE: no gaps', flush=True)
+        return
+    # 文字层（免费闸门 + full 风格正文）
+    try:
+        pages = _inspect_pages(src)
+    except Exception as e:  # noqa: BLE001
+        print('inspect failed:', str(e)[:120], flush=True)
+        pages = []
+    text_ents, text_letters, tchars = _text_answers(pages) if pages else ({}, {}, 0)
+    print(f'text layer chars={tchars} parsed_nos={len(text_ents)}', flush=True)
+    if args.style == 'full' and tchars < 3000:
+        raise SystemExit('src 无可用文字层，full 模式不可用；改用 --style short（视觉蒸馏）')
+    # 题集缺题（导入时漏转录）→ 用 --drops 声明卷上缺失题号，按“集内序号→卷上题号”重映射
+    drops = sorted(int(x) for x in (getattr(args, 'drops', '') or '').split(',') if x.strip())
+    pno_of = None
+    if drops:
+        raw = '\n'.join(p.get('text') or '' for p in (pages or []))
+        nos = [int(m.group(1)) for m in re.finditer(
+            r'(?m)^\s*(\d{1,3})\s*[、.．]\s*(?:单选题|多选题|判断题|选择题)\s*$', raw)]
+        keep = [n for n in range(1, (max(nos) if nos else len(text_ents)) + 1) if n not in drops]
+        pno_of = lambda i: keep[i] if i < len(keep) else None  # noqa: E731
+        print(f'drops={drops} 卷题号={max(nos) if nos else "?"} 集题={len(qs)}', flush=True)
+    else:
+        pno_of = lambda i: i + 1  # noqa: E731
+    # 只转录目标题所在页（省视觉消耗）
+    want_pages = None
+    if getattr(args, 'pages', ''):
+        want_pages = set()
+        for part in args.pages.split(','):
+            part = part.strip()
+            if not part:
+                continue
+            if '-' in part:
+                a, b = part.split('-', 1)
+                want_pages.update(range(int(a), int(b) + 1))
+            else:
+                want_pages.add(int(part))
+        print('仅转录页:', sorted(want_pages), flush=True)
+    # 正文来源：short=视觉蒸馏（与既有题集同风格），full=文字层全文（零 token）
+    vis = {}
+    if args.style == 'short':
+        render(src, 'ans')
+        sf = path('source.json', mkdir=False)
+        if not os.path.exists(sf):
+            json.dump({'ans_pdf': src, 'ans_start': 1}, open(sf, 'w', encoding='utf-8'))
+        _answers_stream(want_pages)
+        vis = _collect_vision_answers()
+        print('vision answers:', len(vis), flush=True)
+    # 逐题校验并组装：文字层/视觉至少一方字母与题库正解一致才可用；
+    # 视觉与文字层冲突且文字层==题库时（视觉误读）以文字层为准
+    plan, mism, unver = [], [], []
+    for i in targets:
+        no = pno_of(i)
+        bank = _norm_letters(qs[i].get('correct_answer'))
+        if no is None:
+            unver.append((i + 1, bank, '', ''))
+            continue
+        v = _norm_letters(vis.get(no, {}).get('answer'))
+        t = text_letters.get(no, '')
+        if not (v or t):
+            unver.append((no, bank, v, t))
+            continue
+        ok_t, ok_v = (t == bank), (v == bank)
+        if not (ok_t or ok_v):
+            mism.append((no, bank, v, t))
+            continue
+        text_body = _flat_body(text_ents.get(no, ''))
+        if args.style == 'full':
+            if not (ok_t and text_body):
+                unver.append((no, bank, v, t))
+                continue
+            expl = text_body
+        elif ok_t and not ok_v:
+            if not text_body:
+                unver.append((no, bank, v, t))
+                continue
+            expl = text_body
+        else:
+            expl = vis.get(no, {}).get('explanation') or text_body
+            if not expl:
+                unver.append((no, bank, v, t))
+                continue
+        if (JUNK_EXPL_RE.search(expl) or (len(expl) < 40 and POINTER_EXPL_RE.search(expl))
+                or (len(expl) < 20 and THIN_EXPL_RE.search(expl))):
+            # 文字层串题残留/只指路/空壳短句不落库，宁可留给视觉补
+            unver.append((no, bank, v, t))
+            continue
+        plan.append((no, qs[i]['question_id'], expl))
+    bad = len(mism)
+    print(f'plan={len(plan)} mismatch={len(mism)} unverifiable={len(unver)}', flush=True)
+    if mism:
+        print('mismatch(题号,bank,vision,text):', mism[:15], flush=True)
+    if unver:
+        print('unverifiable:', unver[:15], flush=True)
+    # 只有“字母与题库冲突”才像题号映射/源卷可疑；无字母/无正文的缺失只是源缺料，跳过即可
+    if bad > max(2, len(targets) // 10):
+        raise SystemExit(f'ABORT: 字母冲突 {bad}/{len(targets)} 超过阈值，题号映射或源卷可疑，整集不写')
+    if args.dry_run:
+        print(f'EXPLAIN DRY-RUN: would write {len(plan)}', flush=True)
+        return
+    # PUT：写前逐题复查仍为占位（防并发覆盖真实内容），只带 explanation 字段
+    def one(row):
+        no, qid, expl = row
+        cur = _get(f'/questions/{qid}').get('question') or {}
+        if not _is_gap_expl(cur.get('explanation')):
+            return ('raced', no)
+        body = {'explanation': expl,
+                'explanation_format': 'markdown_math' if '$' in expl else 'plain'}
+        r, err = _put(f'/questions/{qid}', body)
+        if not r or not r.get('written'):
+            return ('fail', no, (err or '')[:160])
+        return ('ok', no)
+    from collections import Counter
+    res, fails = Counter(), []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for out in pool.map(one, plan):
+            res[out[0]] += 1
+            if out[0] == 'fail':
+                fails.append(out[1:])
+    # 回读核对
+    det2 = _get(f'/ai/question-sets/{args.set_id}/detail')
+    qs2 = (det2.get('question_set') or {}).get('questions') or []
+    after = (sum(1 for i in targets if _is_gap_expl(qs2[i].get('explanation')))
+             if len(qs2) == len(qs) else -1)
+    print(f"EXPLAIN DONE: written={res['ok']} raced={res['raced']} failed={res['fail']} "
+          f"mismatch={len(mism)} unverifiable={len(unver)} gaps_after={after}", flush=True)
+    if fails:
+        print('fails:', fails, flush=True)
+    if after not in (0, -1):
+        raise SystemExit(f'gaps remain after write: {after}')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -1097,6 +1392,16 @@ def main():
     sp = sub.add_parser('import')
     sp.add_argument('workdir'); sp.add_argument('--validate-only', action='store_true')
     sp.add_argument('--delete-exam'); sp.add_argument('--payload')
+    sp = sub.add_parser('explain', help='给已入库题集补解析（只写解析，三方校验正解）')
+    sp.add_argument('workdir'); sp.add_argument('src', help='配套解析 PDF 路径')
+    sp.add_argument('--set-id', required=True, dest='set_id')
+    sp.add_argument('--style', choices=['short', 'full'], default='short',
+                    help='short=视觉蒸馏1-2句与既有题集同风格（默认）；full=文字层全文零token')
+    sp.add_argument('--drops', default='',
+                    help='题集相对解析卷缺的题号（导入时漏转录），逗号分隔；给出后按集内序号重映射到卷上题号')
+    sp.add_argument('--pages', default='',
+                    help='只转录这些解析页（如 1-3,29-32），省视觉消耗；缺省转录全部')
+    sp.add_argument('--dry-run', action='store_true', help='只校验与试算，不写入')
 
     args = ap.parse_args()
     if args.cmd != 'probe':
@@ -1107,7 +1412,7 @@ def main():
     {'probe': lambda a: probe_channel(force=a.force),
      'render': cmd_render, 'transcribe': cmd_transcribe, 'answers': cmd_answers,
      'auto': cmd_auto, 'fill': cmd_fill, 'fixpages': cmd_fixpages, 'build': cmd_build,
-     'import': cmd_import}[args.cmd](args)
+     'import': cmd_import, 'explain': cmd_explain}[args.cmd](args)
 
 
 if __name__ == '__main__':

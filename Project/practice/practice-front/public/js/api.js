@@ -57,6 +57,8 @@
     return request('/ai/mindmaps/'+encodeURIComponent(id),options);
   };
   API.questionSets = function(){ return request('/question-sets'); };
+  // 题集详情（题干/选项/正解/解析）：题库「学习」视图用
+  API.questionSetDetail = function(id){ return request('/ai/question-sets/'+encodeURIComponent(id)+'/detail'); };
   API.deleteQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id),{method:'DELETE'}); };
   API.resetQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id)+'/reset',jsonOptions('POST',{})); };
   API.startPractice = function(questionSetId){ return request('/practice-sessions',jsonOptions('POST',{question_set_id:questionSetId})); };
@@ -83,6 +85,16 @@
   API.llmConfig = function(){ return request('/ai/llm/config'); };
   API.llmSelect = function(provider, model){ return request('/ai/llm/config', jsonOptions('POST', {provider:provider, model:model})); };
   API.wrongAnswers = function(limit){ return request('/ai/wrong-answers/latest?limit=' + (limit || 40)); };
+  // 错题本：答题记录页上方的「错题回忆 / 错题练习」两个模块共用这组接口。
+  API.wrongBook = function(limit){ return request('/wrong-book?limit=' + (limit || 200)); };
+  API.startWrongBookPractice = function(){ return request('/wrong-book/practice', jsonOptions('POST', {})); };
+  // 错题回忆状态：当前位置和已读列表。
+  API.wrongRecallState = function(){ return request('/wrong-book/recall/state'); };
+  // extra：透传给 fetch 的附加选项（如 keepalive——退出时页面立即卸载，
+  // 普通 fetch 会被掐掉，标记送达不了，下次进来落回旧位置）。
+  API.updateWrongRecallState = function(data, extra){ return request('/wrong-book/recall/state', Object.assign(jsonOptions('PUT', data||{}), extra||{})); };
+  // 删除错题本里的单道题：同时从错题本和进行中的错题练习会话删除
+  API.deleteWrongBookItem = function(questionId){ return request('/wrong-book/'+encodeURIComponent(questionId), {method:'DELETE'}); };
   API.plotFunction = function(params){
     var body = params || {};
     var query = new URLSearchParams();

@@ -69,6 +69,9 @@ public class MainActivity extends Activity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         applySystemBarsForOrientation();
+        // 调试构建才开 WebView 远程调试：奇/偶分页要在真机上核对系统弹窗页数，正式包不开。
+        WebView.setWebContentsDebuggingEnabled(
+                (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
 
         this.root = new FrameLayout(this);
         this.root.setBackgroundColor(Color.BLACK);
@@ -457,6 +460,44 @@ public class MainActivity extends Activity {
             kickBackend();
         }
 
+        /**
+         * 打开豆包 App 并把题面直接交给它（豆包声明了 ACTION_SEND text/*，
+         * 2026-10-19 真机实测题面会进入豆包）。返回是否成功拉起；
+         * 没装豆包时返回 false，由前端退回浏览器兜底。
+         */
+        @JavascriptInterface
+        public boolean askDoubao(String text) {
+            try {
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType("text/plain");
+                intent.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                intent.setPackage("com.larus.nova");
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        /**
+         * 外链交系统浏览器（业务页面不承担网页浏览，比如「问豆包」按钮）。
+         * 题面由前端复制进剪贴板，这里只负责把 http/https 拉起系统默认浏览器；
+         * 其它 scheme 和解析失败一律静默丢弃，由前端提示兜底。
+         */
+        @JavascriptInterface
+        public void openExternal(String url) {
+            try {
+                android.net.Uri uri = android.net.Uri.parse(url == null ? "" : url.trim());
+                String scheme = uri.getScheme();
+                if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return;
+                Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            } catch (Exception ignored) {
+            }
+        }
+
         @JavascriptInterface
         public void setStatusBarTheme(final String theme) {
             MainActivity.this.runOnUiThread(new Runnable() {
@@ -468,7 +509,8 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void printPage(final String title) {
+        public void printPage(final String title, final String mode) {
+            // mode（odd/even）由前端自己拿去切页；这里只等它切完，再拉系统打印。
             MainActivity.this.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -479,24 +521,83 @@ public class MainActivity extends Activity {
                     root.addView(printMask, new FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
                             FrameLayout.LayoutParams.MATCH_PARENT));
+                    // 作业名：前端已带「· 奇数页/· 偶数页」后缀，这里不再重复拼。
+                    final String jobName = (title == null || title.isEmpty()) ? "答题记录" : title;
+                    // 起跑：切页是异步的（等图片解码），结果写进 window.__nativePrintState 由轮询读取。
                     webView.evaluateJavascript(
-                            "window.prepareNativePrintLayout && window.prepareNativePrintLayout()",
+                            "(function(){ try{"
+                                    + " if(!window.prepareNativePrintLayout) return 'noprepare';"
+                                    + " window.__nativePrintState='pending';"
+                                    + " window.prepareNativePrintLayout();"
+                                    + " return 'started';"
+                                    + "}catch(e){"
+                                    + " try{ document.documentElement.classList.remove('print-ready'); }catch(x){}"
+                                    + " return 'fail'; } })()",
                             new android.webkit.ValueCallback<String>() {
                                 @Override
                                 public void onReceiveValue(String value) {
-                                    String jobName = (title == null || title.isEmpty()) ? "答题记录" : title;
-                                    PrintManager manager = (PrintManager) MainActivity.this.getSystemService("print");
-                                    PrintDocumentAdapter adapter = MainActivity.this.webView.createPrintDocumentAdapter(jobName);
-                                    PrintAttributes attributes = new PrintAttributes.Builder()
-                                            .setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME)
-                                            .setDuplexMode(PrintAttributes.DUPLEX_MODE_NONE)
-                                            .build();
-                                    manager.print(jobName, adapter, attributes);
+                                    if (value != null && value.contains("started")) {
+                                        pollPrintReady(jobName, 0);
+                                        return;
+                                    }
+                                    if (value != null && value.contains("noprepare")) {
+                                        // 旧前端没有切页入口：整篇打印兜底。
+                                        startSystemPrint(jobName);
+                                        return;
+                                    }
+                                    clearPrintMask();
                                 }
                             });
                 }
             });
         }
+    }
+
+    /* 前端切页进度轮询：print-ready 版面是异步准备的（等图片解码、量高、取奇/偶页），
+     状态挂在 window.__nativePrintState 上；ok 才拉系统打印，fail 或超时就撤白底还原。 */
+    private void pollPrintReady(final String jobName, final int attempt) {
+        if (isFinishing() || this.webView == null) return;
+        this.webView.evaluateJavascript("(window.__nativePrintState||'')", new android.webkit.ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                String state = value == null ? "" : value.replace("\"", "");
+                if ("ok".equals(state)) {
+                    startSystemPrint(jobName);
+                    return;
+                }
+                if ("fail".equals(state) || attempt >= 250) {
+                    clearPrintMask();
+                    return;
+                }
+                MainActivity.this.webView.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        pollPrintReady(jobName, attempt + 1);
+                    }
+                }, 80);
+            }
+        });
+    }
+
+    private void startSystemPrint(String jobName) {
+        PrintDocumentAdapter adapter = this.webView.createPrintDocumentAdapter(jobName);
+        // 锁死 A4 + 上下30px/左右20px（313/209 是边距的千分之英寸值）：前端按这个盒子切页，
+        // 用户在弹窗里改纸张会让页块错位，所以连同这套参数一起传给系统（弹窗默认预选它）。
+        PrintAttributes attributes = new PrintAttributes.Builder()
+                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                .setMinMargins(new PrintAttributes.Margins(209, 313, 209, 313))
+                .setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME)
+                .setDuplexMode(PrintAttributes.DUPLEX_MODE_NONE)
+                .build();
+        ((PrintManager) getSystemService("print")).print(jobName, adapter, attributes);
+    }
+
+    private void clearPrintMask() {
+        if (this.printMask != null) {
+            this.root.removeView(this.printMask);
+            this.printMask = null;
+        }
+        if (this.webView != null) this.webView.setBackgroundColor(Color.BLACK);
     }
 
     @Override
