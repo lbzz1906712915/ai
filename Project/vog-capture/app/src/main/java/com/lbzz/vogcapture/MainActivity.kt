@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var lastMark = "无"
     private var lastFrameCount = 0
     private var lastShowAt = 0L
+    private var cameraStarting = false
     private var lastFpsStamp = System.currentTimeMillis()
     private var fps = 0.0
     @Volatile private var previewFrameId = 0L
@@ -110,8 +111,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCamera() {
+        if (cameraStarting) return
+        cameraStarting = true
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
+            cameraStarting = false
             try {
                 val provider = future.get()
                 val selector = pickSelector(provider)
@@ -393,6 +397,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacksAndMessages(null)   // 停掉定时刷新，避免旧实例继续写界面
         server.shutdown()
         analysisExecutor.shutdown()
         controllerExecutor.shutdownNow()

@@ -89,6 +89,7 @@ class MjpegServer(private val port: Int) : Thread("mjpeg-server") {
         val ss = try {
             ServerSocket(port)
         } catch (e: Exception) {
+            startError = "推流端口 $port 绑定失败: ${e.javaClass.simpleName}: ${e.message}"
             return
         }
         serverSocket = ss
