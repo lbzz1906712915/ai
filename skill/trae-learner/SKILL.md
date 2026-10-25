@@ -46,7 +46,7 @@ description: "把 TRAE 自动生成的会话记忆提炼为长期记忆，靠台
 
 机制（2026-10-25 实测）：会话本体只存在加密库 `~/Library/Application Support/Trae CN/ModularData/ai-agent/database.db`，唯一可靠通道是 TRAE 自己的 UI：侧边栏目标行右键 →「删除任务」→ 确认弹窗点「删除」。删除会移除加密库记录并删掉 `ai-agent/snapshot/<会话ID>/` 目录；**不会**删除 `~/.trae-cn/memory` 下的 jsonl 原料，也不动技能等其他资产。侧边栏列表是全局的（跨工作区会话都在"默认"分组里），按最近活跃时间倒序排列，不显示会话 ID。
 
-命令级删除已排查排除（2026-10-25，勿重复排查）：`trae-cn`/`code`/`marscode` CLI 只有文件打开参数；`trae-cn://` URL scheme 只支持 mcp-import；删除动作是扩展与内部 ai-server 的私有 stdio RPC（`chat/session_delete_session`），外部不可达；TRAE 无本地 TCP 监听，Unix 套接字仅为 VS Code 启动 IPC 与内部 toolhost。不要尝试直改加密库或伪造 RPC。
+命令级删除已排查排除（2026-10-25，勿重复排查）：`trae-cn`/`code`/`marscode` CLI 只有文件打开参数；`trae-cn://` URL scheme 只支持 mcp-import；删除动作是扩展与内部 ai-server 的私有 stdio RPC（`chat/session_delete_session`），外部不可达；TRAE 无本地 TCP 监听，Unix 套接字仅为 VS Code 启动 IPC 与内部 toolhost。**直接删文件也不行（实测）**：删掉 snapshot 目录与 jsonl 原料后侧边栏行依然存在，会话唯一真相源是 sqlcipher 加密库（文件头非 SQLite 明文，密钥内嵌于 libai_agent），外部无法安全改写。不要尝试直改加密库或伪造 RPC。
 
 行↔ID 对齐（最大风险点，规则从紧）：
 
