@@ -242,13 +242,55 @@ _register('meta_checkin', '元衡每日签到', '额度',
           '额度余额由守护 App 直连供应商读取，与本任务无关。',
           lambda logger: _normalize('meta_checkin', _run_meta_checkin), config.CHECKIN_TIME,
           done=snapshot.meta_checked_in_today, retry_in=600, max_retries=None, run_on_start=True)
+def _adb_key_vault(logger):
+    """adb 身份密钥托管：本机密钥完好就同步备份到守护状态目录；
+    密钥文件丢失或被清空时从备份恢复并重启 adb server（手机存的公钥没变，免重新配对）。
+    只兜得住"文件没了"；文件在但内容悄悄损坏（本次故障的形态）检测不了，恢复不了。"""
+    import shutil
+    android = os.path.expanduser('~/.android')
+    vault = str(config.STATE_DIR / 'adb-keys')
+    modes = {'adbkey': 0o600, 'adbkey.pub': 0o644}
+    healthy = all(os.path.getsize(os.path.join(android, n)) > 0
+                  for n in modes if os.path.exists(os.path.join(android, n))) and \
+        all(os.path.exists(os.path.join(android, n)) for n in modes)
+    if healthy:
+        os.makedirs(vault, exist_ok=True)
+        for n in modes:
+            src, dst = os.path.join(android, n), os.path.join(vault, n)
+            if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(src):
+                shutil.copyfile(src, dst)
+                os.chmod(dst, modes[n])
+        return None
+    restored = []
+    for n in modes:
+        live, saved = os.path.join(android, n), os.path.join(vault, n)
+        if (not os.path.exists(live) or os.path.getsize(live) == 0) and os.path.exists(saved):
+            os.makedirs(android, exist_ok=True)
+            shutil.copyfile(saved, live)
+            os.chmod(live, modes[n])
+            restored.append(n)
+    if restored:
+        tools = _lazy_tools()
+        tools.run(config.ADB_BIN, ['kill-server'], os.getcwd(), {}, 10000)
+        tools.run(config.ADB_BIN, ['start-server'], os.getcwd(), {}, 15000)
+        logger.info('adb 密钥丢失，已从守护备份恢复并重连服务：%s' % ','.join(restored))
+        return '密钥已从备份恢复'
+    return 'adb 密钥缺失且无备份，需要重新配对'
+
+
+def _lazy_tools():
+    from . import tools
+    return tools
+
+
 def _run_android_keepalive(logger):
     # 延迟导入：tools 模块体量大且依赖 http 栈，调度登记阶段不需要
-    from . import tools
+    tools = _lazy_tools()
+    key_note = _adb_key_vault(logger)
     listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
     transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
     if transports:
-        return {'ok': True, 'result': f'在线 {len(transports)} 台'}
+        return {'ok': True, 'result': f'在线 {len(transports)} 台' + (f'（{key_note}）' if key_note else '')}
     result = tools._wireless_autoconnect().autoconnect(force=False)
     connected = bool(result.get('connected'))
     if connected:
@@ -261,7 +303,8 @@ def _run_android_keepalive(logger):
 
 _register('android_keepalive', '无线设备保活', '运维',
           '每 2 分钟看一眼 adb 设备列表：手机无线调试端口漂移或掉线时自动按 mDNS 重连，'
-          '让守护 App 与构建安装随时可用；未配对的手机只报状态不打扰。',
+          '让守护 App 与构建安装随时可用；顺带把 adb 身份密钥备份进守护目录，'
+          '密钥文件丢失时自动恢复、免重新配对。',
           lambda logger: _normalize('android_keepalive', _run_android_keepalive),
           config.CHECKIN_TIME, every_seconds=120, max_retries=0)
 _register('bai_baseline', 'b.ai 余额快照', '额度',
