@@ -1124,7 +1124,7 @@ def tool_help():
             {'method': 'GET', 'path': '/help', 'purpose': '本自述'},
             {'method': 'GET', 'path': '/v1/system', 'purpose': '工具面信息，action=version 版本/出处、validate 契约自校验'},
             {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli'},
             {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}'},
             {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}'},
             {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}'},
@@ -1179,7 +1179,7 @@ def project_catalog():
 def capabilities():
     return [
         {'id': 'market.query', 'method': 'GET', 'path': '/v1/market', 'readOnly': True,
-         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment', 'decision', 'bottom', 'lowxi-analysis', 'chain'],
+         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment', 'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli'],
                      'sentiment': {'guba': 'true|false（可选）', 'boards': '逗号分隔 BK 板块代码（可选）'},
                      'decision': {'symbol': '6位A股代码（必填）', 'kline': '箱体窗口交易日数，60-750，默认500',
                                   'guba': 'true|false（可选，附板块吧原料）', 'boards': '逗号分隔 BK 板块代码（可选自查）'},
@@ -1188,7 +1188,9 @@ def capabilities():
                      'lowxi-analysis': {'symbol': '6位A股代码（必填）',
                                         'purpose': '低吸双层分析：日线级（下跌趋势中量能衰减 5日均量/20日均量≤0.5 极致缩量 + MACD 反转=绿柱连缩/底背离/DIF上拐 → 估计低吸区间 20日低点×1.05）优先，分时级威克夫判据（弹簧/二次测试/供给枯竭/上冲回落）确认时机，量比/均价兜底（状态非指令）'},
                      'chain': {'window': '分位统计窗口交易日数，60-750，默认250',
-                               'history': 'true|false（可选，附带各指标最近120日序列）'}}},
+                               'history': 'true|false（可选，附带各指标最近120日序列）'},
+                     'hengli': {'window': '链价差分位窗口交易日数，60-750，默认250',
+                                'purpose': '恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时）+ 加权综合结论（状态非指令）'}}},
         {'id': 'bili.extract', 'method': 'GET', 'path': '/v1/bili', 'readOnly': True,
          'sideEffects': False, 'params': {'url': 'BV号|视频页URL|b23.tv短链'}},
         {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory', 'readOnly': True,
@@ -1377,6 +1379,22 @@ def market_chain(query):
     return payload, []
 
 
+def market_hengli(query):
+    """恒力石化（600346）综合分析：石化链价差 + 短/中/长三档（含威克夫分时）+ 综合结论。
+
+    结论是三档 verdict 与链价差分位的确定性加权（短0.2/中0.3/长0.4/链0.1），
+    输出仍是状态描述，不是买卖指令。"""
+    window = int_param(query, 'window', 250, 60, 750)
+    payload = run_json_command('hengli_report.py', ['--window', str(window)],
+                               '恒力石化综合分析', timeout_ms=300000)
+    if isinstance(payload, dict) and payload.get('ok') is False:
+        raise ToolError(payload.get('error') or 'HENGLI_FAILED',
+                        payload.get('message') or '恒力石化综合分析失败', 502, True)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
 MARKET_KINDS = {
     'quote': market_quote,
     'global': lambda q: market_script('global_quote.py', q),
@@ -1388,6 +1406,7 @@ MARKET_KINDS = {
     'bottom': market_bottom,
     'lowxi-analysis': market_lowxi_analysis,
     'chain': market_chain,
+    'hengli': market_hengli,
 }
 
 

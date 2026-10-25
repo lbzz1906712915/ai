@@ -443,12 +443,13 @@ def mac_metrics():
         if m: out['batteryPercent'] = int(m.group(1))
     except Exception: pass
     try:
-        # AppleSmartBattery 的温度单位是 0.1°C；只接受合理范围，避免把原始值误当摄氏度。
-        p = util.run_cmd(['/usr/sbin/ioreg', '-r', '-c', 'AppleSmartBattery'], timeout=3)
-        m = re.search(r'"AverageTemperature"\s*=\s*([0-9]+)', p.stdout)
+        # 实时电池温度在 AppleSmartBatteryPack 的 BatteryData.Temperature，单位 0.01°C；
+        # macOS 27 上 AppleSmartBattery 只剩 LifetimeData.AverageTemperature（历史均值），不能当现值用。
+        p = util.run_cmd(['/usr/sbin/ioreg', '-r', '-c', 'AppleSmartBatteryPack', '-w', '0'], timeout=3)
+        m = re.search(r'[^A-Za-z]"Temperature"\s*=\s*([0-9]+)', p.stdout)
         if m:
-            temp = float(m.group(1)) / 10.0
-            if -20.0 <= temp <= 100.0:
+            temp = float(m.group(1)) / 100.0
+            if 5.0 <= temp <= 90.0:
                 out['temperatureC'] = round(temp, 1)
     except Exception: pass
     try:

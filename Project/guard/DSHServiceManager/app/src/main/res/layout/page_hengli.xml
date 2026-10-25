@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <include layout="@layout/chip_back"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="恒力石化" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="600346" android:textColor="@color/muted" android:textSize="11sp" android:fontFamily="monospace"/>
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+            <TextView android:id="@+id/hengli_price" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold" android:fontFamily="monospace"/>
+            <TextView android:id="@+id/hengli_pct" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="" android:textColor="@color/muted" android:textSize="12sp" android:textStyle="bold" android:fontFamily="monospace"/>
+        </LinearLayout>
+        <TextView android:id="@+id/hengli_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="" android:textColor="@color/muted" android:textSize="11sp"/>
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp" android:fillViewport="true" android:scrollbars="none" android:overScrollMode="never">
+            <LinearLayout android:id="@+id/hengli_body" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingBottom="12dp"/>
+        </ScrollView>
+    </LinearLayout>
+</com.lbzz.servicemanager.PullRefreshLayout>

@@ -3,6 +3,12 @@
     <!-- 保留代码更新所需的兼容控件，但不再占据布局空间。 -->
     <TextView android:id="@+id/mac_name" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
     <TextView android:id="@+id/mac_online" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+    <!-- 指标区页眉：左侧「MAC指标」文字，右上角小刷新按钮（轮询已摘除，指标只手动拉） -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MAC指标" android:textColor="@color/muted_dim" android:textSize="11sp" android:fontFamily="monospace"/>
+        <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+        <TextView android:id="@+id/mac_metrics_refresh" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="刷新" android:textColor="@color/accent" android:textSize="11sp" android:paddingStart="9dp" android:paddingEnd="9dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:background="@drawable/chip_bg"/>
+    </LinearLayout>
     <GridLayout android:id="@+id/mac_metrics" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:columnCount="2">
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="7dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"><TextView android:id="@+id/mac_cpu" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/white" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="CPU" android:textColor="@color/muted_dim" android:textSize="11sp" android:fontFamily="monospace"/></LinearLayout>

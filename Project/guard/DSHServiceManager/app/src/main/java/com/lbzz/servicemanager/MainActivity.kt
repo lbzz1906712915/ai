@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
         baseReady.countDown()
         return null
     }
-    private val fixed = listOf(Triple("practice", "Practice", 19531), Triple("harness", "Harness", 3080), Triple("tunnel", "隧道", 10585))
+    private val fixed = listOf(Triple("practice", "Practice", 19531), Triple("tunnel", "隧道", 10585))
     private lateinit var message: TextView
     private lateinit var list: LinearLayout
     private lateinit var servicesLoading: View
@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var tabTools: View
     private lateinit var tabBottom: View
     /** 浮在 pager 之上的一层子页面：页面视图 + 身份 + 归属底栏 Tab + 退场要做的清理。 */
-    private class Overlay(val view: View, val name: String, val tab: String, val onLeave: (() -> Unit)? = null)
+    private class Overlay(val view: View, val name: String, val tab: String, val hideDock: Boolean = false, val onLeave: (() -> Unit)? = null)
     /** 子页面栈，栈顶就是用户当前看到的页；"返回"永远只退一层，回到它的父页。 */
     private val overlays = ArrayList<Overlay>()
     private var pageName = ""
@@ -127,18 +127,9 @@ class MainActivity : ComponentActivity() {
         val busy: Boolean, val self: Boolean, val discovered: Boolean? = null, val metrics: String = "",
         val statusText: String = "", val hint: String = "",
     )
-    private val macMetricsHandler = Handler(Looper.getMainLooper())
-    private var macMetricsPolling = false
     private var tunnelEntryLoaded = false
-    // 循环每 2 秒跑一次：服务页且无覆盖层时真刷一次，否则跳过本次但仍排下一发——切回首页不需要再等 2 秒。
-    // 之前把 postDelayed 放在 return 之后，pager.currentItem != 0 时整条循环断在那边，切回服务页就不刷新了，
-    // 用户看到的就是「只有下拉刷新才会动」。现在总在循环末尾 postDelayed 自身，刷新只走条件分支。
-    private val macMetricsPoll = object : Runnable {
-        override fun run() {
-            if (macMetricsPolling && overlays.isEmpty() && pager.currentItem == 0) refreshMacMetricsOnly()
-            macMetricsHandler.postDelayed(this, 2_000)
-        }
-    }
+    // Mac 指标卡不再定时轮询 /status（2026-10-25 用户点名轮询太频繁）：
+    // 进页/下拉刷新时随整页走一次，平时要点指标卡右上角「刷新」手动拉。
 
     private var deviceStates = listOf(
         DeviceCardState("mac", "我的 Mac", "", busy = false, self = false, metrics = "正在读取监控指标…"),
@@ -261,14 +252,20 @@ class MainActivity : ComponentActivity() {
         overlays.add(o)
         pageName = o.name
         paintTabs(o.tab)
+        syncDock()
     }
 
     /**
      * 打开一个子页面。tab 省略时跟随父层归属（阅读器从文件页进算工具、从日志进算服务）；
      * 栈空时取 pager 当前页——子页面浮在哪一页上，底栏就点亮哪一页。
      */
-    private fun openPage(name: String, view: View, tab: String? = null, onLeave: (() -> Unit)? = null) {
-        mount(Overlay(view, name, tab ?: overlays.lastOrNull()?.tab ?: pageNames[pager.currentItem], onLeave))
+    private fun openPage(name: String, view: View, tab: String? = null, hideDock: Boolean = false, onLeave: (() -> Unit)? = null) {
+        mount(Overlay(view, name, tab ?: overlays.lastOrNull()?.tab ?: pageNames[pager.currentItem], hideDock, onLeave))
+    }
+
+    /** 日志这类沉浸页把底栏摘掉（返回走页头按钮或系统返回）；其余页面底栏常驻。 */
+    private fun syncDock() {
+        tabsBar.visibility = if (overlays.lastOrNull()?.hideDock == true) View.GONE else View.VISIBLE
     }
 
     /**
@@ -313,6 +310,7 @@ class MainActivity : ComponentActivity() {
     /** 退场后把页面身份与底栏高亮落到真正露出来的那一层；栈空才恢复 pager 横滑。 */
     private fun revealParent(refreshUnderlying: Boolean) {
         val under = overlays.lastOrNull()
+        syncDock()
         if (under != null) {
             pageName = under.name
             paintTabs(under.tab)
@@ -532,6 +530,14 @@ class MainActivity : ComponentActivity() {
             card.findViewById<ProgressBar>(R.id.mac_temp_bar)?.progress = metricValue(metrics, "temp").removeSuffix("°C").toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
             card.findViewById<ProgressBar>(R.id.mac_mem_bar)?.progress = metricValue(metrics, "memory").removeSuffix("%").toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
             card.findViewById<TextView>(R.id.mac_online).text = "在线"
+            // 右上角小刷新按钮：只拉指标（子 View 吃掉点击，不会误触整卡的进程列表）
+            card.findViewById<TextView>(R.id.mac_metrics_refresh)?.let { btn ->
+                pressScale(btn)
+                btn.setOnClickListener {
+                    btn.text = "刷新中…"
+                    refreshMacMetricsOnly { btn.text = "刷新" }
+                }
+            }
                 box.addView(card)
             pressScale(box)
              box.setOnClickListener { showMacProcesses() }
@@ -635,9 +641,10 @@ class MainActivity : ComponentActivity() {
         return parts.joinToString(" · ") { (label, v) -> "$label ${if (v == null || v == JSONObject.NULL) "不可用" else v.toString()}" }
     }
 
-    private fun refreshMacMetricsOnly() {
+    private fun refreshMacMetricsOnly(onDone: (() -> Unit)? = null) {
         request("GET", "/status") { body, error -> runOnUiThread {
-            if (error != null || body == null) return@runOnUiThread
+            onDone?.invoke()
+            if (error != null || body == null) { Toast.makeText(this, "指标刷新失败：${error ?: "无响应"}", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
             try {
                 val devices = JSONObject(body).optJSONArray("devices") ?: return@runOnUiThread
                 val mac = (0 until devices.length()).map { devices.getJSONObject(it) }.firstOrNull { it.optString("key") == "mac" } ?: return@runOnUiThread
@@ -649,17 +656,6 @@ class MainActivity : ComponentActivity() {
                 renderDeviceCard(message.rootView, next)
             } catch (_: Exception) { }
         }}
-    }
-
-    private fun startMacMetricsPolling() {
-        if (macMetricsPolling) return
-        macMetricsPolling = true
-        macMetricsHandler.post(macMetricsPoll)
-    }
-
-    private fun stopMacMetricsPolling() {
-        macMetricsPolling = false
-        macMetricsHandler.removeCallbacks(macMetricsPoll)
     }
 
     private fun refresh() { if (list.childCount == 0) setLoading(servicesLoading, true, "正在同步服务状态…"); message.visibility = View.GONE; request("GET", "/status") { body, error -> runOnUiThread {
@@ -688,7 +684,6 @@ class MainActivity : ComponentActivity() {
             // 「最近检查」摘要挪到页眉 kicker；守护本体单独成卡（回包成功即运行中），计数含它
             message.rootView.findViewById<TextView>(resources.getIdentifier("daemon_kicker", "id", packageName))?.text="最近检查：刚刚 · ${running+1}/${fixed.size+2} 个服务运行中" + if (bad>0) " · $bad 个需关注" else ""
             message.visibility = View.GONE
-            startMacMetricsPolling()
             if (!tunnelEntryLoaded) { tunnelEntryLoaded = true; loadTunnelEntry() }
         } catch(e:Exception) { message.text="返回数据格式错误：${e.message}"; message.setTextColor(getColor(R.color.red)); message.visibility = View.VISIBLE; markMacUnavailable() }
     } } }
@@ -1077,23 +1072,7 @@ class MainActivity : ComponentActivity() {
         val root=LayoutInflater.from(this).inflate(R.layout.page_logs,null)
         root.tag=port
         paintStatePill(root.findViewById(R.id.log_state), running, if(running)"运行中" else "已停止"); loadServiceState(root, id)
-        val updateButton = root.findViewById<Button>(R.id.log_update)
-         val updateState = root.findViewById<TextView>(R.id.log_update_state)
-         if (id == "harness") {
-             updateButton.visibility = View.VISIBLE
-             updateButton.also { pressScale(it) }.setOnClickListener {
-                 updateButton.buttonLoading(true); updateState.visibility = View.VISIBLE; updateState.text = "正在更新 Harness，等待安装与重启确认…"
-                 request("POST", "/v1/dsh", "{}") { body, error -> runOnUiThread {
-                     updateButton.buttonLoading(false)
-                     if (error != null) { updateState.text = "更新失败：$error"; updateState.setTextColor(getColor(R.color.red)); return@runOnUiThread }
-                     val result = try { JSONObject(body ?: "") } catch (_: Exception) { JSONObject() }
-                     val data = result.optJSONObject("data") ?: result
-                     val after = data.optString("after", "")
-                     updateState.text = if (data.optBoolean("changed", false)) "更新完成 · 当前版本 $after" else "已是最新版本 · 当前版本 ${after.ifBlank { data.optString("version", "未知") }}"
-                     updateState.setTextColor(getColor(R.color.green)); loadServiceState(root, id)
-                 }}
-             }
-         } else updateButton.visibility = View.GONE
+        root.findViewById<Button>(R.id.log_update).visibility = View.GONE
          // 启停挪到首页服务卡按钮，日志页只看流
         val scroll=root.findViewById<ScrollView>(R.id.log_scroll); val logs=root.findViewById<LinearLayout>(R.id.log_list); var before=Int.MAX_VALUE; var loading=false; var earlier=true
         // 历史接口和实时流有短暂重叠；按守护端行号去重，老日志没有行号时按原文去重。
@@ -1110,10 +1089,26 @@ class MainActivity : ComponentActivity() {
         }
         fun liveAppend(line:String, detail:JSONObject? = null) { val stick = atBottom(); if(appendUnique(line,detail) && stick) afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)} }
         fun load(old:Boolean){if(loading||(old&&!earlier))return;loading=true;val wasRefreshing=root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).isRefreshing;val logLoad=root.findViewById<View>(R.id.log_loading);if(before==Int.MAX_VALUE)setLoading(logLoad,true,"正在读取日志…");val c=if(before==Int.MAX_VALUE)"" else "&before=$before";request("GET","/api/v1/logs?port=$port&limit=20$c"){body,error->runOnUiThread{loading=false;setLoading(logLoad,false);if(wasRefreshing)root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).finishRefresh();if(error!=null){logs.addView(logRow("日志加载失败：$error",null,port,-1),0);return@runOnUiThread};try{val d=JSONObject(body!!);val a=d.optJSONArray("lines")?:JSONArray();val det=d.optJSONArray("details");val h=logs.height;before=d.optInt("nextBefore",0);earlier=d.optBoolean("hasEarlier",false);for(i in a.length()-1 downTo 0){val detail=if(det!=null&&i<det.length())det.optJSONObject(i) else null;appendUnique(a.getString(i),detail,true)};if(!old)afterLayout{scroll.fullScroll(ScrollView.FOCUS_DOWN)}else afterLayout{scroll.scrollTo(0,(logs.height-h).coerceAtLeast(0))}}catch(e:Exception){logs.addView(logRow("日志解析失败：${e.message}",null,port,-1),0)}}}}
+        // 上拉刷新：拉最新一页日志（SSE 断流时的手动兜底），按行号去重、不动历史分页指针
+        val pull = root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh)
+        fun refreshLatest() {
+            val stick = atBottom()
+            request("GET", "/api/v1/logs?port=$port&limit=50") { body, error -> runOnUiThread {
+                pull.finishRefresh()
+                if (error != null || body == null) { Toast.makeText(this, "刷新日志失败：${error ?: "无响应"}", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                try {
+                    val d = JSONObject(body!!); val a = d.optJSONArray("lines") ?: JSONArray(); val det = d.optJSONArray("details")
+                    for (i in 0 until a.length()) { val detail = if (det != null && i < det.length()) det.optJSONObject(i) else null; appendUnique(a.getString(i), detail) }
+                    if (stick) afterLayout { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+                } catch (e: Exception) { logs.addView(logRow("日志解析失败：${e.message}", null, port, -1)) }
+            } }
+        }
         scroll.setOnScrollChangeListener{_:View, _:Int,y:Int, _:Int, _:Int->if(y<60)load(true)}
-        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { before=Int.MAX_VALUE; earlier=true; load(false) }
+        pull.onRefresh = { before=Int.MAX_VALUE; earlier=true; load(false) }
+        pull.onRefreshUp = { refreshLatest() }
         // 实时流只在日志页活着，退到父页即断流（断流动作跟着这一层登记，不再由退场函数猜页面）
-        openPage("logs", root, "services", onLeave = { stopLogStream() })
+        // 日志页是沉浸页：藏底栏、返回走页头右上角按钮或系统返回
+        openPage("logs", root, "services", hideDock = true, onLeave = { stopLogStream() })
         load(false)
         startLogStream(port){line,detail->runOnUiThread{if(pageName=="logs")liveAppend(line,detail)}}
     }
@@ -1529,16 +1524,11 @@ class MainActivity : ComponentActivity() {
         bottomPage = root
         val grid = root.findViewById<GridLayout>(R.id.tool_grid)
         val entries = listOf(
-            ToolEntry("行情", R.drawable.ic_tools_stock, "自选 · 分时 · 低吸分析", { openLowxiPage() }),
-            ToolEntry("石化链价差", R.drawable.ic_tools_stock, "PTA · 聚酯链价差与分位", { showChainSpreadDialog() }),
+            ToolEntry("恒力石化", R.drawable.ic_tools_stock, "行情 · 链价差 · 综合结论", { openHengliPage() }),
             ToolEntry("额度", R.drawable.ic_tools_wallet, "供应商余额 · 隧道流量", { openQuotaPage() }),
             ToolEntry("定时任务", R.drawable.ic_tools_schedule, "排班 · 开关 · 执行记录", { openSchedulePage() }),
-            ToolEntry("静默播放", R.drawable.ic_tools_loop, "音乐人任务 · 静音循环计数", { openLoopPage() }),
-            ToolEntry("番茄钟", R.drawable.ic_tools_pomodoro, "25/5/15 · 时间到闹铃", { openPomodoroPage() }),
             ToolEntry("手指跟踪", R.drawable.ic_tools_finger, "相机推流 · 指尖标记", { openFingerTrack() }),
-            ToolEntry("APK 下载", R.drawable.ic_tools_folder, "隧道分发安装包 · 直接装", { openApkDownloadDialog() }),
-            ToolEntry("文件", R.drawable.ic_tools_folder, "浏览 · 编辑 · 隐藏文件", { showFiles() }),
-            ToolEntry("修复连接", R.drawable.ic_tools_repair, "Harness 自诊断 · Goose 备用", { openRepairDialog() })
+            ToolEntry("文件", R.drawable.ic_tools_folder, "浏览 · 编辑 · 隐藏文件", { showFiles() })
         )
         entries.forEachIndexed { i, entry ->
             val card = LinearLayout(this).apply {
@@ -1697,94 +1687,99 @@ class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
-    /** 石化链价差：守护端 /v1/market?kind=chain（PTA—聚酯链期货价差与历史分位）。
-     * 只读口径展示（公式与换月剔除说明一起给出），不做买卖判断。 */
-    private fun showChainSpreadDialog() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(4), dp(12), dp(4)) }
-        val scroll = ScrollView(this).apply { addView(box) }
-        val status = TextView(this).apply { text = "正在读取石化链价差…"; setTextColor(getColor(R.color.muted)); textSize = 12f; setPadding(0, dp(4), 0, dp(6)) }
-        box.addView(status)
-        val dialog = AlertDialog.Builder(this).setTitle("石化链价差").setView(scroll)
-            .setNegativeButton("关闭", null).setPositiveButton("刷新", null).create()
+    /** 恒力石化综合分析页（原「行情」与「石化链价差」合并）：一次拉 /v1/market?kind=hengli，
+     *  综合结论 + 短/中/长三档（含威克夫分时）+ 石化链价差；全部状态描述，非买卖指令。 */
+    private var hengliLoading = false
 
-        fun row(title: String, value: String, unit: String, sub: String, formula: String) {
-            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)); background = getDrawable(R.drawable.bg_inner) }
-            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            head.addView(TextView(this).apply { text = title; textSize = 14f; setTextColor(getColor(R.color.white)); setTypeface(typeface, android.graphics.Typeface.BOLD) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            head.addView(TextView(this).apply { text = value; textSize = 15f; setTextColor(getColor(R.color.accent)); setTypeface(typeface, android.graphics.Typeface.BOLD) })
-            head.addView(TextView(this).apply { text = " " + unit; textSize = 11f; setTextColor(getColor(R.color.muted)) })
-            card.addView(head)
-            card.addView(TextView(this).apply { text = sub; textSize = 11.5f; setTextColor(getColor(R.color.muted)); setPadding(0, dp(4), 0, 0) })
-            card.addView(TextView(this).apply { text = formula; textSize = 10f; setTextColor(getColor(R.color.muted_dim)); setPadding(0, dp(3), 0, 0) })
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4), 0, dp(4)) }
-            box.addView(card, lp)
-        }
-
-        fun load() {
-            status.text = "正在读取石化链价差…"
-            request("GET", "/v1/market?kind=chain", null, 30000) { body, err -> runOnUiThread {
-                if (err != null || body == null) { status.text = "读取失败：${err ?: "无数据"}"; return@runOnUiThread }
-                try {
-                    val root = JSONObject(body)
-                    val list = root.optJSONArray("indices") ?: JSONArray()
-                    box.removeAllViews()
-                    box.addView(status)
-                    status.text = "数据日 ${root.optString("asOf", "-")} · 主连收盘口径"
-                    for (i in 0 until list.length()) {
-                        val o = list.optJSONObject(i) ?: continue
-                        val latest = o.optJSONObject("latest")
-                        val value = latest?.optDouble("value", 0.0) ?: 0.0
-                        val percentile = latest?.optDouble("percentile", -1.0) ?: -1.0
-                        val chg20 = latest?.optDouble("chg20Pct", 0.0) ?: 0.0
-                        val chg60 = latest?.optDouble("chg60Pct", 0.0) ?: 0.0
-                        val idx100 = o.optJSONObject("index100")?.optDouble("latestIndex", 0.0) ?: 0.0
-                        val sub = buildString {
-                            append("分位 ")
-                            append(if (percentile >= 0) String.format("%.1f", percentile) else "-")
-                            append(" · 20日 ")
-                            append(if (chg20 >= 0) "+" else "")
-                            append(String.format("%.1f%%", chg20))
-                            append(" · 60日 ")
-                            append(if (chg60 >= 0) "+" else "")
-                            append(String.format("%.1f%%", chg60))
-                            if (idx100 > 0) append(" · 指数(250日均值=100) " + String.format("%.1f", idx100))
-                        }
-                        row(o.optString("name"), String.format("%.2f", value), o.optString("unit"), sub, o.optString("formula"))
-                    }
-                    val guard = root.optJSONObject("rollGuard")
-                    val suspect = guard?.optInt("suspectDays", 0) ?: 0
-                    val night = root.optJSONObject("nightSessionEstimate")
-                    val foot = TextView(this).apply {
-                        text = buildString {
-                            append("口径：期货主连收盘价差（含期现基差，不等于现金加工利润）；")
-                            append("已剔除疑似换月 ").append(suspect).append(" 天。")
-                            if (night != null && night.length() > 0) {
-                                append("\n夜盘参考：")
-                                val keys = night.keys()
-                                while (keys.hasNext()) {
-                                    val k = keys.next()
-                                    append(k).append("=").append(night.optDouble(k, 0.0)).append("  ")
-                                }
-                            }
-                        }
-                        textSize = 10f; setTextColor(getColor(R.color.muted_dim)); setPadding(dp(4), dp(8), dp(4), dp(4))
-                    }
-                    box.addView(foot)
-                } catch (e: Exception) { status.text = "解析失败：${e.message}" }
-            } }
-        }
-
-        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { load() } }
-        dialog.show()
-        load()
+    private fun openHengliPage() {
+        val root = LayoutInflater.from(this).inflate(R.layout.page_hengli, null)
+        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { loadHengli(root) }
+        openPage("hengli", root, "tools")
+        loadHengli(root)
     }
 
-    // 工具页的五个入口：全部作为「工具」的子页面挂上覆盖层，页头 ‹ 一律回工具页
-    private fun openLowxiPage() {
-        val view = buildBottomPage()
-        openPage("bottom", view, "tools")
-        loadLowxiInto(view)
+    private fun loadHengli(root: View) {
+        if (hengliLoading) { root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).finishRefresh(); return }
+        hengliLoading = true
+        val body = root.findViewById<LinearLayout>(R.id.hengli_body)
+        val status = root.findViewById<TextView>(R.id.hengli_status)
+        status.text = "正在综合计算：三档 + 威克夫分时 + 链价差，稍候…"
+        showLoading(body, "正在读取恒力石化综合分析…", 200)
+        request("GET", "/v1/market?kind=hengli", null, 180000) { resp, err -> runOnUiThread {
+            hengliLoading = false
+            val pr = root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh)
+            if (pr.isRefreshing) pr.finishRefresh()
+            if (err != null && resp == null) { body.removeAllViews(); status.text = "读取失败：$err"; return@runOnUiThread }
+            try {
+                val top = JSONObject(resp ?: "")
+                val d = top.optJSONObject("data") ?: top
+                if (!d.optBoolean("ok")) { body.removeAllViews(); status.text = "分析失败：${d.optString("message", "无数据")}"; return@runOnUiThread }
+                val rt = d.optJSONObject("quote") ?: JSONObject()
+                val price = rt.optDouble("price", Double.NaN)
+                val pct = rt.optDouble("pct", Double.NaN)
+                root.findViewById<TextView>(R.id.hengli_price).text = if (price.isNaN()) "--" else String.format("%.2f", price)
+                root.findViewById<TextView>(R.id.hengli_pct).apply {
+                    text = if (pct.isNaN()) "" else (if (pct > 0) "+" else "") + String.format("%.2f%%", pct)
+                    setTextColor(getColor(if (pct >= 0) R.color.red else R.color.green))
+                }
+                status.text = "数据时点 ${d.optString("fetchedAt", "-").take(19)} · 链价差 ${d.optJSONObject("chain")?.optString("asOf") ?: "--"}"
+                body.removeAllViews()
+                fun section(): LinearLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(R.drawable.bg_section)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                }
+                val c = d.optJSONObject("conclusion") ?: JSONObject()
+                val concl = section()
+                line(concl, "综合结论 · " + c.optString("text", "—"), toneColor(c.optString("tone")), 13.5f, bold = true, padTop = 0)
+                line(concl, c.optString("note", "状态描述非买卖指令"), R.color.muted_dim, 9.5f, padTop = 4)
+                body.addView(concl)
+                val hz = d.optJSONObject("horizons") ?: JSONObject()
+                for (h in listOf("short", "mid", "long")) {
+                    val o = hz.optJSONObject(h) ?: continue
+                    val box = section()
+                    if (!o.optBoolean("ok")) {
+                        line(box, "$h 档分析失败：${o.optString("message", "无数据")}", R.color.red, 11.5f, padTop = 0)
+                    } else {
+                        paintLowxiPriceHeader(box, o)
+                        when (h) {
+                            "short" -> paintLowxiShort(box, o)
+                            "mid" -> paintLowxiMid(box, o)
+                            else -> paintLowxiLong(box, o)
+                        }
+                    }
+                    body.addView(box)
+                }
+                val chain = d.optJSONObject("chain")
+                val chainBox = section()
+                line(chainBox, "石化链价差 · ${chain?.optString("asOf") ?: "--"} · 主连收盘口径", R.color.white, 13.5f, bold = true, padTop = 0)
+                val list = chain?.optJSONArray("indices") ?: JSONArray()
+                for (i in 0 until list.length()) {
+                    val o = list.optJSONObject(i) ?: continue
+                    val latest = o.optJSONObject("latest")
+                    val percentile = latest?.optDouble("percentile", -1.0) ?: -1.0
+                    val chg20 = latest?.optDouble("chg20Pct", 0.0) ?: 0.0
+                    val chg60 = latest?.optDouble("chg60Pct", 0.0) ?: 0.0
+                    val idx100 = o.optJSONObject("index100")?.optDouble("latestIndex", 0.0) ?: 0.0
+                    val sub = buildString {
+                        append("${o.optString("name")} ${String.format("%.2f", latest?.optDouble("value", 0.0) ?: 0.0)}${o.optString("unit")} · 分位 ")
+                        append(if (percentile >= 0) String.format("%.1f", percentile) else "-")
+                        append(" · 20日 ${if (chg20 >= 0) "+" else ""}${String.format("%.1f%%", chg20)}")
+                        append(" · 60日 ${if (chg60 >= 0) "+" else ""}${String.format("%.1f%%", chg60)}")
+                        if (idx100 > 0) append(" · 指数 ${String.format("%.1f", idx100)}")
+                    }
+                    line(chainBox, sub, R.color.fg_soft, 11.5f, mono = true, padTop = 6)
+                    line(chainBox, o.optString("formula"), R.color.muted_dim, 9.5f)
+                }
+                val suspect = chain?.optJSONObject("rollGuard")?.optInt("suspectDays", 0) ?: 0
+                line(chainBox, "口径：期货主连收盘价差（含期现基差，不等于现金加工利润）；已剔除疑似换月 $suspect 天", R.color.muted_dim, 9.5f, padTop = 4)
+                body.addView(chainBox)
+            } catch (e: Exception) { body.removeAllViews(); status.text = "解析失败：${e.message}" }
+        } }
     }
+
+    // 工具页入口：全部作为「工具」的子页面挂上覆盖层，页头 ‹ 一律回工具页
 
     private fun openQuotaPage() {
         openPage("tokenhub_quota", buildQuotaPage(), "tools")
@@ -2803,7 +2798,9 @@ class MainActivity : ComponentActivity() {
         // 来源通道：局域网=绿、隧道=琥珀、本机=灰——接口类型后面同一行内双色标注（老记录无 via 不标）
         val typeColor=getColor(when(kind){"GET"->R.color.green;"POST"->R.color.accent;"PUT","PATCH"->R.color.amber;"DELETE"->R.color.red;"OPTIONS","HEAD"->R.color.muted;"错误"->R.color.red;"警告"->R.color.amber;"守护"->R.color.purple;"连接"->R.color.green;else->R.color.muted})
         val via=detail?.optString("via")
-        val viaLabel=when(via){"tunnel"->"隧道";"lan"->"局域网";"local"->"本机";else->null}
+        // 调用来源设备（守护按 X-Android-ID 标的型号，如 Redmi K80 Ultra）：拼在通道前，老记录无 src 不标
+        val src=detail?.optString("src")?.takeIf{it.isNotBlank()&&it!="null"}
+        val viaLabel=when(via){"tunnel"->"隧道";"lan"->"局域网";"local"->"本机";else->null}?.let{ if(src!=null)"$src · $it" else it }
         val viaColor=via?.let{getColor(when(it){"tunnel"->R.color.amber;"lan"->R.color.green;else->R.color.muted})}
         if (viaLabel!=null && viaColor!=null) {
             val span=android.text.SpannableString("$kind · $viaLabel")
@@ -2833,7 +2830,8 @@ class MainActivity : ComponentActivity() {
                     else{hint.visibility=View.GONE
                         det.optString("via")?.takeIf{it.isNotBlank()}?.let{v->
                             val viaRow=TextView(this); viaRow.textSize=12f; viaRow.setPadding(dp(6),dp(6),dp(6),dp(2))
-                            val label=when(v){"tunnel"->"隧道";"lan"->"局域网";"local"->"本机";else->v}
+                            val dsrc=det.optString("src").takeIf{it.isNotBlank()&&it!="null"}
+                            val label=when(v){"tunnel"->"隧道";"lan"->"局域网";"local"->"本机";else->v}.let{ if(dsrc!=null)"$dsrc · $it" else it }
                             val viaRowSpan=android.text.SpannableString("接口类型 · $label")
                             viaRowSpan.setSpan(android.text.style.ForegroundColorSpan(getColor(R.color.muted)),0,4,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                             viaRowSpan.setSpan(android.text.style.ForegroundColorSpan(getColor(when(v){"tunnel"->R.color.amber;"lan"->R.color.green;else->R.color.muted})),5,viaRowSpan.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -3223,12 +3221,14 @@ class MainActivity : ComponentActivity() {
             val base = resolvedBase ?: return@execute
             val c = try { URL("$base/api/v1/logs/stream?port=$port&tail=0").openConnection() as HttpURLConnection } catch (_: Exception) { return@execute }
             synchronized(logStreamLock) { if (gen != logStreamGen) { c.disconnect(); return@execute }; logStreamConn = c }
+            var rejected = false  // 4xx=守护明确不供这个口的流（如临时服务不在清单），重连只会每 2 秒刷一次 400
             try {
                 c.connectTimeout = 8000
                 c.readTimeout = 35000   // 守护每 15 秒推一条心跳；35 秒无数据才算断流
                 c.setRequestProperty("Accept", "text/event-stream")
                 c.setRequestProperty("X-Android-ID", deviceId())
-                if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}")
+                val code = c.responseCode
+                if (code !in 200..299) { rejected = code in 400..499; throw java.io.IOException("HTTP $code") }
                 val reader = c.inputStream.bufferedReader(Charsets.UTF_8)
                 val data = StringBuilder()
                 while (gen == logStreamGen) {
@@ -3246,11 +3246,14 @@ class MainActivity : ComponentActivity() {
                 synchronized(logStreamLock) { if (logStreamConn === c) logStreamConn = null }
                 try { c.disconnect() } catch (_: Exception) {}
             }
-            if (gen == logStreamGen) {  // 页面还开着：提示后自动重连，不靠手动刷新
-                onLine("— 实时连接断开，2 秒后重连 —", null)
-                try { Thread.sleep(2000) } catch (_: InterruptedException) { return@execute }
-                startLogStream(port, onLine)
+            if (gen != logStreamGen) return@execute
+            if (rejected) {  // 守护不供这个端口的流：说清楚，不再重连轰炸
+                onLine("— 该服务没有实时日志流（端口不在守护服务清单内）—", null)
+                return@execute
             }
+            onLine("— 实时连接断开，2 秒后重连 —", null)
+            try { Thread.sleep(2000) } catch (_: InterruptedException) { return@execute }
+            startLogStream(port, onLine)
         }
     }
 
@@ -3947,9 +3950,6 @@ class MainActivity : ComponentActivity() {
     /** 服务页/文件页回到前台即自动刷新（原手动刷新按钮移除后的替代路径）。 */
     override fun onResume() {
         super.onResume()
-        // 前台才允许 2 秒循环存在（刷不刷由循环内部按页面条件决定）；对应 onPause 的摘钩——
-        // 后端是"前端调接口才现场查询"，没有调用方就不该有节律性地敲守护。
-        if (::message.isInitialized) startMacMetricsPolling()
         // 回前台先补一次 LAN 重探：人在家回到 Wi-Fi 时，下一次刷新就走局域网（隧道失败历史不再锁定路由）
         if (resolvedBase == tunnelBase) executor.execute { reprobeLan() }
         when (pageName) {
@@ -3961,9 +3961,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 退后台/关闭：所有前端节律全部摘钩（2 秒指标循环、静默播放 8 秒轮询）；静默播放本身是后端长任务，不归 APP 生命周期管。 */
+    /** 退后台/关闭：所有前端节律全部摘钩（静默播放 8 秒轮询）；静默播放本身是后端长任务，不归 APP 生命周期管。 */
     override fun onPause() {
-        stopMacMetricsPolling()
         stopLoopPolling()
         super.onPause()
     }

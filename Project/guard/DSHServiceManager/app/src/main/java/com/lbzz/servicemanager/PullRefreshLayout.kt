@@ -12,7 +12,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 
-/** 轻量全页下拉刷新容器，不引入第三方依赖；刷新完成后自动收起。 */
+/** 轻量全页下拉/上拉刷新容器，不引入第三方依赖；刷新完成后自动收起。
+ *  上拉只在页面挂了 onRefreshUp 且内容已滚到底时生效（日志页用它拉最新日志）。 */
 class PullRefreshLayout @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : FrameLayout(context, attrs) {
@@ -21,56 +22,83 @@ class PullRefreshLayout @JvmOverloads constructor(
     private val maxPull = (112 * resources.displayMetrics.density).toInt()
     private val headerHeight = (48 * resources.displayMetrics.density).toInt()
     private val header = FrameLayout(context)
+    private val footer = FrameLayout(context)
     private val indicator = LinearLayout(context)
+    private val footerIndicator = LinearLayout(context)
     private val spinner = ProgressBar(context, null, android.R.attr.progressBarStyleSmall)
+    private val footerSpinner = ProgressBar(context, null, android.R.attr.progressBarStyleSmall)
     private val label = TextView(context)
+    private val footerLabel = TextView(context)
     private var content: View? = null
     private var startY = 0f
     private var refreshing = false
+    /** 有符号拖距：>0 下拉中，<0 上拉中 */
     private var pull = 0f
     var onRefresh: (() -> Unit)? = null
+    var onRefreshUp: (() -> Unit)? = null
     val isRefreshing: Boolean get() = refreshing
-    /** 关掉时禁止下拉刷新（手势与刷新钩子都走这条线），不与 View.isEnabled 冲突 */
+    /** 关掉时禁止下拉/上拉刷新（手势与刷新钩子都走这条线），不与 View.isEnabled 冲突 */
     var refreshEnabled: Boolean = true
         set(value) {
             field = value
             isClickable = value
             // 显式还原一次偏移，避免从关闭切回开启时还卡在中间
-            if (!value) { content?.translationY = 0f; header.translationY = -headerHeight.toFloat(); refreshing = false }
+            if (!value) {
+                content?.translationY = 0f
+                header.translationY = -headerHeight.toFloat(); footer.translationY = headerHeight.toFloat()
+                header.visibility = View.GONE; footer.visibility = View.GONE
+                refreshing = false
+            }
         }
 
     init {
         clipChildren = false
         clipToPadding = false
         header.visibility = View.GONE
+        footer.visibility = View.GONE
         label.text = "下拉刷新"
         label.textSize = 11f
         label.setTextColor(context.getColor(R.color.muted_dim))
         label.gravity = android.view.Gravity.CENTER_VERTICAL
+        footerLabel.text = "上拉刷新"
+        footerLabel.textSize = 11f
+        footerLabel.setTextColor(context.getColor(R.color.muted_dim))
+        footerLabel.gravity = android.view.Gravity.CENTER_VERTICAL
         val density = resources.displayMetrics.density
         spinner.visibility = View.GONE
+        footerSpinner.visibility = View.GONE
         indicator.orientation = LinearLayout.HORIZONTAL
         indicator.gravity = android.view.Gravity.CENTER
         indicator.addView(spinner, LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()))
         indicator.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
             leftMargin = (6 * density).toInt()
         })
+        footerIndicator.orientation = LinearLayout.HORIZONTAL
+        footerIndicator.gravity = android.view.Gravity.CENTER
+        footerIndicator.addView(footerSpinner, LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()))
+        footerIndicator.addView(footerLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            leftMargin = (6 * density).toInt()
+        })
         // Keep the spinner and message as one centered group, so both share the
         // same visual center instead of being laid out at the parent's left edge.
         header.addView(indicator, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, android.view.Gravity.CENTER))
+        footer.addView(footerIndicator, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, android.view.Gravity.CENTER))
         addView(header, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight, android.view.Gravity.TOP))
+        addView(footer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, headerHeight, android.view.Gravity.BOTTOM))
         isClickable = true
         spinner.indeterminateDrawable?.setColorFilter(context.getColor(R.color.accent), android.graphics.PorterDuff.Mode.SRC_IN)
+        footerSpinner.indeterminateDrawable?.setColorFilter(context.getColor(R.color.accent), android.graphics.PorterDuff.Mode.SRC_IN)
     }
 
     override fun onViewAdded(child: View) {
         super.onViewAdded(child)
-        if (child !== header) content = child
+        if (child !== header && child !== footer) content = child
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         header.bringToFront()
+        footer.bringToFront()
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -83,6 +111,9 @@ class PullRefreshLayout @JvmOverloads constructor(
                 if (dy > touchSlop && !canChildScrollUp()) {
                     return true
                 }
+                if (dy < -touchSlop && onRefreshUp != null && !canChildScrollDown()) {
+                    return true
+                }
             }
         }
         return false
@@ -93,15 +124,26 @@ class PullRefreshLayout @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { startY = event.y; return true }
             MotionEvent.ACTION_MOVE -> {
-                val dy = (event.y - startY).coerceAtLeast(0f)
-                pull = (dy * .52f).coerceAtMost(maxPull.toFloat())
+                val dy = event.y - startY
+                pull = when {
+                    dy >= 0 -> (dy * .52f).coerceAtMost(maxPull.toFloat())
+                    onRefreshUp != null -> (dy * .52f).coerceAtLeast(-maxPull.toFloat())
+                    else -> 0f
+                }
                 setPullOffset(pull)
-                header.visibility = View.VISIBLE
-                label.text = if (pull >= trigger) "松开刷新" else "下拉刷新"
+                if (pull > 0) {
+                    header.visibility = View.VISIBLE
+                    label.text = if (pull >= trigger) "松开刷新" else "下拉刷新"
+                } else if (pull < 0) {
+                    footer.visibility = View.VISIBLE
+                    footerLabel.text = if (-pull >= trigger) "松开刷新" else "上拉刷新"
+                }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (pull >= trigger && event.actionMasked == MotionEvent.ACTION_UP) beginRefresh() else resetPull()
+                if (event.actionMasked == MotionEvent.ACTION_UP && pull >= trigger) beginRefresh()
+                else if (event.actionMasked == MotionEvent.ACTION_UP && pull <= -trigger && onRefreshUp != null) beginRefreshUp()
+                else resetPull()
                 return true
             }
         }
@@ -117,9 +159,19 @@ class PullRefreshLayout @JvmOverloads constructor(
         return content?.let(::canScroll) ?: false
     }
 
+    private fun canChildScrollDown(): Boolean {
+        fun canScroll(view: View): Boolean {
+            if (view.canScrollVertically(1)) return true
+            if (view is ViewGroup) for (i in 0 until view.childCount) if (canScroll(view.getChildAt(i))) return true
+            return false
+        }
+        return content?.let(::canScroll) ?: false
+    }
+
     private fun setPullOffset(offset: Float) {
         content?.translationY = offset
-        header.translationY = offset - headerHeight
+        header.translationY = if (offset >= 0) offset - headerHeight else -headerHeight.toFloat()
+        footer.translationY = if (offset <= 0) headerHeight + offset else headerHeight.toFloat()
     }
 
     private fun beginRefresh() {
@@ -135,10 +187,24 @@ class PullRefreshLayout @JvmOverloads constructor(
         }
     }
 
+    private fun beginRefreshUp() {
+        refreshing = true
+        footer.visibility = View.VISIBLE
+        footerLabel.text = "正在刷新…"
+        footerSpinner.visibility = View.VISIBLE
+        animateOffset(-headerHeight.toFloat())
+        val action = onRefreshUp
+        if (action == null) finishRefresh() else {
+            action()
+            postDelayed({ if (refreshing) finishRefresh() }, 30_000)
+        }
+    }
+
     fun finishRefresh() {
         if (!refreshing) return
         refreshing = false
         spinner.visibility = View.GONE
+        footerSpinner.visibility = View.GONE
         resetPull()
     }
 
@@ -146,7 +212,9 @@ class PullRefreshLayout @JvmOverloads constructor(
         refreshing = false
         animateOffset(0f) {
             header.visibility = View.GONE
+            footer.visibility = View.GONE
             label.text = "下拉刷新"
+            footerLabel.text = "上拉刷新"
         }
     }
 

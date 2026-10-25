@@ -131,12 +131,13 @@ def _redact_tokens(value):
     return value
 
 
-def build_api_record(port, method, path, req_in, status, out, via='local'):
-    """组装一条接口输入/输出记录（单行 JSON）。via 标记请求来源通道：local/tunnel/lan。"""
+def build_api_record(port, method, path, req_in, status, out, via='local', src=''):
+    """组装一条接口输入/输出记录（单行 JSON）。via 标记请求来源通道：local/tunnel/lan；
+    src 标记调用来源设备（X-Android-ID 命中 DEVICE_TOKENS 时换成营销型号，如 Redmi K80 Ultra）。"""
     t = now_iso_utc()
     req_in = _redact_tokens(req_in or {})
     safe_path = _TOKEN_QUERY_RE.sub(r'\1***', path)
-    return {
+    record = {
         't': t,
         'port': port,
         'm': method,
@@ -147,12 +148,15 @@ def build_api_record(port, method, path, req_in, status, out, via='local'):
         'via': via,
         'd': f'{t} :{port} {method} {safe_path}',
     }
+    if src:
+        record['src'] = src
+    return record
 
 
-def write_api_record(port, method, path, req_in, status, out, via='local'):
+def write_api_record(port, method, path, req_in, status, out, via='local', src=''):
     """把一条接口记录写成 ~/.guard/api-logs/{port}.log 的单行 JSON。"""
     try:
-        record = build_api_record(port, method, path, req_in, status, out, via=via)
+        record = build_api_record(port, method, path, req_in, status, out, via=via, src=src)
         append_api_log(port, json.dumps(record, ensure_ascii=False))
     except OSError:
         pass

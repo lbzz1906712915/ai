@@ -226,6 +226,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """请求来源通道：回环=本机，frpc 转发地址=隧道，其余=局域网。写进接口记录（via 字段）。"""
         return util.peer_via(self.client_address[0] if self.client_address else '')
 
+    def _src_label(self):
+        """调用来源设备：X-Android-ID 命中 DEVICE_TOKENS 就标营销型号（日志一眼看出哪台设备在调），
+        带了令牌但不在册标「未登记设备」，没带令牌返回空（本机回环等）。"""
+        token = self.headers.get('X-Android-ID', '')
+        if not token:
+            return ''
+        for key, tok in config.DEVICE_TOKENS.items():
+            if tok == token:
+                return config.DEVICE_MODELS.get(key, key)
+        return '未登记设备'
+
     def _flush_api_call(self):
         """send_json 后调用：若该请求命中某服务（_target_port），写一条输入/输出记录。"""
         port = getattr(self, '_target_port', None)
@@ -239,12 +250,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 try:
                     util.write_api_record(config.CONTROL_PORT, getattr(self, 'command', 'GET'),
                                           self.path, req_in, resp.get('status'), resp.get('out'),
-                                          via=self._net_via())
+                                          via=self._net_via(), src=self._src_label())
                 except Exception:
                     pass
             return
         util.write_api_record(port, getattr(self, 'command', 'GET'), self.path,
-                              req_in, resp.get('status'), resp.get('out'), via=self._net_via())
+                              req_in, resp.get('status'), resp.get('out'), via=self._net_via(),
+                              src=self._src_label())
         self._target_port = None
 
     def send_json(self, data, code=200):
