@@ -37,6 +37,9 @@
 - [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的动态词典、链路颜色、诚实状态和统一页面壳层
 - [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页按自选、行情、分析三段流展示状态
 - [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道的远程访问边界和签到原则
+- [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效
+- [feedback-macos-spctl-confirmation.md](feedback-macos-spctl-confirmation.md) — spctl 命令成功≠生效，必须系统设置二次确认并回读状态
+- [feedback-adb-wireless-pairing.md](feedback-adb-wireless-pairing.md) — HyperOS 配对窗口期与开关，被拒先查 Mac 侧密钥，配对后自动重连
 
 ## Practice 长期约束
 - [practice-generation-quality.md](practice-generation-quality.md) — 出题事实复核、可恢复重试、数学计算和后端持久化规则

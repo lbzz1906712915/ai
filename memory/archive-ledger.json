@@ -2573,6 +2573,26 @@
    ],
    "note": "窗口配小挤爆压缩预算的根因 + “路走偏”被叫停，分别并入 feedback-model-config-from-upstream 与 feedback-timebox-converge",
    "at": "2026-10-23T19:02:35Z"
+  },
+  "trae-6add7c6d978340c95410521c-6add7de5978340c9541052ab": {
+   "memoryFiles": [],
+   "note": "无长期价值：短融公告解读为一次性结论，备忘录页面验证为过程日志与环境快照，均不过准入三条",
+   "at": "2026-10-25T05:47:54Z"
+  },
+  "trae-6add90bf5012c5be217931c5-6add92a05012c5be21793255": {
+   "memoryFiles": [
+    "feedback-macos-spctl-confirmation.md"
+   ],
+   "note": "spctl 二次确认坑写入 feedback-macos-spctl-confirmation；其余为一次性操作指引",
+   "at": "2026-10-25T06:08:04Z"
+  },
+  "trae-6add77e4978340c954105168-6add8e4c5012c5be2179312b": {
+   "memoryFiles": [
+    "feedback-adb-wireless-pairing.md",
+    "project-trae-integration-boundaries.md"
+   ],
+   "note": "配对密钥坑与 TRAE 接入边界分别落档；迁移/更名/推送等过程日志与一次性结论不写",
+   "at": "2026-10-25T06:08:04Z"
   }
  }
 }
