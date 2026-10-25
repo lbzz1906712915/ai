@@ -10,17 +10,29 @@
 
 | 面 | 默认地址 | 消费方 | 职责 |
 |---|---|---|---|
-| 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | AI 插件（dsh-tool-service.mjs 等） | 工具 API、行情、构建安装、插件持久化、Git 资产同步 |
+| 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | 中枢 MCP（`../mcp-hub/server.mjs`，TRAE 等 Agent 经它接入） | 工具 API、行情、构建安装、插件持久化、Git 资产同步 |
 | 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | practice / tunnel / goose / finger 启停与状态、日志、隧道额度；tool-service 内嵌于守护进程 |
 
 正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=dsh-gateway）。
 
-Agent 侧对应工具：
+## 中枢 MCP（mcp-hub）：工具面到 Agent 的唯一桥
 
-- `dsh_android_build_install`：构建并安装 Android APK
-- `dsh_market_query`：查询行情与公告
-- `dsh_plugin_persist`：持久化 Agent 插件
-- `dsh_git_sync`：盘点或推送 Git 仓库
+`../mcp-hub/server.mjs` 是零依赖 Node stdio MCP server，注册在 TRAE 全局
+`~/Library/Application Support/Trae CN/User/mcp.json`（server 名 `guard-hub`，所有工作区可用）。
+它启动时调 `GET /v1/catalog?kind=capabilities` 拉接口清单，把每个能力映射为一个
+`guard_*` 工具（如 `guard_memory_search`）：GET 能力拼 query、POST 能力转 body，响应原样透出。
+
+**接口管理只有一处真相源**：增删改 `guard/tools.py` 的 `capabilities()` 清单即可——
+重启守护生效服务端，重启 TRAE 会话生效 Agent 侧工具列表，桥本身永远不用改。
+旧桥 `dsh-tool-service.mjs`（手写转发、依赖已删除的 dsh 包）已废弃删除。
+
+Agent 侧当前主要工具（完整以后台清单为准）：
+
+- `guard_memory_search` / `guard_memory_dupcheck` / `guard_memory_verify`：长期记忆检索与归档机械步骤
+- `guard_market_query`：查询行情与公告
+- `guard_android_build_install`：构建并安装 Android APK
+- `guard_git_sync`：盘点或推送 Git 仓库
+- `guard_plugin_persist`：持久化 Agent 插件
 
 ## 常用接口：盘点与推送 Git 仓库
 

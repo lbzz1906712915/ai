@@ -13,7 +13,11 @@ function schemaFromParams(params) {
   for (const [k, v] of Object.entries(params || {})) {
     if (Array.isArray(v)) { props[k] = { type: 'string', enum: v }; required.push(k); }
     else if (v && typeof v === 'object') {
-      props[k] = { type: 'string', description: '子参数: ' + JSON.stringify(v, null, 0) };
+      // 嵌套子参数摊平成顶层：转发时 GET 拼 query、POST 拼 body 都是平铺键，
+      // 子参数里的"必填"是条件必填（如 q 仅 kind=search 时），不进全局 required
+      for (const [k2, v2] of Object.entries(v)) {
+        if (typeof v2 === 'string' && !props[k2]) props[k2] = { type: 'string', description: `[${k}] ${v2}` };
+      }
     } else if (typeof v === 'string') {
       props[k] = { type: 'string', description: v };
       if (/必填/.test(v)) required.push(k);

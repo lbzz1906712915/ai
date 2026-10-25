@@ -257,8 +257,12 @@ def _adb_key_vault(logger):
         os.makedirs(vault, exist_ok=True)
         for n in modes:
             src, dst = os.path.join(android, n), os.path.join(vault, n)
-            if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(src):
+            # 只在密钥"改动过"时备份：mtime 或大小任一不同才拷贝，平时两条 stat 就返回
+            if not os.path.exists(dst) or (
+                    (os.stat(src).st_mtime_ns, os.stat(src).st_size) !=
+                    (os.stat(dst).st_mtime_ns, os.stat(dst).st_size)):
                 shutil.copyfile(src, dst)
+                os.utime(dst, (os.stat(src).st_atime, os.stat(src).st_mtime))
                 os.chmod(dst, modes[n])
         return None
     restored = []
