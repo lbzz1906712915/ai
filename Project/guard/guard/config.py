@@ -241,12 +241,12 @@ PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
 PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981'))
 
 # ---- goose ACP 服务（守护托管的 goose serve）----
-# goose 资产根已归位到 ~/AI/GOOSE；goose serve 作为守护下的常驻 ACP 服务，供客户端/上游驱动。
+# goose 资产根归位到 ~/AI/tools/goose（AI 工具分流目录）；goose serve 作为守护下的常驻 ACP 服务，供客户端/上游驱动。
 GOOSE_PORT = int(os.environ.get('GUARD_GOOSE_PORT', '3000'))
 GOOSE_BIN = os.environ.get('GUARD_GOOSE_BIN', '/opt/homebrew/bin/goose')
 # 托管 goose 时注入的环境：资产根 + 常驻核心约束（MOIM）。默认指向 AI 目录，可用 GOOSE_PATH_ROOT 覆盖。
 GOOSE_RUNTIME_ENV = {
-    'GOOSE_PATH_ROOT': os.environ.get('GOOSE_PATH_ROOT', str(AI_ROOT / 'GOOSE')),
+    'GOOSE_PATH_ROOT': os.environ.get('GOOSE_PATH_ROOT', str(AI_ROOT / 'tools' / 'goose')),
     'GOOSE_MOIM_MESSAGE_FILE': os.environ.get('GOOSE_MOIM_MESSAGE_FILE', str(AI_ROOT / 'AGENTS.md')),
 }
 # goose 各 provider 需要的 API Key 环境变量；缺失时从 Deepseek 凭据引用文件补齐。
