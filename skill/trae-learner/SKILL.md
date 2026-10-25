@@ -17,8 +17,8 @@ description: "把 TRAE 自动生成的会话记忆提炼为长期记忆，靠台
 
 ## 接口约定（优先 MCP 工具，兜底走统一守护 127.0.0.1:8888）
 
-1. 回读台账：`guard_archive_ledger_get`（或 `GET /v1/archive/ledger`），返回按 sessionId 键控的字典，用于算水位与去重。
-2. 写前查重：`guard_memory_dupcheck`（或 `POST /v1/memory/dupcheck`，body `{"facts":["..."]}`）。`duplicate:true` 时按 `matches` 更新原事实文件，不新建近重复条目。
+1. 回读台账：`guard_archive_ledger_get`（或 `GET /v1/archive/ledger`），返回按 sessionId 键控的字典，用于算水位与去重。全量返回数百 KB，用脚本只筛 `trae-` 前缀条目，不要整份读入上下文。
+2. 写前查重：`guard_memory_dupcheck`（或 `POST /v1/memory/dupcheck`，body `{"facts":["..."]}`）。MCP 包装会把参数按字符串传、被守护以"必须是数组"拒绝，一律直接走 HTTP JSON 数组。`duplicate:true` 时按 `matches` 更新原事实文件，不新建近重复条目。
 3. 写后自检：`guard_memory_verify`（或 `POST /v1/memory/verify`，body `{"files":["..."]}`）。`checks` 里有 `ok:false`（frontmatter 缺失、`why-how-required`、`indexed-in-memory` 等）必须先修复再落台账。
 4. 记台账：`guard_archive_ledger_set`（或 `POST /v1/archive/ledger`，body `{"sessionId":"trae-<会话ID>-<本轮最后一行 message_id>","memoryFiles":[...],"note":"..."}`）。sessionId 只允许字母数字与连字符（冒号会被接口以"格式非法"拒绝），会话 ID 与 message_id 均为十六进制串，用连字符拼接不会歧义。无价值会话记 `memoryFiles: []` 且 note 写明判定依据（空列表不带 note 会被接口拒绝）。
 
@@ -34,33 +34,27 @@ description: "把 TRAE 自动生成的会话记忆提炼为长期记忆，靠台
 - 配额：每个会话 **0–3 条**原子事实，默认 0 条；写不出就先写 0 条。宁可 0 条，不要凑数。
 - 只写这几类：用户稳定偏好与红线、跨项目方法论、已确认且无法从代码/文档/接口反推的项目边界、反复踩过的坑及规避动作。
 - 明确不写（哪怕当时觉得很关键）：过程日志与操作步骤、任务进度/待办/排期、接口清单与文件路径、端口/主机名/令牌/Cookie/密钥、一次性调试结论与临时数值、代码或文档里随时能查到的内容、会话自身的摘要或"已提炼"这类元信息。
-- 与已有记忆等价（包括措辞不同、范围更窄的同义条目）时只更新原事实，不新建近重复条目；拿不准就先 dupcheck，不靠印象。
+- 写前先按类别关键词在 `~/AI/memory` 里 grep 同类文件（本地 grep 比 dupcheck 便宜）：提炼出的事实若属于已有类别（同平台、同系统、同主题），直接追加/更新原 MD，不新建；与已有记忆等价（包括措辞不同、范围更窄的同义条目）时也只更新原事实。dupcheck 结果用于定位与确认，不用于决定是否新建；拿不准再补 dupcheck，不靠印象。
 - 蒸馏结论被后续实测推翻时，当天更新原文档并在 **Why:** 里写明反证；禁止另建新文档让新旧结论并存。
 - 记忆库固定在 `~/AI/memory/*.md`，遵守 engramory：事实单独放文件，`MEMORY.md` 只放一个指针；`feedback`/`project` 类型必须有 `**Why:**` 与 `**How to apply:**`。守护没有记忆写入接口（实测 404）：事实文件本地直写，查重/自检/台账一律走守护。
 - 写入顺序：写文件 → dupcheck 确认无近重复 → verify 确认结构合格 → ledger 落档。
 - 禁止把密码、令牌、Cookie、私钥、设备密钥或整段会话原文写入长期记忆。
 
-## 清理环节（删除会话本体）
+## 清理环节（输出待删清单，用户手动删）
 
-前提：该会话已完整落台账（水位覆盖到文件最后一行）。未提炼、提炼中途失败的会话一律不删。
+前提：该会话已完整落台账（水位覆盖到文件最后一行）。未提炼、提炼中途失败的会话一律不列入。输出清单是提炼落账后的**必做环节**。
 
-机制（2026-10-25 实测）：会话本体只存在加密库 `~/Library/Application Support/Trae CN/ModularData/ai-agent/database.db`，唯一可靠通道是 TRAE 自己的 UI：侧边栏目标行右键 →「删除任务」→ 确认弹窗点「删除」。删除会移除加密库记录并删掉 `ai-agent/snapshot/<会话ID>/` 目录；**不会**删除 `~/.trae-cn/memory` 下的 jsonl 原料，也不动技能等其他资产。侧边栏列表是全局的（跨工作区会话都在"默认"分组里），按最近活跃时间倒序排列，不显示会话 ID。
+流程（2026-10-25 用户指令：agent 不再做 UI 截图删除，改由用户手动删）：
 
-命令级删除已排查排除（2026-10-25，勿重复排查）：`trae-cn`/`code`/`marscode` CLI 只有文件打开参数；`trae-cn://` URL scheme 只支持 mcp-import；删除动作是扩展与内部 ai-server 的私有 stdio RPC（`chat/session_delete_session`），外部不可达；TRAE 无本地 TCP 监听，Unix 套接字仅为 VS Code 启动 IPC 与内部 toolhost。**直接删文件也不行（实测）**：删掉 snapshot 目录与 jsonl 原料后侧边栏行依然存在，会话唯一真相源是 sqlcipher 加密库（文件头非 SQLite 明文，密钥内嵌于 libai_agent），外部无法安全改写。不要尝试直改加密库或伪造 RPC。
+1. 待删集合 = 台账水位已完整覆盖的会话，排除当前运行会话自身。
+2. 向用户输出清单，每行含：末行 `message_summary_time`、首行 `intent`（标题参考）、所属工作区路径、会话 ID；按时间倒序。
+3. 到此为止。不启动 computer-use，不点任何 UI。
 
-行↔ID 对齐（最大风险点，规则从紧）：
+背景（防绕弯，均为实测结论）：
 
-1. 动手前 `ls snapshot/` 记基线；用 computer-use **一次**语义观测（`disableScreenshot: true`，必要时才补一张截图）读侧边栏全部行标题与 element_id。
-2. 排除：本提炼会话自身（标题与当前会话头部一致的行）、任何仍在运行的会话、"项目"分组下的行（遇到就跳过并报告）。
-3. 可删集合 = 台账水位已完整覆盖的会话，按最后一行 `message_summary_time` 倒序，与剩余候选行**逐位对齐**。数量不等或无法对齐（说明有已删/手工删乱的错位）→ 整个清理中止并报告，一个都不删。
-4. 删除按**从列表最下方**的目标行开始（删底行不影响上方行的 element_id 与位置，可复用同一次观测的行引用）。每行固定四步，中间不做全量观测：
-   - 右键目标行 → 语义观测拿菜单项「删除任务」的 element_id 并点击 → 语义观测拿确认弹窗「删除」按钮并点击；
-   - 立即 `ls snapshot/` diff 基线：消失的目录名必须等于按对齐推算的会话 ID。相等→更新基线继续上一行；不等或没消失→**立即停止**并报告（错删至多一次，且不继续放大）。
-5. 任何 UI 与预期不符（菜单无"删除任务"项、行标题对不上、弹窗文案异常、观测拿不到目标元素）→ 停止并报告，不猜、不重试盲点。
-
-省 token 纪律：观测一律先语义（`disableScreenshot: true`）+ 增量 diff；只有语义树定位失败才补一次带截图的全量观测。验证靠 snapshot 目录 diff（shell），不靠反复看 UI。当前模型不支持视觉时（定时任务默认跟随全局最近一次模型选择），一旦走到需要截图的分支立即停止清理并报告，不凭坐标盲点；把剩余删除留给视觉模型会话。
-
-红线：绝不删当前运行会话；绝不删未完整落台账的会话；除 UI 删除通道外不直接操作加密库或 snapshot 目录。
+- Agent 窗口侧栏「任务列表」只显示**当前工作区**的会话，跨工作区会话不出现在列表（2026-10-25 实测；"列表是全局的"旧认知已被推翻）。不要试图在单窗口枚举全部会话，也不要按行数与台账对齐。
+- 会话本体只存在加密库 `~/Library/Application Support/Trae CN/ModularData/ai-agent/database.db`（sqlcipher，密钥内嵌），唯一删除通道是 TRAE UI（目标行右键→删除任务）；CLI、URL scheme、内部 RPC、直删 snapshot/jsonl 文件均不可行（2026-10-25 排查排除，勿重复排查）。
+- UI 删除会移除 `ai-agent/snapshot/<会话ID>/` 目录，**不会**删 `~/.trae-cn/memory` 下的 jsonl 原料，也不动技能等其他资产。
 
 ## 失败处理
 

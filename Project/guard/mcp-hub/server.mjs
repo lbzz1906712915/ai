@@ -51,7 +51,20 @@ async function callCapability(meta, args) {
   const init = {};
   if (meta.method === 'GET') {
     const q = new URLSearchParams();
-    for (const [k, v] of Object.entries(args || {})) if (v !== undefined && v !== null) q.set(k, String(v));
+    for (const [k, v] of Object.entries(args || {})) {
+      if (v === undefined || v === null) continue;
+      // 清单里的"子参数"约定为 JSON 字符串（如 search={"q":"..."}），网关要的是顶层键，
+      // 这里解析后摊平进 query；非 JSON 原样透传。
+      let flat = null;
+      if (typeof v === 'string' && v.trim().startsWith('{')) {
+        try { flat = JSON.parse(v); } catch { flat = null; }
+      }
+      if (flat && typeof flat === 'object') {
+        for (const [k2, v2] of Object.entries(flat)) if (v2 !== undefined && v2 !== null) q.set(k2, String(v2));
+      } else {
+        q.set(k, String(v));
+      }
+    }
     const qs = q.toString();
     if (qs) url += '?' + qs;
   } else {
