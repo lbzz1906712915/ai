@@ -34,9 +34,17 @@ def run_cmd(argv, timeout=2):
     而 subprocess.run 超时抛的是 TimeoutExpired（不是 OSError），启动路径与状态
     路径都曾因此崩过（2026-09-14 审计）。超时/启动失败在内部转成 returncode=-1
     的 CompletedProcess：returncode==0 判断、stdout 空遍历等既有写法自动落入失败分支。
+
+    解码一律用 errors='replace'：lsof/ps 输出里出现截断的多字节字符时，
+    text=True 的严格解码会抛 UnicodeDecodeError（2026-10-25 /status 500 的根因），
+    按字节捕获再宽松解码，坏字节替换为 U+FFFD，调用方行为不变。
     """
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+        proc = subprocess.run(argv, capture_output=True, timeout=timeout, check=False)
+        enc = 'utf-8'
+        stdout = (proc.stdout or b'').decode(enc, 'replace')
+        stderr = (proc.stderr or b'').decode(enc, 'replace')
+        return subprocess.CompletedProcess(list(argv), proc.returncode, stdout, stderr)
     except (subprocess.SubprocessError, OSError) as exc:
         return subprocess.CompletedProcess(list(argv), returncode=-1, stdout='', stderr=str(exc))
 
