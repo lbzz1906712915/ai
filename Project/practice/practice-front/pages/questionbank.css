@@ -7,7 +7,18 @@
 
 /* 顶部筛选行：平板一行铺开（草稿 .qb-toolbar） */
 .qb-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.qb-toolbar .qb-search{flex:0 0 240px}
+/* 答题结算模式开关：占据原来搜索框的位置 */
+.qb-mode{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;
+  padding:5px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line)}
+.qb-mode-label{font-size:var(--f-cap);color:var(--faint)}
+.qb-mode-value{font-size:var(--f-sm);color:var(--ink);font-weight:600;white-space:nowrap}
+.qb-mode-hint{font-size:var(--f-cap);color:var(--faint);white-space:nowrap}
+.qb-mode .sw{position:relative;width:38px;height:22px;flex:0 0 auto;padding:0;border:0;border-radius:999px;
+  background:var(--button-bg,#2a3038);cursor:pointer}
+.qb-mode .sw .knob{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;
+  background:var(--sub);transition:left .16s ease,background .16s ease}
+.qb-mode .sw.on{background:var(--accent-dim)}
+.qb-mode .sw.on .knob{left:19px;background:var(--accent2)}
 
 /* 生成中卡片：草稿 .swipe-card.busy（共享层不含，页面补齐） */
 .swipe-card.busy{background:var(--surface-2);color:var(--sub)}
@@ -41,7 +52,7 @@
   .qb-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;margin-bottom:10px}
   .qb-toolbar::-webkit-scrollbar{display:none}
   .qb-toolbar .chip{flex:0 0 auto}
-  .qb-toolbar .qb-search{flex:1 0 150px;min-width:150px}
+  .qb-mode-hint{display:none}
 }
 
 /* ================================================================

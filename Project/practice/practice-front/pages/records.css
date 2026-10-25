@@ -50,14 +50,6 @@ button.q-row{width:100%;background:none;color:var(--ink);font-family:inherit;fon
 /* 多选题里我选中的错项标红。 */
 .q-opt.wrong{color:var(--err)}
 .q-opt.wrong .k{color:var(--err)}
-.q-ans{display:flex;gap:var(--s3);margin-top:8px;font-size:var(--f-cap);color:var(--faint)}
-.q-ans b{color:var(--sub);font-weight:600;font-variant-numeric:tabular-nums}
-/* 解析只比选项小一号，不回到原来的 12px：同一块面板里跳两档会显得是另一套字号。 */
-.q-expl{margin-top:8px;font-size:var(--f-sm);line-height:1.75;color:var(--sub)}
-/* 记录解析中的数学公式由 KaTeX 绘制，分数线不能被无边框规则覆盖。 */
-.q-expl .katex .frac-line{border-bottom:.04em solid currentColor!important}
-.q-expl .katex .sqrt-line{border-top:.04em solid currentColor!important}
-.q-expl .katex .overline-line,.q-expl .katex .underline-line{border-bottom:.04em solid currentColor!important}
 .q-imgs{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:8px}
 .q-imgs img{max-width:240px;max-height:170px;border-radius:var(--r-row);border:1px solid var(--line);background:#fff}
 

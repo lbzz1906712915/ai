@@ -1,9 +1,9 @@
 # coding: utf-8
 """军队文职真题导入唯一执行链（渲染 → 视觉转录 → 解析取答案 → 闸门 → Practice 导入回读）。
 
-视觉通道从正式配置（~/.dsh/config-vault.json 的 llm.providers）动态取得并用图片实测
-选出真正能读图的模型；不写死任何模型名或密钥。可用 DSH_VISION_PROVIDER /
-DSH_VISION_MODEL 显式指定（仍会做一次最小实测防配错）。
+视觉通道从正式配置（~/.guard/config-vault.json 的 llm.providers）动态取得并用图片实测
+选出真正能读图的模型；不写死任何模型名或密钥。可用 GUARD_VISION_PROVIDER /
+GUARD_VISION_MODEL 显式指定（仍会做一次最小实测防配错）。
 
 用法:
   exam_import.py probe [--force]                     实测并缓存视觉通道
@@ -35,12 +35,12 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.join(os.path.expanduser('~'),
-                    'Library/Application Support/DeepSeekHarness/ai/.tmp')
+                    'AI/.tmp')
 SKILL_DIR = os.path.dirname(os.path.abspath(__file__))
 TOPICS_FILE = os.path.join(SKILL_DIR, 'topics.json')
 SWIFT_SRC = os.path.join(SKILL_DIR, 'pdfpage.swift')
 TOOLS = os.path.join(ROOT, 'pdfpage')
-VAULT = os.path.expanduser('~/.dsh/config-vault.json')
+VAULT = os.path.expanduser('~/.guard/config-vault.json')
 CHANNEL_CACHE = os.path.join(ROOT, 'vision_channel.json')
 PRACTICE = 'http://127.0.0.1:19531/api/v1/practice'
 
@@ -131,8 +131,8 @@ def _candidates():
     cfg = channel_cfg()
     provs = _providers()
     deny = set(cfg.get('deny_provider_env', []))
-    pm = os.environ.get('DSH_VISION_MODEL')
-    pp = os.environ.get('DSH_VISION_PROVIDER')
+    pm = os.environ.get('GUARD_VISION_MODEL')
+    pp = os.environ.get('GUARD_VISION_PROVIDER')
     if pm:  # 环境变量是最高优先级的操作员覆盖，绕过偏好与禁用
         sel = [p for p in provs if not pp or p['env'] == pp] or provs
         return [(p, pm, {}) for p in sel if pm in p['models']] or [(sel[0], pm, {})]
@@ -253,7 +253,7 @@ def probe_channel(force=False):
               'extra=', out['extra'] or '(none)')
         return chan
     raise SystemExit('no vision-capable channel passed probe:\n  ' + '\n  '.join(tried) +
-                     '\nfix config-vault providers or set DSH_VISION_PROVIDER/DSH_VISION_MODEL')
+                     '\nfix config-vault providers or set GUARD_VISION_PROVIDER/GUARD_VISION_MODEL')
 
 
 _CHANNEL = {'v': None}

@@ -33,6 +33,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DAEMON = "http://127.0.0.1:8888"
+APP_PACKAGE = "com.lbzz.servicemanager"   # 守护程序：手指跟踪页在它的工具页里
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -166,16 +167,16 @@ def ensure_app(ip: str, serial: str | None = None) -> None:
         print(f"[ok] 采集端已在运行: {ip}")
         return
     if serial:
-        installed = subprocess.run(["adb", "-s", serial, "shell", "pm", "path", "com.lbzz.vogcapture"],
+        installed = subprocess.run(["adb", "-s", serial, "shell", "pm", "path", APP_PACKAGE],
                                    capture_output=True, text=True, timeout=15).stdout.strip()
         if installed:
-            print("[..] 采集端已安装但局域网接口不可达，重新启动应用后检查 USB 转发")
+            print("[..] 守护程序已安装但局域网接口不可达，重新启动手指跟踪页后检查 USB 转发")
             subprocess.run(["adb", "-s", serial, "shell", "am", "start", "-n",
-                            "com.lbzz.vogcapture/.MainActivity"],
+                            f"{APP_PACKAGE}/.FingerTrackActivity"],
                            capture_output=True, text=True, timeout=15)
             return
-    print("[..] 采集端未安装，通过守护工具构建+安装+启动")
-    payload = json.dumps({"project": "vog-capture"}).encode()
+    print("[..] 守护程序未安装，通过守护工具构建+安装+启动")
+    payload = json.dumps({"project": "service-manager"}).encode()
     req = urllib.request.Request(f"{DAEMON}/v1/android/build", data=payload,
                                  headers={"Content-Type": "application/json"}, method="POST")
     try:
@@ -332,7 +333,7 @@ def _start_algorithm() -> None:
         # 建立可供停止命令清除标记的回传隧道，也让子进程复用同一链路。
         stream_base_url(serial, ip)
         command = [sys.executable, "-u", str(HERE / "run_tablet_capture.py"),
-                   "--camera", "front", "--detector", "mediapipe", "--no-window", "--no-record"]
+                   "--camera", "back", "--detector", "mediapipe", "--no-window", "--no-record"]
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
         with _control_lock:
@@ -468,7 +469,7 @@ def install_controller_agent() -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="平板摄像头 → 电脑端指尖追踪")
     ap.add_argument("ip", nargs="?", default=None, help="平板 IP（默认从 adb 在线设备读取）")
-    ap.add_argument("--camera", default="front", choices=["front", "back"])
+    ap.add_argument("--camera", default="back", choices=["front", "back"])
     ap.add_argument("--no-window", action="store_true", help="不显示实时窗口")
     ap.add_argument("--no-mark", action="store_true", help="不把标记回传给平板 App")
     ap.add_argument("--max-frames", type=int, default=None)

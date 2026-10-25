@@ -60,4 +60,4 @@ description: "军队文职备考知识库：公共科目与数学1的考点、�
 
 ## 资料源路径（运行时定位，不猜固定路径）
 - 知识库生成自：`/sdcard/Documents/军队文职备考/`（手机端来源；macOS 不假定该路径存在）
-- 出题能力在 `practice` 技能：`/Users/mac/Library/Application Support/DeepSeekHarness/ai/skill/practice/SKILL.md`（运行时副本为 `~/.dsh/skills/practice/SKILL.md`）
+- 出题能力在 `practice` 技能：`/Users/mac/AI/skill/practice/SKILL.md`（运行时副本为 `~/.dsh/skills/practice/SKILL.md`）

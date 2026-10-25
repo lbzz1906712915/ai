@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.Size
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
@@ -48,7 +49,7 @@ class MainActivity : AppCompatActivity() {
     private val frameCounter = AtomicInteger(0)
     private val handler = Handler(Looper.getMainLooper())
     private var cameraLabel = "未启动"
-    private var cameraSelector: CameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+    private val cameraSelector: CameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
     private var lastError = ""
     private var lastMark = "无"
     private var lastFrameCount = 0
@@ -83,21 +84,11 @@ class MainActivity : AppCompatActivity() {
         server = MjpegServer(PORT)
         server.statusProvider = { statusText() }
         server.timingProvider = { timingJson() }
-        server.cameraSwitch = { side ->
-            runOnUiThread {
-                cameraSelector = if (side == "front")
-                    CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-                startCamera()
-            }
-        }
+        server.cameraSwitch = { /* 前置已禁用，忽略切换请求 */ }
         server.markSink = { body -> onMark(body) }
         server.start()
 
-        previewImage.setOnClickListener {
-            cameraSelector = if (cameraSelector == CameraSelector.DEFAULT_BACK_CAMERA)
-                CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
-            startCamera()
-        }
+        previewImage.setOnClickListener { /* 前置已禁用，点击不再切换 */ }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
             == PackageManager.PERMISSION_GRANTED
@@ -121,12 +112,13 @@ class MainActivity : AppCompatActivity() {
                 val selector = pickSelector(provider)
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setTargetResolution(Size(640, 360))
                     .build()
                 analysis.setAnalyzer(analysisExecutor) { image -> analyze(image) }
                 provider.unbindAll()
                 provider.bindToLifecycle(this, selector, analysis)
                 lastError = ""
-                cameraLabel = if (selector == CameraSelector.DEFAULT_BACK_CAMERA) "后置" else "前置"
+                cameraLabel = "后置"
             } catch (e: Throwable) {
                 setError("相机绑定失败: ${e.javaClass.simpleName}: ${e.message}")
                 Log.e(TAG, "相机绑定失败", e)
@@ -134,11 +126,11 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun pickSelector(provider: ProcessCameraProvider): CameraSelector = when {
-        provider.hasCamera(cameraSelector) -> cameraSelector
-        provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
-        else -> CameraSelector.DEFAULT_FRONT_CAMERA
-    }
+    private fun pickSelector(provider: ProcessCameraProvider): CameraSelector =
+        if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA))
+            CameraSelector.DEFAULT_BACK_CAMERA
+        else
+            throw IllegalStateException("设备没有后置摄像头，本 App 只支持后置")
 
     private fun analyze(image: ImageProxy) {
         try {
@@ -407,7 +399,7 @@ class MainActivity : AppCompatActivity() {
         private const val TAG = "VogCapture"
         private const val PORT = 8080
         private const val CONTROLLER_PORT = 18889
-        private const val JPEG_QUALITY = 72
+        private const val JPEG_QUALITY = 55
         private const val DISPLAY_INTERVAL_MS = 60L
     }
 }

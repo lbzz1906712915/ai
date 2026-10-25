@@ -15,7 +15,7 @@ PRACTICE_ROOT = RUNTIME_DIR.parents[1]
 DB = RUNTIME_DIR / "data" / "exam.sqlite3"
 
 # 临时/备份文件统一放 DSH 兜底临时目录 ai/.tmp（守护进程每天清理超过 2 天的条目，见
-# DSHUnifiedDaemon/unified_daemon/cleanup.py），不在项目里散落 .tmp。
+# guard/guard/cleanup.py），不在项目里散落 .tmp。
 # 路径从项目位置反推（practice 的上上级就是 ai 根），不写死绝对路径：上一版默认值指向
 # 迁走的旧 ai 根 ~/Documents/ai/.tmp，守护清理不到，导入备份在那儿堆了 1.3GB。
 TMP_DIR = pathlib.Path(

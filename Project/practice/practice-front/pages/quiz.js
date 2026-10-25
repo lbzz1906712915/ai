@@ -21,7 +21,10 @@ var QuizState = {
   savedElapsedSeconds: 0,
   resumeToUnanswered: false,
   isWrongRecall: false,
-  isStudy: false          // 学习模式（题库「学习」入口）：只读看题，不建会话不写进度
+  isStudy: false,         // 学习模式（题库「学习」入口）：只读看题，不建会话不写进度
+  settleMode: 'deferred', // 结算模式：'immediate' 翻题即结算落库；'deferred' 交卷统一结算
+  settled: {},            // 题号 → 已结算的对错（'correct'/'wrong'），即时结算模式用
+  revealed: {}            // 题号 → 已揭示正解与解析（判错后定案，不再让用户改选）
 };
 
 /* 状态操作方法集 */
@@ -46,6 +49,9 @@ var SM = {
     QuizState.resumeToUnanswered = false;
     QuizState.isWrongRecall = false;
     QuizState.isStudy = false;
+    QuizState.settleMode = 'deferred';
+    QuizState.settled = {};
+    QuizState.revealed = {};
   },
   load: function(data){
     QuizState.questions = data.questions || [];
@@ -59,6 +65,16 @@ var SM = {
     QuizState.savedElapsedSeconds = Math.max(0, Math.floor(data.elapsedSeconds || 0));
     QuizState.resumeToUnanswered = data.resumeToUnanswered === true;
     QuizState.isStudy = data.study === true;
+    QuizState.settleMode = data.settleMode === 'immediate' ? 'immediate' : 'deferred';
+    QuizState.settled = {};
+    QuizState.revealed = {};
+    QuizState.questions.forEach(function(q,i){
+      if(q.settled) QuizState.settled[i] = q.settled;
+      // 已经判错并揭示过的题：正解、解析照旧带出来，刷新后不再让用户改选。
+      // 注意别碰 q.ok：q.ok 一旦有值，下面的 hasOk 会把整页判成回顾态
+      // （按钮变成「已是最后一道错题」）。作答态用 revealed 单独记。
+      if(q.settled === 'wrong') QuizState.revealed[i] = true;
+    });
     QuizState.remainingSeconds = Math.max(0, QuizState.timeLimit - QuizState.savedElapsedSeconds);
     var hasOk = QuizState.questions.some(function(q){ return q.ok === true || q.ok === false; });
     // 学习模式借回顾态排版：正解标绿、解析直出、选项锁死、不计时不交卷。
@@ -505,6 +521,11 @@ function mapPracticeItem(item){
     optionModels: options,
     assets: item.assets || [],
     my: item.selected_answer || null,
+    settled: item.settled_result || null,
+    // 判错后揭示正解与解析：接口只在已判错的题上给这两个字段。
+    a: item.correct_answer || null,
+    e: item.explanation || '',
+    explanationFormat: item.explanation_format || 'plain',
     draft: item.draft || null
   };
 }
@@ -704,6 +725,7 @@ function loadFromURL(){
         startedAt: Date.now(),
         setId: setId || '',
         elapsedSeconds: practice.elapsed_seconds || 0,
+        settleMode: practice.settle_mode || 'deferred',
         resumeToUnanswered: true
       });
       if((practice.elapsed_seconds||0) > 0) persistPracticeState('in_progress');
@@ -716,7 +738,10 @@ function loadFromURL(){
     // 题目本身才是进入答题页的必要条件；题集列表只是补充标题，不能阻塞答题。
     // 手机 WebView 偶发卡住列表请求时，原来的 Promise.all 会让页面永久停在“加载中”。
     var setInfoPromise = PracticeAPI.questionSets().catch(function(){ return {question_sets:[]}; });
-    PracticeAPI.startPractice(setId).then(function(practiceResult){
+    // 结算模式是用户设置（后端接口），建会话前先取回来：一套练习从头到尾一个口径。
+    PracticeSettings.load().then(function(){
+      return PracticeAPI.startPractice(setId, PracticeSettings.settleMode);
+    }).then(function(practiceResult){
       setSkeleton.ready();
       var practice=practiceResult.practice;
       if(!practice || !Array.isArray(practice.items) || !practice.items.length){
@@ -724,7 +749,7 @@ function loadFromURL(){
       }
       var questions=practice.items.map(mapPracticeItem);
       // 先显示题目，标题稍后用题集列表补齐；列表接口不再卡住答题页。
-      loadQuizFile({subject:'未分类',questions:questions,sessionId:practice.session_id,startedAt:Date.now(),setId:setId,elapsedSeconds:practice.elapsed_seconds||0,resumeToUnanswered:true});
+      loadQuizFile({subject:'未分类',questions:questions,sessionId:practice.session_id,startedAt:Date.now(),setId:setId,elapsedSeconds:practice.elapsed_seconds||0,settleMode:practice.settle_mode||'deferred',resumeToUnanswered:true});
       if((practice.elapsed_seconds||0) > 0) persistPracticeState('in_progress');
       setInfoPromise.then(function(setInfo){
         var set=(setInfo.question_sets||[]).find(function(item){ return item.id===setId; })||{};
@@ -814,8 +839,8 @@ function explanationBlockHtml(q, my, isCorrect, isWrong, HIST_MODE, render){
      状态条用 ::before 的色块画：这页是「无边框」口径，全局把 border/box-shadow 都清了，
      只有背景色块不受影响。 */
   var hd = HIST_MODE ? '<div class="ex-hd"><span class="ex-tag">解析</span></div>' : '';
-  // 学习模式乱序后按屏上字母读解析（未乱序时原样返回）。
-  var body = displayExplanation(q, q.e);
+  // 解析正文必须保留接口原文；答题记录页也是按这份快照渲染，不能因选项重排改写解析文字。
+  var body = q.e;
   return '<div class="ex'+(isWrong?' we':'')+(isCorrect?' okx':'')+(HIST_MODE?' s':'')+'"><div>'+hd+'<div class="ex-body">'+render.renderContent(body, q.explanationFormat||'plain')+'</div></div></div>';
 }
 
@@ -834,17 +859,21 @@ function questionCardHtml(q, i){
   // 题号和题型统一放在左上角顶栏，题干上方不再重复显示。
   var tags = [];
   var my = ua[i]||'';
+  // 即时结算判错后：这道题定案，正解与解析直接标出来，选项锁死不再改选。
+  var REVEAL = !HIST_MODE && !!QuizState.revealed[i];
+  var showAnswer = HIST_MODE || REVEAL;
   var isCorrect = HIST_MODE && q.ok===true;
-  var isWrong = HIST_MODE && q.ok===false;
+  var isWrong = REVEAL || (HIST_MODE && q.ok===false);
   var correctKeys = String(q.a||'').split(',').map(function(v){ return v.trim(); }).filter(Boolean);
   // 多选题的「需选几项」从题库来：正解有几项就勾几项；后端传 0 时按 2 兜底。
   var multiNeed = q.type === 'multiple_choice' ? Math.max(2, parseInt(q.multiSelectCount || 0, 10) || 2) : 0;
   var h = '';
   h += '<div class="qc'+(isCorrect?' ct':'')+(isWrong?' wr':'')+((q.draft&&Array.isArray(q.draft.strokes)&&q.draft.strokes.length)?' has-draft':'')+(q.type==='multiple_choice'?' multi':'')+'" data-i="'+i+'" data-need="'+(multiNeed||0)+'" style="--quiz-i:0">';
   h += '<div class="draft-write-area">';
+  // 顶栏正解只在回顾态给；作答态的揭示态按「答题记录回顾」的排法，
+  // 揭示态沿用答题记录的解析位置：解析只放在选项之后，答案信息不在这里重复拼接。
   h += '<div class="qh">'+(HIST_MODE?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
-    tags.join('')+
-    (HIST_MODE ? historyStatusHtml(q, my) : '')+'</div>';
+    tags.join('')+(HIST_MODE ? historyStatusHtml(q, my) : '')+'</div>';
   h += '<div class="question-stem-row"><div class="qst" dir="auto">'+render.renderContent(q.q||'', q.stemFormat||'plain')+'</div></div>';
   h += render.renderAssets(render.assetList(q.assets, 'stem'));
   if(q.img) h += '<div class="quiz-img-wrap">'+renderImgHTML(q.img)+'</div>';
@@ -855,7 +884,7 @@ function questionCardHtml(q, i){
     var selectedKeys=my.split(',').map(function(value){ return value.trim(); }).filter(Boolean);
     var sel=selectedKeys.indexOf(k)>=0, oc='opt';
     var isKeyCorrect = correctKeys.indexOf(k)>=0;
-    if(HIST_MODE){
+    if(showAnswer){
       if(sel && isKeyCorrect) oc+=' sl oc ds';
       else if(sel && !isKeyCorrect) oc+=' ow ds';
       // 多选的正解没选到是"漏选"，标黄（om/金）而不是绿——绿只留给选中的正解。
@@ -877,11 +906,31 @@ function questionCardHtml(q, i){
     if(imgHtml) h += '<div class="quiz-opt-imgs">'+imgHtml+'</div>';
   }
   h += '</div>';
-  h += '</div>';
-  h += explanationBlockHtml(q, my, isCorrect, isWrong, HIST_MODE, render);
-  h += render.renderAssets(render.assetList(q.assets, 'explanation'));
+  if(REVEAL){
+    // 揭示态也放在题卡正文流内：答案行和解析紧跟选项，不能作为题卡外的底部区域。
+    h += revealAnswerHtml(q, my, render);
+  } else {
+    h += explanationBlockHtml(q, my, isCorrect, isWrong, showAnswer, render);
+    h += render.renderAssets(render.assetList(q.assets, 'explanation'));
+  }
   if(q.eimg) h += '<div class="quiz-img-wrap ex-img">'+renderImgHTML(q.eimg)+'</div>';
   h += '</div>';
+  return h;
+}
+
+/* 揭示态的答案信息与解析统一放在选项之后，和记录详情保持同一阅读顺序。 */
+function revealAnswerHtml(q, my, render){
+  var mine=displayLetters(q, String(my||'').trim());
+  var right=displayLetters(q, String(q.a||'').trim());
+  var h='<div class="q-ans reveal-ans"><span>你 <b>'+escapeHtml(mine||'未答')+'</b></span>'+
+    '<span>正解 <b>'+escapeHtml(right||'—')+'</b></span></div>';
+  if(q.e){
+    // 仅替换解析中引用的选项字母；解析卡的 DOM、样式和位置与记录页保持一致。
+    var body=displayExplanation(q, q.e);
+    h+='<div class="q-expl">'+
+      render.renderAssets(render.assetList(q.assets, 'explanation'))+
+      render.renderContent(body, q.explanationFormat||'plain')+'</div>';
+  }
   return h;
 }
 
@@ -1008,12 +1057,25 @@ $('quizArea')&&document.addEventListener('click',function(e){
   buildRecRows();
   updateProgress();
   // 单选/判断选中就翻页；多选勾满需选数量才翻页（取消勾选到不满不翻）。
-  if(multiple ? values.length === multiNeed : !!selectedValue) scheduleAdvance(qi, saved);
+  var complete = multiple ? values.length === multiNeed : !!selectedValue;
+  if(QuizState.settleMode === 'immediate'){
+    // 即时结算：先当场判分。答对才往下走，答错就把正解和解析亮出来，定案。
+    if(complete){
+      var judged = settleQuestionNow(qi, selectedValue);
+      scheduleAdvance(qi, saved, judged);
+    } else {
+      // 多选还没勾满（或取消了作答）：不算一次作答，清掉旧判定，不揭示正解。
+      settleQuestionNow(qi, '');
+    }
+    return;
+  }
+  if(complete) scheduleAdvance(qi, saved);
 });
 
 /* 选完就地翻页：等这道题的作答接口确认落库（拿到回调），再留一点时间让选中态被看到。
-   接口没确认就不翻页——宁可停在本题，也不带着没存上的答案往下走。 */
-function scheduleAdvance(qi, saved){
+   接口没确认就不翻页——宁可停在本题，也不带着没存上的答案往下走。
+   judged：即时结算模式下的判定结果；判错就留在本题，不翻页。 */
+function scheduleAdvance(qi, saved, judged){
   if(QuizState.isPaused || QuizState.isHistoryMode) return;
   if(qi>=QuizState.questions.length-1) return;
   if(advanceTimer){ clearTimeout(advanceTimer); advanceTimer=null; }
@@ -1031,6 +1093,25 @@ function scheduleAdvance(qi, saved){
     if(advanceTimer) clearTimeout(advanceTimer);
     advanceTimer=setTimeout(go, wait);
   };
+  if(judged && typeof judged.then==='function'){
+    // 即时结算：判定为错就留在本题（正解与解析已当场给出），答对才往下走。
+    var decide=function(result){
+      if(result && result!=='correct'){
+        if(window.PracticeShell && typeof PracticeShell.toast==='function'){
+          PracticeShell.toast('本题答错了，正确答案和解析已给出');
+        }
+        return;
+      }
+      afterSaved();
+    };
+    if(saved && typeof saved.then==='function'){
+      // 保存失败 → 链条直接断，不翻页（错误提示已在点选处给过）。
+      saved.then(function(){ return judged; }).then(decide, function(){});
+    } else {
+      judged.then(decide, function(){});
+    }
+    return;
+  }
   if(saved && typeof saved.then==='function'){
     // 失败分支在点选处已经提示过；这里只负责"没落库就不翻页"。
     saved.then(afterSaved, function(){});
@@ -1043,6 +1124,7 @@ function numButtonClass(i){
   var Q = QuizState.questions, ua = QuizState.userAnswers, HIST_MODE = QuizState.isHistoryMode;
   var cl = '';
   if(HIST_MODE) cl = Q[i].ok===true?'ct':(Q[i].ok===false?'wr':'');
+  else if(QuizState.settled[i]==='wrong') cl='wr';   // 即时结算：这道题判错过
   else if(ua[i]) cl = 'ct';
   /* 错题回忆模式：已读题加 .read 样式区分（从 API 加载的 reviewed_ids）。 */
   if(QuizState.isWrongRecall&&Q[i]&&Q[i].id&&window.__wrReviewedIds&&window.__wrReviewedIds.has(Q[i].id)) cl+=(cl?' ':'')+'read';
@@ -1102,7 +1184,96 @@ function updateNumGrid(){
   highlightRecRow();
 }
 
-/* ---- 一屏一题翻页 ---- */
+/* ---- 即时结算：把这道题当场判分并落库 ----
+   结算口径与交卷时一致（同库里的标准答案、同一条判分函数），只是时机提前：
+   翻走时写一次，作答改动时改写一次（后端按条目 upsert）。
+   结算失败不打断答题：作答本身已存成草稿，交卷时照样判分。 */
+var settledAnswers = {};   // 题号 → 已成功结算的作答
+var settleInFlight = {};   // 题号 → 正在结算中的作答
+var settlePromise = {};    // 题号 → 这次结算的 Promise（同一作答重复触发时复用）
+var settleQueue = Promise.resolve();  // 结算请求按发出顺序串行，避免新旧判定倒序落库
+
+/* 结算第 index 题，返回 Promise：resolve 出判定结果（'correct'/'wrong'），null 表示没结算。 */
+function settleQuestionNow(index, answerOverride){
+  if(QuizState.settleMode !== 'immediate') return Promise.resolve(null);
+  if(QuizState.isHistoryMode || QuizState.isStudy) return Promise.resolve(null);
+  if(!QuizState.sessionId) return Promise.resolve(null);
+  var q = QuizState.questions[index];
+  if(!q || !q.id) return Promise.resolve(null);
+  var answer = answerOverride !== undefined ? answerOverride : SM.getAns(index);
+  var wasSettled = settledAnswers[index] !== undefined || QuizState.settled[index] !== undefined;
+  // 没答过也不结算过：无事可做，不发请求。
+  if(!answer && !wasSettled) return Promise.resolve(null);
+  // 同一份作答已经结算过：不重复写库。
+  if(settledAnswers[index] === answer) return Promise.resolve(QuizState.settled[index] || null);
+  // 同一份作答正在结算：等它，不重复发。
+  if(settleInFlight[index] === answer && settlePromise[index]) return settlePromise[index];
+  settleInFlight[index] = answer;
+  settlePromise[index] = settleQueue = settleQueue.then(function(){
+    return PracticeAPI.settlePracticeItem(QuizState.sessionId, q.id, answer);
+  }).then(function(data){
+    delete settleInFlight[index];
+    var result = data && data.settlement ? data.settlement.result : '';
+    settledAnswers[index] = answer;
+    if(!result || result === 'unanswered'){
+      // 这道题已经取消作答：之前的判定作废，题号格回到未判状态。
+      delete QuizState.settled[index];
+      updateNumGrid();
+      buildRecRows();
+      return null;
+    }
+    QuizState.settled[index] = result;
+    if(result === 'wrong'){
+      // 判错就定案：正解与解析当场给出来，这道题不再让用户改选。
+      var target = QuizState.questions[index];
+      if(target){
+        // 不写 q.ok：q.ok 有值会被当成回顾态（按钮变成「已是最后一道错题」）。
+        if(data.settlement.correct_answer) target.a = data.settlement.correct_answer;
+        if(data.settlement.explanation){
+          target.e = data.settlement.explanation;
+          target.explanationFormat = data.settlement.explanation_format || 'plain';
+        }
+        var firstReveal = !QuizState.revealed[index];
+        QuizState.revealed[index] = true;
+        // 就在当前题上时重画题卡：标出正确选项、出解析、锁死选项。
+        if(firstReveal && QuizState.currentQuestionIndex === index) renderQuestion(index);
+      }
+    }
+    updateNumGrid();
+    buildRecRows();
+    return result;
+  }).catch(function(error){
+    delete settleInFlight[index];
+    console.warn('即时结算失败', error);
+    return null;
+  });
+  return settlePromise[index];
+}
+
+/* 即时结算：这套答案算不算一次完整作答。
+   多选要勾满「需选几项」才算数；没勾满的半截答案不判分、不揭示正解。 */
+function isCompleteAnswer(index){
+  var q = QuizState.questions[index];
+  if(!q) return false;
+  var value = SM.getAns(index);
+  if(!value) return false;
+  if(q.type === 'multiple_choice'){
+    var need = Math.max(2, parseInt(q.multiSelectCount || 0, 10) || 2);
+    return value.split(',').filter(function(v){ return v.trim(); }).length >= need;
+  }
+  return true;
+}
+
+/* 翻题前把这道题的判定落库（即时结算模式）：
+   完整作答才判分；半截多选或没作答不动已有的判定。 */
+function settleCurrentQuestion(){
+  if(QuizState.settleMode !== 'immediate') return;
+  var index = QuizState.currentQuestionIndex;
+  if(isCompleteAnswer(index)) settleQuestionNow(index);
+}
+
+
+/* 一屏一题翻页 */
 function quizScroller(){
   // 手机端 CSS 使用页面自然滚动；桌面端题面才由 .mn 独立滚动。
   if(window.matchMedia && window.matchMedia('(max-width: 760px)').matches) return window;
@@ -1143,6 +1314,8 @@ function gotoQuestion(i){
       return;
     }
   }
+  // 翻走之前把这道题结算掉（即时结算模式）：作答已落库，判定跟着落库。
+  if(i !== QuizState.currentQuestionIndex) settleCurrentQuestion();
   renderQuestion(i);
   updateNavButtons();
   updateProgress();
@@ -1151,7 +1324,10 @@ function gotoQuestion(i){
   ensureDraftForCurrent();
 }
 
-function stepQuestion(delta){ gotoQuestion(QuizState.currentQuestionIndex + delta); }
+function stepQuestion(delta){
+  // 判错的题已定案（正解与解析都已亮出），不挡路：用户自己决定什么时候往下走。
+  gotoQuestion(QuizState.currentQuestionIndex + delta);
+}
 
 function nextWrongIndex(from){
   for(var i=Math.max(-1, from)+1;i<QuizState.questions.length;i++){
@@ -1370,6 +1546,12 @@ function recRowHtml(i){
       ans = '<span>'+(shown?('已作答 <b>'+escapeHtml(shown)+'</b>'):'未作答')+'</span>';
     } else {
       ans = '<span>'+(shown?('已选 <b>'+escapeHtml(shown)+'</b>'):'未作答')+'</span>';
+    }
+    // 即时结算模式：这道题已经判过分，行里直接报对错。
+    var settled = QuizState.settled[i];
+    if(settled){
+      state = settled==='correct' ? ' r' : ' w';
+      ans += '<span class="settle-tag">'+(settled==='correct'?'已结算 · 对':'已结算 · 错')+'</span>';
     }
   }
   var topic = displayTopicName(q.p);

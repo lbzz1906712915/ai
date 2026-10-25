@@ -15,9 +15,13 @@ from .wrong_book import recall_progress
 # record-detail and dashboard. Kept here so it stays in one obvious place.
 _RECORD_SELECT = (
     "SELECT s.id,COALESCE(NULLIF(s.question_set_title,''),qs.title),"
-    "s.subject_id,sub.name,s.started_at,s.submitted_at,"
-    "s.elapsed_seconds,s.answered_count,s.correct_count,s.wrong_count,"
-    "(SELECT COUNT(*) FROM practice_session_items i WHERE i.session_id=s.id)-s.answered_count,"
+    "s.subject_id,sub.name,s.started_at,COALESCE(s.submitted_at,s.started_at),"
+    "s.elapsed_seconds,"
+    "CASE WHEN s.status='submitted' THEN s.answered_count ELSE COALESCE((SELECT SUM(st.result!='unanswered') FROM practice_item_settlements st WHERE st.session_id=s.id),0) END,"
+    "CASE WHEN s.status='submitted' THEN s.correct_count ELSE COALESCE((SELECT SUM(st.result='correct') FROM practice_item_settlements st WHERE st.session_id=s.id),0) END,"
+    "CASE WHEN s.status='submitted' THEN s.wrong_count ELSE COALESCE((SELECT SUM(st.result='wrong') FROM practice_item_settlements st WHERE st.session_id=s.id),0) END,"
+    "(SELECT COUNT(*) FROM practice_session_items i WHERE i.session_id=s.id)-"
+    "CASE WHEN s.status='submitted' THEN s.answered_count ELSE COALESCE((SELECT SUM(st.result!='unanswered') FROM practice_item_settlements st WHERE st.session_id=s.id),0) END,"
     "qs.difficulty,s.printed_at "
     "FROM practice_sessions s LEFT JOIN question_sets qs ON qs.id=s.question_set_id "
     "LEFT JOIN subjects sub ON sub.id=s.subject_id "
@@ -42,6 +46,29 @@ _TODAY_MATH_SESSION_COUNT_SQL = (
 )
 
 
+_ACTIVE_SETTLEMENT_SUMMARY_SQL = (
+    "SELECT COALESCE(SUM(st.result!='unanswered'),0),COALESCE(SUM(st.result='correct'),0),"
+    "COALESCE(SUM(st.result='wrong'),0) FROM practice_item_settlements st "
+    "JOIN practice_sessions s ON s.id=st.session_id "
+    "WHERE s.status IN ('in_progress','paused') AND s.settle_mode='immediate'"
+)
+
+
+_LEGACY_RECORD_SELECT = (
+    "SELECT s.id,COALESCE(NULLIF(s.question_set_title,''),qs.title),"
+    "s.subject_id,sub.name,s.started_at,s.submitted_at,"
+    "s.elapsed_seconds,s.answered_count,s.correct_count,s.wrong_count,"
+    "(SELECT COUNT(*) FROM practice_session_items i WHERE i.session_id=s.id)-s.answered_count,"
+    "qs.difficulty,s.printed_at FROM practice_sessions s "
+    "LEFT JOIN question_sets qs ON qs.id=s.question_set_id LEFT JOIN subjects sub ON sub.id=s.subject_id "
+)
+
+
+def _record_select(conn):
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='practice_item_settlements'").fetchone()
+    return _RECORD_SELECT if exists else _LEGACY_RECORD_SELECT
+
+
 _ACTIVE_SESSION_SELECT = (
     "SELECT s.id,s.question_set_id,COALESCE(NULLIF(s.question_set_title,''),qs.title),"
     "COALESCE((SELECT COUNT(*) FROM practice_answer_drafts d "
@@ -53,6 +80,7 @@ _ACTIVE_SESSION_SELECT = (
     "WHERE d.session_id=s.id AND d.selected_answer IS NOT NULL AND d.selected_answer<>'') "
     "ORDER BY s.started_at DESC LIMIT 1"
 )
+
 
 
 class HealthMixin:
@@ -69,6 +97,13 @@ class DashboardMixin:
                 "SELECT COALESCE(SUM(answered_count),0),COALESCE(SUM(correct_count),0),"
                 "COALESCE(SUM(wrong_count),0),COALESCE(SUM(session_count),0) FROM daily_metrics"
             ).fetchone()
+            live = conn.execute(
+                "SELECT COALESCE(SUM(st.result!='unanswered'),0),COALESCE(SUM(st.result='correct'),0),"
+                "COALESCE(SUM(st.result='wrong'),0) FROM practice_item_settlements st "
+                "JOIN practice_sessions s ON s.id=st.session_id "
+                "WHERE s.status IN ('in_progress','paused') AND s.settle_mode='immediate'"
+            ).fetchone()
+            total = (total[0] + live[0], total[1] + live[1], total[2] + live[2], total[3])
             # 今日统计按用户本地自然日从已提交会话聚合；不要使用 UTC 日汇总表，
             # 否则本地 00:00–07:59 完成的会话会落在前一天。
             today_v = conn.execute(
@@ -93,13 +128,25 @@ class DashboardMixin:
             # 仪表盘统计（overview/today/subjects）是全量口径；这里的「最近记录」
             # 是展示列表，与答题记录页同口径：归档（生成题时代）的记录不展示。
             records = conn.execute(
-                _RECORD_SELECT + "WHERE s.status='submitted' AND s.archived_at IS NULL "
+                _record_select(conn) + "WHERE (s.status='submitted' OR (s.status IN ('in_progress','paused') AND s.settle_mode='immediate' "
+                "AND EXISTS (SELECT 1 FROM practice_item_settlements st WHERE st.session_id=s.id))) "
+                "AND (s.status<>'submitted' OR s.archived_at IS NULL) "
                 "ORDER BY s.submitted_at DESC LIMIT 200"
             ).fetchall()
             active_session = conn.execute(_ACTIVE_SESSION_SELECT).fetchone()
             subjects = conn.execute(
                 _SUBJECT_SUMMARY_SQL
             ).fetchall()
+            live_subjects = conn.execute(
+                "SELECT s.subject_id,COALESCE(SUM(st.result!='unanswered'),0),"
+                "COALESCE(SUM(st.result='correct'),0),COALESCE(SUM(st.result='wrong'),0) "
+                "FROM practice_item_settlements st JOIN practice_sessions s ON s.id=st.session_id "
+                "WHERE s.status IN ('in_progress','paused') AND s.settle_mode='immediate' GROUP BY s.subject_id"
+            ).fetchall()
+            live_by_subject = {r[0]: r[1:] for r in live_subjects}
+            subjects = [tuple(list(s[:2]) + [s[2] + live_by_subject.get(s[0], (0, 0, 0))[0],
+                                              s[3] + live_by_subject.get(s[0], (0, 0, 0))[1],
+                                              s[4] + live_by_subject.get(s[0], (0, 0, 0))[2]]) for s in subjects]
             subj_dtos = []
             for s in subjects:
                 a, c = s[2], s[3]
@@ -161,10 +208,15 @@ class RecordsMixin:
         with with_db() as conn:
             # 答题记录列表只展示保留的会话；归档记录（生成题时代）数据仍在，
             # 仅从列表隐藏，其统计照常进仪表盘的 subject/daily 口径。
+            select = _record_select(conn)
+            if select is _LEGACY_RECORD_SELECT:
+                where = "WHERE s.status='submitted' AND s.archived_at IS NULL AND (?1 IS NULL OR s.subject_id=?1) "
+            else:
+                where = "WHERE (s.status='submitted' OR (s.status IN ('in_progress','paused') AND s.settle_mode='immediate' " \
+                        "AND EXISTS (SELECT 1 FROM practice_item_settlements st WHERE st.session_id=s.id))) " \
+                        "AND (s.status<>'submitted' OR s.archived_at IS NULL) AND (?1 IS NULL OR s.subject_id=?1) "
             rows = conn.execute(
-                _RECORD_SELECT + "WHERE s.status='submitted' AND s.archived_at IS NULL "
-                "AND (?1 IS NULL OR s.subject_id=?1) "
-                "ORDER BY s.submitted_at DESC LIMIT ?2 OFFSET ?3",
+                select + where + "ORDER BY s.submitted_at DESC LIMIT ?2 OFFSET ?3",
                 (subject_id, limit, offset)
             ).fetchall()
             return ok({"records": [self._record_dto(r) for r in rows]})
@@ -184,13 +236,13 @@ class RecordsMixin:
                 if not exists:
                     return fail(404, "已完成练习记录不存在")
             conn.commit()
-            row = conn.execute(_RECORD_SELECT + "WHERE s.id=? AND s.status='submitted'", (session_id,)).fetchone()
+            row = conn.execute(_record_select(conn) + "WHERE s.id=? AND s.status='submitted'", (session_id,)).fetchone()
             return ok({"record": self._record_dto(row)})
 
     def _record_detail(self, session_id):
         with with_db() as conn:
             row = conn.execute(
-                _RECORD_SELECT + "WHERE s.id=? AND s.status='submitted'",
+                _record_select(conn) + "WHERE s.id=? AND s.status='submitted'",
                 (session_id,)
             ).fetchone()
             if not row:

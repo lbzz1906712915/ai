@@ -7,7 +7,7 @@
 - **定位**：薄 App 壳，直接加载 macOS 上 Harness Gateway 的 Web 界面；不再自己处理聊天、会话、流式回复或工具内容。
 - **页面地址**：`http://192.168.1.65:3082/`（macOS 本机 Harness 网关；`MainActivity.kt` 的 `LAN_GATEWAY_URL`）；公网入口 `http://8.137.213.214:10585/`。局域网 IP 变了要同步改。
 - **登录**：`GATEWAY_TOKEN` 已内置（MainActivity.kt），WebView 打开页面后自动注入 token 并连接；换网关/换 token 时同步更新。
-- **本机目录**：`/Users/mac/Library/Application Support/DeepSeekHarness/ai/Project/Harness`
+- **本机目录**：`/Users/mac/AI/Project/Harness`
 - **Android 包名**：`com.lbzz.harness`
 - **产物**：`app/build/outputs/apk/debug/app-debug.apk`
 - **手机副本**：`/storage/emulated/0/Download/Harness-debug.apk`

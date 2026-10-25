@@ -641,6 +641,15 @@ body.quiz-page .ex-body strong{color:var(--ink);font-weight:700}
 body.quiz-page.quiz-history .opt.oc .ot{color: var(--ok)!important}
 body.quiz-page.quiz-history .opt.ow .ot{color: var(--err)!important}
 body.quiz-page.quiz-history .opt.om .ot{color: var(--gold)!important}
+/* 揭示态（作答页里判错后亮出的正解）也要把选项文字染成对错色：
+   本页 .opt .ot 默认墨色，比回顾态多这一组。 */
+/* 即时揭示态复用记录页的解析排版：紧跟答案行，不参与错题回忆的底部撑高。 */
+body.quiz-page .reveal-ans{margin:8px 0 0}
+body.quiz-page .q-expl{margin-top:8px;font-size:var(--f-sm);line-height:1.75;color:var(--sub)}
+body.quiz-page .q-expl .katex .frac-line{border-bottom:.04em solid currentColor!important}
+body.quiz-page .q-expl .katex .sqrt-line{border-top:.04em solid currentColor!important}
+body.quiz-page .q-expl .katex .overline-line,
+body.quiz-page .q-expl .katex .underline-line{border-bottom:.04em solid currentColor!important}
 
 @media(max-width: 760px){
   body.quiz-page .myl{

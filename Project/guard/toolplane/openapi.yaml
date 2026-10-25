@@ -1,0 +1,811 @@
+openapi: 3.1.0
+info:
+  title: DSH Gateway 工具面 API
+  version: 2.0.0
+  description: >-
+    DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、一个监听面：本文件描述
+    工具路由（/v1/*，仅本机回环来源可调，供 AI 工具调用），提供健康检查、能力发现、
+    Android 构建安装、行情查询和 Agent 插件持久化；管理控制（启停/状态/日志）走同一监听的管理路由，
+    自述见 GET http://127.0.0.1:8888/help。本面所有接口（OPTIONS 除外）返回统一 Envelope。
+servers:
+  - url: http://127.0.0.1:8888
+    description: 本机默认地址（工具路由仅回环来源可调）
+  - url: http://{host}:{port}
+    description: 运行时配置地址
+    variables:
+      host: { default: 127.0.0.1 }
+      port: { default: '8888' }
+tags:
+  - name: System
+  - name: Catalog
+  - name: Market
+  - name: Bili
+  - name: Memory
+  - name: Archive
+  - name: Practice
+  - name: Android
+  - name: Plugins
+  - name: Git
+  - name: Secret
+paths:
+  /help:
+    get:
+      tags: [System]
+      operationId: systemHelp
+      summary: 工具面接口自述（调用前先查这里）
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /health:
+    get:
+      tags: [System]
+      operationId: systemHealth
+      summary: 综合健康检查
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /health/live:
+    get:
+      tags: [System]
+      operationId: systemHealthLive
+      summary: 存活检查
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /health/ready:
+    get:
+      tags: [System]
+      operationId: systemHealthReady
+      summary: 运行依赖就绪检查
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/system:
+    get:
+      tags: [System]
+      operationId: getSystemInfo
+      summary: 查询工具服务信息（action=version 版本/出处，validate 契约自校验）
+      parameters:
+        - $ref: '#/components/parameters/SystemAction'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /v1/catalog:
+    get:
+      tags: [Catalog]
+      operationId: getCatalog
+      summary: 查询能力目录（kind=capabilities）或可构建项目目录（kind=projects）
+      parameters:
+        - $ref: '#/components/parameters/CatalogKind'
+        - $ref: '#/components/parameters/RequestId'
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/market:
+    get:
+      tags: [Market]
+      operationId: queryMarket
+      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/chain）
+      description: >-
+        由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
+        sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
+        sentiment（板块情绪面快照，可用 guba/boards）、
+        decision（买卖决策审计：烈火眼镜箱体口径 × 韭菜指数情绪口径的规则触发清单，
+        需 symbol，可用 kline/guba/boards）、
+        bottom（盘中低吸辅助：位置层昨低/近5日低/MA20/半年箱位 + 确认信号
+        S1卖压枯竭/S2回踩不破 + VWAP追高过滤 + 40/30/30档位预案，
+        需 symbol，可用 budget/kline；输出为规则触发状态，非买卖指令）、
+        chain（石化链价差指数：PTA/短纤/瓶片/乙二醇/原油主连收盘价的确定性公式计算，
+        可用 window（分位窗口 60-750，默认250）/history（附最近120日序列）；
+        输出短纤加工价差、瓶片加工价差、PTA/原油比值、聚酯链综合价差及分位，
+        主连换月跳变由 rollGuard 标记并剔除，夜盘快照单列参考不混算；非买卖指令）。kind 不在此列返回
+        INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
+        估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
+        totalMarketCapYuan/floatMarketCapYuan、bookValuePerShare、东财官方
+        peTtmPercentile5y/pbPercentile10y 历史分位；东财主渠道，腾讯降级仅 peTtm/pb/市值），
+        关键估值同步进 summary；估值分母来自最近报告期，非实时。
+        announcement 的 symbol 只接受纯 6 位数字（不带 sh/sz/bj 前缀）。
+      parameters:
+        - $ref: '#/components/parameters/MarketKind'
+        - $ref: '#/components/parameters/MarketHorizon'
+        - $ref: '#/components/parameters/Symbol'
+        - $ref: '#/components/parameters/Symbols'
+        - $ref: '#/components/parameters/BooleanAll'
+        - $ref: '#/components/parameters/BooleanIntraday'
+        - $ref: '#/components/parameters/BooleanAnalysis'
+        - $ref: '#/components/parameters/Kline'
+        - $ref: '#/components/parameters/CodeAlias'
+        - $ref: '#/components/parameters/Count'
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/SentimentGuba'
+        - $ref: '#/components/parameters/SentimentBoards'
+        - $ref: '#/components/parameters/ChainWindow'
+        - $ref: '#/components/parameters/BooleanHistory'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/bili:
+    get:
+      tags: [Bili]
+      operationId: extractBiliVideo
+      summary: 提取 B 站视频内容（url=BV号/视频页URL/b23.tv短链）
+      description: >-
+        返回视频元数据（标题/UP主/时长/播放等）与全文转写。CC 字幕存在时直接取字幕（秒级完成）；
+        无字幕则下载音频流，1.5 倍速变速后用本机 whisper.cpp 转写（GUARD_BILI_ASR_SPEED 可调），
+        实测每 5 分钟视频约 0.5-1 分钟。transcript 为拼接全文，segments 为带时间戳分段（from/to 秒，已换算回真实时间轴）；
+        transcriptSource.coverage 记录转写覆盖时长比例，音频疑似试看片段（如 60 秒预览）时顶层 warnings
+        出现 bili-audio-partial，此时 transcript 不完整，可配置 GUARD_BILI_COOKIE（登录态）后重试。
+      parameters:
+        - $ref: '#/components/parameters/BiliUrl'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/memory:
+    get:
+      tags: [Memory]
+      operationId: queryMemory
+      summary: 长期记忆只读检索（kind=index/search/doc/persona）
+      description: >-
+        真相源 ai/memory（engramory 管辖写入口径，本接口只读）。由 kind 区分：
+        index（全目录清单，含 frontmatter 元数据）、search（确定性全文检索，q 必填，
+        CJK 二元 + ASCII 词元，name/description 加权高于正文，limit 1..20 默认 5）、
+        doc（取单文件原文，file 为记忆根内相对 .md 路径，可用 tail 只取最后 N 行）、
+        persona（persona/ 区全文，内容有截断上限）。路径越出记忆根一律拒绝。
+      parameters:
+        - $ref: '#/components/parameters/MemoryKind'
+        - $ref: '#/components/parameters/MemoryQuery'
+        - $ref: '#/components/parameters/MemoryFile'
+        - $ref: '#/components/parameters/MemoryTail'
+        - $ref: '#/components/parameters/MemoryLimit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/memory/dupcheck:
+    post:
+      tags: [Memory]
+      operationId: memoryDupcheck
+      summary: 归档链路·写入前查重（候选事实 vs 现有记忆）
+      description: >-
+        body {facts:[1..20 条候选事实文本]}。对每条做五通道比对：文件名精确、检索关键词、
+        正文逐字包含、CJK 连续短语、MEMORY.md 索引行；返回逐条命中与信号。duplicate=true
+        仅代表信号≥2，不是禁写判令；内容判断仍由 AI 人工比对。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryDupcheckRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/memory/verify:
+    post:
+      tags: [Memory]
+      operationId: memoryVerify
+      summary: 归档链路·写入后校验（机械规则）
+      description: >-
+        body {files:[1..20 个记忆 .md 文件名]}。逐项检查：文件存在、frontmatter 必备字段
+        （name/description/type）、type 在约定集合内、updated=今天、正文非空、MEMORY.md
+        已索引。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryVerifyRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/archive/digest:
+    get:
+      tags: [Archive]
+      operationId: archiveDigest
+      summary: 会话干净正文（过滤注入段，分角色）
+      description: >-
+        sessionId 必填。确定性解析会话正文（zstd JSONL）：只取 user/assistant 正文文本，
+        剔除运行时上下文/压缩摘要/长期记忆召回等注入段与重复消息，maxMessages 1..500
+        默认 200，总字符有上限并标记 truncated。AI 不再手写解析脚本。
+      parameters:
+        - $ref: '#/components/parameters/ArchiveSessionId'
+        - $ref: '#/components/parameters/ArchiveMaxMessages'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/archive/ledger:
+    get:
+      tags: [Archive]
+      operationId: archiveLedgerGet
+      summary: 提炼台账（sessionId→产出的记忆文件）
+      description: 跨轮去重的唯一事实源：哪些归档会话已提炼、写出了哪些记忆文件。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+    post:
+      tags: [Archive]
+      operationId: archiveLedgerSet
+      summary: 写/删提炼台账条目
+      description: >-
+        body {sessionId, memoryFiles:[1..20 个 .md 文件名], note?, remove?}。
+        默认写入（同 sessionId 覆盖）；remove:true 时删除该条目。原子写（tmp+replace）。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArchiveLedgerRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/android/reconnect:
+    post:
+      tags: [Android]
+      operationId: reconnectWirelessAndroidDevices
+      summary: 无线调试自动重连
+      description: >-
+        手机端 Android 11+ 的无线调试每次服务重启都会换一个随机监听端口，Mac 上常驻的 adb server
+        仍守着旧端口，设备就从 `adb devices` 里消失。本接口按局域网 mDNS 广播的
+        `_adb-tls-connect` 服务重新 adb connect（先用 adb 自带 mdns 解析，失败再用 dns-sd 解析出的
+        host:port 直连），只做 connect：不改设备设置、不装包、不启动 App。
+        已配对过的设备直接连上；未授权/未配对时回 needsPairing=true 并给出 adb 原始输出，不猜。
+        设备列表读不到任何设备时，守护端也会自动做一次同样的重连（冷却窗口内不重复扫描）。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force: { type: boolean, default: true, description: 'true 强制重新扫描并连接；false 走冷却窗口' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/android/pair:
+    post:
+      tags: [Android]
+      operationId: pairWirelessAndroidDevice
+      summary: 无线调试配对并连接
+      description: >-
+        body {host,pairPort,connectPort,code}：host/pairPort/connectPort 来自手机
+        「无线调试 → 使用配对码配对设备」弹窗（配对端口与连接端口不是同一个），
+        code 是 6 位一次性配对码。配对成功后立即 adb connect 并返回实时设备列表。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host, pairPort, connectPort, code]
+              properties:
+                host: { type: string, description: '手机 IP 或主机名' }
+                pairPort: { type: integer, description: '配对端口' }
+                connectPort: { type: integer, description: '连接端口' }
+                code: { type: string, pattern: '^[0-9]{6}$', description: '6 位配对码' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+  /v1/practice/exam/inspect:
+    post:
+      tags: [Practice]
+      operationId: examInspectSource
+      summary: 读取本地军队文职原卷 PDF 的页数、文本和图像线索
+      description: >-
+        仅抽取资料，不生成题目、不写 Practice。path 必须位于文稿/军队文职目录内，否则 403 FORBIDDEN；
+        PDF 解析失败回 400 INVALID_ARGUMENT。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string, description: 原卷 PDF 绝对路径（文稿/军队文职内） }
+                includePages: { type: boolean, description: 是否附带逐页文本 }
+                maxPageChars: { type: integer, description: 单页文本截断长度，默认 12000 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+  /v1/practice/exam/page-images:
+    post:
+      tags: [Practice]
+      operationId: examExtractPageImages
+      summary: 提取原卷指定页中内嵌图像，供真题题干/选项保真使用
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, page]
+              properties:
+                path: { type: string, description: 原卷 PDF 绝对路径（文稿/军队文职内） }
+                page: { type: integer, description: 页码（从 1 开始） }
+                maxImages: { type: integer, description: 最多提取几张，默认 20 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+  /v1/practice/exam/parse:
+    post:
+      tags: [Practice]
+      operationId: examParseQuestions
+      summary: 从排版可提取的原卷+答案解析 PDF 抽取题目草案
+      description: >-
+        抽取题干/选项/答案，并列出可能含图像的页。path 与 answerPath 都必须位于文稿/军队文职目录内，
+        否则 403 FORBIDDEN；path、answerPath、questionCount 缺一回 400。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, answerPath, questionCount]
+              properties:
+                path: { type: string, description: 原卷 PDF 绝对路径 }
+                answerPath: { type: string, description: 答案解析 PDF 绝对路径 }
+                questionCount: { type: integer, description: 题目总数 }
+                multiStart: { type: integer, description: 多选题起始编号（可选） }
+                includePageImages: { type: boolean, description: 是否列出含图像页，默认 true }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '403': { $ref: '#/components/responses/ForbiddenError' }
+  /v1/android/build:
+    post:
+      tags: [Android]
+      operationId: buildAndInstallAndroid
+      summary: 构建并安装 Android APK
+      description: 不提供只构建模式；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径。回包的 debugTarget 是按设备卡开关与实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同判定），不是「装过哪台」——安装事实不等于调试授权。厂商 ROM 拦截 adb install（INSTALL_FAILED_USER_RESTRICTED）时自动改走 shell 身份安装（推送到 /data/local/tmp 后 pm install -r）。项目在守护侧显式声明 permissions / launch 时，装完只做该应用自身的权限授予与组件启动，结果分别回在 permissionGrants / launches，不触碰系统设置。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AndroidBuildRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/android/busy:
+    get:
+      tags: [Android]
+      operationId: listBusyAndroidDevices
+      summary: 查询繁忙设备清单
+      description: >-
+        返回当前标记为繁忙的设备（物理序列号、标记时间、备注）：构建安装入口对这些设备一律止步
+        （不装包、不跑测试）。未标记的设备默认可安装调试；清单为空时所有设备放行。
+        状态落盘 ~/.guard/device-busy.json（GUARD_DEVICE_BUSY_PATH 可覆盖），守护重启不丢。
+        设备侧调试该用哪台不在这里判：看管理面 /status 的 debugTarget（开关打开且可发现的唯一设备）。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+    post:
+      tags: [Android]
+      operationId: setBusyAndroidDevice
+      summary: 标记 / 解除设备繁忙
+      description: >-
+        body {deviceSerial 必填, busy?: 默认 true, note?}。标记后该设备的 APK 构建安装整单拒绝
+        （409 DEVICE_BUSY，构建也不跑）；device=all 部分繁忙时逐台跳过并上报 skippedDevices。
+        解除用 busy=false，未标记过的解除是幂等成功。友好名（tablet/phone）与 mDNS 传输名
+        登记时自动折算成物理序列号；设备离线时按别名展开值或字面值登记。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AndroidBusySetRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /v1/plugins/persist:
+    post:
+      tags: [Plugins]
+      operationId: persistAgentPlugin
+      summary: 持久化 Agent 插件
+      description: 写入预设根（默认 ~/.guard/.agent-presets/{preset}/，部署侧可用 GUARD_PRESET_ROOT 覆写）；覆盖已有插件必须显式 overwrite=true。源码没有 apply 导出时仍会写入，但在 warnings 中提示——这类插件会让新建会话启动失败。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PluginPersistRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /v1/git/sync:
+    post:
+      tags: [Git]
+      operationId: gitSync
+      summary: Git 资产盘点 / 提交 / 推送
+      description: >-
+        一次调用完成"看有哪些仓库要推、推没推上去"的全部机械步骤，调用方不必再逐条跑 git 命令。
+        默认 apply=false 只读盘点（返回分支、origin、改动清单、ahead/behind）；apply=true 才
+        add -A、commit、push origin HEAD 并回读核对。同仓库内全部未提交改动——含与本次任务
+        无关的遗留改动——随 add -A 一并收进同一个 commit 推送，不挑选、不拆分；仅备份类路径被退回。
+        安全判定全部本地完成、零网络探测：
+        origin 必须属于本机 GitHub 账号否则 blocked；只对**新增**文件做高置信密钥特征检查
+        （私钥头、GitHub/AWS/Slack token），命中即 blocked，force=true 可越过；
+        已跟踪文件的改动不触发密钥检查。仓库可用别名（当前只有 ai）
+        或绝对路径，最多 10 个。推送需要调用方已持有用户明确授权。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GitSyncRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/secret:
+    get:
+      tags: [Secret]
+      operationId: listSecrets
+      summary: 列出密钥库全部已保存分类
+      description: >-
+        返回已保存的分类清单（键名 + updatedAt）。尚未存过任何分类时 ok=true 且 count=0，不算错误。
+        所有密钥/配置（GitHub、FRP 隧道、模型提供商、米家、夸克等）统一入本库，按分类读写。
+        约定名 `master-token` 存放「Master Token 主令牌」，见 /v1/secret/{category}。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/secret/{category}:
+    get:
+      tags: [Secret]
+      operationId: getSecret
+      summary: 读取某一分类的密钥/配置
+      description: >-
+        category 只能是小写字母/数字/连字符（如 github、frp、llm、xiaomi）。
+        约定名 `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。
+        该分类未保存过时 ok=true 且 data.exists=false（data 为 None），不算错误。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: category
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+    post:
+      tags: [Secret]
+      operationId: setSecret
+      summary: 保存/更新某一分类的密钥/配置
+      description: >-
+        由调用方提交某分类的明文密钥/配置（整分类覆盖）；所有分类统一落在
+        默认 ~/.guard/config-vault.json（可用 GUARD_VAULT_FILE 覆写），文件按 0600 权限写入。
+        body 需带 data（对象或数组）；note/source 可选。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: category
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SecretStoreRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+components:
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 200 }
+      description: 可选请求追踪 ID；响应会通过同名响应头返回。
+    Symbol:
+      name: symbol
+      in: query
+      required: false
+      schema: { type: string, pattern: '^(sh|sz|bj)?[0-9]{6}$' }
+      description: 6 位 A 股代码，可带 sh、sz 或 bj 前缀；仅 quote/announcement 需要。
+    SymbolPlain:
+      name: symbol
+      in: query
+      required: true
+      schema: { type: string, pattern: '^[0-9]{6}$' }
+    CodeAlias:
+      name: code
+      in: query
+      required: false
+      schema: { type: string, pattern: '^(sh|sz|bj)?[0-9]{6}$' }
+      description: symbol 的兼容别名；同时给出时以 symbol 为准。新调用方请直接用 symbol。
+    Symbols:
+      name: symbols
+      in: query
+      required: false
+      schema: { type: string }
+      description: 逗号分隔的全球指数 key；省略表示全部支持标的。
+    BooleanAll:
+      name: all
+      in: query
+      schema: { type: boolean, default: false }
+    BooleanIntraday:
+      name: intraday
+      in: query
+      schema: { type: boolean, default: false }
+    BooleanAnalysis:
+      name: analysis
+      in: query
+      schema: { type: boolean, default: false }
+    Kline:
+      name: kline
+      in: query
+      schema: { type: integer, minimum: 0, maximum: 120, default: 0 }
+    Count:
+      name: count
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    Since:
+      name: since
+      in: query
+      schema: { type: string, format: date }
+    SentimentGuba:
+      name: guba
+      in: query
+      required: false
+      schema: { type: boolean, default: false }
+      description: 是否抓取板块股吧讨论原料；开启后耗时更长。
+    SentimentBoards:
+      name: boards
+      in: query
+      required: false
+      schema: { type: string, pattern: '^BK[0-9A-Za-z]{3,10}(,BK[0-9A-Za-z]{3,10})*$' }
+      description: 可选板块代码，逗号分隔；例如 BK0433,BK0475。
+    SystemAction:
+      name: action
+      in: query
+      required: true
+      schema: { type: string, enum: [version, validate] }
+      description: version=工具面版本与出处；validate=契约自校验（OpenAPI/Schema/实现路由）。
+    CatalogKind:
+      name: kind
+      in: query
+      required: true
+      schema: { type: string, enum: [capabilities, projects] }
+      description: capabilities=能力目录；projects=可构建 Android 项目目录。
+    MarketKind:
+      name: kind
+      in: query
+      required: true
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）。
+    MarketHorizon:
+      name: horizon
+      in: query
+      required: false
+      schema: { type: string, enum: [short, mid, long], default: short }
+      description: kind=lowxi-analysis 时生效。short=分时威氏+日线量能/MACD；mid=周 K 趋势+威克夫中线阶段+形态+大盘相对强度；long=月 K 合成+长均线(60/120/250)+长期威克夫阶段+PE_5y/PB_10y 分位。
+    ChainWindow:
+      name: window
+      in: query
+      required: false
+      schema: { type: integer, minimum: 60, maximum: 750, default: 250 }
+      description: kind=chain 时生效。价差分位/均值统计窗口的交易日数，默认 250。
+    BooleanHistory:
+      name: history
+      in: query
+      required: false
+      schema: { type: boolean, default: false }
+      description: kind=chain 时生效。是否附带各指标最近 120 日的价差序列。
+    BiliUrl:
+      name: url
+      in: query
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 500 }
+      description: B 站视频定位：纯 BV 号、视频页 URL 或 b23.tv 短链均可，自动解析。
+    MemoryKind:
+      name: kind
+      in: query
+      schema: { type: string, enum: [index, search, doc, persona], default: index }
+      description: 检索模式：index 全目录 / search 全文检索 / doc 取原文 / persona 人设区全文。
+    MemoryQuery:
+      name: q
+      in: query
+      schema: { type: string, minLength: 1, maxLength: 400 }
+      description: 检索词；kind=search 时必填。
+    MemoryFile:
+      name: file
+      in: query
+      schema: { type: string, minLength: 1, maxLength: 200 }
+      description: 记忆根内相对 .md 路径；kind=doc 时必填，越出记忆根拒绝。
+    MemoryTail:
+      name: tail
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 2000 }
+      description: kind=doc 时只取最后 N 行。
+    MemoryLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+    ArchiveSessionId:
+      name: sessionId
+      in: query
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 120 }
+      description: 会话 ID（session-…）。
+    ArchiveMaxMessages:
+      name: maxMessages
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      description: 最多返回的正文消息条数。
+      description: kind=search 时返回条数上限。
+  schemas:
+    ProcessAction:
+      type: object
+      required: [started]
+      properties:
+        started: { type: boolean }
+        stopped: { type: boolean }
+        pid: { type: [integer, 'null'] }
+    CommandResult:
+      type: object
+      required: [exitCode, stdout, stderr]
+      properties:
+        exitCode: { type: [integer, 'null'] }
+        stdout: { type: string }
+        stderr: { type: string }
+    GooglePlayInstallRequest:
+      type: object
+      required: [packageName]
+      additionalProperties: false
+      properties:
+        packageName: { type: string, pattern: '^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$' }
+        device: { type: string, minLength: 1, default: tablet }
+        deviceSerial: { type: string, minLength: 1 }
+    AndroidBuildRequest:
+      type: object
+      required: [project]
+      additionalProperties: false
+      properties:
+        project: { type: string, enum: [harness, practice, service-manager] }
+        deviceSerial: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备 }
+    AndroidBusySetRequest:
+      type: object
+      required: [deviceSerial]
+      additionalProperties: false
+      properties:
+        deviceSerial: { type: string, minLength: 1, maxLength: 200 }
+        busy: { type: boolean, default: true }
+        note: { type: string, maxLength: 4000 }
+    PluginPersistRequest:
+      type: object
+      required: [toolId, source]
+      additionalProperties: false
+      properties:
+        preset: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$', default: ai-agent }
+        toolId: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$' }
+        fileName: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$' }
+        source: { type: string, minLength: 1, maxLength: 1048576 }
+        overwrite: { type: boolean, default: false }
+    GitSyncRequest:
+      type: object
+      required: [repos]
+      additionalProperties: false
+      properties:
+        repos:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string, minLength: 1, maxLength: 200 }
+          description: 仓库别名（当前只有 ai）或绝对路径，可混用。
+        apply: { type: boolean, default: false, description: false 只盘点；true 提交并推送。 }
+        message: { type: string, maxLength: 4000, description: 提交信息；apply=true 时必填。 }
+        force: { type: boolean, default: false, description: 越过新增文件的密钥特征拦截。 }
+    MemoryDupcheckRequest:
+      type: object
+      required: [facts]
+      additionalProperties: false
+      properties:
+        facts:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, minLength: 8, maxLength: 2000 }
+          description: 候选事实文本（一句原文，不要概括改写）。
+    MemoryVerifyRequest:
+      type: object
+      required: [files]
+      additionalProperties: false
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[^/][^/]*\.md$', maxLength: 120 }
+          description: 记忆根内同目录 .md 文件名。
+    ArchiveLedgerRequest:
+      type: object
+      required: [sessionId]
+      additionalProperties: false
+      properties:
+        sessionId: { type: string, minLength: 8, maxLength: 120, description: 会话 ID。 }
+        memoryFiles:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, pattern: '^[^/][^/]*\.md$', maxLength: 120 }
+          description: 该会话提炼产出的记忆文件名（同目录 .md）。
+        note: { type: string, maxLength: 200 }
+        remove: { type: boolean, default: false, description: true 时删除该 sessionId 的条目。 }
+    SecretStoreRequest:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        data:
+          description: 该分类的密钥/配置（对象或数组），明文；如 GitHub 的 token、FRP 的 server/proxies。
+          oneOf:
+            - { type: object, additionalProperties: true }
+            - { type: array, items: { } }
+        note: { type: string, maxLength: 4000, description: 任意备注。 }
+        source: { type: string, maxLength: 200, description: 写入来源标识（如 manual）。 }
+      description: 运行时不满足"data 必须是对象或数组"则返回 400。
+    Error:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        retryable: { type: boolean }
+        details: { type: object, additionalProperties: true }
+    Warning:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    Envelope:
+      type: object
+      required: [schemaVersion, ok, requestId, operation, service, fetchedAt, data, warnings, error]
+      properties:
+        schemaVersion: { type: string, const: '1.1' }
+        ok: { type: boolean }
+        requestId: { type: string }
+        operation: { type: string }
+        service: { type: string, const: dsh-gateway }
+        fetchedAt: { type: string, format: date-time }
+        data: {}
+        warnings: { type: array, items: { $ref: '#/components/schemas/Warning' } }
+        error: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Error' }] }
+      additionalProperties: true
+  responses:
+    Success: { description: 请求成功, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ClientError: { description: 参数错误（INVALID_JSON、INVALID_ARGUMENT 等）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    NotFoundError: { description: 路由、项目或预设不存在, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ForbiddenError: { description: 资源不在允许范围内（FORBIDDEN，如路径越出文稿/军队文职目录）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ConflictError: { description: 设备未连接、插件冲突或其他状态冲突, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    UpstreamError: { description: 上游数据不可用或格式错误, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    TimeoutError: { description: 上游、安装或构建执行超时, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    PayloadTooLargeError: { description: 请求体或插件源码超过限制, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ServiceUnavailableError: { description: 依赖服务不可用（如 ADB）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    ServerError: { description: 服务内部、安装或构建失败, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }

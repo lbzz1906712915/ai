@@ -103,6 +103,12 @@ def ensure_schema():
             conn.execute(
                 "ALTER TABLE practice_sessions ADD COLUMN archived_at TEXT"
             )
+        # 结算模式：'deferred' = 交卷时统一结算（老口径）；'immediate' = 翻过这道题
+        # 就地判分并落库。列挂在会话上，一套练习从头到尾一个口径。
+        if "settle_mode" not in cols:
+            conn.execute(
+                "ALTER TABLE practice_sessions ADD COLUMN settle_mode TEXT NOT NULL DEFAULT 'deferred'"
+            )
         conn.execute(
             "UPDATE practice_sessions AS s SET question_set_title=("
             "SELECT title FROM question_sets qs WHERE qs.id=s.question_set_id"
@@ -139,6 +145,27 @@ def ensure_schema():
             ")"
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_item_drafts_session ON practice_item_drafts(session_id)")
+        # 即时结算台账：翻过一道题就地判分、立刻落库的结果。
+        # 单独一张表，不写进 practice_answers：那张表的行是「已交卷记录」的正文，
+        # 统计、考点汇总、错题回填都按已交卷口径取它，进行中的判定混进去会把
+        # 各处口径搅乱。交卷时这里的判定被并入 practice_answers，行随之清掉。
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS practice_item_settlements ("
+            "session_item_id TEXT PRIMARY KEY REFERENCES practice_session_items(id) ON DELETE CASCADE,"
+            "session_id TEXT NOT NULL REFERENCES practice_sessions(id) ON DELETE CASCADE,"
+            "question_id TEXT,"
+            "selected_answer TEXT,"
+            "result TEXT NOT NULL CHECK(result IN ('correct','wrong','unanswered')),"
+            "settled_at TEXT NOT NULL)"
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_settlements_session ON practice_item_settlements(session_id)")
+        # 用户设置（偏好）：跨端持久化，不放浏览器本地存储。
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS practice_settings ("
+            "key TEXT PRIMARY KEY,"
+            "value TEXT NOT NULL,"
+            "updated_at TEXT NOT NULL)"
+        )
         # Query shapes used by the scalable session/record flows.
         conn.execute("CREATE INDEX IF NOT EXISTS idx_set_items_set_order ON question_set_items(question_set_id,sort_order)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_set_status_started ON practice_sessions(question_set_id,status,started_at DESC)")
@@ -276,7 +303,7 @@ def ensure_schema():
                 for start in range(0, len(item_ids), 400):
                     chunk = item_ids[start:start + 400]
                     marks = ",".join("?" for _ in chunk)
-                    for table in ("practice_answer_drafts", "practice_item_drafts"):
+                    for table in ("practice_answer_drafts", "practice_item_drafts", "practice_item_settlements"):
                         conn.execute(f"DELETE FROM {table} WHERE session_item_id IN ({marks})", chunk)
                     conn.execute(f"DELETE FROM practice_session_items WHERE id IN ({marks})", chunk)
                 for sid in sorted({r[1] for r in stale}):
@@ -294,5 +321,15 @@ def ensure_schema():
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(16,?,?)",
                 ("archive_generated_keep_recent5", stamp16),
+            )
+        if ver < 17:
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(17,?,?)",
+                ("immediate_settlement", now_ts()),
+            )
+        if ver < 18:
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(18,?,?)",
+                ("practice_settings", now_ts()),
             )
         conn.commit()

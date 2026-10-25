@@ -26,6 +26,7 @@ from .mixins.ai_mindmaps import AIMindmapsMixin
 from .mixins.materials import MaterialsMixin
 from .mixins.plot import PlotMixin
 from .mixins.practice import PracticeMixin
+from .mixins.settings import SettingsMixin
 from .mixins.question_sets import QuestionSetsMixin
 from .mixins.questions import QuestionsMixin
 from .mixins.subjects import SubjectsMixin
@@ -97,10 +98,13 @@ HELP_ROUTES = [
     ("GET", "/ai/mindmaps/{id}", "导图详情"),
     ("PUT", "/ai/mindmaps/{id}", "修改导图 {content, ...}"),
     ("DELETE", "/ai/mindmaps/{id}", "删除导图（软删除）"),
-    ("POST", "/practice-sessions", "开始练习"),
+    ("GET", "/settings", "用户设置（跨端持久化的偏好）：当前返回 settle_mode（'deferred' 交卷时统一结算 / 'immediate' 翻题即判分落库）"),
+    ("PUT", "/settings", "保存用户设置 {settle_mode:'deferred'|'immediate'}"),
+    ("POST", "/practice-sessions", "开始练习 {question_set_id[,settle_mode:'immediate'|'deferred']}：settle_mode='immediate' 表示翻过一道题就就地判分落库，'deferred'（默认）表示交卷时统一结算"),
     ("GET", "/practice-sessions/{id}", "载入练习"),
     ("PUT", "/practice-sessions/{id}/answers/{qid}", "保存作答"),
     ("PUT", "/practice-sessions/{id}/drafts/{qid}", "保存草稿"),
+    ("POST", "/practice-sessions/{id}/settle", "即时结算单题 {session_item_id[,selected_answer]}：当场判分并落库，返回该题对错；只对进行中的会话生效"),
     ("PUT", "/practice-sessions/{id}/state", "保存练习状态"),
     ("POST", "/practice-sessions/{id}/submit", "提交练习"),
     ("POST", "/practice-sessions/{id}/restore-unanswered", "还原为未作答"),
@@ -296,6 +300,12 @@ class DispatchMixin(UtilsMixin):
         if path == "/answer-edits/refresh-snapshots" and method == "POST":
             return self._refresh_snapshots()
 
+        # 用户设置（偏好，跨端持久化）
+        if path == "/settings" and method == "GET":
+            return self._settings()
+        if path == "/settings" and method == "PUT":
+            return self._save_settings()
+
         # practice sessions
         if path == "/practice-sessions" and method == "POST":
             return self._start_session()
@@ -307,6 +317,8 @@ class DispatchMixin(UtilsMixin):
             return self._save_draft(segments[1], segments[3])
         if len(segments) == 3 and segments[0] == "practice-sessions" and segments[2] == "state" and method == "PUT":
             return self._save_practice_state(segments[1])
+        if len(segments) == 3 and segments[0] == "practice-sessions" and segments[2] == "settle" and method == "POST":
+            return self._settle_item(segments[1])
         if len(segments) == 3 and segments[0] == "practice-sessions" and segments[2] == "submit" and method == "POST":
             return self._submit_session(segments[1])
         if len(segments) == 3 and segments[0] == "practice-sessions" and segments[2] == "restore-unanswered" and method == "POST":
@@ -359,6 +371,7 @@ MIXINS = (
     PlotMixin,
     QuestionSetsMixin,
     PracticeMixin,
+    SettingsMixin,
     WrongBookMixin,
     AnswerEditsMixin,
     AIQuestionSetsMixin,

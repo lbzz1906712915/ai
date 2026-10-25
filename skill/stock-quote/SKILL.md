@@ -5,7 +5,7 @@ description: "A股与全球市场行情/公告统一抓取：实时值、涨跌�
 
 # stock-quote
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务 API，不直接运行本目录脚本。工具面 API 契约以 `ai/Project/DSHUnifiedDaemon/toolplane/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务 API，不直接运行本目录脚本。工具面 API 契约以 `ai/Project/guard/toolplane/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
 
 ## 决策辅助：persona 规则（最高权重）
 
@@ -51,7 +51,7 @@ GET http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true
 GET http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true&boards=BK0433,BK0475
 ```
 
-返回 `boards`（496 行业 + 504 概念：涨跌幅、成交额占比、主力/散户净流入强度）、`market`（涨跌家数、两市成交额、涨停跌停数）、`proxy`（各维滚动历史分位 0-100）；`guba=true` 附板块吧讨论原料（当日发帖/评论/浏览、负向标题占比）。检查顶层 `warnings`：`sentiment-history-building` 表示历史快照不足 5 个交易日、分位打分不可用——样本由工具服务进程内定时任务每个工作日 03:30 自动积累进 SQLite `DSHUnifiedDaemon/data/sentiment.db`（只存提炼字段，接口调用不写样本）；`guba-partial` 表示部分板块吧抓取失败。全量含 guba 约 30-60 秒。韭菜指数的指标口径与判读规则按 `ai/memory/leek-index-methodology.md` 对照使用。
+返回 `boards`（496 行业 + 504 概念：涨跌幅、成交额占比、主力/散户净流入强度）、`market`（涨跌家数、两市成交额、涨停跌停数）、`proxy`（各维滚动历史分位 0-100）；`guba=true` 附板块吧讨论原料（当日发帖/评论/浏览、负向标题占比）。检查顶层 `warnings`：`sentiment-history-building` 表示历史快照不足 5 个交易日、分位打分不可用——样本由工具服务进程内定时任务每个工作日 03:30 自动积累进 SQLite `guard/data/sentiment.db`（只存提炼字段，接口调用不写样本）；`guba-partial` 表示部分板块吧抓取失败。全量含 guba 约 30-60 秒。韭菜指数的指标口径与判读规则按 `ai/memory/leek-index-methodology.md` 对照使用。
 
 ## 买卖决策审计（kind=decision）
 
@@ -69,6 +69,30 @@ GET http://127.0.0.1:8888/v1/market?kind=decision&symbol=sh600519&kline=750&guba
 - 用户问"要不要买/卖"时，除本接口外先读 `ai/memory/persona/`（原则、决策日志、模式），按全局规则点名"哪条与之一致、哪条冲突"；persona 无记录就直说。
 - 检查顶层 `warnings`：`liehuo-kline-short`（样本不足 250 交易日，箱体结论降级）、`sentiment-history-building`（情绪分位不可用）、`sentiment-failed`（韭菜层缺位）。
 
+## 石化链价差指数（kind=chain）
+
+```text
+GET http://127.0.0.1:8888/v1/market?kind=chain
+GET http://127.0.0.1:8888/v1/market?kind=chain&window=500&history=true
+```
+
+PTA—聚酯链价差的确定性公式计算（纯 Python，零 LLM），脚本 `Project/guard/scripts/market/chain_spread.py`，数据源新浪财经期货（主连日 K + `nf_` 夜盘快照）。指标与公式（响应里每个指标都回传 `formula`/`unit`/`note`）：
+
+- `polyester_filament_spread` 短纤加工价差 = 短纤主连 − 0.855 × PTA主连（元/吨）
+- `bottle_chip_spread` 瓶片加工价差 = 瓶片主连 − 0.855 × PTA主连 − 0.335 × 乙二醇主连（元/吨）
+- `pta_crude_ratio` PTA/原油比值 = PTA主连 ÷ (原油主连 × 7.33)（吨/桶，无量纲、不含汇率）
+- `polyester_chain_spread` 聚酯链综合价差 = (短纤价差 + 瓶片价差) ÷ 2（元/吨）
+
+每个指标含 `latest`（最新值、20/60 日变化、250 日分位、区间高低均值）、`index100`（近 250 日均值=100）、`rollSuspectDaysExcluded`；`inputs` 给各腿主连收盘与夜盘最新，`nightSessionEstimate` 给夜盘口径实时估算，`rollGuard` 给换月标记阈值与天数。参数 `window` 60-750（默认 250）、`history=true` 附最近 120 日序列。
+
+口径硬规则：
+
+1. 价差与分位只用主连日 K 收盘序列（同一口径、可回溯）；夜盘快照单列参考，不与历史序列混算。
+2. 主连换月当天会跳变，跨品种价差会失真：单腿当日涨跌幅超 8% 的日期标记疑似换月，从分位/均值统计中剔除，数量在 `rollGuard.suspectDays` 披露——转述分位时必须带上这个口径。
+3. 价差是期货口径（含期现基差），不等于现金加工利润；PX—石脑油环节国内无对应期货品种，未计算，PX/石脑油只能靠现货或研报口径另行查证。
+4. 这是价差状态，不是买卖指令；与 A 股的映射只能当影子指标：恒力石化 600346（炼化+PTA+聚酯全链）、荣盛石化 002493（PX/浙石化）、桐昆 601233 与新凤鸣 603225（纯聚酯长丝）、恒逸 000703（杠杆高，仅情绪参考）。
+5. `warnings` 出现 `LEG_UNAVAILABLE`（某腿日 K 抓取失败）或 `NIGHT_QUOTE_UNAVAILABLE`（夜盘快照不可用）时降级说明，不得用不完整数据冒充完整链。
+
 ## B 站财经视频内容提取
 
 ```text
@@ -79,14 +103,14 @@ GET http://127.0.0.1:8888/v1/bili?url=https://b23.tv/xxxxxxx
 
 `url` 接受纯 BV 号、视频页 URL 或 b23.tv 短链（自动解析）。返回 `video`（标题/UP主/时长/播放/弹幕/评论等元数据）、`transcript`（拼接全文）、`segments`（带时间戳分段，from/to 为真实时间轴秒）、`transcriptSource.engine`（`cc`=官方字幕，`whisper.cpp`=本机语音转写）。
 
-等待预期：有 CC 字幕秒级返回；无字幕时下载音频后 1.5 倍速变速转写，每 5 分钟视频约 0.5-1 分钟（`DSH_BILI_ASR_SPEED` 可调 0.5-4.0）。长视频请给客户端 10 分钟以上超时，不要提前判定失败。
+等待预期：有 CC 字幕秒级返回；无字幕时下载音频后 1.5 倍速变速转写，每 5 分钟视频约 0.5-1 分钟（`GUARD_BILI_ASR_SPEED` 可调 0.5-4.0）。长视频请给客户端 10 分钟以上超时，不要提前判定失败。
 
 使用规则：
 
 - 总结视频时必须通读 `transcript` 全文再提炼，不得只看开头；引用观点注明 UP 主与"个人观点"属性。
 - 无字幕视频的转写来自 ASR，专有名词可能错听（例："老登股"被转成"老灯股"）；转写文本中可疑名词需结合上下文判断，涉及具体数字/个股的结论建议回看原视频核对后再引用。
 - 视频观点是内容素材，不是行情数据：不得把视频里的数字当实时行情引用，两者口径不同。
-- 检查响应顶层 `warnings`：出现 `bili-audio-partial` 说明音频疑似 60 秒试看片段、`transcriptSource.coverage` 记录实际覆盖比例，此时 transcript 不完整，不得当成全文总结；给守护配置 `DSH_BILI_COOKIE`（SESSDATA，加在 launchd `com.deepseek.unified-daemon` 的 EnvironmentVariables）后重试可取全量。
+- 检查响应顶层 `warnings`：出现 `bili-audio-partial` 说明音频疑似 60 秒试看片段、`transcriptSource.coverage` 记录实际覆盖比例，此时 transcript 不完整，不得当成全文总结；给守护配置 `GUARD_BILI_COOKIE`（SESSDATA，加在 launchd `com.guard.daemon` 的 EnvironmentVariables）后重试可取全量。
 - 解读"土豆看财报"视频时，韭菜指数与红利画线法的指标含义、判读规则和口径边界按长期记忆 `ai/memory/leek-index-methodology.md` 与 `ai/memory/csi-dividend-channel-rule.md` 对照使用；其计算方法已按口播证据重建（数据源→六维 0-100 分→经验阈值，权重未公开），转述时注明"公式未公开，为证据链蒸馏"。
 - 解读"烈火眼镜"（B站 mid 485083371，20 多年老股民）的视频时，箱体低买高卖、出货识别（放量大涨）、不割肉+分仓纪律等交易方法论的口径与边界按长期记忆 `ai/memory/liehuo-yanjing-methodology.md` 对照使用；其"大棋局"叙事属个人推断，转述必须标注"个人观点、非行情数据"。
 - 回答"该不该卖/要不要换股"类问题或解读 UP 主"小鈺"的卖出类视频时，行为面与基本面判据按长期记忆 `ai/memory/xiaoyu-sell-framework.md` 对照使用：4 标准（买入逻辑物理毁灭一票否决、估值过载 PEG+历史分位、机会成本换股、睡眠指数仓位校准）+ 隔夜重置测试（持有=每天以当前价重新买入）；与烈火箱体判据并用（技术面区域 + 行为面纪律），本框架未工具化，不进 decision 接口，转述引用的学术数据需标注"视频转述、未独立核实"。
@@ -94,13 +118,13 @@ GET http://127.0.0.1:8888/v1/bili?url=https://b23.tv/xxxxxxx
 
 ## 统一接口规范
 
-唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:8888`，行情用一个资源 `GET /v1/market` 加 `kind` 参数区分（quote/global/gold/sox/announcement/sentiment/decision），B 站视频提取用 `GET /v1/bili`，完整参数、响应和错误约定见 `ai/Project/DSHUnifiedDaemon/toolplane/README.md`。行情抓取脚本随实现放在 `Project/DSHUnifiedDaemon/scripts/market/`，B 站提取脚本在 `Project/DSHUnifiedDaemon/scripts/bili/`，调用方一律走 HTTP API，不直接跑脚本。
+唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:8888`，行情用一个资源 `GET /v1/market` 加 `kind` 参数区分（quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain），B 站视频提取用 `GET /v1/bili`，完整参数、响应和错误约定见 `ai/Project/guard/toolplane/README.md`。行情抓取脚本随实现放在 `Project/guard/scripts/market/`，B 站提取脚本在 `Project/guard/scripts/bili/`，调用方一律走 HTTP API，不直接跑脚本。
 
 所有成功结果必须保留 `fetchedAt`、`source`、`scope`、单位和数据时间字段。HTTP 200 不代表每个标的都有数据，须同时检查响应中的 `error` 和 `data`。
 
 ## 尚未接入
 
-VIX、美元兑人民币、美国10年期国债收益率、原油、铜等，当前没有在本技能中完成稳定的统一接口接入。在接入并通过真实抓取验证前，晨报不得把搜索摘要当作实时行情；应写“统一行情工具暂未接入”。
+VIX、美元兑人民币、美国10年期国债收益率、铜等，当前没有在本技能中完成稳定的统一接口接入；在接入并通过真实抓取验证前，晨报不得把搜索摘要当作实时行情；应写“统一行情工具暂未接入”。原油期货（上海原油 SC 主连）已随 kind=chain 接入，仅用于 PTA/原油比值与成本端参考，不是国际原油报价；PX、石脑油现货与现货价差仍未接入。
 
 ## 维护边界
 

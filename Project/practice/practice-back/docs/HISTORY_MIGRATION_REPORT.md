@@ -1,7 +1,7 @@
 # 旧练习历史迁移对账报告
 
 - 迁移方式：只读源、快照记录、稳定 ID、可重复执行
-- 目标数据库：`/Users/mac/Library/Application Support/DeepSeekHarness/ai/Project/practice/practice-back/runtime/data/exam.sqlite3`（历史迁移产物；当前业务仍只通过 Practice HTTP API 访问）
+- 目标数据库：`/Users/mac/AI/Project/practice/practice-back/runtime/data/exam.sqlite3`（历史迁移产物；当前业务仍只通过 Practice HTTP API 访问）
 - 历史文件：37
 - 空文件：1
 - 已提交会话：36

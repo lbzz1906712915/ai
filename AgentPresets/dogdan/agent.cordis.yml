@@ -33,7 +33,7 @@
 - id: agent-instructions
   name: '@deepseek-ai/dsh-agent-instructions'
   config:
-    dshHome: /Users/mac/Library/Application Support/DeepSeekHarness/ai
+    dshHome: /Users/mac/AI
     maxBytes: 65536
 
 - id: tool-bash

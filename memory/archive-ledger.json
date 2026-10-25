@@ -1861,7 +1861,7 @@
   },
   "session-db0ea625-b447-4bd2-a285-a5657f658f89": {
    "memoryFiles": [],
-   "note": "升级 0.2.0-rc.2 后『狗蛋』自定义 Agent 预设迁移长跑（多轮）：迁移流程为旧 ~/.dsh/.agent-presets/ai-agent/ → AI 资产 ~/Library/Application Support/DeepSeekHarness/ai/AgentPresets/dogdan/agent.cordis.yml + profile patch preset-dogd",
+   "note": "升级 0.2.0-rc.2 后『狗蛋』自定义 Agent 预设迁移长跑（多轮）：迁移流程为旧 ~/.dsh/.agent-presets/ai-agent/ → AI 资产 ~/AI/AgentPresets/dogdan/agent.cordis.yml + profile patch preset-dogd",
    "at": "2026-10-04T10:05:56Z"
   },
   "session-d25c708f-971e-4199-9574-4740917d104c": {
@@ -1871,7 +1871,7 @@
   },
   "session-bb46b6de-71ec-492b-9b11-2251671f8bcf": {
    "memoryFiles": [],
-   "note": "狗蛋预设第二次重迁按官方 bundle 流程成功：旧目录 ~/.dsh/.agent-presets/ai-agent/ 已不再被读；新建 bundle 在 ~/Library/Application Support/DeepSeekHarness/ai/AgentPresets/dogdan-preset/（cordis.patch.yml + package.json + dsh-servic",
+   "note": "狗蛋预设第二次重迁按官方 bundle 流程成功：旧目录 ~/.dsh/.agent-presets/ai-agent/ 已不再被读；新建 bundle 在 ~/AI/AgentPresets/dogdan-preset/（cordis.patch.yml + package.json + dsh-servic",
    "at": "2026-10-04T10:06:25Z"
   },
   "session-d21ae5e9-b12a-4811-b954-9baf94d19bcb": {
@@ -1946,7 +1946,7 @@
   },
   "session-32e134d8-af0c-4faf-a8e8-b2beb527b893": {
    "memoryFiles": [],
-   "note": "Practice 前端打印 A/B 面回滚长跑（mc=79）：真实前端在 ~/Library/Application Support/DeepSeekHarness/ai/Project/practice/practice-front/ 而非 /Users/mac/.dsh/practice-front；A/B 拆分（recPrintA/recPrintB）位于 pages/records.js:",
+   "note": "Practice 前端打印 A/B 面回滚长跑（mc=79）：真实前端在 ~/AI/Project/practice/practice-front/ 而非 /Users/mac/.dsh/practice-front；A/B 拆分（recPrintA/recPrintB）位于 pages/records.js:",
    "at": "2026-10-04T10:11:09Z"
   },
   "session-2962c187-0ca2-4c81-b98d-c21e7b52df6c": {
@@ -2481,6 +2481,98 @@
    ],
    "note": "删除按钮排查中用户红线「我不方便看控制台 你自己看代码」（前端排查自取证，不让用户开 DevTools）已写入 user-no-devtools-self-debug.md 并同步 MEMORY.md。",
    "at": "2026-10-22T03:47:40Z"
+  },
+  "session-ae3b5d0d-efe0-43d7-8ede-aefc8e4ed7ee": {
+   "memoryFiles": [],
+   "note": "无长期价值：归档后“未分组”会话成因排查与守护修复（专用会话指定工作区、提醒空转重绑），结论已落守护代码与既有记忆，无新增跨任务事实",
+   "at": "2026-10-23T19:02:38Z"
+  },
+  "session-655b8d63-4609-4735-80a3-cbf702b152db": {
+   "memoryFiles": [],
+   "note": "无长期价值：时政学习模式与错题本续会话同步修复，结论全在 Practice 代码与既有 Practice 记忆里",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-51250d7d-16b3-4039-98a2-80372014ef42": {
+   "memoryFiles": [],
+   "note": "无长期价值：第7题正解标错修正、第10题重选的一次性数据订正，结果存于题库数据本身",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-8dea04e7-05ed-403e-b859-987d21688f14": {
+   "memoryFiles": [
+    "feedback-model-config-from-upstream.md"
+   ],
+   "note": "上下文窗口手写 200000 的教训与后续会话同一根因，已并入 feedback-model-config-from-upstream 更新",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-127a3462-e4eb-4237-9795-cce89800b0a9": {
+   "memoryFiles": [],
+   "note": "无长期价值：前庭眼动方案咨询与“工具放资产目录”偏好；偏好已有 feedback-project-file-placement，项目事实已有 project-vog-practice",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-11349413-07b4-436f-9787-6e512448f285": {
+   "memoryFiles": [],
+   "note": "无长期价值：外部探针会话，只回显 echo $DSH_HOME 的目录清单，属一次性环境快照",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-5aae2891-f2f0-4812-952f-f985ca111bb9": {
+   "memoryFiles": [],
+   "note": "无长期价值：外部探针会话，只回显 echo $DSH_HOME 的目录清单，属一次性环境快照",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-70a72408-e9e1-4692-bab8-bee29a1a0e4a": {
+   "memoryFiles": [],
+   "note": "无长期价值：外部探针会话，只回显 echo $DSH_HOME 的目录清单，属一次性环境快照",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-328d6fbb-fb11-417f-abe1-cd3b9a970dab": {
+   "memoryFiles": [],
+   "note": "无长期价值：外部探针会话，只回显 echo $DSH_HOME 的目录清单，属一次性环境快照",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-5e536df1-9cbd-4474-b0d1-327eecccd17c": {
+   "memoryFiles": [],
+   "note": "无长期价值：外部探针会话，只回显 echo $DSH_HOME 的目录清单，属一次性环境快照",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-a40edf7a-19c5-4906-9879-7d39c89b3486": {
+   "memoryFiles": [],
+   "note": "无长期价值：外部探针会话，只回显 echo $DSH_HOME 的目录清单，属一次性环境快照",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-45208484-b334-42b5-bd49-49ee29685e0b": {
+   "memoryFiles": [],
+   "note": "无长期价值：外部探针会话，只回显 echo $DSH_HOME 的目录清单，属一次性环境快照",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-bb8cac2a-acd1-4d2b-964d-7a6e29fc9837": {
+   "memoryFiles": [],
+   "note": "无长期价值：配置同步请求只有用户消息，无任何执行产出与结论",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-a5912323-57b0-45d1-a040-1be38717318a": {
+   "memoryFiles": [],
+   "note": "无长期价值：仅一句“你好”，无正文可提炼",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-3ab8f44e-15f8-43dc-b3f1-462caaec9762": {
+   "memoryFiles": [],
+   "note": "无长期价值：压缩不触发的提问未获任何回复，结论由后续会话 d233f7c8 产出",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-867b2df5-820e-4d67-b2c3-41441b058ecf": {
+   "memoryFiles": [
+    "feedback-timebox-converge.md"
+   ],
+   "note": "延迟测量被用户叫停的收敛红线写入 feedback-timebox-converge；其余为 vog 采集/追踪实现过程",
+   "at": "2026-10-23T19:02:35Z"
+  },
+  "session-d233f7c8-a117-4c04-b8f6-63dee79f6d0b": {
+   "memoryFiles": [
+    "feedback-model-config-from-upstream.md",
+    "feedback-timebox-converge.md"
+   ],
+   "note": "窗口配小挤爆压缩预算的根因 + “路走偏”被叫停，分别并入 feedback-model-config-from-upstream 与 feedback-timebox-converge",
+   "at": "2026-10-23T19:02:35Z"
   }
  }
 }

@@ -5,7 +5,7 @@ This file only holds **family deltas** (evidence, format, how stems look). Do no
 
 Topic names and IDs:按 `AI_API.md` 通过 Practice API 运行时查询；不假定 `topic-outline.js` 或其他旧路径存在。
 Materials: for 军队文职 use `wenzhi` 技能的 `knowledge/`; for other subjects locate materials through the API or current project files.
-Backend IDs and API details:只以 `~/Library/Application Support/DeepSeekHarness/ai/Project/practice/practice-back/docs/AI_API.md` 为准。
+Backend IDs and API details:只以 `~/AI/Project/practice/practice-back/docs/AI_API.md` 为准。
 
 ## 文职科目（军队文职考试）
 
@@ -103,5 +103,5 @@ If a subject is missing from backend, **do not invent** `subject_id`/`topic_id`.
 ## Title And File Naming
 
 - Title: `{科目}·{考点}·第N组`
-- Upload path: `~/Library/Application Support/DeepSeekHarness/ai/Project/practice/practice-back/runtime/uploads/`
+- Upload path: `~/AI/Project/practice/practice-back/runtime/uploads/`
 - Prefer ASCII-ish prefixes in filenames when helpful (`gonggong_`, `gaoshu_`, `lixue_`) but titles remain Chinese.

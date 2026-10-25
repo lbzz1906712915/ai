@@ -549,7 +549,9 @@
   function startWbPractice(btn){
     if(!btn||btn.disabled) return;
     btn.disabled=true;
-    PracticeAPI.startWrongBookPractice().then(function(res){
+    PracticeSettings.load().then(function(){
+      return PracticeAPI.startWrongBookPractice(PracticeSettings.settleMode);
+    }).then(function(res){
       var sid=res&&res.practice&&res.practice.session_id;
       if(!sid) throw new Error('未返回练习会话');
       window.location.href='quiz.html?session='+encodeURIComponent(sid);

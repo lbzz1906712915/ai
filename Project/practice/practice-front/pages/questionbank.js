@@ -5,7 +5,6 @@
   var allSets = [];
   var subjectList = [];
   var activeTopic = 'all'; // 'all' | 考点标签（只列题集里真的出现的考点）
-  var keyword = '';
   var genPollTimer = null;
   /* 三个板块：公共科目 / 数学 / 时政。折叠状态记在本地，重进题库保持上次的样子。 */
   var BOARDS = [
@@ -162,13 +161,8 @@
   }
 
   function visibleSets(){
-    var sets = activeTopic === 'all' ? allSets
+    return activeTopic === 'all' ? allSets
       : allSets.filter(function(s){ return topicOf(s) === activeTopic; });
-    var kw = keyword.trim().toLowerCase();
-    if(!kw) return sets;
-    return sets.filter(function(s){
-      return (s.title + ' ' + (s.topic_name || '') + ' ' + subjectNameOf(s)).toLowerCase().indexOf(kw) >= 0;
-    });
   }
 
   function subjectNameOf(set){
@@ -236,8 +230,7 @@
     var boards = boardsOf(sets);
     var html = '';
     if(!boards.length){
-      html += '<div class="empty">'+(keyword.trim() ? '没有匹配的题集'
-        : (activeTopic==='all' ? '没有题集' : '该考点没有题集'))+'</div>';
+      html += '<div class="empty">'+(activeTopic==='all' ? '没有题集' : '该考点没有题集')+'</div>';
     } else {
       boards.forEach(function(b){
         var isClosed = !!collapsed[b.key];
@@ -300,10 +293,34 @@
     var chip = event.target.closest('.chip[data-topic]');
     if(chip && chip.dataset.topic !== activeTopic){ activeTopic = chip.dataset.topic; render(); }
   });
-  var searchInput = $('qbSearch');
-  if(searchInput) searchInput.addEventListener('input', function(){
-    keyword = searchInput.value;
-    render();
+  /* ---- 答题结算模式开关（顶栏原搜索框的位置）----
+     开：翻过一道题就当场判分并落库；关：老口径，交卷时统一结算。
+     选择走后端设置接口，跨端一致，不放浏览器本地存储。 */
+  var modeSwitch = $('qbModeSwitch');
+  var modeValue = $('qbModeValue');
+  var modeHint = $('qbModeHint');
+  function renderMode(){
+    var immediate = PracticeSettings.settleMode === 'immediate';
+    if(modeSwitch){
+      modeSwitch.setAttribute('aria-checked', immediate ? 'true' : 'false');
+      modeSwitch.classList.toggle('on', immediate);
+    }
+    if(modeValue) modeValue.textContent = immediate ? '即时结算' : '交卷结算';
+    if(modeHint) modeHint.textContent = immediate ? '翻过即判分落库' : '交卷时统一判分';
+  }
+  renderMode();
+  PracticeSettings.load().then(renderMode);
+  if(modeSwitch) modeSwitch.addEventListener('click', function(){
+    var next = PracticeSettings.settleMode === 'immediate' ? 'deferred' : 'immediate';
+    PracticeSettings.setSettleMode(next).then(function(){
+      renderMode();
+      PracticeShell.toast(next === 'immediate'
+        ? '已切到即时结算：翻过一道题就判分并落库'
+        : '已切到交卷结算：交卷时统一判分');
+    }).catch(function(error){
+      renderMode();
+      PracticeShell.toast('切换失败：'+(error&&error.message?error.message:'未知错误'));
+    });
   });
 
   section.addEventListener('click', function(event){

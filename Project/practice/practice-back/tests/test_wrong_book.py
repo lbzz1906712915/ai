@@ -26,7 +26,10 @@ CREATE TABLE practice_sessions(
   answered_count INTEGER NOT NULL DEFAULT 0, correct_count INTEGER NOT NULL DEFAULT 0,
   wrong_count INTEGER NOT NULL DEFAULT 0, item_count INTEGER NOT NULL DEFAULT 0,
   unanswered_count INTEGER NOT NULL DEFAULT 0, question_set_title TEXT, printed_at TEXT,
-  kind TEXT NOT NULL DEFAULT '', archived_at TEXT);
+  kind TEXT NOT NULL DEFAULT '', archived_at TEXT, settle_mode TEXT NOT NULL DEFAULT 'deferred');
+CREATE TABLE practice_item_settlements(
+  session_item_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, question_id TEXT,
+  selected_answer TEXT, result TEXT NOT NULL, settled_at TEXT NOT NULL);
 CREATE TABLE practice_session_items(
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, question_id TEXT, topic_id TEXT,
   question_revision INTEGER NOT NULL DEFAULT 1, snapshot_schema_version INTEGER NOT NULL DEFAULT 2,

@@ -1,0 +1,130 @@
+package com.lbzz.servicemanager
+
+import android.content.Context
+import android.provider.Settings
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * 守护程序控制面的连接方式解析与请求封装。
+ *
+ * 连接方式按冷启动优先级选择：先局域网（192.168.1.65:8888），不可达才用公网隧道
+ * （8.137.213.214:16178）。选定后复用，请求失败时如果当前用的是隧道就补探一次局域网。
+ *
+ * 所有请求都带 X-Android-ID：控制面（非回环来源）按设备白名单校验，
+ * 平板在公网也认得出自己。
+ */
+object ControlLink {
+
+    private val controlUrls = listOf("http://192.168.1.65:8888", "http://8.137.213.214:16178")
+
+    @Volatile private var resolvedBase: String? = null
+    @Volatile private var lastLanReprobe = 0L
+    private val baseLock = Any()
+
+    fun deviceId(context: Context): String =
+        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+
+    /** 探活：轻量的 /help（约 1ms），局域网成功时绝不被更快的隧道抢走。 */
+    private fun probeBase(context: Context): String? {
+        for (base in controlUrls) {
+            try {
+                val c = URL("$base/help").openConnection() as HttpURLConnection
+                c.connectTimeout = 1500
+                c.readTimeout = 2500
+                c.setRequestProperty("X-Android-ID", deviceId(context))
+                if (c.responseCode in 200..299) {
+                    c.inputStream.use { it.readBytes() }
+                    return base
+                }
+            } catch (_: Exception) {
+                // 局域网失败继续试隧道；失败不缓存成全局选择。
+            }
+        }
+        return null
+    }
+
+    /** 当前连接基址；未定就探一次（探不通返回 null）。 */
+    fun base(context: Context): String? {
+        resolvedBase?.let { return it }
+        synchronized(baseLock) {
+            resolvedBase?.let { return it }
+            val found = probeBase(context)
+            if (found != null) resolvedBase = found
+            return found
+        }
+    }
+
+    /** 重探一次基址：缓存的地址可能已经失效（出门后局域网不通）。15 秒去抖防风暴。 */
+    private fun reprobe(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastLanReprobe < 15_000) return
+        lastLanReprobe = now
+        resolvedBase = null
+        probeBase(context)?.let { resolvedBase = it }
+    }
+
+    private fun execute(
+        context: Context,
+        method: String,
+        path: String,
+        body: String?,
+        readTimeoutMs: Int,
+    ): JSONObject {
+        var base = base(context)
+        if (base == null) {
+            synchronized(baseLock) {
+                if (resolvedBase == null) resolvedBase = probeBase(context)
+                base = resolvedBase
+            }
+        }
+        if (base == null) throw IllegalStateException("未连接守护程序")
+        try {
+            return request(context, base, method, path, body, readTimeoutMs)
+        } catch (e: Exception) {
+            // 缓存的基址可能已经失效（比如带着设备出门，局域网不通了）：重探后重试一次。
+            reprobe(context)
+            val next = resolvedBase
+            if (next == null || next == base) throw e
+            return request(context, next, method, path, body, readTimeoutMs)
+        }
+    }
+
+    private fun request(
+        context: Context,
+        base: String,
+        method: String,
+        path: String,
+        body: String?,
+        readTimeoutMs: Int,
+    ): JSONObject {
+        val c = URL("$base$path").openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.connectTimeout = 2500
+        c.readTimeout = readTimeoutMs
+        c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("X-Android-ID", deviceId(context))
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        }
+        val code = c.responseCode
+        val stream = if (code in 200..299) c.inputStream else c.errorStream
+        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        c.disconnect()
+        if (code !in 200..299) {
+            val msg = try { JSONObject(text).optString("message").ifBlank { "HTTP $code" } }
+            catch (_: Exception) { "HTTP $code" }
+            throw IllegalStateException(msg)
+        }
+        return JSONObject(text)
+    }
+
+    fun get(context: Context, path: String, readTimeoutMs: Int = 8000): JSONObject =
+        execute(context, "GET", path, null, readTimeoutMs)
+
+    fun post(context: Context, path: String, body: JSONObject, readTimeoutMs: Int = 8000): JSONObject =
+        execute(context, "POST", path, body.toString(), readTimeoutMs)
+}

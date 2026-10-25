@@ -6,10 +6,10 @@ from ..util import (
 from .wrong_book import _session_eligible
 
 
-def _item_dto(item, snap, selected, draft):
+def _item_dto(item, snap, selected, draft, settled=None, correct_answer=None):
     """Map a practice_session_items row + parsed snapshot to the API item DTO."""
     qt = snap.get("question_type", "")
-    return {
+    dto = {
         "session_item_id": item[0],
         "stem": snap.get("stem", ""),
         "stem_format": snap.get("stem_format", "plain"),
@@ -27,16 +27,26 @@ def _item_dto(item, snap, selected, draft):
                    for a in snap.get("assets", [])],
         "selected_answer": selected,
         "draft": draft,
+        # 已结算的对错（即时结算模式翻过这道题后的判定）；未结算为 null。
+        "settled_result": settled,
     }
+    if settled == "wrong":
+        # 已经判错并揭示过的题：正解与解析一并给出，刷新页面也不会丢。
+        dto["correct_answer"] = correct_answer or ""
+        dto["explanation"] = snap.get("explanation", "")
+        dto["explanation_format"] = snap.get("explanation_format", "plain")
+    return dto
 
 
 class PracticeMixin:
     def _practice_items_for_session(self, conn, session_id):
         items = conn.execute(
-            "SELECT i.id,i.question_snapshot,i.sort_order,d.selected_answer,sd.strokes_json "
+            "SELECT i.id,i.question_snapshot,i.sort_order,d.selected_answer,sd.strokes_json,st.result,"
+            "i.correct_answer "
             "FROM practice_session_items i LEFT JOIN practice_answer_drafts d "
             "ON d.session_item_id=i.id LEFT JOIN practice_item_drafts sd "
-            "ON sd.session_item_id=i.id WHERE i.session_id=? ORDER BY i.sort_order,i.id",
+            "ON sd.session_item_id=i.id LEFT JOIN practice_item_settlements st "
+            "ON st.session_item_id=i.id WHERE i.session_id=? ORDER BY i.sort_order,i.id",
             (session_id,),
         ).fetchall()
         practice_items = []
@@ -45,6 +55,7 @@ class PracticeMixin:
             practice_items.append(_item_dto(
                 item, snap, item[3],
                 json_loads(item[4]) if item[4] else None,
+                item[5], item[6],
             ))
         return practice_items
 
@@ -54,6 +65,8 @@ class PracticeMixin:
         qs_id = body.get("question_set_id")
         if not isinstance(qs_id, str) or not qs_id.strip():
             return fail(400, "question_set_id 无效")
+        # 结算模式：'immediate' = 翻过这道题就地判分落库；'deferred' = 交卷时统一结算。
+        settle_mode = "immediate" if body.get("settle_mode") == "immediate" else "deferred"
         with with_db() as conn:
             # Serialize the read-existing-or-create transition; the unique index in
             # ensure_schema remains the final invariant guard for other writers.
@@ -115,11 +128,17 @@ class PracticeMixin:
                         "WHERE id=?",
                         (qs_title, session_id),
                     )
+                    # 继续旧会话时按当前开关口径走：一套练习从头到尾一个模式。
+                    conn.execute(
+                        "UPDATE practice_sessions SET settle_mode=? WHERE id=?",
+                        (settle_mode, session_id),
+                    )
                     conn.commit()
                     return ok({
                         "practice": {
                             "session_id": session_id,
                             "elapsed_seconds": existing[1] or 0,
+                            "settle_mode": settle_mode,
                             "items": self._practice_items_for_session(conn, session_id),
                         }
                     })
@@ -159,8 +178,8 @@ class PracticeMixin:
             session_id = new_id("session")
             conn.execute(
                 "INSERT INTO practice_sessions(id,question_set_id,subject_id,status,started_at,"
-                "item_count,question_set_title) VALUES(?,?,?,'in_progress',?,?,?)",
-                (session_id, qs_id, subject_id, now, len(questions), qs_title),
+                "item_count,question_set_title,settle_mode) VALUES(?,?,?,'in_progress',?,?,?,?)",
+                (session_id, qs_id, subject_id, now, len(questions), qs_title, settle_mode),
             )
             items = []
             for i, q in enumerate(questions):
@@ -188,12 +207,14 @@ class PracticeMixin:
                     "assets": [{"role": a[0], "option_key": a[1], "path": a[2],
                                 "mime": a[3], "sort_order": a[4], "alt": a[5]} for a in assets],
                     "selected_answer": None,
+                    "settled_result": None,
                 })
             conn.commit()
             return ok({
                 "practice": {
                     "session_id": session_id,
                     "elapsed_seconds": 0,
+                    "settle_mode": settle_mode,
                     "items": items,
                 }
             })
@@ -292,6 +313,7 @@ class PracticeMixin:
             marks = ",".join("?" for _ in extra_ids)
             conn.execute(f"DELETE FROM practice_answer_drafts WHERE session_item_id IN ({marks})", extra_ids)
             conn.execute(f"DELETE FROM practice_answers WHERE session_item_id IN ({marks})", extra_ids)
+            conn.execute(f"DELETE FROM practice_item_settlements WHERE session_item_id IN ({marks})", extra_ids)
             conn.execute(f"DELETE FROM practice_item_drafts WHERE session_item_id IN ({marks})", extra_ids)
             conn.execute(f"DELETE FROM practice_session_items WHERE id IN ({marks})", extra_ids)
         conn.execute(
@@ -302,7 +324,7 @@ class PracticeMixin:
     def _load_session(self, session_id):
         with with_db() as conn:
             sess = conn.execute(
-                "SELECT question_set_id,subject_id,status,started_at,elapsed_seconds,kind "
+                "SELECT question_set_id,subject_id,status,started_at,elapsed_seconds,kind,settle_mode "
                 "FROM practice_sessions WHERE id=?", (session_id,)
             ).fetchone()
             if not sess:
@@ -312,9 +334,97 @@ class PracticeMixin:
                     "session_id": session_id,
                     "elapsed_seconds": sess[4],
                     "kind": sess[5] or "",
+                    "settle_mode": sess[6] or "deferred",
                     "items": self._practice_items_for_session(conn, session_id),
                 }
             })
+
+    def _settle_item(self, session_id):
+        """即时结算：把这道题当场判分并落库（翻过这道题时调用）。
+
+        判定写进 practice_item_settlements，不写 practice_answers：那张表是
+        「已交卷记录」的正文，统计与考点汇总都按已交卷口径取它。交卷时这里的
+        判定被并入 practice_answers，这张表的行随之清掉。
+        """
+        body = self._body()
+        item_id = body.get("session_item_id")
+        if not isinstance(item_id, str) or not item_id.strip():
+            return fail(400, "session_item_id 无效")
+        with with_db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            sess = conn.execute(
+                "SELECT status FROM practice_sessions WHERE id=?", (session_id,)
+            ).fetchone()
+            if not sess or sess[0] not in ("in_progress", "paused"):
+                conn.rollback()
+                return fail(404, "练习会话不存在或已交卷")
+            item = conn.execute(
+                "SELECT i.id,i.question_id,i.correct_answer,d.selected_answer,i.question_snapshot "
+                "FROM practice_session_items i LEFT JOIN practice_answer_drafts d "
+                "ON d.session_item_id=i.id WHERE i.id=? AND i.session_id=?",
+                (item_id, session_id),
+            ).fetchone()
+            if not item:
+                conn.rollback()
+                return fail(404, "该题不属于本次练习")
+            if "selected_answer" in body:
+                # 请求体里带了这一项就以它为准（显式 null = 这题没作答）。
+                selected = body.get("selected_answer")
+            else:
+                # 没带就以已存的作答草稿为准。
+                selected = item[3]
+            if selected is not None:
+                selected = str(selected).strip() or None
+            result = answer_result(selected, item[2])
+            stamp = now_ts()
+            if result == "unanswered":
+                # 没作答就不留结算行：未答题在交卷时才算未答。
+                conn.execute(
+                    "DELETE FROM practice_item_settlements WHERE session_item_id=?",
+                    (item_id,),
+                )
+                conn.commit()
+                return ok({"settlement": {
+                    "session_item_id": item_id,
+                    "selected_answer": None,
+                    "result": "unanswered",
+                }})
+            conn.execute(
+                "INSERT INTO practice_item_settlements(session_item_id,session_id,question_id,"
+                "selected_answer,result,settled_at) VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(session_item_id) DO UPDATE SET "
+                "selected_answer=excluded.selected_answer,result=excluded.result,"
+                "settled_at=excluded.settled_at",
+                (item_id, session_id, item[1], selected, result, stamp),
+            )
+            # 会话的实时计数跟着结算走，交卷时还会按最终答案再算一遍。
+            self._refresh_session_counts(conn, session_id)
+            conn.commit()
+            settlement = {
+                "session_item_id": item_id,
+                "selected_answer": selected,
+                "result": result,
+            }
+            if result == "wrong":
+                # 答错了就把正解和解析一并给回去：前端当场标出正确选项、出解析，
+                # 这道题就此定案，不再让用户改选。
+                snap = json_loads(item[4], {})
+                settlement["correct_answer"] = item[2]
+                settlement["explanation"] = snap.get("explanation", "")
+                settlement["explanation_format"] = snap.get("explanation_format", "plain")
+            return ok({"settlement": settlement})
+
+    def _refresh_session_counts(self, conn, session_id):
+        """按已结算的题目刷新会话的实时计数（进行中可见）。"""
+        row = conn.execute(
+            "SELECT COALESCE(SUM(result!='unanswered'),0),COALESCE(SUM(result='correct'),0),"
+            "COALESCE(SUM(result='wrong'),0) FROM practice_item_settlements WHERE session_id=?",
+            (session_id,),
+        ).fetchone()
+        conn.execute(
+            "UPDATE practice_sessions SET answered_count=?,correct_count=?,wrong_count=? WHERE id=?",
+            (row[0], row[1], row[2], session_id),
+        )
 
     def _save_answer(self, session_id, item_id):
         body = self._body()
@@ -531,6 +641,9 @@ class PracticeMixin:
                     (subject_id, answered, correct, wrong, submitted_at)
                 )
             conn.execute("DELETE FROM practice_answer_drafts WHERE session_id=?", (session_id,))
+            # 即时结算的台账到此为止：最终判定已经写进 practice_answers（记录正文），
+            # 留着两份只会让同一道题有两个口径。
+            conn.execute("DELETE FROM practice_item_settlements WHERE session_id=?", (session_id,))
             conn.commit()
             return ok({
                 "result": {
@@ -572,7 +685,7 @@ class PracticeMixin:
                 "session_count=MAX(session_count-1,0),updated_at=? WHERE metric_date=date(?)",
                 (answered, correct, wrong, stamp, submitted_at or stamp),
             )
-            for table in ("practice_answers", "practice_answer_drafts", "practice_item_drafts", "practice_session_items"):
+            for table in ("practice_item_settlements", "practice_answers", "practice_answer_drafts", "practice_item_drafts", "practice_session_items"):
                 conn.execute("DELETE FROM %s WHERE session_id=?" % table, (session_id,))
             # 这条记录若划掉过错题，删除记录等于那次练习没发生：把题请回错题本。
             self._wrong_book_revert_session(conn, session_id)
@@ -655,6 +768,7 @@ class PracticeMixin:
             # 明确清理所有会话相关数据；不能依赖 SQLite 外键开关状态。
             conn.execute("DELETE FROM practice_answers WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM practice_answer_drafts WHERE session_id=?", (session_id,))
+            conn.execute("DELETE FROM practice_item_settlements WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM practice_item_drafts WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM practice_session_items WHERE session_id=?", (session_id,))
             # 与删除记录同口径：这条会话划掉的题请回错题本。

@@ -222,6 +222,13 @@ class WrongBookMixin:
 
     # ---- 写：开始 / 继续错题练习 ----------------------------------------
     def _start_wrong_book(self):
+        # 结算模式与普通练习同一口径：'immediate' = 翻过一道题就地判分落库。
+        # 请求体读不到时按默认口径走（单测直调 handler，没有 HTTP 正文）。
+        try:
+            body = json_body(self)
+        except (ValueError, AttributeError, TypeError):
+            body = {}
+        settle_mode = "immediate" if body.get("settle_mode") == "immediate" else "deferred"
         with with_db() as conn:
             conn.execute("BEGIN IMMEDIATE")
             book = conn.execute(
@@ -255,6 +262,7 @@ class WrongBookMixin:
                     marks = ",".join("?" for _ in stale)
                     conn.execute(f"DELETE FROM practice_answer_drafts WHERE session_item_id IN ({marks})", stale)
                     conn.execute(f"DELETE FROM practice_answers WHERE session_item_id IN ({marks})", stale)
+                    conn.execute(f"DELETE FROM practice_item_settlements WHERE session_item_id IN ({marks})", stale)
                     conn.execute(f"DELETE FROM practice_item_drafts WHERE session_item_id IN ({marks})", stale)
                     conn.execute(f"DELETE FROM practice_session_items WHERE id IN ({marks})", stale)
                 missing = [qid for qid in book_ids if qid not in set(have)]
@@ -280,23 +288,26 @@ class WrongBookMixin:
                 self._refresh_session_assets(conn, session_id, current)
                 conn.execute(
                     "UPDATE practice_sessions SET item_count="
-                    "(SELECT COUNT(*) FROM practice_session_items WHERE session_id=?) WHERE id=?",
-                    (session_id, session_id),
+                    "(SELECT COUNT(*) FROM practice_session_items WHERE session_id=?),"
+                    "settle_mode=? WHERE id=?",
+                    (session_id, settle_mode, session_id),
                 )
                 conn.commit()
                 return ok({"practice": {
                     "session_id": session_id,
                     "kind": "wrong_book",
                     "elapsed_seconds": existing[1] or 0,
+                    "settle_mode": settle_mode,
                     "items": self._practice_items_for_session(conn, session_id),
                 }})
 
-            session_id = self._wrong_book_create(conn, book_ids)
+            session_id = self._wrong_book_create(conn, book_ids, settle_mode)
             conn.commit()
             return ok({"practice": {
                 "session_id": session_id,
                 "kind": "wrong_book",
                 "elapsed_seconds": 0,
+                "settle_mode": settle_mode,
                 "items": self._practice_items_for_session(conn, session_id),
             }})
 
@@ -367,7 +378,7 @@ class WrongBookMixin:
             ).fetchall()}
         return options_by_q, assets_by_q, topic_names
 
-    def _wrong_book_create(self, conn, question_ids):
+    def _wrong_book_create(self, conn, question_ids, settle_mode="deferred"):
         questions = self._wrong_book_question_rows(conn, question_ids)
         if not questions:
             raise RuntimeError("错题本没有可练习的题")
@@ -376,8 +387,8 @@ class WrongBookMixin:
         session_id = new_id("session")
         conn.execute(
             "INSERT INTO practice_sessions(id,question_set_id,subject_id,status,started_at,"
-            "item_count,question_set_title,kind) VALUES(?,?,?,'in_progress',?,?,?,'wrong_book')",
-            (session_id, None, subject_id, now_ts(), len(questions), "错题练习"),
+            "item_count,question_set_title,kind,settle_mode) VALUES(?,?,?,'in_progress',?,?,?,'wrong_book',?)",
+            (session_id, None, subject_id, now_ts(), len(questions), "错题练习", settle_mode),
         )
         self._wrong_book_insert_items(conn, session_id, questions, 0)
         return session_id

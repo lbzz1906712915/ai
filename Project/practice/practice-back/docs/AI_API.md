@@ -47,10 +47,13 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | PUT | `/materials/{id}` | 保存资料 |
 | GET/POST | `/ai/mindmaps` | 导图列表 / 新建 |
 | GET/PUT/DELETE | `/ai/mindmaps/{id}` | 导图详情 / 修改 / 删除 |
-| POST | `/practice-sessions` | 开始练习 |
+| GET | `/settings` | 用户设置（跨端持久化的偏好）：当前 `settle_mode`（`deferred` 交卷时统一结算 / `immediate` 翻题即判分落库） |
+| PUT | `/settings` | 保存用户设置 `{settle_mode}` |
+| POST | `/practice-sessions` | 开始练习（`settle_mode`：`immediate` 翻题即结算落库 / `deferred` 交卷时统一结算，默认 `deferred`） |
 | GET | `/practice-sessions/{id}` | 载入练习 |
 | PUT | `/practice-sessions/{id}/answers/{qid}` | 保存作答 |
 | PUT | `/practice-sessions/{id}/drafts/{qid}` | 保存草稿 |
+| POST | `/practice-sessions/{id}/settle` | 即时结算单题：`{session_item_id[,selected_answer]}`，当场判分并落库，返回该题对错；只对进行中的会话生效 |
 | PUT | `/practice-sessions/{id}/state` | 保存练习状态 |
 | POST | `/practice-sessions/{id}/submit` | 提交练习 |
 | POST | `/practice-sessions/{id}/restore-unanswered` | 还原为未作答 |

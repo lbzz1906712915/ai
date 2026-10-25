@@ -98,6 +98,41 @@ function setUpSkeleton(el, kind){
 }
 
 /* ================================================================
+   答题结算模式（用户设置，走后端接口持久化，不放浏览器本地存储）
+   - immediate：翻过一道题就当场判分并落库
+   - deferred：老口径，交卷时统一结算
+   ================================================================ */
+window.PracticeSettings = {
+  settleMode: 'deferred',
+  load: function(){
+    if(!window.PracticeAPI || typeof PracticeAPI.settings !== 'function'){
+      return Promise.resolve({settle_mode: this.settleMode});
+    }
+    return PracticeAPI.settings().then(function(data){
+      var s = (data && data.settings) || {};
+      PracticeSettings.settleMode = s.settle_mode === 'immediate' ? 'immediate' : 'deferred';
+      return {settle_mode: PracticeSettings.settleMode};
+    }).catch(function(error){
+      console.warn('读取答题设置失败', error);
+      return {settle_mode: PracticeSettings.settleMode};
+    });
+  },
+  setSettleMode: function(mode){
+    var value = mode === 'immediate' ? 'immediate' : 'deferred';
+    if(!window.PracticeAPI || typeof PracticeAPI.saveSettings !== 'function'){
+      return Promise.resolve({settle_mode: value});
+    }
+    return PracticeAPI.saveSettings({settle_mode: value}).then(function(data){
+      PracticeSettings.settleMode = value;
+      return {settle_mode: value};
+    });
+  },
+  label: function(mode){
+    return (mode || this.settleMode) === 'immediate' ? '即时结算' : '交卷结算';
+  }
+};
+
+/* ================================================================
    主题（固定纯黑）
    ================================================================ */
 function applyTheme(t){

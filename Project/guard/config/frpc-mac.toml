@@ -1,0 +1,32 @@
+# frp 客户端配置（Mac 本机）— 88FTR 隧道
+# 来源：Secrets/secrets/frp-tunnel-88FTR.md
+# 注意：Practice 流量经守护程序代理 18882（→127.0.0.1:1908），不再直连 1908。
+
+serverAddr = "8.137.213.214"
+serverPort = 1210
+user = "hPcCI57t4SPv"
+loginFailExit = false
+
+# 如需切换传输协议（限速时）：去掉下行注释
+# transport.protocol = "websocket"
+
+# Practice 业务入口
+# localIP 故意拨局域网 IP：让 practice 服务能识别公网转发流量为非本机来源，触发 X-Android-ID 白名单校验。
+[[proxies]]
+type = "tcp"
+name = "8rm22GQWt0Ip"
+localIP = "192.168.1.65"
+localPort = 19531
+remotePort = 13981
+transport.useEncryption = true
+transport.useCompression = true
+
+# 公共发现入口：公网 16178 → Mac 192.168.1.65:8888（局域网 IP 拨号，让守护识别公网来源并校验白名单）。
+[[proxies]]
+type = "tcp"
+name = "9QtTNAcVuTjG"
+localIP = "192.168.1.65"
+localPort = 8888
+remotePort = 16178
+transport.useEncryption = true
+transport.useCompression = true

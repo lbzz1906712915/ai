@@ -1,8 +1,8 @@
 """军队文职蒸馏库接入出题提示词。
 
-- 知识来源：`~/.dsh/skills/wenzhi/knowledge/`（软链到 ai/skill/wenzhi，同一真相源）。
+- 知识来源：`~/.guard/skills/wenzhi/knowledge/`（软链到 ai/skill/wenzhi，同一真相源）。
   按科目选文件（公共科目 01+05，数学类 02），按考点抽最贴合的章节。
-- 技巧来源：`~/.dsh/skills/practice/references/`（命题质量必检项 + 时政命题纪律）。
+- 技巧来源：`~/.guard/skills/practice/references/`（命题质量必检项 + 时政命题纪律）。
 - 文件内容按 mtime 缓存：技能改了，出题提示词自动跟着变。
 - 技能目录缺失或无命中时返回空串：出题流程照常，不报错。
 - 只依赖标准库；目录可用 WENZHI_DIR / PRACTICE_SKILL_DIR 覆盖（测试用）。

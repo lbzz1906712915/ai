@@ -332,6 +332,22 @@
 .q-bd .stem{font-size:var(--f-sm);line-height:1.5;color:var(--ink)}
 .q-bd .ans{display:flex;gap:var(--s3);margin-top:4px;font-size:var(--f-cap);color:var(--faint)}
 .q-bd .ans b{color:var(--sub);font-weight:600}
+/* 即时结算：行尾的「已结算 · 对/错」标记 */
+.q-bd .ans .settle-tag{font-weight:600}
+.q-row.r .q-bd .ans .settle-tag{color:var(--ok)}
+.q-row.w .q-bd .ans .settle-tag{color:var(--err)}
+/* 记录详情与答题页揭示态共用的「你 / 正解」行与解析块：
+   两处必须是同一套排法（选项下面一行答案，再是解析），样式只写这一份。 */
+.q-ans{display:flex;gap:var(--s3);margin-top:8px;font-size:var(--f-cap);color:var(--faint)}
+.q-ans b{color:var(--sub);font-weight:600;font-variant-numeric:tabular-nums}
+/* 解析只比选项小一号，不回到原来的 12px：同一块面板里跳两档会显得是另一套字号。 */
+body.quiz-page .reveal-ans{padding:0 12px;color:var(--faint)}
+body.quiz-page .reveal-ans b{color:var(--sub)}
+.q-expl{margin-top:8px;font-size:var(--f-sm);line-height:1.75;color:var(--sub)}
+/* 记录解析中的数学公式由 KaTeX 绘制，分数线不能被无边框规则覆盖。 */
+.q-expl .katex .frac-line{border-bottom:.04em solid currentColor!important}
+.q-expl .katex .sqrt-line{border-top:.04em solid currentColor!important}
+.q-expl .katex .overline-line,.q-expl .katex .underline-line{border-bottom:.04em solid currentColor!important}
 /* 任务行（AI 出题台账） */
 .task{display:flex;align-items:center;gap:var(--s3);min-height:54px;padding:10px var(--s4);border-bottom:1px solid var(--line)}
 .task:last-child{border-bottom:0}

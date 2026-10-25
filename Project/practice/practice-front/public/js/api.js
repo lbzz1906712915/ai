@@ -47,6 +47,9 @@
   }
 
   API.health = function(){ return request('/health'); };
+  // 用户设置（跨端持久化的偏好）
+  API.settings = function(){ return request('/settings'); };
+  API.saveSettings = function(body){ return request('/settings',jsonOptions('PUT',body||{})); };
   API.dashboard = function(){ return request('/dashboard'); };
   API.subjects = function(){ return request('/subjects'); };
   API.materials = function(){ return request('/materials'); };
@@ -61,8 +64,14 @@
   API.questionSetDetail = function(id){ return request('/ai/question-sets/'+encodeURIComponent(id)+'/detail'); };
   API.deleteQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id),{method:'DELETE'}); };
   API.resetQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id)+'/reset',jsonOptions('POST',{})); };
-  API.startPractice = function(questionSetId){ return request('/practice-sessions',jsonOptions('POST',{question_set_id:questionSetId})); };
+  API.startPractice = function(questionSetId, settleMode){
+    return request('/practice-sessions',jsonOptions('POST',{question_set_id:questionSetId,settle_mode:settleMode||'deferred'}));
+  };
   API.loadPractice = function(id){ return request('/practice-sessions/'+encodeURIComponent(id)); };
+  // 即时结算：把这道题当场判分并落库（翻过这道题时调用）
+  API.settlePracticeItem = function(sessionId, itemId, answer){
+    return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/settle',jsonOptions('POST',{session_item_id:itemId,selected_answer:answer||null}));
+  };
   API.saveAnswer = function(sessionId,itemId,answer){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/answers/'+encodeURIComponent(itemId),jsonOptions('PUT',{selected_answer:answer||null})); };
   API.saveDraft = function(sessionId,itemId,draft){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/drafts/'+encodeURIComponent(itemId),jsonOptions('PUT',{draft:draft})); };
   API.savePracticeState = function(sessionId, status, elapsedSeconds){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/state',jsonOptions('PUT',{status:status,elapsed_seconds:Math.max(0,Math.floor(elapsedSeconds||0))})); };
@@ -87,7 +96,7 @@
   API.wrongAnswers = function(limit){ return request('/ai/wrong-answers/latest?limit=' + (limit || 40)); };
   // 错题本：答题记录页上方的「错题回忆 / 错题练习」两个模块共用这组接口。
   API.wrongBook = function(limit){ return request('/wrong-book?limit=' + (limit || 200)); };
-  API.startWrongBookPractice = function(){ return request('/wrong-book/practice', jsonOptions('POST', {})); };
+  API.startWrongBookPractice = function(settleMode){ return request('/wrong-book/practice', jsonOptions('POST', {settle_mode:settleMode||'deferred'})); };
   // 错题回忆状态：当前位置和已读列表。
   API.wrongRecallState = function(){ return request('/wrong-book/recall/state'); };
   // extra：透传给 fetch 的附加选项（如 keepalive——退出时页面立即卸载，
