@@ -230,18 +230,6 @@ struct QuotaInfo: Decodable {
     var subscription: [String: JSONValue]?
 }
 
-// MARK: - 低吸自选
-
-struct LowxiStock: Decodable, Identifiable {
-    var symbol: String
-    var addedAt: String?
-    var id: String { symbol }
-}
-
-struct LowxiList: Decodable {
-    var stocks: [LowxiStock]?
-}
-
 // MARK: - 模型清单
 
 struct ModelEntry: Decodable, Identifiable {
@@ -305,22 +293,6 @@ struct LogsPage: Decodable {
     var total: Int?
     var hasEarlier: Bool?
     var nextBefore: Int?
-}
-
-// MARK: - 静默播放
-
-struct LoopStatus: Decodable {
-    var active: Bool?
-    var engineAlive: Bool?
-    var state: String?
-    var kind: String?
-    var name: String?
-    var songName: String?
-    var count: Double?
-    var target: Double?
-    var gap: Double?
-    var progressSec: Double?
-    var progressDurationSec: Double?
 }
 
 // MARK: - 宽松 JSON 值（用于结构不固定的字段）

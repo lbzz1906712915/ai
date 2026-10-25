@@ -6,9 +6,7 @@ enum Page: String, CaseIterable, Identifiable {
     case tunnel = "隧道与额度"
     case logs = "日志"
     case processes = "Mac 进程"
-    case lowxi = "低吸自选"
     case models = "模型"
-    case loop = "静默播放"
     case help = "接口清单"
 
     var id: String { rawValue }
@@ -20,9 +18,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .tunnel: return "network"
         case .logs: return "doc.text.magnifyingglass"
         case .processes: return "cpu"
-        case .lowxi: return "chart.line.uptrend.xyaxis"
         case .models: return "brain"
-        case .loop: return "music.note"
         case .help: return "list.bullet.rectangle"
         }
     }
@@ -64,9 +60,7 @@ struct RootView: View {
         case .tunnel: TunnelView()
         case .logs: LogsView()
         case .processes: ProcessesView()
-        case .lowxi: LowxiView()
         case .models: ModelsView()
-        case .loop: LoopView()
         case .help: HelpView()
         }
     }
