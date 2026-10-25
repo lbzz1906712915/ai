@@ -27,8 +27,70 @@
 ## 长期记忆
 
 - 用户偏好、红线、跨项目方法论与踩坑规避一律落 `~/AI/memory`，遵守 engramory：事实单独放文件，`MEMORY.md` 只放指针，`feedback`/`project` 必须含 **Why:** 与 **How to apply:**；「记一下」原话仍按 persona 格式落 `~/AI/memory/persona/决策日志.md`。
-- 找记忆优先用守护的 `guard_memory_search`；TRAE 自动注入的记忆只作参考，不作结论依据，也不计入台账。
+- 记忆地图就在本文件文末「记忆索引」块（脚本自动同步，每会话必达）：项目级任务动手前先在索引里核对相关条目，需要细节直接 Read `~/AI/memory/<文件>`；`guard_memory_search` 只作语义兜底，不作为前置门槛。
+- TRAE 自动注入的会话 topics 只作参考，不作结论依据，也不计入台账。
 - TRAE 会话记忆的定时提炼走 `trae-learner` 技能与每日定时任务；台账已记水位的内容不重复提炼。
+
+<!-- MEMORY-INDEX:BEGIN -->
+## 记忆索引（脚本自动同步，勿手改本块）
+来源 `~/AI/memory/MEMORY.md`；条目里路径相对 `~/AI/memory/`。需要细节直接 Read 对应文件；语义检索兜底用 guard_memory_search。
+## 用户与协作方式
+- [user-system-boundaries.md](user-system-boundaries.md) — Harness 与守护/App/Goose 配置边界、受管配置和第三方插件原则
+- [user-interface-preferences.md](user-interface-preferences.md) — 先确认可操作草稿，按目标平台真实参数落地，不塞教程式 UI 文案
+- [user-audit-and-model-discipline.md](user-audit-and-model-discipline.md) — 全链路审计、动态模型选择和项目归属边界
+- [user-practice-question-quality.md](user-practice-question-quality.md) — 时政考政策内涵，数学题优先真实计算，输出去重考点
+- [workspace-location-and-operator.md](workspace-location-and-operator.md) — 用户主要在 Mac 上操作，不能假定手机端能执行终端命令
+- [user-obsidian-pkm-vault.md](user-obsidian-pkm-vault.md) — Obsidian 中文个人知识库偏好
+- [user-execution-not-confirm.md](user-execution-not-confirm.md) — 执行类任务不中途停下确认，只在重大决策才询问
+- [user-state-persist-via-api.md](user-state-persist-via-api.md) — 用户状态走后端接口持久化，不用 localStorage
+- [user-no-devtools-self-debug.md](user-no-devtools-self-debug.md) — 前端排查自己读代码取证，不让用户开控制台
+- [user-study-materials-in-practice.md](user-study-materials-in-practice.md) — 备考考点导图/资料落 Practice 资料库
+- [persona/原则.md](persona/原则.md) — 用户本人确认的投资原则，决策类请求必读
+- [persona/决策日志.md](persona/决策日志.md) — 用户以原话留下的操作与理由记录
+## 通用执行纪律
+- [root-cause-debugging.md](root-cause-debugging.md) — 按证据链找第一处错误，复用统一能力，直接修客观问题并及时清理
+- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型参数先按上游实测，窗口/输出上限不手写走默认值，Harness 与守护分开维护
+- [feedback-android-build-install-discipline.md](feedback-android-build-install-discipline.md) — Android 构建安装和调试只走守护工具，设备状态以实时事实为准
+- [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳应用外链交系统浏览器，不在壳内承担网页浏览
+- [feedback-probe-tools-must-be-verified.md](feedback-probe-tools-must-be-verified.md) — 子 agent 自述必须用原始响应、文件或测试产物核验
+- [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象先读长期记忆，网页搜索只作核对
+- [feedback-project-file-placement.md](feedback-project-file-placement.md) — 新工具与代码项目放 AI 资产仓库 Project/ 下，不放 Documents 等文稿目录
+- [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物和第三方插件只读，行为改动走配置或适配层
+- [feedback-timebox-converge.md](feedback-timebox-converge.md) — 排查与优化设时间盒，次要指标够用即收口，跑偏立刻拉回最终结果
+## DSH 运行边界
+- [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件是真相源，系统负责确定性检索和注入
+- [dsh-harness-update-pipeline-pnpm.md](dsh-harness-update-pipeline-pnpm.md) — Harness 更新走受管 pnpm 流程并校验首页、新会话和启动错误
+- [dsh-unified-schedule-management.md](dsh-unified-schedule-management.md) — 守护定时任务由单一调度器管理，清单与排班一致
+- [dsh-archive-learner-daemon-scheduler.md](dsh-archive-learner-daemon-scheduler.md) — 归档提炼使用独立未归档专用会话，失败保留原会话
+- [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — Harness、守护程序和业务服务生命周期分开
+- [project-vog-practice.md](project-vog-practice.md) — VOG 前庭眼动项目：平板采集端 App 与电脑端指尖追踪的分工、守护工具接入与设备事实
+- [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的动态词典、链路颜色、诚实状态和统一页面壳层
+- [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页按自选、行情、分析三段流展示状态
+- [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道的远程访问边界和签到原则
+- [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效
+- [feedback-macos-spctl-confirmation.md](feedback-macos-spctl-confirmation.md) — spctl 命令成功≠生效，必须系统设置二次确认并回读状态
+- [feedback-adb-wireless-pairing.md](feedback-adb-wireless-pairing.md) — HyperOS 配对窗口期与开关，被拒先查 Mac 侧密钥，配对后自动重连
+## Practice 长期约束
+- [practice-generation-quality.md](practice-generation-quality.md) — 出题事实复核、可恢复重试、数学计算和后端持久化规则
+- [practice-question-audit-method.md](practice-question-audit-method.md) — 核题先核前提/硬事实，再分类修正并同步数据
+- [practice-record-integrity.md](practice-record-integrity.md) — 题库、进行中作答和历史记录按同一题集身份贯通
+- [practice-ui-contract.md](practice-ui-contract.md) — 平铺列表、共享弹窗/图标、唯一纸面和答题页布局契约
+- [practice-audit-hard-constraints.md](practice-audit-hard-constraints.md) — 跨层依赖、传输契约、共享入口和审计门禁
+- [practice-set-naming-by-category.md](practice-set-naming-by-category.md) — 题集标题按科目类别、考点和套数命名
+- [practice-wrong-book.md](practice-wrong-book.md) — 错题本入本口径、划掉/删除规则与选项乱序展示边界
+- [practice-settle-mode.md](practice-settle-mode.md) — 答题两种结算模式：题库页开关切换，即时结算写独立台账、交卷时才并入记录
+- [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — Practice 壳局域网优先、隧道兜底并支持运行中重探
+- [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 发送时处理输入法组合态，避免旧文本和误清空
+- [android-webview-wide-html-zoom-scroll.md](android-webview-wide-html-zoom-scroll.md) — WebView 横滑必须产生真实溢出，不能用 transform 冒充
+## 市场与知识蒸馏
+- [user-market-analysis-preferences.md](user-market-analysis-preferences.md) — 布伦特原油、石化产业链、期货换月和股票双周期分析口径
+- [valuation-expectation-framework.md](valuation-expectation-framework.md) — 先看价格预支的预期，再看业绩兑现
+- [liehuo-yanjing-methodology.md](liehuo-yanjing-methodology.md) — 箱体低买高卖、量价出货和分仓纪律
+- [xiaoyu-sell-framework.md](xiaoyu-sell-framework.md) — 逻辑、估值、机会成本和可承受波动的卖出框架
+- [leek-index-methodology.md](leek-index-methodology.md) — 热度、资金和韭菜浓度的情绪判读边界
+- [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利长期通道的位置判断边界
+- [harness-tokenhub-glm-thinking-effort.md](harness-tokenhub-glm-thinking-effort.md) — TokenHub glm-5.3 的思考载荷必须按上游实测适配
+<!-- MEMORY-INDEX:END -->
 
 ## 安全
 

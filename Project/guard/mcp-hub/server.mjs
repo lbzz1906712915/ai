@@ -38,12 +38,22 @@ async function fetchManifest() {
 function buildTools(caps) {
   return caps.map(c => ({
     name: toolName(c.id),
-    description: `[${c.method} ${c.path}] ${c.id}` + (c.readOnly ? '（只读）' : '（有副作用）') +
+    description: `[${c.method} ${c.path}] ${c.id}` + (c.readOnly ? '（只读）' : '（有副作用·调用前本会话须先执行 guard_memory_search）') +
       (c.params ? ' 参数: ' + JSON.stringify(c.params, null, 0).slice(0, 600) : ''),
     inputSchema: schemaFromParams(c.params),
-    _meta: { id: c.id, method: c.method, path: c.path },
+    _meta: { id: c.id, method: c.method, path: c.path, readOnly: !!c.readOnly },
   }));
 }
+
+// ---- 记忆前置门槛（按会话生效：Trae 每会话一个桥进程，本标记即会话级）----
+// 没检索过记忆就调有副作用的工具，桥直接拒绝，不转发网关；
+// memory.search 调用一次（无论命中与否）即解锁本会话的写类工具。
+let memorySearched = false;
+const GATE_MSG = {
+  ok: false,
+  gated: '本会话尚未检索记忆，有副作用的工具已被桥拦截',
+  how: '先调用 guard_memory_search（kind=search，q=本次任务关键词），成功后重试本工具',
+};
 
 // ---- 调用转发 ----
 async function callCapability(meta, args) {
@@ -107,6 +117,11 @@ async function handle(req) {
     const name = params && params.name;
     const tool = tools.byName.get(name);
     if (!tool) { replyErr(id, -32602, '未知工具: ' + name); return; }
+    if (tool._meta.id === 'memory.search') memorySearched = true;
+    else if (!tool._meta.readOnly && !memorySearched) {
+      reply(id, { content: [{ type: 'text', text: JSON.stringify(GATE_MSG, null, 2) }], isError: true });
+      return;
+    }
     let out;
     try { out = await callCapability(tool._meta, params.arguments || {}); }
     catch (e) { out = { isError: true, payload: { ok: false, error: String(e.message || e) } }; }
