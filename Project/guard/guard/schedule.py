@@ -14,6 +14,7 @@
 - 同一个任务同时只有一个实例在跑（定时触发、启动补跑、手动运行共用一把任务锁）。
 """
 import datetime
+import os
 import threading
 import time
 
@@ -141,7 +142,7 @@ def task_detail(job_id):
 # ---------------------------------------------------------------- 任务定义
 def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
               done=None, retry_in=None, max_retries=0, run_on_start=False,
-              editable=True, detail=None, done_local=False):
+              editable=True, detail=None, done_local=False, every_seconds=None):
     """登记一个定时任务。
 
     run(logger) → {'ok','result','retryIn'}   任务本体（必填）
@@ -153,12 +154,15 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
                                               免得夜里没完没了地打上游）
     run_on_start                              守护启动先补一次（当天没跑过才补）
     detail()                                  附加展示信息，只许读本地文件
+    every_seconds                             巡检类任务：不走每日点分，排班线程每轮跑一次
+                                              后睡 N 秒（开关/删除/停机即时生效）
     """
     JOBS[job_id] = {
         'id': job_id, 'name': name, 'tag': tag, 'purpose': purpose,
         'run': run, 'done': done, 'detail': detail, 'doneLocal': bool(done_local),
         'timeDefault': time_default, 'weekdays': tuple(weekdays),
         'retryIn': retry_in, 'maxRetries': max_retries,
+        'everySeconds': every_seconds,
         'runOnStart': run_on_start, 'editable': editable,
         'lock': threading.Lock(), 'startupPending': bool(run_on_start),
     }
@@ -238,6 +242,28 @@ _register('meta_checkin', '元衡每日签到', '额度',
           '额度余额由守护 App 直连供应商读取，与本任务无关。',
           lambda logger: _normalize('meta_checkin', _run_meta_checkin), config.CHECKIN_TIME,
           done=snapshot.meta_checked_in_today, retry_in=600, max_retries=None, run_on_start=True)
+def _run_android_keepalive(logger):
+    # 延迟导入：tools 模块体量大且依赖 http 栈，调度登记阶段不需要
+    from . import tools
+    listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
+    transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
+    if transports:
+        return {'ok': True, 'result': f'在线 {len(transports)} 台'}
+    result = tools._wireless_autoconnect().autoconnect(force=False)
+    connected = bool(result.get('connected'))
+    if connected:
+        logger.info('无线设备掉线后已自动重连：%s' % ','.join(result['connected']))
+        return {'ok': True, 'result': '掉线已重连'}
+    if result.get('needsPairing'):
+        return {'ok': False, 'result': '手机未配对/未授权，需要一次性配对码'}
+    return {'ok': False, 'result': f"扫描 {result.get('scanned', 0)} 个 mDNS 服务，未能连上"}
+
+
+_register('android_keepalive', '无线设备保活', '运维',
+          '每 2 分钟看一眼 adb 设备列表：手机无线调试端口漂移或掉线时自动按 mDNS 重连，'
+          '让守护 App 与构建安装随时可用；未配对的手机只报状态不打扰。',
+          lambda logger: _normalize('android_keepalive', _run_android_keepalive),
+          config.CHECKIN_TIME, every_seconds=120, max_retries=0)
 _register('bai_baseline', 'b.ai 余额快照', '额度',
           '每天 0 点读一次 b.ai 余额记成当天基线：上游只给余额、没有"今日用量"接口，'
           'App 上那行"今日消耗"就是这个基线与当前余额的差值。当天没记上会每 10 分钟补跑（最多 6 次）；'
@@ -316,7 +342,10 @@ def schedule_time(job_id):
 
 
 def schedule_label(job_id):
-    days = set(JOBS[job_id]['weekdays'])
+    j = JOBS[job_id]
+    if j.get('everySeconds'):
+        return f'每 {int(j["everySeconds"] // 60)} 分钟巡检'
+    days = set(j['weekdays'])
     if days == set(ALL_DAYS):
         head = '每天'
     elif days == set(WORKDAYS):
@@ -331,6 +360,11 @@ def next_run_at(job_id, now=None):
     j = JOBS.get(job_id)
     if not j or not is_scheduled(job_id):
         return None
+    if j.get('everySeconds'):
+        last = _job_state(job_id).get('lastRunAt')
+        base = (now or datetime.datetime.now()) if not isinstance(last, (int, float)) \
+            else datetime.datetime.fromtimestamp(last / 1000) + datetime.timedelta(seconds=j['everySeconds'])
+        return max(base, now or datetime.datetime.now())
     now = now or datetime.datetime.now()
     hour, minute = parse_time(schedule_time(job_id), j['timeDefault'])
     days = set(j['weekdays'])
@@ -585,6 +619,13 @@ def _job_loop(job_id):
             if not is_scheduled(job_id):
                 # 停用与删除都走这条：线程只待命。开关/删除标记一变，_wake 立刻把它叫醒。
                 if _wait(30):
+                    return
+                continue
+            if j.get('everySeconds'):
+                # 巡检类：跑一次、睡 N 秒，循环往复；停用/删除/停机由 _wait 与顶部判定即时接住
+                with j['lock']:
+                    _run_occurrence(j, 'schedule')
+                if _wait(j['everySeconds']):
                     return
                 continue
             if j['startupPending']:

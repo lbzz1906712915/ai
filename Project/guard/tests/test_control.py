@@ -429,7 +429,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
                          ['sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
-                          'bai_baseline'])
+                          'android_keepalive', 'bai_baseline'])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典
         self.assertTrue(by_id['cleanup']['name'].startswith('临时'))
