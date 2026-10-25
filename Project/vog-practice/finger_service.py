@@ -4,6 +4,10 @@
 守护进程自带的 Python 只有 numpy 没有 cv2，所以算法必须跑在带 OpenCV 的
 .venv-mp 里，由守护进程管理面转发调用。
 
+检测用 MediaPipe 手部关键点模型（hand_tracker.HandTracker，食指尖）：
+几何肤色法在真实桌面背景上会把背景整块当手，已弃用，fingertip_tracker.py
+仅保留作离线对照。
+
 对外只有一个回环端口：
   POST /frame      {"jpeg": "<base64>", "frameId": int, "captureNs": int}
                    -> {"ok": true, "x", "y", "conf", "speed", "frameId", ...}
@@ -27,13 +31,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
-from fingertip_tracker import Tracker, process_frame  # noqa: E402
+from hand_tracker import HandTracker, find_model  # noqa: E402
 
 HOST = '127.0.0.1'
 PORT = 18891
 
+MAX_DT_S = 2.0  # 超过这个间隔不再算速度（手断续出现，旧点已无意义）
+
 _lock = threading.Lock()
-_tracker = Tracker()
+_tracker = HandTracker(find_model(), finger='index', num_hands=2)
+_last_ts_ms = 0          # MediaPipe VIDEO 模式要求时间戳严格递增
+_prev = None             # 上一个检出点 (x, y, ts_ms)，用于速度差分
 _state = {
     'enabled': True,
     'running': False,
@@ -118,23 +126,36 @@ class Handler(BaseHTTPRequestHandler):
             self._json({'ok': False, 'error': 'decode-failed'})
             return
 
+        global _last_ts_ms, _prev
         with _lock:
-            rec, _overlay = process_frame(bgr, _tracker)
             _state['frames'] += 1
-            if rec.get('ok'):
+            now_ms = int(time.time() * 1000)
+            ts_ms = max(_last_ts_ms + 1, now_ms)  # 严格递增，防多帧同毫秒/乱序
+            _last_ts_ms = ts_ms
+            rec = _tracker.detect(bgr, ts_ms)
+            vx = vy = 0.0
+            v_valid = False
+            if rec is not None:
                 _state['detections'] += 1
-            speed = 0.0
-            if rec.get('ok'):
-                speed = math.hypot(rec.get('vx', 0.0), rec.get('vy', 0.0))
+                if _prev is not None:
+                    dt = (ts_ms - _prev[2]) / 1000.0
+                    if 0.0 < dt <= MAX_DT_S:
+                        vx = (rec['x'] - _prev[0]) / dt
+                        vy = (rec['y'] - _prev[1]) / dt
+                        v_valid = True
+                _prev = (rec['x'], rec['y'], ts_ms)
+            else:
+                _prev = None
+            speed = math.hypot(vx, vy) if v_valid else 0.0
             out = {
-                'ok': bool(rec.get('ok')),
-                'x': rec.get('x'),
-                'y': rec.get('y'),
-                'conf': rec.get('conf', 0.0),
+                'ok': rec is not None,
+                'x': rec['x'] if rec else None,
+                'y': rec['y'] if rec else None,
+                'conf': rec['conf'] if rec else 0.0,
                 'speed': speed,
-                'vx': rec.get('vx', 0.0),
-                'vy': rec.get('vy', 0.0),
-                'v_valid': bool(rec.get('v_valid')),
+                'vx': vx,
+                'vy': vy,
+                'v_valid': v_valid,
                 'frameId': frame_id,
                 'captureNs': capture_ns,
                 'serverT': time.time(),
