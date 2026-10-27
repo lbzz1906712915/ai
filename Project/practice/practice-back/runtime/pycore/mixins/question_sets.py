@@ -61,6 +61,7 @@ class QuestionSetsMixin:
                     "subject_id": r[1],
                     "subject_name": subjects.get(r[1]),
                     "title": r[2],
+                    "source": r[3],
                     "status": r[4],
                     "generation_model": active_models.get(r[8]) or {},
                     "question_count": r[7],

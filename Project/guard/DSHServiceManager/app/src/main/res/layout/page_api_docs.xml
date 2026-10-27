@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 接口文档：模块总览与单模块接口清单两级共用本页壳（左返回+标题+副计数，标题代码里换）。 -->
+<com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <include layout="@layout/chip_back"/>
+            <TextView android:id="@+id/apidocs_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="接口文档" android:textColor="@color/white" android:textSize="15sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/apidocs_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:text="" android:textColor="@color/muted" android:textSize="11sp"/>
+        </LinearLayout>
+        <TextView android:id="@+id/apidocs_error" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:visibility="gone" android:textColor="@color/red" android:textSize="10.5sp" android:fontFamily="monospace"/>
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp" android:scrollbars="none" android:overScrollMode="never" android:fillViewport="true">
+            <GridLayout android:id="@+id/apidocs_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="1" android:paddingBottom="8dp"/>
+        </ScrollView>
+    </LinearLayout>
+</com.lbzz.servicemanager.PullRefreshLayout>

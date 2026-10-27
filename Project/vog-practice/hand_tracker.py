@@ -84,8 +84,12 @@ class HandTracker:
         self.trail: list = []          # 轨迹点，None 表示断点
         self.trail_len = TRAIL_LEN
 
-    def detect(self, bgr: np.ndarray, ts_ms: int) -> dict | None:
-        """返回该帧的指尖坐标（像素坐标，已平滑）；没检出手返回 None。"""
+    def detect(self, bgr: np.ndarray, ts_ms: int, smooth: bool = True) -> dict | None:
+        """返回该帧的指尖坐标（像素坐标）；没检出手返回 None。
+
+        smooth=False 时跳过内部指数平滑、返回模型原始点，
+        供外部自己做滤波（如算法服务的 alpha-beta 匀速跟踪）。
+        """
         h, w = bgr.shape[:2]
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
@@ -103,10 +107,11 @@ class HandTracker:
         tip = hand[self.tip_index]
         px = float(np.clip(tip.x, 0.0, 1.0) * w)
         py = float(np.clip(tip.y, 0.0, 1.0) * h)
-        if self.smooth is not None:
-            px = SMOOTH_ALPHA * px + (1 - SMOOTH_ALPHA) * self.smooth[0]
-            py = SMOOTH_ALPHA * py + (1 - SMOOTH_ALPHA) * self.smooth[1]
-        self.smooth = (px, py)
+        if smooth:
+            if self.smooth is not None:
+                px = SMOOTH_ALPHA * px + (1 - SMOOTH_ALPHA) * self.smooth[0]
+                py = SMOOTH_ALPHA * py + (1 - SMOOTH_ALPHA) * self.smooth[1]
+            self.smooth = (px, py)
         # Tasks API 没有在结果中公开逐帧 hand-presence 分数；成功检出用 1 表示，未检出用 0。
         return {"x": px, "y": py, "hand": hand, "conf": 1.0}
 

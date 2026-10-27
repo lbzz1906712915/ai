@@ -577,22 +577,6 @@ function mapStudyQuestion(question){
     draft: null
   };
 }
-/* 学习模式选项乱序：屏上顺序打乱，并按新位置重编 A/B/C/D（dispKey），
-   字母永远从上到下排开；key/data-v 仍留题库原字母、不落库不判分——原题不动。
-   origToDisp 记录「原字母→屏上字母」，供正解行/解析引用/复制题面换算。 */
-function shuffleStudyOptions(q){
-  var models = q.optionModels;
-  if(!models || models.length < 2) return;
-  for(var i = models.length - 1; i > 0; i--){
-    var j = Math.floor(Math.random() * (i + 1));
-    var t = models[i]; models[i] = models[j]; models[j] = t;
-  }
-  q.origToDisp = {};
-  models.forEach(function(m, idx){
-    m.dispKey = String.fromCharCode(65 + idx);
-    q.origToDisp[m.key] = m.dispKey;
-  });
-}
 /* 屏上重编字母后，解析里引用原字母的句子（选项 C / 答案为 C / C 项 / A、B、D 组合）
    换成屏上字母——只改显示文本，题库原题的解释一个字不动。
    没乱序（无 origToDisp）时原样返回，记录回顾/错题回忆不受影响。 */
@@ -678,9 +662,9 @@ function loadFromURL(){
     }).catch(function(error){recallSkeleton.ready();showLoadError(error);});
     return true;
   }
-  /* 学习模式（题库时政卡片「学习」按钮）：quiz.html?set=<id>&study=1。
+  /* 学习模式（题库卡片「学习」按钮）：quiz.html?set=<id>&study=1。
      只读题集详情，不建练习会话、不写进度；进页按回顾态排版——
-     正解标绿、解析直出、选项乱序且锁死，全程不进草稿层。 */
+     只展示正确选项（标绿、无 ABCD 字母）、解析直出，全程不进草稿层。 */
   if(setId && params.has('study')){
     $quizTitle.textContent='加载中..';
     var studySkeleton = setUpSkeleton($qContainer,'quiz');
@@ -690,7 +674,6 @@ function loadFromURL(){
       var raws = Array.isArray(setInfo.questions) ? setInfo.questions : [];
       if(!raws.length) throw new Error('题集没有可加载的题目');
       var questions = raws.map(mapStudyQuestion);
-      questions.forEach(shuffleStudyOptions);
       loadQuizFile({
         subject: setInfo.subject_name || setInfo.title || '',
         questions: questions,
@@ -823,7 +806,7 @@ function updateQuizBarQuestion(i){
 
 function historyStatusHtml(q, my){
   /* 学习模式没有作答对错：只报正解，不出现「未作答」的红字。 */
-  if(QuizState.isStudy) return q.a ? '<span class="myl s myl-ok">正解 '+escapeHtml(displayLetters(q, q.a))+'</span>' : '';
+  if(QuizState.isStudy) return ''; // 学习模式只展示正确选项本身，不再出现「正解 A」这类字母行
   if(q.ok === true) return '<span class="myl s myl-ok">正确</span>';
   if(q.ok === false){
     var mine = my ? escapeHtml(my) : '未答';
@@ -872,7 +855,7 @@ function questionCardHtml(q, i){
   h += '<div class="draft-write-area">';
   // 顶栏正解只在回顾态给；作答态的揭示态按「答题记录回顾」的排法，
   // 揭示态沿用答题记录的解析位置：解析只放在选项之后，答案信息不在这里重复拼接。
-  h += '<div class="qh">'+(HIST_MODE?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
+  h += '<div class="qh">'+(HIST_MODE && !QuizState.isStudy?'<span class="qa-print">'+escapeHtml(q.a||'')+'</span>':'')+
     tags.join('')+(HIST_MODE ? historyStatusHtml(q, my) : '')+'</div>';
   h += '<div class="question-stem-row"><div class="qst" dir="auto">'+render.renderContent(q.q||'', q.stemFormat||'plain')+'</div></div>';
   h += render.renderAssets(render.assetList(q.assets, 'stem'));
@@ -881,21 +864,21 @@ function questionCardHtml(q, i){
   var optionModels = q.optionModels || normalizeOptions(q.o);
   optionModels.forEach(function(option){
     var k=option.key, txt=option.content;
+    var isKeyCorrect = correctKeys.indexOf(k)>=0;
+    // 学习模式只展示正确选项，且不出现 ABCD 字母；错误选项整项不渲染。
+    if(QuizState.isStudy && !isKeyCorrect) return;
     var selectedKeys=my.split(',').map(function(value){ return value.trim(); }).filter(Boolean);
     var sel=selectedKeys.indexOf(k)>=0, oc='opt';
-    var isKeyCorrect = correctKeys.indexOf(k)>=0;
     if(showAnswer){
       if(sel && isKeyCorrect) oc+=' sl oc ds';
       else if(sel && !isKeyCorrect) oc+=' ow ds';
-      // 多选的正解没选到是"漏选"，标黄（om/金）而不是绿——绿只留给选中的正解。
-      // 单选的正解保持整项绿色（它就是唯一正解，没有漏选一说）。
+      // 多选题的「需选几项」从题库来：正解没选到是"漏选"，标黄（om/金）而不是绿——绿只留给选中的正解。
       // 学习模式没人作答，多选正解也不能算"漏选"：一律标绿直出。
       else if(!sel && isKeyCorrect) oc+= (multiNeed && !QuizState.isStudy ? ' om' : ' oc') + ' ds';
       else oc+=' ds';
     } else if(sel) oc+=' sl';
-    // 屏上字母用乱序后的 dispKey；data-v 仍是题库原字母（落库与判分口径）。
-    var showKey = option.dispKey || k;
-    h += '<div class="'+oc+'" data-v="'+k+'"><span class="ok-c">'+showKey+'</span><span class="ot">'+render.renderContent(txt, option.contentFormat||'plain')+'</span></div>';
+    var letterHtml = QuizState.isStudy ? '' : '<span class="ok-c">'+(option.dispKey || k)+'</span>';
+    h += '<div class="'+oc+'" data-v="'+k+'">'+letterHtml+'<span class="ot">'+render.renderContent(txt, option.contentFormat||'plain')+'</span></div>';
     h += render.renderAssets(render.assetList(q.assets, 'option', k));
   });
   if(q.oimgs){

@@ -10,7 +10,8 @@ import signal
 import threading
 import time
 
-from . import config, control, log, loop, proc, quota_relay, runtime, schedule, snapshot, tools
+from . import (api_usage, config, control, log, loop, proc, quota_relay, runtime, schedule,
+               snapshot, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -22,6 +23,7 @@ def shutdown(*_):
     runtime.STOPPING = True
     if _LOOP_STOP_EVENT is not None:
         _LOOP_STOP_EVENT.set()
+    api_usage.stop()  # 接口热度计数：置停止事件并在刷盘线程退出前落最后一笔
     # tool-service 内嵌于本进程，退出时不需要单独处理；
     # 所有本守护托管的子服务都必须回收，避免新增服务在退出后遗留。
     proc.stop_all()
@@ -86,6 +88,7 @@ def main():
     # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到/元衡签到等，
     # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。
     schedule.start()
+    api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
     # 静默播放监督：引擎意外死掉且还显式处于启动态时重拉（限流）；引擎进程独立于守护，
     # 守护升级重启不打断正在循环的播放，本线程只负责"死了再拉活"。

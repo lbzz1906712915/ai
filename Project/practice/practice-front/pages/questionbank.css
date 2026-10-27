@@ -79,14 +79,7 @@
 .qb-board-body>.set-grid:first-child{margin-top:2px}
 
 /* ================================================================
-   时政卡片右侧「学习」按钮：跳答题页学习模式（quiz.html?set=..&study=1）。
-   按钮只在 .f 脚注行里占位：脚注文字可省略号收缩，按钮不收缩，
-   长模型名/进行中比例都不会把它挤出卡片。
+   左滑动作区「学习」（删除左侧）：跳答题页学习模式（quiz.html?set=..&study=1）。
+   底色沿用原脚注学习按钮的强调色，与红色删除区分。
    ================================================================ */
-.qb-set-card .f .qb-study{
-  flex:0 0 auto;margin-left:auto;height:24px;padding:0 11px;
-  border:0;border-radius:var(--r-pill);cursor:pointer;
-  background:var(--accent-dim);color:var(--accent2);
-  font-size:var(--f-label);font-weight:650;line-height:1;
-}
-.qb-set-card .f .qb-study:active{opacity:.7}
+.swipe-acts .act.study{background:var(--accent-dim);color:var(--accent2)}

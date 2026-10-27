@@ -16,8 +16,15 @@ ai/
 │   ├── Harness/                 # Harness 安卓壳工程（com.lbzz.harness）
 │   └── market-dashboard/        # 行情看板小项目
 ├── memory/              # 长期记忆：MEMORY.md 为索引入口，active 文件放本目录，archive/history 归档历史
-└── skill/               # 技能真相源：skill/<名称>/SKILL.md + scripts/，运行时副本在 ~/.guard/skills/
+├── skill/               # 技能真相源：skill/<名称>/SKILL.md + scripts/，运行时副本在 ~/.guard/skills/
+├── agents/              # 各 AI agent 资产：agent-presets（预设配置，入 git）+ goose（运行数据，不入 git）
+├── output/              # 成品文档默认输出区（临时稿一律进 .tmp/）
+├── .agents/skills       # 软链 → ../skill：外部 agent 工具的通用技能入口
+└── .trae/               # TRAE 工作区入口：skills 软链 → ../skill
 ```
+
+`GOOSE_PATH_ROOT` / `GOOSE_MOIM_MESSAGE_FILE` 在 `~/.zshenv` 里重定向到 `agents/goose/`
+（放 .zshenv 而非 .zshrc，脚本与 agent 开的非交互 shell 也生效，不会再往根目录写 GOOSE/）。
 
 相关但不在仓库内的运行时位置：
 

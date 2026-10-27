@@ -11,8 +11,8 @@ import re
 import time
 import urllib.parse
 
-from . import (bai_quota, config, files, frp88, health, log, loop, model_catalog, proc, repair,
-               runtime, schedule, snapshot, tunnel, util)
+from . import (api_usage, bai_quota, config, files, frp88, health, log, loop, model_catalog,
+               proc, repair, runtime, schedule, snapshot, tunnel, util)
 
 
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
@@ -151,6 +151,7 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/finger/frame', 'params': {'body': '{"jpeg": "<base64 JPEG>", "frameId": 12, "captureNs": 123456789}'}, 'purpose': '指尖跟踪：平板把一帧画面推上来，同一次响应里带回指尖标记（x/y/conf/speed/frameId）。数据流是「平板推帧 → Mac 算标记 → 同一响应回标记」，平板不需要反向拉流，因此不依赖 adb 链路，人在外面通过隧道也能用。守护把帧转给独立算法进程（守护自带解释器没有 cv2，算法跑在项目自带 .venv-mp 里）。回包 ok=false 表示这一帧没检出指尖（坐标为 null）'},
             {'method': 'POST', 'path': '/api/v1/finger/algorithm', 'params': {'body': '{"enabled": true}'}, 'purpose': '启停指尖跟踪算法（关掉后推帧不再计算）'},
             {'method': 'GET', 'path': '/api/v1/finger/status', 'purpose': '指尖跟踪算法服务状态：enabled/running/frames/detections/last'},
+            {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
         'dict': {
@@ -210,6 +211,88 @@ def control_help():
     }
 
 
+# ---- 接口文档（GET /api/v1/api-docs）：功能模块归类 + 调用热度 ----
+# 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_help）。
+# 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
+_API_MODULE_ORDER = ['状态', '日志', '服务控制', '设备', '隧道', '额度', '模型', '文件',
+                     '低吸', '定时任务', '静默播放', '指尖跟踪', '行情', '记忆', '安卓',
+                     '真题转录', 'B站提取', '插件', 'Git', '密钥', '系统']
+_API_MODULES = {}
+for _m, _rs in {
+    '状态': [('mgmt', 'GET', '/status'), ('mgmt', 'GET', '/api/v1/discovery')],
+    '日志': [('mgmt', 'GET', '/api/v1/logs'), ('mgmt', 'GET', '/api/v1/logs/detail'),
+             ('mgmt', 'GET', '/api/v1/logs/stream')],
+    '服务控制': [('mgmt', 'POST', '/api/v1/services/{id}/{operation}'),
+                ('mgmt', 'POST', '/api/v1/services/auto-relaunch'), ('mgmt', 'POST', '/api/restart')],
+    '设备': [('mgmt', 'POST', '/api/v1/devices/{key}/busy')],
+    '隧道': [('mgmt', 'GET', '/api/v1/tunnel/quota'), ('mgmt', 'GET', '/api/v1/tunnel/overview'),
+             ('mgmt', 'POST', '/api/v1/tunnel/checkin')],
+    '额度': [('mgmt', 'GET', '/api/v1/providers/credentials'),
+             ('mgmt', 'POST', '/api/v1/providers/meta/checkin'),
+             ('mgmt', 'GET', '/api/v1/quota/baseline'), ('mgmt', 'POST', '/api/v1/quota/baseline')],
+    '模型': [('mgmt', 'GET', '/api/v1/harness/models'),
+             ('mgmt', 'POST', '/api/v1/harness/models/toggle'),
+             ('mgmt', 'POST', '/api/v1/harness/models/upsert'),
+             ('mgmt', 'POST', '/api/v1/harness/models/remove')],
+    '文件': [('mgmt', 'GET', '/api/v1/files'), ('mgmt', 'GET', '/api/v1/files/content'),
+             ('mgmt', 'POST', '/api/v1/files/rename'), ('mgmt', 'POST', '/api/v1/files/delete'),
+             ('mgmt', 'POST', '/api/v1/files/write')],
+    '低吸': [('mgmt', 'GET', '/api/v1/lowxi/stocks'), ('mgmt', 'POST', '/api/v1/lowxi/stocks'),
+             ('mgmt', 'DELETE', '/api/v1/lowxi/stocks/{symbol}')],
+    '定时任务': [('mgmt', 'GET', '/api/v1/schedule/tasks'), ('mgmt', 'GET', '/api/v1/schedule/tasks/{id}'),
+                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/enabled'),
+                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/time'),
+                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/run'),
+                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/remove'),
+                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/restore')],
+    '静默播放': [('mgmt', 'GET', '/api/v1/loop/status'), ('mgmt', 'POST', '/api/v1/loop/resolve'),
+                ('mgmt', 'POST', '/api/v1/loop/start'), ('mgmt', 'POST', '/api/v1/loop/stop'),
+                ('mgmt', 'POST', '/api/v1/loop/login')],
+    '指尖跟踪': [('mgmt', 'POST', '/api/v1/finger/frame'), ('mgmt', 'POST', '/api/v1/finger/algorithm'),
+                ('mgmt', 'GET', '/api/v1/finger/status')],
+    '行情': [('tools', 'GET', '/v1/market')],
+    '记忆': [('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/dupcheck'),
+             ('tools', 'POST', '/v1/memory/verify'), ('tools', 'GET', '/v1/archive/digest'),
+             ('tools', 'GET', '/v1/archive/ledger'), ('tools', 'POST', '/v1/archive/ledger')],
+    '安卓': [('tools', 'POST', '/v1/android/pair'), ('tools', 'POST', '/v1/android/reconnect'),
+             ('tools', 'POST', '/v1/android/build'), ('tools', 'GET', '/v1/android/busy'),
+             ('tools', 'POST', '/v1/android/busy')],
+    '真题转录': [('tools', 'POST', '/v1/practice/exam/inspect'),
+                ('tools', 'POST', '/v1/practice/exam/page-images'),
+                ('tools', 'POST', '/v1/practice/exam/parse')],
+    'B站提取': [('tools', 'GET', '/v1/bili')],
+    '插件': [('tools', 'POST', '/v1/plugins/persist')],
+    'Git': [('tools', 'POST', '/v1/git/sync')],
+    '密钥': [('tools', 'GET', '/v1/secret'), ('tools', 'GET', '/v1/secret/{category}'),
+             ('tools', 'POST', '/v1/secret/{category}')],
+    '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
+             ('mgmt', 'POST', '/api/v1/mac/processes/close'), ('mgmt', 'GET', '/api/v1/api-docs'),
+             ('tools', 'GET', '/health'), ('tools', 'GET', '/health/live'),
+             ('tools', 'GET', '/health/ready'), ('tools', 'GET', '/help'),
+             ('tools', 'GET', '/v1/system'), ('tools', 'GET', '/v1/catalog')],
+}.items():
+    for _r in _rs:
+        _API_MODULES[_r] = _m
+
+
+def _api_docs_payload():
+    """合并两面接口清单 + 调用热度，按功能模块分组（守护 App「接口文档」页数据源）。"""
+    from . import tools as _tools  # tools 依赖 control，只能函数内延迟导入避免循环
+    grouped = {}
+    for plane, routes in (('mgmt', control_help()['routes']), ('tools', _tools.tool_help()['routes'])):
+        for r in routes:
+            mod = _API_MODULES.get((plane, r['method'], r['path']), '其他')
+            u = api_usage.usage_for(r['method'], r['path'])
+            item = {'method': r['method'], 'path': r['path'], 'plane': plane,
+                    'purpose': r.get('purpose', ''), 'params': r.get('params') or {},
+                    'heat': u['heat'], 'total': u['total'],
+                    'lastUsed': u['lastUsed'], 'recent7': u['recent7'], 'recent': u['recent']}
+            grouped.setdefault(mod, []).append(item)
+    modules = [{'name': m, 'routes': grouped.pop(m)} for m in _API_MODULE_ORDER if m in grouped]
+    modules.extend({'name': m, 'routes': rs} for m, rs in grouped.items())
+    return {'ok': True, 'modules': modules}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_):
         return
@@ -239,6 +322,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _flush_api_call(self):
         """send_json 后调用：若该请求命中某服务（_target_port），写一条输入/输出记录。"""
+        api_usage.record(getattr(self, 'command', 'GET'), self.path,
+                         self._src_label() or ('本机' if self._net_via() == 'local' else self._net_via()))
         port = getattr(self, '_target_port', None)
         resp = getattr(self, '_resp', {}) or {}
         req_in = getattr(self, '_req_in', {}) or {}
@@ -435,6 +520,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._req_in = {'query': dict(urllib.parse.parse_qs(parsed.query))}
         self._target_port = None
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
+            return
+        if parsed.path == '/api/v1/api-docs':
+            self.send_json(_api_docs_payload())
             return
         if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
             service = urllib.parse.parse_qs(parsed.query).get('service', ['harness'])[0].lower()

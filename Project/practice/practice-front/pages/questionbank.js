@@ -25,6 +25,7 @@
   var skeleton = setUpSkeleton(section, 'list');
 
   var DEL_SVG = PracticeShell.ico('trash');
+  var STUDY_SVG = PracticeShell.ico('book');
 
   PracticeShell.head('题库', '', '<a class="btn sm" href="generation.html">AI 出题</a>');
 
@@ -123,19 +124,20 @@
       if(difficulty) meta.push('难度 '+difficulty);
       foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span>';
     }
-    // 时政题卡片右侧「学习」：跳答题页学习模式（只读看题，不进答题）
-    var studyBtn = (!generating && boardOf(set) === 'shizheng')
-      ? '<button type="button" class="qb-study">学习</button>' : '';
-    // 学习按钮占住右下角时不再叠模型名角标（同位会互相压字）
-    var showModel = model && !studyBtn;
+    // 卡片左滑动作区「学习」（删除左侧）：跳答题页学习模式（只读看题，不进答题）。
+    // 时政板块与导入的原卷题集（真题整卷/时政月度）都给学习入口；AI 生成套题仍以答题为主。
+    var isImported = set.source === 'true_exam_import' || set.source === 'current_affairs_import';
+    var studyAct = (!generating && (boardOf(set) === 'shizheng' || isImported))
+      ? '<button type="button" class="act study" tabindex="-1">'+STUDY_SVG+'学习</button>' : '';
+    var showModel = model;
     return '<div class="swipe" data-id="'+escapeHtml(set.id)+'" data-name="'+escapeHtml(name)+'"'
       + (generating ? ' data-generating="1"' : '') + '>'
-      + '<div class="swipe-acts"><button type="button" class="act del" tabindex="-1">'+DEL_SVG+'删除</button></div>'
+      + '<div class="swipe-acts">'+studyAct+'<button type="button" class="act del" tabindex="-1">'+DEL_SVG+'删除</button></div>'
       + '<div class="swipe-card qb-set-card'+(isMath ? ' is-math' : '')+(ing ? ' qb-ing' : '')+(generating ? ' busy' : '')+'">'
       +   (showModel ? '<span class="qb-model" title="'+escapeHtml(model)+'">'+escapeHtml(model)+'</span>' : '')
       +   '<div class="t">'+escapeHtml(name)+'</div>'
       +   (ing ? '<span class="bar qb-bar" role="img" aria-label="已答 '+answered+' 题，共 '+total+' 题"><i style="width:'+pct+'%"></i></span>' : '')
-      +   '<div class="f">'+foot+studyBtn+'</div>'
+      +   '<div class="f">'+foot+'</div>'
       + '</div></div>';
   }
 
@@ -333,13 +335,18 @@
       render();
       return;
     }
+    // 左滑动作区「学习」：跳答题页学习模式（只读看题），不进答题、不弹窗
+    var studyA = event.target.closest('.act.study');
+    if(studyA){
+      var sw = studyA.closest('.swipe');
+      if(sw) goStudy(sw.dataset.id);
+      return;
+    }
     var card = event.target.closest('.swipe-card');
     if(!card) return;
     var wrap = card.closest('.swipe');
     if(!wrap || wrap.dataset.justDrag || wrap.classList.contains('open')) return; // 滑开状态由共享层收起
     if(wrap.dataset.generating) return; // AI 生成中不可进入
-    // 卡片右侧「学习」：跳答题页学习模式（只读看题），不进答题、不弹窗
-    if(event.target.closest('.qb-study')){ goStudy(wrap.dataset.id); return; }
     goPractice(wrap);
   });
 

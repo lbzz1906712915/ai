@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.parse
 
-from . import archive, config, control, exam_import, files, memory, util, wireless_adb
+from . import api_usage, archive, config, control, exam_import, files, memory, util, wireless_adb
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -1190,7 +1190,7 @@ def capabilities():
                      'chain': {'window': '分位统计窗口交易日数，60-750，默认250',
                                'history': 'true|false（可选，附带各指标最近120日序列）'},
                      'hengli': {'window': '链价差分位窗口交易日数，60-750，默认250',
-                                'purpose': '恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时）+ 加权综合结论（状态非指令）'}}},
+                                'purpose': '恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时）加权合成，按评分映射机构五档评级（买入/增持/持有/减持/卖出，conclusion.rating，状态非指令）'}}},
         {'id': 'bili.extract', 'method': 'GET', 'path': '/v1/bili', 'readOnly': True,
          'sideEffects': False, 'params': {'url': 'BV号|视频页URL|b23.tv短链'}},
         {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory', 'readOnly': True,
@@ -1380,10 +1380,11 @@ def market_chain(query):
 
 
 def market_hengli(query):
-    """恒力石化（600346）综合分析：石化链价差 + 短/中/长三档（含威克夫分时）+ 综合结论。
+    """恒力石化（600346）综合分析：石化链价差 + 短/中/长三档（含威克夫分时）+ 机构五档评级。
 
     结论是三档 verdict 与链价差分位的确定性加权（短0.2/中0.3/长0.4/链0.1），
-    输出仍是状态描述，不是买卖指令。"""
+    按评分映射为买入/增持/持有/减持/卖出（conclusion.rating），
+    评级仍是算法状态描述，不是买卖指令。"""
     window = int_param(query, 'window', 250, 60, 750)
     payload = run_json_command('hengli_report.py', ['--window', str(window)],
                                '恒力石化综合分析', timeout_ms=300000)
@@ -1591,6 +1592,7 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
         return {'_redacted': True}, {'_redacted': True}
 
     def _access_log(self, url, status, client, req_in, out):
+        api_usage.record(self.command, url, '本机' if util.peer_via(client) == 'local' else util.peer_via(client))
         req_in, out = self._redact(url, req_in, out)
         util.write_api_record(config.TOOL_PORT, self.command, url, req_in, status, out,
                               via=util.peer_via(client))

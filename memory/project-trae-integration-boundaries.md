@@ -4,9 +4,9 @@ description: TRAE 接入 AI 资产的边界：技能软链、规则软链、记�
 type: project
 scope: global
 created: 2026-10-25
-updated: 2026-10-25
+updated: 2026-10-26
 ---
-TRAE 只加载自身 `~/.trae-cn/skills/` 下的技能，SKILL.md 格式与用户资产仓库完全兼容，软链即可接入；Agent 硬约束经 `~/.trae-cn/user_rules/agents.md` 软链注入，软链断裂则规则静默失效。TRAE 自有记忆体系（`~/.trae-cn/memory`）为私有格式、不可直接写入，跨工具长期记忆一律放 `~/AI/memory` 并由守护 MCP 提供检索/查重/自检，守护没有记忆写入接口、写文件走本地直写。中枢 MCP 桥接的 schema 修改必须新开 TRAE 会话才生效，当前会话保留旧桥进程。
+TRAE 只加载自身 `~/.trae-cn/skills/` 下的技能，SKILL.md 格式与用户资产仓库完全兼容，软链即可接入；Agent 硬约束经 `~/.trae-cn/user_rules/agents.md` 软链注入，软链断裂则规则静默失效。TRAE 自有记忆体系（`~/.trae-cn/memory`）为私有格式、不可直接写入，跨工具长期记忆一律放 `~/AI/memory` 并由守护 MCP 提供检索/查重/自检，守护没有记忆写入接口、写文件走本地直写。中枢 MCP 桥接的 schema 修改必须新开 TRAE 会话才生效，当前会话保留旧桥进程；桥进程（如 guard-hub）被手动杀掉后 TRAE 不会在当前会话自动重启，改完的桥代码要等 MCP 面板手动重启服务或新会话才加载，报 tool not found 时先查桥进程是否存在，不当作代码问题重查。定时任务新建会话只能使用 TRAE 全局最近一次选择的模型，无法单独为某个定时任务指派模型；要换任务模型只能改全局默认。
 
 **Why:** 资产迁移与接入 TRAE 时逐项实测得出；软链断裂曾导致规则静默不注入、schema 改完在当前会话反复"不生效"被误判为桥接故障。
 

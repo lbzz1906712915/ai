@@ -8,6 +8,10 @@
 几何肤色法在真实桌面背景上会把背景整块当手，已弃用，fingertip_tracker.py
 仅保留作离线对照。
 
+算力按帧率分档：模型只按 ~30fps 真跑（DETECT_INTERVAL_MS 节流），其余帧
+用 alpha-beta 匀速滤波外推一个点——标记照样每帧更新，点与点之间平滑过渡，
+服务端 CPU 减半、偶发的模型耗时尖峰也不再让标记一跳一顿。
+
 对外只有一个回环端口：
   POST /frame      {"jpeg": "<base64>", "frameId": int, "captureNs": int}
                    -> {"ok": true, "x", "y", "conf", "speed", "frameId", ...}
@@ -36,12 +40,17 @@ from hand_tracker import HandTracker, find_model  # noqa: E402
 HOST = '127.0.0.1'
 PORT = 18891
 
-MAX_DT_S = 2.0  # 超过这个间隔不再算速度（手断续出现，旧点已无意义）
+DETECT_INTERVAL_MS = 33   # 模型真跑的节流间隔（约30fps）；其余帧用滤波外推，标记照样每帧更新
+AB_ALPHA = 0.55           # alpha-beta 滤波：位置残差校正系数
+AB_BETA = 0.25            # 速度残差校正系数
+V_DECAY_TAU = 0.15        # 秒；外推时速度衰减，防止手停了还往前甩
+STALE_MS = 500            # 检测间隔超过这个值视为目标丢失重来
 
 _lock = threading.Lock()
-_tracker = HandTracker(find_model(), finger='index', num_hands=2)
+_tracker = HandTracker(find_model(), finger='index', num_hands=1)  # 只跟一根手指，单手检测耗时减半
 _last_ts_ms = 0          # MediaPipe VIDEO 模式要求时间戳严格递增
-_prev = None             # 上一个检出点 (x, y, ts_ms)，用于速度差分
+_last_detect_ms = 0
+_filter = None           # 滤波状态 {x, y, vx, vy, t}
 _state = {
     'enabled': True,
     'running': False,
@@ -49,6 +58,46 @@ _state = {
     'detections': 0,
     'last': None,
 }
+
+
+def _update_filter(rec, now_ms):
+    """模型出了新观测：先按速度外推预测，再用残差修正位置和速度。"""
+    global _filter
+    if rec is None:
+        _filter = None
+        return
+    f = _filter
+    dt = (now_ms - f['t']) / 1000.0 if f else 0.0
+    if f is None or dt <= 0 or now_ms - f['t'] > STALE_MS:
+        _filter = {'x': rec['x'], 'y': rec['y'], 'vx': 0.0, 'vy': 0.0, 't': now_ms}
+        return
+    px = f['x'] + f['vx'] * dt
+    py = f['y'] + f['vy'] * dt
+    _filter = {
+        'x': px + AB_ALPHA * (rec['x'] - px),
+        'y': py + AB_ALPHA * (rec['y'] - py),
+        'vx': f['vx'] + (AB_BETA / dt) * (rec['x'] - px),
+        'vy': f['vy'] + (AB_BETA / dt) * (rec['y'] - py),
+        't': now_ms,
+    }
+
+
+def _advance_filter(now_ms):
+    """没跑模型的帧：沿当前速度匀速外推一个点，让标记连续移动。"""
+    global _filter
+    f = _filter
+    if f is None:
+        return
+    dt = (now_ms - f['t']) / 1000.0
+    if dt <= 0:
+        return
+    decay = math.exp(-dt / V_DECAY_TAU)
+    if dt > DETECT_INTERVAL_MS * 3 / 1000.0:
+        # 隔太久（网络抖动等），只衰减速度、不盲目外推位置
+        _filter = {'x': f['x'], 'y': f['y'], 'vx': f['vx'] * decay, 'vy': f['vy'] * decay, 't': now_ms}
+        return
+    _filter = {'x': f['x'] + f['vx'] * dt, 'y': f['y'] + f['vy'] * dt,
+               'vx': f['vx'] * decay, 'vy': f['vy'] * decay, 't': now_ms}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -106,56 +155,49 @@ class Handler(BaseHTTPRequestHandler):
         self._json({'ok': False, 'error': 'not-found'}, 404)
 
     def _handle_frame(self, body):
+        global _last_ts_ms, _last_detect_ms
+        frame_id = body.get('frameId')
+        capture_ns = body.get('captureNs')
         with _lock:
             if not _state['enabled']:
                 self._json({'ok': False, 'error': 'algorithm-disabled'})
                 return
             _state['running'] = True
-
-        raw = body.get('jpeg') or ''
-        frame_id = body.get('frameId')
-        capture_ns = body.get('captureNs')
-        try:
-            data = base64.b64decode(raw, validate=False)
-            buf = np.frombuffer(data, dtype=np.uint8)
-            bgr = cv2.imdecode(buf, cv2.IMREAD_COLOR)
-        except Exception as exc:
-            self._json({'ok': False, 'error': f'decode-failed: {exc}'})
-            return
-        if bgr is None:
-            self._json({'ok': False, 'error': 'decode-failed'})
-            return
-
-        global _last_ts_ms, _prev
-        with _lock:
             _state['frames'] += 1
             now_ms = int(time.time() * 1000)
-            ts_ms = max(_last_ts_ms + 1, now_ms)  # 严格递增，防多帧同毫秒/乱序
-            _last_ts_ms = ts_ms
-            rec = _tracker.detect(bgr, ts_ms)
-            vx = vy = 0.0
-            v_valid = False
-            if rec is not None:
-                _state['detections'] += 1
-                if _prev is not None:
-                    dt = (ts_ms - _prev[2]) / 1000.0
-                    if 0.0 < dt <= MAX_DT_S:
-                        vx = (rec['x'] - _prev[0]) / dt
-                        vy = (rec['y'] - _prev[1]) / dt
-                        v_valid = True
-                _prev = (rec['x'], rec['y'], ts_ms)
+            detected = False
+            if now_ms - _last_detect_ms >= DETECT_INTERVAL_MS:
+                raw = body.get('jpeg') or ''
+                try:
+                    data = base64.b64decode(raw, validate=False)
+                    bgr = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+                except Exception:
+                    bgr = None
+                if bgr is None:
+                    self._json({'ok': False, 'error': 'decode-failed', 'frameId': frame_id,
+                                'captureNs': capture_ns, 'serverT': time.time()})
+                    return
+                _last_detect_ms = now_ms
+                ts_ms = max(_last_ts_ms + 1, now_ms)  # 严格递增，防多帧同毫秒/乱序
+                _last_ts_ms = ts_ms
+                rec = _tracker.detect(bgr, ts_ms, smooth=False)
+                detected = rec is not None
+                _update_filter(rec, now_ms)
             else:
-                _prev = None
-            speed = math.hypot(vx, vy) if v_valid else 0.0
+                # 中间帧不解码图片、不跑模型，只沿滤波状态外推一个点，标记照样每帧更新
+                _advance_filter(now_ms)
+            if detected:
+                _state['detections'] += 1
+            f = _filter
             out = {
-                'ok': rec is not None,
-                'x': rec['x'] if rec else None,
-                'y': rec['y'] if rec else None,
-                'conf': rec['conf'] if rec else 0.0,
-                'speed': speed,
-                'vx': vx,
-                'vy': vy,
-                'v_valid': v_valid,
+                'ok': f is not None,
+                'x': f['x'] if f else None,
+                'y': f['y'] if f else None,
+                'conf': 1.0 if f else 0.0,
+                'speed': math.hypot(f['vx'], f['vy']) if f else 0.0,
+                'vx': f['vx'] if f else 0.0,
+                'vy': f['vy'] if f else 0.0,
+                'v_valid': f is not None,
                 'frameId': frame_id,
                 'captureNs': capture_ns,
                 'serverT': time.time(),

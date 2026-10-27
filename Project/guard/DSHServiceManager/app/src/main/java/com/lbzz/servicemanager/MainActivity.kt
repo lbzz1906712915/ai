@@ -260,12 +260,43 @@ class MainActivity : ComponentActivity() {
      * 栈空时取 pager 当前页——子页面浮在哪一页上，底栏就点亮哪一页。
      */
     private fun openPage(name: String, view: View, tab: String? = null, hideDock: Boolean = false, onLeave: (() -> Unit)? = null) {
-        mount(Overlay(view, name, tab ?: overlays.lastOrNull()?.tab ?: pageNames[pager.currentItem], hideDock, onLeave))
+        val content = if (view.findViewById<View>(R.id.page_back) != null) view else withUnifiedBackBar(view, name)
+        mount(Overlay(content, name, tab ?: overlays.lastOrNull()?.tab ?: pageNames[pager.currentItem], hideDock, onLeave))
     }
 
-    /** 日志这类沉浸页把底栏摘掉（返回走页头按钮或系统返回）；其余页面底栏常驻。 */
+    /** 子页面一律摘底栏（2026-10-25 用户定）：底栏只服务主页面，子页面返回走页头。 */
     private fun syncDock() {
-        tabsBar.visibility = if (overlays.lastOrNull()?.hideDock == true) View.GONE else View.VISIBLE
+        tabsBar.visibility = if (overlays.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    /** 统一页头注入：没自带返回钮的子页面（隧道/定时任务/文件等）套一条「‹ + 标题」栏；已有页头的页面不动。 */
+    private fun withUnifiedBackBar(content: View, name: String): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setBackgroundColor(getColor(R.color.bg))
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(2))
+        }
+        bar.addView(LayoutInflater.from(this).inflate(R.layout.chip_back, bar, false))
+        bar.addView(TextView(this).apply {
+            text = when (name.substringBefore('-')) {
+                "tunnel" -> "隧道"
+                "schedule" -> "定时任务"
+                "files" -> "文件"
+                "mac_processes" -> "Mac 进程"
+                "tokenhub_quota" -> "额度"
+                "reader" -> "阅读"
+                else -> name
+            }
+            textSize = 15f; setTextColor(getColor(R.color.white))
+            setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(8), 0, 0, 0)
+        })
+        box.addView(bar)
+        box.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        return box
     }
 
     /**
@@ -431,7 +462,8 @@ class MainActivity : ComponentActivity() {
         autoRelaunchSwitch = root.findViewById(R.id.auto_relaunch_switch)
         autoRelaunchDetail = root.findViewById(R.id.auto_relaunch_detail)
         daemonSlot = root.findViewById(R.id.daemon_slot)
-        root.findViewById<View>(R.id.auto_relaunch_row).also{pressScale(it)}.setOnClickListener { autoRelaunch?.let { postAutoRelaunch(!it) } }  // 未读到真相前点击无效
+        // 开关已并入守护卡右侧（paintDaemonCard），原独立行退役不再显示
+        root.findViewById<View>(R.id.auto_relaunch_row).visibility = View.GONE
         paintAutoRelaunch()
         layoutServicesPage(root)   // 平板：首页分三栏（仪表盘 / 设备 / 服务），各占 1/3 宽；手机保持一条线
         layoutDeviceGroup(root)   // 设备区按可用宽度定列：手机/分栏后上下两块，单列宽屏平板左右两块
@@ -531,11 +563,12 @@ class MainActivity : ComponentActivity() {
             card.findViewById<ProgressBar>(R.id.mac_mem_bar)?.progress = metricValue(metrics, "memory").removeSuffix("%").toFloatOrNull()?.toInt()?.coerceIn(0, 100) ?: 0
             card.findViewById<TextView>(R.id.mac_online).text = "在线"
             // 右上角小刷新按钮：只拉指标（子 View 吃掉点击，不会误触整卡的进程列表）
-            card.findViewById<TextView>(R.id.mac_metrics_refresh)?.let { btn ->
+            card.findViewById<ImageView>(R.id.mac_metrics_refresh)?.let { btn ->
                 pressScale(btn)
                 btn.setOnClickListener {
-                    btn.text = "刷新中…"
-                    refreshMacMetricsOnly { btn.text = "刷新" }
+                    if (btn.animation != null) return@setOnClickListener   // 转着=在拉，不重复发
+                    spinContinuous(btn, true)
+                    refreshMacMetricsOnly { spinContinuous(btn, false) }
                 }
             }
                 box.addView(card)
@@ -923,13 +956,20 @@ class MainActivity : ComponentActivity() {
         slot.removeAllViews()
         val v = LayoutInflater.from(this).inflate(R.layout.service_card, slot, false)
         val pid = snap.optJSONObject("control")?.optInt("pid") ?: 0
-        v.findViewById<TextView>(R.id.service_name).text = "守护 · ${snap.optString("service", "dsh-gateway")}"
+        v.findViewById<TextView>(R.id.service_name).text = "守护"
         v.findViewById<TextView>(R.id.service_tag).text = "8888"
         v.findViewById<TextView>(R.id.service_detail).text = "v${snap.optString("version", "?")} · pid $pid · launchd 常驻"
         val pill = v.findViewById<TextView>(R.id.service_status)
         pill.text = "运行中"; pill.setTextColor(getColor(R.color.green)); pill.setBackgroundResource(R.drawable.pill_soft_green)
         v.also { pressScale(it) }.setOnClickListener { showLogs("daemon", "守护程序", 8888, true) }
-        v.findViewById<Switch>(R.id.sw_power).visibility = View.GONE   // 守护生命周期归 launchd，不给启停开关
+        // 自动拉起开关挪到守护卡右侧（2026-10-25 用户点名）：守护本身不给启停，这颗开关只管保活总开关。
+        val sw = v.findViewById<Switch>(R.id.sw_power)
+        sw.visibility = View.VISIBLE
+        sw.contentDescription = "自动拉起"
+        sw.setOnClickListener { autoRelaunch?.let { postAutoRelaunch(!it) } }
+        autoRelaunchSwitch = sw
+        autoRelaunchDetail = null   // 保活状态由开关本身表达，不再单挂一行文案
+        paintAutoRelaunch()
         v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(dp(5), 0, dp(5), dp(8)) }
         slot.addView(v)
@@ -1526,6 +1566,7 @@ class MainActivity : ComponentActivity() {
         val entries = listOf(
             ToolEntry("恒力石化", R.drawable.ic_tools_stock, "行情 · 链价差 · 综合结论", { openHengliPage() }),
             ToolEntry("额度", R.drawable.ic_tools_wallet, "供应商余额 · 隧道流量", { openQuotaPage() }),
+            ToolEntry("接口文档", R.drawable.ic_tools_docs, "功能模块 · 接口 · 热度", { openApiDocsPage() }),
             ToolEntry("定时任务", R.drawable.ic_tools_schedule, "排班 · 开关 · 执行记录", { openSchedulePage() }),
             ToolEntry("手指跟踪", R.drawable.ic_tools_finger, "相机推流 · 指尖标记", { openFingerTrack() }),
             ToolEntry("文件", R.drawable.ic_tools_folder, "浏览 · 编辑 · 隐藏文件", { showFiles() })
@@ -1568,6 +1609,180 @@ class MainActivity : ComponentActivity() {
     /** 手指跟踪：独立页面（相机推流 + 指尖标记），从工具页直接进入。 */
     private fun openFingerTrack() {
         startActivity(Intent(this, FingerTrackActivity::class.java))
+    }
+
+    // ===== 接口文档：守护全部接口按功能模块分组，每条带调用热度（蓝=冷清、红=红温）。
+    //       数据源 GET /api/v1/api-docs（守护侧聚合两面清单+计数），App 只渲染。 =====
+    private var apiDocsCache: JSONObject? = null
+
+    private fun openApiDocsPage() {
+        val root = LayoutInflater.from(this).inflate(R.layout.page_api_docs, null)
+        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { loadApiDocs(root, null) }
+        openPage("api-docs", root, "tools")
+        loadApiDocs(root, null)
+    }
+
+    /** 第二级：单模块接口清单。同一份布局，标题与内容按模块名换。 */
+    private fun openApiDocsModule(name: String) {
+        val root = LayoutInflater.from(this).inflate(R.layout.page_api_docs, null)
+        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { loadApiDocs(root, name) }
+        openPage("api-docs-$name", root, "tools")
+        loadApiDocs(root, name)
+    }
+
+    /** 模块名=null 渲染模块宫格；否则渲染该模块的接口清单。缓存先上屏，网络回来再覆盖。 */
+    private fun loadApiDocs(root: View, moduleName: String?) {
+        val list = root.findViewById<GridLayout>(R.id.apidocs_list)
+        val err = root.findViewById<TextView>(R.id.apidocs_error)
+        err.visibility = View.GONE; err.text = ""
+        if (apiDocsCache == null) showLoading(list, "正在读取接口清单…", 132) else renderApiDocs(root, moduleName)
+        request("GET", "/api/v1/api-docs", null, 20000) { body, e -> runOnUiThread {
+            root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).finishRefresh()
+            if (e != null) {
+                if (apiDocsCache == null) list.removeAllViews()
+                err.text = "接口文档加载失败：$e"; err.visibility = View.VISIBLE
+                return@runOnUiThread
+            }
+            try {
+                val d = JSONObject(body ?: "")
+                if (!d.optBoolean("ok")) throw Exception("回包 ok=false")
+                apiDocsCache = d
+                renderApiDocs(root, moduleName)
+            } catch (ex: Exception) { err.text = "返回解析失败：${ex.message}"; err.visibility = View.VISIBLE }
+        } }
+    }
+
+    private fun renderApiDocs(root: View, moduleName: String?) {
+        val list = root.findViewById<GridLayout>(R.id.apidocs_list)
+        val mods = apiDocsCache?.optJSONArray("modules") ?: JSONArray()
+        list.removeAllViews()
+        if (moduleName == null) {
+            root.findViewById<TextView>(R.id.apidocs_title).text = "接口文档"
+            var total = 0
+            for (i in 0 until mods.length()) total += mods.optJSONObject(i)?.optJSONArray("routes")?.length() ?: 0
+            root.findViewById<TextView>(R.id.apidocs_sub).text = "${mods.length()} 个模块 · $total 条接口"
+            applyCardFlow(list, 300, 2)
+            for (i in 0 until mods.length()) {
+                val m = mods.optJSONObject(i) ?: continue
+                addFlowCard(list, apiDocsModuleCard(m))
+            }
+        } else {
+            val m = (0 until mods.length()).mapNotNull { mods.optJSONObject(it) }
+                .firstOrNull { it.optString("name") == moduleName }
+            val routes = m?.optJSONArray("routes") ?: JSONArray()
+            root.findViewById<TextView>(R.id.apidocs_title).text = moduleName
+            root.findViewById<TextView>(R.id.apidocs_sub).text = "${routes.length()} 条接口"
+            applyCardFlow(list, 330, 1)
+            for (i in 0 until routes.length()) {
+                val r = routes.optJSONObject(i) ?: continue
+                addFlowCard(list, apiDocsRouteCard(r))
+            }
+            if (routes.length() == 0) line(list, "这个模块下没有接口", R.color.muted, 12.5f, padTop = 8)
+        }
+    }
+
+    private fun apiDocsModuleCard(m: JSONObject): View {
+        val routes = m.optJSONArray("routes") ?: JSONArray()
+        var maxHeat = 0.0
+        for (i in 0 until routes.length()) maxHeat = maxOf(maxHeat, routes.optJSONObject(i)?.optDouble("heat") ?: 0.0)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = getDrawable(R.drawable.bg_card)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true; isFocusable = true; contentDescription = m.optString("name")
+            setOnClickListener { openApiDocsModule(m.optString("name")) }
+            pressScale(this)
+        }
+        card.addView(heatDot(maxHeat.toFloat()))
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        right.addView(TextView(this@MainActivity).apply { text = m.optString("name"); textSize = 15f; setTextColor(getColor(R.color.white)); setTypeface(typeface, android.graphics.Typeface.BOLD) })
+        right.addView(TextView(this@MainActivity).apply { text = "${routes.length()} 条接口 · ${heatLabel(maxHeat.toFloat())}"; textSize = 10.5f; setTextColor(heatColor(maxHeat.toFloat())); setPadding(0, dp(3), 0, 0) })
+        card.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return card
+    }
+
+    private fun apiDocsRouteCard(r: JSONObject): View {
+        val heat = r.optDouble("heat").toFloat()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = getDrawable(R.drawable.bg_card)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            isClickable = true; isFocusable = true
+            pressScale(this)
+            setOnClickListener { showApiCallsDialog(r) }
+        }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(heatDot(heat))
+        head.addView(TextView(this@MainActivity).apply { text = r.optString("method"); textSize = 10.5f; setTextColor(getColor(R.color.accent)); setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(8), 0, dp(8), 0) })
+        head.addView(TextView(this@MainActivity).apply { text = r.optString("path"); textSize = 12.5f; setTextColor(getColor(R.color.white)); typeface = android.graphics.Typeface.MONOSPACE })
+        card.addView(head)
+        val purpose = r.optString("purpose")
+        if (purpose.isNotBlank()) card.addView(TextView(this@MainActivity).apply { text = purpose; textSize = 10.5f; setTextColor(getColor(R.color.muted_dim)); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) })
+        val plane = if (r.optString("plane") == "tools") "工具面" else "管理面"
+        val last = if (r.isNull("lastUsed")) "从没调过" else r.optString("lastUsed")
+        val stat = line(card, "$plane · 累计 ${r.optInt("total")} · 近7天 ${r.optInt("recent7")} · 最近 $last · ${heatLabel(heat)}", R.color.muted_dim, 10.5f, padTop = 6)
+        stat.setTextColor(heatColor(heat))
+        return card
+    }
+
+    private fun heatDot(heat: Float): View {
+        val dot = View(this)
+        dot.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(heatColor(heat))
+        }
+        dot.layoutParams = LinearLayout.LayoutParams(dp(10), dp(10))
+        return dot
+    }
+
+    /** 热度六档（股市口径）：冰点/过冷/微冷/微热/过热/沸点，颜色从深蓝渐变到红。 */
+    private fun heatLevel(heat: Float): Int = when {
+        heat < 0.12f -> 0
+        heat < 0.30f -> 1
+        heat < 0.50f -> 2
+        heat < 0.70f -> 3
+        heat < 0.86f -> 4
+        else -> 5
+    }
+
+    private val heatNames = arrayOf("冰点", "过冷", "微冷", "微热", "过热", "沸点")
+    private val heatStops = arrayOf(
+        intArrayOf(43, 76, 140), intArrayOf(61, 126, 244), intArrayOf(131, 201, 244),
+        intArrayOf(229, 189, 113), intArrayOf(240, 138, 95), intArrayOf(240, 106, 117))
+
+    private fun heatColor(heat: Float): Int {
+        val c = heatStops[heatLevel(heat)]
+        return Color.rgb(c[0], c[1], c[2])
+    }
+
+    private fun heatLabel(heat: Float): String = heatNames[heatLevel(heat)]
+
+    /** 点接口卡看最近调用记录（守护侧每条留最近 10 笔：时间+来源）。 */
+    private fun showApiCallsDialog(r: JSONObject) {
+        val arr = r.optJSONArray("recent") ?: JSONArray()
+        val sb = StringBuilder()
+        if (arr.length() == 0) {
+            sb.append("还没有调用记录\n（守护重启后开始计数，调用过就会出现在这里）")
+        } else {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                sb.append("${o.optString("at")} · ${o.optString("src")}\n")
+            }
+            val total = r.optInt("total")
+            if (total > arr.length()) sb.append("… 累计 $total 次，只展示最近 ${arr.length()} 笔")
+        }
+        val dialog = AlertDialog.Builder(this, R.style.AppDialog)
+            .setTitle("${r.optString("method")} ${r.optString("path")}")
+            .setMessage(sb.toString())
+            .setNegativeButton("关闭", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawableResource(R.drawable.bg_dialog)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+                setTextColor(getColor(R.color.accent)); isAllCaps = false
+            }
+        }
+        dialog.show()
     }
 
     // ---- APK 下载：从守护程序拉二进制流 → FileProvider → 系统安装器 ----
@@ -1687,8 +1902,8 @@ class MainActivity : ComponentActivity() {
         dialog.show()
     }
 
-    /** 恒力石化综合分析页（原「行情」与「石化链价差」合并）：一次拉 /v1/market?kind=hengli，
-     *  综合结论 + 短/中/长三档（含威克夫分时）+ 石化链价差；全部状态描述，非买卖指令。 */
+    /** 恒力石化页：一次拉 /v1/market?kind=hengli，后端把三档+链价差全部算法数据加权合成，
+     *  页面只展示机构五档评级（买入/增持/持有/减持/卖出）；评级是算法状态描述，非买卖指令。 */
     private var hengliLoading = false
 
     private fun openHengliPage() {
@@ -1703,7 +1918,7 @@ class MainActivity : ComponentActivity() {
         hengliLoading = true
         val body = root.findViewById<LinearLayout>(R.id.hengli_body)
         val status = root.findViewById<TextView>(R.id.hengli_status)
-        status.text = "正在综合计算：三档 + 威克夫分时 + 链价差，稍候…"
+        status.text = "正在综合全部算法数据生成评级：三档 + 威克夫分时 + 链价差，稍候…"
         showLoading(body, "正在读取恒力石化综合分析…", 200)
         request("GET", "/v1/market?kind=hengli", null, 180000) { resp, err -> runOnUiThread {
             hengliLoading = false
@@ -1722,59 +1937,36 @@ class MainActivity : ComponentActivity() {
                     text = if (pct.isNaN()) "" else (if (pct > 0) "+" else "") + String.format("%.2f%%", pct)
                     setTextColor(getColor(if (pct >= 0) R.color.red else R.color.green))
                 }
-                status.text = "数据时点 ${d.optString("fetchedAt", "-").take(19)} · 链价差 ${d.optJSONObject("chain")?.optString("asOf") ?: "--"}"
+                status.text = "数据时点 ${d.optString("fetchedAt", "-").take(19)}"
                 body.removeAllViews()
-                fun section(): LinearLayout = LinearLayout(this).apply {
+                val c = d.optJSONObject("conclusion") ?: JSONObject()
+                val rating = c.optString("rating", "持有")
+                val score = c.optDouble("score", 0.0)
+                val ratingColor = when (rating) {
+                    "买入", "增持" -> R.color.red
+                    "减持", "卖出" -> R.color.green
+                    else -> R.color.white
+                }
+                val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setBackgroundResource(R.drawable.bg_section)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setPadding(dp(12), dp(20), dp(12), dp(14))
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
                 }
-                val c = d.optJSONObject("conclusion") ?: JSONObject()
-                val concl = section()
-                line(concl, "综合结论 · " + c.optString("text", "—"), toneColor(c.optString("tone")), 13.5f, bold = true, padTop = 0)
-                line(concl, c.optString("note", "状态描述非买卖指令"), R.color.muted_dim, 9.5f, padTop = 4)
-                body.addView(concl)
-                val hz = d.optJSONObject("horizons") ?: JSONObject()
-                for (h in listOf("short", "mid", "long")) {
-                    val o = hz.optJSONObject(h) ?: continue
-                    val box = section()
-                    if (!o.optBoolean("ok")) {
-                        line(box, "$h 档分析失败：${o.optString("message", "无数据")}", R.color.red, 11.5f, padTop = 0)
-                    } else {
-                        paintLowxiPriceHeader(box, o)
-                        when (h) {
-                            "short" -> paintLowxiShort(box, o)
-                            "mid" -> paintLowxiMid(box, o)
-                            else -> paintLowxiLong(box, o)
-                        }
-                    }
-                    body.addView(box)
+                card.addView(TextView(this).apply {
+                    text = rating
+                    setTextColor(getColor(ratingColor))
+                    textSize = 44f
+                    gravity = Gravity.CENTER
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                })
+                val pts = c.optJSONArray("points") ?: JSONArray()
+                for (i in 0 until pts.length()) {
+                    line(card, pts.optString(i), R.color.fg_soft, 12f, padTop = 6)
                 }
-                val chain = d.optJSONObject("chain")
-                val chainBox = section()
-                line(chainBox, "石化链价差 · ${chain?.optString("asOf") ?: "--"} · 主连收盘口径", R.color.white, 13.5f, bold = true, padTop = 0)
-                val list = chain?.optJSONArray("indices") ?: JSONArray()
-                for (i in 0 until list.length()) {
-                    val o = list.optJSONObject(i) ?: continue
-                    val latest = o.optJSONObject("latest")
-                    val percentile = latest?.optDouble("percentile", -1.0) ?: -1.0
-                    val chg20 = latest?.optDouble("chg20Pct", 0.0) ?: 0.0
-                    val chg60 = latest?.optDouble("chg60Pct", 0.0) ?: 0.0
-                    val idx100 = o.optJSONObject("index100")?.optDouble("latestIndex", 0.0) ?: 0.0
-                    val sub = buildString {
-                        append("${o.optString("name")} ${String.format("%.2f", latest?.optDouble("value", 0.0) ?: 0.0)}${o.optString("unit")} · 分位 ")
-                        append(if (percentile >= 0) String.format("%.1f", percentile) else "-")
-                        append(" · 20日 ${if (chg20 >= 0) "+" else ""}${String.format("%.1f%%", chg20)}")
-                        append(" · 60日 ${if (chg60 >= 0) "+" else ""}${String.format("%.1f%%", chg60)}")
-                        if (idx100 > 0) append(" · 指数 ${String.format("%.1f", idx100)}")
-                    }
-                    line(chainBox, sub, R.color.fg_soft, 11.5f, mono = true, padTop = 6)
-                    line(chainBox, o.optString("formula"), R.color.muted_dim, 9.5f)
-                }
-                val suspect = chain?.optJSONObject("rollGuard")?.optInt("suspectDays", 0) ?: 0
-                line(chainBox, "口径：期货主连收盘价差（含期现基差，不等于现金加工利润）；已剔除疑似换月 $suspect 天", R.color.muted_dim, 9.5f, padTop = 4)
-                body.addView(chainBox)
+                line(card, "综合评分 ${if (score >= 0) "+" else ""}${String.format("%.2f", score)}（+1 最强，-1 最弱）", R.color.muted, 10.5f, mono = true, padTop = 12)
+                line(card, "以上是算法对当前状态的描述，不是买卖建议", R.color.muted_dim, 9.5f, padTop = 6)
+                body.addView(card)
             } catch (e: Exception) { body.removeAllViews(); status.text = "解析失败：${e.message}" }
         } }
     }
@@ -2741,7 +2933,7 @@ class MainActivity : ComponentActivity() {
             if(arr!=null)for(i in 0 until arr.length()){val o=arr.optJSONObject(i)?:continue
                 val row=LayoutInflater.from(this).inflate(R.layout.view_tunnel_row,list,false)
                 val status=o.optString("status","状态未知")
-                val okRun=status=="运行中"&&o.optBoolean("active")
+                val okRun=status=="运行中"   // 面板 is_active 常年 null，运行与否只认真连探测结果（2026-10-25 用户点名：运行中必须绿色）
                 row.findViewById<TextView>(R.id.tunnel_name).text=o.optString("name")
                 row.findViewById<TextView>(R.id.tunnel_port).text="远端 :${o.optInt("remotePort")}"
                 val st=row.findViewById<TextView>(R.id.tunnel_status)

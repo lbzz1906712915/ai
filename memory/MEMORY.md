@@ -39,6 +39,7 @@
 - [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道的远程访问边界和签到原则
 - [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效
 - [feedback-macos-spctl-confirmation.md](feedback-macos-spctl-confirmation.md) — spctl 命令成功≠生效，必须系统设置二次确认并回读状态
+- [feedback-macos-battery-temp-source.md](feedback-macos-battery-temp-source.md) — Mac 电池实时温度在 AppleSmartBatteryPack，旧路径静默返回历史值
 - [feedback-adb-wireless-pairing.md](feedback-adb-wireless-pairing.md) — HyperOS 配对窗口期与开关，被拒先查 Mac 侧密钥，配对后自动重连
 
 ## Practice 长期约束

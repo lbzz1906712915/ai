@@ -2630,6 +2630,65 @@
    "memoryFiles": [],
    "note": "模型添加进度与上游 no_available_channel 为一次性环境快照，界面路径可随时复查，不过准入三条",
    "at": "2026-10-25T08:08:13Z"
+  },
+  "trae-6add8f365012c5be21793173-6addae455012c5be217936ed": {
+   "memoryFiles": [
+    "project-trae-integration-boundaries.md"
+   ],
+   "note": "定时任务无法单独指派模型并入 TRAE 接入边界原文件；TRAE 记忆机制/会话删除/MCP schema 均已落档，Mac App 开发为过程日志与代码可查内容",
+   "at": "2026-10-25T19:33:25Z"
+  },
+  "trae-6addb82a5012c5be217938f5-6addbd535012c5be21793a32": {
+   "memoryFiles": [],
+   "note": "trae-learner 执行与流程调整本身属元信息，侧栏工作区过滤、界面归用户操作等结论已在边界文件与 SKILL.md，不过准入三条",
+   "at": "2026-10-25T19:33:25Z"
+  },
+  "trae-6addbea55012c5be21793a68-6addd06e5012c5be21793e62": {
+   "memoryFiles": [],
+   "note": "记忆索引注入架构已落 AGENTS.md 每会话必注入（规则文件即真相源不重复写）；门槛拦截机制与 reconnect 参数缺陷属代码可查与一次性排查，不过准入三条",
+   "at": "2026-10-25T19:33:25Z"
+  },
+  "trae-6addc16e5012c5be21793b3d-6addc16e5012c5be21793b3e": {
+   "memoryFiles": [],
+   "note": "门槛机制三步验证为一次性测试，结论与上一会话相同且已在案，不过准入三条",
+   "at": "2026-10-25T19:33:25Z"
+  },
+  "trae-6addc3295012c5be21793b87-6addc3295012c5be21793b88": {
+   "memoryFiles": [
+    "feedback-macos-battery-temp-source.md"
+   ],
+   "note": "macOS 电池实时温度源节点坑落新 feedback 文件；修复过程本身不写",
+   "at": "2026-10-25T19:33:25Z"
+  },
+  "trae-6addc5d75012c5be21793c1e-6ade0a915012c5be2179422b": {
+   "memoryFiles": [],
+   "note": "移除轮询改手动刷新+调用来源标识已在 user_profile；ADB 配对窗口期已落 feedback-adb-wireless-pairing；帧率瓶颈/外推回退/UI 改版均为一次性调试与进度日志",
+   "at": "2026-10-25T19:33:25Z"
+  },
+  "trae-6addb2715012c5be2179380a-6addb7d85012c5be217938e7": {
+   "memoryFiles": [
+    "project-trae-integration-boundaries.md"
+   ],
+   "note": "桥进程杀掉不自动重启并入 TRAE 接入边界原文件；AGENTS.md 位置/输出目录已在规则文件，桥参数透传 bug 与模块化方案已在代码与 README，不过准入三条",
+   "at": "2026-10-25T19:33:25Z"
+  },
+  "trae-6ade58cc5012c5be2179426c-6ade58cc5012c5be2179426d": {
+   "memoryFiles": [],
+   "note": "trae-learner 提炼执行流水与规则复述属元信息，同类结论已在 SKILL.md 与既有台账判定，不过准入三条",
+   "at": "2026-10-26T19:33:26Z"
+  },
+  "trae-6adeb8dd5012c5be217942b5-6adeb9705012c5be217942ed": {
+   "memoryFiles": [],
+   "note": "具体套题的选项渲染修复与串题/重复题修正为一次性数据订正，核题方法已在 practice-question-audit-method，不过准入三条",
+   "at": "2026-10-26T19:33:26Z"
+  },
+  "trae-6adeb9c85012c5be21794301-6adebe455012c5be2179438a": {
+   "memoryFiles": [
+    "dsh-unified-schedule-management.md",
+    "dsh-archive-learner-daemon-scheduler.md"
+   ],
+   "note": "调度器换代旧任务成孤儿不自动接管并入 unified-schedule 原文件；Harness 触发路径失效的反证并入 archive-learner 原文件；恢复重建过程本身不写",
+   "at": "2026-10-26T19:33:26Z"
   }
  }
 }
