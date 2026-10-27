@@ -17,3 +17,9 @@ TRAE 只加载自身 `~/.trae-cn/skills/` 下的技能，SKILL.md 格式与用�
 **Why:** 定时提炼任务曾反复用 computer-use 找删除按钮、做行↔ID 对齐，因侧栏按工作区过滤而永远对不齐，多轮 token 消耗后仍未删成；用户明确改为"agent 出清单、用户手删"。
 
 **How to apply:** 执行 trae-learner 清理环节时只输出清单和删原料，不启动 computer-use；看到"侧栏行数与台账不符"先想到工作区过滤，不当作异常去穷尽观测。
+
+AGENTS.md 写入陷阱（2026-10-27 实测）：`~/AI/AGENTS.md` 经 `~/.trae-cn/user_rules/agents.md` 软链被 TRAE 规则通道托管，Edit 类文件编辑工具对它写入会静默失败——工具报告成功并展示新内容，磁盘实际未变。改这个文件一律 shell/python 直写并 grep 回读验证。`sync-agents-index.sh` 只重写标记块、不覆盖块外内容（曾背锅，已排除）；该脚本是 zsh 专用（`print -r` 内建），用 bash 跑会中途报错且部分失败。
+
+**Why:** 同一处规则文案两次"改完又变回去"，先误疑同步脚本回写，实为编辑通道对该文件无效；不记录会反复浪费排查轮次。
+
+**How to apply:** 凡改 AGENTS.md（含标记块外的硬约束条）直接 shell 写入+回读；跑同步脚本固定用 `zsh <脚本>`。

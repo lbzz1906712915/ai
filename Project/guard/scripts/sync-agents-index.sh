@@ -1,7 +1,8 @@
 #!/bin/zsh
 # 把 ~/AI/memory/MEMORY.md 的指针索引同步进 ~/AI/AGENTS.md 的标记块。
-# AGENTS.md 每会话被 Trae 自动注入，索引随之到达，agent 开局即带记忆地图，
-# 不再依赖"自觉先检索"。只重写标记块内的内容，标记块外的人工编辑不受影响。
+# AGENTS.md 每会话被 Trae 自动注入，索引随之到达；索引只是标题级，
+# 口径/决策类任务仍需按硬规则主动 Read 原文或用 guard_memory_search 兜底。
+# 只重写标记块内的内容，标记块外的人工编辑不受影响。
 set -euo pipefail
 SRC="$HOME/AI/memory/MEMORY.md"
 DST="$HOME/AI/AGENTS.md"
@@ -17,7 +18,7 @@ BLOCK=$(grep -E '^(## |- )' "$SRC")
 {
   print -r -- "$BEGIN"
   print -r -- "## 记忆索引（脚本自动同步，勿手改本块）"
-  print -r -- "来源 \`~/AI/memory/MEMORY.md\`；条目里路径相对 \`~/AI/memory/\`。需要细节直接 Read 对应文件；语义检索兜底用 guard_memory_search。"
+  print -r -- "来源 \`~/AI/memory/MEMORY.md\`；条目里路径相对 \`~/AI/memory/\`。索引只是标题级：口径/决策类任务动手前必须 Read 相关原文，拿不准用 guard_memory_search 兜底。"
   print -r -- "$BLOCK"
   print -r -- "$END"
 } > "$TMP"

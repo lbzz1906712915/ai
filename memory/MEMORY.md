@@ -26,6 +26,7 @@
 - [feedback-project-file-placement.md](feedback-project-file-placement.md) — 新工具与代码项目放 AI 资产仓库 Project/ 下，不放 Documents 等文稿目录
 - [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物和第三方插件只读，行为改动走配置或适配层
 - [feedback-timebox-converge.md](feedback-timebox-converge.md) — 排查与优化设时间盒，次要指标够用即收口，跑偏立刻拉回最终结果
+- [feedback-memory-fetch-gate.md](feedback-memory-fetch-gate.md) — 口径/决策类任务动手前先主动检索记忆原文，索引只是标题级不等于全貌
 
 ## DSH 运行边界
 - [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件是真相源，系统负责确定性检索和注入
@@ -37,7 +38,7 @@
 - [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的动态词典、链路颜色、诚实状态和统一页面壳层
 - [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页按自选、行情、分析三段流展示状态
 - [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道的远程访问边界和签到原则
-- [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效
+- [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效、AGENTS.md 必须 shell 直写+回读
 - [feedback-macos-spctl-confirmation.md](feedback-macos-spctl-confirmation.md) — spctl 命令成功≠生效，必须系统设置二次确认并回读状态
 - [feedback-macos-battery-temp-source.md](feedback-macos-battery-temp-source.md) — Mac 电池实时温度在 AppleSmartBatteryPack，旧路径静默返回历史值
 - [feedback-adb-wireless-pairing.md](feedback-adb-wireless-pairing.md) — HyperOS 配对窗口期与开关，被拒先查 Mac 侧密钥，配对后自动重连

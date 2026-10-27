@@ -4,7 +4,7 @@
 
 ## 回复（发送前必须满足）
 
-1. 只写用户据此判断的内容，结论在前。目标 5 行内；超 15 行先删。发送前自检，有一条不满足就重写。
+1. 只写用户据此判断的内容，结论在前。目标 5 行内，15 行是硬上限（超了必须删到 15 行内再发）。发送前自检，有一条不满足就重写。
 2. 说白话。用户没用过的术语不出现；必须用时，首次就用一句白话说清。
 3. 不倾倒过程：不列命令、不报行数、不写试错。证据只给最硬的一两条（通过/失败、数量、状态码）。
 4. 解释问题固定三段：发生了什么 → 为什么 → 解决了没有。
@@ -26,14 +26,14 @@
 
 ## 长期记忆
 
-- 用户偏好、红线、跨项目方法论与踩坑规避一律落 `~/AI/memory`，遵守 engramory：事实单独放文件，`MEMORY.md` 只放指针，`feedback`/`project` 必须含 **Why:** 与 **How to apply:**；「记一下」原话仍按 persona 格式落 `~/AI/memory/persona/决策日志.md`。
-- 记忆地图就在本文件文末「记忆索引」块（脚本自动同步，每会话必达）：项目级任务动手前先在索引里核对相关条目，需要细节直接 Read `~/AI/memory/<文件>`；`guard_memory_search` 只作语义兜底，不作为前置门槛。
+- 用户偏好、红线、跨项目方法论与踩坑规避一律落 `~/AI/memory`，遵守 engramory：事实单独放文件，`MEMORY.md` 只放指针，`feedback`/`project` 必须含 **Why:** 与 **How to apply:**；「记一下」按 persona 区规则落档，不在此重复。
+- 记忆地图就在本文件文末「记忆索引」块（脚本自动同步，每会话必达），但索引只是标题级、不等于记忆全貌：凡涉及口径、评级、决策输出、用户偏好的任务，动手前必须主动检索记忆——核对索引相关条目并 Read `~/AI/memory/<文件>` 原文，索引拿不准用 `guard_memory_search` 兜底；纯机械改动（错别字、路径、格式）可豁免。
 - TRAE 自动注入的会话 topics 只作参考，不作结论依据，也不计入台账。
 - TRAE 会话记忆的定时提炼走 `trae-learner` 技能与每日定时任务；台账已记水位的内容不重复提炼。
 
 <!-- MEMORY-INDEX:BEGIN -->
 ## 记忆索引（脚本自动同步，勿手改本块）
-来源 `~/AI/memory/MEMORY.md`；条目里路径相对 `~/AI/memory/`。需要细节直接 Read 对应文件；语义检索兜底用 guard_memory_search。
+来源 `~/AI/memory/MEMORY.md`；条目里路径相对 `~/AI/memory/`。索引只是标题级：口径/决策类任务动手前必须 Read 相关原文，拿不准用 guard_memory_search 兜底。
 ## 用户与协作方式
 - [user-system-boundaries.md](user-system-boundaries.md) — Harness 与守护/App/Goose 配置边界、受管配置和第三方插件原则
 - [user-interface-preferences.md](user-interface-preferences.md) — 先确认可操作草稿，按目标平台真实参数落地，不塞教程式 UI 文案
@@ -57,6 +57,7 @@
 - [feedback-project-file-placement.md](feedback-project-file-placement.md) — 新工具与代码项目放 AI 资产仓库 Project/ 下，不放 Documents 等文稿目录
 - [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物和第三方插件只读，行为改动走配置或适配层
 - [feedback-timebox-converge.md](feedback-timebox-converge.md) — 排查与优化设时间盒，次要指标够用即收口，跑偏立刻拉回最终结果
+- [feedback-memory-fetch-gate.md](feedback-memory-fetch-gate.md) — 口径/决策类任务动手前先主动检索记忆原文，索引只是标题级不等于全貌
 ## DSH 运行边界
 - [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件是真相源，系统负责确定性检索和注入
 - [dsh-harness-update-pipeline-pnpm.md](dsh-harness-update-pipeline-pnpm.md) — Harness 更新走受管 pnpm 流程并校验首页、新会话和启动错误
@@ -67,7 +68,7 @@
 - [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的动态词典、链路颜色、诚实状态和统一页面壳层
 - [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页按自选、行情、分析三段流展示状态
 - [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道的远程访问边界和签到原则
-- [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效
+- [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效、AGENTS.md 必须 shell 直写+回读
 - [feedback-macos-spctl-confirmation.md](feedback-macos-spctl-confirmation.md) — spctl 命令成功≠生效，必须系统设置二次确认并回读状态
 - [feedback-macos-battery-temp-source.md](feedback-macos-battery-temp-source.md) — Mac 电池实时温度在 AppleSmartBatteryPack，旧路径静默返回历史值
 - [feedback-adb-wireless-pairing.md](feedback-adb-wireless-pairing.md) — HyperOS 配对窗口期与开关，被拒先查 Mac 侧密钥，配对后自动重连
