@@ -10,8 +10,8 @@
 
 | 面 | 默认地址 | 消费方 | 职责 |
 |---|---|---|---|
-| 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | 中枢 MCP（`../mcp-hub/server.mjs`，TRAE 等 Agent 经它接入） | 工具 API、行情、构建安装、插件持久化、Git 资产同步 |
-| 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | practice / tunnel / goose / finger 启停与状态、日志、隧道额度；tool-service 内嵌于守护进程 |
+| 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | 中枢 MCP（`../mcp-hub/server.mjs`，TRAE 等 Agent 经它接入） | 工具 API、行情、构建安装、Git 资产同步 |
+| 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | practice / tunnel / finger 启停与状态、日志、隧道额度；tool-service 内嵌于守护进程 |
 
 正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=dsh-gateway）。
 
@@ -32,7 +32,6 @@ Agent 侧当前主要工具（完整以后台清单为准）：
 - `guard_market_query`：查询行情与公告
 - `guard_android_build_install`：构建并安装 Android APK
 - `guard_git_sync`：盘点或推送 Git 仓库
-- `guard_plugin_persist`：持久化 Agent 插件
 
 ## 常用接口：盘点与推送 Git 仓库
 
@@ -222,25 +221,35 @@ curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 ## 常用接口：无线调试自动重连（POST /v1/android/reconnect）
 
 Android 11+ 的无线调试每次服务重启都会换一个随机监听端口，Mac 上常驻的 adb server 仍守着旧端口，
-设备就从 `adb devices` 里消失，守护端只报"未发现设备"。本接口按局域网 mDNS 广播的
-`_adb-tls-connect` 服务重新 connect：
+设备就从 `adb devices` 里消失，守护端只报"未发现设备"。而且 mDNS 缓存不可单独信赖：
+Mac 本机 Bonjour 缓存可能长期挂着死记录——设备换端口后新广播到不了 Mac（AP 疑似挡组播），
+`dns-sd` 永远回旧端口，`adb connect` 永远 Connection refused（2026-10 平板实录）。
+本接口每台设备按三级顺序重新 connect：
 
 ```bash
 curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
   "http://127.0.0.1:8888/v1/android/reconnect"
 ```
 
-- 扫描方式：优先 `adb mdns check`（本机 adb 1.0.41 只支持 check，不支持 `mdns connect`），
-  拿不到就退回 macOS 自带 `dns-sd` 浏览；`dns-sd` 常驻不退出，用伪终端按时间窗取输出
-  （管道缓冲会在进程被杀时整块丢失）。
-- 连接方式：把服务名解析成 `host:port`，主机名换成点分十进制 IP（adb connect 解析不了 `.local`），
-  再 `adb connect`；`.local` 主机名由 socket/dscacheutil 解析。
+- 第一级 mDNS：优先 `adb mdns check` 发现服务（本机 adb 1.0.41 只支持 check，不支持
+  `mdns connect`），拿不到就退回 macOS 自带 `dns-sd` 浏览；`dns-sd` 常驻不退出，用伪终端按
+  时间窗取输出（管道缓冲会在进程被杀时整块丢失）。服务名解析成 `host:port` 后，主机名换成
+  点分十进制 IP（adb connect 解析不了 `.local`）再 `adb connect`。
+- 第二级 last-good：mDNS 端点被拒不等于设备不可达，先试上次成功连上的持久化端口
+  （`~/.guard/android-endpoints.json`，键 = mDNS 实例名，连上即原子写入，守护重启不丢）。
+- 第三级 扫描兜底（仅 `force=true`）：对设备 IP 限时扫 1024-65535（约 500 并发、整体约 15 秒
+  上限、跳过已知非 adb 端口如 7890），开放端口逐个 `adb connect` 验证——10 秒内 `adb devices`
+  状态为 `device` 才算命中并保留（同时持久化新端口），`offline` 立即 `adb disconnect` 清掉，
+  不污染设备清单。
 - 成功判定只认输出里的 `connected to`——`adb connect` 失败时退出码也是 0。
-- 失败像"网络不通"时（No route to host / connection refused）会先重启一次 adb server 再重试；
-  仍失败则回 `tcpProbe`（守护端自己做的纯 TCP 探活）与 `diagnosis`：网络可达但 TLS 握手被拒，
-  说明问题在手机端（弹着"允许调试"确认，或当前 Wi-Fi 未配对），需要一次性配对码。
-- 设备列表读不到任何设备时，守护端会自动做同样的重连（冷却 45 秒，不重复扫描）；
-  显式调用本接口可 `force=true` 跳过冷却。
+- 失败 reason 逐级如实区分（"mDNS 死记录已跳过"/"last-good 被拒"/"扫描无 adb 服务"），
+  扫描耗时如实回报 `scanSeconds`，不谎报成秒回。
+- 失败像"网络不通"时（No route to host / connection refused）会先重启一次 adb server 再重试
+  （只重走前两级，不再付第二遍扫描开销）；仍失败则回 `tcpProbe`（守护端自己做的纯 TCP 探活）与
+  `diagnosis`：网络可达但 TLS 握手被拒，说明问题在手机端（弹着"允许调试"确认，或当前 Wi-Fi
+  未配对），需要一次性配对码。
+- 设备列表读不到任何设备时，守护端会自动做普通重连（冷却 45 秒；只试 mDNS 与 last-good
+  两级，不扫描）；显式调用本接口 `force=true` 跳过冷却并启用扫描兜底。
 
 未配对时用一次性配对码：`POST /v1/android/pair`，body `{host, pairPort, connectPort, code}`
 （`pairPort` 是配对弹窗里的端口，与连接端口不是同一个；`code` 是 6 位一次性配对码）。
@@ -251,7 +260,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 - 可传 `X-Request-Id`，服务会在响应 Envelope 和响应头中回传。
 - 成功响应 HTTP 200；错误响应仍返回 Envelope，`ok=false`，具体原因在 `error.code`、`error.message` 和可选 `error.details`。
 - CORS 不再通配：只回显自有来源（本机/局域网/隧道地址）的 Origin，带外部 Origin 的浏览器跨站请求一律 403；原生 App、curl 等不发 Origin 的请求不受影响。
-- 更新、构建安装和插件持久化有副作用；行情和状态查询为只读。
+- 更新、构建安装有副作用；行情和状态查询为只读。
 
 ## 错误码清单
 
@@ -266,14 +275,11 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `INVALID_INTEGER` | 400 | 否 | 整数参数不是纯数字 |
 | `INVALID_JSON` | 400 | 否 | 请求体不是合法 JSON |
 | `INVALID_MESSAGE` | 400 | 否 | Git 同步 apply=true 但未给提交信息 |
-| `INVALID_PATH` | 400 | 否 | 插件路径越出预设根（含 .. 或绝对路径） |
 | `INVALID_REPOS` | 400 | 否 | repos 不是 1-10 个仓库别名/路径，或含非法字符 |
 | `INVALID_REQUEST_ID` | 400 | 否 | X-Request-Id 长度不在 1..200 |
-| `INVALID_SOURCE` | 400 | 否 | source 不是非空 JavaScript 模块 |
 | `INVALID_SYMBOL` | 400 | 否 | symbol 不是 6 位 A 股代码（可带 sh/sz/bj 前缀） |
 | `OUT_OF_RANGE` | 400 | 否 | 数值参数越出允许区间 |
 | `NOT_FOUND` | 404 | 否 | 接口路径不存在 |
-| `PRESET_NOT_FOUND` | 404 | 否 | Agent 预设目录不存在 |
 | `PROJECT_NOT_FOUND` | 404 | 否 | project 不在可构建目录里 |
 | `MEMORY_UNAVAILABLE` | 503 | 是 | 记忆目录不可读（/v1/memory） |
 | `DIGEST_UNAVAILABLE` | 503 | 是 | 会话正文解析失败（zstd 解压失败/正文不可读，非"文件不存在"） |
@@ -287,17 +293,14 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `INVALID_BUSY` | 400 | 否 | 繁忙标记 busy 不是布尔值 |
 | `INVALID_NOTE` | 400 | 否 | 繁忙标记 note 不是字符串 |
 | `BUSY_LIST_FULL` | 500 | 否 | 繁忙清单达到上限（200 条），先解除不用的标记 |
-| `PLUGIN_EXISTS` | 409 | 否 | 插件文件已存在且未传 overwrite=true |
 | `BODY_TOO_LARGE` | 413 | 否 | 请求体超过上限 |
 | `MESSAGE_TOO_LARGE` | 413 | 否 | 提交信息超过长度上限 |
-| `SOURCE_TOO_LARGE` | 413 | 否 | 插件源码超过大小上限 |
 | `ARTIFACT_NOT_FOUND` | 500 | 否 | 构建成功但 APK 产物不存在 |
 | `BUILD_FAILED` | 500 | 否 | Gradle 构建退出码非 0 |
 | `CONTRACT_INVALID` | 500 | 否 | 契约校验脚本判定不通过 |
 | `INSTALL_FAILED` | 500 | 否 | adb install 失败 |
 | `INSTALL_VERIFY_FAILED` | 500 | 否 | 安装后 pm path 校验未通过 |
 | `INTERNAL_ERROR` | 500 | 否 | 未分类异常兜底 |
-| `PLUGIN_WRITE_FAILED` | 500 | 否 | 写插件文件失败（权限/磁盘） |
 | `VAULT_WRITE_FAILED` | 500 | 否 | 密钥库写入失败（权限/磁盘） |
 | `SCRIPT_MISSING` | 500 | 否 | 项目内脚本缺失（Git 同步脚本未随实现部署） |
 | `VALIDATION_FAILED` | 500 | 否 | 契约校验脚本无输出或非零退出 |
@@ -306,6 +309,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `BILI_UPSTREAM` | 502 | 是 | B 站提取脚本无输出 / 音频流下载失败（errorCode 透传见上文 /v1/bili 一节） |
 | `ANALYSIS_FAILED` | 502 | 是 | 低吸量能分析脚本返回 ok=false（QUOTE_FAILED/INCOMPLETE_DATA 等透传） |
 | `CHAIN_SPREAD_FAILED` | 502 | 是 | 石化链价差脚本返回 ok=false（期货腿日K不可用/无共同交易日） |
+| `HENGLI_FAILED` | 502 | 是 | 恒力石化综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
 | `PAIR_FAILED` | 409 | 是 | 无线调试配对失败（手机端配对码过期或端口已变） |
 | `CONNECT_FAILED` | 409 | 是 | 无线调试连接失败（配对成功但 connect 不通） |
 | `FORBIDDEN` | 403 | 否 | 路径不在允许的文稿/军队文职目录内 |
@@ -321,7 +325,6 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 
 | code | 出现接口 | 含义 |
 |---|---|---|
-| `PLUGIN_MISSING_APPLY` | `POST /v1/plugins/persist` | 插件已写入，但源码没有 `apply` 导出，Cordis 加载会让新建会话失败 |
 | `DEVICE_BUSY_SKIPPED` | `POST /v1/android/build` | 部分目标设备被标记繁忙，本次安装逐台跳过（明细在 `skippedDevices`） |
 
 ## 接口校验

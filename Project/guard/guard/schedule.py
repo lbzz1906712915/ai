@@ -18,8 +18,8 @@ import os
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, frp88, log, runtime, sentiment_job,
-               snapshot, util)
+from . import (bai_quota, cleanup, config, frp88, log, morning_audio, runtime,
+               sentiment_job, snapshot, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -311,6 +311,12 @@ _register('android_keepalive', '无线设备保活', '运维',
           '密钥文件丢失时自动恢复、免重新配对。',
           lambda logger: _normalize('android_keepalive', _run_android_keepalive),
           config.CHECKIN_TIME, every_seconds=120, max_retries=0)
+_register('morning_audio', '时政早听', '学习',
+          '每天 8:30 局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（config.MORNING_AUDIO_FILE）；'
+          '音箱不在网上或局域网不通时自动回退用 Mac 扬声器播放，结果里会标出走的是哪条路。'
+          '本任务只播放现成文件，不做任何现场合成或合并。',
+          lambda logger: _normalize('morning_audio', morning_audio.play_once),
+          config.MORNING_AUDIO_TIME, max_retries=0)
 _register('bai_baseline', 'b.ai 余额快照', '额度',
           '每天 0 点读一次 b.ai 余额记成当天基线：上游只给余额、没有"今日用量"接口，'
           'App 上那行"今日消耗"就是这个基线与当前余额的差值。当天没记上会每 10 分钟补跑（最多 6 次）；'

@@ -4,7 +4,9 @@
 
   var PAGE_SIZE=24;      // 每次往列表里追加的行数
   var FETCH_SIZE=500;    // 记录接口单次上限：首屏一次取回就能拿到真实总数
-  var pool=[], fetched=0, shown=0, loading=false, ended=false;
+  var pool=[], wrongPool=[], fetched=0, loading=false, ended=false;
+  var tab='normal';               // 当前 Tab：normal=习题（非错题练习的记录），wrong=错题练习
+  var shown={normal:0, wrong:0};  // 两个 Tab 各自记已渲染的行数
   var totalText='';      // 页头与列表头显示的真实总数（取不全是「N+」这样的下限）
   var selId='';
   var wrongOnly=false;   // 只看错题：只作用于当前详情的题目列表
@@ -42,7 +44,18 @@
   function setCount(){
     var label=totalText? totalText+' 条已提交会话' : '';
     if(cnt) cnt.textContent=label;
+    setTabCounts();
     PracticeShell.head('练习记录', label);
+  }
+  function curPool(){ return tab==='wrong'? wrongPool : pool; }
+  function inPool(p,id){
+    for(var i=0;i<p.length;i++){ if(String(p[i].session_id)===String(id)) return true; }
+    return false;
+  }
+  function setTabCounts(){
+    var n=$('recTabNormalCnt'), w=$('recTabWrongCnt');
+    if(n) n.textContent=pool.length? String(pool.length) : '';
+    if(w) w.textContent=wrongPool.length? String(wrongPool.length) : '';
   }
   function setFoot(html){ foot.innerHTML=html; }
 
@@ -62,18 +75,21 @@
       '</button>';
   }
   function appendChunk(){
-    var next=pool.slice(shown, shown+PAGE_SIZE);
+    var p=curPool();
+    var next=p.slice(shown[tab], shown[tab]+PAGE_SIZE);
     if(next.length){
       list.insertAdjacentHTML('beforeend', next.map(rowHtml).join(''));
-      shown+=next.length;
+      shown[tab]+=next.length;
     }
     list.removeAttribute('aria-busy');
-    setFoot((shown<pool.length||!ended)?'<button type="button" class="btn blk" id="recMore">加载更多</button>':'');
+    setFoot((shown[tab]<p.length||!ended)?'<button type="button" class="btn blk" id="recMore">加载更多</button>':'');
   }
   async function fetchChunk(){
     var data=await PracticeAPI.records(FETCH_SIZE, fetched);
     var rows=(data&&data.records)||[];
-    pool=pool.concat(rows);
+    // 按来源分池：错题练习的记录进「错题」Tab，其余记录全部进「习题」Tab。
+    pool=pool.concat(rows.filter(function(r){ return r.kind!=='wrong_book'; }));
+    wrongPool=wrongPool.concat(rows.filter(function(r){ return r.kind==='wrong_book'; }));
     fetched+=rows.length;
     ended=rows.length<FETCH_SIZE;
     totalText=ended? String(fetched) : fetched+'+';
@@ -81,7 +97,7 @@
   }
   async function loadMore(){
     if(loading) return;
-    if(shown>=pool.length){
+    if(shown[tab]>=curPool().length){
       if(ended) return;
       loading=true;
       setFoot('<div class="empty">正在读取记录</div>');
@@ -90,6 +106,33 @@
       loading=false;
     }
     appendChunk();
+  }
+  /* Tab 切换：重画当前池的分页列表；选中的记录若不在新 Tab 里就落到第一条。 */
+  function switchTab(next){
+    if(next!=='normal' && next!=='wrong') return;
+    tab=next;
+    var tabs=document.querySelectorAll('.rec-tab');
+    for(var i=0;i<tabs.length;i++){
+      var on=tabs[i].dataset.tab===tab;
+      tabs[i].classList.toggle('on',on);
+      tabs[i].setAttribute('aria-selected',on?'true':'false');
+    }
+    list.innerHTML='';
+    setFoot('');
+    if(!curPool().length){
+      if(!ended){ loadMore(); return; }
+      selId='';
+      list.innerHTML='<div class="empty">'+(tab==='wrong'?'暂无错题练习记录':'暂无练习记录')+'</div>';
+      detail.innerHTML='';
+      return;
+    }
+    appendChunk();
+    if(selId && inPool(curPool(),selId)){
+      var picks=list.querySelectorAll('.pick');
+      for(i=0;i<picks.length;i++) picks[i].classList.toggle('on', picks[i].dataset.id===String(selId));
+    }else{
+      select(curPool()[0].session_id,false);
+    }
   }
   async function start(){
     if(loading) return;
@@ -101,13 +144,13 @@
     try{
       await fetchChunk();
       list.innerHTML='';
-      if(!pool.length){
+      if(!pool.length && !wrongPool.length){
         list.innerHTML='<div class="empty">暂无练习记录</div>';
         detail.innerHTML='';
         selId='';
       }else{
-        appendChunk();
-        select(pool[0].session_id,false);
+        if(!curPool().length){ switchTab(tab==='normal'?'wrong':'normal'); }
+        else { appendChunk(); select(curPool()[0].session_id,false); }
       }
     }catch(error){
       console.error(error);
@@ -290,6 +333,7 @@
   }
   function findRow(id){
     for(var i=0;i<pool.length;i++){ if(String(pool[i].session_id)===String(id)) return pool[i]; }
+    for(i=0;i<wrongPool.length;i++){ if(String(wrongPool[i].session_id)===String(id)) return wrongPool[i]; }
     return null;
   }
   function select(id, byUser){
@@ -339,6 +383,11 @@
     if(!button) return;
     event.preventDefault(); longPressed=true; openRecordMenu(button);
   });
+  var tabsEl=document.querySelector('.rec-tabs');
+  if(tabsEl) tabsEl.addEventListener('click',function(event){
+    var btn=event.target.closest('.rec-tab');
+    if(btn&&btn.dataset.tab) switchTab(btn.dataset.tab);
+  });
   list.addEventListener('click', function(event){
     var pick=event.target.closest('.pick');
     if(pick&&pick.dataset.id){
@@ -358,11 +407,15 @@
     var row=findRow(id);
     if(!row||!window.confirm('确定删除这条练习记录？此操作不可恢复。')) return;
     PracticeAPI.deleteRecord(id).then(function(){
+      var wasWrong=wrongPool.some(function(r){ return String(r.session_id)===id; });
       pool=pool.filter(function(r){return String(r.session_id)!==id;});
-      cache[id]=null; fetched=Math.max(0,fetched-1); shown=Math.max(0,shown-1);
+      wrongPool=wrongPool.filter(function(r){return String(r.session_id)!==id;});
+      cache[id]=null; fetched=Math.max(0,fetched-1);
+      if(wasWrong===(tab==='wrong')) shown[tab]=Math.max(0,shown[tab]-1);
       closeRecordMenu();
-      if(!pool.length){ selId=''; list.innerHTML='<div class="empty">暂无练习记录</div>'; detail.innerHTML=''; setFoot(''); totalText='0'; setCount(); }
-      else { list.innerHTML=''; shown=0; appendChunk(); select(String(pool[0].session_id),false); }
+      if(!pool.length && !wrongPool.length){ selId=''; list.innerHTML='<div class="empty">暂无练习记录</div>'; detail.innerHTML=''; setFoot(''); totalText='0'; setCount(); }
+      else if(!curPool().length){ setTabCounts(); switchTab(wasWrong?'normal':'wrong'); }
+      else { list.innerHTML=''; setFoot(''); setTabCounts(); appendChunk(); select(String(curPool()[0].session_id),false); }
       PracticeShell.toast('记录已删除');
     }).catch(function(error){PracticeShell.toast('删除失败：'+String(error.message||error));});
   });
@@ -489,15 +542,15 @@
     loading=true;
     loadWrongBook();   // 下拉刷新同时刷新错题本两模块（交卷划掉后计数要跟上）
     try{
-      pool=[]; fetched=0; shown=0; ended=false; totalText=''; cache={};
+      pool=[]; wrongPool=[]; shown={normal:0,wrong:0}; fetched=0; ended=false; totalText=''; cache={};
       await fetchChunk();
-      if(!pool.length){
-        selId=''; list.innerHTML='<div class="empty">暂无练习记录</div>';
+      list.innerHTML='';
+      if(!curPool().length){
+        selId=''; list.innerHTML='<div class="empty">'+(curPool()===wrongPool?'暂无错题练习记录':'暂无练习记录')+'</div>';
         detail.innerHTML=''; setFoot('');
       }else{
-        list.innerHTML='';
         appendChunk();
-        select(keep && findRow(keep) ? keep : pool[0].session_id, false);
+        select(keep && inPool(curPool(),keep) ? keep : curPool()[0].session_id, false);
       }
     }catch(error){
       console.error(error);

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 聊天消息行：user 右、assistant 左、tool/error 居中状态行；对齐与气泡底色由代码按 role 设置 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/chat_row"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:paddingTop="3dp" android:paddingBottom="3dp">
+    <!-- 「工作过程」抽屉专用容器：标题 + 可再折叠的分组（思考 / 各工具动作） -->
+    <LinearLayout android:id="@+id/chat_proc_box" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:orientation="vertical" android:visibility="gone"/>
+    <TextView android:id="@+id/chat_text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="8dp"
+        android:textColor="@color/white" android:textSize="13.5sp" android:textIsSelectable="true" android:lineSpacingExtra="2dp"/>
+</LinearLayout>

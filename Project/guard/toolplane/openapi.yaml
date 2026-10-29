@@ -1,12 +1,14 @@
 openapi: 3.1.0
 info:
-  title: DSH Gateway 工具面 API
-  version: 2.0.0
+  title: DSH Gateway MCP 供给面 API（给模型调用）
+  version: 2.1.0
   description: >-
-    DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、一个监听面：本文件描述
-    工具路由（/v1/*，仅本机回环来源可调，供 AI 工具调用），提供健康检查、能力发现、
-    Android 构建安装、行情查询和 Agent 插件持久化；管理控制（启停/状态/日志）走同一监听的管理路由，
-    自述见 GET http://127.0.0.1:8888/help。本面所有接口（OPTIONS 除外）返回统一 Envelope。
+    本机接口分两类：本文件是"MCP 供给"类——工具路由（/v1/*），由 Pi、TRAE 等客户端经 MCP
+    供模型调用，仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
+    "服务供给"类——给守护 APP 等端上工具的管理路由契约在同项目 openapi.yaml。
+    DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、能力发现、
+    Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help 的 tools 键。
+    本面所有接口（OPTIONS 除外）返回统一 Envelope。
 servers:
   - url: http://127.0.0.1:8888
     description: 本机默认地址（工具路由仅回环来源可调）
@@ -17,16 +19,25 @@ servers:
       port: { default: '8888' }
 tags:
   - name: System
+    description: 健康检查与能力自述
   - name: Catalog
+    description: 能力目录（模型/供应商清单）
   - name: Market
+    description: 行情查询
   - name: Bili
+    description: 哔哩哔哩内容提取
   - name: Memory
+    description: 长期记忆检索与查重（MCP 供给的核心一类）
   - name: Archive
+    description: 会话归档摘要与台账
   - name: Practice
+    description: Practice 业务透传
   - name: Android
-  - name: Plugins
+    description: 构建安装与设备调试
   - name: Git
+    description: AI 资产仓库同步
   - name: Secret
+    description: 密钥读取（仅本机模型工具用）
 paths:
   /help:
     get:
@@ -76,7 +87,7 @@ paths:
     get:
       tags: [Market]
       operationId: queryMarket
-      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/chain）
+      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli）
       description: >-
         由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
         sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
@@ -89,7 +100,9 @@ paths:
         chain（石化链价差指数：PTA/短纤/瓶片/乙二醇/原油主连收盘价的确定性公式计算，
         可用 window（分位窗口 60-750，默认250）/history（附最近120日序列）；
         输出短纤加工价差、瓶片加工价差、PTA/原油比值、聚酯链综合价差及分位，
-        主连换月跳变由 rollGuard 标记并剔除，夜盘快照单列参考不混算；非买卖指令）。kind 不在此列返回
+        主连换月跳变由 rollGuard 标记并剔除，夜盘快照单列参考不混算；非买卖指令）、
+        hengli（恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时）加权合成，
+        按评分映射机构五档评级 conclusion.rating，状态非指令；可用 window）。kind 不在此列返回
         INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
         估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
         totalMarketCapYuan/floatMarketCapYuan、bookValuePerShare、东财官方
@@ -111,6 +124,7 @@ paths:
         - $ref: '#/components/parameters/SentimentGuba'
         - $ref: '#/components/parameters/SentimentBoards'
         - $ref: '#/components/parameters/ChainWindow'
+        - $ref: '#/components/parameters/Budget'
         - $ref: '#/components/parameters/BooleanHistory'
         - $ref: '#/components/parameters/RequestId'
       responses:
@@ -252,11 +266,20 @@ paths:
       summary: 无线调试自动重连
       description: >-
         手机端 Android 11+ 的无线调试每次服务重启都会换一个随机监听端口，Mac 上常驻的 adb server
-        仍守着旧端口，设备就从 `adb devices` 里消失。本接口按局域网 mDNS 广播的
-        `_adb-tls-connect` 服务重新 adb connect（先用 adb 自带 mdns 解析，失败再用 dns-sd 解析出的
-        host:port 直连），只做 connect：不改设备设置、不装包、不启动 App。
-        已配对过的设备直接连上；未授权/未配对时回 needsPairing=true 并给出 adb 原始输出，不猜。
-        设备列表读不到任何设备时，守护端也会自动做一次同样的重连（冷却窗口内不重复扫描）。
+        仍守着旧端口，设备就从 `adb devices` 里消失。mDNS 缓存不可单独信赖：Mac 本机 Bonjour
+        缓存可能长期挂着死记录（设备换端口后新广播到不了 Mac，dns-sd 永远回旧端口，
+        adb connect 永远 Connection refused）。本接口每台设备按三级顺序重新 adb connect：
+        1) mDNS 广播解析出的端点（先 adb 自带 mdns，失败再用 dns-sd 解析的 host:port 直连）；
+        2) 上次成功连上的持久化端口（last-good 记忆，`~/.guard/android-endpoints.json`，
+        键为 mDNS 实例名，连上即原子写入，守护重启不丢）；
+        3) 限时全端口扫描兜底（对设备 IP 扫 1024-65535，约 500 并发、整体约 15 秒上限，
+        跳过已知非 adb 端口；逐个 adb connect 验证，`adb devices` 状态为 device 才算命中并保留，
+        offline 立即 adb disconnect 清理不污染设备清单；命中后持久化新端口）。
+        只做 connect：不改设备设置、不装包、不启动 App。已配对过的设备直接连上；
+        未授权/未配对时回 needsPairing=true 并给出 adb 原始输出，不猜。
+        失败 reason 逐级如实区分（mDNS 死记录已跳过 / last-good 被拒 / 扫描无 adb 服务），
+        扫描耗时如实回报 scanSeconds。扫描兜底仅在 force=true 时启用；
+        设备列表读不到任何设备时守护端自动做的普通重连走冷却窗口，只试前两级、不扫描。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: false
@@ -265,7 +288,7 @@ paths:
             schema:
               type: object
               properties:
-                force: { type: boolean, default: true, description: 'true 强制重新扫描并连接；false 走冷却窗口' }
+                force: { type: boolean, default: true, description: 'true 强制重扫并启用全端口扫描兜底；false 走冷却窗口，只试 mDNS 与 last-good 记忆端口、不扫描' }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
@@ -416,24 +439,6 @@ paths:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
         '409': { $ref: '#/components/responses/ConflictError' }
-        '500': { $ref: '#/components/responses/ServerError' }
-  /v1/plugins/persist:
-    post:
-      tags: [Plugins]
-      operationId: persistAgentPlugin
-      summary: 持久化 Agent 插件
-      description: 写入预设根（默认 ~/.guard/.agent-presets/{preset}/，部署侧可用 GUARD_PRESET_ROOT 覆写）；覆盖已有插件必须显式 overwrite=true。源码没有 apply 导出时仍会写入，但在 warnings 中提示——这类插件会让新建会话启动失败。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PluginPersistRequest' }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '404': { $ref: '#/components/responses/NotFoundError' }
-        '409': { $ref: '#/components/responses/ConflictError' }
-        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
         '500': { $ref: '#/components/responses/ServerError' }
   /v1/git/sync:
     post:
@@ -597,8 +602,8 @@ components:
       name: kind
       in: query
       required: true
-      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）。
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain, hengli] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）。
     MarketHorizon:
       name: horizon
       in: query
@@ -610,7 +615,13 @@ components:
       in: query
       required: false
       schema: { type: integer, minimum: 60, maximum: 750, default: 250 }
-      description: kind=chain 时生效。价差分位/均值统计窗口的交易日数，默认 250。
+      description: kind=chain/hengli 时生效。价差分位/均值统计窗口的交易日数，默认 250。
+    Budget:
+      name: budget
+      in: query
+      required: false
+      schema: { type: integer, minimum: 0, maximum: 100000000, default: 0 }
+      description: kind=bottom 时生效。总金额（元）；给则折算 40/30/30 档位股数，0 表示不折算。
     BooleanHistory:
       name: history
       in: query
@@ -684,11 +695,11 @@ components:
         deviceSerial: { type: string, minLength: 1 }
     AndroidBuildRequest:
       type: object
-      required: [project]
       additionalProperties: false
       properties:
-        project: { type: string, enum: [harness, practice, service-manager] }
-        deviceSerial: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备 }
+        project: { type: string, enum: [harness, practice, service-manager, vog-capture], default: service-manager, description: 省略时按 service-manager 构建。 }
+        device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备。 }
+        deviceSerial: { type: string, minLength: 1, description: 兼容旧参数名，与 device 同效。 }
     AndroidBusySetRequest:
       type: object
       required: [deviceSerial]
@@ -697,16 +708,6 @@ components:
         deviceSerial: { type: string, minLength: 1, maxLength: 200 }
         busy: { type: boolean, default: true }
         note: { type: string, maxLength: 4000 }
-    PluginPersistRequest:
-      type: object
-      required: [toolId, source]
-      additionalProperties: false
-      properties:
-        preset: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$', default: ai-agent }
-        toolId: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$' }
-        fileName: { type: string, pattern: '^[a-z0-9][a-z0-9-]*$' }
-        source: { type: string, minLength: 1, maxLength: 1048576 }
-        overwrite: { type: boolean, default: false }
     GitSyncRequest:
       type: object
       required: [repos]
@@ -751,10 +752,10 @@ components:
         sessionId: { type: string, minLength: 8, maxLength: 120, description: 会话 ID。 }
         memoryFiles:
           type: array
-          minItems: 1
+          minItems: 0
           maxItems: 20
           items: { type: string, pattern: '^[^/][^/]*\.md$', maxLength: 120 }
-          description: 该会话提炼产出的记忆文件名（同目录 .md）。
+          description: 该会话提炼产出的记忆文件名（同目录 .md）；0 条表示判定无长期价值，此时 note 必填。
         note: { type: string, maxLength: 200 }
         remove: { type: boolean, default: false, description: true 时删除该 sessionId 的条目。 }
     SecretStoreRequest:

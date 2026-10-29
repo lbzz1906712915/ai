@@ -53,14 +53,14 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | GET | `/practice-sessions/{id}` | 载入练习 |
 | PUT | `/practice-sessions/{id}/answers/{qid}` | 保存作答 |
 | PUT | `/practice-sessions/{id}/drafts/{qid}` | 保存草稿 |
-| POST | `/practice-sessions/{id}/settle` | 即时结算单题：`{session_item_id[,selected_answer]}`，当场判分并落库，返回该题对错；只对进行中的会话生效 |
+| POST | `/practice-sessions/{id}/settle` | 即时结算单题：`{session_item_id[,selected_answer]}`，当场判分并落库，返回该题对错，不论对错都一并返回 `correct_answer`/`explanation` 供前端揭示；只对进行中的会话生效 |
 | PUT | `/practice-sessions/{id}/state` | 保存练习状态 |
 | POST | `/practice-sessions/{id}/submit` | 提交练习 |
 | POST | `/practice-sessions/{id}/restore-unanswered` | 还原为未作答 |
-| GET | `/records`、`/records/{id}` | 练习记录列表（仅未归档记录；归档数据只进仪表盘统计）/ 详情（含 `printed`、`printed_at`，按 id 可读到归档记录——数据不删） |
+| GET | `/records`、`/records/{id}` | 练习记录列表（仅未归档记录；归档数据只进仪表盘统计；每条含 `kind`，`'wrong_book'` 为错题练习记录）/ 详情（含 `printed`、`printed_at`，按 id 可读到归档记录——数据不删） |
 | POST | `/records/{id}/printed` | 标记该已提交记录已触发打印；幂等，首次时间保留 |
 | GET | `/wrong-book` | 错题本：未划掉的错题（按最近一次交卷时间倒序，题面为入本快照）+ 进行中错题练习状态；只统计真题 / 时政 / 模拟卷来源，AI 出题的题不入本 |
-| POST | `/wrong-book/practice` | 开始或继续错题练习：错题本组成练习会话（不挂题集），作答 / 暂停 / 交卷走既有 `/practice-sessions/{id}` 流程；交卷答对的题从错题本划掉，交卷生成一条普通练习记录 |
+| POST | `/wrong-book/practice` | 开始或继续错题练习：错题本组成练习会话（不挂题集），作答 / 暂停 / 交卷走既有 `/practice-sessions/{id}` 流程；已答超过 20 题即可提前交卷，只归档已作答的题（未答留在错题本）；交卷答对的题从错题本划掉，生成 `kind='wrong_book'` 练习记录 |
 | GET | `/progress`、`/weak-points` | 进度 / 薄弱点 |
 | GET | `/ai/sessions/latest/detail` | AI：最近一次已提交练习详情 |
 | GET | `/ai/wrong-answers/latest?limit=` | AI：最近错题 |

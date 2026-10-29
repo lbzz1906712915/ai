@@ -1,11 +1,13 @@
 openapi: 3.1.0
 info:
-  title: DSH Gateway 管理面 API
-  version: 2.0.0
+  title: DSH Gateway 服务供给面 API（给 APP 与工具）
+  version: 2.1.0
   description: >-
-    dsh-gateway 统一服务的管理面（supervisor）。网关是一个进程、一个监听面：本文件描述
-    8888 管理路由——服务状态、启停控制、日志、隧道签到与额度、服务发现；
-    工具路由（/v1/*，仅本机回环可调，AI 工具 API）契约在同项目 toolplane/openapi.yaml；2026-09-06 起与管理面共用 8888 单监听。
+    本机接口分两类：本文件是"服务供给"类——给守护 APP、Practice 壳等端上工具用的管理路由
+    （8888 局域网监听，非回环来源需设备白名单）；"MCP 供给"类——给模型调用的工具路由（/v1/*）
+    契约在同项目 toolplane/openapi.yaml，仅本机回环可调，端上来源一律 403。
+    dsh-gateway 是一个进程、一个监听面：本文件描述 8888 管理路由——服务状态、启停控制、日志、
+    隧道签到与额度、服务发现；2026-09-06 起与工具路由共用 8888 单监听。
     接口清单与实现以 GET /help 的返回为准；本文件是同一契约的机器可读形式，
     供客户端代码生成、契约校验和工具集成使用。
 servers:
@@ -29,10 +31,14 @@ tags:
     description: 本机文件浏览（只读，需允许清单内的设备标识）
   - name: Schedule
     description: 定时任务（守护进程内到点自动跑的任务：清单、开关、触发时刻、手动运行）
-  - name: Loop
-    description: 静默播放（音乐人任务自循环：本机静音加载官方网页播放器，放完一遍计一次）
   - name: Finger
     description: 指尖跟踪（平板推帧、Mac 算标记、同一响应回标记）
+  - name: Voice
+    description: 音色试听（本机 TTS CLI 合成，产物落临时目录后按文件名回播）
+  - name: Tools
+    description: 工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）
+  - name: Pi
+    description: Pi 聊天（会话历史只读 + 实时对话 SSE 流，桥接本机 pi --mode rpc）
 paths:
   /help:
     get:
@@ -47,13 +53,26 @@ paths:
           description: 接口说明
           content:
             application/json: { schema: { $ref: '#/components/schemas/HelpResponse' } }
+  /api/v1/api-docs:
+    get:
+      tags: [System]
+      operationId: apiDocs
+      summary: 接口文档（守护 App「接口文档」页数据源）
+      description: >-
+        按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1）、累计次数、
+        最近调用日与近 7 天次数；只读本地用量统计，不打任何上游。
+      responses:
+        '200':
+          description: modules[] 分组接口清单
+          content:
+            application/json: { schema: { type: object } }
   /status:
     get:
       tags: [System]
       operationId: serviceStatus
       summary: 全部服务状态快照（别名 /、/api/status；/health 归工具面心跳，不在此列）
       description: >-
-        固定服务槽位（practice-front/practice/tool-service/tunnel/goose/finger）的状态以真实监听端口
+        固定服务槽位（practice-front/practice/tool-service/tunnel/finger）的状态以真实监听端口
         与健康探针为准；另附 lsof 发现的临时监听端口。devices[] 里 debuggable、顶层 debugTarget
         是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且当前可发现的唯一设备才 usable=true）。
       responses:
@@ -216,6 +235,37 @@ paths:
           description: 文件不存在
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/raw:
+    get:
+      tags: [Files]
+      operationId: readFileRaw
+      summary: 流式回传文件原始字节
+      description: >-
+        要求允许清单内的设备标识。给 App 下载文件后走系统分享用：二进制不限文本，原样回传字节流。
+        路径必须命中允许清单内的文件，越界回 400；文件不存在回 404。
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+          description: 文件绝对路径，支持 ~ 开头
+      responses:
+        '200':
+          description: 文件原始字节流
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        '400':
+          description: 路径不在允许范围
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 文件不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/files/rename:
     post:
       tags: [Files]
@@ -354,7 +404,7 @@ paths:
       summary: 读取守护侧模型清单：真相源是模型库，不访问供应商上游
       responses:
         '200':
-          description: providers[].{id,name,configured} 与 models[].{id,name,enabled}；name 取 Goose 供应商文件的 display_name，没有就用内置表或供应商 id
+          description: providers[].{id,name,configured} 与 models[].{id,name,enabled}；name 取内置展示名表，没有就用供应商 id
           content:
             application/json: { schema: { type: object } }
         '502':
@@ -363,7 +413,7 @@ paths:
     post:
       tags: [System]
       operationId: harnessModelsToggle
-      summary: 开关模型（改库并投影到 Goose），不改变会话当前模型
+      summary: 开关模型（只改守护库），不改变会话当前模型
       requestBody:
         required: true
         content:
@@ -377,17 +427,17 @@ paths:
                 enabled: { type: boolean }
       responses:
         '200':
-          description: 修改后的供应商模型清单 + projection.goose
+          description: 修改后的供应商模型清单
           content:
             application/json: { schema: { type: object } }
         '400': { description: 请求格式错误 }
         '409': { description: 库里没有这个模型，或触到最后一个启用模型的硬线 }
-        '502': { description: 模型库或 Goose 配置写入失败 }
+        '502': { description: 模型库写入失败 }
   /api/v1/harness/models/upsert:
     post:
       tags: [System]
       operationId: harnessModelsUpsert
-      summary: 新增或改写模型（写库后投影到 Goose）
+      summary: 新增或改写模型（只写守护库）
       requestBody:
         required: true
         content:
@@ -409,12 +459,12 @@ paths:
             application/json: { schema: { type: object } }
         '400': { description: 请求格式错误 }
         '409': { description: 参数非法，或触到未知供应商/最后一个启用模型的硬线 }
-        '502': { description: 模型库或 Goose 配置写入失败 }
+        '502': { description: 模型库写入失败 }
   /api/v1/harness/models/remove:
     post:
       tags: [System]
       operationId: harnessModelsRemove
-      summary: 从模型库删除模型并同步投影到 Goose
+      summary: 从模型库删除模型
       requestBody:
         required: true
         content:
@@ -432,7 +482,7 @@ paths:
             application/json: { schema: { type: object } }
         '400': { description: 请求格式错误 }
         '409': { description: 模型不存在，或触到默认模型/最后一个启用模型的硬线 }
-        '502': { description: 模型库或 Goose 配置写入失败 }
+        '502': { description: 模型库写入失败 }
   /api/v1/mac/processes:
     get:
       tags: [System]
@@ -470,7 +520,7 @@ paths:
       operationId: setAutoRelaunch
       summary: 自动拉起总开关（守护保活策略，守护 App 首页开关）
       description: >-
-        enabled=true：托管服务（practice/tunnel/goose/finger）进程退出即由监督
+        enabled=true：托管服务（practice/tunnel/finger）进程退出即由监督
         线程自动拉回，单服务 stop 被 409 拒绝；切换瞬间把未运行的托管服务全部补拉起。
         enabled=false：退出不拉起、保持停止，启停按钮照常可用。当前值见 /status 顶层
         autoRelaunch；开关真相持久化在守护侧，客户端只渲染。
@@ -497,7 +547,7 @@ paths:
       summary: 单服务启停控制（别名 /api/v1/discovered/{id}/{operation}）
       description: >-
         只影响指定服务，是日常操作首选。id 支持运行时别名（见 /help 的
-        services[].control_ids，如 practice-front、goose-3000），统一映射到
+        services[].control_ids，如 practice-front、python3-18891），统一映射到
         真实服务 id 后执行。托管服务 stop 后监督线程尊重手动停止意图、不再
         自动拉起；start/restart 恢复，守护进程自身重启后回到默认常驻。
         自动拉起总开关开启时 stop 被 409 拒绝（退出即回，停住无意义）。
@@ -522,132 +572,6 @@ paths:
           description: 自动拉起开启中，stop 被拒绝（error=auto-relaunch-enabled）
         '404':
           $ref: '#/components/responses/NotFoundError'
-  /api/v1/devices/{key}/busy:
-    post:
-      tags: [Services]
-      operationId: setDeviceBusy
-      summary: 设备繁忙开关（守护 App 设备卡）
-      description: >-
-        tablet/phone 两台已知设备的繁忙切换：busy=true 后该设备止步构建安装与
-        落设备测试（工具面 android.build/android.install 一律跳过或拒绝），
-        busy=false 恢复默认可安装调试。状态存 ~/.guard/device-busy.json，
-        键为物理序列号（tablet→c43806ba、phone→7PZHLB6DQKXWYDJN）。
-      parameters:
-        - name: key
-          in: path
-          required: true
-          schema: { type: string, enum: [tablet, phone] }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [busy]
-              properties:
-                busy: { type: boolean, description: 'true=标记繁忙，false=解除' }
-      responses:
-        '200':
-          description: 应用结果与最新各设备繁忙态
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  device: { type: string }
-                  applied: { type: boolean }
-                  devices:
-                    type: array
-                    items: { $ref: '#/components/schemas/DeviceCard' }
-        '400':
-          $ref: '#/components/responses/ClientError'
-        '404':
-          description: 未知设备键（只认 tablet/phone）
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/lowxi/stocks:
-    get:
-      tags: [Services]
-      operationId: listLowxiStocks
-      summary: 低吸自选列表（守护 App 低吸页）
-      description: 库在守护侧 SQLite（~/.guard/lowxi.db），只存代码；行情与低吸信号始终实时抓 /v1/market。
-      responses:
-        '200':
-          description: 自选列表，先加的在前
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  stocks:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        symbol: { type: string, description: '6位股票代码' }
-                        addedAt: { type: string, description: '加入时间 ISO 8601' }
-    post:
-      tags: [Services]
-      operationId: addLowxiStock
-      summary: 加自选（重复幂等）
-      description: 写操作限允许清单设备（X-Android-ID）。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [symbol]
-              properties:
-                symbol: { type: string, description: '6位数字股票代码' }
-      responses:
-        '200':
-          description: 加入结果与最新列表
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  message: { type: string }
-                  stocks:
-                    type: array
-                    items: { type: object }
-        '400':
-          $ref: '#/components/responses/ClientError'
-        '401':
-          description: 设备不在允许清单内
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/lowxi/stocks/{symbol}:
-    delete:
-      tags: [Services]
-      operationId: removeLowxiStock
-      summary: 删自选（不存在幂等成功）
-      parameters:
-        - name: symbol
-          in: path
-          required: true
-          schema: { type: string, pattern: '^[0-9]{6}$' }
-      responses:
-        '200':
-          description: 删除结果与删除后列表
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  removed: { type: boolean }
-                  stocks:
-                    type: array
-                    items: { type: object }
-        '401':
-          description: 设备不在允许清单内
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/tunnel/checkin:
     post:
       tags: [Tunnel]
@@ -931,176 +855,6 @@ paths:
           description: 任务 id 不存在（error=unknown-task）
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/loop/status:
-    get:
-      tags: [Loop]
-      operationId: getLoopStatus
-      summary: 静默播放状态（守护 App「静默播放」页轮询）
-      description: >-
-        只读本机引擎落盘的状态文件（~/.guard/netease-loop/state.json）与 meta（pid/active），
-        绝不打网易云或任何上游，可放心高频刷新。state 语义：idle=从没跑过，starting=引擎刚拉起，
-        running=循环中（count 随每遍放完递增），login-required=缺网易云登录态（用 login 补），
-        done=已达标自动收尾，stopped=手动停（计数保留，可 start 续播），error/stalled=异常（看 message）。
-        progressSec/progressDur 是当前这一遍的秒数进度，供进度条画"本遍内"的小进度。
-      responses:
-        '200':
-          description: 状态对象（active/engineAlive/state/count/target/songId/songName/message 等）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  active: { type: boolean }
-                  engineAlive: { type: boolean }
-                  authWindowOpen: { type: boolean }
-                  state: { type: string }
-                  songId: { type: [string, "null"] }
-                  songName: { type: [string, "null"] }
-                  count: { type: integer }
-                  target: { type: integer }
-                  gap: { type: integer }
-                  progressSec: { type: [integer, "null"] }
-                  progressDur: { type: [integer, "null"] }
-                  message: { type: string }
-                  tickAt: { type: [integer, "null"] }
-                  lastProgressAt: { type: [integer, "null"] }
-                  kind: { type: string, description: 'song 或 playlist/artist/album（来自 /resolve）' }
-                  name: { type: string, description: '歌单/歌手/专辑名（来自 /resolve）' }
-                  playlistSize: { type: integer, description: '歌单歌曲数（单曲时=1）' }
-                  playlistIndex: { type: integer, description: '当前正播到第几首（0 起）' }
-                  playlistRound: { type: integer, description: '当前是第几遍（0 起）' }
-                  songs: { type: array, description: 'playlist 数组（[{id,name,durationSec}]）', items: { type: object } }
-  /api/v1/loop/resolve:
-    post:
-      tags: [Loop]
-      operationId: resolveLoop
-      summary: 解析网易云链接 / 数字 ID → 歌单清单
-      description: >-
-        把 163cn.tv 短链（HEAD 跳 music.163.com）/ music.163.com 网页直链 / 5+ 位纯数字 ID 拆成 kind
-        + songs[]；kind ∈ song/playlist/artist/album。歌单 / 歌手 / 专辑都会拿全曲目并按网易云原顺序。
-        所有网易云公开 JSON 都用官方未鉴权 endpoint + UA + Referer，与浏览器开发者工具看到的一致。
-        App 进页前调一次预览，确认是单曲还是歌单再点启动。错误一律 {ok:false, error, message}。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [input]
-              properties:
-                input: { type: string, description: '网易云短链/直链/纯数字 ID（任意一种）' }
-      responses:
-        '200':
-          description: 解析成功或失败（看 ok）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  kind: { type: string, enum: [song, playlist, artist, album] }
-                  id: { type: string }
-                  name: { type: string }
-                  source: { type: string, description: '与 kind 同步字段（保留兼容）' }
-                  songs:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id: { type: string }
-                        name: { type: string }
-                        durationSec: { type: integer }
-  /api/v1/loop/start:
-    post:
-      tags: [Loop]
-      operationId: startLoop
-      summary: 启动静默播放（单曲或歌单）
-      description: >-
-        守护在本机拉起播放器引擎 player/loop.mjs（playwright-core 驱动缓存 Chromium，静音加载
-        网易云官方网页播放器，走官方播放与上报链路）；target 是「整张歌单循环的遍数」（旧接口则
-        是单曲循环次数）；target 遍自动收尾；计数持久化，守护或引擎重启后按同 playlist 续。
-        前提：持久浏览器目录里已有网易云登录态（先走 /api/v1/loop/login 扫码一次）。已在跑时 409。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                songId: { type: string, pattern: '^[0-9]{5,}$', description: '网易云歌曲 id（单曲旧入口；与 playlist 二选一）' }
-                playlist:
-                  type: array
-                  description: '歌单清单（优先于 songId；每项至少含 id 与 name）'
-                  items:
-                    type: object
-                    required: [id]
-                    properties:
-                      id: { type: string }
-                      name: { type: string }
-                      durationSec: { type: integer }
-                name: { type: string, description: '歌单名（status 回显用，可选）' }
-                kind: { type: string, enum: [song, playlist, artist, album] }
-                target: { type: integer, minimum: 1, maximum: 10000, default: 650 }
-                gap: { type: integer, minimum: 0, maximum: 600, default: 20, description: 每遍播放完后的间隔秒数 }
-      responses:
-        '200':
-          description: 已拉起引擎
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  message: { type: string }
-                  enginePid: { type: integer }
-        '400':
-          description: 参数不合法（error=bad-request）
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-        '409':
-          description: 引擎已在跑（error=already-running）
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/loop/stop:
-    post:
-      tags: [Loop]
-      operationId: stopLoop
-      summary: 停止静默播放（计数保留）
-      description: 向引擎进程组发 SIGTERM，状态改 stopped 但**不清计数**；之后 start 同一首可续播。
-      responses:
-        '200':
-          description: 已停止（killed=是否真的终止过一个活进程）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  killed: { type: boolean }
-                  count: { type: integer }
-                  message: { type: string }
-  /api/v1/loop/login:
-    post:
-      tags: [Loop]
-      operationId: loopLogin
-      summary: 打开 Mac 上的网易云扫码登录窗口（一次性）
-      description: >-
-        在 Mac 屏幕上有头打开网易云官方网页，用户用手机网易云 App 扫码登录一次；
-        登录态存进持久浏览器目录 ~/.guard/netease-loop/profile，之后无头引擎复用。窗口 5 分钟内有效，
-        重复调用幂等（窗口已开时直接回"已开着"）。
-      responses:
-        '200':
-          description: 窗口已打开或已复用
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  message: { type: string }
-                  authPid: { type: [integer, "null"] }
-                  reused: { type: boolean }
   /api/v1/finger/frame:
     post:
       tags: [Finger]
@@ -1162,13 +916,539 @@ paths:
           description: 算法服务状态
           content:
             application/json: { schema: { type: object } }
+  /api/v1/tools:
+    get:
+      tags: [Tools]
+      operationId: toolsManifest
+      summary: 工具清单（守护 App 工具宫格唯一数据源）
+      description: >-
+        登记表 guard/tool_manifest.py 的只读回包：tools[] 每条含 id/name/description/icon；
+        服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项
+        key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），
+        App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id。
+        清单有多少 App 就展示多少，新增服务端工具只加登记数据、App 零改动。
+      responses:
+        '200':
+          description: 'Envelope 风格回包：{ok:true, tools:[...]}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/voice/generate:
+    post:
+      tags: [Voice]
+      operationId: voiceGenerate
+      summary: 音色试听：文本转语音，同步合成一个 wav
+      description: >-
+        守护在本机跑 mlx_audio.tts.generate（模型已缓存，离线可用），产物按时间戳落
+        ~/AI/.tmp/tts/。同步等合成完成（短句约 10-30 秒，客户端读超时给足 120 秒）；
+        全局一把锁，撞锁回 409 busy。回包 {ok, name, seconds, size, url}，
+        url 是相对路径（/api/v1/voice/audio?name=...），客户端用自己的守护基址拼绝对地址。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 2000, description: 待合成文本（输入框，必填） }
+                voice: { type: string, enum: [serena, vivian, uncle_fu, ryan, aiden, ono_anna, sohee, eric, dylan], default: serena, description: 音色下拉（9 选 1） }
+                instruct: { type: string, maxLength: 200, default: '语气轻松亲切，像给朋友讲重点，自然口语化', description: 语气指令文本 }
+                speed: { type: number, minimum: 0.5, maximum: 2.0, default: 1.0, description: 语速滑条 }
+                lang_code: { type: string, enum: [zh, en], default: zh, description: 语种下拉 }
+      responses:
+        '200':
+          description: 合成完成（name/seconds/size/url）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '409':
+          description: 已有一个合成在跑（busy）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 合成引擎缺失/执行失败/超时，error 如实标明
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/voice/audio:
+    get:
+      tags: [Voice]
+      operationId: voiceAudio
+      summary: 回传合成音频（audio/wav 流式，与 /api/v1/apk 同一 send_file 模式）
+      parameters:
+        - in: query
+          name: name
+          required: true
+          schema: { type: string, pattern: '^tts-\d{8}-\d{6}-[a-z_]+(-\d+)?\.wav$' }
+          description: generate 回包的文件名，只认 tts 目录内该形状（防路径穿越）
+      responses:
+        '200':
+          description: wav 音频流
+          content:
+            audio/wav: { schema: { type: string, format: binary } }
+        '404':
+          description: 文件不存在或文件名不合法
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/voice/stop:
+    post:
+      tags: [Voice]
+      operationId: voiceStop
+      summary: 停止播放（局域网 DLNA Stop 推给小爱音箱，并终止本机 afplay 回退进程）
+      description: >-
+        幂等：没在播也回 ok；result 里如实说明动了哪几处（本机进程/音箱/未发现音箱）。
+        App 工具宫格「停止播放」按钮走这里。
+      responses:
+        '200':
+          description: 停止指令已尽力送达，result 说明动了哪几处
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/pi/sessions:
+    get:
+      tags: [Pi]
+      operationId: piSessions
+      summary: Pi 最近会话列表（只读扫描会话目录）
+      description: >-
+        只读扫描 Pi 会话目录（agents/pi/sessions/**/*.jsonl，与终端 pi 共用同一份）：
+        按文件修改时间倒序，最多 limit 条。回包为 Envelope
+        （ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount/working/turnId）。
+        working=true 表示该会话有守护侧未跑完的轮次（轮次缓冲为真相源，客户端断开不影响），
+        此时 turnId 给活跃轮次 id，可凭它走 GET /api/v1/pi/turn 续传或直接轮询会话历史。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+          description: 最多返回的会话条数
+      responses:
+        '200':
+          description: 'Envelope：data.sessions=[{id,name,updatedAt,messageCount,working,turnId?}]（working=有未跑完轮次，turnId 仅 working 时给）'
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 会话目录不可读（error.code=PI_SESSIONS_FAILED）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/pi/session:
+    get:
+      tags: [Pi]
+      operationId: piSession
+      summary: Pi 单会话历史（user/assistant 文本消息，时间正序）
+      description: >-
+        读单会话 JSONL 里的 user/assistant 消息：取最近 limit 条后按时间正序；
+        content 块尽力提取纯文本。回包为 Envelope，
+        data={session, messages:[{role,text,createdAt}]}。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+          description: 会话 id（来自 GET /api/v1/pi/sessions）
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+          description: 最多取多少条消息（取最近 limit 条后正序返回）
+      responses:
+        '200':
+          description: 'Envelope：data={session, messages[]}'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 缺少 id（error.code=INVALID_REQUEST）
+          content:
+            application/json: { schema: { type: object } }
+        '404':
+          description: 会话不存在（error.code=NOT_FOUND）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 会话文件不可读（error.code=PI_SESSION_FAILED）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/pi/models:
+    get:
+      tags: [Pi]
+      operationId: piModels
+      summary: Pi 可用模型清单（App 聊天页模型选择器数据源）
+      description: >-
+        向 pi --mode rpc 子进程（懒拉起）问 get_available_models。
+        回包为 Envelope，data.models=[{provider,id,name}]。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      responses:
+        '200':
+          description: 'Envelope：data.models=[{provider,id,name}]'
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: pi 桥不可用（error.code=PI_MODELS_FAILED）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/pi/session/delete:
+    post:
+      tags: [Pi]
+      operationId: piSessionDelete
+      summary: 删除 Pi 会话（删会话 JSONL 文件，幂等，无需二次确认）
+      description: >-
+        直接删对应会话文件；若正是桥当前会话，先 new_session 放开引用。
+        手机端长按会话气泡点「删除」后调它即可，不再弹确认框。
+        幂等：文件已不存在（重复删除、别处已删）也返回 200，data.deleted=false；
+        真删掉时 data.deleted=true。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: '会话 id（来自 GET /api/v1/pi/sessions）' }
+      responses:
+        '200':
+          description: 'Envelope：data={id, deleted:true|false}（false=会话本就不存在，幂等成功）'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 缺少 id（error.code=INVALID_REQUEST）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 删除失败（error.code=PI_DELETE_FAILED）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/pi/prompt:
+    post:
+      tags: [Pi]
+      operationId: piPrompt
+      summary: Pi 实时对话（SSE 流，text/event-stream）
+      description: >-
+        守护长驻一个 `pi --mode rpc` 子进程（懒启动、进程死了下一次请求自动重拉）。
+        sessionId 为空开新会话，非空 switch_session 续接。给了 provider+model 先 set_model。
+        Pi 是单活动会话模型：切会话+发问整体串行，同一时刻只跑一轮对话。
+        轮次与连接解耦：对话在守护侧后台线程跑、事件进缓冲，本连接只是尾随者，
+        客户端断开不影响轮次跑完落盘。事件序列：
+        welcome{requestId,sessionId,turnId} → delta{text}/thought{text}/tool{title,status}… →
+        done{stopReason,sessionId} 或 error{message}；每条 data 带 seq（从 1 递增，ping 不带）；
+        断线后凭 turnId+已收 seq 走 GET /api/v1/pi/turn 续传；空闲期每 5 秒一条 : ping 心跳注释行。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, description: 用户消息（非空） }
+                sessionId: { type: string, description: 会话 id；省略=新会话 }
+                provider: { type: string, description: Pi 模型清单里的 provider；省略=沿用当前 }
+                model: { type: string, description: 与 provider 成对的模型 id }
+      responses:
+        '200':
+          description: "text/event-stream；事件 welcome → delta/thought/tool → done|error，空闲期 : ping 心跳注释行"
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/pi/turn:
+    get:
+      tags: [Pi]
+      operationId: piTurnTail
+      summary: Pi 轮次断线续传（SSE 流，text/event-stream）
+      description: >-
+        尾随守护侧轮次事件缓冲：先重放 seq>after 的既有事件，再等新事件直到 done/error。
+        轮次完成后缓冲至少保留 10 分钟，未知/过期 id 回 404。
+        输出契约与 POST /api/v1/pi/prompt 一致（续传通常不会再收到 welcome）。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+          description: 轮次 id（welcome 事件的 turnId）
+        - name: after
+          in: query
+          required: false
+          schema: { type: integer, default: 0 }
+          description: 已收到的最大 seq；0=从头重放
+      responses:
+        '200':
+          description: "text/event-stream；重放+尾随到终态，空闲期 : ping 心跳注释行"
+        '404':
+          description: 轮次不存在或已过续传窗口（error.code=NOT_FOUND）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/pi/abort:
+    post:
+      tags: [Pi]
+      operationId: abortPiTurn
+      summary: 打断进行中的 Pi 轮次
+      description: >-
+        要求允许清单内的设备标识。先 abort_bash 杀掉挂死的命令再 abort 本轮，轮次以 done/aborted 收尾，
+        「工作中」标记随之消失；幂等——没有进行中的轮次也回 200 且 aborted=false；
+        turnId 与 sessionId 都省略时打断当前唯一在跑的那一轮。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                turnId: { type: string, description: 轮次 id；省略时取该会话当前在跑的轮次。 }
+                sessionId: { type: string, description: 会话 id；省略时取唯一在跑的轮次。 }
+      responses:
+        '200':
+          description: 打断结果（含 aborted 标记）
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/script-audio:
+    get:
+      tags: [Voice]
+      operationId: getScriptAudioState
+      summary: TTS 逐句音频整包状态
+      description: >-
+        守护 App「TTS」页的数据源。返回 title、tone（总体基调）、defaults（默认音色/语气指令/语速）、
+        voices（音色表）、sentences[]（每句 id/text/status missing|ready|failed，已合成句带 seconds 与 url）、
+        ready/total/duration（已合成句数、总句数、合计时长）、job（批量生成进度 running/current/done/total）。
+        只读本地状态文件，绝不打上游。
+      responses:
+        '200':
+          description: 整包状态
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/script-audio/file:
+    get:
+      tags: [Voice]
+      operationId: getScriptAudioFile
+      summary: 回传单句音频
+      description: >-
+        与 /api/v1/voice/audio 同一模式（send_file 流式）。名字不合法或文件不存在回 404。
+      parameters:
+        - name: name
+          in: query
+          required: true
+          schema: { type: string }
+          description: 回包 url 里的文件名（sNNN.wav）
+      responses:
+        '200':
+          description: 单句音频字节流
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+        '404':
+          description: 文件不存在或名字不合法
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/script-audio/text:
+    post:
+      tags: [Voice]
+      operationId: setScriptAudioText
+      summary: 导入/更换朗读文案
+      description: >-
+        拆成句子清单；文本没变的句子保留已合成音频不重跑，新句标 missing；
+        文案任何改动实时同步写 ~/AI/.tmp/TTS/文案/文案.txt（一句一行）；回最新整包 payload。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, description: 整篇朗读文案（按行与句读自动拆句）。 }
+                title: { type: string, description: 可选，页面标题。 }
+      responses:
+        '200':
+          description: 最新整包状态
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 文案为空
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/script-audio/sentence:
+    post:
+      tags: [Voice]
+      operationId: synthScriptAudioSentence
+      summary: 合成/重生成一句
+      description: >-
+        走音色试听同一套 CLI 与全局合成锁（撞锁回 409 busy），产物自动裁掉首尾静音后落
+        ~/AI/.tmp/TTS/音频/sNNN.wav；本句用过的 voice/instruct/speed 记在句上，
+        下次重生成默认沿用；同步等合成完成（短句 10-30 秒），失败回 502。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: 句子 id。 }
+                text: { type: string, description: 可选，改这句文案。 }
+                instruct: { type: string, description: 可选，这句的语气调试指令。 }
+                speed: { type: string, description: 可选，这句的语速。 }
+                lang_code: { type: string, description: 可选，这句的语言。 }
+      responses:
+        '200':
+          description: 最新整包状态
+          content:
+            application/json: { schema: { type: object } }
+        '404':
+          description: 句子不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 合成锁被占用
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '502':
+          description: 合成失败
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/script-audio/generate-all:
+    post:
+      tags: [Voice]
+      operationId: generateAllScriptAudio
+      summary: 批量生成逐句音频
+      description: >-
+        后台线程逐句跑（与单句共用合成锁），立刻回包不等合成；
+        进度看 GET /api/v1/script-audio 的 job 字段；已在跑时幂等。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                all: { type: boolean, default: false, description: true=连已合成的也重跑；不传/false=只补未合成句。 }
+      responses:
+        '200':
+          description: 任务已启动
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/script-audio/tone:
+    post:
+      tags: [Voice]
+      operationId: setScriptAudioTone
+      summary: 设置总体基调与全局音色
+      description: >-
+        基调拼在每句语气指令前面一起合成，用来压句与句之间的语气差；
+        音色只在顶部这一处选，整篇一个声音；句子自己存的语气指令保持原样，不会被基调反复叠加。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tone]
+              properties:
+                tone: { type: string, maxLength: 200, description: 总体基调文本，对每一句生效。 }
+                voice: { type: string, description: 可选，全局音色（整篇统一）。 }
+                regenerate: { type: boolean, default: false, description: 可选，保存后立刻全部重合成。 }
+      responses:
+        '200':
+          description: 最新整包状态
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 基调为空
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/script-audio/stop:
+    post:
+      tags: [Voice]
+      operationId: stopScriptAudioBatch
+      summary: 停掉批量生成
+      description: 当前句跑完后不再继续；已在跑的单句/整轨合成不受影响。
+      responses:
+        '200':
+          description: 已停止
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/script-audio/insert:
+    post:
+      tags: [Voice]
+      operationId: insertScriptAudioSentence
+      summary: 在句子清单中间/末尾插入新句
+      description: >-
+        靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；
+        批量生成在跑时回 409；回最新整包 payload。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                afterId: { type: integer, description: 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）。 }
+                text: { type: string, description: 要插入的文案（按句读可一次多句）。 }
+      responses:
+        '200':
+          description: 最新整包状态
+          content:
+            application/json: { schema: { type: object } }
+        '409':
+          description: 批量生成在跑
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/script-audio/delete:
+    post:
+      tags: [Voice]
+      operationId: deleteScriptAudioSentence
+      summary: 删除一句并删其音频文件
+      description: >-
+        靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时回 409；回最新整包 payload。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: 要删除的句子 id。 }
+      responses:
+        '200':
+          description: 最新整包状态
+          content:
+            application/json: { schema: { type: object } }
+        '404':
+          description: 句子不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 批量生成在跑
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/script-audio/export:
+    post:
+      tags: [Voice]
+      operationId: exportScriptAudioTrack
+      summary: 现场合并并导出整轨
+      description: >-
+        按句序合并整轨并导出到 ~/AI/.tmp/（文件名带标题与时间戳）；只写这个临时目录，不碰定时任务的文件；
+        回 {path, seconds, bytes, missing}；没有任何已合成句回 400。
+      responses:
+        '200':
+          description: 导出结果
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 没有已合成句
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/restart:
     post:
       tags: [Services]
       operationId: restartAllServices
       summary: 重启守护托管的业务服务（别名 /restart；慎用）
       description: >-
-        只重启守护进程托管的业务服务（practice/tunnel/goose/finger）。
+        只重启守护进程托管的业务服务（practice/tunnel/finger）。
         守护进程自身代码更新不能调用此接口，必须由 launchd 重启守护进程。
       responses:
         '200':

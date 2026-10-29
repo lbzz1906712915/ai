@@ -14,4 +14,3 @@ import tempfile
 
 _SANDBOX = pathlib.Path(tempfile.mkdtemp(prefix='dsh-tests-'))
 os.environ.setdefault('GUARD_STATE_DIR', str(_SANDBOX))
-os.environ.setdefault('GUARD_PRESET_ROOT', str(_SANDBOX / 'presets'))

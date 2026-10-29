@@ -22,7 +22,7 @@ _RECORD_SELECT = (
     "CASE WHEN s.status='submitted' THEN s.wrong_count ELSE COALESCE((SELECT SUM(st.result='wrong') FROM practice_item_settlements st WHERE st.session_id=s.id),0) END,"
     "(SELECT COUNT(*) FROM practice_session_items i WHERE i.session_id=s.id)-"
     "CASE WHEN s.status='submitted' THEN s.answered_count ELSE COALESCE((SELECT SUM(st.result!='unanswered') FROM practice_item_settlements st WHERE st.session_id=s.id),0) END,"
-    "qs.difficulty,s.printed_at "
+    "qs.difficulty,s.printed_at,s.kind "
     "FROM practice_sessions s LEFT JOIN question_sets qs ON qs.id=s.question_set_id "
     "LEFT JOIN subjects sub ON sub.id=s.subject_id "
 )
@@ -59,7 +59,7 @@ _LEGACY_RECORD_SELECT = (
     "s.subject_id,sub.name,s.started_at,s.submitted_at,"
     "s.elapsed_seconds,s.answered_count,s.correct_count,s.wrong_count,"
     "(SELECT COUNT(*) FROM practice_session_items i WHERE i.session_id=s.id)-s.answered_count,"
-    "qs.difficulty,s.printed_at FROM practice_sessions s "
+    "qs.difficulty,s.printed_at,s.kind FROM practice_sessions s "
     "LEFT JOIN question_sets qs ON qs.id=s.question_set_id LEFT JOIN subjects sub ON sub.id=s.subject_id "
 )
 
@@ -193,6 +193,8 @@ class RecordsMixin:
             "difficulty": r[11],
             "printed_at": r[12],
             "printed": bool(r[12]),
+            # 'wrong_book' 表示错题练习产生的记录：记录页据此归进「错题」Tab。
+            "kind": r[13] or "",
         }
 
     def _records(self, query):

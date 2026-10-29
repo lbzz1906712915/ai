@@ -17,7 +17,6 @@ def discover_listeners():
     services, temporary = {}, {}
     # 管理界面只展示常用业务入口；Practice 由统一控制器登记。
     known_names = {19531: "Practice"}
-    known_names[config.GOOSE_PORT] = 'Goose ACP 服务'
     result = util.run_cmd(['/usr/sbin/lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])
     for line in result.stdout.splitlines()[1:]:
         fields = line.split()

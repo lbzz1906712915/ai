@@ -10,22 +10,19 @@ import signal
 import threading
 import time
 
-from . import (api_usage, config, control, log, loop, proc, quota_relay, runtime, schedule,
-               snapshot, tools)
+from . import (api_usage, config, control, log, proc, quota_relay, runtime,
+               schedule, snapshot, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
-# 静默播放监督线程的停止事件（见 loop.supervisor_forever）
-_LOOP_STOP_EVENT = None
 
 
 def shutdown(*_):
     runtime.STOPPING = True
-    if _LOOP_STOP_EVENT is not None:
-        _LOOP_STOP_EVENT.set()
     api_usage.stop()  # 接口热度计数：置停止事件并在刷盘线程退出前落最后一笔
     # tool-service 内嵌于本进程，退出时不需要单独处理；
-    # 所有本守护托管的子服务都必须回收，避免新增服务在退出后遗留。
+    # 本守护托管的子服务里非 DETACHED 的必须回收，避免退出后遗留；
+    # pi-bridge 是 DETACHED：独立常驻、跨守护重启存活（stop_all 内跳过）。
     proc.stop_all()
     # 额度转发口跑在本进程的线程里，退出时显式收掉，不让 LISTEN 留在端口上
     quota_relay.stop()
@@ -90,12 +87,6 @@ def main():
     schedule.start()
     api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
-    # 静默播放监督：引擎意外死掉且还显式处于启动态时重拉（限流）；引擎进程独立于守护，
-    # 守护升级重启不打断正在循环的播放，本线程只负责"死了再拉活"。
-    global _LOOP_STOP_EVENT
-    _LOOP_STOP_EVENT = threading.Event()
-    threading.Thread(target=loop.supervisor_forever, args=(_LOOP_STOP_EVENT,), daemon=True,
-                     name='dsh-loop-supervisor').start()
     # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后四家余额由手机直连（见 snapshot.provider_credentials）
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。

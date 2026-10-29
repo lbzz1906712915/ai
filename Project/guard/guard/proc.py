@@ -168,52 +168,6 @@ def refresh_frpc_localip():
         return False
 
 
-def _credential_value(key):
-    """从 Deepseek 凭据引用文件读一个 key 的值；失败返回 None。"""
-    try:
-        text = config.GOOSE_CREDENTIAL_REF.read_text(encoding='utf-8')
-    except OSError:
-        return None
-    m = re.search(rf'^\s*{re.escape(key)}:\s*(.+)$', text, re.M)
-    return m.group(1).strip() if m else None
-
-
-def _goose_secret():
-    """goose serve 的 ACP 密钥：环境变量优先，否则读/建一个持久密钥文件（0600）。"""
-    val = os.environ.get('GOOSE_SERVER__SECRET_KEY')
-    if val:
-        return val
-    try:
-        val = config.GOOSE_SERVE_SECRET_FILE.read_text(encoding='utf-8').strip()
-        if val:
-            return val
-    except OSError:
-        pass
-    import secrets as _secrets
-    val = _secrets.token_hex(32)
-    try:
-        config.GOOSE_SERVE_SECRET_FILE.parent.mkdir(parents=True, exist_ok=True)
-        config.GOOSE_SERVE_SECRET_FILE.write_text(val, encoding='utf-8')
-        os.chmod(config.GOOSE_SERVE_SECRET_FILE, 0o600)
-    except OSError:
-        pass
-    return val
-
-
-def _goose_env(base_env):
-    """补齐 goose serve 需要、但守护进程环境可能缺失的变量（尽量不覆盖已有值）。"""
-    for k, v in config.GOOSE_RUNTIME_ENV.items():
-        base_env.setdefault(k, v)
-    for k in config.GOOSE_API_KEYS:
-        if not base_env.get(k):
-            val = _credential_value(k)
-            if val:
-                base_env[k] = val
-    if not base_env.get('GOOSE_SERVER__SECRET_KEY'):
-        base_env['GOOSE_SERVER__SECRET_KEY'] = _goose_secret()
-    return base_env
-
-
 def _spawn_unlocked(name):
     if name in config.BUILTIN_SERVICES:
         # 内置服务（工具面随守护进程运行）：没有独立子进程，无可 spawn。
@@ -247,8 +201,6 @@ def _spawn_unlocked(name):
     out = open(out_path, 'ab', buffering=0)
     env = dict(os.environ)
     env['PYTHONUNBUFFERED'] = '1'
-    if name == 'goose':
-        _goose_env(env)
     if name == 'practice':
         # Practice 使用统一控制器登记的业务端口，状态接口对外提供真实入口。
         env['PRACTICE_BACKEND_ADDRESS'] = f'0.0.0.0:{config.PRACTICE_PORT}'
@@ -351,6 +303,10 @@ def stop_all(deadline_seconds=4):
     targets = {}
     with START_LOCK:
         for n in config.MANAGED_SERVICES:
+            if n in config.DETACHED_SERVICES:
+                # 设计为跨守护重启存活（pi-bridge）：停机不杀、也不立停止意图，
+                # 守护回来经 existing_pid 认领继续监督。
+                continue
             runtime.MANUAL_STOP.add(n)  # 先立停止意图，杜绝监督线程在退出前补拉
             proc = runtime.PROCS.get(n)
             if proc is None or proc.poll() is not None:

@@ -42,6 +42,11 @@
     </section>
     <div class="md" id="recMd" style="--split-list:400px">
       <div class="list-pane" id="recListPane">
+        <!-- 习题/错题两个 Tab：切换后下方列表跟着换，错题练习记录不再用折叠抽屉。 -->
+        <div class="rec-tabs" role="tablist" aria-label="练习记录分类">
+          <button type="button" class="rec-tab on" role="tab" aria-selected="true" data-tab="normal">习题<span class="t-cnt" id="recTabNormalCnt"></span></button>
+          <button type="button" class="rec-tab" role="tab" aria-selected="false" data-tab="wrong">错题<span class="t-cnt" id="recTabWrongCnt"></span></button>
+        </div>
         <div class="pane-hd"><h3>练习记录</h3><span class="cnt" id="recCnt"></span></div>
         <div id="recList" aria-busy="true"></div>
         <div id="recFoot"></div>

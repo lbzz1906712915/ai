@@ -2689,6 +2689,95 @@
    ],
    "note": "调度器换代旧任务成孤儿不自动接管并入 unified-schedule 原文件；Harness 触发路径失效的反证并入 archive-learner 原文件；恢复重建过程本身不写",
    "at": "2026-10-26T19:33:26Z"
+  },
+  "trae-6adfaa855012c5be2179444a-6adfaa855012c5be2179444b": {
+   "memoryFiles": [],
+   "note": "trae-learner 执行流水属元信息；调度器换代孤儿任务与 Harness 承接反证上轮已落账；同类别并入规则已在项目记忆，不过准入三条",
+   "at": "2026-10-27T19:33:54Z"
+  },
+  "trae-6ae06a5f5012c5be217948fe-6ae07d7d5012c5be21794937": {
+   "memoryFiles": [],
+   "note": "45/69 题答案修正与统计自动重算为一次性数据订正与代码可查行为；核题方法已在 practice-question-audit-method，不过准入三条",
+   "at": "2026-10-27T19:33:54Z"
+  },
+  "trae-6ae081945012c5be217949cc-6ae0843b169af8a6cb7d3a45": {
+   "memoryFiles": [],
+   "note": "代理/终端Agent工具对比为公开可查通用知识；Goose 接入守护为过程日志与代码可查；配置缺字段致供应商失效属一次性调试结论，不过准入三条",
+   "at": "2026-10-27T19:33:54Z"
+  },
+  "trae-6ae00b745012c5be2179449f-6ae011255012c5be217946b1": {
+   "memoryFiles": [],
+   "note": "HyperOS 无线调试端口更换已落 feedback-adb-wireless-pairing；题库题型限制与学习模式按钮规则接口自述/代码可查；其余为验证过程日志，不过准入三条",
+   "at": "2026-10-27T19:33:54Z"
+  },
+  "trae-6ae01abc5012c5be2179471d-6ae025305012c5be217948a5": {
+   "memoryFiles": [],
+   "note": "记忆检索前置门槛已落 feedback-memory-fetch-gate；AGENTS.md Edit 静默失效与 zsh 专用脚本已并入 project-trae-integration-boundaries；白话偏好已在 user_profile；评级阈值/目录清理/日志轮询排查均代码可查或一次性，不过准入三条",
+   "at": "2026-10-27T19:33:54Z"
+  },
+  "trae-6ae080e65012c5be21794951-6ae080e65012c5be21794952": {
+   "memoryFiles": [
+    "feedback-model-config-from-upstream.md",
+    "harness-tokenhub-glm-thinking-effort.md"
+   ],
+   "note": "模型整体更换涉及网页版/桌面版/守护模型库/密钥库四处并需同步Goose重启，并入 feedback-model-config-from-upstream；TokenHub GLM 到期换 deepseek-v4-flash 的状态更新并入 harness-tokenhub-glm-thinking-effort 原文",
+   "at": "2026-10-27T19:33:54Z"
+  },
+  "trae-6ae1c472b38eb5be750aefb4-6ae1d10eb38eb5be750aefec": {
+   "memoryFiles": [],
+   "note": "第38题复核为一次性核验；题集软删除全链路生效与 practice-record-integrity 同义，不过准入三条",
+   "at": "2026-10-29T01:10:05Z"
+  },
+  "trae-6ae080e65012c5be21794951-6ae14b5a169af8a6cb7d3ca9": {
+   "memoryFiles": [
+    "project-trae-integration-boundaries.md"
+   ],
+   "note": "TRAE 设置界面不可自动化读取、改模型须直改存储库并完全重启、重启前勿碰设置界面，并入 TRAE 接入边界文件",
+   "at": "2026-10-29T01:10:05Z"
+  },
+  "trae-6ae081945012c5be217949cc-6ae2292cb38eb5be750af904": {
+   "memoryFiles": [
+    "feedback-model-config-from-upstream.md",
+    "feedback-goose-output-token-cap.md"
+   ],
+   "note": "Goose 彻底删除由 Pi 替代、com.pi.env 密钥作业不可删，更正模型配置文件的 Goose 表述并给 token-cap 文件加状态注记；App UI 流水与三级重连事实已另行落账，不重复",
+   "at": "2026-10-29T01:10:05Z"
+  },
+  "trae-6ae17a6c1f4e3a38c773882e-6ae191521f4e3a38c7738b55": {
+   "memoryFiles": [
+    "project-lowxi-page-design.md"
+   ],
+   "note": "低吸自选接口/页面与静默播放整体删除、仅保留行情分析，状态更新并入 project-lowxi-page-design 原文；题序同步并入 practice-ui-contract",
+   "at": "2026-10-29T01:10:05Z"
+  },
+  "trae-6ae1b96cb38eb5be750aed53-6ae1e0fab38eb5be750af298": {
+   "memoryFiles": [
+    "practice-ui-contract.md"
+   ],
+   "note": "答题交互契约（答对自动跳转/答错停留展解析/多选先结算/错题练习超20题交卷/习题错题Tab）并入 practice-ui-contract",
+   "at": "2026-10-29T01:10:05Z"
+  },
+  "trae-6ae1f899b38eb5be750af391-6ae2299fb38eb5be750af928": {
+   "memoryFiles": [
+    "tts-local-qwen3-and-lan-speaker.md",
+    "project-trae-integration-boundaries.md"
+   ],
+   "note": "本地 Qwen3-TTS 与音箱局域网 DLNA 路线新建 tts-local-qwen3-and-lan-speaker；Trae CN Capturing 息屏锁残留 bug 并入 TRAE 接入边界文件",
+   "at": "2026-10-29T01:10:05Z"
+  },
+  "trae-6ae2953c2593ba2ad06bc04b-6ae29b412593ba2ad06bc139": {
+   "memoryFiles": [
+    "tts-local-qwen3-and-lan-speaker.md"
+   ],
+   "note": "TTS逐句合成拖尾音修法并入既有文件；晨读音频功能细节代码可见不落",
+   "at": "2026-10-29T01:20:40Z"
+  },
+  "trae-6ae0fbf6169af8a6cb7d3c6a-6ae14d60169af8a6cb7d3d38": {
+   "memoryFiles": [
+    "project-trae-integration-boundaries.md"
+   ],
+   "note": "定时任务加密库委托技能真相源路径；会话删除边界同日回退为用户手删（agent UI删除实测不可靠）",
+   "at": "2026-10-29T01:20:40Z"
   }
  }
 }

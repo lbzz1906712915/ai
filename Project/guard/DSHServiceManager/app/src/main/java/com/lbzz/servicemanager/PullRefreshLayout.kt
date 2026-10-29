@@ -32,6 +32,9 @@ class PullRefreshLayout @JvmOverloads constructor(
     private var content: View? = null
     private var startY = 0f
     private var refreshing = false
+    /** 本次刷新态起始时间与代次：保证最短可见时长，且新刷新能作废上一笔待收起 */
+    private var refreshStartAt = 0L
+    private var finishGen = 0
     /** 有符号拖距：>0 下拉中，<0 上拉中 */
     private var pull = 0f
     var onRefresh: (() -> Unit)? = null
@@ -47,6 +50,7 @@ class PullRefreshLayout @JvmOverloads constructor(
                 content?.translationY = 0f
                 header.translationY = -headerHeight.toFloat(); footer.translationY = headerHeight.toFloat()
                 header.visibility = View.GONE; footer.visibility = View.GONE
+                spinner.visibility = View.GONE; footerSpinner.visibility = View.GONE
                 refreshing = false
             }
         }
@@ -176,6 +180,8 @@ class PullRefreshLayout @JvmOverloads constructor(
 
     private fun beginRefresh() {
         refreshing = true
+        finishGen++
+        refreshStartAt = android.os.SystemClock.uptimeMillis()
         header.visibility = View.VISIBLE
         label.text = "正在刷新…"
         spinner.visibility = View.VISIBLE
@@ -183,12 +189,16 @@ class PullRefreshLayout @JvmOverloads constructor(
         val action = onRefresh
         if (action == null) finishRefresh() else {
             action()
-            postDelayed({ if (refreshing) finishRefresh() }, 30_000)
+            // 兜底：页面忘了收就 30 秒后强制收；用代次把旧计时器作废，不许它收掉下一笔刷新
+            val gen = finishGen
+            postDelayed({ if (refreshing && finishGen == gen) finishRefresh() }, 30_000)
         }
     }
 
     private fun beginRefreshUp() {
         refreshing = true
+        finishGen++
+        refreshStartAt = android.os.SystemClock.uptimeMillis()
         footer.visibility = View.VISIBLE
         footerLabel.text = "正在刷新…"
         footerSpinner.visibility = View.VISIBLE
@@ -196,20 +206,25 @@ class PullRefreshLayout @JvmOverloads constructor(
         val action = onRefreshUp
         if (action == null) finishRefresh() else {
             action()
-            postDelayed({ if (refreshing) finishRefresh() }, 30_000)
+            val gen = finishGen
+            postDelayed({ if (refreshing && finishGen == gen) finishRefresh() }, 30_000)
         }
     }
 
     fun finishRefresh() {
         if (!refreshing) return
         refreshing = false
-        spinner.visibility = View.GONE
-        footerSpinner.visibility = View.GONE
-        resetPull()
+        // 数据拉得快时不能一闪就收：至少让用户看到刷新态 0.25 秒再收起（全 App 统一节奏）
+        // 转圈图标留到真正收起那一刻再撤，最短可见期间它继续转，视觉上才是“还在刷新”
+        val gen = ++finishGen
+        val hold = MIN_VISIBLE_MS - (android.os.SystemClock.uptimeMillis() - refreshStartAt)
+        if (hold > 0) postDelayed({ if (finishGen == gen) resetPull() }, hold) else resetPull()
     }
 
     private fun resetPull() {
         refreshing = false
+        spinner.visibility = View.GONE
+        footerSpinner.visibility = View.GONE
         animateOffset(0f) {
             header.visibility = View.GONE
             footer.visibility = View.GONE
@@ -229,5 +244,11 @@ class PullRefreshLayout @JvmOverloads constructor(
             })
             start()
         }
+    }
+
+    companion object {
+        /** 全 App 统一的刷新态最短可见时长（0.25 秒）：所有页面走这一个数，
+         *  数据秒回也先停够再收起，不允许某页自己定另一套节奏。 */
+        const val MIN_VISIBLE_MS = 250L
     }
 }

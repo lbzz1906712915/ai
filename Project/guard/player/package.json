@@ -1,9 +1,0 @@
-{
-  "name": "dsh-netease-loop-player",
-  "private": true,
-  "type": "module",
-  "description": "DSH 守护「静默播放」引擎：官方网页播放器静音循环，计数落盘供守护与守护 App 读取",
-  "dependencies": {
-    "playwright-core": "1.49.1"
-  }
-}

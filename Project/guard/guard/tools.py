@@ -9,7 +9,6 @@
   局域网/公网来源访问 /v1/* 一律 403；长任务（构建/更新/行情）都在请求线程内 spawn+超时，
   不阻塞监督循环。
 """
-import hashlib
 import http.server
 import json
 import os
@@ -29,7 +28,6 @@ SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
 SERVICE_VERSION = config.GATEWAY_VERSION  # 与守护共用同一版本号（统一身份）
 STARTED_AT = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + 'Z'
-PRESETS_ROOT = config.PRESET_ROOT  # 线上默认 ~/.guard/.agent-presets；演练用 GUARD_PRESET_ROOT 指向临时目录
 STOCK_SCRIPTS = config.MARKET_SCRIPTS  # 行情抓取脚本随实现同项目（scripts/market）
 MAX_BODY = 1024 * 1024
 NODE_BIN = config.NODE_BIN
@@ -154,6 +152,23 @@ def bool_param(query, name, fallback=False):
     if raw not in ('true', 'false'):
         raise ToolError('INVALID_BOOLEAN', f'{name} 必须是 true 或 false')
     return raw == 'true'
+
+
+def bool_body(body, name, fallback=False):
+    """JSON 请求体里的布尔值：接受真布尔，也认 'true'/'false' 字符串，其余一律报错。
+
+    历史坑：参数被当字符串转发时，'true' 到了 `is True` 判断上会静默变 False
+    （git.sync 的 apply=true 只盘点不提交）。这里把字符串形式一起认掉，
+    语义不再依赖"刚好传了真布尔"这种巧合。
+    """
+    raw = body.get(name)
+    if raw is None:
+        return fallback
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str) and raw.strip().lower() in ('true', 'false'):
+        return raw.strip().lower() == 'true'
+    raise ToolError('INVALID_BOOLEAN', f'{name} 必须是布尔值 true/false')
 
 
 def int_param(query, name, fallback, low, high):
@@ -309,7 +324,8 @@ def _wireless_autoconnect():
         if _WIRELESS_AUTOCONNECT is None:
             def runner(args, timeout_ms):
                 return run(args[0], args[1:], os.getcwd(), {}, timeout_ms)
-            _WIRELESS_AUTOCONNECT = wireless_adb.WirelessAutoconnect(runner, config.ADB_BIN)
+            _WIRELESS_AUTOCONNECT = wireless_adb.WirelessAutoconnect(
+                runner, config.ADB_BIN, endpoint_path=config.ANDROID_ENDPOINTS_PATH)
         return _WIRELESS_AUTOCONNECT
 
 
@@ -560,6 +576,8 @@ def set_busy(args):
     busy = args.get('busy')
     if busy is None:
         busy = True  # 缺省即标记；解除必须显式 busy=false
+    elif isinstance(busy, str) and busy.strip().lower() in ('true', 'false'):
+        busy = busy.strip().lower() == 'true'
     if not isinstance(busy, bool):
         raise ToolError('INVALID_BUSY', 'busy 必须是布尔值', 400)
     key = busy_key_for_device(serial)
@@ -830,79 +848,6 @@ def build_project(args):
     return install
 
 
-# ---- 插件持久化 ----
-
-# Cordis 加载器要求插件导出 apply（函数）或 default；缺形状的文件一旦登记，所有新建会话都会启动失败。
-APPLY_SHAPE = re.compile(
-    r'export\s+(?:async\s+)?function\s+apply\b'
-    r'|export\s+const\s+apply\b'
-    r'|export\s*\{[^}]*\bapply\b[^}]*\}'
-    r'|export\s+default\b')
-
-
-def plugin_shape_warnings(source):
-    if not source or not source.strip():
-        return []  # 空源码由 persist 直接拒绝，无需形状告警
-    if APPLY_SHAPE.search(source):
-        return []
-    return [{'code': 'PLUGIN_MISSING_APPLY',
-             'message': '插件源码没有 apply 导出，Cordis 加载时会抛 invalid plugin 并导致新建会话失败；'
-                        '请补 export function apply(ctx) 或 export default 后再登记'}]
-
-
-def persist_plugin(args):
-    preset = safe_part(args.get('preset') or 'ai-agent', 'preset')
-    tool_id = safe_part(args.get('toolId'), 'toolId')
-    file_name = safe_part(args.get('fileName') or tool_id, 'fileName') + '.mjs'
-    source = args.get('source')
-    if not isinstance(source, str) or not source.strip():
-        raise ToolError('INVALID_SOURCE', 'source 必须是非空 JavaScript 模块')
-    if len(source) > MAX_BODY:
-        raise ToolError('SOURCE_TOO_LARGE', 'source 超过大小限制', 413)
-    dir_path = pathlib.Path(PRESETS_ROOT, preset).resolve()
-    file_path = (dir_path / file_name).resolve()
-    composition = (dir_path / 'agent.cordis.yml').resolve()
-    if dir_path not in file_path.parents or dir_path not in composition.parents:
-        raise ToolError('INVALID_PATH', '插件路径无效')
-    if not composition.exists():
-        raise ToolError('PRESET_NOT_FOUND', f'预设不存在: {preset}', 404)
-    exists = file_path.exists()
-    if exists and args.get('overwrite') is not True:
-        raise ToolError('PLUGIN_EXISTS', f'插件文件已存在，需 overwrite=true: {file_name}', 409)
-    tmp = pathlib.Path(f'{file_path}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
-    try:
-        tmp.write_text(source, encoding='utf-8')
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, file_path)
-    except OSError as exc:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise ToolError('PLUGIN_WRITE_FAILED', str(exc), 500)
-    text = composition.read_text(encoding='utf-8')
-    marker = f'name: ./{file_name}'
-    composition_updated = False
-    if marker not in text:
-        text += f'\n# Managed tool: {tool_id}\n- id: {tool_id}\n  name: ./{file_name}\n'
-        # 原子替换：半截写入会损坏预设组合文件，后果是所有新建会话起不来（与插件文件同一套 tmp+replace）
-        ct = pathlib.Path(f'{composition}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
-        try:
-            ct.write_text(text, encoding='utf-8')
-            os.chmod(ct, 0o600)
-            os.replace(ct, composition)
-        except OSError as exc:
-            try:
-                ct.unlink()
-            except OSError:
-                pass
-            raise ToolError('PLUGIN_WRITE_FAILED', f'预设组合登记写入失败: {exc}', 500)
-        composition_updated = True
-    return {'preset': preset, 'toolId': tool_id, 'fileName': file_name, 'created': not exists,
-            'overwritten': exists, 'compositionUpdated': composition_updated,
-            'sourceSha256': hashlib.sha256(source.encode()).hexdigest()}
-
-
 # ---- B 站视频内容提取 ----
 
 def bili_extract(query):
@@ -953,7 +898,7 @@ def git_sync(args):
             raise ToolError('INVALID_REPOS', f'仓库标识无效: {repo!r}')
         if not (repo.startswith('/') or re.fullmatch(r'[\w.-]{1,200}', repo)):
             raise ToolError('INVALID_REPOS', f'仓库标识无效: {repo!r}')
-    apply_changes = args.get('apply') is True
+    apply_changes = bool_body(args, 'apply', False)
     message = args.get('message') or ''
     if apply_changes and not str(message).strip():
         raise ToolError('INVALID_MESSAGE', 'apply=true 时 message 必填')
@@ -965,7 +910,7 @@ def git_sync(args):
     cmd = [str(script), '--repos', ','.join(repos)]
     if apply_changes:
         cmd += ['--apply', '--message', str(message)]
-    if args.get('force') is True:
+    if bool_body(args, 'force', False):
         cmd.append('--force')
     result = run(config.PYTHON_BIN, cmd, config.PROJECT_ROOT, {}, 180000)
     if result['timedOut']:
@@ -1136,11 +1081,10 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源'},
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错'},
             {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表'},
-            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：按 mDNS 上广播的 _adb-tls-connect 服务重新 adb connect（手机端无线调试重启后端口会变）；body {force?: true 默认强制，false 走冷却窗口}；未授权/未配对会如实回报 needsPairing'},
+            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},
             {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定'},
-            {'method': 'POST', 'path': '/v1/plugins/persist', 'purpose': '持久化 Agent 插件，body {toolId, source, overwrite?}'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
             {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类'},
             {'method': 'GET', 'path': '/v1/secret/{category}', 'purpose': '读某分类密钥/配置，如 github、frp、llm'},
@@ -1163,8 +1107,7 @@ def ready():
               'curl': os.path.exists('/usr/bin/curl'),
               'git': os.path.exists('/usr/bin/git'),
               'stockScripts': (STOCK_SCRIPTS / 'quote.py').exists(),
-              'gitScript': config.GIT_SYNC_SCRIPT.exists(),
-              'presetRoot': PRESETS_ROOT.exists()}
+              'gitScript': config.GIT_SYNC_SCRIPT.exists()}
     checks['allCore'] = all(checks.values())
     return checks
 
@@ -1177,68 +1120,146 @@ def project_catalog():
 
 
 def capabilities():
+    """能力目录：MCP 桥的输入 schema 与 OpenAPI 契约同源（参数类型/必填/路径参数一致）。
+
+    每个能力带一份 JSON Schema（draft-07 子集）：
+    - properties.type 决定桥的转发方式：boolean 归一为真布尔，array/object 才解析 JSON，
+      string 原样透传（自由文本不因长得像 JSON 就被改写）；
+    - path 里的 {name} 是路径参数，桥会替换并做 URL 编码，不再把它当 query/body 键；
+    - required 只放恒定必填项，条件必填（如 kind=search 才要 q）写在 description 里。
+    """
+    def prop(kind, description, **extra):
+        out = {'type': kind, 'description': description}
+        out.update(extra)
+        return out
+
+    def obj(properties, required=None):
+        schema = {'type': 'object', 'additionalProperties': False, 'properties': properties}
+        if required:
+            schema['required'] = list(required)
+        return schema
+
+    def cap(cid, method, path, summary, schema, read_only=False, side_effects=False, idempotent=None):
+        item = {'id': cid, 'method': method, 'path': path,
+                'readOnly': read_only, 'sideEffects': side_effects}
+        if idempotent is not None:
+            item['idempotent'] = idempotent
+        item['summary'] = summary
+        item['schema'] = schema
+        return item
+
+    market_props = {
+        'kind': prop('string', '行情种类：quote=A股实时、global=全球指数、gold=上海金、sox=费城半导体、'
+                              'announcement=A股公告、sentiment=板块情绪、decision=买卖决策审计、'
+                              'bottom=盘中低吸、lowxi-analysis=低吸三档、chain=石化链价差、hengli=恒力石化综合',
+                     enum=['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment',
+                           'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli']),
+        'symbol': prop('string', '6 位 A 股代码，可带 sh/sz/bj 前缀；'
+                                  'kind=quote/announcement/decision/bottom/lowxi-analysis 时必填'),
+        'code': prop('string', 'symbol 的兼容别名；同时给出时以 symbol 为准'),
+        'symbols': prop('string', '逗号分隔的全球指数 key；kind=global 用，省略表示全部支持标的'),
+        'all': prop('boolean', 'kind=quote：取全部标的快照'),
+        'intraday': prop('boolean', 'kind=quote：取分时数据'),
+        'analysis': prop('boolean', 'kind=quote：附带估值分析块'),
+        'kline': prop('integer', 'kind=quote：0-120 根日 K（默认 0）；kind=decision/bottom：60-750（默认 500）'),
+        'count': prop('integer', 'kind=announcement：返回条数 1-50（默认 20）'),
+        'since': prop('string', 'kind=announcement：起始日期 YYYY-MM-DD'),
+        'guba': prop('boolean', 'kind=sentiment/decision：抓板块股吧讨论原料，耗时更长'),
+        'boards': prop('string', 'kind=sentiment/decision：逗号分隔板块代码，如 BK0433,BK0475'),
+        'budget': prop('integer', 'kind=bottom：总金额元，给则折算 40/30/30 档位股数'),
+        'horizon': prop('string', 'kind=lowxi-analysis：短/中/长三档', enum=['short', 'mid', 'long']),
+        'window': prop('integer', 'kind=chain/hengli：分位窗口交易日数 60-750（默认 250）'),
+        'history': prop('boolean', 'kind=chain：附带各指标最近 120 日序列'),
+    }
+    memory_props = {
+        'kind': prop('string', '检索模式：index 全目录 / search 全文检索 / doc 取原文 / persona 人设区',
+                     enum=['index', 'search', 'doc', 'persona']),
+        'q': prop('string', '检索词；kind=search 时必填（≤400 字符）'),
+        'limit': prop('integer', 'kind=search：返回条数 1-20（默认 5）'),
+        'file': prop('string', '记忆根内相对 .md 路径；kind=doc 时必填'),
+        'tail': prop('integer', 'kind=doc：只取最后 N 行，1-2000'),
+    }
+    secret_props = {
+        'category': prop('string', '分类名：小写字母/数字/连字符，如 github、frp、llm'),
+    }
     return [
-        {'id': 'market.query', 'method': 'GET', 'path': '/v1/market', 'readOnly': True,
-         'sideEffects': False, 'params': {'kind': ['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment', 'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli'],
-                     'sentiment': {'guba': 'true|false（可选）', 'boards': '逗号分隔 BK 板块代码（可选）'},
-                     'decision': {'symbol': '6位A股代码（必填）', 'kline': '箱体窗口交易日数，60-750，默认500',
-                                  'guba': 'true|false（可选，附板块吧原料）', 'boards': '逗号分隔 BK 板块代码（可选自查）'},
-                     'bottom': {'symbol': '6位A股代码（必填）', 'budget': '总金额元（可选，给则折算40/30/30档位股数）',
-                                'kline': '位置层窗口交易日数，60-750，默认500'},
-                     'lowxi-analysis': {'symbol': '6位A股代码（必填）',
-                                        'purpose': '低吸双层分析：日线级（下跌趋势中量能衰减 5日均量/20日均量≤0.5 极致缩量 + MACD 反转=绿柱连缩/底背离/DIF上拐 → 估计低吸区间 20日低点×1.05）优先，分时级威克夫判据（弹簧/二次测试/供给枯竭/上冲回落）确认时机，量比/均价兜底（状态非指令）'},
-                     'chain': {'window': '分位统计窗口交易日数，60-750，默认250',
-                               'history': 'true|false（可选，附带各指标最近120日序列）'},
-                     'hengli': {'window': '链价差分位窗口交易日数，60-750，默认250',
-                                'purpose': '恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时）加权合成，按评分映射机构五档评级（买入/增持/持有/减持/卖出，conclusion.rating，状态非指令）'}}},
-        {'id': 'bili.extract', 'method': 'GET', 'path': '/v1/bili', 'readOnly': True,
-         'sideEffects': False, 'params': {'url': 'BV号|视频页URL|b23.tv短链'}},
-        {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory', 'readOnly': True,
-         'sideEffects': False, 'params': {'kind': 'index|search|doc|persona',
-                      'search': {'q': '检索词（必填，≤400字符）', 'limit': '1..20，默认5'},
-                      'doc': {'file': '记忆根内相对 .md 路径（必填）', 'tail': '只取最后 N 行，1..2000'},
-                      'persona': 'ai/memory/persona 区全文（内容有截断上限）'}},
-        {'id': 'memory.dupcheck', 'method': 'POST', 'path': '/v1/memory/dupcheck',
-         'readOnly': True, 'sideEffects': False,
-         'params': {'facts': '1..20 条候选事实文本，返回每条的疑似重复命中与信号'}},
-        {'id': 'memory.verify', 'method': 'POST', 'path': '/v1/memory/verify',
-         'readOnly': True, 'sideEffects': False,
-         'params': {'files': '1..20 个记忆 .md 文件名，逐项机械规则校验'}},
-        {'id': 'archive.digest', 'method': 'GET', 'path': '/v1/archive/digest',
-         'readOnly': True, 'sideEffects': False,
-         'params': {'sessionId': '会话ID（必填）', 'maxMessages': '1..500，默认200'}},
-        {'id': 'archive.ledger.get', 'method': 'GET', 'path': '/v1/archive/ledger',
-         'readOnly': True, 'sideEffects': False},
-        {'id': 'archive.ledger.set', 'method': 'POST', 'path': '/v1/archive/ledger',
-         'readOnly': False, 'sideEffects': True, 'idempotent': True,
-         'params': {'sessionId': '会话ID（必填）；已在台账中的 id 可更新纠错',
-                    'memoryFiles': '0..20 个 .md 文件名；0 条表示判定无长期价值',
-                    'note': '备注；memoryFiles 为空时必填写明无价值的判定依据',
-                    'remove': 'true 时删除该条目'}},
-        {'id': 'android.build-install', 'method': 'POST', 'path': '/v1/android/build',
-         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort',
-         'params': {'project': 'harness/practice/service-manager，缺省 service-manager',
-                    'device': 'phone|tablet 单台目标，可选；不传或 all=安装到所有已发现且开关打开的设备',
-                    'deviceSerial': '兼容旧参数名，与 device 同效'}},
-        {'id': 'android.busy.list', 'method': 'GET', 'path': '/v1/android/busy',
-         'readOnly': True, 'sideEffects': False},
-        {'id': 'android.reconnect', 'method': 'POST', 'path': '/v1/android/reconnect',
-         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort',
-         'params': {'force': 'true 强制重新扫描 mDNS 并 adb connect（默认）；false 走冷却窗口'}},
-        {'id': 'android.busy.set', 'method': 'POST', 'path': '/v1/android/busy',
-         'readOnly': False, 'sideEffects': True, 'idempotent': True,
-         'params': {'deviceSerial': '设备序列号/别名 tablet/phone（必填）', 'busy': 'true 标记 / false 解除，默认 true',
-                    'note': '备注（可选，≤4000 字符）'}},
-        {'id': 'agent.plugin-persist', 'method': 'POST', 'path': '/v1/plugins/persist',
-         'readOnly': False, 'sideEffects': True, 'idempotent': False},
-        {'id': 'git.sync', 'method': 'POST', 'path': '/v1/git/sync',
-         'readOnly': False, 'sideEffects': True, 'idempotent': 'best-effort'},
-        {'id': 'secret.list', 'method': 'GET', 'path': '/v1/secret',
-         'readOnly': True, 'sideEffects': False},
-        {'id': 'secret.get', 'method': 'GET', 'path': '/v1/secret/{category}',
-         'readOnly': True, 'sideEffects': False},
-        {'id': 'secret.set', 'method': 'POST', 'path': '/v1/secret/{category}',
-         'readOnly': False, 'sideEffects': True, 'idempotent': False},
+        cap('market.query', 'GET', '/v1/market',
+            '行情查询：kind 决定口径；输出是状态描述，不是买卖指令，最终判断按 ai/memory/persona/ 原则。',
+            obj(market_props, required=['kind']), read_only=True),
+        cap('bili.extract', 'GET', '/v1/bili',
+            '提取 B 站视频内容：元数据 + CC 字幕或本机语音转写；长视频耗时可达十几分钟。',
+            obj({'url': prop('string', 'BV 号、视频页 URL 或 b23.tv 短链')}, required=['url']),
+            read_only=True),
+        cap('memory.search', 'GET', '/v1/memory',
+            '长期记忆只读检索（真相源 ai/memory）；调用一次即解锁本会话的有副作用工具。',
+            obj(memory_props), read_only=True),
+        cap('memory.dupcheck', 'POST', '/v1/memory/dupcheck',
+            '归档链路·写入前查重：候选事实 vs 现有记忆，返回逐条命中与信号。',
+            obj({'facts': prop('array', '1-20 条候选事实文本（一句原文，不要概括改写）',
+                               items={'type': 'string'}, minItems=1, maxItems=20)},
+                required=['facts']), read_only=True),
+        cap('memory.verify', 'POST', '/v1/memory/verify',
+            '归档链路·写入后机械校验：文件存在/frontmatter/type/updated/索引。',
+            obj({'files': prop('array', '1-20 个记忆 .md 文件名（同目录）',
+                               items={'type': 'string'}, minItems=1, maxItems=20)},
+                required=['files']), read_only=True),
+        cap('archive.digest', 'GET', '/v1/archive/digest',
+            '读会话归档摘要：提炼要点与关联记忆。',
+            obj({'sessionId': prop('string', '会话 ID（session-…）'),
+                 'maxMessages': prop('integer', '最多返回的正文消息条数 1-500（默认 200）')},
+                required=['sessionId']), read_only=True),
+        cap('archive.ledger.get', 'GET', '/v1/archive/ledger',
+            '读归档台账：哪些会话沉淀了哪些记忆。', obj({}), read_only=True),
+        cap('archive.ledger.set', 'POST', '/v1/archive/ledger',
+            '写归档台账：登记/纠错某会话的长期价值产出，或删除条目。',
+            obj({'sessionId': prop('string', '会话 ID（session-…）；已在台账中的 id 可更新纠错'),
+                 'memoryFiles': prop('array', '0-20 个 .md 文件名；0 条表示判定无长期价值',
+                                     items={'type': 'string'}, minItems=0, maxItems=20),
+                 'note': prop('string', '备注；memoryFiles 为空时必填写明无价值的判定依据'),
+                 'remove': prop('boolean', 'true 时删除该 sessionId 的条目（默认 false）')},
+                required=['sessionId']), side_effects=True, idempotent=True),
+        cap('android.build-install', 'POST', '/v1/android/build',
+            '构建并安装 Android APK 到指定/全部设备；回包 debugTarget 是设备侧该调试哪台。',
+            obj({'project': prop('string', '项目：harness/practice/service-manager/vog-capture'
+                                          '（缺省 service-manager）',
+                                 enum=['harness', 'practice', 'service-manager', 'vog-capture']),
+                 'device': prop('string', 'phone|tablet 单台目标，可选；不传则安装到所有已发现且开关打开的设备'),
+                 'deviceSerial': prop('string', '兼容旧参数名，与 device 同效')}),
+            side_effects=True, idempotent='best-effort'),
+        cap('android.busy.list', 'GET', '/v1/android/busy',
+            '查繁忙设备清单：被标记的设备构建安装一律止步。', obj({}), read_only=True),
+        cap('android.reconnect', 'POST', '/v1/android/reconnect',
+            '重连无线设备：mDNS→last-good→限时扫描三级，成功端口持久化。',
+            obj({'force': prop('boolean', 'true 强制重扫并启用全端口扫描兜底（默认）；'
+                                        'false 走冷却窗口，只试 mDNS 与 last-good 记忆端口')}),
+            side_effects=True, idempotent='best-effort'),
+        cap('android.busy.set', 'POST', '/v1/android/busy',
+            '标记/解除设备繁忙；解除未标记过的设备是幂等成功。',
+            obj({'deviceSerial': prop('string', '设备序列号/别名 tablet/phone'),
+                 'busy': prop('boolean', 'true 标记 / false 解除（默认 true）'),
+                 'note': prop('string', '备注（可选，≤4000 字符）')},
+                required=['deviceSerial']), side_effects=True, idempotent=True),
+        cap('git.sync', 'POST', '/v1/git/sync',
+            'Git 资产盘点/提交/推送：apply=false 只盘点，apply=true 才提交并推送。',
+            obj({'repos': prop('array', '1-10 个仓库别名（当前只有 ai）或绝对路径',
+                               items={'type': 'string'}, minItems=1, maxItems=10),
+                 'apply': prop('boolean', 'false 只盘点；true 提交并推送（调用前须有用户明确授权）'),
+                 'message': prop('string', '提交信息；apply=true 时必填'),
+                 'force': prop('boolean', '越过新增文件的密钥特征拦截（默认 false）')},
+                required=['repos']), side_effects=True, idempotent='best-effort'),
+        cap('secret.list', 'GET', '/v1/secret',
+            '列出密钥库已保存的分类。', obj({}), read_only=True),
+        cap('secret.get', 'GET', '/v1/secret/{category}',
+            '读某一分类的密钥/配置；未保存过则 exists=false。',
+            obj(secret_props, required=['category']), read_only=True),
+        cap('secret.set', 'POST', '/v1/secret/{category}',
+            '保存某一分类的密钥/配置，整分类替换。',
+            obj({'category': prop('string', '分类名：小写字母/数字/连字符，如 github、frp、llm'),
+                 'data': {'description': '该分类的密钥/配置（对象或数组），明文',
+                          'oneOf': [{'type': 'object'}, {'type': 'array', 'items': {}}]},
+                 'note': prop('string', '任意备注（≤4000 字符）'),
+                 'source': prop('string', '写入来源标识（如 manual）')},
+                required=['category', 'data']), side_effects=True, idempotent=False),
     ]
 
 
@@ -1547,7 +1568,7 @@ def dispatch(method, path, query, body):
             return 'android.pair', pair_android_device(body), []
         if path == '/v1/android/reconnect':
             return 'android.reconnect', reconnect_wireless_devices(
-                force=body.get('force') is not False), []
+                force=bool_body(body, 'force', True)), []
         if path == '/v1/android/build':
             payload = build_project(body)
             warnings = []
@@ -1558,8 +1579,6 @@ def dispatch(method, path, query, body):
             return 'android.build-install', payload, warnings
         if path == '/v1/android/busy':
             return 'android.busy.set', set_busy(body), []
-        if path == '/v1/plugins/persist':
-            return 'agent.plugin-persist', persist_plugin(body), plugin_shape_warnings(body.get('source'))
         if path == '/v1/git/sync':
             return 'git.sync', git_sync(body), []
         if path.startswith('/v1/secret/'):
@@ -1570,12 +1589,15 @@ def dispatch(method, path, query, body):
             return 'memory.verify', memory_call('verify', body), []
         if path == '/v1/archive/ledger':
             archive_body = body if isinstance(body, dict) else {}
-            if archive_body.get('remove'):
+            if bool_body(archive_body, 'remove', False):
                 return 'archive.ledger.remove', archive_call(
                     'ledger_remove', archive_body.get('sessionId')), []
+            note = archive_body.get('note')
+            if note is not None and not isinstance(note, str):
+                raise ToolError('INVALID_ARGUMENT', 'note 必须是字符串')
             return 'archive.ledger.add', archive_call(
                 'ledger_add', archive_body.get('sessionId'),
-                archive_body.get('memoryFiles'), archive_body.get('note') or ''), []
+                archive_body.get('memoryFiles'), note or ''), []
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 

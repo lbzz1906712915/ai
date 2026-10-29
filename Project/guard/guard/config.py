@@ -176,6 +176,11 @@ SCHEDULE_STATE_PATH = _env_dir('GUARD_SCHEDULE_STATE_PATH', str(STATE_DIR / 'sch
 SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
 CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
 CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
+MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
+MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
+                                    str(STATE_DIR / 'script-audio' / 'combined.mp3'))
+MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
+                                       '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
 
 # ---- 项目内资产（契约与脚本随实现同项目） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -240,41 +245,33 @@ FINGER_ENTRY = FINGER_ROOT / 'finger_service.py'
 PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
 PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981'))
 
-# ---- goose ACP 服务（守护托管的 goose serve）----
-# goose 资产根归位到 ~/AI/agents/goose（AI 工具分流目录）；goose serve 作为守护下的常驻 ACP 服务，供客户端/上游驱动。
-GOOSE_PORT = int(os.environ.get('GUARD_GOOSE_PORT', '3000'))
-GOOSE_BIN = os.environ.get('GUARD_GOOSE_BIN', '/opt/homebrew/bin/goose')
-# 托管 goose 时注入的环境：资产根 + 常驻核心约束（MOIM）。默认指向 AI 目录，可用 GOOSE_PATH_ROOT 覆盖。
-GOOSE_RUNTIME_ENV = {
-    'GOOSE_PATH_ROOT': os.environ.get('GOOSE_PATH_ROOT', str(AI_ROOT / 'agents' / 'goose')),
-    'GOOSE_MOIM_MESSAGE_FILE': os.environ.get('GOOSE_MOIM_MESSAGE_FILE', str(AI_ROOT / 'AGENTS.md')),
-}
-# goose 各 provider 需要的 API Key 环境变量；缺失时从 Deepseek 凭据引用文件补齐。
-GOOSE_API_KEYS = ('BAI_API_KEY', 'TOKENHUB_API_KEY', 'META_API_KEY', 'DEEPSEEK_API_KEY')
-GOOSE_CREDENTIAL_REF = pathlib.Path(os.environ.get(
-    'GUARD_CREDENTIALS_FILE', str(pathlib.Path.home() / '.guard' / '.credentials.yaml')))
-# goose serve 的 ACP 密钥：环境变量优先，否则读/建一个持久密钥文件（proc 启动时补齐）。
-GOOSE_SERVE_SECRET_FILE = STATE_DIR / 'goose-serve-secret'
-# goose 自定义供应商目录（模型清单的投影目标）：守护模型库只投影到这里，
-# 只为目录下已存在的供应商文件投影，不凭空造供应商。测试用 GUARD_GOOSE_PROVIDERS_DIR 覆写。
-GOOSE_PROVIDERS_DIR = pathlib.Path(os.environ.get(
-    'GUARD_GOOSE_PROVIDERS_DIR',
-    str(pathlib.Path(GOOSE_RUNTIME_ENV['GOOSE_PATH_ROOT']) / 'config' / 'custom_providers')))
+# ---- Pi coding agent（2026-10-28 起聊天页的后端，Goose 已删除）----
+# 数据目录归位 AI 资产仓库 agents/pi；终端 pi 靠 ~/.pi/agent 软链共用同一份。
+PI_BIN = os.environ.get('GUARD_PI_BIN', str(pathlib.Path.home() / '.local' / 'bin' / 'pi'))
+PI_AGENT_DIR = pathlib.Path(os.environ.get(
+    'GUARD_PI_AGENT_DIR', str(AI_ROOT / 'agents' / 'pi')))
 
 # ---- 受管服务 ----
 # tool-service（工具路由 /v1/*，随 8888 单监听）已并入守护进程本体（BUILTIN_SERVICES）：
 # 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
-# practice/tunnel/goose/finger 由本守护直接托管（spawn/stop/监督/日志）。
-MANAGED_SERVICES = ('practice', 'tunnel', 'goose', 'finger')
+# practice/tunnel/finger 由本守护直接托管（spawn/stop/监督/日志）。
+# pi-bridge：Pi RPC 桥独立服务（2026-10-29 解耦）——曾是守护子进程，守护重启连带
+# 杀 pi、打断进行中的轮次；现在独立常驻，守护只监测与拉起（见 DETACHED_SERVICES）。
+MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'pi-bridge')
+# 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
+DETACHED_SERVICES = ('pi-bridge',)
 BUILTIN_SERVICES = ('tool-service',)
+# Pi 桥 HTTP 口：仅本机回环（守护进程内客户端调用），端口独立于 8888 管理面。
+PI_BRIDGE_HOST = os.environ.get('GUARD_PI_BRIDGE_HOST', '127.0.0.1')
+PI_BRIDGE_PORT = int(os.environ.get('GUARD_PI_BRIDGE_PORT', '8897'))
 COMMANDS = {
     'practice': [PRACTICE_DECL.get('interpreter', PYTHON_BIN),
                  str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
     'practice-front': ['/bin/true'],
     'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_RUNTIME_CONFIG)],
-    'goose': [GOOSE_BIN, 'serve', '--host', '127.0.0.1', '--port', str(GOOSE_PORT)],
     # 指尖跟踪算法：守护的解释器没有 cv2，必须用项目自带 .venv-mp 独立进程。
     'finger': [str(FINGER_PYTHON), str(FINGER_ENTRY)],
+    'pi-bridge': [PYTHON_BIN, '-m', 'guard.pibridge'],
 }
 # 这些是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
@@ -284,20 +281,20 @@ FIXED_SERVICES = {
     'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3',
                'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
     'tool-service': {'name': 'DSH Gateway 工具面', 'port': CONTROL_PORT, 'process': 'python3', 'health_path': '/health'},
-    'goose': {'name': 'Goose ACP 服务', 'port': GOOSE_PORT, 'process': 'goose', 'health_path': '/status'},
     # 隧道的槽位端口是 frpc 日志键（TUNNEL_LOG_PORT），不是真实监听端口：
     # frpc 的 remotePort 只存在于远端 frps，本机不监听；健康以 frpc 进程存活为准（listener_only）。
     'tunnel': {'name': '隧道', 'port': TUNNEL_LOG_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{FRP_SERVER_HOST}:{TUNNEL_LOG_PORT}/', 'listener_only': True},
     'finger': {'name': '指尖跟踪算法', 'port': FINGER_PORT, 'process': 'python3', 'health_path': '/status'},
+    'pi-bridge': {'name': 'Pi 桥', 'port': PI_BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {
     'practice-front': 'practice', 'practice': 'practice', 'python3-19531': 'practice',
     'tool-service': 'tool-service', 'gateway-tools': 'tool-service',
-    'goose': 'goose', 'goose-serve': 'goose', f'goose-{GOOSE_PORT}': 'goose',
     'tunnel': 'tunnel',
     'finger': 'finger', f'python3-{FINGER_PORT}': 'finger',
+    'pi-bridge': 'pi-bridge', f'python3-{PI_BRIDGE_PORT}': 'pi-bridge',
 }
 
 # ---- 运行时文件（GUARD_STATE_DIR 下） ----
@@ -309,17 +306,17 @@ INSTANCE_LOCK_PATH = pathlib.Path(os.environ.get(
 # Android 繁忙设备清单：标记后构建安装入口对该设备一律止步（不装包、不跑测试），保护设备稳定。
 # 测试用 GUARD_DEVICE_BUSY_PATH 指到临时文件，产物不污染线上状态。
 DEVICE_BUSY_PATH = _env_dir('GUARD_DEVICE_BUSY_PATH', str(STATE_DIR / 'device-busy.json'))
+# 无线调试端口记忆：每台设备最近一次成功 adb connect 的 endpoint（键 = mDNS 实例名）。
+# Mac 的 Bonjour 缓存可能长期挂着死记录（设备换端口后广播不到 Mac），mDNS 被拒时先试这里。
+# 测试用 GUARD_ANDROID_ENDPOINTS_PATH 指到临时文件，产物不污染线上状态。
+ANDROID_ENDPOINTS_PATH = _env_dir('GUARD_ANDROID_ENDPOINTS_PATH', str(STATE_DIR / 'android-endpoints.json'))
 # 自动拉起总开关持久化（守护 App 首页保活开关）：测试用 GUARD_AUTO_RELAUNCH_PATH 覆写。
 AUTO_RELAUNCH_PATH = _env_dir('GUARD_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-relaunch.json'))
-# 低吸自选股库（守护 App「低吸」页）：SQLite 单表，测试用 GUARD_LOWXI_DB_PATH 指到临时文件。
-LOWXI_DB_PATH = _env_dir('GUARD_LOWXI_DB_PATH', str(STATE_DIR / 'lowxi.db'))
-# 模型库（守护侧模型清单的唯一真相源，投影到 Goose）：SQLite 单表，测试用 GUARD_MODELS_DB_PATH 覆写。
+# 模型库（守护侧模型清单的唯一真相源，额度页数据源）：SQLite 单表，测试用 GUARD_MODELS_DB_PATH 覆写。
 MODELS_DB_PATH = _env_dir('GUARD_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
-# 静默播放（创作者任务自循环）运行目录：state/meta/持久浏览器登录档都在这，测试用
-# GUARD_NETEASE_LOOP_DIR 指到临时目录；引擎与登录目录必须留在 ~/.guard——launchd 读 Documents 撞 TCC（09-05 实录）。
-LOOP_DIR = _env_dir('GUARD_NETEASE_LOOP_DIR', str(STATE_DIR / 'netease-loop'))
-LOOP_PLAYER_DIR = PROJECT_ROOT / 'player'
-LOOP_ENGINE = PROJECT_ROOT / 'player' / 'loop.mjs'
+# Pi 轮次状态台账（会话 chip 的 running/done/aborted/error 真相源）：
+# 曾有写死 ~/.guard 副本导致测试直写线上台账、冲掉真实轮次状态（2026-10-29 会话中断事故）。
+PI_TURNS_PATH = _env_dir('GUARD_PI_TURNS_PATH', str(STATE_DIR / 'pi-turns.json'))
 # 已知设备身份（守护 App 首页设备卡 + 繁忙开关数据源）：
 # - DEVICE_ALIASES（上节）值 = adb 物理序列号，是繁忙清单的键；
 # - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个
@@ -330,11 +327,6 @@ LOOP_ENGINE = PROJECT_ROOT / 'player' / 'loop.mjs'
 #   均在允许清单内）。/status 用请求头与 DEVICE_TOKENS 比对，命中的设备标 self=true（本机）。
 DEVICE_MODELS = {'tablet': 'Xiaomi Pad 7', 'phone': 'Redmi K80 Ultra'}
 DEVICE_TOKENS = {'tablet': '6b8f0f5ac0c7c504', 'phone': '7a5162abc530f941'}
-
-# ---- Agent 插件预设根 ----
-# 默认写线上预设；演练/测试写插件时用 GUARD_PRESET_ROOT 指到临时目录，产物不污染真实预设。
-PRESET_ROOT = pathlib.Path(os.environ.get(
-    'GUARD_PRESET_ROOT', str(pathlib.Path.home() / '.guard' / '.agent-presets')))
 
 # ---- 工具面配置存档（模型提供商/模型 API Key + 隧道重要信息）----
 # 唯一路径定义在文首「配置库（vault）只读回落」一节（VAULT_FILE）；此处曾重复定义一份。

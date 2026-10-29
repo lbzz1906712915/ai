@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 壳层：内容区（pager 在下、overlay 在上）与底部导航**上下分区、互不重叠**。
-     旧实现把 dock 画成浮在内容之上的整屏层，每一页都得自己猜一段底部留白：
-     服务页没猜，最后一张隧道卡就被 dock 挡掉一截（2026-09-26 用户点名）。
-     现在留白只由这一层布局决定，页面只管填满内容区，新页面不可能再被底栏挡住。 -->
+<!-- 壳层：内容区（pager 在下、overlay 在上）。
+     2026-10-28 用户定：底部导航整条撤掉，改为纯滑动导航——
+     pager 两页：第 1 页＝首页（服务 + 工具），第 2 页＝AI 聊天；进 App 直接落在聊天页，
+     向右滑出首页、左滑回聊天。内容区与页面上层仍是上下/前后两层，互不重叠。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg">
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
         <androidx.viewpager2.widget.ViewPager2 android:id="@+id/pager" android:layout_width="match_parent" android:layout_height="match_parent"/>
         <FrameLayout android:id="@+id/overlay" android:layout_width="match_parent" android:layout_height="match_parent"/>
     </FrameLayout>
-    <include android:id="@+id/tabs" layout="@layout/view_tabs" android:layout_width="match_parent" android:layout_height="wrap_content"/>
 </LinearLayout>

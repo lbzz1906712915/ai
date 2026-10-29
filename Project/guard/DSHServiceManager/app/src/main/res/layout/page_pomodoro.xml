@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 番茄钟页：阶段环 + 大字倒计时 + 时长配置 + 启停控行 + 今日统计。
-     风格沿用 page_loop：黑底面板、iconfont 风格、卡片背景 bg_card、强调色 accent。 -->
+     风格沿用守护 App 统一页面壳层：黑底面板、iconfont 风格、卡片背景 bg_card、强调色 accent。 -->
 <com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp" android:paddingBottom="0dp">
 

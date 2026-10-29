@@ -27,6 +27,8 @@
 - [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物和第三方插件只读，行为改动走配置或适配层
 - [feedback-timebox-converge.md](feedback-timebox-converge.md) — 排查与优化设时间盒，次要指标够用即收口，跑偏立刻拉回最终结果
 - [feedback-memory-fetch-gate.md](feedback-memory-fetch-gate.md) — 口径/决策类任务动手前先主动检索记忆原文，索引只是标题级不等于全貌
+- [feedback-sqlite-wal-readonly.md](feedback-sqlite-wal-readonly.md) — sqlite WAL 库只读连接要靠探针 SELECT 判活，不能只看 connect 是否抛异常
+- [feedback-goose-output-token-cap.md](feedback-goose-output-token-cap.md) — Goose 的 max_tokens 由 models.dev 目录决定，超网关上限回 400，用 GOOSE_MAX_TOKENS 覆盖
 
 ## DSH 运行边界
 - [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件是真相源，系统负责确定性检索和注入
@@ -36,9 +38,11 @@
 - [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — Harness、守护程序和业务服务生命周期分开
 - [project-vog-practice.md](project-vog-practice.md) — VOG 前庭眼动项目：平板采集端 App 与电脑端指尖追踪的分工、守护工具接入与设备事实
 - [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的动态词典、链路颜色、诚实状态和统一页面壳层
-- [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸页按自选、行情、分析三段流展示状态
+- [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸自选与页面已删除，仅保留守护侧行情分析口径
 - [88frp-tunnel-platform.md](88frp-tunnel-platform.md) — 88FRP 隧道的远程访问边界和签到原则
+- [tts-local-qwen3-and-lan-speaker.md](tts-local-qwen3-and-lan-speaker.md) — 语音合成走本地 Qwen3-TTS，音箱定时播放用局域网 DLNA 不用蓝牙
 - [project-trae-integration-boundaries.md](project-trae-integration-boundaries.md) — TRAE 技能/规则软链接入、记忆私有格式走守护、MCP schema 新会话生效、AGENTS.md 必须 shell 直写+回读
+- [project-guard-mcp-hub-contract.md](project-guard-mcp-hub-contract.md) — MCP 桥参数契约：能力目录是唯一真相源，按声明类型转发、自由文本不解析、路径模板要替换
 - [feedback-macos-spctl-confirmation.md](feedback-macos-spctl-confirmation.md) — spctl 命令成功≠生效，必须系统设置二次确认并回读状态
 - [feedback-macos-battery-temp-source.md](feedback-macos-battery-temp-source.md) — Mac 电池实时温度在 AppleSmartBatteryPack，旧路径静默返回历史值
 - [feedback-adb-wireless-pairing.md](feedback-adb-wireless-pairing.md) — HyperOS 配对窗口期与开关，被拒先查 Mac 侧密钥，配对后自动重连

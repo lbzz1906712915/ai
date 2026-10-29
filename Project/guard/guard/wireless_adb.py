@@ -5,26 +5,106 @@
 "未发现设备"。本模块负责把局域网 mDNS 上广播的 `_adb-tls-connect` 服务重新 connect 进 adb，
 让设备自动回到可发现状态。
 
+mDNS 缓存不可单独信赖（2026-10 实测）：Mac 本机 Bonjour 缓存会长期挂着设备的死记录——
+平板无线调试重启后监听端口已换，但新广播到不了 Mac（AP 疑似挡组播），dns-sd 永远回旧端口，
+adb connect 永远 Connection refused。因此每台设备按三级顺序重连：
+1. mDNS 给出的 endpoint；2. 上次成功连上的持久化端口（last-good，android-endpoints.json）；
+3. 限时全端口扫描兜底（仅 force=true 时启用，冷却窗口内的普通重连不扫描）。
+命中后把可用端口写回状态文件，守护重启不丢。
+
 边界：
 - 只做 connect（不改设备设置、不装包、不启动 App、不解锁）。
 - 已配对过的设备直接可连；未授权/未配对会失败，按 adb 原话如实回报，不猜。
-- 任何一次尝试都留原始输出片段，便于事后取证。
+- 任何一次尝试都留原始输出片段，便于事后取证；失败 reason 区分卡在哪一级，
+  扫描耗时如实回报（scanSeconds），不把十几秒的兜底谎报成秒回。
+- 扫描验证中状态为 offline 的端口立即 adb disconnect 清掉，不污染设备清单。
 - 冷却窗口内不重复扫描（`adb mdns check` + dns-sd 都有秒级开销），显式 force 可跳过冷却。
 """
+import concurrent.futures
+import errno
 import os
+import pathlib
 import pty
 import re
+import resource
 import select
+import socket
 import subprocess
 import threading
 import time
+
+from . import util
 
 SERVICE_RE = re.compile(r'(adb-[A-Za-z0-9]+-[A-Za-z0-9]+)\._adb-tls-connect\._tcp')
 BARE_SERVICE_RE = re.compile(r'(adb-[A-Za-z0-9]+-[A-Za-z0-9]+)')
 REACHABLE_RE = re.compile(r'can be reached at ([^\s:]+):(\d+)')
 HOSTPORT_RE = re.compile(r'((?:\d{1,3}\.){3}\d{1,3}|[A-Za-z0-9._-]+):(\d{2,5})')
+IP_RE = re.compile(r'(?:\d{1,3}\.){3}\d{1,3}')
 
 DEFAULT_COOLDOWN = 45.0
+
+# ---- 端口扫描兜底参数（限时并发 TCP 扫，只对已知设备 IP，不碰网段） ----
+SCAN_PORT_MIN = 1024
+SCAN_PORT_MAX = 65535
+SCAN_BUDGET = 90.0          # TCP 扫段整体时限（秒），超时丢弃未完成部分
+SCAN_WORKERS = 250          # 并发线程数：500 路会把 HyperOS 的 SYN 积压打爆、开放端口被静默丢包漏报（2026-10-29 实录：平板 45207 开放却扫出 0）
+SCAN_PORT_TIMEOUT = 0.6     # 单端口 TCP 握手超时：0.12s 连一次重传都等不到，同样造成漏报
+SCAN_HIGH_MIN = 30000       # adb 端口实测落点全在 3.5 万以上（35711/37497/39809/45207…），先扫高端口段、命中即停
+SCAN_SKIP_PORTS = frozenset({7890})  # 已知非 adb 端口（本机代理等），跳过省验证时间
+SCAN_MAX_CONNECTS = 8       # 开放端口里最多逐个 adb connect 验证的数量
+
+
+def tcp_port_open(host, port, timeout=SCAN_PORT_TIMEOUT):
+    """单端口 TCP 探活：能握手即算开放（是否 adb 由后续 adb connect 验证）。
+
+    返回 True/False；进程文件句柄耗尽（EMFILE/ENFILE）时抛 OSError 子类给调用方
+    单独记账——launchd 起的守护软限只有 256，把"开不出 socket"当"端口关闭"
+    正是 2026-10-29 平板 45207 明明开放却扫出 0 的根因之一。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError as e:
+        if e.errno in (errno.EMFILE, errno.ENFILE):
+            raise
+        return False
+
+
+def _raise_fd_limit(need=2048):
+    """扫描前尽力把 RLIMIT_NOFILE 软限抬到 need（不超过硬限）；失败静默，靠探测重试兜底。"""
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if soft < need:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (min(need, hard), hard))
+    except Exception:
+        pass
+
+
+class EndpointStore:
+    """每台设备最近一次成功 adb connect 的 endpoint 持久化（原子写，守护重启不丢）。
+
+    键 = mDNS 实例名（adb-<serial>-<hash>，设备身份不变、端口会变）；
+    值 = {endpoint, updatedAt}。写失败静默——端口记忆是增益项，不影响本次重连结果。"""
+
+    def __init__(self, path):
+        self.path = pathlib.Path(path)
+
+    def load(self):
+        data = util.read_json_file(self.path, default=None)
+        return data if isinstance(data, dict) else {}
+
+    def endpoint(self, key):
+        rec = self.load().get(key)
+        if isinstance(rec, dict) and isinstance(rec.get('endpoint'), str) and rec['endpoint']:
+            return rec['endpoint']
+        return None
+
+    def remember(self, key, endpoint):
+        if not key or not endpoint:
+            return
+        data = self.load()
+        data[key] = {'endpoint': endpoint,
+                     'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%S+08:00', time.gmtime())}
+        util.write_json_file(self.path, data)
 
 
 def pty_runner(args, timeout_ms=6000):
@@ -106,14 +186,24 @@ def parse_services(text):
 
 
 class WirelessAutoconnect:
-    """把 mDNS 上的无线调试服务 connect 进 adb。runner 可注入，便于单测。"""
+    """把 mDNS 上的无线调试服务 connect 进 adb。runner 可注入，便于单测。
 
-    def __init__(self, runner, adb_bin, cooldown=DEFAULT_COOLDOWN, pty_run=None, ip_resolver=None):
+    endpoint_path 给定时启用端口记忆（last-good 兜底 + 成功后持久化）；
+    port_probe 单测注入，生产走真实 TCP 探活。"""
+
+    def __init__(self, runner, adb_bin, cooldown=DEFAULT_COOLDOWN, pty_run=None, ip_resolver=None,
+                 endpoint_path=None, scan_budget=SCAN_BUDGET, scan_workers=SCAN_WORKERS,
+                 scan_port_timeout=SCAN_PORT_TIMEOUT, port_probe=None):
         self.runner = runner
         self.adb_bin = adb_bin
         self.cooldown = cooldown
         self.pty_run = pty_run or pty_runner
         self.ip_resolver = ip_resolver  # 单测注入；生产走 socket + dscacheutil
+        self.store = EndpointStore(endpoint_path) if endpoint_path else None
+        self.scan_budget = scan_budget
+        self.scan_workers = scan_workers
+        self.scan_port_timeout = scan_port_timeout
+        self.port_probe = port_probe or tcp_port_open
         self._lock = threading.Lock()
         self._last_at = 0.0
         self._last_result = None
@@ -186,9 +276,27 @@ class WirelessAutoconnect:
         m = re.search(r'ip_address:\s*((?:\d{1,3}\.){3}\d{1,3})', res.get('stdout') or '')
         return m.group(1) if m else None
 
-    def connect_service(self, service):
-        """优先 `adb mdns connect`（adb 自己解析），失败再用 dns-sd 解析出的 host:port 直连。"""
+    def _try_connect(self, endpoint, method, attempts, timeout_ms=20000):
+        """一次 adb connect 并记入 attempts；返回 (是否成功, 原始输出)。"""
+        res = self._run([self.adb_bin, 'connect', endpoint], timeout_ms)
+        detail = ((res.get('stdout') or '') + (res.get('stderr') or '')).strip()
+        ok = bool(res.get('ok')) and _connect_succeeded(detail)
+        attempts.append({'method': method, 'ok': ok, 'detail': detail[:300]})
+        return ok, detail
+
+    def _remember(self, service, endpoint):
+        """成功连上即持久化端口；写失败静默（记忆是增益项，不影响本次结果）。"""
+        if self.store and endpoint:
+            self.store.remember(service, endpoint)
+
+    def connect_service(self, service, allow_scan=False):
+        """单台设备的重连决策树：mDNS endpoint → last-good 记忆端口 → 限时全端口扫描。
+
+        优先 `adb mdns connect`（adb 自己解析），失败再用 dns-sd 解析出的 host:port 直连；
+        mDNS 记录可能是 Mac Bonjour 缓存里的死记录（设备换端口后广播不到这里），被拒不等于
+        设备不可达，继续试上次成功连上的端口；仍失败且 allow_scan（force 路径）才做扫描兜底。"""
         attempts = []
+        # 1) adb mdns connect（adb 自带解析）
         res = self._run([self.adb_bin, 'mdns', 'connect', service], 20000)
         detail = ((res.get('stdout') or '') + (res.get('stderr') or '')).strip()
         if 'unknown mdns command' in detail.lower():
@@ -198,19 +306,134 @@ class WirelessAutoconnect:
             ok = bool(res.get('ok')) and _connect_succeeded(detail)
             attempts.append({'method': 'adb mdns connect', 'ok': ok, 'detail': detail[:300]})
             if ok:
-                return {'service': service, 'connected': True, 'endpoint': None, 'attempts': attempts}
-        endpoint = self.resolve_endpoint(service)
-        if endpoint:
-            res2 = self._run([self.adb_bin, 'connect', endpoint], 20000)
-            detail2 = ((res2.get('stdout') or '') + (res2.get('stderr') or '')).strip()
-            ok2 = bool(res2.get('ok')) and _connect_succeeded(detail2)
-            attempts.append({'method': f'adb connect {endpoint}', 'ok': ok2, 'detail': detail2[:300]})
-            if ok2:
-                return {'service': service, 'connected': True, 'endpoint': endpoint, 'attempts': attempts}
-            return {'service': service, 'connected': False, 'endpoint': endpoint, 'attempts': attempts,
-                    'reason': _reason(detail2)}
-        return {'service': service, 'connected': False, 'endpoint': None, 'attempts': attempts,
-                'reason': 'mDNS 服务解析不出 host:port'}
+                endpoint = self.resolve_endpoint(service)  # 尽力学出真实端口，喂给端口记忆
+                self._remember(service, endpoint)
+                return {'service': service, 'connected': True, 'stage': 'mdns',
+                        'endpoint': endpoint, 'attempts': attempts}
+        # 2) dns-sd 解析出的 mDNS endpoint 直连
+        mdns_endpoint = self.resolve_endpoint(service)
+        mdns_detail = ''
+        if mdns_endpoint:
+            ok, mdns_detail = self._try_connect(mdns_endpoint, f'adb connect {mdns_endpoint} (mDNS)',
+                                                attempts)
+            if ok:
+                self._remember(service, mdns_endpoint)
+                return {'service': service, 'connected': True, 'stage': 'mdns',
+                        'endpoint': mdns_endpoint, 'attempts': attempts}
+        # 3) last-good：上次成功连上的端口（mDNS 死记录时靠它救场）
+        last_good = self.store.endpoint(service) if self.store else None
+        last_detail = ''
+        if last_good and last_good != mdns_endpoint:
+            ok, last_detail = self._try_connect(last_good, f'adb connect {last_good} (last-good)',
+                                                attempts, timeout_ms=10000)
+            if ok:
+                out = {'service': service, 'connected': True, 'stage': 'last-good',
+                       'endpoint': last_good, 'attempts': attempts}
+                if mdns_endpoint:
+                    out['mdnsStale'] = True  # mDNS 端点被拒而旧端口连上了：Bonjour 缓存没跟上
+                return out
+        # 4) 限时全端口扫描兜底（仅 force；冷却窗口内的普通重连不扫）
+        host = _host_of(mdns_endpoint) or _host_of(last_good)
+        scan_info = None
+        if allow_scan and host and IP_RE.fullmatch(host):
+            hit, scan_info = self.scan_adb_endpoint(host, exclude={_port_of(mdns_endpoint),
+                                                                   _port_of(last_good)})
+            attempts.append({'method': f'port scan {host}:{SCAN_PORT_MIN}-{SCAN_PORT_MAX}',
+                             'ok': bool(hit), 'seconds': scan_info['seconds'],
+                             'openPorts': scan_info['openPorts'], 'tried': scan_info['tried']})
+            if hit:
+                self._remember(service, hit)
+                out = {'service': service, 'connected': True, 'stage': 'scan', 'endpoint': hit,
+                       'attempts': attempts, 'scanSeconds': scan_info['seconds']}
+                if mdns_endpoint:
+                    out['mdnsStale'] = True
+                return out
+        return {'service': service, 'connected': False,
+                'stage': 'scan' if scan_info else ('last-good' if last_detail else 'mdns'),
+                'endpoint': mdns_endpoint, 'attempts': attempts,
+                'scanSeconds': scan_info['seconds'] if scan_info else None,
+                'reason': _failure_reason(mdns_endpoint, mdns_detail, last_good, last_detail,
+                                          scan_info, allow_scan, host)}
+
+    # ---- 扫描兜底 ----
+
+    def scan_adb_endpoint(self, host, exclude=frozenset()):
+        """限时扫描 host 的 1024-65535，找出真正在监听 adb TLS 连接的端口。
+
+        返回 (endpoint|None, info)；info 含实扫秒数（如实回报）、开放端口数与逐个
+        adb connect 验证的台账。验证里状态为 device 才算命中并保留；offline 等
+        非 device 状态立即 adb disconnect 清掉，不污染设备清单。"""
+        start = time.time()
+        open_ports = self._sweep_open_ports(host, start + self.scan_budget, exclude)
+        tried = []
+        hit = None
+        for port in open_ports[:SCAN_MAX_CONNECTS]:
+            endpoint = f'{host}:{port}'
+            ok, detail = self._try_connect(endpoint, f'adb connect {endpoint} (scan)',
+                                           [], timeout_ms=10000)
+            if not ok:
+                tried.append({'port': port, 'status': 'connect-refused', 'detail': detail[:200]})
+                continue
+            status = self._device_status(endpoint)
+            tried.append({'port': port, 'status': status or 'unknown'})
+            if status == 'device':
+                hit = endpoint
+                break
+            self._run([self.adb_bin, 'disconnect', endpoint], 10000)
+        return hit, {'seconds': round(time.time() - start, 2), 'openPorts': len(open_ports),
+                     'tried': tried}
+
+    def _sweep_open_ports(self, host, deadline, exclude):
+        """并发 TCP 扫段，两段式：先扫高端口段（adb 实测落点），命中即停不再扫低段；
+        整体到 deadline 即止损，返回已命中的开放端口（升序）。"""
+        def sweep(low, high):
+            found = []
+            _raise_fd_limit(self.scan_workers * 4)  # launchd 软限 256 会掐死并发 socket
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=self.scan_workers)
+            futures = {}
+            retry = []
+            try:
+                for p in range(low, high + 1):
+                    if p in SCAN_SKIP_PORTS or p in exclude:
+                        continue
+                    futures[pool.submit(self.port_probe, host, p, self.scan_port_timeout)] = p
+                try:
+                    for fut in concurrent.futures.as_completed(futures,
+                                                               timeout=max(0.05, deadline - time.time())):
+                        try:
+                            if fut.result():
+                                found.append(futures[fut])
+                        except OSError as e:
+                            if e.errno in (errno.EMFILE, errno.ENFILE):
+                                retry.append(futures[fut])  # 句柄耗尽≠端口关闭，稍后串行补探
+                        except Exception:  # 单端口探测异常按关闭处理
+                            pass
+                except concurrent.futures.TimeoutError:
+                    pass  # 到时限止损；已探到的开放端口仍然可用
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+            for p in sorted(retry):  # 补探给足重试机会，宁可慢不可漏
+                for _ in range(3):
+                    try:
+                        if self.port_probe(host, p, self.scan_port_timeout):
+                            found.append(p)
+                        break
+                    except OSError:
+                        time.sleep(0.2)
+            return found
+        found = sweep(SCAN_HIGH_MIN, SCAN_PORT_MAX)
+        if found or time.time() >= deadline:
+            return sorted(found)
+        return sorted(found + sweep(SCAN_PORT_MIN, SCAN_HIGH_MIN - 1))
+
+    def _device_status(self, endpoint):
+        """`adb devices` 里该传输的状态（device/offline/unauthorized）；查不到返回 None。"""
+        res = self._run([self.adb_bin, 'devices'], 10000)
+        for line in (res.get('stdout') or '').splitlines()[1:]:
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[0] == endpoint:
+                return parts[1]
+        return None
 
     # ---- 对外 ----
 
@@ -223,13 +446,14 @@ class WirelessAutoconnect:
                 cached['cached'] = True
                 return cached
             services = self.list_services()
-            results = [self.connect_service(service) for service in services]
+            results = [self.connect_service(service, allow_scan=force) for service in services]
             restarted = False
             if services and not any(r.get('connected') for r in results) and any(_server_stale(r) for r in results):
                 # 常驻几天的旧 adb server 可能对新无线端点一直报 No route to host：重启后再试一次
+                # （只重走 mDNS 与端口记忆两级；扫描结论不随 server 重启改变，不再付第二遍扫描开销）
                 self.restart_server()
                 restarted = True
-                results = [self.connect_service(service) for service in services]
+                results = [self.connect_service(service, allow_scan=False) for service in services]
             result = {
                 'scanned': len(services),
                 'services': services,
@@ -280,6 +504,53 @@ def _reason(detail):
     if 'failed to connect' in text or 'cannot connect' in text:
         return '连接失败：手机与本机可能不在同一网段'
     return (detail or '连接失败')[:200]
+
+
+def _host_of(endpoint):
+    """endpoint '192.168.1.64:39809' → '192.168.1.64'；无值返回 None。"""
+    if endpoint and ':' in endpoint:
+        return endpoint.rpartition(':')[0] or None
+    return None
+
+
+def _port_of(endpoint):
+    """endpoint → 端口号（int）；解析不出返回 None（供扫描排除已试过的端口）。"""
+    if endpoint and ':' in endpoint:
+        try:
+            return int(endpoint.rpartition(':')[2])
+        except ValueError:
+            return None
+    return None
+
+
+def _failure_reason(mdns_endpoint, mdns_detail, last_good, last_detail, scan_info, allow_scan, host):
+    """失败 reason 按级如实区分：卡在哪一级、扫描实扫了多久，绝不谎报成秒回。"""
+    parts = []
+    if mdns_endpoint:
+        low = (mdns_detail or '').lower()
+        dead = ('refused' in low or 'no route' in low or 'failed to connect' in low
+                or 'cannot connect' in low)
+        label = 'mDNS 死记录已跳过' if dead else 'mDNS 端点失败'
+        parts.append(f'{label}：{mdns_endpoint} {_reason(mdns_detail)}')
+    else:
+        parts.append('mDNS 服务解析不出 host:port')
+    if last_good:
+        parts.append(f'last-good 被拒：{last_good} {_reason(last_detail)}')
+    else:
+        parts.append('该设备无端口记忆（首次连接或记忆文件为空）')
+    if scan_info:
+        statuses = {t.get('status') for t in scan_info['tried']}
+        note = ''
+        if 'unauthorized' in statuses:
+            note = '；扫到未授权端口（设备未授权/需配对）'
+        parts.append(f'扫描无 adb 服务：{host}:{SCAN_PORT_MIN}-{SCAN_PORT_MAX} 实扫 '
+                     f'{scan_info["seconds"]:.1f}s，开放端口 {scan_info["openPorts"]} 个，'
+                     f'验证 {len(scan_info["tried"])} 个均不可用{note}')
+    elif allow_scan:
+        parts.append('扫描兜底未执行：拿不到设备 IP')
+    else:
+        parts.append('扫描兜底未启用（仅 force=true 时执行）')
+    return '；'.join(parts)
 
 
 def _needs_pairing(result):

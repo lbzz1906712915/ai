@@ -64,7 +64,7 @@ def write_json_file(path, data, indent=None):
     （自动拉起开关、繁忙清单、签到记忆等）解析失败会静默回默认值——
     半截 JSON 等于开关被无感重置，必须原子替换。
 
-    indent 给人工要看的生成物（Goose 供应商配置）用；状态文件留默认紧凑格式。"""
+    indent 给人工要看的生成物用；状态文件留默认紧凑格式。"""
     tmp = path.with_name(f'.{path.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
     try:
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=indent), encoding='utf-8')

@@ -86,6 +86,16 @@ body:not(.quiz-page) .wb-box .btn.wb-btn-practice:hover{background:var(--accent2
   .wb-btn{height:34px}
 }
 
+/* ---------- 习题/错题 Tab：垫在「练习记录」标题上方，切换即换下方列表 ----------
+   本页有全局规则把所有 border 清零，分隔线一律用 box-shadow 画。 */
+.rec-tabs{display:flex;gap:8px;padding:2px var(--pad) var(--s1)}
+.rec-tab{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;
+  background:var(--surface-2);color:var(--sub);font-family:inherit;font-size:var(--f-sm);font-weight:600;
+  cursor:pointer;border-radius:999px;transition:background .18s var(--ease),color .18s var(--ease)}
+.rec-tab .t-cnt{font-size:var(--f-cap);color:var(--faint);font-variant-numeric:tabular-nums}
+.rec-tab.on{background:var(--accent);color:var(--btn-text)}
+.rec-tab.on .t-cnt{color:var(--btn-text);opacity:.8}
+
 /* ---------- 考点统计（交卷后按考点归类的对错与正确率） ---------- */
 /* 紧凑小卡片多列排布：不再用整行进度条，考点多时一屏能看完。 */
 .q-topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:2px var(--pad) var(--s3);border-bottom:1px solid var(--line)}

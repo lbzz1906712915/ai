@@ -6,13 +6,14 @@
 """
 import http.server
 import json
+import mimetypes
 import pathlib
 import re
 import time
 import urllib.parse
 
-from . import (api_usage, bai_quota, config, files, frp88, health, log, loop, model_catalog,
-               proc, repair, runtime, schedule, snapshot, tunnel, util)
+from . import (api_usage, bai_quota, config, files, frp88, health, log, model_catalog,
+               proc, repair, runtime, schedule, snapshot, tool_manifest, tunnel, util)
 
 
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
@@ -48,8 +49,6 @@ def _log_source_path(port):
     if port == config.TUNNEL_LOG_PORT:
         # frpc 运行日志必须落在 TCC 同意墙之外（见 tunnel.py 说明），在 /private/tmp。
         return pathlib.Path('/private/tmp/unified-tunnel.log')
-    if port == config.GOOSE_PORT:
-        return config.LOGS / 'unified-goose.log'
     return config.API_LOGS / f'{port}.log'
 
 
@@ -114,24 +113,21 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
             {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡每日签到仍由守护代跑（POST /api/v1/providers/meta/checkin）。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
-            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.guard/models.db），只读本地、不访问任何供应商上游；供应商名称取 Goose 供应商文件里的 display_name（没有就用库里的 id），enabled 即库里开关。路径为冻结契约（守护 App 在用），与已卸载的旧应用无关'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（库里改 + 立刻投影到 Goose 供应商 JSON）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；写库后立刻投影到 Goose，参数一律以厂商实时口径为准，不填不猜'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型并同步投影到 Goose；每组最后一个启用模型不能删（要删先关掉再删）'},
+            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.guard/models.db），只读本地、不访问任何供应商上游；供应商名称取库里的展示名兜底表（没有就用库里的 id），enabled 即库里开关。路径为冻结契约（守护 App 在用），与已卸载的旧应用无关'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；只写守护库，参数一律以厂商实时口径为准，不填不猜'},
+            {'method': 'POST', 'path': '/api/v1/harness/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型；每组最后一个启用模型不能删（要删先关掉再删）'},
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
             {'method': 'GET', 'path': '/api/v1/mac/processes', 'purpose': 'Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（含后台挂起程序，程序粒度）'},
             {'method': 'POST', 'path': '/api/v1/mac/processes/close', 'params': {'body': '{"pid": 123}'}, 'purpose': '关闭当前用户拥有的 Mac 进程（需二次确认，禁止系统和守护进程）'},
             {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=AI 目录（快捷入口见 roots：AI/下载/文稿/桌面）；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
+            {'method': 'GET', 'path': '/api/v1/files/raw', 'params': {'path': '文件绝对路径'}, 'purpose': '流式回传文件原始字节（供 App 下载后走系统分享，二进制不限文本；需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/rename', 'params': {'path': '要改名的文件/目录绝对路径', 'name': '新名字（只写名字，不带路径）'}, 'purpose': '同目录内重命名，同名即拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）；自动拉起开启时 stop 被 409 拒绝'},
             {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务退出即自动重启、单服务 stop 拒绝；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch'},
-            {'method': 'POST', 'path': '/api/v1/devices/{key}/busy', 'params': {'key': '设备键：tablet|phone', 'body': '{"busy": true|false}'}, 'purpose': '设备繁忙开关（守护 App 设备卡）：true 止步构建安装与落设备测试，false 恢复；回包 devices[] 为最新各设备繁忙态（设备侧调试该用哪台，看 /status 的 debugTarget）'},
-            {'method': 'GET', 'path': '/api/v1/lowxi/stocks', 'purpose': '低吸自选列表（守护 App 低吸页；库存守护侧 SQLite，先加在前）'},
-            {'method': 'POST', 'path': '/api/v1/lowxi/stocks', 'params': {'body': '{"symbol": "600346"}'}, 'purpose': '加自选（6 位数字代码，重复幂等）；写操作限允许清单设备'},
-            {'method': 'DELETE', 'path': '/api/v1/lowxi/stocks/{symbol}', 'params': {'symbol': '6位股票代码'}, 'purpose': '删自选（不存在幂等成功）；回包 stocks 为删除后列表'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关在 /api/v1/schedule/tasks 管理）'},
             {'method': 'POST', 'path': '/api/v1/providers/meta/checkin', 'purpose': '元衡控制台手动签到（重复签到幂等回"今日已签到"；成功回 quotaAwarded=本次加点点数，余额本身由 App 直连读取，守护不留缓存；自动那一路是定时任务 meta_checkin）'},
             {'method': 'GET', 'path': '/api/v1/quota/baseline', 'params': {}, 'purpose': 'b.ai 今日消耗的差值基准：b.ai 上游只放行推理路径与 /v1/balance，回包里只有余额、没有"今日用量"（/v1/usage 等一律 403），所以"今天花了多少"只能拿当天最早一次余额减当前余额。守护每天 0 点（定时任务 bai_baseline）读一次余额记成当天基线，回包 date/at/source/credits/data，data 是上游原样回包、怎么折算 credits 由 App 决定（与读实时余额同一套派生）；今天还没有基线时 date/credits 为 null，App 那行就不显示今日消耗'},
@@ -143,14 +139,30 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/run', 'params': {'id': '任务 id'}, 'purpose': '立刻手动跑一次（不受开关限制，与定时那一班共用同一把任务锁，绝不双跑）；同步等跑完再回包，情绪面抓取约 30-60 秒，客户端读超时要给足；回包 seconds=本次耗时、task=最新状态（成功与否看 task.lastOk）'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并把它的行从排班表里整条拿掉（个性化时刻/开关与运行流水一起抹掉，状态文件只在 deleted 清单留一个 id 作凭据）；清单接口从此不再返回它，找回按 id 调 restore'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id（不在清单里，只能按 id 点名）'}, 'purpose': '恢复被删除的定时任务：把 id 从 deleted 清单摘掉，重新按代码默认时刻与默认开关排班并回到清单里（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
-            {'method': 'GET', 'path': '/api/v1/loop/status', 'purpose': '静默播放（音乐人任务自循环）状态：engineAlive/state/count/target/songName/progressSec/progressDur/message；数据来自本机 player 引擎写的 ~/.guard/netease-loop/state.json，纯本地读不打任何上游，可放心轮询'},
-            {'method': 'POST', 'path': '/api/v1/loop/resolve', 'params': {'body': '{"input":"https://163cn.tv/bh334ikI"}'}, 'purpose': '解析网易云链接 / 数字 ID → kind+songs[]：163cn.tv 短链（HEAD 跳 music.163.com）/ music.163.com 直链 / 纯数字 ID 都识别；歌单 / 歌手 / 专辑都拉全曲目并按网易云原顺序；走网易云官方未鉴权 JSON，与浏览器开发者工具一致'},
-            {'method': 'POST', 'path': '/api/v1/loop/start', 'params': {'body': '{"songId":"3436855494","target":650,"gap":20}'}, 'purpose': '启动静默播放：守护在本机拉起播放器引擎（静音加载网易云**官方网页播放器**，走官方播放与上报链路，只不出声、不伪造请求）；一遍放完计一次，计数落盘、重启断点续计；需先有网易云登录态，没有时 status 回 login-required，用下面的 login 补；除 songId（单曲旧入口）外还支持 playlist（[{id,name}]，歌单循环）'},
-            {'method': 'POST', 'path': '/api/v1/loop/stop', 'purpose': '停止静默播放（保留当前计数，之后可 start 续播同一首）'},
-            {'method': 'POST', 'path': '/api/v1/loop/login', 'purpose': '在 Mac 屏幕上打开有头网易云登录窗口：用户用手机网易云 App 扫码一次，登录态存进持久浏览器目录（~/.guard/netease-loop/profile），之后无头引擎复用；5 分钟内有效'},
             {'method': 'POST', 'path': '/api/v1/finger/frame', 'params': {'body': '{"jpeg": "<base64 JPEG>", "frameId": 12, "captureNs": 123456789}'}, 'purpose': '指尖跟踪：平板把一帧画面推上来，同一次响应里带回指尖标记（x/y/conf/speed/frameId）。数据流是「平板推帧 → Mac 算标记 → 同一响应回标记」，平板不需要反向拉流，因此不依赖 adb 链路，人在外面通过隧道也能用。守护把帧转给独立算法进程（守护自带解释器没有 cv2，算法跑在项目自带 .venv-mp 里）。回包 ok=false 表示这一帧没检出指尖（坐标为 null）'},
             {'method': 'POST', 'path': '/api/v1/finger/algorithm', 'params': {'body': '{"enabled": true}'}, 'purpose': '启停指尖跟踪算法（关掉后推帧不再计算）'},
             {'method': 'GET', 'path': '/api/v1/finger/status', 'purpose': '指尖跟踪算法服务状态：enabled/running/frames/detections/last'},
+            {'method': 'GET', 'path': '/api/v1/pi/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Pi 最近会话列表（需 X-Android-ID）：只读扫描 Pi 会话目录（agents/pi/sessions/**/*.jsonl，与终端 pi 共用同一份），按文件修改时间倒序；回包是 Envelope（ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount/working/turnId/state/stateAt）；working=该会话有未跑完的轮次（守护侧轮次缓冲为真相源，App 退出重进不丢），working 时 turnId 给活跃轮次 id（可凭它走 GET /api/v1/pi/turn 续传），否则 working=false；state=这一会话最后一轮的结果（running 进行中 / done 已完成 / aborted 被人打断 / error 出错 / idle 没跑过），落盘保存，App 退出后重进照样看得到上一轮到底怎么了；目录不可读 502 PI_SESSIONS_FAILED'},
+            {'method': 'POST', 'path': '/api/v1/pi/abort', 'params': {'body': '{"turnId": "可选，轮次 id", "sessionId": "可选，会话 id"}'}, 'purpose': '打断进行中的 Pi 轮次（需 X-Android-ID）：先 abort_bash 杀掉挂死的命令再 abort 本轮，轮次以 done/aborted 收尾，「工作中」标记随之消失；幂等——没有进行中的轮次也回 200 且 aborted=false；两个参数都省略时打断当前唯一在跑的那一轮'},
+            {'method': 'GET', 'path': '/api/v1/pi/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/pi/sessions', 'limit': '1-500，默认 200'}, 'purpose': 'Pi 单会话历史（需 X-Android-ID）：Envelope 回包 data={session, messages[]}（role/text/createdAt，只有 user/assistant，时间正序，取最近 limit 条）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；文件不可读 502 PI_SESSION_FAILED'},
+            {'method': 'GET', 'path': '/api/v1/pi/models', 'purpose': 'Pi 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是向 pi --mode rpc 子进程问 get_available_models；守护懒拉起 pi 进程，失败 502 PI_MODELS_FAILED；App 聊天页模型选择器的数据源'},
+            {'method': 'POST', 'path': '/api/v1/pi/prompt', 'params': {'body': '{"text": "用户消息（非空）", "sessionId": "可选，省略=新会话", "provider": "可选，Pi 模型清单里的 provider", "model": "可选，与 provider 成对，见 GET /api/v1/pi/models", "requestId": "可选，客户端生成的幂等 id：断在首事件前重发同 id 只续接原轮次不重复执行"}'}, 'purpose': 'Pi 实时对话 SSE 流（需 X-Android-ID，text/event-stream）：守护长驻 pi --mode rpc 子进程（懒启动、死了自动重拉）；轮次与连接解耦——对话在守护侧后台线程跑、事件进缓冲，本连接只是尾随者，客户端断开不影响轮次跑完落盘；事件序列 welcome{requestId,sessionId,turnId} → delta{text}/thought{text}/tool{title,status}… → done{stopReason,sessionId} 或 error{message}，每条 data 带 seq（从 1 递增，ping 不带）；断线后凭 turnId+已收 seq 走 GET /api/v1/pi/turn 续传；空闲期每 5 秒一行 : ping 心跳注释行；给了 provider/model 就先 set_model 再发问；Pi 是单活动会话模型，同一时刻只串行跑一轮对话'},
+            {'method': 'GET', 'path': '/api/v1/pi/turn', 'params': {'id': '轮次 id（welcome 事件的 turnId）', 'after': '已收到的最大 seq，默认 0=从头重放'}, 'purpose': 'Pi 轮次断线续传 SSE 流（需 X-Android-ID，text/event-stream）：尾随守护侧轮次事件缓冲，先重放 seq>after 的既有事件再等新事件，直到 done/error；轮次完成后缓冲至少保留 1 小时，未知/过期 id 回 404；输出契约与 POST /api/v1/pi/prompt 一致（续传通常不会再收到 welcome）'},
+            {'method': 'POST', 'path': '/api/v1/pi/session/delete', 'params': {'body': '{"id": "会话 id（见 GET /api/v1/pi/sessions）"}'}, 'purpose': '删除 Pi 会话（需 X-Android-ID）：直接删会话 JSONL 文件（若正是桥当前会话先 new_session 放开引用）；手机端长按会话气泡点“删除”后调它，无需二次确认；幂等——文件已不存在返回 deleted=false（200），真删掉返回 deleted=true；缺 id 400 INVALID_REQUEST；删除失败 502 PI_DELETE_FAILED'},
+            {'method': 'POST', 'path': '/api/v1/voice/generate', 'params': {'body': '{"text": "待合成文本（必填输入框，≤2000字）", "voice": "下拉 9 选 1：serena温柔女|vivian女|uncle_fu沉稳男|ryan英男|aiden英男|ono_anna日女|sohee韩女|eric川腔男|dylan京腔男，默认 serena", "instruct": "语气指令文本（可选），默认「语气轻松亲切，像给朋友讲重点，自然口语化」", "speed": "语速滑条 0.5-2.0，默认 1.0", "lang_code": "下拉 zh|en，默认 zh"}'}, 'purpose': '音色试听（语音合成）：守护在本机跑 mlx_audio.tts.generate（模型已缓存，离线可用），产物落 ~/AI/.tmp/tts/ 按时间戳命名；同步等合成完成（短句约 10-30 秒，客户端读超时给足 120 秒），同一时刻只跑一个合成、撞锁回 409 busy；回包 {ok, name, seconds, size, url}，url 是相对路径，App 用自己的守护基址拼绝对地址播放'},
+            {'method': 'GET', 'path': '/api/v1/voice/audio', 'params': {'name': 'generate 回包的文件名（形如 tts-20261028-223000-serena.wav，只认 tts 目录内该形状）'}, 'purpose': '回传合成音频（audio/wav 流式，与 /api/v1/apk 同一 send_file 模式）：App 播放器直接吃这个地址；文件不存在或名字不合法 404'},
+            {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网给小爱音箱发 DLNA Stop，并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处（App 工具宫格「停止播放」按钮走这里）'},
+            {'method': 'GET', 'path': '/api/v1/script-audio', 'purpose': 'TTS 逐句音频整包状态（守护 App「TTS」页数据源）：title、tone（总体基调——只有用户自己输入并保存的那一句，对每一句生效，无预设列表）、defaults（默认音色/语气指令/语速）、voices（音色表）、sentences[]（每句 id/text/status missing|ready|failed、已合成句带 seconds 时长与 url 单句音频地址、error）、ready/total/duration（已合成句数、总句数、合计时长）、job（批量生成进度 running/current/done/total）；每句音频独立，App 按句序连续播放、高亮=正在播的句；只读本地状态文件，绝不打上游'},
+            {'method': 'GET', 'path': '/api/v1/script-audio/file', 'params': {'name': '回包 url 里的文件名（sNNN.wav）'}, 'purpose': '回传单句音频（send_file 流式，与 /api/v1/voice/audio 同一模式）；名字不合法或文件不存在 404'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/text', 'params': {'body': '{"text": "整篇朗读文案（必填，按行与句读自动拆句）", "title": "可选，页面标题"}'}, 'purpose': '导入/更换文案：拆成句子清单；文本没变的句子保留已合成音频不重跑，新句标 missing；文案任何改动实时同步写 ~/AI/.tmp/TTS/文案/文案.txt（一句一行）；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/sentence', 'params': {'body': '{"id": 句子id（必填）, 可选 text（改这句文案）/instruct/speed/lang_code（这句的语气调试；音色走全局，不再按句传）}'}, 'purpose': '合成/重生成一句：走音色试听同一套 CLI 与全局合成锁（撞锁 409 busy），产物自动裁掉首尾静音后落 ~/AI/.tmp/TTS/音频/ sNNN.wav（每句独立，导出时才合并）；本句用过的 voice/instruct/speed 记在句上，下次重生成默认沿用（逐句语气互不影响）；同步等合成完成（短句 10-30 秒，客户端读超时给足 150 秒）；回最新整包 payload，失败 502'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/generate-all', 'params': {'body': '可选 {"all": true}：true=连已合成的也重跑（改总体基调后用），不传/ false=只补未合成句'}, 'purpose': '批量生成：后台线程逐句跑（与单句共用合成锁），立刻回包不等合成；进度看 GET /api/v1/script-audio 的 job 字段（current=正在合成的句 id）；已在跑时幂等'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/tone', 'params': {'body': '{"tone": "总体基调文本（必填，≤200字，对每一句生效）", "voice": "可选，全局音色（整篇统一，见回包 voices 表）", "regenerate": "可选 true=保存后立刻全部重合成（走批量任务）"}'}, 'purpose': '设置总体基调与全局音色：基调拼在每句语气指令前面一起合成，用来压句与句之间的语气差；音色只在顶部这一处选，整篇一个声音，句子级不再单独改音色（前后句风格不统一的根源就是句级音色覆盖）；句子自己存的语气指令保持原样，不会被基调反复叠加；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/stop', 'purpose': '停掉批量生成：当前句跑完后不再继续；已在跑的单句/整轨合成不受影响'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/insert', 'params': {'body': '{"afterId": 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）, "text": "要插入的文案（按句读可一次多句）"}'}, 'purpose': '在句子清单中间/末尾插入新句：靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；批量生成在跑时 409；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时 409；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/export', 'purpose': '现场按句序合并整轨并导出到 ~/AI/.tmp/（文件名带标题与时间戳）；只写这个临时目录，不碰定时任务的文件；回 {path, seconds, bytes, missing}；没有任何已合成句 400'},
+            {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id。清单有多少 App 就展示多少，新增服务端工具只加登记数据、App 零改动'},
             {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
@@ -169,14 +181,30 @@ def control_help():
                 '/api/v1/discovery': '路由探测',
                 '/api/v1/services/auto-relaunch': '自动拉起开关',
                 '/api/v1/schedule/tasks': '定时任务清单',
-                '/api/v1/loop/status': '静默播放状态',
-                '/api/v1/loop/resolve': '解析网易云链接 → 歌单',
-                '/api/v1/loop/start': '静默播放启动',
-                '/api/v1/loop/stop': '静默播放停止',
-                '/api/v1/loop/login': '静默播放登录',
                 '/api/v1/finger/frame': '推帧取标记',
                 '/api/v1/finger/algorithm': '指尖算法开关',
                 '/api/v1/finger/status': '指尖算法状态',
+                '/api/v1/pi/sessions': 'Pi 会话列表',
+                '/api/v1/pi/session': 'Pi 会话历史',
+                '/api/v1/pi/session/delete': '删除 Pi 会话',
+                '/api/v1/pi/prompt': 'Pi 对话流',
+                '/api/v1/pi/abort': '打断 Pi 轮次',
+                '/api/v1/pi/turn': 'Pi 断线续传',
+                '/api/v1/pi/models': 'Pi 模型清单',
+                '/api/v1/voice/generate': '音色合成',
+                '/api/v1/voice/audio': '音色音频',
+                '/api/v1/voice/stop': '音色停止',
+                '/api/v1/script-audio': 'TTS 状态',
+                '/api/v1/script-audio/file': 'TTS 单句音频',
+                '/api/v1/script-audio/text': 'TTS 导入文案',
+                '/api/v1/script-audio/sentence': 'TTS 单句合成',
+                '/api/v1/script-audio/generate-all': 'TTS 批量补齐',
+                '/api/v1/script-audio/stop': 'TTS 停批量',
+                '/api/v1/script-audio/insert': 'TTS 插入句',
+                '/api/v1/script-audio/delete': 'TTS 删除句',
+                '/api/v1/script-audio/tone': 'TTS 设置总体基调',
+                '/api/v1/script-audio/export': 'TTS 导出整轨',
+                '/api/v1/tools': '工具清单',
             },
             'segments': {
                 'memory': '记忆', 'search': '检索', 'doc': '文档',
@@ -185,10 +213,9 @@ def control_help():
                 'logs': '日志', 'detail': '详情', 'stream': '实时流',
                 'files': '文件', 'content': '内容', 'rename': '重命名',
                 'delete': '删除', 'write': '写入', 'snapshot': '快照',
-                'devices': '设备', 'busy': '繁忙开关',
                 'auto-relaunch': '自动拉起',
                 'health': '健康', 'sentiment': '情绪', 'decision': '决策',
-                'announcement': '公告', 'bottom': '低吸',
+                'announcement': '公告',
                 'catalog': '能力清单', 'capabilities': '能力清单',
                 'market': '行情', 'quote': '行情', 'global': '全球指数', 'gold': '上海金',
                 'sox': '费城半导体', 'stock': '个股',
@@ -196,8 +223,13 @@ def control_help():
                 'schedule': '定时任务', 'tasks': '任务清单', 'enabled': '开关', 'time': '时刻',
                 'run': '立即运行', 'remove': '删除排班', 'restore': '恢复排班',
                 'learner': '记忆提炼', 'cleanup': '临时清理',
-                'loop': '静默播放', 'start': '启动',
                 'finger': '指尖跟踪', 'frame': '推帧', 'algorithm': '算法',
+                'pi': 'Pi 聊天', 'sessions': '会话列表', 'session': '会话',
+                'models': '模型清单', 'prompt': '发消息',
+                'voice': '音色', 'generate': '合成', 'audio': '音频',
+                'script-audio': 'TTS 音频', 'script': '文案', 'sentence': '单句',
+                'generate-all': '批量补齐', 'insert': '插入', 'export': '导出',
+                'tools': '工具清单',
                 'frp88_checkin': '隧道签到', 'meta_checkin': '元衡签到',
                 'status': '状态', 'help': '帮助', 'discovery': '路由探测',
                 'static': '静态文件', 'assets': '静态文件', 'staticfiles': '静态文件',
@@ -214,9 +246,9 @@ def control_help():
 # ---- 接口文档（GET /api/v1/api-docs）：功能模块归类 + 调用热度 ----
 # 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_help）。
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
-_API_MODULE_ORDER = ['状态', '日志', '服务控制', '设备', '隧道', '额度', '模型', '文件',
-                     '低吸', '定时任务', '静默播放', '指尖跟踪', '行情', '记忆', '安卓',
-                     '真题转录', 'B站提取', '插件', 'Git', '密钥', '系统']
+_API_MODULE_ORDER = ['状态', '日志', '服务控制', '隧道', '额度', '模型', '文件',
+                     '定时任务', '指尖跟踪', '音色试听', 'Pi 聊天', '行情', '记忆', '安卓',
+                     '真题转录', 'B站提取', 'Git', '密钥', '系统']
 _API_MODULES = {}
 for _m, _rs in {
     '状态': [('mgmt', 'GET', '/status'), ('mgmt', 'GET', '/api/v1/discovery')],
@@ -224,7 +256,6 @@ for _m, _rs in {
              ('mgmt', 'GET', '/api/v1/logs/stream')],
     '服务控制': [('mgmt', 'POST', '/api/v1/services/{id}/{operation}'),
                 ('mgmt', 'POST', '/api/v1/services/auto-relaunch'), ('mgmt', 'POST', '/api/restart')],
-    '设备': [('mgmt', 'POST', '/api/v1/devices/{key}/busy')],
     '隧道': [('mgmt', 'GET', '/api/v1/tunnel/quota'), ('mgmt', 'GET', '/api/v1/tunnel/overview'),
              ('mgmt', 'POST', '/api/v1/tunnel/checkin')],
     '额度': [('mgmt', 'GET', '/api/v1/providers/credentials'),
@@ -235,21 +266,33 @@ for _m, _rs in {
              ('mgmt', 'POST', '/api/v1/harness/models/upsert'),
              ('mgmt', 'POST', '/api/v1/harness/models/remove')],
     '文件': [('mgmt', 'GET', '/api/v1/files'), ('mgmt', 'GET', '/api/v1/files/content'),
+             ('mgmt', 'GET', '/api/v1/files/raw'),
              ('mgmt', 'POST', '/api/v1/files/rename'), ('mgmt', 'POST', '/api/v1/files/delete'),
              ('mgmt', 'POST', '/api/v1/files/write')],
-    '低吸': [('mgmt', 'GET', '/api/v1/lowxi/stocks'), ('mgmt', 'POST', '/api/v1/lowxi/stocks'),
-             ('mgmt', 'DELETE', '/api/v1/lowxi/stocks/{symbol}')],
     '定时任务': [('mgmt', 'GET', '/api/v1/schedule/tasks'), ('mgmt', 'GET', '/api/v1/schedule/tasks/{id}'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/enabled'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/time'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/run'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/remove'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/restore')],
-    '静默播放': [('mgmt', 'GET', '/api/v1/loop/status'), ('mgmt', 'POST', '/api/v1/loop/resolve'),
-                ('mgmt', 'POST', '/api/v1/loop/start'), ('mgmt', 'POST', '/api/v1/loop/stop'),
-                ('mgmt', 'POST', '/api/v1/loop/login')],
     '指尖跟踪': [('mgmt', 'POST', '/api/v1/finger/frame'), ('mgmt', 'POST', '/api/v1/finger/algorithm'),
                 ('mgmt', 'GET', '/api/v1/finger/status')],
+    '音色试听': [('mgmt', 'POST', '/api/v1/voice/generate'), ('mgmt', 'GET', '/api/v1/voice/audio'),
+                ('mgmt', 'POST', '/api/v1/voice/stop'),
+                ('mgmt', 'GET', '/api/v1/script-audio'), ('mgmt', 'GET', '/api/v1/script-audio/file'),
+                ('mgmt', 'POST', '/api/v1/script-audio/text'),
+                ('mgmt', 'POST', '/api/v1/script-audio/sentence'),
+                ('mgmt', 'POST', '/api/v1/script-audio/generate-all'),
+                ('mgmt', 'POST', '/api/v1/script-audio/stop'),
+                ('mgmt', 'POST', '/api/v1/script-audio/insert'),
+                ('mgmt', 'POST', '/api/v1/script-audio/delete'),
+                ('mgmt', 'POST', '/api/v1/script-audio/tone'),
+                ('mgmt', 'POST', '/api/v1/script-audio/export')],
+    'Pi 聊天': [('mgmt', 'GET', '/api/v1/pi/sessions'), ('mgmt', 'GET', '/api/v1/pi/session'),
+                ('mgmt', 'GET', '/api/v1/pi/models'), ('mgmt', 'GET', '/api/v1/pi/turn'),
+                ('mgmt', 'POST', '/api/v1/pi/session/delete'),
+                ('mgmt', 'POST', '/api/v1/pi/prompt'),
+                ('mgmt', 'POST', '/api/v1/pi/abort')],
     '行情': [('tools', 'GET', '/v1/market')],
     '记忆': [('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/dupcheck'),
              ('tools', 'POST', '/v1/memory/verify'), ('tools', 'GET', '/v1/archive/digest'),
@@ -261,12 +304,12 @@ for _m, _rs in {
                 ('tools', 'POST', '/v1/practice/exam/page-images'),
                 ('tools', 'POST', '/v1/practice/exam/parse')],
     'B站提取': [('tools', 'GET', '/v1/bili')],
-    '插件': [('tools', 'POST', '/v1/plugins/persist')],
     'Git': [('tools', 'POST', '/v1/git/sync')],
     '密钥': [('tools', 'GET', '/v1/secret'), ('tools', 'GET', '/v1/secret/{category}'),
              ('tools', 'POST', '/v1/secret/{category}')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
              ('mgmt', 'POST', '/api/v1/mac/processes/close'), ('mgmt', 'GET', '/api/v1/api-docs'),
+             ('mgmt', 'GET', '/api/v1/tools'),
              ('tools', 'GET', '/health'), ('tools', 'GET', '/health/live'),
              ('tools', 'GET', '/health/ready'), ('tools', 'GET', '/help'),
              ('tools', 'GET', '/v1/system'), ('tools', 'GET', '/v1/catalog')],
@@ -296,6 +339,13 @@ def _api_docs_payload():
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_):
         return
+
+    def handle_one_request(self):
+        # HTTP/1.1 长连接会在同一个 handler 实例上连续处理多个请求：
+        # 每个请求开头清掉上一请求的请求体缓存，否则第二个 POST 会读到第一个 POST 的 body
+        # （2026-10-28 实测：删除会话的 {"id":...} 串进了同连接后续的 /pi/prompt，回 400）。
+        self.__dict__.pop('_body_cache', None)
+        super().handle_one_request()
 
     def record_api_call(self):
         # 8888 是控制面，不属于任何业务服务；控制面请求不写入服务日志。
@@ -380,8 +430,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(size))
         if attachment_name:
+            # 头必须 latin-1 可编码：中文名直接塞进去会在 send_header 抛 UnicodeEncodeError、
+            # 响应体整个发不出来（2026-10-29 files/raw 中文 mp3 实测 0 字节）。
+            # 按 RFC 5987：filename 给 ASCII 兜底，filename* 给百分号编码的 UTF-8 原名。
+            fb = ''.join(ch for ch in attachment_name if 32 <= ord(ch) < 127)
+            fb = fb.replace('"', '').replace('\\', '').strip() or 'download'
             self.send_header('Content-Disposition',
-                             f'attachment; filename="{attachment_name}"')
+                             "attachment; filename=\"%s\"; filename*=UTF-8''%s"
+                             % (fb, urllib.parse.quote(attachment_name)))
         if allow_range:
             self.send_header('Accept-Ranges', 'bytes')
         self.send_header('Cache-Control', 'no-cache')
@@ -514,6 +570,251 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass  # 客户端断开/写超时：正常结束流
 
+    def _pi_rid(self):
+        """聊天接口的请求号：带 X-Request-Id 就沿用，非法也照常出流（管理面不靠它拒人）。"""
+        from . import tools as toolplane
+        try:
+            return toolplane.request_id(self.headers)
+        except toolplane.ToolError:
+            return toolplane.new_request_id()
+
+    def _pi_sessions(self, params):
+        """Pi 最近会话列表（只读扫描会话目录）：Envelope 回包；目录不可读 502 PI_SESSIONS_FAILED。"""
+        from . import pi_chat, tools as toolplane
+        rid = self._pi_rid()
+        try:
+            limit = max(1, min(200, int(params.get('limit', ['50'])[0])))
+        except (TypeError, ValueError):
+            limit = 50
+        try:
+            sessions = pi_chat.list_sessions(limit=limit)
+        except Exception as exc:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/pi/sessions', rid,
+                toolplane.ToolError('PI_SESSIONS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
+            return
+        # "工作中"是守护侧真相源：未终态轮次按 sessionId 标记，App 退出重进也不会丢。
+        # state 是这一会话最后一轮的结果（running/done/aborted/error），落盘保存，
+        # App 退出后重进也能看出上一轮到底是跑完了、失败了还是被人打断。
+        working = pi_chat.working_sessions()
+        states = pi_chat.session_states()
+        for s in sessions:
+            sid = s.get('id') or ''
+            tid = working.get(sid)
+            s['working'] = tid is not None
+            if tid:
+                s['turnId'] = tid
+            st = states.get(sid) or {}
+            s['state'] = 'running' if tid else (st.get('state') or 'idle')
+            s['stateAt'] = st.get('at') or 0
+        self.send_json(toolplane.envelope('GET /api/v1/pi/sessions', rid,
+                                          {'sessions': sessions}))
+
+    def _pi_session(self, params):
+        """Pi 单会话历史：id 必填；缺 id 400、会话不存在 404 NOT_FOUND、文件不可读 502。"""
+        from . import pi_chat, tools as toolplane
+        rid = self._pi_rid()
+        sid = (params.get('id', [''])[0] or '').strip()
+        if not sid:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/pi/session', rid,
+                toolplane.ToolError('INVALID_REQUEST', '缺少 id（会话 id 见 GET /api/v1/pi/sessions）',
+                                    400)), 400)
+            return
+        try:
+            limit = max(1, min(500, int(params.get('limit', ['200'])[0])))
+        except (TypeError, ValueError):
+            limit = 200
+        try:
+            data = pi_chat.get_session(sid, limit=limit)
+        except Exception as exc:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/pi/session', rid,
+                toolplane.ToolError('PI_SESSION_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
+            return
+        if data is None:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/pi/session', rid,
+                toolplane.ToolError('NOT_FOUND', f'会话不存在: {sid}', 404)), 404)
+            return
+        self.send_json(toolplane.envelope('GET /api/v1/pi/session', rid, data))
+
+    def _pi_models(self):
+        """Pi 可用模型清单：懒拉起 rpc 桥问 get_available_models；失败 502 PI_MODELS_FAILED。"""
+        from . import pi_chat, tools as toolplane
+        rid = self._pi_rid()
+        try:
+            out = pi_chat.models()
+        except Exception as exc:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/pi/models', rid,
+                toolplane.ToolError('PI_MODELS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
+            return
+        self.send_json(toolplane.envelope('GET /api/v1/pi/models', rid, {'models': out}))
+
+    def _stream_pi_sse(self, events):
+        """Pi 事件流统一 SSE 出口：`: ok` 起手，ping 写注释行，其余逐条 event/data。
+
+        事件源是 pi_chat 的轮次缓冲（tail_turn）：本连接只是旁观者，
+        客户端断开只结束旁观，轮次在守护侧后台线程继续跑完落盘（断线续传契约）。
+        """
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        self.send_header('Cache-Control', 'no-cache')
+        _cors = request_origin(self.headers)
+        if _cors:
+            self.send_header('Access-Control-Allow-Origin', _cors)
+            self.send_header('Vary', 'Origin')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
+        try:
+            # 立刻回一字节：桥启动、切会话可能要几秒，别让手机连接干等被网络层掐掉
+            self.wfile.write(b': ok\n\n')
+            self.wfile.flush()
+        except OSError:
+            return
+
+        def emit(event, payload):
+            self.wfile.write(f'event: {event}\n'.encode('utf-8') + b'data: '
+                             + json.dumps(payload, ensure_ascii=False).encode('utf-8') + b'\n\n')
+            self.wfile.flush()
+
+        try:
+            # 客户端僵死时写超时抛错，线程得以退出，不随连接泄漏（与日志流同一纪律）。
+            self.connection.settimeout(120)
+            for event, data in events:
+                if event == 'ping':
+                    self.wfile.write(b': ping\n\n')
+                    self.wfile.flush()
+                else:
+                    emit(event, data)
+        except (OSError, ValueError):
+            pass  # 客户端断开/写超时：正常结束流（轮次本体不受影响）
+        except Exception as exc:
+            # 桥失败等异常必须转成 error 事件回给端上；让它穿透到外层会拿 500 往
+            # 已发送头的 SSE 连接里写，连接被直接掐断，手机只能看到"连接中断"没有原因。
+            try:
+                emit('error', {'message': str(exc) or exc.__class__.__name__})
+            except OSError:
+                pass
+
+    def _pi_tail_events(self, rid, turn_id, after_seq):
+        """把 tail_turn 的轮次事件流转成 SSE 层事件：'session' 映射成 welcome（带 turnId）。"""
+        from . import pi_chat
+
+        def events():
+            for event, data in pi_chat.tail_turn(turn_id, after_seq):
+                if event == 'session':
+                    yield ('welcome', {'requestId': rid, 'sessionId': data.get('sessionId', ''),
+                                       'turnId': turn_id, 'seq': data.get('seq')})
+                else:
+                    yield (event, data)
+        return events()
+
+    def _stream_pi_prompt(self, session_id, text, provider=None, model=None, request_id=None):
+        """Pi 对话 SSE 流（轮次与连接解耦）：后台起轮，本连接从头尾随缓冲。
+
+        事件序列：welcome{requestId,sessionId,turnId} → delta/thought/tool… → done|error；
+        每条 data 带 seq，断线后凭 turnId+seq 走 GET /api/v1/pi/turn 续传。
+        request_id 幂等：同一 id 重发（断在首事件前的重试）只会续接原轮次，不会执行两遍。
+        """
+        from . import pi_chat
+        rid = self._pi_rid()
+        turn_id = pi_chat.start_turn(session_id, text, provider=provider, model=model,
+                                     request_id=request_id)
+        self._stream_pi_sse(self._pi_tail_events(rid, turn_id, 0))
+
+    def _stream_pi_turn(self, params):
+        """GET /api/v1/pi/turn?id=&after=<seq>：断线续传，尾随既有轮次的事件缓冲。
+
+        未知/已过期 id 回 404 JSON；after 非法按 0（从头重放）；输出与 prompt 同一 SSE 契约。
+        """
+        from . import pi_chat, tools as toolplane
+        rid = self._pi_rid()
+        tid = (params.get('id', [''])[0] or '').strip()
+        try:
+            after = max(0, int(params.get('after', ['0'])[0]))
+        except (TypeError, ValueError):
+            after = 0
+        if not tid or pi_chat.get_turn(tid) is None:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/pi/turn', rid,
+                toolplane.ToolError('NOT_FOUND', f'轮次不存在或已过续传窗口: {tid}', 404)), 404)
+            return
+        self._stream_pi_sse(self._pi_tail_events(rid, tid, after))
+
+    def _handle_voice_generate(self, body):
+        """音色试听：管理面只做参数校验与错误映射，合成在 voice_tts（本机 CLI，全局一把锁）。
+        同步等跑完：短句 10-30 秒，客户端读超时要给足（清单里已注明 120 秒）。"""
+        from . import voice_tts
+        try:
+            params = voice_tts.validate(body if body is not None else {})
+        except ValueError as exc:
+            self.send_json({'ok': False, 'error': 'bad-request', 'message': str(exc)}, 400)
+            return
+        result = voice_tts.generate(params)
+        if result.get('ok'):
+            self.send_json(result)
+        elif result.get('error') == 'busy':
+            self.send_json(result, 409)
+        else:
+            self.send_json(result, 502)
+
+    def _handle_voice_stop(self):
+        """停止播放：局域网给音箱发 DLNA Stop 并杀本机 afplay；幂等，没在播也回 ok。"""
+        from . import morning_audio
+        self.send_json(morning_audio.stop_playback())
+
+    def _handle_script_audio(self, action, body):
+        """TTS 逐句音频的写入口：text 换文案 / sentence 单句合成 / generate-all 批量补齐 / stop 停批量。
+
+        错误映射固定三档：参数不合法 400、合成撞锁 409、合成失败 502；成功一律回最新整包 payload。
+        """
+        from . import script_audio
+        try:
+            if action == 'text':
+                if not isinstance(body, dict) or not isinstance(body.get('text'), str) \
+                        or not body['text'].strip():
+                    raise ValueError('请求体要是一段 JSON：{"text": "整篇朗读文案", "title": 可选}')
+                result = script_audio.set_text(body['text'], title=body.get('title'))
+            elif action == 'sentence':
+                if not isinstance(body, dict):
+                    raise ValueError('请求体要是一段 JSON：{"id": 句子id, 可选 text/voice/instruct/speed}')
+                sid, overrides = script_audio.validate_overrides(body)
+                result = script_audio.synth_sentence(sid, overrides)
+            elif action == 'insert':
+                if not isinstance(body, dict) or not isinstance(body.get('text'), str) \
+                        or not body['text'].strip():
+                    raise ValueError('请求体要是一段 JSON：{"afterId": 句子id（0=插到最前）, "text": "要插入的文案"}')
+                result = script_audio.insert_sentence(body.get('afterId', 0), body['text'])
+            elif action == 'delete':
+                if not isinstance(body, dict):
+                    raise ValueError('请求体要是一段 JSON：{"id": 要删除的句子id}')
+                result = script_audio.delete_sentence(body.get('id'))
+            elif action == 'export':
+                result = script_audio.export_audio()
+            elif action == 'tone':
+                if not isinstance(body, dict) or not isinstance(body.get('tone'), str):
+                    raise ValueError('请求体要是一段 JSON：{"tone": "总体基调文本（对每一句生效）", "regenerate": 可选 true=立刻全部重合成}')
+                result = script_audio.set_tone(body['tone'], regenerate=bool(body.get('regenerate')),
+                                               voice=body.get('voice'))
+            elif action == 'generate-all':
+                result = {'ok': True, 'job': script_audio.start_generate_all(
+                    force=bool(body.get('all')) if isinstance(body, dict) else False)}
+            else:  # stop
+                result = {'ok': True, 'job': script_audio.stop_generate_all()}
+        except script_audio.BusyError as exc:
+            self.send_json({'ok': False, 'error': 'busy', 'message': str(exc)}, 409)
+            return
+        except ValueError as exc:
+            self.send_json({'ok': False, 'error': 'bad-request', 'message': str(exc)}, 400)
+            return
+        except Exception as exc:  # noqa: BLE001 — 合成失败原样回给调用方
+            self.send_json({'ok': False, 'error': 'tts-failed', 'message': str(exc)[:200]}, 502)
+            return
+        self.send_json(result)
+
     def _handle_get(self):
         self.record_api_call()
         parsed = urllib.parse.urlparse(self.path)
@@ -523,6 +824,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if parsed.path == '/api/v1/api-docs':
             self.send_json(_api_docs_payload())
+            return
+        if parsed.path == '/api/v1/tools':
+            self.send_json({'ok': True, 'tools': tool_manifest.tools()})
             return
         if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
             service = urllib.parse.parse_qs(parsed.query).get('service', ['harness'])[0].lower()
@@ -571,10 +875,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # 隧道（10585）读 frpc 运行日志；其余服务读控制操作日志。
                     if int(port) == config.TUNNEL_LOG_PORT:
                         all_lines = tunnel.tunnel_runtime_lines()
-                    elif int(port) == config.GOOSE_PORT:
-                        # goose：读托管进程运行日志（unified-goose.log）。
-                        all_lines = (config.LOGS / 'unified-goose.log').read_text(
-                            encoding='utf-8', errors='replace').splitlines()
                     else:
                         all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(
                             encoding='utf-8', errors='replace').splitlines()
@@ -631,10 +931,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path in ('/api/v1/tunnel/overview',):
             force = urllib.parse.parse_qs(parsed.query).get('refresh', ['0'])[0] in ('1', 'true', 'yes')
             self.send_json(frp88.tunnel_overview(force=force))
-        elif parsed.path in ('/api/v1/lowxi/stocks',):
-            # 低吸自选列表（守护 App「低吸」页）：读开放，行情与信号仍实时抓 /v1/market
-            from . import lowxi
-            self.send_json({'ok': True, 'stocks': lowxi.list_stocks()})
         elif parsed.path == '/api/v1/providers/credentials':
             # 额度页密钥仓库：App 首次进页面取一次，之后四家供应商接口由手机自己直连（守护不再代跑、不再缓存）
             self.send_json(snapshot.provider_credentials())
@@ -653,6 +949,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': 'models-unavailable', 'message': str(exc)}, 502)
         elif parsed.path == '/api/v1/mac/processes':
             self.send_json({'ok': True, 'processes': snapshot.mac_processes(), 'apps': snapshot.mac_apps(), 'updatedAt': util.now_iso_utc()})
+        elif parsed.path == '/api/v1/files/raw':
+            # 原样字节流（分享/下载用）：鉴权已在 _handle_get 顶部 _device_denied 统一做完
+            params = urllib.parse.parse_qs(parsed.query)
+            target = files.resolve(params.get('path', [''])[0])
+            if not target.is_file():
+                self.send_json({'ok': False, 'error': 'not-a-file',
+                                'message': '这个位置不是可读的文件', 'path': str(target)}, 404)
+                return
+            ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+            self.send_file(str(target), content_type=ctype, attachment_name=target.name)
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content'):
             params = urllib.parse.parse_qs(parsed.query)
             device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
@@ -706,6 +1012,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_file(str(apk_path),
                                content_type='application/vnd.android.package-archive',
                                attachment_name=attachment)
+        elif parsed.path == '/api/v1/voice/audio':
+            # 音色试听回播：按 generate 回包的文件名流式回传 wav（与 /api/v1/apk 同一 send_file 模式）
+            from . import voice_tts
+            params = urllib.parse.parse_qs(parsed.query)
+            name = params.get('name', [''])[0]
+            path = voice_tts.audio_path(name)
+            if path is None:
+                self.send_json({'ok': False, 'error': 'not-found',
+                                'message': '音频不存在或文件名不合法，先调 POST /api/v1/voice/generate 合成'}, 404)
+            else:
+                self.send_file(str(path), content_type='audio/wav', attachment_name=name)
+        elif parsed.path == '/api/v1/script-audio':
+            # TTS 逐句音频：整份状态（句子、时间轴、整轨、批量任务进度），只读本地文件
+            from . import script_audio
+            self.send_json(script_audio.payload())
+        elif parsed.path == '/api/v1/script-audio/file':
+            # 按文件名回传本目录音频（sNNN.wav / combined.wav / combined.mp3），同一 send_file 模式
+            from . import script_audio
+            params = urllib.parse.parse_qs(parsed.query)
+            name = params.get('name', [''])[0]
+            path = script_audio.audio_file(name)
+            if path is None:
+                self.send_json({'ok': False, 'error': 'not-found',
+                                'message': '音频不存在或文件名不合法，url 见 GET /api/v1/script-audio 回包'}, 404)
+            else:
+                self.send_file(str(path),
+                               content_type='audio/mpeg' if name.endswith('.mp3') else 'audio/wav',
+                               attachment_name=name)
         elif parsed.path == '/api/v1/schedule/tasks':
             # 定时任务清单（守护 App「定时任务」页）：只读排班与持久运行记录，绝不打上游
             self.send_json(schedule.tasks_payload())
@@ -718,13 +1052,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 'message': f'没有这个定时任务：{job_id}，可选 id 见 GET /api/v1/schedule/tasks'}, 404)
             else:
                 self.send_json(detail)
-        elif parsed.path == '/api/v1/loop/status':
-            # 静默播放进度（守护 App「静默播放」页轮询）：只读本机状态文件，绝不打上游
-            self.send_json(loop.status())
         elif parsed.path == '/api/v1/finger/status':
             # 指尖跟踪算法服务状态（守护 App 手指跟踪页轮询）
             from . import finger
             self.send_json(finger.status())
+        elif parsed.path == '/api/v1/pi/sessions':
+            # Pi 会话列表（守护 App 聊天页历史区）：只读扫描会话目录，绝不写
+            self._pi_sessions(urllib.parse.parse_qs(parsed.query))
+        elif parsed.path == '/api/v1/pi/session':
+            self._pi_session(urllib.parse.parse_qs(parsed.query))
+        elif parsed.path == '/api/v1/pi/models':
+            self._pi_models()
+        elif parsed.path == '/api/v1/pi/turn':
+            # 断线续传：按 turn id 尾随守护侧轮次事件缓冲（设备白名单已由 _handle_get 前置校验）
+            self._stream_pi_turn(urllib.parse.parse_qs(parsed.query))
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
         elif parsed.path in ('/', '/status', '/api/status'):
@@ -735,6 +1076,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(snapshot.snapshot(android_id=self.headers.get('X-Android-ID', '')))
         else:
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
+
+    def handle_one_request(self):
+        # HTTP/1.1 长连接会复用同一个 handler 实例：每个请求开头清掉上一次的请求体缓存。
+        # 不清的话，同一连接上的第二个 POST 会读到第一个 POST 的 body（2026-10-28 实测：
+        # 删除会话的 body 串进了随后的 prompt 请求，回 400「text 不能为空」）。
+        self.__dict__.pop('_body_cache', None)
+        super().handle_one_request()
 
     def read_json_body(self, max_bytes=64 * 1024):
         """取 POST 的 JSON 请求体；空、超限或格式错都回 None。读一次并缓存。
@@ -749,8 +1097,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             self._body_cache = None
             return None
-        if length <= 0 or length > max_bytes:
+        if length <= 0:
             self._body_cache = None
+            return None
+        if length > max_bytes:
+            # 超限也不能把正文留在连接里：残留字节会被下一个请求当请求行解析（长连接串包）。
+            self._body_cache = None
+            try:
+                self.rfile.read(length)
+            except OSError:
+                self.close_connection = True
             return None
         try:
             data = json.loads(self.rfile.read(length).decode('utf-8'))
@@ -770,33 +1126,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
             except OSError:
                 pass
-
-    def do_DELETE(self):
-        """DELETE 只服务低吸自选删除；错误同样必须回 JSON，不让连接凭空中断。"""
-        try:
-            if self._cross_origin_denied():
-                return
-            self._handle_delete()
-        except Exception as exc:
-            try:
-                self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
-            except OSError:
-                pass
-
-    def _handle_delete(self):
-        self.record_api_call()
-        self._req_in = {}
-        self._target_port = None
-        if self._device_denied():
-            return
-        lowxi_del = re.fullmatch(r'/api/v1/lowxi/stocks/([0-9]{6})', self.path.rstrip('/'))
-        if lowxi_del:
-            from . import lowxi
-            removed, stocks = lowxi.remove_stock(lowxi_del.group(1))
-            self.send_json({'ok': True, 'removed': removed, 'stocks': stocks})
-            return
-        self.send_json({'ok': False, 'error': 'not-found',
-                        'message': 'DELETE 只支持 /api/v1/lowxi/stocks/{symbol}'}, 404)
 
     def _handle_post(self):
         self.record_api_call()
@@ -838,6 +1167,93 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.send_json(finger.algorithm(body))
             return
+        if finger_path == '/api/v1/pi/session/delete':
+            # 删除会话：管理面只做参数校验与错误映射，真删在 pi_chat（删会话 JSONL 文件）。
+            if not isinstance(body, dict) or not isinstance(body.get('id'), str) \
+                    or not body['id'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"id": "会话 id"}'}, 400)
+                return
+            from . import pi_chat, tools as toolplane
+            rid = self._pi_rid()
+            try:
+                payload = pi_chat.delete_session(body['id'].strip())
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/pi/session/delete', rid,
+                    toolplane.ToolError('PI_DELETE_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return
+            self.send_json(toolplane.envelope('POST /api/v1/pi/session/delete', rid, payload))
+            return
+        if finger_path == '/api/v1/pi/abort':
+            # 打断进行中的轮次：参数校验在管理面，真打断在 pi_chat（给 rpc 桥发 abort）。
+            # 幂等：没有进行中的轮次也回 200（aborted=false）。
+            if not isinstance(body, dict):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，可选 turnId / sessionId'}, 400)
+                return
+            turn_id = body.get('turnId') or ''
+            session_id = body.get('sessionId') or ''
+            if not isinstance(turn_id, str) or not isinstance(session_id, str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'turnId / sessionId 必须是字符串'}, 400)
+                return
+            from . import pi_chat, tools as toolplane
+            rid = self._pi_rid()
+            try:
+                payload = pi_chat.abort_turn(turn_id.strip(), session_id.strip())
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/pi/abort', rid,
+                    toolplane.ToolError('PI_ABORT_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return
+            self.send_json(toolplane.envelope('POST /api/v1/pi/abort', rid, payload))
+            return
+        if finger_path == '/api/v1/pi/prompt':
+            # Pi 实时对话：管理面只做 SSE 转发，rpc 桥与事件映射在 pi_chat。
+            if not isinstance(body, dict) or not isinstance(body.get('text'), str) \
+                    or not body['text'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"text": "用户消息", "sessionId": 可选}，'
+                                           'text 不能为空'}, 400)
+                return
+            sid = body.get('sessionId')
+            if sid is not None and not isinstance(sid, str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'sessionId 必须是字符串（省略=新会话）'}, 400)
+                return
+            provider = body.get('provider')
+            if provider is not None and not isinstance(provider, str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'provider 必须是字符串（见 GET /api/v1/pi/models，省略=沿用当前模型）'}, 400)
+                return
+            model = body.get('model')
+            if model is not None and not isinstance(model, str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'model 必须是字符串（与 provider 成对，省略=沿用当前模型）'}, 400)
+                return
+            req_id = body.get('requestId')
+            if req_id is not None and not isinstance(req_id, str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'requestId 必须是字符串（客户端生成的幂等 id，重发同 id 不会重复执行）'}, 400)
+                return
+            self._stream_pi_prompt(sid or '', body['text'], provider=provider, model=model,
+                                   request_id=req_id)
+            return
+        if finger_path == '/api/v1/voice/generate':
+            self._handle_voice_generate(body)
+            return
+        if finger_path == '/api/v1/voice/stop':
+            self._handle_voice_stop()
+            return
+        if finger_path in ('/api/v1/script-audio/text', '/api/v1/script-audio/sentence',
+                           '/api/v1/script-audio/generate-all', '/api/v1/script-audio/stop',
+                           '/api/v1/script-audio/insert', '/api/v1/script-audio/delete',
+                           '/api/v1/script-audio/tone', '/api/v1/script-audio/export'):
+            self._handle_script_audio(finger_path.rsplit('/', 1)[1], body)
+            return
         if self.path.rstrip('/') == '/api/v1/repair/run':
             if not isinstance(body, dict):
                 self.send_json({'ok': False, 'error': 'bad-request', 'message': '请求体要是一段 JSON，可选 model'}, 400)
@@ -848,33 +1264,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.send_json(repair.run(model))
             return
-        # 设备繁忙开关：App 首页设备卡点击切换（tablet/phone），键折算复用工具面逻辑。
-        # 本机/非本机都能控制——开关保护的是「构建安装与落设备测试」，与发起方无关。
-        # tools 反向继承 control.Handler，只能在这里惰性导入（进程早已加载完，无循环成本）。
-        busy_match = re.fullmatch(r'/api/v1/devices/([^/]+)/busy', self.path.rstrip('/'))
-        if busy_match:
-            from . import tools as toolplane
-            device_key = urllib.parse.unquote(busy_match.group(1)).strip().lower()
-            if device_key not in config.DEVICE_MODELS:
-                self.send_json({'ok': False, 'error': 'unknown-device',
-                                'message': '设备只认 tablet / phone，收到: %s' % (device_key or '空')}, 404)
-                return
-            if body is None:
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON，busy 字段给 true/false'}, 400)
-                return
-            busy = body.get('busy')
-            if not isinstance(busy, bool):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': 'busy 必须是布尔值（true=繁忙，false=空闲）'}, 400)
-                return
-            toolplane.set_busy({'deviceSerial': device_key, 'busy': busy,
-                                'note': '守护 App 设备卡开关'})
-            self.send_json({'ok': True, 'device': device_key, 'applied': busy,
-                            'devices': snapshot.devices()}, 200)
-            return
-        # 模型管理（守护 App「模型」页 + 外部接口）：真相源是守护侧模型库，
-        # 每次改动只投影到 Goose（供应商 JSON + 重启）。
+        # 模型管理（守护 App「模型」页 + 外部接口）：真相源是守护侧模型库，只改守护库，
+        # 不投影到任何外部应用（Goose 已于 2026-10-28 删除）。
         model_action = {'/api/v1/harness/models/toggle': 'toggle',
                         '/api/v1/harness/models/upsert': 'upsert',
                         '/api/v1/harness/models/remove': 'remove'}.get(self.path.rstrip('/'))
@@ -965,66 +1356,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.rstrip('/') in ('/api/v1/providers/meta/checkin',):
             self.send_json(snapshot.meta_checkin())
             return
-        # 静默播放（音乐人任务自循环）启停与登录：本路由只做进程管理与状态回包，
-        # 播放与上报全在 player/loop.mjs 里走网易云官方网页播放器完成。
-        # /api/v1/loop/resolve 把「163cn.tv / music.163.com / 数字 ID」拆成 kind+songs[],
-        # 让 App 进页前能预览「是不是歌单 / 几首 / 哪几首」，避免「我以为是单曲结果点完才看见循环歌单」。
-        loop_action = {'/api/v1/loop/resolve': 'resolve',
-                       '/api/v1/loop/start': 'start',
-                       '/api/v1/loop/stop': 'stop',
-                       '/api/v1/loop/login': 'login'}.get(self.path.rstrip('/'))
-        if loop_action:
-            if loop_action == 'resolve':
-                inp = body.get('input', '') if isinstance(body, dict) else ''
-                payload = loop.resolve(inp)
-            elif loop_action == 'start':
-                playlist = body.get('playlist') if isinstance(body, dict) else None
-                song = str(body.get('songId', '')).strip() if isinstance(body, dict) else ''
-                kind = str(body.get('kind', '')).strip() if isinstance(body, dict) else ''
-                name = str(body.get('name', '')).strip() if isinstance(body, dict) else ''
-                try:
-                    target = int(body.get('target', 650)) if isinstance(body, dict) else 650
-                    gap = int(body.get('gap', 20)) if isinstance(body, dict) else 20
-                except (TypeError, ValueError):
-                    self.send_json({'ok': False, 'error': 'bad-request',
-                                    'message': 'target 与 gap 必须是整数'}, 400)
-                    return
-                if isinstance(playlist, list) and playlist:
-                    payload = loop.start('', target, gap, playlist=playlist, name=name, kind=kind)
-                else:
-                    payload = loop.start(song, target, gap)
-            elif loop_action == 'stop':
-                payload = loop.stop()
-            else:
-                payload = loop.login()
-            code = 200 if payload.get('ok') else (400 if payload.get('error') == 'bad-request' else 409)
-            self.send_json(payload, code)
-            return
         if self.path.rstrip('/') in ('/api/v1/quota/baseline',):
             # App 读到余额顺手补锚：只在今天还没有基线时落笔（基线的定义是当天最早一次余额，
             # 晚到的值不许覆盖更早的），已经有就原样回它。credits 非法一律不落笔。
             credits = body.get('credits') if isinstance(body, dict) else None
             self.send_json(bai_quota.anchor_from_app(credits))
-            return
-        # 低吸自选增删（守护 App「低吸」页）：库在守护侧 SQLite；设备闸门已由顶部
-        # _device_denied 统一过（回环免校验，局域网/公网需允许清单），此处不再重复拦。
-        if self.path.rstrip('/') == '/api/v1/lowxi/stocks':
-            from . import lowxi
-            if body is None or not isinstance(body.get('symbol'), str):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON，symbol 字段给 6 位股票代码'}, 400)
-                return
-            ok, msg, stocks = lowxi.add_stock(body['symbol'])
-            self.send_json({'ok': ok, 'message': msg, 'stocks': stocks},
-                           200 if ok else 400)
-            return
-        lowxi_del = re.fullmatch(r'/api/v1/lowxi/stocks/([0-9]{6})', self.path.rstrip('/'))
-        if lowxi_del:
-            # POST 兼容入口：App 用 POST /api/v1/lowxi/stocks/delete 也可；这里同时收
-            # DELETE 语义落在 POST 上（部分 HTTP 栈对 DELETE 带体不友好）。
-            from . import lowxi
-            removed, stocks = lowxi.remove_stock(lowxi_del.group(1))
-            self.send_json({'ok': True, 'removed': removed, 'stocks': stocks})
             return
         if self.path == '/api/v1/mac/processes/close':
             if body is None or not isinstance(body.get('pid'), int):
@@ -1070,7 +1406,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path in ('/restart', '/api/restart'):
             # 这里只重启守护自己拥有的业务服务。
-            # 停/起名单必须同为 MANAGED_SERVICES：旧写法硬编码三个名字，goose 停了不会
+            # 停/起名单必须同为 MANAGED_SERVICES：旧写法硬编码三个名字，某服务停了不会
             # 被这里重新拉起（HELP 却承诺"重启全部服务"，2026-09-14 审计）。
             proc.stop_all()
             for n in config.MANAGED_SERVICES:

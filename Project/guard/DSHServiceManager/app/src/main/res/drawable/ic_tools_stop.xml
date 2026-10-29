@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- 停止播放：圆圈 + 实心方块（iconfont 自描风格，1.8 描边圆头） -->
+    <path android:pathData="M12,3 a9,9 0 1,0 0,18 a9,9 0 1,0 0,-18"
+        android:strokeColor="#000000" android:strokeWidth="1.8"
+        android:fillColor="#00000000" />
+    <path android:pathData="M9.5,9.5 H14.5 V14.5 H9.5 Z"
+        android:fillColor="#000000" />
+</vector>

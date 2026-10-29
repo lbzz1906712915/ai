@@ -8,7 +8,22 @@ const PROTOCOL_FALLBACK = '2024-11-05';
 // ---- 清单 -> MCP 工具定义 ----
 function toolName(id) { return 'guard_' + id.replace(/[^a-zA-Z0-9]+/g, '_').replace(/_+$/g, ''); }
 
-function schemaFromParams(params) {
+// 能力目录里的 schema 是 JSON Schema；桥按它决定实参怎么转发、怎么向模型描述。
+// 类型来源：properties[name].type（含 oneOf/anyOf 变体）；没有 schema 的旧目录走 legacy 兜底。
+function propTypes(prop) {
+  if (!prop || typeof prop !== 'object') return [];
+  const variants = Array.isArray(prop.oneOf) ? prop.oneOf : Array.isArray(prop.anyOf) ? prop.anyOf : null;
+  if (variants) {
+    const out = [];
+    for (const v of variants) out.push(...propTypes(v));
+    return [...new Set(out)];
+  }
+  if (Array.isArray(prop.type)) return [...new Set(prop.type)];
+  if (typeof prop.type === 'string') return [prop.type];
+  return [];
+}
+
+function legacySchemaFromParams(params) {
   const props = {}, required = [];
   for (const [k, v] of Object.entries(params || {})) {
     if (Array.isArray(v)) { props[k] = { type: 'string', enum: v }; required.push(k); }
@@ -28,6 +43,79 @@ function schemaFromParams(params) {
   return s;
 }
 
+function schemaFor(cap) {
+  if (cap.schema && typeof cap.schema === 'object') {
+    const s = { type: 'object', properties: cap.schema.properties || {} };
+    if (Array.isArray(cap.schema.required) && cap.schema.required.length) s.required = cap.schema.required;
+    if (cap.schema.additionalProperties === false) s.additionalProperties = false;
+    return s;
+  }
+  return legacySchemaFromParams(cap.params);
+}
+
+function describeCapability(cap, schema) {
+  const lines = [`[${cap.method} ${cap.path}] ${cap.id}` +
+    (cap.readOnly ? '（只读）' : '（有副作用·调用前本会话须先执行 guard_memory_search）')];
+  if (cap.summary) lines.push(cap.summary);
+  const props = schema.properties || {};
+  const required = new Set(schema.required || []);
+  const names = Object.keys(props);
+  if (names.length) {
+    lines.push('参数：');
+    for (const name of names) {
+      const p = props[name] || {};
+      const kind = propTypes(p).join('|') || 'string';
+      const desc = p.description ? ' — ' + p.description : '';
+      lines.push(`- ${name}${required.has(name) ? '（必填）' : ''}: ${kind}${desc}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function pathParamNames(path) {
+  const out = [];
+  const re = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+  let m;
+  while ((m = re.exec(path))) out.push(m[1]);
+  return out;
+}
+
+// 按声明类型转发实参：只有声明为结构化数据（array/object）的字段才解析 JSON，
+// 自由文本（string）原样透传——不能因为内容长得像 JSON 就改写它。
+function coerceValue(name, value, types) {
+  if (value === undefined || value === null) return undefined;
+  if (!types.length) return value;                    // 未声明类型：原样透传
+  if (types.includes('boolean')) {
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') {
+      const s = value.trim().toLowerCase();
+      if (s === 'true') return true;
+      if (s === 'false') return false;
+    }
+    throw new Error(`${name} 必须是布尔值 true/false`);
+  }
+  if (types.includes('integer') || types.includes('number')) {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+    throw new Error(`${name} 必须是数字`);
+  }
+  if (types.includes('array') && !types.includes('object')) {
+    if (Array.isArray(value)) return value;
+    if (typeof value === 'string') {
+      try { const parsed = JSON.parse(value); if (Array.isArray(parsed)) return parsed; } catch { /* 非 JSON */ }
+    }
+    throw new Error(`${name} 必须是数组`);
+  }
+  if (types.includes('object') || types.includes('array')) {
+    if (typeof value === 'object' && value !== null) return value;
+    if (typeof value === 'string') {
+      try { const parsed = JSON.parse(value); if (parsed && typeof parsed === 'object') return parsed; } catch { /* 非 JSON */ }
+    }
+    throw new Error(`${name} 必须是对象或数组`);
+  }
+  return value;                                        // string：原样透传
+}
+
 async function fetchManifest() {
   const res = await fetch(BASE + '/v1/catalog?kind=capabilities');
   if (!res.ok) throw new Error('catalog HTTP ' + res.status);
@@ -36,13 +124,16 @@ async function fetchManifest() {
 }
 
 function buildTools(caps) {
-  return caps.map(c => ({
-    name: toolName(c.id),
-    description: `[${c.method} ${c.path}] ${c.id}` + (c.readOnly ? '（只读）' : '（有副作用·调用前本会话须先执行 guard_memory_search）') +
-      (c.params ? ' 参数: ' + JSON.stringify(c.params, null, 0).slice(0, 600) : ''),
-    inputSchema: schemaFromParams(c.params),
-    _meta: { id: c.id, method: c.method, path: c.path, readOnly: !!c.readOnly },
-  }));
+  return caps.map(c => {
+    const schema = schemaFor(c);
+    return {
+      name: toolName(c.id),
+      description: describeCapability(c, schema),
+      inputSchema: schema,
+      _meta: { id: c.id, method: c.method, path: c.path, readOnly: !!c.readOnly,
+               schema, typed: !!c.schema, legacy: !c.schema },
+    };
+  });
 }
 
 // ---- 记忆前置门槛（按会话生效：Trae 每会话一个桥进程，本标记即会话级）----
@@ -57,30 +148,59 @@ const GATE_MSG = {
 
 // ---- 调用转发 ----
 async function callCapability(meta, args) {
+  const schema = meta.schema || { type: 'object', properties: {} };
+  const props = schema.properties || {};
+  const pathNames = pathParamNames(meta.path);
   let url = BASE + meta.path;
   const init = {};
+  const rest = {};
+  for (const [k, v] of Object.entries(args || {})) {
+    if (v === undefined || v === null) continue;
+    if (pathNames.includes(k)) {
+      // 路径参数：替换模板并 URL 编码，不再当 query/body 键传下去
+      url = url.replace(new RegExp(`\\{${k}\\}`, 'g'), encodeURIComponent(String(v)));
+      continue;
+    }
+    rest[k] = v;
+  }
   if (meta.method === 'GET') {
     const q = new URLSearchParams();
-    for (const [k, v] of Object.entries(args || {})) {
-      if (v === undefined || v === null) continue;
-      // 清单里的"子参数"约定为 JSON 字符串（如 search={"q":"..."}），网关要的是顶层键，
-      // 这里解析后摊平进 query；非 JSON 原样透传。
-      let flat = null;
-      if (typeof v === 'string' && v.trim().startsWith('{')) {
-        try { flat = JSON.parse(v); } catch { flat = null; }
+    for (const [k, v] of Object.entries(rest)) {
+      const value = coerceValue(k, v, propTypes(props[k]));
+      if (value === undefined) continue;
+      if (meta.legacy) {
+        // 旧目录（守护端未升级）没有类型声明：值为 JSON 字符串时按旧约定摊平进 query
+        let flat = null;
+        if (typeof value === 'string' && value.trim().startsWith('{')) {
+          try { flat = JSON.parse(value); } catch { flat = null; }
+        }
+        if (flat && typeof flat === 'object') {
+          for (const [k2, v2] of Object.entries(flat)) {
+            if (v2 !== undefined && v2 !== null && typeof v2 !== 'object') q.set(k2, String(v2));
+          }
+          continue;
+        }
       }
-      if (flat && typeof flat === 'object') {
-        for (const [k2, v2] of Object.entries(flat)) if (v2 !== undefined && v2 !== null) q.set(k2, String(v2));
-      } else {
-        q.set(k, String(v));
-      }
+      if (typeof value === 'boolean') { q.set(k, value ? 'true' : 'false'); continue; }
+      if (typeof value === 'object') { q.set(k, JSON.stringify(value)); continue; }
+      q.set(k, String(value));
     }
     const qs = q.toString();
     if (qs) url += '?' + qs;
   } else {
     init.method = 'POST';
     init.headers = { 'Content-Type': 'application/json' };
-    init.body = JSON.stringify(args || {});
+    const body = {};
+    for (const [k, v] of Object.entries(rest)) {
+      if (meta.legacy && typeof v === 'string' && /^[[{]/.test(v.trim())) {
+        // 旧目录（守护端未升级）没有类型声明：按旧约定把看起来像 JSON 的字符串解析后回送
+        try { body[k] = JSON.parse(v); continue; } catch { /* 不是 JSON，原样透传 */ }
+      }
+      const value = coerceValue(k, v, propTypes(props[k]));
+      if (value === undefined) continue;
+      body[k] = value;
+    }
+    init.body = JSON.stringify(body);
   }
   const res = await fetch(url, init);
   const text = await res.text();

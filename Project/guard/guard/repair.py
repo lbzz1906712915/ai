@@ -1,7 +1,7 @@
-"""连接修复编排：通过 Goose 完成自诊断与最小修复。"""
+"""连接修复编排：通过 Pi 完成自诊断与最小修复。"""
 import subprocess
 
-from . import config, model_catalog
+from . import config, model_catalog, pi_chat
 
 
 DIAGNOSIS = (
@@ -11,20 +11,20 @@ DIAGNOSIS = (
 )
 
 
-def _goose(model):
-    command = [config.GOOSE_BIN, 'run', '--no-session', '--quiet', '--text', DIAGNOSIS]
+def _pi(model):
+    command = [config.PI_BIN, '--print', DIAGNOSIS]
     if model:
         command += ['--model', model]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=120,
-                                env=None)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=180,
+                                env=pi_chat.launch_env(), cwd=str(config.PI_AGENT_DIR))
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return {'ok': False, 'via': 'goose', 'error': 'goose-unavailable', 'message': str(exc)}
+        return {'ok': False, 'via': 'pi', 'error': 'pi-unavailable', 'message': str(exc)}
     output = (result.stdout or '').strip()[-8000:]
     if result.returncode != 0:
-        return {'ok': False, 'via': 'goose', 'error': 'goose-failed',
-                'message': (result.stderr or output or 'Goose 修复失败').strip()[-2000:]}
-    return {'ok': True, 'via': 'goose', 'message': 'Goose 已完成自诊断与修复',
+        return {'ok': False, 'via': 'pi', 'error': 'pi-failed',
+                'message': (result.stderr or output or 'Pi 修复失败').strip()[-2000:]}
+    return {'ok': True, 'via': 'pi', 'message': 'Pi 已完成自诊断与修复',
             'output': output, 'model': model or ''}
 
 
@@ -48,4 +48,4 @@ def models():
 
 def run(model=None):
     model = str(model or '').strip() or None
-    return _goose(model)
+    return _pi(model)

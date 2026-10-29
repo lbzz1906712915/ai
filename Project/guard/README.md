@@ -5,7 +5,7 @@
 - **管理路由** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：practice/tunnel 启停、
   状态快照、日志、隧道额度。接口自述 `curl http://127.0.0.1:8888/help`（自由 JSON，契约冻结）。
 - **工具路由** `http://127.0.0.1:8888/v1/*`（仅本机回环来源可调）：工具 API、行情、
-  Android 构建安装、插件持久化。合并自述 `curl http://127.0.0.1:8888/help`（tools 键），
+  Android 构建安装。合并自述 `curl http://127.0.0.1:8888/help`（tools 键），
   机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=dsh-gateway）。
 
 - 服务名/版本：`dsh-gateway` / `2.0.0`（见 guard/config.py，两面共用）
@@ -39,13 +39,13 @@ guard/
     ├── runtime.py / proc.py     # 进程共享状态与生命周期
     ├── health.py / snapshot.py  # 健康探测、服务发现与状态快照
     ├── control.py / tools.py    # 管理面与本机工具面路由
-    ├── model_store.py / model_catalog.py # 守护侧模型库与 Goose 投影
+    ├── model_store.py / model_catalog.py # 守护侧模型库与清单目录层
     ├── files.py / memory.py / archive.py # 文件、记忆与会话归档
     ├── schedule.py              # 统一排班与运行记录
     ├── cleanup.py / sentiment_job.py # 调度任务本体
     ├── frp88.py / tunnel.py     # 隧道平台与运行日志
     ├── quota_relay.py           # 供应商额度定向转发
-    ├── bai_quota.py / lowxi.py  # b.ai 基线与低吸自选分析
+    ├── bai_quota.py               # b.ai 基线
     ├── log.py / util.py         # 日志和公共方法
     └── main.py                  # 实例锁、信号、线程与 HTTP 服务
 ```
@@ -66,7 +66,6 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 | `GUARD_TMP_DIR` | `~/AI/.tmp` | 兜底临时目录（每天清掉隔夜未动的条目） |
 | `GUARD_TMP_MAX_AGE_DAYS` | `1` | 保留几个**自然日**：1 = 只留当天，2 = 昨天和今天都留 |
 | `GUARD_CONTROL_PORT` | `8888` | 控制面端口 |
-| `GUARD_PRESET_ROOT` | `~/.guard/.agent-presets` | Agent 插件预设根；测试/演练写插件时指到临时目录，产物不污染线上预设 |
 | `GUARD_INSTANCE_LOCK` | `~/.guard/guard.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
 | `GUARD_PANEL_ACCOUNT_FILE` | `~/.guard/88frp-account.json` | 88FRP 面板账号 |
 | `GUARD_FRPC_CONFIG` / `GUARD_FRPC_RUNTIME_CONFIG` | 项目 `config/frpc-mac.toml` / `~/.guard/frpc/frpc-mac.toml` | 隧道源配置与运行时副本 |
@@ -89,8 +88,8 @@ curl http://127.0.0.1:8888/help
 
 ### 接口契约（机器可读）
 
-`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，目前覆盖管理面的 38 条路径 / 39 个方法级接口
-（`/api/v1/lowxi/stocks` 与 `/api/v1/quota/baseline` 各一条路径两种方法），
+`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，目前覆盖管理面的 41 条路径 / 42 个方法级接口
+（`/api/v1/quota/baseline` 一条路径两种方法），
 供客户端代码生成（如 DSHServiceManager 消费 8888 时）、契约校验与工具集成使用。
 `/help` 面向人工、openapi.yaml 面向机器，两者与实现保持一致，改动接口时需同步更新。
 常用操作：
@@ -149,7 +148,7 @@ sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不
 - **生命周期边界**：`POST /api/restart` 只重启守护托管的 practice/tunnel 等业务服务。
 - 守护程序代码更新后只能由 launchd 重启才会生效：
   `launchctl kickstart -k gui/$(id -u)/com.guard.daemon`。重启后必须验证：8888 的守护 PID 已变化、`/status` 已出现新字段。日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
-- 受管服务：practice(19531)、tunnel(10585 frpc)、goose(3000)、finger(18891)；tool-service(8888 工具路由) 内嵌于守护进程。
+- 受管服务：practice(19531)、tunnel(10585 frpc)、finger(18891)；tool-service(8888 工具路由) 内嵌于守护进程。
 - **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
   X-Android-ID"（清单 `~/.guard/practice-device-allowlist`，改后重启 practice 生效）。公网流量经 frpc 转发后
   本与本机调用无法区分，故 frpc 的 13981/16178 两条代理故意拨局域网 IP，让服务识别为非本机来源；
@@ -158,11 +157,6 @@ sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不
   /v1/* 仅本机回环来源可调——比原先独立工具监听绑 0.0.0.0 且无鉴权更严）：
   无独立子进程，随守护启停；对其 start/restart 做内置化应答，stop 拒绝（等价于停守护）。
   实现见 `guard/tools.py`（路由闸门 GatewayHandler），契约见 `toolplane/`，脚本见 `scripts/`。
-- **测试/演练写 Agent 插件必须沙箱化**：起演练实例时带 `GUARD_PRESET_ROOT=/tmp/xx-root`，产物才不会落进线上预设。
-  预设里只要有一个缺 `apply` 导出的插件，Cordis 加载即抛 `invalid plugin`，**所有新建会话都会启动失败**
-  （旧会话不受影响——插件是在会话启动时才加载的，所以现象是"老会话能用、新会话建不了"）。
-  persist 对这种源码照写但在 `warnings` 里告警，看到告警必须当轮处理；清场后回查
-  `~/.guard/.agent-presets/<preset>/` 与 `agent.cordis.yml` 确认无残留登记。
 - **契约与脚本只有一个家**：工具面契约在 `toolplane/`、行情抓取脚本在 `scripts/`，都由本项目持有。
   改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system?action=validate` 跑的就是同一个脚本。
 - 兜底临时目录 `~/AI/.tmp`：守护每天 0 点清掉隔夜未动的条目（默认只留当天；分界取零点而非"往前 24 小时"，否则上午建的文件要等到第三天凌晨才清）；无归属的中间产物放这里。

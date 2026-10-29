@@ -280,6 +280,17 @@ class WrongBookMixin:
                         next_order += 1
                     questions = self._wrong_book_question_rows(conn, missing, next_order)
                     self._wrong_book_insert_items(conn, session_id, questions, next_order)
+                # 题序与回忆同源：回忆列表恒按 last_wrong_at 倒序，而新错题入进行中会话
+                # 只会追加到尾部，最新错的那道在练习里反而排最后，两边第一题对不上。
+                # 进入练习时按错题本权威顺序重排 sort_order（条目 id 不变，作答与草稿不动；
+                # UNIQUE(session_id, sort_order)，先整体平移到高位再回填，同 _sync_session_to_set）。
+                conn.execute(
+                    "UPDATE practice_session_items SET sort_order=sort_order+1000000 WHERE session_id=?",
+                    (session_id,))
+                for pos, qid in enumerate(book_ids):
+                    conn.execute(
+                        "UPDATE practice_session_items SET sort_order=? WHERE session_id=? AND question_id=?",
+                        (pos, session_id, qid))
                 # 题库图片更新时只刷快照图片，不碰作答与判定；按同步后的现有条目全量刷。
                 current = [r[0] for r in conn.execute(
                     "SELECT question_id FROM practice_session_items WHERE session_id=? "

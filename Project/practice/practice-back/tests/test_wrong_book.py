@@ -418,15 +418,19 @@ class WrongBookEndpointsTest(WrongBookBase):
         resumed = {i["session_item_id"]: i for i in again["practice"]["items"]}
         self.assertEqual(resumed[iid]["selected_answer"], "A")
 
-        # 新错题进本后继续练习：同一会话追加新题，旧作答不动
+        # 新错题进本后继续练习：追加新题并按错题本倒序重排题序（更新的 q4 排到最前，
+        # 与回忆列表同序），条目 id 不变，旧作答跟着原条目不丢
         self.add_question("q4")
         self.add_entry("q4", last="2026-10-20T00:00:00Z")
         self.commit()
         third = self.api._start_wrong_book()
         ids = [i["session_item_id"] for i in third["practice"]["items"]]
         self.assertEqual(len(ids), 4)
-        self.assertEqual(third["practice"]["items"][0]["session_item_id"], iid)
-        self.assertEqual(third["practice"]["items"][-1]["selected_answer"], None)
+        self.assertEqual([i["stem"] for i in third["practice"]["items"]],
+                         ["题干", "题三", "题二", "题一"])
+        resumed_third = {i["session_item_id"]: i for i in third["practice"]["items"]}
+        self.assertEqual(resumed_third[iid]["selected_answer"], "A")
+        self.assertEqual(third["practice"]["items"][0]["selected_answer"], None)
 
     def test_start_rejects_empty_book(self):
         resp = self.api._start_wrong_book()

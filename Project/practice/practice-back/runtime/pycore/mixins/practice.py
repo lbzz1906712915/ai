@@ -30,8 +30,8 @@ def _item_dto(item, snap, selected, draft, settled=None, correct_answer=None):
         # 已结算的对错（即时结算模式翻过这道题后的判定）；未结算为 null。
         "settled_result": settled,
     }
-    if settled == "wrong":
-        # 已经判错并揭示过的题：正解与解析一并给出，刷新页面也不会丢。
+    if settled in ("wrong", "correct"):
+        # 已结算的题（不论对错）：正解与解析一并给出，刷新页面也不会丢。
         dto["correct_answer"] = correct_answer or ""
         dto["explanation"] = snap.get("explanation", "")
         dto["explanation_format"] = snap.get("explanation_format", "plain")
@@ -405,9 +405,9 @@ class PracticeMixin:
                 "selected_answer": selected,
                 "result": result,
             }
-            if result == "wrong":
-                # 答错了就把正解和解析一并给回去：前端当场标出正确选项、出解析，
-                # 这道题就此定案，不再让用户改选。
+            if result in ("wrong", "correct"):
+                # 判完就把正解和解析一并给回去（不论对错）：前端当场标出正确选项、
+                # 出解析，这道题就此定案，不再让用户改选。
                 snap = json_loads(item[4], {})
                 settlement["correct_answer"] = item[2]
                 settlement["explanation"] = snap.get("explanation", "")
@@ -542,6 +542,9 @@ class PracticeMixin:
                 snap = json_loads(snap_raw, {})
                 qt = snap.get("question_type", "single_choice")
                 result = answer_result(selected, correct_ans)
+                if result == "unanswered" and sess_kind == "wrong_book":
+                    # 错题练习允许提前交卷：没答的题不归档，留在错题本里等下一轮。
+                    continue
                 if result != "unanswered":
                     answered += 1
                     if result == "correct":
@@ -608,6 +611,10 @@ class PracticeMixin:
                                    submitted_at, session_id, wb_wrongs, wb_corrects)
 
             unanswered = len(items) - answered
+            # 错题练习只归档已作答的题：记录里的总题数就是已答题数，没有未答占位。
+            item_total = answered if sess_kind == "wrong_book" else len(items)
+            if sess_kind == "wrong_book":
+                unanswered = 0
             subject_row = conn.execute(
                 "SELECT subject_id FROM practice_sessions WHERE id=?", (session_id,)
             ).fetchone()
@@ -619,7 +626,7 @@ class PracticeMixin:
                 "archived_at=? "
                 "WHERE id=? AND status IN ('in_progress','paused')",
                 (submitted_at, body.get("elapsed_seconds", 0),
-                 answered, correct, wrong, len(items), unanswered, sess_archived, session_id)
+                 answered, correct, wrong, item_total, unanswered, sess_archived, session_id)
             )
             conn.execute(
                 "INSERT INTO daily_metrics(metric_date,answered_count,correct_count,wrong_count,"
@@ -644,6 +651,14 @@ class PracticeMixin:
             # 即时结算的台账到此为止：最终判定已经写进 practice_answers（记录正文），
             # 留着两份只会让同一道题有两个口径。
             conn.execute("DELETE FROM practice_item_settlements WHERE session_id=?", (session_id,))
+            if sess_kind == "wrong_book":
+                # 记录列表的未答数按会话题目行数算：提前交卷后把没答的题行删掉，
+                # 记录里总题数=已答题数，不留未答占位。
+                conn.execute(
+                    "DELETE FROM practice_session_items WHERE session_id=? "
+                    "AND id NOT IN (SELECT session_item_id FROM practice_answers WHERE session_id=?)",
+                    (session_id, session_id)
+                )
             conn.commit()
             return ok({
                 "result": {
