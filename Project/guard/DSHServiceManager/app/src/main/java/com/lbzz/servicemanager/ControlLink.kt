@@ -132,6 +132,8 @@ object ControlLink {
     class SseStream internal constructor() {
         @Volatile private var cancelled = false
         @Volatile private var conn: HttpURLConnection? = null
+        /** 最近一次从流里读到字节（含心跳）的时刻：看门狗据此判断流是否已僵。 */
+        @Volatile var lastByteAt = System.currentTimeMillis(); internal set
         fun cancel() {
             cancelled = true
             val c = conn; conn = null
@@ -150,7 +152,9 @@ object ControlLink {
     /**
      * SSE 流式 POST：复用 base 解析与 X-Android-ID，后台线程逐行读 text/event-stream，
      * 每凑齐一帧（event + data，空行分隔）回调一次；回调在后台线程，上 UI 由调用方转。
-     * 生成过程可能长时间静默（Pi 跑工具），读超时放开为无限，断连只由 cancel / 服务端关闭负责。
+     * 守护端每 5~15 秒必有心跳注释行，所以读超时设 25 秒：Wi-Fi 打盹、隧道掐线往往
+     * 不回 RST，旧版 readTimeout=0 会让连接永远干等、界面卡在"正在跑"再也等不到后续
+     * ——超时抛错后走 onError，由调用方按序号续传（2026-10-30 断联根因修复）。
      */
     fun ssePost(context: Context, path: String, body: JSONObject?,
                 onEvent: (event: String, data: String) -> Unit,
@@ -175,7 +179,7 @@ object ControlLink {
                 if (!handle.attach(c)) return@Thread
                 c.requestMethod = method
                 c.connectTimeout = 4000
-                c.readTimeout = 0
+                c.readTimeout = 25_000   // 见 ssePost 注释：25 秒无字节=僵死，主动断走续传
                 c.setRequestProperty("Accept", "text/event-stream")
                 c.setRequestProperty("X-Android-ID", deviceId(context))
                 if (body != null) {
@@ -201,6 +205,7 @@ object ControlLink {
                 var sawDone = false
                 while (!handle.isCancelled()) {
                     val line = reader.readLine() ?: break
+                    handle.lastByteAt = System.currentTimeMillis()
                     when {
                         line.startsWith("event:") -> event = line.removePrefix("event:").trim()
                         line.startsWith("data:") -> {
@@ -220,7 +225,13 @@ object ControlLink {
                 }
                 if (!handle.isCancelled() && !sawDone) onError("流已结束但未收到完成事件")
             } catch (e: Exception) {
-                if (!handle.isCancelled()) onError(e.message ?: "流式连接失败")
+                if (!handle.isCancelled()) {
+                    // 连不上（电脑换 IP、地址失效）：作废缓存地址，让下一次尝试重新探测。
+                    // 旧版只有普通请求会重探，SSE 续传抱着死地址永远失败（2026-10-30 断联修复）
+                    if (e is java.net.ConnectException || e is java.net.UnknownHostException ||
+                        e is javax.net.ssl.SSLException) reprobe(context)
+                    onError(e.message ?: "流式连接失败")
+                }
             } finally {
                 c?.let { handle.detach(it); try { it.disconnect() } catch (_: Exception) {} }
             }

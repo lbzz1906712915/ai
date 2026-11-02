@@ -242,12 +242,13 @@ def _params_for(doc, sentence, overrides):
     return voice_tts.validate(p), raw_instruct
 
 
-def _trim_silence(path, keep_ms=80, threshold=300):
-    """裁掉 wav 首尾静音，两端各留 keep_ms 毫秒垫底。
+def _trim_silence(path, keep_ms=80, tail_ms=300, threshold=300):
+    """裁掉 wav 首尾静音：头部留 keep_ms 垫底，尾部留 tail_ms 当句间停顿。
 
     逐句合成的输出自带约半秒静音头尾，直接拼起来句间就是大空档（割裂感的主要来源）；
-    按帧找首个/末个超过阈值的样本，掐掉两端静音。整文件都是静音或格式不是 16-bit PCM
-    就原样放过，不冒然改坏产物。
+    全裁光又太急促。按帧找首个/末个超过阈值的样本，掐掉两端静音后：头部只留 80 毫秒，
+    尾部留 300 毫秒——连续播放和导出合并时每句之间就是约 0.3~0.4 秒的自然停顿。
+    整文件都是静音或格式不是 16-bit PCM 就原样放过，不冒然改坏产物。
     """
     try:
         with wave.open(str(path), 'rb') as w:
@@ -277,8 +278,9 @@ def _trim_silence(path, keep_ms=80, threshold=300):
             last = i
             break
     pad = max(1, int(fr * keep_ms / 1000))
+    pad_tail = max(1, int(fr * tail_ms / 1000))
     start = max(0, first - pad)
-    end = min(total, last + 1 + pad)
+    end = min(total, last + 1 + pad_tail)
     if start == 0 and end == total:
         return
     byte_w = start * nch * sw
@@ -528,9 +530,33 @@ def set_tone(tone, regenerate=False, voice=None):
             doc['defaults'] = defaults
         doc['updated_at'] = int(time.time() * 1000)
         _save(doc)
+    # 基调/音色一改，旧批量任务继续跑就是在用旧参数合成，必须掐断（当前句跑完即停）。
+    stopped = _request_stop()
     if regenerate:
-        start_generate_all(force=True)
+        # 等旧任务真停下来再按新基调重开；放后台线程，接口不阻塞（旧任务可能还要跑几十秒）。
+        threading.Thread(target=_restart_after_stop, args=(stopped,), daemon=True,
+                         name='dsh-tts-rejob').start()
     return payload()
+
+
+def _request_stop():
+    """有批量任务在跑就置停；返回是否真的掐断了一个任务。"""
+    with _JOB_LOCK:
+        if _JOB['running']:
+            _JOB['stop'] = True
+            return True
+    return False
+
+
+def _restart_after_stop(wait_old):
+    if wait_old:
+        end = time.time() + 300   # 当前句最长等 5 分钟（1.7B 单句约 20-40 秒）
+        while _JOB['running'] and time.time() < end:
+            time.sleep(0.5)
+    try:
+        start_generate_all(force=True)
+    except Exception:  # noqa: BLE001 — 重开失败不炸线程，状态里能看到没在跑
+        pass
 
 
 def start_generate_all(force=False):

@@ -21,7 +21,7 @@ from . import config
 
 CLI_BIN = os.environ.get('GUARD_TTS_BIN',
                          str(pathlib.Path.home() / '.local' / 'bin' / 'mlx_audio.tts.generate'))
-MODEL = os.environ.get('GUARD_TTS_MODEL', 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit')
+MODEL = os.environ.get('GUARD_TTS_MODEL', 'mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-6bit')
 
 # 可选音色：键=CLI 参数值（下拉选项），值=展示名（APP 直接渲染用）
 VOICES = {

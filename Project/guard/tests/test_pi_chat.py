@@ -113,11 +113,11 @@ class MapEventTest(unittest.TestCase):
         self.assertEqual(evs[0][1]['detail'], '')
 
     def test_guard_hub_tool_translated(self):
-        """守护中枢 MCP 工具：剥前缀译中文，检索词从嵌套 search.q 里取。"""
+        """守护中枢 MCP 工具：剥前缀译中文并保留接口原名，检索词从嵌套 search.q 里取。"""
         evs = pi_chat._map_event({'type': 'tool_execution_start',
                                   'toolName': 'mcp__guard_hub__guard_memory_search',
                                   'args': {'kind': 'search', 'search': {'q': '红线'}}})
-        self.assertEqual(evs[0][1]['title'], '检索记忆')
+        self.assertEqual(evs[0][1]['title'], '检索记忆（guard_memory_search）')
         self.assertEqual(evs[0][1]['detail'], '红线')
         self.assertEqual(pi_chat._tool_title('mcp__guard_hub__unknown_tool'), 'unknown_tool')
 

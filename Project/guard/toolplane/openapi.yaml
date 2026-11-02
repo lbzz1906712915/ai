@@ -36,6 +36,8 @@ tags:
     description: 构建安装与设备调试
   - name: Git
     description: AI 资产仓库同步
+  - name: Schedule
+    description: 定时任务排班与运行记录（只读）
   - name: Secret
     description: 密钥读取（仅本机模型工具用）
 paths:
@@ -83,11 +85,41 @@ paths:
         - $ref: '#/components/parameters/CatalogKind'
         - $ref: '#/components/parameters/RequestId'
       responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/schedule/tasks:
+    get:
+      tags: [Schedule]
+      operationId: listScheduleTasks
+      summary: 定时任务排班清单
+      description: >-
+        与守护 App「定时任务」页同源：tasks[] 逐个给 id、名称、用途、开关、触发时刻、
+        计划描述、下次触发时刻、上次运行时间与结果。这张表就是排班本身，已删除的任务不在其中。
+        只读本地排班与持久运行记录，绝不打上游。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+  /v1/schedule/tasks/{id}:
+    get:
+      tags: [Schedule]
+      operationId: getScheduleTask
+      summary: 单个定时任务的执行情况
+      description: >-
+        task=排班状态（同清单），runs=最近最多 20 次运行流水（时间、触发方式、成败、耗时、
+        结果摘要，新→旧），runStats=流水里成功/失败条数。未知 id 返回 404。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          description: 任务 id，见清单 tasks[].id。
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
   /v1/market:
     get:
       tags: [Market]
       operationId: queryMarket
-      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli）
+      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan）
       description: >-
         由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
         sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
@@ -101,8 +133,21 @@ paths:
         可用 window（分位窗口 60-750，默认250）/history（附最近120日序列）；
         输出短纤加工价差、瓶片加工价差、PTA/原油比值、聚酯链综合价差及分位，
         主连换月跳变由 rollGuard 标记并剔除，夜盘快照单列参考不混算；非买卖指令）、
-        hengli（恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时）加权合成，
-        按评分映射机构五档评级 conclusion.rating，状态非指令；可用 window）。kind 不在此列返回
+        hengli（恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时与多周期均线体系
+        MA20/30/60/120/240，均线状态为正式判据）加权合成，
+        按评分映射机构五档评级 conclusion.rating，状态非指令；可用 window）、
+        muyuan（牧原股份(002714)综合分析：生猪链猪粮比/猪料比分位 + 短/中/长三档（含均线体系判据）加权合成，
+        与恒力共用同一评级口径（stock_report_core）；另输出猪周期观察段 pigCycle（事实不进评分）：
+        生猪期货期限结构（在册月合约近月vs远月，远月升水=市场预期未来涨价）+ 生猪现货价
+        （外三元全国日均价，玄田数据/akshare 同源接口，日更；近20日变动+一年分位+现货期货基差）+
+        最近月度销售简报（销量/均价/能繁母猪存栏，公司公告口径）；评级仍是状态非指令；可用 window）、
+        shuangchuang（科创创业ETF(159781)综合分析：跟踪指数型品种无公司基本面，产业链位由国际趋势参照替代——
+        纳斯达克（全球科技风险偏好）+ 费城半导体（全球半导体周期；双创以硬科技为主，对标 SOX 而非平台互联网为主的恒生科技）分位，
+        叠加短/中/长三档（含均线体系判据）加权合成；可用 window）、
+        battery（电池ETF(159755)综合分析：国际趋势参照=碳酸锂主连（锂电材料价格趋势，换月剔除）+ 纳斯达克，
+        叠加短/中/长三档加权合成；趋势动人口径非成本口径；另输出抄底区间判定段（碳酸锂低位止跌×年线折价×量能衰竭，
+        状态=别接飞刀/接近抄底/抄底区间·观察/抄底区间·卖压衰竭/未到抄底区间，不参与评分）；可用 window）。
+        kind 不在此列返回
         INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
         估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
         totalMarketCapYuan/floatMarketCapYuan、bookValuePerShare、东财官方
@@ -602,20 +647,20 @@ components:
       name: kind
       in: query
       required: true
-      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain, hengli] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）。
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain, hengli, muyuan, shuangchuang, battery] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）；muyuan=牧原股份综合分析（生猪链猪粮比/猪料比+三档加权合成+机构五档评级，与恒力同口径，纯 Python 公式，零 LLM）；shuangchuang=科创创业ETF(159781)综合分析（国际趋势参照纳斯达克+费城半导体+三档加权合成，与恒力同口径，纯 Python 公式，零 LLM）；battery=电池ETF(159755)综合分析（国际趋势参照碳酸锂主连+纳斯达克+三档加权合成，趋势动人口径非成本口径，纯 Python 公式，零 LLM）。
     MarketHorizon:
       name: horizon
       in: query
       required: false
       schema: { type: string, enum: [short, mid, long], default: short }
-      description: kind=lowxi-analysis 时生效。short=分时威氏+日线量能/MACD；mid=周 K 趋势+威克夫中线阶段+形态+大盘相对强度；long=月 K 合成+长均线(60/120/250)+长期威克夫阶段+PE_5y/PB_10y 分位。
+      description: kind=lowxi-analysis 时生效。short=分时威氏+日线量能/MACD+多周期均线体系门槛；mid=周 K 趋势+威克夫中线阶段+形态+大盘相对强度+均线体系计分；long=月 K 合成+长均线(60/120/240 年线)+长期威克夫阶段+PE_5y/PB_10y 分位。均线体系=MA20/30/60/120/240，现价位置/多空排列/交叉动态为短中长三档正式判据。
     ChainWindow:
       name: window
       in: query
       required: false
       schema: { type: integer, minimum: 60, maximum: 750, default: 250 }
-      description: kind=chain/hengli 时生效。价差分位/均值统计窗口的交易日数，默认 250。
+      description: kind=chain/hengli/muyuan 时生效。价差分位/均值统计窗口的交易日数，默认 250。
     Budget:
       name: budget
       in: query
@@ -697,7 +742,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        project: { type: string, enum: [harness, practice, service-manager, vog-capture], default: service-manager, description: 省略时按 service-manager 构建。 }
+        project: { type: string, enum: [practice, service-manager, vog-capture], default: service-manager, description: 省略时按 service-manager 构建。 }
         device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备。 }
         deviceSerial: { type: string, minLength: 1, description: 兼容旧参数名，与 device 同效。 }
     AndroidBusySetRequest:

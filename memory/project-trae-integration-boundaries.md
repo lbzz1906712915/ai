@@ -4,7 +4,7 @@ description: TRAE 接入 AI 资产的边界：技能软链、规则软链、记�
 type: project
 scope: global
 created: 2026-10-25
-updated: 2026-10-29
+updated: 2026-10-30
 ---
 TRAE 只加载自身 `~/.trae-cn/skills/` 下的技能，SKILL.md 格式与用户资产仓库完全兼容，软链即可接入；Agent 硬约束经 `~/.trae-cn/user_rules/agents.md` 软链注入，软链断裂则规则静默失效。TRAE 自有记忆体系（`~/.trae-cn/memory`）为私有格式、不可直接写入，跨工具长期记忆一律放 `~/AI/memory` 并由守护 MCP 提供检索/查重/自检，守护没有记忆写入接口、写文件走本地直写。中枢 MCP 桥接的 schema 修改必须新开 TRAE 会话才生效，当前会话保留旧桥进程；桥进程（如 guard-hub）被手动杀掉后 TRAE 不会在当前会话自动重启，改完的桥代码要等 MCP 面板手动重启服务或新会话才加载，报 tool not found 时先查桥进程是否存在，不当作代码问题重查。定时任务新建会话只能使用 TRAE 全局最近一次选择的模型，无法单独为某个定时任务指派模型；要换任务模型只能改全局默认。定时任务本体存加密库、agent 环境也没有 Schedule 工具，无法直接改任务；任务正文把行为委托给技能时，改技能真相源即等于改任务行为。
 
@@ -18,7 +18,7 @@ TRAE 只加载自身 `~/.trae-cn/skills/` 下的技能，SKILL.md 格式与用�
 
 **How to apply:** 执行 trae-learner 清理环节时输出清单、删原料后即收口，不再尝试 UI 删除会话；看到"侧栏行数与台账不符"先想到工作区过滤，不当作异常去穷尽观测。
 
-AGENTS.md 写入陷阱（2026-10-27 实测）：`~/AI/AGENTS.md` 经 `~/.trae-cn/user_rules/agents.md` 软链被 TRAE 规则通道托管，Edit 类文件编辑工具对它写入会静默失败——工具报告成功并展示新内容，磁盘实际未变。改这个文件一律 shell/python 直写并 grep 回读验证。`sync-agents-index.sh` 只重写标记块、不覆盖块外内容（曾背锅，已排除）；该脚本是 zsh 专用（`print -r` 内建），用 bash 跑会中途报错且部分失败。
+AGENTS.md 写入陷阱（2026-10-27 实测）：`~/AI/AGENTS.md` 经 `~/.trae-cn/user_rules/agents.md` 软链被 TRAE 规则通道托管，Edit 类文件编辑工具对它写入会静默失败——工具报告成功并展示新内容，磁盘实际未变。改这个文件一律 shell/python 直写并 grep 回读验证。原先的 `sync-agents-index.sh`（把 MEMORY.md 指针索引注入 AGENTS.md 标记块，zsh 专用）已于 2026-10-30 退役并删除，AGENTS.md 不再内嵌索引，记忆目录改走 `guard_memory_search(kind=index)`。
 
 **Why:** 同一处规则文案两次"改完又变回去"，先误疑同步脚本回写，实为编辑通道对该文件无效；不记录会反复浪费排查轮次。
 

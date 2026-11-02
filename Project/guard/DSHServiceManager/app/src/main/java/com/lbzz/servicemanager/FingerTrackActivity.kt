@@ -134,7 +134,7 @@ class FingerTrackActivity : ComponentActivity() {
     private fun analyze(image: ImageProxy) {
         try {
             val stats = rawStats(image)
-            val encoded = FrameEncoder.encode(image, JPEG_QUALITY, rotateClockwise = true)
+            val encoded = FrameEncoder.encode(image, JPEG_QUALITY, rotate = 90)
             if (encoded != null) {
                 val captureNs = image.imageInfo.timestamp
                 val frameId = server.submit(encoded.jpeg, encoded.width, encoded.height, captureNs)

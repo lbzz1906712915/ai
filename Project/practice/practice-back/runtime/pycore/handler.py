@@ -101,8 +101,10 @@ HELP_ROUTES = [
     ("GET", "/settings", "用户设置（跨端持久化的偏好）：当前返回 settle_mode（'deferred' 交卷时统一结算 / 'immediate' 翻题即判分落库）"),
     ("PUT", "/settings", "保存用户设置 {settle_mode:'deferred'|'immediate'}"),
     ("POST", "/practice-sessions", "开始练习 {question_set_id[,settle_mode:'immediate'|'deferred']}：settle_mode='immediate' 表示翻过一道题就就地判分落库，'deferred'（默认）表示交卷时统一结算"),
+    ("GET", "/practice-sessions/incomplete", "查询已作答但未完成的题集会话（只回会话摘要，不包含题目内容）"),
     ("GET", "/practice-sessions/{id}", "载入练习"),
-    ("PUT", "/practice-sessions/{id}/answers/{qid}", "保存作答"),
+    ("PUT", "/practice-sessions/{id}/answers/{qid}", "保存作答；qid 为本次练习的 session_item_id"),
+    ("DELETE", "/practice-sessions/{id}/answers/{qid}", "清空进行中会话的一题作答和即时结算；qid 为 session_item_id，不删除题目或手写草稿"),
     ("PUT", "/practice-sessions/{id}/drafts/{qid}", "保存草稿"),
     ("POST", "/practice-sessions/{id}/settle", "即时结算单题 {session_item_id[,selected_answer]}：当场判分并落库，返回该题对错，不论对错都一并返回正解与解析；只对进行中的会话生效"),
     ("PUT", "/practice-sessions/{id}/state", "保存练习状态"),
@@ -309,6 +311,10 @@ class DispatchMixin(UtilsMixin):
         # practice sessions
         if path == "/practice-sessions" and method == "POST":
             return self._start_session()
+        if path == "/practice-sessions/incomplete" and method == "GET":
+            return self._incomplete_practice_sessions()
+        if len(segments) == 4 and segments[0] == "practice-sessions" and segments[2] == "answers" and method == "DELETE":
+            return self._clear_answer(segments[1], segments[3])
         if len(segments) == 2 and segments[0] == "practice-sessions" and method == "GET":
             return self._load_session(segments[1])
         if len(segments) == 4 and segments[0] == "practice-sessions" and segments[2] == "answers" and method == "PUT":

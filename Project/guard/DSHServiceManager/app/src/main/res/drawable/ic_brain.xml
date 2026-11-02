@@ -1,11 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 大脑图标：取自阿里矢量图库 iconfont.cn 搜索「大脑」的线性单 path 版，颜色改走主题强调色 -->
+<!-- 大脑图标：Lucide brain（ISC 开源），对称脑回造型，描边走主题强调色 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="14dp"
     android:height="14dp"
-    android:viewportWidth="1024"
-    android:viewportHeight="1024">
+    android:viewportWidth="24"
+    android:viewportHeight="24">
     <path
-        android:fillColor="@color/accent"
-        android:pathData="M885.443287 220.745311C801.476793-17.531287 544.99507 0.302304 544.99507 0.302304c-308.62021 9.04064-321.995404 276.792203-321.995404 276.792203-31.704163 47.556244-4.458398 61.302971-4.458398 61.302971 11.269839 24.768877-84.090338 151.957062-84.090339 151.957062-45.327045 45.45089 40.868647 52.262331 40.868648 52.262331 38.639448 6.811441 9.164485 54.367686 9.164484 54.367686a32.075696 32.075696 0 0 0 9.040641 43.22169 18.08128 18.08128 0 0 0-4.458398 31.704163c29.474964 6.811441 20.434324 40.868647 20.434323 40.868648a123.844386 123.844386 0 0 0-2.353043 68.114412c11.393684 38.515604 156.539304 15.852081 156.539304 15.852081C422.389127 776.682761 381.148947 1024 381.148947 1024h404.475765c4.458398-31.704163-47.680089-220.071474-47.680089-220.071474C708.345815 672.281943 826.988737 542.988404 826.988737 542.988404 950.833123 359.451024 885.443287 220.745311 885.443287 220.745311z m-160.997702 240.505798a138.705712 138.705712 0 0 1-72.325121-19.072035c-32.447229 139.324934 58.826083 579.839416 58.826083 579.839416h-63.160637c-75.297387-69.724389-55.358441-666.158953-55.358441-666.158953h0.743067c0-2.600732-1.238444-5.201464-1.733822-7.926041 0 0-4.334554-81.737295-80.003473-49.537754 0 0-123.225164 59.073772-183.785069-2.229199 0 0-106.010795-111.459948 75.66892-213.260033 0 0 331.531422-152.080906 436.79915 179.326671 0-0.619222 56.720729 185.395046-115.794501 199.017928z"/>
+        android:pathData="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M17.599 6.5a3 3 0 0 0 .399-1.375"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M6.003 5.125A3 3 0 0 0 6.401 6.5"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M3.477 10.896a4 4 0 0 1 .585-.396"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M19.938 10.5a4 4 0 0 1 .585.396"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M6 18a4 4 0 0 1-1.967-.516"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M19.967 17.484A4 4 0 0 1 18 18"
+        android:strokeColor="@color/accent"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

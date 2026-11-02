@@ -5,6 +5,8 @@
   （每项 key/label/type select|slider|text|textarea、options 或 min/max/step、
   default、required）；App 按声明自动生成表单，提交即调端点，不做任何硬编码卡片。
 - App 页面入口：带 client 路由 id（页面本体在 App 里，这里只登记入口数据）。
+- 分组入口：带 group 的条目不进宫格，由对应分组页（如 client=stocks 的「股票」页）渲染；
+  新增个股算法工具只需加一条带 group 的数据，宫格与分组页 App 零改动。
 新增服务端工具只在这里加一条数据，App 零改动。参数默认值/枚举/区间直接从
 实现模块取，登记表与校验逻辑不各写一份，杜绝漂移。
 （音色试听 voice_preview 曾登记于此，2026-10-29 用户要求从宫格移除；
@@ -12,24 +14,35 @@
 """
 
 # 顺序即宫格顺序。
+# 前四条是常驻功能（App 原生页，client 路由）；后三条是扩展功能（h5 入口：
+# 守护在 /h5/<h5>/index.html 托管插件页面，App 用通用 WebView 容器打开，
+# 页面 JS 直调现有接口；相机等设备能力通过容器注入的 GuardNative 桥取用）。
+# 新增扩展功能：在 h5/ 目录放一个插件文件夹 + 这里加一条 h5 数据，App 零改动。
 TOOLS = [
-    {'id': 'voice_stop', 'name': '停止播放', 'description': '停掉音箱与本机播放',
-     'icon': 'stop',
-     'endpoint': {'method': 'POST', 'path': '/api/v1/voice/stop'}, 'params': []},
-    {'id': 'script_audio', 'name': 'TTS', 'description': '逐句合成 · 文案联动播放',
-     'icon': 'voice', 'client': 'script_audio'},
-    {'id': 'hengli', 'name': '恒力石化', 'description': '行情 · 链价差 · 综合结论',
-     'icon': 'stock', 'client': 'hengli'},
+    {'id': 'files', 'name': '文件', 'description': '浏览 · 编辑 · 隐藏文件',
+     'icon': 'folder', 'client': 'files'},
     {'id': 'quota', 'name': '额度', 'description': '供应商余额 · 隧道流量',
      'icon': 'wallet', 'client': 'quota'},
     {'id': 'api_docs', 'name': '接口文档', 'description': '功能模块 · 接口 · 热度',
      'icon': 'docs', 'client': 'api_docs'},
     {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 开关 · 执行记录',
      'icon': 'schedule', 'client': 'schedule'},
-    {'id': 'finger', 'name': '手指跟踪', 'description': '相机推流 · 指尖标记',
-     'icon': 'finger', 'client': 'finger'},
-    {'id': 'files', 'name': '文件', 'description': '浏览 · 编辑 · 隐藏文件',
-     'icon': 'folder', 'client': 'files'},
+    {'id': 'tts', 'name': 'TTS', 'description': '逐句合成 · 文案联动播放',
+     'icon': 'voice', 'h5': 'tts'},
+    {'id': 'stocks', 'name': '股票', 'description': '个股算法工具 · 综合结论',
+     'icon': 'stock', 'h5': 'stocks'},
+    {'id': 'hengli', 'name': '恒力石化', 'description': '行情 · 链价差 · 综合结论',
+     'icon': 'logo_hengli', 'group': 'stocks', 'reportKind': 'hengli'},
+    {'id': 'muyuan', 'name': '牧原股份', 'description': '行情 · 生猪链 · 综合结论',
+     'icon': 'logo_muyuan', 'group': 'stocks', 'reportKind': 'muyuan'},
+    {'id': 'shuangchuang', 'name': '双创ETF', 'description': '行情 · 国际趋势 · 综合结论',
+     'icon': 'etf', 'group': 'stocks', 'reportKind': 'shuangchuang'},
+    {'id': 'battery', 'name': '电池ETF', 'description': '行情 · 国际趋势 · 综合结论',
+     'icon': 'etf', 'group': 'stocks', 'reportKind': 'battery'},
+    {'id': 'finger', 'name': '手指跟踪', 'description': '手机本地识别 · 指尖标记',
+     'icon': 'finger', 'h5': 'finger'},
+    {'id': 'gaze', 'name': '视线焦点', 'description': '手机本地识别 · 焦点光标',
+     'icon': 'eye', 'h5': 'gaze'},
 ]
 
 

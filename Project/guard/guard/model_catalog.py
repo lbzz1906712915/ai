@@ -6,12 +6,14 @@
 - Pi 的 models.json 由用户手工维护，守护不读写、不覆盖。
 - 不访问供应商上游：清单只由库决定，读取是本地操作。
 
-模块原名 harness_models（HTTP 路径 /api/v1/harness/models/* 是守护 App 的冻结契约，
-路径不变；仅 Python 模块名去掉 harness 字样）。
+模块原名 harness_models，Python 模块名与 HTTP 路径都已去掉 harness 字样
+（HTTP 路径现为 /api/v1/models/*，2026-10-29 改名，守护 App 已同步）。
 """
+import json
+import pathlib
 import threading
 
-from . import model_store
+from . import config, model_store
 
 # 供应商 id → 展示名兜底。
 _PROVIDER_NAMES = {'bai': 'b.ai', 'meta': 'Meta', 'tokenhub-gpt': 'TokenHub',
@@ -46,6 +48,27 @@ def _guard_removal(provider, model_id):
         raise ValueError('每个供应商至少保留一个启用模型，不能全部关闭')
 
 
+def _pi_default_model():
+    """Pi agent 的默认模型（settings.json），翻成模型库口径。
+
+    给端上当"还没选过模型"的落地值：聊天页不再有"跟随默认"那档，
+    第一次进来时落一个真实存在的模型（Pi 当前默认那个），而不是空着等。
+    """
+    try:
+        raw = (pathlib.Path(config.PI_AGENT_DIR) / 'settings.json').read_text(encoding='utf-8')
+        s = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(s, dict):
+        return None
+    pid = str(s.get('defaultProvider') or '').strip()
+    mid = str(s.get('defaultModel') or '').strip()
+    if not pid or not mid:
+        return None
+    db_provider = next((k for k, v in config.PI_PROVIDER_ALIAS.items() if v == pid), pid)
+    return {'provider': db_provider, 'model': mid}
+
+
 def _payload():
     """对外清单：库里现有模型（含关闭态），顺序按入库先后。"""
     providers = []
@@ -54,7 +77,11 @@ def _payload():
                   for m in model_store.list_models(provider)]
         providers.append({'id': provider, 'name': _display_name(provider),
                           'models': models, 'configured': True})
-    return {'ok': True, 'providers': providers}
+    payload = {'ok': True, 'providers': providers}
+    default = _pi_default_model()
+    if default:
+        payload['default'] = default
+    return payload
 
 
 def list_models():

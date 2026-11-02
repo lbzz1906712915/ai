@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""石化链价差指数（PTA—聚酯链）：用期货主连收盘价做确定性公式计算。
+"""产业链价差指数：用期货主连收盘价做确定性公式计算。
+
+链别（--chain）：
+  polyester（默认）石化链（PTA—聚酯）：TA/PR/PF/EG/SC
+  pig           生猪链：LH 生猪 / C 玉米 / M 豆粕（猪粮比与饲料成本）
 
 渠道：新浪财经期货行情
   - 实时（夜盘最新）：hq.sinajs.cn/list=nf_TA0,nf_PR0,...
@@ -29,14 +33,22 @@ CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
 DAILY_CACHE_TTL = 1800  # 日K一天只变一次，缓存 30 分钟足够
 QUOTE_CACHE_TTL = 60
 
-# 参与品种：代码 -> 中文名
-LEGS = {
-    "TA": "PTA（郑商所，主连）",
-    "PR": "瓶片（郑商所，主连）",
-    "PF": "短纤（郑商所，主连）",
-    "EG": "乙二醇（郑商所，主连）",
-    "SC": "原油（上海原油，主连）",
+# 参与品种：代码 -> 中文名（按链别选择）
+LEGS_BY_CHAIN = {
+    "polyester": {
+        "TA": "PTA（郑商所，主连）",
+        "PR": "瓶片（郑商所，主连）",
+        "PF": "短纤（郑商所，主连）",
+        "EG": "乙二醇（郑商所，主连）",
+        "SC": "原油（上海原油，主连）",
+    },
+    "pig": {
+        "LH": "生猪（大商所，主连）",
+        "C": "玉米（大商所，主连）",
+        "M": "豆粕（大商所，主连）",
+    },
 }
+LEGS = LEGS_BY_CHAIN["polyester"]  # 默认链，向后兼容
 
 # 单耗（吨产品/吨原料）：1 吨短纤约耗 0.855 吨 PTA；1 吨瓶片约耗 0.855 吨 PTA + 0.335 吨 MEG
 PTA_PER_TON = 0.855
@@ -220,7 +232,7 @@ def stats(series, window=250):
     }
 
 
-def build_indices(rows, flags, window=250):
+def build_indices(rows, flags, window=250, chain="polyester"):
     """按公式计算各价差/比值序列；被标记为疑似换月的日期不进入统计。"""
     dates = sorted(rows)
     out = {}
@@ -247,6 +259,18 @@ def build_indices(rows, flags, window=250):
             "rollSuspectDaysExcluded": excluded,
             "series": [{"date": d, "value": round(v, 3)} for d, v in series[-120:]],
         }
+
+    if chain == "pig":
+        push("hog_grain_ratio", "猪粮比",
+             "生猪主连收盘 ÷ 玉米主连收盘",
+             "比值", lambda r: r["LH"] / r["C"] if r["C"] else None, ["LH", "C"],
+             "期货主连收盘口径，对应官方猪粮比监测方向：比值越高分位代表养殖利润越好；盈亏平衡参考约 6:1")
+
+        push("hog_feed_ratio", "猪料比",
+             "生猪主连收盘 ÷ (0.7 × 玉米主连收盘 + 0.3 × 豆粕主连收盘)",
+             "比值", lambda r: r["LH"] / (0.7 * r["C"] + 0.3 * r["M"]), ["LH", "C", "M"],
+             "0.7/0.3 为饲料配比近似（玉米供能、豆粕供蛋白）；比值越高分位代表养殖利润空间越好")
+        return out
 
     push("polyester_filament_spread", "短纤加工价差",
          "短纤主连收盘 − 0.855 × PTA主连收盘",
@@ -291,46 +315,50 @@ def main():
     argv = sys.argv[1:]
     window = 250
     history = False
+    chain = "polyester"
     for i, arg in enumerate(argv):
         if arg == "--window" and i + 1 < len(argv):
             window = max(60, min(750, int(argv[i + 1])))
+        if arg == "--chain" and i + 1 < len(argv):
+            chain = argv[i + 1] if argv[i + 1] in LEGS_BY_CHAIN else "polyester"
         if arg == "--history":
             history = True
 
+    legs_map = LEGS_BY_CHAIN[chain]
     fetched_at = now_iso()
     warnings = []
     dailies = {}
-    for leg in LEGS:
+    for leg in legs_map:
         try:
             rows = fetch_daily(leg + "0")
             dailies[leg] = {r["date"]: r["close"] for r in rows}
         except Exception as exc:
             warnings.append({"code": "LEG_UNAVAILABLE", "message": f"{leg} 日K抓取失败：{exc}"})
     if not dailies:
-        print(json.dumps({"schemaVersion": "1.1", "fetchedAt": fetched_at, "ok": False,
+        print(json.dumps({"schemaVersion": "1.2", "fetchedAt": fetched_at, "ok": False,
                           "error": "NO_LEG_DATA", "message": "所有期货腿日K均不可用",
                           "warnings": warnings}, ensure_ascii=False))
         return
 
     rows = align_series(dailies)
     if not rows:
-        print(json.dumps({"schemaVersion": "1.1", "fetchedAt": fetched_at, "ok": False,
+        print(json.dumps({"schemaVersion": "1.2", "fetchedAt": fetched_at, "ok": False,
                           "error": "NO_COMMON_DATES", "message": "各腿没有共同交易日",
                           "warnings": warnings}, ensure_ascii=False))
         return
 
     flags = suspect_dates(rows, list(dailies))
-    indices = build_indices(rows, flags, window)
+    indices = build_indices(rows, flags, window, chain)
 
     quotes = {}
     try:
-        quotes = fetch_nf_quotes(list(LEGS))
+        quotes = fetch_nf_quotes(list(legs_map))
     except Exception as exc:
         warnings.append({"code": "NIGHT_QUOTE_UNAVAILABLE", "message": f"夜盘实时快照不可用：{exc}"})
 
     inputs = {}
     last_date = max(rows)
-    for leg, name in LEGS.items():
+    for leg, name in legs_map.items():
         q = quotes.get(leg, {})
         inputs[leg] = {
             "name": name,
@@ -344,18 +372,27 @@ def main():
     # 夜盘口径的实时估算（口径与历史不同，仅参考）
     live = {}
     try:
-        ta = inputs["TA"]["nightLast"]
-        pf = inputs["PF"]["nightLast"]
-        pr = inputs["PR"]["nightLast"]
-        eg = inputs["EG"]["nightLast"]
-        sc = inputs["SC"]["nightLast"]
-        if ta and pf:
-            live["polyester_filament_spread"] = round(pf - PTA_PER_TON * ta, 2)
-        if ta and pr and eg:
-            live["bottle_chip_spread"] = round(pr - PTA_PER_TON * ta - MEG_PER_TON * eg, 2)
-        if ta and sc:
-            live["pta_crude_ratio"] = round(ta / (sc * BARREL_PER_TON), 4)
-    except (TypeError, ZeroDivisionError):
+        if chain == "pig":
+            lh = inputs["LH"]["nightLast"]
+            c = inputs["C"]["nightLast"]
+            m = inputs["M"]["nightLast"]
+            if lh and c:
+                live["hog_grain_ratio"] = round(lh / c, 4)
+            if lh and c and m:
+                live["hog_feed_ratio"] = round(lh / (0.7 * c + 0.3 * m), 4)
+        else:
+            ta = inputs["TA"]["nightLast"]
+            pf = inputs["PF"]["nightLast"]
+            pr = inputs["PR"]["nightLast"]
+            eg = inputs["EG"]["nightLast"]
+            sc = inputs["SC"]["nightLast"]
+            if ta and pf:
+                live["polyester_filament_spread"] = round(pf - PTA_PER_TON * ta, 2)
+            if ta and pr and eg:
+                live["bottle_chip_spread"] = round(pr - PTA_PER_TON * ta - MEG_PER_TON * eg, 2)
+            if ta and sc:
+                live["pta_crude_ratio"] = round(ta / (sc * BARREL_PER_TON), 4)
+    except (KeyError, TypeError, ZeroDivisionError):
         pass
 
     payload_indices = []
@@ -366,7 +403,8 @@ def main():
         payload_indices.append(entry)
 
     out = {
-        "schemaVersion": "1.1",
+        "schemaVersion": "1.2",
+        "chain": chain,
         "fetchedAt": fetched_at,
         "source": "新浪财经期货行情（nf_ 最新快照 + InnerFuturesNewService 主连日K）",
         "scope": "价差/分位基于最近完整交易日的主连收盘序列；夜盘快照仅作参考，不混算",

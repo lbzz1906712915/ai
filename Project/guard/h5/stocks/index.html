@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>股票工具</title>
+<style>
+  :root { --bg:#000; --card:#1A1A1A; --line:#333; --fg:#EAF0F6; --muted:#91A2AF;
+          --accent:#83C9F4; --up:#F06A75; --down:#70DEA7; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; padding:12px 12px 40px; }
+  .card { background:var(--card); border-radius:12px; padding:14px; margin-bottom:10px; }
+  .tool { display:flex; gap:12px; align-items:center; }
+  .tool .logo { width:44px; height:44px; border-radius:10px; background:#141926; display:flex;
+                align-items:center; justify-content:center; font-weight:700; color:var(--accent); flex:none; }
+  .tool b { font-size:15px; display:block; }
+  .tool span { font-size:12px; color:var(--muted); }
+  .stat { color:var(--muted); font-size:13px; }
+  .back { color:var(--accent); font-size:14px; background:none; border:0; padding:6px 0; margin-bottom:8px; }
+  .price { font-size:34px; font-weight:700; }
+  .pct { font-size:15px; margin-left:8px; }
+  .rating { font-size:44px; font-weight:800; text-align:center; padding:14px 0 4px; }
+  .r-buy { color:var(--up); } .r-sell { color:var(--down); } .r-hold { color:var(--fg); }
+  .point { padding:9px 0; border-bottom:1px solid var(--line); font-size:13.5px; color:#cfd6e2; }
+  .point:last-child { border-bottom:0; }
+  .foot { color:var(--muted); font-size:11.5px; margin-top:10px; }
+  .spin { text-align:center; color:var(--muted); padding:30px 0; }
+</style>
+</head>
+<body>
+  <button class="back" id="back" style="display:none">‹ 返回股票工具列表</button>
+  <div id="app"><div class="spin">正在读取工具清单…</div></div>
+
+<script>
+/* 股票扩展插件：清单驱动——工具来自 GET /api/v1/tools 里 group=stocks 的数据，
+   新增个股只在守护登记表加一条，本页面零改动。综合分析走 GET /v1/market?kind=… */
+const API = {
+  id: new URLSearchParams(location.search).get('android_id') || '',
+  get: (p) => fetch(p, {headers: {'X-Android-ID': API.id}}).then(r => r.json()),
+};
+const $ = (id) => document.getElementById(id);
+let tools = null;
+
+function initial(name) {
+  const c = name.charCodeAt(0);
+  // 中文取名字末字更有辨识度（恒力石化→化 不直观，取首字即可）
+  return name.slice(0, 1);
+}
+
+function route() {
+  const kind = (location.hash.match(/kind=([\w-]+)/) || [])[1];
+  if (kind && tools) { showReport(kind); } else { showList(); }
+}
+
+function showList() {
+  $('back').style.display = 'none';
+  const box = $('app'); box.innerHTML = '';
+  const items = tools.filter(t => t.group === 'stocks');
+  if (!items.length) { box.innerHTML = '<div class="card stat">股票组暂无工具</div>'; return; }
+  for (const t of items) {
+    const a = document.createElement('a');
+    a.href = '#kind=' + encodeURIComponent(t.reportKind || t.id);
+    a.className = 'card tool'; a.style.textDecoration = 'none'; a.style.color = 'inherit';
+    a.innerHTML = `<span class="logo">${initial(t.name)}</span>
+      <span><b>${t.name}</b><span>${t.description || ''}</span></span>`;
+    box.appendChild(a);
+  }
+}
+
+async function showReport(kind) {
+  $('back').style.display = '';
+  const t = tools.find(x => (x.reportKind || x.id) === kind);
+  const name = t ? t.name : kind;
+  const box = $('app');
+  box.innerHTML = `<div class="card"><b>${name}</b>
+    <div class="stat">正在综合全部算法数据生成评级：三档 + 威克夫分时 + 产业链价差，稍候…</div></div>`;
+  let resp;
+  try { resp = await API.get('/v1/market?kind=' + encodeURIComponent(kind)); }
+  catch (e) { box.innerHTML = `<div class="card stat">读取失败：${e.message}</div>`; return; }
+  const d = resp.data || resp;
+  if (!d.ok) { box.innerHTML = `<div class="card stat">分析失败：${d.message || '无数据'}</div>`; return; }
+  const q = d.quote || {};
+  const c = d.conclusion || {};
+  const ratingClass = ['买入', '增持'].includes(c.rating) ? 'r-buy'
+                    : ['减持', '卖出'].includes(c.rating) ? 'r-sell' : 'r-hold';
+  const pct = q.pct, price = q.price;
+  box.innerHTML = `
+    <div class="card">
+      <div class="row" style="display:flex;justify-content:space-between;align-items:baseline">
+        <b>${name} <span class="stat">${d.symbol || ''}</span></b>
+      </div>
+      <div style="margin-top:6px">
+        <span class="price">${isNaN(price) ? '--' : Number(price).toFixed(2)}</span>
+        <span class="pct" style="color:${pct >= 0 ? 'var(--up)' : 'var(--down)'}">
+          ${isNaN(pct) ? '' : (pct > 0 ? '+' : '') + Number(pct).toFixed(2) + '%'}</span>
+      </div>
+      <div class="stat" style="margin-top:4px">数据时点 ${(d.fetchedAt || '-').slice(0, 19)}</div>
+    </div>
+    <div class="card">
+      <div class="rating ${ratingClass}">${c.rating || '持有'}</div>
+      ${(c.points || []).map(p => `<div class="point">${p}</div>`).join('')}
+      <div class="foot">综合评分 ${c.score >= 0 ? '+' : ''}${Number(c.score || 0).toFixed(2)}（+1 最强，-1 最弱）</div>
+      <div class="foot">以上是算法对当前状态的描述，不是买卖建议</div>
+    </div>`;
+}
+
+$('back').onclick = () => { location.hash = ''; };
+window.addEventListener('hashchange', route);
+
+API.get('/api/v1/tools').then(r => {
+  tools = r.tools || [];
+  route();
+}).catch(e => { $('app').innerHTML = `<div class="card stat">清单读取失败：${e.message}</div>`; });
+</script>
+</body>
+</html>

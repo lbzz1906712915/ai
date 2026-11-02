@@ -89,8 +89,8 @@ paths:
         - name: service
           in: query
           required: false
-          schema: { type: string, enum: [harness, practice], default: harness }
-          description: 查询的目标服务；harness 为兼容别名，返回守护网关自身路由（services.daemon-gateway），practice 返回其入口
+          schema: { type: string, enum: [gateway, practice], default: gateway }
+          description: 查询的目标服务；gateway 返回守护网关自身路由（services.daemon-gateway），practice 返回其入口；旧别名 harness 仍等价于 gateway
       responses:
         '200':
           description: 服务路由与健康状态
@@ -266,6 +266,70 @@ paths:
           description: 文件不存在
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/zip-list:
+    get:
+      tags: [Files]
+      operationId: listZipEntries
+      summary: 预览 zip 内部条目列表
+      description: >-
+        要求允许清单内的设备标识。列出 zip 内条目（名字/大小/目录标记），最多 2000 条，
+        超出置 truncated；不落盘不解压。不是有效 zip 回 not-a-zip。
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+          description: zip 文件绝对路径，支持 ~ 开头
+      responses:
+        '200':
+          description: 条目列表
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/SuccessResponse' } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: zip 不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/zip-entry:
+    get:
+      tags: [Files]
+      operationId: readZipEntry
+      summary: 读取 zip 内指定条目的文本正文
+      description: >-
+        要求允许清单内的设备标识。entry 为 zip-list 回的名字原样传入；判型规则与
+        files/content 一致（文本/HTML 回正文，二进制只回类型），不落盘。
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+          description: zip 文件绝对路径，支持 ~ 开头
+        - name: entry
+          in: query
+          required: true
+          schema: { type: string }
+          description: zip 内条目名
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 400000, default: 400000 }
+          description: 最多回多少字节正文
+      responses:
+        '200':
+          description: 条目正文或类型说明
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/SuccessResponse' } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: zip 或条目不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/files/rename:
     post:
       tags: [Files]
@@ -367,6 +431,42 @@ paths:
           description: 文件不存在或不是文本类型
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/compress:
+    post:
+      tags: [Files]
+      operationId: compressFileEntry
+      summary: 压缩文件或目录为 zip
+      description: >-
+        要求允许清单内的设备标识。请求体为 JSON：path 是要压缩的文件/目录绝对路径。
+        产物为 <原名>.zip，放在源的同一目录；目录解压出来带顶层文件夹。同名 zip 已存在
+        即拒绝不覆盖；源超过 512 MB 或 2 万个文件也拒绝。先写临时文件再原子替换，
+        中途失败不留半截 zip。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string }
+      responses:
+        '200':
+          description: 压缩成功，返回 zip 路径、大小与条目数
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 目标不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '409':
+          description: 同目录已有同名 zip
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/tunnel/quota:
     get:
       tags: [Tunnel]
@@ -397,10 +497,10 @@ paths:
           description: providers.{tokenhub,deepseek,bai}.apiKey+base、providers.meta.{base,username,password}、units 换算口径（b.ai 1 USD = 1,500,000 Credits、¥7.51/$；元衡 2,500,000 点 = ¥1）；providers.bai.proxy{host,port,open,via} 是 Mac 侧借道出口：优先守护常驻的定向转发口（via=relay，只放行 api.b.ai:443），探不到退回 Clash 局域网端口（via=clash）；open=false 时 App 标「未代理」。守护不代跑额度，无缓存无预取
           content:
             application/json: { schema: { type: object } }
-  /api/v1/harness/models:
+  /api/v1/models:
     get:
       tags: [System]
-      operationId: harnessModels
+      operationId: models
       summary: 读取守护侧模型清单：真相源是模型库，不访问供应商上游
       responses:
         '200':
@@ -409,10 +509,10 @@ paths:
             application/json: { schema: { type: object } }
         '502':
           description: 模型库不可读
-  /api/v1/harness/models/toggle:
+  /api/v1/models/toggle:
     post:
       tags: [System]
-      operationId: harnessModelsToggle
+      operationId: modelsToggle
       summary: 开关模型（只改守护库），不改变会话当前模型
       requestBody:
         required: true
@@ -433,10 +533,10 @@ paths:
         '400': { description: 请求格式错误 }
         '409': { description: 库里没有这个模型，或触到最后一个启用模型的硬线 }
         '502': { description: 模型库写入失败 }
-  /api/v1/harness/models/upsert:
+  /api/v1/models/upsert:
     post:
       tags: [System]
-      operationId: harnessModelsUpsert
+      operationId: modelsUpsert
       summary: 新增或改写模型（只写守护库）
       requestBody:
         required: true
@@ -460,10 +560,10 @@ paths:
         '400': { description: 请求格式错误 }
         '409': { description: 参数非法，或触到未知供应商/最后一个启用模型的硬线 }
         '502': { description: 模型库写入失败 }
-  /api/v1/harness/models/remove:
+  /api/v1/models/remove:
     post:
       tags: [System]
-      operationId: harnessModelsRemove
+      operationId: modelsRemove
       summary: 从模型库删除模型
       requestBody:
         required: true
@@ -925,13 +1025,33 @@ paths:
         登记表 guard/tool_manifest.py 的只读回包：tools[] 每条含 id/name/description/icon；
         服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项
         key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），
-        App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id。
-        清单有多少 App 就展示多少，新增服务端工具只加登记数据、App 零改动。
+        App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；
+        扩展功能入口带 h5 字段（守护托管的插件文件夹名，App 用通用 WebView 容器打开）。
+        清单有多少 App 就展示多少，新增工具只加登记数据、App 零改动。
       responses:
         '200':
           description: 'Envelope 风格回包：{ok:true, tools:[...]}'
           content:
             application/json: { schema: { type: object } }
+  /h5/{plugin}/{file}:
+    get:
+      tags: [Tools]
+      operationId: h5PluginFile
+      summary: H5 扩展插件静态托管
+      description: >-
+        返回 config.H5_ROOT（仓库 h5/ 目录）下 <plugin>/<file> 的静态内容（页面/脚本/样式/图片），
+        按扩展名给 Content-Type；目录穿越一律 404。壳内不含数据：页面 JS 现调管理面接口，
+        那边照旧走设备白名单（X-Android-ID / android_id 查询参数）。
+        App 打开 /h5/<plugin>/index.html?android_id=…，新增扩展功能=放插件目录+清单登记一条 h5。
+      parameters:
+        - { name: plugin, in: path, required: true, schema: { type: string }, description: 插件文件夹名（tts/stocks/finger） }
+        - { name: file, in: path, required: true, schema: { type: string }, description: 插件目录内相对路径（index.html 等） }
+      responses:
+        '200':
+          description: 插件静态文件（text/html; charset=utf-8 等）
+          content:
+            '*/*': { schema: { type: string, format: binary } }
+        '404': { description: 插件或文件不存在 }
   /api/v1/voice/generate:
     post:
       tags: [Voice]
@@ -997,7 +1117,6 @@ paths:
       summary: 停止播放（局域网 DLNA Stop 推给小爱音箱，并终止本机 afplay 回退进程）
       description: >-
         幂等：没在播也回 ok；result 里如实说明动了哪几处（本机进程/音箱/未发现音箱）。
-        App 工具宫格「停止播放」按钮走这里。
       responses:
         '200':
           description: 停止指令已尽力送达，result 说明动了哪几处
@@ -1573,7 +1692,7 @@ components:
       required: [schema]
       properties:
         schema: { type: string, const: dsh.discovery.v1 }
-        service: { type: string, enum: [practice], description: '仅 practice 查询回包出现；harness 别名（守护网关自身）回包用 services.daemon-gateway 表达' }
+        service: { type: string, enum: [practice], description: '仅 practice 查询回包出现；gateway（守护网关自身，兼容别名 harness）回包用 services.daemon-gateway 表达' }
         instanceId: { type: string }
         generatedAt: { type: string, format: date-time }
         ttlSec: { type: integer }

@@ -12,11 +12,8 @@ _PARAM_TYPES = {'select', 'slider', 'text', 'textarea'}
 
 
 class ManifestShapeTest(unittest.TestCase):
-    def test_voice_stop_registered_no_params(self):
-        stop = next(t for t in tool_manifest.tools() if t['id'] == 'voice_stop')
-        self.assertEqual(stop['endpoint'],
-                         {'method': 'POST', 'path': '/api/v1/voice/stop'})
-        self.assertEqual(stop['params'], [])
+    def test_voice_stop_not_listed_as_app_tool(self):
+        self.assertNotIn('voice_stop', {t['id'] for t in tool_manifest.tools()})
 
     def test_every_entry_has_identity(self):
         for t in tool_manifest.tools():
@@ -24,10 +21,28 @@ class ManifestShapeTest(unittest.TestCase):
                 self.assertTrue(t.get(key), f'{t.get("id")} 缺 {key}')
 
     def test_entry_executes_somewhere(self):
-        # 每条要么是可执行的服务端工具（endpoint），要么是 App 页面入口（client）
+        # 每条要么可执行（endpoint），要么有入口：App 原生页（client）、H5 插件（h5），
+        # 或是分组页的数据条目（group，由对应分组页渲染，本身不进宫格）
         for t in tool_manifest.tools():
-            self.assertTrue(t.get('endpoint') or t.get('client'),
-                            f'{t["id"]} 既无 endpoint 也无 client')
+            self.assertTrue(t.get('endpoint') or t.get('client') or t.get('h5') or t.get('group'),
+                            f'{t["id"]} 既无 endpoint/client/h5 也无 group')
+
+    def test_grid_order_resident_first(self):
+        # 宫格顺序即清单顺序：前四条常驻功能（原生页），之后才是 H5 扩展功能
+        grid = [t for t in tool_manifest.tools() if not t.get('group')]
+        self.assertEqual([t['id'] for t in grid[:4]], ['files', 'quota', 'api_docs', 'schedule'])
+        for t in grid[4:]:
+            self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
+
+    def test_h5_plugins_exist_on_disk(self):
+        # 清单里登记的每个 h5 插件目录必须有 index.html，否则 App 打开就是 404
+        import pathlib
+        from guard import config
+        for t in tool_manifest.tools():
+            h5 = t.get('h5')
+            if h5:
+                page = pathlib.Path(config.H5_ROOT) / h5 / 'index.html'
+                self.assertTrue(page.is_file(), f'{t["id"]} 的 H5 页面不存在：{page}')
 
 
 class RouteSyncTest(unittest.TestCase):

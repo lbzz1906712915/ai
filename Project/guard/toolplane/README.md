@@ -32,6 +32,17 @@ Agent 侧当前主要工具（完整以后台清单为准）：
 - `guard_market_query`：查询行情与公告
 - `guard_android_build_install`：构建并安装 Android APK
 - `guard_git_sync`：盘点或推送 Git 仓库
+- `guard_system_help` / `guard_system_catalog`：守护接口自述与能力目录（调接口前先查，别猜路径）
+- `guard_schedule_tasks_list` / `guard_schedule_tasks_detail`：定时任务排班清单与单个任务的运行流水
+
+## 常用接口：定时任务排班（只读）
+
+```bash
+curl "http://127.0.0.1:8888/v1/schedule/tasks"          # 排班清单：开关、时刻、下次触发、上次结果
+curl "http://127.0.0.1:8888/v1/schedule/tasks/cleanup"   # 单个任务：排班状态 + 最近 20 次运行流水
+```
+
+与守护 App「定时任务」页同源，同一份本地排班与运行记录，只读、绝不打上游。
 
 ## 常用接口：盘点与推送 Git 仓库
 
@@ -310,6 +321,9 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `ANALYSIS_FAILED` | 502 | 是 | 低吸量能分析脚本返回 ok=false（QUOTE_FAILED/INCOMPLETE_DATA 等透传） |
 | `CHAIN_SPREAD_FAILED` | 502 | 是 | 石化链价差脚本返回 ok=false（期货腿日K不可用/无共同交易日） |
 | `HENGLI_FAILED` | 502 | 是 | 恒力石化综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
+| `MUYUAN_FAILED` | 502 | 是 | 牧原股份综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
+| `SHUANGCHUANG_FAILED` | 502 | 是 | 双创ETF综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
+| `BATTERY_FAILED` | 502 | 是 | 电池ETF综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
 | `PAIR_FAILED` | 409 | 是 | 无线调试配对失败（手机端配对码过期或端口已变） |
 | `CONNECT_FAILED` | 409 | 是 | 无线调试连接失败（配对成功但 connect 不通） |
 | `FORBIDDEN` | 403 | 否 | 路径不在允许的文稿/军队文职目录内 |

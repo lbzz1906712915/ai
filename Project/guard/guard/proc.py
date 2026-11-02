@@ -110,9 +110,9 @@ _tunnel_lan_ip = None  # 上次拉起隧道时使用的局域网 IP，漂移探�
 
 
 def _frpc_toml_with_localip(text, ip):
-    """把 practice/管理面两条代理的 localIP 改写为 ip，其余代理不动。
+    """把 practice/管理面/Pi 桥三条代理的 localIP 改写为 ip，其余代理不动。
     返回 (新文本, 是否发生变化)。公网与局域网流量因此被服务识别为非回环来源，触发设备白名单。"""
-    ports = f'{config.PRACTICE_PORT}|{config.CONTROL_PORT}'
+    ports = f'{config.PRACTICE_PORT}|{config.CONTROL_PORT}|{config.PI_BRIDGE_PORT}'
     parts = re.split(r'(?=^\[\[proxies\]\])', text, flags=re.M)
     changed = False
     for i, part in enumerate(parts):
@@ -215,7 +215,7 @@ def _spawn_unlocked(name):
     try:
         proc = subprocess.Popen(config.COMMANDS[name],
                                 cwd=str(config.PRACTICE_ROOT) if name == 'practice' else
-                                    (str(config.FINGER_ROOT) if name == 'finger' else
+                                    (str(config.FINGER_ROOT) if name in ('finger', 'gaze') else
                                         ('/private/tmp' if name == 'tunnel' else str(config.PROJECT_ROOT))),
                                 env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)

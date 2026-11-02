@@ -6,6 +6,27 @@ from ..util import (
 from .wrong_book import _session_eligible
 
 
+_INCOMPLETE_PRACTICE_SESSIONS_SQL = (
+    "SELECT s.id,s.question_set_id,COALESCE(NULLIF(s.question_set_title,''),qs.title),"
+    "s.subject_id,sub.name,s.status,s.started_at,s.elapsed_seconds,s.settle_mode,COUNT(i.id),"
+    "SUM(CASE WHEN (d.selected_answer IS NOT NULL AND TRIM(d.selected_answer)<>'') "
+    "OR st.result IN ('correct','wrong') THEN 1 ELSE 0 END) "
+    "FROM practice_sessions s "
+    "JOIN practice_session_items i ON i.session_id=s.id "
+    "LEFT JOIN practice_answer_drafts d ON d.session_item_id=i.id "
+    "LEFT JOIN practice_item_settlements st ON st.session_item_id=i.id "
+    "LEFT JOIN question_sets qs ON qs.id=s.question_set_id "
+    "LEFT JOIN subjects sub ON sub.id=s.subject_id "
+    "WHERE s.status IN ('in_progress','paused') AND s.question_set_id IS NOT NULL "
+    "GROUP BY s.id "
+    "HAVING SUM(CASE WHEN (d.selected_answer IS NOT NULL AND TRIM(d.selected_answer)<>'') "
+    "OR st.result IN ('correct','wrong') THEN 1 ELSE 0 END)>0 "
+    "AND SUM(CASE WHEN (d.selected_answer IS NOT NULL AND TRIM(d.selected_answer)<>'') "
+    "OR st.result IN ('correct','wrong') THEN 1 ELSE 0 END)<COUNT(i.id) "
+    "ORDER BY s.started_at DESC,s.id"
+)
+
+
 def _item_dto(item, snap, selected, draft, settled=None, correct_answer=None):
     """Map a practice_session_items row + parsed snapshot to the API item DTO."""
     qt = snap.get("question_type", "")
@@ -321,6 +342,61 @@ class PracticeMixin:
             "(SELECT COUNT(*) FROM practice_session_items WHERE session_id=?) WHERE id=?",
             (session_id, session_id))
 
+    def _incomplete_practice_sessions(self):
+        """Return summaries for every open question-set session with partial answers."""
+        with with_db() as conn:
+            rows = conn.execute(_INCOMPLETE_PRACTICE_SESSIONS_SQL).fetchall()
+            sessions = [{
+                "session_id": row[0],
+                "question_set_id": row[1],
+                "question_set_title": row[2] or "未命名练习",
+                "subject_id": row[3],
+                "subject_name": row[4] or "",
+                "status": row[5],
+                "started_at": row[6],
+                "elapsed_seconds": row[7] or 0,
+                "settle_mode": row[8] or "deferred",
+                "answered_count": row[10] or 0,
+                "item_count": row[9],
+                "unanswered_count": row[9] - (row[10] or 0),
+            } for row in rows]
+            return ok({"sessions": sessions, "count": len(sessions)})
+
+    def _clear_answer(self, session_id, item_id):
+        """Clear one answer in an open session without touching the question or pen draft."""
+        with with_db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            sess = conn.execute(
+                "SELECT status,settle_mode FROM practice_sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if not sess or sess[0] not in ("in_progress", "paused"):
+                conn.rollback()
+                return fail(404, "进行中的练习会话不存在")
+            exists = conn.execute(
+                "SELECT 1 FROM practice_session_items WHERE id=? AND session_id=?",
+                (item_id, session_id),
+            ).fetchone()
+            if not exists:
+                conn.rollback()
+                return fail(404, "该题不属于本次练习")
+            conn.execute(
+                "DELETE FROM practice_answer_drafts WHERE session_item_id=? AND session_id=?",
+                (item_id, session_id),
+            )
+            conn.execute(
+                "DELETE FROM practice_item_settlements WHERE session_item_id=? AND session_id=?",
+                (item_id, session_id),
+            )
+            if sess[1] == "immediate":
+                self._refresh_session_counts(conn, session_id)
+            conn.commit()
+            return ok({
+                "cleared": True,
+                "session_id": session_id,
+                "session_item_id": item_id,
+            })
+
     def _load_session(self, session_id):
         with with_db() as conn:
             sess = conn.execute(
@@ -383,6 +459,7 @@ class PracticeMixin:
                     "DELETE FROM practice_item_settlements WHERE session_item_id=?",
                     (item_id,),
                 )
+                self._refresh_session_counts(conn, session_id)
                 conn.commit()
                 return ok({"settlement": {
                     "session_item_id": item_id,

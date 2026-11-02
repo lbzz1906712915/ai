@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>手指跟踪</title>
+<style>
+  :root { --bg:#000; --card:#1A1A1A; --line:#333; --fg:#EAF0F6; --muted:#91A2AF;
+          --accent:#83C9F4; --ok:#70DEA7; --err:#F06A75; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; padding:12px; }
+  .stage { position:relative; width:100%; border-radius:12px; overflow:hidden; background:#000; }
+  canvas { width:100%; display:block; }
+  .card { background:var(--card); border-radius:12px; padding:12px; margin-top:10px; }
+  .btn { border:0; border-radius:10px; padding:11px 18px; font-size:14px; font-weight:600; color:#04121D; }
+  .btn:disabled { opacity:.4; }
+  #toggle { background:var(--ok); width:100%; }
+  #toggle.on { background:var(--err); }
+  .stat { color:var(--muted); font-size:12.5px; white-space:pre-wrap; word-break:break-all; }
+  video { display:none; }
+</style>
+</head>
+<body>
+  <div class="stage"><canvas id="cv" width="640" height="360"></canvas></div>
+  <div class="card"><button class="btn" id="toggle" disabled>模型加载中…</button></div>
+  <div class="card"><div class="stat" id="status">正在准备相机…</div></div>
+  <video id="webcam" playsinline muted></video>
+
+<script type="module">
+/* 手指跟踪扩展插件（手机端本地推理版）：
+   画面由 App 注入的原生桥（GuardNative）提供，MediaPipe HandLandmarker 直接跑在
+   手机 WebView 里（WASM+WebGL），不再往 Mac 推帧——每帧零网络往返。
+   算法与 Mac 版 finger_service.py 一致：食指尖（关键点 8）→ 模型按 ~30fps 真跑，
+   中间帧用 alpha-beta 匀速滤波外推，标记逐帧连续更新不跳顿。 */
+import { FilesetResolver, HandLandmarker } from '../_mp/vision_bundle.mjs';
+
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+
+/* ---- 算法常量（与 Mac 版逐一对应）---- */
+const INDEX_TIP = 8;
+const DETECT_INTERVAL_MS = 33;   // 模型真跑节流（约30fps），其余帧滤波外推
+const AB_ALPHA = 0.55, AB_BETA = 0.25;
+const V_DECAY_TAU = 0.15;        // 秒；外推时速度衰减，防手停了还往前甩
+const STALE_MS = 500;            // 检测间隔超此值视为目标丢失重来
+
+let ready = false, modelError = '';
+let enabled = false;
+let frames = 0, detections = 0, fpsCount = 0, fpsStamp = Date.now(), fps = 0;
+let filt = null;                 // {x, y, vx, vy, t}（像素坐标）
+let lastTsMs = 0, lastDetectMs = 0, detectBusy = false;
+let fw = 640, fh = 360;
+
+/* ---- 模型加载：优先 GPU（WebGL），失败退 CPU ---- */
+const OPTIONS = (delegate) => ({
+  baseOptions: { modelAssetPath: 'hand_landmarker.task', delegate },
+  runningMode: 'VIDEO', numHands: 1,
+});
+(async () => {
+  try {
+    const fileset = await FilesetResolver.forVisionTasks('../_mp/wasm');
+    let landmarker;
+    try { landmarker = await HandLandmarker.createFromOptions(fileset, OPTIONS('GPU')); }
+    catch { landmarker = await HandLandmarker.createFromOptions(fileset, OPTIONS('CPU')); }
+    window._landmarker = landmarker;
+    ready = true;
+    $('toggle').disabled = false; $('toggle').textContent = '开始算法';
+  } catch (e) {
+    modelError = '模型加载失败：' + e.message;
+    $('toggle').textContent = '模型加载失败';
+  }
+})();
+
+/* ---- 相机源：App 原生桥优先，普通浏览器回退 getUserMedia ---- */
+if (window.GuardNative) {
+  GuardNative.startCamera();
+  window.onNativeFrame = (f) => {
+    fpsCount++; fw = f.w; fh = f.h;
+    jpegToBitmap(f.jpeg).then((bm) => { drawPreview(bm); handleFrame(bm); });
+  };
+} else {
+  startWebcam();
+}
+
+async function startWebcam() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: 640, height: 480 } });
+    const v = $('webcam'); v.srcObject = stream; await v.play();
+    const loop = () => {
+      if (v.videoWidth) {
+        fpsCount++; fw = v.videoWidth; fh = v.videoHeight;
+        if (cv.width !== fw || cv.height !== fh) { cv.width = fw; cv.height = fh; }
+        ctx.drawImage(v, 0, 0);
+        advanceFilter(Date.now()); drawMark();
+        handleFrame(v);
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  } catch (e) {
+    $('status').textContent = '无法打开相机：' + e.message;
+  }
+}
+
+function drawPreview(bm) {
+  if (cv.width !== bm.width || cv.height !== bm.height) { cv.width = bm.width; cv.height = bm.height; }
+  ctx.drawImage(bm, 0, 0);
+}
+
+function jpegToBitmap(b64) {
+  const bin = atob(b64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return createImageBitmap(new Blob([u], { type: 'image/jpeg' }));
+}
+
+/* ---- 主流程：模型帧更新滤波，中间帧外推，标记逐帧绘制 ----
+   位图出口统一关闭（drawPreview 不能提前 close，否则已关闭位图喂模型每帧抛异常）。 */
+async function handleFrame(src) {
+  const now = Date.now();
+  const done = () => { if (src.close) src.close(); };
+  if (!enabled || !ready) { done(); return; }
+  frames++;
+  if (now - lastDetectMs < DETECT_INTERVAL_MS) { advanceFilter(now); drawMark(); done(); return; }
+  if (detectBusy) { done(); return; }
+  detectBusy = true; lastDetectMs = now;
+  try {
+    const tsMs = Math.max(lastTsMs + 1, now); lastTsMs = tsMs;
+    const res = await window._landmarker.detectForVideo(src.videoWidth ? src : snapshotCanvas(src), tsMs);
+    let rec = null;
+    if (res.landmarks && res.landmarks.length) {
+      const p = res.landmarks[0][INDEX_TIP];
+      rec = { x: p.x * fw, y: p.y * fh };
+    }
+    if (rec) detections++;
+    updateFilter(rec, now);
+    drawMark();
+  } catch (e) {
+    modelError = e.message;
+  } finally {
+    detectBusy = false;
+    if (src.close) src.close();
+  }
+}
+
+/* ImageBitmap 直接喂模型即可；video 元素也支持，此函数仅为统一入口留档。 */
+function snapshotCanvas(src) { return src; }
+
+/* 模型出了新观测：先按速度外推预测，再用残差修正位置和速度（Mac 版 _update_filter）。 */
+function updateFilter(rec, nowMs) {
+  if (!rec) { filt = null; return; }
+  const f = filt;
+  const dt = f ? (nowMs - f.t) / 1000 : 0;
+  if (!f || dt <= 0 || nowMs - f.t > STALE_MS) {
+    filt = { x: rec.x, y: rec.y, vx: 0, vy: 0, t: nowMs };
+    return;
+  }
+  const px = f.x + f.vx * dt, py = f.y + f.vy * dt;
+  filt = {
+    x: px + AB_ALPHA * (rec.x - px),
+    y: py + AB_ALPHA * (rec.y - py),
+    vx: f.vx + (AB_BETA / dt) * (rec.x - px),
+    vy: f.vy + (AB_BETA / dt) * (rec.y - py),
+    t: nowMs,
+  };
+}
+
+/* 没跑模型的帧：沿当前速度匀速外推一个点（Mac 版 _advance_filter）。 */
+function advanceFilter(nowMs) {
+  const f = filt;
+  if (!f) return;
+  const dt = (nowMs - f.t) / 1000;
+  if (dt <= 0) return;
+  const decay = Math.exp(-dt / V_DECAY_TAU);
+  if (dt > DETECT_INTERVAL_MS * 3 / 1000) {
+    filt = { x: f.x, y: f.y, vx: f.vx * decay, vy: f.vy * decay, t: nowMs };
+    return;
+  }
+  filt = { x: f.x + f.vx * dt, y: f.y + f.vy * dt, vx: f.vx * decay, vy: f.vy * decay, t: nowMs };
+}
+
+function drawMark() {
+  if (!filt) return;
+  const x = filt.x / fw * cv.width, y = filt.y / fh * cv.height;
+  ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2);
+  ctx.strokeStyle = '#3ecf8e'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fillStyle = ctx.strokeStyle; ctx.fill();
+}
+
+/* ---- 控件 ---- */
+$('toggle').onclick = () => {
+  enabled = !enabled;
+  if (!enabled) filt = null;
+  const btn = $('toggle');
+  btn.classList.toggle('on', enabled);
+  btn.textContent = enabled ? '停止算法' : '开始算法';
+};
+
+/* ---- 状态栏 ---- */
+function paintStatus() {
+  const now = Date.now();
+  if (now - fpsStamp > 1000) { fps = fpsCount * 1000 / (now - fpsStamp); fpsCount = 0; fpsStamp = now; }
+  const base = !ready ? '模型未就绪' : enabled ? '本地推理运行中' : '已停止';
+  const m = filt ? `x=${filt.x.toFixed(0)} y=${filt.y.toFixed(0)}` : '无';
+  $('status').textContent =
+    `${base} · 已处理 ${frames} 帧 · 检出 ${detections}\n` +
+    `画面 ${fps.toFixed(0)} fps · 指尖标记 ${m}` + (modelError ? `\n${modelError}` : '');
+}
+setInterval(paintStatus, 500);
+
+window.addEventListener('pagehide', () => { if (window.GuardNative) GuardNative.stopCamera(); });
+</script>
+</body>
+</html>

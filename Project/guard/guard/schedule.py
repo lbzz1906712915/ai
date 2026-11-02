@@ -18,7 +18,7 @@ import os
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, frp88, log, morning_audio, runtime,
+from . import (bai_quota, cleanup, config, frp88, log, morning_audio, pi_distill, runtime,
                sentiment_job, snapshot, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
@@ -317,6 +317,12 @@ _register('morning_audio', '时政早听', '学习',
           '本任务只播放现成文件，不做任何现场合成或合并。',
           lambda logger: _normalize('morning_audio', morning_audio.play_once),
           config.MORNING_AUDIO_TIME, max_retries=0)
+_register('pi_distill', 'PI 会话自动提炼', '记忆',
+          '每天 03:00 开一个专用 PI 会话，按 pi-session-distill 技能把历史会话提炼成长期记忆，'
+          '记忆写入并核对通过后清掉原会话；正文不可读或核对不过就保留原文等下一班。'
+          '专用会话收工时把自己也删了不算失败——成败以台账为准，本班记了条目就判成功。',
+          lambda logger: _normalize('pi_distill', pi_distill.run_once),
+          config.PI_DISTILL_TIME, retry_in=600, max_retries=4)
 _register('bai_baseline', 'b.ai 余额快照', '额度',
           '每天 0 点读一次 b.ai 余额记成当天基线：上游只给余额、没有"今日用量"接口，'
           'App 上那行"今日消耗"就是这个基线与当前余额的差值。当天没记上会每 10 分钟补跑（最多 6 次）；'

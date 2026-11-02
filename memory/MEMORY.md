@@ -1,9 +1,9 @@
 # MEMORY.md
 
-> 只索引已确认、可跨任务复用的事实；具体事实放对应文件。工具接口、端口、路由和实时状态以服务自描述为准，不在此保存历史日志或一次性过程。
+> 全部 AI 共用的常驻记忆管理约定与索引。只收录已确认、可跨任务复用的事实指针；具体事实单独存放，并通过记忆接口检索、读取。平台流程和定时安排由对应任务管理，接口与实时状态以服务自述为准。
 
 ## 用户与协作方式
-- [user-system-boundaries.md](user-system-boundaries.md) — Harness 与守护/App/Goose 配置边界、受管配置和第三方插件原则
+- [user-system-boundaries.md](user-system-boundaries.md) — PI 与守护/App 配置边界、受管配置和第三方插件原则
 - [user-interface-preferences.md](user-interface-preferences.md) — 先确认可操作草稿，按目标平台真实参数落地，不塞教程式 UI 文案
 - [user-audit-and-model-discipline.md](user-audit-and-model-discipline.md) — 全链路审计、动态模型选择和项目归属边界
 - [user-practice-question-quality.md](user-practice-question-quality.md) — 时政考政策内涵，数学题优先真实计算，输出去重考点
@@ -18,24 +18,31 @@
 
 ## 通用执行纪律
 - [root-cause-debugging.md](root-cause-debugging.md) — 按证据链找第一处错误，复用统一能力，直接修客观问题并及时清理
-- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型参数先按上游实测，窗口/输出上限不手写走默认值，Harness 与守护分开维护
+- [feedback-model-config-from-upstream.md](feedback-model-config-from-upstream.md) — 模型参数先按上游实测，窗口/输出上限不手写走默认值，PI 与守护分开维护
 - [feedback-android-build-install-discipline.md](feedback-android-build-install-discipline.md) — Android 构建安装和调试只走守护工具，设备状态以实时事实为准
+- [feedback-android-device-interaction.md](feedback-android-device-interaction.md) — Android 设备操作优先读 UIAutomator 控件树，截图只作降级
+- [user-git-push-preference.md](user-git-push-preference.md) — 用户要求推送时默认全量提交推送，备份文件除外
 - [feedback-shell-links-external-browser.md](feedback-shell-links-external-browser.md) — 壳应用外链交系统浏览器，不在壳内承担网页浏览
 - [feedback-probe-tools-must-be-verified.md](feedback-probe-tools-must-be-verified.md) — 子 agent 自述必须用原始响应、文件或测试产物核验
 - [feedback-load-distillate-first.md](feedback-load-distillate-first.md) — 已蒸馏对象先读长期记忆，网页搜索只作核对
 - [feedback-project-file-placement.md](feedback-project-file-placement.md) — 新工具与代码项目放 AI 资产仓库 Project/ 下，不放 Documents 等文稿目录
 - [feedback-installed-packages-read-only.md](feedback-installed-packages-read-only.md) — 安装产物和第三方插件只读，行为改动走配置或适配层
 - [feedback-timebox-converge.md](feedback-timebox-converge.md) — 排查与优化设时间盒，次要指标够用即收口，跑偏立刻拉回最终结果
-- [feedback-memory-fetch-gate.md](feedback-memory-fetch-gate.md) — 口径/决策类任务动手前先主动检索记忆原文，索引只是标题级不等于全貌
+- [feedback-oneoff-data-ops.md](feedback-oneoff-data-ops.md) — 一次性数据操作走最小路径，优先现有接口或直接改数据，禁止升级为功能开发
+- [feedback-memory-fetch-gate.md](feedback-memory-fetch-gate.md) — 口径/决策类任务动手前先主动检索记忆原文，标题级索引不等于全貌
+- [agent-context-lookup-discipline.md](agent-context-lookup-discipline.md) — 上下文只放硬约束，清单/接口/状态走接口查，AGENTS.md 不写平台专属与路径，调守护接口前先读自述
 - [feedback-sqlite-wal-readonly.md](feedback-sqlite-wal-readonly.md) — sqlite WAL 库只读连接要靠探针 SELECT 判活，不能只看 connect 是否抛异常
 - [feedback-goose-output-token-cap.md](feedback-goose-output-token-cap.md) — Goose 的 max_tokens 由 models.dev 目录决定，超网关上限回 400，用 GOOSE_MAX_TOKENS 覆盖
+- [skills-managed-via-guard-api.md](skills-managed-via-guard-api.md) — 技能增删改查走守护接口，~/AI/skill 目录保留为唯一存储源，不复制内容
+- [ai-asset-single-source.md](ai-asset-single-source.md) — AI 资产仓库是唯一配置源：外部一律软链回指，PI 用扩展把纪律变成闸门
 
 ## DSH 运行边界
 - [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件是真相源，系统负责确定性检索和注入
-- [dsh-harness-update-pipeline-pnpm.md](dsh-harness-update-pipeline-pnpm.md) — Harness 更新走受管 pnpm 流程并校验首页、新会话和启动错误
+- [dsh-harness-retire-and-pi-framework.md](dsh-harness-retire-and-pi-framework.md) — Harness 壳与 Cordis 预设退役，能力落点：记忆走 MCP 中枢、工具走守护 /v1、App 走原生
 - [dsh-unified-schedule-management.md](dsh-unified-schedule-management.md) — 守护定时任务由单一调度器管理，清单与排班一致
 - [dsh-archive-learner-daemon-scheduler.md](dsh-archive-learner-daemon-scheduler.md) — 归档提炼使用独立未归档专用会话，失败保留原会话
-- [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — Harness、守护程序和业务服务生命周期分开
+- [pi-session-distill-pipeline.md](pi-session-distill-pipeline.md) — PI 会话提炼落点：无内置定时任务，调度器 pi_distill 每日 03:00 开专用会话
+- [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — 守护程序与业务服务生命周期分开
 - [project-vog-practice.md](project-vog-practice.md) — VOG 前庭眼动项目：平板采集端 App 与电脑端指尖追踪的分工、守护工具接入与设备事实
 - [project-service-manager-app-conventions.md](project-service-manager-app-conventions.md) — 守护 APP 的动态词典、链路颜色、诚实状态和统一页面壳层
 - [project-lowxi-page-design.md](project-lowxi-page-design.md) — 低吸自选与页面已删除，仅保留守护侧行情分析口径
@@ -49,6 +56,7 @@
 
 ## Practice 长期约束
 - [practice-generation-quality.md](practice-generation-quality.md) — 出题事实复核、可恢复重试、数学计算和后端持久化规则
+- [practice-archive-boundary.md](practice-archive-boundary.md) — Practice 数据归档口径：保留套数、软归档与统计边界
 - [practice-question-audit-method.md](practice-question-audit-method.md) — 核题先核前提/硬事实，再分类修正并同步数据
 - [practice-record-integrity.md](practice-record-integrity.md) — 题库、进行中作答和历史记录按同一题集身份贯通
 - [practice-ui-contract.md](practice-ui-contract.md) — 平铺列表、共享弹窗/图标、唯一纸面和答题页布局契约
@@ -57,7 +65,10 @@
 - [practice-wrong-book.md](practice-wrong-book.md) — 错题本入本口径、划掉/删除规则与选项乱序展示边界
 - [practice-settle-mode.md](practice-settle-mode.md) — 答题两种结算模式：题库页开关切换，即时结算写独立台账、交卷时才并入记录
 - [feedback-practice-shell-lan-reroute.md](feedback-practice-shell-lan-reroute.md) — Practice 壳局域网优先、隧道兜底并支持运行中重探
+- [feedback-practice-clear-one-question-scope.md](feedback-practice-clear-one-question-scope.md) — 清 Practice 作答只清用户点名的那一题，整套清空要用户明说
+- [feedback-practice-question-fix-api-traps.md](feedback-practice-question-fix-api-traps.md) — 改 Practice 正解要整份传 options 带 is_correct，settle 不写选择草稿需回写
 - [android-ime-compose-text-snapshot.md](android-ime-compose-text-snapshot.md) — WebView 发送时处理输入法组合态，避免旧文本和误清空
+- [android-horizontal-scroll-input-gesture.md](android-horizontal-scroll-input-gesture.md) — 输入框左右滑滚文字要自建滚动容器，滚动容器抬手吞触摸不触发 performClick
 - [android-webview-wide-html-zoom-scroll.md](android-webview-wide-html-zoom-scroll.md) — WebView 横滑必须产生真实溢出，不能用 transform 冒充
 
 ## 市场与知识蒸馏
@@ -67,4 +78,4 @@
 - [xiaoyu-sell-framework.md](xiaoyu-sell-framework.md) — 逻辑、估值、机会成本和可承受波动的卖出框架
 - [leek-index-methodology.md](leek-index-methodology.md) — 热度、资金和韭菜浓度的情绪判读边界
 - [csi-dividend-channel-rule.md](csi-dividend-channel-rule.md) — 中证红利长期通道的位置判断边界
-- [harness-tokenhub-glm-thinking-effort.md](harness-tokenhub-glm-thinking-effort.md) — TokenHub glm-5.3 的思考载荷必须按上游实测适配
+- [tokenhub-glm-thinking-effort.md](tokenhub-glm-thinking-effort.md) — TokenHub glm-5.3 的思考载荷必须按上游实测适配

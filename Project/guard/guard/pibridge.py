@@ -4,13 +4,17 @@
 打断进行中的轮次（「打开TRAE」会话中断事故）。现在桥是独立常驻进程
 （start_new_session 拉起、守护停机不杀），守护只经监督线程监测与拉起。
 
-接口（仅本机回环监听）：
+接口（2026-10-30 起监听全网卡：局域网与隧道都能直连，本机回环免检）：
 - GET  /health  -> {ok:true, alive:<pi 进程是否活着>, pid:<桥进程>}
 - POST /cmd     -> body {cmd:<RPC 对象>, timeout:<秒>}；ensure 后发送并按 id 等响应，
                    回 {ok:true, data} 或 {ok:false, error}
 - GET  /events  -> SSE：广播 pi stdout 的非 response 消息；pi 退出/桥丢弃时发 data: null 哨兵
 
 reader 线程逐行解析 stdout：response 按 id 路由给等待者，其余事件广播到订阅队列。
+
+设备白名单（与管理面同一把锁）：回环来源免检；局域网/公网来源必须带清单内
+X-Android-ID（或 android_id 参数），否则一律 401。桥的 /cmd 能直接驱动 Pi
+（等于在本机执行命令），一旦挂到局域网或公网就没有第二道防线，锁是底线。
 """
 import json
 import os
@@ -19,9 +23,11 @@ import queue
 import subprocess
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config
+from . import files
 
 
 class PiBridgeError(Exception):
@@ -30,13 +36,20 @@ class PiBridgeError(Exception):
 
 def launch_env():
     """拉起 pi 子进程的环境：数据目录指向 AI 资产；launchd 的 PATH 只有系统四目录，
-    找不到 homebrew 的 node（pi 是 node 包装脚本），补上再说。"""
+    找不到 homebrew 的 node（pi 是 node 包装脚本），补上再说。
+
+    供应商密钥从配置库（vault）取，直接注入子进程环境：Pi 的 models.json 用 $NAME 引用，
+    密钥不写在 agent 目录里，配置库是唯一真相源（launchd 那份 com.pi.env 只覆盖老的两家）。
+    """
     env = os.environ.copy()
     env['PI_CODING_AGENT_DIR'] = str(config.PI_AGENT_DIR)
     for extra in ('/opt/homebrew/bin', '/usr/local/bin'):
         if os.path.exists(os.path.join(extra, 'node')) and extra not in env.get('PATH', '').split(os.pathsep):
             env['PATH'] = extra + os.pathsep + env.get('PATH', '')
             break
+    for env_name, key in config.provider_api_keys_by_env().items():
+        if key and not env.get(env_name):
+            env[env_name] = key
     return env
 
 
@@ -223,7 +236,26 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _device_denied(self):
+        """设备白名单校验：本机回环免校验；局域网/公网来源必须带清单内 X-Android-ID。
+        与管理面同一把锁（files.allowed_device）：桥一旦挂到局域网或隧道，
+        /cmd 就能直接驱动 Pi，没有这把锁等于把机器敞开。"""
+        peer = self.client_address[0] if self.client_address else ''
+        if peer.startswith('127.') or peer in ('::1', '[::1]'):
+            return False
+        query = ''
+        if '?' in self.path:
+            query = urllib.parse.parse_qs(self.path.split('?', 1)[1]).get('android_id', [''])[0]
+        device = self.headers.get('X-Android-ID', '') or query
+        if files.allowed_device(device):
+            return False
+        self._json(401, {'ok': False, 'error': 'device-not-allowed',
+                         'message': '这台设备不在允许清单内，请求已拒绝。本机标识 %s' % (device or '未发送')})
+        return True
+
     def do_GET(self):
+        if self._device_denied():
+            return
         if self.path == '/health':
             self._json(200, {'ok': True, 'alive': _BRIDGE.alive(), 'pid': os.getpid(),
                              'busy': _BRIDGE.busy()})
@@ -234,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {'ok': False, 'error': 'not found'})
 
     def do_POST(self):
+        if self._device_denied():
+            return
         if self.path != '/cmd':
             self._json(404, {'ok': False, 'error': 'not found'})
             return

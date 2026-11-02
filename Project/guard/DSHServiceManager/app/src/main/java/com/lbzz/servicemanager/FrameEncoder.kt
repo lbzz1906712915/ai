@@ -21,24 +21,27 @@ object FrameEncoder {
     data class EncodedFrame(val jpeg: ByteArray, val width: Int, val height: Int)
 
     fun toJpeg(image: ImageProxy, quality: Int = 72): ByteArray? =
-        encode(image, quality, rotateClockwise = false)?.jpeg
+        encode(image, quality, rotate = 0)?.jpeg
 
     /**
-     * @param rotateClockwise true 时把画面顺时针转 90°，输出的宽高随之交换。
+     * @param rotate 0 不转；90 顺时针转 90°（后置摄像头竖屏正像）；
+     *               270 逆时针转 90°（前置摄像头传感器方向相反，竖屏正像要反转方向）。
+     *               旋转后输出的宽高随之交换。
      */
-    fun encode(image: ImageProxy, quality: Int = 72, rotateClockwise: Boolean = true): EncodedFrame? {
+    fun encode(image: ImageProxy, quality: Int = 72, rotate: Int = 90): EncodedFrame? {
         return try {
             val w = image.width
             val h = image.height
             if (w <= 0 || h <= 0) return null
             val nv21 = toNv21(image, w, h)
             val out = ByteArrayOutputStream()
-            if (!rotateClockwise || w % 2 != 0 || h % 2 != 0) {
+            if (rotate == 0 || w % 2 != 0 || h % 2 != 0) {
                 val yuv = YuvImage(nv21, ImageFormat.NV21, w, h, null)
                 if (!yuv.compressToJpeg(Rect(0, 0, w, h), quality, out)) return null
                 EncodedFrame(out.toByteArray(), w, h)
             } else {
-                val rotated = rotateNv21Clockwise(nv21, w, h)
+                val rotated = if (rotate == 270) rotateNv21CounterClockwise(nv21, w, h)
+                              else rotateNv21Clockwise(nv21, w, h)
                 val yuv = YuvImage(rotated, ImageFormat.NV21, h, w, null)
                 if (!yuv.compressToJpeg(Rect(0, 0, h, w), quality, out)) return null
                 EncodedFrame(out.toByteArray(), h, w)
@@ -73,6 +76,37 @@ object FrameEncoder {
             for (cx in 0 until cw) {
                 val srcIdx = ySize + cy * w + cx * 2
                 val dstIdx = ySize + cx * outW + (outCw - 1 - cy) * 2
+                out[dstIdx] = nv21[srcIdx]
+                out[dstIdx + 1] = nv21[srcIdx + 1]
+            }
+        }
+        return out
+    }
+
+    /**
+     * NV21 逆时针旋转 90°（前置摄像头出正像用）。
+     *
+     * Y 平面：src(x,y) → dst(row = w-1-x, col = y)，输出宽 = 源高。
+     * 色度平面按 2x2 块整体映射，与顺时针版同一套路。
+     */
+    private fun rotateNv21CounterClockwise(nv21: ByteArray, w: Int, h: Int): ByteArray {
+        val out = ByteArray(nv21.size)
+        val ySize = w * h
+        val outW = h
+
+        for (y in 0 until h) {
+            val srcRow = y * w
+            for (x in 0 until w) {
+                out[(w - 1 - x) * outW + y] = nv21[srcRow + x]
+            }
+        }
+
+        val cw = w / 2
+        val ch = h / 2
+        for (cy in 0 until ch) {
+            for (cx in 0 until cw) {
+                val srcIdx = ySize + cy * w + cx * 2
+                val dstIdx = ySize + (cw - 1 - cx) * outW + cy * 2
                 out[dstIdx] = nv21[srcIdx]
                 out[dstIdx + 1] = nv21[srcIdx + 1]
             }

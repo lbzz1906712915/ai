@@ -1,22 +1,22 @@
 ---
 name: project-service-manager-app-conventions
-description: 守护 APP 的稳定交互契约：动态词典、链路区分、诚实状态和统一页面壳层
+description: 守护 APP 的稳定交互契约：动态词典、链路区分、诚实状态、统一页面壳层与加载视图
 type: project
 scope: global
 created: 2026-09-09
-updated: 2026-10-29
+updated: 2026-11-02
 ---
 守护 APP 的接口名称由守护自描述动态提供；局域网、隧道、本地用不同颜色区分。主按钮、次按钮、危险按钮和加载态保持统一语义，异步数据先显示骨架/读取中，未知状态不能猜成关闭或失败。
 
-视觉基础沿用黑底面板和冰蓝/绿/红/紫/琥珀语义色（#000000、#151F28、#83C9F4、#70DEA7、#F06A75、#C5A0F5、#E5BD71）。导航（2026-10-28 用户改版）改为纯滑动：底部 Dock 整条撤掉，ViewPager2 两页——第 1 页＝AI 聊天页，第 2 页＝首页（服务列表 + 下方同段的常用工具入口卡）；启动落在聊天页，向右滑出首页、向左滑回聊天。覆盖层子页面栈不变，系统返回与页面返回共用同一层级栈。刷新用真实推送或明确动作，不靠界面轮询。
+视觉基础沿用黑底面板和冰蓝/绿/红/紫/琥珀语义色（#000000、#151F28、#83C9F4、#70DEA7、#F06A75、#C5A0F5、#E5BD71）。导航（2026-10-28 用户改版）改为纯滑动：底部 Dock 整条撤掉，ViewPager2 两页——第 1 页＝AI 聊天页（在左），第 2 页＝首页（服务列表 + 下方同段的常用工具入口卡，在右）；启动落在聊天页，从聊天页向左滑出首页、从首页（或任何子页面）往右滑回聊天页。覆盖层子页面栈不变，系统返回与页面返回共用同一层级栈。刷新用真实推送或明确动作，不靠界面轮询。
 
 聊天后端已于 2026-10-28 从 Goose 整体切换为 Pi，Goose 同日彻底删除（brew formula block-goose-cli、/Applications/Goose.app、~/AI/agents/goose、~/.local/share/goose、守护托管槽位与投影层全部移除）：接口 `/api/v1/pi/{sessions,session,models,prompt,session-delete}`，守护桥 `guard/pi_chat.py` 长驻 `pi --mode rpc` 子进程（JSONL stdin/stdout，命令带 id 关联 response）。Pi 数据目录归位 AI 资产仓库 `/Users/mac/AI/agents/pi`（`~/.pi/agent` 是指向它的软链，终端与守护共用），`.gitignore` 已忽略 `agents/pi/`、`agents/crush/`。守护 launchd 的 PATH 没有 homebrew 的 node，pi 拉起时要在 PATH 前补 `/opt/homebrew/bin`——该补丁收敛为 `pi_chat.launch_env()`，rpc 桥与修复流程共用。原 `com.goose.env` LaunchAgent 改名为 `com.pi.env`：pi 的 models.json 用 `$TOKENHUB_API_KEY`/`$META_API_KEY` 环境变量引用密钥，这个作业不能删只能改名。
 
-连接修复（`POST /api/v1/repair/run`）走 `repair._pi()`：`pi --print <诊断词>`（可带 `--model provider/id`），timeout 180，回包 `via:'pi'`。模型库（harness/models 接口，额度页数据源）改为纯守护侧清单：Goose 投影层（供应商 JSON 读写+重启）整体移除，改动只落 `~/.guard/models.db`；`_require_provider` 认库内供应商 + 静态展示名表（bai/meta/tokenhub-gpt/deepseek-official），保证删光后还能加回。App 内部 id（`page_goose_chat.xml`/`gooseChatStream`/`goose_chat_entry`）刻意保留不改名，避免返工；对外文案已全改 Pi（修复对话框「由守护调用 Pi…」；输入框 hint 后改为「键入…」）。环境位置：node 是 brew 管理（/opt/homebrew，v26.7.0），python3 是系统 CLT 3.9.6（守护 plist 写死其路径）——两者都不搬进 AI 资产仓库。
+连接修复（`POST /api/v1/repair/run`）走 `repair._pi()`：`pi --print <诊断词>`（可带 `--model provider/id`），timeout 180，回包 `via:'pi'`。模型库（`/api/v1/models` 接口，额度页数据源）改为纯守护侧清单：Goose 投影层（供应商 JSON 读写+重启）整体移除，改动只落 `~/.guard/models.db`；`_require_provider` 认库内供应商 + 静态展示名表（bai/meta/tokenhub-gpt/deepseek-official），保证删光后还能加回。App 内部 id（`page_goose_chat.xml`/`gooseChatStream`/`goose_chat_entry`）刻意保留不改名，避免返工；对外文案已全改 Pi（修复对话框「由守护调用 Pi…」；输入框 hint 后改为「键入…」）。环境位置：node 是 brew 管理（/opt/homebrew，v26.7.0），python3 是系统 CLT 3.9.6（守护 plist 写死其路径）——两者都不搬进 AI 资产仓库。
 
 Pi RPC 协议硬教训（2026-10-28 卡住事故）：`prompt` 命令的 response 秒回 `disposition:started`，只代表"已受理"，绝不代表回答完成——轮次结束的唯一权威信号是 `agent_settled` 事件；桥循环若把"响应已回+短暂静默"当结束，工具执行/模型思考的静默期会提前发 done，App 显示空回复而 pi 还在跑（回归测试 `tests/test_pi_chat.py` 钉死）。工具事件 `tool_execution_start/end` 带 `toolName/args/result/isError`，守护侧映射成中文动作（bash→执行命令、read→读取文件、edit→修改文件、grep→搜索内容、ls→列目录、find→查找文件、write→写入文件）并附 `detail`（command/path/pattern 之一，截 100 字）；App 把同标题"进行中"行就地刷成"完成/出错"，行都收进靠左的「🧰 工作过程」大抽屉（见下条展示契约）。本轮只有工具/思考活动没有文字时，空气泡直接撤掉不留"（本轮没有回复）"。`buttonLoading` 清空文字前必须冻结当前宽度，否则 wrap_content 按钮（聊天页发送）会缩块。
 
-模型 chip 数据源改为 `GET /api/v1/pi/models`（平面数组 `[{provider,id,name}]`，来自 pi `get_available_models`；pi 该命令无视 settings 的 enabledModels，守护侧按 `<agent>/settings.json` 的 `enabledModels` 过滤）。实际可用网关配在 `<agent>/models.json`：`tokenhub`（api.tokenhub.market，deepseek-v4-flash，默认）与 `metacn`（nan.meta-api.vip，gpt-6-luna；原 gpt-6.1-sol 已按用户要求删除）；内置 meta 的 muse 模型走 api.meta.ai，本机网络不可达，已用 `enabledModels: ["tokenhub/*","metacn/*"]` 排除。选中存本地随 `POST /api/v1/pi/prompt` 的 `provider`/`model` 下发（守护发 `set_model`）；旧 harness 选择不在 Pi 清单里时 App 不传、跟随 Pi 当前模型。chip 文案只显示模型名，未选择显示"默认"。额度页的 harness 模型库与聊天无关，保持原样。
+模型 chip 数据源改为 `GET /api/v1/pi/models`（平面数组 `[{provider,id,name}]`，来自 pi `get_available_models`；pi 该命令无视 settings 的 enabledModels，守护侧按 `<agent>/settings.json` 的 `enabledModels` 过滤）。实际可用网关配在 `<agent>/models.json`：`tokenhub`（api.tokenhub.market，deepseek-v4-flash，默认）与 `metacn`（nan.meta-api.vip，gpt-6-luna；原 gpt-6.1-sol 已按用户要求删除）；内置 meta 的 muse 模型走 api.meta.ai，本机网络不可达，已用 `enabledModels: ["tokenhub/*","metacn/*"]` 排除。选中存本地随 `POST /api/v1/pi/prompt` 的 `provider`/`model` 下发（守护发 `set_model`）；旧 harness 选择不在 Pi 清单里时 App 不传、跟随 Pi 当前模型。chip 文案只显示模型名，未选择显示"默认"。额度页的模型库与聊天无关，保持原样。
 
 SSE 事件：welcome→delta/thought/tool/ping→done|error。展示契约（2026-10-28 用户改版，2026-10-29 再改）：本轮连续的思考+工具活动合并成一条靠左的大抽屉「🧰 工作过程」（role=process，完成后默认折叠，干活时展开显最近三行预览），思考段落前缀"💭 "、工具行"⚙ 中文动作：目标 · 进行中/完成/出错"；2026-10-29 用户定：折叠标题不再报"N 步"，改报精细计数「🧰 工作过程 · 思考 2 段 · 执行命令 3 次 · 读取文件 5 次」（按动作名分组计数，思考算"段"），展开后抽屉内再按组嵌套折叠——「💭 思考」「⚙ 执行命令」等每组一行标题，点组标题才展开该组条目，组展开状态存在 ChatMsg.procOpen（按组名）。实现：气泡行 `chat_bubble.xml` 增 `chat_proc_box` 容器，process 角色走自绘分组视图（标题 TextView + 组标题 + 条目 TextView），其余角色仍走 `chat_text`。历史回放同构——守护 `get_session` 从会话文件提取 thinking/toolCall（toolResult 按 toolCallId 回填出错态）返回 thought/tool 角色，App 把连续的合并进一个抽屉。回复气泡文本首尾 strip，不留顶部空白行。输入框 hint「键入…」（3 个省略号）。`PullRefreshLayout.finishRefresh` 有 250ms 最短可见时长（`MIN_VISIBLE_MS`+`finishGen` 代次作废待收起任务），数据秒回也不能一闪收掉——2026-10-28 用户定：聊天页原本单跑 0.25 秒，其余页面统一复用这个节奏（组件层唯一常量，不许各页自己写延时）。MAC 指标卡（`view_mac_device_card.xml`）的页眉整行撤掉：左上角聊天入口图标、「MAC指标」文字、右上角刷新钮全不要，指标只靠首页统一下拉刷新（`/status` 回包带 `devices[].metrics`）更新；`goose_chat_entry` id 以 0dp 隐藏控件形式保留避免返工。
 
@@ -54,3 +54,75 @@ Pi 会话口径：会话是 JSONL 文件（`<agent>/sessions/--<cwd>--/<时间>_
 **Why:** 2026-10-29「打开TRAE」会话跑到一半被守护重启打断且台账被测试污染，用户端表现为"异常中断、状态丢失"；同一 MCP 工具 TRAE 能用、Pi 报参数错误，根因是校验严格度差异不是数据源差异。
 
 **How to apply:** 守护内任何状态文件路径一律经 config 的 `_env_dir` 派生，禁止在模块里写死 `~/.guard`；给 Pi 用的 MCP 桥参数如需数组/对象，桥侧做 JSON 字符串还原并在清单描述里写清传法；改动 pi_chat/config 后跑 `tests/test_pi_chat.py` 并 diff 生产台账确认测试零写入。
+
+默认会话与工具清单加载（2026-10-29）：聊天页首次成功拿到会话清单后，按守护端更新时间倒序自动打开最近一条；加载期间用户若已选新对话或其他会话，不得被迟到的首包覆盖。工具清单返回后必须同时重绘首页宫格和已打开的股票工具分组页；加载提示只在未拿到清单时显示，成功/失败回包都要移除旧提示并呈现数据或明确失败原因，离页时释放分组页列表引用。
+
+加载提示必须是**独立的加载视图**（`view_loading`），不能作为宫格/列表里的一行子 view（2026-10-30 修）：提示原先是塞进工具宫格 `GridLayout` 的一行，页面一重建就出现"卡片是新的、提示行还是旧的"残留。改成独立加载位与数据区成对开关，并让宫格按登记制维护——清单回包时把所有还活着的宫格一起重画，页面销毁时注销。
+
+**Why:** 首次打开默认落在空白新对话，用户要多点一次才能继续最近工作；股票工具页若在清单回包前打开，旧的“正在读取”行不会随首页宫格的重绘自动更新，造成数据已到但提示还在。
+
+**How to apply:** 启动自动选择只在首次成功加载清单后做一次，并尊重用户在途操作；异步清单不能只刷新它的原始入口，所有由同一数据源构建的已打开页面都要订阅回包重绘，页面销毁时解绑引用。
+
+子页面滑动去聊天页 + 聊天页空白占位根因（2026-10-30 用户报，方向当天纠正两次定稿）：用户原话先后是"子页面向左滑直接进聊天页"、"其实不是子页面往右滑，是把聊天页面放在功能页的左侧"——定稿口径是**聊天页在左（pager index 0）、功能页在右（index 1），于是在子页面往右滑＝回聊天页**。pager 顺序保持 chat=0/home=1（启动仍落聊天页）。新增 `SwipeOverlay`（`app/src/main/java/com/lbzz/servicemanager/SwipeOverlay.kt`）：子页面浮层自己认"向右快滑"，滑到聊天页时栈不拆——顶层浮层向右滑出屏外、下面几层藏起来，点返回或从聊天页往左滑回原样放回（层级不打断）；手势起点落在横向滚动容器里就让给那个容器，竖向甩动不误触发。App 侧 `MainActivity` 用 `chatOverStack`/`stackBasePage`/`openChatOverStack()`/`restoreStackFromChat()` 记这套状态。
+
+空白占位侧——根因是 App 把"纯空白增量"（模型分段之间的 `\n\n`）当正文建了回复气泡：看不见的空气泡，模型每吐一次空行它就更高；重进 App／断线续传接上还在跑的那轮时（`attachRunningTurn` 没有待填气泡）必现，一轮只跑思考+工具没出文字时那个空气泡就一直留着。守护侧轮次事件流（`~/.guard/pi-turn-events/*.jsonl`）里确实有大量纯空白 delta，按旧逻辑回放必出空白气泡。修法：气泡里还没有内容时，纯空白增量一律不建气泡（气泡里已有内容时空行照收，段落换行要留住）；一轮只留一个回复气泡（断线提示插在中间就把气泡挪到末尾，不再拆成两段）；新气泡去掉开头空行；整轮没有思考/工具记录时把那个空抽屉（只写"思考中…"）撤掉。
+
+**Why:** 用户报"子页面滑到不了聊天页"和"聊天页莫名出现空白占位、随 AI 执行越变越多"，而故障会话已被删除不好定位故障源，只能从守护侧轮次事件流回放复现；导航方向用户自己纠正了两次，说明"方向"必须以用户当下这句为准，不能靠推理固化。
+
+**How to apply:** 导航层级用"栈不拆＋返回复原"表达，别用"切页就清栈"；滑动语义全 App 统一（聊天页在左、子页面往右滑回聊天），主页面和子页面方向一致，用户改方向就按新口径整体改一遍（含 XML 注释与本记忆）；流式正文只认"有内容的增量"，空白与占位一律不建节点、用完即撤，不留空壳。
+
+Pi 纳入守护服务管理 + 对外可达（2026-10-30 用户定："把 PI 这个进程加上来监听一下，就放在 practice 服务的上方"）：守护侧把 pi 桥从"127.0.0.1:8897 只听回环"放宽为 `PI_BRIDGE_HOST` 默认 `0.0.0.0`（`guard/config.py`），并在 `FIXED_SERVICES` 里给 pi-bridge 单开一个槽位（port 8897、健康路径 `/health`、名字"Pi 桥"），槽位排在 practice 前——`/status` 的服务顺序即 App 首页服务卡顺序（App `MainActivity.fixed` 也同步加了 `("pi-bridge","Pi",8897)`，排在 Practice 前）。桥的 `/health` `/events` `/cmd` 加了设备白名单校验：回环免检，局域网与公网必须带允许清单内的 `X-Android-ID`（或 `android_id`），否则 401（与守护管理面同一把锁）。
+
+外网可达现状：Pi 对话本身**已经能从外网用**——走守护管理面公网口 `8.137.213.214:16178` 的 `/api/v1/pi/*`（带设备头，实测 200）；桥端口 8897 的**独立公网直连还没通**：88FRP 的 frps 由面板统一管理、隧道端口必须在面板预分配，客户端侧新增代理会被拒（实测 frpc 反复报"未找到代理 PiBridge8897 的活跃隧道"），所以 `config/frpc-mac.toml` 里 Pi 代理是注释状态，等面板分配端口和代理名再启用（禁掉运行时热加代理）。局域网直连已可用：`http://192.168.1.65:8897/health` 带设备头 200、不带头 401。
+
+**Why:** 用户想让 Pi 跟 Practice 一样被守护管起来、能从外网碰；结果发现守护公网口本来就能跑 Pi 对话，真正缺的只是面板侧那条独立隧道端口，而那条端口只能用户自己在面板申请。
+
+**How to apply:** 新增对外监听端口一律"全网卡监听 + 设备白名单"，不做裸奔；frps 端口先问面板再改客户端，别在客户端硬凑代理名或端口；App 首页服务卡顺序改 `MainActivity.fixed` 一处即可，守护侧 `/status` 顺序靠 `FIXED_SERVICES` 顺序同步。
+
+会话被外部删掉后 App 要自己收干净（2026-10-30 用户报："定时任务基于提炼会把自身的那个会话也删掉，删掉之后当前的会话要将内容清空，进入新增会话的那个状态；现在删掉之后还保留着被删掉的那个会话记录"）：App 只认"自己发的删除"这一条路径，守护侧定时提炼（`guard/pi_distill.py` 的 pi-session-distill 专用会话）删掉会话文件后，界面不会自动知道，于是 chip 和消息一直挂着。修法在 App 侧：`loadSessions` 拿到清单后核对当前会话还在不在，连续两次都不在才认定真被删（避免刚建好、还没落进清单的会话被误判），认定后走 `resetToNewSession()`（清消息、清气泡/抽屉引用、回到"＋ 新对话"选中态），和本地长按删除走同一套清场；正在流式时先记下（`sessionGonePending`），等这轮收尾再清，不打断正在写的界面。另加会话清单看门狗：App 在前台每 12 秒静默拉一次清单（只改 chip 和"当前会话是否已存在"，不碰消息区），`appForeground` 标志随 onResume/onPause 切换，后台不白耗电。
+
+**Why:** 定时提炼每天凌晨会删会话，手机端没人手动刷新时，界面就一直停在一条已经不存在的会话上，看着像"删不掉"；用户点发送还会打到一条没了的会话。
+
+**How to apply:** 任何"别处会改会话清单"的动作（提炼、清理、归档）都要在端上留一条自检路径：清单与本地状态对不上时按"已删除"处理，清场走同一套；不要只在用户主动操作时同步。
+
+聊天只取最近三轮 + 打开会话直接落到底部（2026-10-30 用户定）：`GET /api/v1/pi/session` 加 `rounds=N` 参数（按用户提问切轮，只回最近 N 轮），回包多带 `totalMessages`（整段对话的消息总数）；App 请求改成 `rounds=3`（不再 `limit=200` 拉一整段），"更早的 N 条记录未加载，只展示最近 3 轮"这行提示用 totalMessages 算（旧口径用本地 trim 的下标算，已废）。打开会话（点会话 chip、刚进 APP 自动打开最近一条）要直接滚到最新一条：`scrollToBottom(force=true)`——原实现只在"已经贴着底部"时才滚，所以打开会话停在最上面；force 路径再 post 一次，保证布局完成后落到底部，平时（流式刷新）不硬拽，用户往上翻时不被打断。会话被别处删掉后点开，守护回 404「会话不存在」，App 认这个错直接回到"新会话"状态，不摆红色报错条。
+
+提炼专用会话删自己＝成功（2026-10-30 用户定："你确实完成了提炼，只是把提炼的那个会话也删了导致报错，这种情况是允许的，算任务成功，调整一下展示"）：守护 `guard/pi_distill.py` 已按"台账记了本班条目即判成功"，展示文案改成"提炼完成（专用会话删掉了自己、回包中断属正常），台账已记本班 N 条"，不再显示成失败；App 的定时任务卡按 lastOk 显示"成功"。
+
+**Why:** 用户查了记忆确认提炼已产出，看到的却是任务"失败/报错"，误以为没跑；聊天页打开会话停在最上面、还把整段历史拉下来，都是白费流量和时间。
+
+**How to apply:** 端上展示会拉的东西默认按"最近 N 轮"裁，接口支持服务端裁剪就别在端上拉全量再裁；打开会话默认定位到最新一条（除非用户明确要看历史）；"成功但过程有瑕疵"的结果要按成功展示，别让报错盖住真实产出。
+
+聊天页模型选择＝额度页那份清单（2026-10-30 用户定："不要这个默认，选择哪个模型就是哪个模型，BAI 分组不见了，所有的模型应该要跟额度那保持完全一致"）：聊天页的模型选择器改用模型库 `GET /api/v1/models`（与额度页同一个数据源、同一份开关），按供应商分组照抄额度页，去掉「跟随默认」那一档，chip 永远显示一个具体模型名，没选过时落模型库给的 `default`（Pi agent 的 defaultProvider/defaultModel 翻成库口径）。发起对话时选中的 provider/model 一定随请求带上，守护按 `config.PI_PROVIDER_ALIAS`（额度页 tokenhub-gpt/deepseek-official/meta ↔ Pi tokenhub/deepseek/metacn）翻成 Pi 侧 provider 再 `set_model`——端上不认 Pi 的命名。
+
+为了让额度页那份清单里的模型真能在聊天里用：Pi 的 `models.json` 补了 bai（qwen3.8-flash、deepseek-v4.1-flash）与 deepseek（deepseek-flash）两个 provider，`settings.json` 的 enabledModels 放开 `bai/*`、`deepseek/*`；密钥不写进 agent 目录，由守护从配置库（vault）按 apiKeyEnv 注入 pi 子进程环境（`pibridge.launch_env()`）。模型库顺手纠了两处：deepseek 官方的模型 id 实际是 `deepseek-flash`（原来的 `deepseek-v4-flash` 调上游 404），已改正；meta 的 `gpt-6.1-sol` 当前密钥无权（两个网关都回 403「无权访问 OpenAI · 优质分组」），已在模型库里关掉（额度页显示为关，聊天页不再列它）。
+
+b.ai 只能经本机 Clash 出口（2026-10-30 实测：系统 DNS 把 api.b.ai 解析到 Twitter 段地址，直连必超时；Python 读系统代理能通，Node 不读）。守护为此在回环上开了一条窄转发口 `guard/bai_proxy.py`（127.0.0.1:8898，明文 HTTP 进、HTTPS 出，Host 改写成 api.b.ai，响应按块回传保流式），Pi 的 bai provider 的 baseUrl 指这里。不给 Pi 设全局 HTTP_PROXY：那是全局开关，Clash 一挂全部模型调用跟着挂。
+
+**Why:** 用户发现聊天页的模型选择只有两个模型、BAI 分组整个不见了，还有个"默认"档让人以为选不选都能跑；两页清单不一致时，端上就没有单一真相源。
+
+**How to apply:** 同一个"能选什么"的问题只有一份清单（模型库），额度页与聊天页都从它读；跨系统命名不同就靠守护的别名表翻译，别让端上各认一套；新增供应商模型先确认上游真能调通（调一次真实请求），再放进清单；Node 客户端连不上被污染的域名时，给它开一条回环窄口，别改全局代理。
+
+出错/被打断会话＝红色文案，不放重试按钮（2026-10-30 用户定：点击重试没有实际作用）：会话出错或被打断时，界面只显示红色提示文案——被打断＝「上一轮任务被打断，没有跑完」，出错＝「上一轮任务出了错，没有跑完」；重试按钮及其点击回调、发送「继续」的整条逻辑链路已删除，不要再加回来。
+
+**Why:** 此前的"重试按钮点击发送「继续」从断点恢复"设计实测没有实际作用，按钮只是摆设，用户要求撤掉换成如实的状态文案。
+
+**How to apply:** 守护 APP 会话状态展示遵循"诚实状态"：做不到真正恢复就不给恢复入口，用一句话文案说明上一轮怎么停的；同类"看起来能用其实没用"的控件一律砍掉。
+
+Pi 并发模型（2026-10-30 两轮排查确认）：Pi 桥 rpc 模式是**单活动会话**——同一时刻只跑一轮，轮次靠锁串行；多端同时发消息不丢失，会排队等前序轮次完成。排队消息必须写入历史（历史接口回填排队态），App 用 queued 事件提示"有任务在排队"并在轮到它时自动移除提示，否则切会话时本地气泡重建会把排队内容抹掉。要真正的多会话并发需架构级改动：起多个 pi 桥进程。
+
+**Why:** 用户两次问"Pi 能不能同时跑不同会话"，答案都是否；排队不显示这个 bug 的根因就是排队消息没进历史。并发边界与排队回填契约不记下来，下次还会被问、还会踩。
+
+**How to apply:** 有人问 Pi 多会话并发就按单活动会话＋排队口径回答，别再逐轮翻代码；任何"前序未完成就进来"的输入都要落历史并可回填，展示层重建不能丢未消费状态；提并发需求先说清要动桥进程架构。
+
+扩展功能一律走守护端 H5 页面（2026-11-01 定稿）：TTS、股票、手指跟踪等扩展功能都以守护端 h5 目录里的页面实现，App 端只做壳与能力桥（摄像头等经桥接提供）；新增扩展功能不改 App 代码，只需在 h5 目录放置页面并登记入口，常用工具区首排保留常驻功能、扩展功能排在后面。
+
+**Why:** 扩展功能迭代频繁，绑在 App 发版节奏上返工成本高；H5 容器＋登记制让"加工具"降级为纯守护端改动，APK 不用重建。
+
+**How to apply:** 新增工具先按 H5 形态做（h5 目录放页＋登记入口），不往 App 里加功能代码；页面需要摄像头等硬件能力时走 App 既有桥接（前置/后置分开），桥接缺能力才动 App 且必须同步兼容旧版提示。
+
+聊天页空态占位（2026-11-02 用户定："没有会话没有内容就显示一个空白页面占位，要好看、符合主题"）：新增自绘矢量插画 `res/drawable/ic_empty_chat.xml`（Lucide 描边语言：一个对话气泡，气泡尾巴直接长在轮廓上（描边和光晕共用同一条 path，不做外挂小三角），里面嵌终端提示符 ">_"；右上紫、左下冰蓝两颗星光；配色走主题冰蓝 #83C9F4／高亮 #A6DBF8／紫 #C5A0F5，气泡内一层径向冷光渐变，黑底不发灰；用户嫌外圈柔光环和底部三点多余，已去掉）+ 布局 `res/layout/view_chat_empty.xml`（插画＋"还没有对话"＋"在下方输入内容，开始和 Pi 对话"）。App 侧 `page_goose_chat.xml` 的消息 FrameLayout 里 `<include android:id="@+id/chat_empty">`；显示条件只有一个：消息列表为空**且**当前不在加载态（`setChatLoading` 统一管加载态并顺带开关占位），有消息就撤掉。原先"该会话暂无消息"那条占位文字删掉，改由插画承担；空会话不再占一条气泡。
+
+**Why:** 空白页看着像"加载失败/页面坏了"；用户明确要一个好看的占位，并要求风格贴合黑底冰蓝的终端感。
+
+**How to apply:** 空态只画在"真的没内容"时，加载中不画、有内容不画；插画走矢量自绘或 Lucide（ISC）这类描边图标语言，别用彩色扁平插画跟黑底打架；空态占位不要再塞成一条聊天气泡。

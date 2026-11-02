@@ -45,7 +45,15 @@ dist/
 output/
 
 # AI agent 运行数据（会话历史/缓存，不入库；配置由本机手工维护）
-agents/pi/
+# PI：只入库配置（技能软链、扩展、模型与 MCP 声明），运行数据仍不入库
+agents/pi/*
+!agents/pi/skills/
+!agents/pi/skills/**
+!agents/pi/extensions/
+!agents/pi/extensions/**
+!agents/pi/settings.json
+!agents/pi/mcp.json
+!agents/pi/models.json
 agents/crush/
 goose/
 .goose/

@@ -29,6 +29,8 @@
             <include android:id="@+id/servicesLoading" layout="@layout/view_loading" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:visibility="gone"/>
             <!-- 工具区：原独立第二页，改为首页内容下方的同一段（2026-10-28 用户定：聊天页独立成页，工具并到首页下方） -->
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_marginTop="18dp" android:layout_marginBottom="7dp" android:text="常用工具" android:textColor="@color/white" android:textSize="14sp" android:textStyle="bold"/>
+            <!-- 工具清单的加载态：独立一块（不塞进宫格里），清单一到就整块收掉，不会赖着不走 -->
+            <include android:id="@+id/tool_loading" layout="@layout/view_loading" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone"/>
             <GridLayout android:id="@+id/tool_grid" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="2" android:useDefaultMargins="false" android:alignmentMode="alignMargins"/>
         </LinearLayout>
     </ScrollView>

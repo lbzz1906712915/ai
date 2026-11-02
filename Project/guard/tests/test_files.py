@@ -1,7 +1,8 @@
-"""files 文件浏览测试：列目录、读文本、改名、删除、设备标识校验（全部离线，用临时目录）。"""
+"""files 文件浏览测试：列目录、读文本、改名、删除、压缩、设备标识校验（全部离线，用临时目录）。"""
 import pathlib
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 from guard import config, files
@@ -257,6 +258,105 @@ class MutateTest(unittest.TestCase):
         self.assertEqual(names, ['AI', '下载', '文稿', '桌面'])
         self.assertEqual(dict(files.QUICK_ROOTS)['文稿'], '~/Documents')
         self.assertEqual(files.QUICK_ROOTS[0][1], '~/AI')
+
+
+class CompressTest(unittest.TestCase):
+    # 压缩：产物 <原名>.zip 放在源旁边；撞名拒绝、超限拒绝，都不留半截文件。
+
+    def setUp(self):
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='dsh-compress-test-'))
+        (self.root / 'docs').mkdir()
+        (self.root / 'docs' / 'note.md').write_text('# 标题', encoding='utf-8')
+        (self.root / 'docs' / 'sub').mkdir()
+        (self.root / 'docs' / 'sub' / 'a.txt').write_text('hello', encoding='utf-8')
+        (self.root / 'single.txt').write_text('one file', encoding='utf-8')
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_compress_directory_keeps_top_folder(self):
+        data = files.compress_entry(str(self.root / 'docs'))
+        self.assertTrue(data['ok'], data)
+        self.assertEqual(data['path'], str(self.root / 'docs.zip'))
+        self.assertEqual(data['entries'], 2)
+        with zipfile.ZipFile(data['path']) as pack:
+            self.assertEqual(sorted(pack.namelist()), ['docs/note.md', 'docs/sub/a.txt'])
+            self.assertEqual(pack.read('docs/sub/a.txt'), b'hello')
+
+    def test_compress_single_file(self):
+        data = files.compress_entry(str(self.root / 'single.txt'))
+        self.assertTrue(data['ok'], data)
+        self.assertEqual(data['name'], 'single.txt.zip')
+        with zipfile.ZipFile(data['path']) as pack:
+            self.assertEqual(pack.namelist(), ['single.txt'])
+            self.assertEqual(pack.read('single.txt'), b'one file')
+
+    def test_compress_rejects_existing_zip(self):
+        (self.root / 'docs.zip').write_text('old', encoding='utf-8')
+        data = files.compress_entry(str(self.root / 'docs'))
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['error'], 'name-taken')
+        self.assertEqual((self.root / 'docs.zip').read_text(encoding='utf-8'), 'old',
+                         '撞名必须原样留下，绝不覆盖')
+
+    def test_compress_empty_dir_and_missing_path(self):
+        (self.root / 'empty').mkdir()
+        self.assertEqual(files.compress_entry(str(self.root / 'empty'))['error'], 'nothing-to-compress')
+        self.assertEqual(files.compress_entry(str(self.root / 'nope'))['error'], 'path-not-found')
+
+    def test_compress_too_large_leaves_no_trace(self):
+        with mock.patch.object(files, 'MAX_COMPRESS_BYTES', 1):
+            data = files.compress_entry(str(self.root / 'docs'))
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['error'], 'too-large')
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ['docs', 'single.txt'],
+                         '拒绝后目录里不能多出 zip 或临时文件')
+
+
+class ZipPreviewTest(unittest.TestCase):
+    # zip 预览：列条目 + 读条目文本，不落盘；坏 zip、缺条目、目录条目都有明确错误。
+
+    def setUp(self):
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='dsh-zip-test-'))
+        self.zip_path = self.root / 'pack.zip'
+        with zipfile.ZipFile(self.zip_path, 'w') as pack:
+            pack.writestr('dir/', '')
+            pack.writestr('dir/note.md', '# 标题')
+            pack.writestr('blob.bin', b'\x00\x01\x02')
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def test_zip_list_entries(self):
+        data = files.zip_list(str(self.zip_path))
+        self.assertTrue(data['ok'], data)
+        names = [e['name'] for e in data['entries']]
+        self.assertEqual(names, ['dir/', 'dir/note.md', 'blob.bin'])
+        self.assertTrue(data['entries'][0]['dir'])
+        self.assertEqual(data['count'], 3)
+
+    def test_zip_read_text_entry(self):
+        data = files.zip_read_entry(str(self.zip_path), 'dir/note.md')
+        self.assertTrue(data['ok'], data)
+        self.assertEqual(data['kind'], 'text')
+        self.assertEqual(data['text'], '# 标题')
+        self.assertTrue(data['markdown'])
+
+    def test_zip_read_binary_entry_no_text(self):
+        data = files.zip_read_entry(str(self.zip_path), 'blob.bin')
+        self.assertTrue(data['ok'], data)
+        self.assertEqual(data['kind'], 'binary')
+        self.assertIsNone(data['text'])
+
+    def test_zip_errors(self):
+        self.assertEqual(files.zip_read_entry(str(self.zip_path), 'nope.txt')['error'], 'entry-not-found')
+        self.assertEqual(files.zip_read_entry(str(self.zip_path), 'dir/')['error'], 'not-a-file')
+        self.assertEqual(files.zip_list(str(self.root / 'nope.zip'))['error'], 'path-not-found')
+        bad = self.root / 'bad.zip'
+        bad.write_bytes(b'not a zip at all')
+        self.assertEqual(files.zip_list(str(bad))['error'], 'not-a-zip')
 
 
 if __name__ == '__main__':

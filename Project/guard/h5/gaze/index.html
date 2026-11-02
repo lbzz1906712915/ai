@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>视线焦点</title>
+<style>
+  :root { --bg:#000; --card:#1A1A1A; --line:#333; --fg:#EAF0F6; --muted:#91A2AF;
+          --accent:#83C9F4; --ok:#70DEA7; --err:#F06A75; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; }
+  /* 焦点区 = 整屏：不显示摄像头画面，只画光标 */
+  .focus { position:fixed; inset:0; background:#000; overflow:hidden; }
+  .focus .grid { position:absolute; inset:0;
+    background:linear-gradient(var(--line) 1px, transparent 1px) 0 0/100% 25%,
+               linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0/25% 100%;
+    opacity:.18; }
+  #cursor { position:absolute; left:50%; top:50%; width:0; height:0; display:none;
+            transition:left .08s linear, top .08s linear; }
+  #cursor .ring { position:absolute; left:-26px; top:-26px; width:52px; height:52px;
+            border:2.5px solid var(--accent); border-radius:50%; opacity:.9; }
+  #cursor .h, #cursor .v { position:absolute; background:var(--accent); }
+  #cursor .h { left:-38px; top:-1px; width:76px; height:2px; }
+  #cursor .v { left:-1px; top:-38px; width:2px; height:76px; }
+  #cursor .dot { position:absolute; left:-3px; top:-3px; width:6px; height:6px;
+            border-radius:50%; background:var(--accent); }
+  /* 校准点 */
+  #calDot { position:absolute; width:30px; height:30px; margin:-15px 0 0 -15px;
+            border-radius:50%; background:var(--accent); display:none;
+            box-shadow:0 0 0 0 rgba(131,201,244,.6); animation:pulse 1.2s infinite; }
+  @keyframes pulse { 70% { box-shadow:0 0 0 18px rgba(131,201,244,0); } }
+  .hint { position:absolute; left:0; right:0; top:38%; text-align:center;
+          color:var(--muted); font-size:15px; padding:0 24px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+         background:rgba(26,26,26,.92); border-top:1px solid var(--line); }
+  .row { display:flex; gap:10px; }
+  .btn { flex:1; border:0; border-radius:10px; padding:11px 14px; font-size:14px; font-weight:600; color:#04121D; }
+  .btn:disabled { opacity:.4; }
+  #toggle { background:var(--ok); }
+  #toggle.on { background:var(--err); }
+  #recenter { background:var(--accent); }
+  .stat { color:var(--muted); font-size:12px; margin-top:6px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+  <div class="focus" id="stage">
+    <div class="grid"></div>
+    <div id="calDot"></div>
+    <div id="cursor"><div class="ring"></div><div class="h"></div><div class="v"></div><div class="dot"></div></div>
+    <div class="hint" id="hint">模型加载中…</div>
+  </div>
+  <div class="bar">
+    <div class="row">
+      <button class="btn" id="toggle" disabled>模型加载中…</button>
+      <button class="btn" id="recenter" disabled>重新校准</button>
+    </div>
+    <div class="stat" id="status">正在准备前置摄像头…</div>
+  </div>
+
+<script src="../_ort/ort.min.js"></script>
+<script type="module">
+/* 视线焦点扩展插件（手机端本地推理版 · 深度模型管线）：
+   画面由 App 注入的原生桥（GuardNative）提供，页面里跑两个本地模型：
+   1) MediaPipe FaceLandmarker：只负责检脸 + 朝向锁定，给出人脸包围盒；
+   2) L2CS-Net(MobileOne-s0, gaze-estimation ONNX)：把人脸裁剪(外扩12%)缩到
+      448x448 喂进去，输出 yaw/pitch 视线角（90-bin softmax 期望，单位°）。
+   定位方式 = 九点校准回归：依次注视四角+四边中点+中心并点击，
+   最小二乘拟合 [x;y]=W·[yaw,pitch,1]。
+   旧虹膜位移(gx,gy)方案水平方向信噪比不足已废弃；深度视线角左右分离度实测 t>9。 */
+import { FilesetResolver, FaceLandmarker } from '../_mp/vision_bundle.mjs';
+
+const $ = (id) => document.getElementById(id);
+const cursor = $('cursor'), calDot = $('calDot'), hint = $('hint'), stage = $('stage');
+
+/* ---- 算法常量 ---- */
+/* 1€ 滤波（眼动追踪标准平滑器，Casiez et al.）：慢动时强滤波压噪、
+   快动时自动放宽不拖影。每帧噪声 ~2.8°≈屏幕 13%，靠 MIN_CUTOFF 压。 */
+const ONE_E = { minCutoff: 0.5, beta: 0.3, dCutoff: 1.0 };
+const DETECT_INTERVAL_MS = 33;
+const CUR_EDGE = 42;                 // 光标可视边距（十字臂 38px + 4px 余量）
+/* 校准点顺序：四角 → 四边中点 → 中心（焦点区归一化坐标） */
+const CALIB_PTS = [[0.14, 0.18], [0.86, 0.18], [0.14, 0.82], [0.86, 0.82],
+                   [0.5, 0.18], [0.5, 0.82], [0.14, 0.5], [0.86, 0.5], [0.5, 0.5]];
+const CALIB_BUF = 25;                // 每个校准点取最近多少帧特征求中位数
+const CALIB_MIN = 15;                // 少于这么多帧不许取样
+const GAZE_SIZE = 448;               // L2CS-Net 输入分辨率
+const GAZE_PAD = 0.12;               // 人脸包围盒外扩比例
+/* 模型 decode：90 个 bin，每 bin 4°，偏移 -180° */
+const BINS = 90, BINW = 4, BOFF = 180;
+
+/* 朝向自适应候选：[旋转档(0/90CW/180/90CCW), 是否水平镜像]，先镜像后旋转。 */
+const ORIENTS = [[0,0],[1,0],[2,0],[3,0],[0,1],[1,1],[2,1],[3,1]];
+const ORIENT_FAIL_LIMIT = 4;
+
+let ready = false, modelError = '';
+let gazeEP = '';                     // 视线模型实际执行后端（webgl/wasm）
+/* phase: idle 未开始 | calibrating 九点校准中 | tracking 跟视线 */
+let phase = 'idle', calStep = 0, calSamples = [], featBuf = [], W = null, Wdeg = 1;
+let preCalib = false;                // 加载了离线视频训练好的 calib.json，免校准
+/* 离线校准文件：gaze_fit_dl.py 训练后写到守护 H5 目录，只认深度特征格式 */
+fetch('calib.json').then((r) => r.ok ? r.json() : null).then((c) => {
+  if (c && c.feat === 'l2cs' && Array.isArray(c.W) && c.W.length === 2 &&
+      (c.W[0].length === 3 || c.W[0].length === 6) && c.W[0].length === c.W[1].length) {
+    W = c.W; Wdeg = c.W[0].length === 6 ? 2 : 1; preCalib = true;
+  }
+}).catch(() => {});
+/* 特征基：与 gaze_fit_dl.py 的 basis 同序 [yaw, pitch, (yaw·pitch, yaw², pitch²), 1] */
+function featVec(yaw, pitch) {
+  return Wdeg >= 2 ? [yaw, pitch, yaw * pitch, yaw * yaw, pitch * pitch, 1]
+                   : [yaw, pitch, 1];
+}
+let orientIdx = 0, orientLocked = false, orientFails = 0;
+let faceSeen = false;                // 最近是否检出过人脸（校准取样前提）
+let focus = null;                    // [fx, fy]
+let frames = 0, detections = 0, fpsCount = 0, fpsStamp = Date.now(), fps = 0;
+let lastTsMs = 0, lastDetectMs = 0, detectBusy = false;
+
+const oc = document.createElement('canvas');   // 朝向校正用离屏画布
+const octx = oc.getContext('2d', { willReadFrequently: false });
+const fc = document.createElement('canvas');   // 人脸裁剪 → 448 预处理画布
+fc.width = fc.height = GAZE_SIZE;
+const fctx = fc.getContext('2d', { willReadFrequently: true });
+
+/* ---- 模型加载：MediaPipe 检脸 + ORT 视线角 ---- */
+const OPTIONS = (delegate) => ({
+  baseOptions: { modelAssetPath: 'face_landmarker.task', delegate },
+  runningMode: 'VIDEO', numFaces: 1,
+  minFaceDetectionConfidence: 0.4, minFacePresenceConfidence: 0.4, minTrackingConfidence: 0.4,
+});
+async function loadGazeSession() {
+  window.ort.env.wasm.wasmPaths = '../_ort/';
+  try {
+    const s = await window.ort.InferenceSession.create('mobileone_s0_gaze.onnx',
+      { executionProviders: ['webgl'] });
+    return [s, 'webgl'];
+  } catch {
+    const s = await window.ort.InferenceSession.create('mobileone_s0_gaze.onnx',
+      { executionProviders: ['wasm'] });
+    return [s, 'wasm'];
+  }
+}
+(async () => {
+  try {
+    let landmarker, session, ep;
+    const pLand = (async () => {
+      const fileset = await FilesetResolver.forVisionTasks('../_mp/wasm');
+      try { return await FaceLandmarker.createFromOptions(fileset, OPTIONS('GPU')); }
+      catch { return await FaceLandmarker.createFromOptions(fileset, OPTIONS('CPU')); }
+    })();
+    const pGaze = (async () => {
+      try { return await loadGazeSession(); }
+      catch (e) { throw new Error('视线模型加载失败：' + e.message); }
+    })();
+    const gazePair = await pGaze;
+    landmarker = await pLand;
+    session = gazePair[0]; ep = gazePair[1];
+    window._landmarker = landmarker;
+    window._gaze = session; gazeEP = ep;
+    ready = true;
+    $('toggle').disabled = false; $('toggle').textContent = '开始视线跟踪';
+    hint.textContent = '点击下方按钮，按提示完成 9 点校准';
+  } catch (e) {
+    modelError = '模型加载失败：' + e.message;
+    $('toggle').textContent = '模型加载失败';
+    hint.textContent = modelError;
+  }
+})();
+
+/* ---- 相机源：App 原生桥优先，普通浏览器回退 getUserMedia ---- */
+if (window.GuardNative && typeof GuardNative.startFrontCamera === 'function') {
+  GuardNative.startFrontCamera();
+  window.onNativeFrame = (f) => {
+    fpsCount++;
+    jpegToBitmap(f.jpeg).then((bm) => handleFrame(bm));
+  };
+} else if (window.GuardNative) {
+  $('status').textContent = '当前 App 版本不支持前置摄像头：请更新守护 App';
+} else {
+  startWebcam();   // 浏览器直接访问时可用（调试/实验）
+}
+
+async function startWebcam() {
+  try {
+    const v = document.createElement('video');
+    v.playsInline = true; v.muted = true;
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+    v.srcObject = stream; await v.play();
+    const loop = () => {
+      if (v.videoWidth) { fpsCount++; handleFrame(v); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  } catch (e) {
+    $('status').textContent = '无法打开摄像头：' + e.message;
+  }
+}
+
+function jpegToBitmap(b64) {
+  const bin = atob(b64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return createImageBitmap(new Blob([u], { type: 'image/jpeg' }));
+}
+
+/* ---- 主流程：每帧本地推理 ---- */
+async function handleFrame(src) {
+  if (!ready || phase === 'idle') { if (src.close) src.close(); return; }
+  frames++;
+  const now = Date.now();
+  if (now - lastDetectMs < DETECT_INTERVAL_MS) { if (src.close) src.close(); return; }
+  if (detectBusy) { if (src.close) src.close(); return; }
+  detectBusy = true; lastDetectMs = now;
+  try {
+    const tsMs = Math.max(lastTsMs + 1, now); lastTsMs = tsMs;
+    const rot = ORIENTS[orientIdx];
+    drawOriented(src, rot[0], rot[1]);
+    const res = await window._landmarker.detectForVideo(oc, tsMs);
+    if (!res.faceLandmarks || !res.faceLandmarks.length) {
+      if (!orientLocked && ++orientFails >= ORIENT_FAIL_LIMIT) {   // 换下一种朝向
+        orientFails = 0; orientIdx = (orientIdx + 1) % ORIENTS.length; resetCalibration();
+      }
+      return;
+    }
+    orientLocked = true; orientFails = 0;
+    const feat = await gazeFeature(res.faceLandmarks[0]);
+    if (!feat) return;
+    detections++; faceSeen = true;
+    featBuf.push(feat);
+    if (featBuf.length > 30) featBuf.shift();
+    if (phase === 'calibrating') return;      // 校准中只攒特征，不算光标
+    if (!W) return;
+    const v = featVec(feat[0], feat[1]);
+    const fx = clamp(dot(W[0], v), 0, 1);
+    const fy = clamp(dot(W[1], v), 0, 1);
+    focus = oneEuro([fx, fy], now);
+  } catch (e) {
+    modelError = e.message;
+  } finally {
+    detectBusy = false;
+    if (src.close) src.close();
+  }
+}
+
+/* 先镜像后旋转，把帧画成"正立不镜像"（与 cv2.flip+rotate 等价）。 */
+function drawOriented(src, rot, flip) {
+  const w = src.videoWidth || src.width, h = src.videoHeight || src.height;
+  const swap = rot === 1 || rot === 3;
+  if (oc.width !== (swap ? h : w) || oc.height !== (swap ? w : h)) { oc.width = swap ? h : w; oc.height = swap ? w : h; }
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  octx.clearRect(0, 0, oc.width, oc.height);
+  octx.translate(oc.width / 2, oc.height / 2);
+  octx.rotate(rot * Math.PI / 2);
+  if (flip) octx.scale(-1, 1);
+  octx.drawImage(src, -w / 2, -h / 2);
+}
+
+/* landmark 包围盒外扩 12% → 448x448 → ImageNet 归一化 CHW → 模型 → (yaw°, pitch°)。
+   预处理与离线 gaze_fit_dl.py 完全一致，calib.json 才能直接对上。 */
+async function gazeFeature(lm) {
+  const W0 = oc.width, H0 = oc.height;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const p of lm) {
+    const px = p.x * W0, py = p.y * H0;
+    if (px < x0) x0 = px; if (px > x1) x1 = px;
+    if (py < y0) y0 = py; if (py > y1) y1 = py;
+  }
+  const fw = x1 - x0, fh = y1 - y0;
+  if (fw < 10 || fh < 10) return null;
+  const mx = GAZE_PAD * fw, my = GAZE_PAD * fh;
+  const ax = Math.max(0, Math.floor(x0 - mx)), ay = Math.max(0, Math.floor(y0 - my));
+  const bx = Math.min(W0, Math.ceil(x1 + mx)), by = Math.min(H0, Math.ceil(y1 + my));
+  if (bx - ax < 40 || by - ay < 40) return null;
+  fctx.drawImage(oc, ax, ay, bx - ax, by - ay, 0, 0, GAZE_SIZE, GAZE_SIZE);
+  const px = fctx.getImageData(0, 0, GAZE_SIZE, GAZE_SIZE).data;
+  const N = GAZE_SIZE * GAZE_SIZE;
+  const data = new Float32Array(3 * N);
+  for (let i = 0; i < N; i++) {
+    data[i] = (px[i * 4] / 255 - 0.485) / 0.229;
+    data[N + i] = (px[i * 4 + 1] / 255 - 0.456) / 0.224;
+    data[2 * N + i] = (px[i * 4 + 2] / 255 - 0.406) / 0.225;
+  }
+  const sess = window._gaze;
+  const out = await sess.run({ [sess.inputNames[0]]: new window.ort.Tensor('float32', data, [1, 3, GAZE_SIZE, GAZE_SIZE]) });
+  return [decodeAngle(out.yaw.data), decodeAngle(out.pitch.data)];
+}
+
+/* 90-bin logits → softmax 期望角：Σ(p·idx)·4° − 180° */
+function decodeAngle(logits) {
+  let mx = -1e9;
+  for (let i = 0; i < BINS; i++) if (logits[i] > mx) mx = logits[i];
+  let sum = 0, acc = 0;
+  for (let i = 0; i < BINS; i++) {
+    const e = Math.exp(logits[i] - mx);
+    sum += e; acc += e * i;
+  }
+  return acc / sum * BINW - BOFF;
+}
+
+const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---- 1€ 滤波：对屏幕坐标做自适应低通 ---- */
+const EF = { x: null, y: null, dx: 0, dy: 0, px: 0, py: 0, t: null };
+const lpAlpha = (dt, fc) => { const r = 2 * Math.PI * fc * dt; return r / (r + 1); };
+const lp = (x, prev, a) => prev + a * (x - prev);
+function oneEuro([fx, fy], tMs) {
+  if (EF.t === null) {
+    EF.x = fx; EF.y = fy; EF.px = fx; EF.py = fy; EF.dx = 0; EF.dy = 0; EF.t = tMs;
+    return [fx, fy];
+  }
+  const dt = Math.max(1, tMs - EF.t) / 1000; EF.t = tMs;
+  const edx = (fx - EF.px) / dt, edy = (fy - EF.py) / dt;
+  const ad = lpAlpha(dt, ONE_E.dCutoff);
+  EF.dx = lp(edx, EF.dx, ad); EF.dy = lp(edy, EF.dy, ad);
+  const speed = Math.hypot(EF.dx, EF.dy);
+  const a = lpAlpha(dt, ONE_E.minCutoff + ONE_E.beta * speed);
+  EF.x = lp(fx, EF.x, a); EF.y = lp(fy, EF.y, a);
+  EF.px = fx; EF.py = fy;
+  return [EF.x, EF.y];
+}
+function resetFilter() { EF.t = null; }
+
+/* n 元线性方程组高斯消元（部分主元）。奇异返回 null。 */
+function solveN(A, b) {
+  const n = b.length;
+  const M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    if (Math.abs(M[c][c]) < 1e-9) return null;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = M[r][c] / M[c][c];
+      for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+    }
+  }
+  return M.map((r, i) => r[n] / r[i]);
+}
+
+/* 校准样本 → 法方程最小二乘拟合一种基（deg1: [y,p,1]；deg2 加交互/平方项）。 */
+function fitW(deg) {
+  const B = calSamples.map((s) => {
+    const [y, p] = s[0];
+    return deg >= 2 ? [y, p, y * p, y * y, p * p, 1] : [y, p, 1];
+  });
+  const n = B.length, k = B[0].length;
+  const Xs = calSamples.map((s) => s[1]), Ys = calSamples.map((s) => s[2]);
+  const AtA = Array.from({ length: k }, () => new Array(k).fill(0));
+  const bx = new Array(k).fill(0), by = new Array(k).fill(0);
+  for (let r = 0; r < n; r++) {
+    for (let i = 0; i < k; i++) {
+      bx[i] += B[r][i] * Xs[r]; by[i] += B[r][i] * Ys[r];
+      for (let j = i; j < k; j++) AtA[i][j] += B[r][i] * B[r][j];
+    }
+  }
+  for (let i = 0; i < k; i++) for (let j = 0; j < i; j++) AtA[i][j] = AtA[j][i];
+  const wx = solveN(AtA, bx), wy = solveN(AtA, by);
+  if (!wx || !wy) return null;
+  let se = 0;
+  for (let r = 0; r < n; r++) {
+    se += (dot(wx, B[r]) - Xs[r]) ** 2 + (dot(wy, B[r]) - Ys[r]) ** 2;
+  }
+  return { W: [wx, wy], rms: Math.sqrt(se / (2 * n)) };
+}
+
+/* 九点样本 → 自动选一次/二次映射：二次要明显更贴合（残差降 25%+）才用，
+   防止 9 点噪声被平方项放大。 */
+function trainW() {
+  const f1 = fitW(1);
+  if (!f1) return null;
+  const f2 = fitW(2);
+  if (f2 && f2.rms < f1.rms * 0.75) { Wdeg = 2; return f2.W; }
+  Wdeg = 1; return f1.W;
+}
+
+/* ---- 校准流程 ---- */
+function startCalibration() {
+  phase = 'calibrating'; calStep = 0; calSamples = []; featBuf = []; W = null;
+  focus = null; resetFilter(); faceSeen = false;
+  showCalDot();
+}
+function showCalDot() {
+  const [x, y] = CALIB_PTS[calStep];
+  calDot.style.left = (x * 100) + '%';
+  calDot.style.top = (y * 100) + '%';
+  calDot.style.display = 'block';
+}
+/* 用户注视当前点并点击屏幕任意处 → 取最近特征中位数作该点样本（抗眨眼/乱动帧） */
+stage.addEventListener('click', () => {
+  if (phase !== 'calibrating') return;
+  if (!faceSeen) { hint.textContent = '没检出人脸：让脸正对手机，看着蓝点再点'; return; }
+  if (featBuf.length < CALIB_MIN) { hint.textContent = '先盯着蓝点别动，快好了…'; return; }
+  const recent = featBuf.slice(-CALIB_BUF);
+  const med = (c) => {
+    const v = recent.map((m) => m[c]).sort((a, b) => a - b);
+    return v[Math.floor(v.length / 2)];
+  };
+  const feat = [med(0), med(1)];
+  const [x, y] = CALIB_PTS[calStep];
+  calSamples.push([feat, x, y]);
+  calStep++;
+  if (calStep >= CALIB_PTS.length) {
+    calDot.style.display = 'none';
+    W = trainW();
+    if (!W) { hint.textContent = '校准失败（姿势变化太大），重新开始'; startCalibration(); return; }
+    phase = 'tracking'; focus = null; resetFilter();
+  } else {
+    showCalDot();
+  }
+});
+
+function resetCalibration() {   // 保留已锁定朝向，只清校准状态
+  startCalibration();
+}
+
+/* ---- 控件 ---- */
+$('toggle').onclick = () => {
+  if (phase === 'idle') {
+    $('toggle').classList.add('on'); $('toggle').textContent = '停止';
+    $('recenter').disabled = false;
+    if (preCalib) { phase = 'tracking'; focus = null; resetFilter(); }   // 离线校准直接跟踪
+    else startCalibration();
+  } else {
+    phase = 'idle'; if (!preCalib) W = null; focus = null; resetFilter();
+    $('toggle').classList.remove('on'); $('toggle').textContent = '开始视线跟踪';
+    $('recenter').disabled = true;
+    orientLocked = false; orientFails = 0;
+    calDot.style.display = 'none';
+  }
+};
+$('recenter').onclick = () => { orientLocked = false; orientFails = 0; startCalibration(); };
+
+/* ---- 渲染与状态 ---- */
+function paint() {
+  const now = Date.now();
+  if (now - fpsStamp > 1000) { fps = fpsCount * 1000 / (now - fpsStamp); fpsStamp = now; fpsCount = 0; }
+  if (phase === 'tracking' && focus) {
+    cursor.style.display = 'block';
+    // 视野边距：光标（含十字臂 38px）钳进可视区，永不超出屏幕/压住底栏。
+    // 视线不会离开屏幕，出现越界即映射溢出，钳边即正确行为。
+    const barH = document.querySelector('.bar').offsetHeight || 0;
+    const maxX = window.innerWidth - CUR_EDGE, maxY = window.innerHeight - barH - CUR_EDGE;
+    cursor.style.left = Math.round(Math.min(Math.max(focus[0] * window.innerWidth, CUR_EDGE), maxX)) + 'px';
+    cursor.style.top = Math.round(Math.min(Math.max(focus[1] * window.innerHeight, CUR_EDGE), maxY)) + 'px';
+    hint.style.display = 'none';
+  } else {
+    cursor.style.display = 'none';
+    hint.style.display = 'block';
+    hint.textContent = !ready ? (modelError || '模型加载中…')
+      : phase === 'idle' ? (preCalib ? '已加载离线校准，点击下方按钮直接跟踪'
+                                     : '点击下方按钮，按提示完成 9 点校准')
+      : phase === 'calibrating'
+        ? `第 ${calStep + 1}/9 点：眼睛盯住蓝点不动，再点一下屏幕任意处\n（${faceSeen ? '已检出人脸' : '未检出人脸：让脸正对手机'}）`
+        : '校准完成，等待人脸…';
+  }
+  const base = !ready ? '模型未就绪'
+    : phase === 'calibrating' ? `校准中 ${calStep}/9`
+    : phase === 'tracking' ? '跟踪中' : '已停止';
+  const m = focus ? `x=${(focus[0] * 100).toFixed(0)}% y=${(focus[1] * 100).toFixed(0)}%` : '—';
+  $('status').textContent =
+    `${base} · ${fps.toFixed(0)} fps · 检出 ${detections}/${frames} · 光标 ${m}` +
+    (ready ? ` · gaze:${gazeEP}${preCalib ? ' · 离线校准' : ''}` : '') +
+    (modelError ? `\n${modelError}` : '');
+}
+setInterval(paint, 200);
+
+window.addEventListener('pagehide', () => { if (window.GuardNative) GuardNative.stopCamera(); });
+</script>
+</body>
+</html>

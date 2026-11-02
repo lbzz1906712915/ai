@@ -47,6 +47,16 @@ class LiveContractTest(unittest.TestCase):
         self.assertEqual(len(payload["routes"]), len(HELP_ROUTES), "自述路由数与代码不一致")
         self.assertIn("写操作", payload["conventions"])
 
+    def test_incomplete_session_endpoint_returns_summaries_only(self):
+        status, payload = self.get_json("/practice-sessions/incomplete")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], len(payload["sessions"]))
+        for session in payload["sessions"]:
+            self.assertGreater(session["answered_count"], 0)
+            self.assertGreater(session["unanswered_count"], 0)
+            self.assertNotIn("items", session)
+            self.assertNotIn("stem", session)
+
     def test_unknown_route_uses_the_unified_failure_shape(self):
         status, payload = self.get_json("/no-such-endpoint")
         self.assertEqual(status, 404)

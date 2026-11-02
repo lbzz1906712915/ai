@@ -1,6 +1,7 @@
-"""文件浏览：列目录、读文本、改名、删除，供手机壳「文件」页使用。
+"""文件浏览：列目录、读文本、改名、删除、压缩，供手机壳「文件」页使用。
 
-边界：本模块不执行文件内容，也不新建文件；改名只在同一目录内换名，删除一律移到
+边界：本模块不执行文件内容，除压缩外不新建文件——压缩只把选中的文件/目录打包成
+<原名>.zip 放在源的同一目录。改名只在同一目录内换名，删除一律移到
 macOS 废纸篓（~/.Trash），不做不可恢复的抹除。对外只通过控制面的 /api/v1/files* 接口
 沟通（见 control.py）。访问必须携带在允许清单内的设备标识，清单缺失时一律拒绝
 （宁可不能用，不可被外人读走）。
@@ -13,6 +14,7 @@ import base64
 import shutil
 import time
 import urllib.parse
+import zipfile
 
 from . import config
 
@@ -305,6 +307,165 @@ def write_file(raw_path, content):
     return {'ok': True, 'path': str(target), 'name': target.name, 'size': size, 'sizeText': size_text(size)}
 
 
+# 压缩的护栏：守护是同步处理请求的，先统计源的大小和条目数，超限直接拒绝，
+# 避免一个巨型目录把请求卡死；宁可让用户分批压，不可让接口长时间挂起。
+MAX_COMPRESS_BYTES = 512 * 1024 * 1024
+MAX_COMPRESS_ENTRIES = 20_000
+
+
+def _measure_source(target):
+    """统计要打包的字节数与文件数；目录跳过符号链接（防环），隐藏文件照算。"""
+    total, count = 0, 0
+    if target.is_file():
+        return target.stat().st_size, 1
+    for dir_path, _dirs, names in os.walk(target):
+        for name in names:
+            entry = pathlib.Path(dir_path) / name
+            try:
+                if entry.is_symlink():
+                    continue
+                total += entry.stat().st_size
+            except OSError:
+                continue
+            count += 1
+    return total, count
+
+
+def compress_entry(raw_path):
+    """压缩：把文件或目录打包成 <原名>.zip，放在源的同一目录。
+
+    目录压完解压出来带顶层文件夹；同名 zip 已存在就拒绝，绝不覆盖。
+    先写同目录临时文件、成功后原子替换，中途失败不留半截 zip。
+    """
+    target = resolve(raw_path)
+    try:
+        if not target.exists():
+            return _fail('path-not-found', '这个位置不存在或已被删除', path=str(target))
+        total, count = _measure_source(target)
+    except OSError as exc:
+        fail = _classify_fs_error(exc, target, '压缩文件')
+        return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
+    if count == 0:
+        return _fail('nothing-to-compress', '这个目录里没有可压缩的文件', path=str(target))
+    if total > MAX_COMPRESS_BYTES or count > MAX_COMPRESS_ENTRIES:
+        return _fail('too-large', '要压缩的内容太多（超过 512 MB 或 2 万个文件），'
+                                  '请分目录逐段压缩', path=str(target),
+                     sourceSize=total, sourceEntries=count)
+    destination = target.parent / (target.name + '.zip')
+    if destination.exists():
+        return _fail('name-taken', '这里已经有同名 zip，先改名或删掉旧的再压',
+                     path=str(destination))
+    tmp = target.parent / ('.%s.guard-zip-%s-%s.zip' % (
+        target.name[:40], os.getpid(), int(time.time() * 1000)))
+    written = 0
+    try:
+        with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as pack:
+            if target.is_file():
+                pack.write(target, arcname=target.name)
+                written = 1
+            else:
+                for dir_path, dirs, names in os.walk(target):
+                    dirs.sort()
+                    base = pathlib.Path(dir_path)
+                    if not dirs and not names:
+                        # 空子目录也留个占位条目，解压后目录结构完整
+                        pack.writestr(str(base.relative_to(target.parent)) + '/', '')
+                    for name in sorted(names):
+                        entry = base / name
+                        if entry.is_symlink():
+                            continue
+                        pack.write(entry, arcname=str(entry.relative_to(target.parent)))
+                        written += 1
+        os.replace(tmp, destination)
+    except (OSError, zipfile.BadZipFile) as exc:
+        fail = _classify_fs_error(exc, target, '压缩文件')
+        payload = fail or _fail('compress-failed', '压缩失败：%s' % (getattr(exc, 'strerror', None) or exc),
+                                path=str(target))
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return payload
+    try:
+        tmp.unlink()
+    except OSError:
+        pass
+    size = destination.stat().st_size
+    return {'ok': True, 'path': str(destination), 'name': destination.name,
+            'entries': written, 'sourceSize': total, 'sourceSizeText': size_text(total),
+            'size': size, 'sizeText': size_text(size)}
+
+
+# zip 预览的条目数上限：列表只回前这么多条，超出置 truncated
+MAX_ZIP_ENTRIES = 2000
+
+
+def zip_list(raw_path):
+    """zip 预览·列表：回 zip 内条目的名字、大小、目录标记，不解压到磁盘。"""
+    target = resolve(raw_path)
+    try:
+        if not target.is_file():
+            return _fail('path-not-found', '这个 zip 不存在或不是文件', path=str(target))
+        pack = zipfile.ZipFile(target)
+    except zipfile.BadZipFile:
+        return _fail('not-a-zip', '这个文件不是有效的 zip', path=str(target))
+    except OSError as exc:
+        fail = _classify_fs_error(exc, target, '读取 zip')
+        return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
+    with pack:
+        infos = pack.infolist()
+        items = [{'name': i.filename, 'dir': i.is_dir(), 'size': i.file_size,
+                  'sizeText': size_text(i.file_size)} for i in infos[:MAX_ZIP_ENTRIES]]
+        return {'ok': True, 'path': str(target), 'name': target.name,
+                'entries': items, 'count': len(infos),
+                'truncated': len(infos) > MAX_ZIP_ENTRIES}
+
+
+def zip_read_entry(raw_path, entry_name, limit=MAX_TEXT_BYTES):
+    """zip 预览·正文：只读 zip 内指定条目的文本，判型规则与 read_file 一致，不落盘。"""
+    target = resolve(raw_path)
+    name = (entry_name or '').strip()
+    if not name:
+        return _fail('bad-request', '条目名不能为空')
+    try:
+        pack = zipfile.ZipFile(target)
+    except FileNotFoundError:
+        return _fail('path-not-found', '这个 zip 不存在或已被删除', path=str(target))
+    except zipfile.BadZipFile:
+        return _fail('not-a-zip', '这个文件不是有效的 zip', path=str(target))
+    except OSError as exc:
+        fail = _classify_fs_error(exc, target, '读取 zip')
+        return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
+    with pack:
+        try:
+            info = pack.getinfo(name)
+        except KeyError:
+            return _fail('entry-not-found', '这个 zip 里没有该条目', path=str(target), entry=name)
+        if info.is_dir():
+            return _fail('not-a-file', '这是 zip 里的目录条目', path=str(target), entry=name)
+        suffix = os.path.splitext(name)[1].lower()
+        kind = 'html' if suffix in HTML_SUFFIXES else ('text' if suffix in TEXT_SUFFIXES else 'unknown')
+        want = max(1, min(int(limit), MAX_TEXT_BYTES))
+        try:
+            with pack.open(info) as handle:
+                chunk = handle.read(want)
+        except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+            return _fail('read-failed', f'读取条目失败：{getattr(exc, "strerror", None) or exc}',
+                         path=str(target), entry=name)
+        if kind == 'unknown':
+            kind = 'text' if _looks_textual(chunk[:65536]) else 'binary'
+        if kind not in ('text', 'html'):
+            return {'ok': True, 'path': str(target), 'entry': name, 'kind': kind,
+                    'size': info.file_size, 'sizeText': size_text(info.file_size),
+                    'text': None, 'message': '这个文件不是文本，暂不显示内容'}
+        text = chunk.decode('utf-8', errors='replace')
+        return {'ok': True, 'path': str(target), 'entry': name, 'kind': kind,
+                'markdown': suffix in ('.md', '.markdown'), 'size': info.file_size,
+                'sizeText': size_text(info.file_size), 'text': text,
+                'truncated': info.file_size > len(chunk),
+                'shownBytes': len(chunk), 'limit': want}
+
+
 def int_param(params, name, default, low, high):
     """查询参数取整数，越界和乱填一律回落到默认值。"""
     try:
@@ -316,7 +477,7 @@ def int_param(params, name, default, low, high):
 
 # 失败码 → 状态码：调用方光看状态码就能分「没这个东西」和「没权限」
 STATUS = {'path-not-found': 404, 'permission-denied': 403, 'device-not-allowed': 401,
-          'name-taken': 409, 'already-in-trash': 409,
+          'name-taken': 409, 'already-in-trash': 409, 'entry-not-found': 404,
           'full-disk-access-denied': 403}
 
 

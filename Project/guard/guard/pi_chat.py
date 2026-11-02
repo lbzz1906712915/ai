@@ -14,6 +14,7 @@ import fnmatch
 import json
 import pathlib
 import queue
+import re
 import threading
 import time
 import urllib.request
@@ -126,8 +127,9 @@ def list_sessions(limit=50):
     return out
 
 
-def get_session(session_id, limit=200):
-    """单会话历史：{session, messages:[{role,text,createdAt}]}（正序，最近 limit 条）；
+def get_session(session_id, limit=200, rounds=None):
+    """单会话历史：{session, messages:[{role,text,createdAt}], totalMessages}（正序，最近 limit 条）；
+    rounds=N 时只回最近 N 轮（按用户提问切轮），配合 totalMessages 让端上知道还差多少。
     role 含 user/assistant/thought/tool——思考过程与工具动态按可折叠记录回放，
     行格式与流式展示一致（⚙ 执行命令：… · 完成/出错）；会话不存在返回 None。"""
     p = _find_session_file(session_id)
@@ -157,13 +159,18 @@ def get_session(session_id, limit=200):
             thinking = [b.get('thinking', '') for b in blocks
                         if isinstance(b, dict) and b.get('type') == 'thinking' and b.get('thinking')]
             if thinking:
-                messages.append({'role': 'thought', 'text': '\n\n'.join(thinking), 'createdAt': created})
+                # 思考原文单条可达几万字（2026-10-30 用户报"历史一多 App 卡死"：一个编码任务
+                # 回放 130 万字符，端上主线程渲染直接冻住）。抽屉只当摘要看，截前 200 字足够。
+                txt = '\n\n'.join(thinking)
+                if len(txt) > 200:
+                    txt = txt[:200].rstrip() + '…'
+                messages.append({'role': 'thought', 'text': txt, 'createdAt': created})
             calls = [b for b in blocks if isinstance(b, dict) and b.get('type') == 'toolCall']
             if calls:
                 lines = []
                 for b in calls:
                     title = _tool_title(b.get('name'))
-                    detail = _tool_detail(b.get('arguments'))
+                    detail = _tool_detail(b.get('arguments'), b.get('name'))
                     mark = '出错' if tool_error.get(b.get('id') or '') else '完成'
                     lines.append('⚙ ' + title + (f'：{detail}' if detail else '') + f' · {mark}')
                 messages.append({'role': 'tool', 'text': '\n'.join(lines), 'createdAt': created})
@@ -171,10 +178,41 @@ def get_session(session_id, limit=200):
         if text:
             messages.append({'role': role, 'text': text, 'createdAt': created})
     msgs = messages[-max(1, int(limit)):]
+    msgs.extend(_queued_messages(session_id))  # 排队未发送的消息不在历史文件里：补上防端上重建丢失
+    total = len(messages)
+    if rounds:
+        # 只回最近 N 轮（2026-10-30 用户定："不需要把所有聊天记录全拉出来，只取最近三轮"）：
+        # 轮＝一次用户提问及其后的话，按 user 消息切；回包带 totalMessages，端上据此说清还差多少
+        try:
+            n_rounds = max(1, int(rounds))
+        except (TypeError, ValueError):
+            n_rounds = 3
+        user_idx = [i for i, m in enumerate(msgs) if m.get('role') == 'user']
+        if len(user_idx) > n_rounds:
+            msgs = msgs[user_idx[-n_rounds]:]
     lst = list_sessions(limit=1000)
     session = next((s for s in lst if s['id'] == header.get('id')),
                    {'id': header.get('id') or '', 'name': '', 'updatedAt': '', 'messageCount': len(messages)})
-    return {'session': session, 'messages': msgs}
+    return {'session': session, 'messages': msgs, 'totalMessages': total}
+
+
+def _queued_messages(session_id):
+    """该会话仍在排队（还没拿到 _prompt_lock、未发给 pi）的轮次，补成用户消息。
+
+    排队轮次的原文还没写进 pi 的会话文件，端上按历史重建会丢用户刚发的内容
+    （2026-10-30 用户报"给第二个任务发了内容不显示"）；这里如实补一条，
+    queued=true 标记未开跑。判据：未完轮 + 事件流里除 queued 外没有任何实质事件
+    （'session' 一到就说明已开跑，原文随即落进会话文件，不再需要补）。"""
+    sid = (session_id or '').strip()
+    if not sid:
+        return []
+    out = []
+    with _turns_lock:
+        for t in _turns.values():
+            if (not t.finished and t.session_id == sid and t.text
+                    and all(ev == 'queued' for _, ev, _d in t.events)):
+                out.append({'role': 'user', 'text': t.text, 'createdAt': '', 'queued': True})
+    return out
 
 
 def delete_session(session_id):
@@ -315,9 +353,13 @@ class _RemoteBridge:
             q.put(item)
 
     def _sse_loop(self):
+        fails = 0
         while True:
             try:
-                with urllib.request.urlopen(self._base + '/events', timeout=30) as r:
+                # 桥每 15 秒发一行心跳注释；读超时 60 秒（旧 30 秒余量太薄，桥线程
+                # 稍作停顿就掐线，2026-10-30 断联根因修复之一）
+                with urllib.request.urlopen(self._base + '/events', timeout=60) as r:
+                    fails = 0
                     for raw in r:
                         line = raw.decode('utf-8', 'replace').strip()
                         if not line.startswith('data:'):
@@ -327,10 +369,16 @@ class _RemoteBridge:
                         except ValueError:
                             pass
             except Exception as exc:
-                # 连接断=事件源暂不可用：None 哨兵让消费者按"pi 已退出"处理，随后重连
-                self._broadcast(None)
-                log.get_logger().warning(f'pi 桥事件流断开（{exc}），3 秒后重连')
-            time.sleep(3)
+                # 瞬断先静默重连：旧版一断就广播 None 哨兵，把还在正常跑的轮次误判成
+                # "pi 已退出"当场杀掉——聊天"断联"的守护侧根因（2026-10-30 修复）。
+                # 只有桥本体确认不可达，才广播 None 让消费者如实收尾。
+                fails += 1
+                if not self.alive():
+                    self._broadcast(None)
+                    log.get_logger().warning(f'pi 桥事件流断开且桥不可达（{exc}），判 pi 已退出')
+                else:
+                    log.get_logger().warning(f'pi 桥事件流瞬断（{exc}）第 {fails} 次，静默重连')
+            time.sleep(3 if fails < 5 else 10)
 
     def subscribe(self):
         q = queue.Queue()
@@ -364,17 +412,40 @@ _GUARD_TOOL_ZH = {'guard_memory_search': '检索记忆', 'guard_memory_dupcheck'
 
 
 def _tool_title(name):
-    """工具名 → 展示标题：守护中枢工具剥前缀译中文，内置工具查表，未知保留原名。"""
+    """工具名 → 展示标题：守护中枢工具译中文并带上接口原名（看得出调的是哪个接口），
+    内置工具查表，未知保留原名。"""
     name = name or '工具'
     if name.startswith('mcp__guard_hub__'):
         short = name[len('mcp__guard_hub__'):]
-        return _GUARD_TOOL_ZH.get(short, short)
+        zh = _GUARD_TOOL_ZH.get(short)
+        return f'{zh}（{short}）' if zh else short
     return _TOOL_ZH.get(name, name)
 
 
-def _tool_detail(args):
-    """从工具参数里取一句人能看懂的目标：命令内容 / 文件路径 / 搜索词 / 检索词。"""
+# codemode 代码里真正调用的接口：tools.mcp__guard_hub__guard_xxx(...)
+_CALL_RE = re.compile(r'tools\.([A-Za-z0-9_]+)')
+
+
+def _tool_detail(args, name=''):
+    """从工具参数里取一句人能看懂的目标：接口名 / 命令内容 / 文件路径 / 搜索词。
+
+    codemode 例外：参数只有一段 JS 代码，真正调用的接口藏在 `tools.xxx(...)` 里，
+    直接提取接口名（剥掉 mcp__guard_hub__ 前缀）——「接口」那一档必须能看出调的是哪个。
+    """
     if not isinstance(args, dict):
+        return ''
+    if name == 'codemode':
+        code = args.get('code')
+        if isinstance(code, str) and code.strip():
+            names = []
+            for m in _CALL_RE.finditer(code):
+                n = m.group(1)
+                if n.startswith('mcp__guard_hub__'):
+                    n = n[len('mcp__guard_hub__'):]
+                if n not in names:
+                    names.append(n)
+            if names:
+                return '、'.join(names[:3]) + ('…' if len(names) > 3 else '')
         return ''
     for key in ('command', 'path', 'pattern', 'q', 'project', 'file'):
         val = args.get(key)
@@ -403,7 +474,7 @@ def _map_event(msg):
     if t == 'tool_execution_start':
         name = msg.get('toolName') or '工具'
         return [('tool', {'title': _tool_title(name), 'name': name,
-                          'detail': _tool_detail(msg.get('args')), 'status': 'started'})]
+                          'detail': _tool_detail(msg.get('args'), name), 'status': 'started'})]
     if t == 'tool_execution_end':
         name = msg.get('toolName') or '工具'
         return [('tool', {'title': _tool_title(name), 'name': name,
@@ -414,13 +485,21 @@ def _map_event(msg):
 def prompt(session_id, text, provider=None, model=None):
     """一次对话：逐条产出 (event, data)。事件名沿用原 goose_chat 契约，另加 thought。
 
-    provider/model 用 Pi 模型清单里的值（GET /api/v1/pi/models）；不给就沿用 Pi 当前选择。
+    provider/model 用模型库（models.db）里的值（与额度页同一份清单）；守护按
+    config.PI_PROVIDER_ALIAS 翻译成 Pi 侧的 provider 名再 set_model。不给就沿用 Pi 当前选择。
     """
     bridge = _bridge
     sid = (session_id or '').strip()
+    pi_provider = config.PI_PROVIDER_ALIAS.get((provider or '').strip(), (provider or '').strip())
     q = None
     try:
-        with bridge._prompt_lock:
+        # Pi 是单活动会话模型：锁被占说明前面还有任务在跑，这条排队。
+        # 先吐 queued 事件让端上如实显示"已排队"，再阻塞等轮到自己
+        #（轮次线程与连接无关，断线不丢，排到了自动继续）。
+        if not bridge._prompt_lock.acquire(blocking=False):
+            yield ('queued', {})
+            bridge._prompt_lock.acquire()
+        try:
             bridge.ensure()
             if not sid:
                 bridge.send_command({'type': 'new_session'}, CMD_TIMEOUT)
@@ -437,7 +516,7 @@ def prompt(session_id, text, provider=None, model=None):
                 yield ('session', {'sessionId': sid})
 
             if provider and model:
-                bridge.send_command({'type': 'set_model', 'provider': provider, 'modelId': model},
+                bridge.send_command({'type': 'set_model', 'provider': pi_provider, 'modelId': model},
                                     CMD_TIMEOUT)
 
             # 先订阅再发 prompt：快完成的轮次不能丢事件
@@ -490,6 +569,8 @@ def prompt(session_id, text, provider=None, model=None):
             disposition = ((ack or {}).get('data') or {}).get('disposition') or ''
             stop = disposition or ('aborted' if aborted else ('settled' if settled else 'unknown'))
             yield ('done', {'stopReason': stop, 'sessionId': sid})
+        finally:
+            bridge._prompt_lock.release()
     except Exception as exc:  # noqa: BLE001 — 生成器出口统一转 error 事件，SSE 不断流
         yield ('error', {'message': str(exc) or exc.__class__.__name__})
     finally:
@@ -516,6 +597,7 @@ class _Turn:
         self.finished_at = 0.0      # 进入终态的 monotonic 时刻，供过期清理
         self.turn_id = ''           # start_turn 注册时回填；找回路径也用它
         self.log_path = None        # 事件逐条落盘的文件（守护重启后靠它恢复缓冲）
+        self.text = ''              # 本轮用户消息原文：排队未发送时供 get_session 补进历史
 
 
 _turns = {}
@@ -617,6 +699,46 @@ def _listen_recovered(turn):
         _bridge.unsubscribe(q)
 
 
+def _turn_log_tail(turn_id):
+    """读一轮事件日志：末序号 + 是否已有终态事件（done/error）。"""
+    last = 0
+    terminal = False
+    try:
+        with open(_turn_event_path(turn_id), 'r', encoding='utf-8') as f:
+            for line in f:
+                try:
+                    seq, event, _data = json.loads(line)
+                except ValueError:
+                    continue
+                last = max(last, int(seq))
+                if event in ('done', 'error'):
+                    terminal = True
+    except OSError:
+        pass
+    return last, terminal
+
+
+def _mark_orphan_interrupted(turn_id, message):
+    """被重启掐断、日志里又没有终态的轮次，补一条 error 事件。
+
+    根因（2026-10-29）：旧逻辑只要「桥在线但空闲」就当这轮已经跑完记 done，
+    实际是桥/守护重启把 pi 里的这一轮杀了——App 看到 ✓ 却半截答复，像异常终止。
+    这里按事件日志判断：没有 done/error 就是被掐断，明确落一条中断错误让 App 显示。
+    """
+    seq, terminal = _turn_log_tail(turn_id)
+    if terminal:
+        return False
+    path = _turn_event_path(turn_id)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(json.dumps([seq + 1, 'error', {'message': message, 'seq': seq + 1}],
+                               ensure_ascii=False) + '\n')
+    except OSError:
+        return False
+    return True
+
+
 def _recover_running_turns():
     """进程启动后第一次读"工作中"时执行一次找回（此后守护自己跟踪，不再需要）。"""
     global _recovered
@@ -651,9 +773,13 @@ def _recover_running_turns():
                 continue  # 本进程正在跟踪的活轮次：找回只针对重启前遗留，绝不劫持在跑的轮
         if not (health and health.get('alive') and health.get('busy')):
             if health and health.get('alive'):
-                # 桥在线但空闲：这轮在守护停机期间已经跑完，结果按完成落账
-                states[sid] = {**v, 'state': 'done', 'detail': '守护停机期间已收尾',
-                               'at': time.time()}
+                # 桥在线但空闲：日志里有终态才算真跑完；没有终态就是被重启掐断的，
+                # 补一条中断错误并记 aborted，App 才能如实显示"没跑完"
+                if _mark_orphan_interrupted(tid, '本轮被守护重启打断，未完成，请重发'):
+                    states[sid] = {**v, 'state': 'aborted', 'detail': '守护重启中断', 'at': time.time()}
+                else:
+                    states[sid] = {**v, 'state': 'done', 'detail': '守护停机期间已收尾',
+                                   'at': time.time()}
                 changed = True
             continue  # 桥不可达/pi 已死：维持原样，交给 session_states 的降级
         turn = _Turn(sid)
@@ -834,6 +960,7 @@ def start_turn(session_id, text, provider=None, model=None, request_id=None):
     turn = _Turn((session_id or '').strip())
     turn_id = uuid.uuid4().hex
     turn.turn_id = turn_id
+    turn.text = text or ''
     turn.log_path = _turn_event_path(turn_id)
     with _turns_lock:
         _turns[turn_id] = turn

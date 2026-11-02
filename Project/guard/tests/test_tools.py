@@ -284,9 +284,45 @@ class DeviceBusyTest(unittest.TestCase):
              mock.patch.object(tools, 'run', side_effect=lambda *a, **k: ran.append(a)):
             tools.set_busy({'deviceSerial': 'PHYS-1'})
             with self.assertRaises(tools.ToolError) as ctx:
-                tools.build_project({'project': 'harness'})
+                tools.build_project({'project': 'service-manager'})
         self.assertEqual(ctx.exception.code, 'DEVICE_BUSY')
         self.assertEqual(ran, [], '默认目标全部繁忙时连构建命令都不能起')
+
+    def test_build_without_any_device_drops_artifact_to_tmp(self):
+        """一台都没连：照常构建、不安装，产物落临时目录并回路径（2026-11-01 用户定）。"""
+        root = pathlib.Path(self.tmp.name) / 'proj'
+        apk = root / 'out' / 'app-debug.apk'
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b'apk-bytes')
+        project = {'root': str(root), 'apk': 'out/app-debug.apk', 'name': 'Drill',
+                   'build': ['/bin/true']}
+        ok = {'ok': True, 'stdout': '', 'stderr': '', 'exitCode': 0, 'timedOut': False}
+        judged = {'devices': [], 'debugTarget': {'usable': False, 'reason': '无设备'}}
+        with mock.patch.object(tools, 'PROJECTS', {'drill': project}), \
+             mock.patch.object(tools, 'connected_devices',
+                               side_effect=tools.ToolError('DEVICE_NOT_FOUND', 'none', 409, True)), \
+             mock.patch.object(tools, 'run', return_value=ok), \
+             mock.patch.object(tools, 'install_apk') as inst, \
+             mock.patch.object(tools.config, 'TMP_DIR', pathlib.Path(self.tmp.name) / 'ai-tmp'), \
+             mock.patch.object(tools, 'debug_targets', return_value=judged):
+            payload = tools.build_project({'project': 'drill'})
+        inst.assert_not_called()
+        self.assertTrue(payload['noDevice'])
+        self.assertFalse(payload['installed'])
+        self.assertEqual(payload['debugTarget'], judged['debugTarget'])
+        dropped = pathlib.Path(payload['artifactPath'])
+        self.assertTrue(dropped.exists())
+        self.assertEqual(dropped.read_bytes(), b'apk-bytes')
+
+    def test_build_explicit_missing_device_still_errors(self):
+        """明确点名了设备却找不到：仍报 DEVICE_NOT_FOUND，不静默降级成只构建。"""
+        with mock.patch.object(tools, 'connected_devices',
+                               side_effect=tools.ToolError('DEVICE_NOT_FOUND', 'x', 409, True)), \
+             mock.patch.object(tools, 'run') as run_mock:
+            with self.assertRaises(tools.ToolError) as ctx:
+                tools.build_project({'project': 'service-manager', 'device': 'phone'})
+        self.assertEqual(ctx.exception.code, 'DEVICE_NOT_FOUND')
+        run_mock.assert_not_called()
 
     def test_corrupt_state_fails_closed(self):
         self.busy_file.write_text('{oops', encoding='utf-8')
@@ -305,7 +341,7 @@ class DeviceBusyTest(unittest.TestCase):
              mock.patch.object(tools, 'run', return_value=ok), \
              mock.patch.object(tools, 'install_apk', return_value={'installedDeviceIds': ['PHYS-FREE']}), \
              mock.patch.object(tools, 'debug_targets', return_value=judged):
-            payload = tools.build_project({'project': 'harness'})
+            payload = tools.build_project({'project': 'service-manager'})
         self.assertEqual(payload['installedDeviceIds'], ['PHYS-FREE'])
         self.assertEqual(payload['debugTarget'], judged['debugTarget'])
 

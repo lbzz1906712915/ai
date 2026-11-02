@@ -107,25 +107,29 @@ def control_help():
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
             {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态；devices[] 返回型号/身份令牌/serial/busy/debuggable/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因；顶层 debugTarget 是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且可发现的唯一设备才 usable=true，多台或没有时 usable=false 并给 reason，不猜）（注意：/health 现为工具面心跳，快照用本接口）'},
-            {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'harness|practice，默认 harness'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态（harness 为兼容别名，指守护网关自身；practice 为业务服务）'},
+            {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'gateway|practice，默认 gateway'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态（gateway 指守护网关自身，旧别名 harness 仍兼容；practice 为业务服务）'},
+            {'method': 'GET', 'path': '/h5/{plugin}/{file}', 'params': {'plugin': 'h5/ 目录下的插件文件夹名（tts/stocks/finger，见 GET /api/v1/tools 的 h5 字段）', 'file': '插件目录内的相对路径（一般 index.html，也可 js/css/图片）'}, 'purpose': 'H5 扩展插件静态托管：返回插件目录内的页面/脚本/样式（壳内无数据，数据接口照旧走设备白名单；目录穿越拒绝）。App 用通用 WebView 容器打开 /h5/<插件>/index.html，页面 JS 直调本清单里的现有接口'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 摘要（方法/路径/状态/原始行号 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
             {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡每日签到仍由守护代跑（POST /api/v1/providers/meta/checkin）。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
-            {'method': 'GET', 'path': '/api/v1/harness/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.guard/models.db），只读本地、不访问任何供应商上游；供应商名称取库里的展示名兜底表（没有就用库里的 id），enabled 即库里开关。路径为冻结契约（守护 App 在用），与已卸载的旧应用无关'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；只写守护库，参数一律以厂商实时口径为准，不填不猜'},
-            {'method': 'POST', 'path': '/api/v1/harness/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型；每组最后一个启用模型不能删（要删先关掉再删）'},
+            {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.guard/models.db），只读本地、不访问任何供应商上游；供应商名称取库里的展示名兜底表（没有就用库里的 id），enabled 即库里开关。原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
+            {'method': 'POST', 'path': '/api/v1/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
+            {'method': 'POST', 'path': '/api/v1/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；只写守护库，参数一律以厂商实时口径为准，不填不猜'},
+            {'method': 'POST', 'path': '/api/v1/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型；每组最后一个启用模型不能删（要删先关掉再删）'},
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
             {'method': 'GET', 'path': '/api/v1/mac/processes', 'purpose': 'Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（含后台挂起程序，程序粒度）'},
             {'method': 'POST', 'path': '/api/v1/mac/processes/close', 'params': {'body': '{"pid": 123}'}, 'purpose': '关闭当前用户拥有的 Mac 进程（需二次确认，禁止系统和守护进程）'},
             {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=AI 目录（快捷入口见 roots：AI/下载/文稿/桌面）；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
-            {'method': 'GET', 'path': '/api/v1/files/raw', 'params': {'path': '文件绝对路径'}, 'purpose': '流式回传文件原始字节（供 App 下载后走系统分享，二进制不限文本；需 X-Android-ID）'},
+            {'method': 'GET', 'path': '/api/v1/files/raw', 'params': {'path': '文件绝对路径'}, 'purpose': '流式回传文件原始字节（供 App 下载后走系统分享或点开 .apk 调起系统安装器，二进制不限文本；需 X-Android-ID）'},
+            {'method': 'GET', 'path': '/api/v1/files/zip-list', 'params': {'path': 'zip 文件绝对路径'}, 'purpose': '预览 zip 内部：列出条目（名字/大小/目录标记），最多 2000 条，不落盘不解压（需 X-Android-ID）'},
+            {'method': 'GET', 'path': '/api/v1/files/zip-entry', 'params': {'path': 'zip 文件绝对路径', 'entry': 'zip 内条目名（zip-list 回的名字，原样传）', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '预览 zip 内部：读取指定条目的文本正文，判型规则与 files/content 一致（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/rename', 'params': {'path': '要改名的文件/目录绝对路径', 'name': '新名字（只写名字，不带路径）'}, 'purpose': '同目录内重命名，同名即拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
+            {'method': 'POST', 'path': '/api/v1/files/compress', 'params': {'path': '要压缩的文件/目录绝对路径'}, 'purpose': '打包成 <原名>.zip 放在源的同一目录；同名 zip 已存在即拒绝不覆盖，源超过 512 MB 或 2 万个文件也拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）；自动拉起开启时 stop 被 409 拒绝'},
             {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务退出即自动重启、单服务 stop 拒绝；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关在 /api/v1/schedule/tasks 管理）'},
@@ -142,22 +146,27 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/finger/frame', 'params': {'body': '{"jpeg": "<base64 JPEG>", "frameId": 12, "captureNs": 123456789}'}, 'purpose': '指尖跟踪：平板把一帧画面推上来，同一次响应里带回指尖标记（x/y/conf/speed/frameId）。数据流是「平板推帧 → Mac 算标记 → 同一响应回标记」，平板不需要反向拉流，因此不依赖 adb 链路，人在外面通过隧道也能用。守护把帧转给独立算法进程（守护自带解释器没有 cv2，算法跑在项目自带 .venv-mp 里）。回包 ok=false 表示这一帧没检出指尖（坐标为 null）'},
             {'method': 'POST', 'path': '/api/v1/finger/algorithm', 'params': {'body': '{"enabled": true}'}, 'purpose': '启停指尖跟踪算法（关掉后推帧不再计算）'},
             {'method': 'GET', 'path': '/api/v1/finger/status', 'purpose': '指尖跟踪算法服务状态：enabled/running/frames/detections/last'},
+            {'method': 'POST', 'path': '/api/v1/gaze/frame', 'params': {'body': '{"jpeg": "<base64 JPEG>", "frameId": 12, "captureNs": 123456789}'}, 'purpose': '视线焦点：手机把前置摄像头一帧推上来，同一次响应带回焦点坐标（fx/fy 为用户视角 0..1 归一化坐标，已含镜像翻转与头部姿态补偿；conf/calibrating）。算法在独立进程跑 MediaPipe FaceLandmarker。标定：算法启动后前 ~25 帧取平均作"注视中心"基线，期间 calibrating=true、焦点为 null；回包 ok=false 表示未检出人脸或仍在标定'},
+            {'method': 'POST', 'path': '/api/v1/gaze/algorithm', 'params': {'body': '{"enabled": true}'}, 'purpose': '启停视线焦点算法（关掉即清空标定基线；重新打开自动重新标定）'},
+            {'method': 'GET', 'path': '/api/v1/gaze/status', 'purpose': '视线焦点算法服务状态：enabled/running/frames/detections/calibrating/baseline/orient/last'},
+            {'method': 'POST', 'path': '/api/v1/gaze/calibrate', 'params': {'body': '{"x": 0..1, "y": 0..1}'}, 'purpose': '视线焦点五点校准：用户正注视该屏幕点时提交，算法进程取最近眼动特征均值作样本；攒满 5 点（中心+四角）自动最小二乘训练"眼动→屏幕坐标"映射，光标幅度贴合用户本人视线'},
+            {'method': 'GET', 'path': '/api/v1/gaze/stream', 'purpose': '视线焦点坐标 SSE 流（text/event-stream）：守护轮询算法进程最新结果，一变即推 data 行（JSON：ok/fx/fy/conf/calibrating/calibrated）；页面光标由本流驱动，与推帧响应解耦；每 15 秒一行 : ping 心跳'},
             {'method': 'GET', 'path': '/api/v1/pi/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Pi 最近会话列表（需 X-Android-ID）：只读扫描 Pi 会话目录（agents/pi/sessions/**/*.jsonl，与终端 pi 共用同一份），按文件修改时间倒序；回包是 Envelope（ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount/working/turnId/state/stateAt）；working=该会话有未跑完的轮次（守护侧轮次缓冲为真相源，App 退出重进不丢），working 时 turnId 给活跃轮次 id（可凭它走 GET /api/v1/pi/turn 续传），否则 working=false；state=这一会话最后一轮的结果（running 进行中 / done 已完成 / aborted 被人打断 / error 出错 / idle 没跑过），落盘保存，App 退出后重进照样看得到上一轮到底怎么了；目录不可读 502 PI_SESSIONS_FAILED'},
             {'method': 'POST', 'path': '/api/v1/pi/abort', 'params': {'body': '{"turnId": "可选，轮次 id", "sessionId": "可选，会话 id"}'}, 'purpose': '打断进行中的 Pi 轮次（需 X-Android-ID）：先 abort_bash 杀掉挂死的命令再 abort 本轮，轮次以 done/aborted 收尾，「工作中」标记随之消失；幂等——没有进行中的轮次也回 200 且 aborted=false；两个参数都省略时打断当前唯一在跑的那一轮'},
-            {'method': 'GET', 'path': '/api/v1/pi/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/pi/sessions', 'limit': '1-500，默认 200'}, 'purpose': 'Pi 单会话历史（需 X-Android-ID）：Envelope 回包 data={session, messages[]}（role/text/createdAt，只有 user/assistant，时间正序，取最近 limit 条）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；文件不可读 502 PI_SESSION_FAILED'},
+            {'method': 'GET', 'path': '/api/v1/pi/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/pi/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）'}, 'purpose': 'Pi 单会话历史（需 X-Android-ID）：Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，只有 user/assistant，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；文件不可读 502 PI_SESSION_FAILED'},
             {'method': 'GET', 'path': '/api/v1/pi/models', 'purpose': 'Pi 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是向 pi --mode rpc 子进程问 get_available_models；守护懒拉起 pi 进程，失败 502 PI_MODELS_FAILED；App 聊天页模型选择器的数据源'},
             {'method': 'POST', 'path': '/api/v1/pi/prompt', 'params': {'body': '{"text": "用户消息（非空）", "sessionId": "可选，省略=新会话", "provider": "可选，Pi 模型清单里的 provider", "model": "可选，与 provider 成对，见 GET /api/v1/pi/models", "requestId": "可选，客户端生成的幂等 id：断在首事件前重发同 id 只续接原轮次不重复执行"}'}, 'purpose': 'Pi 实时对话 SSE 流（需 X-Android-ID，text/event-stream）：守护长驻 pi --mode rpc 子进程（懒启动、死了自动重拉）；轮次与连接解耦——对话在守护侧后台线程跑、事件进缓冲，本连接只是尾随者，客户端断开不影响轮次跑完落盘；事件序列 welcome{requestId,sessionId,turnId} → delta{text}/thought{text}/tool{title,status}… → done{stopReason,sessionId} 或 error{message}，每条 data 带 seq（从 1 递增，ping 不带）；断线后凭 turnId+已收 seq 走 GET /api/v1/pi/turn 续传；空闲期每 5 秒一行 : ping 心跳注释行；给了 provider/model 就先 set_model 再发问；Pi 是单活动会话模型，同一时刻只串行跑一轮对话'},
             {'method': 'GET', 'path': '/api/v1/pi/turn', 'params': {'id': '轮次 id（welcome 事件的 turnId）', 'after': '已收到的最大 seq，默认 0=从头重放'}, 'purpose': 'Pi 轮次断线续传 SSE 流（需 X-Android-ID，text/event-stream）：尾随守护侧轮次事件缓冲，先重放 seq>after 的既有事件再等新事件，直到 done/error；轮次完成后缓冲至少保留 1 小时，未知/过期 id 回 404；输出契约与 POST /api/v1/pi/prompt 一致（续传通常不会再收到 welcome）'},
             {'method': 'POST', 'path': '/api/v1/pi/session/delete', 'params': {'body': '{"id": "会话 id（见 GET /api/v1/pi/sessions）"}'}, 'purpose': '删除 Pi 会话（需 X-Android-ID）：直接删会话 JSONL 文件（若正是桥当前会话先 new_session 放开引用）；手机端长按会话气泡点“删除”后调它，无需二次确认；幂等——文件已不存在返回 deleted=false（200），真删掉返回 deleted=true；缺 id 400 INVALID_REQUEST；删除失败 502 PI_DELETE_FAILED'},
             {'method': 'POST', 'path': '/api/v1/voice/generate', 'params': {'body': '{"text": "待合成文本（必填输入框，≤2000字）", "voice": "下拉 9 选 1：serena温柔女|vivian女|uncle_fu沉稳男|ryan英男|aiden英男|ono_anna日女|sohee韩女|eric川腔男|dylan京腔男，默认 serena", "instruct": "语气指令文本（可选），默认「语气轻松亲切，像给朋友讲重点，自然口语化」", "speed": "语速滑条 0.5-2.0，默认 1.0", "lang_code": "下拉 zh|en，默认 zh"}'}, 'purpose': '音色试听（语音合成）：守护在本机跑 mlx_audio.tts.generate（模型已缓存，离线可用），产物落 ~/AI/.tmp/tts/ 按时间戳命名；同步等合成完成（短句约 10-30 秒，客户端读超时给足 120 秒），同一时刻只跑一个合成、撞锁回 409 busy；回包 {ok, name, seconds, size, url}，url 是相对路径，App 用自己的守护基址拼绝对地址播放'},
             {'method': 'GET', 'path': '/api/v1/voice/audio', 'params': {'name': 'generate 回包的文件名（形如 tts-20261028-223000-serena.wav，只认 tts 目录内该形状）'}, 'purpose': '回传合成音频（audio/wav 流式，与 /api/v1/apk 同一 send_file 模式）：App 播放器直接吃这个地址；文件不存在或名字不合法 404'},
-            {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网给小爱音箱发 DLNA Stop，并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处（App 工具宫格「停止播放」按钮走这里）'},
+            {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网给小爱音箱发 DLNA Stop，并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处'},
             {'method': 'GET', 'path': '/api/v1/script-audio', 'purpose': 'TTS 逐句音频整包状态（守护 App「TTS」页数据源）：title、tone（总体基调——只有用户自己输入并保存的那一句，对每一句生效，无预设列表）、defaults（默认音色/语气指令/语速）、voices（音色表）、sentences[]（每句 id/text/status missing|ready|failed、已合成句带 seconds 时长与 url 单句音频地址、error）、ready/total/duration（已合成句数、总句数、合计时长）、job（批量生成进度 running/current/done/total）；每句音频独立，App 按句序连续播放、高亮=正在播的句；只读本地状态文件，绝不打上游'},
             {'method': 'GET', 'path': '/api/v1/script-audio/file', 'params': {'name': '回包 url 里的文件名（sNNN.wav）'}, 'purpose': '回传单句音频（send_file 流式，与 /api/v1/voice/audio 同一模式）；名字不合法或文件不存在 404'},
             {'method': 'POST', 'path': '/api/v1/script-audio/text', 'params': {'body': '{"text": "整篇朗读文案（必填，按行与句读自动拆句）", "title": "可选，页面标题"}'}, 'purpose': '导入/更换文案：拆成句子清单；文本没变的句子保留已合成音频不重跑，新句标 missing；文案任何改动实时同步写 ~/AI/.tmp/TTS/文案/文案.txt（一句一行）；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/sentence', 'params': {'body': '{"id": 句子id（必填）, 可选 text（改这句文案）/instruct/speed/lang_code（这句的语气调试；音色走全局，不再按句传）}'}, 'purpose': '合成/重生成一句：走音色试听同一套 CLI 与全局合成锁（撞锁 409 busy），产物自动裁掉首尾静音后落 ~/AI/.tmp/TTS/音频/ sNNN.wav（每句独立，导出时才合并）；本句用过的 voice/instruct/speed 记在句上，下次重生成默认沿用（逐句语气互不影响）；同步等合成完成（短句 10-30 秒，客户端读超时给足 150 秒）；回最新整包 payload，失败 502'},
             {'method': 'POST', 'path': '/api/v1/script-audio/generate-all', 'params': {'body': '可选 {"all": true}：true=连已合成的也重跑（改总体基调后用），不传/ false=只补未合成句'}, 'purpose': '批量生成：后台线程逐句跑（与单句共用合成锁），立刻回包不等合成；进度看 GET /api/v1/script-audio 的 job 字段（current=正在合成的句 id）；已在跑时幂等'},
-            {'method': 'POST', 'path': '/api/v1/script-audio/tone', 'params': {'body': '{"tone": "总体基调文本（必填，≤200字，对每一句生效）", "voice": "可选，全局音色（整篇统一，见回包 voices 表）", "regenerate": "可选 true=保存后立刻全部重合成（走批量任务）"}'}, 'purpose': '设置总体基调与全局音色：基调拼在每句语气指令前面一起合成，用来压句与句之间的语气差；音色只在顶部这一处选，整篇一个声音，句子级不再单独改音色（前后句风格不统一的根源就是句级音色覆盖）；句子自己存的语气指令保持原样，不会被基调反复叠加；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/tone', 'params': {'body': '{"tone": "总体基调文本（必填，≤200字，对每一句生效）", "voice": "可选，全局音色（整篇统一，见回包 voices 表）", "regenerate": "可选 true=保存后立刻全部重合成（走批量任务）"}'}, 'purpose': '设置总体基调与全局音色：基调拼在每句语气指令前面一起合成，用来压句与句之间的语气差；音色只在顶部这一处选，整篇一个声音，句子级不再单独改音色（前后句风格不统一的根源就是句级音色覆盖）；句子自己存的语气指令保持原样，不会被基调反复叠加；保存时自动掐断正在跑的批量任务（旧参数继续跑没有意义），regenerate=true 会等旧任务停干净后按新基调重开全部重合成；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/stop', 'purpose': '停掉批量生成：当前句跑完后不再继续；已在跑的单句/整轨合成不受影响'},
             {'method': 'POST', 'path': '/api/v1/script-audio/insert', 'params': {'body': '{"afterId": 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）, "text": "要插入的文案（按句读可一次多句）"}'}, 'purpose': '在句子清单中间/末尾插入新句：靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；批量生成在跑时 409；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时 409；回最新整包 payload'},
@@ -184,6 +193,9 @@ def control_help():
                 '/api/v1/finger/frame': '推帧取标记',
                 '/api/v1/finger/algorithm': '指尖算法开关',
                 '/api/v1/finger/status': '指尖算法状态',
+                '/api/v1/gaze/frame': '推帧取焦点',
+                '/api/v1/gaze/algorithm': '视线算法开关',
+                '/api/v1/gaze/status': '视线算法状态',
                 '/api/v1/pi/sessions': 'Pi 会话列表',
                 '/api/v1/pi/session': 'Pi 会话历史',
                 '/api/v1/pi/session/delete': '删除 Pi 会话',
@@ -224,6 +236,7 @@ def control_help():
                 'run': '立即运行', 'remove': '删除排班', 'restore': '恢复排班',
                 'learner': '记忆提炼', 'cleanup': '临时清理',
                 'finger': '指尖跟踪', 'frame': '推帧', 'algorithm': '算法',
+                'gaze': '视线焦点',
                 'pi': 'Pi 聊天', 'sessions': '会话列表', 'session': '会话',
                 'models': '模型清单', 'prompt': '发消息',
                 'voice': '音色', 'generate': '合成', 'audio': '音频',
@@ -261,14 +274,15 @@ for _m, _rs in {
     '额度': [('mgmt', 'GET', '/api/v1/providers/credentials'),
              ('mgmt', 'POST', '/api/v1/providers/meta/checkin'),
              ('mgmt', 'GET', '/api/v1/quota/baseline'), ('mgmt', 'POST', '/api/v1/quota/baseline')],
-    '模型': [('mgmt', 'GET', '/api/v1/harness/models'),
-             ('mgmt', 'POST', '/api/v1/harness/models/toggle'),
-             ('mgmt', 'POST', '/api/v1/harness/models/upsert'),
-             ('mgmt', 'POST', '/api/v1/harness/models/remove')],
+    '模型': [('mgmt', 'GET', '/api/v1/models'),
+             ('mgmt', 'POST', '/api/v1/models/toggle'),
+             ('mgmt', 'POST', '/api/v1/models/upsert'),
+             ('mgmt', 'POST', '/api/v1/models/remove')],
     '文件': [('mgmt', 'GET', '/api/v1/files'), ('mgmt', 'GET', '/api/v1/files/content'),
              ('mgmt', 'GET', '/api/v1/files/raw'),
+             ('mgmt', 'GET', '/api/v1/files/zip-list'), ('mgmt', 'GET', '/api/v1/files/zip-entry'),
              ('mgmt', 'POST', '/api/v1/files/rename'), ('mgmt', 'POST', '/api/v1/files/delete'),
-             ('mgmt', 'POST', '/api/v1/files/write')],
+             ('mgmt', 'POST', '/api/v1/files/write'), ('mgmt', 'POST', '/api/v1/files/compress')],
     '定时任务': [('mgmt', 'GET', '/api/v1/schedule/tasks'), ('mgmt', 'GET', '/api/v1/schedule/tasks/{id}'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/enabled'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/time'),
@@ -277,6 +291,8 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/restore')],
     '指尖跟踪': [('mgmt', 'POST', '/api/v1/finger/frame'), ('mgmt', 'POST', '/api/v1/finger/algorithm'),
                 ('mgmt', 'GET', '/api/v1/finger/status')],
+    '视线焦点': [('mgmt', 'POST', '/api/v1/gaze/frame'), ('mgmt', 'POST', '/api/v1/gaze/algorithm'),
+                ('mgmt', 'POST', '/api/v1/gaze/calibrate'), ('mgmt', 'GET', '/api/v1/gaze/status')],
     '音色试听': [('mgmt', 'POST', '/api/v1/voice/generate'), ('mgmt', 'GET', '/api/v1/voice/audio'),
                 ('mgmt', 'POST', '/api/v1/voice/stop'),
                 ('mgmt', 'GET', '/api/v1/script-audio'), ('mgmt', 'GET', '/api/v1/script-audio/file'),
@@ -570,6 +586,50 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass  # 客户端断开/写超时：正常结束流
 
+    def _gaze_stream(self):
+        """视线焦点坐标 SSE 流：轮询算法进程 /latest，一变就推给手机。
+
+        坐标不再等"下一帧推帧的响应"才回传——算法算完 ~40ms 内就推到光标，
+        推帧通道只管送画面，两条路解耦，响应更快。
+        """
+        from . import gaze
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+        self.send_header('Cache-Control', 'no-cache')
+        _cors = request_origin(self.headers)
+        if _cors:
+            self.send_header('Access-Control-Allow-Origin', _cors)
+            self.send_header('Vary', 'Origin')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        self.close_connection = True
+
+        def emit(payload):
+            self.wfile.write(b'data: ' + json.dumps(payload, ensure_ascii=False).encode('utf-8') + b'\n\n')
+            self.wfile.flush()
+
+        try:
+            # 客户端僵死时写超时抛错，线程得以退出，不随连接泄漏。
+            self.connection.settimeout(60)
+            self.wfile.write(b': connected\n\n')
+            self.wfile.flush()
+            last_t = None
+            last_beat = time.monotonic()
+            while True:
+                now = time.monotonic()
+                if now - last_beat >= LOG_STREAM_HEARTBEAT:
+                    self.wfile.write(b': ping\n\n')
+                    self.wfile.flush()
+                    last_beat = now
+                j = gaze.latest()
+                t = j.get('t')
+                if t is not None and t != last_t:
+                    last_t = t
+                    emit({k: j.get(k) for k in ('ok', 'fx', 'fy', 'conf', 'calibrating')})
+                time.sleep(0.04)
+        except (OSError, ValueError):
+            pass  # 客户端断开/写超时：正常结束流
+
     def _pi_rid(self):
         """聊天接口的请求号：带 X-Request-Id 就沿用，非法也照常出流（管理面不靠它拒人）。"""
         from . import tools as toolplane
@@ -625,8 +685,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             limit = max(1, min(500, int(params.get('limit', ['200'])[0])))
         except (TypeError, ValueError):
             limit = 200
+        # rounds=N：只回最近 N 轮（按用户提问切轮），配合 totalMessages 告知还差多少
         try:
-            data = pi_chat.get_session(sid, limit=limit)
+            rounds = int(params.get('rounds', [''])[0])
+            if rounds < 1:
+                rounds = 0
+        except (TypeError, ValueError):
+            rounds = 0
+        try:
+            data = pi_chat.get_session(sid, limit=limit, rounds=rounds or None)
         except Exception as exc:
             self.send_json(toolplane.fail(
                 'GET /api/v1/pi/session', rid,
@@ -820,6 +887,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         self._req_in = {'query': dict(urllib.parse.parse_qs(parsed.query))}
         self._target_port = None
+        if parsed.path.startswith('/h5/'):
+            # H5 插件壳先于设备校验返回：壳里没有任何数据（数据接口照旧走白名单），
+            # 而页面子资源（js/css）由 WebView 自动请求、带不上设备标识。
+            self._send_h5(parsed.path)
+            return
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
             return
         if parsed.path == '/api/v1/api-docs':
@@ -829,8 +901,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json({'ok': True, 'tools': tool_manifest.tools()})
             return
         if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
-            service = urllib.parse.parse_qs(parsed.query).get('service', ['harness'])[0].lower()
-            if service not in ('harness', 'practice'):
+            service = urllib.parse.parse_qs(parsed.query).get('service', ['gateway'])[0].lower()
+            if service == 'harness':
+                service = 'gateway'   # 旧别名：harness 指的就是守护网关自身
+            if service not in ('gateway', 'practice'):
                 self.send_json({'ok': False, 'error': 'unsupported-service', 'service': service}, 400)
                 return
             if service == 'practice':
@@ -942,7 +1016,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json(repair.models())
             except Exception as exc:
                 self.send_json({'ok': False, 'error': 'repair-models-unavailable', 'message': str(exc)}, 502)
-        elif parsed.path == '/api/v1/harness/models':
+        elif parsed.path == '/api/v1/models':
             try:
                 self.send_json(model_catalog.list_models())
             except Exception as exc:
@@ -959,7 +1033,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
             self.send_file(str(target), content_type=ctype, attachment_name=target.name)
-        elif parsed.path in ('/api/v1/files', '/api/v1/files/content'):
+        elif parsed.path in ('/api/v1/files', '/api/v1/files/content',
+                             '/api/v1/files/zip-list', '/api/v1/files/zip-entry'):
             params = urllib.parse.parse_qs(parsed.query)
             device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
             if not files.allowed_device(device):
@@ -971,9 +1046,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     params.get('path', [''])[0],
                     show_hidden=params.get('hidden', ['0'])[0] in ('1', 'true', 'yes'),
                     limit=files.int_param(params, 'limit', files.MAX_ENTRIES, 1, files.MAX_ENTRIES))
-            else:
+            elif parsed.path == '/api/v1/files/content':
                 payload = files.read_file(
                     params.get('path', [''])[0],
+                    limit=files.int_param(params, 'limit', files.MAX_TEXT_BYTES, 1, files.MAX_TEXT_BYTES))
+            elif parsed.path == '/api/v1/files/zip-list':
+                payload = files.zip_list(params.get('path', [''])[0])
+            else:
+                payload = files.zip_read_entry(
+                    params.get('path', [''])[0], params.get('entry', [''])[0],
                     limit=files.int_param(params, 'limit', files.MAX_TEXT_BYTES, 1, files.MAX_TEXT_BYTES))
             self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
         elif parsed.path in ('/api/v1/apks', '/api/v1/apk'):
@@ -1056,6 +1137,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 指尖跟踪算法服务状态（守护 App 手指跟踪页轮询）
             from . import finger
             self.send_json(finger.status())
+        elif parsed.path == '/api/v1/gaze/status':
+            # 视线焦点算法服务状态（守护 App 视线焦点页轮询）
+            from . import gaze
+            self.send_json(gaze.status())
+        elif parsed.path == '/api/v1/gaze/stream':
+            # 视线焦点坐标 SSE 流：算完即推，页面光标不依赖推帧响应
+            self._gaze_stream()
         elif parsed.path == '/api/v1/pi/sessions':
             # Pi 会话列表（守护 App 聊天页历史区）：只读扫描会话目录，绝不写
             self._pi_sessions(urllib.parse.parse_qs(parsed.query))
@@ -1076,6 +1164,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(snapshot.snapshot(android_id=self.headers.get('X-Android-ID', '')))
         else:
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
+
+    def _send_h5(self, path):
+        """H5 扩展插件静态托管：/h5/<插件>/<文件> → config.H5_ROOT 下对应文件。
+
+        页面壳本身不含任何数据（数据全部由页面 JS 现调 /api/v1/* 接口，那边照旧走
+        设备白名单），所以这里不校验设备；跨站已由 do_GET 顶部的来源闸门挡住
+        （只有回环/局域网/隧道来源的页面能发请求）。目录穿越一律拒绝。
+        """
+        rel = urllib.parse.unquote(path[len('/h5/'):]).strip('/')
+        root = config.H5_ROOT.resolve()
+        target = (root / rel).resolve() if rel else root
+        if root not in target.parents and target != root:
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
+        if target.is_dir():
+            target = target / 'index.html'
+        if not target.is_file():
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
+        ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+        if ctype.startswith('text/') or ctype.endswith('/javascript') or ctype.endswith('/json'):
+            ctype += '; charset=utf-8'
+        self.send_file(str(target), content_type=ctype)
 
     def handle_one_request(self):
         # HTTP/1.1 长连接会复用同一个 handler 实例：每个请求开头清掉上一次的请求体缓存。
@@ -1131,12 +1242,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.record_api_call()
         # 保存文件要带整篇正文，请求体上限单独放宽；其余 POST 维持原来的小上限
         body_cap = 600 * 1024 if self.path.rstrip('/') == '/api/v1/files/write' else 64 * 1024
-        if self.path.rstrip('/') == '/api/v1/finger/frame':
+        if self.path.rstrip('/') in ('/api/v1/finger/frame', '/api/v1/gaze/frame'):
             # 平板推来的 JPEG 帧（base64 塞在 JSON 里），正文比一般接口大得多
             body_cap = 512 * 1024
         body = self.read_json_body(body_cap)
         self._req_in = {'body': body} if body is not None else {}
-        if self.path.rstrip('/') == '/api/v1/finger/frame' and body is not None:
+        if self.path.rstrip('/') in ('/api/v1/finger/frame', '/api/v1/gaze/frame') and body is not None:
             # 帧正文是 base64 图片，进接口记录会把日志撑爆；只留摘要
             jpeg = body.get('jpeg') if isinstance(body, dict) else None
             self._req_in = {'frameId': body.get('frameId') if isinstance(body, dict) else None,
@@ -1166,6 +1277,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 'message': '请求体要是一段 JSON：{"enabled": true|false}'}, 400)
                 return
             self.send_json(finger.algorithm(body))
+            return
+        # 视线焦点：与指尖跟踪同套路，帧推上来、同一响应带回焦点光标位置。
+        if finger_path == '/api/v1/gaze/frame':
+            from . import gaze
+            if not isinstance(body, dict):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"jpeg": "<base64>", "frameId": 1}'}, 400)
+                return
+            if not isinstance(body.get('jpeg'), str) or not body.get('jpeg'):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'jpeg 必须是非空的 base64 字符串'}, 400)
+                return
+            self.send_json(gaze.frame(body))
+            return
+        if finger_path == '/api/v1/gaze/algorithm':
+            from . import gaze
+            if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"enabled": true|false}'}, 400)
+                return
+            self.send_json(gaze.algorithm(body))
+            return
+        if finger_path == '/api/v1/gaze/calibrate':
+            # 五点校准：页面在用户注视某点并点击时提交该点屏幕坐标（0..1）
+            from . import gaze
+            if not isinstance(body, dict) or not all(
+                    isinstance(body.get(k), (int, float)) for k in ('x', 'y')):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"x": 0..1, "y": 0..1}'}, 400)
+                return
+            self.send_json(gaze.calibrate({'x': float(body['x']), 'y': float(body['y'])}))
             return
         if finger_path == '/api/v1/pi/session/delete':
             # 删除会话：管理面只做参数校验与错误映射，真删在 pi_chat（删会话 JSONL 文件）。
@@ -1266,9 +1408,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         # 模型管理（守护 App「模型」页 + 外部接口）：真相源是守护侧模型库，只改守护库，
         # 不投影到任何外部应用（Goose 已于 2026-10-28 删除）。
-        model_action = {'/api/v1/harness/models/toggle': 'toggle',
-                        '/api/v1/harness/models/upsert': 'upsert',
-                        '/api/v1/harness/models/remove': 'remove'}.get(self.path.rstrip('/'))
+        model_action = {'/api/v1/models/toggle': 'toggle',
+                        '/api/v1/models/upsert': 'upsert',
+                        '/api/v1/models/remove': 'remove'}.get(self.path.rstrip('/'))
         if model_action:
             if not isinstance(body, dict):
                 self.send_json({'ok': False, 'error': 'bad-request',
@@ -1369,7 +1511,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ok, message = proc.stop_external_pid(body['pid'])
             self.send_json({'ok': ok, 'message': message, 'pid': body['pid']}, 200 if ok else 400)
             return
-        if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write'):
+        if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write',
+                         '/api/v1/files/compress'):
             device = self.headers.get('X-Android-ID', '')
             if not files.allowed_device(device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
@@ -1390,6 +1533,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     'message': '请求体要带 content 字段（整篇新正文，UTF-8 文本）'}, 400)
                     return
                 payload = files.write_file(body.get('path', ''), body['content'])
+            elif self.path.endswith('/compress'):
+                payload = files.compress_entry(body.get('path', ''))
             else:
                 payload = files.delete_entry(body.get('path', ''))
             self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))

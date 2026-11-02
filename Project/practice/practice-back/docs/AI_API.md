@@ -50,8 +50,10 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | GET | `/settings` | 用户设置（跨端持久化的偏好）：当前 `settle_mode`（`deferred` 交卷时统一结算 / `immediate` 翻题即判分落库） |
 | PUT | `/settings` | 保存用户设置 `{settle_mode}` |
 | POST | `/practice-sessions` | 开始练习（`settle_mode`：`immediate` 翻题即结算落库 / `deferred` 交卷时统一结算，默认 `deferred`） |
-| GET | `/practice-sessions/{id}` | 载入练习 |
-| PUT | `/practice-sessions/{id}/answers/{qid}` | 保存作答 |
+| GET | `/practice-sessions/incomplete` | 动态查询已作答但未完成的题集会话，只返回会话摘要、不含题目内容 |
+| GET | `/practice-sessions/{id}` | 载入指定练习 |
+| PUT | `/practice-sessions/{id}/answers/{qid}` | 保存作答（`qid` 为本次会话的 `session_item_id`）|
+| DELETE | `/practice-sessions/{id}/answers/{qid}` | 清空一题作答（只限进行中/暂停会话；`qid` 为 `session_item_id`；保留题目与手写草稿）|
 | PUT | `/practice-sessions/{id}/drafts/{qid}` | 保存草稿 |
 | POST | `/practice-sessions/{id}/settle` | 即时结算单题：`{session_item_id[,selected_answer]}`，当场判分并落库，返回该题对错，不论对错都一并返回 `correct_answer`/`explanation` 供前端揭示；只对进行中的会话生效 |
 | PUT | `/practice-sessions/{id}/state` | 保存练习状态 |
@@ -354,6 +356,20 @@ Content-Type: application/json
 导图操作的 JSON 结构校验、版本冲突和错误响应以实际 API 返回为准。
 
 ## 练习与复习
+
+### 查询部分作答的未完成题集
+
+```http
+GET /practice-sessions/incomplete
+```
+
+动态返回所有 `in_progress` / `paused`、已答至少一题且仍有未答题的正式题集会话。响应 `sessions[]` 只含会话 ID、题集标题/ID、科目、状态、已答/总题数、开始时间和结算模式；**不返回题干、选项或答案，也不在接口中写死任何题集**。通常只有一条；若返回多条，调用方应按真实会话摘要选择，不能假定固定只有一套。
+
+```http
+DELETE /practice-sessions/{session_id}/answers/{session_item_id}
+```
+
+清空该进行中/暂停会话的一题选择与即时结算，让题目恢复未作答；不会删除题目、会话或手写草稿。未知题目或会话已提交返回 404。即时结算会同步重算会话计数。
 
 ```text
 GET /ai/sessions/latest/detail

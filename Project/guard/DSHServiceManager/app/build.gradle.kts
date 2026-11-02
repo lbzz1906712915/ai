@@ -27,4 +27,5 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("io.noties.markwon:core:4.6.2")
+    implementation("androidx.media3:media3-exoplayer:1.3.1")
 }

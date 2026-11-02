@@ -92,10 +92,20 @@ class ScheduleLoopTest(ScheduleBase):
 
 
 class RegistrationTest(ScheduleBase):
-    def test_seven_jobs_registered_in_display_order(self):
+    def test_eight_jobs_registered_in_display_order(self):
         self.assertEqual([t['id'] for t in schedule.tasks()],
                          ['sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
-                          'android_keepalive', 'morning_audio', 'bai_baseline'])
+                          'android_keepalive', 'morning_audio', 'pi_distill', 'bai_baseline'])
+
+    def test_pi_distill_job_shape(self):
+        """PI 会话自动提炼：每日 03:00、默认启用、失败可重试（专用会话被占用时不硬闯）。"""
+        t = schedule.task('pi_distill')
+        self.assertIsNotNone(t)
+        self.assertEqual(t['scheduleLabel'], '每天 03:00')
+        self.assertTrue(t['enabled'])
+        self.assertTrue(t['timeEditable'])
+        self.assertEqual(schedule.JOBS['pi_distill']['retryIn'], 600)
+        self.assertEqual(schedule.JOBS['pi_distill']['maxRetries'], 4)
 
     def test_daily_learner_is_not_scheduled_here(self):
         """learner 模块已随 Harness 下线：排班表里不许再出现它，误接指令必须 KeyError。"""

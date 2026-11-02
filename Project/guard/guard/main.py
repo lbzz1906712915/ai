@@ -10,7 +10,7 @@ import signal
 import threading
 import time
 
-from . import (api_usage, config, control, log, proc, quota_relay, runtime,
+from . import (api_usage, bai_proxy, config, control, log, proc, quota_relay, runtime,
                schedule, snapshot, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
@@ -26,6 +26,7 @@ def shutdown(*_):
     proc.stop_all()
     # 额度转发口跑在本进程的线程里，退出时显式收掉，不让 LISTEN 留在端口上
     quota_relay.stop()
+    bai_proxy.stop()
     # serve_forever 只认 server.shutdown() 置位的停止标志；不在标志位上它永远轮询，
     # 进程就会挂着不退（SIGTERM 卡死）。shutdown() 会阻塞到循环退出，信号处理器
     # 运行在主线程，必须丢到独立线程执行，否则死锁。
@@ -87,6 +88,7 @@ def main():
     schedule.start()
     api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
+    bai_proxy.start()  # Pi 侧 b.ai 回环转发口（Node 直连被 DNS 污染，见 bai_proxy.py）
     # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后四家余额由手机直连（见 snapshot.provider_credentials）
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。

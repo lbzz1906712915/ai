@@ -38,7 +38,10 @@ class ControlHelpTest(unittest.TestCase):
         # 2026-10-29 TTS 逐句音频（script-audio 家族 11 条）+ files/raw + pi/abort 共 12 条
         # 早已在 control_help 自述里、openapi.yaml 却漏登记，本轮补进管理面契约；
         # 自述路由数在补登记前就已涨到 60（48 的断言是上一轮遗留的过期值），一并修正。
-        self.assertEqual(len(help_data['routes']), 60)
+        # 2026-10-31 文件模块压缩加 1 条 POST /api/v1/files/compress，60 → 61；
+        # 同日 zip 预览加 2 条 GET /api/v1/files/zip-list|zip-entry，61 → 63。
+        # 2026-11-01 H5 扩展插件静态托管加 1 条 GET /h5/{plugin}/{file}，63 → 64。
+        self.assertEqual(len(help_data['routes']), 64)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -349,7 +352,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
                          ['sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
-                          'android_keepalive', 'morning_audio', 'bai_baseline'])
+                          'android_keepalive', 'morning_audio', 'pi_distill', 'bai_baseline'])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典
         self.assertTrue(by_id['cleanup']['name'].startswith('临时'))

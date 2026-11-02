@@ -1,0 +1,6 @@
+{
+  "lastChangelogVersion": "1.4.0",
+  "defaultProvider": "tokenhub",
+  "defaultModel": "deepseek-v4-flash",
+  "enabledModels": ["tokenhub/*", "metacn/*", "bai/*", "deepseek/*"]
+}

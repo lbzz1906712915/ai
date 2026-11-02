@@ -1,11 +1,11 @@
 ---
 name: "practice"
-description: "Practice 全能力唯一入口：题库/题集/资料/导图/练习/记录/统计的 API 操作、历史答案修正、AI 出题与导入。接口调用方式一律动态查询 GET /help。"
+description: "Practice 全能力唯一入口：题库/题集/资料/导图/练习/记录/统计的 API 操作、清空作答、历史答案修正、AI 出题与导入。接口调用方式一律动态查询 GET /help。"
 ---
 
 # Practice 全能力入口
 
-所有 Practice 能力的唯一技能：题库 CRUD、题集导入、资料与导图、练习与记录、统计与薄弱点、历史答案修正、AI 出题导入。不按能力拆分多个技能。
+所有 Practice 能力的唯一技能：题库 CRUD、题集导入、资料与导图、练习与记录、统计与薄弱点、清空作答、历史答案修正、AI 出题导入。不按能力拆分多个技能。
 
 ## 通用规则（所有操作共用）
 
@@ -16,6 +16,24 @@ description: "Practice 全能力唯一入口：题库/题集/资料/导图/练�
 - **写操作**：接口带 `expect` 守卫的（答案修正类），一次 POST 就完成核对+写入，不匹配返回 409 且完全不写入——这类**不要再先 GET 一遍**，两步都做等于把同一份核对付两次钱。没有守卫的写入才走"GET 核对 → POST 写入"。响应 `verified=true` 即写入成功（派生统计已由后端重建），不强制回读；用户要看到统计变化时才回读 records。
 - **写前说明**：写前向用户说明目标和影响，写完回读确认；方向明确的写入（题目、资料、导图、记录修正）直接执行，不再逐项征求同意。
 - **运维**：后端代码更新后经统一守护重启单服务：`POST http://127.0.0.1:8888/api/v1/services/practice/restart`（守护程序控制面接口清单与约定动态查 `GET http://127.0.0.1:8888/help`；勿用 `/api/restart` 或重启整个守护进程，会中断全部服务）；改过后端先在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`（零依赖，后端没起时在线用例自动跳过），再跑一次 `tools/self_check.py` 确认 /help 路由表与实际一致。入口文件、运行时与日志目录变动只改 `practice-back/service.json`，统一守护按这份声明拉起进程。
+
+## 清空作答
+
+先判断用户要清多大范围，再选接口，**不要越界清别的题**。
+
+| 用户说法 | 动作 | 接口 |
+|---|---|---|
+| 清掉第 N 题 / 这题的作答 / 这道题重做 | 只清这**一题**的选择和即时判定，保留题目、会话、手写草稿 | `DELETE /practice-sessions/{session_id}/answers/{session_item_id}`（`session_item_id` 是 `GET /practice-sessions/{session_id}` 里那一项的 `session_item_id`，不是题号、不是 `question_id`） |
+| 这道题标错了 / 重新作答 | 同上，先清作答再让用户重选 | 同上 |
+| 整套清空 / 这份练习重做 / 全部还原 | 整场会话的作答与草稿全部还原（会删会话本身） | `POST /practice-sessions/{session_id}/restore-unanswered` |
+| 这个题集的记录都清掉 | 整个题集（含已交卷记录与统计）清空，保留题目 | `POST /question-sets/{set_id}/reset`（不可恢复，动手前先说明影响） |
+
+规则：
+
+- **"清空那题"就是清一题。** 用户只点名一道题时，只调那一条 DELETE，其余作答、草稿、判定一律不动；不因为"顺便"就清整套或清同题集其它题。
+- 单题 DELETE 后回读 `GET /practice-sessions/{session_id}`，确认该题 `selected_answer` 已空、其余题仍在。
+- 会话必须还在 `in_progress`/`paused`，已交卷的会话没有这个接口；已交卷要改判定走下面的历史答案修正。
+- 清空只影响作答选择和即时结算判定，不删题目、不删手写草稿、不动题库正解。
 
 ## 历史答案修正
 
@@ -62,6 +80,7 @@ POST /answer-edits/latest/fix
 
 - **题库 CRUD / 题集删除**：题目 DTO 和软删除语义见 AI_API.md；日常改题干、改解析、修正答案标签用 `PUT /questions/{id}` 局部更新。
 - **资料 / 思维导图**：普通资料走 `/materials`，导图走 `/ai/mindmaps`；导图内容结构约束见 AI_API.md。
+- **未完成套题优先**：查找最近题目或复盘时，已作答但未完成的套题优先于最近已提交套题。先 `GET /practice-sessions/incomplete` 动态查询进行中/暂停且部分作答的题集会话；接口只回摘要、不含题目内容，也不硬编码特定题集。通常只有一套；若多套，按摘要确认目标。再用 `GET /practice-sessions/{session_id}` 读取选定套题的实时内容。清空单题按上面「清空作答」一节走 `DELETE /practice-sessions/{session_id}/answers/{session_item_id}`。
 - **练习 / 记录 / 进度 / 薄弱点**：读为主；AI 聚合口径用 `/ai/*` 路由（最近练习详情、最近错题、薄弱点与进度汇总）。
 - **函数画图**：`GET /plot/function?formula=e^x`，服务端 matplotlib 出图，响应 `image.dataUrl` 是可直接显示的 PNG。用户说"画个函数/看图"就走这里，不要再找网关工具（网关已明确不承载该功能）；网页端入口在答题页倒计时下方的「函数图」弹窗与 `pages/function-plotter.html`（支持 `?formula=` 带参打开）。
 

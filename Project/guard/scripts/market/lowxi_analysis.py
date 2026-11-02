@@ -180,6 +180,7 @@ def _daily_trend(kline_rows):
     lows = [r.get('low', r['close']) for r in rows]
     n = len(closes)
     ma20 = sum(closes[-20:]) / 20
+    ma30 = sum(closes[-30:]) / 30
     ma60 = sum(closes[-60:]) / 60
     last = closes[-1]
     if last < ma20 and ma20 < ma60:
@@ -227,10 +228,44 @@ def _daily_trend(kline_rows):
     else:
         macd_text = '无反转迹象'
     low20 = min(lows[-20:])
+    # 均线结构动态：MA20 与 MA30/MA60 的交叉天数与收敛速度（死叉/金叉预警，纯事实描述）
+    ma20_seq = [sum(closes[i - 19:i + 1]) / 20 for i in range(19, n)]
+    ma30_seq = [sum(closes[i - 29:i + 1]) / 30 for i in range(29, n)]
+    ma60_seq = [sum(closes[i - 59:i + 1]) / 60 for i in range(59, n)]
+    gap2030 = [a - b for a, b in zip(ma20_seq[10:], ma30_seq)]
+    gap2060 = [a - b for a, b in zip(ma20_seq[40:], ma60_seq)]
+
+    def _streak_below(seq):
+        cnt = 0
+        for v in reversed(seq):
+            if v < 0:
+                cnt += 1
+            else:
+                break
+        return cnt
+
+    ma_structure = {
+        'daysMa20BelowMa30': _streak_below(gap2030) if gap2030 else 0,
+        'daysMa20BelowMa60': _streak_below(gap2060) if gap2060 else 0,
+        'note': '差值=MA20−MA均线；连续为负的天数即下穿后未收回的交易日数',
+    }
+    if len(gap2060) >= 11:
+        gap_now = gap2060[-1]
+        slope = (gap2060[-1] - gap2060[-11]) / 10
+        ma_structure.update({
+            'gap2060': round(gap_now, 3),
+            'gap2060_10dAgo': round(gap2060[-11], 3),
+            'gap2060Slope': round(slope, 4),
+        })
+        if gap_now > 0 and slope < -1e-9:
+            import math
+            ma_structure['estDaysToCross2060'] = min(99, math.ceil(gap_now / -slope))
     out = {
         'available': True,
         'trend': trend, 'trendText': trend_text,
-        'ma20': round(ma20, 3), 'ma60': round(ma60, 3),
+        'ma20': round(ma20, 3), 'ma30': round(ma30, 3), 'ma60': round(ma60, 3),
+        'ma20BelowMa30': ma20 < ma30,
+        'maStructure': ma_structure,
         'last': round(last, 3),
         'volShrink': {'ratio': shrink, 'state': vol_state, 'vol5Avg': int(vol5), 'vol20Avg': int(vol20),
                       'note': '5日均量/20日均量；≤0.5 极致缩量，≤0.75 缩量衰减'},
@@ -243,6 +278,91 @@ def _daily_trend(kline_rows):
     }
     out['qualified'] = (trend == 'down' and vol_state == 'extreme' and macd_state == 'reversal')
     return out
+
+
+# ============ 多周期均线体系（量化基础：MA20/30/60/120/240） ============
+
+_MA_WINDOWS = (20, 30, 60, 120, 240)
+
+
+def _ma_system(kline_rows):
+    """量化常用多周期均线体系：现价相对各线位置 + 多空排列 + 短/中/长三档均线状态。
+    数据不足 240 根时 MA240 置 None 并如实披露，逐线降级不猜数。"""
+    rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))]
+    closes = [r['close'] for r in rows]
+    n = len(closes)
+    if n < 60:
+        return {'available': False, 'note': f'日 K 不足（{n}<60 根），均线体系不评'}
+    last = closes[-1]
+    mas = {}
+    for w in _MA_WINDOWS:
+        mas[f'ma{w}'] = round(sum(closes[-w:]) / w, 3) if n >= w else None
+    avail = [(w, mas[f'ma{w}']) for w in _MA_WINDOWS if mas[f'ma{w}'] is not None]
+    above = [w for w, v in avail if last > v]
+    below = [w for w, v in avail if last <= v]
+    vals = [v for _, v in avail]
+    bull_align = len(vals) >= 3 and all(vals[i] > vals[i + 1] for i in range(len(vals) - 1))
+    bear_align = len(vals) >= 3 and all(vals[i] < vals[i + 1] for i in range(len(vals) - 1))
+    alignment = ('bullish' if bull_align else 'bearish' if bear_align else 'mixed')
+    ma20, ma30, ma60 = mas['ma20'], mas['ma30'], mas['ma60']
+    ma120, ma240 = mas['ma120'], mas['ma240']
+    # 短线：现价与 MA20/MA30 的相对位置 + 两线交叉方向
+    if last < ma20 and ma20 < ma30:
+        short_state = 'down'
+        if last < ma60:
+            short_state = 'down-deep'  # 现价已同时跌破 MA20/30/60，短均线下穿中均线且价在长均线下
+    elif last > ma20 and ma20 > ma30:
+        short_state = 'up'
+    else:
+        short_state = 'mixed'
+    # 中线：现价与 MA60 + MA20 相对 MA60 + MA60 相对 MA120（半年线）
+    mid_ok = [last > ma60, ma20 > ma60] + ([ma60 > ma120] if ma120 is not None else [])
+    mid_bad = [last < ma60, ma20 < ma60] + ([ma60 < ma120] if ma120 is not None else [])
+    if all(mid_ok):
+        mid_state = 'up'
+    elif all(mid_bad):
+        mid_state = 'down'
+    else:
+        mid_state = 'mixed'
+    # 长线：年线 MA240 定牛熊，MA120 相对 MA240 定趋势方向
+    if ma240 is not None:
+        if last > ma240 and (ma120 is None or ma120 > ma240):
+            long_state = 'up'
+        elif last < ma240 and (ma120 is None or ma120 < ma240):
+            long_state = 'down'
+        else:
+            long_state = 'mixed'
+    elif ma120 is not None:
+        long_state = 'up' if last > ma120 else 'down'
+    else:
+        long_state = 'mixed'
+    high_ref = max(closes[-250:]) if n >= 250 else max(closes)
+    return {
+        'available': True, 'bars': n,
+        'ma': mas, 'last': round(last, 3),
+        'high250': round(high_ref, 3),
+        'drawdownFromHighPct': round((last / high_ref - 1) * 100, 2),
+        'above': above, 'below': below,
+        'aboveCount': len(above), 'belowCount': len(below),
+        'alignment': alignment,
+        'alignmentText': {'bullish': '多头排列（短均线>长均线）', 'bearish': '空头排列（短均线<长均线）',
+                          'mixed': '均线缠绕'}[alignment],
+        'states': {'short': short_state, 'mid': mid_state, 'long': long_state},
+        'note': 'MA20/30/60/120/240 为量化常用均线组；MA240 即年线（约一年交易日）；'
+                '状态=现价与各线相对位置及排列方向的判定，不足 240 根时年线不评',
+    }
+
+
+def _ma_state_text(sys_block):
+    """均线体系三档状态 → 白话一句（供 verdict 文案与报告共用）。"""
+    if not sys_block or sys_block.get('available') is not True:
+        return None
+    st = sys_block.get('states') or {}
+    seg = {'up': '偏多', 'down': '偏空', 'down-deep': '深度偏空', 'mixed': '缠绕'}
+    parts = [f'短线均线{seg.get(st.get("short"), "缠绕")}',
+             f'中线均线{seg.get(st.get("mid"), "缠绕")}',
+             f'年线{seg.get(st.get("long"), "缠绕")}']
+    return '；'.join(parts)
 
 
 # ============ 大盘相对强度（短/中/长都复用） ============
@@ -510,29 +630,31 @@ def _monthly_bars(kline_rows):
 
 
 def _long_term_trend(kline_rows):
-    """长均线 + 长期趋势。"""
+    """长均线 + 长期趋势（年线口径统一为 MA240，约一年交易日）。"""
     rows = [r for r in kline_rows if isinstance(r.get('close'), (int, float))]
-    if len(rows) < 250:
-        return {'available': False, 'note': f'日 K 不足 250 根（{len(rows)}）'}
+    if len(rows) < 240:
+        return {'available': False, 'note': f'日 K 不足 240 根（{len(rows)}）'}
     closes = [r['close'] for r in rows]
     last = closes[-1]
     ma60 = sum(closes[-60:]) / 60
     ma120 = sum(closes[-120:]) / 120
-    ma250 = sum(closes[-250:]) / 250
-    if last > ma60 > ma120 > ma250:
-        trend = 'strong-up'; txt = '长期多头（MA60>MA120>MA250 现价站上）'
-    elif last < ma60 < ma120 < ma250:
-        trend = 'strong-down'; txt = '长期空头（MA60<MA120<MA250 现价跌破）'
-    elif last > ma250 and last < ma60:
-        trend = 'recovery'; txt = '中长期均线下方、长期均线之上，修复中'
-    elif last < ma250 and last > ma60:
-        trend = 'distribution'; txt = '中长期均线之上、长期均线下方，派发区'
+    ma240 = sum(closes[-240:]) / 240
+    if last > ma60 > ma120 > ma240:
+        trend = 'strong-up'; txt = '长期多头（MA60>MA120>MA240 现价站上）'
+    elif last < ma60 < ma120 < ma240:
+        trend = 'strong-down'; txt = '长期空头（MA60<MA120<MA240 现价跌破）'
+    elif last > ma240 and last < ma60:
+        trend = 'recovery'; txt = '中长期均线下方、年线之上，修复中'
+    elif last < ma240 and last > ma60:
+        trend = 'distribution'; txt = '中长期均线之上、年线下方，派发区'
     else:
         trend = 'mixed'; txt = '均线不规则缠绕'
     return {
         'available': True, 'trend': trend, 'trendText': txt,
-        'ma60': round(ma60, 3), 'ma120': round(ma120, 3), 'ma250': round(ma250, 3),
+        'ma60': round(ma60, 3), 'ma120': round(ma120, 3), 'ma240': round(ma240, 3),
         'last': round(last, 3),
+        'vsMa240Pct': round((last / ma240 - 1) * 100, 2),
+        'note': '年线=MA240（约一年交易日）；现价相对年线位置定长期牛熊',
     }
 
 
@@ -594,8 +716,16 @@ def _valuation_block(valuation):
 
 # ============ 三档 verdict 合成 ============
 
-def _short_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio):
-    """短线：分时威克夫 + 日线量能/MACD。沿用旧版口径。"""
+def _daily_structure_weak(daily):
+    """日线均线/MACD 结构走弱：MA20 低于 MA30（短均线下穿中均线），或 DIF 在零轴下方。"""
+    if not daily.get('available'):
+        return False
+    dif = (daily.get('macd') or {}).get('dif')
+    return bool(daily.get('ma20BelowMa30')) or (dif is not None and dif < 0)
+
+
+def _short_base_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio):
+    """短线基础判定：分时威克夫 + 日线量能/MACD。沿用旧版口径。"""
     vs = daily.get('volShrink') or {}
     mc = daily.get('macd') or {}
     if daily.get('qualified'):
@@ -606,10 +736,15 @@ def _short_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio):
     if daily.get('available') and daily.get('trend') == 'down' and vs.get('state') == 'extreme':
         return '日线极致缩量 · 待 MACD 确认低吸区', 'watch'
     if wyckoff.get('phase') == 'spring':
+        # 分时弹簧不豁免日线结构：MA20 已下穿 MA30 或 MACD 在零轴下时，收回只算观察，不给偏多
+        if _daily_structure_weak(daily):
+            return wyckoff['text'] + ' · 但日线均线/MACD走弱（MA20<MA30 或 DIF 零轴下），弹簧降为观察', 'watch'
         return wyckoff['text'], 'good'
     if wyckoff.get('phase') == 'upthrust':
         return wyckoff['text'], 'warn'
     if wyckoff.get('phase') == 'st-pass':
+        if _daily_structure_weak(daily):
+            return wyckoff['text'] + ' · 但日线均线/MACD走弱，ST 通过只算观察', 'watch'
         return wyckoff['text'], 'good'
     if wyckoff.get('phase') == 'no-supply':
         return wyckoff['text'], 'watch'
@@ -622,9 +757,30 @@ def _short_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio):
     return '量能平稳 · 按档位预案执行', 'neutral'
 
 
-def _mid_verdict(weekly_ind, wyckoff, patterns, market_ctx, last):
-    """中线：周线趋势 + 威克夫阶段 + 形态 + 大盘相对强度。"""
+def _short_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio, ma_sys=None):
+    """短线终判 = 基础判定 + 多周期均线体系门槛（正式判据，非补充说明）。
+    down-deep（现价<MA20<MA30 且现价已跌破 MA60）→ 一律判偏弱；
+    down（现价<MA20<MA30）→ 偏多信号降为观察。"""
+    text, tone = _short_base_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio)
+    st = ((ma_sys or {}).get('states') or {}).get('short')
+    if st == 'down-deep':
+        if tone != 'warn':
+            text += ' · 均线体系深度偏空（现价<MA20<MA30，且已跌破 MA60）'
+            tone = 'warn'
+    elif st == 'down' and tone == 'good':
+        text += ' · MA20 已下穿 MA30 且现价在两线下方，偏多信号降为观察'
+        tone = 'watch'
+    return text, tone
+
+
+def _mid_verdict(weekly_ind, wyckoff, patterns, market_ctx, last, ma_sys=None):
+    """中线：周线趋势 + 威克夫阶段 + 形态 + 大盘相对强度 + 多周期均线体系。"""
     score = 0
+    mid_st = ((ma_sys or {}).get('states') or {}).get('mid')
+    if mid_st == 'up':
+        score += 2
+    elif mid_st == 'down':
+        score -= 2
     if weekly_ind.get('trend') == 'up':
         score += 2
     elif weekly_ind.get('trend') == 'down':
@@ -654,15 +810,17 @@ def _mid_verdict(weekly_ind, wyckoff, patterns, market_ctx, last):
             score -= 2
         else:
             score -= 1
+    ma_txt = _ma_state_text(ma_sys)
+    ma_seg = f' · 均线体系：{ma_txt}' if ma_txt else ''
     if score >= 4:
-        return '中线强势 · 多周期共振偏多', 'good'
+        return '中线强势 · 多周期共振偏多' + ma_seg, 'good'
     if score >= 1:
-        return '中线偏强 · 信号尚未完全共振', 'good'
+        return '中线偏强 · 信号尚未完全共振' + ma_seg, 'good'
     if score == 0:
-        return '中线中性 · 多空力量均衡', 'neutral'
+        return '中线中性 · 多空力量均衡' + ma_seg, 'neutral'
     if score >= -2:
-        return '中线偏弱 · 谨慎', 'watch'
-    return '中线弱势 · 风险信号累积', 'warn'
+        return '中线偏弱 · 谨慎' + ma_seg, 'watch'
+    return '中线弱势 · 风险信号累积' + ma_seg, 'warn'
 
 
 def _long_verdict(long_trend, monthly_ind, wyckoff_long, valuation_block, market_ctx):
@@ -701,18 +859,33 @@ def _long_verdict(long_trend, monthly_ind, wyckoff_long, valuation_block, market
             score += 1
         elif rs120 < -5:
             score -= 1
-    if score >= 4:
-        verdict = '长线强势 · 估值偏低 + 长期趋势向上'
-    elif score >= 2:
-        verdict = '长线偏强 · 估值与趋势配合'
-    elif score == 1:
-        verdict = '长线中性偏多'
-    elif score == 0:
-        verdict = '长线中性 · 估值与趋势背离'
-    elif score >= -2:
-        verdict = '长线偏弱 · 估值偏高或长期趋势转弱'
+    trend_txt = {'strong-up': '长期多头排列', 'strong-down': '长期空头排列',
+                 'recovery': '长期趋势修复中', 'distribution': '长期均线派发区',
+                 'mixed': '长期均线缠绕'}.get(trend, '长期趋势缺数据')
+    if pe5 is not None and pb10 is not None:
+        if pe5 < 20 and pb10 < 20:
+            val_txt = '估值分位双低'
+        elif pe5 > 80 and pb10 > 80:
+            val_txt = '估值分位双高'
+        else:
+            val_txt = '估值分位分化'
+    elif pe5 is not None or pb10 is not None:
+        val_txt = '估值分位部分可用'
     else:
-        verdict = '长线弱势 · 估值与趋势双弱'
+        val_txt = '估值缺数据'
+    if score >= 4:
+        head = '长线强势'
+    elif score >= 2:
+        head = '长线偏强'
+    elif score == 1:
+        head = '长线中性偏多'
+    elif score == 0:
+        head = '长线中性'
+    elif score >= -2:
+        head = '长线偏弱'
+    else:
+        head = '长线弱势'
+    verdict = f'{head} · {trend_txt}，{val_txt}'
     return verdict, ('good' if score >= 2 else 'watch' if score >= 0 else 'warn'), val_note
 
 
@@ -757,9 +930,10 @@ def _short_horizon(q, kline_rows, rows):
     elif no_supply:
         wyckoff = {'phase': 'no-supply', 'text': '下跌缩量 · 供给枯竭中，等企稳',
                    'detail': [f"近 20 分钟下行均量 {no_supply['curDownAvg']}，仅此前一段的 {no_supply['ratio']}×"]}
+    ma_sys = _ma_system(kline_rows)
     verdict_text, tone = _short_verdict(
         {'price': price, 'vwap': vwap, 'volume_ratio': volume_ratio},
-        daily, wyckoff, price, vwap, volume_ratio)
+        daily, wyckoff, price, vwap, volume_ratio, ma_sys)
     in_zone = bool(vwap and session_low <= price <= vwap)
     zone = {'low': session_low, 'high': vwap, 'inside': in_zone,
             'note': '分时低吸带 = 日内低点 ~ 分时均价；带内 + 缩量企稳再观察，非买卖指令'}
@@ -790,10 +964,12 @@ def _short_horizon(q, kline_rows, rows):
             'note': '量比 = 最近 3 分钟均量 / 全天分钟均量（剔除零成交分钟，3 分钟平滑降噪）',
         },
         'daily': daily,
+        'maSystem': ma_sys,
         'wyckoff': wyckoff,
         'zone': zone,
         'verdict': {'text': verdict_text, 'tone': tone,
-                    'note': '状态描述非买卖指令；日线看量能衰减与 MACD，分时看威氏盘口，跌破止损位即失效'},
+                    'note': '状态描述非买卖指令；日线看量能衰减与 MACD，分时看威氏盘口，'
+                            '多周期均线体系（MA20/30/60/120/240）作正式门槛，跌破止损位即失效'},
     }
 
 
@@ -804,18 +980,20 @@ def _mid_horizon(q, kline_rows, market_ctx):
     weekly_ind = _weekly_indicators(weekly)
     wyckoff_mid = _wyckoff_phase_mid(kline_rows)
     patterns = _mid_patterns(kline_rows)
-    verdict_text, tone = _mid_verdict(weekly_ind, wyckoff_mid, patterns, market_ctx, price)
+    ma_sys = _ma_system(kline_rows)
+    verdict_text, tone = _mid_verdict(weekly_ind, wyckoff_mid, patterns, market_ctx, price, ma_sys)
     return {
         'ok': True,
         'horizon': 'mid',
         'fetchedAt': q.get('fetchedAt'),
         'realtime': {'price': price, 'pct': rt.get('pct')},
         'weekly': weekly_ind,
+        'maSystem': ma_sys,
         'wyckoff': wyckoff_mid,
         'patterns': patterns,
         'market': market_ctx,
         'verdict': {'text': verdict_text, 'tone': tone,
-                    'note': '中线状态非买卖指令；周线趋势 + 威氏阶段 + 形态 + 大盘相对强度综合'},
+                    'note': '中线状态非买卖指令；周线趋势 + 威氏阶段 + 形态 + 大盘相对强度 + 多周期均线体系综合'},
     }
 
 
@@ -827,7 +1005,10 @@ def _long_horizon(q, kline_rows, market_ctx, valuation):
     long_trend = _long_term_trend(kline_rows)
     wyckoff_long = _wyckoff_phase_long(kline_rows)
     val_block = _valuation_block(valuation)
+    ma_sys = _ma_system(kline_rows)
     verdict_text, tone, val_note = _long_verdict(long_trend, monthly_ind, wyckoff_long, val_block, market_ctx)
+    if ma_sys.get('available'):
+        verdict_text += f" · 均线体系：{_ma_state_text(ma_sys)}"
     return {
         'ok': True,
         'horizon': 'long',
@@ -835,11 +1016,12 @@ def _long_horizon(q, kline_rows, market_ctx, valuation):
         'realtime': {'price': price, 'pct': rt.get('pct')},
         'monthly': monthly_ind,
         'longTerm': long_trend,
+        'maSystem': ma_sys,
         'wyckoff': wyckoff_long,
         'valuation': val_block,
         'market': market_ctx,
         'verdict': {'text': verdict_text, 'tone': tone, 'valNote': val_note,
-                    'note': '长线状态非买卖指令；长均线 + 估值历史分位 + 长期威氏阶段综合'},
+                    'note': '长线状态非买卖指令；年线 MA240 长均线体系 + 估值历史分位 + 长期威氏阶段综合'},
     }
 
 
@@ -850,18 +1032,19 @@ def _daily_analysis(kline_rows):
 
 def analyze(symbol, horizon='short'):
     """horizon ∈ {short, mid, long}。"""
-    mkt, code = (symbol[:2].lower(), symbol[2:]) if symbol.lower()[:2] in ('sh', 'sz', 'bj') else None, None
-    raw = symbol
-    if mkt is None:
+    low = symbol.lower()
+    if low[:2] in ('sh', 'sz', 'bj'):
+        mkt, code = low[:2], low[2:]
+        sym = low
+    else:
         from quote import norm  # type: ignore
         mkt, code = norm(symbol)
         sym = mkt + code
-    else:
-        sym = raw.lower()
     secid = ('1.' if mkt == 'sh' else '0.') + code
     if horizon == 'short':
+        # 260 根日 K：保证短线也能算全 MA20/30/60/120/240 均线体系
         r = subprocess.run(
-            [sys.executable, str(SCRIPT_DIR / 'quote.py'), sym, '--intraday', '--kline', '120', '--no-cache'],
+            [sys.executable, str(SCRIPT_DIR / 'quote.py'), sym, '--intraday', '--kline', '260', '--no-cache'],
             capture_output=True, text=True, timeout=90)
         if r.returncode != 0:
             return {'ok': False, 'error': 'QUOTE_FAILED', 'message': (r.stderr or '').strip()[-400:]}

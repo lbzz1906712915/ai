@@ -43,6 +43,10 @@ LOGS = PRACTICE_ROOT / PRACTICE_DECL.get('logs_dir', 'runtime/logs')
 LOGS.mkdir(parents=True, exist_ok=True)
 API_LOGS = _env_dir('GUARD_API_LOGS_DIR', str(STATE_DIR / 'api-logs'))
 API_LOGS.mkdir(parents=True, exist_ok=True)
+# H5 扩展插件目录：每个子目录一个插件（index.html + 资源），守护静态托管在 /h5/<插件名>/。
+# 常驻功能（文件/额度/接口文档/定时任务）走 App 原生页；TTS/股票/手指跟踪等扩展功能做成 H5，
+# 页面里的 JS 直接调用现有 /api/v1/* 接口，新增插件只放目录、不改 App。
+H5_ROOT = _env_dir('GUARD_H5_ROOT', str(pathlib.Path(__file__).resolve().parent.parent / 'h5'))
 
 # VAULT_FILE / 凭据读取函数见文末「配置库（vault）只读回落」一节。
 TOKENHUB_API_BASE = os.environ.get('GUARD_TOKENHUB_API_BASE', 'https://tokenhub.cash')
@@ -59,6 +63,22 @@ QUOTA_RELAY_PORT = int(os.environ.get('GUARD_QUOTA_RELAY_PORT', '8899'))
 # 单条隧道字节上限与同时在途隧道数：转发口对局域网开着，这两条把蹭出口的空间压掉
 QUOTA_RELAY_MAX_BYTES = int(os.environ.get('GUARD_QUOTA_RELAY_MAX_BYTES', str(8 * 1024 * 1024)))
 QUOTA_RELAY_MAX_TUNNELS = int(os.environ.get('GUARD_QUOTA_RELAY_MAX_TUNNELS', '4'))
+
+# Pi 侧的 b.ai 转发口（见 bai_proxy.py）：api.b.ai 的 DNS 被污染，Node 客户端直连永远握手失败，
+# 而 Pi 不读 macOS 系统代理（只有 Python 读），所以守护在自己回环上开一条窄转发口，
+# Pi 的 models.json 里 bai provider 的 baseUrl 指到这里。只绑 127.0.0.1。
+BAI_PROXY_PORT = int(os.environ.get('GUARD_BAI_PROXY_PORT', '8898'))
+
+# 模型库（models.db）的供应商 id → Pi 侧 provider id。
+# App 的聊天页与额度页共用同一份模型库（守卫同一口径：能选的就是额度页里开着的那几个），
+# 但 Pi 的 provider 命名不同：额度页 tokenhub-gpt / deepseek-official / meta
+# 在 Pi 侧叫 tokenhub / deepseek / metacn。选中的模型按这张表翻译后再 set_model。
+PI_PROVIDER_ALIAS = {
+    'tokenhub-gpt': 'tokenhub',
+    'deepseek-official': 'deepseek',
+    'meta': 'metacn',
+    'bai': 'bai',
+}
 
 # ---- 配置库（vault）只读回落（2026-09-14 审计：三处硬编码副本收敛） ----
 # 旧写法三家凭据各抄一份 Path.home()/'.guard' 硬路径：无视 GUARD_STATE_DIR/GUARD_VAULT_FILE
@@ -110,6 +130,23 @@ def provider_api_key(provider_id):
         if isinstance(key, str) and key:
             return key
     return ''
+
+
+def provider_api_keys_by_env():
+    """{环境变量名: 密钥}：配置库里的供应商密钥，按各自 apiKeyEnv 归位。
+
+    Pi 的 models.json 用 $NAME 引用密钥，Pi 是 Node 子进程、不读配置库，
+    所以拉起它时把这张表注入环境（密钥不落在 agent 目录里）。
+    """
+    out = {}
+    for p in _provider_entries(vault_data()):
+        if not isinstance(p, dict):
+            continue
+        env_name = p.get('apiKeyEnv')
+        key = p.get('apiKey')
+        if isinstance(env_name, str) and env_name and isinstance(key, str) and key:
+            out[env_name] = key
+    return out
 
 
 def meta_console():
@@ -177,6 +214,7 @@ SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
 CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
 CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
+PI_DISTILL_TIME = os.environ.get('GUARD_PI_DISTILL_TIME', '03:00')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(STATE_DIR / 'script-audio' / 'combined.mp3'))
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
@@ -241,6 +279,11 @@ FINGER_PORT = int(os.environ.get('GUARD_FINGER_PORT', '18891'))
 FINGER_PYTHON = FINGER_ROOT / '.venv-mp' / 'bin' / 'python'
 FINGER_ENTRY = FINGER_ROOT / 'finger_service.py'
 
+# ---- 视线焦点算法（独立进程，与指尖跟踪共用 .venv-mp 与项目目录）----
+GAZE_PORT = int(os.environ.get('GUARD_GAZE_PORT', '18892'))
+GAZE_PYTHON = FINGER_ROOT / '.venv-mp' / 'bin' / 'python'
+GAZE_ENTRY = FINGER_ROOT / 'gaze_service.py'
+
 # ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
 PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
 PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981'))
@@ -257,12 +300,15 @@ PI_AGENT_DIR = pathlib.Path(os.environ.get(
 # practice/tunnel/finger 由本守护直接托管（spawn/stop/监督/日志）。
 # pi-bridge：Pi RPC 桥独立服务（2026-10-29 解耦）——曾是守护子进程，守护重启连带
 # 杀 pi、打断进行中的轮次；现在独立常驻，守护只监测与拉起（见 DETACHED_SERVICES）。
-MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'pi-bridge')
+MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze', 'pi-bridge')
 # 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
 DETACHED_SERVICES = ('pi-bridge',)
 BUILTIN_SERVICES = ('tool-service',)
-# Pi 桥 HTTP 口：仅本机回环（守护进程内客户端调用），端口独立于 8888 管理面。
-PI_BRIDGE_HOST = os.environ.get('GUARD_PI_BRIDGE_HOST', '127.0.0.1')
+# Pi 桥 HTTP 口：端口独立于 8888 管理面。
+# 2026-10-30 用户要求：Pi 进程挂到守护下面正式对外监听（局域网 + 隧道），排在 Practice 之上。
+# 因此监听面从回环放宽到全网卡，代价是桥的 /cmd 能直接驱动 Pi（等于在本机执行命令）——
+# 桥自己加与管理面同一把设备白名单锁（回环免检，局域网/公网必须带清单内 X-Android-ID）。
+PI_BRIDGE_HOST = os.environ.get('GUARD_PI_BRIDGE_HOST', '0.0.0.0')
 PI_BRIDGE_PORT = int(os.environ.get('GUARD_PI_BRIDGE_PORT', '8897'))
 COMMANDS = {
     'practice': [PRACTICE_DECL.get('interpreter', PYTHON_BIN),
@@ -271,10 +317,14 @@ COMMANDS = {
     'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_RUNTIME_CONFIG)],
     # 指尖跟踪算法：守护的解释器没有 cv2，必须用项目自带 .venv-mp 独立进程。
     'finger': [str(FINGER_PYTHON), str(FINGER_ENTRY)],
+    # 视线焦点算法：同指尖跟踪，用 .venv-mp 独立进程。
+    'gaze': [str(GAZE_PYTHON), str(GAZE_ENTRY)],
     'pi-bridge': [PYTHON_BIN, '-m', 'guard.pibridge'],
 }
 # 这些是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
+    # Pi 桥排在最前（2026-10-30 用户定：Pi 服务放在 Practice 服务上方）。
+    'pi-bridge': {'name': 'Pi 桥', 'port': PI_BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
     # Practice 前后端目前由同一个 HTTP 进程提供，但在管理器中分别展示各自入口状态。
     'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/',
                        'health_skip': True},  # 与后端同一进程：不单独探测根路径，复用 practice 槽位结果
@@ -286,7 +336,7 @@ FIXED_SERVICES = {
     'tunnel': {'name': '隧道', 'port': TUNNEL_LOG_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{FRP_SERVER_HOST}:{TUNNEL_LOG_PORT}/', 'listener_only': True},
     'finger': {'name': '指尖跟踪算法', 'port': FINGER_PORT, 'process': 'python3', 'health_path': '/status'},
-    'pi-bridge': {'name': 'Pi 桥', 'port': PI_BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
+    'gaze': {'name': '视线焦点算法', 'port': GAZE_PORT, 'process': 'python3', 'health_path': '/status'},
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {
@@ -294,6 +344,7 @@ CONTROL_IDS = {
     'tool-service': 'tool-service', 'gateway-tools': 'tool-service',
     'tunnel': 'tunnel',
     'finger': 'finger', f'python3-{FINGER_PORT}': 'finger',
+    'gaze': 'gaze', f'python3-{GAZE_PORT}': 'gaze',
     'pi-bridge': 'pi-bridge', f'python3-{PI_BRIDGE_PORT}': 'pi-bridge',
 }
 

@@ -6,7 +6,7 @@
 - 只存模型清单：供应商的 baseURL/apiKeyEnv/displayName 不在这里抄第二份。
 - extra 存模型对象里我们不管理的字段（JSON），需要时原样带回，
   免得接口改一个 maxTokens 就把别的字段吃掉。
-- 本模块不对外：外部一律走 HTTP（/api/v1/harness/models/*），目录层（model_catalog）是唯一调用方。
+- 本模块不对外：外部一律走 HTTP（/api/v1/models/*），目录层（model_catalog）是唯一调用方。
 """
 import json
 import sqlite3

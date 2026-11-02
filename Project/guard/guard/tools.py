@@ -16,13 +16,15 @@ import pathlib
 import platform
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import threading
 import time
 import urllib.parse
 
-from . import api_usage, archive, config, control, exam_import, files, memory, util, wireless_adb
+from . import (api_usage, archive, config, control, exam_import, files, memory, schedule,
+               util, wireless_adb)
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -51,11 +53,6 @@ def _device_aliases():
 
 DEVICE_ALIASES = _device_aliases()
 PROJECTS = {
-    'harness': {'name': 'Harness Android 壳', 'root': str(config.AI_ROOT / 'Project' / 'Harness'),
-                'apk': 'app/build/outputs/apk/debug/app-debug.apk',
-                'build': [config.GRADLE_BIN, ':app:testDebugUnitTest',
-                          ':app:assembleDebug', '--console=plain'],
-                'packageName': 'com.lbzz.harness'},
     'practice': {'name': 'Practice 壳',
                  'root': str(config.AI_ROOT / 'Project' / 'practice'),
                  'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
@@ -818,13 +815,26 @@ def build_project(args):
     serial = args.get('deviceSerial') or (None if not device or str(device).strip().lower() == 'all' else device)
     # 繁忙守卫前置：目标全忙时连构建都不跑（构建含单元测试，落设备的动作全部止步），
     # 免得白等几分钟构建才发现设备不能碰；部分繁忙时照常构建，安装阶段逐台跳过并上报。
-    targets, skipped = _filter_busy_targets(connected_devices(serial))
-    if not targets:
+    # 一台都没连 ≠ 不能构建：照常构建，产物落临时目录供手动安装（2026-11-01 用户定）；
+    # 但明确点名了某台设备却找不到仍要报错——那是目标错了，不是没设备。
+    try:
+        devices = connected_devices(serial)
+    except ToolError as err:
+        if err.code != 'DEVICE_NOT_FOUND' or serial:
+            raise
+        devices = []
+    targets, skipped = _filter_busy_targets(devices)
+    if not targets and devices:
         raise _busy_rejection(skipped)
+    offline = not devices
+    # GUARD_BUILD_ALLOW：本地构建闸门的通行证，只有守护侧调用时才有（2026-10-29）
     if project.get('build'):
-        result = run(project['build'][0], project['build'][1:], project['root'], {}, 600000)
+        result = run(project['build'][0], project['build'][1:], project['root'],
+                     {'GUARD_BUILD_ALLOW': '1'}, 600000)
     else:
-        env = {'PRACTICE_INSTALL_TARGET': 'none'} if pid == 'practice' else {}
+        env = {'GUARD_BUILD_ALLOW': '1'}
+        if pid == 'practice':
+            env['PRACTICE_INSTALL_TARGET'] = 'none'
         result = run('/bin/zsh', [str(pathlib.Path(project['root'], project['script'])),
                                   '--no-install'], project['root'], env, 600000)
     if not result['ok']:
@@ -835,6 +845,23 @@ def build_project(args):
                         ('Android 构建超时（已等待 10 分钟）' if result['timedOut']
                          else f"Android 构建失败：{details['summary']}"),
                         504 if result['timedOut'] else 500, result['timedOut'], details)
+    if offline:
+        # 无设备：构建产物复制到 ~/AI/.tmp/apk/（每日清理兜底，要留久一点就及时取走），如实回路径
+        apk = pathlib.Path(project['root'], project['apk'])
+        if not apk.exists():
+            raise ToolError('ARTIFACT_NOT_FOUND', f"APK不存在: {project['apk']}", 500)
+        dest_dir = pathlib.Path(config.TMP_DIR) / 'apk'
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"{pid}-{time.strftime('%Y%m%d-%H%M%S')}.apk"
+        shutil.copyfile(apk, dest)
+        return {'ok': True, 'installed': False, 'noDevice': True,
+                'message': f'没有已连接设备：只构建未安装，安装包已放 {dest}',
+                'artifactPath': str(dest), 'artifactSize': dest.stat().st_size,
+                'project': pid, 'projectName': project['name'],
+                'device': device, 'requestedDevice': serial or 'all',
+                'debugTarget': debug_targets()['debugTarget'],
+                'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
+                'buildStderr': result['stderr']}
     install = install_apk(project, serial)
     # 装完最自然的下一步是"到设备上核对"，但安装事实不等于调试授权：这里给的是按设备卡开关
     # 与实时发现算出的调试目标（与 /status 的 debugTarget 同一判定），不是"装过哪台"。
@@ -1069,7 +1096,9 @@ def tool_help():
             {'method': 'GET', 'path': '/help', 'purpose': '本自述'},
             {'method': 'GET', 'path': '/v1/system', 'purpose': '工具面信息，action=version 版本/出处、validate 契约自校验'},
             {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli'},
+            {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游'},
+            {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan'},
             {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}'},
             {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}'},
             {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}'},
@@ -1082,7 +1111,7 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错'},
             {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表'},
             {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},
             {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
@@ -1151,9 +1180,9 @@ def capabilities():
     market_props = {
         'kind': prop('string', '行情种类：quote=A股实时、global=全球指数、gold=上海金、sox=费城半导体、'
                               'announcement=A股公告、sentiment=板块情绪、decision=买卖决策审计、'
-                              'bottom=盘中低吸、lowxi-analysis=低吸三档、chain=石化链价差、hengli=恒力石化综合',
+                              'bottom=盘中低吸、lowxi-analysis=低吸三档、chain=石化链价差、hengli=恒力石化综合、muyuan=牧原股份综合',
                      enum=['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment',
-                           'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli']),
+                           'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli', 'muyuan']),
         'symbol': prop('string', '6 位 A 股代码，可带 sh/sz/bj 前缀；'
                                   'kind=quote/announcement/decision/bottom/lowxi-analysis 时必填'),
         'code': prop('string', 'symbol 的兼容别名；同时给出时以 symbol 为准'),
@@ -1168,7 +1197,7 @@ def capabilities():
         'boards': prop('string', 'kind=sentiment/decision：逗号分隔板块代码，如 BK0433,BK0475'),
         'budget': prop('integer', 'kind=bottom：总金额元，给则折算 40/30/30 档位股数'),
         'horizon': prop('string', 'kind=lowxi-analysis：短/中/长三档', enum=['short', 'mid', 'long']),
-        'window': prop('integer', 'kind=chain/hengli：分位窗口交易日数 60-750（默认 250）'),
+        'window': prop('integer', 'kind=chain/hengli/muyuan：分位窗口交易日数 60-750（默认 250）'),
         'history': prop('boolean', 'kind=chain：附带各指标最近 120 日序列'),
     }
     memory_props = {
@@ -1186,6 +1215,23 @@ def capabilities():
         cap('market.query', 'GET', '/v1/market',
             '行情查询：kind 决定口径；输出是状态描述，不是买卖指令，最终判断按 ai/memory/persona/ 原则。',
             obj(market_props, required=['kind']), read_only=True),
+        cap('system.help', 'GET', '/help',
+            '守护接口自述：管理面路由（/api/v1/*）与工具面路由（/v1/*）全量清单、参数与约定。'
+            '调守护接口前先查这里，不要凭印象猜路径。',
+            obj({}), read_only=True),
+        cap('system.catalog', 'GET', '/v1/catalog',
+            '能力/项目目录：kind=capabilities 本机能力清单 / projects 可构建 Android 项目。'
+            '调守护接口前先查这里与 GET /help，不要凭印象猜路径。',
+            obj({'kind': prop('string', '目录种类：capabilities 能力清单 / projects 可构建项目',
+                              enum=['capabilities', 'projects'])},
+                required=['kind']), read_only=True),
+        cap('schedule.tasks.list', 'GET', '/v1/schedule/tasks',
+            '定时任务排班清单：id、名称、用途、开关、触发时刻、计划描述、下次触发、'
+            '上次运行时间与结果；只读本地排班，绝不打上游。',
+            obj({}), read_only=True),
+        cap('schedule.tasks.detail', 'GET', '/v1/schedule/tasks/{id}',
+            '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）。',
+            obj({'id': prop('string', '任务 id，见清单 tasks[].id')}, required=['id']), read_only=True),
         cap('bili.extract', 'GET', '/v1/bili',
             '提取 B 站视频内容：元数据 + CC 字幕或本机语音转写；长视频耗时可达十几分钟。',
             obj({'url': prop('string', 'BV 号、视频页 URL 或 b23.tv 短链')}, required=['url']),
@@ -1219,10 +1265,10 @@ def capabilities():
                  'remove': prop('boolean', 'true 时删除该 sessionId 的条目（默认 false）')},
                 required=['sessionId']), side_effects=True, idempotent=True),
         cap('android.build-install', 'POST', '/v1/android/build',
-            '构建并安装 Android APK 到指定/全部设备；回包 debugTarget 是设备侧该调试哪台。',
+            '构建并安装 Android APK 到指定/全部设备；一台都没连时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath；回包 debugTarget 是设备侧该调试哪台。',
             obj({'project': prop('string', '项目：harness/practice/service-manager/vog-capture'
                                           '（缺省 service-manager）',
-                                 enum=['harness', 'practice', 'service-manager', 'vog-capture']),
+                                 enum=['practice', 'service-manager', 'vog-capture']),
                  'device': prop('string', 'phone|tablet 单台目标，可选；不传则安装到所有已发现且开关打开的设备'),
                  'deviceSerial': prop('string', '兼容旧参数名，与 device 同效')}),
             side_effects=True, idempotent='best-effort'),
@@ -1363,9 +1409,10 @@ def market_bottom(query):
 def market_lowxi_analysis(query):
     """低吸三档分析（守护 App「低吸」页分析按钮）：短线 / 中线 / 长线。
 
-    horizon=short（默认，沿用原行为）：日线级（下跌趋势中量能衰减 + MACD 反转）+ 分时威克夫（弹簧/二次测试/供给枯竭/上冲回落）
-    horizon=mid：周 K 趋势 + 威克夫中线阶段（吸筹/上涨/派发/下跌）+ 形态扫描 + 大盘相对强度
-    horizon=long：月 K 合成 + 长均线（60/120/250）+ 长期威克夫阶段 + PE_5y / PB_10y 历史分位
+    horizon=short（默认，沿用原行为）：日线级（下跌趋势中量能衰减 + MACD 反转）+ 分时威克夫（弹簧/二次测试/供给枯竭/上冲回落）+ 多周期均线体系门槛
+    horizon=mid：周 K 趋势 + 威克夫中线阶段（吸筹/上涨/派发/下跌）+ 形态扫描 + 大盘相对强度 + 多周期均线体系计分
+    horizon=long：月 K 合成 + 长均线（60/120/240 年线）+ 长期威克夫阶段 + PE_5y / PB_10y 历史分位
+    均线体系=MA20/30/60/120/240（量化常用）：现价位置、多空排列与交叉动态作为短/中/长三档正式判据
 
     输出永远只是状态描述，不是买卖指令；最终决策按 ai/memory/persona/ 原则。"""
     symbol = query.get('symbol', query.get('code', [None]))[0]
@@ -1401,9 +1448,11 @@ def market_chain(query):
 
 
 def market_hengli(query):
-    """恒力石化（600346）综合分析：石化链价差 + 短/中/长三档（含威克夫分时）+ 机构五档评级。
+    """恒力石化（600346）综合分析：石化链价差 + 短/中/长三档（含威克夫分时+多周期均线体系）+ 机构五档评级。
 
-    结论是三档 verdict 与链价差分位的确定性加权（短0.2/中0.3/长0.4/链0.1），
+    均线体系（MA20/30/60/120/240）为正式判据：短线深度偏空强制偏弱、中线偏多/偏空计 ±2 分、长线以年线 MA240 定牛熊。
+    结论是三档 verdict、链价差分位与最新财报业绩的确定性加权
+    （短0.15/中0.25/长0.25/链0.15/业绩0.20，对可用腿归一），
     按评分映射为买入/增持/持有/减持/卖出（conclusion.rating），
     评级仍是算法状态描述，不是买卖指令。"""
     window = int_param(query, 'window', 250, 60, 750)
@@ -1412,6 +1461,66 @@ def market_hengli(query):
     if isinstance(payload, dict) and payload.get('ok') is False:
         raise ToolError(payload.get('error') or 'HENGLI_FAILED',
                         payload.get('message') or '恒力石化综合分析失败', 502, True)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
+def market_muyuan(query):
+    """牧原股份（002714）综合分析：生猪链（猪粮比/猪料比）+ 短/中/长三档（含威克夫分时+多周期均线体系）+ 机构五档评级。
+
+    与恒力石化共用 stock_report_core.py：均线体系（MA20/30/60/120/240）作正式判据进入三档，
+    三档 verdict 与产业链分位的确定性加权
+    （短0.15/中0.25/长0.25/链0.15/业绩0.20，对可用腿归一），
+    按评分映射买入/增持/持有/减持/卖出（conclusion.rating），
+    评级仍是算法状态描述，不是买卖指令。
+    另输出猪周期观察段（pigCycle，事实不进评分）：生猪期货期限结构（新浪在册月合约，
+    远月升水=市场对未来猪价预期上行）+ 生猪现货价（外三元全国日均价，玄田数据/akshare 同源，
+    日更，含近20日变动、一年分位与现货期货基差）+ 最近月度销售简报（销量/均价/能繁母猪存栏，公司公告口径）。"""
+    window = int_param(query, 'window', 250, 60, 750)
+    payload = run_json_command('muyuan_report.py', ['--window', str(window)],
+                               '牧原股份综合分析', timeout_ms=300000)
+    if isinstance(payload, dict) and payload.get('ok') is False:
+        raise ToolError(payload.get('error') or 'MUYUAN_FAILED',
+                        payload.get('message') or '牧原股份综合分析失败', 502, True)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
+def market_shuangchuang(query):
+    """科创创业ETF（159781，跟踪中证科创创业指数）综合分析：国际趋势参照 + 短/中/长三档 + 机构五档评级。
+
+    ETF 无公司基本面，产业链位由国际趋势替代：纳斯达克（全球科技风险偏好）+ 费城半导体（全球半导体周期，
+    双创成分以硬科技为主对标 SOX，不用互联网平台为主的恒生科技），分位越高趋势越强（动人口径）。
+    与恒力/牧原共用 stock_report_core：
+    均线体系（MA20/30/60/120/240）作正式判据进入三档，三档 verdict 与外部参照分位确定性加权
+    （短0.2/中0.3/长0.4/外部0.1），评级仍是算法状态描述，不是买卖指令。"""
+    window = int_param(query, 'window', 250, 60, 750)
+    payload = run_json_command('shuangchuang_report.py', ['--window', str(window)],
+                               '双创ETF综合分析', timeout_ms=300000)
+    if isinstance(payload, dict) and payload.get('ok') is False:
+        raise ToolError(payload.get('error') or 'SHUANGCHUANG_FAILED',
+                        payload.get('message') or '双创ETF综合分析失败', 502, True)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
+def market_battery(query):
+    """电池ETF（159755，跟踪中证电池主题指数）综合分析：国际趋势参照 + 短/中/长三档 + 机构五档评级。
+
+    外部参照：碳酸锂主连（锂电材料价格趋势，换月剔除）+ 纳斯达克（全球成长股风险偏好）。
+    另输出「抄底区间判定」段（不参与评分）：碳酸锂周期低位+止跌 × ETF 距年线/250日高折价 × 量能衰竭，
+    三条腿确定性合成 别接飞刀/接近抄底·等材料止跌/抄底区间·观察/抄底区间·卖压衰竭/未到抄底区间。
+    与恒力/牧原共用 stock_report_core：均线体系作正式判据进入三档，
+    三档 verdict 与外部参照分位确定性加权（短0.2/中0.3/长0.4/外部0.1），评级是状态非指令。"""
+    window = int_param(query, 'window', 250, 60, 750)
+    payload = run_json_command('battery_report.py', ['--window', str(window)],
+                               '电池ETF综合分析', timeout_ms=300000)
+    if isinstance(payload, dict) and payload.get('ok') is False:
+        raise ToolError(payload.get('error') or 'BATTERY_FAILED',
+                        payload.get('message') or '电池ETF综合分析失败', 502, True)
     if isinstance(payload, dict):
         return payload, payload.pop('warnings', [])
     return payload, []
@@ -1429,6 +1538,9 @@ MARKET_KINDS = {
     'lowxi-analysis': market_lowxi_analysis,
     'chain': market_chain,
     'hengli': market_hengli,
+    'muyuan': market_muyuan,
+    'shuangchuang': market_shuangchuang,
+    'battery': market_battery,
 }
 
 
@@ -1498,6 +1610,17 @@ def dispatch(method, path, query, body):
             return dispatch_system(query)
         if path == '/v1/catalog':
             return dispatch_catalog(query)
+        if path == '/v1/schedule/tasks':
+            payload = schedule.tasks_payload()
+            return 'schedule.tasks.list', {'tasks': payload['tasks'],
+                                           'serverTime': payload['serverTime'],
+                                           'timeZone': payload['timeZone']}, []
+        if path.startswith('/v1/schedule/tasks/'):
+            job_id = path[len('/v1/schedule/tasks/'):]
+            detail = schedule.task_detail(job_id)
+            if detail is None:
+                raise ToolError('NOT_FOUND', f'没有这个定时任务：{job_id}', 404)
+            return 'schedule.tasks.detail', detail, []
         if path == '/v1/android/busy':
             return 'android.busy.list', busy_devices(), []
         if path == '/v1/market':
