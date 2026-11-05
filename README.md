@@ -15,7 +15,7 @@ ai/
 │   │   ├── scripts/                 # 行情抓取 market/、git/、bili/、契约校验与索引同步脚本
 │   │   └── DSHServiceManager/       # 前端：手机服务管理器 App（com.lbzz.servicemanager）
 │   ├── market-dashboard/        # 行情看板小项目
-├── memory/              # 长期记忆：MEMORY.md 为索引入口，active 文件放本目录，archive/history 归档历史
+├── memory/              # 长期记忆：README.md 为人工目录与登记簿（检索走守护接口），记忆文件放本目录
 ├── skill/               # 技能真相源：skill/<名称>/SKILL.md + scripts/（外部 harness 一律软链回指此处）
 ├── agents/              # 各 AI agent 资产：pi（PI 配置，入 git）+ mcp（MCP 中枢标准写法）+ crush（运行数据，不入 git）
 ├── output/              # 成品文档默认输出区（临时稿一律进 .tmp/）
