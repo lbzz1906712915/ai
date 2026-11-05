@@ -4,13 +4,13 @@ description: VOG 前庭眼动项目：资产位置、平板采集端 App 与电�
 type: project
 scope: global
 created: 2026-10-22
-updated: 2026-11-02
+updated: 2026-11-05
 ---
 
-VOG（视频眼震/前庭-眼动）方向的项目落在 AI 资产仓库里两处：
+VOG（视频眼震/前庭-眼动）方向的项目落在 AI 资产仓库里两处（2026-11-05 起作为 practice 扩展并入 `ai/Project/practice/vog/`，旧顶层路径 `ai/Project/vog-*` 已失效）：
 
-- `ai/Project/vog-practice/` — 电脑端：指尖追踪器（几何管线练手靶子）、局域网拉流探测、一键运行脚本
-- `ai/Project/vog-capture/` — 平板端采集 App（CameraX → 局域网 MJPEG 推流，8080 端口）
+- `ai/Project/practice/vog/vog-practice/` — 电脑端：指尖追踪器（几何管线练手靶子）、局域网拉流探测、一键运行脚本
+- `ai/Project/practice/vog/vog-capture/` — 平板端采集 App（CameraX → 局域网 MJPEG 推流，8080 端口）
 
 分工约定：**平板只出画面，所有识别与算法在电脑端跑**。平板 App 已注册进守护工具的
 `PROJECTS['vog-capture']`，构建+安装+授权+启动走 `POST /v1/android/build`；厂商 ROM 拦

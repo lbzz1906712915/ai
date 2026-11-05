@@ -51,7 +51,7 @@ ai/
 相关但不在仓库内的运行时位置：
 
 - `~/.guard/` — 守护程序运行时状态：日志、api-logs、签到状态、LaunchAgent 指向本仓库的 guard.py
-- `ai/Project/practice/` — Practice 备考应用（前端 `ai/Project/practice/practice-front/`、后端 `ai/Project/practice/practice-back/`），独立运行于 19531；由 AI 统一 Git 管理
+- `ai/Project/practice/` — Practice 备考应用（前端 `ai/Project/practice/practice-front/`、后端 `ai/Project/practice/practice-back/`），独立运行于 19531；扩展 `ai/Project/practice/vog/`（vog-capture 平板采集端 + vog-practice 电脑端识别/控制）；由 AI 统一 Git 管理
 - `~/AI/.tmp/` — 兜底临时文件目录（守护程序每天 0 点清理 2 天前的条目；已在 `.gitignore` 内）
 - `~/Library/LaunchAgents/com.guard.daemon.plist` — 守护程序自启配置
 
