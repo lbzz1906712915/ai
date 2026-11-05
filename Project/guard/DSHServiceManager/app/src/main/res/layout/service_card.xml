@@ -2,10 +2,12 @@
 <!-- 服务卡（草稿 .svc）紧凑排法：第一行「服务名 + 状态」，第二行端口/进程，右侧一枚启停开关纵向居中；
      整卡可点进日志，开关只在保活关闭时出现。比原来省下独占一行的按钮位，卡片矮约 40dp。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:paddingStart="12dp" android:paddingEnd="10dp" android:paddingTop="9dp" android:paddingBottom="9dp" android:clickable="true" android:focusable="true">
+    <!-- 2026-11-04 改版：行首 3dp 状态竖条（绿/红/琥珀），比状态胶囊更快扫一眼就能分清好坏 -->
+    <View android:id="@+id/service_status_bar" android:layout_width="3dp" android:layout_height="30dp" android:layout_marginEnd="10dp" android:background="@color/track"/>
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
         <!-- 名称按内容收宽（超 12 格才省略），状态贴在名称右边，不被推到行尾 -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-            <TextView android:id="@+id/service_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxEms="12" android:textColor="@color/white" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/service_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxEms="12" android:textColor="@color/white" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
             <TextView android:id="@+id/service_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="7dp" android:paddingStart="7dp" android:paddingEnd="7dp" android:paddingTop="2dp" android:paddingBottom="2dp" android:text="已停止" android:textColor="@color/red" android:textSize="10sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_red"/>
             <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
         </LinearLayout>

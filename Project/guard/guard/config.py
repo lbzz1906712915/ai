@@ -8,6 +8,7 @@
 import json
 import os
 import pathlib
+import time
 
 
 def _env_dir(name, default):
@@ -63,6 +64,35 @@ QUOTA_RELAY_PORT = int(os.environ.get('GUARD_QUOTA_RELAY_PORT', '8899'))
 # 单条隧道字节上限与同时在途隧道数：转发口对局域网开着，这两条把蹭出口的空间压掉
 QUOTA_RELAY_MAX_BYTES = int(os.environ.get('GUARD_QUOTA_RELAY_MAX_BYTES', str(8 * 1024 * 1024)))
 QUOTA_RELAY_MAX_TUNNELS = int(os.environ.get('GUARD_QUOTA_RELAY_MAX_TUNNELS', '4'))
+
+_PROXY_EGRESS_CACHE = [0.0, QUOTA_PROXY_PORT]
+
+
+def proxy_egress_port():
+    """本机代理的实时出口端口；QUOTA_PROXY_PORT 只是回落值。
+
+    代理软件更新的预案：换代理后端口可能跟着变（2026-11-03 实测：更新代理软件后
+    7897 一度不再监听，写死拨它的链路整条挂掉）。代理软件切换时一定会重写
+    macOS 系统代理设置（scutil --proxy 所见），那才是实时真相——拨号前读它，
+    读不到或系统没配代理就回落到配置值。缓存 15 秒，免得每个请求都查系统设置。
+    """
+    now = time.time()
+    if now - _PROXY_EGRESS_CACHE[0] < 15:
+        return _PROXY_EGRESS_CACHE[1]
+    port = QUOTA_PROXY_PORT
+    try:
+        import urllib.request
+        for scheme in ('https', 'http'):
+            url = urllib.request.getproxies().get(scheme) or ''
+            hostport = url.rsplit('://', 1)[-1].rsplit('@', 1)[-1]
+            if ':' in hostport and hostport.rsplit(':', 1)[1].isdigit():
+                port = int(hostport.rsplit(':', 1)[1])
+                break
+    except (OSError, ValueError, ImportError):
+        pass
+    _PROXY_EGRESS_CACHE[0] = now
+    _PROXY_EGRESS_CACHE[1] = port
+    return port
 
 # Pi 侧的 b.ai 转发口（见 bai_proxy.py）：api.b.ai 的 DNS 被污染，Node 客户端直连永远握手失败，
 # 而 Pi 不读 macOS 系统代理（只有 Python 读），所以守护在自己回环上开一条窄转发口，
@@ -196,13 +226,16 @@ BAI_BASELINE_TIME = os.environ.get('GUARD_BAI_BASELINE_TIME', '00:00')
 TMP_DIR = _env_dir('GUARD_TMP_DIR', str(AI_ROOT / '.tmp'))
 TMP_MAX_AGE_DAYS = int(os.environ.get('GUARD_TMP_MAX_AGE_DAYS', '1'))
 
-# ---- 长期记忆真相源（engramory 管辖；工具面 /v1/memory 只读检索） ----
-MEMORY_ROOT = _env_dir('GUARD_MEMORY_DIR', str(AI_ROOT / 'memory'))
+# ---- 长期记忆真相源（engramory 管辖；工具面 /v1/memory 检索与归档校验） ----
+MEMORY_ROOT = _env_dir('GUARD_MEMORY_DIR', str(AI_ROOT / 'assets' / 'memory'))
+
+# ---- 技能库真相源（工具面 /v1/skill 按技能名 CRUD；测试用 GUARD_SKILL_DIR 覆写） ----
+SKILL_ROOT = _env_dir('GUARD_SKILL_DIR', str(AI_ROOT / 'assets' / 'skill'))
 
 # ---- 归档链路（/v1/archive：正文提炼 digest 与提炼台账；/v1/memory 的 verify/dupcheck 在 memory.py） ----
 # 会话正文与提炼台账的默认落点；台账是"哪些会话已提炼出哪些记忆文件"的唯一事实源。
 SESSIONS_ROOT = _env_dir('GUARD_SESSIONS_DIR', str(STATE_DIR / 'sessions'))
-ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER', str(AI_ROOT / 'memory' / 'archive-ledger.json'))
+ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER', str(AI_ROOT / 'assets' / 'memory' / 'archive-ledger.json'))
 # 会话正文是 zstd 压缩的 JSONL；解压工具固定走 Homebrew 真身（CommandLineTools 无 zstd）。
 ZSTD_BIN = os.environ.get('GUARD_ZSTD_BIN', '/opt/homebrew/bin/zstd')
 
@@ -214,7 +247,6 @@ SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
 CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
 CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
-PI_DISTILL_TIME = os.environ.get('GUARD_PI_DISTILL_TIME', '03:00')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(STATE_DIR / 'script-audio' / 'combined.mp3'))
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
@@ -288,8 +320,10 @@ GAZE_ENTRY = FINGER_ROOT / 'gaze_service.py'
 PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
 PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981'))
 
-# ---- Pi coding agent（2026-10-28 起聊天页的后端，Goose 已删除）----
-# 数据目录归位 AI 资产仓库 agents/pi；终端 pi 靠 ~/.pi/agent 软链共用同一份。
+# ---- Pi coding agent（2026-11-05 已退役删除；聊天接口层保留作 CLI 迁移骨架）----
+# pi 二进制、~/.pi、agents/pi 数据、pi-bridge 进程与 pi_distill 定时任务均已删除。
+# /api/v1/pi/* 端点与 pi_chat/pibridge 代码暂留：换 OpenCode 时只换底层桥实现，
+# 端上契约与轮次缓冲复用。以下常量是这套骨架的落点，迁移完成后一并清理。
 PI_BIN = os.environ.get('GUARD_PI_BIN', str(pathlib.Path.home() / '.local' / 'bin' / 'pi'))
 PI_AGENT_DIR = pathlib.Path(os.environ.get(
     'GUARD_PI_AGENT_DIR', str(AI_ROOT / 'agents' / 'pi')))
@@ -298,16 +332,12 @@ PI_AGENT_DIR = pathlib.Path(os.environ.get(
 # tool-service（工具路由 /v1/*，随 8888 单监听）已并入守护进程本体（BUILTIN_SERVICES）：
 # 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
 # practice/tunnel/finger 由本守护直接托管（spawn/stop/监督/日志）。
-# pi-bridge：Pi RPC 桥独立服务（2026-10-29 解耦）——曾是守护子进程，守护重启连带
-# 杀 pi、打断进行中的轮次；现在独立常驻，守护只监测与拉起（见 DETACHED_SERVICES）。
-MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze', 'pi-bridge')
+# pi-bridge 已随 Pi 退役摘除（2026-11-05）：守护不再拉起/监督任何 pi 进程。
+MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze')
 # 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
-DETACHED_SERVICES = ('pi-bridge',)
+DETACHED_SERVICES = ()
 BUILTIN_SERVICES = ('tool-service',)
-# Pi 桥 HTTP 口：端口独立于 8888 管理面。
-# 2026-10-30 用户要求：Pi 进程挂到守护下面正式对外监听（局域网 + 隧道），排在 Practice 之上。
-# 因此监听面从回环放宽到全网卡，代价是桥的 /cmd 能直接驱动 Pi（等于在本机执行命令）——
-# 桥自己加与管理面同一把设备白名单锁（回环免检，局域网/公网必须带清单内 X-Android-ID）。
+# Pi 桥 HTTP 口（骨架保留：pi_chat 仍按此地址找桥，桥进程已不再被拉起）。
 PI_BRIDGE_HOST = os.environ.get('GUARD_PI_BRIDGE_HOST', '0.0.0.0')
 PI_BRIDGE_PORT = int(os.environ.get('GUARD_PI_BRIDGE_PORT', '8897'))
 COMMANDS = {
@@ -319,12 +349,9 @@ COMMANDS = {
     'finger': [str(FINGER_PYTHON), str(FINGER_ENTRY)],
     # 视线焦点算法：同指尖跟踪，用 .venv-mp 独立进程。
     'gaze': [str(GAZE_PYTHON), str(GAZE_ENTRY)],
-    'pi-bridge': [PYTHON_BIN, '-m', 'guard.pibridge'],
 }
 # 这些是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
-    # Pi 桥排在最前（2026-10-30 用户定：Pi 服务放在 Practice 服务上方）。
-    'pi-bridge': {'name': 'Pi 桥', 'port': PI_BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
     # Practice 前后端目前由同一个 HTTP 进程提供，但在管理器中分别展示各自入口状态。
     'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/',
                        'health_skip': True},  # 与后端同一进程：不单独探测根路径，复用 practice 槽位结果
@@ -345,7 +372,6 @@ CONTROL_IDS = {
     'tunnel': 'tunnel',
     'finger': 'finger', f'python3-{FINGER_PORT}': 'finger',
     'gaze': 'gaze', f'python3-{GAZE_PORT}': 'gaze',
-    'pi-bridge': 'pi-bridge', f'python3-{PI_BRIDGE_PORT}': 'pi-bridge',
 }
 
 # ---- 运行时文件（GUARD_STATE_DIR 下） ----

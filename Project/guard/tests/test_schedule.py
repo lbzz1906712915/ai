@@ -92,20 +92,15 @@ class ScheduleLoopTest(ScheduleBase):
 
 
 class RegistrationTest(ScheduleBase):
-    def test_eight_jobs_registered_in_display_order(self):
+    def test_jobs_registered_in_display_order(self):
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
-                          'android_keepalive', 'morning_audio', 'pi_distill', 'bai_baseline'])
+                         ['sentiment', 'cleanup', 'frp88_checkin',
+                          'android_keepalive', 'morning_audio', 'bai_baseline'])
 
-    def test_pi_distill_job_shape(self):
-        """PI 会话自动提炼：每日 03:00、默认启用、失败可重试（专用会话被占用时不硬闯）。"""
-        t = schedule.task('pi_distill')
-        self.assertIsNotNone(t)
-        self.assertEqual(t['scheduleLabel'], '每天 03:00')
-        self.assertTrue(t['enabled'])
-        self.assertTrue(t['timeEditable'])
-        self.assertEqual(schedule.JOBS['pi_distill']['retryIn'], 600)
-        self.assertEqual(schedule.JOBS['pi_distill']['maxRetries'], 4)
+    def test_pi_distill_is_not_scheduled_here(self):
+        """PI 已退役（2026-11-05）：排班表里不许再出现 pi_distill。"""
+        self.assertNotIn('pi_distill', [t['id'] for t in schedule.tasks()])
+        self.assertIsNone(schedule.task('pi_distill'))
 
     def test_daily_learner_is_not_scheduled_here(self):
         """learner 模块已随 Harness 下线：排班表里不许再出现它，误接指令必须 KeyError。"""
@@ -131,20 +126,18 @@ class RegistrationTest(ScheduleBase):
     def test_list_never_touches_upstream(self):
         """定时任务页必须秒开：列表接口只读本地状态，任何上游调用都不许发生。"""
         with mock.patch('guard.schedule.frp88.tunnel_checkin') as a, \
-             mock.patch('guard.schedule.snapshot.meta_checkin') as b, \
              mock.patch('guard.schedule.sentiment_job.snapshot_once') as c, \
              mock.patch('guard.schedule.cleanup.cleanup_tmp_once') as e:
             schedule.tasks_payload()
-        for m in (a, b, c, e):
+        for m in (a, c, e):
             m.assert_not_called()
 
     def test_done_today_only_when_local(self):
-        # 隧道签到看本地文件；元衡签到要登录才查得到，列表里必须是 null 而不是网络探测
+        # 隧道签到看本地文件；其它任务列表里必须是 null 而不是网络探测
         config.CHECKIN_STATE_FILE.write_text(
             json.dumps({'date': time.strftime('%Y-%m-%d')}), encoding='utf-8')
         tasks = {t['id']: t for t in schedule.tasks()}
         self.assertTrue(tasks['frp88_checkin']['doneToday'])
-        self.assertIsNone(tasks['meta_checkin']['doneToday'])
         self.assertIsNone(tasks['cleanup']['doneToday'])
 
     def test_schedule_labels(self):
@@ -396,7 +389,6 @@ class RunNowTest(ScheduleBase):
     def test_checkin_jobs_retry_until_signed(self):
         # 签到类要一直补到成功（旧循环就是这个口径），抓取类必须封顶，免得夜里没完没了打上游
         self.assertIsNone(schedule.JOBS['frp88_checkin']['maxRetries'])
-        self.assertIsNone(schedule.JOBS['meta_checkin']['maxRetries'])
         self.assertEqual(schedule.JOBS['sentiment']['maxRetries'], 2)
 
 
@@ -456,13 +448,6 @@ class AdapterTest(ScheduleBase):
             out = schedule._normalize('frp88_checkin', schedule._run_frp88_checkin)
         self.assertFalse(out['ok'])
         self.assertEqual(out['retryIn'], 3600)
-
-    def test_meta_disabled_counts_as_done(self):
-        with mock.patch('guard.schedule.snapshot.meta_checkin',
-                        return_value={'ok': True, 'signed': False, 'disabled': True,
-                                      'message': '站点已关闭签到'}):
-            out = schedule._normalize('meta_checkin', schedule._run_meta_checkin)
-        self.assertTrue(out['ok'])
 
     def test_cleanup_reports_removed_count(self):
         with mock.patch('guard.schedule.cleanup.cleanup_tmp_once',

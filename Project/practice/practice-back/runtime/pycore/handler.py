@@ -85,6 +85,7 @@ HELP_ROUTES = [
     ("GET", "/question-sets", "题集列表"),
     ("PUT", "/question-sets/titles", "批量改题集标题 {sets:[{id, title}]}：只改显示名，题集与题目身份不变；会话里的题集名一并同步"),
     ("DELETE", "/question-sets/{id}", "删除题集本身，不删题目"),
+    ("DELETE", "/question-sets/{id}/questions/{question_number}", "从指定题集移除页面题号对应的一道题；不删除题库题目，清理进行中会话里的该题，保留历史已提交记录"),
     ("POST", "/question-sets/{id}/reset", "清空题集的作答进度与练习记录，保留题目"),
     ("POST", "/ai/question-sets/validate", "题集只读校验（导入前必须先过）"),
     ("POST", "/ai/question-sets/import", "题集原子导入；题量按 source 分档（current_affairs_import 时政月度题集 1-120 题且逐题带考点 topic_id）；覆盖需 allow_overwrite=true"),
@@ -280,6 +281,9 @@ class DispatchMixin(UtilsMixin):
             return self._rename_question_sets()
         if len(segments) == 2 and segments[0] == "question-sets" and method == "DELETE":
             return self._delete_question_set(segments[1])
+        if (len(segments) == 4 and segments[0] == "question-sets"
+                and segments[2] == "questions" and method == "DELETE"):
+            return self._remove_question_from_set(segments[1], segments[3])
         if len(segments) == 3 and segments[0] == "question-sets" and segments[2] == "reset" and method == "POST":
             return self._reset_question_set(segments[1])
 

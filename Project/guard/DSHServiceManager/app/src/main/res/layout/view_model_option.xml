@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 模型选择行：一行一个模型，点整行即选中。
+     2026-11-04 改版：右侧原来的「选择/已选」文字改成——已选时显示 Lucide check-circle 矢量图标，
+     未选时显示一句用途说明（取模型 description），不再靠文字胶囊表达状态。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:background="@drawable/model_option_bg"
+    android:paddingStart="12dp"
+    android:paddingEnd="12dp"
+    android:paddingTop="11dp"
+    android:paddingBottom="11dp"
+    android:clickable="true"
+    android:focusable="true">
+
+    <TextView
+        android:id="@+id/model_option_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="@color/white"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/model_option_desc"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginStart="10dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="@color/muted_dim"
+        android:textSize="10.5sp" />
+
+    <ImageView
+        android:id="@+id/model_option_mark"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginStart="10dp"
+        android:src="@drawable/ic_check_circle"
+        android:tint="@color/accent"
+        android:scaleType="centerInside"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
+</LinearLayout>

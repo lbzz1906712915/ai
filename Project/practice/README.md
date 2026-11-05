@@ -5,7 +5,7 @@ Practice 是独立的备考与练习系统。
 ## 工作边界
 
 - 修改题库、作答记录、统计或其他真实数据前，先明确确认。
-- 题目生成、校验和导入、接口操作、答案修正统一遵守本项目的 `practice` 技能（`/Users/mac/AI/skill/practice/SKILL.md`，运行时入口为 `~/.dsh/skills/practice/SKILL.md`），接口调用方式动态查询 `GET /help`。
+- 题目生成、校验和导入、接口操作、答案修正统一遵守本项目的 `practice` 技能（由平台 Skill 工具装载；技能真相源经守护接口 `guard_skill_*` 管理），接口调用方式动态查询 `GET /help`。
 - 接口格式、数据库结构和导入结果以本项目实际文件与运行时检查为准。
 - 当前题量、服务状态、端口、数据库内容和导入结果不能依赖历史记忆，必须实时检查。
 - 历史记录只用于追溯，不代表当前状态。
@@ -31,5 +31,5 @@ Practice 是独立的备考与练习系统。
 
 ## 相关技能
 
-- Practice 全能力入口（接口操作、答案修正、出题导入）：`/Users/mac/AI/skill/practice/SKILL.md`（运行时入口为 `~/.dsh/skills/practice/SKILL.md`）
-- 项目开发与验证：`/Users/mac/AI/skill/project-development/SKILL.md`
+- Practice 全能力入口（接口操作、答案修正、出题导入）：`practice` 技能（经平台 Skill 工具装载，真相源走 `guard_skill_get`）
+- 项目开发与验证：`project-development` 技能（同上）

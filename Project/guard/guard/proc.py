@@ -110,9 +110,9 @@ _tunnel_lan_ip = None  # 上次拉起隧道时使用的局域网 IP，漂移探�
 
 
 def _frpc_toml_with_localip(text, ip):
-    """把 practice/管理面/Pi 桥三条代理的 localIP 改写为 ip，其余代理不动。
+    """把 practice/管理面两条代理的 localIP 改写为 ip，其余代理不动。
     返回 (新文本, 是否发生变化)。公网与局域网流量因此被服务识别为非回环来源，触发设备白名单。"""
-    ports = f'{config.PRACTICE_PORT}|{config.CONTROL_PORT}|{config.PI_BRIDGE_PORT}'
+    ports = f'{config.PRACTICE_PORT}|{config.CONTROL_PORT}'
     parts = re.split(r'(?=^\[\[proxies\]\])', text, flags=re.M)
     changed = False
     for i, part in enumerate(parts):
@@ -304,8 +304,8 @@ def stop_all(deadline_seconds=4):
     with START_LOCK:
         for n in config.MANAGED_SERVICES:
             if n in config.DETACHED_SERVICES:
-                # 设计为跨守护重启存活（pi-bridge）：停机不杀、也不立停止意图，
-                # 守护回来经 existing_pid 认领继续监督。
+                # 设计为跨守护重启存活：停机不杀、也不立停止意图，
+                # 守护回来经 existing_pid 认领继续监督（DETACHED 现为空，机制保留）。
                 continue
             runtime.MANUAL_STOP.add(n)  # 先立停止意图，杜绝监督线程在退出前补拉
             proc = runtime.PROCS.get(n)

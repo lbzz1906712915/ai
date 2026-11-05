@@ -1,7 +1,7 @@
 """Pi 侧 b.ai 转发口（127.0.0.1:8898）：把普通 HTTP 请求原样转成到 api.b.ai 的 HTTPS 请求。
 
 为什么需要它：api.b.ai 的 DNS 被污染（系统解析得到 Twitter 段地址，TLS 握手必失败），
-真正的出口是这台 Mac 上的 Clash。Python 靠系统代理能直连（见 bai_quota.py），
+真正的出口是这台 Mac 上的 Clash。守护已全局直连（no_proxy='*'，见 guard.py），
 但 Pi 是 Node 客户端——它不读 macOS 系统代理，只有显式的 HTTP_PROXY/HTTPS_PROXY 才走代理，
 而那是全局开关（Clash 一挂，全部模型调用跟着挂）。所以给 b.ai 单开一条回环窄口：
 Pi 的 models.json 里 bai provider 的 baseUrl 指到这里，只有 b.ai 的流量走它。
@@ -31,12 +31,13 @@ _STREAM_TIMEOUT = 600
 
 
 def _upstream_conn():
-    """到 api.b.ai 的 TLS 连接，经本机 Clash（QUOTA_PROXY_PORT）出口。
+    """到 api.b.ai 的 TLS 连接，经本机代理实时出口（config.proxy_egress_port）。
 
     http.client 的隧道用法：连到代理 → CONNECT 目标 → 再包 TLS（SNI 用目标域名）。
+    端口不写死：代理软件更新后换端口是真实发生过的（2026-11-03），写死就会整条挂掉。
     """
     conn = http.client.HTTPSConnection(
-        '127.0.0.1', config.QUOTA_PROXY_PORT,
+        '127.0.0.1', config.proxy_egress_port(),
         context=ssl.create_default_context(), timeout=_CONNECT_TIMEOUT)
     conn.set_tunnel(_UPSTREAM_HOST, _UPSTREAM_PORT)
     conn.connect()
@@ -82,8 +83,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(resp.status)
             chunked = (resp.getheader('Transfer-Encoding') or '').lower() == 'chunked'
             for k, v in resp.getheaders():
-                if k.lower() in ('transfer-encoding', 'content-length', 'connection', 'content-encoding'):
+                if k.lower() in ('transfer-encoding', 'connection', 'content-encoding'):
                     continue
+                if chunked and k.lower() == 'content-length':
+                    continue  # 只有 chunked 才重新定界；非 chunked 必须保留上游长度
                 self.send_header(k, v)
             if chunked:
                 self.send_header('Transfer-Encoding', 'chunked')
@@ -132,8 +135,8 @@ def start():
         return None
     _SERVER = srv
     threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.5}, daemon=True).start()
-    log.get_logger().info('b.ai 转发口已监听 127.0.0.1:%s（出口经本机 Clash %s）',
-                          config.BAI_PROXY_PORT, config.QUOTA_PROXY_PORT)
+    log.get_logger().info('b.ai 转发口已监听 127.0.0.1:%s（出口经本机代理实时端口）',
+                          config.BAI_PROXY_PORT)
     return srv
 
 

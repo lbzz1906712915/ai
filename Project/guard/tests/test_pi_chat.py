@@ -15,17 +15,24 @@ from guard import pi_chat
 
 
 class FakeBridge:
-    """只喂脚本化事件的假桥：send_command 一律成功，prompt 秒回 started。"""
+    """只喂脚本化事件的假桥：send_command 一律成功，prompt 秒回 started。
+
+    events 支持两种形态：一维事件列表（一次 prompt 全喂完）；二维列表（每次 prompt
+    喂一组，用来自动续跑场景——续跑时守护会再发一条 prompt）。
+    """
 
     def __init__(self, events, idle_before_settled=0.3):
         self._prompt_lock = threading.Lock()
         self._q = queue.Queue()
-        self._events = list(events)
+        if events and isinstance(events[0], list):
+            self._batches = [list(b) for b in events]
+        else:
+            self._batches = [list(events)]
+        self.prompts = []          # 每次 prompt 的 message 原文，供断言续跑文本
         self._idle = idle_before_settled
-        self._thread = threading.Thread(target=self._feed, daemon=True)
 
-    def _feed(self):
-        for ev in self._events:
+    def _feed(self, batch):
+        for ev in batch:
             if isinstance(ev, dict) and ev.get('type') == 'sleep':
                 threading.Event().wait(self._idle)
                 continue
@@ -36,7 +43,9 @@ class FakeBridge:
 
     def send_command(self, obj, timeout):
         if obj.get('type') == 'prompt':
-            self._thread.start()
+            self.prompts.append(obj.get('message'))
+            batch = self._batches.pop(0) if self._batches else []
+            threading.Thread(target=self._feed, args=(batch,), daemon=True).start()
             return {'disposition': 'started'}
         return {}
 
@@ -91,6 +100,41 @@ class PromptLoopTest(unittest.TestCase):
         """订阅队列收到 None（进程退出哨兵）：转 error 事件。"""
         out = _run_prompt([None])
         self.assertEqual(out[-1][0], 'error')
+
+    def test_length_stop_auto_continues(self):
+        """输出触顶（stopReason='length'）自然收尾：自动续跑同一轮，不把半截活当完成。"""
+        truncated = [
+            {'type': 'message_end', 'message': {
+                'role': 'assistant', 'stopReason': 'length',
+                'content': [{'type': 'text', 'text': '半截'}]}},
+            {'type': 'agent_settled'},
+        ]
+        finished = [
+            {'type': 'message_end', 'message': {
+                'role': 'assistant', 'stopReason': 'stop',
+                'content': [{'type': 'text', 'text': '收尾'}]}},
+            {'type': 'agent_settled'},
+        ]
+        bridge = FakeBridge([truncated, finished])
+        out = _run_prompt([], bridge=bridge)
+        self.assertEqual(out[-1][0], 'done')
+        self.assertEqual(out[-1][1].get('stopReason'), 'started')  # 续跑后正常收尾
+        self.assertEqual(len(bridge.prompts), 2)                   # 一条原文 + 一条续跑
+        self.assertIn('自动续跑', bridge.prompts[-1])
+
+    def test_length_exhausted_reports_length(self):
+        """续跑次数用尽仍触顶：done 如实标 length，不谎报自然结束。"""
+        truncated = [
+            {'type': 'message_end', 'message': {
+                'role': 'assistant', 'stopReason': 'length',
+                'content': [{'type': 'text', 'text': '…'}]}},
+            {'type': 'agent_settled'},
+        ]
+        bridge = FakeBridge([truncated] * (1 + pi_chat.CONTINUE_MAX))
+        out = _run_prompt([], bridge=bridge)
+        self.assertEqual(out[-1][0], 'done')
+        self.assertEqual(out[-1][1].get('stopReason'), 'length')
+        self.assertEqual(len(bridge.prompts), 1 + pi_chat.CONTINUE_MAX)
 
 
 class MapEventTest(unittest.TestCase):

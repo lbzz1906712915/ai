@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 2026-11-04 改版：指标块改成「小图标 + 标签 | 数值」一行（数值右对齐、18sp mono），
+     下面一条 4dp 细进度条；原来只有 20sp 大数字 + 11sp 标签，四块视觉重量不齐。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="6dp">
     <!-- 保留代码更新所需的兼容控件，但不再占据布局空间。 -->
     <TextView android:id="@+id/mac_name" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
@@ -8,21 +10,41 @@
     <!-- 2026-10-28 用户定：页眉整行撤掉——左上角的聊天入口图标、「MAC指标」文字、右上角刷新钮都不要。
          指标只靠首页统一的下拉刷新（/status 回包带 metrics）更新，不再有单点刷新钮。 -->
     <GridLayout android:id="@+id/mac_metrics" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:columnCount="2">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="7dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"><TextView android:id="@+id/mac_cpu" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/white" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="CPU" android:textColor="@color/muted_dim" android:textSize="11sp" android:fontFamily="monospace"/></LinearLayout>
-            <ProgressBar android:id="@+id/mac_cpu_bar" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="2dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_cpu" android:tint="@color/muted_dim" android:scaleType="centerInside" android:importantForAccessibility="no"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:text="CPU" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+                <TextView android:id="@+id/mac_cpu" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="18sp" android:textStyle="bold" android:fontFamily="monospace"/>
+            </LinearLayout>
+            <ProgressBar android:id="@+id/mac_cpu_bar" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="7dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
         </LinearLayout>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="7dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"><TextView android:id="@+id/mac_temperature" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/white" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="温度" android:textColor="@color/muted_dim" android:textSize="11sp" android:fontFamily="monospace"/></LinearLayout>
-            <ProgressBar android:id="@+id/mac_temp_bar" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="2dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_temp" android:tint="@color/muted_dim" android:scaleType="centerInside" android:importantForAccessibility="no"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:text="温度" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+                <TextView android:id="@+id/mac_temperature" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="18sp" android:textStyle="bold" android:fontFamily="monospace"/>
+            </LinearLayout>
+            <ProgressBar android:id="@+id/mac_temp_bar" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="7dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
         </LinearLayout>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="7dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"><TextView android:id="@+id/mac_power" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/white" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="内存" android:textColor="@color/muted_dim" android:textSize="11sp" android:fontFamily="monospace"/></LinearLayout>
-            <ProgressBar android:id="@+id/mac_mem_bar" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="2dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_memory" android:tint="@color/muted_dim" android:scaleType="centerInside" android:importantForAccessibility="no"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:text="内存" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+                <TextView android:id="@+id/mac_power" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="18sp" android:textStyle="bold" android:fontFamily="monospace"/>
+            </LinearLayout>
+            <ProgressBar android:id="@+id/mac_mem_bar" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="7dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
         </LinearLayout>
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="7dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"><TextView android:id="@+id/mac_battery" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="@color/white" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="电量" android:textColor="@color/muted_dim" android:textSize="11sp" android:fontFamily="monospace"/></LinearLayout>
-            <ProgressBar android:id="@+id/mac_battery_bar" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="2dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_margin="4dp" android:orientation="vertical" android:layout_gravity="fill_horizontal" android:background="@drawable/bg_metric_box" android:padding="9dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_battery" android:tint="@color/muted_dim" android:scaleType="centerInside" android:importantForAccessibility="no"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:text="电量" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+                <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+                <TextView android:id="@+id/mac_battery" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="18sp" android:textStyle="bold" android:fontFamily="monospace"/>
+            </LinearLayout>
+            <ProgressBar android:id="@+id/mac_battery_bar" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="7dp" style="?android:attr/progressBarStyleHorizontal" android:max="100" android:progressDrawable="@drawable/progress_quota"/>
         </LinearLayout>
     </GridLayout>
 </LinearLayout>

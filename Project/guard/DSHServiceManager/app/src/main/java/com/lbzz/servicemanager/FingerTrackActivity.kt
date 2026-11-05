@@ -17,6 +17,12 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -70,6 +76,18 @@ class FingerTrackActivity : ComponentActivity() {
     @Volatile private var algorithmRequested = false
     @Volatile private var algorithmRunning = false
 
+    // 本地外推状态（只在主线程读写）：最近一次响应的标记 + 速度
+    private var markX = 0f
+    private var markY = 0f
+    private var markVx = 0f
+    private var markVy = 0f
+    private var markConf = 0f
+    private var markSpeed = 0f
+    private var markFrameId = -1L
+    private var markCaptureNs = 0L
+    private var markAtMs = 0L
+    private var extrapolating = false
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) startCamera() else setError("未授予相机权限，无法推流")
@@ -117,18 +135,40 @@ class FingerTrackActivity : ComponentActivity() {
                 val provider = future.get()
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .setTargetResolution(Size(640, 360))
+                    .setTargetResolution(Size(480, 270))
                     .build()
                 analysis.setAnalyzer(analysisExecutor) { image -> analyze(image) }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
+                val camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, analysis)
                 lastError = ""
-                cameraLabel = "后置"
+                cameraLabel = "后置" + applyMaxFps(camera)
             } catch (e: Throwable) {
                 setError("相机绑定失败: ${e.javaClass.simpleName}: ${e.message}")
                 Log.e(TAG, "相机绑定失败", e)
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /**
+     * 问相机支持哪些帧率区间，有高于 30fps 的就通过 Camera2 底层参数把分析流锁到最高档。
+     * 返回给状态栏用的后缀标签；不支持或设置失败就回空串，维持默认 30fps。
+     */
+    private fun applyMaxFps(camera: Camera): String {
+        return try {
+            val ranges = Camera2CameraInfo.from(camera.cameraInfo)
+                .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ?: return ""
+            val best: android.util.Range<Int> = ranges.maxByOrNull { it.upper } ?: return ""
+            if (best.upper <= 30) return " ${best.upper}fps上限"
+            val options = CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, best)
+                .build()
+            Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options)
+            " ${best.upper}fps"
+        } catch (e: Throwable) {
+            Log.e(TAG, "帧率设置失败，维持默认", e)
+            ""
+        }
     }
 
     private fun analyze(image: ImageProxy) {
@@ -191,17 +231,23 @@ class FingerTrackActivity : ComponentActivity() {
                 val x = result.optDouble("x", Double.NaN)
                 val y = result.optDouble("y", Double.NaN)
                 if (!x.isNaN() && !y.isNaN()) {
+                    val vValid = result.optBoolean("v_valid", false)
                     applyMark(
                         x, y,
                         result.optDouble("conf", 0.0),
                         result.optDouble("speed", 0.0),
+                        if (vValid) result.optDouble("vx", 0.0) else 0.0,
+                        if (vValid) result.optDouble("vy", 0.0) else 0.0,
                         result.optLong("frameId", frame.frameId),
                         result.optLong("captureNs", frame.captureNs)
                     )
                 }
             } else {
                 lastMark = "无"
-                runOnUiThread { overlay.clearMark() }
+                runOnUiThread {
+                    markAtMs = 0L
+                    overlay.clearMark()
+                }
             }
         } catch (e: Exception) {
             controllerConnected = false
@@ -230,35 +276,92 @@ class FingerTrackActivity : ComponentActivity() {
             val json = JSONObject(body)
             if (json.optBoolean("clear", false)) {
                 lastMark = "无"
-                runOnUiThread { overlay.clearMark() }
+                runOnUiThread {
+                    markAtMs = 0L
+                    overlay.clearMark()
+                }
                 return true
             }
             val x = json.optDouble("x", Double.NaN)
             val y = json.optDouble("y", Double.NaN)
             if (x.isNaN() || y.isNaN()) return false
             applyMark(x, y, json.optDouble("conf", 0.0), json.optDouble("speed", 0.0),
-                json.optLong("frameId", -1L), json.optLong("captureNs", 0L))
+                0.0, 0.0, json.optLong("frameId", -1L), json.optLong("captureNs", 0L))
             true
         } catch (e: Throwable) {
             false
         }
     }
 
-    /** 把一帧的标记画到预览画面上（坐标与预览同一坐标系，不会错位）。 */
+    /**
+     * 把一帧的标记画到预览画面上（坐标与预览同一坐标系，不会错位）。
+     * 同时记下速度，供本地 60fps 外推用：响应之间标记靠本地推进，
+     * 网络抖动不再让标记冻结，新响应到达即纠偏。
+     */
     private fun applyMark(
         x: Double,
         y: Double,
         conf: Double,
         speed: Double,
+        vx: Double,
+        vy: Double,
         frameId: Long,
         captureNs: Long,
     ) {
         val recvNs = SystemClock.elapsedRealtimeNanos()
         server.recordMarkReceived(recvNs)
         runOnUiThread {
-            overlay.setMark(x.toFloat(), y.toFloat(), conf.toFloat(), speed.toFloat(), frameId, captureNs, recvNs, false)
+            markX = x.toFloat()
+            markY = y.toFloat()
+            markVx = vx.toFloat()
+            markVy = vy.toFloat()
+            markConf = conf.toFloat()
+            markSpeed = speed.toFloat()
+            markFrameId = frameId
+            markCaptureNs = captureNs
+            markAtMs = SystemClock.uptimeMillis()
+            overlay.setMark(markX, markY, markConf, markSpeed, frameId, captureNs, recvNs, false)
         }
         lastMark = String.format("x=%.0f y=%.0f conf=%.2f v=%.0f", x, y, conf, speed)
+    }
+
+    /** 本地外推：每 16ms 沿最近一次响应的速度匀速推进标记，速度按 τ 衰减防甩出。 */
+    private val extrapolateTick = object : Runnable {
+        override fun run() {
+            if (!extrapolating) return
+            val now = SystemClock.uptimeMillis()
+            if (markAtMs > 0L) {
+                val gap = now - markAtMs
+                if (gap > MARK_STALE_MS) {
+                    markAtMs = 0L
+                    overlay.clearMark()
+                } else if (gap > 0) {
+                    val dt = (gap / 1000.0).toFloat()
+                    val decay = kotlin.math.exp(-(gap / 1000.0) / EXTRAP_DECAY_TAU).toFloat()
+                    markX = (markX + markVx * dt)
+                        .coerceIn(0f, server.frameWidth.toFloat())
+                    markY = (markY + markVy * dt)
+                        .coerceIn(0f, server.frameHeight.toFloat())
+                    markVx *= decay
+                    markVy *= decay
+                    markSpeed = kotlin.math.hypot(markVx.toDouble(), markVy.toDouble()).toFloat()
+                    markAtMs = now
+                    overlay.setMark(markX, markY, markConf, markSpeed, markFrameId, markCaptureNs, 0L, false)
+                }
+            }
+            handler.postDelayed(this, EXTRAP_INTERVAL_MS)
+        }
+    }
+
+    private fun startExtrapolation() {
+        if (extrapolating) return
+        extrapolating = true
+        handler.post(extrapolateTick)
+    }
+
+    private fun stopExtrapolation() {
+        extrapolating = false
+        handler.removeCallbacks(extrapolateTick)
     }
 
     /** 原始 YUV 平面的抽样统计：用来区分「场景确实是黑的」和「转码出错」。 */
@@ -392,6 +495,7 @@ class FingerTrackActivity : ComponentActivity() {
             val detail = "已处理 $frames 帧 · 检出 $detections"
             showAlgorithmState("$base\n$detail")
             updateAlgorithmButton()
+            if (algorithmRequested || algorithmRunning) startExtrapolation() else stopExtrapolation()
         }
     }
 
@@ -426,6 +530,7 @@ class FingerTrackActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        extrapolating = false
         handler.removeCallbacksAndMessages(null)
         server.shutdown()
         analysisExecutor.shutdown()
@@ -439,9 +544,15 @@ class FingerTrackActivity : ComponentActivity() {
     companion object {
         private const val TAG = "FingerTrack"
         private const val PORT = 8080
-        private const val JPEG_QUALITY = 55
-        private const val DISPLAY_INTERVAL_MS = 60L
-        /** 推帧最小间隔：约 8fps，兼顾隧道带宽与流量。 */
-        private const val UPLOAD_INTERVAL_MS = 120L
+        private const val JPEG_QUALITY = 30
+        private const val DISPLAY_INTERVAL_MS = 33L
+        /** 推帧最小间隔：33ms，与电脑端模型真跑的 30fps 对齐；多余的帧由本地外推补。 */
+        private const val UPLOAD_INTERVAL_MS = 33L
+        /** 本地外推节拍：16ms（60fps），标记不再跟着网络往返一跳一顿。 */
+        private const val EXTRAP_INTERVAL_MS = 16L
+        /** 外推时速度衰减时间常数（秒），防止手停了标记还往前甩。 */
+        private const val EXTRAP_DECAY_TAU = 0.15
+        /** 超过这个时间没有新响应就清标记。 */
+        private const val MARK_STALE_MS = 1000L
     }
 }

@@ -21,8 +21,8 @@ def shutdown(*_):
     runtime.STOPPING = True
     api_usage.stop()  # 接口热度计数：置停止事件并在刷盘线程退出前落最后一笔
     # tool-service 内嵌于本进程，退出时不需要单独处理；
-    # 本守护托管的子服务里非 DETACHED 的必须回收，避免退出后遗留；
-    # pi-bridge 是 DETACHED：独立常驻、跨守护重启存活（stop_all 内跳过）。
+    # 本守护托管的子服务里非 DETACHED 的必须回收，避免退出后遗留
+    # （DETACHED 现为空：pi-bridge 已随 Pi 退役删除，2026-11-05）。
     proc.stop_all()
     # 额度转发口跑在本进程的线程里，退出时显式收掉，不让 LISTEN 留在端口上
     quota_relay.stop()
@@ -83,7 +83,7 @@ def main():
             logger.error(f'{n} 启动失败，监督线程将退避重试: {exc}')
     # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
     proc.start_supervisors()
-    # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到/元衡签到等，
+    # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到等，
     # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。
     schedule.start()
     api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程

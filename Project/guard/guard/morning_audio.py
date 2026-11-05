@@ -1,9 +1,9 @@
 """时政早听：局域网（DLNA）推小爱音箱播放晨读音频。
 
 链路：本机局域网 IP 起一次性 HTTP 服务 → SSDP 发现音箱 AVTransport 控制地址 →
-SOAP SetAVTransportURI + Play → 轮询到播完关服务。音箱走 Wi-Fi 拉流，
-无配对、无常驻连接，到点只是几条请求；推不动时如实回退 Mac 扬声器，
-保证"到点有声音"这个底线，同时在结果里如实标出走的哪条路。
+SOAP SetAVTransportURI + Play → 推送完即结束任务。音箱走 Wi-Fi 自己拉流、自己播完自己停，
+本机不轮询状态也不发 Stop；本地服务在文件被拉完后由后台线程关掉。
+推不动时如实回退 Mac 扬声器，保证"到点有声音"这个底线，同时在结果里标出走的是哪条路。
 """
 import http.server
 import os
@@ -19,8 +19,7 @@ from . import config, log
 
 SSDP_MX = 3
 DISCOVER_WAIT_S = 4.0
-PLAY_START_WAIT_S = 45.0   # 点 Play 后多久内必须看到 PLAYING，否则算推流失败
-PLAY_MAX_WAIT_S = 900.0    # 整段音频播放上限，防止状态轮询卡死
+SERVE_TIMEOUT_S = 1800.0   # 后台等音箱拉完音频流的上限，拉完就关本地服务
 
 
 def stop_playback():
@@ -159,21 +158,11 @@ def soap_call(control_url, action, inner_xml):
         return False, str(exc)
 
 
-def transport_state(control_url):
-    """查询 CurrentTransportState；查不到返回 ''。"""
-    ok, xml = soap_call(
-        control_url, 'GetTransportInfo',
-        '<u:GetTransportInfo xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">'
-        '<InstanceID>0</InstanceID></u:GetTransportInfo>')
-    if not ok:
-        return ''
-    m = re.search(r'<CurrentTransportState>([^<]*)</CurrentTransportState>', xml)
-    return m.group(1) if m else ''
-
-
 class _SingleFileHandler(http.server.BaseHTTPRequestHandler):
-    """只回一个固定文件，GET 任何路径都给它；音箱拉流就够用了。"""
+    """只回一个固定文件，GET 任何路径都给它；音箱拉流就够用了。
+    served 事件在整份文件写给音箱之后置位，用来判断料已经送到、可以关服务。"""
     file_path = ''
+    served = threading.Event()
 
     def do_GET(self):
         try:
@@ -190,6 +179,7 @@ class _SingleFileHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(data)
+            self.served.set()
         except Exception:
             pass
 
@@ -197,9 +187,12 @@ class _SingleFileHandler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def _push_to_speaker(audio, ip, logger, start_ts):
-    """起临时服务并推给音箱播放；成功返回 True。全程只读音箱、不留常驻连接。"""
+def _push_to_speaker(audio, ip, logger):
+    """起一次性 HTTP 服务把整轨推给音箱：SetAVTransportURI + Play 成功就返回，
+    之后音箱自己拉流、自己播完；本地服务等文件被拉完由后台线程关闭。
+    返回 True/False，失败原因写日志。"""
     _SingleFileHandler.file_path = audio
+    _SingleFileHandler.served = threading.Event()
     try:
         srv = http.server.ThreadingHTTPServer(('0.0.0.0', 0), _SingleFileHandler)
     except OSError as exc:
@@ -207,6 +200,8 @@ def _push_to_speaker(audio, ip, logger, start_ts):
         return False
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    pushed = False
     try:
         url = f'http://{ip}:{port}/morning{os.path.splitext(audio)[1]}'
         control = discover_speaker(logger)
@@ -227,23 +222,18 @@ def _push_to_speaker(audio, ip, logger, start_ts):
         if not ok:
             logger.warning(f'早听：Play 失败：{note[:120]}')
             return False
-        started = False
-        deadline = time.time() + PLAY_MAX_WAIT_S
-        while time.time() < deadline:
-            state = transport_state(control)
-            if state == 'PLAYING':
-                started = True
-            elif started and state in ('STOPPED', 'NO_MEDIA'):
-                break
-            if not started and time.time() - start_ts > PLAY_START_WAIT_S:
-                break
-            time.sleep(3)
-        if not started:
-            logger.warning('早听：点了播放但音箱一直没进入 PLAYING')
-            return False
+        pushed = True
         return True
     finally:
-        srv.shutdown()
+        if pushed:
+            # 料送到、音箱自己播：等它把文件拉完再关服务，任务本身不等
+            def _close_after_served():
+                if not _SingleFileHandler.served.wait(SERVE_TIMEOUT_S):
+                    logger.warning('早听：音箱一直没来拉完音频流，本地服务超时关闭')
+                srv.shutdown()
+            threading.Thread(target=_close_after_served, daemon=True).start()
+        else:
+            srv.shutdown()
 
 
 def play_once(logger=None):
@@ -255,14 +245,18 @@ def play_once(logger=None):
     ip = _lan_ip()
     if ip:
         try:
-            if _push_to_speaker(audio, ip, logger, time.time()):
-                return {'ok': True, 'result': '已通过局域网推送到小爱音箱播放'}
+            if _push_to_speaker(audio, ip, logger):
+                return {'ok': True, 'result': '已通过局域网推送到小爱音箱，音箱自行播完停止'}
         except Exception as exc:
             logger.warning(f'早听：局域网链路异常：{exc}')
     else:
         logger.warning('早听：本机没有局域网 IP，跳过音箱')
 
-    played, why = _run(['/usr/bin/afplay', audio], 600)
-    if not played:
-        return {'ok': False, 'result': f'音箱与本机播放均失败：{why[:150]}'}
-    return {'ok': True, 'result': '局域网不可用，已用 Mac 扬声器播放'}
+    # 回退 Mac 扬声器：后台放，放完自己结束，不占任务
+    try:
+        subprocess.Popen(['/usr/bin/afplay', audio], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as exc:
+        return {'ok': False, 'result': f'音箱推不动，Mac 扬声器也没起来：{exc}'}
+    return {'ok': True, 'result': '局域网不可用，已用 Mac 扬声器播放（放完自动结束）'}

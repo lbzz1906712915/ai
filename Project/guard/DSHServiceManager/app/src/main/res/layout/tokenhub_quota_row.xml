@@ -24,22 +24,6 @@
             android:textSize="15sp"
             android:textStyle="bold" />
         <TextView
-            android:id="@+id/quota_checkin"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="3dp"
-            android:paddingBottom="3dp"
-            android:text="签到"
-            android:textColor="@color/amber"
-            android:textSize="10.5sp"
-            android:textStyle="bold"
-            android:fontFamily="monospace"
-            android:background="@drawable/pill_soft_gold"
-            android:visibility="gone" />
-        <TextView
             android:id="@+id/quota_pill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

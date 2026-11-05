@@ -27,7 +27,7 @@ object QuotaDirect {
     private const val PROXY_CONNECT_MS = 15000  // b.ai 那一跳要经 Mac 代理：实测代理到目标 5.7 秒，6 秒会误判
     private const val READ_MS = 20000
     private const val OVERALL_S = 40L          // 四家并行：元衡要登录+两跳读取（Mac 实测 18.5s），手机网络再放宽些
-    // 四家供应商并发；Meta 登录后还会并发请求余额、统计和签到，必须预留子任务线程。
+    // 四家供应商并发；Meta 登录后还会并发请求余额与今天/近 7 日统计，必须预留子任务线程。
     private val pool = Executors.newFixedThreadPool(8)
 
     /** creds = 守护 provider_credentials 的回包；done 回的就是额度页原来那套 providers 结构。 */
@@ -170,7 +170,7 @@ object QuotaDirect {
 
     /**
      * 元衡是网页登录体系：手机自己 POST /api/user/login 拿 cookie 会话，
-     * 再带 New-Api-User 头读 /api/user/self 与 /api/user/checkin。
+     * 再带 New-Api-User 头读 /api/user/self 与统计接口。
      * 会话不缓存——本页只在进页面和点刷新时各取一次，登录一次也就一次，省掉跨次状态失效问题。
      */
     private fun meta(cfg: JSONObject?): JSONObject {
@@ -206,28 +206,11 @@ object QuotaDirect {
                 if (st.optBoolean("success")) numOrNull(st.optJSONObject("data")?.opt("quota"))?.toLong() else null
             }
         }
-        // 三个慢接口同时发出：原先两个统计串行，再加签到，Meta 卡会被最慢接口叠加拖慢。
+        // 两个慢接口同时发出：原先两个统计串行，再加余额读取，Meta 卡会被最慢接口叠加拖慢。
         val todayFuture = pool.submit<Long?> { stat(todayStart, now) }
         val sevenFuture = pool.submit<Long?> { stat(todayStart.minusDays(6), now) }
-        val checkinFuture = pool.submit<JSONObject?> { getJson("$base/api/user/checkin", headers) }
         try { todayFuture.get(READ_MS.toLong(), TimeUnit.MILLISECONDS)?.let { out.put("todayQuota", it).put("todayCny", round(it / META_QUOTA_PER_CNY, 2)) } } catch (_: Exception) { }
         try { sevenFuture.get(READ_MS.toLong(), TimeUnit.MILLISECONDS)?.let { out.put("sevenDayQuota", it).put("sevenDayCny", round(it / META_QUOTA_PER_CNY, 2)) } } catch (_: Exception) { }
-        // 签到状态顺带取出：余额卡右上角按钮的"未签到/已签到/签到已关闭"由此渲染。
-        // 站点关了签到时接口回 success:false + "签到功能未启用"，那是确定事实不是请求失败。
-        try { checkinFuture.get(READ_MS.toLong(), TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
-            ?.let { st ->
-            if (st.optBoolean("success")) {
-                val data = st.optJSONObject("data") ?: JSONObject()
-                val stats = data.optJSONObject("stats") ?: JSONObject()
-                out.put("checkin", JSONObject().put("enabled", data.optBoolean("enabled"))
-                        .put("disabled", data.optBoolean("disabled"))
-                        .put("checkedInToday", stats.optBoolean("checked_in_today"))
-                        .put("message", data.optString("message")))
-            } else if (st.optString("message").contains("未启用")) {
-                out.put("checkin", JSONObject().put("enabled", false).put("disabled", true)
-                        .put("checkedInToday", false).put("message", st.optString("message")))
-            }
-        }
         return out
     }
 

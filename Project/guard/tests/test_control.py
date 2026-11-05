@@ -351,14 +351,13 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
-                         ['sentiment', 'cleanup', 'frp88_checkin', 'meta_checkin',
-                          'android_keepalive', 'morning_audio', 'pi_distill', 'bai_baseline'])
+                         ['sentiment', 'cleanup', 'frp88_checkin',
+                          'android_keepalive', 'morning_audio', 'bai_baseline'])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典
         self.assertTrue(by_id['cleanup']['name'].startswith('临时'))
         self.assertIn('工作日', by_id['sentiment']['scheduleLabel'])
         self.assertIsInstance(by_id['cleanup']['nextRunAt'], int)
-        self.assertIsNone(by_id['meta_checkin']['doneToday'])   # 要登录才查得到的，列表不给探测值
         self.assertIn('serverTime', cap['data'])
 
     def test_enabled_toggle_persists(self):
@@ -411,46 +410,46 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(self._h('GET', '/api/v1/schedule/tasks/nope')['data']['error'], 'unknown-task')
 
     def test_remove_stops_scheduling_and_blocks_writes(self):
-        # 先给 meta_checkin 攒点个性化和一条运行流水，删除要把它们一起抹掉
-        self._h('POST', '/api/v1/schedule/tasks/meta_checkin/time', {'time': '07:15'})
-        self.schedule._update_state('meta_checkin', {'runs': [{'at': 1, 'trigger': 'schedule',
-                                                              'ok': True, 'seconds': 0.5,
-                                                              'result': '签到成功'}]})
-        cap = self._h('POST', '/api/v1/schedule/tasks/meta_checkin/remove')
+        # 先给 cleanup 攒点个性化和一条运行流水，删除要把它们一起抹掉
+        self._h('POST', '/api/v1/schedule/tasks/cleanup/time', {'time': '04:15'})
+        self.schedule._update_state('cleanup', {'runs': [{'at': 1, 'trigger': 'schedule',
+                                                          'ok': True, 'seconds': 0.5,
+                                                          'result': '签到成功'}]})
+        cap = self._h('POST', '/api/v1/schedule/tasks/cleanup/remove')
         self.assertEqual(cap['code'], 200)
         self.assertTrue(cap['data']['task']['removed'])
         self.assertIsNone(cap['data']['task']['nextRunAt'])       # 不再排班
         # 排班表里不再留它的行：个性化与流水一起抹掉，只在状态文件的 deleted 清单里记一个 id
-        self.assertNotIn('meta_checkin', self.schedule._load_state())
-        self.assertIn('meta_checkin', self.schedule.deleted_ids())
+        self.assertNotIn('cleanup', self.schedule._load_state())
+        self.assertIn('cleanup', self.schedule.deleted_ids())
         # 清单接口与排班完全同步：已删除的任务不出现在 tasks[] 里
         cap = self._h('GET', '/api/v1/schedule/tasks')
-        self.assertNotIn('meta_checkin', [t['id'] for t in cap['data']['tasks']])
+        self.assertNotIn('cleanup', [t['id'] for t in cap['data']['tasks']])
         # 但按 id 点名的详情仍查得到（恢复靠它，"消失"是可逆的而不是伪装删除）
-        cap = self._h('GET', '/api/v1/schedule/tasks/meta_checkin')
+        cap = self._h('GET', '/api/v1/schedule/tasks/cleanup')
         self.assertEqual(cap['code'], 200)
         self.assertTrue(cap['data']['task']['removed'])
         # 已删除的任务不接受改开关/改时刻/手动运行，一律 409
         for suffix, body in (('enabled', {'enabled': False}), ('time', {'time': '08:00'}),
                              ('run', None)):
-            cap = self._h('POST', f'/api/v1/schedule/tasks/meta_checkin/{suffix}', body)
+            cap = self._h('POST', f'/api/v1/schedule/tasks/cleanup/{suffix}', body)
             self.assertEqual(cap['code'], 409, suffix)
             self.assertEqual(cap['data']['error'], 'conflict', suffix)
             self.assertIn('已删除', cap['data']['message'], suffix)
         # 删除幂等
-        self.assertEqual(self._h('POST', '/api/v1/schedule/tasks/meta_checkin/remove')['code'], 200)
+        self.assertEqual(self._h('POST', '/api/v1/schedule/tasks/cleanup/remove')['code'], 200)
 
     def test_restore_back_to_code_defaults(self):
-        self._h('POST', '/api/v1/schedule/tasks/meta_checkin/time', {'time': '07:15'})
-        self._h('POST', '/api/v1/schedule/tasks/meta_checkin/remove')
-        cap = self._h('POST', '/api/v1/schedule/tasks/meta_checkin/restore')
+        self._h('POST', '/api/v1/schedule/tasks/cleanup/time', {'time': '04:15'})
+        self._h('POST', '/api/v1/schedule/tasks/cleanup/remove')
+        cap = self._h('POST', '/api/v1/schedule/tasks/cleanup/restore')
         self.assertEqual(cap['code'], 200)
         self.assertFalse(cap['data']['task']['removed'])
-        self.assertEqual(cap['data']['task']['time'], '00:05')     # 删除抹掉的个性化不回流
+        self.assertEqual(cap['data']['task']['time'], '00:01')     # 删除抹掉的个性化不回流
         self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
         self.assertIsNone(cap['data']['task']['lastRunAt'])
         # 未删除的任务调用恢复：幂等，不动计划
-        cap = self._h('POST', '/api/v1/schedule/tasks/meta_checkin/restore')
+        cap = self._h('POST', '/api/v1/schedule/tasks/cleanup/restore')
         self.assertEqual(cap['code'], 200)
         self.assertFalse(cap['data']['task']['removed'])
 

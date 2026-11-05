@@ -22,6 +22,11 @@ KEYS = {
     'hstech': {'label': '恒生科技', 'secid': '124.HSTECH'},
     'sox': {'label': '费城半导体', 'dc': 'EMI00055562'},
     'lithium': {'label': '碳酸锂主连', 'sina': 'lc0'},
+    'aluminum': {'label': '沪铝主连', 'sina': 'al0'},
+    # 郑煤（ZC）期货 2022 年底后无新挂牌合约，新浪主连序列停更于 2022-12-30；
+    # 实测 akshare/东财/卓创/CCTD 均无可用动力煤现货接口，退回郑煤主连并在 label 注明，
+    # 输出带 lastDate 如实反映数据截止日。
+    'coal': {'label': '动力煤（郑煤主连·2022-12停更）', 'sina': 'zc0'},
 }
 
 
@@ -35,7 +40,8 @@ def _em_closes(secid, n):
 
 
 def _sina_closes(symbol):
-    return [r['close'] for r in fetch_daily(symbol) if isinstance(r.get('close'), (int, float))]
+    return [(r['date'], r['close']) for r in fetch_daily(symbol)
+            if isinstance(r.get('close'), (int, float))]
 
 
 def _dc_closes(indicator_id):
@@ -72,27 +78,33 @@ def _percentile(series, value):
 
 def build_index(key, window):
     meta = KEYS[key]
+    last_date = None
     if 'secid' in meta:
         closes = _em_closes(meta['secid'], window)
     elif 'dc' in meta:
         closes = _dc_closes(meta['dc'])
     else:
-        closes = _drop_roll(_sina_closes(meta['sina']))
+        pairs = _sina_closes(meta['sina'])
+        last_date = pairs[-1][0] if pairs else None
+        closes = _drop_roll([c for _, c in pairs])
     if len(closes) < 60:
         return {'key': key, 'label': meta['label'], 'error': f'数据不足（{len(closes)}<60 根）'}
     seg = closes[-window:]
     latest = seg[-1]
     chg20 = round((latest / seg[-21] - 1) * 100, 2) if len(seg) >= 21 else None
-    return {
+    out = {
         'key': key, 'label': meta['label'],
         'latest': {'value': round(latest, 2), 'percentile': _percentile(seg, latest), 'chg20Pct': chg20},
         'window': len(seg),
     }
+    if last_date:
+        out['lastDate'] = last_date
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--keys', required=True, help='逗号分隔：nasdaq,hstech,lithium')
+    ap.add_argument('--keys', required=True, help='逗号分隔：nasdaq,hstech,sox,lithium,aluminum,coal')
     ap.add_argument('--window', type=int, default=250)
     args = ap.parse_args()
     window = max(60, min(500, args.window))

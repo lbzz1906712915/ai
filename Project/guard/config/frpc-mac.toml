@@ -10,19 +10,6 @@ loginFailExit = false
 # 如需切换传输协议（限速时）：去掉下行注释
 # transport.protocol = "websocket"
 
-# Pi 桥入口（2026-10-30 用户定：Pi 放在 Practice 上方，并要能在外网直连）
-# 现状：桥已监听全网卡（局域网可用，带设备白名单）；公网直连待面板预分配端口。
-# frps 由面板统一管理：客户端侧新增代理会被拒绝（实测报「未找到代理 … 的活跃隧道」），
-# 必须先在 88FRP 面板预分配一条代理（本地端口 8897），再把下面的 name/remotePort 填成面板给的值并去掉注释。
-# [[proxies]]
-# type = "tcp"
-# name = "面板分配的代理名"
-# localIP = "192.168.1.65"
-# localPort = 8897
-# remotePort = 面板分配的公网端口
-# transport.useEncryption = true
-# transport.useCompression = true
-
 # Practice 业务入口
 # localIP 故意拨局域网 IP：让 practice 服务能识别公网转发流量为非本机来源，触发 X-Android-ID 白名单校验。
 [[proxies]]

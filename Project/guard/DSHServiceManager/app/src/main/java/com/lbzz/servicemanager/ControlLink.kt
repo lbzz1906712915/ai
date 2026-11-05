@@ -202,7 +202,10 @@ object ControlLink {
                 val reader = c.inputStream.bufferedReader(Charsets.UTF_8)
                 var event = "message"
                 val data = StringBuilder()
-                var sawDone = false
+                // 终态标记：done 与 error 都是一轮的结束。error 之后守护会关流，
+                // 只认 done 的话，客户端会再补一条"流已结束但未收到完成事件"，
+                // 在真正的报错后面又跟一句连接错误，误导用户（2026-11-03 根因之一）。
+                var sawTerminal = false
                 while (!handle.isCancelled()) {
                     val line = reader.readLine() ?: break
                     handle.lastByteAt = System.currentTimeMillis()
@@ -216,14 +219,14 @@ object ControlLink {
                             if (data.isNotEmpty()) {
                                 val payload = data.toString(); data.setLength(0)
                                 val ev = event; event = "message"
-                                if (ev == "done") sawDone = true
+                                if (ev == "done" || ev == "error") sawTerminal = true
                                 if (!handle.isCancelled()) onEvent(ev, payload)
                             }
                         }
                         else -> Unit  // ": ping" 等注释行
                     }
                 }
-                if (!handle.isCancelled() && !sawDone) onError("流已结束但未收到完成事件")
+                if (!handle.isCancelled() && !sawTerminal) onError("流已结束但未收到完成事件")
             } catch (e: Exception) {
                 if (!handle.isCancelled()) {
                     // 连不上（电脑换 IP、地址失效）：作废缓存地址，让下一次尝试重新探测。

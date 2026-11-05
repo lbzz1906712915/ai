@@ -228,7 +228,9 @@ def _daily_trend(kline_rows):
     else:
         macd_text = '无反转迹象'
     low20 = min(lows[-20:])
-    # 均线结构动态：MA20 与 MA30/MA60 的交叉天数与收敛速度（死叉/金叉预警，纯事实描述）
+    # 均线结构动态：MA20 与 MA30/MA60 的交叉天数、差值收敛速度与方向。
+    # 双向预警：差值为正且收窄=临死叉；差值为负且收敛=临金叉（转好信号）。纯事实描述。
+    import math as _math
     ma20_seq = [sum(closes[i - 19:i + 1]) / 20 for i in range(19, n)]
     ma30_seq = [sum(closes[i - 29:i + 1]) / 30 for i in range(29, n)]
     ma60_seq = [sum(closes[i - 59:i + 1]) / 60 for i in range(59, n)]
@@ -244,22 +246,30 @@ def _daily_trend(kline_rows):
                 break
         return cnt
 
+    def _pair_stats(seq, tag):
+        d = {}
+        if len(seq) >= 11:
+            gap_now, slope = seq[-1], (seq[-1] - seq[-11]) / 10
+            d[f'gap{tag}'] = round(gap_now, 3)
+            d[f'gap{tag}_10dAgo'] = round(seq[-11], 3)
+            d[f'{tag}Slope'] = round(slope, 4)
+            if abs(slope) > 1e-9:
+                if gap_now < 0 and slope > 0:      # 在下方向零收敛 → 临金叉
+                    d[f'cross{tag}'] = 'golden'
+                    d[f'estDaysToCross{tag}'] = min(99, _math.ceil(-gap_now / slope))
+                elif gap_now > 0 and slope < 0:    # 在上方向零收敛 → 临死叉
+                    d[f'cross{tag}'] = 'death'
+                    d[f'estDaysToCross{tag}'] = min(99, _math.ceil(gap_now / -slope))
+        return d
+
     ma_structure = {
         'daysMa20BelowMa30': _streak_below(gap2030) if gap2030 else 0,
         'daysMa20BelowMa60': _streak_below(gap2060) if gap2060 else 0,
-        'note': '差值=MA20−MA均线；连续为负的天数即下穿后未收回的交易日数',
+        'note': '差值=MA20−MA均线；连续为负的天数即下穿后未收回的交易日数；'
+                'cross=收敛方向（golden 临金叉/death 临死叉），estDays 为按近10日斜率的外推',
     }
-    if len(gap2060) >= 11:
-        gap_now = gap2060[-1]
-        slope = (gap2060[-1] - gap2060[-11]) / 10
-        ma_structure.update({
-            'gap2060': round(gap_now, 3),
-            'gap2060_10dAgo': round(gap2060[-11], 3),
-            'gap2060Slope': round(slope, 4),
-        })
-        if gap_now > 0 and slope < -1e-9:
-            import math
-            ma_structure['estDaysToCross2060'] = min(99, math.ceil(gap_now / -slope))
+    ma_structure.update(_pair_stats(gap2030, '2030'))
+    ma_structure.update(_pair_stats(gap2060, '2060'))
     out = {
         'available': True,
         'trend': trend, 'trendText': trend_text,
@@ -770,6 +780,10 @@ def _short_verdict(intraday, daily, wyckoff, price, vwap, volume_ratio, ma_sys=N
     elif st == 'down' and tone == 'good':
         text += ' · MA20 已下穿 MA30 且现价在两线下方，偏多信号降为观察'
         tone = 'watch'
+    ms = (daily or {}).get('maStructure') or {}
+    e30 = ms.get('estDaysToCross2030')
+    if ms.get('cross2030') == 'golden' and e30 and e30 <= 8:
+        text += f' · MA20 上穿 MA30 在即（差值收敛中，约 {e30} 个交易日金叉，转好前兆）'
     return text, tone
 
 

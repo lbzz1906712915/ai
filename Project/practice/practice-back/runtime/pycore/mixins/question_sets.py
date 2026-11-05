@@ -96,6 +96,138 @@ class QuestionSetsMixin:
             conn.commit()
             return ok({"reset": True, "question_set_id": id, "session_count": len(session_ids)})
 
+    def _remove_question_from_set(self, set_id, question_number):
+        """Remove one 1-based question from a set without deleting the question globally."""
+        try:
+            position = int(question_number)
+        except (TypeError, ValueError):
+            return fail(400, "question_number 必须是正整数", error_code="INVALID_QUESTION_NUMBER")
+        if position < 1:
+            return fail(400, "question_number 必须是正整数", error_code="INVALID_QUESTION_NUMBER")
+
+        with with_db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            set_row = conn.execute(
+                "SELECT title,status FROM question_sets WHERE id=?", (set_id,)
+            ).fetchone()
+            if not set_row or set_row[1] != "ready":
+                conn.rollback()
+                return fail(404, "题集不存在", error_code="QUESTION_SET_NOT_FOUND")
+
+            set_items = conn.execute(
+                "SELECT question_id FROM question_set_items "
+                "WHERE question_set_id=? ORDER BY sort_order,question_id", (set_id,)
+            ).fetchall()
+            if position > len(set_items):
+                conn.rollback()
+                return fail(404, "题集内没有这道题", error_code="QUESTION_NOT_IN_SET")
+            if len(set_items) == 1:
+                conn.rollback()
+                return fail(400, "题集至少保留一道题，不能移除最后一道题", error_code="EMPTY_QUESTION_SET")
+
+            question_id = set_items[position - 1][0]
+            conn.execute(
+                "DELETE FROM question_set_items WHERE question_set_id=? AND question_id=?",
+                (set_id, question_id),
+            )
+
+            # 重新编号，保持题集页面题号连续；先整体移到高位，避免唯一序号约束冲突。
+            offset = 1000000
+            conn.execute(
+                "UPDATE question_set_items SET sort_order=sort_order+? WHERE question_set_id=?",
+                (offset, set_id),
+            )
+            remaining_ids = [r[0] for r in conn.execute(
+                "SELECT question_id FROM question_set_items "
+                "WHERE question_set_id=? ORDER BY sort_order,question_id", (set_id,)
+            ).fetchall()]
+            for order, qid in enumerate(remaining_ids):
+                conn.execute(
+                    "UPDATE question_set_items SET sort_order=? "
+                    "WHERE question_set_id=? AND question_id=?",
+                    (order, set_id, qid),
+                )
+
+            # 当前进行中的会话是答题页正在看的题集：同步移除这道题及其作答、即时判定、手写草稿。
+            open_sessions = [r[0] for r in conn.execute(
+                "SELECT id FROM practice_sessions WHERE question_set_id=? "
+                "AND status IN ('in_progress','paused')", (set_id,)
+            ).fetchall()]
+            removed_session_items = 0
+            for session_id in open_sessions:
+                item_ids = [r[0] for r in conn.execute(
+                    "SELECT id FROM practice_session_items "
+                    "WHERE session_id=? AND question_id=?", (session_id, question_id)
+                ).fetchall()]
+                if not item_ids:
+                    continue
+                marks = ",".join("?" for _ in item_ids)
+                for table in (
+                    "practice_answer_drafts", "practice_item_settlements", "practice_item_drafts",
+                ):
+                    conn.execute(
+                        f"DELETE FROM {table} WHERE session_item_id IN ({marks})", item_ids
+                    )
+                conn.execute(
+                    f"DELETE FROM practice_session_items WHERE id IN ({marks})", item_ids
+                )
+                removed_session_items += len(item_ids)
+
+                # 进行中会话也按题集顺序重排，保证答题页题号和题集题号一致。
+                session_items = conn.execute(
+                    "SELECT id,question_id FROM practice_session_items "
+                    "WHERE session_id=? ORDER BY sort_order,id", (session_id,)
+                ).fetchall()
+                conn.execute(
+                    "UPDATE practice_session_items SET sort_order=sort_order+? WHERE session_id=?",
+                    (offset, session_id),
+                )
+                order_by_question = {qid: order for order, qid in enumerate(remaining_ids)}
+                next_extra = len(remaining_ids)
+                for item_id, qid in session_items:
+                    order = order_by_question.get(qid)
+                    if order is None:
+                        order = next_extra
+                        next_extra += 1
+                    conn.execute(
+                        "UPDATE practice_session_items SET sort_order=? WHERE id=?",
+                        (order, item_id),
+                    )
+                conn.execute(
+                    "UPDATE practice_sessions SET item_count="
+                    "(SELECT COUNT(*) FROM practice_session_items WHERE session_id=?) "
+                    "WHERE id=?", (session_id, session_id),
+                )
+                settle_mode = conn.execute(
+                    "SELECT settle_mode FROM practice_sessions WHERE id=?", (session_id,)
+                ).fetchone()[0]
+                if settle_mode == "immediate":
+                    counts = conn.execute(
+                        "SELECT COALESCE(SUM(result!='unanswered'),0),"
+                        "COALESCE(SUM(result='correct'),0),COALESCE(SUM(result='wrong'),0) "
+                        "FROM practice_item_settlements WHERE session_id=?", (session_id,)
+                    ).fetchone()
+                    conn.execute(
+                        "UPDATE practice_sessions SET answered_count=?,correct_count=?,wrong_count=? "
+                        "WHERE id=?", (*counts, session_id),
+                    )
+
+            stamp = now_ts()
+            conn.execute(
+                "UPDATE question_sets SET updated_at=? WHERE id=?", (stamp, set_id)
+            )
+            conn.commit()
+            return ok({
+                "operation": "question_set_remove_question",
+                "question_set_id": set_id,
+                "question_number": position,
+                "question_id": question_id,
+                "question_count": len(remaining_ids),
+                "removed_session_items": removed_session_items,
+                "historical_records_preserved": True,
+                "verified": True,
+            })
+
     def _delete_question_set(self, id):
         with with_db() as conn:
             # 先删关联项再删题集，避免外键约束阻止父记录删除。

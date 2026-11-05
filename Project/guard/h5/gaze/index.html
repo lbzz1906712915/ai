@@ -6,12 +6,19 @@
 <title>视线焦点</title>
 <style>
   :root { --bg:#000; --card:#1A1A1A; --line:#333; --fg:#EAF0F6; --muted:#91A2AF;
-          --accent:#83C9F4; --ok:#70DEA7; --err:#F06A75; }
+          --accent:#83C9F4; --ok:#70DEA7; --err:#F06A75; --previewH:116px; }
   * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
   html, body { height:100%; }
   body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; }
-  /* 焦点区 = 整屏：不显示摄像头画面，只画光标 */
-  .focus { position:fixed; inset:0; background:#000; overflow:hidden; }
+  /* 顶部预览条：只展示算法实际分析的画面（人脸裁剪→448 缩放后的模型输入） */
+  .preview { position:fixed; left:0; right:0; top:0; height:var(--previewH);
+             background:#0A0A0A; border-bottom:1px solid var(--line);
+             display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .preview canvas { width:calc(var(--previewH) - 10px); height:calc(var(--previewH) - 10px);
+             object-fit:contain; border-radius:6px; transform:scaleX(-1); }  /* 仅显示层左右镜像，算法输入不变 */
+  .preview .plabel { position:absolute; left:8px; top:6px; color:var(--muted); font-size:11px; }
+  /* 焦点区 = 预览条以下：只画光标 */
+  .focus { position:fixed; left:0; right:0; top:var(--previewH); bottom:0; background:#000; overflow:hidden; }
   .focus .grid { position:absolute; inset:0;
     background:linear-gradient(var(--line) 1px, transparent 1px) 0 0/100% 25%,
                linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0/25% 100%;
@@ -44,6 +51,7 @@
 </style>
 </head>
 <body>
+  <div class="preview" id="preview"><span class="plabel">算法画面</span></div>
   <div class="focus" id="stage">
     <div class="grid"></div>
     <div id="calDot"></div>
@@ -121,6 +129,7 @@ const octx = oc.getContext('2d', { willReadFrequently: false });
 const fc = document.createElement('canvas');   // 人脸裁剪 → 448 预处理画布
 fc.width = fc.height = GAZE_SIZE;
 const fctx = fc.getContext('2d', { willReadFrequently: true });
+$('preview').appendChild(fc);                  // 预处理画布直接挂到顶部预览条展示
 
 /* ---- 模型加载：MediaPipe 检脸 + ORT 视线角 ---- */
 const OPTIONS = (delegate) => ({
@@ -438,12 +447,13 @@ function paint() {
   if (now - fpsStamp > 1000) { fps = fpsCount * 1000 / (now - fpsStamp); fpsStamp = now; fpsCount = 0; }
   if (phase === 'tracking' && focus) {
     cursor.style.display = 'block';
-    // 视野边距：光标（含十字臂 38px）钳进可视区，永不超出屏幕/压住底栏。
+    // 光标在焦点区内定位（焦点区 = 顶部预览条以下），含十字臂钳进可视区。
     // 视线不会离开屏幕，出现越界即映射溢出，钳边即正确行为。
     const barH = document.querySelector('.bar').offsetHeight || 0;
-    const maxX = window.innerWidth - CUR_EDGE, maxY = window.innerHeight - barH - CUR_EDGE;
-    cursor.style.left = Math.round(Math.min(Math.max(focus[0] * window.innerWidth, CUR_EDGE), maxX)) + 'px';
-    cursor.style.top = Math.round(Math.min(Math.max(focus[1] * window.innerHeight, CUR_EDGE), maxY)) + 'px';
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const maxX = w - CUR_EDGE, maxY = h - barH - CUR_EDGE;
+    cursor.style.left = Math.round(Math.min(Math.max(focus[0] * w, CUR_EDGE), maxX)) + 'px';
+    cursor.style.top = Math.round(Math.min(Math.max(focus[1] * h, CUR_EDGE), maxY)) + 'px';
     hint.style.display = 'none';
   } else {
     cursor.style.display = 'none';

@@ -126,11 +126,11 @@ def _handle(client, peer, logger):
     start = time.monotonic()
     try:
         try:
-            up = socket.create_connection(('127.0.0.1', config.QUOTA_PROXY_PORT),
-                                          timeout=UPSTREAM_CONNECT_S)
+            egress = config.proxy_egress_port()
+            up = socket.create_connection(('127.0.0.1', egress), timeout=UPSTREAM_CONNECT_S)
         except OSError as exc:
-            # Clash 没起来或换了端口：如实回 502，手机那一行就是「未代理」，不假装读到了 0
-            logger.info('额度转发上游不可用 127.0.0.1:%s（%s）', config.QUOTA_PROXY_PORT, exc)
+            # 代理没起来或换了端口：如实回 502，手机那一行就是「未代理」，不假装读到了 0
+            logger.info('额度转发上游不可用 127.0.0.1:%s（%s）', egress, exc)
             _reply(client, '502 Bad Gateway')
             return
         try:

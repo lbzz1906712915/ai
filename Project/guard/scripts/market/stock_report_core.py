@@ -7,8 +7,10 @@
   symbol          股票代码（lowxi_analysis.analyze 用）
   name            股票名
   chain           chain_spread.py 的 --chain 链别（polyester/pig）；与 external 二选一
-  external        外部参照键列表（external_trend.py：nasdaq/hstech/sox/lithium），
+  external        外部参照键列表（external_trend.py：nasdaq/hstech/sox/lithium/aluminum/coal），
                   ETF 等跟踪指数的品种用它替代产业链，schema 与链价差一致
+  fundamental     True 时即使走 external 也接业绩腿（fundamental.py）——
+                  产品是大宗商品但自身是上市公司的品种（如电投能源）链与业绩两腿并进
   chain_label     结论里产业链/外部参照段的称呼（如「链价差」「生猪链」「国际趋势」）
   chain_indices   [(key, label, plain_label)]，参与评分的指标；
                   口径统一为「分位越高越利好」（比值/价差/趋势类均按此方向构造）
@@ -115,21 +117,28 @@ def _ma_point(horizons):
     if ma240 is not None:
         parts.append(f'年线 MA240={ma240}')
     ms = daily.get('maStructure') or {}
+    e30 = ms.get('estDaysToCross2030')
     d30 = ms.get('daysMa20BelowMa30') or 0
     if d30:
-        parts.append(f'MA20 已下穿 MA30（第 {d30} 个交易日未收回）')
+        seg = f'MA20 已下穿 MA30（第 {d30} 个交易日未收回）'
+        if ms.get('cross2030') == 'golden' and e30:
+            seg += (f'，但差值近10日从 {ms.get("gap2030_10dAgo")} 收敛到 {ms.get("gap2030")}，'
+                    f'约 {e30} 个交易日金叉收回（转好信号）')
+        parts.append(seg)
+    elif ms.get('cross2030') == 'death' and e30:
+        parts.append(f'MA20 与 MA30 差值近10日从 {ms.get("gap2030_10dAgo")} 收窄到 '
+                     f'{ms.get("gap2030")}，约 {e30} 个交易日死叉')
     d60 = ms.get('daysMa20BelowMa60') or 0
-    gap = ms.get('gap2060')
+    e60 = ms.get('estDaysToCross2060')
     if d60:
-        parts.append(f'MA20 已下穿 MA60（第 {d60} 日）')
-    elif gap is not None and gap > 0:
-        slope = ms.get('gap2060Slope')
-        est = ms.get('estDaysToCross2060')
-        if slope is not None and slope < 0:
-            seg = f'MA20 与 MA60 差值近10日从 {ms.get("gap2060_10dAgo")} 收敛到 {gap}'
-            if est:
-                seg += f'，按当前速度约 {est} 个交易日死叉'
-            parts.append(seg)
+        seg = f'MA20 已下穿 MA60（第 {d60} 日）'
+        if ms.get('cross2060') == 'golden' and e60:
+            seg += (f'，但差值近10日从 {ms.get("gap2060_10dAgo")} 收敛到 {ms.get("gap2060")}，'
+                    f'约 {e60} 个交易日金叉收回（转好信号）')
+        parts.append(seg)
+    elif ms.get('cross2060') == 'death' and e60:
+        parts.append(f'MA20 与 MA60 差值近10日从 {ms.get("gap2060_10dAgo")} 收敛到 '
+                     f'{ms.get("gap2060")}，按当前速度约 {e60} 个交易日死叉')
     return '；'.join(parts)
 
 
@@ -315,7 +324,7 @@ def run(cfg):
     chain_score, chain_note, chain_plain = _chain_score(
         chain or {}, cfg['chain_indices'], level_mode=bool(cfg.get('external')))
     fundamental = None
-    if not cfg.get('external'):
+    if not cfg.get('external') or cfg.get('fundamental'):
         try:
             r = subprocess.run([sys.executable, str(SCRIPT_DIR / 'fundamental.py'),
                                 cfg['symbol']],

@@ -39,6 +39,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | GET | `/question-sets` | 题集列表 |
 | PUT | `/question-sets/titles` | 批量改题集标题（只改显示名） |
 | DELETE | `/question-sets/{id}` | 删除题集（不删除题目本身） |
+| DELETE | `/question-sets/{id}/questions/{question_number}` | 从指定题集移除页面题号对应的一道题；不删除题库题目，清理进行中会话里的该题，保留历史已提交记录 |
 | POST | `/ai/question-sets/validate` | 题集只读校验 |
 | POST | `/ai/question-sets/import` | 题集原子导入 |
 | GET | `/ai/question-sets/{id}/detail` | 题集详情 |
@@ -132,10 +133,13 @@ DELETE /questions/{question_id}
 ```http
 GET /question-sets
 DELETE /question-sets/{set_id}
+DELETE /question-sets/{set_id}/questions/{question_number}
 POST /question-sets/{set_id}/reset
 ```
 
 `DELETE /question-sets/{id}` 只删除题集本身及其条目关联，**不会删除题目**；题目仍保留在题库中。若要连题目一起清理，需先按题目 id 调用 `DELETE /questions/{id}`。
+
+`DELETE /question-sets/{set_id}/questions/{question_number}` 只从这一套题里移除页面题号对应的题，题库里的题目本身不删除，也不影响其他题集。进行中的这套练习会同步移除该题及其作答、即时判定和手写草稿，并重新编号；已提交历史记录保留。至少保留一道题，不能移除最后一道。
 
 `POST /question-sets/{id}/reset` 清空该题集下进行中和已提交练习的作答、草稿及记录，保留题集和题目，并重建统计缓存；操作不可恢复。
 

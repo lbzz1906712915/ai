@@ -1,12 +1,7 @@
 """状态快照与服务发现。"""
 import os
-import time
 import re
-import json
 import threading
-import urllib.request
-import urllib.error
-import http.cookiejar
 import socket
 
 from . import config, health, log, quota_relay, runtime, util
@@ -260,120 +255,6 @@ def mac_apps():
     return out
 
 
-# 元衡登录会话在内存复用（网页 session 有效期 30 天）；失败时重登一次，不落盘。
-_META_SESSION = {'opener': None, 'uid': '', 'at': 0.0}
-
-
-def _meta_login(meta):
-    jar = http.cookiejar.CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-    login = urllib.request.Request(meta['base'] + '/api/user/login', data=json.dumps({'username': meta['username'], 'password': meta['password']}).encode('utf-8'), headers={'Content-Type': 'application/json'})
-    login_data = json.loads(opener.open(login, timeout=6).read().decode('utf-8'))
-    uid = str((login_data.get('data') or {}).get('id', ''))
-    return opener, uid
-
-
-def _meta_call(opener, uid, base, path, method='GET'):
-    """元衡控制台带会话调用：网页 cookie 会话 + New-Api-User 头。"""
-    req = urllib.request.Request(base + path, method=method,
-                                 data=b'{}' if method == 'POST' else None,
-                                 headers={'New-Api-User': uid, 'Accept': 'application/json',
-                                          'Content-Type': 'application/json'})
-    with opener.open(req, timeout=8) as resp:
-        return json.loads(resp.read().decode('utf-8'))
-
-
-def _meta_ensure(meta):
-    """拿（复用或新登的）会话：返回 (opener, uid, 错误消息或 None)。额度与签到共用。"""
-    session = _META_SESSION
-    if session['opener'] is not None and time.time() - session['at'] < 86400:
-        return session['opener'], session['uid'], None
-    try:
-        opener, uid = _meta_login(meta)
-    except Exception:
-        return None, '', '登录失败'
-    if not uid:
-        return None, '', '登录失败'
-    session.update({'opener': opener, 'uid': uid, 'at': time.time()})
-    return opener, uid, None
-
-
-def meta_checkin_status(opener, uid, base):
-    """GET /api/user/checkin 只读签到状态（enabled/stats.checked_in_today…）；拿不准回 None。
-
-    站点管理员把签到关掉时（2026-09-16 实测 /api/status 的 checkin_enabled=false），
-    接口回 success:false + "签到功能未启用"。这是**确定事实**，不是请求失败：
-    认成"已关闭"回 enabled:false，页面才显示"签到已关闭"而不是整枚胶囊消失。
-    真失败（异常、其它 success:false）仍回 None——未知不冒充关闭。"""
-    try:
-        d = _meta_call(opener, uid, base, '/api/user/checkin')
-    except Exception:
-        return None
-    if d.get('success'):
-        return d.get('data') or {}
-    message = str(d.get('message') or '')
-    if '未启用' in message:
-        return {'enabled': False, 'disabled': True, 'message': message}
-    return None
-
-
-def meta_checkin():
-    """元衡每日签到（手动按钮与自动循环同一入口）：POST /api/user/checkin。
-
-    站点接口与 88FRP 面板同款脾气：重复签到回 success:false + "今日已签到"，
-    按已签成功处理，不当错误（照 frp88.tunnel_checkin 口径）。"""
-    meta = config.meta_console()
-    if not meta['password']:
-        return {'ok': False, 'configured': False, 'signed': False, 'message': '未配置网页登录密码'}
-    opener, uid, err = _meta_ensure(meta)
-    if err:
-        return {'ok': False, 'configured': True, 'signed': False, 'message': err}
-    try:
-        d = _meta_call(opener, uid, meta['base'], '/api/user/checkin', 'POST')
-    except Exception:
-        # 会话可能已在远端失效：丢会话重登一次再试
-        _META_SESSION.update({'opener': None, 'uid': '', 'at': 0.0})
-        opener, uid, err = _meta_ensure(meta)
-        if err:
-            return {'ok': False, 'configured': True, 'signed': False, 'message': '登录失败'}
-        try:
-            d = _meta_call(opener, uid, meta['base'], '/api/user/checkin', 'POST')
-        except Exception:
-            return {'ok': False, 'configured': True, 'signed': False, 'message': '签到请求失败'}
-    message = str(d.get('message') or '')
-    signed = d.get('success') is True or '已签到' in message
-    # 站点把签到关了（"签到功能未启用"）：不是失败，是关闭，回给页面同一个口径。
-    disabled = '未启用' in message
-    awarded = (d.get('data') or {}).get('quota_awarded')
-    # 签到成功不需要在这里作废什么：额度由 App 直连供应商读取，按钮点完它自己会再取一次。
-    return {'ok': True, 'configured': True, 'signed': signed, 'disabled': disabled,
-            'message': message or '签到完成', 'quotaAwarded': awarded}
-
-
-def meta_checked_in_today():
-    """今天是否已经没有可签的班（已签或站点侧关闭签到）；查不清按"没签"处理。
-
-    元衡没有本地签到状态文件，只能问站点，所以这个判定要联网——只给调度线程用，
-    定时任务列表接口不碰它（App 列表必须秒开）。站点关签到按"已交差"处理：
-    那是确定事实，不该让排班反复重试。
-    """
-    meta = config.meta_console()
-    if not meta['password']:
-        return False
-    opener, uid, err = _meta_ensure(meta)
-    if err:
-        return False
-    st = meta_checkin_status(opener, uid, meta['base'])
-    if not st:
-        return False
-    if st.get('enabled') is False:
-        return True
-    return bool((st.get('stats') or {}).get('checked_in_today'))
-
-# 每日自动签到的排班（未签即补、失败 10 分钟重试）统一在 schedule.py；
-# 本模块只提供 meta_checkin / meta_checked_in_today 两个动作与判定。
-
-
 # 额度不再由守护代跑：守护只做密钥仓库，App 首次进额度页取一次凭证，
 # 之后四家供应商接口由手机自己直连，既无 5 分钟预取也无缓存（见 DSHServiceManager QuotaDirect.kt）。
 def _tcp_open(host, port):
@@ -405,8 +286,8 @@ def quota_proxy():
 def provider_credentials():
     """额度页所需的四家凭证与口径常量，一次下发给允许清单内的设备。
 
-    元衡是网页登录体系（cookie 会话），签到仍由守护每天代跑；这里连账号一起给出，
-    App 才能自己登进去读余额。回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Android-ID。
+    元衡是网页登录体系（cookie 会话），守护只下发网页账号；
+    App 自己登录读余额，不再代跑签到。回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Android-ID。
 
     个别家（b.ai）手机直连不到，另挂 proxy{host,port,open}：open=false 表示这台 Mac 的代理没对局域网开放，
     App 那一行会显示「未代理」而不是「不可用」——代理没开不是供应商坏了，不许混为一谈。

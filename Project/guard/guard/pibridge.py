@@ -94,7 +94,7 @@ class Bridge:
             # 只有"活着的旧 pi 被替换"才通知订阅者；首次懒启动无源可断，
             # 广播 None 会让刚接上的事件流误报"进程退出"、打断进行中的轮次。
             self._wake_all('pi rpc 进程已重启')
-        cmd = [config.PI_BIN, '--mode', 'rpc']
+        cmd = [config.PI_BIN, '--mode', 'rpc', '--thinking', 'low']
         env = launch_env()
         try:
             err_fh = open(config.LOGS / 'pi-rpc.log', 'ab')
@@ -141,6 +141,15 @@ class Bridge:
         if not ev.wait(timeout):
             with self._meta_lock:
                 self._pending.pop(cid, None)
+            # 超时且进程还活着 = pi 卡死（代理故障把上游调用挂住时最常见，2026-11-03
+            # 实测：pi 卡死后每条命令都超时，App 一直显示"AI 引擎没响应"）。
+            # 不拔线重拉就永远不会自愈；ensure() 只认进程退出，救不了这种僵死。
+            p = self._proc
+            if p is not None and p.poll() is None:
+                _log(f'{obj.get("type")} 等待 {timeout}s 超时，判 pi 卡死，拔线重拉')
+                with self._start_lock:
+                    if self._proc is p:
+                        self._restart_locked()
             raise PiBridgeError(f'{obj.get("type")} 等待 pi 响应超时（{timeout}s）')
         resp = holder.get('resp') or {}
         if not resp.get('success', True):

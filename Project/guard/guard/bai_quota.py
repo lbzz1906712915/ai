@@ -13,11 +13,16 @@ personal_balance / active_status，没有任何用量字段。所以"今天花�
 
 纪律：这里只做"每天一次余额快照 + 取当天基线"，不缓存额度页数据、不代跑额度页
 （额度页仍是 App 直连，见 snapshot.provider_credentials）。
+
+代理纪律（2026-11-03 定）：守护进程已全局 no_proxy='*' 直连（见 guard.py 入口），
+本机 Clash 代理只留给 BAI 额度查询——所以这里显式建 CONNECT 隧道走 Clash，
+不依赖系统代理继承，也不许别处借道。
 """
+import http.client
 import json
+import ssl
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 
 from . import config, log, util
 
@@ -25,19 +30,33 @@ from . import config, log, util
 def read_balance(timeout=25):
     """读一次 b.ai 余额回包，原样返回 data。
 
-    守护连得上 api.b.ai 是因为 Python 继承 macOS 系统代理；手机没这层代理，所以 App 那一侧
-    要借 quota_relay 的定向转发口——两条路互不相干，别把这里的可达性当成 App 的可达性。
+    出口是本机 Clash（QUOTA_PROXY_PORT）：api.b.ai 的 DNS 被污染，直连必挂，
+    这里用 http.client 显式建隧道（同 bai_proxy 的走法），绕开 urllib 的
+    no_proxy 豁免——守护其余出网一律直连，代理只服务这一件事。
+    手机没这层代理，App 那一侧要借 quota_relay 的定向转发口——两条路互不相干。
     """
     key = config.provider_api_key('bai')
     if not key:
         return {'ok': False, 'error': '未配置 b.ai API Token'}
-    req = urllib.request.Request(f'{config.BAI_API_BASE}/v1/balance',
-                                 headers={'Authorization': f'Bearer {key}'})
+    host = urllib.parse.urlsplit(config.BAI_API_BASE).hostname or 'api.b.ai'
+    conn = None
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode('utf-8'))
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+        conn = http.client.HTTPSConnection(
+            '127.0.0.1', config.proxy_egress_port(),
+            context=ssl.create_default_context(), timeout=timeout)
+        conn.set_tunnel(host, 443)
+        conn.connect()
+        conn.request('GET', '/v1/balance', headers={'Authorization': f'Bearer {key}'})
+        resp = conn.getresponse()
+        payload = json.loads(resp.read().decode('utf-8'))
+    except (OSError, ValueError) as exc:
         return {'ok': False, 'error': f'{type(exc).__name__}: {str(exc)[:160]}'}
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
     if not isinstance(payload, dict) or payload.get('success') is not True:
         return {'ok': False,
                 'error': str((payload or {}).get('message') or '余额回包不是成功态')[:160]}

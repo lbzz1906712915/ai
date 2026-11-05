@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 子页面唯一的「返回父页」按钮：所有覆盖页页头 <include> 本件即可，
-     点击由 MainActivity.mount() 统一按覆盖页栈退一层，页面自己不再写返回逻辑。 -->
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+     点击由 MainActivity.mount() 统一按覆盖页栈退一层，页面自己不再写返回逻辑。
+     2026-11-04 改版：原 44dp 的「‹」字符钮太大且字符基线导致视觉偏下，
+     换成 Lucide arrow-left 矢量图标（ic_back），无底框、只留箭头，尺寸收小。 -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/page_back"
-    android:layout_width="44dp"
-    android:layout_height="44dp"
-    android:gravity="center"
-    android:text="‹"
-    android:textSize="22sp"
-    android:textColor="@color/muted"
-    android:background="@drawable/chip_bg"
+    android:layout_width="36dp"
+    android:layout_height="36dp"
+    android:padding="9dp"
+    android:src="@drawable/ic_back"
+    android:scaleType="centerInside"
     android:clickable="true"
     android:focusable="true"
     android:contentDescription="返回上一页"/>

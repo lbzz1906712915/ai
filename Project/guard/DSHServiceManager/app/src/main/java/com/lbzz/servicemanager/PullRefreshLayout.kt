@@ -113,9 +113,13 @@ class PullRefreshLayout @JvmOverloads constructor(
                 if (refreshing) return true
                 val dy = ev.y - startY
                 if (dy > touchSlop && !canChildScrollUp()) {
+                    // 一旦确认是下拉：堵住祖先（pager / 浮层）再抢手势，
+                    // 否则下拉途中被横向拖走，下拉刷新就废了（2026-11-05 用户报）
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
                 if (dy < -touchSlop && onRefreshUp != null && !canChildScrollDown()) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
             }
@@ -145,6 +149,8 @@ class PullRefreshLayout @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // 手势结束，把祖先的手势权还回去（不然之后横滑会失效）
+                parent?.requestDisallowInterceptTouchEvent(false)
                 if (event.actionMasked == MotionEvent.ACTION_UP && pull >= trigger) beginRefresh()
                 else if (event.actionMasked == MotionEvent.ACTION_UP && pull <= -trigger && onRefreshUp != null) beginRefreshUp()
                 else resetPull()
