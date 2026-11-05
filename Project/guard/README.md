@@ -129,7 +129,7 @@ sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不
 
 ### 新增/改工具面接口的同步清单
 
-五处一起改，漏一处 `validate-contract.py` 就报红（线上 `GET /v1/system?action=validate` 跑的就是同一个脚本）：
+五处一起改，漏一处 `validate-contract.py` 就报红：
 
 1. `guard/tools.py`：路由分发 + `tool_help()` 的 routes 条目（purpose 要写清参数与 body 形状）。
 2. `toolplane/openapi.yaml`：路径、参数、响应、operationId。兼容入口的 operationId 以 `Legacy` 结尾，
@@ -139,9 +139,8 @@ sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不
 4. 新增错误码/告警码：必须写进 `toolplane/README.md` 的错误码清单（含 HTTP 状态与是否可重试），
    校验器会双向比对——代码有文档没列、或文档列了代码不再抛，都报红。
 5. 第三方依赖：系统 `python3` 已带 numpy 2.0.2 / matplotlib 3.9.4；Git 同步只用标准库 + 系统
-   `/usr/bin/git`（Xcode CLT），无新增 Python 依赖；`git` 与脚本存在性已挂到 `/health/ready`
-   （`checks.git` / `checks.gitScript`）。新增依赖要在此记录，并把可用性探测挂到 `/health/ready`
-   （模块内提供 `availability()` 即可）。
+   `/usr/bin/git`（Xcode CLT），无新增 Python 依赖。新增依赖要在此记录
+   （原 `/health/ready` 就绪探针路由已随冗余接口删除，不再提供统一挂载点）。
 
 ## 使用注意事项
 
@@ -158,7 +157,7 @@ sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不
   无独立子进程，随守护启停；对其 start/restart 做内置化应答，stop 拒绝（等价于停守护）。
   实现见 `guard/tools.py`（路由闸门 GatewayHandler），契约见 `toolplane/`，脚本见 `scripts/`。
 - **契约与脚本只有一个家**：工具面契约在 `toolplane/`、行情抓取脚本在 `scripts/`，都由本项目持有。
-  改接口后跑 `python3 scripts/validate-contract.py`——线上 `GET /v1/system?action=validate` 跑的就是同一个脚本。
+  改接口后跑 `python3 scripts/validate-contract.py`。
 - 兜底临时目录 `~/AI/.tmp`：守护每天 0 点清掉隔夜未动的条目（默认只留当天；分界取零点而非"往前 24 小时"，否则上午建的文件要等到第三天凌晨才清）；无归属的中间产物放这里。
 - **定时排班只有一个循环**：所有到点触发都走 `schedule.py`（一任务一线程），任务本体模块只提供"跑一次"的函数，
   不要再各自起 `*_loop`——旧的多处循环已收拢掉，加回来就会出现同一任务两处排班、时刻改了不生效。

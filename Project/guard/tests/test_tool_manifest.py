@@ -28,10 +28,12 @@ class ManifestShapeTest(unittest.TestCase):
                             f'{t["id"]} 既无 endpoint/client/h5 也无 group')
 
     def test_grid_order_resident_first(self):
-        # 宫格顺序即清单顺序：前四条常驻功能（原生页），之后才是 H5 扩展功能
-        grid = [t for t in tool_manifest.tools() if not t.get('group')]
-        self.assertEqual([t['id'] for t in grid[:4]], ['files', 'quota', 'api_docs', 'schedule'])
-        for t in grid[4:]:
+        # 宫格顺序即清单顺序：常驻功能（原生页）在前，之后才是 H5 扩展功能。
+        # 带 homeStrip 的入口（模型）固定在首页 Mac 指标下方，不属于宫格。
+        grid = [t for t in tool_manifest.tools()
+                if not t.get('group') and not t.get('homeStrip')]
+        self.assertEqual([t['id'] for t in grid[:3]], ['files', 'api_docs', 'schedule'])
+        for t in grid[3:]:
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
 
     def test_h5_plugins_exist_on_disk(self):

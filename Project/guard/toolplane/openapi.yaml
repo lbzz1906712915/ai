@@ -9,6 +9,20 @@ info:
     DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、能力发现、
     Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help 的 tools 键。
     本面所有接口（OPTIONS 除外）返回统一 Envelope。
+    调用入口政策与 MCP 工具名映射：AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥
+    （mcp-hub/server.mjs，规则 guard_ + 能力 id 非字母数字归一为下划线）内部传输与本机运维，
+    技能与 agent 不得 curl 直连。路由→MCP 工具：
+    GET /help→guard_system_help；GET /v1/catalog→guard_system_catalog；
+    GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→guard_schedule_tasks_detail；
+    GET /v1/market→guard_market_query；GET /v1/bili→guard_bili_extract；
+    GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；
+    GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
+    POST /v1/practice/exam/inspect→guard_practice_exam_inspect；POST /v1/practice/exam/page-images→guard_practice_exam_page_images；POST /v1/practice/exam/parse→guard_practice_exam_parse；
+    POST /v1/android/build→guard_android_build_install；GET /v1/android/busy→guard_android_busy_list；POST /v1/android/busy→guard_android_busy_set；
+    POST /v1/android/pair→guard_android_pair；POST /v1/android/reconnect→guard_android_reconnect；
+    POST /v1/git/sync→guard_git_sync；GET /v1/secret→guard_secret_list；GET /v1/secret/{category}→guard_secret_get；POST /v1/secret/{category}→guard_secret_set；
+    GET /v1/skill→guard_skill_list；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
+    GET /health 无 MCP 工具（仅运维健康检查）。
 servers:
   - url: http://127.0.0.1:8888
     description: 本机默认地址（工具路由仅回环来源可调）
@@ -40,6 +54,8 @@ tags:
     description: 定时任务排班与运行记录（只读）
   - name: Secret
     description: 密钥读取（仅本机模型工具用）
+  - name: Skill
+    description: 技能库 CRUD（按技能名寻址，不暴露存储位置）
 paths:
   /help:
     get:
@@ -53,29 +69,6 @@ paths:
       operationId: systemHealth
       summary: 综合健康检查
       responses: { '200': { $ref: '#/components/responses/Success' } }
-  /health/live:
-    get:
-      tags: [System]
-      operationId: systemHealthLive
-      summary: 存活检查
-      responses: { '200': { $ref: '#/components/responses/Success' } }
-  /health/ready:
-    get:
-      tags: [System]
-      operationId: systemHealthReady
-      summary: 运行依赖就绪检查
-      responses: { '200': { $ref: '#/components/responses/Success' } }
-  /v1/system:
-    get:
-      tags: [System]
-      operationId: getSystemInfo
-      summary: 查询工具服务信息（action=version 版本/出处，validate 契约自校验）
-      parameters:
-        - $ref: '#/components/parameters/SystemAction'
-        - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '500': { $ref: '#/components/responses/ServerError' }
   /v1/catalog:
     get:
       tags: [Catalog]
@@ -119,7 +112,7 @@ paths:
     get:
       tags: [Market]
       operationId: queryMarket
-      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan）
+      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan/diantou）
       description: >-
         由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
         sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
@@ -141,12 +134,9 @@ paths:
         生猪期货期限结构（在册月合约近月vs远月，远月升水=市场预期未来涨价）+ 生猪现货价
         （外三元全国日均价，玄田数据/akshare 同源接口，日更；近20日变动+一年分位+现货期货基差）+
         最近月度销售简报（销量/均价/能繁母猪存栏，公司公告口径）；评级仍是状态非指令；可用 window）、
-        shuangchuang（科创创业ETF(159781)综合分析：跟踪指数型品种无公司基本面，产业链位由国际趋势参照替代——
-        纳斯达克（全球科技风险偏好）+ 费城半导体（全球半导体周期；双创以硬科技为主，对标 SOX 而非平台互联网为主的恒生科技）分位，
-        叠加短/中/长三档（含均线体系判据）加权合成；可用 window）、
-        battery（电池ETF(159755)综合分析：国际趋势参照=碳酸锂主连（锂电材料价格趋势，换月剔除）+ 纳斯达克，
-        叠加短/中/长三档加权合成；趋势动人口径非成本口径；另输出抄底区间判定段（碳酸锂低位止跌×年线折价×量能衰竭，
-        状态=别接飞刀/接近抄底/抄底区间·观察/抄底区间·卖压衰竭/未到抄底区间，不参与评分）；可用 window）。
+        diantou（电投能源(002128)综合分析：煤电铝链（动力煤+沪铝主连价格分位）+ 短/中/长三档（含均线体系判据）
+        + 最新财报业绩腿加权合成（个股两腿并进：链0.15+业绩0.20），叠加机构五档评级；
+        另输出抄底区间判定段（动力煤低位止跌×年线折价×量能衰竭，不参与评分）；可用 window）。
         kind 不在此列返回
         INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
         估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
@@ -227,7 +217,7 @@ paths:
       summary: 归档链路·写入前查重（候选事实 vs 现有记忆）
       description: >-
         body {facts:[1..20 条候选事实文本]}。对每条做五通道比对：文件名精确、检索关键词、
-        正文逐字包含、CJK 连续短语、MEMORY.md 索引行；返回逐条命中与信号。duplicate=true
+        正文逐字包含、CJK 连续短语、记忆根 README.md 登记行；返回逐条命中与信号。duplicate=true
         仅代表信号≥2，不是禁写判令；内容判断仍由 AI 人工比对。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
@@ -246,8 +236,8 @@ paths:
       summary: 归档链路·写入后校验（机械规则）
       description: >-
         body {files:[1..20 个记忆 .md 文件名]}。逐项检查：文件存在、frontmatter 必备字段
-        （name/description/type）、type 在约定集合内、updated=今天、正文非空、MEMORY.md
-        已索引。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
+        （name/description/type）、type 在约定集合内、updated=今天、正文非空、记忆根 README.md
+        已登记。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -564,6 +554,83 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '413': { $ref: '#/components/responses/PayloadTooLargeError' }
         '500': { $ref: '#/components/responses/ServerError' }
+  /v1/skill:
+    get:
+      tags: [Skill]
+      operationId: listSkills
+      summary: 技能库·查：列出全部技能（名称/描述/大小/更新时间）
+      description: >-
+        按技能名寻址，返回不含存储位置与绝对路径。技能库为空时 ok=true 且 count=0。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/skill/{name}:
+    get:
+      tags: [Skill]
+      operationId: getSkill
+      summary: 技能库·读：某技能 SKILL.md 全文与附属文件相对清单
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/ClientError' }
+    post:
+      tags: [Skill]
+      operationId: setSkill
+      summary: 技能库·增/改：新建或整篇覆盖某技能的 SKILL.md
+      description: >-
+        body {content}：完整 SKILL.md 文本（≤256KB），须以 --- frontmatter 开头，
+        含 name 与 description，且 frontmatter name 与寻址技能名一致。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content: { type: string }
+              required: [content]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '413': { $ref: '#/components/responses/PayloadTooLargeError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /v1/skill/{name}/delete:
+    post:
+      tags: [Skill]
+      operationId: deleteSkill
+      summary: 技能库·删：删除整个技能（连同附属文件）
+      description: >-
+        body {confirm}：确认词必须逐字等于技能名，防误删；未知技能 404。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm: { type: string }
+              required: [confirm]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/ClientError' }
+        '500': { $ref: '#/components/responses/ServerError' }
 components:
   parameters:
     RequestId:
@@ -631,12 +698,6 @@ components:
       required: false
       schema: { type: string, pattern: '^BK[0-9A-Za-z]{3,10}(,BK[0-9A-Za-z]{3,10})*$' }
       description: 可选板块代码，逗号分隔；例如 BK0433,BK0475。
-    SystemAction:
-      name: action
-      in: query
-      required: true
-      schema: { type: string, enum: [version, validate] }
-      description: version=工具面版本与出处；validate=契约自校验（OpenAPI/Schema/实现路由）。
     CatalogKind:
       name: kind
       in: query
@@ -647,8 +708,8 @@ components:
       name: kind
       in: query
       required: true
-      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain, hengli, muyuan, shuangchuang, battery] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）；muyuan=牧原股份综合分析（生猪链猪粮比/猪料比+三档加权合成+机构五档评级，与恒力同口径，纯 Python 公式，零 LLM）；shuangchuang=科创创业ETF(159781)综合分析（国际趋势参照纳斯达克+费城半导体+三档加权合成，与恒力同口径，纯 Python 公式，零 LLM）；battery=电池ETF(159755)综合分析（国际趋势参照碳酸锂主连+纳斯达克+三档加权合成，趋势动人口径非成本口径，纯 Python 公式，零 LLM）。
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain, hengli, muyuan, diantou] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）；muyuan=牧原股份综合分析（生猪链猪粮比/猪料比+三档加权合成+机构五档评级，与恒力同口径，纯 Python 公式，零 LLM）；diantou=电投能源综合分析（煤电铝链（动力煤+沪铝）+三档加权合成+业绩腿+机构五档评级+抄底区间判定，与恒力同口径，纯 Python 公式，零 LLM）。
     MarketHorizon:
       name: horizon
       in: query
@@ -660,7 +721,7 @@ components:
       in: query
       required: false
       schema: { type: integer, minimum: 60, maximum: 750, default: 250 }
-      description: kind=chain/hengli/muyuan 时生效。价差分位/均值统计窗口的交易日数，默认 250。
+      description: kind=chain/hengli/muyuan/diantou 时生效。价差分位/均值统计窗口的交易日数，默认 250。
     Budget:
       name: budget
       in: query

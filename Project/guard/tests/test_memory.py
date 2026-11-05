@@ -10,7 +10,7 @@ class MemoryTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name)
-        (self.root / 'MEMORY.md').write_text(
+        (self.root / 'README.md').write_text(
             '# 记忆索引\n\n- [股票方法论](liehuo-methodology.md) — 箱体低买高卖核心思路\n'
             '- [工程纪律](eng-discipline.md) — 只改相关内容\n', encoding='utf-8')
         (self.root / 'liehuo-methodology.md').write_text(
@@ -30,7 +30,7 @@ class MemoryTest(unittest.TestCase):
         payload = memory.index_docs(self.root)
         self.assertEqual(payload['count'], 4)
         files = {d['file'] for d in payload['docs']}
-        self.assertIn('MEMORY.md', files)
+        self.assertIn('README.md', files)
         self.assertIn('persona/原则.md', files)
 
     def test_search_finds_methodology(self):
@@ -88,7 +88,7 @@ class DupcheckChannelTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name)
-        (self.root / 'MEMORY.md').write_text(
+        (self.root / 'README.md').write_text(
             '# 记忆索引\n\n- [Alpha](alpha.md) — 短描述\n'
             '- [Beta](beta.md) — 这条指针行足够长以便索引通道的规范化比对能够命中它\n',
             encoding='utf-8')

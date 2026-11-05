@@ -5,7 +5,7 @@ description: "A股与全球市场行情/公告统一抓取：实时值、涨跌�
 
 # stock-quote
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务 API，不直接运行本目录脚本。工具面 API 契约以 `ai/Project/guard/toolplane/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务的 MCP 工具（`guard_market_query` / `guard_bili_extract`），不直接运行本目录脚本，也不 curl 直连 HTTP 路由（HTTP 仅供桥内部传输与本机运维）。工具面 API 契约以 `ai/Project/guard/toolplane/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
 
 ## 决策辅助：persona 规则（最高权重）
 
@@ -14,9 +14,9 @@ description: "A股与全球市场行情/公告统一抓取：实时值、涨跌�
 ## A股与公告
 
 ```text
-GET http://127.0.0.1:8888/v1/market?kind=quote&symbol=159559&analysis=true
-GET http://127.0.0.1:8888/v1/market?kind=quote&symbol=600346&analysis=true
-GET http://127.0.0.1:8888/v1/market?kind=announcement&symbol=600346&count=5
+guard_market_query {kind: "quote", symbol: "159559", analysis: true}
+guard_market_query {kind: "quote", symbol: "600346", analysis: true}
+guard_market_query {kind: "announcement", symbol: "600346", count: 5}
 ```
 
 A股行情渠道：东方财富 push2，失败降级新浪/腾讯；日线用东方财富 push2his，失败降级新浪。公告使用巨潮资讯网法定披露平台。
@@ -28,10 +28,10 @@ A股行情渠道：东方财富 push2，失败降级新浪/腾讯；日线用东
 ## 全球指数
 
 ```text
-GET http://127.0.0.1:8888/v1/market?kind=global
-GET http://127.0.0.1:8888/v1/market?kind=global&symbols=nasdaq,sp500,hang_seng,hang_seng_tech
-GET http://127.0.0.1:8888/v1/market?kind=gold
-GET http://127.0.0.1:8888/v1/market?kind=sox
+guard_market_query {kind: "global"}
+guard_market_query {kind: "global", symbols: "nasdaq,sp500,hang_seng,hang_seng_tech"}
+guard_market_query {kind: "gold"}
+guard_market_query {kind: "sox"}
 ```
 
 已接入：
@@ -41,14 +41,14 @@ GET http://127.0.0.1:8888/v1/market?kind=sox
 - 美元指数：东方财富全球指数公开行情接口，标的 `100.UDI`
 - 费城半导体指数：东方财富数据中心 `RPT_INDUSTRY_INDEX`，标识 `EMI00055562`，仅最近交易日收盘
 
-`/v1/market?kind=global` 返回当前点位、涨跌幅、点数变化、抓取时间、行情数据时间、来源和口径；全球指数结果含 `isRealtime`、`timezone`、`dataAsOf`，比较时使用 `dataAsOf` 而不是仅看 `fetchedAt`。`/v1/market?kind=gold` 返回 Au9999 元/克价格，并用交易所官方当天与前一交易日数据计算涨跌幅；它是官方延时行情，不是实时行情，报告中必须明确写“上海金 Au9999”，不能冒充国际现货黄金。`/v1/market?kind=sox` 返回 SOX 最近交易日收盘，不能写成实时。
+`guard_market_query kind=global` 返回当前点位、涨跌幅、点数变化、抓取时间、行情数据时间、来源和口径；全球指数结果含 `isRealtime`、`timezone`、`dataAsOf`，比较时使用 `dataAsOf` 而不是仅看 `fetchedAt`。`kind=gold` 返回 Au9999 元/克价格，并用交易所官方当天与前一交易日数据计算涨跌幅；它是官方延时行情，不是实时行情，报告中必须明确写“上海金 Au9999”，不能冒充国际现货黄金。`kind=sox` 返回 SOX 最近交易日收盘，不能写成实时。
 
 ## 板块情绪面（韭菜指数数据层）
 
 ```text
-GET http://127.0.0.1:8888/v1/market?kind=sentiment
-GET http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true
-GET http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true&boards=BK0433,BK0475
+guard_market_query {kind: "sentiment"}
+guard_market_query {kind: "sentiment", guba: true}
+guard_market_query {kind: "sentiment", guba: true, boards: "BK0433,BK0475"}
 ```
 
 返回 `boards`（496 行业 + 504 概念：涨跌幅、成交额占比、主力/散户净流入强度）、`market`（涨跌家数、两市成交额、涨停跌停数）、`proxy`（各维滚动历史分位 0-100）；`guba=true` 附板块吧讨论原料（当日发帖/评论/浏览、负向标题占比）。检查顶层 `warnings`：`sentiment-history-building` 表示历史快照不足 5 个交易日、分位打分不可用——样本由工具服务进程内定时任务每个工作日 03:30 自动积累进 SQLite `guard/data/sentiment.db`（只存提炼字段，接口调用不写样本）；`guba-partial` 表示部分板块吧抓取失败。全量含 guba 约 30-60 秒。韭菜指数的指标口径与判读规则按 `ai/memory/leek-index-methodology.md` 对照使用。
@@ -56,8 +56,8 @@ GET http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true&boards=BK0433,BK047
 ## 买卖决策审计（kind=decision）
 
 ```text
-GET http://127.0.0.1:8888/v1/market?kind=decision&symbol=600519
-GET http://127.0.0.1:8888/v1/market?kind=decision&symbol=sh600519&kline=750&guba=true
+guard_market_query {kind: "decision", symbol: "600519"}
+guard_market_query {kind: "decision", symbol: "sh600519", kline: 750, guba: true}
 ```
 
 把两套方法论一次跑完，输出"哪些规则被触发"的清单，不给买卖指令：`liehuo.checks`（对 symbol 的箱体审计：500 交易日箱体位置——≤35% 低买观察区、>70% 卖点区、宽度>60% 判箱体不成立；放量 2 倍+涨 5% 两条件齐备=出货警戒；量能历史分位）与 `leek.checks`（对全市场的韭菜指数口径：宽度极端、两市量能历史分位（沪+深指日 K 成交量合计、股数口径，东财资金流历史接口 2026-09 起只回 1 天，分位由指数日 K 现算）、板块讨论/回补/焦虑三维交叉），`stance` 给两套口径的共振标签（低位共振/高位共振/信号冲突/中性/区域存疑）。参数：`symbol` 必填、`kline` 60-750（默认 500）、`guba=true` 附板块吧原料（+30-60 秒）、`boards` 限定板块自查。每次约 10-20 秒，只读样本库。每个 check 的 `basis` 字段标注来源记忆文件；方法论口径与阈值边界按 `ai/memory/liehuo-yanjing-methodology.md` 与 `ai/memory/leek-index-methodology.md` 对照使用。
@@ -72,8 +72,8 @@ GET http://127.0.0.1:8888/v1/market?kind=decision&symbol=sh600519&kline=750&guba
 ## 石化链价差指数（kind=chain）
 
 ```text
-GET http://127.0.0.1:8888/v1/market?kind=chain
-GET http://127.0.0.1:8888/v1/market?kind=chain&window=500&history=true
+guard_market_query {kind: "chain"}
+guard_market_query {kind: "chain", window: 500, history: true}
 ```
 
 PTA—聚酯链价差的确定性公式计算（纯 Python，零 LLM），脚本 `Project/guard/scripts/market/chain_spread.py`，数据源新浪财经期货（主连日 K + `nf_` 夜盘快照）。指标与公式（响应里每个指标都回传 `formula`/`unit`/`note`）：
@@ -96,9 +96,9 @@ PTA—聚酯链价差的确定性公式计算（纯 Python，零 LLM），脚本
 ## B 站财经视频内容提取
 
 ```text
-GET http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji
-GET http://127.0.0.1:8888/v1/bili?url=https://www.bilibili.com/video/BV18J8i6cEji
-GET http://127.0.0.1:8888/v1/bili?url=https://b23.tv/xxxxxxx
+guard_bili_extract {url: "BV18J8i6cEji"}
+guard_bili_extract {url: "https://www.bilibili.com/video/BV18J8i6cEji"}
+guard_bili_extract {url: "https://b23.tv/xxxxxxx"}
 ```
 
 `url` 接受纯 BV 号、视频页 URL 或 b23.tv 短链（自动解析）。返回 `video`（标题/UP主/时长/播放/弹幕/评论等元数据）、`transcript`（拼接全文）、`segments`（带时间戳分段，from/to 为真实时间轴秒）、`transcriptSource.engine`（`cc`=官方字幕，`whisper.cpp`=本机语音转写）。
@@ -118,7 +118,7 @@ GET http://127.0.0.1:8888/v1/bili?url=https://b23.tv/xxxxxxx
 
 ## 统一接口规范
 
-唯一运行入口是 DSH 通用工具服务 `http://127.0.0.1:8888`，行情用一个资源 `GET /v1/market` 加 `kind` 参数区分（quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain），B 站视频提取用 `GET /v1/bili`，完整参数、响应和错误约定见 `ai/Project/guard/toolplane/README.md`。行情抓取脚本随实现放在 `Project/guard/scripts/market/`，B 站提取脚本在 `Project/guard/scripts/bili/`，调用方一律走 HTTP API，不直接跑脚本。
+唯一运行入口是 DSH 通用工具服务的 MCP 工具：行情用 `guard_market_query` 加 `kind` 参数区分（quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain），B 站视频提取用 `guard_bili_extract`；完整参数、响应和错误约定见 `ai/Project/guard/toolplane/README.md` 与 `openapi.yaml`（HTTP 路由 `/v1/market`、`/v1/bili` 仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连）。行情抓取脚本随实现放在 `Project/guard/scripts/market/`，B 站提取脚本在 `Project/guard/scripts/bili/`，调用方一律走 MCP 工具，不直接跑脚本。
 
 所有成功结果必须保留 `fetchedAt`、`source`、`scope`、单位和数据时间字段。HTTP 200 不代表每个标的都有数据，须同时检查响应中的 `error` 和 `data`。
 
@@ -128,7 +128,7 @@ VIX、美元兑人民币、美国10年期国债收益率、铜等，当前没有
 
 ## 维护边界
 
-- 行情脚本仅作为 DSH 通用工具服务的内部实现；调用方统一使用 `http://127.0.0.1:8888/v1/market?kind=quote|global|gold|sox|announcement|sentiment|decision` 和 `http://127.0.0.1:8888/v1/bili?url=...`。
+- 行情脚本仅作为 DSH 通用工具服务的内部实现；调用方统一使用 MCP 工具 `guard_market_query`（kind=quote|global|gold|sox|announcement|sentiment|decision 等）和 `guard_bili_extract`，不得 curl 直连 HTTP 路由。
 - 本技能只维护使用规则、来源和数据口径，不在 `memory/` 重复维护接口字段。
 - 不把 API Token、Cookie、私钥、动态设备信息和运行缓存放入仓库。
 - 新闻、研报和非公告外部信息不能只依赖本技能，仍需单独查证。

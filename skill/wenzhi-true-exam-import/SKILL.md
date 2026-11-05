@@ -11,7 +11,7 @@ description: "军队文职正式真题整卷导入：渲染原卷→视觉转录
 
 ## 唯一流程（全部经 `scripts/exam_import.py`，可断点续跑：已有产物自动跳过）
 
-1. **盘点**：8888 `inspect` 看页数、文字层、内嵌图；确认原卷与解析成对。题量以原卷实际连续题号为准（2018=69、2019=68、2020回忆版=60、2021=63、2023=63、2024=65；100 是分值不是题量），不得把 20 题练习或印象值当整卷。
+1. **盘点**：`inspect`（MCP 工具 `guard_practice_exam_inspect`；走脚本时由脚本内部调用）看页数、文字层、内嵌图；确认原卷与解析成对。题量以原卷实际连续题号为准（2018=69、2019=68、2020回忆版=60、2021=63、2023=63、2024=65；100 是分值不是题量），不得把 20 题练习或印象值当整卷。
 2. **probe**：视觉通道从正式配置 `~/.dsh/config-vault.json` 的 `llm.providers` 动态解析，按 `scripts/vision_channel.json` 的通道偏好（首选模型与渠道、禁用渠道、转录请求载荷、批量页数）排序候选，再用图片实测（读字 + LaTeX 转录）选出真能读图的模型并缓存 7 天；缓存带配置签名，改配置自动重测。`DSH_VISION_PROVIDER` / `DSH_VISION_MODEL` 是最高优先级覆盖，同样先实测。模型名与密钥只落正式配置和 vision_channel.json，不写死在代码或文档里。
 3. **render**：原卷与解析整卷渲染 PNG（`scripts/pdfpage.swift` 缺失时自动编译到 `ai/.tmp/pdfpage`），并写 `source.json` 记录 `ans_start`——答案卷解析段起始页用显式 `--ans-start` 指定（题目+解析合并卷=题目页数+1；独立解析卷=1，缺省即 1），题目段页不转录成答案。
 4. **auto `<subject>`**：正常导入的单条命令，内部三件事并行组织——
@@ -35,8 +35,9 @@ description: "军队文职正式真题整卷导入：渲染原卷→视觉转录
 - `scripts/topics.json`：科目、考点、别名、公共科目关键词与题号分段的唯一数据源；改考点只改它。
 - `scripts/vision_channel.json`：视觉通道偏好（首选模型与渠道、禁用渠道、转录请求载荷、批量页数）；模型名只落这份配置，不进代码与文档。
 - `scripts/pdfpage.swift`：PDFKit 2x 页面渲染（供视觉转录），运行时编译。
-- 8888 `inspect`：只读盘点。`page-images`：按页导出图元，供需要单独素材图时使用。
-- 8888 `parse`（文字层解析）：**已退役的历史入口**，只在带文字层的卷上做参考，不再作为导入主链，其草案不得直接导入。
+- `inspect`（MCP：`guard_practice_exam_inspect`）：只读盘点。`page-images`（MCP：`guard_practice_exam_page_images`）：按页导出图元，供需要单独素材图时使用。
+- `parse`（MCP：`guard_practice_exam_parse`，文字层解析）：**已退役的历史入口**，只在带文字层的卷上做参考，不再作为导入主链，其草案不得直接导入。
+- `scripts/exam_import.py` 内部调用 inspect 走 127.0.0.1:8888 回环 HTTP，属桥同层设施，不作为 agent 入口；agent 直接调用时用上述 MCP 工具名。
 - Practice `/ai/question-sets/validate`、`/import`：唯一写入入口，原子写入、备份、verified 回读。
 
 ## 已知坑的既定解法（脚本已内置）

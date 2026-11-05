@@ -13,7 +13,6 @@ import http.server
 import json
 import os
 import pathlib
-import platform
 import re
 import secrets
 import shutil
@@ -24,7 +23,7 @@ import time
 import urllib.parse
 
 from . import (api_usage, archive, config, control, exam_import, files, memory, schedule,
-               util, wireless_adb)
+               skill_store, util, wireless_adb)
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -32,7 +31,6 @@ SERVICE_VERSION = config.GATEWAY_VERSION  # 与守护共用同一版本号（统
 STARTED_AT = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + 'Z'
 STOCK_SCRIPTS = config.MARKET_SCRIPTS  # 行情抓取脚本随实现同项目（scripts/market）
 MAX_BODY = 1024 * 1024
-NODE_BIN = config.NODE_BIN
 VAULT_FILE = config.VAULT_FILE  # 配置存档（模型/隧道重要信息）落盘文件；测试用 GUARD_VAULT_FILE 覆写
 NOTE_MAX = 4000
 SOURCE_MAX = 200
@@ -1053,26 +1051,7 @@ def secret_get(category):
             'data': entry.get('data'), 'note': entry.get('note'), 'source': entry.get('source')}
 
 
-# ---- 目录 / 健康 / 版本 ----
-
-def gateway_self():
-    """统一身份自述：两面共用的"这是什么"答案。"""
-    return {
-        'name': config.GATEWAY_NAME,
-        'version': config.GATEWAY_VERSION,
-        'pid': os.getpid(),
-        'summary': 'DSH 本机网关：一个进程、一个监听面（8888）。管理路由（/help /status /api/*）对局域网开放；工具路由（/v1/*）仅本机回环可调，供 AI 工具使用。',
-        'planes': {
-            'tools': {'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
-                      'routes': '/v1/*', 'audience': 'AI 工具（仅本机回环来源）',
-                      'contract': 'Envelope schemaVersion 1.1（契约：toolplane/openapi.yaml）',
-                      'help': '/help'},
-            'control': {'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
-                        'routes': '/status /api/* /help', 'audience': '局域网设备（Android 管理器，X-Android-ID 白名单）',
-                        'contract': '自由 JSON（8888 契约冻结）',
-                        'help': '/help'},
-        },
-    }
+# ---- 目录 / 健康 ----
 
 
 def tool_help():
@@ -1086,59 +1065,42 @@ def tool_help():
         'conventions': {
             'envelope': '所有响应为 Envelope（schemaVersion 1.1）：成功时 data 平铺进顶层，错误时看 error{code,message,retryable}',
             'requestId': '可带 X-Request-Id 头（1..200 字符），响应原样回传',
+            '调用入口': 'AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连；各路由对应工具名见下方 routes 标注',
             '文档': '机器可读契约见本项目 toolplane/openapi.yaml（Envelope schema：toolplane/schemas/envelope.schema.json）；POST 均有真实副作用',
             '管理面': '服务启停/日志走 8888 管理面：curl http://127.0.0.1:8888/help',
         },
         'routes': [
-            {'method': 'GET', 'path': '/health', 'purpose': '综合健康检查（live+ready）'},
-            {'method': 'GET', 'path': '/health/live', 'purpose': '存活探针'},
-            {'method': 'GET', 'path': '/health/ready', 'purpose': '运行依赖就绪检查'},
-            {'method': 'GET', 'path': '/help', 'purpose': '本自述'},
-            {'method': 'GET', 'path': '/v1/system', 'purpose': '工具面信息，action=version 版本/出处、validate 契约自校验'},
-            {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects'},
-            {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游'},
-            {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan'},
-            {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}'},
-            {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}'},
-            {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}'},
-            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟'},
-            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区'},
-            {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号'},
-            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md文件名]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/MEMORY.md已索引）逐项检查'},
-            {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息'},
-            {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源'},
-            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错'},
-            {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表'},
-            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过'},
-            {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行'},
-            {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定'},
-            {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
-            {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类'},
-            {'method': 'GET', 'path': '/v1/secret/{category}', 'purpose': '读某分类密钥/配置，如 github、frp、llm'},
-            {'method': 'POST', 'path': '/v1/secret/{category}', 'purpose': '写某分类密钥/配置，body {data, note?, source?}，整分类覆盖'},
+            {'method': 'GET', 'path': '/health', 'purpose': '综合健康检查（含 daemonPid 心跳；快照请用 /status）（无 MCP 工具，仅运维）'},
+            {'method': 'GET', 'path': '/help', 'purpose': '本自述（MCP: guard_system_help）'},
+            {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects（MCP: guard_system_catalog）'},
+            {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游（MCP: guard_schedule_tasks_list）'},
+            {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404（MCP: guard_schedule_tasks_detail）'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan（MCP: guard_market_query）'},
+            {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}（MCP: guard_practice_exam_inspect）'},
+            {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}（MCP: guard_practice_exam_page_images）'},
+            {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}（MCP: guard_practice_exam_parse）'},
+            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟（MCP: guard_bili_extract）'},
+            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区（MCP: guard_memory_search）'},
+            {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（MCP: guard_memory_dupcheck）'},
+            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md文件名]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
+            {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（MCP: guard_archive_digest）'},
+            {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源（MCP: guard_archive_ledger_get）'},
+            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错（MCP: guard_archive_ledger_set）'},
+            {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（MCP: guard_android_pair）'},
+            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（MCP: guard_android_reconnect）'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过（MCP: guard_android_build_install）'},
+            {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行（MCP: guard_android_busy_list）'},
+            {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定（MCP: guard_android_busy_set）'},
+            {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard_git_sync）'},
+            {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类（MCP: guard_secret_list）'},
+            {'method': 'GET', 'path': '/v1/secret/{category}', 'purpose': '读某分类密钥/配置，如 github、frp、llm（MCP: guard_secret_get）'},
+            {'method': 'POST', 'path': '/v1/secret/{category}', 'purpose': '写某分类密钥/配置，body {data, note?, source?}，整分类覆盖（MCP: guard_secret_set）'},
+            {'method': 'GET', 'path': '/v1/skill', 'purpose': '技能库·查：列出全部技能（名称/描述/大小，按名寻址不暴露位置）（MCP: guard_skill_list）'},
+            {'method': 'GET', 'path': '/v1/skill/{name}', 'purpose': '技能库·读：某技能 SKILL.md 全文+附属文件相对清单（MCP: guard_skill_get）'},
+            {'method': 'POST', 'path': '/v1/skill/{name}', 'purpose': '技能库·增/改：body {content} 整篇覆盖 SKILL.md，frontmatter 必备 name/description 且名实一致（MCP: guard_skill_set）'},
+            {'method': 'POST', 'path': '/v1/skill/{name}/delete', 'purpose': '技能库·删：删除整个技能目录，body {confirm} 须逐字等于技能名（MCP: guard_skill_delete）'},
         ],
     }
-
-
-def version():
-    payload = {'version': SERVICE_VERSION, 'startedAt': STARTED_AT,
-               'node': f'python-{platform.python_version()} (embedded)', 'host': '127.0.0.1',
-               'port': config.TOOL_PORT,
-               'sourceProject': str(config.PROJECT_ROOT)}
-    payload.update(gateway_self())
-    return payload
-
-
-def ready():
-    checks = {'node': os.path.exists(NODE_BIN), 'python': os.path.exists(config.PYTHON_BIN),
-              'curl': os.path.exists('/usr/bin/curl'),
-              'git': os.path.exists('/usr/bin/git'),
-              'stockScripts': (STOCK_SCRIPTS / 'quote.py').exists(),
-              'gitScript': config.GIT_SYNC_SCRIPT.exists()}
-    checks['allCore'] = all(checks.values())
-    return checks
 
 
 def project_catalog():
@@ -1150,6 +1112,10 @@ def project_catalog():
 
 def capabilities():
     """能力目录：MCP 桥的输入 schema 与 OpenAPI 契约同源（参数类型/必填/路径参数一致）。
+
+    每个能力带 mcpTool 字段：AI 侧的正式调用名（mcp-hub/server.mjs 按同一规则从 id 派生，
+    此处用代码生成保证与桥永远一致）。AI 调用入口为 MCP 工具（guard_*），
+    HTTP 路由仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连。
 
     每个能力带一份 JSON Schema（draft-07 子集）：
     - properties.type 决定桥的转发方式：boolean 归一为真布尔，array/object 才解析 JSON，
@@ -1169,7 +1135,9 @@ def capabilities():
         return schema
 
     def cap(cid, method, path, summary, schema, read_only=False, side_effects=False, idempotent=None):
+        # 与桥 server.mjs 的 toolName() 同规则：guard_ + id 中非字母数字归一为下划线、去尾部下划线
         item = {'id': cid, 'method': method, 'path': path,
+                'mcpTool': 'guard_' + re.sub(r'[^a-zA-Z0-9]+', '_', cid).strip('_'),
                 'readOnly': read_only, 'sideEffects': side_effects}
         if idempotent is not None:
             item['idempotent'] = idempotent
@@ -1180,9 +1148,10 @@ def capabilities():
     market_props = {
         'kind': prop('string', '行情种类：quote=A股实时、global=全球指数、gold=上海金、sox=费城半导体、'
                               'announcement=A股公告、sentiment=板块情绪、decision=买卖决策审计、'
-                              'bottom=盘中低吸、lowxi-analysis=低吸三档、chain=石化链价差、hengli=恒力石化综合、muyuan=牧原股份综合',
+                              'bottom=盘中低吸、lowxi-analysis=低吸三档、chain=石化链价差、hengli=恒力石化综合、muyuan=牧原股份综合、diantou=电投能源综合',
                      enum=['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment',
-                           'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli', 'muyuan']),
+                           'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli', 'muyuan',
+                           'diantou']),
         'symbol': prop('string', '6 位 A 股代码，可带 sh/sz/bj 前缀；'
                                   'kind=quote/announcement/decision/bottom/lowxi-analysis 时必填'),
         'code': prop('string', 'symbol 的兼容别名；同时给出时以 symbol 为准'),
@@ -1197,7 +1166,7 @@ def capabilities():
         'boards': prop('string', 'kind=sentiment/decision：逗号分隔板块代码，如 BK0433,BK0475'),
         'budget': prop('integer', 'kind=bottom：总金额元，给则折算 40/30/30 档位股数'),
         'horizon': prop('string', 'kind=lowxi-analysis：短/中/长三档', enum=['short', 'mid', 'long']),
-        'window': prop('integer', 'kind=chain/hengli/muyuan：分位窗口交易日数 60-750（默认 250）'),
+        'window': prop('integer', 'kind=chain/hengli/muyuan/diantou：分位窗口交易日数 60-750（默认 250）'),
         'history': prop('boolean', 'kind=chain：附带各指标最近 120 日序列'),
     }
     memory_props = {
@@ -1236,6 +1205,26 @@ def capabilities():
             '提取 B 站视频内容：元数据 + CC 字幕或本机语音转写；长视频耗时可达十几分钟。',
             obj({'url': prop('string', 'BV 号、视频页 URL 或 b23.tv 短链')}, required=['url']),
             read_only=True),
+        cap('practice.exam.inspect', 'POST', '/v1/practice/exam/inspect',
+            '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。',
+            obj({'path': prop('string', '原卷 PDF 绝对路径（必须位于文稿/军队文职目录内，否则 403）'),
+                 'includePages': prop('boolean', '是否附带逐页文本'),
+                 'maxPageChars': prop('integer', '单页文本截断长度，默认 12000')},
+                required=['path']), read_only=True),
+        cap('practice.exam.page-images', 'POST', '/v1/practice/exam/page-images',
+            '提取原卷指定页中内嵌图像（base64），供真题题干/选项保真使用。',
+            obj({'path': prop('string', '原卷 PDF 绝对路径（必须位于文稿/军队文职目录内，否则 403）'),
+                 'page': prop('integer', '页码（从 1 开始）'),
+                 'maxImages': prop('integer', '最多提取几张，默认 20')},
+                required=['path', 'page']), read_only=True),
+        cap('practice.exam.parse', 'POST', '/v1/practice/exam/parse',
+            '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。',
+            obj({'path': prop('string', '原卷 PDF 绝对路径（必须位于文稿/军队文职目录内，否则 403）'),
+                 'answerPath': prop('string', '答案解析 PDF 绝对路径（同上目录约束）'),
+                 'questionCount': prop('integer', '题目总数'),
+                 'multiStart': prop('integer', '多选题起始编号（可选）'),
+                 'includePageImages': prop('boolean', '是否列出含图像页，默认 true')},
+                required=['path', 'answerPath', 'questionCount']), read_only=True),
         cap('memory.search', 'GET', '/v1/memory',
             '长期记忆只读检索（真相源 ai/memory）；调用一次即解锁本会话的有副作用工具。',
             obj(memory_props), read_only=True),
@@ -1274,6 +1263,15 @@ def capabilities():
             side_effects=True, idempotent='best-effort'),
         cap('android.busy.list', 'GET', '/v1/android/busy',
             '查繁忙设备清单：被标记的设备构建安装一律止步。', obj({}), read_only=True),
+        cap('android.pair', 'POST', '/v1/android/pair',
+            '无线调试配对并连接：host/pairPort/connectPort/code 来自手机「无线调试→使用配对码配对设备」弹窗'
+            '（配对端口与连接端口不是同一个），配对码一次性；成功后 adb connect 并返回实时设备列表。',
+            obj({'host': prop('string', '手机 IP 或主机名'),
+                 'pairPort': prop('integer', '配对端口'),
+                 'connectPort': prop('integer', '连接端口'),
+                 'code': prop('string', '6 位一次性配对码')},
+                required=['host', 'pairPort', 'connectPort', 'code']),
+            side_effects=True, idempotent=False),
         cap('android.reconnect', 'POST', '/v1/android/reconnect',
             '重连无线设备：mDNS→last-good→限时扫描三级，成功端口持久化。',
             obj({'force': prop('boolean', 'true 强制重扫并启用全端口扫描兜底（默认）；'
@@ -1306,22 +1304,25 @@ def capabilities():
                  'note': prop('string', '任意备注（≤4000 字符）'),
                  'source': prop('string', '写入来源标识（如 manual）')},
                 required=['category', 'data']), side_effects=True, idempotent=False),
+        cap('skill.list', 'GET', '/v1/skill',
+            '技能库·查：列出全部技能（名称/描述/大小/更新时间）。按技能名寻址，返回不含存储位置。',
+            obj({}), read_only=True),
+        cap('skill.get', 'GET', '/v1/skill/{name}',
+            '技能库·读：取某技能 SKILL.md 全文与附属文件相对清单。技能不存在 404。',
+            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线')},
+                required=['name']), read_only=True),
+        cap('skill.set', 'POST', '/v1/skill/{name}',
+            '技能库·增/改：新建或整篇覆盖某技能的 SKILL.md。content 必须是以 --- frontmatter 开头的'
+            '完整文本，含 name 与 description，且 frontmatter name 与寻址技能名一致。',
+            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
+                 'content': prop('string', '完整 SKILL.md 文本（≤256KB），整篇覆盖')},
+                required=['name', 'content']), side_effects=True, idempotent=True),
+        cap('skill.delete', 'POST', '/v1/skill/{name}/delete',
+            '技能库·删：删除整个技能（连同其附属文件）。confirm 必须逐字等于技能名，防误删。',
+            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
+                 'confirm': prop('string', '确认词：必须逐字等于技能名')},
+                required=['name', 'confirm']), side_effects=True, idempotent=False),
     ]
-
-
-def validate_contract():
-    """线上自检：跑项目内 scripts/validate-contract.py（契约↔实现不漂移）。"""
-    result = run(config.PYTHON_BIN, [str(config.CONTRACT_VALIDATOR)], config.PROJECT_ROOT,
-                 {}, 15000)
-    if not result['stdout'].strip():
-        raise ToolError('VALIDATION_FAILED', result['stderr'] or '契约校验无输出', 500)
-    try:
-        payload = json.loads(result['stdout'])
-    except ValueError:
-        raise ToolError('VALIDATION_FAILED', '契约校验输出格式无效', 500)
-    if not payload.get('ok') or not result['ok']:
-        raise ToolError('CONTRACT_INVALID', '接口契约校验失败', 500, False, payload)
-    return payload
 
 
 # ---- 路由分发 ----
@@ -1335,13 +1336,6 @@ def _choice(query, name, allowed, default=None):
     if raw not in allowed:
         raise ToolError('INVALID_ARGUMENT', f'{name} 必须是: {" / ".join(sorted(allowed))}')
     return raw
-
-
-def dispatch_system(query):
-    action = _choice(query, 'action', {'version', 'validate'})
-    if action == 'version':
-        return 'system.version', version(), []
-    return 'system.validate', validate_contract(), []
 
 
 def dispatch_catalog(query):
@@ -1488,39 +1482,22 @@ def market_muyuan(query):
     return payload, []
 
 
-def market_shuangchuang(query):
-    """科创创业ETF（159781，跟踪中证科创创业指数）综合分析：国际趋势参照 + 短/中/长三档 + 机构五档评级。
+def market_diantou(query):
+    """电投能源（002128）综合分析：煤电铝链（动力煤+沪铝）+ 短/中/长三档 + 业绩 + 机构五档评级。
 
-    ETF 无公司基本面，产业链位由国际趋势替代：纳斯达克（全球科技风险偏好）+ 费城半导体（全球半导体周期，
-    双创成分以硬科技为主对标 SOX，不用互联网平台为主的恒生科技），分位越高趋势越强（动人口径）。
-    与恒力/牧原共用 stock_report_core：
-    均线体系（MA20/30/60/120/240）作正式判据进入三档，三档 verdict 与外部参照分位确定性加权
-    （短0.2/中0.3/长0.4/外部0.1），评级仍是算法状态描述，不是买卖指令。"""
+    煤电铝一体化资源股：产业链位由产品价格趋势替代——动力煤（煤炭主业产品价格，高位=盈利弹性强）
+    + 沪铝主连（电解铝新增长点产品价格），分位越高趋势越强（动人口径）；
+    同时接业绩腿（fundamental.py 最新财报净利方向定腿+营收同比辅助），链与业绩两腿并进评分。
+    与恒力/牧原共用 stock_report_core：均线体系（MA20/30/60/120/240）作正式判据进入三档，
+    三档 verdict 与链/业绩分位确定性加权（短0.15/中0.25/长0.25/链0.15/业绩0.20，对可用腿归一），
+    另输出抄底区间判定段（不参与评分）：动力煤周期低位+止跌 × 距年线/250日高折价 × 量能衰竭。
+    评级仍是算法状态描述，不是买卖指令。"""
     window = int_param(query, 'window', 250, 60, 750)
-    payload = run_json_command('shuangchuang_report.py', ['--window', str(window)],
-                               '双创ETF综合分析', timeout_ms=300000)
+    payload = run_json_command('diantou_report.py', ['--window', str(window)],
+                               '电投能源综合分析', timeout_ms=300000)
     if isinstance(payload, dict) and payload.get('ok') is False:
-        raise ToolError(payload.get('error') or 'SHUANGCHUANG_FAILED',
-                        payload.get('message') or '双创ETF综合分析失败', 502, True)
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_battery(query):
-    """电池ETF（159755，跟踪中证电池主题指数）综合分析：国际趋势参照 + 短/中/长三档 + 机构五档评级。
-
-    外部参照：碳酸锂主连（锂电材料价格趋势，换月剔除）+ 纳斯达克（全球成长股风险偏好）。
-    另输出「抄底区间判定」段（不参与评分）：碳酸锂周期低位+止跌 × ETF 距年线/250日高折价 × 量能衰竭，
-    三条腿确定性合成 别接飞刀/接近抄底·等材料止跌/抄底区间·观察/抄底区间·卖压衰竭/未到抄底区间。
-    与恒力/牧原共用 stock_report_core：均线体系作正式判据进入三档，
-    三档 verdict 与外部参照分位确定性加权（短0.2/中0.3/长0.4/外部0.1），评级是状态非指令。"""
-    window = int_param(query, 'window', 250, 60, 750)
-    payload = run_json_command('battery_report.py', ['--window', str(window)],
-                               '电池ETF综合分析', timeout_ms=300000)
-    if isinstance(payload, dict) and payload.get('ok') is False:
-        raise ToolError(payload.get('error') or 'BATTERY_FAILED',
-                        payload.get('message') or '电池ETF综合分析失败', 502, True)
+        raise ToolError(payload.get('error') or 'DIANTOU_FAILED',
+                        payload.get('message') or '电投能源综合分析失败', 502, True)
     if isinstance(payload, dict):
         return payload, payload.pop('warnings', [])
     return payload, []
@@ -1539,8 +1516,7 @@ MARKET_KINDS = {
     'chain': market_chain,
     'hengli': market_hengli,
     'muyuan': market_muyuan,
-    'shuangchuang': market_shuangchuang,
-    'battery': market_battery,
+    'diantou': market_diantou,
 }
 
 
@@ -1591,6 +1567,18 @@ def archive_call(op, *args):
         raise ToolError('ARCHIVE_LEDGER_IO', str(exc), 503, True) from None
 
 
+def skill_call(op, *args):
+    """技能库 /v1/skill/*：异常归一为工具错误码；错误消息只含技能名，不回显路径。"""
+    try:
+        return getattr(skill_store, op)(*args)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    except FileNotFoundError as exc:
+        raise ToolError('NOT_FOUND', f'技能不存在：{exc.args[0] if exc.args else ""}', 404) from None
+    except OSError as exc:
+        raise ToolError('SKILL_IO', f'技能库读写失败: {exc}', 503, True) from None
+
+
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
     if method == 'GET':
@@ -1601,13 +1589,6 @@ def dispatch(method, path, query, body):
                                      'name': config.GATEWAY_NAME, 'version': SERVICE_VERSION,
                                      'daemonPid': os.getpid(), 'port': config.TOOL_PORT,
                                      'projects': list(PROJECTS)}, []
-        if path == '/health/live':
-            return 'system.health.live', {'live': True}, []
-        if path == '/health/ready':
-            checks = ready()
-            return 'system.health.ready', {'ready': checks['allCore'], 'checks': checks}, []
-        if path == '/v1/system':
-            return dispatch_system(query)
         if path == '/v1/catalog':
             return dispatch_catalog(query)
         if path == '/v1/schedule/tasks':
@@ -1640,6 +1621,10 @@ def dispatch(method, path, query, body):
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
             return 'secret.get', secret_get(path[len('/v1/secret/'):]), []
+        if path == '/v1/skill':
+            return 'skill.list', skill_call('list_skills'), []
+        if path.startswith('/v1/skill/'):
+            return 'skill.get', skill_call('get_skill', urllib.parse.unquote(path[len('/v1/skill/'):])), []
     elif method == 'POST':
         if path == '/v1/practice/exam/inspect':
             source = str(body.get('path') or '').strip()
@@ -1706,6 +1691,12 @@ def dispatch(method, path, query, body):
             return 'git.sync', git_sync(body), []
         if path.startswith('/v1/secret/'):
             return 'secret.set', secret_store(path[len('/v1/secret/'):], body), []
+        if path.startswith('/v1/skill/'):
+            seg = urllib.parse.unquote(path[len('/v1/skill/'):])
+            if seg.endswith('/delete'):
+                return 'skill.delete', skill_call('delete_skill', seg[:-len('/delete')],
+                                                  body.get('confirm')), []
+            return 'skill.set', skill_call('set_skill', seg, body.get('content')), []
         if path == '/v1/memory/dupcheck':
             return 'memory.dupcheck', memory_call('dupcheck', body), []
         if path == '/v1/memory/verify':
@@ -1849,7 +1840,7 @@ def _is_loopback(peer):
 class GatewayHandler(ToolPlaneHandler, control.Handler):
     """8888 单监听双面路由（2026-09-06 端口统一）。
 
-    - /v1/* 与 /health/{live,ready} → 工具面逻辑，且仅本机回环来源可调（403 LOOPBACK_ONLY）；
+    - /v1/* 与 GET /health → 工具面逻辑，且仅本机回环来源可调（403 LOOPBACK_ONLY）；
     - GET /health → 工具面心跳（含 daemonPid；快照请用 /status）；
     - GET /help → 合并自述：管理面文档为骨架，工具面自述整体挂在 tools 键；
     - 其余（/、/status、/api/*、/.well-known/dsh.json）→ 管理面逻辑。
@@ -1858,7 +1849,7 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
     def _handle(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        if path.startswith('/v1/') or path in ('/health', '/health/live', '/health/ready'):
+        if path.startswith('/v1/') or path == '/health':
             if not _is_loopback(self.client_address[0] if self.client_address else ''):
                 # 2026-09-09 低吸集成：只读行情对允许清单内的安卓设备开放（GET /v1/market），
                 # 其余工具路由（构建/更新/记忆等）仍仅本机回环可调

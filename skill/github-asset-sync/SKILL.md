@@ -5,7 +5,7 @@ description: "按用户明确要求盘点、提交和推送指定 Git 仓库；�
 
 # Git 资产同步
 
-推送的机械步骤全部在工具面：`dsh_git_sync`（等价 `POST http://127.0.0.1:8888/v1/git/sync`，body `{repos, apply, message, force}`）。一次调用完成 add → 退回备份 → commit → push → 回读核对，每个仓库返回一个 status：`ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约与细节见 `ai/Project/guard/toolplane/README.md`。
+推送的机械步骤全部在工具面，调用入口为 MCP 工具 `guard_git_sync`（body `{repos, apply, message, force}`；HTTP 路由 `POST /v1/git/sync` 仅供桥内部传输，agent 不得 curl 直连）。一次调用完成 add → 退回备份 → commit → push → 回读核对，每个仓库返回一个 status：`ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约与细节见 `ai/Project/guard/toolplane/README.md`。
 
 ## 流程
 

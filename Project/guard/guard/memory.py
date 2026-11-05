@@ -8,7 +8,7 @@
 
 检索口径：
 - CJK 按二元切分（含停用字对的丢弃），ASCII/数字按词；字段加权 name > description > 正文。
-- MEMORY.md 是索引，命中指针行视作文档元数据的一部分参与加权。
+- 记忆根 README.md 是人工目录与登记簿，命中指针行视作文档元数据的一部分参与加权。
 - mtime 签名缓存：文件未变不重建索引，变了整表重建（文件量级几十个，重建毫秒级）。
 """
 import os
@@ -137,9 +137,9 @@ def _index(root):
 
 
 def _pointer_lines(root):
-    """MEMORY.md 里指向各文件的行：- [file](file) — 描述。"""
+    """记忆根 README.md 里指向各文件的行：- [file](file) — 描述。"""
     pointers = {}
-    mem = root / 'MEMORY.md'
+    mem = root / 'README.md'
     try:
         text = mem.read_text(encoding='utf-8', errors='replace')
     except OSError:
@@ -429,9 +429,9 @@ def verify(payload, root=None):
                        'detail': None if checked == today else f'updated={checked or "缺失"}，应为 {today}'})
         checks.append({'rule': 'body-nonempty', 'ok': bool(body.strip()),
                        'detail': None if body.strip() else '正文为空'})
-        in_index = re.search(r'\]\(%s\)' % re.escape(name), _MEMORY_INDEX_TEXT(root)) is not None
+        in_index = re.search(r'\]\(%s\)' % re.escape(name), _README_TEXT(root)) is not None
         checks.append({'rule': 'indexed-in-memory', 'ok': in_index,
-                       'detail': None if in_index else 'MEMORY.md 索引没有该文件的条目'})
+                       'detail': None if in_index else '记忆根 README.md 没有该文件的条目'})
         ok = all(c['ok'] for c in checks)
         all_ok = all_ok and ok
         items.append({'file': name, 'ok': ok,
@@ -440,9 +440,9 @@ def verify(payload, root=None):
             'verdict': 'ok=true 只代表机械规则全过；内容正确性仍由 AI 自查'}
 
 
-def _MEMORY_INDEX_TEXT(root):
+def _README_TEXT(root):
     try:
-        return (pathlib.Path(root) / 'MEMORY.md').read_text(encoding='utf-8', errors='replace')
+        return (pathlib.Path(root) / 'README.md').read_text(encoding='utf-8', errors='replace')
     except OSError:
         return ''
 

@@ -139,12 +139,9 @@ class CatalogContractTest(unittest.TestCase):
 
         新增契约路径而没登记，测试即红——避免“契约有、桥上没入口”的静默漂移。
         """
-        service_paths = {'/help', '/health', '/health/live', '/health/ready',
-                         '/v1/system', '/v1/catalog'}
-        http_only_paths = {'/v1/practice/exam/inspect', '/v1/practice/exam/page-images',
-                           '/v1/practice/exam/parse', '/v1/android/pair'}
+        service_paths = {'/help', '/health', '/v1/catalog'}
         catalog_pairs = {(c['path'], c['method'].upper()) for c in self.caps.values()}
-        known = service_paths | http_only_paths
+        known = service_paths
         for path, item in self.paths.items():
             for method in HTTP_METHODS:
                 if method not in item:

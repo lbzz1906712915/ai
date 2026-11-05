@@ -308,13 +308,11 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `MESSAGE_TOO_LARGE` | 413 | 否 | 提交信息超过长度上限 |
 | `ARTIFACT_NOT_FOUND` | 500 | 否 | 构建成功但 APK 产物不存在 |
 | `BUILD_FAILED` | 500 | 否 | Gradle 构建退出码非 0 |
-| `CONTRACT_INVALID` | 500 | 否 | 契约校验脚本判定不通过 |
 | `INSTALL_FAILED` | 500 | 否 | adb install 失败 |
 | `INSTALL_VERIFY_FAILED` | 500 | 否 | 安装后 pm path 校验未通过 |
 | `INTERNAL_ERROR` | 500 | 否 | 未分类异常兜底 |
 | `VAULT_WRITE_FAILED` | 500 | 否 | 密钥库写入失败（权限/磁盘） |
 | `SCRIPT_MISSING` | 500 | 否 | 项目内脚本缺失（Git 同步脚本未随实现部署） |
-| `VALIDATION_FAILED` | 500 | 否 | 契约校验脚本无输出或非零退出 |
 | `GIT_SYNC_EMPTY` | 502 | 是 | Git 同步脚本未返回数据 |
 | `GIT_SYNC_INVALID_JSON` | 502 | 是 | Git 同步脚本输出不是合法 JSON |
 | `BILI_UPSTREAM` | 502 | 是 | B 站提取脚本无输出 / 音频流下载失败（errorCode 透传见上文 /v1/bili 一节） |
@@ -322,8 +320,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `CHAIN_SPREAD_FAILED` | 502 | 是 | 石化链价差脚本返回 ok=false（期货腿日K不可用/无共同交易日） |
 | `HENGLI_FAILED` | 502 | 是 | 恒力石化综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
 | `MUYUAN_FAILED` | 502 | 是 | 牧原股份综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
-| `SHUANGCHUANG_FAILED` | 502 | 是 | 双创ETF综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
-| `BATTERY_FAILED` | 502 | 是 | 电池ETF综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
+| `DIANTOU_FAILED` | 502 | 是 | 电投能源综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
 | `PAIR_FAILED` | 409 | 是 | 无线调试配对失败（手机端配对码过期或端口已变） |
 | `CONNECT_FAILED` | 409 | 是 | 无线调试连接失败（配对成功但 connect 不通） |
 | `FORBIDDEN` | 403 | 否 | 路径不在允许的文稿/军队文职目录内 |
@@ -344,7 +341,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 ## 接口校验
 
 ```bash
-curl -fsS 'http://127.0.0.1:8888/v1/system?action=validate'
+python3 scripts/validate-contract.py
 ```
 
-该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。行情/目录/系统信息都用一个资源加参数区分：`/v1/market?kind=quote|global|gold|sox|announcement|sentiment|decision`（quote/announcement/decision 带 `symbol`；sentiment/decision 可带 `guba`、`boards`）、`/v1/catalog?kind=capabilities|projects`、`/v1/system?action=version|validate`。
+该校验会检查 OpenAPI 路径、Envelope Schema 以及工具服务实现路由是否同步。行情/目录都用一个资源加参数区分：`/v1/market?kind=quote|global|gold|sox|announcement|sentiment|decision`（quote/announcement/decision 带 `symbol`；sentiment/decision 可带 `guba`、`boards`）、`/v1/catalog?kind=capabilities|projects`。

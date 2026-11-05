@@ -49,6 +49,7 @@
 - [dsh-memory-recall-architecture.md](dsh-memory-recall-architecture.md) — 记忆文件是真相源，系统负责确定性检索和注入
 - [dsh-harness-retire-and-pi-framework.md](dsh-harness-retire-and-pi-framework.md) — Harness 壳与 Cordis 预设退役，能力落点：记忆走 MCP 中枢、工具走守护 /v1、App 走原生
 - [dsh-unified-schedule-management.md](dsh-unified-schedule-management.md) — 守护定时任务由单一调度器管理，清单与排班一致
+- [skill-management-via-guard-mcp.md](skill-management-via-guard-mcp.md) — 技能管理收进守护 MCP 四件套 guard_skill_*，按名寻址、CRUD 全支持、不暴露存储位置
 - [dsh-archive-learner-daemon-scheduler.md](dsh-archive-learner-daemon-scheduler.md) — 归档提炼使用独立未归档专用会话，失败保留原会话
 - [pi-session-distill-pipeline.md](pi-session-distill-pipeline.md) — PI 会话提炼落点：无内置定时任务，调度器 pi_distill 每日 03:00 开专用会话
 - [service-lifecycle-boundary.md](service-lifecycle-boundary.md) — 守护程序与业务服务生命周期分开

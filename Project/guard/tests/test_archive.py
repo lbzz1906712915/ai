@@ -189,7 +189,7 @@ class MemoryDupcheckTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name)
-        (self.root / 'MEMORY.md').write_text(
+        (self.root / 'README.md').write_text(
             '# 记忆索引\n\n- [feedback-batch-small-chunks.md](feedback-batch-small-chunks.md)'
             ' — 大批量逐条任务分小批推进，防上游限流中断\n', encoding='utf-8')
         (self.root / 'feedback-batch-small-chunks.md').write_text(
@@ -239,7 +239,7 @@ class MemoryVerifyTest(unittest.TestCase):
             f'---\nname: {name[:-3]}\ndescription: 测试记忆文件\n'
             f'type: feedback\nupdated: {updated}\n---\n\n{body}', encoding='utf-8')
         if index:
-            (self.root / 'MEMORY.md').write_text(
+            (self.root / 'README.md').write_text(
                 f'# 记忆索引\n\n- [{name[:-3]}]({name}) — 测试\n', encoding='utf-8')
 
     def test_valid_file_passes(self):
@@ -254,7 +254,7 @@ class MemoryVerifyTest(unittest.TestCase):
 
     def test_missing_why_how_and_index_fails(self):
         self._write('bad.md', '只有正文没有规则段。\n')
-        (self.root / 'MEMORY.md').unlink()
+        (self.root / 'README.md').unlink()
         payload = memory.verify({'files': ['bad.md']}, self.root)
         self.assertFalse(payload['ok'])
         rules = {c['rule'] for c in payload['items'][0]['checks'] if not c['ok']}

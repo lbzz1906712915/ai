@@ -49,7 +49,7 @@ description: "能力新增、合并或入口迁移后的全局联动审计，检
 按能力名、旧入口名、旧路径和关键字段搜索：
 
 - 技能真相源与运行时副本（本机 `ai/skill/*/SKILL.md`、`~/.dsh/skills/`、项目内 `.dsh/skills/`）及其 references；
-- `AGENTS.md`、`MEMORY.md`、项目 README 与接口契约文档；
+- `AGENTS.md`、记忆根 `README.md`、项目 README 与接口契约文档；
 - `scripts/`、项目 tools、命令行入口、定时任务；
 - 后端路由、API 文档、前端调用、测试；
 - 数据库结构、备份/事务逻辑和旧导入流程。

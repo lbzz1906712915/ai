@@ -682,16 +682,6 @@ paths:
           description: 签到结果
           content:
             application/json: { schema: { $ref: '#/components/schemas/CheckinResponse' } }
-  /api/v1/providers/meta/checkin:
-    post:
-      tags: [System]
-      operationId: metaCheckin
-      summary: 元衡控制台手动签到（守护每天 0 点自动执行；重复签到幂等回"今日已签到"）
-      responses:
-        '200':
-          description: 签到结果 {ok,signed,disabled,message,quotaAwarded=本次加点点数}；额度余额不在守护侧，由 App 直连供应商读取
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/CheckinResponse' } }
   /api/v1/quota/baseline:
     get:
       tags: [System]
@@ -734,7 +724,7 @@ paths:
       summary: 定时任务清单（守护 App「定时任务」页）
       description: >-
         守护进程内所有"到点自己跑"的任务统一在调度器登记（guard/schedule.py）：
-        板块情绪面样本、临时目录清理、88FRP 隧道签到、元衡签到、b.ai 余额快照。
+        板块情绪面样本、临时目录清理、88FRP 隧道签到、b.ai 余额快照。
         **这张表就是排班本身**：删除过的任务不在此表内（状态文件里也只留 deleted 清单的一个 id），
         调用方不必再自己过滤 removed；要看或恢复已删除任务按其 id 走 /api/v1/schedule/tasks/{id} 与 .../restore。
         回包只读排班与持久运行记录（~/.guard/schedule-state.json），不请求任何上游，可放心高频刷新。
@@ -1026,6 +1016,7 @@ paths:
         服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项
         key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），
         App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；
+        分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方，不进工具宫格；
         扩展功能入口带 h5 字段（守护托管的插件文件夹名，App 用通用 WebView 容器打开）。
         清单有多少 App 就展示多少，新增工具只加登记数据、App 零改动。
       responses:
@@ -1737,7 +1728,7 @@ components:
       type: object
       required: [id, name, enabled, time, scheduleLabel]
       properties:
-        id: { type: string, description: '任务 id（代码登记）：sentiment|cleanup|frp88_checkin|meta_checkin|bai_baseline' }
+        id: { type: string, description: '任务 id（代码登记）：sentiment|cleanup|frp88_checkin|bai_baseline' }
         name: { type: string, description: '中文名，直接给客户端显示' }
         tag: { type: string, description: '归类短标签：行情|运维|额度' }
         purpose: { type: string, description: '这个任务干什么、失败怎么补，一句话说清' }

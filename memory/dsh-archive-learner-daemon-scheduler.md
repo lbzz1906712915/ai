@@ -4,9 +4,9 @@ description: 归档提炼必须使用独立、未归档的专用会话，失败�
 type: project
 scope: global
 created: 2026-09-10
-updated: 2026-10-30
+updated: 2026-11-05
 ---
-归档提炼的触发统一登记在守护调度器（每日 03:00），不再依赖 Harness 自动化提醒；提炼任务必须投递到专用会话，不能把提示注入已有工作会话；专用会话本身不能归档。提炼按 `archive-learner` 技能执行，正文不可读、记忆未核对或删除失败时保留原归档会话并等待下次重试。
+归档提炼的触发统一登记在守护调度器（每日 03:00），不再依赖 Harness 自动化提醒；提炼任务必须投递到专用会话，不能把提示注入已有工作会话；专用会话本身不能归档。提炼按 `archive-learner` 技能执行（该技能已随 Harness 退役于 2026-11-05 删除，链路被 `pi-session-distill` 与 `trae-learner` 接管，记忆落笔约定由 AGENTS.md 与 verify 闸门保障），正文不可读、记忆未核对或删除失败时保留原归档会话并等待下次重试。
 
 2026-10-30 实测更新：Harness 已整体退役，守护侧只剩 `/v1/archive/digest` 与 `/v1/archive/ledger` 两个接口，"列归档会话"与批量删除随 Harness 应用下线（`/v1/archive/sessions` 回 404）。提炼对象改为 PI 会话，触发任务为调度器里的 `pi_distill`（每日 03:00，开专用 PI 会话），流程见 `pi-session-distill-pipeline.md` 与技能 `pi-session-distill`；台账仍复用同一份 `archive-ledger.json`。
 

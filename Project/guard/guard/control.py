@@ -113,8 +113,8 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
-            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡每日签到仍由守护代跑（POST /api/v1/providers/meta/checkin）。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
-            {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.guard/models.db），只读本地、不访问任何供应商上游；供应商名称取库里的展示名兜底表（没有就用库里的 id），enabled 即库里开关。原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
+            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡只下发网页登录账号，App 自己登录读余额；守护不再代跑签到。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
+            {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.guard/models.db），只读本地、不访问任何供应商上游；供应商名称取库里的展示名兜底表（没有就用库里的 id），enabled 表示该模型可选。App 的「模型」页与首页模型长条都读这一份；原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
             {'method': 'POST', 'path': '/api/v1/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
             {'method': 'POST', 'path': '/api/v1/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；只写守护库，参数一律以厂商实时口径为准，不填不猜'},
             {'method': 'POST', 'path': '/api/v1/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型；每组最后一个启用模型不能删（要删先关掉再删）'},
@@ -133,7 +133,6 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）；自动拉起开启时 stop 被 409 拒绝'},
             {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务退出即自动重启、单服务 stop 拒绝；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关在 /api/v1/schedule/tasks 管理）'},
-            {'method': 'POST', 'path': '/api/v1/providers/meta/checkin', 'purpose': '元衡控制台手动签到（重复签到幂等回"今日已签到"；成功回 quotaAwarded=本次加点点数，余额本身由 App 直连读取，守护不留缓存；自动那一路是定时任务 meta_checkin）'},
             {'method': 'GET', 'path': '/api/v1/quota/baseline', 'params': {}, 'purpose': 'b.ai 今日消耗的差值基准：b.ai 上游只放行推理路径与 /v1/balance，回包里只有余额、没有"今日用量"（/v1/usage 等一律 403），所以"今天花了多少"只能拿当天最早一次余额减当前余额。守护每天 0 点（定时任务 bai_baseline）读一次余额记成当天基线，回包 date/at/source/credits/data，data 是上游原样回包、怎么折算 credits 由 App 决定（与读实时余额同一套派生）；今天还没有基线时 date/credits 为 null，App 那行就不显示今日消耗'},
             {'method': 'POST', 'path': '/api/v1/quota/baseline', 'params': {'body': '{"credits": 13979053}'}, 'purpose': '0 点那一班没跑成时（Mac 睡了、代理不通、任务被停用）由 App 补锚：App 读到余额顺手报一次，守护只在当天还没有基线时落笔，已有基线就原样回它——基线的定义是当天最早一次余额，晚到的值不许覆盖更早的，否则今日消耗会算少；补锚记 source=first-read，App 那行会标"自 HH:MM 起算"（自动那一路是定时任务 bai_baseline）'},
             {'method': 'GET', 'path': '/api/v1/schedule/tasks', 'purpose': '定时任务清单（守护 App「定时任务」页）：tasks[] 逐个给 id、名称、用途、开关、触发时刻与计划描述、下次触发时刻、上次运行时间/结果；**这张表就是排班本身**——删除掉的任务不在这张表里（也不在状态文件的排班行里，只在 deleted 清单留一个 id），调用方不必再自己过滤 removed；要看或恢复已删除的按 id 走下面两条；只读本地排班与运行记录，绝不打上游'},
@@ -155,6 +154,8 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/pi/abort', 'params': {'body': '{"turnId": "可选，轮次 id", "sessionId": "可选，会话 id"}'}, 'purpose': '打断进行中的 Pi 轮次（需 X-Android-ID）：先 abort_bash 杀掉挂死的命令再 abort 本轮，轮次以 done/aborted 收尾，「工作中」标记随之消失；幂等——没有进行中的轮次也回 200 且 aborted=false；两个参数都省略时打断当前唯一在跑的那一轮'},
             {'method': 'GET', 'path': '/api/v1/pi/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/pi/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）'}, 'purpose': 'Pi 单会话历史（需 X-Android-ID）：Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，只有 user/assistant，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；文件不可读 502 PI_SESSION_FAILED'},
             {'method': 'GET', 'path': '/api/v1/pi/models', 'purpose': 'Pi 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是向 pi --mode rpc 子进程问 get_available_models；守护懒拉起 pi 进程，失败 502 PI_MODELS_FAILED；App 聊天页模型选择器的数据源'},
+            {'method': 'GET', 'path': '/api/v1/pi/model', 'purpose': '读取用户当前聊天模型选择（App 模型页推的、聊天请求顺手记的）：回包 data.selection={provider,model} 或 null；提炼等定时任务按它执行'},
+            {'method': 'POST', 'path': '/api/v1/pi/model', 'params': {'body': '{"provider": "供应商 id", "model": "模型 id"}（见 GET /api/v1/models，两者非空）'}, 'purpose': '记录用户当前聊天模型选择：App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；持久化到 ~/.guard/pi_model_selection.json，pi_distill 等无人值守任务跟着它选模型'},
             {'method': 'POST', 'path': '/api/v1/pi/prompt', 'params': {'body': '{"text": "用户消息（非空）", "sessionId": "可选，省略=新会话", "provider": "可选，Pi 模型清单里的 provider", "model": "可选，与 provider 成对，见 GET /api/v1/pi/models", "requestId": "可选，客户端生成的幂等 id：断在首事件前重发同 id 只续接原轮次不重复执行"}'}, 'purpose': 'Pi 实时对话 SSE 流（需 X-Android-ID，text/event-stream）：守护长驻 pi --mode rpc 子进程（懒启动、死了自动重拉）；轮次与连接解耦——对话在守护侧后台线程跑、事件进缓冲，本连接只是尾随者，客户端断开不影响轮次跑完落盘；事件序列 welcome{requestId,sessionId,turnId} → delta{text}/thought{text}/tool{title,status}… → done{stopReason,sessionId} 或 error{message}，每条 data 带 seq（从 1 递增，ping 不带）；断线后凭 turnId+已收 seq 走 GET /api/v1/pi/turn 续传；空闲期每 5 秒一行 : ping 心跳注释行；给了 provider/model 就先 set_model 再发问；Pi 是单活动会话模型，同一时刻只串行跑一轮对话'},
             {'method': 'GET', 'path': '/api/v1/pi/turn', 'params': {'id': '轮次 id（welcome 事件的 turnId）', 'after': '已收到的最大 seq，默认 0=从头重放'}, 'purpose': 'Pi 轮次断线续传 SSE 流（需 X-Android-ID，text/event-stream）：尾随守护侧轮次事件缓冲，先重放 seq>after 的既有事件再等新事件，直到 done/error；轮次完成后缓冲至少保留 1 小时，未知/过期 id 回 404；输出契约与 POST /api/v1/pi/prompt 一致（续传通常不会再收到 welcome）'},
             {'method': 'POST', 'path': '/api/v1/pi/session/delete', 'params': {'body': '{"id": "会话 id（见 GET /api/v1/pi/sessions）"}'}, 'purpose': '删除 Pi 会话（需 X-Android-ID）：直接删会话 JSONL 文件（若正是桥当前会话先 new_session 放开引用）；手机端长按会话气泡点“删除”后调它，无需二次确认；幂等——文件已不存在返回 deleted=false（200），真删掉返回 deleted=true；缺 id 400 INVALID_REQUEST；删除失败 502 PI_DELETE_FAILED'},
@@ -171,7 +172,7 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/script-audio/insert', 'params': {'body': '{"afterId": 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）, "text": "要插入的文案（按句读可一次多句）"}'}, 'purpose': '在句子清单中间/末尾插入新句：靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；批量生成在跑时 409；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时 409；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/export', 'purpose': '现场按句序合并整轨并导出到 ~/AI/.tmp/（文件名带标题与时间戳）；只写这个临时目录，不碰定时任务的文件；回 {path, seconds, bytes, missing}；没有任何已合成句 400'},
-            {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id。清单有多少 App 就展示多少，新增服务端工具只加登记数据、App 零改动'},
+            {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动'},
             {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
@@ -183,7 +184,6 @@ def control_help():
                 '/help': '接口自述',
                 '/api/v1/tunnel/overview': '隧道总览',
                 '/api/v1/tunnel/checkin': '隧道签到',
-                '/api/v1/providers/meta/checkin': '元衡签到',
                 '/api/v1/tunnel/quota': '隧道配额',
                 '/api/v1/providers/credentials': '额度密钥',
                 '/api/v1/quota/baseline': 'b.ai 基线',
@@ -203,6 +203,7 @@ def control_help():
                 '/api/v1/pi/abort': '打断 Pi 轮次',
                 '/api/v1/pi/turn': 'Pi 断线续传',
                 '/api/v1/pi/models': 'Pi 模型清单',
+                '/api/v1/pi/model': '当前聊天模型选择',
                 '/api/v1/voice/generate': '音色合成',
                 '/api/v1/voice/audio': '音色音频',
                 '/api/v1/voice/stop': '音色停止',
@@ -243,7 +244,7 @@ def control_help():
                 'script-audio': 'TTS 音频', 'script': '文案', 'sentence': '单句',
                 'generate-all': '批量补齐', 'insert': '插入', 'export': '导出',
                 'tools': '工具清单',
-                'frp88_checkin': '隧道签到', 'meta_checkin': '元衡签到',
+                'frp88_checkin': '隧道签到',
                 'status': '状态', 'help': '帮助', 'discovery': '路由探测',
                 'static': '静态文件', 'assets': '静态文件', 'staticfiles': '静态文件',
                 'img': '静态文件', 'images': '静态文件', 'media': '静态文件',
@@ -272,7 +273,6 @@ for _m, _rs in {
     '隧道': [('mgmt', 'GET', '/api/v1/tunnel/quota'), ('mgmt', 'GET', '/api/v1/tunnel/overview'),
              ('mgmt', 'POST', '/api/v1/tunnel/checkin')],
     '额度': [('mgmt', 'GET', '/api/v1/providers/credentials'),
-             ('mgmt', 'POST', '/api/v1/providers/meta/checkin'),
              ('mgmt', 'GET', '/api/v1/quota/baseline'), ('mgmt', 'POST', '/api/v1/quota/baseline')],
     '模型': [('mgmt', 'GET', '/api/v1/models'),
              ('mgmt', 'POST', '/api/v1/models/toggle'),
@@ -306,6 +306,7 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/script-audio/export')],
     'Pi 聊天': [('mgmt', 'GET', '/api/v1/pi/sessions'), ('mgmt', 'GET', '/api/v1/pi/session'),
                 ('mgmt', 'GET', '/api/v1/pi/models'), ('mgmt', 'GET', '/api/v1/pi/turn'),
+                ('mgmt', 'GET', '/api/v1/pi/model'), ('mgmt', 'POST', '/api/v1/pi/model'),
                 ('mgmt', 'POST', '/api/v1/pi/session/delete'),
                 ('mgmt', 'POST', '/api/v1/pi/prompt'),
                 ('mgmt', 'POST', '/api/v1/pi/abort')],
@@ -323,12 +324,13 @@ for _m, _rs in {
     'Git': [('tools', 'POST', '/v1/git/sync')],
     '密钥': [('tools', 'GET', '/v1/secret'), ('tools', 'GET', '/v1/secret/{category}'),
              ('tools', 'POST', '/v1/secret/{category}')],
+    '技能': [('tools', 'GET', '/v1/skill'), ('tools', 'GET', '/v1/skill/{name}'),
+             ('tools', 'POST', '/v1/skill/{name}'), ('tools', 'POST', '/v1/skill/{name}/delete')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
              ('mgmt', 'POST', '/api/v1/mac/processes/close'), ('mgmt', 'GET', '/api/v1/api-docs'),
              ('mgmt', 'GET', '/api/v1/tools'),
-             ('tools', 'GET', '/health'), ('tools', 'GET', '/health/live'),
-             ('tools', 'GET', '/health/ready'), ('tools', 'GET', '/help'),
-             ('tools', 'GET', '/v1/system'), ('tools', 'GET', '/v1/catalog')],
+             ('tools', 'GET', '/health'), ('tools', 'GET', '/help'),
+             ('tools', 'GET', '/v1/catalog')],
 }.items():
     for _r in _rs:
         _API_MODULES[_r] = _m
@@ -761,9 +763,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as exc:
             # 桥失败等异常必须转成 error 事件回给端上；让它穿透到外层会拿 500 往
             # 已发送头的 SSE 连接里写，连接被直接掐断，手机只能看到"连接中断"没有原因。
+            # 文案统一走 pi_chat.friendly_error：端上只显示人话，原始报文留在 detail 里排查。
             try:
-                emit('error', {'message': str(exc) or exc.__class__.__name__})
-            except OSError:
+                from . import pi_chat
+                emit('error', {'message': pi_chat.friendly_error(str(exc) or exc.__class__.__name__),
+                               'detail': str(exc)})
+            except (OSError, ImportError):
                 pass
 
     def _pi_tail_events(self, rid, turn_id, after_seq):
@@ -1151,6 +1156,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._pi_session(urllib.parse.parse_qs(parsed.query))
         elif parsed.path == '/api/v1/pi/models':
             self._pi_models()
+        elif parsed.path == '/api/v1/pi/model':
+            from . import pi_chat, tools as toolplane
+            rid = self._pi_rid()
+            self.send_json(toolplane.envelope('GET /api/v1/pi/model', rid,
+                                              {'selection': pi_chat.get_model_selection()}))
         elif parsed.path == '/api/v1/pi/turn':
             # 断线续传：按 turn id 尾随守护侧轮次事件缓冲（设备白名单已由 _handle_get 前置校验）
             self._stream_pi_turn(urllib.parse.parse_qs(parsed.query))
@@ -1328,6 +1338,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.send_json(toolplane.envelope('POST /api/v1/pi/session/delete', rid, payload))
             return
+        if finger_path == '/api/v1/pi/model':
+            # 记录用户当前聊天模型选择：App 模型页换模型时推一次；
+            # 提炼等定时任务按它执行（GET /api/v1/pi/model 可读回）。
+            if not isinstance(body, dict) or not isinstance(body.get('provider'), str) \
+                    or not isinstance(body.get('model'), str) \
+                    or not body['provider'].strip() or not body['model'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"provider": "供应商 id", "model": "模型 id"}'
+                                           '（两者非空，见 GET /api/v1/models）'}, 400)
+                return
+            from . import pi_chat, tools as toolplane
+            rid = self._pi_rid()
+            pi_chat.set_model_selection(body['provider'].strip(), body['model'].strip())
+            self.send_json(toolplane.envelope(
+                'POST /api/v1/pi/model', rid,
+                {'provider': body['provider'].strip(), 'model': body['model'].strip()}))
+            return
         if finger_path == '/api/v1/pi/abort':
             # 打断进行中的轮次：参数校验在管理面，真打断在 pi_chat（给 rpc 桥发 abort）。
             # 幂等：没有进行中的轮次也回 200（aborted=false）。
@@ -1381,6 +1408,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': 'bad-request',
                                 'message': 'requestId 必须是字符串（客户端生成的幂等 id，重发同 id 不会重复执行）'}, 400)
                 return
+            # 聊天带模型就顺手记为"用户当前选择"：提炼等定时任务跟着它走
+            from . import pi_chat
+            pi_chat.set_model_selection(provider, model)
             self._stream_pi_prompt(sid or '', body['text'], provider=provider, model=model,
                                    request_id=req_id)
             return
@@ -1494,9 +1524,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())
-            return
-        if self.path.rstrip('/') in ('/api/v1/providers/meta/checkin',):
-            self.send_json(snapshot.meta_checkin())
             return
         if self.path.rstrip('/') in ('/api/v1/quota/baseline',):
             # App 读到余额顺手补锚：只在今天还没有基线时落笔（基线的定义是当天最早一次余额，
