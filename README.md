@@ -17,7 +17,6 @@ ai/
 │   │   ├── toolplane/               # 工具面契约：openapi.yaml + schemas/envelope.schema.json
 │   │   ├── scripts/                 # 行情抓取 market/、git/、bili/、契约校验与索引同步脚本
 │   │   └── DSHServiceManager/       # 前端：手机服务管理器 App（com.lbzz.servicemanager）
-│   ├── market-dashboard/        # 行情看板小项目
 ├── agents/              # AI agent 资产：mcp（MCP 中枢标准写法）
 ├── output/              # 成品文档默认输出区（临时稿一律进 .tmp/）
 ├── .agents/skills       # 软链 → ../assets/skill：外部 agent 工具的通用技能入口
