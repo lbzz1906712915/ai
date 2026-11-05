@@ -63,6 +63,6 @@ GOOSE/
 Project/DSHUnifiedDaemon/config/
 
 # VOG local media, generated results, and downloaded model
-Project/practice/vog/vog-practice/clips/
-Project/practice/vog/vog-practice/out/
-Project/practice/vog/vog-practice/models/hand_landmarker.task
+Project/guard/vog/vog-practice/clips/
+Project/guard/vog/vog-practice/out/
+Project/guard/vog/vog-practice/models/hand_landmarker.task

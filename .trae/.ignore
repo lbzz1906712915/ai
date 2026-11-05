@@ -13,9 +13,9 @@
 **/target/
 
 # VOG 本地媒体与模型（987M 中的绝大部分）
-Project/practice/vog/vog-practice/clips/
-Project/practice/vog/vog-practice/out/
-Project/practice/vog/vog-practice/models/
+Project/guard/vog/vog-practice/clips/
+Project/guard/vog/vog-practice/out/
+Project/guard/vog/vog-practice/models/
 
 # 运行时目录（87M）
 Project/practice/practice-back/runtime/

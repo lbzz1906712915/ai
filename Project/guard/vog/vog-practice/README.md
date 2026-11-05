@@ -11,7 +11,7 @@
 首次安装。下方使用 CommandLineTools Python 真身建立独立环境，避免与旧几何环境的 OpenCV/NumPy 版本冲突：
 
 ```bash
-cd ~/AI/Project/practice/vog/vog-practice
+cd ~/AI/Project/guard/vog/vog-practice
 PYTHON="/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"
 "$PYTHON" -m venv .venv-mp
 ./.venv-mp/bin/pip install "mediapipe==0.10.14" "numpy<2" matplotlib
@@ -52,7 +52,7 @@ Mac 自带摄像头可直接运行 `./.venv-mp/bin/python hand_tracker.py --sour
 ## 跑法
 
 ```bash
-cd ~/AI/Project/practice/vog/vog-practice
+cd ~/AI/Project/guard/vog/vog-practice
 
 # 1) 实时摄像头识别食指尖（--show 开窗口，ESC 退出）
 ./.venv-mp/bin/python hand_tracker.py --source 0 --show --out out/live

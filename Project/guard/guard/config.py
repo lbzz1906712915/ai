@@ -37,7 +37,7 @@ STATE_DIR = _env_dir('GUARD_STATE_DIR', str(pathlib.Path.home() / '.guard'))  # 
 DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
 PRACTICE_ROOT = _env_dir('GUARD_PRACTICE_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'practice-back'))
 # 指尖跟踪算法所在项目（守护自带解释器没有 cv2，算法必须用项目自带的 .venv-mp 独立进程跑）
-FINGER_ROOT = _env_dir('GUARD_FINGER_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'vog' / 'vog-practice'))
+FINGER_ROOT = _env_dir('GUARD_FINGER_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'guard' / 'vog' / 'vog-practice'))
 PRACTICE_DECL = _declared(PRACTICE_ROOT)
 RUNTIME = PRACTICE_ROOT / PRACTICE_DECL.get('runtime_dir', 'runtime')
 LOGS = PRACTICE_ROOT / PRACTICE_DECL.get('logs_dir', 'runtime/logs')

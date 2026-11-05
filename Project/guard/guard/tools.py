@@ -61,7 +61,7 @@ PROJECTS = {
                         'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                         'packageName': 'com.lbzz.servicemanager'},
     'vog-capture': {'name': 'VOG 采集端（相机推流）',
-                    'root': str(config.AI_ROOT / 'Project' / 'practice' / 'vog' / 'vog-capture'),
+                    'root': str(config.AI_ROOT / 'Project' / 'guard' / 'vog' / 'vog-capture'),
                     'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                     'build': [config.GRADLE_BIN, ':app:assembleDebug', '--console=plain'],
                     'packageName': 'com.lbzz.vogcapture',
