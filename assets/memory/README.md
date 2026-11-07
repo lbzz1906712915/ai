@@ -30,6 +30,7 @@
 - [service-manager-chat-stream](service-manager-chat-stream.md) — 聊天流四条口径
 - [service-manager-model-groups-pricing](service-manager-model-groups-pricing.md) — 模型分组与计价
 - [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md) — 运行时与隧道边界
+- [guard-app-file-share-and-upload](guard-app-file-share-and-upload.md) — 分享与上传契约
 
 ## 端上与本机运行时
 - [android-device-ops-and-verify](android-device-ops-and-verify.md) — 设备操作与实测

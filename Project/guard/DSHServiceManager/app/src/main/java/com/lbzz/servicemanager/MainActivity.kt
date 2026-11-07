@@ -27,6 +27,7 @@ import android.util.Base64
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -268,10 +269,96 @@ class MainActivity : ComponentActivity() {
 
     /** 从 Harness 壳跳过来：直接落到该文件所在目录并打开阅读器。 */
     private fun handleOpenIntent(intent: Intent?) {
+        // 系统文件器/图库"分享到 AI"：收 SEND 流。注意这里只负责收与传，界面不动（分享是异步后台行为）
+        if (intent?.action == Intent.ACTION_SEND) { handleSendIntent(intent); return }
         val raw = intent?.getStringExtra("path")?.trim()?.takeIf { it.isNotEmpty() } ?: return
         filePath = raw.substringBeforeLast('/')
         showFiles()
         openFile(raw, raw.substringAfterLast('/'))
+    }
+
+    /** 系统分享到 AI（SEND + EXTRA_STREAM）：文件先落缓存，再按原始字节流传给守护。
+     *  守护把文件存进电脑 ~/AI/.tmp/（AI 资产临时区）。通道与其余请求一致：
+     *  局域网优先，连不上自动用隧道；只收单文件分享，纯文本/多选多文件不接（如实说明，不给假恢复入口）。 */
+    private fun handleSendIntent(intent: Intent) {
+        val stream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        if (stream == null) {
+            Toast.makeText(this, "该分享没有携带文件，AI 只接收文件分享", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "收到分享，正在把文件传到电脑…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            // 1) content URI 流式拷进缓存目录，拿不到真实文件名就按 MIME 推断兜底名
+            var name = queryDisplayName(stream)
+            if (name.isNullOrBlank()) {
+                val type = intent.type ?: "bin"
+                name = "share-${System.currentTimeMillis()}.${type.substringAfterLast('/', "bin")}"
+            }
+            val tmp = java.io.File.createTempFile("share-in-", "-${name}", cacheDir)
+            try {
+                contentResolver.openInputStream(stream)?.use { input ->
+                    java.io.FileOutputStream(tmp).use { input.copyTo(it, 8192) }
+                } ?: throw Exception("没有可读的文件内容")
+                uploadFileToGuard(tmp, name) { okPath, err ->
+                    // 缓存副本传完/传失败都删（上传线程读完才删：这里比 finally 加删更安全）
+                    try { tmp.delete() } catch (_: Exception) {}
+                    runOnUiThread {
+                        if (okPath != null) Toast.makeText(this, "已传到电脑：$okPath", Toast.LENGTH_LONG).show()
+                        else Toast.makeText(this, "传输失败：$err", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "读取分享失败：${e.message ?: "未知错误"}", Toast.LENGTH_LONG).show() }
+                try { tmp.delete() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** content URI 的真实文件名；查不到回 null（由调用方兜底命名）。 */
+    private fun queryDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getString(0)?.takeIf { it.isNotBlank() } else null
+            }
+        } catch (_: Exception) { null }
+    }
+
+    /** 原始字节流上传：POST {base}/api/v1/files/upload?name=<文件名>，回包 ok 后带电脑侧绝对路径。
+     *  与 request() 同一套地址基建：探测未出先等，冷启动空转补探一次，隧道兜底失败后回探局域网。
+     *  setFixedLengthStreamingMode 让上传边读边发，不把整文件读进内存。 */
+    private fun uploadFileToGuard(file: java.io.File, name: String, done: (String?, String?) -> Unit) {
+        executor.execute {
+            try { baseReady.await(3, TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+            var base = resolvedBase
+            if (base == null) { synchronized(baseRetryLock) { if (resolvedBase == null) { resolvedBase = probeBase(); baseReady.countDown() }; base = resolvedBase } }
+            if (base == null) { done(null, "未连接守护程序"); return@execute }
+            try {
+                val c = URL("$base/api/v1/files/upload?name=" + enc(name)).openConnection() as HttpURLConnection
+                c.requestMethod = "POST"; c.connectTimeout = 2500; c.readTimeout = 120000
+                c.doOutput = true
+                c.setFixedLengthStreamingMode(file.length())
+                c.setRequestProperty("Content-Type", "application/octet-stream")
+                c.setRequestProperty("Accept", "application/json")
+                c.setRequestProperty("X-Android-ID", deviceId())
+                // 流式模式必须先写完正文再取响应码：responseCode 一调就开始冲刷，
+                // 先取码会让服务器在等 Content-Length 字节时撞上 EOF（unexpected end of stream）
+                c.outputStream.use { out -> file.inputStream().use { it.copyTo(out, 8192) } }
+                val code = c.responseCode
+                val st = if (code in 200..299) c.inputStream else c.errorStream
+                val resp = st?.bufferedReader()?.use { it.readText() }
+                if (code in 200..299 && resp != null && JSONObject(resp).optBoolean("ok")) {
+                    done(JSONObject(resp).optString("path"), null)
+                } else {
+                    val msg = try { JSONObject(resp ?: "").optString("message").ifBlank { "HTTP $code" } } catch (_: Exception) { "HTTP $code" }
+                    done(null, msg)
+                }
+            } catch (e: Exception) {
+                if (base == tunnelBase) executor.execute { reprobeLan() }
+                done(null, e.message ?: "网络错误")
+            }
+        }
     }
 
     /**
@@ -1992,16 +2079,26 @@ class MainActivity : ComponentActivity() {
     private var chatPage: View? = null
     /** 回前台时刷新会话清单的钩子（聊天页建好时挂上）：退出 APP 后回来，状态得重新认一次。 */
     private var chatRefreshSessions: (() -> Unit)? = null
+    /** 是否真的离开过 APP（onStop 置位）：区分"刚启动的 onResume"与"从后台回来"，
+     *  只有后者才需要重建事件流——后台被系统冻结时，连 5 秒重连定时器都会停摆。 */
+    private var wasBackgrounded = false
 
-    /** 把输入框的光标滚进可视区（打字时光标别跑出屏幕）。 */
+    /** 把输入框的光标滚进可视区：光标已在可视区（含 8dp 右余量）就不动，出界才最小量滚进来。
+     *  旧版对任何光标变动都按「光标贴右边 20dp」滚——点选文字中段也会把光标前一两个字顶到最右
+     *  （2026-11-07 用户报）；现在只有真出界才滚，点在哪儿就停在哪儿。 */
     private fun scrollCaretIntoView(et: EditText, sv: HorizontalScrollView) {
         val l = et.layout ?: return
         val view = sv.width - sv.paddingLeft - sv.paddingRight
         if (view <= 0 || l.width <= view) return
         val idx = et.selectionStart.coerceAtLeast(0)
         val caret = (et.paddingLeft + l.getPrimaryHorizontal(idx)).toInt()
+        val margin = dp(8)
+        val leftEdge = sv.scrollX + sv.paddingLeft
+        val rightEdge = sv.scrollX + view - margin
+        if (caret >= leftEdge && caret <= rightEdge) return
+        val target = if (caret < leftEdge) caret - dp(20) else caret - view + dp(20)
         val max = (l.width + et.paddingLeft + et.paddingRight - view).coerceAtLeast(0)
-        sv.post { sv.scrollTo((caret - view + dp(20)).coerceIn(0, max), 0) }
+        sv.post { sv.scrollTo(target.coerceIn(0, max), 0) }
     }
 
     /** 手动唤起输入法（点输入框空白处时用）。 */
@@ -2045,6 +2142,10 @@ class MainActivity : ComponentActivity() {
         var turnErrored = false           // 本轮是否已向用户显示过错误提示：收尾时不再补"没有回复"这类废话
         var turnAborted = false           // 本轮是不是用户自己按的停止：abort 的终态事件不再重复报错刷屏
         var curWasNew = false             // 本轮是不是新会话（收尾时决定要不要重拉会话清单）
+        /** 本轮发起的时刻：开局那零点几秒引擎还没登记 busy，快照此时说"空闲"不算数 */
+        var streamStartedAt = 0L
+        /** 只有"真从后台回来"才允许快照把正在流式的轮次判为结束：前台运行时终态一律由事件驱动 */
+        var trustSnapshotEnd = false
         var lastSentText = ""             // 本轮发送的原文：新会话拿到 id 时先拿它占位标题
         var sessionList: List<JSONObject> = emptyList()
         var sessionsError: String? = null
@@ -2088,22 +2189,48 @@ class MainActivity : ComponentActivity() {
             return g
         }
 
-        // 执行中摊开的最后三排动作：最新的排在最下面，一眼看到当前在干什么
-        fun fillProcTail(box: LinearLayout, groups: List<ProcGroup>) {
-            box.removeAllViews()
-            for (it in groups.flatMap { g -> g.items }.takeLast(3)) {
-                val t = TextView(this)
-                t.text = "· $it"
-                t.textSize = 10.5f
-                t.setTextColor(getColor(R.color.muted_dim))
-                t.typeface = android.graphics.Typeface.MONOSPACE
-                t.maxWidth = wide
+        // 执行中摊开的过程信息流（2026-11-07 用户定）：思考/执行/接口到达什么就往下追加什么，
+        // 全文展示不折叠不截断，窗口定高、内容在里面持续滚——新内容一到自动滚到最底下。
+        // 行视图追加式增量（tag 记已画条数）：本轮内容只增不减，不整列重建（120ms 流式刷新扛得住）；
+        // 条数变少（新轮次/回滚）才整列重画。
+        // 窗高=6 排信息展示（2026-11-07 用户定）：6 行行高 + 每行 2dp 上距，行高按下样式实测，只量一次
+        var flowRowH = -1
+        fun flowWindowH(): Int {
+            if (flowRowH < 0) {
+                val probe = TextView(this)
+                probe.text = "· 测"
+                probe.textSize = 10.5f
+                probe.typeface = android.graphics.Typeface.MONOSPACE
+                probe.setLineSpacing(0f, 1.2f)
+                probe.measure(View.MeasureSpec.AT_MOST or wide, View.MeasureSpec.UNSPECIFIED)
+                flowRowH = probe.measuredHeight.coerceAtLeast(dp(12))
+            }
+            return flowRowH * 6 + (2 * density).toInt() * 6
+        }
+        fun fillProcTail(box: android.widget.ScrollView, groups: List<ProcGroup>) {
+            // 窗参数（定高信息流窗）由建窗处定，这里只管往里灌内容
+            val col = box.getChildAt(0) as LinearLayout
+            val items = groups.flatMap { g -> g.items }
+            val drawn = box.tag as? Int ?: 0
+            fun line(it: String): TextView = TextView(this).apply {
+                text = "· $it"
+                textSize = 10.5f
+                setTextColor(getColor(R.color.muted_dim))
+                typeface = android.graphics.Typeface.MONOSPACE
+                maxWidth = wide
+                setLineSpacing(0f, 1.2f)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 lp.marginStart = (12 * density).toInt()
                 lp.topMargin = (2 * density).toInt()
-                t.layoutParams = lp
-                box.addView(t)
+                layoutParams = lp
+            }
+            if (items.size >= drawn) col.let { c -> for (it in items.drop(c.childCount)) c.addView(line(it)) }
+            else { col.removeAllViews(); for (it in items) col.addView(line(it)) }
+            box.tag = items.size
+            // 有新内容才跟滚（默认始终看最新）；滚走旧位置这件事交给下一次拉回，不打断用户回看
+            if (items.size != drawn) box.post {
+                if (box.isAttachedToWindow) box.fullScroll(View.FOCUS_DOWN)
             }
         }
 
@@ -2621,9 +2748,10 @@ class MainActivity : ComponentActivity() {
                     procBox.clearAnimation()
                     for (ci in 0 until procBox.childCount) procBox.getChildAt(ci).clearAnimation()
                     if (streaming && procMsg === m) {
-                        // 运行中（2026-10-29 用户定）：计数行脑花呼吸 + 摊开最后三排操作，
-                        // 一眼看到此刻在调什么接口/执行什么；跑完由收尾机制收起为计数标题。
-                        // 同一轮重绘只改计数与三排，不重建头部、不重启呼吸动画（卡顿+闪烁修复）
+                        // 运行中（2026-10-29 用户定）：计数行脑花呼吸 + 过程信息流窗口，
+                        // 思考/执行/接口到达即追加、全文展示持续滚（2026-11-07 用户定）；
+                        // 跑完由收尾机制收起为计数标题。同一轮重绘只改计数与追加行，
+                        // 不重建头部、不重启呼吸动画（卡顿+闪烁修复）
                         tv.visibility = View.GONE
                         procBox.visibility = View.VISIBLE
                         val groups = groupsOf(m)
@@ -2633,7 +2761,7 @@ class MainActivity : ComponentActivity() {
                         // (m, tail, cnt)。只查 first===m 会误命中 renderProc 的 tag——second/third
                         // 类型对不上时更新全部静默丢失，行冻结在旧形态（重影/不更新的根因之二）：
                         // 类型不符必须走重建。
-                        val cachedTail = cached?.second as? LinearLayout
+                        val cachedTail = cached?.second as? android.widget.ScrollView
                         val cachedCnt = cached?.third as? TextView
                         if (cached != null && cached.first === m && cachedTail != null && cachedCnt != null) {
                             if (cachedCnt.text != s) cachedCnt.text = s
@@ -2655,8 +2783,16 @@ class MainActivity : ComponentActivity() {
                             head.addView(brain); head.addView(cnt)
                             head.startAnimation(
                                 android.view.animation.AnimationUtils.loadAnimation(this@MainActivity, R.anim.skeleton_pulse))
-                            val tail = LinearLayout(this@MainActivity)
-                            tail.orientation = LinearLayout.VERTICAL
+                            // 过程信息流窗：定高（约屏高36%，180~360dp，内容多也不顶气泡）、内部自滚
+                            val tail = android.widget.ScrollView(this@MainActivity).apply {
+                                isVerticalScrollBarEnabled = false
+                                clipToPadding = false
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT, flowWindowH())
+                                addView(LinearLayout(this@MainActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                })
+                            }
                             procBox.addView(head); procBox.addView(tail)
                             fillProcTail(tail, groups)
                             procBox.tag = Triple(m, tail, cnt)
@@ -3052,8 +3188,11 @@ class MainActivity : ComponentActivity() {
             // Button 的空文本行会把图标顶出上边界（2026-11-06 裁切反馈）
             if (on) {
                 sendBtn.setBackgroundResource(R.drawable.btn_chat_stop)
-                sendBtn.setImageResource(R.drawable.ic_stop_square)
+                // 停止=脉冲图标（2026-11-07 用户定）：Lucide circle-stop 形态打底 +
+                // 回声圈向外扩散淡出循环，流式期间一直呼吸；收尾时整个图标换成发送箭头，动画自然停
+                sendBtn.setImageResource(R.drawable.ic_stop_pulse)
                 sendBtn.imageTintList = null
+                (sendBtn.drawable as? android.graphics.drawable.AnimatedVectorDrawable)?.start()
                 // 停止图标与按钮等大：零内边距，图标圆圈正好压在按钮圆边上（2026-11-06 用户定）
                 sendBtn.setPadding(0, 0, 0, 0)
                 sendBtn.isEnabled = true
@@ -3148,7 +3287,9 @@ class MainActivity : ComponentActivity() {
             if (si >= 0) adapter.notifyItemChanged(si)
         }
 
-        fun finishStream(reloadSessions: Boolean) {
+        fun finishStream(reloadSessions: Boolean, reason: String = "") {
+            // 收尾的唯一出口：谁把它收的、因为什么收的，日志里必须能对上（2026-11-07 排查"没跑完就显示已结束"）
+            android.util.Log.d("CHATEV", "finishStream reason=$reason sid=$currentSessionId")
             streaming = false
             setStreamingUi(false)
             // 气泡收尾（唯一出口，无条件执行）：模型常带的首尾空行必须在这里剪掉——
@@ -3239,10 +3380,38 @@ class MainActivity : ComponentActivity() {
                         scrollToBottom()
                         // 终态事件多半随后就到；万一不来（连接已断），5 秒后自己收尾
                         root.postDelayed({
-                            if (gen == chatGen && streaming && tok == streamToken) finishStream(false)
+                            if (gen == chatGen && streaming && tok == streamToken) finishStream(false, "abort-timeout")
                         }, 5000)
                     }
                 }
+            }
+        }
+
+        // 流式中按发送键＝想打断这一轮，但这个键紧挨输入框，容易被当发送键再按一下
+        // （2026-11-07 用户报"这轮以思考结尾、没有总结"：连按两下就把刚起的轮次 abort 掉了）。
+        // 所以打断走一次确认：默认落在"继续等待"上，误触按默认键不打断。
+        fun confirmAbortTurn() {
+            if (!streaming) return
+            val dlg = AlertDialog.Builder(this, R.style.AppDialog)
+                .setTitle("这一轮还在跑")
+                .setMessage("要停掉它吗？停掉后这一轮不会有总结，可以重发一次。")
+                .setNegativeButton("继续等待", null)
+                .setPositiveButton("停掉这一轮", null)
+                .create()
+            dlg.setOnShowListener {
+                dlg.window?.setBackgroundDrawableResource(R.drawable.bg_dialog)
+                dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+                    setTextColor(getColor(R.color.accent)); isAllCaps = false
+                }
+                dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
+                    setTextColor(getColor(R.color.accent)); isAllCaps = false
+                }
+            }
+            dlg.show()
+            // 确认键被按下才真的打断；取消/点外面一律不动当前轮次
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                dlg.dismiss()
+                abortCurrentTurn()
             }
         }
 
@@ -3425,21 +3594,35 @@ class MainActivity : ComponentActivity() {
             when (t) {
                 // ---- 快照自愈：守护读流每次（重）连 serve 先给一次真实忙闲，谁错过的终态都补得上 ----
                 "bridge.status.snapshot" -> {
-                    val active = HashSet<String>()
                     val arr = p.optJSONArray("active")
-                    if (arr != null) for (i in 0 until arr.length()) active.add(arr.optString(i))
+                    // 快照没带 active＝忙闲未知（桥探测 serve 失败时不给假答案）：未知就不动状态，
+                    // 更不能据此收尾在跑的轮次（2026-11-07 用户报"任务没跑完就显示已结束"）
+                    if (arr == null) {
+                        android.util.Log.d("CHATEV", "snapshot unknown (no active)")
+                        return
+                    }
+                    val active = HashSet<String>()
+                    for (i in 0 until arr.length()) active.add(arr.optString(i))
+                    val cur = currentSessionId
+                    // 只有"真从后台回来"的头一份快照，且本轮不是刚发出（20 秒内引擎可能还没登记 busy），
+                    // 才允许它在没有终态事件的情况下替我们把轮次收尾；前台运行时一律等引擎的 idle
+                    val canEnd = trustSnapshotEnd && streaming && cur != null &&
+                        System.currentTimeMillis() - streamStartedAt > 20_000
+                    android.util.Log.d("CHATEV", "snapshot active=$active streaming=$streaming canEnd=$canEnd")
+                    if (canEnd) trustSnapshotEnd = false   // 回前台这一份授权只用一次，否则前台空闲快照会误杀新一轮
                     var flipped = false
                     (liveWorking.keys + active).forEach { sid ->
                         val busy = sid in active
-                        if (liveWorking[sid] != busy) { liveWorking[sid] = busy; flipped = true }
+                        // 正在流式且此刻不允许被快照收尾的会话：只升不降——刚发送时引擎还没登记 busy，
+                        // "快照里没有它"不等于它跑完了（2026-11-06 用户报、2026-11-07 复现）
+                        val keepBusy = sid == cur && streaming && !canEnd
+                        val next = busy || keepBusy
+                        if (liveWorking[sid] != next) { liveWorking[sid] = next; flipped = true }
                     }
                     if (flipped) paintSessionChips()
                     // 当前会话快照说已空闲而渲染态还在"流式中"：终态事件被错过，就地收尾+回填
-                    val cur = currentSessionId
-                    // 只认快照明说"空闲"的（== false）：刚发送的新会话可能还没进 active 清单，
-                    // 未知（null）当空闲会提前收尾、马上错标"已结束"（2026-11-06 用户报）
-                    if (cur != null && streaming && liveWorking[cur] == false) {
-                        finishStream(curWasNew)
+                    if (canEnd && cur != null && liveWorking[cur] == false) {
+                        finishStream(curWasNew, "snapshot-idle-after-background")
                         refreshHistoryQuietly(cur)
                     }
                 }
@@ -3457,7 +3640,7 @@ class MainActivity : ComponentActivity() {
                     if (liveWorking[sid] != busy) { liveWorking[sid] = busy; paintSessionChips() }
                     // 当前会话跑完了：立即收尾渲染并把最终结果静默回填（无轮询，事件一到就动）
                     if (!busy && sid == currentSessionId && streaming) {
-                        finishStream(curWasNew)
+                        finishStream(curWasNew, "status-idle")
                         refreshHistoryQuietly(sid)
                     } else if (busy && sid == currentSessionId) {
                         // 新一轮开跑：上一轮收尾留的那条“—— 已结束 ——”退场（2026-11-06 用户报）
@@ -3477,11 +3660,18 @@ class MainActivity : ComponentActivity() {
                         // 用户自己按的停止已报过"已打断这一轮"（事件常比 POST 回包先到，靠 turnAborted 区分），
                         // 不再叠一句；其余异常如实显示
                         val name = err.optString("name").ifBlank { "" }
+                        val etype = err.optString("type").ifBlank { "" }
                         val msg = err.optJSONObject("data")?.optString("message").orEmpty()
                             .ifBlank { err.optString("message") }
-                        val aborted = name.contains("MessageAborted", true) || msg.equals("Aborted", true)
+                        // 被打断的终错：v2 引擎给的是 type="aborted" / message="Step interrupted"
+                        // （name 字段是旧契约，v2 没有），认不出会把英文原样甩给用户
+                        // （2026-11-07 用户报"这轮以思考结尾、没有总结"）
+                        val aborted = name.contains("MessageAborted", true)
+                            || etype.equals("aborted", true)
+                            || msg.equals("Aborted", true)
+                            || msg.contains("Step interrupted", true)
                         val line = if (aborted) {
-                            "本轮被中断（超时或被兜底打断），没有产生回复"
+                            "这一轮被中断了，没有跑完"
                         } else when {
                             msg.isBlank() -> if (name.isBlank()) "本轮异常中断" else "本轮异常中断：$name"
                             name.isBlank() -> "本轮异常中断：$msg"
@@ -3494,13 +3684,13 @@ class MainActivity : ComponentActivity() {
                         scrollToBottom()
                     }
                     turnErrored = true
-                    finishStream(curWasNew)
+                    finishStream(curWasNew, "error")
                 }
                 "session.idle" -> {
                     if (sid.isBlank()) return
                     if (liveWorking[sid] != false) { liveWorking[sid] = false; paintSessionChips() }
                     if (sid == currentSessionId && streaming) {
-                        finishStream(curWasNew)
+                        finishStream(curWasNew, "idle-event")
                         refreshHistoryQuietly(sid)
                     } else if (sid == currentSessionId && !streaming) {
                         // 电脑侧/定时任务跑的新一轮收尾（本页 idle 时没收走）：静默回填，
@@ -3714,6 +3904,11 @@ class MainActivity : ComponentActivity() {
             scrollToBottom(force = true)
             streaming = true
             setStreamingUi(true)
+            // 发起时刻 + 关掉"快照收尾"授权：刚发送这几秒引擎还没登记 busy，
+            // 快照看不到会话不能当成已结束（2026-11-07 用户报"没跑完就显示已结束"）
+            streamStartedAt = System.currentTimeMillis()
+            trustSnapshotEnd = false
+            currentSessionId?.let { liveWorking[it] = true }   // chips 立刻按在跑显示
             val body = JSONObject().put("text", text)
             currentSessionId?.let { body.put("sessionId", it) }
             // 选中的模型跟着请求走（模型库口径：额度页同一份清单）；守护按别名表翻成 Bridge 侧的 provider。
@@ -3748,6 +3943,7 @@ class MainActivity : ComponentActivity() {
                     }
                     if (!sid.isBlank()) {
                         if (wasNew) currentSessionId = sid   // 新会话就此定型，事件流从这里开始归属
+                        liveWorking[sid] = true             // 新会话同样是"在跑"，别让快照空档把它判成空闲
                         // 补看一眼历史：覆盖 POST 返回前事件流里已发生的头几拍（新会话 id 未定时到不了的）
                         refreshHistoryQuietly(sid)
                         loadSessions()
@@ -3790,7 +3986,7 @@ class MainActivity : ComponentActivity() {
                                     var busy = false
                                     for (i in 0 until act.length()) if (act.optString(i) == currentSessionId) busy = true
                                     if (!busy) {
-                                        finishStream(curWasNew)
+                                        finishStream(curWasNew, "silent-probe-idle")
                                         currentSessionId?.let { refreshHistoryQuietly(it) }
                                     } else {
                                         messages.add(ChatMsg("note", "引擎 60 秒没有任何输出（可能模型卡住）：可按停止打断后重发"))
@@ -3813,7 +4009,7 @@ class MainActivity : ComponentActivity() {
                     messages.add(ChatMsg("error", errText))
                     adapter.notifyItemInserted(messages.size - 1)
                     scrollToBottom()
-                    finishStream(wasNew)
+                    finishStream(wasNew, "send-failed")
                     // 兜底拉一次清单：万一 POST 其实已被守护受理（网络断在回包路上），
                     // 新会话也能立刻出现在 chips 里，不会变成看不见的流浪轮次
                     loadSessions()
@@ -3821,7 +4017,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        sendBtn.setOnClickListener { if (streaming) abortCurrentTurn() else send() }
+        sendBtn.setOnClickListener { if (streaming) confirmAbortTurn() else send() }
         setStreamingUi(false)   // 建页即上色：箭头墨色与圆底，不吃 XML 里的白色初值
         pressScale(newBubble)
         newBubble.setOnClickListener { selectSession(null) }
@@ -3843,9 +4039,19 @@ class MainActivity : ComponentActivity() {
         // 起常驻原生事件流（OpenCode 原生机制）：busy/idle/deleted 与输出实时到，
         // 没有任何定时轮询——没有看门狗，就没有周期性整页重载，也就没有闪烁
         startPageEvents()
-        // 回前台：重拉一次会话清单（名字/时间会变）；状态不用认——事件流一直挂着，
-        // 后台错过什么都会在事件到达时自动对齐（当前会话收尾即静默回填）
-        chatRefreshSessions = { loadSessions() }
+        // 回前台：重拉一次会话清单（名字/时间会变）；真的离开过 APP 的话——后台冻结期间
+        // 事件流会僵死且重连定时器也停摆（只能杀掉重开），所以必须重建一条流，
+        // 并立刻拉一次当前会话的最新历史。不靠任何定时任务，回来只抓这一次。
+        chatRefreshSessions = {
+            loadSessions()
+            if (wasBackgrounded) {
+                wasBackgrounded = false
+                android.util.Log.d("CHATEV", "app foreground: rebuild events + fetch latest")
+                trustSnapshotEnd = true   // 后台期间终态事件全丢了：这一次允许快照替我们补收尾
+                startPageEvents()
+                currentSessionId?.let { refreshHistoryQuietly(it) }
+            }
+        }
         chatPage = root
         return root
     }
@@ -5769,7 +5975,10 @@ class MainActivity : ComponentActivity() {
         val sw = row.findViewById<Switch>(R.id.sch_switch)
         // 卡片上的标题最多 8 个字，超出的用省略号收尾（2026-10-30 用户要求）；弹窗与提示里仍用全名
         row.findViewById<TextView>(R.id.sch_name).text = if (name.length > 8) name.take(8) + "…" else name
-        row.findViewById<TextView>(R.id.sch_tag).text = id + if (t.optBoolean("runOnStart")) " · 启动补跑" else ""
+        val tag = t.optString("tag")
+        val tagTv = row.findViewById<TextView>(R.id.sch_tag)
+        if (tag.isNotBlank()) { tagTv.text = tag; tagTv.visibility = View.VISIBLE }
+        else tagTv.visibility = View.GONE
         row.findViewById<TextView>(R.id.sch_purpose).text = t.optString("purpose")
         sw.isChecked = enabled
         sw.alpha = if (enabled) 1f else 0.45f
@@ -5777,15 +5986,12 @@ class MainActivity : ComponentActivity() {
         // 点击分工：开关本身=启用/停用，「改时刻」那颗字样按钮=改时刻，卡片其余地方（含时刻那一格）=跳执行情况
         sw.isClickable = true
         sw.setOnClickListener { postScheduleEnabled(row, id, name, sw.isChecked) }
-        val timeBox = row.findViewById<View>(R.id.sch_time_box)
         row.findViewById<TextView>(R.id.sch_time).text = t.optString("time", "--:--")
         row.findViewById<TextView>(R.id.sch_time).alpha = if (enabled) 1f else 0.45f
         row.findViewById<TextView>(R.id.sch_next).text = scheduleNextText(t)
         val editable = t.optBoolean("timeEditable")
         val editChip = row.findViewById<ImageView>(R.id.sch_time_edit)
         editChip.visibility = if (editable) View.VISIBLE else View.GONE
-        // 时刻框只是排版，不许它吞掉整卡的点击：改时刻收进「改时刻」按钮
-        timeBox.isClickable = false
         if (editable) editChip.also { pressScale(it) }.setOnClickListener {
             if (swipeLocked()) return@setOnClickListener
             promptScheduleTime(t)
@@ -5807,15 +6013,10 @@ class MainActivity : ComponentActivity() {
         resTv.text = res
         resTv.visibility = if (res.isBlank()) View.GONE else View.VISIBLE
         resTv.setTextColor(getColor(if (lastAt <= 0L || t.optBoolean("lastOk")) R.color.muted_dim else R.color.amber))
-        val btn = row.findViewById<Button>(R.id.sch_run)
-        val del = row.findViewById<Button>(R.id.sch_remove)
-        // 2026-11-04 改版：两个动作变成图标按钮，没有文字可替换，加载态改用降透明度+禁点表达
+        val btn = row.findViewById<ImageView>(R.id.sch_run)
         val runBusy = scheduleBusy.containsKey("$id:run")
-        val delBusy = scheduleBusy.containsKey("$id:remove")
         btn.alpha = if (runBusy) 0.45f else 1f; btn.isEnabled = !runBusy
-        del.alpha = if (delBusy) 0.45f else 1f; del.isEnabled = !delBusy
         btn.setOnClickListener { postScheduleRun(btn, id, name) }
-        del.setOnClickListener { promptScheduleRemove(id, name) }
         return row
     }
 
@@ -5964,7 +6165,7 @@ class MainActivity : ComponentActivity() {
      * 与定时那一路共用同一把任务锁，绝不双跑。客户端读超时给到 320 秒——情绪面抓取实测
      * 十几到几十秒，守护侧硬上限 300 秒，短了会把还在跑的任务误报成失败。
      */
-    private fun postScheduleRun(btn: Button, id: String, name: String) {
+    private fun postScheduleRun(btn: ImageView, id: String, name: String) {
         if (scheduleBusy.putIfAbsent("$id:run", true) != null) return
         btn.alpha = 0.45f; btn.isEnabled = false
         request("POST", "/api/v1/schedule/tasks/$id/run", "{}", 320000) { body, e -> runOnUiThread {
@@ -5986,34 +6187,6 @@ class MainActivity : ComponentActivity() {
 
     private fun fmtSeconds(sec: Double): String =
         if (sec.isNaN() || sec <= 0.0) "--" else if (sec >= 60.0) "%.1f 分钟".format(sec / 60.0) else "%.1f 秒".format(sec)
-
-    /**
-     * 删除确认：任务清单是守护代码登记的，删不掉定义本体——删的是"这台守护还认这条排班"。
-     * 后果要在按钮前讲明白：停排班、清个性化与运行记录，恢复后回到代码里的默认时刻。
-     */
-    private fun promptScheduleRemove(id: String, name: String) {
-        val root = LayoutInflater.from(this).inflate(R.layout.dialog_confirm, null)
-        val d = showDialog(root)
-        root.findViewById<TextView>(R.id.dg_title).text =
-            "删除定时任务「$name」？\n删除后到点不再运行，改过的时刻和历史运行记录一并清空，这条也从列表里消失；这里没有撤销入口，要重新排班只能让守护侧恢复。"
-        root.findViewById<TextView>(R.id.dg_cancel).apply { text = "取消"; setOnClickListener { d.dismiss() } }
-        root.findViewById<TextView>(R.id.dg_ok).apply {
-            text = "删除"
-            setOnClickListener { d.dismiss(); postScheduleRemove(id, name) }
-        }
-        d.show()
-    }
-
-    /** 删除是瞬时的排班写操作，不带 320 秒读超时；守护回 409 时把中文原因直接上屏。 */
-    private fun postScheduleRemove(id: String, name: String) {
-        if (scheduleBusy.putIfAbsent("$id:remove", true) != null) return
-        request("POST", "/api/v1/schedule/tasks/$id/remove", "{}") { body, e -> runOnUiThread {
-            scheduleBusy.remove("$id:remove")
-            val why = e ?: try { JSONObject(body ?: "").optString("message") } catch (_: Exception) { "" }
-            Toast.makeText(this, if (why.isBlank()) "「$name」已从排班删除" else "删除失败：$why", Toast.LENGTH_LONG).show()
-            schedulePage?.let { loadSchedule(it) }   // 删成功的标志就是这一行不再回来
-        } }
-    }
 
     // ---- 接口详情树渲染（草稿 api-detail-draft.html 的原生实现） ----
     private fun detailColor(v:Any?):Int = when {
@@ -7193,6 +7366,9 @@ class MainActivity : ComponentActivity() {
     /** 文件页可播放的音频后缀（MediaPlayer 系统解码器支持的常见格式）。 */
     private val AUDIO_EXTS = setOf("mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "amr", "wma")
 
+    /** 文件页可预览的图片后缀。 */
+    private val IMAGE_EXTS = setOf("jpg", "jpeg")
+
     private fun fmtMs(ms: Int): String {
         val s = ms / 1000
         return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
@@ -7276,6 +7452,67 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    /** 图片阅读页：不走文本接口，用 raw 拉原始字节落缓存，按视口采样解码后进 ImageView。
+     *  与 openAudioFile 同套路：先收起其余视图、禁下拉刷新，退场即删缓存文件。
+     *  连接失败时若当前走的是局域网，顺手重探一次路由（下次打开自动走隧道），本页只给如实错误。 */
+    private fun openImageFile(root: View, path: String, name: String, shownPath: String) {
+        root.findViewById<ScrollView>(R.id.reader_scroll).visibility = View.GONE
+        root.findViewById<EditText>(R.id.reader_edit).visibility = View.GONE
+        root.findViewById<WebView>(R.id.reader_web).visibility = View.GONE
+        root.findViewById<com.lbzz.servicemanager.PdfPageView>(R.id.reader_pdf).visibility = View.GONE
+        root.findViewById<Button>(R.id.reader_raw).visibility = View.GONE
+        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).refreshEnabled = false
+        val image = root.findViewById<ImageView>(R.id.reader_image); image.visibility = View.VISIBLE
+        val scroll = root.findViewById<ScrollView>(R.id.reader_scroll)
+        val area = root.findViewById<TextView>(R.id.reader_text)
+        var cacheFile: java.io.File? = null
+        var alive = true
+        var networkFailed = false
+        executor.execute {
+            try {
+                val base = resolvedBase ?: run { networkFailed = true; throw Exception("未连接守护程序") }
+                val tmp = java.io.File.createTempFile("reader-img-", "." + name.substringAfterLast('.', "jpg"), cacheDir)
+                val c = URL("$base/api/v1/files/raw?path=" + enc(path)).openConnection() as HttpURLConnection
+                c.requestMethod = "GET"
+                c.connectTimeout = 3000; c.readTimeout = 60000
+                c.setRequestProperty("X-Android-ID", deviceId())
+                val code = c.responseCode
+                if (code !in 200..299) {
+                    val msg = try { JSONObject(c.errorStream?.bufferedReader()?.use { it.readText() } ?: "").optString("message", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
+                    throw Exception(msg)
+                }
+                c.inputStream.use { input -> java.io.FileOutputStream(tmp).use { input.copyTo(it, 8192) } }
+                cacheFile = tmp
+                // 先只读宽高，再按视口上限（2048px）算采样率逐级取 2 的幂——原图不解码进内存
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(tmp.path, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= 2048 || bounds.outHeight / (sample * 2) >= 2048) sample *= 2
+                val bmp = android.graphics.BitmapFactory.decodeFile(tmp.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                if (!alive) return@execute
+                runOnUiThread {
+                    if (bmp != null) image.setImageBitmap(bmp) else {
+                        area.text = "无法解码这张图片（文件可能损坏，或不是 JPG 支持的格式）"
+                        image.visibility = View.GONE; scroll.visibility = View.VISIBLE
+                    }
+                }
+            } catch (e: Exception) {
+                if (!alive) return@execute
+                networkFailed = true
+                runOnUiThread {
+                    area.text = "图片加载失败：${e.message ?: "未知错误"}"
+                    image.visibility = View.GONE; scroll.visibility = View.VISIBLE
+                }
+            }
+        }
+        openPage("reader", root, onLeave = {
+            alive = false
+            cacheFile?.let { try { it.delete() } catch (_: Exception) {} }
+            // 隧道兜底：局域网请求挂了就在后台重探路由，平台不阻塞离开页面的手势
+            if (networkFailed) executor.execute { reprobeLan() }
+        })
+    }
+
     /** 聊天正文里的链接路由：file:// 与守护文件预览链接（files/content?path=…）直接进阅读页预览，
      *  其余 http(s) 交系统浏览器。配 ArrowKeyMovementMethod 子类，不抢长按选择文本的手势。 */
     fun openChatLink(link: String) {
@@ -7321,6 +7558,8 @@ class MainActivity : ComponentActivity() {
         val root = LayoutInflater.from(this).inflate(R.layout.page_reader, null)
         // 音频类文件不进文本阅读器，直接进播放页
         if (name.substringAfterLast('.', "").lowercase() in AUDIO_EXTS) { openAudioFile(root, path, name); return }
+        // 图片类文件不进文本阅读器：raw 拉原始字节落缓存再解码预览
+        if (name.substringAfterLast('.', "").lowercase() in IMAGE_EXTS) { openImageFile(root, path, name, pretty(path)); return }
         val area = root.findViewById<TextView>(R.id.reader_text)
         val web = root.findViewById<WebView>(R.id.reader_web)
         val pdf = root.findViewById<com.lbzz.servicemanager.PdfPageView>(R.id.reader_pdf)
@@ -7566,8 +7805,15 @@ class MainActivity : ComponentActivity() {
             "schedule" -> schedulePage?.let { loadSchedule(it) }   // 回前台重读排班，「还有几小时」才不会被旧值糊住
             else -> {}
         }
-        // 聊天页：回前台重拉会话清单（名字/时间会变）；状态对齐交给常驻事件流
+        // 聊天页：回前台重拉会话清单（名字/时间会变）；真的离开过 APP 还要重建事件流
+        // 并拉一次最新历史——后台冻结期间流已僵死，重连定时器也停摆（2026-11-07 用户报"必须杀掉重开"）
         chatRefreshSessions?.invoke()
+    }
+
+    /** 离开 APP 即记一笔：只有真离开过（onStop）才需要在回前台时重建事件流。 */
+    override fun onStop() {
+        wasBackgrounded = true
+        super.onStop()
     }
 
     override fun onDestroy(){

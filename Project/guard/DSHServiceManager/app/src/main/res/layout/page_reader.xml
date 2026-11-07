@@ -19,5 +19,7 @@
         <EditText android:id="@+id/reader_edit" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@drawable/bg_inner" android:padding="12dp" android:layout_marginTop="12dp" android:layout_marginBottom="22dp" android:gravity="top" android:inputType="textMultiLine|textNoSuggestions" android:textColor="@color/fg_soft" android:textSize="10.5sp" android:lineSpacingMultiplier="1.75" android:fontFamily="monospace" android:scrollbars="vertical" android:scrollbarStyle="insideOverlay" android:scrollbarSize="3dp" android:scrollbarThumbVertical="@drawable/scroll_thumb" android:textCursorDrawable="@null"/>
         <WebView android:id="@+id/reader_web" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white"/>
         <com.lbzz.servicemanager.PdfPageView android:id="@+id/reader_pdf" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white"/>
+        <!-- 图片预览：文件页点开 JPG 类文件时显示，正文/网页/PDF/音频视图全部收起；fitCenter 保完整可见 -->
+        <ImageView android:id="@+id/reader_image" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white" android:contentDescription="图片预览" android:scaleType="fitCenter"/>
     </LinearLayout>
 </com.lbzz.servicemanager.PullRefreshLayout>

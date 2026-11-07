@@ -41,6 +41,26 @@ _PROMPT_IDEM_TTL = 600.0         # 秒：同 requestId 10 分钟内重发都算�
 _PROMPT_IDEM_WAIT = 30.0         # 秒：并发同键最多等首次落账这么久，超时放行（尾部竞态兜底）
 
 
+class _LimitedBody:
+    """只允许读 Content-Length 字节的请求体视图：不会把长连接里后续请求的字节读进来。
+
+    files.store_upload 用 shutil.copyfileobj 一路读到 EOF——裸的 rfile 在 keep-alive
+    连接上永远等不到 EOF，会把挂在同一连接上的下一个请求当正文吞掉，这里在边界上锁死。
+    """
+
+    def __init__(self, raw, remaining):
+        self._raw = raw
+        self._left = remaining
+
+    def read(self, size=-1):
+        if self._left <= 0:
+            return b''
+        want = self._left if size is None or size < 0 else min(size, self._left)
+        chunk = self._raw.read(want)
+        self._left -= len(chunk)
+        return chunk
+
+
 class _PromptIdemEntry:
     __slots__ = ('t', 'done', 'payload', 'failed')
 
@@ -185,6 +205,7 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/raw', 'params': {'path': '文件绝对路径'}, 'purpose': '流式回传文件原始字节（供 App 下载后走系统分享或点开 .apk 调起系统安装器，二进制不限文本；需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/zip-list', 'params': {'path': 'zip 文件绝对路径'}, 'purpose': '预览 zip 内部：列出条目（名字/大小/目录标记），最多 2000 条，不落盘不解压（需 X-Android-ID）'},
+            {'method': 'POST', 'path': '/api/v1/files/upload', 'params': {'name': '要保存的文件名（只写名字，不带路径，查询参数）', 'body': '原始二进制流（Content-Type: application/octet-stream），单文件上限 128 MB'}, 'purpose': '手机分享来的文件落库：存到 ~/AI/.tmp/（AI 资产临时区），重名自动加时分秒后缀不覆盖；需 X-Android-ID'},
             {'method': 'GET', 'path': '/api/v1/files/zip-entry', 'params': {'path': 'zip 文件绝对路径', 'entry': 'zip 内条目名（zip-list 回的名字，原样传）', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '预览 zip 内部：读取指定条目的文本正文，判型规则与 files/content 一致（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/rename', 'params': {'path': '要改名的文件/目录绝对路径', 'name': '新名字（只写名字，不带路径）'}, 'purpose': '同目录内重命名，同名即拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
@@ -348,7 +369,8 @@ for _m, _rs in {
              ('mgmt', 'GET', '/api/v1/files/raw'),
              ('mgmt', 'GET', '/api/v1/files/zip-list'), ('mgmt', 'GET', '/api/v1/files/zip-entry'),
              ('mgmt', 'POST', '/api/v1/files/rename'), ('mgmt', 'POST', '/api/v1/files/delete'),
-             ('mgmt', 'POST', '/api/v1/files/write'), ('mgmt', 'POST', '/api/v1/files/compress')],
+             ('mgmt', 'POST', '/api/v1/files/write'), ('mgmt', 'POST', '/api/v1/files/compress'),
+             ('mgmt', 'POST', '/api/v1/files/upload')],
     '定时任务': [('mgmt', 'GET', '/api/v1/schedule/tasks'), ('mgmt', 'GET', '/api/v1/schedule/tasks/{id}'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/enabled'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/time'),
@@ -383,7 +405,10 @@ for _m, _rs in {
     '行情': [('tools', 'GET', '/v1/market')],
     '记忆': [('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/dupcheck'),
              ('tools', 'POST', '/v1/memory/verify'), ('tools', 'GET', '/v1/archive/digest'),
-             ('tools', 'GET', '/v1/archive/ledger'), ('tools', 'POST', '/v1/archive/ledger')],
+             ('tools', 'GET', '/v1/archive/ledger'), ('tools', 'POST', '/v1/archive/ledger'),
+             ('tools', 'GET', '/v1/opencode/sessions'),
+             ('tools', 'GET', '/v1/opencode/session/digest'),
+             ('tools', 'POST', '/v1/opencode/session/delete')],
     '安卓': [('tools', 'POST', '/v1/android/pair'), ('tools', 'POST', '/v1/android/reconnect'),
              ('tools', 'POST', '/v1/android/build'), ('tools', 'GET', '/v1/android/busy'),
              ('tools', 'POST', '/v1/android/busy')],
@@ -1245,6 +1270,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.__dict__.pop('_body_cache', None)
         super().handle_one_request()
 
+    def _handle_files_upload(self):
+        """POST /api/v1/files/upload：手机分享来的文件按原始字节流落 ~/AI/.tmp/。
+
+        正文不是 JSON，不进 read_json_body；按 Content-Length 流式落盘（128 MB
+        以内），避免把大文件整块读进内存。鉴权与其余管理面 POST 一致走 _device_denied。
+        """
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        device = self.headers.get('X-Android-ID', '')
+        if not files.allowed_device(device):
+            self.send_json({'ok': False, 'error': 'device-not-allowed',
+                            'message': '这台设备不在允许清单内，文件上传已拒绝。本机标识 %s' % (device or '未发送')}, 401)
+            return
+        name = urllib.parse.unquote(params.get('name', [''])[0])
+        try:
+            length = int(self.headers.get('Content-Length', '0') or 0)
+        except ValueError:
+            self.send_json({'ok': False, 'error': 'bad-request', 'message': 'Content-Length 非法'}, 400)
+            return
+        if length <= 0:
+            self.send_json({'ok': False, 'error': 'bad-request', 'message': '请求体不能为空（要传原始文件字节）'}, 400)
+            return
+        if length > files.MAX_UPLOAD_BYTES:
+            # 超限不把正文留在连接里：关掉这条连接，防止残留字节被下一个请求当请求行解析。
+            self.send_json({'ok': False, 'error': 'too-large',
+                            'message': '文件超过 %d MB 上限，不接收' % (files.MAX_UPLOAD_BYTES // (1024 * 1024))}, 413)
+            self.close_connection = True
+            return
+        payload = files.store_upload(name, _LimitedBody(self.rfile, length))
+        self._req_in = {'name': name, 'bytes': length}
+        self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
+
     def read_json_body(self, max_bytes=64 * 1024):
         """取 POST 的 JSON 请求体；空、超限或格式错都回 None。读一次并缓存。
 
@@ -1295,6 +1351,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.rstrip('/') in ('/api/v1/finger/frame', '/api/v1/gaze/frame'):
             # 平板推来的 JPEG 帧（base64 塞在 JSON 里），正文比一般接口大得多
             body_cap = 512 * 1024
+        # 手机分享上传：正文是原始二进制（不是 JSON），不进 read_json_body，单独分流处理。
+        # 必须按 URL 的纯路径比较——name 走查询参数，self.path 会带着 "?name=…" 尾巴
+        if urllib.parse.urlparse(self.path).path.rstrip('/') == '/api/v1/files/upload':
+            self._handle_files_upload()
+            return
         body = self.read_json_body(body_cap)
         self._req_in = {'body': body} if body is not None else {}
         if self.path.rstrip('/') in ('/api/v1/finger/frame', '/api/v1/gaze/frame') and body is not None:

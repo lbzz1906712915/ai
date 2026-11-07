@@ -3477,6 +3477,18 @@
    ],
    "note": "无新增——分组可见名单（国产三家写死）、余额页 Go 周/月卡、模型行纯数字定价、DeepSeek 官方分组删除已由会话内落档到 service-manager-model-groups-pricing.md，Go usage/models 端点在 opencode-go-inference-api-notes.md",
    "at": "2026-11-07T02:11:32Z"
+  },
+  "opencode-ses-e4a767602fferZ5qN3eNPob70Y": {
+   "memoryFiles": [
+    "model-gateway-upstream-quirks.md"
+   ],
+   "note": "误删抢救：调试冒烟脚本经 serve 路径把该会话从真库误删，.recover 抢回 69/84 条；可复用事实仅 1 条（instructions 规则文件逐请求热装载、opencode.json 本体不热加载），已更新 model-gateway-upstream-quirks.md 与 execution-loop-fuses.md，其余为一次性执行流水与 App UI 待办（待办已在会话记",
+   "at": "2026-11-07T10:58:25Z"
+  },
+  "opencode-ses-e4c3ee509ffemMDI2xkSDVuzTd": {
+   "memoryFiles": [],
+   "note": "判0条：纯提炼流水线操作日志（枚举会话/落台账/删库排障）。CLI删错库与serve密码均可由技能正文与既有记忆（opencode-harness-context-and-permissions、guard-runtime-scheduling-and-tunnel）覆盖，属一次性调试结论；删除归守护，无跨会话复用事实，不新建记忆文件。",
+   "at": "2026-11-07T11:02:13Z"
   }
  }
 }

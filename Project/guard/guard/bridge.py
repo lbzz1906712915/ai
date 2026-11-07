@@ -118,6 +118,11 @@ def friendly_error(raw):
         return '请求太频繁了，等一会儿再试。'
     if 'unauthorized' in low or 'invalid_api_key' in low or 'authentication' in low:
         return '模型服务的密钥无效或已过期，需要在「模型」页重新选一个可用模型。'
+    # 轮次被中断（abort）：端上把它当"这轮没跑完"，别甩英文原文给用户
+    # （2026-11-07 用户报"以思考结尾没有总结"：引擎记 error={"type":"aborted",
+    # "message":"Step interrupted"}，直出就是一句英文）。
+    if 'aborted' in low or 'step interrupted' in low or 'messageaborted' in low:
+        return '这一轮被中断了，没有跑完。可以重发一次，或点「停止」后重新提问。'
     if 'connection' in low and 'error' in low:
         return '连不上模型服务，多半是这台电脑的网络或服务商那边出问题了，稍后重试；反复出现就换一个模型试试。'
     if 'timeout' in low or '超时' in s:
@@ -361,41 +366,43 @@ def _provider_snapshot():
 
     v2.2.6 起 /provider 只回集成目录（没有模型清单），模型改从合并配置拿：
     GET /config?directory=… 的 document 层里 providers[{models,name,settings}]，
-    逐层合并（后层覆盖同 id）。connected 按旧语义回拼：settings 带 apiKey 的即
-    已配置可用；opencode 内置个人目录（无需 key）也视作可用——App 模型切换的
-    候选集保持升级前一致（2026-11-05 用户定案：OpenCode 已有的模型同步到 App）。
+    逐层合并（后层覆盖同 id）。v2.2.6 实测 /config 层里集成供应商不再带模型清单、
+    也不再回显 apiKey（Go 供应商 models 空、settings 无键，老口径会把集成型全部
+    判成未连接——Go 分组与余额因此消失）；真相源换成两张实时表：GET /model 回
+    全部模型（providerID/modelID/name，settings.disabled=true 过滤），GET /provider
+    回集成目录（activation=enabled、部分带 settings.apiKey）。connected 按旧语义
+    回拼：目录里 activation=enabled 即已连接；编外但有模型行的也算可用。
+    App 模型切换候选集保持升级前一致（2026-11-05 用户定案：引擎已有的模型同步到 App）。
     """
-    layers = _bridge.get('/config', directory=str(config.BRIDGE_AGENT_DIR)) or []
-    if not isinstance(layers, list):
-        layers = [layers]
-    merged, connected = [], []
-    for layer in layers:
-        info = (layer or {}).get('info') if isinstance(layer, dict) else None
-        for pid, p in ((info or {}).get('providers') or {}).items():
-            if not isinstance(p, dict):
-                continue
-            settings = p.get('settings') or {}
-            has_key = bool(settings.get('apiKey')) if isinstance(settings, dict) else False
-            # opencode 内置个人目录：无需 key、带模型清单即视为可用（旧版 connected 也含它）
-            available = has_key or (pid == 'opencode' and p.get('models'))
-            row = None
-            for known in merged:
-                if known.get('id') == pid:
-                    row = known
-                    break
-            if row is None:
-                row = dict(p)
-                row['id'] = pid
-                merged.append(row)
-            else:
-                for k, v in p.items():
-                    if k != 'models':
-                        row[k] = v
-                if p.get('models'):
-                    row['models'] = p['models']
-            if available and pid not in connected:
-                connected.append(pid)
-    return {'all': merged, 'connected': connected}
+    rows_payload = _bridge.get('/model', timeout=15) or []
+    rows = rows_payload.get('data') if isinstance(rows_payload, dict) else rows_payload
+    if not isinstance(rows, list):
+        rows = []
+    integ_payload = _bridge.get('/provider', timeout=15) or []
+    integ_rows = integ_payload.get('data') if isinstance(integ_payload, dict) else integ_payload
+    names = {}
+    for p in (integ_rows if isinstance(integ_rows, list) else []):
+        if isinstance(p, dict) and p.get('id'):
+            names[p['id']] = p.get('name') or p['id']
+
+    merged, connected = {}, []
+    for m in rows:
+        pid = m.get('providerID') if isinstance(m, dict) else None
+        mid = m.get('modelID') or m.get('id')
+        if not pid or not mid:
+            continue
+        settings = m.get('settings') or {}
+        if isinstance(settings, dict) and settings.get('disabled'):
+            continue
+        row = merged.get(pid)
+        if row is None:
+            row = merged[pid] = {'id': pid, 'name': names.get(pid) or pid, 'models': {}}
+        row['models'][mid] = {'name': m.get('name') or mid}
+
+    for pid, row in merged.items():
+        if row['models']:
+            connected.append(pid)
+    return {'all': list(merged.values()), 'connected': connected}
 
 
 def models():

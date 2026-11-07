@@ -18,7 +18,7 @@ import os
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, frp88, log, morning_audio, runtime,
+from . import (bai_quota, cleanup, config, frp88, log, morning_audio, opencode_distill, runtime,
                sentiment_job, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
@@ -212,6 +212,10 @@ def _run_cleanup(logger):
                       if removed.get('removed') else '无超期临时文件'}
 
 
+def _run_opencode_distill(logger):
+    return opencode_distill.run_once(logger)
+
+
 _register('sentiment', '板块情绪面样本', '行情',
           '工作日收盘后抓一次全市场板块情绪面（含板块吧讨论）写进守护侧 SQLite，'
           '攒日线样本供低吸决策使用；守护每次启动都会先补抓一次，失败再重试 2 次。',
@@ -222,6 +226,13 @@ _register('cleanup', '临时目录清理', '运维',
           '项目内的 tmp/ 不归守护管。',
           lambda logger: _normalize('cleanup', _run_cleanup), config.CLEANUP_TIME,
           run_on_start=True)
+_register('opencode_distill', '记忆精炼', '记忆',
+          '每天 03:00 把现有 OpenCode 全部会话提炼成长期记忆：守护开一个专用会话投提示词、'
+          '判断交给模型（先假定无价值、0-3 条原子事实、先 dupcheck 后 verify 再落台账），'
+          '台账核对后再删除提炼完的会话（v2 走 serve，v1 直写 SQLite）；'
+          '失败/未核对/正在运行的会话保留，等下一班。',
+          lambda logger: _normalize('opencode_distill', _run_opencode_distill),
+          config.OPENCODE_DISTILL_TIME, retry_in=600, max_retries=4)
 _register('frp88_checkin', '隧道每日签到', '额度',
           '每天在 88FRP 面板签到并把赠送流量自动兑换进套餐；当天没签到成功会每隔 10 分钟补跑。',
           lambda logger: _normalize('frp88_checkin', _run_frp88_checkin), config.CHECKIN_TIME,

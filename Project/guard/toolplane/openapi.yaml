@@ -17,6 +17,7 @@ info:
     GET /v1/market→guard_market_query；GET /v1/bili→guard_bili_extract；
     GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；
     GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
+    GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
     POST /v1/practice/exam/inspect→guard_practice_exam_inspect；POST /v1/practice/exam/page-images→guard_practice_exam_page_images；POST /v1/practice/exam/parse→guard_practice_exam_parse；
     POST /v1/android/build→guard_android_build_install；GET /v1/android/busy→guard_android_busy_list；POST /v1/android/busy→guard_android_busy_set；
     POST /v1/android/pair→guard_android_pair；POST /v1/android/reconnect→guard_android_reconnect；
@@ -289,6 +290,60 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ArchiveLedgerRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/opencode/sessions:
+    get:
+      tags: [OpenCodeSession]
+      operationId: opencodeSessionsList
+      summary: 列 OpenCode 全部会话（v1/v2 双布局）
+      description: >-
+        直接读 OpenCode 会话库（~/.local/share/opencode/opencode.db，v1 session/message/part
+        与 v2 session_v2/* 双布局并存），按更新时间倒序返回
+        [{id,title,layout,version,directory,messageCount,createdAt,updatedAt,…}]。
+        列会话是提炼前的清点依据；serve 看不见的 v1 旧会话也能列到。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/opencode/session/digest:
+    get:
+      tags: [OpenCodeSession]
+      operationId: opencodeSessionDigest
+      summary: 读 OpenCode 单会话干净正文
+      description: >-
+        sessionId 必填。确定性解析双布局正文：只取 user/assistant 正文文本（v1 走
+        part.type=='text'，v2 走 session_message 的 data.text / data.content[].text），
+        剔除注入段（运行时上下文/压缩摘要/记忆召回/system-reminder）与重复消息，
+        maxMessages 1..500 默认 200，总字符有上限并标记 truncated。与 /v1/archive/digest 同口径。
+      parameters:
+        - $ref: '#/components/parameters/OpenCodeSessionId'
+        - $ref: '#/components/parameters/OpenCodeMaxMessages'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/opencode/session/delete:
+    post:
+      tags: [OpenCodeSession]
+      operationId: opencodeSessionDelete
+      summary: 删 OpenCode 会话（幂等）
+      description: >-
+        body {sessionId}。layout=v2 先走 serve 的 DELETE /api/session/:id（经桥），
+        失败或属于 v1（serve 看不见）时直写 SQLite 逐表删除（foreign_keys pragma 默认关，
+        不依赖级联）；幂等——会话已不在返回 deleted=false。删除前请先确保
+        /v1/archive/ledger 里该会话已有条目（提炼类流程约定"先落台账再删"）。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpenCodeSessionDeleteRequest' }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
@@ -770,6 +825,17 @@ components:
       required: true
       schema: { type: string, minLength: 8, maxLength: 120 }
       description: 会话 ID（session-…）。
+    OpenCodeSessionId:
+      name: sessionId
+      in: query
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 120 }
+      description: OpenCode 会话 ID（ses_…，v1/v2 双布局都能读）。
+    OpenCodeMaxMessages:
+      name: maxMessages
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      description: 最多返回的正文消息条数。
     ArchiveMaxMessages:
       name: maxMessages
       in: query
@@ -864,6 +930,12 @@ components:
           description: 该会话提炼产出的记忆文件名（同目录 .md）；0 条表示判定无长期价值，此时 note 必填。
         note: { type: string, maxLength: 200 }
         remove: { type: boolean, default: false, description: true 时删除该 sessionId 的条目。 }
+    OpenCodeSessionDeleteRequest:
+      type: object
+      required: [sessionId]
+      additionalProperties: false
+      properties:
+        sessionId: { type: string, minLength: 8, maxLength: 120, description: OpenCode 会话 ID。 }
     SecretStoreRequest:
       type: object
       required: [data]

@@ -3,7 +3,8 @@
   "model": "tokenhub/deepseek-v4-flash",
   "permission": "allow",
   "instructions": [
-    "/Users/mac/AI/AGENTS.md"
+    "/Users/mac/AI/AGENTS.md",
+    "/Users/mac/AI/agents/opencode/rules/execution-loop-fuses.md"
   ],
   "provider": {
     "tokenhub": {

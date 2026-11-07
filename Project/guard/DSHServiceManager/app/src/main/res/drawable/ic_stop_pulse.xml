@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 聊天停止·脉冲版（2026-11-07 用户定）：Lucide circle-stop（红圈+红方块）打底，外圈同色回声圈
+     900ms 一拍向外扩散 1.45 倍并淡出，无限循环——流式期间一眼看出"这一轮还活着"。
+     AVD 兼容硬约束：scale/alpha 动画的 target 只能落在 <group> 上——path 没有通用 alpha/scale
+     setter，动画一 start 就抛 "Property not found"（点发送=切停止图标=闪退的根因）；
+     圆心缩放由 group 的 pivot 钉住，不会飞出画面。
+     AnimatedVectorDrawable 循环驱动，流式开始时 start()，切回发送图标即自然停。 -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="24dp"
+            android:height="24dp"
+            android:viewportWidth="24"
+            android:viewportHeight="24">
+            <!-- 回声圈：外层管淡出、内层管缩放，动画属性全部落在 group 上 -->
+            <group
+                android:name="pulse_fade"
+                android:pivotX="12"
+                android:pivotY="12">
+                <group
+                    android:name="pulse_grow"
+                    android:pivotX="12"
+                    android:pivotY="12">
+                    <path
+                        android:name="pulse_ring"
+                        android:pathData="M12 12m-10.4 0a10.4 10.4 0 1 0 20.8 0a10.4 10.4 0 1 0 -20.8 0"
+                        android:strokeColor="@color/red"
+                        android:strokeWidth="1.9" />
+                </group>
+            </group>
+            <!-- 静态主体：Lucide circle-stop（红圈 + 红方块） -->
+            <path
+                android:pathData="M12 12m-10.4 0a10.4 10.4 0 1 0 20.8 0a10.4 10.4 0 1 0 -20.8 0"
+                android:strokeColor="@color/red"
+                android:strokeWidth="3.2" />
+            <path
+                android:pathData="M8.6 8.6h6.8v6.8h-6.8z"
+                android:fillColor="@color/red" />
+        </vector>
+    </aapt:attr>
+    <target android:name="pulse_fade">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="900"
+                android:valueFrom="0.6"
+                android:interpolator="@android:interpolator/decelerate_quad"
+                android:propertyName="alpha"
+                android:repeatCount="infinite"
+                android:repeatMode="restart"
+                android:valueTo="0" />
+        </aapt:attr>
+    </target>
+    <target android:name="pulse_grow">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="900"
+                    android:valueFrom="1.0"
+                    android:interpolator="@android:interpolator/decelerate_quad"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:repeatMode="restart"
+                    android:valueTo="1.45" />
+                <objectAnimator
+                    android:duration="900"
+                    android:valueFrom="1.0"
+                    android:interpolator="@android:interpolator/decelerate_quad"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:repeatMode="restart"
+                    android:valueTo="1.45" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

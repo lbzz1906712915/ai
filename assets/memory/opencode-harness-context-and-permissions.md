@@ -10,7 +10,7 @@ updated: 2026-11-07
 
 **新会话上下文构成**：默认注入只有五样——内置系统提示、环境块（cwd/workspace/平台/日期/git）、`~/AI/AGENTS.md` 全文、`~/.agents/skills` 与 `~/AI/.agents/skills` 两路软链下的技能清单（仅名称与描述，SKILL.md 正文触发时才装载）、guard-hub MCP 全部工具 schema。**长期记忆内容不自动进上下文**，只能运行时靠 `guard_memory_search` 现查；`.opencode/` 下的 agent/command/skill 目录不存在、无插件、工作区文件内容也不自动读。
 
-**工作区外路径权限**：OpenCode 对工作区根（`~/AI`）之外路径的写/删操作会触发 external_directory 权限确认；守护 App 端没有这个确认的应答界面，请求悬空时工具调用永远挂住（表现为会话卡死、用户等不到返回）。规避口径：写删等有副作用操作一律走工作区根内的实体路径，绝不穿 `~/.agents`、`~/Library` 等外部软链/目录。macOS「完全磁盘访问」能解决**读取**类问题，但必须加到真实二进制 `/opt/homebrew/lib/node_modules/opencode-ai/bin/opencode.exe`（exe 只是该工具的命名习惯，不是 Windows 程序），且只对新启动的进程生效；系统设置里它没有"弹窗点允许"机制，只能手动添加。全局权限放行已配在 `~/AI/agents/opencode/opencode.json` 的 `"permission": "allow"`（改配置不热加载，新会话才生效）。
+**工作区外路径权限**：OpenCode 对工作区根（`~/AI`）之外路径的写/删操作会触发 external_directory 权限确认；守护 App 端没有这个确认的应答界面，请求悬空时工具调用永远挂住（表现为会话卡死、用户等不到返回）。规避口径：写删等有副作用操作一律走工作区根内的实体路径，绝不穿 `~/.agents`、`~/Library` 等外部软链/目录。macOS「完全磁盘访问」能解决**读取**类问题，但它是**按二进制路径记账的**：OpenCode 升级会整个换包目录（2026-11-07 升级 v2.2.6 后旧包 `opencode-ai` 目录消失，真身变成 `/opt/homebrew/lib/node_modules/@opencode/cli/bin/opencode.exe`，`/opt/homebrew/bin/opencode` 只是软链），旧 FDA 条目指向已不存在的死路径、对新进程等于没有授权，看上去"加过 FDA 还弹窗"的根因就是它；升级后必须把新真身路径重新加进 FDA，且只对**新启动**的进程生效（exe 只是该工具的命名习惯，不是 Windows 程序）。系统设置里它没有"弹窗点允许"机制，只能手动添加。全局权限放行已配在 `~/AI/agents/opencode/opencode.json` 的 `"permission": "allow"`（改配置不热加载，新会话才生效；v2.2.6 起新键名是 `permissions` 规则集，旧键兼容执行）。
 
 **Why:** 2026-11-05 排查发现 OpenCode 会话根本收不到全局硬约束，且 `~/.config/opencode/AGENTS.md` 软链在 `~/AI` 内开会话会注入两份同样内容，双倍占上下文。2026-11-06/07 多个会话实测：APP 端形卡死的根因是权限确认发到端上无人应答，一度把 macOS 权限当元凶绕了远路，FDA 加上后读取通了但工作区外删除依旧被端上拦截。
 

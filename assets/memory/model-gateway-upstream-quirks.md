@@ -6,13 +6,16 @@ scope: global
 created: 2026-09-07
 updated: 2026-11-07
 ---
+
+**OpenCode v2.2.6 的桌面 API / 配置供给面变化（2026-11-07 实测，升级事故适配的依据）**：①serve 全部 API 挂 `/api/*` 前缀，老平铺路径回 SPA HTML；`/api/*` 强制 HTTP Basic（用户名 opencode，密码由 `OPENCODE_SERVER_PASSWORD` 注入，不设则每次随机生成且只打进日志，桥拿不到就 401 空转）。②供应商与模型的真相源换成 `GET /api/model`（全量模型行：providerID/modelID/name/cost/capabilities，settings.disabled 过滤网页端开关）＋ `GET /api/provider`（集成目录：id/name/activation/settings），`/config` 文档层里集成供应商不再带模型清单、不再回显 apiKey——老口径读 /config 拼快照会把 opencode-go 判成未连接，Go 分组与守护 App 的 Go 卡片随之消失。③问答改 form 三件套（`/api/form`、`/api/session/{id}/form/{fid}/reply` 请求体 `{"answer":{fieldKey:值}}`、`DELETE /form/{fid}`），权限应答改 `POST /api/session/{id}/permission/{perID}/reply`，请求体 `{"decision":"once|always|reject"}`（单数 permission），serve 回 204 空体、终态靠 permission.replied 事件；事件字段 permission→action、patterns→resources。④配置键 `permission`（宽松形状）改为 `permissions`（规则集数组 `[{action,resource,effect}]`，effect=allow|deny|ask），旧键仍被兼容执行（deprecated）。适配原则：守护桥的入站契约不变，引擎形状差异全部收敛在桥层翻译回旧形状。
+
 窗口与输出上限**不手写，走上游默认值**。上游 `GET /v1/models` 只返回模型 id、不公布窗口字段；聚合上游同一模型不同请求撞到的窗口本身就不一致，"取上游唯一配置"这条路不成立。更关键的是配错窗口会连坐自动压缩：配大了会话长了撞上游 400；配小了会把压缩预算（窗口 − 输出预留 − headroom）挤成负数，压缩插件每步抛错、只提示一次就静默跳过，表现成"从不主动压缩"，会话最后撞墙失败。反证（2026-10-23 实测）：原以为"先查上游再按实测值手写窗口"最稳，实际是先手写了一个偏小值导致自动压缩全程静默失败、两个会话因此上下文超限而死。
 
 聚合网关对 `max_tokens` 有独立硬上限，超过即回 400 `invalid_request`，文案是统一的「当前请求参数无效，被官方返回 400 错误。请清理会话、调整客户端配置后重试」，和「会话脏了」无关。实测 TokenHub 的 `deepseek-v4-flash` 上限为 196608：196608 及以下 200，197000 起 400。字段名不可信，只能看真实载荷（如 `gen_ai.request.max_tokens`）判断。
 
 OpenRouter 模型 ID 固定为「厂商名/模型名」（斜杠是 ID 的必要组成部分），免费版是在对应付费 ID 后加 `:free` 后缀（如 `deepseek/deepseek-v4-flash:free`），Base URL 与 API Key 和付费版完全一致。缺 `:free` 后缀不会报错，而是静默路由到付费版产生扣费；配不存在的 ID（如 `deepseek-v4.1-flash-free`）直接失败。实时可用的免费模型清单以 `GET https://openrouter.ai/api/v1/models` 或官网 `max_price=0` 筛选页为准，不存在独立免费模型站点，也不臆测某模型是否免费。
 
-思考载荷按上游实测适配，不按字段名推断：TokenHub 的 glm-5.3 不接受通用 `thinking:{type:"enabled"}`，用上游认可的 `reasoning_effort` 形式；把默认档错误映射成关闭思考会真实关闭 reasoning 并降低答案质量。TokenHub 的 GLM 分组已于 2026-10-27 到期、替换为 deepseek-v4-flash，该模型接受 `reasoning_effort:"off"`；新模型的思考载荷同样必须实测验证。
+思考载荷按上游实测适配，不按字段名推断：TokenHub 的 glm-5.3 不接受通用 `thinking:{type:"enabled"}`，用上游认可的 `reasoning_effort` 形式；把默认档错误映射成关闭思考会真实关闭 reasoning 并降低答案质量。TokenHub 的 GLM 分组已于 2026-10-27 到期、替换为 deepseek-v4-flash，该模型接受 `reasoning_effort:"off"`；新模型的思考载荷同样必须实测验证。**挡位不治思考爆炸（2026-11-07 实测）**：tokenhub/deepseek-v4-flash 同一 prompt 对比 `reasoning_effort`，reasoning 生成 token 默认档 97 / medium 174 / low 480——挡位行为不单调，默认反而最轻，low 更重；agent 会话里轮均上万字思考是重上下文催生的行为问题，不是挡位问题，压它靠行为熔断不靠 effort。熔断落在 `~/AI/agents/opencode/rules/execution-loop-fuses.md`（连续零写入轮上限 5、"开始实现"宣告后必须 write/edit、同文件最多读两遍、检测脚本落盘 `~/AI/.tmp/` 等 6 条），经该目录 `opencode.json` 的 `instructions` 注入到下方会话；AGENTS.md 不动、`~/.config/opencode` 只是软链。注意 `opencode serve` 不热加载 opencode.json 本体（模型/供应商等配置改动需在会话空闲时重启 serve）；但 instructions 注入的行为类规则文件是逐请求装载，规则文件写入后同一会话下一轮即生效，无需重启 serve（2026-11-07 两次实测）。与既有口径衔接：思考默认开、不因省钱省时关思考；agent 纪律档位默认 low 的口径是 TRAE 侧，OpenCode 侧维持默认挡。
 
 OpenCode Go 推理网关（opencode.ai/inference）三条硬规则：①每次对话请求必须带 `x-opencode-session` 头（会话 id），缺失直接 400 MissingSessionID；②GPT/Claude/Gemini/Grok 线模型对中国地区直连返回 403 `unsupported_country_region_territory`，中国系模型（Qwen/GLM/Kimi/DeepSeek 直连可用）不受此限；③Console 余额归零后付费模型回 402 `Insufficient account funds`，`-free` 后缀模型只允许 OpenCode 自家客户端使用，第三方客户端鉴权能过但请求被 403 拒（不是 402）。这三个状态码是三种不同故障，分别对应"补头 / 换模型或代理 / 充值或换渠道"，判错时"地区拒绝"和"会话头缺失"要分开归因，别混成"网关不可用"。接入形态：TRAE 的自定义模型不支持配置自定义请求头（官方确认），第三客户端要用 Go 只能走本地反向代理补头——守护里 bai_proxy 的内嵌线程回环转发口是现成骨架。
 

@@ -271,6 +271,10 @@ SKILL_ROOT = _env_dir('GUARD_SKILL_DIR', str(AI_ROOT / 'assets' / 'skill'))
 # 会话正文与提炼台账的默认落点；台账是"哪些会话已提炼出哪些记忆文件"的唯一事实源。
 SESSIONS_ROOT = _env_dir('GUARD_SESSIONS_DIR', str(STATE_DIR / 'sessions'))
 ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER', str(AI_ROOT / 'assets' / 'memory' / 'archive-ledger.json'))
+# OpenCode 会话库（季度升级后双布局并存：v1 session/message/part + v2 session_v2/*，同一库文件）。
+# 解析与删除在 guard/opencode_sessions.py；serve 监督与鉴权在 guard/opencode_bridge.py。
+OPENCODE_DB_FILE = os.environ.get('GUARD_OPENCODE_DB_FILE',
+                                  str(pathlib.Path.home() / '.local' / 'share' / 'opencode' / 'opencode.db'))
 # 会话正文是 zstd 压缩的 JSONL；解压工具固定走 Homebrew 真身（CommandLineTools 无 zstd）。
 ZSTD_BIN = os.environ.get('GUARD_ZSTD_BIN', '/opt/homebrew/bin/zstd')
 
@@ -286,6 +290,7 @@ MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(STATE_DIR / 'script-audio' / 'combined.mp3'))
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
                                        '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
+OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
 
 # ---- 项目内资产（契约与脚本随实现同项目） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent

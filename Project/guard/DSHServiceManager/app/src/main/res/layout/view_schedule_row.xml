@@ -1,27 +1,57 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 定时任务行卡：一个守护内置任务。整卡可点=看执行情况（按下有水波纹），
-     只有开关本身（启用/停用）、「改时刻」按钮和下面两个动作按钮各管各的，不吞整卡点击。 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/bg_card" android:foreground="?android:attr/selectableItemBackground" android:layout_marginBottom="10dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="13dp" android:paddingBottom="13dp">
-    <LinearLayout android:id="@+id/sch_head" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/sch_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
-            <TextView android:id="@+id/sch_tag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace" android:maxLines="1" android:ellipsize="end"/>
-        </LinearLayout>
-        <Switch android:id="@+id/sch_switch" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:clickable="false" android:focusable="false" android:showText="false" android:scaleX="0.85" android:scaleY="0.85" android:switchMinWidth="40dp" android:thumb="@drawable/switch_thumb" android:track="@drawable/switch_track" android:contentDescription="启用该定时任务"/>
+<!-- 定时任务卡（2026-11-07 改版）：砍掉英文 id 描述行与删除按钮，执行收进时刻框右端做成圆片图标按钮 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@drawable/bg_card" android:padding="14dp">
+
+    <!-- 标题行：中文名 + 中文分组角标 + 右侧开关 -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/sch_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="@color/white" android:textSize="14sp" android:textStyle="bold"
+            android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/sch_tag" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:paddingStart="7dp" android:paddingEnd="7dp"
+            android:paddingTop="1.5dp" android:paddingBottom="1.5dp"
+            android:background="@drawable/bg_pill"
+            android:textColor="@color/muted" android:textSize="10sp"
+            android:maxLines="1" android:ellipsize="end"/>
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+        <Switch android:id="@+id/sch_switch" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:clickable="false" android:focusable="false"
+            android:showText="false" android:scaleX="0.85" android:scaleY="0.85"
+            android:switchMinWidth="40dp" android:thumb="@drawable/switch_thumb"
+            android:track="@drawable/switch_track" android:contentDescription="启用该定时任务"/>
     </LinearLayout>
-    <TextView android:id="@+id/sch_purpose" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:textColor="@color/fg_soft" android:textSize="11sp" android:lineSpacingExtra="2dp"/>
-    <LinearLayout android:id="@+id/sch_time_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="11dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_inner_card" android:paddingStart="12dp" android:paddingEnd="10dp" android:paddingTop="10dp" android:paddingBottom="10dp">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/sch_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="16sp" android:textStyle="bold" android:fontFamily="monospace"/>
-            <TextView android:id="@+id/sch_next" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:textColor="@color/muted" android:textSize="10.5sp" android:fontFamily="monospace" android:maxLines="1" android:ellipsize="end"/>
-        </LinearLayout>
-        <ImageView android:id="@+id/sch_time_edit" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginStart="8dp" android:padding="6dp" android:src="@drawable/ic_pencil" android:tint="@color/accent" android:scaleType="centerInside" android:background="@drawable/mini_chip" android:clickable="true" android:focusable="true" android:contentDescription="修改触发时刻"/>
+
+    <TextView android:id="@+id/sch_purpose" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="7dp" android:textColor="@color/fg_soft" android:textSize="11sp"
+        android:lineSpacingExtra="2dp" android:maxLines="2" android:ellipsize="end"/>
+
+    <!-- 时刻框：改时刻 + 名称 + 下次运行 + 右端执行按钮 -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="11dp" android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/bg_inner_card"
+        android:paddingStart="12dp" android:paddingEnd="8dp" android:paddingTop="9dp" android:paddingBottom="9dp">
+        <TextView android:id="@+id/sch_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="@color/white" android:textSize="16sp" android:textStyle="bold" android:fontFamily="monospace"/>
+        <TextView android:id="@+id/sch_next" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="12dp"
+            android:textColor="@color/muted" android:textSize="10.5sp" android:fontFamily="monospace"
+            android:maxLines="1" android:ellipsize="end"/>
+        <ImageView android:id="@+id/sch_time_edit" android:layout_width="28dp" android:layout_height="28dp"
+            android:layout_marginStart="8dp" android:padding="6dp" android:src="@drawable/ic_pencil"
+            android:tint="@color/accent" android:scaleType="centerInside" android:background="@drawable/mini_chip"
+            android:clickable="true" android:focusable="true" android:contentDescription="修改触发时刻"/>
+        <ImageView android:id="@+id/sch_run" android:layout_width="34dp" android:layout_height="34dp"
+            android:layout_marginStart="8dp" android:padding="7dp" android:src="@drawable/ic_bolt"
+            android:tint="@color/accent" android:scaleType="centerInside" android:background="@drawable/mini_chip"
+            android:clickable="true" android:focusable="true" android:contentDescription="立即执行"/>
     </LinearLayout>
-    <TextView android:id="@+id/sch_last" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="@color/muted" android:textSize="11sp" android:fontFamily="monospace"/>
-    <TextView android:id="@+id/sch_result" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:lineSpacingExtra="2dp"/>
-    <!-- 动作区：列表里只出现在排班的任务，所以恒为「立即运行 + 删除」两项（2026-11-04 改版：文字按钮 → 图标按钮）。 -->
-    <LinearLayout android:id="@+id/sch_actions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal" android:gravity="end|center_vertical">
-        <Button android:id="@+id/sch_run" android:layout_width="34dp" android:layout_height="34dp" android:text="" android:contentDescription="立即运行" android:drawableStart="@drawable/ic_play" android:drawableTint="@color/accent" android:drawablePadding="0dp" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:background="@drawable/mini_chip" android:minWidth="0dp" android:minHeight="0dp" android:stateListAnimator="@null"/>
-        <Button android:id="@+id/sch_remove" android:layout_width="34dp" android:layout_height="34dp" android:layout_marginStart="8dp" android:text="" android:contentDescription="删除该任务" android:drawableStart="@drawable/ic_trash" android:drawableTint="@color/red" android:drawablePadding="0dp" android:gravity="center" android:paddingStart="6dp" android:paddingEnd="6dp" android:background="@drawable/mini_chip" android:minWidth="0dp" android:minHeight="0dp" android:stateListAnimator="@null"/>
-    </LinearLayout>
+
+    <TextView android:id="@+id/sch_last" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:textColor="@color/muted" android:textSize="11sp" android:fontFamily="monospace"/>
+    <TextView android:id="@+id/sch_result" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="3dp" android:textColor="@color/muted_dim" android:textSize="10.5sp"
+        android:lineSpacingExtra="2dp" android:maxLines="3" android:ellipsize="end"/>
 </LinearLayout>

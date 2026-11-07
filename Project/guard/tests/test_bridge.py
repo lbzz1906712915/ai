@@ -227,6 +227,24 @@ class QuestionApiTest(unittest.TestCase):
         self.assertRaises(bridge.BridgeChatError, bridge.question_reject, '')
 
 
+class FriendlyErrorTest(unittest.TestCase):
+    """friendly_error：原始报错翻成大白话；被打断的轮次不能甩英文原文（2026-11-07 用户报）。"""
+
+    def test_aborted_turn_gets_chinese(self):
+        out = bridge.friendly_error('Step interrupted')
+        self.assertIn('中断', out)
+        self.assertNotIn('Step interrupted', out)
+
+    def test_aborted_error_object_gets_chinese(self):
+        out = bridge.friendly_error('{"type":"aborted","message":"Step interrupted"}')
+        self.assertIn('中断', out)
+
+    def test_other_errors_keep_semantics(self):
+        self.assertIn('额度', bridge.friendly_error(
+            '{"code":"model_forbidden","message":"套餐周额度已用尽"}'))
+        self.assertIn('超时', bridge.friendly_error('timeout'))
+
+
 class PermissionReplyTest(unittest.TestCase):
     """应答权限确认框：POST /session/{sid}/permission/{perID}/reply（v2.2.6 单数形 + decision）。"""
 

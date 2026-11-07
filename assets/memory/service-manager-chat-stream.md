@@ -1,6 +1,6 @@
 ---
 name: service-manager-chat-stream
-description: 聊天流的四条硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态靠快照自愈不靠轮询
+description: 聊天流的五条硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态靠快照自愈不靠轮询、serve 的 /message 倒序限量要在桥侧翻正
 type: note
 scope: global
 created: 2026-11-06
@@ -15,6 +15,8 @@ updated: 2026-11-07
 **终态靠快照自愈，不靠轮询**：opencode 的终态事件 `session.idle` 没有重放，任何一跳错过就永久卡"思考中"。修法＝守护读 serve 事件流每次（重）连后先广播合成事件 `bridge.status.snapshot`（properties.active＝当前 busy 会话清单），bridge.py 再加快照 ticker，有订阅者且桥活着时每 15 秒广播一次；端上 `session.idle` 与快照两条路都校正，错过的终态最长约 5 秒（重连周期）补上，App 对"快照说不忙但渲染态还在流式中"就地收尾＋历史回填。App 侧不再有轮询循环（12 秒看门狗/pollWorking 已删），闪烁从机制上消失；引擎异常收尾三连发 `session.error → session.status idle → session.idle`（事件序已实测），`session.error` 必须当终态处理：红字"本轮异常中断：<信息>" + turnErrored 置真 + finishStream 收尾；用户自己按停止的不重复报错。轮次缓冲/seq、`/bridge/turn` 断线续传、三层保险丝、CONTINUE 续跑、queued 排队、轮次记账与状态落盘（bridge-turns.json）已于 2026-11-06 全部退役，不再复用；同会话连发直接放行（OpenCode 引擎自己按会话串行排队）。
 
 **空白 delta 过滤口径两端口径必须一致**：模型每轮工具调用前会夹一个只含 `'\n\n'` 的 text 块（`text_start/text_delta/text_end` 三件套，多个 provider 通用）。守护 `_map_event` 只认 `text_delta`、丢掉块边界信息，把空白原样转成 delta 事件，App 侧无条件 `t.text += add` 累加，回复气泡里堆出空白把上方抽屉顶出视野；历史回放路径用 `_text_of(...).strip()` + `if text:` 过滤过空白——**只有流式路径有症状**，两端口径不一致才是根因。修法在守护侧：新增 `_TextStream`（`guard/pi_chat.py`），按 assistant 消息为单位过滤——`message_start`（role=assistant）重置状态，消息开头空白直接丢，消息内空白先扣着等下一段正文到了再补发（保序），消息结尾空白永不补发；`prompt()` 与 `_ingest_recovered()` 两个调用点各自持有本轮 stream。涉及"文本按块/按消息裁剪"的逻辑，流式路径与回放路径必须同一口径，别只在展示层补一刀；`text_start/text_end` 带权威 `content`，是判定"整块纯空白"的依据。
+
+**serve 的 /message 是倒序且限量，必须在桥侧翻正**：v2.2.6 的 `GET /api/session/{id}/message` **默认只回最新 50 条、且按新→旧倒序**，limit 上限 200（传 500 直接返回 0 行，不是报错）。守护与 App 的历史契约是**旧→新全量**，所以桥的 `_messages_v1` 必须把返回数组 `reverse()` 翻成正序，且请求侧统一补 `limit=200`（桥的 `_messages_fresh` 对无 limit 的 `/session/{id}/message` 注入）。2026-11-07 实测症状：App 上"用户消息被吃掉、没有任何交代、任务直接结束"——引擎侧 12:19 那轮其实正常跑完并写了总结，但守护侧历史因倒序取数把**最新轮次当成第一条**，尾部悬空判定与轮次切分全部反向，于是 App 看到的是空/错位的历史。**Why:** 引擎换了版本但守护/桥的取数口径没跟上，症状伪装成"模型没干活"。**How to apply:** 任何"消息消失/任务无声结束"的排查，先直接打 serve 的 `/api/session/{id}/message` 拿原始数组，看引擎侧到底有没有存到那一轮；守护侧看不到不代表引擎没存。核对顺序永远以引擎原始返回为准。
 
 **其他已定口径**：opencode 的 `message.part.delta` 不带 part 类型，靠 `message.part.updated` 建 partID→类型映射、先到缓存后到按类型补发、始终没到则丢弃；Envelope 回包 data 平铺进顶层，App 读字段优先顶层、data 嵌套兜底；urllib 默认 UA 会被 opencode.ai 前置 Cloudflare 403，守护侧拉公开端点必须显式设 User-Agent；客户端断线 ≠ serve 故障，"连 serve 发请求"（可重试重拉）与"回写客户端"（BrokenPipe 静默返回）分开；孤儿 serve 占 4096 导致新桥永远认领不到，启动前先按端口清残留，桥重启不杀还在跑的 serve（认领而非夺生）；会话按项目目录（serve cwd）隔离，`GET /session` 只回本项目会话，全量列表要 `GET /project` 取 worktree 后逐个带 `x-opencode-directory` 头查并按 id 合并去重，`?directory=` 只做精确目录过滤。
 

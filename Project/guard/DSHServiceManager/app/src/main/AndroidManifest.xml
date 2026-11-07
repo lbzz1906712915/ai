@@ -25,6 +25,13 @@
                 <action android:name="com.lbzz.servicemanager.action.OPEN_FILE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- 系统文件器/图库"分享到 AI"：收 Android 标准分享流（单文件 EXTRA_STREAM），
+                 收到手里的文件经守护上传到电脑 ~/AI/.tmp/ -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
         </activity>
         <activity
             android:name=".FingerTrackActivity"

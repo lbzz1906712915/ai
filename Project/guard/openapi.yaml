@@ -330,6 +330,43 @@ paths:
           description: zip 或条目不存在
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/upload:
+    post:
+      tags: [Files]
+      operationId: uploadFile
+      summary: 接收手机分享来的文件，存到 ~/AI/.tmp/
+      description: >-
+        要求允许清单内的设备标识。正文不是 JSON，是原始文件字节
+        （Content-Type: application/octet-stream），单文件上限 128 MB。
+        目标文件名走查询参数 name（只写名字，不带路径、不以点开头）；
+        ~/AI/.tmp/ 里已有同名自动加时分秒后缀，不覆盖。
+      parameters:
+        - { name: name, in: query, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        '200':
+          description: 落盘结果（path/name/size/sizeText/mtimeText）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 无正文或文件名非法
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '413':
+          description: 超过单文件上限
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '502':
+          description: 本机落盘失败（如磁盘不足）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/files/rename:
     post:
       tags: [Files]

@@ -60,8 +60,12 @@ def _serve_path(path):
     """v2.2.6 起 API 全部挂在 /api/* 下，老平铺路径回的是网页 SPA 的 HTML；
     桥的入站契约保持平铺不动，这里统一映射。已带 /api 前缀的原样透传。"""
     if path.startswith('/api/'):
+        if path.startswith('/api/session/') and '/message' in path:
+            path = _messages_fresh(path)
         return path
-    return '/api' + path
+    path = '/api' + path
+    return _messages_fresh(path) if (path.startswith('/api/session/')
+                                     and path.split('?')[0].endswith('/message')) else path
 
 
 _FORM_FIELDS = {}                 # formID -> {'keys': [key…], 'sid': …}（question 答包与端点对位用）
@@ -99,7 +103,20 @@ def _messages_v1(items):
                              'finish': m.get('finish'),
                              'error': m.get('error')},
                     'parts': parts})
-    return out
+    out.reverse()   # v2.2.6 的 /message 回新→旧（2026-11-07 实测默认仅回最新 50 条），
+    return out      # 旧契约是旧→新全量，不翻正历史的展示、轮次切分与尾判定全反着来
+
+
+def _messages_fresh(path):
+    """/session/{id}/message 的取数口径：v2.2.6 默认只回最新 50 条且拒绝 limit>200，
+    守护契约（正序全量、尾部判定取最后一条）按上限 200 取即可覆盖最近 200 条，
+    再由 _messages_v1 翻回正序。带 limit 参数的请求不改（调用方自己定了口径）。"""
+    base, _, query = path.partition('?')
+    seg = [p for p in base.split('/') if p]
+    if len(seg) == 3 and seg[0] == 'session' and seg[2] == 'message' \
+            and 'limit' not in urllib.parse.parse_qs(query or ''):
+        return base + ('?' + query + '&' if query else '?') + 'limit=200'
+    return path
 
 
 def _sse_rekey_line(line):

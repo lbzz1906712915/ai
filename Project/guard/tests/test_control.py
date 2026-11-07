@@ -50,7 +50,9 @@ class ControlHelpTest(unittest.TestCase):
         # （serve /event 原样转发，端上状态/输出的唯一来源），71 → 72。
         # 2026-11-07 权限框代答加 1 条 POST /api/v1/bridge/permission/reply
         # （APP 端补 serve permission.asked 的应答通道），72 → 73。
-        self.assertEqual(len(help_data['routes']), 73)
+        # 2026-11-07 手机侧分享上传加 1 条 POST /api/v1/files/upload
+        # （系统分享到 APP 的文件落 ~/AI/.tmp/），73 → 74。
+        self.assertEqual(len(help_data['routes']), 74)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -332,7 +334,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
-                         ['sentiment', 'cleanup', 'frp88_checkin',
+                         ['sentiment', 'cleanup', 'opencode_distill', 'frp88_checkin',
                           'android_keepalive', 'morning_audio', 'bai_baseline'])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典

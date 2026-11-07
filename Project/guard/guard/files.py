@@ -234,6 +234,44 @@ def _bad_name(name):
             or '/' in name or os.sep in name)
 
 
+# 手机分享来的文件统一落这个目录（不进任何知识库，只是待处理的临时区）
+SHARE_TMP_DIR = pathlib.Path(os.path.abspath(os.path.expanduser('~/AI/.tmp')))
+MAX_UPLOAD_BYTES = 128 * 1024 * 1024   # 单文件上限 128 MB：截图/文档绰绰有余，防止误传整片目录打包
+
+
+def store_upload(name, source):
+    """把手机分享来的文件落到 ~/AI/.tmp/，重名自动加时分秒后缀，不覆盖。
+
+    source 是一个二进制 file-like 对象（控制面已按 Content-Length 流式读好的一段），
+    这里只负责：目录存在、唯一命名、原子落盘。返回 envelope 与其他 files* 一致。
+    """
+    name = (name or '').strip()
+    if _bad_name(name) or name.startswith('.'):
+        return _fail('bad-name', '文件名不能为空，也不能带路径或以点开头')
+    SHARE_TMP_DIR.mkdir(parents=True, exist_ok=True)
+    target = SHARE_TMP_DIR / name
+    if target.exists():
+        stem = target.stem
+        suffix = target.suffix
+        target = SHARE_TMP_DIR / f'{stem}-{time.strftime("%H%M%S")}{suffix}'
+    tmp = target.with_name(f'.{target.name}.guard-tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    try:
+        with open(tmp, 'wb') as fh:
+            shutil.copyfileobj(source, fh)
+        os.replace(tmp, target)
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        hint = '存储空间不足' if getattr(exc, 'errno', None) in (errno.ENOSPC, 28) else (exc.strerror or str(exc))
+        return _fail('save-failed', f'文件落盘失败：{hint}', path=str(target))
+    st = target.stat()
+    return {'ok': True, 'path': str(target), 'name': target.name,
+            'size': st.st_size, 'sizeText': size_text(st.st_size),
+            'mtimeText': mtime_text(st.st_mtime)}
+
+
 def rename_entry(raw_path, new_name):
     """改名：只替换路径最后一段，目标同名就拒绝，不覆盖任何东西。"""
     target = resolve(raw_path)
@@ -478,7 +516,7 @@ def int_param(params, name, default, low, high):
 # 失败码 → 状态码：调用方光看状态码就能分「没这个东西」和「没权限」
 STATUS = {'path-not-found': 404, 'permission-denied': 403, 'device-not-allowed': 401,
           'name-taken': 409, 'already-in-trash': 409, 'entry-not-found': 404,
-          'full-disk-access-denied': 403}
+          'full-disk-access-denied': 403, 'too-large': 413, 'save-failed': 502}
 
 
 def status_for(error):

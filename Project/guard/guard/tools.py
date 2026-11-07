@@ -22,8 +22,8 @@ import threading
 import time
 import urllib.parse
 
-from . import (api_usage, archive, config, control, exam_import, files, memory, schedule,
-               skill_store, util, wireless_adb)
+from . import (api_usage, archive, config, control, exam_import, files, memory, opencode_sessions,
+               schedule, skill_store, util, wireless_adb)
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -1086,6 +1086,9 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（MCP: guard_archive_digest）'},
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源（MCP: guard_archive_ledger_get）'},
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错（MCP: guard_archive_ledger_set）'},
+            {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序（MCP: guard_opencode_sessions_list）'},
+            {'method': 'GET', 'path': '/v1/opencode/session/digest', 'purpose': 'OpenCode 会话·读：某会话干净正文（分角色，剔注入段与重复），sessionId 必填，maxMessages 1..500 默认200（MCP: guard_opencode_session_digest）'},
+            {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（MCP: guard_opencode_session_delete）'},
             {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（MCP: guard_android_pair）'},
             {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（MCP: guard_android_reconnect）'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过（MCP: guard_android_build_install）'},
@@ -1253,6 +1256,18 @@ def capabilities():
                  'note': prop('string', '备注；memoryFiles 为空时必填写明无价值的判定依据'),
                  'remove': prop('boolean', 'true 时删除该 sessionId 的条目（默认 false）')},
                 required=['sessionId']), side_effects=True, idempotent=True),
+        cap('opencode.sessions.list', 'GET', '/v1/opencode/sessions',
+            '列 OpenCode 全部会话（双布局）：提炼前先看有哪些、各自多大。',
+            obj({}), read_only=True),
+        cap('opencode.session.digest', 'GET', '/v1/opencode/session/digest',
+            '读 OpenCode 单会话干净正文：分角色、剔注入段与重复。',
+            obj({'sessionId': prop('string', '会话 ID（ses_…）'),
+                 'maxMessages': prop('integer', '最多返回的正文消息条数 1-500（默认 200）')},
+                required=['sessionId']), read_only=True),
+        cap('opencode.session.delete', 'POST', '/v1/opencode/session/delete',
+            '删 OpenCode 会话：v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等。',
+            obj({'sessionId': prop('string', '会话 ID（ses_…）')}, required=['sessionId']),
+            side_effects=True, idempotent=True),
         cap('android.build-install', 'POST', '/v1/android/build',
             '构建并安装 Android APK 到指定/全部设备；一台都没连时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath；回包 debugTarget 是设备侧该调试哪台。',
             obj({'project': prop('string', '项目：harness/practice/service-manager/vog-capture'
@@ -1567,6 +1582,18 @@ def archive_call(op, *args):
         raise ToolError('ARCHIVE_LEDGER_IO', str(exc), 503, True) from None
 
 
+def opencode_call(op, *args):
+    """OpenCode 会话 /v1/opencode/*：异常归一为工具错误码；会话库读不到算临时故障。"""
+    try:
+        return getattr(opencode_sessions, op)(*args)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    except FileNotFoundError as exc:
+        raise ToolError('NOT_FOUND', f'会话不存在：{exc.args[0] if exc.args else ""}', 404) from None
+    except OSError as exc:
+        raise ToolError('DIGEST_UNAVAILABLE', f'OpenCode 会话操作失败: {exc}', 503, True) from None
+
+
 def skill_call(op, *args):
     """技能库 /v1/skill/*：异常归一为工具错误码；错误消息只含技能名，不回显路径。"""
     try:
@@ -1617,6 +1644,12 @@ def dispatch(method, path, query, body):
             return 'archive.digest', archive_call('digest', sid, max_msgs), []
         if path == '/v1/archive/ledger':
             return 'archive.ledger', archive_call('ledger_get'), []
+        if path == '/v1/opencode/sessions':
+            return 'opencode.sessions.list', {'sessions': opencode_call('list_sessions')}, []
+        if path == '/v1/opencode/session/digest':
+            max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
+            sid = (query.get('sessionId', [''])[0] or '').strip()
+            return 'opencode.session.digest', opencode_call('digest', sid, max_msgs), []
         if path == '/v1/secret':
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
@@ -1712,6 +1745,12 @@ def dispatch(method, path, query, body):
             return 'archive.ledger.add', archive_call(
                 'ledger_add', archive_body.get('sessionId'),
                 archive_body.get('memoryFiles'), note or ''), []
+        if path == '/v1/opencode/session/delete':
+            body = body if isinstance(body, dict) else {}
+            sid = str(body.get('sessionId') or '').strip()
+            if not sid:
+                raise ToolError('INVALID_ARGUMENT', 'sessionId 必填')
+            return 'opencode.session.delete', opencode_call('delete_session', sid), []
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 

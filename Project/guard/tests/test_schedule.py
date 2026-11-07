@@ -94,7 +94,7 @@ class ScheduleLoopTest(ScheduleBase):
 class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'cleanup', 'frp88_checkin',
+                         ['sentiment', 'cleanup', 'opencode_distill', 'frp88_checkin',
                           'android_keepalive', 'morning_audio', 'bai_baseline'])
 
     def test_pi_distill_is_not_scheduled_here(self):
