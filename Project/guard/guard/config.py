@@ -32,7 +32,9 @@ def _declared(root):
 # ---- 基础路径（GUARD_* 可覆盖） ----
 BASE = _env_dir('GUARD_BASE_DIR', str(pathlib.Path.home() / 'Documents'))
 AI_ROOT = pathlib.Path.home() / 'AI'  # AI 资产根（2026-10-25 从已删除的 macOS Harness 安装目录迁出）
-STATE_DIR = _env_dir('GUARD_STATE_DIR', str(pathlib.Path.home() / '.guard'))  # 守护运行时状态（日志/锁/签到）
+# 守护运行时状态（日志/锁/签到）：唯一实体路径在 AI 资产仓库内（2026-11-06 从 ~/.guard 迁入），
+# 旧的 ~/.guard 只当兼容别名。GUARD_STATE_DIR 仍是测试覆写口
+STATE_DIR = _env_dir('GUARD_STATE_DIR', str(AI_ROOT / 'Project' / 'guard' / 'state'))
 # 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
 DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
 PRACTICE_ROOT = _env_dir('GUARD_PRACTICE_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'practice-back'))
@@ -94,21 +96,54 @@ def proxy_egress_port():
     _PROXY_EGRESS_CACHE[1] = port
     return port
 
-# Pi 侧的 b.ai 转发口（见 bai_proxy.py）：api.b.ai 的 DNS 被污染，Node 客户端直连永远握手失败，
-# 而 Pi 不读 macOS 系统代理（只有 Python 读），所以守护在自己回环上开一条窄转发口，
-# Pi 的 models.json 里 bai provider 的 baseUrl 指到这里。只绑 127.0.0.1。
+# Bridge（opencode）侧的 b.ai 转发口（见 bai_proxy.py）：api.b.ai 的 DNS 被污染，Node 客户端直连永远握手失败，
+# 而 opencode 不读 macOS 系统代理（只有 Python 读），所以守护在自己回环上开一条窄转发口，
+# opencode.json 里 bai provider 的 baseUrl 指到这里。只绑 127.0.0.1。
 BAI_PROXY_PORT = int(os.environ.get('GUARD_BAI_PROXY_PORT', '8898'))
 
-# 模型库（models.db）的供应商 id → Pi 侧 provider id。
+# OpenCode Go 的补头转发口（见 opengo_proxy.py）：Go 网关强制 x-opencode-session，
+# 而 TRAE 自定义模型不支持自定义请求头（2026-11-06 确认），本地 8899 补头再直连上游。
+# 只绑 127.0.0.1——外部编辑器都跑在本机上，绝不裸奔到局域网。
+OPENGO_PROXY_PORT = int(os.environ.get('GUARD_OPENGO_PROXY_PORT', '8899'))
+
+# OpenCode Go 分组的本地可见白名单（2026-11-06 用户定案）。
+# 起因：用户在 OpenCode 网页端手动关掉了一批模型分组，但网页版的开关状态本地读不到
+# （引擎 /config、/api/model、opencode.db 三处都没有分组级 enable/disable 字段），
+# 每次配置一变就得回网页端抓一遍。用户定案：不去网页端取，直接在守护侧本地写死名单。
+# 名单口径：只留三家国产——阿里千问、智谱 GLM、DeepSeek；国外厂商（OpenAI/Anthropic/xAI/
+# Meta/Google 等）在本机不可用，免费目录也一并去掉。
+# 写死的是「厂商分组」这一层，不是模型 id：上游以后新增同厂商模型会自动出现，
+# 新增别的厂商则默认不显示（要显示就往这个列表里加一条 vendor key）。
+OPENGO_VISIBLE_VENDORS = ('alibaba', 'zhipuai', 'deepseek')
+
+# OpenCode 内置免费目录是否显示。2026-11-06 用户定案：不显示（免费模型同样用不上）。
+OPENCODE_FREE_VISIBLE = False
+
+
+# 模型库（models.db）的供应商 id → Bridge（opencode）侧 provider id。
 # App 的聊天页与额度页共用同一份模型库（守卫同一口径：能选的就是额度页里开着的那几个），
-# 但 Pi 的 provider 命名不同：额度页 tokenhub-gpt / deepseek-official / meta
-# 在 Pi 侧叫 tokenhub / deepseek / metacn。选中的模型按这张表翻译后再 set_model。
-PI_PROVIDER_ALIAS = {
+# 但 opencode 的 provider 命名不同：额度页 tokenhub-gpt / deepseek-official / meta
+# 在 opencode.json 里叫 tokenhub / deepseek / metacn。选中的模型按这张表翻译后再传入 prompt。
+BRIDGE_PROVIDER_ALIAS = {
     'tokenhub-gpt': 'tokenhub',
     'deepseek-official': 'deepseek',
     'meta': 'metacn',
     'bai': 'bai',
 }
+
+
+def bridge_provider_for(provider):
+    """模型页/模型库的 provider id → opencode 侧 provider id。
+
+    除静态别名表外，OpenGo 与 OpenCode 免费目录在模型页是「分组 id」：
+    opengo-<vendor> 一律归到 opencode-go，opencode-free 归到 opencode。
+    """
+    pid = (provider or '').strip()
+    if pid.startswith('opengo-'):
+        return 'opencode-go'
+    if pid == 'opencode-free':
+        return 'opencode'
+    return BRIDGE_PROVIDER_ALIAS.get(pid, pid)
 
 # ---- 配置库（vault）只读回落（2026-09-14 审计：三处硬编码副本收敛） ----
 # 旧写法三家凭据各抄一份 Path.home()/'.guard' 硬路径：无视 GUARD_STATE_DIR/GUARD_VAULT_FILE
@@ -165,7 +200,7 @@ def provider_api_key(provider_id):
 def provider_api_keys_by_env():
     """{环境变量名: 密钥}：配置库里的供应商密钥，按各自 apiKeyEnv 归位。
 
-    Pi 的 models.json 用 $NAME 引用密钥，Pi 是 Node 子进程、不读配置库，
+    opencode.json 用 {env:NAME} 引用密钥，opencode 是 Node 子进程、不读配置库，
     所以拉起它时把这张表注入环境（密钥不落在 agent 目录里）。
     """
     out = {}
@@ -176,7 +211,7 @@ def provider_api_keys_by_env():
         key = p.get('apiKey')
         if isinstance(env_name, str) and env_name and isinstance(key, str) and key:
             out[env_name] = key
-    return out
+    return out  # opencode.json 用 {env:NAME} 引用密钥，拉起 serve 前把这张表注入环境
 
 
 def meta_console():
@@ -299,7 +334,7 @@ FRPC_CONFIG = pathlib.Path(os.environ.get(
 # 会撞 TCC 同意墙（弹窗无法送达，open 永久挂起，2026-09-05 实测根因）。
 # 源配置仍在项目 config/ 下，守护拉起隧道前渲染成本文件；frpc 只读这一份。
 FRPC_RUNTIME_CONFIG = pathlib.Path(os.environ.get(
-    'GUARD_FRPC_RUNTIME_CONFIG', str(pathlib.Path.home() / '.guard' / 'frpc' / 'frpc-mac.toml')))
+    'GUARD_FRPC_RUNTIME_CONFIG', str(STATE_DIR / 'frpc' / 'frpc-mac.toml')))
 # frp 服务器公网地址：管理面跨站白名单、隧道健康探测与 frpc 日志判据共用。
 FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '8.137.213.214')
 # 隧道日志键：/api/v1/logs?port=10585 读 frpc 运行日志。10585 曾是已删除的 Harness 公网
@@ -320,26 +355,27 @@ GAZE_ENTRY = FINGER_ROOT / 'gaze_service.py'
 PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
 PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981'))
 
-# ---- Pi coding agent（2026-11-05 已退役删除；聊天接口层保留作 CLI 迁移骨架）----
-# pi 二进制、~/.pi、agents/pi 数据、pi-bridge 进程与 pi_distill 定时任务均已删除。
-# /api/v1/pi/* 端点与 pi_chat/pibridge 代码暂留：换 OpenCode 时只换底层桥实现，
-# 端上契约与轮次缓冲复用。以下常量是这套骨架的落点，迁移完成后一并清理。
-PI_BIN = os.environ.get('GUARD_PI_BIN', str(pathlib.Path.home() / '.local' / 'bin' / 'pi'))
-PI_AGENT_DIR = pathlib.Path(os.environ.get(
-    'GUARD_PI_AGENT_DIR', str(AI_ROOT / 'agents' / 'pi')))
+# ---- Bridge 聊天桥（CLI 无关命名：底层当前是 OpenCode，以后换别的 CLI 不改名字）----
+# 架构：guard/opencode_bridge.py 常驻 HTTP 服务（BRIDGE_HOST:BRIDGE_PORT），
+# 内部拉起并监督 `opencode serve`（只绑回环 BRIDGE_SERVE_PORT），对客户端透明代理。
+# 配置真相源：~/AI/agents/opencode/opencode.json（~/.config/opencode 是它的软链）。
+BRIDGE_BIN = os.environ.get('GUARD_BRIDGE_BIN', '/opt/homebrew/bin/opencode')
+BRIDGE_AGENT_DIR = pathlib.Path(os.environ.get(
+    'GUARD_BRIDGE_AGENT_DIR', str(AI_ROOT / 'agents' / 'opencode')))
+BRIDGE_SERVE_PORT = int(os.environ.get('GUARD_BRIDGE_SERVE_PORT', '4096'))
 
 # ---- 受管服务 ----
 # tool-service（工具路由 /v1/*，随 8888 单监听）已并入守护进程本体（BUILTIN_SERVICES）：
 # 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
 # practice/tunnel/finger 由本守护直接托管（spawn/stop/监督/日志）。
-# pi-bridge 已随 Pi 退役摘除（2026-11-05）：守护不再拉起/监督任何 pi 进程。
-MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze')
+MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze', 'bridge')
 # 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
-DETACHED_SERVICES = ()
+# bridge 在此列：守护重启不得打断进行中的对话轮次（2026-10-29「打开TRAE」会话中断事故教训）。
+DETACHED_SERVICES = ('bridge',)
 BUILTIN_SERVICES = ('tool-service',)
-# Pi 桥 HTTP 口（骨架保留：pi_chat 仍按此地址找桥，桥进程已不再被拉起）。
-PI_BRIDGE_HOST = os.environ.get('GUARD_PI_BRIDGE_HOST', '0.0.0.0')
-PI_BRIDGE_PORT = int(os.environ.get('GUARD_PI_BRIDGE_PORT', '8897'))
+# Bridge 桥 HTTP 口（guard/opencode_bridge.py 监听；bridge.py 按此地址找桥）。
+BRIDGE_HOST = os.environ.get('GUARD_BRIDGE_HOST', '0.0.0.0')
+BRIDGE_PORT = int(os.environ.get('GUARD_BRIDGE_PORT', '8897'))
 COMMANDS = {
     'practice': [PRACTICE_DECL.get('interpreter', PYTHON_BIN),
                  str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
@@ -349,6 +385,8 @@ COMMANDS = {
     'finger': [str(FINGER_PYTHON), str(FINGER_ENTRY)],
     # 视线焦点算法：同指尖跟踪，用 .venv-mp 独立进程。
     'gaze': [str(GAZE_PYTHON), str(GAZE_ENTRY)],
+    # Bridge 聊天桥：独立常驻 HTTP 服务，内部监督 opencode serve（守护重启不连坐）。
+    'bridge': [PYTHON_BIN, '-m', 'guard.opencode_bridge'],
 }
 # 这些是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
@@ -364,6 +402,7 @@ FIXED_SERVICES = {
                'health_url': f'http://{FRP_SERVER_HOST}:{TUNNEL_LOG_PORT}/', 'listener_only': True},
     'finger': {'name': '指尖跟踪算法', 'port': FINGER_PORT, 'process': 'python3', 'health_path': '/status'},
     'gaze': {'name': '视线焦点算法', 'port': GAZE_PORT, 'process': 'python3', 'health_path': '/status'},
+    'bridge': {'name': 'Bridge 聊天桥', 'port': BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {
@@ -372,6 +411,7 @@ CONTROL_IDS = {
     'tunnel': 'tunnel',
     'finger': 'finger', f'python3-{FINGER_PORT}': 'finger',
     'gaze': 'gaze', f'python3-{GAZE_PORT}': 'gaze',
+    'bridge': 'bridge', f'python3-{BRIDGE_PORT}': 'bridge',
 }
 
 # ---- 运行时文件（GUARD_STATE_DIR 下） ----
@@ -391,9 +431,9 @@ ANDROID_ENDPOINTS_PATH = _env_dir('GUARD_ANDROID_ENDPOINTS_PATH', str(STATE_DIR 
 AUTO_RELAUNCH_PATH = _env_dir('GUARD_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-relaunch.json'))
 # 模型库（守护侧模型清单的唯一真相源，额度页数据源）：SQLite 单表，测试用 GUARD_MODELS_DB_PATH 覆写。
 MODELS_DB_PATH = _env_dir('GUARD_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
-# Pi 轮次状态台账（会话 chip 的 running/done/aborted/error 真相源）：
+# Bridge 轮次状态台账（会话 chip 的 running/done/aborted/error 真相源）：
 # 曾有写死 ~/.guard 副本导致测试直写线上台账、冲掉真实轮次状态（2026-10-29 会话中断事故）。
-PI_TURNS_PATH = _env_dir('GUARD_PI_TURNS_PATH', str(STATE_DIR / 'pi-turns.json'))
+BRIDGE_TURNS_PATH = _env_dir('GUARD_BRIDGE_TURNS_PATH', str(STATE_DIR / 'bridge-turns.json'))
 # 已知设备身份（守护 App 首页设备卡 + 繁忙开关数据源）：
 # - DEVICE_ALIASES（上节）值 = adb 物理序列号，是繁忙清单的键；
 # - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个

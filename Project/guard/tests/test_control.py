@@ -31,7 +31,7 @@ class ControlHelpTest(unittest.TestCase):
         # 2026-10-28 聊天后端 Goose → Pi：摘 4 条 goose 路由、加 5 条 pi 路由
         # （sessions/session/models/session-delete/prompt），42 → 43。
         # 2026-10-28 Goose 彻底删除：服务槽位与路由数不变（pi 路由沿用 43 条）。
-        # 2026-10-28 聊天轮次与连接解耦+断线续传：加 1 条 GET /api/v1/pi/turn，43 → 44。
+        # 2026-10-28 聊天轮次与连接解耦+断线续传：加 1 条 GET /api/v1/bridge/turn，43 → 44（2026-11-05 PI 改名 Bridge，路由数不变）。
         # 2026-10-28 音色试听（语音合成）加 2 条（POST generate + GET audio），44 → 46。
         # 2026-10-28 工具清单加 1 条 GET /api/v1/tools（宫格唯一数据源），46 → 47。
         # 2026-10-29 停止播放加 1 条 POST /api/v1/voice/stop，47 → 48。
@@ -41,7 +41,16 @@ class ControlHelpTest(unittest.TestCase):
         # 2026-10-31 文件模块压缩加 1 条 POST /api/v1/files/compress，60 → 61；
         # 同日 zip 预览加 2 条 GET /api/v1/files/zip-list|zip-entry，61 → 63。
         # 2026-11-01 H5 扩展插件静态托管加 1 条 GET /h5/{plugin}/{file}，63 → 64。
-        self.assertEqual(len(help_data['routes']), 64)
+        # 2026-11-06 Bridge 问答回路加 2 条 POST question/reply|reject：模型提问不再被吞；
+        # 源工作区未提交的 Bridge 换代自述已带 70 条（64 基线 + 6 条任务/文件类补登），
+        # 70 → 72。
+        # 2026-11-06 聊天旧机制退役：删 GET /api/v1/bridge/turn（断线续传端点随轮次缓冲一起下线），
+        # 72 → 71。
+        # 2026-11-06 消息机制整体换成 OpenCode 原生：加 1 条 GET /api/v1/bridge/events
+        # （serve /event 原样转发，端上状态/输出的唯一来源），71 → 72。
+        # 2026-11-07 权限框代答加 1 条 POST /api/v1/bridge/permission/reply
+        # （APP 端补 serve permission.asked 的应答通道），72 → 73。
+        self.assertEqual(len(help_data['routes']), 73)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -74,34 +83,6 @@ class ControlHelpTest(unittest.TestCase):
         for service in help_data['services']:
             self.assertTrue(service['control_ids'], f"{service['id']} 缺少控制别名")
 
-
-class PiSessionsWorkingTest(unittest.TestCase):
-    """GET /api/v1/pi/sessions 每条带 working/turnId：工作中状态是守护侧真相源。"""
-
-    def test_sessions_carry_working_flag_and_turn_id(self):
-        from guard import pi_chat
-        sent = []
-
-        class Fake:
-            def _pi_rid(self):
-                return 'rid-test'
-
-            def send_json(self, payload, code=200):
-                sent.append((payload, code))
-
-        fake = Fake()
-        listing = [{'id': 's1', 'name': 'A', 'updatedAt': '', 'messageCount': 1},
-                   {'id': 's2', 'name': 'B', 'updatedAt': '', 'messageCount': 2}]
-        with mock.patch.object(pi_chat, 'list_sessions', lambda limit=50: listing), \
-                mock.patch.object(pi_chat, 'working_sessions', lambda: {'s1': 'turn-abc'}):
-            control.Handler._pi_sessions(fake, {})
-        self.assertEqual(sent[0][1], 200)
-        sessions = sent[0][0]['data']['sessions']
-        by_id = {s['id']: s for s in sessions}
-        self.assertTrue(by_id['s1']['working'])
-        self.assertEqual(by_id['s1']['turnId'], 'turn-abc')
-        self.assertFalse(by_id['s2']['working'])
-        self.assertNotIn('turnId', by_id['s2'])
 
 
 class DeviceBusyToggleTest(unittest.TestCase):

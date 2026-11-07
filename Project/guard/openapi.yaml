@@ -37,8 +37,8 @@ tags:
     description: 音色试听（本机 TTS CLI 合成，产物落临时目录后按文件名回播）
   - name: Tools
     description: 工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）
-  - name: Pi
-    description: Pi 聊天（会话历史只读 + 实时对话 SSE 流，桥接本机 pi --mode rpc）
+  - name: Bridge
+    description: Bridge 聊天（会话历史 + 实时对话 SSE 流，经常驻桥代理 opencode serve）
 paths:
   /help:
     get:
@@ -1006,6 +1006,104 @@ paths:
           description: 算法服务状态
           content:
             application/json: { schema: { type: object } }
+  /api/v1/gaze/frame:
+    post:
+      tags: [Gaze]
+      operationId: gazeFrame
+      summary: 视线焦点：推一帧画面，同一响应带回焦点坐标
+      description: >-
+        手机把前置摄像头一帧推上来，同一次响应带回焦点坐标（fx/fy 为用户视角 0..1 归一化坐标，
+        已含镜像翻转与头部姿态补偿；conf/calibrating）。算法在独立进程跑 MediaPipe FaceLandmarker。
+        标定：算法启动后前 ~25 帧取平均作"注视中心"基线，期间 calibrating=true、焦点为 null；
+        回包 ok=false 表示未检出人脸或仍在标定。请求体上限 512KB（base64 JPEG 比一般正文大）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jpeg]
+              properties:
+                jpeg: { type: string, description: base64 编码的 JPEG 帧 }
+                frameId: { type: integer, description: 手机侧帧号，原样带回 }
+                captureNs: { type: integer, description: 手机侧采集时间戳（纳秒） }
+      responses:
+        '200':
+          description: 焦点坐标（fx/fy/conf/calibrating/frameId）；未检出或仍在标定时 ok=false
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/gaze/algorithm:
+    post:
+      tags: [Gaze]
+      operationId: gazeAlgorithm
+      summary: 启停视线焦点算法（关掉即清空标定基线）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        '200':
+          description: 算法进程回的最新状态
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/gaze/status:
+    get:
+      tags: [Gaze]
+      operationId: gazeStatus
+      summary: 视线焦点算法服务状态
+      description: >-
+        enabled/running/frames/detections/calibrating/baseline/orient/last；算法进程不可达
+        时回 ok=false + error=algorithm-unreachable。
+      responses:
+        '200':
+          description: 算法服务状态
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/gaze/calibrate:
+    post:
+      tags: [Gaze]
+      operationId: gazeCalibrate
+      summary: 视线焦点五点校准
+      description: >-
+        用户正注视该屏幕点时提交，算法进程取最近眼动特征均值作样本；攒满 5 点
+        （中心+四角）自动最小二乘训练"眼动→屏幕坐标"映射，光标幅度贴合用户本人视线。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [x, y]
+              properties:
+                x: { type: number, description: 0..1 归一化屏幕 x }
+                y: { type: number, description: 0..1 归一化屏幕 y }
+      responses:
+        '200':
+          description: 校准进度（点数/配置状态）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/gaze/stream:
+    get:
+      tags: [Gaze]
+      operationId: gazeStream
+      summary: 视线焦点坐标 SSE 流（text/event-stream）
+      description: >-
+        守护轮询算法进程最新结果，一变即推 data 行（JSON：ok/fx/fy/conf/calibrating/calibrated）；
+        页面光标由本流驱动，与推帧响应解耦；每 15 秒一行 : ping 心跳。仅允许清单内设备。
+      responses:
+        '200':
+          description: "text/event-stream；焦点坐标行，空闲期 : ping 心跳注释行"
   /api/v1/tools:
     get:
       tags: [Tools]
@@ -1113,17 +1211,16 @@ paths:
           description: 停止指令已尽力送达，result 说明动了哪几处
           content:
             application/json: { schema: { type: object } }
-  /api/v1/pi/sessions:
+  /api/v1/bridge/sessions:
     get:
-      tags: [Pi]
-      operationId: piSessions
-      summary: Pi 最近会话列表（只读扫描会话目录）
+      tags: [Bridge]
+      operationId: bridgeSessions
+      summary: Bridge 最近会话列表（经桥读会话清单）
       description: >-
-        只读扫描 Pi 会话目录（agents/pi/sessions/**/*.jsonl，与终端 pi 共用同一份）：
-        按文件修改时间倒序，最多 limit 条。回包为 Envelope
-        （ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount/working/turnId）。
-        working=true 表示该会话有守护侧未跑完的轮次（轮次缓冲为真相源，客户端断开不影响），
-        此时 turnId 给活跃轮次 id，可凭它走 GET /api/v1/pi/turn 续传或直接轮询会话历史。
+        经 Bridge 聊天桥（guard/opencode_bridge.py，常驻 HTTP 服务代理 opencode serve）读会话清单（serve 侧管理会话）：
+        OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重，按更新时间倒序，最多 limit 条。回包为 Envelope
+        （ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount——只管名字与时间，
+        工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。
         非回环来源必须携带允许清单内的 X-Android-ID。
       parameters:
         - name: limit
@@ -1133,21 +1230,21 @@ paths:
           description: 最多返回的会话条数
       responses:
         '200':
-          description: 'Envelope：data.sessions=[{id,name,updatedAt,messageCount,working,turnId?}]（working=有未跑完轮次，turnId 仅 working 时给）'
+          description: 'Envelope：data.sessions=[{id,name,updatedAt,messageCount}]'
           content:
             application/json: { schema: { type: object } }
         '502':
-          description: 会话目录不可读（error.code=PI_SESSIONS_FAILED）
+          description: 桥不可达或读取失败（error.code=BRIDGE_SESSIONS_FAILED）
           content:
             application/json: { schema: { type: object } }
-  /api/v1/pi/session:
+  /api/v1/bridge/session:
     get:
-      tags: [Pi]
-      operationId: piSession
-      summary: Pi 单会话历史（user/assistant 文本消息，时间正序）
+      tags: [Bridge]
+      operationId: bridgeSession
+      summary: Bridge 单会话历史（正文与思考/工具记录，时间正序）
       description: >-
-        读单会话 JSONL 里的 user/assistant 消息：取最近 limit 条后按时间正序；
-        content 块尽力提取纯文本。回包为 Envelope，
+        经桥读单会话历史（GET /session/:id/message）：user/assistant 正文外回放 thought/tool 记录；
+        取最近 limit 条后按时间正序。回包为 Envelope，
         data={session, messages:[{role,text,createdAt}]}。
         非回环来源必须携带允许清单内的 X-Android-ID。
       parameters:
@@ -1155,7 +1252,7 @@ paths:
           in: query
           required: true
           schema: { type: string }
-          description: 会话 id（来自 GET /api/v1/pi/sessions）
+          description: 会话 id（来自 GET /api/v1/bridge/sessions）
         - name: limit
           in: query
           required: false
@@ -1175,16 +1272,16 @@ paths:
           content:
             application/json: { schema: { type: object } }
         '502':
-          description: 会话文件不可读（error.code=PI_SESSION_FAILED）
+          description: 桥读取失败（error.code=BRIDGE_SESSION_FAILED）
           content:
             application/json: { schema: { type: object } }
-  /api/v1/pi/models:
+  /api/v1/bridge/models:
     get:
-      tags: [Pi]
-      operationId: piModels
-      summary: Pi 可用模型清单（App 聊天页模型选择器数据源）
+      tags: [Bridge]
+      operationId: bridgeModels
+      summary: Bridge 可用模型清单（App 聊天页模型选择器数据源）
       description: >-
-        向 pi --mode rpc 子进程（懒拉起）问 get_available_models。
+        经桥问 opencode serve 的已配置供应商（GET /provider connected）；桥服务未就绪时经托管机制懒拉起。
         回包为 Envelope，data.models=[{provider,id,name}]。
         非回环来源必须携带允许清单内的 X-Android-ID。
       responses:
@@ -1193,18 +1290,56 @@ paths:
           content:
             application/json: { schema: { type: object } }
         '502':
-          description: pi 桥不可用（error.code=PI_MODELS_FAILED）
+          description: 桥服务不可用（error.code=BRIDGE_MODELS_FAILED）
           content:
             application/json: { schema: { type: object } }
-  /api/v1/pi/session/delete:
-    post:
-      tags: [Pi]
-      operationId: piSessionDelete
-      summary: 删除 Pi 会话（删会话 JSONL 文件，幂等，无需二次确认）
+  /api/v1/bridge/model:
+    get:
+      tags: [Bridge]
+      operationId: bridgeModelGet
+      summary: 读取用户当前聊天模型选择
       description: >-
-        直接删对应会话文件；若正是桥当前会话，先 new_session 放开引用。
+        App 模型页推过、或聊天请求顺手记过的当前选择；提炼等定时任务按它执行。
+        回包为 Envelope，data.selection={provider,model} 或 null（没有记录）。
+      responses:
+        '200':
+          description: 'Envelope：data.selection={provider,model}|null'
+          content:
+            application/json: { schema: { type: object } }
+    post:
+      tags: [Bridge]
+      operationId: bridgeModelSet
+      summary: 记录用户当前聊天模型选择
+      description: >-
+        App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；
+        持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, model]
+              properties:
+                provider: { type: string, description: '供应商 id（见 GET /api/v1/models）' }
+                model: { type: string, description: '模型 id' }
+      responses:
+        '200':
+          description: 'Envelope：data={provider,model}'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/bridge/session/delete:
+    post:
+      tags: [Bridge]
+      operationId: bridgeSessionDelete
+      summary: 删除 Bridge 会话（经桥删会话，幂等，无需二次确认）
+      description: >-
+        经桥 DELETE /session/:id，serve 侧清理；OpenCode 多会话并存，无「桥当前会话」顾虑。
         手机端长按会话气泡点「删除」后调它即可，不再弹确认框。
-        幂等：文件已不存在（重复删除、别处已删）也返回 200，data.deleted=false；
+        幂等：会话已不存在（重复删除、别处已删）也返回 200，data.deleted=false；
         真删掉时 data.deleted=true。
         非回环来源必须携带允许清单内的 X-Android-ID。
       requestBody:
@@ -1215,7 +1350,7 @@ paths:
               type: object
               required: [id]
               properties:
-                id: { type: string, description: '会话 id（来自 GET /api/v1/pi/sessions）' }
+                id: { type: string, description: '会话 id（来自 GET /api/v1/bridge/sessions）' }
       responses:
         '200':
           description: 'Envelope：data={id, deleted:true|false}（false=会话本就不存在，幂等成功）'
@@ -1226,23 +1361,21 @@ paths:
           content:
             application/json: { schema: { type: object } }
         '502':
-          description: 删除失败（error.code=PI_DELETE_FAILED）
+          description: 删除失败（error.code=BRIDGE_DELETE_FAILED）
           content:
             application/json: { schema: { type: object } }
-  /api/v1/pi/prompt:
+  /api/v1/bridge/prompt:
     post:
-      tags: [Pi]
-      operationId: piPrompt
-      summary: Pi 实时对话（SSE 流，text/event-stream）
+      tags: [Bridge]
+      operationId: bridgePrompt
+      summary: Bridge 发消息（JSON，立即回 sessionId）
       description: >-
-        守护长驻一个 `pi --mode rpc` 子进程（懒启动、进程死了下一次请求自动重拉）。
-        sessionId 为空开新会话，非空 switch_session 续接。给了 provider+model 先 set_model。
-        Pi 是单活动会话模型：切会话+发问整体串行，同一时刻只跑一轮对话。
-        轮次与连接解耦：对话在守护侧后台线程跑、事件进缓冲，本连接只是尾随者，
-        客户端断开不影响轮次跑完落盘。事件序列：
-        welcome{requestId,sessionId,turnId} → delta{text}/thought{text}/tool{title,status}… →
-        done{stopReason,sessionId} 或 error{message}；每条 data 带 seq（从 1 递增，ping 不带）；
-        断线后凭 turnId+已收 seq 走 GET /api/v1/pi/turn 续传；空闲期每 5 秒一条 : ping 心跳注释行。
+        守护把消息转发 opencode serve 的 prompt_async（轮次本体在 OpenCode 里跑），
+        立刻回 Envelope data={sessionId}。sessionId = 空：开新会话（标题取首条消息前 40 字）；
+        非空：直接在那个会话追问。给了 provider+model 由守护按 BRIDGE_PROVIDER_ALIAS
+        翻成 opencode 侧 id 随请求附上，并记为用户当前选择。
+        同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY，不排队；不同会话并行。
+        输出与状态走 GET /api/v1/bridge/events（端上订阅一次，按 sessionID 过滤）。
         非回环来源必须携带允许清单内的 X-Android-ID。
       requestBody:
         required: true
@@ -1254,59 +1387,62 @@ paths:
               properties:
                 text: { type: string, description: 用户消息（非空） }
                 sessionId: { type: string, description: 会话 id；省略=新会话 }
-                provider: { type: string, description: Pi 模型清单里的 provider；省略=沿用当前 }
+                provider: { type: string, description: Bridge 模型清单里的 provider；省略=沿用当前 }
                 model: { type: string, description: 与 provider 成对的模型 id }
       responses:
         '200':
-          description: "text/event-stream；事件 welcome → delta/thought/tool → done|error，空闲期 : ping 心跳注释行"
-        '400':
-          $ref: '#/components/responses/ClientError'
-  /api/v1/pi/turn:
-    get:
-      tags: [Pi]
-      operationId: piTurnTail
-      summary: Pi 轮次断线续传（SSE 流，text/event-stream）
-      description: >-
-        尾随守护侧轮次事件缓冲：先重放 seq>after 的既有事件，再等新事件直到 done/error。
-        轮次完成后缓冲至少保留 10 分钟，未知/过期 id 回 404。
-        输出契约与 POST /api/v1/pi/prompt 一致（续传通常不会再收到 welcome）。
-        非回环来源必须携带允许清单内的 X-Android-ID。
-      parameters:
-        - name: id
-          in: query
-          required: true
-          schema: { type: string }
-          description: 轮次 id（welcome 事件的 turnId）
-        - name: after
-          in: query
-          required: false
-          schema: { type: integer, default: 0 }
-          description: 已收到的最大 seq；0=从头重放
-      responses:
-        '200':
-          description: "text/event-stream；重放+尾随到终态，空闲期 : ping 心跳注释行"
-        '404':
-          description: 轮次不存在或已过续传窗口（error.code=NOT_FOUND）
+          description: 'Envelope：data={sessionId}'
           content:
             application/json: { schema: { type: object } }
-  /api/v1/pi/abort:
-    post:
-      tags: [Pi]
-      operationId: abortPiTurn
-      summary: 打断进行中的 Pi 轮次
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '409':
+          description: 同会话上一轮还在跑（error.code=BRIDGE_SESSION_BUSY）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 会话不存在/桥失败（error.code=BRIDGE_PROMPT_FAILED）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/bridge/events:
+    get:
+      tags: [Bridge]
+      operationId: bridgeEvents
+      summary: OpenCode 原生事件流（SSE，text/event-stream）——端上状态与实时输出的唯一来源
       description: >-
-        要求允许清单内的设备标识。先 abort_bash 杀掉挂死的命令再 abort 本轮，轮次以 done/aborted 收尾，
-        「工作中」标记随之消失；幂等——没有进行中的轮次也回 200 且 aborted=false；
-        turnId 与 sessionId 都省略时打断当前唯一在跑的那一轮。
+        opencode serve 的 /event 事件原样转发（守护零加工、零过滤）。event 名固定 raw，
+        data 是 serve 事件原样 JSON {type, properties}。代表性 type：
+        session.status（properties.status.type=busy|idle）、session.idle、session.deleted、
+        message.part.updated（part{id,type,tool,state}）、message.part.delta（partID/field/delta）、
+        message.updated、question.asked / question.replied / question.rejected。
+        守护自己每 5 秒注入 : ping 心跳注释行；断开重连不重放，没收到的事件去
+        GET /api/v1/bridge/session 历史补。守护与 serve 都不因本连接断开受影响。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      responses:
+        '200':
+          description: "text/event-stream；raw 事件逐条推送，空闲期 : ping"
+        '502':
+          description: 桥不可达，连接关闭
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/bridge/abort:
+    post:
+      tags: [Bridge]
+      operationId: abortBridgeTurn
+      summary: 打断进行中的 Bridge 轮次
+      description: >-
+        要求允许清单内的设备标识。经桥向 opencode serve 发 abort 打断本轮，轮次以 done/aborted 收尾，
+        轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失；
+        幂等——没有在跑的轮次也回 200。
       requestBody:
         required: false
         content:
           application/json:
             schema:
               type: object
+              required: [sessionId]
               properties:
-                turnId: { type: string, description: 轮次 id；省略时取该会话当前在跑的轮次。 }
-                sessionId: { type: string, description: 会话 id；省略时取唯一在跑的轮次。 }
+                sessionId: { type: string, description: 会话 id 要打断的会话 }
       responses:
         '200':
           description: 打断结果（含 aborted 标记）
@@ -1314,6 +1450,109 @@ paths:
             application/json: { schema: { type: object } }
         '401':
           description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/bridge/question/reply:
+    post:
+      tags: [Bridge]
+      operationId: bridgeQuestionReply
+      summary: 回答模型的提问请求
+      description: >-
+        经桥透传 opencode serve 的 POST /question/{requestID}/reply。
+        answers 与提问一一对应：外层每一项对应一道题（按 questions 顺序），
+        每项是"已选项 label"的字符串数组；自定义输入的补充文本按条追加进该数组
+        （单选一题 ["选项A"]，多选 ["A","B"]，带自定义输入再带补充文本）。
+        成功后该请求会以 question_closed{requestID,answers} 事件落到聊天流里，卡片随即落成已答终态。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestID, answers]
+              properties:
+                requestID: { type: string, description: question 事件里的 requestID（que…） }
+                answers:
+                  type: array
+                  description: 外层每项对应一道题
+                  items:
+                    type: array
+                    items: { type: string, description: 已选项 label 或自定义补充文本 }
+      responses:
+        '200':
+          description: 回答结果（{requestID, replied:true}）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '502':
+          description: 问题不存在/已回答或桥请求失败（error.code=BRIDGE_QUESTION_FAILED）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/bridge/question/reject:
+    post:
+      tags: [Bridge]
+      operationId: bridgeQuestionReject
+      summary: 拒绝（跳过）模型的提问请求
+      description: >-
+        经桥透传 opencode serve 的 POST /question/{requestID}/reject。
+        成功后该请求会以 question_closed{requestID,rejected:true} 事件落到聊天流里，卡片随即落成已拒绝终态。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestID]
+              properties:
+                requestID: { type: string, description: question 事件里的 requestID（que…） }
+      responses:
+        '200':
+          description: 拒绝结果（{requestID, rejected:true}）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '502':
+          description: 问题不存在/已处理或桥请求失败（error.code=BRIDGE_QUESTION_FAILED）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/bridge/permission/reply:
+    post:
+      tags: [Bridge]
+      operationId: bridgePermissionReply
+      summary: 应答权限确认框
+      description: >-
+        serve 在等人工放行时（permission.asked），App 封装此接口代答。
+        经桥透传 opencode serve 的 POST /session/{id}/permission/{permissionID}/reply
+        （v2.2.6 契约：单数 permission，请求体 decision=once|always|reject；serve 回 204 空体）。
+        终态以 permission.replied 事件为准。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, permissionID, response]
+              properties:
+                sessionId: { type: string, description: 权限框所属会话 id }
+                permissionID: { type: string, description: permission.asked 事件里的 id（per…） }
+                response:
+                  type: string
+                  enum: [once, always, reject]
+                  description: once=允许一次，always=允许并记住，reject=拒绝
+      responses:
+        '200':
+          description: 应答结果（{sessionID, permissionID, replied:true}）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '502':
+          description: 框不存在/已处理或桥请求失败（error.code=BRIDGE_PERMISSION_FAILED）
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/script-audio:

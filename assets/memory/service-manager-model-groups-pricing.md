@@ -1,0 +1,19 @@
+---
+name: service-manager-model-groups-pricing
+description: 守护模型页分组只留国产三家（本地写死名单）、余额页加 OpenCode Go 周月额度、模型选择标纯数字价
+type: project
+scope: global
+created: 2026-11-06
+updated: 2026-11-07
+---
+
+2026-11-06 用户定案的三件事，落点都在守护与守护 App：
+
+1. **模型分组可见名单本地写死**：用户在 OpenCode 网页版关掉了一批模型分组，但那份开关状态本地读不到（引擎 `/config`、`/api/model`、`~/.local/share/opencode/opencode.db` 三处都没有分组级 enable/disable 字段），去网页端每次抓取不成立。改为守护侧写死名单：`guard/config.py` 的 `OPENGO_VISIBLE_VENDORS = ('alibaba', 'zhipuai', 'deepseek')`（千问 / 智谱 GLM / DeepSeek 三家国产）与 `OPENCODE_FREE_VISIBLE = False`（内置免费目录不显示）。**名单粒度是厂商 key，不是模型 id**——上游新增同厂商模型自动出现，新增别家厂商默认不显示，要放行就加一条 vendor key。
+2. **余额页加 OpenCode Go 卡**：守护 `GET /api/v1/providers/credentials` 多下发一家 `opencode-go`（base + apiKey），额度页那张家由手机直连上游 `/inference/go/v1/usage`（口径见 `opencode-go-inference-api-notes`），卡面显示周额度、月额度、滚动窗口三段"已用% + 重置时刻"，沿用既有的先回包先渲染骨架。额度页共四张卡：TokenHub / b.ai / 元衡 / OpenCode Go；`deepseek` 只下发 key、不做卡。
+3. **模型选择标价格**：`GET /api/v1/models` 里 OpenCode Go 的模型条目多一个 `pricing` 字段（上游 `cost` 原样透出：`inputPerMillion` / `outputPerMillion` / 缓存读写价 / `hasTimeMultipliers`）。App 弹窗行在模型名下标一行纯数字「输入-输出」（如 `0.15-0.6`、`2-6`），**不带单位、不带文字**（用户嫌"$ 入/出 每百万 token"不直观）；上游没给 `pricing` 的模型那一行不出现，绝不按名字猜价。OpenCode Go 分组的模型行**不显示英文 description 小字**，模型库分组照旧显示。
+4. **模型库分组现状**：`deepseek-official`（DeepSeek 官方，用户自配的 api.deepseek.com）经确认不属于 OpenCode Go，同日按用户要求整组删除；模型库只剩 `bai` / `meta` / `tokenhub-gpt` 三家。守护接口有"每组最后一个启用模型不能关/删"的硬线，整组删除只能走 `model_store.replace_provider(provider, [])` 这一层。
+
+**Why:** 网页版的分组开关没有任何本地可读的落点，继续追求"跟随网页端"就会退化成每次人工去网页端抄一遍；用户明确选择"本地写死名单"。价格与配额都属于上游已有的现成事实，端上只做透传与简化显示，不另建第二份口径（模型清单本身仍不落盘、10 分钟缓存现取）。
+
+**How to apply:** 再遇到"某个上游客户端的开关本地读不到"时，先实测确认没有落点（配置端点、API、本地库三处都查过），再和用户确认要不要本地写死，不要默默加同步脚本。改这份名单只动 `config.OPENGO_VISIBLE_VENDORS`，别在 `model_catalog` 里再写一层过滤。展示上游数字时优先原样透出（价格给纯数对、配额给百分比），要简化就减掉文字，不要折算或猜值。

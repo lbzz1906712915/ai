@@ -107,10 +107,12 @@
     var name = set.title || '未命名题集';
     var model = modelName(set);
     var isMath = /^(高等数学|线性代数|概率论与数理统计)$/.test(subjectNameOf(set));
-    // 作答了部分（0<已答<总题）= 正在进行中：卡片粉底 + 比例显示（已答/总题、百分比、进度条）
+    // 有进行中会话（未交卷）就显示进度：包括已答满 10/10 但没交卷的情况，
+    // 否则答满后进度条消失，用户会以为作答丢了或整套题"不见了"；
+    // 交卷后没有进行中会话，恢复成普通卡片。
     var answered = set.answered_count || 0;
     var total = set.question_count || 0;
-    var ing = !generating && answered > 0 && total > 0 && answered < total;
+    var ing = !generating && !!set.has_active_session && answered > 0 && total > 0;
     var pct = total ? Math.min(100, Math.round(answered * 100 / total)) : 0;
     var foot;
     if(generating){
@@ -118,7 +120,10 @@
     } else {
       // 题数不占单独一行了（考点标签上已有汇总）；进行中的比例排最前，长尾被省略也先看到。
       var meta = [];
-      if(ing) meta.push('已答 '+answered+'/'+total+' · '+pct+'%');
+      if(ing){
+        meta.push('已答 '+answered+'/'+total+' · '+pct+'%');
+        if(answered >= total) meta.push('待交卷');
+      }
       meta.push(genTime(set) || (total+' 题'));
       var difficulty = {low:'低', medium:'中', high:'高'}[set.difficulty];
       if(difficulty) meta.push('难度 '+difficulty);

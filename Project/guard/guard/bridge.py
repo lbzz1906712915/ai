@@ -1,0 +1,851 @@
+"""Bridge 聊天接口层（OpenCode 实现）：把常驻桥服务（guard/opencode_bridge.py，
+透明代理 `opencode serve` 的 REST/SSE）封装成管理面可调用能力。
+
+三块职责（沿用换代前的接口层事件名，App 只换实现不动契约）：
+- 会话历史：Bridge 的会话由 serve 侧管理（GET /session、GET /session/:id/message、
+  DELETE /session/:id），列表/读取/删除都是 HTTP 调用（删除幂等：会话不在也算成功）；
+- 实时对话：经桥订阅 serve 的 /event 事件流（SSE），发 prompt 用 prompt_async
+  （204 受理、结果全走事件流）；守护重启不连带杀 serve（2026-10-29 解耦教训沿用）；
+- prompt()：以生成器逐条产出 (event, data)：session → delta/thought/tool/ping… → done|error。
+
+轮次本体就在 serve 进程里跑（prompt_async 异步受理），守护只做"事件尾随 + 状态记账"：
+事件流按 sessionID 过滤后直接推给跟随本连接的终端，不进缓冲、没有断线续传——
+连接断了轮次照常在 serve 里跑完并落进会话历史，重开历史即可看到结果
+（2026-11-06 用户定：轮次缓冲/断线续传/保险丝/自动续跑/幂等/排队整套旧机制退役）。
+同会话同一时刻只跑一轮：已在跑时直接拒绝，不再排队。
+"""
+import json
+import queue
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+from . import config, log
+from .opencode_bridge import launch_env  # repair.py 沿用同一份引擎环境构造，不再两处维护
+
+CMD_TIMEOUT = 30          # 普通 HTTP 请求（会话列表、历史读取、prompt_async）的响应超时
+ABORT_CMD_TIMEOUT = 3     # 打断命令（abort）的响应超时：serve 正忙时可能不回包，
+                          # 等满普通超时会把接口拖过 App 的 15 秒 HTTP 读超时
+IDLE_PING = 5             # 事件流空闲期每 5 秒产出一条 ping，供 SSE 心跳穿透
+SSE_READ_TIMEOUT = 60     # /event 读超时：桥侧有数据间隔时靠它兜底触发静默重连
+TITLE_MAX = 40            # 新会话标题取首条用户消息的截断长度
+
+# 模型别名（2026-11-05 实测）：opencode 内置 deepseek 供应商的模型清单会覆盖自定义配置里的
+# 同名条目，实测其清单只有 deepseek-flash / deepseek-v4-pro，没有 deepseek-v4-flash。
+# 模型库选的 deepseek-official/deepseek-v4-flash 经 provider 别名翻成 deepseek/deepseek-v4-flash
+# 后 serve 侧查无此模型，这里映射到实际可用的 deepseek/deepseek-flash（同一模型、命名不同）。
+_MODEL_ALIAS = {'deepseek/deepseek-v4-flash': 'deepseek/deepseek-flash'}
+
+
+class BridgeChatError(Exception):
+    """桥层错误：HTTP 请求失败、桥服务未就绪、会话不存在等，统一由上层转成 error 事件/502。"""
+
+
+# ---- 用户当前聊天模型选择（2026-11-03 用户定：定时任务跟着 App 选的模型走）----
+# App 模型页换模型时推一次，聊天请求带 provider/model 时也顺手记一次；
+# 提炼等无人值守任务优先用它，没有记录时不传 model 字段、让 serve 用配置默认兜底。
+MODEL_SELECTION_PATH = config.STATE_DIR / 'bridge_model_selection.json'
+
+
+def set_model_selection(provider, model):
+    """记录用户当前选择；两者都非空才记，写失败不打扰聊天主流程。"""
+    p, m = (provider or '').strip(), (model or '').strip()
+    if not p or not m:
+        return
+    try:
+        MODEL_SELECTION_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = MODEL_SELECTION_PATH.with_name(MODEL_SELECTION_PATH.name + '.tmp')
+        tmp.write_text(json.dumps({'provider': p, 'model': m}), encoding='utf-8')
+        tmp.replace(MODEL_SELECTION_PATH)
+    except OSError:
+        pass
+
+
+def get_model_selection():
+    """(provider, model)；没有记录返回 None。"""
+    try:
+        o = json.loads(MODEL_SELECTION_PATH.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    p, m = o.get('provider'), o.get('model')
+    return (p, m) if p and m else None
+
+
+def _fmt_time(ms):
+    """serve 侧时间戳是毫秒，转成端上沿用的本地时间字符串；拿不到回空串。"""
+    try:
+        v = float(ms)
+    except (TypeError, ValueError):
+        return ''
+    return time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(v / 1000)) if v > 0 else ''
+
+
+def friendly_error(raw):
+    """把模型/供应商的原始报错翻成普通用户看得懂的大白话。
+
+    上游原文长这样（tokenhub 额度用尽）：
+        403: {"code":"model_forbidden","message":"您当前请求模型所对应套餐的周额度已经用尽…"}
+    直接端上展示等于把 JSON 甩给用户。这里统一出口：能识别的错误码给一句人话，
+    认不出的原样透传（本身已是中文短句的，如"等待 bridge 回答超时"）。
+    """
+    s = (raw or '').strip()
+    if not s:
+        return '出了点问题，请稍后重试。'
+    code = ''
+    msg = ''
+    body = s
+    if ':' in s and s.split(':', 1)[0].strip().isdigit():
+        body = s.split(':', 1)[1].strip()
+    if body.startswith('{'):
+        try:
+            obj = json.loads(body)
+            if isinstance(obj, dict):
+                code = str(obj.get('code') or obj.get('type') or '')
+                msg = str(obj.get('message') or '')
+        except ValueError:
+            pass
+    low = (code + ' ' + s).lower()
+    # 本地 AI 引擎（Bridge 桥）不响应，跟模型服务慢是两回事，别混成一句话：
+    # 前者要用户找这台电脑，后者要用户等服务商。
+    if ('bridge 响应超时' in s or '等待 bridge' in s or 'bridge 进程' in s
+            or 'bridge 桥' in s or 'bridge 未就绪' in s):
+        return '这台电脑上的 AI 引擎没响应，暂时没法开始回答。请稍后再试，或检查守护服务是否还在运行。'
+    if 'model_forbidden' in low or '额度' in msg or 'quota' in low or 'insufficient_quota' in low:
+        return '这个模型的套餐额度已经用完了，暂时没法回答。可以到「模型」页换一个模型，或等额度刷新后再试。'
+    if 'rate_limit' in low or 'too many request' in low:
+        return '请求太频繁了，等一会儿再试。'
+    if 'unauthorized' in low or 'invalid_api_key' in low or 'authentication' in low:
+        return '模型服务的密钥无效或已过期，需要在「模型」页重新选一个可用模型。'
+    if 'connection' in low and 'error' in low:
+        return '连不上模型服务，多半是这台电脑的网络或服务商那边出问题了，稍后重试；反复出现就换一个模型试试。'
+    if 'timeout' in low or '超时' in s:
+        return '模型服务响应超时了，可以再试一次。'
+    if msg:
+        return msg
+    return s
+
+
+# ---- 会话历史（HTTP 到桥，桥透明代理 serve） ----
+
+def _project_dirs():
+    """serve 侧登记过的工作目录（GET /project 的 worktree，去重保序）。"""
+    try:
+        projects = _bridge.get('/project') or []
+    except BridgeChatError:
+        return []
+    dirs = []
+    for p in projects:
+        if not isinstance(p, dict):
+            continue
+        d = (p.get('worktree') or '').strip()
+        if d and d not in dirs:
+            dirs.append(d)
+    return dirs
+
+
+def _session_infos():
+    """GET /session 全量会话信息（[{id,title,time:{created,updated},…}]）。
+
+    OpenCode 的会话按项目隔离：serve 的 GET /session 默认只回它 cwd 所在项目，
+    在别的目录开的会话（用户在 /Users/mac 直接跑 opencode）永远进不了 App 列表
+    （2026-11-05 用户报"OpenCode 里有的，APP 里没看到"）。这里按 /project 列出的
+    每个 worktree 用 x-opencode-directory 各查一遍再按 id 合并去重；拿不到项目
+    清单就退回默认项目，行为与旧版一致。"""
+    dirs = _project_dirs()
+    if not dirs:
+        return _bridge.get('/session') or []
+    out, seen = [], set()
+    for d in dirs:
+        try:
+            infos = _bridge.get('/session', directory=d) or []
+        except BridgeChatError:
+            continue
+        for s in infos:
+            sid = s.get('id') or ''
+            if not sid or sid in seen:
+                continue
+            seen.add(sid)
+            out.append(s)
+    return out
+
+
+def list_sessions(limit=50):
+    """会话列表：按更新时间倒序，[{id, name, updatedAt, messageCount}]。
+
+    标题用 serve 侧的显式命名（新会话建题=首句前 40 字）。opencode 的会话信息
+    不带消息数，messageCount 逐会话拉历史统计——只统计返回的 limit 条（App 上限
+    200），本机回环 HTTP 每条毫秒级，与 Pi 时代全量扫 JSONL 文件的成本同量级。
+    """
+    infos = _session_infos()
+    infos.sort(key=lambda s: (s.get('time') or {}).get('updated') or 0, reverse=True)
+    out = []
+    for s in infos[:max(1, int(limit))]:
+        sid = s.get('id') or ''
+        try:
+            count = sum(1 for m in (_bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/message') or [])
+                        if (m.get('info') or {}).get('role') in ('user', 'assistant'))
+        except BridgeChatError:
+            count = 0
+        out.append({'id': sid, 'name': s.get('title') or '',
+                    'updatedAt': _fmt_time((s.get('time') or {}).get('updated')),
+                    'messageCount': count})
+    return out
+
+
+def get_session(session_id, limit=200, rounds=None, keep_running=False):
+    """单会话历史：{session, messages:[{role,text,createdAt}], totalMessages}（正序，最近 limit 条）；
+    rounds=N 时只回最近 N 轮（按用户提问切轮），配合 totalMessages 让端上知道还差多少。
+    role 含 user/assistant/thought/tool——思考过程与工具动态按可折叠记录回放，
+    行格式与流式展示一致（⚙ 执行命令：… · 完成/出错）；会话不存在返回 None。
+    keep_running=True：最后一轮没跑完（user 之后没出正文 assistant）时，
+    保留这一轮的 thought/tool 过程记录、丢掉未完成的正文——端上切入在跑的会话时，
+    抽屉靠事件流只续写"此后"的增量，此前的思考与工具动态只能从历史种子带来
+    （2026-11-06 用户报"有时点进进行中的会话只剩思考中…"）。"""
+    sid = (session_id or '').strip()
+    if not sid:
+        return None
+    info = next((s for s in _session_infos() if (s.get('id') or '') == sid), None)
+    if info is None:
+        return None
+    raw = _bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/message') or []
+    messages = []
+    pending_error = None   # 待回填的失败记录（位置要对：出错就在那一条之后）
+    for m in raw:
+        mi = m.get('info') or {}
+        role = mi.get('role')
+        if role not in ('user', 'assistant'):
+            continue
+        created = _fmt_time((mi.get('time') or {}).get('created'))
+        parts = [p for p in (m.get('parts') or []) if isinstance(p, dict)]
+        if role == 'assistant' and mi.get('error'):
+            # 失败的这一轮：正文是空的，只有 error 对象。以前这里直接跳过，
+            # 端上历史里就没有任何"这轮失败了"的记录，重连/回填时错误提示整条消失
+            # （2026-11-03 用户报"守护APP报错却不显示错误信息"）。
+            # 引擎对同一轮可能重试多次（连着好几条同样的 error），
+            # 只保留最后一条，界面上就是一行错误说明，不刷屏。
+            pending_error = {'role': 'error', 'text': friendly_error(_error_text(mi['error'])),
+                             'createdAt': created}
+            continue
+        if pending_error:
+            # 错误行属于它所在的那一轮：新用户提问开始前落地；同轮后来又成功回答了，
+            # 就把这条错误撤掉（重试成功不该留一条报错吓人），与实时流的判据一致。
+            if role == 'user':
+                messages.append(pending_error)
+            pending_error = None
+        if role == 'assistant':
+            thinking = [p.get('text', '') for p in parts
+                        if p.get('type') == 'reasoning' and p.get('text')]
+            if thinking:
+                # 思考原文单条可达几万字（2026-10-30 用户报"历史一多 App 卡死"：一个编码任务
+                # 回放 130 万字符，端上主线程渲染直接冻住）。抽屉只当摘要看，截前 200 字足够。
+                txt = '\n\n'.join(thinking)
+                if len(txt) > 200:
+                    txt = txt[:200].rstrip() + '…'
+                messages.append({'role': 'thought', 'text': txt, 'createdAt': created})
+            calls = [p for p in parts if p.get('type') == 'tool']
+            if calls:
+                lines = []
+                for p in calls:
+                    st = p.get('state') or {}
+                    title = _tool_title(p.get('tool'))
+                    detail = _tool_detail(st.get('input'), p.get('tool'))
+                    mark = '出错' if st.get('status') == 'error' else '完成'
+                    lines.append('⚙ ' + title + (f'：{detail}' if detail else '') + f' · {mark}')
+                messages.append({'role': 'tool', 'text': '\n'.join(lines), 'createdAt': created})
+        text = ''.join(p.get('text', '') for p in parts
+                       if p.get('type') == 'text' and p.get('text')).strip()  # 首尾空行去掉，回放不再出现顶部几排空白
+        if text:
+            messages.append({'role': role, 'text': text, 'createdAt': created})
+    if pending_error:   # 失败发生在本轮最后：补上，别丢
+        messages.append(pending_error)
+    if keep_running:
+        # 在跑的轮：本轮的 thought/tool/error 过程记录保留，未完成的 assistant 正文删掉
+        #（正文靠事件流续写）；本轮失败整条退出时末尾是 error/user，过程同样该留下
+        cut = len(messages)
+        while cut > 0:
+            role_last = messages[cut - 1].get('role')
+            if role_last in ('thought', 'tool', 'error'):
+                cut -= 1
+            elif role_last == 'assistant':
+                del messages[cut - 1]   # 只删最后一条 assistant（本轮未完成的正文）
+                break
+            else:
+                break
+    msgs = messages[-max(1, int(limit)):]
+    total = len(messages)
+    if rounds:
+        # 只回最近 N 轮（2026-10-30 用户定："不需要把所有聊天记录全拉出来，只取最近三轮"）：
+        # 轮＝一次用户提问及其后的话，按 user 消息切；回包带 totalMessages，端上据此说清还差多少
+        try:
+            n_rounds = max(1, int(rounds))
+        except (TypeError, ValueError):
+            n_rounds = 3
+        user_idx = [i for i, m in enumerate(msgs) if m.get('role') == 'user']
+        if len(user_idx) > n_rounds:
+            msgs = msgs[user_idx[-n_rounds]:]
+    session = {'id': sid, 'name': info.get('title') or '',
+               'updatedAt': _fmt_time((info.get('time') or {}).get('updated')),
+               'messageCount': sum(1 for m in raw
+                                   if (m.get('info') or {}).get('role') in ('user', 'assistant'))}
+    return {'session': session, 'messages': msgs, 'totalMessages': total}
+
+
+def delete_session(session_id):
+    """删除会话：DELETE /session/:id。幂等——会话不在（重复删、别处已删）返回 deleted=false。
+
+    OpenCode 是多会话并存模型，没有"桥当前会话"的顾虑，删除无需先切换。
+    """
+    sid = (session_id or '').strip()
+    if not sid:
+        raise BridgeChatError('缺少会话 id')
+    if not any((s.get('id') or '') == sid for s in _session_infos()):
+        return {'id': sid, 'deleted': False}
+    _bridge.delete(f'/session/{urllib.parse.quote(sid, safe="")}')
+    return {'id': sid, 'deleted': True}
+
+
+def question_reply(request_id, answers):
+    """回答模型的提问请求：POST /question/{requestID}/reply（serve 三件套之一）。
+
+    answers 与问题一一对应：每题是一个"已选项 label + 自定义补充文本"的字符串数组
+    （单选一题 ["选项A"]，多选 ["A","B"]，带自定义输入再追加补充文本条目）。
+    回包 serve 侧是布尔 true；问题不存在/已回答抛桥层错误转 502。
+    """
+    rid = (request_id or '').strip()
+    if not rid:
+        raise BridgeChatError('缺少 requestID')
+    resp = _bridge._request(f'/question/{urllib.parse.quote(rid, safe="")}/reply',
+                            payload={'answers': answers}, timeout=ABORT_CMD_TIMEOUT)
+    if isinstance(resp, dict):
+        resp = resp.get('replied')
+    return {'requestID': rid, 'replied': resp is True}
+
+
+def question_reject(request_id):
+    """拒绝（跳过）模型的提问请求：POST /question/{requestID}/reject。幂等地由 serve 定性。"""
+    rid = (request_id or '').strip()
+    if not rid:
+        raise BridgeChatError('缺少 requestID')
+    resp = _bridge._request(f'/question/{urllib.parse.quote(rid, safe="")}/reject',
+                            timeout=ABORT_CMD_TIMEOUT)
+    if isinstance(resp, dict):
+        resp = resp.get('rejected')
+    return {'requestID': rid, 'rejected': resp is True}
+
+
+def permission_reply(session_id, permission_id, response='once'):
+    """应答权限确认框（permission.asked 事件）：POST /session/{sid}/permission/{perID}/reply。
+
+    补 APP 端"看不见 serve 的权限弹框、任务无限转圈"的应答通道（2026-11-07 用户报）。
+    v2.2.6 契约：单数 permission、请求体 {"decision": "once"|"always"|"reject"}。
+    回包 serve 侧 204 空体；终态以 permission.replied 事件为准。
+    """
+    sid = (session_id or '').strip()
+    pid = (permission_id or '').strip()
+    if not sid or not pid:
+        raise BridgeChatError('缺少 sessionId 或 permissionID')
+    choice = (response or '').strip().lower() or 'once'
+    if choice not in ('once', 'always', 'reject'):
+        raise BridgeChatError('response 只能是 once / always / reject')
+    _bridge._request(
+        f'/session/{urllib.parse.quote(sid, safe="")}/permission/'
+        f'{urllib.parse.quote(pid, safe="")}/reply',
+        payload={'decision': choice}, timeout=ABORT_CMD_TIMEOUT)
+    return {'sessionID': sid, 'permissionID': pid, 'replied': True}
+
+
+def _provider_snapshot():
+    """供应商+模型统一形状：{all: [...], connected: [pid]}（原 GET /provider 旧形状）。
+
+    v2.2.6 起 /provider 只回集成目录（没有模型清单），模型改从合并配置拿：
+    GET /config?directory=… 的 document 层里 providers[{models,name,settings}]，
+    逐层合并（后层覆盖同 id）。connected 按旧语义回拼：settings 带 apiKey 的即
+    已配置可用；opencode 内置个人目录（无需 key）也视作可用——App 模型切换的
+    候选集保持升级前一致（2026-11-05 用户定案：OpenCode 已有的模型同步到 App）。
+    """
+    layers = _bridge.get('/config', directory=str(config.BRIDGE_AGENT_DIR)) or []
+    if not isinstance(layers, list):
+        layers = [layers]
+    merged, connected = [], []
+    for layer in layers:
+        info = (layer or {}).get('info') if isinstance(layer, dict) else None
+        for pid, p in ((info or {}).get('providers') or {}).items():
+            if not isinstance(p, dict):
+                continue
+            settings = p.get('settings') or {}
+            has_key = bool(settings.get('apiKey')) if isinstance(settings, dict) else False
+            # opencode 内置个人目录：无需 key、带模型清单即视为可用（旧版 connected 也含它）
+            available = has_key or (pid == 'opencode' and p.get('models'))
+            row = None
+            for known in merged:
+                if known.get('id') == pid:
+                    row = known
+                    break
+            if row is None:
+                row = dict(p)
+                row['id'] = pid
+                merged.append(row)
+            else:
+                for k, v in p.items():
+                    if k != 'models':
+                        row[k] = v
+                if p.get('models'):
+                    row['models'] = p['models']
+            if available and pid not in connected:
+                connected.append(pid)
+    return {'all': merged, 'connected': connected}
+
+
+def models():
+    """Bridge 已配置的可用模型清单：[{provider, id, name}]（App 模型切换的数据源）。
+
+    取已连接供应商的模型，**包含 opencode 内置免费目录**（provider id 'opencode'）：
+    2026-11-05 用户定案，OpenCode 已有的模型要同步到守护 App，可在 App 里切换。
+    """
+    bridge = _bridge
+    bridge.ensure()
+    data = _provider_snapshot()
+    connected = set(data.get('connected') or [])
+    out = []
+    for p in data.get('all') or []:
+        pid = p.get('id') or ''
+        if not pid or (connected and pid not in connected):
+            continue
+        for mid, m in (p.get('models') or {}).items():
+            if not mid:
+                continue
+            out.append({'provider': pid, 'id': mid, 'name': (m or {}).get('name') or mid})
+    return out
+
+
+def provider_catalog():
+    """全部供应商与模型（含未连接的），附 connected 名单：模型页分组清单用。
+
+    与 models() 的差别只有一条：这里不筛 connected——未连接的 OpenCode Go 也要把
+    分组摆出来（卡片上标注未连接），用户配好密钥后立刻能用，不用等清单刷新。
+    """
+    data = _provider_snapshot()
+    connected = [pid for pid in (data.get('connected') or []) if pid]
+    providers = []
+    for p in data.get('all') or []:
+        pid = p.get('id') or ''
+        if not pid:
+            continue
+        rows = [{'id': mid, 'name': (m or {}).get('name') or mid}
+                for mid, m in (p.get('models') or {}).items() if mid]
+        if not rows:
+            continue
+        providers.append({'id': pid, 'name': p.get('name') or pid,
+                          'models': rows, 'connected': pid in connected})
+    return {'connected': connected, 'providers': providers}
+
+
+# ---- 桥 HTTP 客户端 ----
+# serve 进程由独立的 Bridge 桥服务常驻持有并监督（guard/opencode_bridge.py）：
+# 守护重启不连带杀引擎（2026-10-29「打开TRAE」会话中断事故后解耦）。守护经本机
+# 回环 HTTP 调 REST、经桥透明代理的 /event 订阅 SSE 事件。
+# 桥地址固定回环：config.BRIDGE_HOST 是桥自己的监听侧（可挂局域网），
+# 守护作为客户端走 127.0.0.1 最短路径，不绕网络栈。
+
+class _BridgeClient:
+    def __init__(self):
+        self._meta_lock = threading.Lock()    # 保护 _subs/_reader
+        self._subs = set()                    # 事件分发：set(Queue)
+        self._reader = None                   # SSE 读取线程（单条连接，断了自动重连）
+        self._snapshot_ticker = None          # 周期快照自愈线程（见 _start_snapshot_ticker）
+        self._base = f'http://127.0.0.1:{config.BRIDGE_PORT}'
+
+    # -- 生命周期 --
+
+    def _request(self, path, payload=None, timeout=CMD_TIMEOUT, method=None, directory=None):
+        data = json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None
+        headers = {'Content-Type': 'application/json'} if data else {}
+        if directory:
+            # serve 的会话按项目隔离：用这个头切到目标项目，否则只看到 serve cwd 的项目
+            headers['x-opencode-directory'] = directory
+        req = urllib.request.Request(self._base + path, data=data,
+                                     method=method or ('POST' if data is not None else 'GET'),
+                                     headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read().decode('utf-8', 'replace')
+        except Exception as exc:  # noqa: BLE001 — HTTPError/URLError 统一转桥层错误
+            raise BridgeChatError(f'bridge 桥请求失败: {exc}')
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise BridgeChatError(f'bridge 桥返回非 JSON: {raw[:200]}')
+
+    def get(self, path, timeout=CMD_TIMEOUT, directory=None):
+        return self._request(path, timeout=timeout, directory=directory)
+
+    def delete(self, path, timeout=CMD_TIMEOUT):
+        return self._request(path, timeout=timeout, method='DELETE')
+
+    def health(self, timeout=2):
+        try:
+            return self._request('/health', timeout=timeout)
+        except BridgeChatError:
+            return None
+
+    def alive(self):
+        h = self.health()
+        return bool(h and h.get('alive'))
+
+    def ensure(self):
+        """确保桥服务可达并接上事件流；不可达就经托管机制拉起（幂等），等它就绪。
+
+        serve 本体由桥监督拉起（懒启动 + 死了重拉），守护这里只保证桥活着。
+        """
+        try:
+            self._request('/health', timeout=2)
+        except BridgeChatError:
+            from . import proc
+            proc.spawn('bridge')
+            deadline = time.time() + 15
+            while time.time() < deadline:
+                try:
+                    self._request('/health', timeout=2)
+                    break
+                except BridgeChatError:
+                    time.sleep(0.5)
+            else:
+                raise BridgeChatError('bridge 桥服务未能就绪，请重试')
+        self._start_reader()
+
+    # -- 打断：直接转发 serve 的会话级 abort（service 契约见 abort_session） --
+
+    def abort(self, session_id):
+        """POST /session/:id/interrupt（v2.2.6 起改名 abort→interrupt）。尽力而为：
+        serve 正忙时可能不回包，按 ABORT_CMD_TIMEOUT 短暂等待，拿不到也不拦打断流程。"""
+        try:
+            self._request(f'/session/{urllib.parse.quote(session_id, safe="")}/interrupt',
+                          payload={}, timeout=ABORT_CMD_TIMEOUT, method='POST')
+        except BridgeChatError:
+            pass
+
+    # -- 事件订阅：单条 SSE 连接读 /event，分发到本地订阅队列 --
+
+    def _start_reader(self):
+        self._start_snapshot_ticker()
+        with self._meta_lock:
+            if self._reader is not None and self._reader.is_alive():
+                return
+            self._reader = threading.Thread(target=self._sse_loop, daemon=True,
+                                            name='bridge-events')
+            self._reader.start()
+
+    # 快照自愈全天候化（2026-11-06 用户报"任务异常中断后 App 还在呼吸"）：
+    # 原设计只在 reader（重）连时广播一次快照，而事件流平时不断——终态一旦在任何一跳
+    # 静默丢失，App 就再也等不到校准信号。这里改为周期广播：只要端上有订阅者，
+    # 每 SNAPSHOT_TICK 秒补一次真实忙闲，错过的终态最长一个周期内被校正。
+    SNAPSHOT_TICK = 15.0
+
+    def _start_snapshot_ticker(self):
+        with self._meta_lock:
+            if self._snapshot_ticker is not None and self._snapshot_ticker.is_alive():
+                return
+            self._snapshot_ticker = threading.Thread(target=self._snapshot_ticker_loop,
+                                                     daemon=True, name='bridge-snapshot-tick')
+            self._snapshot_ticker.start()
+
+    def _snapshot_ticker_loop(self):
+        while True:
+            time.sleep(self.SNAPSHOT_TICK)
+            try:
+                has_subs = self._subs
+                is_alive = self.alive()
+            except Exception:  # noqa: BLE001 — 探测失败不算桥死了，直接跳过本轮
+                continue
+            if not has_subs or not is_alive:
+                continue
+            try:
+                self._snapshot()
+            except Exception:  # noqa: BLE001 — 自愈周期不可被打断，失败下一轮再来
+                pass
+
+    def _broadcast(self, item):
+        with self._meta_lock:
+            qs = list(self._subs)
+        for q in qs:
+            q.put(item)
+
+    def _snapshot(self):
+        """把此刻各会话真忙闲合成一条 bridge.status.snapshot 事件广播给全部订阅者。"""
+        self._broadcast(_make_snapshot())
+
+    def _sse_loop(self):
+        fails = 0
+        while True:
+            try:
+                # serve 事件稀疏时靠读超时兜底触发重连；读超时 60 秒（旧 30 秒余量太薄，
+                # 桥线程稍作停顿就掐线，2026-10-30 断联根因修复之一）
+                req = urllib.request.Request(self._base + '/event')
+                with urllib.request.urlopen(req, timeout=SSE_READ_TIMEOUT) as r:
+                    fails = 0
+                    # 连上（或重连上）先广播一次忙闲快照：断连间隙里错过的 session.idle — finishStream 类
+                    # "一行终态"事件没有重放，只有快照能把真实状态一字不漏地补上（2026-11-06 卡死根因）
+                    self._snapshot()
+                    for raw in r:
+                        line = raw.decode('utf-8', 'replace').strip()
+                        if not line.startswith('data:'):
+                            continue  # SSE 注释心跳与块间空行
+                        try:
+                            self._broadcast(json.loads(line[5:].strip()))
+                        except ValueError:
+                            pass
+            except Exception as exc:
+                # 瞬断先静默重连：旧版一断就广播 None 哨兵，把还在正常跑的轮次误判成
+                # "引擎已退出"当场杀掉——聊天"断联"的守护侧根因（2026-10-30 修复）。
+                # 只有桥本体确认不可达，才广播 None 让消费者如实收尾。
+                fails += 1
+                if not self.alive():
+                    self._broadcast(None)
+                    log.get_logger().warning(f'bridge 桥事件流断开且桥不可达（{exc}），判引擎已退出')
+                else:
+                    log.get_logger().warning(f'bridge 桥事件流瞬断（{exc}）第 {fails} 次，静默重连')
+            time.sleep(3 if fails < 5 else 10)
+
+    def subscribe(self):
+        q = queue.Queue()
+        with self._meta_lock:
+            self._subs.add(q)
+        self._start_reader()
+        return q
+
+    def unsubscribe(self, q):
+        with self._meta_lock:
+            self._subs.discard(q)
+
+
+_bridge = _BridgeClient()
+
+# 引擎工具 → 中文动作名（App 工具行动词）；未知工具原样显示。
+# 表里同时保留 Pi 时代与 OpenCode 的工具名（bash/read/write/edit/grep 两边同名）。
+_TOOL_ZH = {'bash': '执行命令', 'powershell': '执行命令', 'read': '读取文件',
+            'write': '写入文件', 'edit': '修改文件', 'grep': '搜索内容',
+            'find': '查找文件', 'glob': '查找文件', 'ls': '列目录', 'list': '列目录',
+            'webfetch': '抓取网页', 'websearch': '网页搜索', 'task': '派发子任务',
+            'todowrite': '更新任务清单', 'codemode': '调用守护工具'}
+
+# 守护中枢（mcp-hub）暴露的工具：展示用中文（前缀随引擎的 MCP 命名规则而变，
+# 按"已知接口名后缀"兜底匹配，见 _tool_title）。
+_GUARD_TOOL_ZH = {'guard_memory_search': '检索记忆', 'guard_memory_dupcheck': '记忆查重',
+                  'guard_memory_verify': '核对记忆原文', 'guard_market_query': '查行情',
+                  'guard_bili_extract': '提取视频文案', 'guard_archive_digest': '归档摘要',
+                  'guard_archive_ledger_get': '读提炼台账', 'guard_archive_ledger_set': '写提炼台账',
+                  'guard_android_build_install': '构建装机', 'guard_android_busy_list': '查设备占用',
+                  'guard_android_reconnect': '重连设备', 'guard_android_busy_set': '标记设备占用',
+                  'guard_git_sync': '同步资产仓库', 'guard_secret_list': '列密钥名',
+                  'guard_secret_get': '取密钥', 'guard_secret_set': '写密钥'}
+_GUARD_TOOL_PREFIXES = ('mcp__guard_hub__', 'guard-hub_', 'guard_hub_')
+
+
+def _tool_title(name):
+    """工具名 → 展示标题：守护中枢工具译中文并带上接口原名（看得出调的是哪个接口），
+    内置工具查表，未知保留原名。"""
+    name = name or '工具'
+    for pre in _GUARD_TOOL_PREFIXES:
+        if name.startswith(pre):
+            short = name[len(pre):]
+            zh = _GUARD_TOOL_ZH.get(short)
+            return f'{zh}（{short}）' if zh else short
+    for key, zh in _GUARD_TOOL_ZH.items():
+        if name.endswith(key):
+            return f'{zh}（{key}）'
+    return _TOOL_ZH.get(name, name)
+
+
+# codemode 代码里真正调用的接口：tools.mcp__guard_hub__guard_xxx(...)
+_CALL_RE = re.compile(r'tools\.([A-Za-z0-9_]+)')
+
+
+def _tool_detail(args, name=''):
+    """从工具参数里取一句人能看懂的目标：接口名 / 命令内容 / 文件路径 / 搜索词。
+
+    codemode 例外：参数只有一段 JS 代码，真正调用的接口藏在 `tools.xxx(...)` 里，
+    直接提取接口名（剥掉 mcp__guard_hub__ 前缀）——「接口」那一档必须能看出调的是哪个。
+    OpenCode 的文件类工具参数键是 filePath（Pi 是 path），两边都收。
+    """
+    if not isinstance(args, dict):
+        return ''
+    if name == 'codemode':
+        code = args.get('code')
+        if isinstance(code, str) and code.strip():
+            names = []
+            for m in _CALL_RE.finditer(code):
+                n = m.group(1)
+                if n.startswith('mcp__guard_hub__'):
+                    n = n[len('mcp__guard_hub__'):]
+                if n not in names:
+                    names.append(n)
+            if names:
+                return '、'.join(names[:3]) + ('…' if len(names) > 3 else '')
+        return ''
+    for key in ('command', 'path', 'filePath', 'pattern', 'q', 'url', 'project', 'file'):
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().replace('\n', ' ')[:100]
+    nested = args.get('search')
+    if isinstance(nested, dict):
+        return _tool_detail(nested)
+    return ''
+
+
+def _error_text(err):
+    """引擎错误对象 → 原始文案。形状未实测（2026-11-05），防御式拼 name/data.message/message，
+    全取不到就序列化兜底；友好化交给 friendly_error。"""
+    if isinstance(err, str):
+        return err
+    if not isinstance(err, dict):
+        return str(err)
+    bits = []
+    if err.get('name'):
+        bits.append(str(err['name']))
+    data = err.get('data')
+    if isinstance(data, dict):
+        for k in ('message', 'error'):
+            if data.get(k):
+                bits.append(str(data[k]))
+                break
+    elif isinstance(data, str) and data:
+        bits.append(data)
+    if err.get('message'):
+        bits.append(str(err['message']))
+    return ': '.join(bits) or json.dumps(err, ensure_ascii=False)[:300]
+
+def _apply_model_alias(provider_id, model_id):
+    """构造 prompt 的 model 字段前应用 _MODEL_ALIAS（原因见常量定义处注释）。"""
+    ref = f'{provider_id}/{model_id}'
+    if ref in _MODEL_ALIAS:
+        p, m = _MODEL_ALIAS[ref].split('/', 1)
+        return p, m
+    return provider_id, model_id
+
+
+def _resolve_model(provider, model):
+    """(provider, model)（模型库/桥两侧 id 都可能）→ prompt 的 model 字段 dict；不给就 None。"""
+    p = config.bridge_provider_for(provider)
+    m = (model or '').strip()
+    if not p or not m:
+        return None
+    p, m = _apply_model_alias(p, m)
+    return {'providerID': p, 'modelID': m}
+
+
+# ---- 发送与事件源（OpenCode 原生机制，守护不做二次流、不记账）----
+# 发消息 = 建会话/校验 + prompt_async 异步受理，立刻回 sessionId；输出全部走 serve /event
+# 事件流，control 的 GET /api/v1/bridge/events 原样转发给端上（单一真相源，零二次加工）。
+
+
+def _tail_dangling(sid):
+    """会话尾是否挂着悬空 assistant 占位（finish=None 且 tokens 全 0、无 completed）。
+
+    serve 在一步完成时会预创建下一步占位；若轮次到此结束（或轮次异常中断），
+    占位就留在尾部且永不落 finished 标记，serve 由此把会话当仍在跑，后续
+    prompt_async 受理后静默不执行——消息入库、无 assistant 输出、无任何报错。
+    2026-11-06 实证：brave-nebula 靠这种尾巴连吞两条消息（见长期记忆
+    serve-dangling-turn-swallows-prompt）。"""
+
+    def _zero(tok):
+        return not tok or all(not (tok.get(k) or 0) for k in ('input', 'output', 'reasoning'))
+
+    try:
+        msgs = _bridge._request(f'/session/{urllib.parse.quote(sid, safe="")}/message',
+                                timeout=CMD_TIMEOUT) or []
+    except BridgeChatError:
+        return False  # 历史拿不到就不臆断，正常发送
+    if not msgs:
+        return False
+    info = (msgs[-1].get('info') or {})
+    if info.get('role') != 'assistant':
+        return False
+    return info.get('finish') is None and _zero(info.get('tokens') or {}) \
+        and not ((info.get('time') or {}).get('completed'))
+
+
+def send_prompt(session_id, text, provider=None, model=None):
+    """发一条消息：建会话（或校验已有会话）→ prompt_async 异步受理，立刻返回 sessionId。
+
+    轮次本体在 serve 进程里跑：delta/thought/tool/question 等输出全部由 serve /event
+    事件流承载；同会话允许连发（OpenCode 自己按会话串行排队）。发送前做尾部悬空自愈：
+    会话不在桥忙闲跟踪里但尾巴挂着悬空占位时，先 abort 清掉再发，避免新消息被静默吞掉。
+    """
+    bridge = _bridge
+    sid = (session_id or "").strip()
+    sel = _resolve_model(provider, model)
+    if sel is None:
+        cur = get_model_selection()
+        if cur:
+            sel = _resolve_model(*cur)
+    bridge.ensure()
+    if sid:
+        # 同会话允许连发：OpenCode 自己按会话串行排队，不需要守护在门口拦一道
+        #（拦过的代价是各种标记失真造成的假锁，2026-11-06 用户定：限制通通删掉）
+        if not any((s.get("id") or "") == sid for s in _session_infos()):
+            raise BridgeChatError(f"会话不存在: {sid}")
+        # 尾部悬空自愈：serve 会把这种会话当仍在跑、新 prompt 静默不执行，先清掉尾巴再发。
+        # 桥忙闲跟踪里有该会话说明是真在跑的步链轮次（占位是轮转中的正常瞬态），不动它。
+        if _tail_dangling(sid):
+            h = bridge.health(timeout=2) or {}
+            active = set(h.get('activeSessions') or [])
+            if sid not in active:
+                bridge.abort(sid)
+    else:
+        info = bridge._request("/session",
+                               payload={"title": (text or "").strip()[:TITLE_MAX] or "新对话"},
+                               timeout=CMD_TIMEOUT) or {}
+        sid = info.get("id") or ""
+        if not sid:
+            raise BridgeChatError("POST /session 未返回会话 id")
+    bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/prompt",
+                    payload={"text": text}, timeout=CMD_TIMEOUT)
+    if sel:
+        # v2.2.6 起模型选择独立成会话级端点（POST /session/:id/model，字段 id），
+        # 在 prompt 前设好，本轮就用它跑。
+        bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/model",
+                        payload={'model': {'providerID': sel['providerID'],
+                                           'id': sel['modelID']}}, timeout=CMD_TIMEOUT)
+    return {"sessionId": sid}
+
+
+def abort_session(session_id=None):
+    """打断某会话当前在跑的轮次（尽力而为）：给 serve 发 POST /session/:id/abort。
+
+    没有在跑的轮次时 serve 也不受影响（幂等）；结果随事件流与会话历史如实呈现。
+    """
+    sid = (session_id or "").strip()
+    if not sid:
+        raise BridgeChatError("缺少会话 id")
+    bridge0 = _bridge
+    _bridge.abort(sid)
+    return {"aborted": True, "sessionId": sid}
+
+
+def _make_snapshot():
+    """合成 bridge.status.snapshot：此刻各会话真忙闲（桥旁路跟踪，带 TTL）。"""
+    active = []
+    h = _bridge.health(timeout=2)
+    for sid in (h or {}).get('activeSessions') or []:
+        active.append(sid)
+    return {'type': 'bridge.status.snapshot', 'properties': {'active': active}}
+
+
+def watch_events():
+    """订阅 serve 的原始事件流（全部会话，不筛不过滤）：端上实时状态的数据源。
+
+    返回一个队列，第一项是忙闲快照（新订阅者立刻知道真忙闲，终态错过自愈），
+    之后每项是 opencode serve 事件原样 dict（type/properties）；消费完
+    用 unwatch_events 归还。桥进程退出时队列会收到 None 哨兵，消费方如实转 error。
+    """
+    q = _bridge.subscribe()
+    q.put(_make_snapshot())
+    return q
+
+
+def unwatch_events(q):
+    _bridge.unsubscribe(q)

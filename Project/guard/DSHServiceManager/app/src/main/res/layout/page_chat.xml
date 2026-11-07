@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI 聊天页（Bridge）：pager 的独立主页面（不是覆盖层子页面，无返回钮；
+     数据只来自守护 /api/v1/bridge/*，拉不到就显示诚实空态，不猜。
+     刷新走全 App 统一的下拉刷新（PullRefreshLayout），不放单点刷新钮。 -->
+<com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:background="@color/bg"
+        android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp" android:paddingBottom="0dp">
+        <!-- 顶部一行：会话气泡列表靠左铺开，新建会话钮固定在最右（不再放模型切换 chip，
+             模型改在工具页的「模型」页里选择）。
+             行高必须定死（44dp）：渐隐遮罩是 match_parent 高的裸 View，放在 wrap_content 的
+             FrameLayout 里会被"至多整屏"的测量约束撑成整屏高，顶行吃掉全部空间——
+             新建钮掉到屏幕正中、消息区压成 0 高（2026-11-03 全页空白事故的根因）。 -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:orientation="horizontal" android:gravity="center_vertical">
+            <!-- 会话横向选择：来自 /api/v1/bridge/sessions；右侧叠一层渐隐，气泡滑到新建钮前先淡出 -->
+            <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent">
+                <HorizontalScrollView android:id="@+id/chat_sessions_scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="none" android:overScrollMode="never" android:gravity="center_vertical">
+                    <LinearLayout android:id="@+id/chat_sessions" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:orientation="horizontal" android:paddingTop="2dp" android:paddingBottom="2dp"/>
+                </HorizontalScrollView>
+                <!-- 过渡带：透明→底色，只做视觉柔化，不拦截触摸，也不进无障碍树 -->
+                <View android:layout_width="30dp" android:layout_height="match_parent" android:layout_gravity="end" android:background="@drawable/chat_sessions_fade" android:clickable="false" android:focusable="false" android:importantForAccessibility="no"/>
+            </FrameLayout>
+            <!-- 新对话小气泡：替代会话列表首项的「＋ 新会话」chip -->
+            <TextView android:id="@+id/chat_new_bubble" android:layout_width="30dp" android:layout_height="30dp" android:layout_marginStart="8dp" android:gravity="center" android:text="＋" android:textColor="@color/accent" android:textSize="16sp" android:background="@drawable/chip_bg" android:clickable="true" android:focusable="true" android:contentDescription="新对话"/>
+        </LinearLayout>
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="6dp">
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/chat_list" android:layout_width="match_parent" android:layout_height="match_parent" android:scrollbars="vertical" android:overScrollMode="never" android:clipToPadding="false" android:paddingBottom="6dp"/>
+            <include android:id="@+id/chat_loading" layout="@layout/view_loading" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:visibility="gone"/>
+            <!-- 空态占位：没有会话、没有内容时显示一张插画（消息区真空且不在加载中才出现） -->
+            <include android:id="@+id/chat_empty" layout="@layout/view_chat_empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:visibility="gone"/>
+            <!-- 滚到底部浮标：内容没贴底时才显示（2026-10-30 用户要求） -->
+            <ImageView android:id="@+id/chat_to_bottom" android:layout_width="30dp" android:layout_height="30dp" android:layout_gravity="bottom|end" android:layout_marginEnd="4dp" android:layout_marginBottom="10dp" android:padding="5dp" android:src="@drawable/ic_arrow_down" android:background="@drawable/fab_bottom_bg" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="滚到底部" android:visibility="gone"/>
+        </FrameLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="bottom" android:layout_marginTop="6dp" android:layout_marginBottom="10dp">
+            <!-- 输入框：文字装在横向滚动容器里——左右滑动＝滚动输入框里的文字，不是挪光标。
+                 EditText 宽度按文字本身，容器负责滚；没得滚时不抢手势，页面横滑照旧。 -->
+            <com.lbzz.servicemanager.InputScrollView android:id="@+id/chat_input_scroll" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="@drawable/bg_input" android:scrollbars="none" android:overScrollMode="never">
+                <com.lbzz.servicemanager.ChatInput android:id="@+id/chat_input" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@null" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="11dp" android:paddingBottom="11dp" android:textColor="@color/white" android:textColorHint="@color/muted" android:textSize="14sp" android:hint="键入…" android:inputType="textCapSentences" android:singleLine="true" android:imeOptions="actionSend|flagNoFullscreen" android:importantForAutofill="no"/>
+            </com.lbzz.servicemanager.InputScrollView>
+            <ImageButton android:id="@+id/chat_send" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginStart="10dp" android:padding="9dp" android:scaleType="fitCenter" android:src="@drawable/ic_send_arrow" android:background="@drawable/btn_chat_send" android:stateListAnimator="@null" android:minHeight="0dp" android:minWidth="0dp" android:contentDescription="发送"/>
+        </LinearLayout>
+    </LinearLayout>
+</com.lbzz.servicemanager.PullRefreshLayout>

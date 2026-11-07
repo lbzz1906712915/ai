@@ -3,11 +3,14 @@
 # 默认构建并静默安装到已授权设备，安装后不启动应用。
 set -euo pipefail
 
-# 本地构建闸门（2026-10-29）：Android 构建与安装只走守护工具 guard_android_build_install。
-# 守护侧调用时带 GUARD_BUILD_ALLOW=1；人工确需本地构建可自行设置同名变量后重试。
+# 本地构建闸门（2026-10-29）：Android 构建与安装只走守护 MCP 工具 guard_android_build_install。
+# 守护侧调用时带 GUARD_BUILD_ALLOW=1；人工旁路提示只在真实终端（stderr 是 tty）才打印，
+# 避免把接口之外的第二条路念给 AI 调用方听。
 if [[ -z "${GUARD_BUILD_ALLOW:-}" ]]; then
-  print -u2 "本地 Android 构建已禁用：请用守护工具 guard_android_build_install（project=service-manager）。"
-  print -u2 "人工确需本地构建：GUARD_BUILD_ALLOW=1 $0 ..."
+  print -u2 "本地 Android 构建已禁用：请调用守护 MCP 工具 guard_android_build_install（project=service-manager），不要设置任何环境变量绕过本闸门。"
+  if [[ -t 2 ]]; then
+    print -u2 "（人工排障专用，不适用于 AI）确需本地构建：GUARD_BUILD_ALLOW=1 $0 ..."
+  fi
   exit 2
 fi
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"

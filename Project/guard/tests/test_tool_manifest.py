@@ -32,9 +32,14 @@ class ManifestShapeTest(unittest.TestCase):
         # 带 homeStrip 的入口（模型）固定在首页 Mac 指标下方，不属于宫格。
         grid = [t for t in tool_manifest.tools()
                 if not t.get('group') and not t.get('homeStrip')]
-        self.assertEqual([t['id'] for t in grid[:3]], ['files', 'api_docs', 'schedule'])
-        for t in grid[3:]:
+        self.assertEqual([t['id'] for t in grid[:4]], ['files', 'balance', 'api_docs', 'schedule'])
+        for t in grid[4:]:
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
+
+    def test_core_dock_lists_balance_after_model(self):
+        # 2026-11-05 用户定：余额从模型页拆出来，单独成核心坞一格；模型仍在坞里且居前。
+        core = [t['id'] for t in tool_manifest.tools() if t.get('core')]
+        self.assertEqual(core, ['files', 'quota', 'balance', 'api_docs', 'schedule'])
 
     def test_h5_plugins_exist_on_disk(self):
         # 清单里登记的每个 h5 插件目录必须有 index.html，否则 App 打开就是 404

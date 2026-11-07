@@ -27,7 +27,7 @@ ai/
 平台入口（2026-11-05 起**目录级单软链**，增删技能零登记维护）：
 
 - `~/.trae-cn/skills` → `assets/skill`：本机唯一在用的 AI 工具 TRAE 的技能装载入口
-- `~/.agents/skills`、`~/.guard/skills` → `assets/skill`：通用 agent 工具入口
+- `~/.agents/skills`、`~/AI/Project/guard/state/skills` → `assets/skill`：通用 agent 工具入口（原 `~/.guard` 已整体迁入守护 state 目录，软链别名不再保留）
 - TRAE 市场安装的技能会顺着软链直接落进 `assets/skill`，天然进真相源与 git 同步
 
 已删除的多余入口（不得重建）：`~/.claude/skills`、`~/.config/goose`、`agents/crush`、`agents/goose`（含 `~/.zshenv` 的 GOOSE 变量）。
@@ -39,8 +39,12 @@ ai/
   记忆检索/校验/去重、技能 CRUD、归档台账、行情、构建安装、密钥、Git 同步。工具清单由守护能力目录决定，桥自动跟随。
 - 非 MCP 进程直接调 `http://127.0.0.1:8888/v1/*`（同机回环免校验），效果等价。
 - 已退役：DeepSeekHarness 运行时与其安卓壳工程、Cordis 预设 `agents/agent-presets/`、PI coding agent
-  （2026-11-05 连根删除：二进制、`~/.pi`、`agents/pi`、pi-bridge 进程与 pi_distill 定时任务；
-  守护内 `/api/v1/pi/*` 聊天接口层保留作 OpenCode 迁移骨架，换底层桥即可复用），
+  （2026-11-05 连根删除：二进制、`~/.pi`、`agents/pi`、pi-bridge 进程与 pi_distill 定时任务）。
+  聊天接口层同日换代为 **Bridge**（命名 CLI 无关，以后换底层 CLI 不改名字）：
+  `Project/guard/guard/bridge.py`（守护协议层）+ `guard/opencode_bridge.py`（常驻桥，监听 8897，
+  内部拉起并监督 `opencode serve`，守护重启不连坐），底层引擎 OpenCode；
+  端点 `/api/v1/bridge/*`，服务槽位 `bridge`；配置真相源 `agents/opencode/opencode.json`
+  （`~/.config/opencode` 是指向它的软链），密钥经 LaunchAgent `com.bridge.env` 与 vault 注入。
   能力落点见 `assets/memory/dsh-harness-retire-and-pi-framework.md`。
 
 已废弃（不得重建）：`/Users/mac/Documents/AI`、`~/Library/Application Support/DeepSeekHarness`（含 `ai`、`dsh`）、

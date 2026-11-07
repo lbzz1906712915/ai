@@ -1,0 +1,258 @@
+"""Bridge 消息层的契约（OpenCode 原生机制）。
+
+2026-11-06 消息功能整体替换：发消息=受理后立刻回 sessionId；
+输出与状态全走 serve /event（守护原样转发 /api/v1/bridge/events，端上自己解析），
+守护不做二次流、不做记账、没有缓冲/续传/保险丝。这里的测试管两件事：
+发送（建会话/忙拒绝/模型解析）与守护侧会话历史的回查格式。
+"""
+import threading
+import unittest
+from unittest import mock
+
+from guard import bridge
+
+
+class FakeBridge:
+    """带脚本的假桥：health 可控（忙判定用）、_request 记录发出的 prompt 与会话级 model 选择。"""
+
+    def __init__(self, active=None, session_exists=True):
+        self.active = list(active or [])   # /health.activeSessions：忙判定依据
+        self.session_exists = session_exists
+        self.prompts = []
+        self.models = []
+        self.created = False
+
+    def ensure(self):
+        pass
+
+    def health(self, timeout=2):
+        return {'alive': True, 'activeSessions': list(self.active)}
+
+    def get(self, path, timeout=15):
+        if path == '/session':
+            return [{'id': 'sid-1', 'title': 't', 'time': {'updated': 1}}] if self.session_exists else []
+        return None
+
+    def _request(self, path, payload=None, timeout=15, method=None):
+        if path == '/session':
+            self.created = True
+            return {'id': 'sid-1'}
+        if path.startswith('/session/') and path.endswith('/prompt'):
+            self.prompts.append(payload['text'])
+            return None
+        # v2.2.6：模型选择独立成会话级端点（POST /session/{sid}/model，字段 model{id,providerID}）
+        if path.startswith('/session/') and path.endswith('/model'):
+            self.models.append(payload['model'])
+            return None
+        raise bridge.BridgeChatError(f'假桥不认路径 {path}')
+
+
+class SendPromptTest(unittest.TestCase):
+    """send_prompt：建会话/校验 + prompt 立刻回 sessionId；模型经会话级 /model 端点设。"""
+
+    def test_new_session_creates_and_prompts(self):
+        fake = FakeBridge()
+        with mock.patch.object(bridge, '_bridge', fake), \
+                mock.patch.object(bridge, 'get_model_selection', lambda: None):
+            out = bridge.send_prompt('', '第一条')
+        self.assertEqual(out, {'sessionId': 'sid-1'})
+        self.assertTrue(fake.created)
+        self.assertEqual(fake.prompts, ['第一条'])
+        self.assertEqual(fake.models, [], '未指定模型就不设会话级模型')
+
+    def test_existing_session_prompts_with_model(self):
+        fake = FakeBridge()
+        with mock.patch.object(bridge, '_bridge', fake), \
+                mock.patch.object(bridge, 'get_model_selection', lambda: None), \
+                mock.patch.object(bridge, 'config', mock.Mock(bridge_provider_for=lambda p: 'tokenhub')):
+            out = bridge.send_prompt('sid-1', '追问', provider='tokenhub-gpt', model='deepseek-v4-flash')
+        self.assertEqual(out, {'sessionId': 'sid-1'})
+        self.assertEqual(fake.prompts, ['追问'])
+        self.assertEqual(fake.models,
+                         [{'providerID': 'tokenhub', 'id': 'deepseek-v4-flash'}])
+
+
+    def test_missing_session_rejected(self):
+        fake = FakeBridge(session_exists=False)
+        with mock.patch.object(bridge, '_bridge', fake):
+            with self.assertRaises(bridge.BridgeChatError) as ctx:
+                bridge.send_prompt('sid-1', '追问')
+        self.assertIn('会话不存在', str(ctx.exception))
+
+
+class AbortSessionTest(unittest.TestCase):
+
+    def test_abort_forwards_and_is_honest(self):
+        calls = []
+
+        class _B:
+            def abort(self, sid):
+                calls.append(sid)
+
+        with mock.patch.object(bridge, '_bridge', _B()):
+            out = bridge.abort_session('sid-9')
+        self.assertEqual(out, {'aborted': True, 'sessionId': 'sid-9'})
+        self.assertEqual(calls, ['sid-9'])
+        self.assertRaises(bridge.BridgeChatError, bridge.abort_session, '')
+
+
+class SessionHistoryTest(unittest.TestCase):
+    """历史回放：思考与工具动态要还原成与直播同款的独立条目，纯工具轮不丢。"""
+
+    def _fake(self, msgs):
+        fake = mock.Mock()
+        fake.get.side_effect = lambda path, timeout=15: (
+            [{'id': 'sid-1', 'title': '会话', 'time': {'updated': 1}}] if path == '/session'
+            else msgs if path.endswith('/message') else None)
+        return fake
+
+    def test_replay_includes_thought_and_tool_rows(self):
+        msgs = [
+            {'info': {'role': 'user', 'time': {'created': 1}},
+             'parts': [{'type': 'text', 'text': '查一下'}]},
+            {'info': {'role': 'assistant', 'time': {'created': 2}},
+             'parts': [
+                 {'type': 'reasoning', 'text': '先看目录'},
+                 {'type': 'tool', 'tool': 'ls', 'state': {'status': 'completed', 'input': {'path': '/x'}}},
+                 {'type': 'tool', 'tool': 'bash', 'state': {'status': 'error', 'input': {'command': 'echo hi'}}},
+                 {'type': 'text', 'text': '结果如下'}]},
+        ]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            sess = bridge.get_session('sid-1')
+        self.assertEqual(sess['session']['name'], '会话')
+        self.assertEqual([m['role'] for m in sess['messages']],
+                         ['user', 'thought', 'tool', 'assistant'])
+        self.assertEqual(sess['messages'][1]['text'], '先看目录')
+        self.assertIn('⚙ 列目录：/x · 完成', sess['messages'][2]['text'])
+        self.assertIn('⚙ 执行命令：echo hi · 出错', sess['messages'][2]['text'])
+
+    def test_assistant_without_text_still_shows_tool_row(self):
+        msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
+                 'parts': [{'type': 'tool', 'tool': 'grep',
+                            'state': {'status': 'completed', 'input': {'pattern': 'foo'}}}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            sess = bridge.get_session('sid-1')
+        # 纯工具轮（没有正文）：不丢历史，工具行动态单独成条回放
+        self.assertEqual(sess['messages'][-1]['role'], 'tool')
+        self.assertIn('⚙ 搜索内容：foo · 完成', sess['messages'][-1]['text'])
+
+    def test_missing_session_returns_none(self):
+        fake = mock.Mock()
+        fake.get.return_value = []
+        with mock.patch.object(bridge, '_bridge', fake):
+            self.assertIsNone(bridge.get_session('nope'))
+
+
+class SessionScopeTest(unittest.TestCase):
+    """会话按项目隔离：列表要把各 worktree 的会话合并，不能只看 serve cwd 那个项目。
+
+    2026-11-05 用户报"OpenCode 里有的会话，APP 里没看到"——serve 的 GET /session
+    默认只回它启动目录所属项目，别的目录开的会话要带 x-opencode-directory 才查得到。
+    """
+
+    class FakeProjects:
+        def __init__(self, projects, by_dir):
+            self.projects = projects
+            self.by_dir = by_dir
+            self.calls = []
+
+        def get(self, path, timeout=15, directory=None):
+            self.calls.append((path, directory))
+            if path == '/project':
+                return self.projects
+            if path == '/session':
+                return self.by_dir.get(directory, [])
+            return None
+
+    def test_merges_sessions_across_project_worktrees(self):
+        fake = self.FakeProjects(
+            [{'id': 'global', 'worktree': '/'},
+             {'id': 'ai', 'worktree': '/Users/mac/AI'}],
+            {'/': [{'id': 's-global', 'title': '全局项目', 'time': {'updated': 2}}],
+             '/Users/mac/AI': [{'id': 's-ai', 'title': 'AI 项目', 'time': {'updated': 1}}]})
+        with mock.patch.object(bridge, '_bridge', fake):
+            infos = bridge._session_infos()
+        self.assertEqual([s['id'] for s in infos], ['s-global', 's-ai'])
+        self.assertIn(('/session', '/'), fake.calls)
+        self.assertIn(('/session', '/Users/mac/AI'), fake.calls)
+
+    def test_duplicate_session_listed_in_two_projects_kept_once(self):
+        same = {'id': 's-1', 'title': '同一个', 'time': {'updated': 1}}
+        fake = self.FakeProjects(
+            [{'id': 'global', 'worktree': '/'}, {'id': 'ai', 'worktree': '/Users/mac/AI'}],
+            {'/': [same], '/Users/mac/AI': [same]})
+        with mock.patch.object(bridge, '_bridge', fake):
+            infos = bridge._session_infos()
+        self.assertEqual([s['id'] for s in infos], ['s-1'])
+
+    def test_falls_back_to_default_project_without_project_list(self):
+        fake = mock.Mock()
+        fake.get.side_effect = lambda path, timeout=15, directory=None: (
+            [{'id': 's-default'}] if path == '/session' else None)
+        with mock.patch.object(bridge, '_bridge', fake):
+            infos = bridge._session_infos()
+        self.assertEqual([s['id'] for s in infos], ['s-default'])
+        self.assertEqual(fake.get.call_args.args[0], '/session')
+
+
+class QuestionApiTest(unittest.TestCase):
+    """回答/拒绝请求：透传 serve 的 /question/{requestID}/reply|reject。"""
+
+    def test_reply_passthrough(self):
+        calls = []
+
+        class _B:
+            def _request(self, path, payload=None, timeout=15, method=None):
+                calls.append((path, payload, method))
+                return True
+
+        with mock.patch.object(bridge, '_bridge', _B()):
+            out = bridge.question_reply('que-1', [['A 目录', '补充内容'], ['B']])
+        self.assertEqual(out, {'requestID': 'que-1', 'replied': True})
+        self.assertEqual(calls, [('/question/que-1/reply', {'answers': [['A 目录', '补充内容'], ['B']]}, None)])
+
+    def test_reject_passthrough_and_id_checks(self):
+        calls = []
+
+        class _B:
+            def _request(self, path, payload=None, timeout=15, method=None):
+                calls.append((path, payload, method))
+                return True
+
+        with mock.patch.object(bridge, '_bridge', _B()):
+            out = bridge.question_reject('que-1')
+        self.assertEqual(out, {'requestID': 'que-1', 'rejected': True})
+        self.assertEqual(calls, [('/question/que-1/reject', None, None)])
+        self.assertRaises(bridge.BridgeChatError, bridge.question_reply, ' ', [])
+        self.assertRaises(bridge.BridgeChatError, bridge.question_reject, '')
+
+
+class PermissionReplyTest(unittest.TestCase):
+    """应答权限确认框：POST /session/{sid}/permission/{perID}/reply（v2.2.6 单数形 + decision）。"""
+
+    def test_reply_passthrough_and_choices(self):
+        calls = []
+
+        class _B:
+            def _request(self, path, payload=None, timeout=15, method=None):
+                calls.append((path, payload, method))
+                return True
+
+        with mock.patch.object(bridge, '_bridge', _B()):
+            out = bridge.permission_reply('sid-1', 'per-1', 'always')
+            out2 = bridge.permission_reply('sid-1', 'per-2', 'reject')
+            out3 = bridge.permission_reply('sid-1', 'per-3')  # 缺省=once
+        self.assertEqual(out, {'sessionID': 'sid-1', 'permissionID': 'per-1', 'replied': True})
+        self.assertEqual(calls, [
+            ('/session/sid-1/permission/per-1/reply', {'decision': 'always'}, None),
+            ('/session/sid-1/permission/per-2/reply', {'decision': 'reject'}, None),
+            ('/session/sid-1/permission/per-3/reply', {'decision': 'once'}, None),
+        ])
+        # 非法应答值与缺会话/缺框 id 都要被拦下，不许打到 serve
+        self.assertRaises(bridge.BridgeChatError, bridge.permission_reply, 'sid-1', 'per-4', 'ok')
+        self.assertRaises(bridge.BridgeChatError, bridge.permission_reply, '', 'per-5')
+        self.assertRaises(bridge.BridgeChatError, bridge.permission_reply, 'sid-1', ' ')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "tokenhub/deepseek-v4-flash",
+  "permission": "allow",
+  "instructions": [
+    "/Users/mac/AI/AGENTS.md"
+  ],
+  "provider": {
+    "tokenhub": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "TokenHub",
+      "options": {
+        "baseURL": "https://api.tokenhub.market/v1",
+        "apiKey": "{env:TOKENHUB_API_KEY}"
+      },
+      "models": {
+        "deepseek-v4-flash": {
+          "name": "DeepSeek V4 Flash"
+        }
+      }
+    },
+    "metacn": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Meta API",
+      "options": {
+        "baseURL": "https://nan.meta-api.vip/v1",
+        "apiKey": "{env:META_API_KEY}"
+      },
+      "models": {
+        "gpt-5.6-luna": {
+          "name": "GPT-5.6 Luna"
+        },
+        "gpt-5.6-sol": {
+          "name": "GPT-5.6 Sol"
+        }
+      }
+    },
+    "bai": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "b.ai",
+      "options": {
+        "baseURL": "http://127.0.0.1:8898/v1",
+        "apiKey": "{env:BAI_API_KEY}"
+      },
+      "models": {
+        "glm-5.3-flash": {
+          "name": "GLM 5.3 Flash"
+        },
+        "deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash"
+        },
+        "qwen3.8-flash": {
+          "name": "Qwen3.8 Flash"
+        }
+      }
+    },
+    "deepseek": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "DeepSeek 官方",
+      "options": {
+        "baseURL": "https://api.deepseek.com/v1",
+        "apiKey": "{env:DEEPSEEK_API_KEY}"
+      },
+      "models": {
+        "deepseek-v4-flash": {
+          "name": "DeepSeek V4 Flash"
+        }
+      }
+    }
+  },
+  "mcp": {
+    "guard-hub": {
+      "type": "local",
+      "command": [
+        "/opt/homebrew/bin/node",
+        "/Users/mac/AI/Project/guard/mcp-hub/server.mjs"
+      ],
+      "enabled": true
+    }
+  }
+}

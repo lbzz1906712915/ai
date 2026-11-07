@@ -7,6 +7,9 @@
     <!-- 「工作过程」抽屉专用容器：标题 + 可再折叠的分组（思考 / 各工具动作） -->
     <LinearLayout android:id="@+id/chat_proc_box" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:orientation="vertical" android:visibility="gone"/>
+    <!-- AI 问题卡片容器（role=question）：按题分组渲染选项卡，绑定/复用由代码管理 -->
+    <LinearLayout android:id="@+id/chat_question_box" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:visibility="gone"/>
     <TextView android:id="@+id/chat_text" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="8dp"
         android:textColor="@color/white" android:textSize="13.5sp" android:textIsSelectable="true" android:lineSpacingExtra="2dp"/>

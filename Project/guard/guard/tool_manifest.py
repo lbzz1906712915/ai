@@ -16,18 +16,20 @@
 """
 
 # 顺序即宫格顺序。
-# 前四条是常驻功能（App 原生页，client 路由）；其中「模型」走 homeStrip 长条不进工具宫格，
-# 其余三条进宫格。后三条是扩展功能（h5 入口：
+# 前五条是常驻功能（App 原生页，client 路由）：「模型」走 homeStrip 长条，
+# 其余「核心功能」都进首页顶部核心坞。后面是扩展功能（h5 入口：
 # 守护在 /h5/<h5>/index.html 托管插件页面，App 用通用 WebView 容器打开，
 # 页面 JS 直调现有接口；相机等设备能力通过容器注入的 GuardNative 桥取用）。
 # 新增扩展功能：在 h5/ 目录放一个插件文件夹 + 这里加一条 h5 数据，App 零改动。
-# 2026-11-04 用户定方案A：前四条是守护 APP 的核心功能，标 core=true，
+# 2026-11-04 用户定方案A：核心功能标 core=true，
 # App 把它们从常用工具宫格提到首页顶部的「核心功能坞」渲染（App 零硬编码，按本字段分流）；
+# 余额入口（2026-11-05 曾拆成坞里一格）2026-11-06 退役：首页由原生余额卡承担（形态随正在使用分组），
+# 从「余额」页仍可看全部供应商——没有清单条目时 App 零兜底，页面入口只走首页那张卡。
 # 没有 core 字段的条目照旧进宫格（扩展工具区）。
 TOOLS = [
     {'id': 'files', 'name': '文件', 'description': '浏览 · 编辑 · 隐藏文件',
      'icon': 'folder', 'client': 'files', 'core': True},
-    {'id': 'quota', 'name': '模型', 'description': '选择对话模型 · 供应商额度',
+    {'id': 'quota', 'name': '模型', 'description': '模型分组 · 点选切换',
      'icon': 'model', 'client': 'quota', 'homeStrip': True, 'core': True},
     {'id': 'api_docs', 'name': '接口文档', 'description': '功能模块 · 接口 · 热度',
      'icon': 'docs', 'client': 'api_docs', 'core': True},

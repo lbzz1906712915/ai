@@ -3,7 +3,7 @@
 边界（2026-10-04 用户定案：守护配置的模型清单独立成库，不依赖任何外部应用；
 2026-10-28 Goose 删除后，原 Goose 投影层一并移除）：
 - 库（model_store，~/.guard/models.db）是守护侧清单的真相源，供守护 App 额度页展示。
-- Pi 的 models.json 由用户手工维护，守护不读写、不覆盖。
+- opencode.json 由守护统一维护（~/AI/agents/opencode 是真相源，~/.config/opencode 是软链）。
 - 不访问供应商上游：清单只由库决定，读取是本地操作。
 
 模块原名 harness_models，Python 模块名与 HTTP 路径都已去掉 harness 字样
@@ -13,7 +13,7 @@ import json
 import pathlib
 import threading
 
-from . import config, model_store
+from . import config, model_store, opengo_catalog
 
 # 供应商 id → 展示名兜底。
 _PROVIDER_NAMES = {'bai': 'b.ai', 'meta': 'Meta', 'tokenhub-gpt': 'TokenHub',
@@ -48,37 +48,114 @@ def _guard_removal(provider, model_id):
         raise ValueError('每个供应商至少保留一个启用模型，不能全部关闭')
 
 
-def _pi_default_model():
-    """Pi agent 的默认模型（settings.json），翻成模型库口径。
+def _bridge_default_model():
+    """Bridge（opencode）的默认模型（opencode.json 顶层 model 字段），翻成模型库口径。
 
     给端上当"还没选过模型"的落地值：聊天页不再有"跟随默认"那档，
-    第一次进来时落一个真实存在的模型（Pi 当前默认那个），而不是空着等。
+    第一次进来时落一个真实存在的模型（opencode 当前默认那个），而不是空着等。
     """
     try:
-        raw = (pathlib.Path(config.PI_AGENT_DIR) / 'settings.json').read_text(encoding='utf-8')
+        raw = (pathlib.Path(config.BRIDGE_AGENT_DIR) / 'opencode.json').read_text(encoding='utf-8')
         s = json.loads(raw)
     except (OSError, ValueError):
         return None
     if not isinstance(s, dict):
         return None
-    pid = str(s.get('defaultProvider') or '').strip()
-    mid = str(s.get('defaultModel') or '').strip()
-    if not pid or not mid:
+    ref = str(s.get('model') or '').strip()  # 形如 "tokenhub/deepseek-v4-flash"
+    pid, sep, mid = ref.partition('/')
+    if not sep or not pid or not mid:
         return None
-    db_provider = next((k for k, v in config.PI_PROVIDER_ALIAS.items() if v == pid), pid)
+    db_provider = next((k for k, v in config.BRIDGE_PROVIDER_ALIAS.items() if v == pid), pid)
     return {'provider': db_provider, 'model': mid}
 
 
+def _engine_providers():
+    """OpenCode 侧的分组清单：OpenGo 按厂商分组 + OpenCode 内置免费目录。
+
+    数据源是引擎当前实况（2026-11-05 用户定案：模型页直接读 OpenCode 模型清单，
+    不再只认模型库）：OpenGo 走 opengo_catalog 的实时清单，免费目录走 bridge 的
+    /provider。模型库四家仍按原口径跟在后面，库里的开关照旧生效。
+
+    返回 (providers, errors, notes)。任一来源失败只记错误不抛——模型页不能整页空白。
+    """
+    providers, errors, notes = [], [], []
+    connected = set()
+    free_models = []
+    try:
+        from . import bridge
+        # 只读已活的引擎：读清单不该顺手拉起 serve（/api/v1/models 要快），
+        # 引擎没起来时这一页只列模型库四家，并如实说明。
+        if bridge._bridge.alive():  # noqa: SLF001
+            snap = bridge.provider_catalog()
+            connected = set(snap.get('connected') or [])
+            for p in snap.get('providers') or []:
+                if p.get('id') == 'opencode':
+                    free_models = p.get('models') or []
+        else:
+            notes.append('Bridge 未运行，暂不列 OpenCode 分组')
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f'engine: {type(exc).__name__}: {str(exc)[:120]}')
+
+    # 2026-11-05 用户定：只列配好的。OpenCode Go 没连接就一条都不出（连上游都不打），
+    # 配好 OPENCODE_API_KEY、opencode 认成 connected 后，这些厂商分组自动出现。
+    opengo_connected = 'opencode-go' in connected
+    if opengo_connected:
+        groups, opengo_error = opengo_catalog.catalog()
+        if opengo_error:
+            errors.append(f'opengo: {opengo_error}')
+        for group in groups:
+            # 本地写死的可见名单（config.OPENGO_VISIBLE_VENDORS）：网页版的分组开关本地
+            # 读不到，改为在守护侧按厂商过滤。名单是厂商 key，不是模型 id，
+            # 上游新增同厂商模型自动出现，新增别家厂商则默认不显示。
+            if group['vendor'] not in config.OPENGO_VISIBLE_VENDORS:
+                continue
+            models = [{'id': m['id'], 'name': m['name'],
+                       'description': m.get('description') or '',
+                       **({'pricing': m['pricing']} if m.get('pricing') else {}),
+                       'enabled': True}
+                      for m in group['models']]
+            if not models:
+                continue
+            providers.append({
+                'id': 'opengo-' + group['vendor'],
+                'name': 'OpenCode Go · ' + group['name'],
+                'models': models,
+                'configured': True,
+                'bridgeProvider': 'opencode-go',
+                'source': 'opengo',
+                'group': group['name'],
+            })
+    else:
+        notes.append('OpenCode Go 未连接，已隐藏其厂商分组（配好密钥后自动出现）')
+
+    if free_models and config.OPENCODE_FREE_VISIBLE:
+        providers.append({
+            'id': 'opencode-free',
+            'name': 'OpenCode 免费',
+            'models': [{'id': m['id'], 'name': m['name'], 'description': '', 'enabled': True}
+                       for m in free_models],
+            'configured': True,
+            'bridgeProvider': 'opencode',
+            'source': 'opencode',
+            'group': '免费模型',
+        })
+    return providers, errors, notes
+
+
 def _payload():
-    """对外清单：库里现有模型（含关闭态），顺序按入库先后。"""
-    providers = []
+    """对外清单：OpenCode 分组在前，模型库四家在后；关闭态模型也返回。"""
+    providers, errors, notes = _engine_providers()
     for provider in model_store.providers():
         models = [{'id': m['id'], 'name': m['name'], 'enabled': m['enabled']}
                   for m in model_store.list_models(provider)]
         providers.append({'id': provider, 'name': _display_name(provider),
-                          'models': models, 'configured': True})
+                          'models': models, 'configured': True, 'source': 'library'})
     payload = {'ok': True, 'providers': providers}
-    default = _pi_default_model()
+    if errors:
+        payload['engineError'] = '; '.join(errors)
+    if notes:
+        payload['notes'] = notes
+    default = _bridge_default_model()
     if default:
         payload['default'] = default
     return payload

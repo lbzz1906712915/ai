@@ -331,6 +331,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `GIT_SYNC_TIMEOUT` | 504 | 是 | Git 同步（含 push）执行超时 |
 | `INSTALL_TIMEOUT` | 504 | 是 | adb install 超时 |
 | `UPSTREAM_TIMEOUT` | 504 | 是 | 上游脚本执行超时 |
+| `SKILL_IO` | 503 | 是 | 技能库读写失败（./agents/skills 目录权限/磁盘 IO） |
 
 兼容告警（不算错误，`ok=true` 时出现在 `warnings[]`，条目恒为 `{code, message}` 对象）：
 

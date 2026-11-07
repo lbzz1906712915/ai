@@ -1,0 +1,21 @@
+---
+name: ai-repo-layout-and-retired-entries
+description: ~/AI 唯一真相源的目录布局与退役痕迹——assets 封装区、外部 harness 一律软链、守护状态在 Project/guard/state、PI 与 Harness 已删除不可重建
+type: reference
+scope: global
+created: 2026-10-29
+updated: 2026-11-07
+---
+配置真相源只有 `~/AI`（技能 `assets/skill/`、记忆 `assets/memory/`、项目 `Project/`），2026-11-05 起记忆与技能收进 `assets/` 封装区，根目录不再散放。新建的工具与代码项目一律落 `~/AI/Project/<项目名>/`，不建在 `~/Documents`、`~/Desktop` 等文稿目录（用户原话：「不要把工具放在 Document 里面……优先放在我的资产目录里面并且记住我的偏好」）；只有一次性临时产物放 `~/AI/.tmp/`。动手前先读 `ai/README.md` 并 `ls ai/Project/` 对齐命名与归属；发现文稿目录已有项目目录时迁移到 `Project/` 并**重建 venv**（venv 内是绝对路径，直接移动会失效），完成后明确告知最终落位路径。
+
+外部 harness 目录一律软链回指、零副本：本机现只用 TRAE，`~/.trae-cn/skills`、`~/.agents/skills`、`~/.guard/skills` 均为目录级软链整条指向 `~/AI/assets/skill`，增删技能零登记维护；原 `~/.trae-cn/skills` 下 3 个本地真目录（json-canvas、obsidian-markdown、report-page）已并入真相源；ego-browser 真相源是 `~/AI/assets/skill/ego-browser`（`~/.local/share/ego/ego-skills` 改指此处）。已删除的多余/孤儿入口：`~/.claude/skills`、`~/.config/goose`、`agents/crush`、`~/.zshenv` 的 GOOSE 变量、`~/.guard/guard.json`、`~/.dsh-daemon`、`~/.dsh`、`~/Library/Application Support/Goose`、`~/.config/opencode` 目录（真实文件在 `~/AI/agents/opencode`）。`~/.trae-cn/memory` 保留：它是 TRAE 会话原料，交给 trae-learner 技能提炼进本仓库，不是平行记忆库。
+
+守护运行时状态目录（约 717MB，含 config-vault.json、control-token、adb-keys 等密钥类文件）唯一实体路径是 `/Users/mac/AI/Project/guard/state`；2026-11-07 复核 `/Users/mac/.guard` 已不存在、**没有软链回指**（用户定案「不再软链到旧位置」），config.py 的 `STATE_DIR` 默认值、frpc 配置路径、launchd plist 的 StandardErrorPath 三处全部直指实体路径。目录内 `AGENTS.md`、`skills` 两条软链回指 `~/AI`。已删除 `.agent-presets/`（Cordis 预设，已退役）及全部 `*.bak*` 残留。`~/AI/.gitignore` 已有 `Project/guard/state/`，不可移除，git 同步前勿加反例。实体路径在 opencode 工作区根内，不会触发外部目录权限确认；还在写 `~/.guard` 的代码/文档是没清完的残留，见到就修。
+
+已退役、不得重建：PI coding agent 2026-11-05 连根删除（二进制 `~/.local/bin/pi`、`~/.pi`、`~/AI/agents/pi`、pi-bridge 进程、`pi_distill` 定时任务、`pi-session-distill` 技能，不留备份）；DeepSeekHarness 与其安卓壳工程 `Project/Harness`、Cordis 预设 `agents/agent-presets/` 2026-10-29 整体退役（运行时目录不存在，预设脚本 import 的 `@deepseek-ai/dsh-tools` 路径失效，守护侧没有 `/v1/dsh` 与 `/v1/plugins/persist`）。原 Harness 壳能力的落点：WebView 包 AI 前端/网关自发现/自动登录注入 → 守护 App 改原生页（工具宫格、服务、日志、文件、额度、API 自述、Bridge 聊天），Practice 仍是 WebView 壳但登录改走回环免校验＋X-Android-ID 白名单，不再注入 token；打开文件与外链交系统浏览器 → Practice 壳保留 `ACTION_VIEW`，守护 App 走原生接口；输入法组合态处理 → 结论留在端上输入记忆里，Harness 壳已删、Practice 壳未实现，再遇输入丢失按该条补；记忆检索 → MCP 中枢 `guard_memory_search`；工具服务 → 守护 `/v1/*` 与 MCP 桥 `Project/guard/mcp-hub/server.mjs`；Agent 预设（狗蛋/Cordis）→ 删除，改由 Bridge 的 OpenCode 配置承担，别重建 `~/.dsh/.agent-presets/`。
+
+构建闸门：`DSHServiceManager/gradlew` 与 `build-install-debug.sh` 未带 `GUARD_BUILD_ALLOW=1` 时退出码 2 直接拒绝，该变量只由守护 `guard/tools.py` 调构建时内部注入，**不是给调用方用的路**。Android 构建装机的唯一路径是守护 MCP 工具 `guard_android_build_install`（project=service-manager）：被闸门拒绝就直接改走 MCP 工具，不要重试、不要翻 JDK、不要试图解除闸门。2026-11-06 起闸门的旁路提示只在真实终端（stderr 是 tty）追加打印，AI 调用看不到这行。
+
+**Why:** 2026-10-29 发现 54 份 ego-browser 副本、20 条指向已删目录的技能软链、指向已删 DeepSeekHarness 的 `~/.guard/skills`，以及只存在于软规则、无人强制的执行顺序——同一份配置在多个地方漂移，agent 也就有了绕过路径。退役的是壳和运行时，不是方法论：记忆检索、工具调用、构建纪律这些"以接口参与 AI 进程"的做法要留在 MCP＋守护工具面这条线上。
+
+**How to apply:** 新增或迁移任何 harness 配置前先看 `~/AI` 有没有；外部一律软链回指不复制；新增 AI 进程接入时按 `agents/mcp/guard-hub.json` 的写法把守护中枢挂成 MCP server，需要别的形态就调守护 `/v1/*`，不要写一次性胶水脚本或重建已退役目录。行为约束优先做成机制（扩展闸门＋构建闸门），别只写进 AGENTS.md。状态文件读写一律用实体路径。

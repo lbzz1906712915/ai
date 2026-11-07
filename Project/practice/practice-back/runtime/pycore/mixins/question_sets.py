@@ -50,6 +50,15 @@ class QuestionSetsMixin:
             subjects = {r[0]: r[1] for r in conn.execute("SELECT id,name FROM subjects").fetchall()}
             # 每题集已答题数：见 _SET_ANSWERED_SQL（进行中草稿 + 已交卷作答，按题集 id 归集）
             progress = {r[0]: r[1] for r in conn.execute(_SET_ANSWERED_SQL).fetchall()}
+            # 进行中/暂停会话按题集归集：前端据此区分"做完未交卷"和"纯做完的旧题集"，
+            # 否则已答=总题时进度条消失，用户会以为自己的作答丢了。
+            active_sets = {
+                r[0]
+                for r in conn.execute(
+                    "SELECT DISTINCT question_set_id FROM practice_sessions "
+                    "WHERE status IN ('in_progress','paused') AND question_set_id IS NOT NULL"
+                ).fetchall()
+            }
             active_models = {}
             for topic_id, result_json in conn.execute("SELECT topic_id,result FROM generation_tasks WHERE status IN ('pending','running','cancel_requested')").fetchall():
                 model = (json_loads(result_json, {}) or {}).get("model") or {}
@@ -69,6 +78,7 @@ class QuestionSetsMixin:
                     "created_at": r[5],
                     "updated_at": r[6],
                     "answered_count": progress.get(r[0], 0),
+                    "has_active_session": r[0] in active_sets,
                 })
             return ok({"question_sets": sets})
 

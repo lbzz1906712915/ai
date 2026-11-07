@@ -3344,6 +3344,139 @@
    ],
    "note": "股票交易会话：绝大多数为时点快照与一次性价位判断不写；仅记电投能源铝煤周期股定性1条；半仓底仓网格策略已在用户偏好",
    "at": "2026-11-05T11:04:26Z"
+  },
+  "trae-6aec617847527159d3200862-6aec625a47527159d32008b8": {
+   "memoryFiles": [],
+   "note": "trae-learner 运行元会话：learned 全部为 SKILL.md 规则复述或已由其他会话落账的结论（照片直传/职称口径/电投能源定性），无新事实，0条",
+   "at": "2026-11-05T19:34:58Z"
+  },
+  "trae-6aebebec47527159d3200016-6aec678e47527159d3200916": {
+   "memoryFiles": [
+    "wenzhi-application-post-lock-and-count.md"
+   ],
+   "note": "提炼1条：文职岗位锁定分界为资格初审、报名人数仅收藏可见且口径为已报名，落新文件；扎堆改报观察窗口等操作策略为一次性建议不写",
+   "at": "2026-11-05T19:34:58Z"
+  },
+  "trae-6aec147f47527159d3200371-6aec66a247527159d32008f7": {
+   "memoryFiles": [],
+   "note": "TRAE 模型折扣规则/活动到期时点/闲时倍率为限时快照，用户渠道偏好已在 user_profile，不过准入三条，0条",
+   "at": "2026-11-05T19:34:58Z"
+  },
+  "trae-6aec68bb47527159d3200925-6aec838247527159d3200f5b": {
+   "memoryFiles": [],
+   "note": "MCP唯一入口/AGENTS引导层分层/assets重构与软链单源/技能管理边界均已在 ai-asset-single-source、guard-mcp-only-entry-policy、agent-general-execution-discipline、skill-management-via-guard-mcp 落档；接口盘点与目录清理为过程日志，接口细节以自述为准，0条",
+   "at": "2026-11-05T19:34:58Z"
+  },
+  "trae-6aec708447527159d3200a76-6aec80cd47527159d3200e6d": {
+   "memoryFiles": [],
+   "note": "PI 组件清理与聊天桥换代已在 ai-asset-single-source 落档；TRAE 闭源本体不可迁移为公开常识；OpenCode 迁移拆分与对接方案为未确认进度，不过准入三条，0条",
+   "at": "2026-11-05T19:34:58Z"
+  },
+  "trae-6aecd98858a172aeb72e22b8-6aecd98858a172aeb72e22ba": {
+   "memoryFiles": [],
+   "note": "无长期价值：是 trae-learner 提炼运行自身写出的元摘要，learned 全部为 SKILL.md 已载规则复述（按类别并入、优先 MCP、活跃窗口跳过等），属会话元信息，0 条",
+   "at": "2026-11-06T04:22:07Z"
+  },
+  "session-ses_e511e4ac7ffeIcP3ho3U445vZj": {
+   "memoryFiles": [],
+   "note": "无长期价值为主+混合产出：提炼会话的全部可用结论（引擎卡死三形态与恢复口径）已由本轮并入 agent-runaway-loop-fuses 与 service-manager-chat-opencode-native；其余为执行流水",
+   "at": "2026-11-06T04:50:32Z"
+  },
+  "session-ses_e512bdb91ffeqbzoT5MHXx4yuv": {
+   "memoryFiles": [],
+   "note": "无长期价值为主+混合产出：产出（native 机制记忆文件）由该会话自行落账（即本条目作水位），find 统计练习无知识",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-ses_e512ec0e2ffeiF2NjmzbKbLH14": {
+   "memoryFiles": [],
+   "note": "有长期价值：Go 计费口径（余额 402 / free 后缀第三方 403）已落 opencode-go-inference-api-notes",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-ses_e518dfa63ffevZjE2zk5cml6Fb": {
+   "memoryFiles": [],
+   "note": "无长期价值：App 聊天代码符号与行号全量梳理，属代码可反推内容；goose 命名残留是事实不构成可复用知识",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-ses_e518de461ffecaXhpX8rLVRfQm": {
+   "memoryFiles": [],
+   "note": "无长期价值：bridge 协议层审计的端点行号结构可从代码反推，'旧机制仍存活'属时点快照，机制本身已有档案",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-ses_e539b59a9ffeKlOdqyS3m7JVFQ": {
+   "memoryFiles": [],
+   "note": "部分长期价值：Go 网关三态判别（400 会话头/403 地区/403 free）与 TRAE 补头代理骨架落 opencode-go-inference-api-notes；会话项目目录隔离+合并去重口径落 native 档案；其余为排障流水",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-ses_e53aedc40ffeD3EHprKlqxKIE2": {
+   "memoryFiles": [],
+   "note": "部分长期价值：Cloudflare 403 需显式 UA、serve 不热加载 opencode.json 两条落 native 档案；App 改造流水不写",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-ses_e53b838edffesLkOgn8hl2Jdw0": {
+   "memoryFiles": [],
+   "note": "无长期价值：可沉淀两条已由该会话自行写入 opencode-single-injected-agents-md/agent-general-execution-discipline；其余为库表审计快照",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-ses_e53a5ad4effebZdYyVlDrZTnFK": {
+   "memoryFiles": [],
+   "note": "无长期价值：子代理逐段摘录既有记忆原文，无任何新事实",
+   "at": "2026-11-06T04:51:22Z"
+  },
+  "session-bridge-chat-stream-lag": {
+   "memoryFiles": [
+    "service-manager-chat-bridge-stream-conventions.md"
+   ],
+   "note": "修复了守护APP消息流无法及时加载的根因：bridge.py/_stream_bridge_sse 下游 emit flush 缺失导致中间层积压 + App 端 bridge_chat.py SSE 重连无退避风暴。已按调试闭环验证（curl -N 30 秒观察 + ping 探针回归）。",
+   "at": "2026-11-06T05:54:14Z"
+  },
+  "opencode-ses-e4eb84289ffeq3Ly7SM0xL7V00": {
+   "memoryFiles": [
+    "opencode-session-context-and-path-permissions.md"
+   ],
+   "note": "OpenCode 上下文构成（记忆不自动加载）与外部路径权限确认悬空的规避，已写入 opencode-session-context-and-path-permissions.md；~/.agents/skills 软链删除留待用户终端执行，不进记忆",
+   "at": "2026-11-07T02:11:22Z"
+  },
+  "opencode-ses-e4f201a60ffee3pjRwcXc7Z7hi": {
+   "memoryFiles": [
+    "guard-state-in-ai-repo.md"
+   ],
+   "note": "bootout 守护忽略 SIGTERM 挂死、内联运行拖僵执行层的坑已并入 guard-state-in-ai-repo.md 操作口诀",
+   "at": "2026-11-07T02:11:18Z"
+  },
+  "opencode-ses-e4f19ff54ffe0qpH175EzsIcO2": {
+   "memoryFiles": [
+    "service-manager-chat-opencode-native.md"
+   ],
+   "note": "无新增——App 不显示异常/不收尾的根因（跟踪线程未启、session.error 死代码、快照无周期自愈）已由会话内自身落档至 service-manager-chat-opencode-native.md",
+   "at": "2026-11-07T02:11:23Z"
+  },
+  "opencode-ses-e4fc58e9affeS6d0dFP4mdJ2ww": {
+   "memoryFiles": [
+    "guard-state-in-ai-repo.md"
+   ],
+   "note": "~/.guard 迁移落位与运行时目录归属已在 guard-state-in-ai-repo.md（本次复核更新为无软链直连实体路径口径）；早听音频重建与 3 点提炼任务属待办不进记忆",
+   "at": "2026-11-07T02:11:26Z"
+  },
+  "opencode-ses-e4ffcde7fffeKMharNuMWJFna6": {
+   "memoryFiles": [],
+   "note": "无长期价值——修复 App UI（已结束标志/停止按钮/余额卡/核心坞/工具宫格/气泡链接）的执行流水，实现随代码与守护 /help 自述，不满足跨会话复用三条；OpenCode 轮次无自动总结机制属引擎常识不单独建档",
+   "at": "2026-11-07T02:11:27Z"
+  },
+  "opencode-ses-e4fc0b1d8ffev5l7wPkA2AhdWh": {
+   "memoryFiles": [
+    "feedback-practice-question-fix-api-traps.md",
+    "feedback-practice-question-number-target-session.md"
+   ],
+   "note": "无新增——接口坑（answer-edits 拒收未提交会话、records 混入进行中会话）与「第几道题」定位规则已由会话内/既有记忆落档；has_active_session 进度标记行为随代码",
+   "at": "2026-11-07T02:11:31Z"
+  },
+  "opencode-ses-e507d58c9ffeV33Vg9dOzICZAg": {
+   "memoryFiles": [
+    "service-manager-model-groups-pricing.md",
+    "opencode-go-inference-api-notes.md"
+   ],
+   "note": "无新增——分组可见名单（国产三家写死）、余额页 Go 周/月卡、模型行纯数字定价、DeepSeek 官方分组删除已由会话内落档到 service-manager-model-groups-pricing.md，Go usage/models 端点在 opencode-go-inference-api-notes.md",
+   "at": "2026-11-07T02:11:32Z"
   }
  }
 }

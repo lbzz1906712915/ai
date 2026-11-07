@@ -7,7 +7,7 @@
   },
   "_说明": [
     "守护中枢 MCP 桥的标准写法：把守护 8888 的工具路由（/v1/*）桥成 MCP 工具。",
-    "任何支持 MCP 的 AI 进程（PI、Claude Code、qwen、crush、opencode、gemini 等）把这段 servers/mcpServers 条目",
+    "任何支持 MCP 的 AI 进程（TRAE、Claude Code、qwen、crush、opencode、gemini 等）把这段 servers/mcpServers 条目",
     "并入自己的 MCP 配置即可用上同一套能力：记忆检索/校验/去重、归档台账、行情、构建安装、密钥、Git 同步。",
     "工具清单由守护的 capabilities() 决定，桥自动跟随，接口增删不用改这里。",
     "非 MCP 进程直接调 http://127.0.0.1:8888/v1/*（同机回环免校验）即可，效果等价。"

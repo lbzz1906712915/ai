@@ -3,7 +3,7 @@ info:
   title: DSH Gateway MCP 供给面 API（给模型调用）
   version: 2.1.0
   description: >-
-    本机接口分两类：本文件是"MCP 供给"类——工具路由（/v1/*），由 Pi、TRAE 等客户端经 MCP
+    本机接口分两类：本文件是"MCP 供给"类——工具路由（/v1/*），由 Bridge（OpenCode）、TRAE 等客户端经 MCP
     供模型调用，仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
     "服务供给"类——给守护 APP 等端上工具的管理路由契约在同项目 openapi.yaml。
     DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、能力发现、

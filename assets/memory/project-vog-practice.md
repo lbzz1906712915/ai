@@ -4,7 +4,7 @@ description: VOG 前庭眼动项目：资产位置、平板采集端 App 与电�
 type: project
 scope: global
 created: 2026-10-22
-updated: 2026-11-05
+updated: 2026-11-07
 ---
 
 VOG（视频眼震/前庭-眼动）方向的项目落在 AI 资产仓库里两处，作为守护的托管扩展模块位于 `ai/Project/guard/vog/`（2026-11-05 定案；旧顶层路径 `ai/Project/vog-*` 与曾短暂迁入的 `ai/Project/practice/vog/` 均已失效）：

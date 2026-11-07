@@ -1,0 +1,23 @@
+---
+name: service-manager-chat-stream
+description: 聊天流的四条硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态靠快照自愈不靠轮询
+type: note
+scope: global
+created: 2026-11-06
+updated: 2026-11-07
+---
+**SSE 转发必须 read1，不能 read(amt)**：Python `http.client.HTTPResponse.read(amt)` 是"攒满 amt 字节才返回"的缓冲语义，`read1(amt)` 才是"缓冲区有几个字节吐几个字节"。桥侧 `_relay` 与 `_track_once` 曾都写 `read(4096)`：小事件（首连 server.connected、轮次增量 deltas、10s 心跳）永远凑不满 4KB 全部滞留缓冲，连带 App 消息流整体不实时、轻轮次几乎只能靠 idle 历史兜底才见内容；守护 reader 拿不到心跳，`guard.log` 每 ~63 秒刷一次"桥事件流瞬断（timed out）"。chunked 响应也不保证分块及时返回，chunked ≠ 流式。任何 Python SSE/流式转发代码一律 `read1(...)`，评审时看到 `read(数字)` 转发流直接列为缺陷。一级分流：分别抽测 serve:4096/event 与桥:8897/event 各 ~10 秒——桥 0 字节＝桥转发层；桥有数据守护没有＝守护 reader；都同迟＝引擎。
+
+**prompt 按 requestId 幂等**：App 早在请求体里带了 `requestId` 幂等键，宿主端原先完全没用它，导致"发送失败 → 出现两条同名会话"（同一 requestId 在 56ms 内 POST 两次，守护理两次都当新消息，各建一个 opencode 会话）。`/api/v1/bridge/prompt` 的幂等闸 `_prompt_idem_enter` / `_prompt_idem_settle` / `_prompt_idem_fail` + `_PROMPT_IDEM` 表（TTL 600s，并发等待 30s）：同键重复 POST 直接回放第一次的成功响应（`data.sessionId` 一致）不再碰 serve；首次真发**失败**要 fail 退坑，让同 requestId 的重试能真发（失败不能被回放锁死）；并发同键等首次落账后回放，落账只存成功 payload；无 requestId 的旧客户端不经闸门。enter/settle/fail 三段都要在——成功 settle、BridgeChatError 和兜底 except 里都要 fail，漏掉任一段要么锁死重试、要么回归双开。改 control.py 要重载守护主进程（`launchctl kickstart -k gui/$(id -u)/com.guard.daemon`），只重启 bridge 不加载新代码。
+
+**会话尾部悬空轮次要 abort 后重发**：serve 用会话尾部轮次状态判断忙闲，悬空的 assistant 尾消息（`finish=None`、tokens 全 0、无 completed）让 busy 判断永远为真，后续 prompt 只入队不执行且**无任何错误信号**——用户看到的是"消息入库 200，但完全不响应"。排查这类"发消息没响应"先取 `GET /session/{sid}/message` 看尾部，是悬空就直接 abort + 重新发，不必去查 serve/provider 全局健康（故障是会话级的，不是服务级的）。修复手法：① `POST /session/{sid}/abort`（body `{}`）清掉悬空轮次；② abort **不会自动续跑**排队期间的旧消息，要用相同文本重新 `POST /session/{sid}/prompt_async`；③ 重新发后轮次正常跑，代价是 transcript 多一条重复 user 消息。桥侧已做自愈：`send_prompt` 前做尾部悬空检测（`_tail_dangling`：尾消息 role=assistant、finish=None、tokens 全 0、无 completed），命中且会话不在桥忙闲跟踪（真跑轮次时占位是正常瞬态）才 `bridge.abort(sid)` 清尾再发。读轮次状态要看 `finish`/tokens 字段，不能只取首个 text part——轮次刚启动时 step-start 阶段 text part 为空，会误判"零产出"。
+
+**终态靠快照自愈，不靠轮询**：opencode 的终态事件 `session.idle` 没有重放，任何一跳错过就永久卡"思考中"。修法＝守护读 serve 事件流每次（重）连后先广播合成事件 `bridge.status.snapshot`（properties.active＝当前 busy 会话清单），bridge.py 再加快照 ticker，有订阅者且桥活着时每 15 秒广播一次；端上 `session.idle` 与快照两条路都校正，错过的终态最长约 5 秒（重连周期）补上，App 对"快照说不忙但渲染态还在流式中"就地收尾＋历史回填。App 侧不再有轮询循环（12 秒看门狗/pollWorking 已删），闪烁从机制上消失；引擎异常收尾三连发 `session.error → session.status idle → session.idle`（事件序已实测），`session.error` 必须当终态处理：红字"本轮异常中断：<信息>" + turnErrored 置真 + finishStream 收尾；用户自己按停止的不重复报错。轮次缓冲/seq、`/bridge/turn` 断线续传、三层保险丝、CONTINUE 续跑、queued 排队、轮次记账与状态落盘（bridge-turns.json）已于 2026-11-06 全部退役，不再复用；同会话连发直接放行（OpenCode 引擎自己按会话串行排队）。
+
+**空白 delta 过滤口径两端口径必须一致**：模型每轮工具调用前会夹一个只含 `'\n\n'` 的 text 块（`text_start/text_delta/text_end` 三件套，多个 provider 通用）。守护 `_map_event` 只认 `text_delta`、丢掉块边界信息，把空白原样转成 delta 事件，App 侧无条件 `t.text += add` 累加，回复气泡里堆出空白把上方抽屉顶出视野；历史回放路径用 `_text_of(...).strip()` + `if text:` 过滤过空白——**只有流式路径有症状**，两端口径不一致才是根因。修法在守护侧：新增 `_TextStream`（`guard/pi_chat.py`），按 assistant 消息为单位过滤——`message_start`（role=assistant）重置状态，消息开头空白直接丢，消息内空白先扣着等下一段正文到了再补发（保序），消息结尾空白永不补发；`prompt()` 与 `_ingest_recovered()` 两个调用点各自持有本轮 stream。涉及"文本按块/按消息裁剪"的逻辑，流式路径与回放路径必须同一口径，别只在展示层补一刀；`text_start/text_end` 带权威 `content`，是判定"整块纯空白"的依据。
+
+**其他已定口径**：opencode 的 `message.part.delta` 不带 part 类型，靠 `message.part.updated` 建 partID→类型映射、先到缓存后到按类型补发、始终没到则丢弃；Envelope 回包 data 平铺进顶层，App 读字段优先顶层、data 嵌套兜底；urllib 默认 UA 会被 opencode.ai 前置 Cloudflare 403，守护侧拉公开端点必须显式设 User-Agent；客户端断线 ≠ serve 故障，"连 serve 发请求"（可重试重拉）与"回写客户端"（BrokenPipe 静默返回）分开；孤儿 serve 占 4096 导致新桥永远认领不到，启动前先按端口清残留，桥重启不杀还在跑的 serve（认领而非夺生）；会话按项目目录（serve cwd）隔离，`GET /session` 只回本项目会话，全量列表要 `GET /project` 取 worktree 后逐个带 `x-opencode-directory` 头查并按 id 合并去重，`?directory=` 只做精确目录过滤。
+
+**Why:** 「消息流迟迟不出最新内容」「发消息没响应」「发一次开出两条会话」「任务异常中断后 App 还在呼吸」四类症状各自有独立根因，但都落在"靠单点信号判断状态"上；快照自愈与幂等闸是同一思路的两次落地。空白累积则暴露了流式与回放两条路径口径分叉的历史欠账。
+
+**How to apply:** 改流式链路先确认 read1 与口径一致性，再谈超时调参；改 prompt 链路确认幂等闸三段齐全；报"没响应"先看会话尾部 finish/tokens；报"卡思考中"先等快照自愈再查引擎。守护 APP 侧改动优先动事件解析（`handleRaw`），守护只改转发；会话状态字段不要再加回会话清单。架构与配置见 service-manager-chat-bridge。

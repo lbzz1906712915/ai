@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReferenceArray
 
 /**
- * 额度页数据源：手机自己直连四家供应商接口，不经守护、不留缓存、不轮询。
+ * 额度页数据源：手机自己直连四张卡的供应商接口，不经守护、不留缓存、不轮询。
  *
  * 调用信息原先在守护 snapshot.py 里，为了喂额度页还挂了一个每 5 分钟的预取线程，
  * 结果就是"刷新"永远读内存旧数（2026-09-18 排查）。现在守护只当密钥仓库：
@@ -27,19 +27,20 @@ object QuotaDirect {
     private const val PROXY_CONNECT_MS = 15000  // b.ai 那一跳要经 Mac 代理：实测代理到目标 5.7 秒，6 秒会误判
     private const val READ_MS = 20000
     private const val OVERALL_S = 40L          // 四家并行：元衡要登录+两跳读取（Mac 实测 18.5s），手机网络再放宽些
-    // 四家供应商并发；Meta 登录后还会并发请求余额与今天/近 7 日统计，必须预留子任务线程。
+    // 四张卡的供应商并发；Meta 登录后还会并发请求余额与今天/近 7 日统计，必须预留子任务线程。
     private val pool = Executors.newFixedThreadPool(8)
 
     /** creds = 守护 provider_credentials 的回包；done 回的就是额度页原来那套 providers 结构。 */
     fun fetchAll(creds: JSONObject, done: (JSONObject) -> Unit) {
         val providers = creds.optJSONObject("providers") ?: JSONObject()
-        val slots = AtomicReferenceArray<JSONObject>(3)
-        val latch = CountDownLatch(3)
-        val ids = arrayOf("tokenhub", "bai", "meta")
+        val slots = AtomicReferenceArray<JSONObject>(4)
+        val latch = CountDownLatch(4)
+        val ids = arrayOf("tokenhub", "bai", "meta", "opencode-go")
         val jobs = arrayOf(
             { slots.set(0, tokenhub(providers.optJSONObject("tokenhub"))) },
             { slots.set(1, bai(providers.optJSONObject("bai"))) },
-            { slots.set(2, meta(providers.optJSONObject("meta"))) })
+            { slots.set(2, meta(providers.optJSONObject("meta"))) },
+            { slots.set(3, openCodeGo(providers.optJSONObject("opencode-go"))) })
         for (i in ids.indices) {
             val id = ids[i]
             pool.execute {
@@ -68,11 +69,12 @@ object QuotaDirect {
      */
     fun fetchEach(creds: JSONObject, onOne: (JSONObject) -> Unit, onAll: (Boolean) -> Unit = {}) {
         val providers = creds.optJSONObject("providers") ?: JSONObject()
-        val ids = arrayOf("tokenhub", "bai", "meta")
+        val ids = arrayOf("tokenhub", "bai", "meta", "opencode-go")
         val jobs = arrayOf(
             { tokenhub(providers.optJSONObject("tokenhub")) },
             { bai(providers.optJSONObject("bai")) },
-            { meta(providers.optJSONObject("meta")) })
+            { meta(providers.optJSONObject("meta")) },
+            { openCodeGo(providers.optJSONObject("opencode-go")) })
         val latch = CountDownLatch(ids.size)
         for (i in ids.indices) {
             val id = ids[i]
@@ -88,11 +90,41 @@ object QuotaDirect {
         }
     }
 
+    /** 单家直连读取：首页余额卡只拉正在用的那一家，不必四家全跑。回包形状与 fetchEach 的单家一致。 */
+    fun fetchOne(id: String, creds: JSONObject, onOne: (JSONObject) -> Unit) {
+        val providers = creds.optJSONObject("providers") ?: JSONObject()
+        pool.execute {
+            val r = try {
+                when (id) {
+                    "tokenhub" -> tokenhub(providers.optJSONObject("tokenhub"))
+                    "bai" -> bai(providers.optJSONObject("bai"))
+                    "meta" -> meta(providers.optJSONObject("meta"))
+                    "opencode-go" -> openCodeGo(providers.optJSONObject("opencode-go"))
+                    else -> failure(id, "没有这家的额度口径")
+                }
+            } catch (e: Exception) { failure(id, "直连失败：${e.message ?: "网络错误"}") }
+            onOne(r)
+        }
+    }
+
     private const val BAI_CREDITS_PER_USD = 1_500_000.0
     private const val BAI_RMB_PER_USD = 75.10 / 10.0
     private const val META_QUOTA_PER_CNY = 2_500_000.0
 
-    // ---- 四家各自一次调用 -------------------------------------------------
+    // ---- 各家一次调用 -------------------------------------------------
+
+    private fun openCodeGo(cfg: JSONObject?): JSONObject {
+        val id = "opencode-go"
+        val key = cfg?.optString("apiKey").orEmpty()
+        if (key.isBlank()) return failure(id, "未配置 API Token")
+        val base = cfg?.optString("base")?.ifBlank { null } ?: "https://opencode.ai"
+        val d = getJson("$base/inference/go/v1/usage", mapOf("Authorization" to "Bearer $key"))
+            ?: return failure(id, "OpenCode Go 用量读取超时或失败")
+        val usage = d.optJSONObject("usage") ?: return failure(id, d.optString("message").ifBlank { "OpenCode Go 用量回包异常" })
+        return ok(id, "OpenCode Go").put("rolling", usage.optJSONObject("rolling") ?: JSONObject())
+            .put("weekly", usage.optJSONObject("weekly") ?: JSONObject())
+            .put("monthly", usage.optJSONObject("monthly") ?: JSONObject())
+    }
 
     private fun tokenhub(cfg: JSONObject?): JSONObject {
         val id = "tokenhub"; val name = "TokenHub"
@@ -284,5 +316,5 @@ object QuotaDirect {
             .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
             .format(java.util.Date())
 
-    private val NAMES = mapOf("tokenhub" to "TokenHub", "meta" to "元衡", "bai" to "b.ai")
+    private val NAMES = mapOf("tokenhub" to "TokenHub", "meta" to "元衡", "bai" to "b.ai", "opencode-go" to "OpenCode Go")
 }

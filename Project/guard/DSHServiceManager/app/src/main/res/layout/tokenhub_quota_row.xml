@@ -130,6 +130,10 @@
                 <TextView android:id="@+id/quota_month_expire" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/muted_dim" android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:id="@+id/quota_bars" android:layout_width="match_parent" android:layout_height="wrap_content" android:visibility="gone" android:orientation="vertical" />
+        <LinearLayout android:id="@+id/quota_bars" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:padding="12dp" android:visibility="gone" android:orientation="vertical" android:background="@drawable/bg_inner_card">
+            <TextView android:id="@+id/quota_rolling_value" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="12sp" android:textStyle="bold" android:fontFamily="monospace" />
+            <ProgressBar android:id="@+id/quota_rolling_bar" android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="7dp" android:max="100" android:progressDrawable="@drawable/progress_quota_amber" style="?android:attr/progressBarStyleHorizontal" />
+            <TextView android:id="@+id/quota_rolling_reset" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:textColor="@color/muted_dim" android:textSize="10sp" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

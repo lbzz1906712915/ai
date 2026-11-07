@@ -115,8 +115,14 @@ object ControlLink {
         val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         c.disconnect()
         if (code !in 200..299) {
-            val msg = try { JSONObject(text).optString("message").ifBlank { "HTTP $code" } }
-            catch (_: Exception) { "HTTP $code" }
+            // 错误文案优先级：顶层 message → Envelope error.message → HTTP 状态码
+            // （busy 拒绝等场景守护只给 error.message，缺了 fallback 会只见"HTTP 409"没有原因）
+            val msg = try {
+                val j = JSONObject(text)
+                j.optString("message").ifBlank {
+                    j.optJSONObject("error")?.optString("message").orEmpty()
+                }.ifBlank { "HTTP $code" }
+            } catch (_: Exception) { "HTTP $code" }
             throw IllegalStateException(msg)
         }
         return JSONObject(text)
@@ -132,8 +138,6 @@ object ControlLink {
     class SseStream internal constructor() {
         @Volatile private var cancelled = false
         @Volatile private var conn: HttpURLConnection? = null
-        /** 最近一次从流里读到字节（含心跳）的时刻：看门狗据此判断流是否已僵。 */
-        @Volatile var lastByteAt = System.currentTimeMillis(); internal set
         fun cancel() {
             cancelled = true
             val c = conn; conn = null
@@ -150,18 +154,12 @@ object ControlLink {
     }
 
     /**
-     * SSE 流式 POST：复用 base 解析与 X-Android-ID，后台线程逐行读 text/event-stream，
-     * 每凑齐一帧（event + data，空行分隔）回调一次；回调在后台线程，上 UI 由调用方转。
-     * 守护端每 5~15 秒必有心跳注释行，所以读超时设 25 秒：Wi-Fi 打盹、隧道掐线往往
-     * 不回 RST，旧版 readTimeout=0 会让连接永远干等、界面卡在"正在跑"再也等不到后续
-     * ——超时抛错后走 onError，由调用方按序号续传（2026-10-30 断联根因修复）。
+     * SSE 流式 GET：OpenCode 原生事件流（GET /api/v1/bridge/events）专用——
+     * 复用 base 解析与 X-Android-ID，后台线程逐行读 text/event-stream，每凑齐一帧
+     * （event + data，空行分隔）回调一次；回调在后台线程，上 UI 由调用方转。
+     * 守护端每 5 秒一行 : ping 心跳，所以读超时设 25 秒：Wi-Fi 打盹、隧道掐线往往
+     * 不回 RST，readTimeout=0 会让连接永远干等——超时抛错走 onError，由调用方重连。
      */
-    fun ssePost(context: Context, path: String, body: JSONObject?,
-                onEvent: (event: String, data: String) -> Unit,
-                onError: (String) -> Unit): SseStream =
-        sseStream(context, "POST", path, body, onEvent, onError)
-
-    /** SSE 流式 GET：断线续传（GET /api/v1/pi/turn）尾随守护侧轮次缓冲，读流纪律与 ssePost 一致。 */
     fun sseGet(context: Context, path: String,
                onEvent: (event: String, data: String) -> Unit,
                onError: (String) -> Unit): SseStream =
@@ -179,7 +177,7 @@ object ControlLink {
                 if (!handle.attach(c)) return@Thread
                 c.requestMethod = method
                 c.connectTimeout = 4000
-                c.readTimeout = 25_000   // 见 ssePost 注释：25 秒无字节=僵死，主动断走续传
+                c.readTimeout = 25_000   // 见 sseGet 注释：25 秒无字节=僵死，主动报错让调用方重连
                 c.setRequestProperty("Accept", "text/event-stream")
                 c.setRequestProperty("X-Android-ID", deviceId(context))
                 if (body != null) {
@@ -188,6 +186,7 @@ object ControlLink {
                     c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 }
                 val code = c.responseCode
+                android.util.Log.d("SSE", "connect $method $path -> $code")
                 if (code !in 200..299) {
                     val text = try { c.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty() } catch (_: Exception) { "" }
                     // Envelope 错误信息在 error.message（顶层 message 是旧形状），两处都认
@@ -208,7 +207,6 @@ object ControlLink {
                 var sawTerminal = false
                 while (!handle.isCancelled()) {
                     val line = reader.readLine() ?: break
-                    handle.lastByteAt = System.currentTimeMillis()
                     when {
                         line.startsWith("event:") -> event = line.removePrefix("event:").trim()
                         line.startsWith("data:") -> {
@@ -226,8 +224,10 @@ object ControlLink {
                         else -> Unit  // ": ping" 等注释行
                     }
                 }
+                android.util.Log.d("SSE", "stream ended ($path)")
                 if (!handle.isCancelled() && !sawTerminal) onError("流已结束但未收到完成事件")
             } catch (e: Exception) {
+                android.util.Log.w("SSE", "stream error ($path): ${e.message}")
                 if (!handle.isCancelled()) {
                     // 连不上（电脑换 IP、地址失效）：作废缓存地址，让下一次尝试重新探测。
                     // 旧版只有普通请求会重探，SSE 续传抱着死地址永远失败（2026-10-30 断联修复）

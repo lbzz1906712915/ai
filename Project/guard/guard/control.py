@@ -9,6 +9,7 @@ import json
 import mimetypes
 import pathlib
 import re
+import threading
 import time
 import urllib.parse
 
@@ -27,6 +28,65 @@ _OWN_ORIGIN_RE = re.compile(
 # 单个定时任务的执行情况：GET /api/v1/schedule/tasks/{id}。只匹配到尾段为止，
 # 带 enabled/time/run/remove/restore 后缀的写路由由 do_POST 自己 fullmatch，不共用自己的清单。
 _sched_detail_re = re.compile(r'^/api/v1/schedule/tasks/([^/]+)$')
+
+
+# ---- bridge/prompt 的 requestId 幂等闸 ----
+# 2026-11-06 实证（api-logs/8888.log + serve 双会话 ses_e507d58…）：App 端测量到首次
+# 失败后，同一 requestId 4edab41d-… 在 56ms 内两 POST，守护两次都当新消息处理，
+# 同一句话开出两个会话。App 已带幂等键，守护此前没用它——这里按 requestId 去重：
+# 同键重发不再碰 serve，直接回放第一次的响应；首次失败则把坑位退掉让重试真发。
+_PROMPT_IDEM: dict = {}          # requestId → _PromptIdemEntry
+_PROMPT_IDEM_LOCK = threading.Lock()
+_PROMPT_IDEM_TTL = 600.0         # 秒：同 requestId 10 分钟内重发都算重复
+_PROMPT_IDEM_WAIT = 30.0         # 秒：并发同键最多等首次落账这么久，超时放行（尾部竞态兜底）
+
+
+class _PromptIdemEntry:
+    __slots__ = ('t', 'done', 'payload', 'failed')
+
+    def __init__(self):
+        self.t = time.monotonic()
+        self.done = threading.Event()
+        self.payload = None
+        self.failed = False
+
+
+def _prompt_idem_enter(key):
+    """幂等闸登记。返回 (回放payload | None, entry)：
+    (payload, entry) → 命中重复，调用方直接 send_json 回放，不碰 serve；
+    (None, entry) → 放行真发，完成时必须 _prompt_idem_settle（成功）或 _prompt_idem_fail（失败）。
+    首次还在跑时同键再来：等落账（≤ _PROMPT_IDEM_WAIT）后回放；超时放行按兜底处理。
+    首次失败后同键再来：坑位已退，重新登记真发（失败允许重试）。"""
+    while True:
+        now = time.monotonic()
+        with _PROMPT_IDEM_LOCK:
+            for k in [k for k, e in _PROMPT_IDEM.items() if now - e.t > _PROMPT_IDEM_TTL]:
+                del _PROMPT_IDEM[k]
+            e = _PROMPT_IDEM.get(key)
+            if e is None:
+                e = _PromptIdemEntry()
+                _PROMPT_IDEM[key] = e
+                return None, e
+        if e.done.wait(_PROMPT_IDEM_WAIT):
+            if e.failed:
+                continue      # 坑位已退，登记自己的重发
+            return e.payload, e
+        return None, e        # 超时兜底：放行（极端竞态，罕见）
+
+
+def _prompt_idem_settle(key, entry, payload):
+    with _PROMPT_IDEM_LOCK:
+        entry.payload = payload
+    entry.done.set()
+
+
+def _prompt_idem_fail(key, entry):
+    """首次真发失败：退掉坑位，让同 requestId 的重试真正重发。"""
+    entry.failed = True
+    with _PROMPT_IDEM_LOCK:
+        if _PROMPT_IDEM.get(key) is entry:
+            del _PROMPT_IDEM[key]
+    entry.done.set()
 
 
 def request_origin(headers):
@@ -113,8 +173,8 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
-            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，四家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡只下发网页登录账号，App 自己登录读余额；守护不再代跑签到。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
-            {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：真相源是守护侧模型库（~/.guard/models.db），只读本地、不访问任何供应商上游；供应商名称取库里的展示名兜底表（没有就用库里的 id），enabled 表示该模型可选。App 的「模型」页与首页模型长条都读这一份；原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
+            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai / OpenCode Go 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，各家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡只下发网页登录账号，App 自己登录读余额；守护不再代跑签到。OpenCode Go 没有余额概念（订阅制），App 拿这份 key 直连 GET https://opencode.ai/inference/go/v1/usage 读 rolling/weekly/monthly 三个周期的已用百分比与重置时间，额度页那张卡显示周额度与月额度。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
+            {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：OpenCode Go 厂商分组走上游实时目录（清单里每个模型带 pricing：上游 cost 原样透出的每百万 token 输入/输出价与缓存价，带时段倍率的另标 hasTimeMultipliers；上游没给价的就不带该字段，端上不猜价），分组的可见名单写死在 config.OPENGO_VISIBLE_VENDORS（2026-11-06 用户定案：网页版开关本地读不到，只留国产三家）；后面的模型库分组（bai / meta / tokenhub-gpt，DeepSeek 官方那组同日按用户要求删除）真相源是 ~/.guard/models.db，enabled 表示该模型可选。App 的「模型」页与首页模型长条都读这一份；原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
             {'method': 'POST', 'path': '/api/v1/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
             {'method': 'POST', 'path': '/api/v1/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；只写守护库，参数一律以厂商实时口径为准，不填不猜'},
             {'method': 'POST', 'path': '/api/v1/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型；每组最后一个启用模型不能删（要删先关掉再删）'},
@@ -150,15 +210,18 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/gaze/status', 'purpose': '视线焦点算法服务状态：enabled/running/frames/detections/calibrating/baseline/orient/last'},
             {'method': 'POST', 'path': '/api/v1/gaze/calibrate', 'params': {'body': '{"x": 0..1, "y": 0..1}'}, 'purpose': '视线焦点五点校准：用户正注视该屏幕点时提交，算法进程取最近眼动特征均值作样本；攒满 5 点（中心+四角）自动最小二乘训练"眼动→屏幕坐标"映射，光标幅度贴合用户本人视线'},
             {'method': 'GET', 'path': '/api/v1/gaze/stream', 'purpose': '视线焦点坐标 SSE 流（text/event-stream）：守护轮询算法进程最新结果，一变即推 data 行（JSON：ok/fx/fy/conf/calibrating/calibrated）；页面光标由本流驱动，与推帧响应解耦；每 15 秒一行 : ping 心跳'},
-            {'method': 'GET', 'path': '/api/v1/pi/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Pi 最近会话列表（需 X-Android-ID）：只读扫描 Pi 会话目录（agents/pi/sessions/**/*.jsonl，与终端 pi 共用同一份），按文件修改时间倒序；回包是 Envelope（ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount/working/turnId/state/stateAt）；working=该会话有未跑完的轮次（守护侧轮次缓冲为真相源，App 退出重进不丢），working 时 turnId 给活跃轮次 id（可凭它走 GET /api/v1/pi/turn 续传），否则 working=false；state=这一会话最后一轮的结果（running 进行中 / done 已完成 / aborted 被人打断 / error 出错 / idle 没跑过），落盘保存，App 退出后重进照样看得到上一轮到底怎么了；目录不可读 502 PI_SESSIONS_FAILED'},
-            {'method': 'POST', 'path': '/api/v1/pi/abort', 'params': {'body': '{"turnId": "可选，轮次 id", "sessionId": "可选，会话 id"}'}, 'purpose': '打断进行中的 Pi 轮次（需 X-Android-ID）：先 abort_bash 杀掉挂死的命令再 abort 本轮，轮次以 done/aborted 收尾，「工作中」标记随之消失；幂等——没有进行中的轮次也回 200 且 aborted=false；两个参数都省略时打断当前唯一在跑的那一轮'},
-            {'method': 'GET', 'path': '/api/v1/pi/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/pi/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）'}, 'purpose': 'Pi 单会话历史（需 X-Android-ID）：Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，只有 user/assistant，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；文件不可读 502 PI_SESSION_FAILED'},
-            {'method': 'GET', 'path': '/api/v1/pi/models', 'purpose': 'Pi 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是向 pi --mode rpc 子进程问 get_available_models；守护懒拉起 pi 进程，失败 502 PI_MODELS_FAILED；App 聊天页模型选择器的数据源'},
-            {'method': 'GET', 'path': '/api/v1/pi/model', 'purpose': '读取用户当前聊天模型选择（App 模型页推的、聊天请求顺手记的）：回包 data.selection={provider,model} 或 null；提炼等定时任务按它执行'},
-            {'method': 'POST', 'path': '/api/v1/pi/model', 'params': {'body': '{"provider": "供应商 id", "model": "模型 id"}（见 GET /api/v1/models，两者非空）'}, 'purpose': '记录用户当前聊天模型选择：App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；持久化到 ~/.guard/pi_model_selection.json，pi_distill 等无人值守任务跟着它选模型'},
-            {'method': 'POST', 'path': '/api/v1/pi/prompt', 'params': {'body': '{"text": "用户消息（非空）", "sessionId": "可选，省略=新会话", "provider": "可选，Pi 模型清单里的 provider", "model": "可选，与 provider 成对，见 GET /api/v1/pi/models", "requestId": "可选，客户端生成的幂等 id：断在首事件前重发同 id 只续接原轮次不重复执行"}'}, 'purpose': 'Pi 实时对话 SSE 流（需 X-Android-ID，text/event-stream）：守护长驻 pi --mode rpc 子进程（懒启动、死了自动重拉）；轮次与连接解耦——对话在守护侧后台线程跑、事件进缓冲，本连接只是尾随者，客户端断开不影响轮次跑完落盘；事件序列 welcome{requestId,sessionId,turnId} → delta{text}/thought{text}/tool{title,status}… → done{stopReason,sessionId} 或 error{message}，每条 data 带 seq（从 1 递增，ping 不带）；断线后凭 turnId+已收 seq 走 GET /api/v1/pi/turn 续传；空闲期每 5 秒一行 : ping 心跳注释行；给了 provider/model 就先 set_model 再发问；Pi 是单活动会话模型，同一时刻只串行跑一轮对话'},
-            {'method': 'GET', 'path': '/api/v1/pi/turn', 'params': {'id': '轮次 id（welcome 事件的 turnId）', 'after': '已收到的最大 seq，默认 0=从头重放'}, 'purpose': 'Pi 轮次断线续传 SSE 流（需 X-Android-ID，text/event-stream）：尾随守护侧轮次事件缓冲，先重放 seq>after 的既有事件再等新事件，直到 done/error；轮次完成后缓冲至少保留 1 小时，未知/过期 id 回 404；输出契约与 POST /api/v1/pi/prompt 一致（续传通常不会再收到 welcome）'},
-            {'method': 'POST', 'path': '/api/v1/pi/session/delete', 'params': {'body': '{"id": "会话 id（见 GET /api/v1/pi/sessions）"}'}, 'purpose': '删除 Pi 会话（需 X-Android-ID）：直接删会话 JSONL 文件（若正是桥当前会话先 new_session 放开引用）；手机端长按会话气泡点“删除”后调它，无需二次确认；幂等——文件已不存在返回 deleted=false（200），真删掉返回 deleted=true；缺 id 400 INVALID_REQUEST；删除失败 502 PI_DELETE_FAILED'},
+            {'method': 'GET', 'path': '/api/v1/bridge/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Bridge 最近会话列表（需 X-Android-ID）：经 Bridge 聊天桥读会话清单（serve 侧管理会话；OpenCode 会话按项目隔离，这里合并 serve 上所有项目目录的会话再按 id 去重），按更新时间倒序；回包 Envelope（ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount——只管名字与时间，工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）；桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED'},
+            {'method': 'POST', 'path': '/api/v1/bridge/abort', 'params': {'body': '{"sessionId": "会话 id"}'}, 'purpose': '打断某会话在跑的轮次（需 X-Android-ID）：经桥向 opencode serve 发 abort；轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失；幂等——没有在跑的轮次也回 200'},
+            {'method': 'GET', 'path': '/api/v1/bridge/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/bridge/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）', 'keepRunning': '可选，1/true=在跑轮次保留 thought/tool 过程、删未完成的 assistant 正文（端上切入进行中会话时给抽屉当种子）'}, 'purpose': 'Bridge 单会话历史（需 X-Android-ID）：经桥读会话历史；Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，user/assistant 正文外还回放 thought 思考与 tool 动态，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；桥读取失败 502 BRIDGE_SESSION_FAILED'},
+            {'method': 'GET', 'path': '/api/v1/bridge/models', 'purpose': 'Bridge 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是经桥问 opencode serve 的已配置供应商（GET /provider 的 connected）；桥服务未就绪时经托管机制懒拉起，失败 502 BRIDGE_MODELS_FAILED；App 聊天页模型选择器的数据源'},
+            {'method': 'GET', 'path': '/api/v1/bridge/model', 'purpose': '读取用户当前聊天模型选择（App 模型页推的、聊天请求顺手记的）：回包 data.selection={provider,model} 或 null；提炼等定时任务按它执行'},
+            {'method': 'POST', 'path': '/api/v1/bridge/model', 'params': {'body': '{"provider": "供应商 id", "model": "模型 id"}（见 GET /api/v1/models，两者非空）'}, 'purpose': '记录用户当前聊天模型选择：App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型'},
+            {'method': 'POST', 'path': '/api/v1/bridge/prompt', 'params': {'body': '{"text": "用户消息（非空）", "sessionId": "可选，省略=新会话", "provider": "可选，Bridge 模型清单里的 provider", "model": "可选，与 provider 成对，见 GET /api/v1/bridge/models"}'}, 'purpose': 'Bridge 发消息（需 X-Android-ID）：守护把消息转发 serve 的 prompt_async（轮次本体在 OpenCode 里跑）立刻回 Envelope data={sessionId}；输出与状态走 GET /api/v1/bridge/events（端上自己解析，无二次加工流）；同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY 一句话说明，不同会话并行互不阻塞；会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED'},
+            {'method': 'GET', 'path': '/api/v1/bridge/events', 'purpose': 'OpenCode 原生事件流 SSE（需 X-Android-ID，text/event-stream）：serve 的 /event 事件原样转发（守护零加工、零过滤），端上状态与实时输出的唯一来源；event 名固定 raw，data 是 serve 事件原样 JSON {type, properties}，代表性 type：session.status（properties.status.type=busy|idle）、session.idle、session.deleted、合成快照 bridge.status.snapshot、message.part.updated（part{id,type,tool,state}）、message.part.delta（partID/field/delta）、message.updated、question.asked/replied/rejected；守护在读 serve 事件流每次（重）连后先补一条合成事件 bridge.status.snapshot（properties.active=当前真忙的会话清单）用于端上自愈错过的终态，且每个有订阅者的时段每 15 秒再广播一次同款快照（终态在任何一跳静默丢失时最迟一个周期内校正），之后每 5 秒注入 : ping 心跳；断开重连不重放（没收到的事件去 GET /api/v1/bridge/session 历史补）；守护进程与 serve 都不因本连接断开受影响'},
+            {'method': 'POST', 'path': '/api/v1/bridge/question/reply', 'params': {'body': '{"requestID": "question 事件里的 requestID（que…）", "answers": [["已选项 label，可追加自定义补充文本..."], ...]（外层每项对应一道题，按 questions 顺序）}'}, 'purpose': '回答模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reply（请求体 {answers}，每题是"已选项 label"字符串数组，自定义输入的补充文本按条追加）；成功回 {requestID, replied:true}，问题随即被 question_closed 事件落成已答终态；缺 requestID 400；问题不存在/已回答 502 BRIDGE_QUESTION_FAILED'},
+            {'method': 'POST', 'path': '/api/v1/bridge/question/reject', 'params': {'body': '{"requestID": "question 事件里的 requestID（que…）"}'}, 'purpose': '拒绝（跳过）模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reject；成功回 {requestID, rejected:true}，问题随即被 question_closed{rejected:true} 事件落成已拒绝终态；缺 requestID 400；问题不存在/已处理 502 BRIDGE_QUESTION_FAILED'},
+            {'method': 'POST', 'path': '/api/v1/bridge/permission/reply', 'params': {'body': '{"sessionId": "权限框所属会话 id", "permissionID": "permission.asked 事件里的 id（per…）", "response": "once=允许一次|always=允许并记住|reject=拒绝"}'}, 'purpose': '应答权限确认框（需 X-Android-ID）：serve 在等人工放行时（permission.asked），App 封装此接口代答，透传 serve POST /session/{id}/permission/{permissionID}/reply（v2.2.6 契约：单数 permission、请求体 decision=once|always|reject，serve 回 204 空体）；成功回 {sessionID, permissionID, replied:true}，终态由 permission.replied 事件落；缺字段 400；框不存在/已处理 502 BRIDGE_PERMISSION_FAILED'},
+            {'method': 'POST', 'path': '/api/v1/bridge/session/delete', 'params': {'body': '{"id": "会话 id（见 GET /api/v1/bridge/sessions）"}'}, 'purpose': '删除 Bridge 会话（需 X-Android-ID）：经桥删会话（DELETE /session/:id，serve 侧清理；OpenCode 多会话并存，无"桥当前会话"顾虑）；手机端长按会话气泡点“删除”后调它，无需二次确认；幂等——会话已不存在返回 deleted=false（200），真删掉返回 deleted=true；缺 id 400 INVALID_REQUEST；删除失败 502 BRIDGE_DELETE_FAILED'},
             {'method': 'POST', 'path': '/api/v1/voice/generate', 'params': {'body': '{"text": "待合成文本（必填输入框，≤2000字）", "voice": "下拉 9 选 1：serena温柔女|vivian女|uncle_fu沉稳男|ryan英男|aiden英男|ono_anna日女|sohee韩女|eric川腔男|dylan京腔男，默认 serena", "instruct": "语气指令文本（可选），默认「语气轻松亲切，像给朋友讲重点，自然口语化」", "speed": "语速滑条 0.5-2.0，默认 1.0", "lang_code": "下拉 zh|en，默认 zh"}'}, 'purpose': '音色试听（语音合成）：守护在本机跑 mlx_audio.tts.generate（模型已缓存，离线可用），产物落 ~/AI/.tmp/tts/ 按时间戳命名；同步等合成完成（短句约 10-30 秒，客户端读超时给足 120 秒），同一时刻只跑一个合成、撞锁回 409 busy；回包 {ok, name, seconds, size, url}，url 是相对路径，App 用自己的守护基址拼绝对地址播放'},
             {'method': 'GET', 'path': '/api/v1/voice/audio', 'params': {'name': 'generate 回包的文件名（形如 tts-20261028-223000-serena.wav，只认 tts 目录内该形状）'}, 'purpose': '回传合成音频（audio/wav 流式，与 /api/v1/apk 同一 send_file 模式）：App 播放器直接吃这个地址；文件不存在或名字不合法 404'},
             {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网给小爱音箱发 DLNA Stop，并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处'},
@@ -196,14 +259,17 @@ def control_help():
                 '/api/v1/gaze/frame': '推帧取焦点',
                 '/api/v1/gaze/algorithm': '视线算法开关',
                 '/api/v1/gaze/status': '视线算法状态',
-                '/api/v1/pi/sessions': 'Pi 会话列表',
-                '/api/v1/pi/session': 'Pi 会话历史',
-                '/api/v1/pi/session/delete': '删除 Pi 会话',
-                '/api/v1/pi/prompt': 'Pi 对话流',
-                '/api/v1/pi/abort': '打断 Pi 轮次',
-                '/api/v1/pi/turn': 'Pi 断线续传',
-                '/api/v1/pi/models': 'Pi 模型清单',
-                '/api/v1/pi/model': '当前聊天模型选择',
+                '/api/v1/bridge/sessions': 'Bridge 会话列表',
+                '/api/v1/bridge/session': 'Bridge 会话历史',
+                '/api/v1/bridge/session/delete': '删除 Bridge 会话',
+                '/api/v1/bridge/prompt': 'Bridge 发消息',
+                '/api/v1/bridge/events': 'Bridge 事件流',
+                '/api/v1/bridge/abort': '打断 Bridge 轮次',
+                '/api/v1/bridge/question/reply': '回答 AI 提问',
+                '/api/v1/bridge/question/reject': '拒绝 AI 提问',
+                '/api/v1/bridge/permission/reply': '应答权限框',
+                '/api/v1/bridge/models': 'Bridge 模型清单',
+                '/api/v1/bridge/model': '当前聊天模型选择',
                 '/api/v1/voice/generate': '音色合成',
                 '/api/v1/voice/audio': '音色音频',
                 '/api/v1/voice/stop': '音色停止',
@@ -238,7 +304,7 @@ def control_help():
                 'learner': '记忆提炼', 'cleanup': '临时清理',
                 'finger': '指尖跟踪', 'frame': '推帧', 'algorithm': '算法',
                 'gaze': '视线焦点',
-                'pi': 'Pi 聊天', 'sessions': '会话列表', 'session': '会话',
+                'bridge': 'Bridge 聊天', 'sessions': '会话列表', 'session': '会话',
                 'models': '模型清单', 'prompt': '发消息',
                 'voice': '音色', 'generate': '合成', 'audio': '音频',
                 'script-audio': 'TTS 音频', 'script': '文案', 'sentence': '单句',
@@ -261,7 +327,7 @@ def control_help():
 # 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_help）。
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
 _API_MODULE_ORDER = ['状态', '日志', '服务控制', '隧道', '额度', '模型', '文件',
-                     '定时任务', '指尖跟踪', '音色试听', 'Pi 聊天', '行情', '记忆', '安卓',
+                     '定时任务', '指尖跟踪', '音色试听', 'Bridge 聊天', '行情', '记忆', '安卓',
                      '真题转录', 'B站提取', 'Git', '密钥', '系统']
 _API_MODULES = {}
 for _m, _rs in {
@@ -304,12 +370,16 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/script-audio/delete'),
                 ('mgmt', 'POST', '/api/v1/script-audio/tone'),
                 ('mgmt', 'POST', '/api/v1/script-audio/export')],
-    'Pi 聊天': [('mgmt', 'GET', '/api/v1/pi/sessions'), ('mgmt', 'GET', '/api/v1/pi/session'),
-                ('mgmt', 'GET', '/api/v1/pi/models'), ('mgmt', 'GET', '/api/v1/pi/turn'),
-                ('mgmt', 'GET', '/api/v1/pi/model'), ('mgmt', 'POST', '/api/v1/pi/model'),
-                ('mgmt', 'POST', '/api/v1/pi/session/delete'),
-                ('mgmt', 'POST', '/api/v1/pi/prompt'),
-                ('mgmt', 'POST', '/api/v1/pi/abort')],
+    'Bridge 聊天': [('mgmt', 'GET', '/api/v1/bridge/sessions'), ('mgmt', 'GET', '/api/v1/bridge/session'),
+                ('mgmt', 'GET', '/api/v1/bridge/models'),
+                ('mgmt', 'GET', '/api/v1/bridge/events'),
+                ('mgmt', 'GET', '/api/v1/bridge/model'), ('mgmt', 'POST', '/api/v1/bridge/model'),
+                ('mgmt', 'POST', '/api/v1/bridge/session/delete'),
+                ('mgmt', 'POST', '/api/v1/bridge/prompt'),
+                ('mgmt', 'POST', '/api/v1/bridge/abort'),
+                ('mgmt', 'POST', '/api/v1/bridge/question/reply'),
+                ('mgmt', 'POST', '/api/v1/bridge/question/reject'),
+                ('mgmt', 'POST', '/api/v1/bridge/permission/reply')],
     '行情': [('tools', 'GET', '/v1/market')],
     '记忆': [('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/dupcheck'),
              ('tools', 'POST', '/v1/memory/verify'), ('tools', 'GET', '/v1/archive/digest'),
@@ -361,7 +431,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def handle_one_request(self):
         # HTTP/1.1 长连接会在同一个 handler 实例上连续处理多个请求：
         # 每个请求开头清掉上一请求的请求体缓存，否则第二个 POST 会读到第一个 POST 的 body
-        # （2026-10-28 实测：删除会话的 {"id":...} 串进了同连接后续的 /pi/prompt，回 400）。
+        # （2026-10-28 实测：删除会话的 {"id":...} 串进了同连接后续的 /bridge/prompt，回 400）。
         self.__dict__.pop('_body_cache', None)
         super().handle_one_request()
 
@@ -632,7 +702,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (OSError, ValueError):
             pass  # 客户端断开/写超时：正常结束流
 
-    def _pi_rid(self):
+    def _bridge_rid(self):
         """聊天接口的请求号：带 X-Request-Id 就沿用，非法也照常出流（管理面不靠它拒人）。"""
         from . import tools as toolplane
         try:
@@ -640,47 +710,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except toolplane.ToolError:
             return toolplane.new_request_id()
 
-    def _pi_sessions(self, params):
-        """Pi 最近会话列表（只读扫描会话目录）：Envelope 回包；目录不可读 502 PI_SESSIONS_FAILED。"""
-        from . import pi_chat, tools as toolplane
-        rid = self._pi_rid()
+    def _bridge_sessions(self, params):
+        """Bridge 最近会话列表（经聊天桥读会话）：Envelope 回包；桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED。"""
+        from . import bridge, tools as toolplane
+        rid = self._bridge_rid()
         try:
             limit = max(1, min(200, int(params.get('limit', ['50'])[0])))
         except (TypeError, ValueError):
             limit = 50
         try:
-            sessions = pi_chat.list_sessions(limit=limit)
+            sessions = bridge.list_sessions(limit=limit)
         except Exception as exc:
             self.send_json(toolplane.fail(
-                'GET /api/v1/pi/sessions', rid,
-                toolplane.ToolError('PI_SESSIONS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
+                'GET /api/v1/bridge/sessions', rid,
+                toolplane.ToolError('BRIDGE_SESSIONS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
             return
-        # "工作中"是守护侧真相源：未终态轮次按 sessionId 标记，App 退出重进也不会丢。
-        # state 是这一会话最后一轮的结果（running/done/aborted/error），落盘保存，
-        # App 退出后重进也能看出上一轮到底是跑完了、失败了还是被人打断。
-        working = pi_chat.working_sessions()
-        states = pi_chat.session_states()
-        for s in sessions:
-            sid = s.get('id') or ''
-            tid = working.get(sid)
-            s['working'] = tid is not None
-            if tid:
-                s['turnId'] = tid
-            st = states.get(sid) or {}
-            s['state'] = 'running' if tid else (st.get('state') or 'idle')
-            s['stateAt'] = st.get('at') or 0
-        self.send_json(toolplane.envelope('GET /api/v1/pi/sessions', rid,
+        # 只管会话的名字与时间：working/state 不在这里（那是事件流的职责，
+        # App 从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）
+        self.send_json(toolplane.envelope('GET /api/v1/bridge/sessions', rid,
                                           {'sessions': sessions}))
 
-    def _pi_session(self, params):
-        """Pi 单会话历史：id 必填；缺 id 400、会话不存在 404 NOT_FOUND、文件不可读 502。"""
-        from . import pi_chat, tools as toolplane
-        rid = self._pi_rid()
+    def _bridge_session(self, params):
+        """Bridge 单会话历史：id 必填；缺 id 400、会话不存在 404 NOT_FOUND、桥读取失败 502。"""
+        from . import bridge, tools as toolplane
+        rid = self._bridge_rid()
         sid = (params.get('id', [''])[0] or '').strip()
         if not sid:
             self.send_json(toolplane.fail(
-                'GET /api/v1/pi/session', rid,
-                toolplane.ToolError('INVALID_REQUEST', '缺少 id（会话 id 见 GET /api/v1/pi/sessions）',
+                'GET /api/v1/bridge/session', rid,
+                toolplane.ToolError('INVALID_REQUEST', '缺少 id（会话 id 见 GET /api/v1/bridge/sessions）',
                                     400)), 400)
             return
         try:
@@ -695,37 +753,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             rounds = 0
         try:
-            data = pi_chat.get_session(sid, limit=limit, rounds=rounds or None)
+            data = bridge.get_session(sid, limit=limit, rounds=rounds or None,
+                                      keep_running=params.get('keepRunning', [''])[0] in ('1', 'true'))
         except Exception as exc:
             self.send_json(toolplane.fail(
-                'GET /api/v1/pi/session', rid,
-                toolplane.ToolError('PI_SESSION_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
+                'GET /api/v1/bridge/session', rid,
+                toolplane.ToolError('BRIDGE_SESSION_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
             return
         if data is None:
             self.send_json(toolplane.fail(
-                'GET /api/v1/pi/session', rid,
+                'GET /api/v1/bridge/session', rid,
                 toolplane.ToolError('NOT_FOUND', f'会话不存在: {sid}', 404)), 404)
             return
-        self.send_json(toolplane.envelope('GET /api/v1/pi/session', rid, data))
+        self.send_json(toolplane.envelope('GET /api/v1/bridge/session', rid, data))
 
-    def _pi_models(self):
-        """Pi 可用模型清单：懒拉起 rpc 桥问 get_available_models；失败 502 PI_MODELS_FAILED。"""
-        from . import pi_chat, tools as toolplane
-        rid = self._pi_rid()
+    def _bridge_models(self):
+        """Bridge 可用模型清单：经桥问 opencode serve 的已配置供应商；失败 502 BRIDGE_MODELS_FAILED。"""
+        from . import bridge, tools as toolplane
+        rid = self._bridge_rid()
         try:
-            out = pi_chat.models()
+            out = bridge.models()
         except Exception as exc:
             self.send_json(toolplane.fail(
-                'GET /api/v1/pi/models', rid,
-                toolplane.ToolError('PI_MODELS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
+                'GET /api/v1/bridge/models', rid,
+                toolplane.ToolError('BRIDGE_MODELS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
             return
-        self.send_json(toolplane.envelope('GET /api/v1/pi/models', rid, {'models': out}))
+        self.send_json(toolplane.envelope('GET /api/v1/bridge/models', rid, {'models': out}))
 
-    def _stream_pi_sse(self, events):
-        """Pi 事件流统一 SSE 出口：`: ok` 起手，ping 写注释行，其余逐条 event/data。
+    def _stream_bridge_sse(self, events):
+        """Bridge 事件流统一 SSE 出口：`: ok` 起手，ping 写注释行，其余逐条 event/data。
 
-        事件源是 pi_chat 的轮次缓冲（tail_turn）：本连接只是旁观者，
-        客户端断开只结束旁观，轮次在守护侧后台线程继续跑完落盘（断线续传契约）。
+        事件源由调用方给（生成器）：events 逐项 (event, data)，ping 项写注释行心跳。
         """
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
@@ -763,58 +821,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as exc:
             # 桥失败等异常必须转成 error 事件回给端上；让它穿透到外层会拿 500 往
             # 已发送头的 SSE 连接里写，连接被直接掐断，手机只能看到"连接中断"没有原因。
-            # 文案统一走 pi_chat.friendly_error：端上只显示人话，原始报文留在 detail 里排查。
+            # 文案统一走 bridge.friendly_error：端上只显示人话，原始报文留在 detail 里排查。
             try:
-                from . import pi_chat
-                emit('error', {'message': pi_chat.friendly_error(str(exc) or exc.__class__.__name__),
+                from . import bridge
+                emit('error', {'message': bridge.friendly_error(str(exc) or exc.__class__.__name__),
                                'detail': str(exc)})
             except (OSError, ImportError):
                 pass
 
-    def _pi_tail_events(self, rid, turn_id, after_seq):
-        """把 tail_turn 的轮次事件流转成 SSE 层事件：'session' 映射成 welcome（带 turnId）。"""
-        from . import pi_chat
+    def _stream_bridge_events(self):
+        """GET /api/v1/bridge/events 全量事件流：serve /event 原样转发（text/event-stream）。
+
+        端上实时-状态同步的数据源：busy/idle/deleted 翻状态、message/question 系列
+        做展示。守护零加工（单一真相源就是 serve），断开后轮次照跑、重连不在契约内
+        （端上重开一条即可）。
+        """
+        import queue
+        from . import bridge
+        q = bridge.watch_events()
 
         def events():
-            for event, data in pi_chat.tail_turn(turn_id, after_seq):
-                if event == 'session':
-                    yield ('welcome', {'requestId': rid, 'sessionId': data.get('sessionId', ''),
-                                       'turnId': turn_id, 'seq': data.get('seq')})
-                else:
-                    yield (event, data)
-        return events()
-
-    def _stream_pi_prompt(self, session_id, text, provider=None, model=None, request_id=None):
-        """Pi 对话 SSE 流（轮次与连接解耦）：后台起轮，本连接从头尾随缓冲。
-
-        事件序列：welcome{requestId,sessionId,turnId} → delta/thought/tool… → done|error；
-        每条 data 带 seq，断线后凭 turnId+seq 走 GET /api/v1/pi/turn 续传。
-        request_id 幂等：同一 id 重发（断在首事件前的重试）只会续接原轮次，不会执行两遍。
-        """
-        from . import pi_chat
-        rid = self._pi_rid()
-        turn_id = pi_chat.start_turn(session_id, text, provider=provider, model=model,
-                                     request_id=request_id)
-        self._stream_pi_sse(self._pi_tail_events(rid, turn_id, 0))
-
-    def _stream_pi_turn(self, params):
-        """GET /api/v1/pi/turn?id=&after=<seq>：断线续传，尾随既有轮次的事件缓冲。
-
-        未知/已过期 id 回 404 JSON；after 非法按 0（从头重放）；输出与 prompt 同一 SSE 契约。
-        """
-        from . import pi_chat, tools as toolplane
-        rid = self._pi_rid()
-        tid = (params.get('id', [''])[0] or '').strip()
-        try:
-            after = max(0, int(params.get('after', ['0'])[0]))
-        except (TypeError, ValueError):
-            after = 0
-        if not tid or pi_chat.get_turn(tid) is None:
-            self.send_json(toolplane.fail(
-                'GET /api/v1/pi/turn', rid,
-                toolplane.ToolError('NOT_FOUND', f'轮次不存在或已过续传窗口: {tid}', 404)), 404)
-            return
-        self._stream_pi_sse(self._pi_tail_events(rid, tid, after))
+            try:
+                while True:
+                    try:
+                        item = q.get(timeout=5)
+                    except queue.Empty:
+                        yield ('ping', {})
+                        continue
+                    if item is None:
+                        yield ('error', {'message': bridge.friendly_error('bridge 进程已退出')})
+                        return
+                    yield ('raw', item)
+            finally:
+                bridge.unwatch_events(q)
+        self._stream_bridge_sse(events())
 
     def _handle_voice_generate(self, body):
         """音色试听：管理面只做参数校验与错误映射，合成在 voice_tts（本机 CLI，全局一把锁）。
@@ -1149,21 +1189,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == '/api/v1/gaze/stream':
             # 视线焦点坐标 SSE 流：算完即推，页面光标不依赖推帧响应
             self._gaze_stream()
-        elif parsed.path == '/api/v1/pi/sessions':
-            # Pi 会话列表（守护 App 聊天页历史区）：只读扫描会话目录，绝不写
-            self._pi_sessions(urllib.parse.parse_qs(parsed.query))
-        elif parsed.path == '/api/v1/pi/session':
-            self._pi_session(urllib.parse.parse_qs(parsed.query))
-        elif parsed.path == '/api/v1/pi/models':
-            self._pi_models()
-        elif parsed.path == '/api/v1/pi/model':
-            from . import pi_chat, tools as toolplane
-            rid = self._pi_rid()
-            self.send_json(toolplane.envelope('GET /api/v1/pi/model', rid,
-                                              {'selection': pi_chat.get_model_selection()}))
-        elif parsed.path == '/api/v1/pi/turn':
-            # 断线续传：按 turn id 尾随守护侧轮次事件缓冲（设备白名单已由 _handle_get 前置校验）
-            self._stream_pi_turn(urllib.parse.parse_qs(parsed.query))
+        elif parsed.path == '/api/v1/bridge/sessions':
+            # Bridge 会话列表（守护 App 聊天页历史区）：经聊天桥只读会话，绝不写
+            self._bridge_sessions(urllib.parse.parse_qs(parsed.query))
+        elif parsed.path == '/api/v1/bridge/session':
+            self._bridge_session(urllib.parse.parse_qs(parsed.query))
+        elif parsed.path == '/api/v1/bridge/models':
+            self._bridge_models()
+        elif parsed.path == '/api/v1/bridge/model':
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            self.send_json(toolplane.envelope('GET /api/v1/bridge/model', rid,
+                                              {'selection': bridge.get_model_selection()}))
+        elif parsed.path == '/api/v1/bridge/events':
+            # OpenCode 原生事件流（serve /event 原样转发）：端上状态与实时输出的唯一来源
+            self._stream_bridge_events()
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
         elif parsed.path in ('/', '/status', '/api/status'):
@@ -1319,28 +1359,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.send_json(gaze.calibrate({'x': float(body['x']), 'y': float(body['y'])}))
             return
-        if finger_path == '/api/v1/pi/session/delete':
-            # 删除会话：管理面只做参数校验与错误映射，真删在 pi_chat（删会话 JSONL 文件）。
+        if finger_path == '/api/v1/bridge/session/delete':
+            # 删除会话：管理面只做参数校验与错误映射，真删在 bridge（经桥 DELETE /session/:id）。
             if not isinstance(body, dict) or not isinstance(body.get('id'), str) \
                     or not body['id'].strip():
                 self.send_json({'ok': False, 'error': 'bad-request',
                                 'message': '请求体要是一段 JSON：{"id": "会话 id"}'}, 400)
                 return
-            from . import pi_chat, tools as toolplane
-            rid = self._pi_rid()
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
             try:
-                payload = pi_chat.delete_session(body['id'].strip())
+                payload = bridge.delete_session(body['id'].strip())
             except Exception as exc:
                 self.send_json(toolplane.fail(
-                    'POST /api/v1/pi/session/delete', rid,
-                    toolplane.ToolError('PI_DELETE_FAILED', str(exc) or exc.__class__.__name__,
+                    'POST /api/v1/bridge/session/delete', rid,
+                    toolplane.ToolError('BRIDGE_DELETE_FAILED', str(exc) or exc.__class__.__name__,
                                         502)), 502)
                 return
-            self.send_json(toolplane.envelope('POST /api/v1/pi/session/delete', rid, payload))
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/session/delete', rid, payload))
             return
-        if finger_path == '/api/v1/pi/model':
+        if finger_path == '/api/v1/bridge/model':
             # 记录用户当前聊天模型选择：App 模型页换模型时推一次；
-            # 提炼等定时任务按它执行（GET /api/v1/pi/model 可读回）。
+            # 提炼等定时任务按它执行（GET /api/v1/bridge/model 可读回）。
             if not isinstance(body, dict) or not isinstance(body.get('provider'), str) \
                     or not isinstance(body.get('model'), str) \
                     or not body['provider'].strip() or not body['model'].strip():
@@ -1348,40 +1388,116 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 'message': '请求体要是一段 JSON：{"provider": "供应商 id", "model": "模型 id"}'
                                            '（两者非空，见 GET /api/v1/models）'}, 400)
                 return
-            from . import pi_chat, tools as toolplane
-            rid = self._pi_rid()
-            pi_chat.set_model_selection(body['provider'].strip(), body['model'].strip())
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            bridge.set_model_selection(body['provider'].strip(), body['model'].strip())
             self.send_json(toolplane.envelope(
-                'POST /api/v1/pi/model', rid,
+                'POST /api/v1/bridge/model', rid,
                 {'provider': body['provider'].strip(), 'model': body['model'].strip()}))
             return
-        if finger_path == '/api/v1/pi/abort':
-            # 打断进行中的轮次：参数校验在管理面，真打断在 pi_chat（给 rpc 桥发 abort）。
+        if finger_path == '/api/v1/bridge/abort':
+            # 打断进行中的轮次：参数校验在管理面，真打断在 bridge（经桥向 opencode serve 发 abort）。
             # 幂等：没有进行中的轮次也回 200（aborted=false）。
             if not isinstance(body, dict):
                 self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON，可选 turnId / sessionId'}, 400)
+                                'message': '请求体要是一段 JSON，可选 sessionId'}, 400)
                 return
-            turn_id = body.get('turnId') or ''
             session_id = body.get('sessionId') or ''
-            if not isinstance(turn_id, str) or not isinstance(session_id, str):
+            if not isinstance(session_id, str):
                 self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': 'turnId / sessionId 必须是字符串'}, 400)
+                                'message': 'sessionId 必须是字符串'}, 400)
                 return
-            from . import pi_chat, tools as toolplane
-            rid = self._pi_rid()
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
             try:
-                payload = pi_chat.abort_turn(turn_id.strip(), session_id.strip())
+                payload = bridge.abort_session(session_id=session_id.strip())
             except Exception as exc:
                 self.send_json(toolplane.fail(
-                    'POST /api/v1/pi/abort', rid,
-                    toolplane.ToolError('PI_ABORT_FAILED', str(exc) or exc.__class__.__name__,
+                    'POST /api/v1/bridge/abort', rid,
+                    toolplane.ToolError('BRIDGE_ABORT_FAILED', str(exc) or exc.__class__.__name__,
                                         502)), 502)
                 return
-            self.send_json(toolplane.envelope('POST /api/v1/pi/abort', rid, payload))
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/abort', rid, payload))
             return
-        if finger_path == '/api/v1/pi/prompt':
-            # Pi 实时对话：管理面只做 SSE 转发，rpc 桥与事件映射在 pi_chat。
+        if finger_path == '/api/v1/bridge/question/reply':
+            # 回答模型的提问请求：透传 serve POST /question/{requestID}/reply。
+            # answers 校验：与题一一对应的数组，每项是"已选项 label + 自定义补充文本"的字符串数组。
+            if not isinstance(body, dict) or not isinstance(body.get('requestID'), str) \
+                    or not body['requestID'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"requestID": "que…", '
+                                           '"answers": [["已选项 label", "自定义补充文本"...], ...]}'
+                                           '（外层每项对应一道题，按 questions 顺序）'}, 400)
+                return
+            answers = body.get('answers')
+            if not isinstance(answers, list) \
+                    or not all(isinstance(a, list) and all(isinstance(x, str) for x in a)
+                               for a in answers):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'answers 必须是与提问一一对应的数组，每项是已选项 label 的'
+                                           '字符串数组（自定义输入的补充文本按条追加）'}, 400)
+                return
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            try:
+                payload = bridge.question_reply(body['requestID'].strip(), answers)
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/question/reply', rid,
+                    toolplane.ToolError('BRIDGE_QUESTION_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/question/reply', rid, payload))
+            return
+        if finger_path == '/api/v1/bridge/question/reject':
+            # 拒绝（跳过）模型的提问请求：透传 serve POST /question/{requestID}/reject。
+            if not isinstance(body, dict) or not isinstance(body.get('requestID'), str) \
+                    or not body['requestID'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"requestID": "que…"}'}, 400)
+                return
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            try:
+                payload = bridge.question_reject(body['requestID'].strip())
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/question/reject', rid,
+                    toolplane.ToolError('BRIDGE_QUESTION_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/question/reject', rid, payload))
+            return
+        if finger_path == '/api/v1/bridge/permission/reply':
+            # 应答权限确认框：透传 serve POST /session/{sid}/permission/{perID}/reply
+            # （v2.2.6 契约：单数 permission、请求体 decision，serve 回 204 空体）。
+            # serve 等人工放行时（permission.asked），App 由permission.asked封装事件视图代答，
+            # response=once允许一次 / always允许并记住 / reject拒绝。
+            if not isinstance(body, dict) or not isinstance(body.get('sessionId'), str) \
+                    or not body['sessionId'].strip() \
+                    or not isinstance(body.get('permissionID'), str) \
+                    or not body['permissionID'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"sessionId": "ses…", '
+                                           '"permissionID": "per…", "response": "once|always|reject"}'}, 400)
+                return
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            try:
+                payload = bridge.permission_reply(body['sessionId'].strip(),
+                                                  body['permissionID'].strip(),
+                                                  body.get('response') or 'once')
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/permission/reply', rid,
+                    toolplane.ToolError('BRIDGE_PERMISSION_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/permission/reply', rid, payload))
+            return
+        if finger_path == '/api/v1/bridge/prompt':
+            # Bridge 发消息：守护只转发 serve 的 prompt_async，立刻回 sessionId。
+            # 输出与状态全部走 GET /api/v1/bridge/events（端上自己解析，没有二次流）。
             if not isinstance(body, dict) or not isinstance(body.get('text'), str) \
                     or not body['text'].strip():
                 self.send_json({'ok': False, 'error': 'bad-request',
@@ -1396,23 +1512,50 @@ class Handler(http.server.BaseHTTPRequestHandler):
             provider = body.get('provider')
             if provider is not None and not isinstance(provider, str):
                 self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': 'provider 必须是字符串（见 GET /api/v1/pi/models，省略=沿用当前模型）'}, 400)
+                                'message': 'provider 必须是字符串（见 GET /api/v1/bridge/models，省略=沿用当前模型）'}, 400)
                 return
             model = body.get('model')
             if model is not None and not isinstance(model, str):
                 self.send_json({'ok': False, 'error': 'bad-request',
                                 'message': 'model 必须是字符串（与 provider 成对，省略=沿用当前模型）'}, 400)
                 return
-            req_id = body.get('requestId')
-            if req_id is not None and not isinstance(req_id, str):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': 'requestId 必须是字符串（客户端生成的幂等 id，重发同 id 不会重复执行）'}, 400)
-                return
             # 聊天带模型就顺手记为"用户当前选择"：提炼等定时任务跟着它走
-            from . import pi_chat
-            pi_chat.set_model_selection(provider, model)
-            self._stream_pi_prompt(sid or '', body['text'], provider=provider, model=model,
-                                   request_id=req_id)
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            # 幂等闸：App 测到失败重发时会带同一个 requestId（2026-11-06 实证 56ms 双发
+            # 开出两个会话）。同键重复请求在此回放第一次的响应，不再碰 serve。
+            ide_key = body.get('requestId')
+            ide_entry = None
+            if isinstance(ide_key, str) and ide_key.strip():
+                ide_key = ide_key.strip()
+                replay, ide_entry = _prompt_idem_enter(ide_key)
+                if replay is not None:
+                    self.send_json(toolplane.envelope('POST /api/v1/bridge/prompt', rid, replay))
+                    return
+            bridge.set_model_selection(provider, model)
+            try:
+                payload = bridge.send_prompt(sid or '', body['text'], provider=provider, model=model)
+            except bridge.BridgeChatError as exc:
+                if ide_entry is not None:
+                    _prompt_idem_fail(ide_key, ide_entry)
+                busy = '还在跑' in str(exc)
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/prompt', rid,
+                    toolplane.ToolError('BRIDGE_SESSION_BUSY' if busy else 'BRIDGE_PROMPT_FAILED',
+                                        str(exc), 409 if busy else 502)),
+                    409 if busy else 502)
+                return
+            except Exception as exc:
+                if ide_entry is not None:
+                    _prompt_idem_fail(ide_key, ide_entry)
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/prompt', rid,
+                    toolplane.ToolError('BRIDGE_PROMPT_FAILED',
+                                        str(exc) or exc.__class__.__name__, 502)), 502)
+                return
+            if ide_entry is not None:
+                _prompt_idem_settle(ide_key, ide_entry, payload)
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/prompt', rid, payload))
             return
         if finger_path == '/api/v1/voice/generate':
             self._handle_voice_generate(body)

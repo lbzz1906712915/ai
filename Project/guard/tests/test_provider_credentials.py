@@ -22,9 +22,9 @@ class ProviderCredentialsTest(unittest.TestCase):
         self.assertTrue(d['ok'])
         self.assertIn('updatedAt', d)
         providers = d['providers']
-        # 四家一个不能少：三家用 apiKey，元衡用网页账号密码
-        self.assertEqual({'tokenhub', 'deepseek', 'bai', 'meta'}, set(providers))
-        for pid in ('tokenhub', 'deepseek', 'bai'):
+        # 五家一个不能少：OpenCode Go 也通过凭证仓库下发密钥，额度由 App 直连读取。
+        self.assertEqual({'tokenhub', 'deepseek', 'bai', 'meta', 'opencode-go'}, set(providers))
+        for pid in ('tokenhub', 'deepseek', 'bai', 'opencode-go'):
             self.assertTrue(providers[pid]['base'].startswith('https://'), pid)
             self.assertIn('apiKey', providers[pid])
             self.assertIsInstance(providers[pid]['configured'], bool)

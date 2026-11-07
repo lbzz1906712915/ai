@@ -4,7 +4,7 @@ description: Practice 答题有两种结算模式，由题库页开关控制：�
 type: project
 scope: repo
 created: 2026-10-24
-updated: 2026-10-28
+updated: 2026-11-07
 ---
 Practice 答题有两种结算模式，用户在题库页顶栏（原来搜索框的位置，现在换成开关）切换：
 

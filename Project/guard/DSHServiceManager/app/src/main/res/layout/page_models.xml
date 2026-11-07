@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「模型」页：顶部当前模型长条 + 模型分组卡（OpenCode Go 按厂商分组、OpenCode 免费、模型库四家）；
+     点分组卡进模型弹窗选择。余额已拆到独立的「余额」页（2026-11-05 用户定）。 -->
+<com.lbzz.servicemanager.PullRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/page_pull_refresh" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:background="@color/bg" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="4dp" android:paddingBottom="0dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:layout_marginTop="2dp" android:padding="13dp">
+            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:padding="7dp" android:src="@drawable/ic_tools_model" android:tint="@color/accent" android:background="@drawable/bg_inner" android:scaleType="fitCenter" android:contentDescription="当前模型"/>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="11dp" android:orientation="vertical">
+                <TextView android:id="@+id/model_current_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="读取中…" android:textColor="@color/muted" android:textSize="14sp" android:textStyle="bold"/>
+                <TextView android:id="@+id/model_current_group" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end" android:text="当前模型 · 读取清单" android:textColor="@color/muted_dim" android:textSize="10sp"/>
+            </LinearLayout>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="点分组切换" android:textColor="@color/muted_dim" android:textSize="9.5sp"/>
+        </LinearLayout>
+        <TextView android:id="@+id/models_message" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:layout_marginStart="5dp" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace"/>
+        <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="4dp" android:scrollbars="none" android:overScrollMode="never" android:fillViewport="true">
+            <GridLayout android:id="@+id/models_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="1" android:paddingBottom="8dp"/>
+        </ScrollView>
+    </LinearLayout>
+</com.lbzz.servicemanager.PullRefreshLayout>
