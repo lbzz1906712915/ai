@@ -284,7 +284,7 @@ def ensure_schema():
                 "UPDATE questions SET deleted_at=? WHERE deleted_at IS NULL "
                 "AND id NOT IN (SELECT qsi.question_id FROM question_set_items qsi "
                 "JOIN question_sets qs ON qs.id=qsi.question_set_id "
-                "WHERE qs.source IN ('true_exam_import','current_affairs_import')) "
+                "WHERE qs.source IN ('true_exam_import','current_affairs_import','ai_special_import')) "
                 "AND id NOT IN (SELECT DISTINCT si.question_id FROM practice_session_items si "
                 "JOIN practice_sessions ps ON ps.id=si.session_id "
                 "WHERE ps.status='submitted' AND ps.archived_at IS NULL)",

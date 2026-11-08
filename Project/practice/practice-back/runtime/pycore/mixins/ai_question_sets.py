@@ -77,7 +77,15 @@ class AIQuestionSetsMixin:
         # 时政月度题集（source=current_affairs_import）：题量随原资料，1-120 题，
         # 每题必须自带属于该科目的 topic_id（考点归类），逐题校验见下。
         is_monthly = body.get("source") == "current_affairs_import"
-        if is_unified:
+        # 专项精编（source=ai_special_import）：按用户指定考点收口固定 10 题
+        # （错题后针对同考点补练的场景），不再借道时政月度分档；防归档豁免与
+        # 错题本口径与 true_exam/current_affairs 一致。
+        is_special = body.get("source") == "ai_special_import"
+        if is_special:
+            if len(questions) != 10:
+                errors.append({"field": "questions", "code": "QUESTION_COUNT",
+                               "message": f"专项精编题集固定为10题，当前为{len(questions)}"})
+        elif is_unified:
             if len(questions) not in (20, 50, 100, 110):
                 errors.append({"field": "questions", "code": "QUESTION_COUNT", "message": f"联合套题题目数必须是20/50/100/110，当前为{len(questions)}"})
         elif is_true_exam:
@@ -176,8 +184,12 @@ class AIQuestionSetsMixin:
                     break
 
         # 答案/权重配平是 AI 出题的质量闸门，只约束出题侧；
-        # 真题整卷与时政月度题集按原卷答案分布导入，不人为改配平。
+        # 真题整卷与时政月度题集按原卷答案分布导入，不人为改配平；
+        # 专项精编 10 题不走 12/6/2 配比，但答案也要大致均衡（A-D 每字母 2-3 题）。
         is_material_import = is_true_exam or is_monthly
+        if is_special and len(answers) == 10 and any(not 2 <= Counter(answers)[key] <= 3 for key in "ABCD"):
+            errors.append({"field": "questions.answer", "code": "ANSWER_DISTRIBUTION",
+                           "message": f"专项精编10题答案 A-D 每字母须在2-3题之间，当前为{dict(Counter(answers))}"})
         if not is_material_import and len(weights) == 20 and Counter(weights) != Counter({1: 12, 2: 6, 3: 2}):
             errors.append({"field": "questions.weight", "code": "WEIGHT_DISTRIBUTION", "message": f"权重分布必须为1×12、2×6、3×2，当前为{dict(Counter(weights))}"})
         if not is_material_import and len(answers) == 20 and any(Counter(answers)[key] != 5 for key in "ABCD"):

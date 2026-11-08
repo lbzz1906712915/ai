@@ -136,6 +136,51 @@ class ModelsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '未知或未配置的供应商'):
             self._run(model_catalog.set_enabled, 'nope', 'x', True)
 
+    # ---- 内置免费目录：Free 分组（2026-11-08 定案） ----
+
+    def test_free_group_keeps_only_domestic_three_vendors(self):
+        """免费目录单独成 Free 组：只收国产三家前缀命中的模型，未知前缀不进组、不猜。"""
+        from guard import bridge, opengo_catalog
+        fake_bridge = mock.Mock()
+        fake_bridge.alive.return_value = True
+        fake_snap = {'connected': ['opencode-go', 'opencode'],
+                     'providers': [{'id': 'opencode', 'models': [
+                         {'id': 'deepseek-v4.1-flash-free', 'name': 'DeepSeek V4.1 Flash Free'},
+                         {'id': 'glm-5.3-flash-free', 'name': 'GLM-5.3-Flash Free'},
+                         {'id': 'mimo-v2.6-flash-free', 'name': 'MiMo Free'},
+                         {'id': 'iceman-free', 'name': 'Iceman Free'},
+                         {'id': 'qwen3.8-flash', 'name': 'Qwen3.8 Flash'},
+                     ]}]}
+        fake_groups = ([{'vendor': 'alibaba', 'name': '阿里 Qwen',
+                         'models': [{'id': 'qwen3.8-flash', 'name': 'Qwen3.8 Flash'}]}], '')
+        with mock.patch.object(bridge, '_bridge', fake_bridge), \
+                mock.patch.object(bridge, 'provider_catalog', return_value=fake_snap), \
+                mock.patch.object(opengo_catalog, 'catalog', return_value=fake_groups):
+            payload = model_catalog.list_models()
+        groups = {p['id']: p for p in payload['providers']}
+        free = groups.get('opencode-free')
+        self.assertIsNotNone(free)
+        self.assertEqual(free['name'], 'Free')
+        self.assertEqual(free['group'], 'Free')
+        self.assertEqual(free['bridgeProvider'], 'opencode')
+        self.assertEqual([m['id'] for m in free['models']],
+                         ['deepseek-v4.1-flash-free', 'glm-5.3-flash-free'])
+        # 收费同 id（无 -free 后缀）与非国产免费（mimo/iceman）都不进组
+        self.assertTrue(all(m['enabled'] for m in free['models']))
+        # OpenGo 组照旧在前，qwen 的收费模型不受 Free 组影响
+        self.assertIn('opengo-alibaba', groups)
+
+    def test_free_group_hidden_when_engine_free_catalog_empty(self):
+        """引擎没起来或免费目录为空：Free 组不出，也不报错。"""
+        from guard import bridge
+        fake_bridge = mock.Mock()
+        fake_bridge.alive.return_value = False
+        payload = self._run(model_catalog.list_models)
+        self.assertNotIn('opencode-free', {p['id'] for p in payload['providers']})
+        with mock.patch.object(bridge, '_bridge', fake_bridge):
+            payload = model_catalog.list_models()
+        self.assertNotIn('opencode-free', {p['id'] for p in payload['providers']})
+
 
 if __name__ == '__main__':
     unittest.main()

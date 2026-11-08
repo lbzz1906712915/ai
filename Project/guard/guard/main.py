@@ -10,8 +10,8 @@ import signal
 import threading
 import time
 
-from . import (api_usage, bai_proxy, config, control, log, opengo_proxy, proc, quota_relay,
-               runtime, schedule, snapshot, tools)
+from . import (android_mdns_listen, api_usage, bai_proxy, config, control, log, opengo_proxy,
+               proc, quota_relay, runtime, schedule, snapshot, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -26,6 +26,7 @@ def shutdown(*_):
     proc.stop_all()
     # 额度转发口跑在本进程的线程里，退出时显式收掉，不让 LISTEN 留在端口上
     quota_relay.stop()
+    android_mdns_listen.stop()  # mDNS 监听子进程跟守护一起收
     bai_proxy.stop()
     opengo_proxy.stop()
     # serve_forever 只认 server.shutdown() 置位的停止标志；不在标志位上它永远轮询，
@@ -87,6 +88,7 @@ def main():
     # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到等，
     # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。
     schedule.start()
+    android_mdns_listen.start()  # 设备上线 mDNS 事件 → 立即跑一轮保活（无轮询，见模块注释）
     api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
     bai_proxy.start()  # Bridge（opencode）侧 b.ai 回环转发口（Node 直连被 DNS 污染，见 bai_proxy.py）

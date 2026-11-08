@@ -199,15 +199,20 @@ def list_sessions(limit=50):
     return out
 
 
-def get_session(session_id, limit=200, rounds=None, keep_running=False):
+def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=False):
     """单会话历史：{session, messages:[{role,text,createdAt}], totalMessages}（正序，最近 limit 条）；
     rounds=N 时只回最近 N 轮（按用户提问切轮），配合 totalMessages 让端上知道还差多少。
+    round_page=k（k>=1，配 rounds=N 用）：回往前第 k 页的 N 轮切片（page 0=最近 N 轮），
+    端上「加载更早」翻更早历史用；切片同时带 olderMessages（切片之前还剩多少条）与
+    hasMore（更早还有没有完整的轮），守护理好端上就不用自己算。
     role 含 user/assistant/thought/tool——思考过程与工具动态按可折叠记录回放，
     行格式与流式展示一致（⚙ 执行命令：… · 完成/出错）；会话不存在返回 None。
-    keep_running=True：最后一轮没跑完（user 之后没出正文 assistant）时，
-    保留这一轮的 thought/tool 过程记录、丢掉未完成的正文——端上切入在跑的会话时，
-    抽屉靠事件流只续写"此后"的增量，此前的思考与工具动态只能从历史种子带来
-    （2026-11-06 用户报"有时点进进行中的会话只剩思考中…"）。"""
+    keep_running=True：仅在"这轮真没跑完"时删未完成正文（正文靠事件流续写），
+    保留这轮的 thought/tool 过程记录当历史种子——端上只在确信会话在跑时才送这个
+    旗标，守护再以引擎完成标记（finish/error/time.completed）兜底，刚跑完的总结
+    不会被误当"未完成正文"裁掉（2026-11-08 修复：旗标写死常带＋不看完成标记，
+    平板跑完一轮手机端回放看不到总结）。
+    （2026-11-06 用户报"有时点进进行中的会话只剩思考中…"）"""
     sid = (session_id or '').strip()
     if not sid:
         return None
@@ -267,34 +272,75 @@ def get_session(session_id, limit=200, rounds=None, keep_running=False):
         messages.append(pending_error)
     if keep_running:
         # 在跑的轮：本轮的 thought/tool/error 过程记录保留，未完成的 assistant 正文删掉
-        #（正文靠事件流续写）；本轮失败整条退出时末尾是 error/user，过程同样该留下
-        cut = len(messages)
-        while cut > 0:
-            role_last = messages[cut - 1].get('role')
-            if role_last in ('thought', 'tool', 'error'):
-                cut -= 1
-            elif role_last == 'assistant':
-                del messages[cut - 1]   # 只删最后一条 assistant（本轮未完成的正文）
+        #（正文靠事件流续写）；本轮失败整条退出时末尾是 error/user，过程同样该留下。
+        # "没跑完"以引擎侧事实为准：尾部 assistant 带 finish / time.completed / error
+        # 即已完成，一律不删。App 固定带 keepRunning=1（端上只靠 liveWorking 自己判
+        # runNow），2026-11-08 用户报"平板跑完一轮正常结束，手机端打开看不到最后的
+        # 总结"：旧逻辑不管轮次真跑没跑完，只要尾部是 assistant 正文就删——刚完成的
+        # 总结在另一端回放时被当成"未完成正文"吞掉。判据取引擎而非请求旗标。
+        tail_done = True
+        for m in reversed(raw):
+            if ((m.get('info') or {}).get('role') or '') == 'assistant':
+                info = m.get('info') or {}
+                tail_done = info.get('finish') is not None \
+                    or bool(info.get('error')) \
+                    or bool((info.get('time') or {}).get('completed'))
                 break
-            else:
-                break
+        if not tail_done:
+            cut = len(messages)
+            while cut > 0:
+                role_last = messages[cut - 1].get('role')
+                if role_last in ('thought', 'tool', 'error'):
+                    cut -= 1
+                elif role_last == 'assistant':
+                    del messages[cut - 1]   # 只删最后一条 assistant（本轮未完成的正文）
+                    break
+                else:
+                    break
     msgs = messages[-max(1, int(limit)):]
     total = len(messages)
+    user_idx = [i for i, m in enumerate(msgs) if m.get('role') == 'user']
+    has_more = False
+    older = 0
     if rounds:
         # 只回最近 N 轮（2026-10-30 用户定："不需要把所有聊天记录全拉出来，只取最近三轮"）：
-        # 轮＝一次用户提问及其后的话，按 user 消息切；回包带 totalMessages，端上据此说清还差多少
+        # 轮＝一次用户提问及其后的话，按 user 消息切；回包带 totalMessages，端上据此说清还差多少。
+        # round_page=k（k>=1，2026-11-08「加载更早」配套）：回往前第 k 页 N 轮切片——
+        # 排掉最近 k*N 轮后取前面的 N 轮；切片前残留条数 olderMessages、更早有没有完整轮 hasMore 一并回。
         try:
             n_rounds = max(1, int(rounds))
         except (TypeError, ValueError):
             n_rounds = 3
-        user_idx = [i for i, m in enumerate(msgs) if m.get('role') == 'user']
-        if len(user_idx) > n_rounds:
+        if round_page > 0:
+            # 页码超出剩余轮数回空页，不把最近的消息误当更早的历史；
+            # 切片直接从 msgs 上取，不先把 msgs 置空再切（2026-11-08 实测踩过：置空后切片恒空）
+            if len(user_idx) > n_rounds * round_page:
+                hi = len(user_idx) - n_rounds * round_page
+                lo = max(0, hi - n_rounds)
+                if lo < hi:
+                    first = user_idx[lo]
+                    msgs = msgs[first:user_idx[hi]]
+                    older = first
+                    has_more = lo > 0
+                else:
+                    msgs = []
+            else:
+                msgs = []
+        elif len(user_idx) > n_rounds:
             msgs = msgs[user_idx[-n_rounds]:]
+            older = user_idx[-n_rounds]
+            has_more = older > 0
     session = {'id': sid, 'name': info.get('title') or '',
                'updatedAt': _fmt_time((info.get('time') or {}).get('updated')),
                'messageCount': sum(1 for m in raw
                                    if (m.get('info') or {}).get('role') in ('user', 'assistant'))}
-    return {'session': session, 'messages': msgs, 'totalMessages': total}
+    out = {'session': session, 'messages': msgs, 'totalMessages': total}
+    if rounds:
+        # 翻页配套的剩余量说明：与切片一起回（olderMessages=切片之前还剩的条数）
+        session['rounds'] = rounds
+        out['olderMessages'] = older
+        out['hasMore'] = has_more
+    return out
 
 
 def delete_session(session_id):

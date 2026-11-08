@@ -6,14 +6,16 @@
 高亮=当前正在播的那句，不存在偏移；插入/删除只动清单，不改任何音频。
 
 真相源 = STATE_DIR/script-audio/script.json（文案、每句参数与产物索引）；
-用户可见的落盘在 ~/AI/.tmp/TTS/（可用 GUARD_TTS_DIR 覆盖）：
+用户可见的落盘在 ~/AI/output/TTS/（可用 GUARD_TTS_DIR 覆盖；不放 .tmp——
+凌晨兜底清理会把隔夜未动的逐句音频整个删掉，2026-11-08 实测翻车）：
 - 文案/文案.txt：一句一行，任何文案改动（导入/插入/删除/改句）实时同步写；
 - 音频/sNNN.wav：每句的产物（合成走 voice_tts，产物从 tts 临时目录挪进来，共用同一把合成锁，
   落盘前裁掉首尾静音——合成输出自带约半秒的静音头尾，不裁就会句与句之间出现割裂的空档）；
-- 整轨只在点「导出」时用 merge_to() 现场拼一份，产物只落 ~/AI/.tmp；
-  本工具与定时任务无关，定时任务自己播它已有的音频文件，不做任何合并。
+- 整轨只在点「导出」时用 merge_to() 现场拼一份；2026-11-08 起导出即发布：直接覆盖定时任务
+  在播的 ~/AI/output/时政早听.mp3（固定文件名，调完发音导出后第二天到点就播新版）。
 """
 import array
+import hashlib
 import os
 import pathlib
 import re
@@ -47,11 +49,15 @@ _JOB_LOCK = threading.Lock()      # 批量生成线程的启停
 
 
 def tts_dir():
-    """用户可见的 TTS 根目录：~/AI/.tmp/TTS/；测试用 GUARD_TTS_DIR 指到别处。"""
+    """TTS 用户可见产物目录（文案 + 逐句音频）：~/AI/output/TTS/；可用 GUARD_TTS_DIR 覆盖。
+
+    2026-11-08 起住在 output 下：逐句音频是要长期留的成品（状态文件一直引用它们），
+    之前放 ~/AI/.tmp/TTS/ 被凌晨兜底清理当隔夜文件整个删掉过（2026-11-08 实测 24 句全灭）。
+    """
     env = os.environ.get('GUARD_TTS_DIR')
     if env:
         return pathlib.Path(env)
-    return pathlib.Path.home() / 'AI' / '.tmp' / 'TTS'
+    return pathlib.Path.home() / 'AI' / 'output' / 'TTS'
 
 
 def text_dir():
@@ -133,7 +139,7 @@ def _save(doc):
 
 
 def _sync_text_file(doc):
-    """文案实时同步：一句一行写 ~/AI/.tmp/TTS/文案/文案.txt，App 改哪句这里就跟着变哪句。"""
+    """文案实时同步：一句一行写 ~/AI/output/TTS/文案/文案.txt，App 改哪句这里就跟着变哪句。"""
     d = text_dir()
     d.mkdir(parents=True, exist_ok=True)
     lines = [str(s.get('text') or '') for s in doc.get('sentences', []) if s.get('text')]
@@ -179,7 +185,8 @@ def set_text(text, title=None):
         old_by_text = {}
         if doc:
             for s in doc['sentences']:
-                if s.get('status') == STATUS_READY and s.get('audio'):
+                if s.get('status') == STATUS_READY and s.get('audio') \
+                        and (audio_dir() / s['audio']).is_file():   # 文件没了的不保：音频早被清掉的就是死账
                     old_by_text.setdefault(s.get('text'), s)
         sentences = []
         for i, u in enumerate(units, 1):
@@ -240,6 +247,29 @@ def _params_for(doc, sentence, overrides):
     p['instruct'] = p['instruct'][:voice_tts.INSTRUCT_MAX]
     # 走 voice_tts.validate 同一套枚举/区间校验，杜绝两处口径漂移
     return voice_tts.validate(p), raw_instruct
+
+
+def _synth_sig(params):
+    """合成输入指纹（文本+语气+音色+语速+语种，语气里已含基调）：批量重跑时用来断点续跑——
+    守护进程被外部重启会掐断后台批量线程，指纹没变的句子直接跳过，不从第 1 句重头再来。"""
+    payload = {k: params.get(k) for k in ('text', 'voice', 'instruct', 'speed', 'lang_code')}
+    return hashlib.md5(repr(sorted(payload.items())).encode('utf-8')).hexdigest()
+
+
+def _skip_on_resume(sentence, sid):
+    """force 重跑时的断点续跑判定：文件在、名字对、合成输入指纹没变 → 跳过。"""
+    if sentence.get('status') != STATUS_READY:
+        return False
+    name = f"s{sid:03d}.wav"
+    if sentence.get('audio') != name or not (audio_dir() / name).is_file():
+        return False
+    if not sentence.get('sig'):
+        return False
+    try:
+        params, _ = _params_for(_load() or {}, sentence, {})
+    except Exception:  # noqa: BLE001 — 参数算不出来就老老实实重跑
+        return False
+    return sentence['sig'] == _synth_sig(params)
 
 
 def _trim_silence(path, keep_ms=80, tail_ms=300, threshold=300):
@@ -321,7 +351,8 @@ def synth_sentence(sid, overrides=None):
         sentence.update({'status': STATUS_READY, 'audio': name,
                          'seconds': _wav_seconds(dest), 'error': None,
                          'voice': params['voice'], 'instruct': raw_instruct,
-                         'speed': params['speed'], 'lang_code': params['lang_code']})
+                         'speed': params['speed'], 'lang_code': params['lang_code'],
+                         'sig': _synth_sig(params)})
         if overrides.get('text') is not None:
             sentence['text'] = params['text']
         doc['updated_at'] = int(time.time() * 1000)
@@ -333,10 +364,11 @@ class BusyError(Exception):
     pass
 
 
-def insert_sentence(after_id, text):
+def insert_sentence(after_id, text, drain_timeout=300.0):
     """在 after_id 句之后插入新句（after_id=0 插到最前；after_id=最后一句即末尾追加）。
 
     插入的文本仍按句读拆分，一次可插多句；靠后的句子整体向下补位（id 与音频文件同步改名）。
+    批量任务在跑不直接拒绝：先自动请停并等当前句合成完，实在停不下来才回 409。
     """
     units = split_text(text)
     if not units:
@@ -345,9 +377,10 @@ def insert_sentence(after_id, text):
         after_id = int(after_id)
     except (TypeError, ValueError):
         raise ValueError('afterId 必须是句子 id（整数；0=插到最前）')
+    _stop_and_drain(float(drain_timeout))
     with _LOCK:
         if _JOB['running']:
-            raise BusyError('批量生成在跑，先停掉再改文案')
+            raise BusyError('批量生成又起来了，稍后再插入文案')
         doc = _load()
         if not doc:
             raise ValueError('还没有文案，先 POST /api/v1/script-audio/text 导入文案')
@@ -384,15 +417,20 @@ def _renumber_after_insert(doc, pos, count):
         s['id'] = k
 
 
-def delete_sentence(sid):
-    """删掉一句并删其音频；靠后的句子向上补位（id 与文件同步改名）。"""
+def delete_sentence(sid, drain_timeout=300.0):
+    """删掉一句并删其音频；靠后的句子向上补位（id 与文件同步改名）。
+
+    批量任务在跑不直接拒绝：先自动请停并等当前句合成完（2026-11-07 用户报点叉删不掉），
+    实在停不下来才抛 BusyError 回 409。
+    """
     try:
         sid = int(sid)
     except (TypeError, ValueError):
         raise ValueError('id 必须是句子 id（整数，见 GET /api/v1/script-audio）')
+    _stop_and_drain(float(drain_timeout))
     with _LOCK:
         if _JOB['running']:
-            raise BusyError('批量生成在跑，先停掉再改文案')
+            raise BusyError('批量生成又起来了，稍后再删')
         doc = _load()
         if not doc:
             raise ValueError('还没有文案，先导入文案')
@@ -490,16 +528,14 @@ def merge_to(dest):
 
 
 def export_audio():
-    """导出整轨到 ~/AI/.tmp/（AI 资产临时目录）：现场合并一次，文件名带标题与时间戳。
+    """导出整轨：直接覆盖定时任务链路在播的整轨 ~/AI/output/时政早听.mp3。
 
-    只落 ~/AI/.tmp，不写任何给定时任务播放的固定文件；无 ffmpeg 时如实降级成 .wav。
+    2026-11-08 起口径：在 TTS 页调完某些句的发音/语气后，点「导出」即发布——
+    现场按句序合并、固定文件名整轨覆盖旧版，第二天定时任务到点播的就是新音频；
+    不再另写 ~/AI/.tmp/ 时间戳副本。无 ffmpeg 时如实降级成 .wav（定时任务只认
+    时政早听.mp3，旧整轨原样保留不被破坏，回包 path 会显示降级后的落点）。
     """
-    doc = _load() or {}
-    stamp = time.strftime('%Y%m%d-%H%M%S')
-    title = re.sub(r'[\\/:*?"<>|\s]+', '', str(doc.get('title') or 'TTS'))[:20]
-    out_dir = pathlib.Path.home() / 'AI' / '.tmp'
-    out_dir.mkdir(parents=True, exist_ok=True)
-    info = merge_to(out_dir / f'TTS-{title}-{stamp}.mp3')
+    info = merge_to(pathlib.Path(config.MORNING_AUDIO_FILE))
     return {'ok': True, 'path': info['path'], 'seconds': info['seconds'],
             'bytes': info['bytes'], 'missing': info['missing']}
 
@@ -548,6 +584,23 @@ def _request_stop():
     return False
 
 
+def _stop_and_drain(drain_timeout=300.0):
+    """批量任务在跑就请停，并等正在合成的这一句跑完（上限 drain_timeout 秒）再返回。
+
+    供插入/删除改清单用：id 与音频文件会补位改名，必须等批量线程歇手，不然它手里的
+    旧 id 清单会合到错句上（2026-11-07 用户报「点叉删不掉文案与音频」的根因就是撞上批量在跑）。
+    到点还没停干净（worker 的合成重试死缠着锁）就抛 BusyError，不硬改状态。
+    """
+    if not _request_stop():
+        return False
+    end = time.time() + drain_timeout
+    while _JOB['running'] and time.time() < end:
+        time.sleep(0.3)
+    if _JOB['running']:
+        raise BusyError('批量生成没能停下来（正在合成的句子还占着锁），稍后再改文案')
+    return True
+
+
 def _restart_after_stop(wait_old):
     if wait_old:
         end = time.time() + 300   # 当前句最长等 5 分钟（1.7B 单句约 20-40 秒）
@@ -562,7 +615,9 @@ def _restart_after_stop(wait_old):
 def start_generate_all(force=False):
     """批量补齐所有未合成句：后台线程逐句跑（共用合成锁），进度看 job 字段。
 
-    force=True 时连已合成的句子一起重跑（改总体基调后用，确保每句都吃上新基调）。
+    force=True 时连已合成的句子一起重跑（改总体基调后用，确保每句都吃上新基调）；
+    但合成输入指纹没变、文件还在的句子会跳过——守护进程被外部重启会掐断本线程，
+    断点续跑让中断不归零，改了参数（基调/文案/语气）的句子指纹失配才真重跑。
     """
     with _JOB_LOCK:
         if _JOB['running']:
@@ -571,7 +626,8 @@ def start_generate_all(force=False):
         if not doc:
             raise ValueError('还没有文案，先导入文案')
         todo = [s['id'] for s in doc['sentences']
-                if force or s.get('status') != STATUS_READY]
+                if not _skip_on_resume(s, s['id'])] if force else \
+            [s['id'] for s in doc['sentences'] if s.get('status') != STATUS_READY]
         if not todo:
             return {'running': False, 'current': None, 'done': 0, 'total': 0}
         _JOB.update({'running': True, 'current': None, 'done': 0, 'total': len(todo),

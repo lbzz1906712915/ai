@@ -1,11 +1,13 @@
 ---
 name: android-webview-ui-gotchas
-description: 端上输入与手势的坑——横向滚动容器吞抬手不触发 performClick、IME 组合态快照、WebView 缩放不产生真实溢出、外链交给系统浏览器、横滑抢下拉的方向锁
+description: 端上输入、手势与矢量动画的坑——横向滚动容器吞抬手不触发 performClick、IME 组合态快照、WebView 缩放不产生真实溢出、外链交给系统浏览器、横滑抢下拉的方向锁、AnimatedVectorDrawable 属性只能挂 group
 type: feedback
 scope: global
 created: 2026-09-08
-updated: 2026-11-07
+updated: 2026-11-08
 ---
+AnimatedVectorDrawable 属性挂载：alpha/scale 这类属性动画只能挂在 `<group>` 上——`<path>` 对象只有 trim/fillColor/strokeColor 等可反射属性，没有 alpha setter，`start()` 那一刻运行时反射失败（"Property not found"）直接闪退。构造扩散/脉冲类效果的标准写法是：缩放挂在内层嵌套 group、淡出挂在外层 group（group 才有 alpha）。插值器必须用公开资源名（如 `@android:interpolator/decelerate_quad`），同名家族的 `decelerate_quart` 是 @hide 私有的，引用直接构建失败。2026-11-07 守护 APP 脉冲停止图标两次踩中：alpha 挂 path 的那一稿上线即闪退（由用户手动修复），改到缩放挂嵌套 group、淡出挂外层 group 才稳。
+
 横向滚动与输入：单行 `EditText` 默认把横向拖动当成拖选区/挪光标，不会滚文字。要让输入框左右滑动滚整段文字，得自建横向滚动容器（守护 APP 里是 `InputScrollView` + `ChatInput`）：容器按文本撑开、EditText 不被裁剪，光标位置一变就把光标滚进可视区。关键坑：`HorizontalScrollView` 一类容器抬手时自己把这次触摸按"拖动"处理掉，**不会触发 `performClick`**，挂在它身上的点击监听器一次都不会被调用，表现是"只有 EditText 本体那一小块能唤起输入法"。解法是自己记下按下点与位移，抬手时若没超过滑动阈值就主动 `performClick()` 一次。页面在 `ViewPager2` 里时横向手势还会被 pager 抢走：容器"没得滚"时不要申请手势，能滚时先跟父层报备。
 
 IME 组合态：拼音组合态、语音识别等异步输入尚未上屏时，网页读取到的 `value` 可能是旧快照；发送后立即整体清空又会抹掉随后上屏的内容。发送逻辑要先处理当前组合态，再发送和清空，并让输入法退出组合状态。该问题在不同输入法和语音输入中重复出现，表现为发出旧内容、首字被截断或发送后又冒出文字——再遇输入偶发丢失先查 IME composition 时序，不要先归因于网络。

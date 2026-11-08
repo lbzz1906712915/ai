@@ -2,6 +2,7 @@
 
 时政月度题集（source=current_affairs_import）按原资料实际题量导入，1-120 题，
 且每题必须带属于该科目的考点 topic_id——交卷后按考点统计的数据就来自逐题 topic_id。
+专项精编（source=ai_special_import）固定 10 题，按用户指定考点收口，不走 12/6/2 配比。
 其余分档（默认 20 题 / true_exam_import 50-120 / unified 20-50-100-110）在此钉住不回退。
 """
 import pathlib
@@ -111,6 +112,43 @@ class ImportSourceTest(unittest.TestCase):
     def test_true_exam_band_unchanged(self):
         self.assertEqual(self.validate(self.payload(110, "true_exam_import")), [])
         self.assertTrue(self.validate(self.payload(30, "true_exam_import")))
+
+    def test_special_import_locked_to_ten(self):
+        """专项精编固定 10 题：多一道少一道都拦下。"""
+        self.assertEqual(self.validate(self.payload(10, "ai_special_import", "tp-1")), [])
+        self.assertTrue(self.validate(self.payload(9, "ai_special_import", "tp-1")))
+        self.assertTrue(self.validate(self.payload(11, "ai_special_import", "tp-1")))
+
+    def test_special_import_top_topic_only(self):
+        """专项精编只要求顶层 topic_id，不逐题带考点。"""
+        body = self.payload(10, "ai_special_import", None)
+        # 顶层 topic_id 仍是必填，这里缺顶层考点要报错
+        body["topic_id"] = None
+        errs = self.all_errors(body)
+        self.assertTrue(errs and any(e.get("field") == "topic_id" for e in errs), errs)
+        # 不逐题带考点也能过闸（顶层已归类）
+        self.assertEqual(self.validate(self.payload(10, "ai_special_import", None)), [])
+
+    def test_special_import_answer_distribution_2_to_3(self):
+        """专项精编不走 12/6/2，但 A-D 每字母须在 2-3 题之间。"""
+        def body_with_answers(answers):
+            body = self.payload(len(answers), "ai_special_import", "tp-1")
+            for i, a in enumerate(answers):
+                body["questions"][i]["answer"] = a
+            return body
+        # A3 B3 C2 D2：过闸
+        errors, _w, _s = self.validator._validate_question_set(
+            self.conn, body_with_answers(["A","A","A","B","B","B","C","C","D","D"]))
+        self.assertNotIn("ANSWER_DISTRIBUTION", [e.get("code") for e in errors])
+        # 10×全A：触发专项答案分布错误
+        codes = [e.get("code") for e in self.all_errors(body_with_answers(["A"]*10))]
+        self.assertIn("ANSWER_DISTRIBUTION", codes)
+
+    def test_special_import_free_weights(self):
+        """专项精编逐题自由权重，不校验 12/6/2。"""
+        body = self.payload(10, "ai_special_import", "tp-1")
+        errors, _w, summary = self.validator._validate_question_set(self.conn, body)
+        self.assertNotIn("WEIGHT_DISTRIBUTION", [e.get("code") for e in errors])
 
 
 if __name__ == "__main__":

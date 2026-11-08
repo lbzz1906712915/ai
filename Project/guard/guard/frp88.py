@@ -104,6 +104,22 @@ def _signed_today(right):
     return isinstance(state, dict) and state.get('date') == util.today_local()
 
 
+def today_gift_gb():
+    """今天这一班签到实际到手的流量（GB）。
+
+    注意它**不是**面板的 giftTraffic（赠送余额）：签到成功后守护立刻自动兑换进套餐，
+    面板余额马上归零，拿它当"今日获取"恒为 0（2026-11-07 用户报的 0 兆 bug 根因）。
+    真实到手数在签到成功的当场写进 CHECKIN_STATE_FILE（addedGb），这里按日取。
+    """
+    state = util.read_json_file(config.CHECKIN_STATE_FILE)
+    if not isinstance(state, dict) or state.get('date') != util.today_local():
+        return 0.0
+    try:
+        return float(state.get('addedGb') or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def tunnel_quota():
     if not all(panel_account()):
         return {'ok': False, 'configured': False, 'error': '88FRP 面板账号未配置'}
@@ -123,6 +139,7 @@ def tunnel_quota():
     except (TypeError, ValueError):
         gift = 0.0
     return {'ok': True, 'configured': True, 'signedInToday': signed_today,
+            'todayGiftGb': today_gift_gb(),
             'giftTrafficGb': gift, 'subscription': sub}
 
 
@@ -293,6 +310,7 @@ def _tunnel_overview_fetch():
     used_val = used if isinstance(used, (int, float)) else float(used or 0)
     used_val = _refine_used(used_val, days)
     return {'ok': True, 'configured': True, 'signedInToday': _signed_today(right), 'giftTrafficGb': gift,
+            'todayGiftGb': today_gift_gb(),
             'tunnels': items,
             'traffic': {'today': _sum(1), 'sevenDays': _sum(7), 'thirtyDays': _sum(30), 'days': days},
             'usedGb': used_val,
@@ -404,8 +422,22 @@ def tunnel_checkin():
                              {'date': util.today_local(), 'at': util.now_iso_utc()})
     result = {'ok': True, 'configured': True, 'signed': signed, 'message': message or '签到完成', 'raw': data}
     # 签到到手（含"今日已签到"补跑）后，把赠送流量自动兑换进套餐；失败不挡签到结果。
+    # 兑换到底多少（GB）当场记进签到状态：App 的"今日签到加了 X"读它，不读面板余额——
+    # 余额兑换后立刻归零，用它当"今日获取"恒为 0（2026-11-07 用户报的 0 兆 bug 根因）。
     if signed:
-        result['redeem'] = tunnel_redeem_gift()
+        redeem = tunnel_redeem_gift()
+        added = 0.0
+        if isinstance(redeem, dict):
+            try:
+                added = float(redeem.get('addedTrafficGb') or 0)
+            except (TypeError, ValueError):
+                added = 0.0
+        util.write_json_file(config.CHECKIN_STATE_FILE,
+                             {'date': util.today_local(), 'at': util.now_iso_utc(),
+                              'addedGb': round(added, 3), 'redeemed': bool(redeem.get('redeemed')),
+                              'redeemMessage': str(redeem.get('message') or redeem.get('error') or '')[:60]})
+        result['redeem'] = redeem
+        result['addedTrafficGb'] = added
     return result
 
 

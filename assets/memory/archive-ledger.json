@@ -3489,6 +3489,32 @@
    "memoryFiles": [],
    "note": "判0条：纯提炼流水线操作日志（枚举会话/落台账/删库排障）。CLI删错库与serve密码均可由技能正文与既有记忆（opencode-harness-context-and-permissions、guard-runtime-scheduling-and-tunnel）覆盖，属一次性调试结论；删除归守护，无跨会话复用事实，不新建记忆文件。",
    "at": "2026-11-07T11:02:13Z"
+  },
+  "opencode-ses-e4a587855ffeU2q5THcead7Gud": {
+   "memoryFiles": [
+    "android-webview-ui-gotchas.md"
+   ],
+   "note": "提炼1条：AnimatedVectorDrawable 属性动画（alpha/scale）只能挂 <group>，挂 <path> 在 start() 反射失败直接闪退（本会话两次踩中，第一稿致线上闪退由用户修复）；插值器用公开资源名（decelerate_quart 是 @hide 私有）。已并入 android-webview-ui-gotchas.md。其余（预览窗高度定档、光标最小滚动、T",
+   "at": "2026-11-07T19:02:19Z"
+  },
+  "opencode-ses-e4b2b8627ffeMTo7w2DA3A4OkL": {
+   "memoryFiles": [
+    "agent-execution-discipline.md"
+   ],
+   "note": "提炼1条：破坏性操作冒烟的副本隔离只对进程内代码路径有效，走 serve/桥的删除路径永远打到真库（本会话实证误删真实会话后 .recover 抢救）；已并入 agent-execution-discipline.md。OpenCode 双布局/台账键等在守护代码与 /help 可查，凌晨提炼任务本体已固化为技能与定时任务，均不另记。",
+   "at": "2026-11-07T19:02:19Z"
+  },
+  "trae-6aeeaa7577a4e4d4e7c993c2-6aeed03477a4e4d4e7c996d1": {
+   "memoryFiles": [
+    "service-manager-chat-stream.md"
+   ],
+   "note": "2 条事实并入原文件：①快照不忙不可作提前收尾判据（2026-11-07 反证旧口径，流式只认引擎终止事件）；②后台进程冻结同时掐断 SSE 与重连定时器，回前台一次性补数",
+   "at": "2026-11-07T19:33:05Z"
+  },
+  "trae-6aee2afcd0449815d7ebad0d-6aee8ab477a4e4d4e7c98ef2": {
+   "memoryFiles": [],
+   "note": "trae-learner 空跑日志：内容全为扫描结果、台账条数快照与上轮处理状态等时点元信息，属过程日志与一次性结论，三条准入全不满足，0 条提炼",
+   "at": "2026-11-07T19:33:05Z"
   }
  }
 }

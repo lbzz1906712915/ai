@@ -129,16 +129,27 @@ def _engine_providers():
         notes.append('OpenCode Go 未连接，已隐藏其厂商分组（配好密钥后自动出现）')
 
     if free_models and config.OPENCODE_FREE_VISIBLE:
-        providers.append({
-            'id': 'opencode-free',
-            'name': 'OpenCode 免费',
-            'models': [{'id': m['id'], 'name': m['name'], 'description': '', 'enabled': True}
-                       for m in free_models],
-            'configured': True,
-            'bridgeProvider': 'opencode',
-            'source': 'opencode',
-            'group': '免费模型',
-        })
+        # 2026-11-08 用户定案：免费模型单独 Free 分组，且同样只收国产三家。
+        # 内置免费目录的模型 id 无厂商段且目录里混着同 id 的收费模型（实测
+        # deepseek-v4.1-flash、qwen3.8-flash 都在其中），免费判定只认 id 的
+        # -free 后缀；厂商归属按 config.OPENCODE_FREE_VENDOR_PREFIXES 前缀，
+        # 两者都不沾的不进组、不猜。
+        picked = []
+        for m in free_models:
+            mid = str(m.get('id') or '').strip().lower()
+            if mid.endswith('-free') and any(mid.startswith(p) for p, _ in config.OPENCODE_FREE_VENDOR_PREFIXES):
+                picked.append(m)
+        if picked:
+            providers.append({
+                'id': 'opencode-free',
+                'name': 'Free',
+                'models': [{'id': m['id'], 'name': m['name'], 'description': '', 'enabled': True}
+                           for m in picked],
+                'configured': True,
+                'bridgeProvider': 'opencode',
+                'source': 'opencode',
+                'group': 'Free',
+            })
     return providers, errors, notes
 
 

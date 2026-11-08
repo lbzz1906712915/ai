@@ -233,7 +233,7 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/gaze/stream', 'purpose': '视线焦点坐标 SSE 流（text/event-stream）：守护轮询算法进程最新结果，一变即推 data 行（JSON：ok/fx/fy/conf/calibrating/calibrated）；页面光标由本流驱动，与推帧响应解耦；每 15 秒一行 : ping 心跳'},
             {'method': 'GET', 'path': '/api/v1/bridge/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Bridge 最近会话列表（需 X-Android-ID）：经 Bridge 聊天桥读会话清单（serve 侧管理会话；OpenCode 会话按项目隔离，这里合并 serve 上所有项目目录的会话再按 id 去重），按更新时间倒序；回包 Envelope（ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount——只管名字与时间，工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）；桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/abort', 'params': {'body': '{"sessionId": "会话 id"}'}, 'purpose': '打断某会话在跑的轮次（需 X-Android-ID）：经桥向 opencode serve 发 abort；轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失；幂等——没有在跑的轮次也回 200'},
-            {'method': 'GET', 'path': '/api/v1/bridge/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/bridge/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）', 'keepRunning': '可选，1/true=在跑轮次保留 thought/tool 过程、删未完成的 assistant 正文（端上切入进行中会话时给抽屉当种子）'}, 'purpose': 'Bridge 单会话历史（需 X-Android-ID）：经桥读会话历史；Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，user/assistant 正文外还回放 thought 思考与 tool 动态，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；桥读取失败 502 BRIDGE_SESSION_FAILED'},
+            {'method': 'GET', 'path': '/api/v1/bridge/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/bridge/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）', 'keepRunning': '可选，1/true=允许守护把在跑轮次的未完成 assistant 正文裁掉、保留 thought/tool 过程（端上确信该会话在跑时才带，跑完的会话不带；守护按引擎完成标记兜底，已完成内容不裁）'}, 'purpose': 'Bridge 单会话历史（需 X-Android-ID）：经桥读会话历史；Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，user/assistant 正文外还回放 thought 思考与 tool 动态，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；桥读取失败 502 BRIDGE_SESSION_FAILED'},
             {'method': 'GET', 'path': '/api/v1/bridge/models', 'purpose': 'Bridge 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是经桥问 opencode serve 的已配置供应商（GET /provider 的 connected）；桥服务未就绪时经托管机制懒拉起，失败 502 BRIDGE_MODELS_FAILED；App 聊天页模型选择器的数据源'},
             {'method': 'GET', 'path': '/api/v1/bridge/model', 'purpose': '读取用户当前聊天模型选择（App 模型页推的、聊天请求顺手记的）：回包 data.selection={provider,model} 或 null；提炼等定时任务按它执行'},
             {'method': 'POST', 'path': '/api/v1/bridge/model', 'params': {'body': '{"provider": "供应商 id", "model": "模型 id"}（见 GET /api/v1/models，两者非空）'}, 'purpose': '记录用户当前聊天模型选择：App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型'},
@@ -248,14 +248,14 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网给小爱音箱发 DLNA Stop，并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处'},
             {'method': 'GET', 'path': '/api/v1/script-audio', 'purpose': 'TTS 逐句音频整包状态（守护 App「TTS」页数据源）：title、tone（总体基调——只有用户自己输入并保存的那一句，对每一句生效，无预设列表）、defaults（默认音色/语气指令/语速）、voices（音色表）、sentences[]（每句 id/text/status missing|ready|failed、已合成句带 seconds 时长与 url 单句音频地址、error）、ready/total/duration（已合成句数、总句数、合计时长）、job（批量生成进度 running/current/done/total）；每句音频独立，App 按句序连续播放、高亮=正在播的句；只读本地状态文件，绝不打上游'},
             {'method': 'GET', 'path': '/api/v1/script-audio/file', 'params': {'name': '回包 url 里的文件名（sNNN.wav）'}, 'purpose': '回传单句音频（send_file 流式，与 /api/v1/voice/audio 同一模式）；名字不合法或文件不存在 404'},
-            {'method': 'POST', 'path': '/api/v1/script-audio/text', 'params': {'body': '{"text": "整篇朗读文案（必填，按行与句读自动拆句）", "title": "可选，页面标题"}'}, 'purpose': '导入/更换文案：拆成句子清单；文本没变的句子保留已合成音频不重跑，新句标 missing；文案任何改动实时同步写 ~/AI/.tmp/TTS/文案/文案.txt（一句一行）；回最新整包 payload'},
-            {'method': 'POST', 'path': '/api/v1/script-audio/sentence', 'params': {'body': '{"id": 句子id（必填）, 可选 text（改这句文案）/instruct/speed/lang_code（这句的语气调试；音色走全局，不再按句传）}'}, 'purpose': '合成/重生成一句：走音色试听同一套 CLI 与全局合成锁（撞锁 409 busy），产物自动裁掉首尾静音后落 ~/AI/.tmp/TTS/音频/ sNNN.wav（每句独立，导出时才合并）；本句用过的 voice/instruct/speed 记在句上，下次重生成默认沿用（逐句语气互不影响）；同步等合成完成（短句 10-30 秒，客户端读超时给足 150 秒）；回最新整包 payload，失败 502'},
-            {'method': 'POST', 'path': '/api/v1/script-audio/generate-all', 'params': {'body': '可选 {"all": true}：true=连已合成的也重跑（改总体基调后用），不传/ false=只补未合成句'}, 'purpose': '批量生成：后台线程逐句跑（与单句共用合成锁），立刻回包不等合成；进度看 GET /api/v1/script-audio 的 job 字段（current=正在合成的句 id）；已在跑时幂等'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/text', 'params': {'body': '{"text": "整篇朗读文案（必填，按行与句读自动拆句）", "title": "可选，页面标题"}'}, 'purpose': '导入/更换文案：拆成句子清单；文本没变的句子保留已合成音频不重跑，新句标 missing；文案任何改动实时同步写 ~/AI/output/TTS/文案/文案.txt（一句一行）；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/sentence', 'params': {'body': '{"id": 句子id（必填）, 可选 text（改这句文案）/instruct/speed/lang_code（这句的语气调试；音色走全局，不再按句传）}'}, 'purpose': '合成/重生成一句：走音色试听同一套 CLI 与全局合成锁（撞锁 409 busy），产物自动裁掉首尾静音后落 ~/AI/output/TTS/音频/ sNNN.wav（每句独立，产物目录在 output 下不被凌晨清理删掉；导出时才合并）；本句用过的 voice/instruct/speed 记在句上，下次重生成默认沿用（逐句语气互不影响）；同步等合成完成（短句 10-30 秒，客户端读超时给足 150 秒）；回最新整包 payload，失败 502'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/generate-all', 'params': {'body': '可选 {"all": true}：true=连已合成的也重跑（改总体基调后用），不传/ false=只补未合成句'}, 'purpose': '批量生成：后台线程逐句跑（与单句共用合成锁），立刻回包不等合成；进度看 GET /api/v1/script-audio 的 job 字段（current=正在合成的句 id）；已在跑时幂等；异常中断（如守护被重启）后再点一次即断点续跑——合成输入指纹没变且文件还在的已合成句直接跳过，改了基调/文案/语气的句子指纹失配才真重跑'},
             {'method': 'POST', 'path': '/api/v1/script-audio/tone', 'params': {'body': '{"tone": "总体基调文本（必填，≤200字，对每一句生效）", "voice": "可选，全局音色（整篇统一，见回包 voices 表）", "regenerate": "可选 true=保存后立刻全部重合成（走批量任务）"}'}, 'purpose': '设置总体基调与全局音色：基调拼在每句语气指令前面一起合成，用来压句与句之间的语气差；音色只在顶部这一处选，整篇一个声音，句子级不再单独改音色（前后句风格不统一的根源就是句级音色覆盖）；句子自己存的语气指令保持原样，不会被基调反复叠加；保存时自动掐断正在跑的批量任务（旧参数继续跑没有意义），regenerate=true 会等旧任务停干净后按新基调重开全部重合成；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/stop', 'purpose': '停掉批量生成：当前句跑完后不再继续；已在跑的单句/整轨合成不受影响'},
-            {'method': 'POST', 'path': '/api/v1/script-audio/insert', 'params': {'body': '{"afterId": 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）, "text": "要插入的文案（按句读可一次多句）"}'}, 'purpose': '在句子清单中间/末尾插入新句：靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；批量生成在跑时 409；回最新整包 payload'},
-            {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时 409；回最新整包 payload'},
-            {'method': 'POST', 'path': '/api/v1/script-audio/export', 'purpose': '现场按句序合并整轨并导出到 ~/AI/.tmp/（文件名带标题与时间戳）；只写这个临时目录，不碰定时任务的文件；回 {path, seconds, bytes, missing}；没有任何已合成句 400'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/insert', 'params': {'body': '{"afterId": 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）, "text": "要插入的文案（按句读可一次多句）"}'}, 'purpose': '在句子清单中间/末尾插入新句：靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；批量生成在跑时自动请停（当前句合成完就落笔，请不下来 409）；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时自动请停（当前句合成完就落笔，请不下来 409）；回最新整包 payload'},
+            {'method': 'POST', 'path': '/api/v1/script-audio/export', 'purpose': '现场按句序合并整轨并直接覆盖定时任务在播的 ~/AI/output/时政早听.mp3（固定文件名整轨覆盖：在 TTS 页调完某些句的发音后点导出即发布，第二天定时任务播的就是新版）；无 ffmpeg 时如实降级成 .wav、旧 .mp3 原样保留；回 {path, seconds, bytes, missing}；没有任何已合成句 400'},
             {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动'},
             {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
@@ -777,8 +777,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 rounds = 0
         except (TypeError, ValueError):
             rounds = 0
+        # roundPage=k（k>=1）：再往前翻的轮页——page1=倒数第 rounds+1..2*rounds 轮，
+        # 端上「加载更早」按钮按页翻更早历史用（2026-11-08）
         try:
-            data = bridge.get_session(sid, limit=limit, rounds=rounds or None,
+            round_page = max(0, int(params.get('roundPage', ['0'])[0]))
+        except (TypeError, ValueError):
+            round_page = 0
+        try:
+            data = bridge.get_session(sid, limit=limit, rounds=rounds or None, round_page=round_page,
                                       keep_running=params.get('keepRunning', [''])[0] in ('1', 'true'))
         except Exception as exc:
             self.send_json(toolplane.fail(

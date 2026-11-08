@@ -18,21 +18,30 @@
   .btn:disabled { opacity:.4; }
   .btn.ghost { background:transparent; border:1px solid var(--line); color:var(--fg); }
   .btn.danger { background:var(--err); }
-  .btn.mini { padding:6px 10px; font-size:13px; border-radius:8px; }
+  .btn.mini { padding:5px 9px; font-size:13px; border-radius:8px; display:inline-flex;
+              align-items:center; justify-content:center; }
+  .btn svg { display:block; }
   select, textarea, input { background:#141926; color:var(--fg); border:1px solid var(--line);
          border-radius:8px; padding:8px; font-size:14px; width:100%; }
   textarea { resize:vertical; min-height:60px; }
   .stat { color:var(--muted); font-size:13px; }
-  .sent { display:flex; gap:8px; padding:10px 0; border-bottom:1px solid var(--line); align-items:flex-start; }
-  .sent:last-child { border-bottom:0; }
-  .sent .id { color:var(--muted); font-size:12px; min-width:26px; padding-top:2px; }
-  .sent .txt { flex:1; font-size:14px; word-break:break-all; }
-  .badge { font-size:11px; border-radius:6px; padding:1px 6px; margin-left:6px; vertical-align:1px; }
+  /* 句卡：正文一行铺满，操作一整行图标右对齐——不再挤挤挨挨换行（2026-11-07 用户定） */
+  .sent { padding:10px 2px 8px; border-bottom:1px solid var(--line); }
+  .sent.playing { background:rgba(77,141,255,.10); border-radius:8px; }
+  .sent .head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .sent .id { color:var(--muted); font-size:12px; font-weight:600; }
+  .sent .secs { color:var(--muted); font-size:11.5px; }
+  .sent .txt { font-size:14px; word-break:break-all; margin-top:4px; }
+  .badge { font-size:11px; border-radius:6px; padding:1px 6px; }
   .b-ready { background:rgba(62,207,142,.15); color:var(--ok); }
   .b-missing { background:rgba(255,180,84,.15); color:var(--warn); }
   .b-failed { background:rgba(255,107,107,.15); color:var(--err); }
   .b-playing { background:rgba(77,141,255,.2); color:var(--accent); }
-  .acts { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; max-width:40%; }
+  .acts { display:flex; gap:8px; justify-content:flex-end; align-items:center; margin-top:8px; }
+  .acts .svgbtn { border:1px solid var(--line); background:transparent; color:var(--fg);
+                  border-radius:8px; width:32px; height:32px; display:inline-flex;
+                  align-items:center; justify-content:center; font-size:14px; }
+  .acts .svgbtn.danger { color:var(--err); }
   #jobbar { display:none; margin-top:8px; }
   #jobbar .bar { height:6px; background:#141926; border-radius:3px; overflow:hidden; }
   #jobbar .fill { height:100%; background:var(--accent); width:0; transition:width .4s; }
@@ -93,7 +102,7 @@ const API = {
   audioUrl: (u) => u + (u.includes('?') ? '&' : '?') + 'android_id=' + encodeURIComponent(API.id),
 };
 let state = null;          // 最近一次 GET /api/v1/script-audio 整包
-let playFrom = -1;         // 连续播放：当前播到句 id；-1=没在播
+let playFrom = -1;         // 正在播的句 id；-1=没在播
 let pollTimer = null;
 
 const $ = (id) => document.getElementById(id);
@@ -102,6 +111,16 @@ function toast(msg) {
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600);
 }
 function errText(resp) { return resp.message || (resp.error && resp.error.message) || '操作失败'; }
+
+/* 行内操作一律矢量图标：播放/停止、重合成、改文字、插入、删除（2026-11-07 用户定，中文按钮退役） */
+const ICON = {
+  play:  '<svg viewBox="0 0 24 24" width="16" height="16" aria-label="播放"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
+  stop:  '<svg viewBox="0 0 24 24" width="16" height="16" aria-label="停止"><path d="M7 7h10v10H7z" fill="currentColor"/></svg>',
+  regen: '<svg viewBox="0 0 24 24" width="16" height="16" aria-label="重新合成"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z" fill="currentColor"/></svg>',
+  edit:  '<svg viewBox="0 0 24 24" width="16" height="16" aria-label="改文字"><path d="M3 17.2V21h3.8L18 9.8 14.2 6 3 17.2zM20.7 7.1c.4-.4.4-1 0-1.4l-2.4-2.4a1 1 0 0 0-1.4 0L15.1 5.1l3.8 3.8 1.8-1.8z" fill="currentColor"/></svg>',
+  plus:  '<svg viewBox="0 0 24 24" width="16" height="16" aria-label="在此句后插入"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" fill="currentColor"/></svg>',
+  del:   '<svg viewBox="0 0 24 24" width="16" height="16" aria-label="删除这句"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z" fill="currentColor"/></svg>',
+};
 
 async function refresh() {
   const s = await API.get('/api/v1/script-audio');
@@ -139,45 +158,55 @@ function paint() {
   if (!s.sentences || !s.sentences.length) { box.innerHTML = '<span class="stat">还没有文案，先在下面导入</span>'; return; }
   box.innerHTML = '';
   for (const x of s.sentences) {
-    const row = document.createElement('div'); row.className = 'sent';
     const badge = x.status === 'ready' ? '<span class="badge b-ready">已合成</span>'
       : x.status === 'failed' ? `<span class="badge b-failed">失败</span>`
       : '<span class="badge b-missing">待合成</span>';
-    const playing = x.id === playFrom ? '<span class="badge b-playing">播放中</span>' : '';
-    const secs = x.seconds ? ` · ${Math.round(x.seconds)}秒` : '';
-    row.innerHTML = `<span class="id">${x.id}</span>
-      <span class="txt">${escapeHtml(x.text)}${badge}${playing}${secs}
-        ${x.error ? `<div class="stat" style="color:var(--err)">${escapeHtml(x.error)}</div>` : ''}</span>
-      <span class="acts">
-        ${x.url ? `<button class="btn mini ghost" data-a="${x.id}">▶</button>` : ''}
-        <button class="btn mini ghost" data-r="${x.id}">重合成</button>
-        <button class="btn mini ghost" data-e="${x.id}">改文字</button>
-        <button class="btn mini ghost" data-i="${x.id}">＋</button>
-        <button class="btn mini ghost" data-d="${x.id}" style="color:var(--err)">✕</button>
-      </span>`;
+    const playing = x.id === playFrom;
+    const secs = x.seconds ? ` <span class="secs">${Math.round(x.seconds)}秒</span>` : '';
+    const row = document.createElement('div');
+    row.className = 'sent' + (playing ? ' playing' : '');
+    row.innerHTML = `
+      <div class="head"><span class="id">#${x.id}</span>${badge}${playing ? '<span class="badge b-playing">播放中</span>' : ''}${secs}</div>
+      <div class="txt">${escapeHtml(x.text)}${x.error ? `<div class="stat" style="color:var(--err)">${escapeHtml(x.error)}</div>` : ''}</div>
+      <div class="acts">
+        ${x.url ? `<button class="svgbtn" data-p="${x.id}">${playing ? ICON.stop : ICON.play}</button>` : ''}
+        <button class="svgbtn" data-r="${x.id}" title="重新合成">${ICON.regen}</button>
+        <button class="svgbtn" data-e="${x.id}" title="改文字">${ICON.edit}</button>
+        <button class="svgbtn" data-i="${x.id}" title="在这句后插入">${ICON.plus}</button>
+        <button class="svgbtn danger" data-d="${x.id}" title="删除这句">${ICON.del}</button>
+      </div>`;
     box.appendChild(row);
   }
 }
 function escapeHtml(t) { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
 
-/* 连续播放：一条句子播完自动接下一条已合成的（按句序） */
+/* 播放：一个 audio 元素，播完自动接下一句已合成的（按句序滚到底，与顶部「连续播放」同一语义）。
+   点正在播的那句的播放键＝停止；点别的句＝从那句接着往后播。 */
 const player = $('player');
-player.addEventListener('ended', () => { const next = nextReady(state.sentences.findIndex(x => x.id === playFrom)); play(next); });
-player.addEventListener('error', () => { playFrom = -1; paint(); });
 function nextReady(fromIdx) {
   const arr = (state && state.sentences) || [];
   for (let i = fromIdx + 1; i < arr.length; i++) if (arr[i].url) return arr[i];
   return null;
 }
 function play(x) {
-  if (!x || !x.url) { playFrom = -1; paint(); return; }
+  if (!x || !x.url) { stopPlay(); return; }
   playFrom = x.id; player.src = API.audioUrl(x.url); player.play(); paint();
 }
+function stopPlay() {
+  player.pause(); player.removeAttribute('src'); playFrom = -1;
+  $('bPlay').textContent = '连续播放'; paint();
+}
+player.addEventListener('ended', () => { play(nextReady(state.sentences.findIndex(x => x.id === playFrom))); });
+player.addEventListener('error', () => { stopPlay(); });
 
 $('list').addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const s = state;
-  if (b.dataset.a != null) { play(s.sentences.find(x => x.id === +b.dataset.a)); return; }
+  if (b.dataset.p != null) {
+    const id = +b.dataset.p;
+    (playFrom === id) ? stopPlay() : play(s.sentences.find(x => x.id === id));
+    return;
+  }
   if (b.dataset.r != null) { toast('正在重新合成…'); const r = await API.post('/api/v1/script-audio/sentence', {id: +b.dataset.r}); if (!r.ok) toast(errText(r)); refresh(); return; }
   if (b.dataset.e != null) {
     const x = s.sentences.find(v => v.id === +b.dataset.e);
@@ -192,9 +221,11 @@ $('list').addEventListener('click', async (e) => {
     if (!r.ok) toast(errText(r)); refresh(); return;
   }
   if (b.dataset.d != null) {
-    if (!confirm('删除这一句？')) return;
+    if (!confirm('删除这一句（连同它的音频）？')) return;
+    toast('删除中…（批量合成在跑会先一起停）');
     const r = await API.post('/api/v1/script-audio/delete', {id: +b.dataset.d});
-    if (!r.ok) toast(errText(r)); refresh(); return;
+    if (!r.ok) toast(errText(r)); else toast('已删除');
+    refresh(); return;
   }
 });
 
@@ -210,12 +241,11 @@ $('bExport').onclick = async () => {
   toast(r.ok ? `已导出：${r.path}` : errText(r));
 };
 $('bPlay').onclick = () => {
-  if (playFrom !== -1) { player.pause(); playFrom = -1; paint(); $('bPlay').textContent = '连续播放'; return; }
+  if (playFrom !== -1) { stopPlay(); return; }
   const first = (state.sentences || []).find(x => x.url);
   if (!first) { toast('还没有已合成的句子'); return; }
   play(first); $('bPlay').textContent = '停止播放';
 };
-player.addEventListener('ended', () => { if (playFrom === -1) $('bPlay').textContent = '连续播放'; });
 
 $('bTone').onclick = () => saveTone(false);
 $('bToneAll').onclick = () => saveTone(true);
@@ -240,12 +270,14 @@ $('bImport').onclick = async () => {
 function startPoll() {
   if (pollTimer) return;
   pollTimer = setInterval(async () => {
-    await refresh();
-    if (!state.job || !state.job.running) { clearInterval(pollTimer); pollTimer = null; }
+    const s = await API.get('/api/v1/script-audio');
+    if (!s.ok) return;
+    state = s; paint();
+    if (!(s.job || {}).running) { clearInterval(pollTimer); pollTimer = null; }
   }, 3000);
 }
 
-refresh().then(() => { if (state && state.job && state.job.running) startPoll(); });
+refresh().then(() => { if ((state?.job || {}).running) startPoll(); });
 </script>
 </body>
 </html>

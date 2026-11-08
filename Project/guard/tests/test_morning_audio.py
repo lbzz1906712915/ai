@@ -1,4 +1,6 @@
 """早听局域网链路：纯解析函数与配置形状钉死（不碰网络）。"""
+import logging
+import pathlib
 import unittest
 
 from guard import config, morning_audio
@@ -19,7 +21,8 @@ class TestParseSearchResponse(unittest.TestCase):
 
 class TestConfigShape(unittest.TestCase):
     def test_lan_dlna_replaced_bluetooth(self):
-        self.assertTrue(config.MORNING_AUDIO_FILE.endswith('combined.mp3'))
+        # 2026-11-07 定案：整轨落 ~/AI/output/（输出目录不被临时清理兜底清掉），文件固定名"时政早听.mp3"
+        self.assertEqual(config.MORNING_AUDIO_FILE, str(pathlib.Path.home() / 'AI' / 'output' / '时政早听.mp3'))
         self.assertEqual(config.MORNING_AUDIO_DLNA_UDN,
                          '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
         for gone in ('MORNING_AUDIO_BT_ADDR', 'MORNING_AUDIO_BT_DEVICE', 'BLUEUTIL_BIN'):
@@ -98,7 +101,7 @@ class TestPlayOncePush(unittest.TestCase):
         pushed = self._patch()
         r = morning_audio.play_once()
         self.assertTrue(r['ok'])
-        self.assertIn('音箱自行播完停止', r['result'])
+        self.assertIn('播完后自动补 Stop', r['result'])
         self.assertEqual(len(pushed), 1)
         self.assertNotIn('afplay', pushed[0])
 
@@ -114,6 +117,49 @@ class TestPlayOncePush(unittest.TestCase):
         r = morning_audio.play_once()
         self.assertTrue(r['ok'])
         self.assertIn('afplay', pushed)
+
+
+class TestAudioDuration(unittest.TestCase):
+    """时长解析：用真 wav + 真 afinfo（离线、秒级），拿不到时如实回 0。"""
+
+    def test_afinfo_parses_duration(self):
+        import tempfile
+        import wave
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d) / 'a.wav'
+            with wave.open(str(p), 'wb') as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(8000)
+                w.writeframes(b'\x00\x00' * 8000)  # 整 1.0 秒
+            dur = morning_audio._audio_duration(p)
+        self.assertAlmostEqual(dur, 1.0, delta=0.1)
+
+    def test_bad_file_returns_zero(self):
+        self.assertEqual(morning_audio._audio_duration('/nonexistent/x.mp3'), 0.0)
+
+
+class TestDelayedStop(unittest.TestCase):
+    """播完后补 Stop：延时由时长+余量决定，到点只发一次 Stop。"""
+
+    def test_stop_later_sends_single_stop(self):
+        from unittest import mock
+        with mock.patch.object(morning_audio, 'discover_speaker',
+                               return_value='http://192.168.1.14:9999/ctrl') as d, \
+                mock.patch.object(morning_audio, 'soap_call',
+                                  return_value=(True, '')) as sc:
+            morning_audio._stop_later(0.01, logging.getLogger('test'))
+        d.assert_called_once()
+        sc.assert_called_once()
+        self.assertIn('Stop', sc.call_args[0][1])
+
+    def test_stop_later_skips_when_speaker_gone(self):
+        from unittest import mock
+        with mock.patch.object(morning_audio, 'discover_speaker', return_value='') as d, \
+                mock.patch.object(morning_audio, 'soap_call') as sc:
+            morning_audio._stop_later(0.01, logging.getLogger('test'))
+        d.assert_called_once()
+        sc.assert_not_called()
 
 
 if __name__ == '__main__':

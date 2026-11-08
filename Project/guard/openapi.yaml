@@ -1636,7 +1636,7 @@ paths:
       summary: 导入/更换朗读文案
       description: >-
         拆成句子清单；文本没变的句子保留已合成音频不重跑，新句标 missing；
-        文案任何改动实时同步写 ~/AI/.tmp/TTS/文案/文案.txt（一句一行）；回最新整包 payload。
+        文案任何改动实时同步写 ~/AI/output/TTS/文案/文案.txt（一句一行）；回最新整包 payload。
       requestBody:
         required: true
         content:
@@ -1663,7 +1663,7 @@ paths:
       summary: 合成/重生成一句
       description: >-
         走音色试听同一套 CLI 与全局合成锁（撞锁回 409 busy），产物自动裁掉首尾静音后落
-        ~/AI/.tmp/TTS/音频/sNNN.wav；本句用过的 voice/instruct/speed 记在句上，
+        ~/AI/output/TTS/音频/sNNN.wav（产物目录在 output 下，不被凌晨临时目录清理删掉）；本句用过的 voice/instruct/speed 记在句上，
         下次重生成默认沿用；同步等合成完成（短句 10-30 秒），失败回 502。
       requestBody:
         required: true
@@ -1817,8 +1817,10 @@ paths:
       operationId: exportScriptAudioTrack
       summary: 现场合并并导出整轨
       description: >-
-        按句序合并整轨并导出到 ~/AI/.tmp/（文件名带标题与时间戳）；只写这个临时目录，不碰定时任务的文件；
-        回 {path, seconds, bytes, missing}；没有任何已合成句回 400。
+        按句序合并整轨并直接覆盖定时任务在播的 ~/AI/output/时政早听.mp3（固定文件名整轨覆
+        盖：在 TTS 页调完某些句的发音后点导出即发布，第二天定时任务播的就是新版）；
+        无 ffmpeg 时如实降级成 .wav、旧 .mp3 原样保留；回 {path, seconds, bytes, missing}；
+        没有任何已合成句回 400。
       responses:
         '200':
           description: 导出结果

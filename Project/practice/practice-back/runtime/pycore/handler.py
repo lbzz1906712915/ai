@@ -88,7 +88,7 @@ HELP_ROUTES = [
     ("DELETE", "/question-sets/{id}/questions/{question_number}", "从指定题集移除页面题号对应的一道题；不删除题库题目，清理进行中会话里的该题，保留历史已提交记录"),
     ("POST", "/question-sets/{id}/reset", "清空题集的作答进度与练习记录，保留题目"),
     ("POST", "/ai/question-sets/validate", "题集只读校验（导入前必须先过）"),
-    ("POST", "/ai/question-sets/import", "题集原子导入；题量按 source 分档（current_affairs_import 时政月度题集 1-120 题且逐题带考点 topic_id）；覆盖需 allow_overwrite=true"),
+    ("POST", "/ai/question-sets/import", "题集原子导入；题量按 source 分档（ai_special_import 专项精编固定10题；current_affairs_import 时政月度题集 1-120 题且逐题带考点 topic_id）；覆盖需 allow_overwrite=true"),
     ("GET", "/ai/question-sets/{id}/detail", "题集详情（题干/选项/正解/解析/权重）"),
     ("GET", "/ai/topics/{tid}/question-summary", "专题题目摘要（含作答情况）"),
     ("GET", "/materials", "资料列表"),

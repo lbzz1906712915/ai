@@ -142,6 +142,35 @@ class SessionHistoryTest(unittest.TestCase):
         with mock.patch.object(bridge, '_bridge', fake):
             self.assertIsNone(bridge.get_session('nope'))
 
+    def test_keep_running_keeps_completed_summary(self):
+        """keep_running 只裁"真没跑完"的轮：尾部 assistant 已有完成标记就不删。
+
+        2026-11-08 用户报"平板跑完一轮正常结束，手机端打开看不到最后的总结"：
+        App 固定带 keepRunning=1，旧逻辑不管引擎侧完成标记，把刚跑完的总结
+        当"未完成正文"吞掉。完成判据＝info 带 finish / error / time.completed。
+        """
+        done = [{'info': {'role': 'user', 'time': {'created': 1}},
+                 'parts': [{'type': 'text', 'text': '提问'}]},
+                {'info': {'role': 'assistant', 'time': {'created': 2, 'completed': 3}},
+                 'parts': [{'type': 'reasoning', 'text': '想想'},
+                           {'type': 'text', 'text': '总结正文'}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(done)):
+            sess = bridge.get_session('sid-1', keep_running=True)
+        self.assertEqual([m['role'] for m in sess['messages']], ['user', 'thought', 'assistant'])
+        self.assertEqual(sess['totalMessages'], 3)
+        self.assertEqual(sess['messages'][-1]['text'], '总结正文')
+
+    def test_keep_running_drops_only_unfinished_turn(self):
+        """真在跑的轮（无 finish/completed/error）：正文删掉、thought/tool 过程保留。"""
+        running = [{'info': {'role': 'user', 'time': {'created': 1}},
+                    'parts': [{'type': 'text', 'text': '提问'}]},
+                   {'info': {'role': 'assistant', 'time': {'created': 2}},
+                    'parts': [{'type': 'reasoning', 'text': '想想'},
+                              {'type': 'text', 'text': '流到一半的正文'}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(running)):
+            sess = bridge.get_session('sid-1', keep_running=True)
+        self.assertEqual([m['role'] for m in sess['messages']], ['user', 'thought'])
+
 
 class SessionScopeTest(unittest.TestCase):
     """会话按项目隔离：列表要把各 worktree 的会话合并，不能只看 serve cwd 那个项目。

@@ -283,36 +283,63 @@ def _lazy_tools():
     return tools
 
 
+def _wireless_online(transports, serial, ip):
+    """一台目标是否已在 adb 设备列表：无线 serial 是 ip:port，USB serial 含序列号，mDNS 服务名也含。"""
+    for t in transports:
+        head = t.split(':')[0]
+        if head == ip or serial in t:
+            return True
+    return False
+
+
 def _run_android_keepalive(logger):
     # 延迟导入：tools 模块体量大且依赖 http 栈，调度登记阶段不需要
     tools = _lazy_tools()
     key_note = _adb_key_vault(logger)
     listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
     transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
-    if transports:
-        return {'ok': True, 'result': f'在线 {len(transports)} 台' + (f'（{key_note}）' if key_note else '')}
-    result = tools._wireless_autoconnect().autoconnect(force=False)
-    connected = bool(result.get('connected'))
-    if connected:
-        logger.info('无线设备掉线后已自动重连：%s' % ','.join(result['connected']))
-        return {'ok': True, 'result': '掉线已重连'}
+    missing = [(label, serial, ip) for label, serial, ip in config.ANDROID_KEEPALIVE_DEVICES
+               if not _wireless_online(transports, serial, ip)]
+    if not missing:
+        return {'ok': True,
+                'result': f'{len(config.ANDROID_KEEPALIVE_DEVICES)} 台全部在线'
+                          + (f'（{key_note}）' if key_note else '')}
+    logger.info('无线设备掉线待重连：%s' % '、'.join(m[0] for m in missing))
+    client = tools._wireless_autoconnect()
+    result = client.autoconnect(force=False)
+    if not result.get('connected'):
+        # 轻重连（mDNS→last-good）没救回来再升级限时全端口扫描兜底；平时永远走不到扫描。
+        logger.info('轻重连未命中，升级扫描兜底：%s' % '、'.join(m[0] for m in missing))
+        result = client.autoconnect(force=True)
+    # 重连后回读设备列表，只认可见事实；还缺谁就如实报谁。
+    listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
+    transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
+    still = [(label, serial, ip) for label, serial, ip in missing
+             if not _wireless_online(transports, serial, ip)]
+    if not still:
+        logger.info('无线设备掉线后已自动重连：%s' % '、'.join(m[0] for m in missing))
+        return {'ok': True, 'result': f"掉线已重连（{'、'.join(m[0] for m in missing)}）"}
     if result.get('needsPairing'):
-        return {'ok': False, 'result': '手机未配对/未授权，需要一次性配对码'}
-    return {'ok': False, 'result': f"扫描 {result.get('scanned', 0)} 个 mDNS 服务，未能连上"}
+        return {'ok': False, 'result': '设备未配对/未授权，需要一次性配对码'}
+    return {'ok': False,
+            'result': f"{'、'.join(m[0] for m in still)} 仍离线"
+                      f"（扫描 {result.get('scanned', 0)} 个 mDNS 服务未命中）"}
 
 
 _register('android_keepalive', '无线设备保活', '运维',
-          '每 2 分钟看一眼 adb 设备列表：手机无线调试端口漂移或掉线时自动按 mDNS 重连，'
+          '每 6 小时看一眼平板和手机是否都在 adb 设备列表：哪台掉线只补哪台'
+          '（先 mDNS→last-good，救不回来才限时全端口扫描兜底），'
           '让守护 App 与构建安装随时可用；顺带把 adb 身份密钥备份进守护目录，'
           '密钥文件丢失时自动恢复、免重新配对。',
           lambda logger: _normalize('android_keepalive', _run_android_keepalive),
-          config.CHECKIN_TIME, every_seconds=120, max_retries=0)
+          config.CHECKIN_TIME, every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
+          max_retries=0)
 _register('morning_audio', '时政早听', '学习',
-          '每天 8:30 局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（config.MORNING_AUDIO_FILE）；'
-          '音箱不在网上或局域网不通时自动回退用 Mac 扬声器播放，结果里会标出走的是哪条路。'
-          '推完就结束任务，音箱自己拉流播完自己停，本机不轮询、不补 Stop；'
-          '整轨本身已含两遍内容，一次推送就是两遍。'
-          '本任务只播放现成文件，不做任何现场合成或合并。',
+          '每天 8:30 局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（~/AI/output/时政早听.mp3，'
+          '输出目录不会被临时清理兜底清掉）；音箱不在网上或局域网不通时自动回退用 Mac 扬声器播放，'
+          '结果里会标出走的是哪条路。推完就结束任务，音箱自己拉流；播完约两分钟后（时长由 afinfo 读出）'
+          '后台补发一次 DLNA Stop，把音箱"播完停在暂停态"的残留会话清掉，本机不轮询；'
+          '整轨是单遍朗读。本任务只播放现成文件，不做任何现场合成或合并。',
           lambda logger: _normalize('morning_audio', morning_audio.play_once),
           config.MORNING_AUDIO_TIME, max_retries=0)
 _register('bai_baseline', 'b.ai 余额快照', '额度',
@@ -395,7 +422,9 @@ def schedule_time(job_id):
 def schedule_label(job_id):
     j = JOBS[job_id]
     if j.get('everySeconds'):
-        return f'每 {int(j["everySeconds"] // 60)} 分钟巡检'
+        sec = int(j['everySeconds'])
+        return (f'每 {sec // 3600} 小时巡检' if sec >= 3600
+                else f'每 {sec // 60} 分钟巡检')
     days = set(j['weekdays'])
     if days == set(ALL_DAYS):
         head = '每天'

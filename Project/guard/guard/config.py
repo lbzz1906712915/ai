@@ -116,8 +116,13 @@ OPENGO_PROXY_PORT = int(os.environ.get('GUARD_OPENGO_PROXY_PORT', '8899'))
 # 新增别的厂商则默认不显示（要显示就往这个列表里加一条 vendor key）。
 OPENGO_VISIBLE_VENDORS = ('alibaba', 'zhipuai', 'deepseek')
 
-# OpenCode 内置免费目录是否显示。2026-11-06 用户定案：不显示（免费模型同样用不上）。
-OPENCODE_FREE_VISIBLE = False
+# OpenCode 内置免费目录是否显示。2026-11-06 用户定案不显示；2026-11-08 用户定向修订：
+# 免费模型单独做成 Free 分组好让 App 选择，但同样只收国产三家——目录重新可见，
+# 组内按 OPENCODE_FREE_VENDOR_PREFIXES 前缀过滤（内置免费目录的模型 id 无厂商段，
+# 已实测：免费档只有 deepseek-v4.1-flash-free 与 glm-5.3-flash-free 两条国产模型，
+# qwen 没有免费版；iceman/inkling/mimo 等不在国产三家，不进组）。
+OPENCODE_FREE_VISIBLE = True
+OPENCODE_FREE_VENDOR_PREFIXES = (('deepseek', 'deepseek'), ('glm', 'zhipuai'), ('qwen', 'alibaba'))
 
 
 # 模型库（models.db）的供应商 id → Bridge（opencode）侧 provider id。
@@ -287,7 +292,7 @@ CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
 CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
-                                    str(STATE_DIR / 'script-audio' / 'combined.mp3'))
+                                    str(AI_ROOT / 'output' / '时政早听.mp3'))
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
                                        '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
 OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
@@ -432,6 +437,13 @@ DEVICE_BUSY_PATH = _env_dir('GUARD_DEVICE_BUSY_PATH', str(STATE_DIR / 'device-bu
 # Mac 的 Bonjour 缓存可能长期挂着死记录（设备换端口后广播不到 Mac），mDNS 被拒时先试这里。
 # 测试用 GUARD_ANDROID_ENDPOINTS_PATH 指到临时文件，产物不污染线上状态。
 ANDROID_ENDPOINTS_PATH = _env_dir('GUARD_ANDROID_ENDPOINTS_PATH', str(STATE_DIR / 'android-endpoints.json'))
+# 无线保活目标：平板（c43806ba，固定 IP）+ 手机（7PZHLB6DQKXWYDJN），不足两台都要补。
+ANDROID_KEEPALIVE_DEVICES = (
+    ('平板', 'c43806ba', '192.168.1.64'),
+    ('手机', '7PZHLB6DQKXWYDJN', '192.168.1.60'),
+)
+# 正常几小时不用不至断（实测约半天不动仍在线），每 6 小时巡检一次正好兜住偶发掉线。
+ANDROID_KEEPALIVE_INTERVAL = 21600
 # 自动拉起总开关持久化（守护 App 首页保活开关）：测试用 GUARD_AUTO_RELAUNCH_PATH 覆写。
 AUTO_RELAUNCH_PATH = _env_dir('GUARD_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-relaunch.json'))
 # 模型库（守护侧模型清单的唯一真相源，额度页数据源）：SQLite 单表，测试用 GUARD_MODELS_DB_PATH 覆写。

@@ -27,13 +27,14 @@
 - [guard-app-interaction-contract](guard-app-interaction-contract.md) — 稳定交互契约
 - [guard-app-sessions-and-tools-pages](guard-app-sessions-and-tools-pages.md) — 会话/工具/模型页
 - [service-manager-chat-bridge](service-manager-chat-bridge.md) — Bridge 架构与配置
-- [service-manager-chat-stream](service-manager-chat-stream.md) — 聊天流四条口径
+- [service-manager-chat-stream](service-manager-chat-stream.md) — 聊天流硬口径（read1/幂等/悬空/终态只认引擎事件/空白过滤/倒序翻正/keep_running 裁尾看引擎完成标记/冻结补数）
 - [service-manager-model-groups-pricing](service-manager-model-groups-pricing.md) — 模型分组与计价
 - [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md) — 运行时与隧道边界
 - [guard-app-file-share-and-upload](guard-app-file-share-and-upload.md) — 分享与上传契约
 
 ## 端上与本机运行时
 - [android-device-ops-and-verify](android-device-ops-and-verify.md) — 设备操作与实测
+- [android-online-signals](android-online-signals.md) — 设备上线信号三路互补
 - [android-webview-ui-gotchas](android-webview-ui-gotchas.md) — 输入与手势坑
 - [macos-and-local-runtime-gotchas](macos-and-local-runtime-gotchas.md) — 本机静默失效坑
 - [tts-local-qwen3-and-lan-speaker](tts-local-qwen3-and-lan-speaker.md) — 语音与播放

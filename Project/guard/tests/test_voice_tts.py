@@ -10,7 +10,7 @@ import unittest
 import wave
 from unittest import mock
 
-from guard import config, control, voice_tts
+from guard import config, control, script_audio, voice_tts
 
 
 def _make_wav(path, seconds=0.5, rate=8000):
@@ -193,6 +193,72 @@ class HandlerRouteTest(unittest.TestCase):
                                return_value={'ok': False, 'error': 'tts-failed', 'message': '炸了'}):
             control.Handler._handle_voice_generate(fake, {'text': 'x'})
         self.assertEqual(fake.sent[0][1], 502)
+
+
+class TtsDirTest(unittest.TestCase):
+    """2026-11-08 定案：TTS 产物目录住 ~/AI/output/TTS/，不被凌晨兜底清理当隔夜文件删掉。"""
+
+    def test_lives_outside_cleanup_scope(self):
+        self.assertEqual(script_audio.tts_dir(),
+                         pathlib.Path.home() / 'AI' / 'output' / 'TTS')
+
+
+class ExportOverwriteTest(unittest.TestCase):
+    """2026-11-08 口径：导出即发布——整轨直接覆盖定时任务在播的固定文件，不再落 .tmp 时间戳副本。"""
+
+    def test_export_targets_morning_audio_file(self):
+        from guard import script_audio
+        info = {'ok': True, 'path': '/x/时政早听.mp3', 'seconds': 1.0,
+                'bytes': 2, 'missing': []}
+        with mock.patch.object(config, 'MORNING_AUDIO_FILE', '/x/时政早听.mp3'), \
+                mock.patch.object(script_audio, 'merge_to', return_value=info) as m:
+            result = script_audio.export_audio()
+        self.assertEqual(result, info)
+        m.assert_called_once_with(pathlib.Path('/x/时政早听.mp3'))
+
+
+class ResumeSkipTest(unittest.TestCase):
+    """断点续跑判定：指纹没变、文件在 → 跳过；文案改了 → 重跑。"""
+
+    def _doc(self):
+        return {'title': 'x', 'tone': '平稳叙述',
+                'defaults': {'voice': 'serena', 'instruct': '干脆利落',
+                             'speed': 1.0, 'lang_code': 'zh'},
+                'sentences': [], 'updated_at': 1}
+
+    def _sentence(self):
+        return {'id': 1, 'text': '测试一句', 'status': 'ready', 'audio': 's001.wav',
+                'instruct': '干脆利落', 'speed': None, 'voice': None,
+                'lang_code': None, 'seconds': 1.0, 'error': None}
+
+    def test_unchanged_ready_sentence_skipped(self):
+        import tempfile
+        from guard import script_audio as sa
+        tmp = tempfile.mkdtemp()
+        with mock.patch.dict('os.environ', {'GUARD_TTS_DIR': tmp}), \
+                mock.patch.object(sa, '_load', return_value=self._doc()):
+            doc, s = self._doc(), self._sentence()
+            params, _ = sa._params_for(doc, s, {})
+            s['sig'] = sa._synth_sig(params)
+            d = sa.audio_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            (d / 's001.wav').write_bytes(b'x')
+            self.assertTrue(sa._skip_on_resume(s, 1))
+
+    def test_changed_text_reruns(self):
+        import tempfile
+        from guard import script_audio as sa
+        tmp = tempfile.mkdtemp()
+        with mock.patch.dict('os.environ', {'GUARD_TTS_DIR': tmp}), \
+                mock.patch.object(sa, '_load', return_value=self._doc()):
+            doc, s = self._doc(), self._sentence()
+            params, _ = sa._params_for(doc, s, {})
+            s['sig'] = sa._synth_sig(params)
+            s['text'] = '文案已经改掉'
+            d = sa.audio_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            (d / 's001.wav').write_bytes(b'x')
+            self.assertFalse(sa._skip_on_resume(s, 1))
 
 
 if __name__ == '__main__':

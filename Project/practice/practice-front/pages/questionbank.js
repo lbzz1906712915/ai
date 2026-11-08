@@ -131,7 +131,7 @@
     }
     // 卡片左滑动作区「学习」（删除左侧）：跳答题页学习模式（只读看题，不进答题）。
     // 时政板块与导入的原卷题集（真题整卷/时政月度）都给学习入口；AI 生成套题仍以答题为主。
-    var isImported = set.source === 'true_exam_import' || set.source === 'current_affairs_import';
+    var isImported = set.source === 'true_exam_import' || set.source === 'current_affairs_import' || set.source === 'ai_special_import';
     var studyAct = (!generating && (boardOf(set) === 'shizheng' || isImported))
       ? '<button type="button" class="act study" tabindex="-1">'+STUDY_SVG+'学习</button>' : '';
     var showModel = model;

@@ -1,7 +1,7 @@
 """错题本（wrong book）：真题 / 时政 / 模拟卷错题的回忆与练习。
 
 错题本只统计「整卷导入」来源的错题（question_sets.source ∈
-true_exam_import / current_affairs_import），AI 出题生成的题集一律不进本。
+true_exam_import / current_affairs_import / ai_special_import），AI 出题生成的题集一律不进本。
 成员资格在两个时点判定：
 
 - 新交卷：交卷事务里调用 :meth:`WrongBookMixin._wrong_book_apply`，
@@ -15,9 +15,10 @@ from collections import Counter
 
 from ..util import fail, json_body, json_encode, json_loads, new_id, now_ts, ok, with_db
 
-# 错题本只认整卷导入来源：真题与模拟卷共用 true_exam_import，时政月度卷用
-# current_affairs_import。ai_generated / manual / restored 一律不算。
-WB_SOURCES = frozenset({"true_exam_import", "current_affairs_import"})
+# 错题本只认整卷导入来源与专项精编：真题与模拟卷共用 true_exam_import，
+# 时政月度卷用 current_affairs_import，用户指定考点的专项精编 10 题用
+# ai_special_import。ai_generated / manual / restored 一律不算。
+WB_SOURCES = frozenset({"true_exam_import", "current_affairs_import", "ai_special_import"})
 
 
 # 题集已被删除（sessions.question_set_id 被 ON DELETE SET NULL 置空）时的兜底判定：

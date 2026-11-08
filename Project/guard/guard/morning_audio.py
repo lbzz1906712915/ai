@@ -1,8 +1,10 @@
 """时政早听：局域网（DLNA）推小爱音箱播放晨读音频。
 
 链路：本机局域网 IP 起一次性 HTTP 服务 → SSDP 发现音箱 AVTransport 控制地址 →
-SOAP SetAVTransportURI + Play → 推送完即结束任务。音箱走 Wi-Fi 自己拉流、自己播完自己停，
-本机不轮询状态也不发 Stop；本地服务在文件被拉完后由后台线程关掉。
+SOAP SetAVTransportURI + Play → 推送完即结束任务。音箱走 Wi-Fi 自己拉流、不靠轮询判播完；
+播完约两个分钟后（时长来自 afinfo，后台线程不占任务）补发一次 DLNA Stop，把音箱
+"播完停在暂停态"的残留会话清掉，不然它在音箱/小爱 App 里一直挂着暂停不退出。
+本地服务在文件被拉完后由后台线程关掉。
 推不动时如实回退 Mac 扬声器，保证"到点有声音"这个底线，同时在结果里标出走的是哪条路。
 """
 import http.server
@@ -20,6 +22,7 @@ from . import config, log
 SSDP_MX = 3
 DISCOVER_WAIT_S = 4.0
 SERVE_TIMEOUT_S = 1800.0   # 后台等音箱拉完音频流的上限，拉完就关本地服务
+STOP_LAG_S = 120.0         # 播完后补发 Stop 的额外余量：盖过音箱开拉流和缓冲的延迟
 
 
 def stop_playback():
@@ -34,10 +37,7 @@ def stop_playback():
     if _lan_ip():
         control = discover_speaker(logger)
     if control:
-        ok, note = soap_call(
-            control, 'Stop',
-            '<u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">'
-            '<InstanceID>0</InstanceID></u:Stop>')
+        ok, note = soap_call(control, 'Stop', _STOP_XML)
         if ok:
             parts.append('已通知音箱停止')
         else:
@@ -158,6 +158,34 @@ def soap_call(control_url, action, inner_xml):
         return False, str(exc)
 
 
+def _audio_duration(path):
+    """用 macOS 自带 afinfo 读音频时长（秒）；拿不到返回 0.0（不猜、不编）。"""
+    ok, out = _run(['/usr/bin/afinfo', str(path)], 10)
+    if not ok:
+        return 0.0
+    m = re.search(r'estimated duration\D*([0-9.]+)\s*sec', out, re.IGNORECASE)
+    return float(m.group(1)) if m else 0.0
+
+
+_STOP_XML = ('<u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">'
+             '<InstanceID>0</InstanceID></u:Stop>')
+
+
+def _stop_later(delay_s, logger):
+    """延时补发 DLNA Stop（后台 daemon 线程，不占任务锁）：音箱播完不报终态是老毛病，
+    靠轮询会挂到超时（实测 908 秒）；现在按时长+固定余量在播完后清掉残留的暂停态。"""
+    time.sleep(delay_s)
+    control = discover_speaker(logger)
+    if not control:
+        logger.warning('早听：播完补 Stop 前音箱已不在线，跳过')
+        return
+    ok, note = soap_call(control, 'Stop', _STOP_XML)
+    if ok:
+        logger.info('早听：播完后已补发 Stop，音箱退出播放会话')
+    else:
+        logger.warning(f'早听：播完后补 Stop 失败：{note[:120]}')
+
+
 class _SingleFileHandler(http.server.BaseHTTPRequestHandler):
     """只回一个固定文件，GET 任何路径都给它；音箱拉流就够用了。
     served 事件在整份文件写给音箱之后置位，用来判断料已经送到、可以关服务。"""
@@ -226,7 +254,15 @@ def _push_to_speaker(audio, ip, logger):
         return True
     finally:
         if pushed:
-            # 料送到、音箱自己播：等它把文件拉完再关服务，任务本身不等
+            # 料送到、音箱自己播：等它把文件拉完再关服务，任务本身不等；
+            # 同时按"时长+余量"安排一次播完后的 Stop，清掉音箱残留的暂停态。
+            dur = _audio_duration(audio)
+            if dur > 0:
+                threading.Thread(target=_stop_later, args=(dur + STOP_LAG_S, logger),
+                                 daemon=True, name='dsh-morning-stop').start()
+            else:
+                logger.warning('早听：拿不到音频时长，跳过播完后的自动 Stop')
+
             def _close_after_served():
                 if not _SingleFileHandler.served.wait(SERVE_TIMEOUT_S):
                     logger.warning('早听：音箱一直没来拉完音频流，本地服务超时关闭')
@@ -246,7 +282,7 @@ def play_once(logger=None):
     if ip:
         try:
             if _push_to_speaker(audio, ip, logger):
-                return {'ok': True, 'result': '已通过局域网推送到小爱音箱，音箱自行播完停止'}
+                return {'ok': True, 'result': '已通过局域网推送到小爱音箱，播完后自动补 Stop 清掉暂停残留'}
         except Exception as exc:
             logger.warning(f'早听：局域网链路异常：{exc}')
     else:

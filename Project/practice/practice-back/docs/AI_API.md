@@ -196,7 +196,7 @@ Content-Type: application/json
 {"duplicate_policy": "error"}
 ```
 
-题量按 `source` 分档：不传或 AI 出题固定 20 题；`true_exam_import`（真题整卷）50-120 题；`ai_generated_unified`（联合套题）20/50/100/110 题；`current_affairs_import`（时政月度题集）1-120 题，且每题必须带属于该科目的 `topic_id`（考点归类），否则校验失败。交卷后按考点统计的口径就来自逐题 `topic_id`。
+题量按 `source` 分档：不传或 AI 出题固定 20 题；`ai_special_import`（专项精编）固定 10 题（按用户指定考点收口，答案 A–D 每字母 2–3 题）；`true_exam_import`（真题整卷）50-120 题；`ai_generated_unified`（联合套题）20/50/100/110 题；`current_affairs_import`（时政月度题集）1-120 题，且每题必须带属于该科目的 `topic_id`（考点归类），否则校验失败。交卷后按考点统计的口径就来自逐题 `topic_id`。
 
 ### 3. 题集详情
 
