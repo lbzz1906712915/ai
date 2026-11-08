@@ -8,6 +8,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.app.Dialog
 import android.app.AlertDialog
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -272,10 +276,73 @@ class MainActivity : ComponentActivity() {
     private fun handleOpenIntent(intent: Intent?) {
         // 系统文件器/图库"分享到 AI"：收 SEND 流。注意这里只负责收与传，界面不动（分享是异步后台行为）
         if (intent?.action == Intent.ACTION_SEND) { handleSendIntent(intent); return }
+        // AI 提问通知点进来（2026-11-08"提问不弹"修复配套）：记下目标会话，聊天页下一次
+        // 会话清单落地时优先落它（selectSession 是页面局部 lambda，这里直接够不着）
+        val targetSession = intent?.getStringExtra(EXTRA_OPEN_SESSION)?.trim().orEmpty()
+        if (targetSession.isNotEmpty()) {
+            pendingOpenSession = targetSession
+            if (chatOverStack) restoreStackFromChat()
+            goTab(IDX_CHAT)
+            return
+        }
         val raw = intent?.getStringExtra("path")?.trim()?.takeIf { it.isNotEmpty() } ?: return
         filePath = raw.substringBeforeLast('/')
         showFiles()
         openFile(raw, raw.substringAfterLast('/'))
+    }
+
+    // ---- AI 提问弹窗（2026-11-08"提问不弹"修复）----
+    // 以前 question.asked 只在"正开着那个会话"时画卡，别处一律丢弃且无任何提醒，
+    // 错过（会话不在前台、SSE 断开重连、APP 重启）后问题永远不可见、会话永远等答案。
+    // 现在：非当前会话的提问弹系统通知，点了直达该会话；答完随 question_closed 事件撤走。
+    private val QUESTION_NOTIF_CHANNEL = "chat_question_pending"
+    private val EXTRA_OPEN_SESSION = "open_session"
+    /** 提醒去重台账（requestID → 本次进程已弹过）：快照 15 秒一班重发，别把同一问题刷成连环通知。 */
+    private val pendingNotified = HashSet<String>()
+    /** 通知点进来要打开的会话 id：聊天页首读落地时优先落它（selectSession 是页面局部 lambda，外面够不着）。 */
+    private var pendingOpenSession: String? = null
+    private var notifPermAsked = false
+    private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private fun notifyQuestionPending(sid: String, rid: String, qs: JSONArray) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // Android 13+ 没权限就先请求一次；拿到后下一班快照（≤15 秒）自然补发，不做二次投递
+            if (!notifPermAsked) {
+                notifPermAsked = true
+                notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(QUESTION_NOTIF_CHANNEL) == null) {
+                nm.createNotificationChannel(NotificationChannel(
+                    QUESTION_NOTIF_CHANNEL, "AI 提问待回答",
+                    NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "AI 在某个会话里等你回答时的提醒"
+                })
+            }
+        }
+        if (!pendingNotified.add(rid)) return
+        val first = qs.optJSONObject(0)?.optString("question").orEmpty().ifBlank { "AI 在等你回答" }
+        val total = qs.length()
+        val open = Intent(this, MainActivity::class.java)
+            .putExtra(EXTRA_OPEN_SESSION, sid)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pi = PendingIntent.getActivity(
+            this, rid.hashCode(), open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(this, QUESTION_NOTIF_CHANNEL)
+            .setSmallIcon(R.drawable.ic_brain)
+            .setContentTitle("AI 提问待回答")
+            .setContentText(if (total > 1) "共 $total 个问题：$first" else first)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(first))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(rid.hashCode(), n) }
     }
 
     /** 系统分享到 AI（SEND + EXTRA_STREAM）：文件先落缓存，再按原始字节流传给守护。
@@ -2012,6 +2079,9 @@ class MainActivity : ComponentActivity() {
                                /** 流式分段渲染缓存（2026-11-08 用户定）：段索引 → (段源文本, 渲染结果)。
                                 *  完成段渲染一次即钉死——ticks 只动段尾，滚动重入直接贴缓存不再渲染 */
                                var paraCache: HashMap<Int, Pair<String, CharSequence>>? = null,
+                               /** 已钉死的完成段个数（单调递增；段内文本只认本数之前的缓存段，
+                                *  每班不去重复算旧段源文本——2026-11-08 分段渲染防重复计算配套 */
+                               var paraSealed: Int = 0,
                                /** 抽屉视图版本号：折叠/展开才 +1；版本没变绑定时直接复用已建好的视图 */
                                var procVersion: Int = 0,
                                /** 问题卡片（role=question）：守护 question 事件的结构数据（requestID + questions） */
@@ -2141,6 +2211,17 @@ class MainActivity : ComponentActivity() {
         var procMsg: ChatMsg? = null     // 本轮大抽屉：连续的思考+工具活动合并成一条，默认折叠
         var chatMarkwon: io.noties.markwon.Markwon? = null   // AI 回复按 Markdown 渲染
         val chatLinkMovement = ChatLinkMovement()            // 聊天气泡可点链接的路由器（整页共用一个）
+        // Markdown 渲染备忘录（2026-11-08 用户报"任务结束还闪"）：缓存挂在消息对象上会被收尾/
+        // 静默回填的整表重建抹掉——新对象滚入视口要重新渲染，先贴纯文本、渲染完一帧突换成成稿，
+        // 这就是滑动时的文字闪烁。改按全文指纹（长度+hash）跨重建记档，滚入即成稿不换体。
+        // accessOrder=true 变访问序 LRU，超龄条目剔除旧档；渲染失败档原文，不再反复重试突换。
+        val mdMemo = LinkedHashMap<String, CharSequence>(64, 0.75f, true)
+        fun mdMemoKey(src: String): String = "${src.length}:${src.hashCode()}"
+        fun mdMemoPut(key: String, s: CharSequence) {
+            mdMemo[key] = s
+            val it = mdMemo.keys.iterator()
+            while (mdMemo.size > 60) { it.next(); it.remove() }
+        }
         var procLastThought = false      // 抽屉里最后写入的是否为思考段：连续思考增量并进同一段
         var streamToken = 0               // 流式归属令牌：切会话时递增作废旧流回调，防止旧事件写进新会话界面
         var turnErrored = false           // 本轮是否已向用户显示过错误提示：收尾时不再补"没有回复"这类废话
@@ -2623,14 +2704,32 @@ class MainActivity : ComponentActivity() {
             val tv = row.findViewById<TextView>(R.id.chat_text)
             if (box == null || tv == null) return
             box.visibility = View.VISIBLE
-            val parts = m.text.split("\n\n")
-            val paras = if (parts.size > 1) parts.subList(0, parts.size - 1) else emptyList()
-            val tail = parts.lastOrNull() ?: ""
-            val cache = m.paraCache ?: HashMap<Int, Pair<String, CharSequence>>().also { m.paraCache = it }
-            for (i in paras.indices) {
-                val src = paras[i]
-                val hit = cache[i]
-                val spanned: CharSequence = if (hit != null && hit.first == src) hit.second else {
+            // 边界扫描不复制字符串（每次 split 整段大文本会全抄一份，逐字扫描只找换行对）：
+            // sep = 每个双换行边界在文本里的起始下标
+            val text = m.text
+            val sep = ArrayList<Int>()
+            var i = 0
+            val n = text.length
+            while (i < n - 1) {
+                if (text[i] == '\n' && text[i + 1] == '\n') { sep.add(i); i += 2 } else i++
+            }
+            val paraCount = sep.size
+            if (paraCount < m.paraSealed) {
+                // 段数回缩（重建/回滚）：钉读无意义，缓存与已钉数一起清零重来
+                m.paraSealed = 0
+                m.paraCache = HashMap()
+            }
+            val cache = (m.paraCache ?: HashMap<Int, Pair<String, CharSequence>>().also { m.paraCache = it })
+
+            fun segStart(k: Int) = if (k == 0) 0 else sep[k - 1] + 2
+            fun segEnd(k: Int) = if (k < paraCount) sep[k] else n
+            fun srcOf(k: Int): String = text.substring(segStart(k), segEnd(k))
+
+            for (k in 0 until paraCount) {
+                val hit = if (k < m.paraSealed) cache[k] else null
+                val spanned: CharSequence = if (hit != null) hit.second else {
+                    // 只渲染尚未钉死的新段（每班至多新完成一段）；失败贴纯文本一样缓存不重试
+                    val src = srcOf(k)
                     val md = try {
                         (chatMarkwon ?: io.noties.markwon.Markwon.builder(this)
                             .usePlugin(object : io.noties.markwon.AbstractMarkwonPlugin() {
@@ -2641,13 +2740,12 @@ class MainActivity : ComponentActivity() {
                             }).build())
                             .also { chatMarkwon = it }
                             .toMarkdown(src)
-                    } catch (_: Exception) { null }
-                    // 同段新出即渲染；渲染失败贴纯文本并照样缓存（段内文本不变，不重试）
-                    val s: CharSequence = md ?: src
-                    cache[i] = src to s
+                    } catch (_: Exception) { null } ?: src
+                    val s: CharSequence = md
+                    cache[k] = src to s
                     s
                 }
-                var child = if (i < box.childCount) box.getChildAt(i) as? TextView else null
+                var child = if (k < box.childCount) box.getChildAt(k) as? TextView else null
                 if (child == null) {
                     child = TextView(box.context).apply {
                         setTextColor(getColor(R.color.fg_soft)); textSize = 14.5f; typeface = null
@@ -2665,12 +2763,14 @@ class MainActivity : ComponentActivity() {
                     child.tag = hit
                 }
             }
-            while (box.childCount > paras.size) box.removeViewAt(box.childCount - 1)
+            m.paraSealed = paraCount
+            while (box.childCount > paraCount) box.removeViewAt(box.childCount - 1)
+            val tail = if (paraCount > 0) text.substring(segStart(paraCount)) else text
             if (tail.isNotEmpty()) {
                 tv.visibility = View.VISIBLE
                 tv.tag = null
-                tv.text = tail
-                tv.movementMethod = null
+                // 尾段没变就不重设：同串 setText 也会触发布局失效，白花一拍
+                if (tv.text?.toString() != tail) { tv.text = tail; tv.movementMethod = null }
             } else {
                 tv.visibility = View.GONE
                 tv.text = ""
@@ -2824,10 +2924,12 @@ class MainActivity : ComponentActivity() {
                     // 渲染结果按消息缓存（成熟信息流做法）：滚动回看直接贴缓存；
                     // 没缓存时先贴纯文本秒显，后台解析完再替换——绝不在主线程绑定里重解析
                     val src = m.text
-                    val cached = m.mdRendered
-                    if (cached != null && m.mdSrc === src) {
+                    val key0 = mdMemoKey(src)
+                    val hit = m.mdRendered ?: mdMemo[key0]
+                    if (hit != null) {
+                        m.mdRendered = hit; m.mdSrc = src
                         tv.tag = null
-                        tv.text = cached
+                        tv.text = hit
                         tv.movementMethod = chatLinkMovement   // 可点链接（file://、http://）路由到预览
                     } else {
                         // 2026-11-08 用户报"渲染完成的还在重复渲染"：渲染提交按 mdSrc 身份先占位——
@@ -2848,7 +2950,13 @@ class MainActivity : ComponentActivity() {
                             executor.execute {
                                 val md = try { mw.toMarkdown(src) } catch (_: Exception) { null }
                                 runOnUiThread {
-                                    if (md == null) { m.mdSrc = null; return@runOnUiThread }   // 解析失败清占位，下次滚回来重试
+                                    if (md == null) {
+                                        // 解析失败档原文（同分段渲染的口径）：语义等价纯文本，
+                                        // 不清占位重试——反复重试就是反复"纯文本→成稿"的突换闪烁
+                                        mdMemoPut(key0, src)
+                                        return@runOnUiThread
+                                    }
+                                    mdMemoPut(key0, md)
                                     m.mdRendered = md; m.mdSrc = src
                                     // 视图可能已复用给别的消息：tag 还是这条原文才贴
                                     if (tv.tag === src) { tv.text = md; tv.movementMethod = chatLinkMovement }
@@ -2967,6 +3075,9 @@ class MainActivity : ComponentActivity() {
         // 到不了真底（canScroll 老是残留 true），后续每班被误判"用户不在最底"而停摆，
         // 表现为只有第一次跟得上（2026-11-08 用户报"只有第一次成功跟随"）
         var followOn = true
+        // 最近一次滚动事件百分之（dy!=0 的手势滚动还在进行中）：流式班级在此期间不注射绑定/重排，
+        // 等手势歇下、滚动静止后由事件流后续事件再开班合并刷——滚动帧与刷新帧不抢同一拍
+        var lastScrollMotion = 0L
         fun scrollToBottom(force: Boolean = false) {
             if (messages.isEmpty()) return
             if (!force && !followOn) return
@@ -2987,6 +3098,9 @@ class MainActivity : ComponentActivity() {
                 // 2026-11-08 用户定稿（跟随=开关）：只要到达最底部（再无向下残量）就打开；
                 // 只有用户手动向上滑（dy<0，我们自己贴底的 scrollBy 只向下）才关
                 if (dy < 0) followOn = false
+                // 手势滚动计时：dy!=0 即滚动在动，流式班级据此让位（2026-11-08 用户报掉帧，
+                // 滚动帧与每 120ms 的绑定/重排抢拍）
+                if (dy != 0) lastScrollMotion = android.os.SystemClock.elapsedRealtime()
                 if (streaming && list.canScrollVertically(1) == false) {
                     followOn = true
                     scrollToBottom()
@@ -3170,10 +3284,14 @@ class MainActivity : ComponentActivity() {
                     if (wasFirstLoad) setChatLoading(false)
                     // 首次成功拿到清单后默认打开最近会话。若启动时请求失败，保留决定权直到后续重试成功；
                     // 但用户已主动选了新会话/其他会话时不覆盖。
-                    if (r != null && !initialSessionDecisionMade) {
+                    if (r != null && (pendingOpenSession != null || !initialSessionDecisionMade)) {
                         initialSessionDecisionMade = true
-                        val recentId = sessionList.firstOrNull()?.optString("id")?.takeIf { it.isNotBlank() }
-                        if (!userSelectedSession && recentId != null) selectSession(recentId)
+                        // AI 提问通知点进来指定了会话：优先落它（视为主动选择），否则默认打开最近会话
+                        val forced = pendingOpenSession
+                        pendingOpenSession = null
+                        val wanted = forced
+                            ?: sessionList.firstOrNull()?.optString("id")?.takeIf { it.isNotBlank() }
+                        if ((forced != null || !userSelectedSession) && wanted != null) selectSession(wanted)
                     }
                     after?.invoke()   // 清单已更新后的钩子（如回前台时判断那一轮还在不在跑）
                 }
@@ -3622,6 +3740,9 @@ class MainActivity : ComponentActivity() {
             root.postDelayed({
                 flushQueued = false
                 if (gen != chatGen || !streaming) return@postDelayed
+                // 手势滚动让位（2026-11-08 用户报"进行中滚动掉帧"）：滚动在动（最近 160ms
+                // 有 dy!=0 的滚动事件）时本班不绑定不重排——事件流其后还会开班，静止即合并刷上
+                if (android.os.SystemClock.elapsedRealtime() - lastScrollMotion < 160) return@postDelayed
                 // 2026-11-08 局部绑定落地：payload 走 onBindViewHolder(payloads) 分支，
                 // 只更新正在续写那一行的正文文本，不再整行重绑（长气泡重绘随内容线性涨）
                 val tick = ++flushTick
@@ -3842,6 +3963,32 @@ class MainActivity : ComponentActivity() {
                         if (liveWorking[sid] != next) { liveWorking[sid] = next; flipped = true }
                     }
                     if (flipped) paintSessionChips()
+                    // pending 自愈补卡（2026-11-08"提问不弹"修复）：question.asked 无重放，
+                    // 错过（会话不在前台/SSE 断开/APP 重启）就永远等不到答案。守护快照现在
+                    // 带上 serve 上挂着的待答提问：当前会话按 requestID 去重补卡；
+                    // 别的会话改弹系统通知直达。
+                    val pend = p.optJSONArray("pending")
+                    if (pend != null) {
+                        for (i in 0 until pend.length()) {
+                            val o = pend.optJSONObject(i) ?: continue
+                            val psid = o.optString("sessionID")
+                            val prid = o.optString("requestID")
+                            val pqs = o.optJSONArray("questions") ?: continue
+                            if (prid.isBlank() || pqs.length() == 0) continue
+                            if (psid == cur) {
+                                val exists = messages.any { it.role == "question" && it.qState == 0 &&
+                                    it.qPayload?.optString("requestID") == prid }
+                                if (!exists) {
+                                    messages.add(ChatMsg("question", "", qPayload =
+                                        JSONObject().put("requestID", prid).put("questions", pqs)))
+                                    adapter.notifyItemInserted(messages.size - 1)
+                                    scrollToBottom()
+                                }
+                            } else {
+                                notifyQuestionPending(psid, prid, pqs)
+                            }
+                        }
+                    }
                     // 当前会话快照说已空闲而渲染态还在"流式中"：终态事件被错过，就地收尾+回填
                     if (canEnd && cur != null && liveWorking[cur] == false) {
                         finishStream(curWasNew, "snapshot-idle-after-background")
@@ -3979,10 +4126,11 @@ class MainActivity : ComponentActivity() {
                     } else routeDelta(ptype, d)
                 }
                 "question.asked" -> {
-                    if (sid != currentSessionId) return
                     val rid = p.optString("id")
                     val qs = p.optJSONArray("questions")
                     if (rid.isNotBlank() && qs != null && qs.length() > 0) {
+                        // 人不在那个会话页：弹系统通知直达会话，别让提问石沉大海（2026-11-08"提问不弹"）
+                        if (sid != currentSessionId) { notifyQuestionPending(sid, rid, qs); return }
                         val fresh = ChatMsg("question", "",
                             qPayload = JSONObject().put("requestID", rid).put("questions", qs))
                         messages.add(fresh)
@@ -3991,9 +4139,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 "question.replied", "question.rejected" -> {
-                    if (sid.isNotBlank() && sid != currentSessionId) return
                     val rid = p.optString("requestID").ifBlank { p.optString("id") }
                     if (rid.isBlank()) return
+                    // 提问已到收尾：提醒通知与去重台账一起撤（不分会话——在别处答完同样要撤）
+                    pendingNotified.remove(rid)
+                    runCatching { getSystemService(NotificationManager::class.java)?.cancel(rid.hashCode()) }
+                    if (sid.isNotBlank() && sid != currentSessionId) return
                     val idx = messages.indexOfFirst {
                         it.role == "question" && it.qState == 0 &&
                             it.qPayload?.optString("requestID") == rid

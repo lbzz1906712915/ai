@@ -113,10 +113,13 @@ paths:
     get:
       tags: [Market]
       operationId: queryMarket
-      summary: 查询行情（kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan/diantou）
+      summary: 查询行情（kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan/diantou）
       description: >-
         由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
         sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
+        financial（财报三大报表：东财 F10 利润表/资产负债表/现金流量表最近 N 期（periods 1-12 默认 8，
+        tables 可选子集）+ 最新报告期财务摘要 + 衍生比例（毛利率/资产负债率/经营现金流净利比，纯口径计算），
+        需 symbol）、
         sentiment（板块情绪面快照，可用 guba/boards）、
         decision（买卖决策审计：烈火眼镜箱体口径 × 韭菜指数情绪口径的规则触发清单，
         需 symbol，可用 kline/guba/boards）、
@@ -159,6 +162,8 @@ paths:
         - $ref: '#/components/parameters/Since'
         - $ref: '#/components/parameters/SentimentGuba'
         - $ref: '#/components/parameters/SentimentBoards'
+        - $ref: '#/components/parameters/FinancialPeriods'
+        - $ref: '#/components/parameters/FinancialTables'
         - $ref: '#/components/parameters/ChainWindow'
         - $ref: '#/components/parameters/Budget'
         - $ref: '#/components/parameters/BooleanHistory'
@@ -699,7 +704,7 @@ components:
       in: query
       required: false
       schema: { type: string, pattern: '^(sh|sz|bj)?[0-9]{6}$' }
-      description: 6 位 A 股代码，可带 sh、sz 或 bj 前缀；仅 quote/announcement 需要。
+      description: 6 位 A 股代码，可带 sh、sz 或 bj 前缀；仅 quote/announcement/financial 需要。
     SymbolPlain:
       name: symbol
       in: query
@@ -753,6 +758,18 @@ components:
       required: false
       schema: { type: string, pattern: '^BK[0-9A-Za-z]{3,10}(,BK[0-9A-Za-z]{3,10})*$' }
       description: 可选板块代码，逗号分隔；例如 BK0433,BK0475。
+    FinancialPeriods:
+      name: periods
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 12, default: 8 }
+      description: kind=financial 时生效：最近 N 个报告期（默认 8）。
+    FinancialTables:
+      name: tables
+      in: query
+      required: false
+      schema: { type: string, pattern: '^$|^(income|balance|cashflow)(,(income|balance|cashflow))*$' }
+      description: kind=financial 时生效：报表子集，逗号分隔 income/balance/cashflow；缺省全三张。
     CatalogKind:
       name: kind
       in: query
@@ -763,8 +780,8 @@ components:
       name: kind
       in: query
       required: true
-      schema: { type: string, enum: [quote, global, gold, sox, announcement, sentiment, decision, bottom, lowxi-analysis, chain, hengli, muyuan, diantou] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）；muyuan=牧原股份综合分析（生猪链猪粮比/猪料比+三档加权合成+机构五档评级，与恒力同口径，纯 Python 公式，零 LLM）；diantou=电投能源综合分析（煤电铝链（动力煤+沪铝）+三档加权合成+业绩腿+机构五档评级+抄底区间判定，与恒力同口径，纯 Python 公式，零 LLM）。
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, financial, sentiment, decision, bottom, lowxi-analysis, chain, hengli, muyuan, diantou] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；financial=财报三大报表（东财 F10 利润/资产负债/现金流量表最近 N 期+财务摘要+衍生比例）；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）；muyuan=牧原股份综合分析（生猪链猪粮比/猪料比+三档加权合成+机构五档评级，与恒力同口径，纯 Python 公式，零 LLM）；diantou=电投能源综合分析（煤电铝链（动力煤+沪铝）+三档加权合成+业绩腿+机构五档评级+抄底区间判定，与恒力同口径，纯 Python 公式，零 LLM）。
     MarketHorizon:
       name: horizon
       in: query

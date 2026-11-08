@@ -879,13 +879,52 @@ def abort_session(session_id=None):
     return {"aborted": True, "sessionId": sid}
 
 
+def _pending_questions():
+    """serve 上此刻挂着的待答提问（GET /form，kind=question）：question.asked 是一次性
+    事件、无重放，端上错过（会话不在前台、SSE 断开重连、APP 重启）后提问永远不可见，
+    会话就永远等答案挂在半空。快照里带上 pending 清单，让端上订阅/回前台时自愈补卡。
+    serve 不可达或值为空时如实说明（None=未知，不给假答案）。"""
+    forms = None
+    try:
+        forms = _bridge.get('/form', timeout=2)
+    except Exception:  # noqa: BLE001
+        forms = None
+    if not isinstance(forms, list):
+        return None
+    out = []
+    for f in forms:
+        if not isinstance(f, dict) or (f.get('metadata') or {}).get('kind') != 'question':
+            continue
+        fields = f.get('fields') or []
+        out.append({
+            'sessionID': (f.get('sessionID') or '').strip(),
+            'requestID': (f.get('id') or '').strip(),
+            'questions': [{
+                'question': fi.get('title') or fi.get('description') or '',
+                'multiple': bool(fi.get('multiple')),
+                'custom': bool(fi.get('custom')),
+                'options': [o.get('label') if isinstance(o, dict) else o
+                            for o in (fi.get('options') or [])],
+            } for fi in fields if isinstance(fi, dict)],
+        })
+    return out
+
+
 def _make_snapshot():
-    """合成 bridge.status.snapshot：此刻各会话真忙闲（桥旁路跟踪，带 TTL）。"""
+    """合成 bridge.status.snapshot：此刻各会话真忙闲（桥旁路跟踪，带 TTL）
+    ＋各会话待答提问清单 pending（错过 question.asked 后的自愈数据源，serve 拉不到时省略）。"""
     active = []
     h = _bridge.health(timeout=2)
     for sid in (h or {}).get('activeSessions') or []:
         active.append(sid)
-    return {'type': 'bridge.status.snapshot', 'properties': {'active': active}}
+    props = {'active': active}
+    try:
+        pending = _pending_questions()
+    except Exception:  # noqa: BLE001 — serve 不可达不炸订阅，快照少带 pending（watch_events 无兜底）
+        pending = None
+    if pending:
+        props['pending'] = pending
+    return {'type': 'bridge.status.snapshot', 'properties': props}
 
 
 def watch_events():

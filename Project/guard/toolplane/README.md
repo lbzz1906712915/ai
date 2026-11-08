@@ -148,6 +148,13 @@ peTtmPercentile5y/pbPercentile10y（越大越接近历史高位）；关键字�
 东财 push2 主渠道（字段已与价格×股本=市值交叉验证），腾讯降级仅 peTtm/pb/市值。
 单位见 `valuation.units`；估值分母来自最近报告期（财报口径），非实时。
 
+## 常用接口：财报三大报表（kind=financial）
+
+`GET /v1/market?kind=financial&symbol=600346`：东财 F10 利润表/资产负债表/现金流量表
+最近 8 期（`periods` 1-12，`tables` 可选子集）+ 最新报告期财务摘要 + 衍生比例
+（derived：毛利率/资产负债率/经营现金流净利比，纯口径计算）。与 quote 同源
+（东财 datacenter，零搜索额度），报表行字段中文化，缺列自动跳过。
+
 ## 常用接口：买卖决策审计（kind=decision）
 
 `GET /v1/market?kind=decision&symbol=600519`：把两套方法论映射成规则触发清单，单标的"箱体审计 × 市场情绪"

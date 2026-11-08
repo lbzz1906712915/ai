@@ -290,6 +290,26 @@ def market_announcement(query):
     return run_json_command('announcement.py', args, '公告')
 
 
+def market_financial(query):
+    """财报三大报表：东财 F10 利润表/资产负债表/现金流量表最近 N 期 + 最新摘要。
+
+    tables 可选子集（income/balance/cashflow），periods 1-12 期（默认 8）；
+    衍生比例（毛利率/资产负债率/经营现金流净利比）为纯口径计算，非评价。"""
+    symbol = query.get('symbol', query.get('code', [None]))[0]
+    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
+        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
+    periods = int_param(query, 'periods', 8, 1, 12)
+    tables = (query.get('tables', [''])[0] or '').strip()
+    args = [symbol, '--periods', str(periods)]
+    if tables:
+        args.extend(['--tables', tables])
+    payload = run_json_command('financial.py', args, '财报三大报表', timeout_ms=60000)
+    if isinstance(payload, dict) and payload.get('ok') is False:
+        raise ToolError(payload.get('error') or 'FINANCIAL_FAILED',
+                        payload.get('message') or '财报查询失败', 502, True)
+    return payload
+
+
 # ---- Android 构建 / 安装 ----
 
 _ADB_DEVICE_RE = re.compile(r'^(.+?)\s+(device|offline|unauthorized|recovery|sideload|bootloader|downloaded)(?:\s.*)?$')
@@ -1075,7 +1095,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects（MCP: guard_system_catalog）'},
             {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游（MCP: guard_schedule_tasks_list）'},
             {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404（MCP: guard_schedule_tasks_detail）'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan（MCP: guard_market_query）'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan（MCP: guard_market_query）'},
             {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}（MCP: guard_practice_exam_inspect）'},
             {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}（MCP: guard_practice_exam_page_images）'},
             {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}（MCP: guard_practice_exam_parse）'},
@@ -1149,12 +1169,12 @@ def capabilities():
         return item
 
     market_props = {
-        'kind': prop('string', '行情种类：A股实时/全球指数/上海金/费城半导体/公告/板块情绪/买卖决策审计/'
+        'kind': prop('string', '行情种类：A股实时/全球指数/上海金/费城半导体/公告/财报三大报表/板块情绪/买卖决策审计/'
                               '盘中低吸/低吸三档/石化链价差/个股综合(hengli、muyuan、diantou)；输出是状态描述非买卖指令',
-                     enum=['quote', 'global', 'gold', 'sox', 'announcement', 'sentiment',
-                           'decision', 'bottom', 'lowxi-analysis', 'chain', 'hengli', 'muyuan',
-                           'diantou']),
-        'symbol': prop('string', '6 位 A 股代码，可带 sh/sz/bj 前缀；quote/announcement/decision/bottom/lowxi-analysis 必填'),
+                     enum=['quote', 'global', 'gold', 'sox', 'announcement', 'financial',
+                           'sentiment', 'decision', 'bottom', 'lowxi-analysis', 'chain',
+                           'hengli', 'muyuan', 'diantou']),
+        'symbol': prop('string', '6 位 A 股代码，可带 sh/sz/bj 前缀；quote/announcement/financial/decision/bottom/lowxi-analysis 必填'),
         'code': prop('string', 'symbol 别名，两者都给时以 symbol 为准'),
         'symbols': prop('string', '逗号分隔全球指数 key；global 用，省略即全部'),
         'all': prop('boolean', 'quote：全部标的快照'),
@@ -1163,6 +1183,8 @@ def capabilities():
         'kline': prop('integer', 'quote：0-120 根日K；decision/bottom：60-750（默认500）'),
         'count': prop('integer', 'announcement：条数 1-50（默认20）'),
         'since': prop('string', 'announcement：起始日 YYYY-MM-DD'),
+        'periods': prop('integer', 'financial：报表期数 1-12（默认8）'),
+        'tables': prop('string', 'financial：报表子集，逗号分隔 income/balance/cashflow（默认全三张）'),
         'guba': prop('boolean', 'sentiment/decision：抓股吧讨论原料，更慢'),
         'boards': prop('string', 'sentiment/decision：逗号分隔板块代码'),
         'budget': prop('integer', 'bottom：总金额元，折算 40/30/30 档'),
@@ -1519,6 +1541,7 @@ MARKET_KINDS = {
     'gold': lambda q: market_script('gold_quote.py', q),
     'sox': lambda q: market_script('sox_quote.py', q),
     'announcement': market_announcement,
+    'financial': market_financial,
     'sentiment': market_sentiment,
     'decision': market_decision,
     'bottom': market_bottom,

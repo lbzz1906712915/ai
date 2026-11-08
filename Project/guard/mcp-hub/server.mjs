@@ -123,6 +123,28 @@ async function fetchManifest() {
   return (body.data && body.data.capabilities) || [];
 }
 
+// 清单保鲜：守护 tools.py 是唯一真相源，接口增删后本桥 5 分钟内自动跟随，
+// 不用重启桥（宿主的 MCP 连接保持不断）。失败时沿用最近一次成功清单。
+const MANIFEST_TTL_MS = 5 * 60 * 1000;
+let manifestFetchedAt = 0;
+async function freshTools() {
+  if (tools.list.length === 0 || Date.now() - manifestFetchedAt > MANIFEST_TTL_MS) {
+    try {
+      const caps = await fetchManifest();
+      const list = buildTools(caps);
+      if (list.length) {
+        tools.list = list;
+        tools.byName = new Map(list.map(t => [t.name, t]));
+        manifestFetchedAt = Date.now();
+        process.stderr.write(`guard-mcp-hub: 清单已刷新 ${tools.list.length} tools\n`);
+      }
+    } catch (e) {
+      process.stderr.write(`guard-mcp-hub: 清单刷新失败(${e.message})，沿用上次清单\n`);
+      if (tools.list.length) manifestFetchedAt = Date.now() - MANIFEST_TTL_MS / 2; // 失败节流
+    }
+  }
+}
+
 function buildTools(caps) {
   return caps.map(c => {
     const schema = schemaFor(c);
@@ -230,11 +252,13 @@ async function handle(req) {
   if (method === 'notifications/initialized' || method === 'notifications/cancelled') return;
   if (method === 'ping') { reply(id, {}); return; }
   if (method === 'tools/list') {
+    await freshTools();
     reply(id, { tools: tools.list.map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
     return;
   }
   if (method === 'tools/call') {
     const name = params && params.name;
+    await freshTools();
     const tool = tools.byName.get(name);
     if (!tool) { replyErr(id, -32602, '未知工具: ' + name); return; }
     if (tool._meta.id === 'memory.search') memorySearched = true;
@@ -269,13 +293,11 @@ process.stdin.on('data', chunk => {
 });
 
 const ready = (async () => {
-  try {
-    const caps = await fetchManifest();
-    tools.list = buildTools(caps);
-    for (const t of tools.list) tools.byName.set(t.name, t);
+  await freshTools();
+  if (tools.list.length === 0) {
+    process.stderr.write('guard-mcp-hub: 清单拉取失败，0 工具启动，重试/重启本服务可恢复\n');
+  } else {
     process.stderr.write(`guard-mcp-hub: ${tools.list.length} tools from ${BASE}\n`);
-  } catch (e) {
-    process.stderr.write(`guard-mcp-hub: 清单拉取失败(${e.message})，0 工具启动，重启本服务可恢复\n`);
   }
 })();
 process.stdin.resume();
