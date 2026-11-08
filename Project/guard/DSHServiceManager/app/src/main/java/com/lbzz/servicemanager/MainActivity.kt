@@ -3740,9 +3740,13 @@ class MainActivity : ComponentActivity() {
             root.postDelayed({
                 flushQueued = false
                 if (gen != chatGen || !streaming) return@postDelayed
-                // 手势滚动让位（2026-11-08 用户报"进行中滚动掉帧"）：滚动在动（最近 160ms
-                // 有 dy!=0 的滚动事件）时本班不绑定不重排——事件流其后还会开班，静止即合并刷上
-                if (android.os.SystemClock.elapsedRealtime() - lastScrollMotion < 160) return@postDelayed
+                // 手势滚动让位（2026-11-08 用户报"进行中滚动掉帧"）：双保险判停——
+                // ①滚动状态机：手指还按在列表上（拖拽中/惯性收尾中）一律不开班，
+                //   盖住"按住没动、两次快滑之间"的空当（旧单一时间窗的漏检正是掉帧残留）；
+                // ②时间窗兜底：最近 250ms 有过滚动事件也延后。
+                // 事件流其后还会开班，静止即合并刷上
+                if (list.scrollState != androidx.recyclerview.widget.RecyclerView.SCROLL_STATE_IDLE) return@postDelayed
+                if (android.os.SystemClock.elapsedRealtime() - lastScrollMotion < 250) return@postDelayed
                 // 2026-11-08 局部绑定落地：payload 走 onBindViewHolder(payloads) 分支，
                 // 只更新正在续写那一行的正文文本，不再整行重绑（长气泡重绘随内容线性涨）
                 val tick = ++flushTick
