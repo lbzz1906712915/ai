@@ -3515,6 +3515,141 @@
    "memoryFiles": [],
    "note": "trae-learner 空跑日志：内容全为扫描结果、台账条数快照与上轮处理状态等时点元信息，属过程日志与一次性结论，三条准入全不满足，0 条提炼",
    "at": "2026-11-07T19:33:05Z"
+  },
+  "opencode-ses-e45b6a2e9ffeXWXnawPpM2susb": {
+   "memoryFiles": [],
+   "note": "判0条：纯代码定位流水（opencode_distill/audit 行号勘查），内容可由代码反推；「8条提炼白跑」为一次性运行事故且已随运行报告暴露，无跨任务准入事实",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e468626d0ffe2Wr16U9N4AI1wE": {
+   "memoryFiles": [],
+   "note": "判0条：清空题作答的一句话操作；「set- 前缀是题集ID非会话ID」属 Practice 接口知识，可由 GET /help 反推，不满足独立适用",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e4679e8c3fferLJMaJSKb6zk2z": {
+   "memoryFiles": [],
+   "note": "判0条：question.size 卡死与待答问题快照补弹属 App/守护源码可反推行为，修复已落盘；结论含时间点与进度，无跨项目复用场景",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e46eba7a5ffe04AMzi48xlC4rH": {
+   "memoryFiles": [
+    "guard-app-sessions-and-tools-pages.md"
+   ],
+   "note": "关键事实已由会话内自身落档（掉帧真根因=停止按钮 AVD 无限脉冲、几何对齐假阳性取证、跟随锁存、roundPage 加载更早、mdMemo 占位防重）；本次补记已回滚的「分段渲染/六行尾窗」两段，不重复落档",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e468990ccffe7OJh0AfraGoUw1": {
+   "memoryFiles": [
+    "project-guard-mcp-hub-contract.md"
+   ],
+   "note": "并入1条边界事实：外部 vendor MCP 数据缺口走 toolplane 收编新 kind，不整体换链、不复制外部凭证；财报 kind 实现细节与桥 TTL 刷新代码可反推不写",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e46ba44dafferWD30ehYmniFNi": {
+   "memoryFiles": [
+    "practice-question-authoring.md"
+   ],
+   "note": "并入1条口径：非标套数小卷走后端正式分档落码（ai_special_import 三件口径），不借时政壳绕闸；题目内容与导入流水属一次性过程不写",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e46e0e654ffeEOGdib6ADSZTOf": {
+   "memoryFiles": [],
+   "note": "判0条新增：keepRunning 裁尾、旗标诚实、从根源改的口径当天已落既有记忆 service-manager-chat-opencode-native 相关档，复核无遗漏",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e472846e1ffeNl5gL4T1oIsAFC": {
+   "memoryFiles": [
+    "guard-runtime-scheduling-and-tunnel.md"
+   ],
+   "note": "播完补Stop/导出覆盖/产物目录已由会话内落 tts-local-qwen3-and-lan-speaker.md；漏网事实「守护主进程内长后台任务遇外部重启被掐断，批量必须按输入指纹断点续跑」查重后新增入 guard-runtime-scheduling-and-tunnel.md",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e4727a945ffeRQOzSrQUC0sgnD": {
+   "memoryFiles": [
+    "android-device-ops-and-verify.md"
+   ],
+   "note": "三路在线信号与装机核对口径已有；漏网事实「无线调试授权绑定 Mac 密钥↔adbd、不可借 App 中转，断连根因与发起方无关」查重后新增入 android-device-ops-and-verify.md",
+   "at": "2026-11-08T08:40:20Z"
+  },
+  "opencode-ses-e45b21c91ffeyf78Xa0p7CSEBn": {
+   "memoryFiles": [],
+   "note": "判0条：子代理勘查会话（任务派发与工具调用流水，其结论已由主对话当场落档），无独立可复用事实；历史上误以「正文读不到」落账，本次按判0口径修正",
+   "at": "2026-11-08T08:47:06Z"
+  },
+  "opencode-ses-e45b21c92ffe0UIqDfg0xVukJN": {
+   "memoryFiles": [],
+   "note": "判0条：子代理勘查会话（任务派发与工具调用流水，其结论已由主对话当场落档），无独立可复用事实；历史上误以「正文读不到」落账，本次按判0口径修正",
+   "at": "2026-11-08T08:47:06Z"
+  },
+  "opencode-ses-e45b21c98ffejlKgK7JUdC9zV9": {
+   "memoryFiles": [],
+   "note": "判0条：子代理勘查会话（任务派发与工具调用流水，其结论已由主对话当场落档），无独立可复用事实；历史上误以「正文读不到」落账，本次按判0口径修正",
+   "at": "2026-11-08T08:47:06Z"
+  },
+  "opencode-ses-e45b21c99ffehKxost5s24x3Al": {
+   "memoryFiles": [],
+   "note": "判0条：子代理勘查会话（任务派发与工具调用流水，其结论已由主对话当场落档），无独立可复用事实；历史上误以「正文读不到」落账，本次按判0口径修正",
+   "at": "2026-11-08T08:47:06Z"
+  },
+  "opencode-ses-e45b6d489ffeNFDSTeAcPQyuw6": {
+   "memoryFiles": [
+    "agent-execution-discipline.md",
+    "guard-runtime-scheduling-and-tunnel.md"
+   ],
+   "note": "已读完整正文（64 消息，经 guard_opencode_session_digest）。提炼 2 条：①派发提示词只带任务/边界/清单、不内嵌正文（8 会话全文撑爆上下文整班白跑，用户两次纠正）→ 并入 agent-execution-discipline.md；②长驻进程改码后直接重启守护不再先问（用户明确授权，App 自动重连不丢消息）→ 并入 guard-runtime-scheduli",
+   "at": "2026-11-08T09:00:16Z"
+  },
+  "trae-6aef7c7a77a4e4d4e7c99845-6aef7c7a77a4e4d4e7c99847": {
+   "memoryFiles": [],
+   "note": "trae-learner 运行元会话：learned 四条全为 SKILL.md 已载规则复述（同类并入、0条默认、无价值落账）或时点快照（技能/记忆路径、台账554条计数），属过程日志与文件路径类，不过准入三条，0条",
+   "at": "2026-11-09T02:30:58Z"
+  },
+  "opencode-ses-e459c3293ffemf2G22iCiJ3aeP": {
+   "memoryFiles": [],
+   "note": "判0新增：D-007/D-008/D-009/D-010及持仓避险口径核对会话内已按用户原话落 persona/决策日志.md，正倒T与档位仅作方向参考的口径已有 feedback-trade-review-direction-over-levels.md；回复简洁硬阈值已写入AGENTS.md，无补充",
+   "at": "2026-11-09T02:57:37Z"
+  },
+  "opencode-ses-e45681994ffek1t6znUBeXY0eh": {
+   "memoryFiles": [],
+   "note": "判0新增：内置websearch只认五家服务商、未配置报Web search cancelled已沉淀 opencode-harness-context-and-permissions.md；受管联网搜索零鉴权/引擎白名单已沉淀 guard-runtime-scheduling-and-tunnel.md；扫描全能王仅为评估未动手，无新事实",
+   "at": "2026-11-09T02:57:37Z"
+  },
+  "opencode-ses-e43f5aa51ffe2ieQCAhL5GFJKF": {
+   "memoryFiles": [
+    "guard-app-interaction-contract.md"
+   ],
+   "note": "来伊份箱体/做T分析为一次性结论不落档；会话尾部用户对守护APP聊天Markdown表格的渲染要求（真表格、列宽内容自适应、内容多可左右滑动）作为稳定UI口径补进 guard-app-interaction-contract.md，dupcheck 未命中近重复，verify 全过",
+   "at": "2026-11-09T02:57:21Z"
+  },
+  "opencode-ses-e44c7082dffe7ozxNJcAAczmQ7": {
+   "memoryFiles": [],
+   "note": "判0新增：守护APP分享下载、每日缓存清扫、扩展工具离线化、核心坞行情盒等事实会话内已分别沉淀并 verify 过 guard-app-file-share-and-upload.md、guard-app-h5-offline.md、guard-app-core-dock-and-stock-quotes.md；本次对照原文与既有文档无补充",
+   "at": "2026-11-09T02:57:36Z"
+  },
+  "opencode-ses-e459aa3cdffeYnomGq78PxOzMW": {
+   "memoryFiles": [],
+   "note": "判0新增：纸面答案挪纸尾已沉淀 practice-app-ui-contract.md；会话列表等待黄标、pendingQuestions当场补卡、工具行细节扩展已沉淀 guard-app-sessions-and-tools-pages.md（均为会话内写入并verify），无补充",
+   "at": "2026-11-09T02:57:36Z"
+  },
+  "opencode-ses-e450a9d70ffeFh0plYGzS9tUlM": {
+   "memoryFiles": [],
+   "note": "判0新增：小爱S12退出投播三发(Stop→空URI→Stop)、状态读412、200不等于生效等坑已全量记录在 tts-local-qwen3-and-lan-speaker.md(2026-11-08段)，会话内已verify，无补充",
+   "at": "2026-11-09T02:57:36Z"
+  },
+  "opencode-ses-e44b8f439ffeMNgcPUVnnfF25J": {
+   "memoryFiles": [],
+   "note": "判0：军队文职报名系统Tomcat过载与数据库写入的通用架构解释，一次性问答，无跨会话复用场景",
+   "at": "2026-11-09T02:57:36Z"
+  },
+  "opencode-ses-e45231da6ffeY4nYSNuhMJ29ZG": {
+   "memoryFiles": [],
+   "note": "判0：单题清空的Practice操作记录，按题号清空口径已在 practice-question-and-answer-ops.md，本次为一次性动作无新事实",
+   "at": "2026-11-09T02:57:37Z"
+  },
+  "opencode-ses-e452e72caffep3xZCkfg0s1gNd": {
+   "memoryFiles": [],
+   "note": "判0：子代理勘查Practice打印链路的文件/函数/行号清单，全部可从代码反查，不属长期记忆",
+   "at": "2026-11-09T02:57:37Z"
   }
  }
 }

@@ -323,6 +323,8 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `GIT_SYNC_EMPTY` | 502 | 是 | Git 同步脚本未返回数据 |
 | `GIT_SYNC_INVALID_JSON` | 502 | 是 | Git 同步脚本输出不是合法 JSON |
 | `BILI_UPSTREAM` | 502 | 是 | B 站提取脚本无输出 / 音频流下载失败（errorCode 透传见上文 /v1/bili 一节） |
+| `SEARCH_UNAVAILABLE` | 503 | 是 | 联网搜索上游没起或不可达（懒拉起 6s 内没就绪也算）；`details.upstreamCode=browser_unavailable` 时不可重试（本机未装 Playwright） |
+| `SEARCH_UPSTREAM` | 502 | 是 | 联网搜索上游回了业务错误（站点拒绝、解析失败等），原因在 `details.upstreamCode` |
 | `ANALYSIS_FAILED` | 502 | 是 | 低吸量能分析脚本返回 ok=false（QUOTE_FAILED/INCOMPLETE_DATA 等透传） |
 | `CHAIN_SPREAD_FAILED` | 502 | 是 | 石化链价差脚本返回 ok=false（期货腿日K不可用/无共同交易日） |
 | `HENGLI_FAILED` | 502 | 是 | 恒力石化综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
@@ -338,6 +340,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `GIT_SYNC_TIMEOUT` | 504 | 是 | Git 同步（含 push）执行超时 |
 | `INSTALL_TIMEOUT` | 504 | 是 | adb install 超时 |
 | `UPSTREAM_TIMEOUT` | 504 | 是 | 上游脚本执行超时 |
+| `FINANCIAL_FAILED` | 502 | 是 | 财报三大报表脚本回 ok=false 且未带错误码时的兜底码 |
 | `SKILL_IO` | 503 | 是 | 技能库读写失败（./agents/skills 目录权限/磁盘 IO） |
 
 兼容告警（不算错误，`ok=true` 时出现在 `warnings[]`，条目恒为 `{code, message}` 对象）：

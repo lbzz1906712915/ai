@@ -15,12 +15,14 @@ import kotlin.math.abs
  * 横向就被抢走，页面里的下拉刷新收到 CANCEL，中途夭折——这就是用户说的
  * "下拉还没拉完就触发了左右滑动，导致下拉刷新失败"。
  *
- * 这里逐帧判方向（会随手指走位改判，不是第一次就定死）：
+ * 这里逐帧判方向，但**竖向一旦定型即锁定**（2026-11-08 用户定"先触发滚动就只认滚动"）：
+ * 判给纵向后整条手势不再改判——竖滚途中手一横漂不会再把 pager 撞回来；
+ * 起手就明确在横滑的（"先往下沉一点再横滑"这种）依旧归 pager 换页：
  * - 偏竖着划（纵移刚过手势阈值，且纵向至少是横向的 0.8 倍）→ 判给纵向：
  *   回调 onVerticalIntent(true)，调用方关掉 pager 的横滑、并让 pager 内部的
  *   RecyclerView 不再拦截触摸，手势原路落到内容上（下拉刷新、列表滚动正常）；
  * - 明确在横滑（横移已过 3 倍手势阈值，且横向至少是纵向的 1.5 倍）→ 判给横向：
- *   回调 false，pager 照常换页（"先往下沉一点再横滑"这种起手也能救回来）；
+ *   回调 false，pager 照常换页；
  * - 两者都不成立 → 保持当前判定，不来回抖动。
  *
  * 为什么纵向判得比 pager 早：pager 要横移约 16dp 才抢手势，这里纵移 8dp 就锁纵向，
@@ -49,6 +51,10 @@ class GestureGateLayout @JvmOverloads constructor(
                 setVertical(false)
             }
             MotionEvent.ACTION_MOVE -> {
+                // 判给纵向就锁死整条手势（2026-11-08 用户定"先触发滚动就只认滚动"）：
+                // 旧逻辑逐帧重判，竖滚途中手一横漂就把纵向翻回横向——pager 半路夺走手势，
+                // 列表收到 CANCEL 滚动夭折还顺带切了页。现在纵向一旦定型，直到抬手不再改判
+                if (vertical) return super.dispatchTouchEvent(ev)
                 val absDx = abs(ev.rawX - downX)
                 val absDy = abs(ev.rawY - downY)
                 // 明确在横滑：横移已过 3 倍手势阈值，且横向明显强过纵向 → 归 pager，不干预

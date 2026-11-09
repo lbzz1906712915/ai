@@ -4,7 +4,7 @@ description: 守护聊天层 Bridge（引擎无关命名，底层 OpenCode）的
 type: project
 scope: global
 created: 2026-11-06
-updated: 2026-11-07
+updated: 2026-11-09
 ---
 **两层结构**：聊天接口层用 CLI 无关名字 **Bridge** 承载，底层引擎是 OpenCode（`/opt/homebrew/bin/opencode`）。`guard/opencode_bridge.py` 是常驻桥，监听 8897，内部拉起并监督 `opencode serve` 于 4096（cwd=`~/AI/agents/opencode`），职责：拉起/监督 serve、旁路跟 `/event` 维护会话 busy/idle、设备白名单（回环免检，局域网须带 `X-Android-ID`）、`/provider` 脱敏（剥 apiKey）、`/config/providers` 直接 404。`guard/bridge.py` 是守护协议层，只做转发＋会话元数据：发消息＝转发 serve `prompt_async` 即刻回 `sessionId`，`GET /api/v1/bridge/events` 把 serve `/event` 原样转给 App（零加工，端上自己解析映射），会话历史/清单/模型/问答走普通代理。引擎差异全部收敛在桥层，不泄漏进协议层与 App。
 
@@ -17,6 +17,8 @@ updated: 2026-11-07
 **对外可达**：新增对外监听端口一律"全网卡监听＋设备白名单"，不做裸奔；frps 端口先问面板再改客户端，别在客户端硬凑代理名或端口。88FRP 的 frps 由面板统一管理，客户端侧新增代理会被拒（"未找到代理 … 的活跃隧道"），隧道端口必须用户在面板预分配。
 
 **b.ai 出口**：b.ai 只能经本机 Clash 出口——系统 DNS 与国内 DoH 都把 api.b.ai 解析到 Twitter 段假 IP，旧 GeoIP 库还会把污染 IP 标成 CN 误直连。正解是用 DOMAIN-SUFFIX 域名规则钉住走代理（域名规则优先级高于 IP 规则），规则写进 Clash 规则增强独立文件以免订阅更新丢失；守护为此在回环开窄转发口 `guard/bai_proxy.py`（127.0.0.1:8898，明文 HTTP 进、HTTPS 出，Host 改写成 api.b.ai，响应按块回传保流式），OpenCode 的 bai provider baseUrl 指这里。不给引擎设全局 HTTP_PROXY——那是全局开关，Clash 一挂全部模型调用跟着挂。
+
+**发消息先落模型再受理（2026-11-09 用户实测翻车）**：`send_prompt` 里会话级模型端点（`POST /session/:id/model`）必须设在 `prompt_async` 之前——prompt 一受理 serve 就用会话当时的模型起跑，先发后设的结果是当轮还走旧模型、第二发才换上新模型；设模型失败显式报错，不降级成悄悄用旧模型跑。顺序由 `tests/test_bridge.py` 的 `ops=['model','prompt']` 断言钉死。
 
 **MCP 参数坑**：给引擎用的 MCP 桥参数如需数组/对象，桥侧在 POST 前把以 `[`/`{` 开头的字符串参数 `JSON.parse` 还原，工具描述注明"以 JSON 数组字符串传入"；TRAE 不严格校验所以无感，只在严格 schema 校验的客户端暴露。
 

@@ -2,12 +2,16 @@
 
 链路：本机局域网 IP 起一次性 HTTP 服务 → SSDP 发现音箱 AVTransport 控制地址 →
 SOAP SetAVTransportURI + Play → 推送完即结束任务。音箱走 Wi-Fi 自己拉流、不靠轮询判播完；
-播完约两个分钟后（时长来自 afinfo，后台线程不占任务）补发一次 DLNA Stop，把音箱
-"播完停在暂停态"的残留会话清掉，不然它在音箱/小爱 App 里一直挂着暂停不退出。
+播完约两个分钟后（时长来自 afinfo，后台线程不占任务）补发一次"退出投播"
+（Stop 只是暂停，还得用空 URI 把挂着的当前项顶掉），不然音箱停在暂停态闪灯、
+文件一直挂在"正在播放"上。
+补 Stop 的时刻会持久化到 state/morning-stop.json：守护进程被重启（开发、崩溃、launchd
+拉起）会带走后台线程，音箱就挂在暂停态一整天——启动时按这份记录把没发出去的 Stop 补上。
 本地服务在文件被拉完后由后台线程关掉。
 推不动时如实回退 Mac 扬声器，保证"到点有声音"这个底线，同时在结果里标出走的是哪条路。
 """
 import http.server
+import json
 import os
 import re
 import socket
@@ -17,17 +21,48 @@ import time
 import urllib.request
 from xml.etree import ElementTree
 
-from . import config, log
+from . import config, log, runtime
 
 SSDP_MX = 3
 DISCOVER_WAIT_S = 4.0
 SERVE_TIMEOUT_S = 1800.0   # 后台等音箱拉完音频流的上限，拉完就关本地服务
 STOP_LAG_S = 120.0         # 播完后补发 Stop 的额外余量：盖过音箱开拉流和缓冲的延迟
+STOP_RETRY_S = 60.0        # 补 Stop 时音箱不在网上，隔这么久再试一次
+STOP_MAX_LATE_S = 3600.0   # 补 Stop 只认过期一小时内的记录：再晚音箱可能已被用户拿来放别的
+STOP_PENDING_FILE = config.STATE_DIR / 'morning-stop.json'
+
+
+def _write_pending(due_at, audio):
+    """落盘"到点要给音箱补 Stop"：守护重启后靠它把没发出去的 Stop 补上。"""
+    try:
+        STOP_PENDING_FILE.write_text(
+            json.dumps({'dueAt': due_at, 'audio': audio}, ensure_ascii=False),
+            encoding='utf-8')
+    except OSError as exc:
+        log.get_logger().warning(f'早听：补 Stop 记录写不进 {STOP_PENDING_FILE.name}：{exc}')
+
+
+def _read_pending():
+    """读回补 Stop 记录，返回 (到点时间戳, 音频路径)；没有或读坏返回 (0.0, '')。"""
+    try:
+        doc = json.loads(STOP_PENDING_FILE.read_text(encoding='utf-8'))
+        return float(doc.get('dueAt') or 0), str(doc.get('audio') or '')
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0, ''
+
+
+def _clear_pending():
+    try:
+        STOP_PENDING_FILE.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log.get_logger().warning(f'早听：补 Stop 记录删不掉：{exc}')
 
 
 def stop_playback():
-    """停止播放：给音箱发 DLNA Stop（局域网能发现它的话），并杀本机 afplay 回退进程。
-    幂等：没在播也回 ok，结果里如实说动了哪几处。"""
+    """停止播放：让音箱退出投播（局域网能发现它的话，Stop + 空 URI 顶掉当前项 + 再 Stop），
+    并杀本机 afplay 回退进程。幂等：没在播也回 ok，结果里如实说动了哪几处。"""
     logger = log.get_logger()
     parts = []
     killed, _ = _run(['/usr/bin/pkill', '-f', '/usr/bin/afplay'], 5)
@@ -37,11 +72,13 @@ def stop_playback():
     if _lan_ip():
         control = discover_speaker(logger)
     if control:
-        ok, note = soap_call(control, 'Stop', _STOP_XML)
-        if ok:
-            parts.append('已通知音箱停止')
+        if evict_session(control, logger):
+            parts.append('已通知音箱退出投播')
+            # 送达才销掉后台补 Stop 的记录；没送达就留着，
+            # 守护下次启动或到点线程仍会补，人按了停止不该让它更糟
+            _clear_pending()
         else:
-            parts.append(f'音箱停止失败：{note[:80]}')
+            parts.append('音箱退出投播失败（细节见守护日志）')
     else:
         parts.append('局域网未发现音箱')
     return {'ok': True, 'result': '；'.join(parts)}
@@ -169,21 +206,89 @@ def _audio_duration(path):
 
 _STOP_XML = ('<u:Stop xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">'
              '<InstanceID>0</InstanceID></u:Stop>')
+# 空 URI 顶掉当前项：小米 S12 的 Stop 只把传输停在暂停态，推过去的那个地址会一直挂在
+# "正在播放"上、灯也一直闪（2026-11-08 用户反馈），所以要补一发把当前项换掉再收尾停一次。
+_CLEAR_URI_XML = ('<u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">'
+                  '<InstanceID>0</InstanceID><CurrentURI></CurrentURI>'
+                  '<CurrentURIMetaData></CurrentURIMetaData></u:SetAVTransportURI>')
 
 
-def _stop_later(delay_s, logger):
-    """延时补发 DLNA Stop（后台 daemon 线程，不占任务锁）：音箱播完不报终态是老毛病，
-    靠轮询会挂到超时（实测 908 秒）；现在按时长+固定余量在播完后清掉残留的暂停态。"""
-    time.sleep(delay_s)
+def evict_session(control, logger):
+    """真正退出投播：Stop → 空 URI 顶掉当前项 → 再 Stop 收尾。
+    只发 Stop 等于暂停，音频还挂在音箱上。口径说明：实测这台音箱对每个动作都回 200
+    （连它并不实现的查询动作也算送达），所以"成功"只能记成"三发都送达"，
+    到底有没有真退出得以音箱为准。"""
+    ok_all = True
+    for action, xml in (('Stop', _STOP_XML), ('SetAVTransportURI', _CLEAR_URI_XML),
+                        ('Stop', _STOP_XML)):
+        ok, note = soap_call(control, action, xml)
+        if not ok:
+            ok_all = False
+            logger.warning(f'早听：退出投播的 {action} 没送达：{note[:120]}')
+    return ok_all
+
+
+def _send_stop(logger):
+    """发现音箱并让它退出投播；True=已送达（可销记录），False=这次没送到，可再试。"""
     control = discover_speaker(logger)
     if not control:
-        logger.warning('早听：播完补 Stop 前音箱已不在线，跳过')
+        logger.warning('早听：补 Stop 前局域网没发现音箱')
+        return False
+    if evict_session(control, logger):
+        logger.info('早听：已通知音箱退出投播（停传输 + 顶掉挂着的当前项）')
+        return True
+    return False
+
+
+_latest_stop_due = [0.0]   # 最近一次安排好的补 Stop 时刻：更早的那条线程到点要让位，别掐掉后一次播放
+
+
+def _stop_later(delay_s, logger, retry_wait_s=None, window_s=None):
+    """延时补发 DLNA Stop（后台 daemon 线程，不占任务锁）：音箱播完不报终态是老毛病，
+    靠轮询会挂到超时（实测 908 秒）；现在按时长+固定余量在播完后清掉残留的暂停态。
+    到点这一发不能假定一定成功：音箱可能刚好掉线、SSDP 也可能抛异常，所以在
+    window_s 时间窗内每 retry_wait_s 秒重试；线程任何异常都不能把守护日志搅乱。"""
+    due = time.time() + max(0.0, delay_s)
+    time.sleep(max(0.0, delay_s))
+    if due < _latest_stop_due[0] - 0.5:
+        logger.info('早听：后面又排了一次播放，这次补 Stop 让位')
         return
-    ok, note = soap_call(control, 'Stop', _STOP_XML)
-    if ok:
-        logger.info('早听：播完后已补发 Stop，音箱退出播放会话')
-    else:
-        logger.warning(f'早听：播完后补 Stop 失败：{note[:120]}')
+    wait = STOP_RETRY_S if retry_wait_s is None else retry_wait_s
+    window = STOP_MAX_LATE_S if window_s is None else window_s
+    deadline = time.time() + window
+    while not runtime.STOPPING:
+        try:
+            if _send_stop(logger):
+                _clear_pending()
+                return
+        except Exception as exc:  # noqa: BLE001 — 补 Stop 失败不该带走线程，留着记录下次启动再补
+            logger.warning(f'早听：补 Stop 异常：{str(exc)[:120]}')
+        if time.time() >= deadline:
+            break
+        time.sleep(min(wait, max(1.0, deadline - time.time())))
+    logger.warning('早听：补 Stop 时间窗内没送达，音箱可能仍停在暂停态')
+
+
+def resume_pending_stop(logger=None):
+    """守护启动时补齐上一次没发出去的补 Stop（见模块注释）。返回是否有活要干。"""
+    logger = logger or log.get_logger()
+    due_at, _audio = _read_pending()
+    if not due_at:
+        return False
+    late = time.time() - due_at
+    if late > STOP_MAX_LATE_S:
+        logger.info('早听：上次的补 Stop 记录已过期一小时以上，不再补发（音箱可能已在放别的）')
+        _clear_pending()
+        return False
+    note = '还剩 %.0f 秒' % -late if late < 0 else '已过期 %.0f 秒' % late
+    logger.info(f'早听：发现未完成的补 Stop（{note}），继续跟进')
+    _latest_stop_due[0] = max(due_at, time.time())
+    threading.Thread(
+        target=_stop_later,
+        args=(max(0.0, late * -1.0), logger),
+        kwargs={'window_s': max(30.0, STOP_MAX_LATE_S - max(0.0, late))},
+        daemon=True, name='dsh-morning-stop').start()
+    return True
 
 
 class _SingleFileHandler(http.server.BaseHTTPRequestHandler):
@@ -256,8 +361,12 @@ def _push_to_speaker(audio, ip, logger):
         if pushed:
             # 料送到、音箱自己播：等它把文件拉完再关服务，任务本身不等；
             # 同时按"时长+余量"安排一次播完后的 Stop，清掉音箱残留的暂停态。
+            # 到点先写进 state（守护重启会带走线程，早上那次就是这么挂了一天的），再起线程。
             dur = _audio_duration(audio)
             if dur > 0:
+                due_at = time.time() + dur + STOP_LAG_S
+                _latest_stop_due[0] = due_at
+                _write_pending(due_at, audio)
                 threading.Thread(target=_stop_later, args=(dur + STOP_LAG_S, logger),
                                  daemon=True, name='dsh-morning-stop').start()
             else:
@@ -282,7 +391,7 @@ def play_once(logger=None):
     if ip:
         try:
             if _push_to_speaker(audio, ip, logger):
-                return {'ok': True, 'result': '已通过局域网推送到小爱音箱，播完后自动补 Stop 清掉暂停残留'}
+                return {'ok': True, 'result': '已通过局域网推送到小爱音箱，播完自动退出投播（连挂着的当前项一起顶掉）'}
         except Exception as exc:
             logger.warning(f'早听：局域网链路异常：{exc}')
     else:

@@ -147,7 +147,18 @@ sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不
 - **生命周期边界**：`POST /api/restart` 只重启守护托管的 practice/tunnel 等业务服务。
 - 守护程序代码更新后只能由 launchd 重启才会生效：
   `launchctl kickstart -k gui/$(id -u)/com.guard.daemon`。重启后必须验证：8888 的守护 PID 已变化、`/status` 已出现新字段。日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
-- 受管服务：practice(19531)、tunnel(10585 frpc)、finger(18891)；tool-service(8888 工具路由) 内嵌于守护进程。
+- 受管服务：practice(19531)、tunnel(10585 frpc 日志键)、finger(18891)、gaze(18892)、bridge(8897 聊天桥)、
+  websearch(18893 联网搜索上游)；tool-service(8888 工具路由) 内嵌于守护进程。
+  `DETACHED_SERVICES`（bridge、websearch）在守护停机时不回收：守护升级不该砍掉在途对话轮次或在途搜索。
+- **联网搜索（websearch）**：上游是固定版本装在 `Project/guard/websearch/node_modules` 下的
+  `open-websearch`（Node，免密钥爬公开结果页，**自身零鉴权**）。守护只让它绑 `127.0.0.1:18893`，
+  对外一律走管理面 `/api/v1/websearch/*` 与 MCP 能力 `guard_search_web|guard_search_fetch|guard_search_status`，
+  白名单与 Envelope 都在守护这一侧；**不得把它绑到 0.0.0.0 或加进 frpc 端口表**。
+  引擎按本机网络实测锁在 `baidu,bing`（`GUARD_WEBSEARCH_ALLOWED_ENGINES` 可覆盖）；换网络面（如挂代理）时
+  要重新实测再放开。上游升级：`cd Project/guard/websearch && npm install open-websearch@<版本>` 后
+  重启该服务（`POST /api/v1/services/websearch/restart`），版本号钉在 `websearch/package.json`，
+  不跟随 `@latest` 漂移。运行日志 `runtime/logs/unified-websearch.log`，接口日志按端口落
+  `state/api-logs/18893.log`（守护 App 点"联网搜索"服务卡看的就是这条流）。
 - **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
   X-Android-ID"（清单 `~/.guard/practice-device-allowlist`，改后重启 practice 生效）。公网流量经 frpc 转发后
   本与本机调用无法区分，故 frpc 的 13981/16178 两条代理故意拨局域网 IP，让服务识别为非本机来源；

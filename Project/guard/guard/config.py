@@ -375,13 +375,27 @@ BRIDGE_AGENT_DIR = pathlib.Path(os.environ.get(
 BRIDGE_SERVE_PORT = int(os.environ.get('GUARD_BRIDGE_SERVE_PORT', '4096'))
 
 # ---- 受管服务 ----
+# 联网搜索（open-websearch daemon）：多引擎免密钥搜索 + 正文抓取的常驻本地服务。
+# 与 Bridge 同级进管理器槽位，但只绑 127.0.0.1——对外一律经管理面 /api/v1/websearch/*
+# 转发（日志、白名单、Envelope 都在守护这一侧，与 finger/gaze 算法进程同一口径）。
+# 上游零鉴权（README 明写"无需 API 密钥或身份验证"），因此绝不绑 0.0.0.0、不进隧道端口表。
+WEBSEARCH_ROOT = _env_dir('GUARD_WEBSEARCH_ROOT', str(
+    pathlib.Path(__file__).resolve().parent.parent / 'websearch'))
+WEBSEARCH_NODE = os.environ.get('GUARD_WEBSEARCH_NODE', '/opt/homebrew/bin/node')
+WEBSEARCH_ENTRY = WEBSEARCH_ROOT / 'node_modules' / 'open-websearch' / 'build' / 'index.js'
+WEBSEARCH_PORT = int(os.environ.get('GUARD_WEBSEARCH_PORT', '18893'))
+# 引擎白名单：本机网络面实测——baidu 相关度最好、bing 可用（长中文 query 易跑题）、
+# sogou 返 0 条、duckduckgo/brave 直连不通。放开无效引擎只会让 AI 选错引擎。
+WEBSEARCH_DEFAULT_ENGINE = os.environ.get('GUARD_WEBSEARCH_DEFAULT_ENGINE', 'baidu')
+WEBSEARCH_ALLOWED_ENGINES = os.environ.get('GUARD_WEBSEARCH_ALLOWED_ENGINES', 'baidu,bing')
 # tool-service（工具路由 /v1/*，随 8888 单监听）已并入守护进程本体（BUILTIN_SERVICES）：
 # 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
 # practice/tunnel/finger 由本守护直接托管（spawn/stop/监督/日志）。
-MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze', 'bridge')
+MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze', 'bridge', 'websearch')
 # 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
 # bridge 在此列：守护重启不得打断进行中的对话轮次（2026-10-29「打开TRAE」会话中断事故教训）。
-DETACHED_SERVICES = ('bridge',)
+# websearch 同理：一次搜索可能在端上有排队，守护自身重启不该把在途请求砍掉。
+DETACHED_SERVICES = ('bridge', 'websearch')
 BUILTIN_SERVICES = ('tool-service',)
 # Bridge 桥 HTTP 口（guard/opencode_bridge.py 监听；bridge.py 按此地址找桥）。
 BRIDGE_HOST = os.environ.get('GUARD_BRIDGE_HOST', '0.0.0.0')
@@ -397,6 +411,9 @@ COMMANDS = {
     'gaze': [str(GAZE_PYTHON), str(GAZE_ENTRY)],
     # Bridge 聊天桥：独立常驻 HTTP 服务，内部监督 opencode serve（守护重启不连坐）。
     'bridge': [PYTHON_BIN, '-m', 'guard.opencode_bridge'],
+    # 联网搜索：固定版本的上游 daemon（open-websearch），只绑 127.0.0.1，
+    # 对外由守护管理面 /api/v1/websearch/* 转发（引擎与端口在 proc.spawn 注入环境变量）。
+    'websearch': [WEBSEARCH_NODE, str(WEBSEARCH_ENTRY), 'serve', '--port', str(WEBSEARCH_PORT)],
 }
 # 这些是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
@@ -413,6 +430,7 @@ FIXED_SERVICES = {
     'finger': {'name': '指尖跟踪算法', 'port': FINGER_PORT, 'process': 'python3', 'health_path': '/status'},
     'gaze': {'name': '视线焦点算法', 'port': GAZE_PORT, 'process': 'python3', 'health_path': '/status'},
     'bridge': {'name': 'Bridge 聊天桥', 'port': BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
+    'websearch': {'name': '联网搜索', 'port': WEBSEARCH_PORT, 'process': 'node', 'health_path': '/health'},
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {
@@ -422,6 +440,7 @@ CONTROL_IDS = {
     'finger': 'finger', f'python3-{FINGER_PORT}': 'finger',
     'gaze': 'gaze', f'python3-{GAZE_PORT}': 'gaze',
     'bridge': 'bridge', f'python3-{BRIDGE_PORT}': 'bridge',
+    'websearch': 'websearch', f'node-{WEBSEARCH_PORT}': 'websearch',
 }
 
 # ---- 运行时文件（GUARD_STATE_DIR 下） ----

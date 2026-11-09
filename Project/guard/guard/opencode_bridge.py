@@ -113,6 +113,8 @@ def _messages_fresh(path):
     再由 _messages_v1 翻回正序。带 limit 参数的请求不改（调用方自己定了口径）。"""
     base, _, query = path.partition('?')
     seg = [p for p in base.split('/') if p]
+    if seg[:1] == ['api']:     # v2.2.6 起路径带 /api 前缀，段位整体后移一格（2026-11-08 实测
+        seg = seg[1:]          # 没这两行 seg[0] 是 'api'，limit 永注入不上，历史只剩最新 50 条）
     if len(seg) == 3 and seg[0] == 'session' and seg[2] == 'message' \
             and 'limit' not in urllib.parse.parse_qs(query or ''):
         return base + ('?' + query + '&' if query else '?') + 'limit=200'

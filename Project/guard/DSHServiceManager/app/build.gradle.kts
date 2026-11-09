@@ -27,5 +27,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("io.noties.markwon:core:4.6.2")
+    // GFM 表格：core 不含表格解析，缺它时 `|` 行原样显示（2026-11-09 用户报"表格里一堆竖线"）
+    implementation("io.noties.markwon:ext-tables:4.6.2")
     implementation("androidx.media3:media3-exoplayer:1.3.1")
 }

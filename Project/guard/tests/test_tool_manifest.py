@@ -30,16 +30,39 @@ class ManifestShapeTest(unittest.TestCase):
     def test_grid_order_resident_first(self):
         # 宫格顺序即清单顺序：常驻功能（原生页）在前，之后才是 H5 扩展功能。
         # 带 homeStrip 的入口（模型）固定在首页 Mac 指标下方，不属于宫格。
+        # 2026-11-06 余额入口退役（首页原生余额卡承担），'balance' 不再是清单条目。
+        # 2026-11-09 TTS 与股票从 h5 插件改出宫格：TTS 进核心坞（core），股票单独成卡（homeCard）。
         grid = [t for t in tool_manifest.tools()
-                if not t.get('group') and not t.get('homeStrip')]
-        self.assertEqual([t['id'] for t in grid[:4]], ['files', 'balance', 'api_docs', 'schedule'])
-        for t in grid[4:]:
+                if not t.get('group') and not t.get('homeStrip') and not t.get('core') and not t.get('homeCard')]
+        # 宫格里只剩扩展工具（h5 插件）：核心功能与首页卡片条目都不占宫格
+        self.assertEqual([t['id'] for t in grid], ['finger', 'gaze'])
+        for t in grid:
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
 
-    def test_core_dock_lists_balance_after_model(self):
-        # 2026-11-05 用户定：余额从模型页拆出来，单独成核心坞一格；模型仍在坞里且居前。
-        core = [t['id'] for t in tool_manifest.tools() if t.get('core')]
-        self.assertEqual(core, ['files', 'quota', 'balance', 'api_docs', 'schedule'])
+    def test_core_dock_rows_and_home_cards(self):
+        # 2026-11-09 用户定：核心坞一排四个——文件/模型/定时任务/TTS；
+        # 接口文档与股票都不进坞，改成首页独立卡片（homeCard + box）。
+        core = [t for t in tool_manifest.tools() if t.get('core')]
+        self.assertEqual([t['id'] for t in core], ['files', 'quota', 'schedule', 'tts'])
+        row1 = [t['id'] for t in core if t.get('dockRow', 1) == 1]
+        self.assertEqual(row1, ['files', 'quota', 'schedule', 'tts'])
+        # 首页两张独立卡：股票行情卡（数据源 GET /api/v1/stocks/quotes）
+        # 与接口文档卡（数据源 GET /api/v1/api/top，近 7 天调用 Top3）
+        cards = [t for t in tool_manifest.tools() if t.get('homeCard')]
+        self.assertEqual([t['id'] for t in cards], ['api_docs', 'stocks'])
+        by_box = {t['box']: t for t in cards}
+        self.assertEqual(set(by_box), {'quotes', 'api_top'})
+        for box in ('quotes', 'api_top'):
+            self.assertFalse(by_box[box].get('core'), f'{box} 卡已移出核心坞')
+            self.assertTrue(by_box[box].get('client'), f'{box} 卡要点开有去处')
+        # TTS 与股票都不再是 h5 插件
+        for tid in ('tts', 'stocks'):
+            entry = next(t for t in tool_manifest.tools() if t['id'] == tid)
+            self.assertFalse(entry.get('h5'), f'{tid} 不应再是 h5 插件')
+        # 行情卡要有行情代码
+        for t in tool_manifest.tools():
+            if t.get('group') == 'stocks':
+                self.assertTrue(t.get('symbol'), f'{t["id"]} 缺 symbol，行情卡取不到价')
 
     def test_h5_plugins_exist_on_disk(self):
         # 清单里登记的每个 h5 插件目录必须有 index.html，否则 App 打开就是 404
@@ -47,7 +70,8 @@ class ManifestShapeTest(unittest.TestCase):
         from guard import config
         for t in tool_manifest.tools():
             h5 = t.get('h5')
-            if h5:
+            if h5 and not t.get('core'):
+                # core=true 的条目（TTS/股票）页面本体不在 h5 目录，是 App 原生页/守护接口
                 page = pathlib.Path(config.H5_ROOT) / h5 / 'index.html'
                 self.assertTrue(page.is_file(), f'{t["id"]} 的 H5 页面不存在：{page}')
 

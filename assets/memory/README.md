@@ -18,19 +18,22 @@
 - [memory-recall-and-archive-discipline](memory-recall-and-archive-discipline.md) — 记忆结构与检索口径
 - [model-gateway-upstream-quirks](model-gateway-upstream-quirks.md) — 网关与上游规则
 - [ai-repo-layout-and-retired-entries](ai-repo-layout-and-retired-entries.md) — AI 仓库布局与退役项
+- [ai-behavior-rules-must-be-mechanically-decidable](ai-behavior-rules-must-be-mechanically-decidable.md) — AI 规则要写成可判阈值
 - [opencode-harness-context-and-permissions](opencode-harness-context-and-permissions.md) — OpenCode 注入与权限
 - [trae-integration-boundaries](trae-integration-boundaries.md) — TRAE 接管边界
 - [skill-store-directory-must-stay](skill-store-directory-must-stay.md) — 技能存储源
 - [project-guard-mcp-hub-contract](project-guard-mcp-hub-contract.md) — MCP 桥契约
 
 ## 守护 APP 与聊天层
-- [guard-app-interaction-contract](guard-app-interaction-contract.md) — 稳定交互契约
+- [guard-app-interaction-contract](guard-app-interaction-contract.md) — 稳定交互契约（平板兼容硬约束、聊天 Markdown 表格真渲染）
 - [guard-app-sessions-and-tools-pages](guard-app-sessions-and-tools-pages.md) — 会话/工具/模型页
-- [service-manager-chat-bridge](service-manager-chat-bridge.md) — Bridge 架构与配置
+- [service-manager-chat-bridge](service-manager-chat-bridge.md) — Bridge 架构与配置（发消息先落会话级模型再受理）
 - [service-manager-chat-stream](service-manager-chat-stream.md) — 聊天流硬口径（read1/幂等/悬空/终态只认引擎事件/空白过滤/倒序翻正/keep_running 裁尾看引擎完成标记/冻结补数）
 - [service-manager-model-groups-pricing](service-manager-model-groups-pricing.md) — 模型分组与计价
 - [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md) — 运行时与隧道边界
 - [guard-app-file-share-and-upload](guard-app-file-share-and-upload.md) — 分享与上传契约
+- [guard-app-h5-offline](guard-app-h5-offline.md) — 「扩展」卡片化与离线包
+- [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md) — 核心坞分排与首页两张独立卡（行情卡刷新钮、接口文档卡 Top3）
 
 ## 端上与本机运行时
 - [android-device-ops-and-verify](android-device-ops-and-verify.md) — 设备操作与实测
@@ -58,3 +61,7 @@
 ---
 
 登记：2026-11-07 记忆库整理，98 篇合并压缩为 37 篇正文（+persona 两篇）；删除与规则层 `~/AI/AGENTS.md` 重复的副本；全部新写/改写文件经 `guard_memory_verify` 通过。
+
+登记：2026-11-08 更新 [agent-execution-discipline](agent-execution-discipline.md)——新增"派发提示词只带任务和边界、不内嵌正文"（源自会话 ses_e45b6d489ffe 精炼工单）；更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)——长驻进程改码后直接重启的授权。dupcheck 无近重复、verify 全过。
+
+登记：2026-11-09 新增 [ai-behavior-rules-must-be-mechanically-decidable](ai-behavior-rules-must-be-mechanically-decidable.md)（AI 行为规则要写成机械可判阈值、互相拉扯的规则给反向那条设上限）；更新 [opencode-harness-context-and-permissions](opencode-harness-context-and-permissions.md)（内置 websearch 只认五家服务商、未配置报 Web search cancelled）、[guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)（联网搜索受管服务的零鉴权与引擎白名单）、[project-lowxi-page-design](project-lowxi-page-design.md)（行情 pb 字段失真须重算）。源自 OpenCode 会话 ses_e459c3293ffe／ses_e45681994ffe／ses_e43f5aa51ffe 精炼。

@@ -1,0 +1,12 @@
+{
+  "name": "guard-websearch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "守护托管的联网搜索服务：固定版本承载 open-websearch（多引擎免密钥搜索 MCP + HTTP daemon）",
+  "dependencies": {
+    "open-websearch": "2.2.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

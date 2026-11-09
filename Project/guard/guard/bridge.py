@@ -200,8 +200,10 @@ def list_sessions(limit=50):
 
 
 def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=False):
-    """单会话历史：{session, messages:[{role,text,createdAt}], totalMessages}（正序，最近 limit 条）；
+    """单会话历史：{session, messages:[{role,text,createdAt}], totalMessages, pendingQuestions?}（正序，最近 limit 条）；
     rounds=N 时只回最近 N 轮（按用户提问切轮），配合 totalMessages 让端上知道还差多少。
+    pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions}]（空数组＝确认没有；
+    serve 拉不到时整个字段缺省＝未知）——提问不在消息历史里，端上打开会话靠这份才不用等快照 ticker。
     round_page=k（k>=1，配 rounds=N 用）：回往前第 k 页的 N 轮切片（page 0=最近 N 轮），
     端上「加载更早」翻更早历史用；切片同时带 olderMessages（切片之前还剩多少条）与
     hasMore（更早还有没有完整的轮），守护理好端上就不用自己算。
@@ -335,6 +337,16 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
                'messageCount': sum(1 for m in raw
                                    if (m.get('info') or {}).get('role') in ('user', 'assistant'))}
     out = {'session': session, 'messages': msgs, 'totalMessages': total}
+    # 该会话此刻挂着的待答提问（2026-11-08 用户报"点进等回答的会话，弹窗过了很久才出"）：
+    # 提问是一次性事件、不在消息历史里，端上只能等下一份快照（最长一个 ticker 周期）才补卡。
+    # 打开会话本来就要读历史，顺手把 pending 一起给，卡片落地与历史同一拍。
+    # 拉到才带（空数组＝确认没有），serve 拉不到不带＝未知，端上保持旧状态。
+    try:
+        pend = _pending_questions()
+    except Exception:  # noqa: BLE001 — 历史读取不该被提问清单拉失败拖垮
+        pend = None
+    if pend is not None:
+        out['pendingQuestions'] = [x for x in pend if x.get('sessionID') == sid]
     if rounds:
         # 翻页配套的剩余量说明：与切片一起回（olderMessages=切片之前还剩的条数）
         session['rounds'] = rounds
@@ -679,11 +691,13 @@ _bridge = _BridgeClient()
 
 # 引擎工具 → 中文动作名（App 工具行动词）；未知工具原样显示。
 # 表里同时保留 Pi 时代与 OpenCode 的工具名（bash/read/write/edit/grep 两边同名）。
-_TOOL_ZH = {'bash': '执行命令', 'powershell': '执行命令', 'read': '读取文件',
+_TOOL_ZH = {'bash': '执行命令', 'shell': '执行命令', 'execute': '调用守护工具',
+            'powershell': '执行命令', 'read': '读取文件',
             'write': '写入文件', 'edit': '修改文件', 'grep': '搜索内容',
             'find': '查找文件', 'glob': '查找文件', 'ls': '列目录', 'list': '列目录',
             'webfetch': '抓取网页', 'websearch': '网页搜索', 'task': '派发子任务',
-            'todowrite': '更新任务清单', 'codemode': '调用守护工具'}
+            'subagent': '派发子任务', 'todowrite': '更新任务清单',
+            'skill': '加载技能', 'codemode': '调用守护工具'}
 
 # 守护中枢（mcp-hub）暴露的工具：展示用中文（前缀随引擎的 MCP 命名规则而变，
 # 按"已知接口名后缀"兜底匹配，见 _tool_title）。
@@ -694,7 +708,14 @@ _GUARD_TOOL_ZH = {'guard_memory_search': '检索记忆', 'guard_memory_dupcheck'
                   'guard_android_build_install': '构建装机', 'guard_android_busy_list': '查设备占用',
                   'guard_android_reconnect': '重连设备', 'guard_android_busy_set': '标记设备占用',
                   'guard_git_sync': '同步资产仓库', 'guard_secret_list': '列密钥名',
-                  'guard_secret_get': '取密钥', 'guard_secret_set': '写密钥'}
+                  'guard_secret_get': '取密钥', 'guard_secret_set': '写密钥',
+                  'guard_system_help': '查守护自述', 'guard_system_catalog': '查能力清单',
+                  'guard_schedule_tasks_list': '读定时任务', 'guard_schedule_tasks_detail': '查定时任务',
+                  'guard_skill_list': '列技能', 'guard_skill_get': '读技能',
+                  'guard_skill_set': '写技能', 'guard_skill_delete': '删技能',
+                  'guard_opencode_sessions_list': '列引擎会话',
+                  'guard_opencode_session_digest': '读引擎会话摘要',
+                  'guard_opencode_session_delete': '删引擎会话'}
 _GUARD_TOOL_PREFIXES = ('mcp__guard_hub__', 'guard-hub_', 'guard_hub_')
 
 
@@ -713,33 +734,64 @@ def _tool_title(name):
     return _TOOL_ZH.get(name, name)
 
 
-# codemode 代码里真正调用的接口：tools.mcp__guard_hub__guard_xxx(...)
-_CALL_RE = re.compile(r'tools\.([A-Za-z0-9_]+)')
+# codemode 代码里真正调用的接口，三种写法都收（2026-11-08 用户要"看得出调的哪个工具"）：
+# tools.mcp__guard_hub__guard_xxx(...)（点取式）、tools["guard-hub"].guard_xxx(...)（括号取式）、
+# tools.opencode.models(...)（命名空间两级取式）；都不在就退一步看 fetch(...) 直连的接口路径
+_CALL_RE = re.compile(r'tools\.([A-Za-z0-9_]+)(?:\s*\.\s*([A-Za-z0-9_]+))?')
+_CALL_BRACKET_RE = re.compile(r'tools\[[\'"][^\'"]+[\'"]\]\.([A-Za-z0-9_]+)')
+_CALL_FETCH_RE = re.compile(r'fetch\([\'"](https?://[^\'"]+)[\'"]')
+
+
+def _fetch_label(url):
+    """fetch 直连 URL → 一句短标签：掐掉协议与主机名，/api/v1/ 后面的接口路径保留。"""
+    u = url[:120]
+    m = re.search(r'://[^/\s]+/(.+)$', u)
+    tail = m.group(1) if m else u.split('//', 1)[-1]
+    tail = tail.split('?')[0].rstrip('/')
+    if tail.startswith('api/v1/'):
+        tail = tail[len('api/v1/'):]
+    return tail[:80]
 
 
 def _tool_detail(args, name=''):
     """从工具参数里取一句人能看懂的目标：接口名 / 命令内容 / 文件路径 / 搜索词。
 
-    codemode 例外：参数只有一段 JS 代码，真正调用的接口藏在 `tools.xxx(...)` 里，
-    直接提取接口名（剥掉 mcp__guard_hub__ 前缀）——「接口」那一档必须能看出调的是哪个。
-    OpenCode 的文件类工具参数键是 filePath（Pi 是 path），两边都收。
+    codemode 例外：参数只有一段 JS 代码，真正调用的接口藏在 `tools.xxx(...)` 或
+    `tools["ns"].xxx(...)` 里，提取接口名——点取式匹配不到括号取式（2026-11-08 实测
+    `tools["guard-hub"].guard_market_query` 一条接口名都提不到，抽屉只剩"调用守护工具 · 完成"），
+    两个正则都过一遍；已知守护接口翻中文，看一行就知道调了谁。
+    OpenCode 的文件类工具参数键是 filePath（Pi 是 path），两边都收；
+    grep 类搜索词（pattern/query）排在目录（path）前面——"搜索内容"显示的应该是搜什么。
     """
     if not isinstance(args, dict):
         return ''
-    if name == 'codemode':
+    if name in ('execute', 'codemode'):
         code = args.get('code')
         if isinstance(code, str) and code.strip():
             names = []
-            for m in _CALL_RE.finditer(code):
-                n = m.group(1)
-                if n.startswith('mcp__guard_hub__'):
-                    n = n[len('mcp__guard_hub__'):]
-                if n not in names:
+
+            def _push(raw):
+                n = raw
+                for pre in _GUARD_TOOL_PREFIXES:
+                    if n.startswith(pre):
+                        n = n[len(pre):]
+                if n and n not in names:
                     names.append(n)
+
+            for m in _CALL_BRACKET_RE.finditer(code):
+                _push(m.group(1))
+            for m in _CALL_RE.finditer(code):
+                ns, member = m.group(1), m.group(2)
+                _push(f'{ns}.{member}' if member else ns)
             if names:
-                return '、'.join(names[:3]) + ('…' if len(names) > 3 else '')
+                shown = [_GUARD_TOOL_ZH.get(n, n) for n in names[:3]]
+                return '、'.join(shown) + ('…' if len(names) > 3 else '')
+            for m in _CALL_FETCH_RE.finditer(code):
+                return _fetch_label(m.group(1))
         return ''
-    for key in ('command', 'path', 'filePath', 'pattern', 'q', 'url', 'project', 'file'):
+    for key in ('command', 'filePath', 'pattern', 'q', 'query', 'url', 'path',
+                'kind', 'symbol', 'file', 'project', 'description', 'agent',
+                'name', 'id', 'title'):
         val = args.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip().replace('\n', ' ')[:100]
@@ -822,10 +874,12 @@ def _tail_dangling(sid):
 
 
 def send_prompt(session_id, text, provider=None, model=None):
-    """发一条消息：建会话（或校验已有会话）→ prompt_async 异步受理，立刻返回 sessionId。
+    """发一条消息：建会话（或校验已有会话）→ 会话级模型端点先落地 → prompt_async 异步受理，
+    立刻返回 sessionId。
 
     轮次本体在 serve 进程里跑：delta/thought/tool/question 等输出全部由 serve /event
-    事件流承载；同会话允许连发（OpenCode 自己按会话串行排队）。发送前做尾部悬空自愈：
+    事件流承载；同会话允许连发（OpenCode 自己按会话串行排队）。模型必须在 prompt 受理前
+    设好（prompt 一受理就用会话当时的模型起跑），发送前做尾部悬空自愈：
     会话不在桥忙闲跟踪里但尾巴挂着悬空占位时，先 abort 清掉再发，避免新消息被静默吞掉。
     """
     bridge = _bridge
@@ -855,14 +909,16 @@ def send_prompt(session_id, text, provider=None, model=None):
         sid = info.get("id") or ""
         if not sid:
             raise BridgeChatError("POST /session 未返回会话 id")
-    bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/prompt",
-                    payload={"text": text}, timeout=CMD_TIMEOUT)
     if sel:
-        # v2.2.6 起模型选择独立成会话级端点（POST /session/:id/model，字段 id），
-        # 在 prompt 前设好，本轮就用它跑。
+        # v2.2.6 起模型选择独立成会话级端点（POST /session/:id/model，字段 id）。
+        # 必须在 prompt 受理之前设好：prompt_async 一回收即用会话当时的模型起跑，
+        # 先发后设只会让第二轮才换上模型（2026-11-09 用户实测翻车：第一发还走旧模型）。
+        # 设模型失败显式报错，绝不降级成"悄悄用旧模型跑"。
         bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/model",
                         payload={'model': {'providerID': sel['providerID'],
                                            'id': sel['modelID']}}, timeout=CMD_TIMEOUT)
+    bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/prompt",
+                    payload={"text": text}, timeout=CMD_TIMEOUT)
     return {"sessionId": sid}
 
 
@@ -922,7 +978,9 @@ def _make_snapshot():
         pending = _pending_questions()
     except Exception:  # noqa: BLE001 — serve 不可达不炸订阅，快照少带 pending（watch_events 无兜底）
         pending = None
-    if pending:
+    # 空清单也要带（pending=[]＝"此刻确认没有待答提问"），端上据此才能清掉"等待"标记；
+    # 只有拉不到（None）才整个字段缺省＝未知，端上保持旧状态不动
+    if pending is not None:
         props['pending'] = pending
     return {'type': 'bridge.status.snapshot', 'properties': props}
 

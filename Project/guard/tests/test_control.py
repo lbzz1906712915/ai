@@ -52,7 +52,13 @@ class ControlHelpTest(unittest.TestCase):
         # （APP 端补 serve permission.asked 的应答通道），72 → 73。
         # 2026-11-07 手机侧分享上传加 1 条 POST /api/v1/files/upload
         # （系统分享到 APP 的文件落 ~/AI/.tmp/），73 → 74。
-        self.assertEqual(len(help_data['routes']), 74)
+        # 2026-11-08 扩展工具离线化加 2 条 GET /api/v1/h5/tools 与 /api/v1/h5/pull
+        # （手机侧「扩展工具」列表看体积 + 把算法资源拉到手机离线可用），77 → 79。
+        # 2026-11-09 首页股票行情卡加 1 条 GET /api/v1/stocks/quotes
+        # （自选个股现价与当日涨跌，批量一次拿全），79 → 80。
+        # 2026-11-09 接口文档从核心坞挪成首页独立卡，加 1 条 GET /api/v1/api/top
+        # （近 7 天调用次数 Top，卡片只显示 Top3、点卡进接口文档页），80 → 81。
+        self.assertEqual(len(help_data["routes"]), 81)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -62,6 +68,11 @@ class ControlHelpTest(unittest.TestCase):
         # 改名与删除同样要在自述里可见，外部只能靠 /help 发现它们
         self.assertIn('/api/v1/files/rename', routes)
         self.assertIn('/api/v1/files/delete', routes)
+        # 扩展工具清点与离线包必须可被外部发现（守护 App「扩展工具」列表页数据源）
+        self.assertIn('/api/v1/h5/tools', routes)
+        self.assertIn('/api/v1/h5/pull', routes)
+        # 首页股票行情卡的行情源必须可被外部发现
+        self.assertIn('/api/v1/stocks/quotes', routes)
         # 自动拉起总开关必须可被外部发现（守护 App 首页保活开关数据源）
         self.assertIn('/api/v1/services/auto-relaunch', routes)
         # 统一身份：faces 必须同时列出管理面与工具面
@@ -85,6 +96,31 @@ class ControlHelpTest(unittest.TestCase):
         for service in help_data['services']:
             self.assertTrue(service['control_ids'], f"{service['id']} 缺少控制别名")
 
+
+
+class ApiTopPayloadTest(unittest.TestCase):
+    """首页「接口文档」卡数据源：按近 7 天次数降序取 Top，名字走接口词典，零调用的不上榜。"""
+
+    def test_top_by_recent7(self):
+        docs = {'ok': True, 'modules': [
+            {'name': 'Bridge 聊天', 'routes': [
+                {'method': 'GET', 'path': '/api/v1/bridge/sessions', 'recent7': 12},
+                {'method': 'GET', 'path': '/api/v1/bridge/session', 'recent7': 88},
+                {'method': 'POST', 'path': '/api/v1/bridge/prompt', 'recent7': 0}]},
+            {'name': '系统', 'routes': [
+                {'method': 'GET', 'path': '/api/v1/tools', 'recent7': 40}]}]}
+        with mock.patch.object(control, '_api_docs_payload', lambda: docs):
+            out = control._api_top_payload(3)
+        self.assertEqual([i['path'] for i in out['items']],
+                         ['/api/v1/bridge/session', '/api/v1/tools', '/api/v1/bridge/sessions'])
+        self.assertEqual(out['items'][0]['count'], 88)
+        self.assertEqual(out['items'][0]['module'], 'Bridge 聊天')
+        self.assertTrue(out['items'][0]['name'], '名字必须来自接口词典，不能空')
+        self.assertEqual(out['days'], 7)
+        with mock.patch.object(control, '_api_docs_payload', lambda: docs):
+            self.assertEqual(len(control._api_top_payload(1)['items']), 1)
+            # limit 越界要夹住，别让卡片拖一整表
+            self.assertEqual(control._api_top_payload(999)['limit'], 10)
 
 
 class DeviceBusyToggleTest(unittest.TestCase):

@@ -41,6 +41,8 @@ tags:
     description: 行情查询
   - name: Bili
     description: 哔哩哔哩内容提取
+  - name: Search
+    description: 联网搜索与网页正文抓取（守护托管的本机上游）
   - name: Memory
     description: 长期记忆检索与查重（MCP 供给的核心一类）
   - name: Archive
@@ -193,6 +195,63 @@ paths:
         '404': { $ref: '#/components/responses/NotFoundError' }
         '502': { $ref: '#/components/responses/UpstreamError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/search:
+    get:
+      tags: [Search]
+      operationId: webSearch
+      summary: 联网搜索（多引擎，本机托管上游）
+      description: >-
+        q 必填（≤400 字），limit 1-50（上游默认 10），engines 逗号分隔（省略即用守护设定的默认引擎）。
+        上游是守护托管在 Project/guard/websearch 的 open-websearch daemon，只绑 127.0.0.1、免密钥爬公开结果页；
+        引擎白名单由守护按本机网络实测锁死，传白名单外引擎报 INVALID_ARGUMENT（details.upstreamCode=engine_not_allowed）。
+        回包 data：query/engines/count/seconds/results[]（title/url/description/engine）与 partialFailures；
+        0 条时顶层 warnings 带 SEARCH_EMPTY_RESULTS，不把空结果伪装成成功。
+        上游没起或不可达报 SEARCH_UNAVAILABLE（503，可重试），超时 UPSTREAM_TIMEOUT（504）。
+      parameters:
+        - $ref: '#/components/parameters/SearchQuery'
+        - $ref: '#/components/parameters/SearchEngines'
+        - $ref: '#/components/parameters/SearchLimit'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '502': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/search/fetch:
+    get:
+      tags: [Search]
+      operationId: fetchWebPage
+      summary: 抓取指定 URL 的正文（与 /v1/search 配套：先搜再取）
+      description: >-
+        url 必填（http/https，≤1000 字符），maxChars 1000-200000 默认 30000，
+        renderMode request/auto/browser（默认 auto）。本机未安装 Playwright，browser 与 auto 的浏览器兜底
+        都会明确报 SEARCH_UNAVAILABLE（upstreamCode=browser_unavailable），不静默降级。
+        重 JS 页面可能取不出正文，属上游能力边界，回包如实反映。
+      parameters:
+        - $ref: '#/components/parameters/FetchUrl'
+        - $ref: '#/components/parameters/FetchMaxChars'
+        - $ref: '#/components/parameters/FetchRenderMode'
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '502': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+        '504': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/search/status:
+    get:
+      tags: [Search]
+      operationId: webSearchStatus
+      summary: 联网搜索服务自述（版本/能力/生效引擎与模式）
+      description: >-
+        用来区分"搜索没结果是站点问题"还是"服务没起"：上游 /status 原文（version/capabilities/
+        configSummary）加守护侧口径（port/defaultEngine/allowedEngines/entry）。服务没起报
+        SEARCH_UNAVAILABLE（503）。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/memory:
     get:
       tags: [Memory]
@@ -812,6 +871,42 @@ components:
       required: true
       schema: { type: string, minLength: 1, maxLength: 500 }
       description: B 站视频定位：纯 BV 号、视频页 URL 或 b23.tv 短链均可，自动解析。
+    SearchQuery:
+      name: q
+      in: query
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 400 }
+      description: 搜索词或完整问句（AI 侧传原话，不要预先分词）。
+    SearchEngines:
+      name: engines
+      in: query
+      required: false
+      schema: { type: string }
+      description: 逗号分隔引擎名；只接受守护允许清单内的引擎（见 /v1/search/status 的 allowedEngines），省略即用默认引擎。
+    SearchLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 50 }
+      description: 返回条数，1-50，缺省由上游按 10 处理。
+    FetchUrl:
+      name: url
+      in: query
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 1000 }
+      description: 要抓取正文的页面地址，必须 http(s)。内网/环回地址由上游拦截。
+    FetchMaxChars:
+      name: maxChars
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1000, maximum: 200000 }
+      description: 正文长度上限，1000-200000，默认 30000。
+    FetchRenderMode:
+      name: renderMode
+      in: query
+      required: false
+      schema: { type: string, enum: [request, auto, browser] }
+      description: 渲染方式：request=纯 HTTP，auto=HTTP 失败再上浏览器（默认），browser=强制浏览器；本机没装 Playwright 时两类都会明确报错。
     MemoryKind:
       name: kind
       in: query

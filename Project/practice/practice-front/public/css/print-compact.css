@@ -161,3 +161,29 @@ html.printing-paper .sk-bone,
 html.printing-paper .spinner,
 html.printing-paper .spin{display:none!important}
 html.printing-paper .print-paper{display:block!important}
+
+/* 纸尾参考答案表（2026-11-08 用户定）：题面不出现正解，错题与未答的正解集中排在最后。
+   黑白纸面上只靠字号与顶部分隔线区分，不加成败底色。 */
+.paper-keys{margin:14px 0 0;padding:8px 0 0;border-top:1px solid #000;page-break-inside:auto;break-inside:auto}
+.pk-title{font-size:12pt;font-weight:700;margin:0 0 6px;color:#000}
+.pk-grid{display:flex;flex-wrap:wrap;gap:2px 16px}
+.pk-item{font-size:11.5pt;line-height:1.3;color:#000;white-space:nowrap}
+.pk-no{font-weight:700;margin-right:3px}
+.pk-no:after{content:'.'}
+.pk-tag{font-style:normal;font-size:9pt;margin-left:3px}
+html.print-ready .paper-keys{margin:14px 0 0!important;padding:8px 0 0!important;border-top:1px solid #000!important;background:#fff!important;color:#000!important}
+html.print-ready .pk-title{font-size:12pt!important;font-weight:700!important;margin:0 0 6px!important;color:#000!important}
+html.print-ready .pk-grid{display:flex!important;flex-wrap:wrap!important;gap:2px 16px!important}
+html.print-ready .pk-item,html.print-ready .pk-no,html.print-ready .pk-tag{
+  font-size:11.5pt!important;line-height:1.3!important;color:#000!important;background:transparent!important;
+}
+html.print-ready .pk-no{font-weight:700!important;margin-right:3px!important}
+html.print-ready .pk-tag{font-size:9pt!important;font-style:normal!important;margin-left:3px!important}
+@media print{
+  .paper-keys{margin:14px 0 0!important;padding:8px 0 0!important;border-top:1px solid #000!important;background:#fff!important;color:#000!important}
+  .pk-title{font-size:12pt!important;font-weight:700!important;margin:0 0 6px!important;color:#000!important}
+  .pk-grid{display:flex!important;flex-wrap:wrap!important;gap:2px 16px!important}
+  .pk-item,.pk-no,.pk-tag{font-size:11.5pt!important;line-height:1.3!important;color:#000!important;background:transparent!important}
+  .pk-no{font-weight:700!important;margin-right:3px!important}
+  .pk-tag{font-size:9pt!important;font-style:normal!important;margin-left:3px!important}
+}

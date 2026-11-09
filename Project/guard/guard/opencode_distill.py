@@ -10,7 +10,9 @@
 1. 列会话（guard/opencode_sessions：v1+v2 双布局），排除正在运行的；
 2. 与台账对齐：已有台账条目的会话上一班就提炼完了，不再重复提炼——
    但按本轮约定要删（历史上提炼过没删掉的，在这里一起收尾）；
-3. 没有台账条目的会话：正文随提示词内嵌交给专用会话，模型逐条判断、
+3. 没有台账条目的会话：清单（不含正文）交给专用会话，正文由模型自己用
+   guard_archive_digest 按 sessionId 逐条读（2026-11-08 用户定案：不内嵌正文，
+   上一班 8 条会话全文塞一条提示词把上下文撑爆、一条台账没落），模型逐条判断、
    写记忆（dupcheck → 写文件 → verify → README 登记）、逐条落台账
    （guard_archive_ledger_set，无产出会话也要条目 + note 写依据）；
    删除不做——删除由守护核对台账后统一执行，避免模型越权删错；
@@ -37,6 +39,9 @@ _PROMPT_HEAD = (
     '先调 skill 工具加载技能 opencode-session-distill 并严格照它执行；'
     '加载不到该技能时，按本条消息里给的流程做（两者等价）。\n\n'
     '本条消息只做提炼与落账，**不要自己删除任何会话**：删除由守护在台账核对后统一执行。\n\n'
+    '正文不在本条消息里：逐条调 guard_opencode_session_digest（参数 sessionId，maxMessages 取 500）'
+    '自己读；注意 guard_archive_digest 读的是另一套归档存储，对 OpenCode 会话一律 NOT_FOUND，不要用它；'
+    '读不到正文的会话不落台账、不判 0，在收尾汇报里点名，等守护下一班重试。\n\n'
 )
 
 _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，与技能等价）：
@@ -55,7 +60,8 @@ _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，�
 - 删除不属于本轮：verify 全过也不删会话，台账落完就收班。
 - 禁止把密码、令牌、Cookie、私钥写进记忆。
 
-待处理会话清单与正文（{count} 条）如下。
+待处理会话清单（{count} 条，每行一个台账键；正文用 guard_archive_digest 按
+台账键去掉 opencode- 前缀还原的会话 id 自行去读）如下。
 """
 
 _FREE_PROMPT = (
@@ -96,32 +102,16 @@ def _esc(text):
     return (text or '').replace('"', "'").replace('>', '&gt;').replace('<', '&lt;')
 
 
-def _session_block(item, digest_payload):
-    lines = [f'<session id="{item["id"]}" ledgerKey="{item["ledgerKey"]}" '
-             f'title="{_esc(item.get("title"))}" updatedAt="{item.get("updatedAt") or ""}">']
-    for m in digest_payload.get('messages') or []:
-        lines.append(f'[{m["role"]}] {m["text"]}')
-    if digest_payload.get('truncated'):
-        lines.append('（正文超出上限有截断，以给到的部分为准）')
-    lines.append('</session>')
-    return '\n'.join(lines)
+def _session_line(item):
+    return f'- {item["ledgerKey"]}'
 
 
 def _build_prompt(pending):
-    """专用会话的提示词：正文随消息内嵌（不依赖 MCP 新增能力可用性，也省一轮工具调用）。"""
-    blocks, total, readable = [], 0, 0
-    for item in pending:
-        try:
-            d = osessions.digest(item['id'])
-        except (OSError, ValueError) as exc:
-            blocks.append(f'<session id="{item["id"]}" error="{_esc(str(exc)[:120])}"></session>')
-            continue
-        total += d.get('totalChars') or 0
-        readable += 1
-        blocks.append(_session_block(item, d))
+    """专用会话的提示词：只给会话清单，正文由模型用 guard_archive_digest 按 sessionId 自查。"""
+    lines = [_session_line(item) for item in pending]
     head = _PROMPT_HEAD.replace('{count}', str(len(pending)))
     body = _SKILL_FALLBACK.replace('{count}', str(len(pending)))
-    return head + body + '\n'.join(blocks) + _FREE_PROMPT, total, readable
+    return head + body + '\n' + '\n'.join(lines) + _FREE_PROMPT, len(pending)
 
 
 def _open_dedicated_session(prompt):
@@ -222,13 +212,10 @@ def run_once(logger):
             parts.append('本轮无事可做')
         return {'ok': ok and not already, 'result': '；'.join(parts)}
 
-    # 提炼：专用会话 + 内嵌正文
-    prompt, total_chars, readable = _build_prompt(todo)
-    if readable == 0:
-        parts.append('待提炼正文全部读不出来，保留原文等下一班')
-        return {'ok': False, 'result': '；'.join(parts)}
+    # 提炼：专用会话 + 会话清单（正文由专用会话自己 guard_archive_digest 读）
+    prompt, count = _build_prompt(todo)
     sid = _open_dedicated_session(prompt)
-    logger.info(f'opencode_distill 开专用会话 {sid}：提炼 {len(todo)} 条（{total_chars} 字）')
+    logger.info(f'opencode_distill 开专用会话 {sid}：提炼 {count} 条')
     turn_ok, turn_detail = _wait_turn(sid)
     logger.info(f'opencode_distill 专用会话收尾: ok={turn_ok} detail={turn_detail}')
 
@@ -248,7 +235,7 @@ def run_once(logger):
     except Exception as exc:  # noqa: BLE001
         logger.warning(f'opencode_distill 专用会话处理失败: {exc}')
 
-    parts.append(f'提炼 {len(todo)} 条（可读 {readable}/{len(todo)}），落台账 {len(distilled)} 条，'
+    parts.append(f'提炼 {len(todo)} 条，落台账 {len(distilled)} 条，'
                  f'删除 {len(deleted)} 条 + 专用会话 {proc_deleted} 条')
     if skipped:
         parts.append(f'本轮删除跳过 {len(skipped)} 条')

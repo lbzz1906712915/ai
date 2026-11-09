@@ -463,8 +463,10 @@
     var data=cache[selId];
     if(!row||!data||!data.qs||!data.qs.length){ PracticeShell.toast('这条记录没有可打印的题目'); return; }
     // 只看错题时先筛一遍，没错题就不该拉起打印。
-    var list=wrongOnly?data.qs.filter(function(q){ return q.result==='wrong'; }):data.qs;
-    if(!list.length){ PracticeShell.toast('这套题没有错题'); return; }
+    // 纸面题号一律用原卷题号：只打错题也不能把题号重排成 1..n，否则和纸尾答案表对不上。
+    var items = data.qs.map(function(q, i){ return {q:q, no:i+1}; });
+    if(wrongOnly) items = items.filter(function(it){ return it.q.result === 'wrong'; });
+    if(!items.length){ PracticeShell.toast('这套题没有错题'); return; }
     var title=displayTitle(row.question_set_title,row.subject_name);
     // 用户触发打印即视为已打印状态（不等待浏览器打印对话框是否完成）。
     if(!row.printed_at){
@@ -494,9 +496,11 @@
       row.printed_at='pending';
     }
     // 纸面现拼：等公式库就绪后由 PracticeShell 调用，纸上才是排版好的式子而不是 $...$ 原文。
+    // 题面不给正解，末尾统一附「参考答案」表（答错与未答的题号＋正确答案）。
     function build(){
       var h='<h1 class="paper-title">'+esc(title)+'</h1>';
-      for(var i=0;i<list.length;i++){ h+=PracticeRender.paperQuestionHtml(list[i],i); }
+      for(var i=0;i<items.length;i++){ h+=PracticeRender.paperQuestionHtml(items[i].q, items[i].no-1); }
+      h+=PracticeRender.paperAnswerKeyHtml(PracticeRender.paperAnswerKeyRows(items));
       return h;
     }
     // 作业名带上奇/偶，打印机队列里能分清是哪一趟。

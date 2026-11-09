@@ -111,9 +111,11 @@
     });
   }
 
-  /* 打印纸面题卡：类名与结构刻意和答题页一致（qc/qh/qt/qa-print/qst/opts/opt/ok-c/ot/myl），
+  /* 打印纸面题卡：类名与结构刻意和答题页一致（qc/qh/qt/qst/opts/opt/ok-c/ot/myl），
      这样 base.css 的 html.print-ready 纸面规则和 print-compact.css 的省纸排版能直接套上，
-     练习记录打印出来就是原来那张答题纸的版式。屏幕上由 .print-paper{display:none} 收着。 */
+     练习记录打印出来就是原来那张答题纸的版式。屏幕上由 .print-paper{display:none} 收着。
+     2026-11-08 用户定：纸上不再出现任何正确答案——正解字母（qa-print）与"正确 X"文案一律不拼，
+     错题括号里只标自己选错的那个选项；正解统一挪到纸尾 paperAnswerKeyHtml 的答案表。 */
   function paperQuestionHtml(q, index){
     q = q || {};
     var correct = String(q.correct_answer == null ? '' : q.correct_answer).trim();
@@ -126,13 +128,11 @@
     var status = '';
     if(result === 'correct') status = '<span class="myl s myl-ok">正确</span>';
     else if(result === 'wrong')
-      status = '<span class="myl s myl-bad">你的答案 ' + (mine ? escapeHtml(mine) : '未答') +
-               ' · 正确 ' + escapeHtml(correct || '—') + '</span>';
-    else if(correct) status = '<span class="myl s myl-miss">未作答 · 正确 ' + escapeHtml(correct) + '</span>';
+      status = '<span class="myl s myl-bad">我选 ' + (mine ? escapeHtml(mine) : '未答') + '</span>';
+    else if(correct) status = '<span class="myl s myl-miss">未作答</span>';
     var h = '<div class="qc' + (result === 'correct' ? ' ct' : result === 'wrong' ? ' wr' : '') + '">';
     if(q.printSide === 'A') status = '';
-    h += '<div class="qh"><span class="qt">' + (Number(index) + 1) + '</span>' +
-         (correct ? '<span class="qa-print">' + escapeHtml(correct) + '</span>' : '') + status + '</div>';
+    h += '<div class="qh"><span class="qt">' + (Number(index) + 1) + '</span>' + status + '</div>';
     h += '<div class="question-stem-row"><div class="qst" dir="auto">' +
          renderContent(q.stem, q.stem_format) + '</div></div>';
     h += renderAssets(assetList(q.assets, 'stem'));
@@ -143,11 +143,13 @@
     var opts = Array.isArray(q.options) ? q.options : [];
     if(opts.length){
       h += '<div class="opts">';
+      // 纸上只标"我选了哪个"（答错=ow、答对=sl，都加粗），绝不标"哪个才是正解"（oc）——
+      // 一旦带上 oc 类，正解就在 DOM 里留了痕（2026-11-08 用户定：纸上不出现正确答案）
       opts.forEach(function(option){
         var key = String(option.key == null ? '' : option.key).trim();
         var sel = !!key && mineKeys.indexOf(key) >= 0;
         var right = !!key && correctKeys.indexOf(key) >= 0;
-        var cls = 'opt ds' + (sel && right ? ' sl oc' : sel ? ' ow' : right ? ' oc' : '');
+        var cls = 'opt ds' + (sel ? (right ? ' sl' : ' ow') : '');
         h += '<div class="' + cls + '" data-v="' + escapeHtml(key) + '">' +
              '<span class="ok-c">' + escapeHtml(key) + '</span>' +
              '<span class="ot">' + renderContent(option.content, option.content_format) + '</span></div>';
@@ -158,6 +160,39 @@
     return h + '</div>';
   }
 
+  /* 纸尾答案表（2026-11-08 用户定）：错题与未答题的题号＋正确答案集中放在最后，
+     题面上不出现任何正解。rows 由调用方按纸面同一套题号给出：
+     [{no:1 起的题号, correct:'A' 或 'A,C', missed:true 未答}]；没有行就返回空串（不打空表）。 */
+  function paperAnswerKeyHtml(rows){
+    rows = Array.isArray(rows) ? rows.filter(function(r){ return r && r.correct; }) : [];
+    if(!rows.length) return '';
+    var h = '<div class="paper-keys"><div class="pk-title">参考答案（错题 ' + rows.length + ' 道）</div><div class="pk-grid">';
+    rows.forEach(function(r){
+      h += '<span class="pk-item' + (r.missed ? ' pk-miss' : '') + '">' +
+           '<b class="pk-no">' + Number(r.no) + '</b>' + escapeHtml(String(r.correct)) +
+           (r.missed ? '<i class="pk-tag">未答</i>' : '') + '</span>';
+    });
+    return h + '</div></div>';
+  }
+
+  /* 从一组成卷记录里挑需要给答案的题（答错或未答）。list 每项可以是题目对象，
+     也可以是 {q:题目, no:纸面题号} 包装（只打错题时题号要用原卷号，不能用筛选后的序号）。 */
+  function paperAnswerKeyRows(list){
+    var rows = [];
+    (Array.isArray(list) ? list : []).forEach(function(item, i){
+      var q = (item && item.q) ? item.q : item;
+      var no = (item && item.no) ? Number(item.no) : (Number(i) + 1);
+      q = q || {};
+      var correct = String(q.correct_answer == null ? '' : q.correct_answer).trim();
+      if(!correct) return;
+      var result = String(q.result || '').toLowerCase();
+      var mine = String(q.selected_answer == null ? '' : q.selected_answer).trim();
+      if(result === 'wrong' || (!mine && result !== 'correct'))
+        rows.push({no: no, correct: correct, missed: !mine});
+    });
+    return rows;
+  }
+
   window.PracticeRender = {
     ensureKatex: ensureKatex,
     containsMath: containsMath,
@@ -166,6 +201,8 @@
     assetList: assetList,
     needsMath: needsMath,
     paperQuestionHtml: paperQuestionHtml,
+    paperAnswerKeyHtml: paperAnswerKeyHtml,
+    paperAnswerKeyRows: paperAnswerKeyRows,
     escapeHtml: escapeHtml
   };
 })();

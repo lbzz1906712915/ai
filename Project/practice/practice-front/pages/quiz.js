@@ -2323,8 +2323,14 @@ function printPaperModel(q){
 }
 
 function paperHtml(){
-  var qs=QuizState.questions||[], h='';
-  for(var i=0;i<qs.length;i++){ h+=PracticeRender.paperQuestionHtml(printPaperModel(qs[i]),i); }
+  var qs=QuizState.questions||[], h='', rows=[];
+  // 题面只出自己那一步（纸上不给正解），正解集中进纸尾答案表
+  for(var i=0;i<qs.length;i++){
+    var model=printPaperModel(qs[i]);
+    h+=PracticeRender.paperQuestionHtml(model,i);
+    rows.push({q:model,no:i+1});
+  }
+  h+=PracticeRender.paperAnswerKeyHtml(PracticeRender.paperAnswerKeyRows(rows));
   return h;
 }
 

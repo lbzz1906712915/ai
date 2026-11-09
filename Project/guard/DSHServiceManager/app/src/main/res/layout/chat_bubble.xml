@@ -4,9 +4,6 @@
     android:id="@+id/chat_row"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="horizontal" android:paddingTop="3dp" android:paddingBottom="3dp">
-    <!-- 流式分段渲染容器（assistant 进行中行专用）：完成段渲染一次钉死，未完成段尾在 chat_text -->
-    <LinearLayout android:id="@+id/chat_stream_box" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:visibility="gone"/>
     <!-- 「工作过程」抽屉专用容器：标题 + 可再折叠的分组（思考 / 各工具动作） -->
     <LinearLayout android:id="@+id/chat_proc_box" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:orientation="vertical" android:visibility="gone"/>

@@ -53,6 +53,25 @@ paths:
           description: 接口说明
           content:
             application/json: { schema: { $ref: '#/components/schemas/HelpResponse' } }
+  /api/v1/api/top:
+    get:
+      tags: [System]
+      operationId: apiTop
+      summary: 近 7 天调用次数最多的接口 Top（首页「接口文档」卡数据源）
+      description: >-
+        items[] 每条带 name 中文名、method、path、module、count（近 7 天次数），按 count 降序；
+        与 /api/v1/api-docs 同一份 usage_for 聚合口径，只读本地用量统计，不打上游。
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
+          description: 取前几条；首页卡按紧凑三行口径用 3
+      responses:
+        '200':
+          description: '{days, limit, total, items:[{name, method, path, module, count}]}，total=两面已登记接口总数'
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/api-docs:
     get:
       tags: [System]
@@ -1092,6 +1111,90 @@ paths:
             application/json: { schema: { type: object } }
         '400':
           $ref: '#/components/responses/ClientError'
+  /api/v1/websearch/search:
+    post:
+      tags: [WebSearch]
+      operationId: websearchSearch
+      summary: 联网搜索（管理面转发本机上游）
+      description: >-
+        请求体 {"q": "搜索词", "limit": 1..50, "engines": ["baidu"]}，engines 也接受逗号字符串，省略即用
+        守护设定的默认引擎。守护把请求转给只绑 127.0.0.1 的上游 daemon（open-websearch，免密钥爬公开结果页），
+        回 {ok:true,data:{query,engines,count,seconds,results[],partialFailures[]}}。参数非法 400
+        （search_bad_request / search_engine_not_allowed），上游没起 503（search_upstream_unreachable /
+        search_upstream_not_ready / search_start_failed），超时 504（search_upstream_timeout）。
+        每次调用由守护按服务端口落一行接口日志（含搜索词、条数、耗时、前 10 条标题与链接），
+        守护 App「联网搜索」服务卡的日志页读的就是这条流。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [q]
+              properties:
+                q: { type: string, maxLength: 400, description: 搜索词或完整问句 }
+                limit: { type: integer, minimum: 1, maximum: 50, description: 返回条数，缺省由上游按 10 处理 }
+                engines: { description: 引擎名数组或逗号分隔串，仅允许守护白名单内的引擎 }
+      responses:
+        '200':
+          description: 搜索结果（count 为 0 表示上游回了空列表，通常是站点改版或反爬）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '503':
+          description: 上游未就绪或不可达（error=search_upstream_unreachable 等），可重试
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/websearch/fetch:
+    post:
+      tags: [WebSearch]
+      operationId: websearchFetch
+      summary: 网页正文抓取（先 /search 拿链接，再取全文）
+      description: >-
+        请求体 {"url": "https://…", "maxChars": 1000..200000, "renderMode": "request|auto|browser"}。
+        内网与环回地址由上游拦截；本机未安装 Playwright，browser 与 auto 的浏览器兜底都会明确报错
+        （search_browser_unavailable），不静默降级。重 JS 页面可能取不出正文，属上游能力边界。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, maxLength: 1000, description: http(s) 完整地址 }
+                maxChars: { type: integer, minimum: 1000, maximum: 200000 }
+                renderMode: { type: string, enum: [request, auto, browser] }
+      responses:
+        '200':
+          description: 正文与页面元信息
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '503':
+          description: 上游未就绪或不可达（error=search_upstream_unreachable 等），可重试
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/websearch/status:
+    get:
+      tags: [WebSearch]
+      operationId: websearchStatus
+      summary: 联网搜索服务自述（上游版本/能力/生效引擎与模式）
+      description: >-
+        上游 /status 原文（version/capabilities/configSummary）叠加守护侧口径
+        （guard.port/defaultEngine/allowedEngines/entry）。用来区分"搜索没结果是站点问题"
+        还是"服务没起"；上游没起回 503 + error=search_upstream_unreachable。
+      responses:
+        '200':
+          description: 服务自述
+          content:
+            application/json: { schema: { type: object } }
+        '503':
+          description: 上游未就绪或不可达（error=search_upstream_unreachable 等），可重试
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/gaze/status:
     get:
       tags: [Gaze]
@@ -1157,6 +1260,67 @@ paths:
       responses:
         '200':
           description: 'Envelope 风格回包：{ok:true, tools:[...]}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/h5/tools:
+    get:
+      tags: [Tools]
+      operationId: h5AssetsManifest
+      summary: 扩展工具资源清点（守护 App「扩展工具」列表页数据源）
+      description: >-
+        只读清点 guard/h5_assets.py 口径：items[] 每个 H5 插件一条，含 plugin/id/name/description/icon、
+        files 文件数、bytes 插件本体字节、shared 依赖的共享算法库目录名、sharedBytes 与 totalBytes（含共享合计）；
+        shared[] 是 h5 根下以 _ 开头的共享库（_ort/_mp 这类），带 files/bytes/usedBy 标明被哪些插件共用——
+        多插件共用的库只算一份，不按插件复制。插件名单跟着 /api/v1/tools 的 h5 字段走，新增插件不改本接口。
+      responses:
+        '200':
+          description: 'Envelope 风格回包：{ok:true, items:[...], shared:[...]}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/h5/pull:
+    get:
+      tags: [Tools]
+      operationId: h5AssetBundle
+      summary: 扩展工具离线包（插件本体 + 它用到的共享算法库）
+      description: >-
+        在内存里现打 zip 直接回，服务器侧不落中间文件；条目路径与 /h5/ 的 URL 路径一致
+        （finger/index.html、_mp/wasm/…），手机端按路径原样落盘即可离线加载。
+        响应头 X-Bundle-Files 报文件数，.DS_Store 一类噪声不入包；plugin 不在位回 404 plugin-not-found。
+      parameters:
+        - in: query
+          name: plugin
+          required: true
+          schema: { type: string }
+          description: 插件目录名（见 /api/v1/h5/tools 的 items[].plugin）
+      responses:
+        '200':
+          description: 'zip 包体（application/zip）'
+          content:
+            application/zip: { schema: { type: string, format: binary } }
+        '404':
+          description: 'plugin-not-found：没有这个扩展工具，或它的资源目录不在位'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/stocks/quotes:
+    get:
+      tags: [Tools]
+      operationId: stocksQuotes
+      summary: 自选个股实时快照（现价 + 当日涨跌）
+      description: >-
+        清单里 group=stocks 的条目（symbol 字段给 6 位代码）逐条返回 price 现价、preClose 昨收、
+        change 涨跌额、pct 涨跌幅%、time 行情时点、channel 渠道。走腾讯批量接口一条请求拿全部
+        （实测 0.15 秒），东财单只兜底；服务端带 5 秒缓存防连点打爆上游，refresh=1 绕开缓存实拿
+        （手机壳行情卡左上角「刷新」钮用），绕开的只是读旧值，拿到的价仍回写缓存。
+        手机壳首页「股票行情卡」数据源，涨跌幅口径与 /v1/market?kind=quote 一致。
+      parameters:
+        - name: refresh
+          in: query
+          required: false
+          schema: { type: string, enum: ['1', 'true', 'yes'] }
+          description: 1/true/yes=跳过 5 秒缓存实拿最新价；缺省走缓存
+      responses:
+        '200':
+          description: 'Envelope 风格回包：{ok:true, items:[...], fetchedAt, session}'
           content:
             application/json: { schema: { type: object } }
   /h5/{plugin}/{file}:
@@ -1240,9 +1404,10 @@ paths:
     post:
       tags: [Voice]
       operationId: voiceStop
-      summary: 停止播放（局域网 DLNA Stop 推给小爱音箱，并终止本机 afplay 回退进程）
+      summary: 停止播放（局域网让小爱音箱退出投播：Stop + 空 URI 顶掉挂着的当前项，并终止本机 afplay 回退进程）
       description: >-
-        幂等：没在播也回 ok；result 里如实说明动了哪几处（本机进程/音箱/未发现音箱）。
+        幂等：没在播也回 ok；result 里如实说明动了哪几处（本机进程/音箱退出投播/失败/未发现音箱）。
+        只发 DLNA Stop 那台音箱只是暂停，推过去的文件会一直挂在"正在播放"上，所以要连着顶掉当前项。
       responses:
         '200':
           description: 停止指令已尽力送达，result 说明动了哪几处

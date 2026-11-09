@@ -212,11 +212,23 @@ def _spawn_unlocked(name):
         if not ids:
             log.get_logger().error('practice 设备白名单为空，仅本机回环可用')
         env['PRACTICE_PUBLIC_DEVICE_IDS'] = ','.join(ids)
+    if name == 'websearch':
+        # 上游只认环境变量：默认引擎与可用引擎白名单由守护定死（本机网络面实测：
+        # baidu 相关度最好、bing 可用、sogou 返 0 条、duckduckgo/brave 直连不通）。
+        # daemon 本身零鉴权，绑定地址必须由守护锁死回环，不许外部配置推翻。
+        env['DEFAULT_SEARCH_ENGINE'] = config.WEBSEARCH_DEFAULT_ENGINE
+        env['ALLOWED_SEARCH_ENGINES'] = config.WEBSEARCH_ALLOWED_ENGINES
+        env['SEARCH_MODE'] = os.environ.get('GUARD_WEBSEARCH_SEARCH_MODE', 'request')
+        env['ENABLE_CORS'] = 'false'
+        env['HOME'] = env.get('HOME', str(pathlib.Path.home()))
+        if not config.WEBSEARCH_ENTRY.exists():
+            raise RuntimeError(f'联网搜索上游未安装：{config.WEBSEARCH_ENTRY}')
     try:
         proc = subprocess.Popen(config.COMMANDS[name],
                                 cwd=str(config.PRACTICE_ROOT) if name == 'practice' else
                                     (str(config.FINGER_ROOT) if name in ('finger', 'gaze') else
-                                        ('/private/tmp' if name == 'tunnel' else str(config.PROJECT_ROOT))),
+                                        (str(config.WEBSEARCH_ROOT) if name == 'websearch' else
+                                            ('/private/tmp' if name == 'tunnel' else str(config.PROJECT_ROOT)))),
                                 env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)
     except OSError as exc:

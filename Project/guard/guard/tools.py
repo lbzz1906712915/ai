@@ -23,7 +23,7 @@ import time
 import urllib.parse
 
 from . import (api_usage, archive, config, control, exam_import, files, memory, opencode_sessions,
-               schedule, skill_store, util, wireless_adb)
+               schedule, skill_store, util, websearch, wireless_adb)
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -927,6 +927,88 @@ def bili_extract(query):
     return warnings, payload
 
 
+# ---- 联网搜索（上游 = 守护托管的 open-websearch daemon，实现见 guard/websearch.py） ----
+
+# "这台机器此刻拿不到外部结果"的两类失败要分开：服务没起（503，可重试）与上游回了
+# 业务错误（502）。参数类问题一律走既有的 INVALID_ARGUMENT / OUT_OF_RANGE，不新造码。
+# 上游自己的码放在 details.upstreamCode 里透出去，排查时能对上服务日志那行。
+_UNREACHABLE_CODES = ('upstream_unreachable', 'upstream_not_ready', 'start_failed',
+                      'browser_unavailable')
+
+
+def _search_error(exc):
+    """上游异常 → 对外 ToolError：分类可判别，且不把上游原文当成功回给模型。"""
+    if exc.code in ('bad_request', 'engine_not_allowed', 'validation_failed'):
+        return ToolError('INVALID_ARGUMENT', exc.message, 400, False,
+                         {'upstreamCode': exc.code})
+    if exc.code == 'upstream_timeout':
+        return ToolError('UPSTREAM_TIMEOUT', exc.message, 504, True,
+                         {'upstreamCode': exc.code})
+    if exc.code == 'upstream_bad_json':
+        return ToolError('UPSTREAM_INVALID_JSON', exc.message, 502, True,
+                         {'upstreamCode': exc.code})
+    unavailable = exc.code in _UNREACHABLE_CODES
+    code = 'SEARCH_UNAVAILABLE' if unavailable else 'SEARCH_UPSTREAM'
+    # browser_unavailable 是能力边界（本机没装 Playwright），重试没有意义
+    retryable = exc.code != 'browser_unavailable'
+    return ToolError(code, exc.message, 503 if unavailable else 502, retryable,
+                     {'upstreamCode': exc.code})
+
+
+def _split_engines(raw):
+    return [e.strip() for e in (raw or '').split(',') if e.strip()]
+
+
+def search_web(query):
+    """GET /v1/search：多引擎网页搜索（默认 baidu，白名单由守护锁定）。"""
+    text = (query.get('q', query.get('query', ['']))[0] or '').strip()
+    if not text:
+        raise ToolError('INVALID_ARGUMENT', 'q 必填：要搜索的词或句子')
+    if len(text) > 400:
+        raise ToolError('INVALID_ARGUMENT', 'q 超过 400 字符')
+    limit = int_param(query, 'limit', None, 1, 50)
+    engines = _split_engines((query.get('engines', [''])[0] or ''))
+    try:
+        payload = websearch.search(text, limit=limit, engines=engines)
+    except websearch.WebSearchError as exc:
+        raise _search_error(exc) from None
+    warnings = []
+    if not payload.get('count'):
+        warnings.append('SEARCH_EMPTY_RESULTS：上游回 0 条，通常是站点改版或反爬，换引擎或改词重试')
+    if payload.get('partialFailures'):
+        warnings.append('SEARCH_PARTIAL：部分引擎失败，结果只覆盖成功的那几个')
+    return warnings, payload
+
+
+def search_fetch(query):
+    """GET /v1/search/fetch：把指定 URL 读成正文（配合 search 用，先搜再取）。"""
+    target = (query.get('url', [''])[0] or '').strip()
+    if not target:
+        raise ToolError('INVALID_ARGUMENT', 'url 必填：要抓取正文的页面地址')
+    if len(target) > 1000:
+        raise ToolError('INVALID_ARGUMENT', 'url 超过 1000 字符')
+    if not target.lower().startswith(('http://', 'https://')):
+        raise ToolError('INVALID_ARGUMENT', 'url 必须是 http(s) 地址')
+    max_chars = int_param(query, 'maxChars', None, 1000, 200000)
+    render_mode = (query.get('renderMode', [''])[0] or '').strip()
+    if render_mode and render_mode not in ('request', 'auto', 'browser'):
+        raise ToolError('INVALID_ARGUMENT', 'renderMode 只能是 request/auto/browser')
+    try:
+        data = websearch.fetch(target, max_chars=max_chars, render_mode=render_mode or None)
+    except websearch.WebSearchError as exc:
+        raise _search_error(exc) from None
+    return [], data
+
+
+def search_status(query):
+    """GET /v1/search/status：上游自述版本/能力/生效引擎，供排查"搜索没结果"用。"""
+    try:
+        data = websearch.status()
+    except websearch.WebSearchError as exc:
+        raise _search_error(exc) from None
+    return [], data
+
+
 def git_sync(args):
     """Git 资产盘点/提交/推送：一次调用出结果，替代技能侧多轮手工 git 命令。
 
@@ -1100,6 +1182,9 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}（MCP: guard_practice_exam_page_images）'},
             {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}（MCP: guard_practice_exam_parse）'},
             {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟（MCP: guard_bili_extract）'},
+            {'method': 'GET', 'path': '/v1/search', 'purpose': '联网搜索：q 必填（≤400字），engines 逗号分隔（省略用默认 baidu），limit 1-50；守护把请求转给本机托管的 open-websearch daemon（只绑回环、免密钥爬公开结果页），回 data.results[]（title/url/description/engine）+count+seconds；0 条会给 SEARCH_EMPTY_RESULTS 警告而不是假装成功（MCP: guard_search_web）'},
+            {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文（MCP: guard_search_fetch）'},
+            {'method': 'GET', 'path': '/v1/search/status', 'purpose': '联网搜索服务自述：上游版本、能力清单、生效引擎与搜索模式、守护侧端口与允许引擎；用来区分"搜索没结果是站点问题还是服务没起"（MCP: guard_search_status）'},
             {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区（MCP: guard_memory_search）'},
             {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（MCP: guard_memory_dupcheck）'},
             {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md文件名]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
@@ -1226,6 +1311,22 @@ def capabilities():
             '提取 B 站视频内容（元数据 + CC 字幕或本机转写）；长视频可达十几分钟。',
             obj({'url': prop('string', 'BV 号、视频页 URL 或 b23.tv 短链')}, required=['url']),
             read_only=True),
+        cap('search.web', 'GET', '/v1/search',
+            '联网搜索（多引擎，本机免密钥上游）：q 必填，回结构化结果（title/url/description/engine）。',
+            obj({'q': prop('string', '搜索词或完整问句，≤400 字符'),
+                 'engines': prop('string', '逗号分隔引擎名，省略即用默认引擎；允许清单见 search.status'),
+                 'limit': prop('integer', '返回条数 1-50（上游默认 10）')},
+                required=['q']), read_only=True),
+        cap('search.fetch', 'GET', '/v1/search/fetch',
+            '抓取指定 URL 的正文（先 search 拿到链接再取全文）；重 JS 页面可能取不出正文。',
+            obj({'url': prop('string', 'http(s) 完整地址，≤1000 字符'),
+                 'maxChars': prop('integer', '正文上限 1000-200000，默认 30000'),
+                 'renderMode': prop('string', 'request=纯HTTP，auto=HTTP失败再上浏览器，browser=强制浏览器；本机未装 Playwright 时 browser 会明确报错',
+                                    enum=['request', 'auto', 'browser'])},
+                required=['url']), read_only=True),
+        cap('search.status', 'GET', '/v1/search/status',
+            '联网搜索服务自述：上游版本/能力/生效引擎与模式，用来判断"搜索没结果"是站点问题还是服务没起。',
+            obj({}), read_only=True),
         cap('practice.exam.inspect', 'POST', '/v1/practice/exam/inspect',
             '读军队文职原卷 PDF 的页数/文本/图像线索；只抽取，不生成题目、不写 Practice。',
             obj({'path': prop('string', '原卷 PDF 绝对路径（须在文稿/军队文职目录内，否则 403）'),
@@ -1654,6 +1755,15 @@ def dispatch(method, path, query, body):
         if path == '/v1/bili':
             warn, payload = bili_extract(query)
             return 'bili.extract', payload, warn
+        if path == '/v1/search':
+            warn, payload = search_web(query)
+            return 'search.web', payload, warn
+        if path == '/v1/search/fetch':
+            warn, payload = search_fetch(query)
+            return 'search.fetch', payload, warn
+        if path == '/v1/search/status':
+            warn, payload = search_status(query)
+            return 'search.status', payload, warn
         if path == '/v1/memory':
             return dispatch_memory(query)
         if path == '/v1/archive/digest':

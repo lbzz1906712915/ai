@@ -21,6 +21,7 @@ class FakeBridge:
         self.prompts = []
         self.models = []
         self.created = False
+        self.ops = []                      # 发送顺序：'model' 必须落在 'prompt' 前（2026-11-09 用户实测翻车）
 
     def ensure(self):
         pass
@@ -39,10 +40,12 @@ class FakeBridge:
             return {'id': 'sid-1'}
         if path.startswith('/session/') and path.endswith('/prompt'):
             self.prompts.append(payload['text'])
+            self.ops.append('prompt')
             return None
         # v2.2.6：模型选择独立成会话级端点（POST /session/{sid}/model，字段 model{id,providerID}）
         if path.startswith('/session/') and path.endswith('/model'):
             self.models.append(payload['model'])
+            self.ops.append('model')
             return None
         raise bridge.BridgeChatError(f'假桥不认路径 {path}')
 
@@ -70,6 +73,8 @@ class SendPromptTest(unittest.TestCase):
         self.assertEqual(fake.prompts, ['追问'])
         self.assertEqual(fake.models,
                          [{'providerID': 'tokenhub', 'id': 'deepseek-v4-flash'}])
+        self.assertEqual(fake.ops, ['model', 'prompt'],
+                         '模型必须在 prompt 受理前落地，否则当轮还用旧模型跑（2026-11-09 翻车）')
 
 
     def test_missing_session_rejected(self):
@@ -135,6 +140,48 @@ class SessionHistoryTest(unittest.TestCase):
         # 纯工具轮（没有正文）：不丢历史，工具行动态单独成条回放
         self.assertEqual(sess['messages'][-1]['role'], 'tool')
         self.assertIn('⚙ 搜索内容：foo · 完成', sess['messages'][-1]['text'])
+
+    def test_execute_detail_names_called_guard_tools(self):
+        """Code Mode 括号取式 tools["ns"].fn 也要提得出接口名（2026-11-08：
+        旧正则只认 tools.fn，抽屉只剩"调用守护工具 · 完成"，看不出调了谁）。"""
+        msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
+                 'parts': [{'type': 'tool', 'tool': 'execute',
+                            'state': {'status': 'completed',
+                                      'input': {'code': 'await tools["guard-hub"].guard_market_query({kind:"quote", symbol:"600000"})'}}}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            sess = bridge.get_session('sid-1')
+        tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
+        self.assertIn('⚙ 调用守护工具：查行情 · 完成', tool_row['text'])
+
+    def test_skill_row_shows_which_skill(self):
+        msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
+                 'parts': [{'type': 'tool', 'tool': 'skill',
+                            'state': {'status': 'completed', 'input': {'id': 'practice'}}}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            sess = bridge.get_session('sid-1')
+        tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
+        self.assertIn('⚙ 加载技能：practice · 完成', tool_row['text'])
+
+    def test_session_history_carries_pending_questions(self):
+        """历史回包带该会话此刻的待答提问（2026-11-08 用户报"点进等回答的会话，
+        弹窗过了很久才出"：提问不在消息历史里，端上只能等下一份快照 ticker）。"""
+        msgs = [{'info': {'role': 'user', 'time': {'created': 1}},
+                 'parts': [{'type': 'text', 'text': '继续'}]}]
+        pend = [{'sessionID': 'sid-1', 'requestID': 'frm-1', 'questions': [{'question': '选哪个'}]},
+                {'sessionID': 'sid-2', 'requestID': 'frm-9', 'questions': [{'question': '别的会话'}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            with mock.patch.object(bridge, '_pending_questions', lambda: pend):
+                sess = bridge.get_session('sid-1')
+        self.assertEqual([q['requestID'] for q in sess['pendingQuestions']], ['frm-1'])
+
+    def test_session_history_omits_pending_when_unknown(self):
+        """serve 拉不到待答清单＝未知：整个字段缺省，端上保持旧状态，不给"没有提问"的假答案。"""
+        msgs = [{'info': {'role': 'user', 'time': {'created': 1}},
+                 'parts': [{'type': 'text', 'text': '继续'}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            with mock.patch.object(bridge, '_pending_questions', lambda: None):
+                sess = bridge.get_session('sid-1')
+        self.assertNotIn('pendingQuestions', sess)
 
     def test_missing_session_returns_none(self):
         fake = mock.Mock()
@@ -299,6 +346,45 @@ class PermissionReplyTest(unittest.TestCase):
         self.assertRaises(bridge.BridgeChatError, bridge.permission_reply, 'sid-1', 'per-4', 'ok')
         self.assertRaises(bridge.BridgeChatError, bridge.permission_reply, '', 'per-5')
         self.assertRaises(bridge.BridgeChatError, bridge.permission_reply, 'sid-1', ' ')
+
+
+class MessagesWindowTest(unittest.TestCase):
+    """历史取数口径：_serve_path 对 /session/{id}/message 注 limit=200（上限 200 条）。
+
+    2026-11-08 实测回归：v2.2.6 适配加 /api 前缀后 seg[0] 变 'api'，旧判断
+    seg[0]=='session' 恒不成立，limit 再也没注入、历史只剩最新 50 条（更早
+    的轮次、"调了哪些工具"的细节全回放不出来）。
+    """
+
+    def test_injects_limit_under_api_prefix(self):
+        from guard import opencode_bridge as ob
+        self.assertEqual(ob._serve_path('/session/sid-x/message'),
+                         '/api/session/sid-x/message?limit=200')
+        # 调用方已定口径的不改
+        self.assertEqual(ob._serve_path('/session/sid-x/message?limit=50'),
+                         '/api/session/sid-x/message?limit=50')
+        # 列表等别的路径不搭车
+        self.assertEqual(ob._serve_path('/session'), '/api/session')
+
+
+class SnapshotPendingTest(unittest.TestCase):
+    """快照 pending 口径（2026-11-08「等待」标记）：拉到就带，空数组＝确认没有；
+    只有 serve 拉不到才整个字段缺省＝未知——端上要拿它清"等待"黄标，
+    旧口径 `if pending:` 把空清单当没有直接省略，标记永远清不掉。"""
+
+    def test_empty_pending_is_still_carried(self):
+        with mock.patch.object(bridge, '_bridge') as fake:
+            fake.health.return_value = {'activeSessions': []}
+            with mock.patch.object(bridge, '_pending_questions', lambda: []):
+                props = bridge._make_snapshot()['properties']
+        self.assertEqual(props['pending'], [])
+
+    def test_unknown_pending_omits_field(self):
+        with mock.patch.object(bridge, '_bridge') as fake:
+            fake.health.return_value = {'activeSessions': []}
+            with mock.patch.object(bridge, '_pending_questions', lambda: None):
+                props = bridge._make_snapshot()['properties']
+        self.assertNotIn('pending', props)
 
 
 if __name__ == '__main__':

@@ -1,10 +1,10 @@
 ---
 name: android-device-ops-and-verify
-description: Android 设备操作与实测纪律——构建安装只走守护工具、设备状态以实时发现为准、无线调试配对与重连三级、实测前先核对装机包版本
+description: Android 设备操作与实测纪律——构建安装只走守护工具、设备状态以实时发现为准、无线调试配对与重连三级、授权绑定关系不可借 App 中转、实测前先核对装机包版本
 type: feedback
 scope: global
 created: 2026-08-29
-updated: 2026-11-07
+updated: 2026-11-08
 ---
 构建与安装：Android 构建、安装和校验只调用守护工具（`guard_android_build_install`），不在工具外运行 Gradle/Java/SDK/ADB，不自行改写目标设备，不自动启动 App。设备安装和调试以守护端实时发现、设备卡授权、`debugTarget` 和物理序列号为准，不凭旧地址、别名、缓存、安装回执或 `adb devices` 猜目标。安装不得改动用户系统设置；若厂商安装器改变横竖屏开关，只能恢复安装前原值。界面由用户手动验证，构建前先清理残留。
 
@@ -15,6 +15,8 @@ updated: 2026-11-07
 无线调试配对：HyperOS 要求开发者选项里开启「USB 调试（安全设置）」；配对码只在配对对话框开启的几十秒内有效，页面刷新会换端口，屏幕锁屏或切后台即作废。同一配对码、同一端口直连被拒时根因常在 Mac 侧 adb 密钥损坏而非配对码，与手机侧授权无关。换密钥并完成一次配对后两端留存密钥，后续端口变化可自动重连，无需重复配对；仅密钥文件被删改或手机清除授权记录时才需重新配对。无线调试重启后连接端口必然变化，属固有行为。
 
 重连三级（2026-10-28 硬化）：mDNS → 持久化 last-good 端口（`~/.guard/state/android-endpoints.json`）→ force 限时全端口扫描。端口变化后 Mac 的 Bonjour 缓存可能永远停在死端口（新广播到不了 Mac，AP 挡组播、单播直查设备也不应答），dns-sd 与 adb mdns 都只回旧记录——"重连失败"的根因是缓存死记录而非设备离线，排查时先重连一次看 stage 与 mdnsStale 字段。全端口扫描"实测 4 秒命中"曾是假象：launchd 起的守护 RLIMIT_NOFILE 软限只有 256，500 路并发 socket 开不出来、异常被当"端口关闭"吞掉，平板开放 45207 却报"开放端口 0"；已修为扫描前抬句柄软限、EMFILE 单独记账串行补探、并发降到 250/超时 0.6s、两段式先扫 30000+（adb 端口实测落点全在 3.5 万以上）命中即停，端到端实测守护自主扫回平板约 55s。HyperOS 无线调试子页无任何直达入口（内部 fragment `WirelessDebuggingFragment`，SubSettings 组件、开发者选项 action 带 `:android:show_fragment`、设置搜索页 query extra、`settings://jumpwireless` URI 全部被吞或落回列表页）；守护 APP 的最终方案是 ACTION_SEARCH 打开设置搜索页并把「无线」预写剪贴板，用户粘贴即出结果、第一条就是无线调试，别再试那四条死路。守护 APP 设备卡开关只反映繁忙保护位、与无线调试/连接无关，可直接点按切换（`POST /v1/android/busy`）；未连接时点卡片触发守护重连。
+
+无线调试授权与数据通道边界：adb 的授权关系是「Mac adb 密钥 ↔ 设备 adbd」一对一绑定，设备 App 既不能替 Mac 持有这份授权、也不能接管 adbd（最多透传字节，TLS 会话仍是 Mac↔设备直连）——"让守护 App 连无线调试、电脑借 App 的权限通信"是落不了地的死路，不再议。断连根因就三件：设备 Wi-Fi 休眠省电、无线调试重启端口漂移、中间设备摘掉空闲映射，都与谁发起连接无关，换连接发起方解决不了断连，对症手段是上线信号自动补连（见 android-online-signals）。App↔Mac 的业务数据（聊天/文件/控制面）走 App 自有 HTTP 通道，与 adb 完全无关，本来就是"App 维持、断了自愈"的模型。
 
 实测前核对版本：平板（192.168.1.64）DSHServiceManager 聊天报「连接失败：流已结束但未收到完成事件」时，serve 侧轮次实际完整跑完、守护事件泵也正常，真因是平板装的还是前一天 23:59 的旧包，而聊天链路的新逻辑只在当天本地未提交源码/新构建里；装新包后连续 3 轮消息全部正常。平板实测前先做两步核对——`adb shell dumpsys package com.lbzz.servicemanager | grep lastUpdateTime` 对比本地 `app/build/outputs/apk/debug` 产物时间与 git 工作区状态（核心文件有未提交改动时默认装机落后），不一致就先走 `guard_android_build_install`（project=service-manager，device=tablet）再测。
 
