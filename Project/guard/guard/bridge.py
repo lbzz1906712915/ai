@@ -15,6 +15,7 @@
 同会话同一时刻只跑一轮：已在跑时直接拒绝，不再排队。
 """
 import json
+import os
 import queue
 import re
 import threading
@@ -127,6 +128,14 @@ def friendly_error(raw):
         return '连不上模型服务，多半是这台电脑的网络或服务商那边出问题了，稍后重试；反复出现就换一个模型试试。'
     if 'timeout' in low or '超时' in s:
         return '模型服务响应超时了，可以再试一次。'
+    # 供应商网关把请求转发给真正的模型厂时失败（透传原文是英文 "Upstream request failed: …"），
+    # 是服务商侧的临时故障，不是这台电脑的问题（2026-11-10 用户报）。
+    # 地区被拒（unsupported_country_region_territory）是服务商中转出口被对方 403，
+    # 原样重试多半没用，如实提示换模型。
+    if 'unsupported_country_region_territory' in low:
+        return '模型服务商的中转出口被对方按地区拒收了（重试多半没用），换一个模型更实际。'
+    if 'upstream' in low:
+        return '模型服务商那边临时出错了，稍后再试一次；反复出现就换个模型。'
     if msg:
         return msg
     return s
@@ -367,6 +376,32 @@ def delete_session(session_id):
         return {'id': sid, 'deleted': False}
     _bridge.delete(f'/session/{urllib.parse.quote(sid, safe="")}')
     return {'id': sid, 'deleted': True}
+
+
+def fork_session(session_id):
+    """复制会话为"分支"：POST /session/:id/fork，serve 原生分身（2026-11-10 用户定）。
+
+    新会话携带与原会话到此刻为止的同一段上下文（引擎按当前消息边界整段复制），
+    之后两边各自对话互不影响；标题自动是「原标题 (fork #N)」。回包带新会话 id，
+    端上据此刷新会话清单并切到分身。
+    """
+    sid = (session_id or '').strip()
+    if not sid:
+        raise BridgeChatError('缺少会话 id')
+    _bridge.ensure()
+    if not any((s.get('id') or '') == sid for s in _session_infos()):
+        raise BridgeChatError(f"会话不存在: {sid}")
+    resp = _bridge._request(f'/session/{urllib.parse.quote(sid, safe="")}/fork',
+                            payload={}, timeout=CMD_TIMEOUT) or {}
+    new_sid = ''
+    title = ''
+    if isinstance(resp, dict):
+        data = resp.get('data') if isinstance(resp.get('data'), dict) else resp
+        new_sid = (data.get('id') or '').strip()
+        title = (data.get('title') or '').strip()
+    if not new_sid:
+        raise BridgeChatError('serve 未返回分身会话 id')
+    return {'sessionID': new_sid, 'title': title}
 
 
 def question_reply(request_id, answers):
@@ -873,15 +908,68 @@ def _tail_dangling(sid):
         and not ((info.get('time') or {}).get('completed'))
 
 
-def send_prompt(session_id, text, provider=None, model=None):
-    """发一条消息：建会话（或校验已有会话）→ 会话级模型端点先落地 → prompt_async 异步受理，
+def _validate_attach_files(files):
+    """聊天附件校验：file:// URI 且这台 Mac 上真实可读的文件；返回 serve files 参数形状。
+
+    App 在手机上选完文件向上传到 ~/AI/.tmp（POST /api/v1/files/upload），发送时只带
+    上传回包里的绝对路径。serve 会按文件字节判型（改文件名骗不了它），不支持的二进制会
+    被替换成一撮说明文字，模型不收——所以在门口先把明面上能拦的拦掉：URI 只有 file://、
+    文件必须存在且非空、单批最多 8 个，单个超 20 MiB 直接拒绝（serve 也拒，先说人话）。
+    """
+
+    def _fail(msg):
+        raise BridgeChatError(msg)
+
+    out = []
+    if files is None:
+        return out
+    if not isinstance(files, list):
+        _fail("files 必须是数组")
+    MAX_FILES = 8
+    MAX_BYTES = 20 * 1024 * 1024
+    if len(files) > MAX_FILES:
+        _fail(f"一次最多带 {MAX_FILES} 个附件")
+    for f in files:
+        if not isinstance(f, dict):
+            _fail("files 每项都要是对象：{uri, name 可选}")
+        uri = (f.get("uri") or "").strip()
+        parsed = urllib.parse.urlparse(uri)
+        if parsed.scheme != "file" or not parsed.path:
+            _fail(f"附件地址要么是 file:// 开头的绝对路径：{uri or '(空)'}")
+        raw = urllib.parse.unquote(parsed.path)
+        try:
+            st = os.stat(raw)
+        except OSError:
+            _fail(f"附件在这台 Mac 上不存在：{uri}")
+        if not os.path.isfile(raw):
+            _fail(f"附件只能是文件，不能是目录：{uri}")
+        if st.st_size <= 0:
+            _fail(f"附件是空文件：{uri}")
+        if st.st_size > MAX_BYTES:
+            _fail(f"附件超过 20 MiB 上限：{f.get('name') or uri}")
+        item = {"uri": uri}
+        name = (f.get("name") or "").strip()
+        desc = (f.get("description") or "").strip()
+        if name:
+            item["name"] = name
+        if desc:
+            item["description"] = desc
+        out.append(item)
+    return out
+
+
+def send_prompt(session_id, text, provider=None, model=None, files=None):
+    """发一条消息：建会话（或校验已有会话）→ 会话级模型端点先落地 → prompt_async 受理，
     立刻返回 sessionId。
 
     轮次本体在 serve 进程里跑：delta/thought/tool/question 等输出全部由 serve /event
     事件流承载；同会话允许连发（OpenCode 自己按会话串行排队）。模型必须在 prompt 受理前
     设好（prompt 一受理就用会话当时的模型起跑），发送前做尾部悬空自愈：
     会话不在桥忙闲跟踪里但尾巴挂着悬空占位时，先 abort 清掉再发，避免新消息被静默吞掉。
+    files 是聊天附件（ [{"uri": "file://…", "name": …}]，见 _validate_attach_files）：
+    serve 收理后按文件字节读入并转给模型，图片要走支持视觉的模型才看得见内容。
     """
+    attachment = _validate_attach_files(files)
     bridge = _bridge
     sid = (session_id or "").strip()
     sel = _resolve_model(provider, model)
@@ -917,8 +1005,11 @@ def send_prompt(session_id, text, provider=None, model=None):
         bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/model",
                         payload={'model': {'providerID': sel['providerID'],
                                            'id': sel['modelID']}}, timeout=CMD_TIMEOUT)
+    payload = {"text": text}
+    if attachment:
+        payload["files"] = attachment
     bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/prompt",
-                    payload={"text": text}, timeout=CMD_TIMEOUT)
+                    payload=payload, timeout=CMD_TIMEOUT)
     return {"sessionId": sid}
 
 

@@ -30,4 +30,6 @@ dependencies {
     // GFM 表格：core 不含表格解析，缺它时 `|` 行原样显示（2026-11-09 用户报"表格里一堆竖线"）
     implementation("io.noties.markwon:ext-tables:4.6.2")
     implementation("androidx.media3:media3-exoplayer:1.3.1")
+    // 图片预览缩放/平移/分块解码用成熟件（2026-11-09 用户点名别自己造轮子）：Maven Central 直取
+    implementation("com.davemorrissey.labs:subsampling-scale-image-view-androidx:3.10.0")
 }

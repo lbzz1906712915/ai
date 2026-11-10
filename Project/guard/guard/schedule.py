@@ -18,7 +18,7 @@ import os
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, frp88, log, morning_audio, opencode_distill, runtime,
+from . import (bai_quota, cleanup, config, etf_job, frp88, log, morning_audio, opencode_distill, runtime,
                sentiment_job, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
@@ -205,6 +205,11 @@ def _run_sentiment(logger):
     return {'ok': bool(ok), 'result': '样本已入库' if ok else '抓取失败（见守护日志）'}
 
 
+def _run_etf(logger):
+    ok = etf_job.snapshot_once(logger)
+    return {'ok': bool(ok), 'result': '份额快照已入库' if ok else '抓取失败（见守护日志）'}
+
+
 def _run_cleanup(logger):
     removed = cleanup.cleanup_tmp_once() or {}
     return {'ok': True,
@@ -220,6 +225,12 @@ _register('sentiment', '板块情绪面样本', '行情',
           '工作日收盘后抓一次全市场板块情绪面（含板块吧讨论）写进守护侧 SQLite，'
           '攒日线样本供低吸决策使用；守护每次启动都会先补抓一次，失败再重试 2 次。',
           lambda logger: _normalize('sentiment', _run_sentiment), config.SENTIMENT_TIME,
+          weekdays=WORKDAYS, retry_in=900, max_retries=2, run_on_start=True)
+_register('etf', 'ETF份额快照', '行情',
+          '工作日收盘后抓一次宽基指数 ETF 的最新披露份额/收盘/成交额写进守护侧 SQLite，'
+          '攒份额日序列供 /v1/market kind=etf 的净申购估算使用（T+1 披露口径，非买卖指令）；'
+          '守护每次启动都会先补抓一次，失败再重试 2 次。',
+          lambda logger: _normalize('etf', _run_etf), config.ETF_TIME,
           weekdays=WORKDAYS, retry_in=900, max_retries=2, run_on_start=True)
 _register('cleanup', '临时目录清理', '运维',
           f'每天清理兜底临时目录 ai/.tmp 里隔夜未动的条目（保留 {config.TMP_MAX_AGE_DAYS} 个自然日）；'
@@ -327,7 +338,7 @@ def _run_android_keepalive(logger):
 
 
 _register('android_keepalive', '无线设备保活', '运维',
-          '每 6 小时看一眼平板和手机是否都在 adb 设备列表：哪台掉线只补哪台'
+          '每 1.5 小时看一眼平板和手机是否都在 adb 设备列表：哪台掉线只补哪台'
           '（先 mDNS→last-good，救不回来才限时全端口扫描兜底），'
           '让守护 App 与构建安装随时可用；顺带把 adb 身份密钥备份进守护目录，'
           '密钥文件丢失时自动恢复、免重新配对。',
@@ -425,8 +436,9 @@ def schedule_label(job_id):
     j = JOBS[job_id]
     if j.get('everySeconds'):
         sec = int(j['everySeconds'])
-        return (f'每 {sec // 3600} 小时巡检' if sec >= 3600
-                else f'每 {sec // 60} 分钟巡检')
+        if sec % 1800 == 0:      # 整小时/半点按小数小时读：1 小时、1.5 小时、6 小时
+            return f'每 {sec / 3600:g} 小时巡检'
+        return f'每 {sec // 60} 分钟巡检'
     days = set(j['weekdays'])
     if days == set(ALL_DAYS):
         head = '每天'

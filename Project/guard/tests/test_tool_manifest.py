@@ -40,12 +40,16 @@ class ManifestShapeTest(unittest.TestCase):
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
 
     def test_core_dock_rows_and_home_cards(self):
-        # 2026-11-09 用户定：核心坞一排四个——文件/模型/定时任务/TTS；
+        # 2026-11-09 用户定（当日三改）：模型退坞与「余额」一组（上模型下余额，homeStrip 只当宫格排除位）；
         # 接口文档与股票都不进坞，改成首页独立卡片（homeCard + box）。
         core = [t for t in tool_manifest.tools() if t.get('core')]
-        self.assertEqual([t['id'] for t in core], ['files', 'quota', 'schedule', 'tts'])
+        self.assertEqual([t['id'] for t in core], ['files', 'schedule', 'tts'])
         row1 = [t['id'] for t in core if t.get('dockRow', 1) == 1]
-        self.assertEqual(row1, ['files', 'quota', 'schedule', 'tts'])
+        self.assertEqual(row1, ['files', 'schedule', 'tts'])
+        # 模型：homeStrip 保留（不进宫格），去 core（不进坞）
+        quota = next(t for t in tool_manifest.tools() if t['id'] == 'quota')
+        self.assertFalse(quota.get('core'), '模型已退坞')
+        self.assertTrue(quota.get('homeStrip'), '模型不进宫格')
         # 首页两张独立卡：股票行情卡（数据源 GET /api/v1/stocks/quotes）
         # 与接口文档卡（数据源 GET /api/v1/api/top，近 7 天调用 Top3）
         cards = [t for t in tool_manifest.tools() if t.get('homeCard')]

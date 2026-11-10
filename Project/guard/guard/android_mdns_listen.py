@@ -10,7 +10,7 @@
   广播到不了 Mac 就收不到事件。
 - 设备 App 主动信号（守护 App 网络可用时 POST android_keepalive/run）：单播可靠，
   覆盖广播被挡的场景；App 进程被系统冻结时发不出。
-- 兜底定时（每 6 小时一班 android_keepalive）：前两路双哑（广播被挡 + 系统冻结 App）
+- 兜底定时（每 1.5 小时一班 android_keepalive）：前两路双哑（广播被挡 + 系统冻结 App）
   的最后防线。
 
 三个动作源最终都汇到 schedule.run_now('android_keepalive')：与定时一班共用任务锁，

@@ -428,12 +428,19 @@ def snapshot(android_id=''):
             else:
                 probes.append((service_id, lambda u=endpoint: health.healthy(u)))
         running = process_running or is_listening or is_healthy
+        heal = runtime.SELF_HEAL_INFO.get(service_id) or {}
         services[service_id] = {
             'id': service_id, 'name': meta['name'], 'port': port,
             'pid': proc.pid if proc and (proc.poll() is None) else (discovered_item.get('pid') if discovered_item else None), 'process': meta['process'],
             'healthy': is_healthy,
             'running': running, 'discovered': is_listening,
             'category': '项目服务', 'lifecycle': '常驻',
+            # 自愈口径与状态（策略见 config.SELF_HEAL_*）：异常断开只重试一次，
+            # giveUp=true 表示已放弃自动拉起，reason/at 说明是哪一次失败留下的。
+            'selfHeal': {'retrySec': config.SELF_HEAL_RETRY_SEC,
+                         'stableSec': config.SELF_HEAL_STABLE_SEC,
+                         'giveUp': service_id in runtime.SELF_HEAL_GIVEUP,
+                         'reason': heal.get('reason'), 'at': heal.get('at')},
         }
     # 第二遍：并发跑所有网络探测，把结果写回（探测内部带 15s 缓存，热路径零开销）。
     probed = health.probe_all([(sid, fn) for sid, fn in probes if fn is not None])

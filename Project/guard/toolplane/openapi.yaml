@@ -115,7 +115,7 @@ paths:
     get:
       tags: [Market]
       operationId: queryMarket
-      summary: 查询行情（kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan/diantou）
+      summary: 查询行情（kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou）
       description: >-
         由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
         sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
@@ -142,7 +142,12 @@ paths:
         最近月度销售简报（销量/均价/能繁母猪存栏，公司公告口径）；评级仍是状态非指令；可用 window）、
         diantou（电投能源(002128)综合分析：煤电铝链（动力煤+沪铝主连价格分位）+ 短/中/长三档（含均线体系判据）
         + 最新财报业绩腿加权合成（个股两腿并进：链0.15+业绩0.20），叠加机构五档评级；
-        另输出抄底区间判定段（动力煤低位止跌×年线折价×量能衰竭，不参与评分）；可用 window）。
+        另输出抄底区间判定段（动力煤低位止跌×年线折价×量能衰竭，不参与评分）；可用 window）、
+        etf（ETF 动向：宽基篮子（沪深300/上证50/中证500/中证1000/科创50/创业板 共 12 只，symbols 可自定义），
+        输出交易所最新披露总份额（T+1 口径）、相对本地上一快照的份额变化与净申购估算、
+        主力/超大单资金日K历史（days 5-60，默认 20）与成交额相对 20 日均值倍数，按指数篮聚合；
+        份额日序列由定时任务每工作日收盘后积累，冷启动份额变化返回 null 并带 etf-db-coldstart；
+        主力净额是东财大单划分口径，只作资金行为侧证、归属不可唯一判定；日级状态描述非买卖指令）。
         kind 不在此列返回
         INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
         估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
@@ -167,6 +172,7 @@ paths:
         - $ref: '#/components/parameters/FinancialPeriods'
         - $ref: '#/components/parameters/FinancialTables'
         - $ref: '#/components/parameters/ChainWindow'
+        - $ref: '#/components/parameters/Days'
         - $ref: '#/components/parameters/Budget'
         - $ref: '#/components/parameters/BooleanHistory'
         - $ref: '#/components/parameters/RequestId'
@@ -780,7 +786,7 @@ components:
       in: query
       required: false
       schema: { type: string }
-      description: 逗号分隔的全球指数 key；省略表示全部支持标的。
+      description: 逗号分隔的全球指数 key；省略表示全部支持标的。kind=etf 时改为逗号分隔的 6 位 ETF 代码，省略即宽基篮子。
     BooleanAll:
       name: all
       in: query
@@ -839,8 +845,8 @@ components:
       name: kind
       in: query
       required: true
-      schema: { type: string, enum: [quote, global, gold, sox, announcement, financial, sentiment, decision, bottom, lowxi-analysis, chain, hengli, muyuan, diantou] }
-      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；financial=财报三大报表（东财 F10 利润/资产负债/现金流量表最近 N 期+财务摘要+衍生比例）；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）；muyuan=牧原股份综合分析（生猪链猪粮比/猪料比+三档加权合成+机构五档评级，与恒力同口径，纯 Python 公式，零 LLM）；diantou=电投能源综合分析（煤电铝链（动力煤+沪铝）+三档加权合成+业绩腿+机构五档评级+抄底区间判定，与恒力同口径，纯 Python 公式，零 LLM）。
+      schema: { type: string, enum: [quote, global, gold, sox, announcement, financial, sentiment, decision, bottom, lowxi-analysis, chain, etf, hengli, muyuan, diantou] }
+      description: quote=查询 A 股；global=查询全球指数；gold=查询上海金；sox=查询费城半导体；announcement=查询 A 股公告；financial=财报三大报表（东财 F10 利润/资产负债/现金流量表最近 N 期+财务摘要+衍生比例）；sentiment=板块情绪面（资金流+宽度+板块吧讨论原料与历史分位）；decision=买卖决策审计（箱体位置/出货识别 × 宽度/成交额分位/板块三维交叉）；bottom=盘中低吸辅助（位置层+S1/S2确认信号+VWAP过滤+档位预案，规则状态非指令）；lowxi-analysis=低吸三档分析（短/中/长，纯 Python 公式，零 LLM）；chain=石化链价差指数（PTA/聚酯链期货价差与分位，纯 Python 公式，零 LLM）；etf=ETF 动向（宽基指数 ETF 份额/主力资金/成交额，日级，净申购为本地份额序列估算；可用 symbols/days）；hengli=恒力石化综合分析（链价差+三档加权合成+机构五档评级，纯 Python 公式，零 LLM）；muyuan=牧原股份综合分析（生猪链猪粮比/猪料比+三档加权合成+机构五档评级，与恒力同口径，纯 Python 公式，零 LLM）；diantou=电投能源综合分析（煤电铝链（动力煤+沪铝）+三档加权合成+业绩腿+机构五档评级+抄底区间判定，与恒力同口径，纯 Python 公式，零 LLM）。
     MarketHorizon:
       name: horizon
       in: query
@@ -853,6 +859,12 @@ components:
       required: false
       schema: { type: integer, minimum: 60, maximum: 750, default: 250 }
       description: kind=chain/hengli/muyuan/diantou 时生效。价差分位/均值统计窗口的交易日数，默认 250。
+    Days:
+      name: days
+      in: query
+      required: false
+      schema: { type: integer, minimum: 5, maximum: 60, default: 20 }
+      description: kind=etf 时生效。主力资金日K历史根数，默认 20。
     Budget:
       name: budget
       in: query

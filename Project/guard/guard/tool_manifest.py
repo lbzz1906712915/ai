@@ -33,8 +33,9 @@ TOOLS = [
     {'id': 'files', 'name': '文件', 'description': '浏览 · 编辑 · 隐藏文件',
      'icon': 'folder', 'client': 'files', 'core': True},
     {'id': 'quota', 'name': '模型', 'description': '模型分组 · 点选切换',
-     'icon': 'model', 'client': 'quota', 'homeStrip': True, 'core': True},
-    {'id': 'api_docs', 'name': '接口文档', 'description': '近 7 天调用 Top3 · 全部接口',
+     # 2026-11-09 用户定：模型从核心坞拿出来，与「余额」一组（上模型、下余额）；homeStrip 只当宫格排除位
+     'icon': 'model', 'client': 'quota', 'homeStrip': True},
+    {'id': 'api_docs', 'name': '接口文档', 'description': '热度概况 · 全部接口',
      # 2026-11-09 用户定：接口文档从核心坞挪出来，做成独立工具卡（homeCard + box='api_top'）；
      # 定形：进首页底部工具宫格占一列（平板最多三列，占整行的卡判不合格），
      # 卡面紧凑三行＝近 7 天调用 Top3，总量数字放右上角状态位，点整卡进「接口文档」页。
@@ -44,7 +45,7 @@ TOOLS = [
     {'id': 'tts', 'name': 'TTS', 'description': '逐句合成 · 文案联动播放',
      # 2026-11-09 用户定：TTS 与股票从扩展工具（h5 插件）拎出来，算法在守护侧跑，
      # 手机端不需要下载算法资源，直接用 App 原生页，core=true 进核心坞。
-     # 同日接口文档改成首页独立卡后，坞里只剩这一排，dockRow 不再单独分排。
+     # 同日接口文档独立、模型退坞后，坞里只剩这一排：文件/定时任务/TTS，dockRow 不再单独分排。
      'icon': 'voice', 'client': 'script_audio', 'core': True},
     {'id': 'stocks', 'name': '股票', 'description': '个股算法工具 · 综合结论',
      # 2026-11-09 用户改口：股票不进功能坞，单独用一张卡片放在功能坞下方。

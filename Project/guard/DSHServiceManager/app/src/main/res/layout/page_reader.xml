@@ -17,9 +17,10 @@
             <TextView android:id="@+id/reader_text" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_inner" android:padding="12dp" android:textColor="@color/fg_soft" android:textSize="10.5sp" android:lineSpacingMultiplier="1.75" android:fontFamily="monospace" android:textIsSelectable="true"/>
         </ScrollView>
         <EditText android:id="@+id/reader_edit" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@drawable/bg_inner" android:padding="12dp" android:layout_marginTop="12dp" android:layout_marginBottom="22dp" android:gravity="top" android:inputType="textMultiLine|textNoSuggestions" android:textColor="@color/fg_soft" android:textSize="10.5sp" android:lineSpacingMultiplier="1.75" android:fontFamily="monospace" android:scrollbars="vertical" android:scrollbarStyle="insideOverlay" android:scrollbarSize="3dp" android:scrollbarThumbVertical="@drawable/scroll_thumb" android:textCursorDrawable="@null"/>
-        <WebView android:id="@+id/reader_web" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white"/>
-        <com.lbzz.servicemanager.PdfPageView android:id="@+id/reader_pdf" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white"/>
-        <!-- 图片预览：文件页点开 JPG 类文件时显示，正文/网页/PDF/音频视图全部收起；fitCenter 保完整可见 -->
-        <ImageView android:id="@+id/reader_image" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/white" android:contentDescription="图片预览" android:scaleType="fitCenter"/>
+        <WebView android:id="@+id/reader_web" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/bg"/>
+        <com.lbzz.servicemanager.PdfPageView android:id="@+id/reader_pdf" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/bg"/>
+        <!-- 图片预览：文件页点开图片类文件时显示，正文/网页/PDF/音频视图全部收起；
+             ImageZoomView 封装 SubsamplingScaleImageView——整图居中起显，捏合/双击缩放、放大后可拖拽 -->
+        <com.lbzz.servicemanager.ImageZoomView android:id="@+id/reader_image" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:background="@color/bg" android:contentDescription="图片预览（可捏合缩放，双击放大）"/>
     </LinearLayout>
 </com.lbzz.servicemanager.PullRefreshLayout>

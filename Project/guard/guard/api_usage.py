@@ -115,6 +115,29 @@ def _template_re(template):
     return re.compile('^' + pattern + '$')
 
 
+# 热度六档（2026-11-09 定）：阈值是**服务端单一口径**，首页「接口文档」卡的
+# 「沸点/过热」计数与「接口文档」页的分档都从这里出；App 侧只做同表的显示拷贝，
+# 改这里就等于改全站分档。每档是「小于上限」，最后一档不设上限。
+HEAT_LEVELS = (("冰点", 0.12), ("过冷", 0.30), ("微冷", 0.50),
+               ("微热", 0.70), ("过热", 0.86), ("沸点", None))
+
+
+def heat_level(heat: float) -> int:
+    """热度值落在第几档（0 起）。heat 一定在 0..1，越界按两端档收。"""
+    for i, (_, cap) in enumerate(HEAT_LEVELS):
+        if cap is None or heat < cap:
+            return i
+    return len(HEAT_LEVELS) - 1
+
+
+def heat_counts(heats):
+    """按档位汇总数量，返回 [{name, count}]，顺序与 HEAT_LEVELS 一致（前端按名字取）。"""
+    counts = [0] * len(HEAT_LEVELS)
+    for h in heats:
+        counts[heat_level(float(h or 0))] += 1
+    return [{'name': HEAT_LEVELS[i][0], 'count': counts[i]} for i in range(len(HEAT_LEVELS))]
+
+
 def usage_for(method, template):
     """把一个带 {param} 的路由模板聚合到具体调用计数上。
 

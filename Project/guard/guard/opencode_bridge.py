@@ -88,6 +88,12 @@ def _messages_v1(items):
         parts = []
         if t == 'user':
             parts.append({'type': 'text', 'text': m.get('text') or ''})
+            for f in (m.get('files') or []):
+                if isinstance(f, dict):
+                    name = (f.get('name') or '').strip()
+                    # 附件回放：一张图/一个文件的文件名当正文一并回填（不外泄 base64 data），
+                    # 端上有气泡看得见附件用过，别只回一条干巴巴的提问（2026-11-10 加号上传）
+                    parts.append({'type': 'text', 'text': f'[附件 {name or (f.get("mime") or "文件")}]'})
         else:
             for c in (m.get('content') or []):
                 if not isinstance(c, dict):

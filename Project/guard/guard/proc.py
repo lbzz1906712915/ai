@@ -244,6 +244,9 @@ def spawn(name):
     with START_LOCK:
         # 任何显式启动都撤销手动停止意图（含 start/restart 与隧道漂移换新）。
         runtime.MANUAL_STOP.discard(name)
+        # 显式启动同样撤销"自愈已放弃"：放弃态只有人来 start/restart 或重开开关能救。
+        runtime.SELF_HEAL_GIVEUP.discard(name)
+        runtime.SELF_HEAL_INFO.pop(name, None)
         return _spawn_unlocked(name)
 
 
@@ -363,14 +366,43 @@ def builtin_control(operation):
     return True, '工具路由（/v1/*）随守护进程内嵌运行（8888 监听，仅本机回环可调），健康状态见 /health；重启守护进程即重启工具面'
 
 
+def _self_heal_give_up(name, reason):
+    """放弃自愈：进放弃名单并记原因，供 /status 如实回答；显式 start/restart 可撤销。
+
+    整段吞异常：这里抛出会让监督线程直接死掉，那台服务从此无人看护（静默永久失效），
+    比放弃本身严重得多；放弃名单能落笔就先落笔，时间戳与日志都可缺。
+    """
+    try:
+        at = time.strftime('%Y-%m-%dT%H:%M:%S%z')
+    except Exception:  # noqa: BLE001
+        at = None
+    with START_LOCK:
+        runtime.SELF_HEAL_GIVEUP.add(name)
+        runtime.SELF_HEAL_INFO[name] = {'reason': reason, 'at': at}
+    try:
+        log.get_logger().error(f'{name} 自愈失败，放弃自动拉起：{reason}（需 start/restart 或重开自动拉起恢复）')
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _supervise(name):
-    """事件驱动的单服务监督：非预期退出自动重启；用户手动停止则挂起等待 start。
+    """事件驱动的单服务监督：异常断开只重试拉起一次，仍拉不起就放弃并挂起。
 
     真正由本守护拉起的子进程（Popen）用无超时 wait()——操作系统在该信号上唤醒，
     全程零轮询、零 CPU；只有"启动前就存在、被我们认领"的旧实例（ExistingProcess）
     不是我们的子进程、无法阻塞 wait，才用带超时的兜底探测（仅这种情况）。
+
+    自愈口径（2026-11-10 用户定案，参数见 config.SELF_HEAL_*）：非手动停止、非守护停机的
+    退出算异常断开，等 5 秒只重试一次；那一次仍拉不起（启动抛错，或拉起来活不过 60 秒）
+    就放弃，不再无限重启。放弃后线程只挂起，直到显式 start/restart 或重开自动拉起撤销标记。
     """
+    retried = False  # 本轮异常是否已用掉那唯一一次重试
     while not runtime.STOPPING:
+        spawned_at = time.time()
+        if name in runtime.SELF_HEAL_GIVEUP:
+            # 已放弃：不主动拉起，只等显式动作摘标记（与 MANUAL_STOP 挂起同一形状）。
+            time.sleep(1)
+            continue
         try:
             if name in runtime.MANUAL_STOP:
                 time.sleep(1)
@@ -379,10 +411,15 @@ def _supervise(name):
             # 统一收敛到 START_LOCK 一把锁，杜绝跨秒级外部 IO 持任何全局锁。
             if not runtime.PROCS.get(name) or runtime.PROCS[name].poll() is not None:
                 spawn(name)
+                spawned_at = time.time()
         except Exception as exc:
-            # 启动异常不能杀死监督线程；保留可诊断状态并退避后重试。
+            # 启动异常＝拉不起：第一次给 5 秒后的唯一一次重试，第二次直接放弃。
             log.get_logger().error(f'{name} 启动/监督异常: {exc}')
-            time.sleep(1)
+            if retried:
+                _self_heal_give_up(name, f'重试拉起仍启动失败：{exc}')
+                continue
+            retried = True
+            time.sleep(config.SELF_HEAL_RETRY_SEC)
             continue
         proc = runtime.PROCS.get(name)
         if proc is None:
@@ -419,8 +456,19 @@ def _supervise(name):
             while not runtime.STOPPING and name in runtime.MANUAL_STOP:
                 time.sleep(1)
             continue
-        log.get_logger().warning(f'{name} 进程退出，自动重启')
-        time.sleep(1)
+        if retried and time.time() - spawned_at < config.SELF_HEAL_STABLE_SEC:
+            # 重试拉起来的实例立刻就死＝崩溃循环，再重启只是刷日志，判为拉不起。
+            _self_heal_give_up(name, f'重试拉起后 {int(time.time() - spawned_at)} 秒内再次退出')
+            continue
+        if retried:
+            # 上次重试之后已稳定运行，这算新一轮异常，重新给一次重试机会。
+            retried = False
+        log.get_logger().warning(
+            f'{name} 进程异常退出，{config.SELF_HEAL_RETRY_SEC} 秒后重试拉起一次（本轮唯一一次）')
+        time.sleep(config.SELF_HEAL_RETRY_SEC)
+        if runtime.STOPPING or name in runtime.MANUAL_STOP or not runtime.AUTO_RELAUNCH:
+            continue
+        retried = True
 
 
 AUTO_RELAUNCH_FILE = config.AUTO_RELAUNCH_PATH  # 测试/演练用 GUARD_AUTO_RELAUNCH_PATH 指到临时文件
@@ -451,6 +499,9 @@ def set_auto_relaunch(enabled):
         if runtime.AUTO_RELAUNCH:
             for n in config.MANAGED_SERVICES:
                 runtime.MANUAL_STOP.discard(n)
+                # 重开总开关同时撤销自愈放弃标记：用户把开关关掉再打开，就是要它重新尝试。
+                runtime.SELF_HEAL_GIVEUP.discard(n)
+                runtime.SELF_HEAL_INFO.pop(n, None)
                 cur = runtime.PROCS.get(n)
                 if cur is None or cur.poll() is not None:
                     runtime.PROCS.pop(n, None)

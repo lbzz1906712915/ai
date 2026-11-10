@@ -3650,6 +3650,36 @@
    "memoryFiles": [],
    "note": "判0：子代理勘查Practice打印链路的文件/函数/行号清单，全部可从代码反查，不属长期记忆",
    "at": "2026-11-09T02:57:37Z"
+  },
+  "opencode-ses-e3f61e6d3ffe6iyr0Jrasz2CQJ": {
+   "memoryFiles": [
+    "user-market-analysis-preferences.md",
+    "feedback-trade-review-direction-over-levels.md"
+   ],
+   "note": "提炼1条：国家队核实口径（只能用一级市场ETF份额变化验证、主力净流入口径不能反证、媒体申购金额只作热度不进逻辑）更新进 user-market-analysis-preferences.md；强弱多窗口综合口径该会话内已实时写入 feedback-trade-review-direction-over-levels.md 11-09补充，不重复落；D-011 决策流水归 persona 日志、E",
+   "at": "2026-11-09T19:04:25Z"
+  },
+  "opencode-ses-e41dc09eaffeoRYK5UrjfHw86d": {
+   "memoryFiles": [
+    "android-device-ops-and-verify.md",
+    "guard-app-interaction-contract.md",
+    "guard-app-file-share-and-upload.md",
+    "agent-execution-discipline.md"
+   ],
+   "note": "前半为 9 条会话提炼治理流水（过程日志，判0条）；后半守护 APP 开发中平板分列硬约束、排序交互与手势坑、开源缩放件教训、XML 头误吞教训等均已在会话内自落右侧三份既有文件（当时 verify 已过）；本轮仅补强「用户表态我来测试即停手真机、只改代码」红线进 android-device-ops-and-verify.md。dupcheck 未命中，verify 全过。",
+   "at": "2026-11-09T19:04:25Z"
+  },
+  "opencode-ses-e3f889a63ffeNZ8K9FZGQBCUwe": {
+   "memoryFiles": [],
+   "note": "判0条：数学1 2024真题第4题同考点出题流水；题目与考点内容不入记忆，独立数值复核与歧义题替换纪律已由 practice-question-authoring.md（独立事实复核条目）及 practice/wenzhi 技能承载；无新增稳定偏好或项目边界。",
+   "at": "2026-11-09T19:04:25Z"
+  },
+  "opencode-ses-e41119d2effekcr3PjgHTog4zp": {
+   "memoryFiles": [
+    "project-vog-practice.md"
+   ],
+   "note": "提炼1条：小鼠眼动科研合作已定边界（只做前庭OKN、头固定、约600Hz相机并以ROI提速兜底、单工作站在线监看+离线分析、端侧不考虑、闭环待判据、采购按照明/存储>算力排序、扭转性眼震视频测不了）更新进 project-vog-practice.md；人用 VOG 设备监听指标清单已由该文件硬件底线覆盖，不重复。dupcheck 未命中，verify 全过。",
+   "at": "2026-11-09T19:04:25Z"
   }
  }
 }

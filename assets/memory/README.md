@@ -32,6 +32,7 @@
 - [service-manager-model-groups-pricing](service-manager-model-groups-pricing.md) — 模型分组与计价
 - [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md) — 运行时与隧道边界
 - [guard-app-file-share-and-upload](guard-app-file-share-and-upload.md) — 分享与上传契约
+- [guard-app-chat-attach-plus](guard-app-chat-attach-plus.md) — 聊天加号上传（选择/重编码/prompt files 三层）
 - [guard-app-h5-offline](guard-app-h5-offline.md) — 「扩展」卡片化与离线包
 - [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md) — 核心坞分排与首页两张独立卡（行情卡刷新钮、接口文档卡 Top3）
 
@@ -65,3 +66,5 @@
 登记：2026-11-08 更新 [agent-execution-discipline](agent-execution-discipline.md)——新增"派发提示词只带任务和边界、不内嵌正文"（源自会话 ses_e45b6d489ffe 精炼工单）；更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)——长驻进程改码后直接重启的授权。dupcheck 无近重复、verify 全过。
 
 登记：2026-11-09 新增 [ai-behavior-rules-must-be-mechanically-decidable](ai-behavior-rules-must-be-mechanically-decidable.md)（AI 行为规则要写成机械可判阈值、互相拉扯的规则给反向那条设上限）；更新 [opencode-harness-context-and-permissions](opencode-harness-context-and-permissions.md)（内置 websearch 只认五家服务商、未配置报 Web search cancelled）、[guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)（联网搜索受管服务的零鉴权与引擎白名单）、[project-lowxi-page-design](project-lowxi-page-design.md)（行情 pb 字段失真须重算）。源自 OpenCode 会话 ses_e459c3293ffe／ses_e45681994ffe／ses_e43f5aa51ffe 精炼。
+
+登记：2026-11-10 更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)——新增"受管服务自愈只重试一次"边界（异常断开等 5 秒重试一次，启动抛错或活不过 60 秒即放弃，撤销只认 start/restart 与重开自动拉起；`/status.services[].selfHeal`）；更新 [service-manager-model-groups-pricing](service-manager-model-groups-pricing.md)——OpenGo 可见名单同日加 tencent 又同日撤回（嫌 hy4 贵、hy3 能力不够），现为国产三家，放行只加一条 vendor key；更新 [model-gateway-upstream-quirks](model-gateway-upstream-quirks.md)——OpenCode Go 用量接口无模型维度、`allowance` 是本次扣减、本机消息级 cost 与账号百分比差一个量级。dupcheck 无近重复，verify 三条全过。

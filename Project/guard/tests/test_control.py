@@ -58,7 +58,7 @@ class ControlHelpTest(unittest.TestCase):
         # （自选个股现价与当日涨跌，批量一次拿全），79 → 80。
         # 2026-11-09 接口文档从核心坞挪成首页独立卡，加 1 条 GET /api/v1/api/top
         # （近 7 天调用次数 Top，卡片只显示 Top3、点卡进接口文档页），80 → 81。
-        self.assertEqual(len(help_data["routes"]), 81)
+        self.assertEqual(len(help_data["routes"]), 82)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -108,7 +108,7 @@ class ApiTopPayloadTest(unittest.TestCase):
                 {'method': 'GET', 'path': '/api/v1/bridge/session', 'recent7': 88},
                 {'method': 'POST', 'path': '/api/v1/bridge/prompt', 'recent7': 0}]},
             {'name': '系统', 'routes': [
-                {'method': 'GET', 'path': '/api/v1/tools', 'recent7': 40}]}]}
+                {'method': 'GET', 'path': '/api/v1/tools', 'recent7': 40, 'heat': 0.9}]}]}
         with mock.patch.object(control, '_api_docs_payload', lambda: docs):
             out = control._api_top_payload(3)
         self.assertEqual([i['path'] for i in out['items']],
@@ -121,6 +121,27 @@ class ApiTopPayloadTest(unittest.TestCase):
             self.assertEqual(len(control._api_top_payload(1)['items']), 1)
             # limit 越界要夹住，别让卡片拖一整表
             self.assertEqual(control._api_top_payload(999)['limit'], 10)
+
+    def test_heat_summary_for_home_card(self):
+        """首页卡收成一排后只看概况：六档各多少接口、总数多少，分档口径归 api_usage。"""
+        docs = {'ok': True, 'modules': [
+            {'name': '系统', 'routes': [
+                {'method': 'GET', 'path': '/status', 'recent7': 1, 'heat': 0.95},
+                {'method': 'GET', 'path': '/api/v1/tools', 'recent7': 1, 'heat': 0.86},
+                {'method': 'GET', 'path': '/api/v1/api/top', 'recent7': 1, 'heat': 0.7},
+                {'method': 'GET', 'path': '/api/v1/logs', 'recent7': 1, 'heat': 0.2},
+                {'method': 'GET', 'path': '/api/v1/secret', 'recent7': 0}]}]}
+        with mock.patch.object(control, '_api_docs_payload', lambda: docs):
+            out = control._api_top_payload(1)
+        by = {l['name']: l['count'] for l in out['heat']['levels']}
+        self.assertEqual([l['name'] for l in out['heat']['levels']],
+                         ['冰点', '过冷', '微冷', '微热', '过热', '沸点'], '档位顺序固定，前端按名字取')
+        self.assertEqual(by['沸点'], 2, '0.86 与 0.95 都算沸点（阈值是"小于上限"，最后一档含 1.0）')
+        self.assertEqual(by['过热'], 1)
+        self.assertEqual(by['过冷'], 1, '0.2 落在 0.12..0.30 之间＝过冷')
+        self.assertEqual(by['冰点'], 1, '没有 heat 字段按 0 处理，落冰点而不是漏掉')
+        self.assertEqual(sum(by.values()), 5, '每档加起来就是全部接口，不许有漏网的')
+        self.assertEqual(out['heat']['total'], out['total'])
 
 
 class DeviceBusyToggleTest(unittest.TestCase):

@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
     }
     /** 首页服务卡：顺序就是这个列表的顺序——Bridge 在 Practice 上方（2026-10-30 用户定）。
      *  隧道不占卡片（首页另有「常驻入口」卡），只计入运行数。 */
-    private val fixed = listOf(Triple("bridge", "Bridge", 8897), Triple("practice", "Practice", 19531), Triple("tunnel", "隧道", 10585))
+    private val fixed = listOf(Triple("bridge", "Bridge", 8897), Triple("practice", "Practice", 19531), Triple("tunnel", "隧道", 10585), Triple("websearch", "联网搜索", 18893))
     private lateinit var message: TextView
     private lateinit var list: LinearLayout
     private lateinit var servicesLoading: View
@@ -163,7 +163,9 @@ class MainActivity : ComponentActivity() {
         val busy: Boolean, val self: Boolean, val discovered: Boolean? = null, val metrics: String = "",
         val statusText: String = "", val hint: String = "",
     )
-    private var tunnelEntryLoaded = false
+    private val serviceRows = HashMap<String, View>()   // id → 服务行卡（隧道等需要在数据到位后重画详情）
+    private val serviceRowDetail = HashMap<String, String>()   // id → 最近一次快照的详情文案
+    private var tunnelOverview: JSONObject? = null   // /api/v1/tunnel/overview 最近一次成功回包
     // Mac 指标卡不再定时轮询 /status（2026-10-25 用户点名轮询太频繁）：
     // 进页/下拉刷新时随整页走一次，平时要点指标卡右上角「刷新」手动拉。
 
@@ -238,8 +240,9 @@ class MainActivity : ComponentActivity() {
                 if (overlays.isNotEmpty()) return  // 有子页面浮在上面时，页面命名由栈自己负责
                 pageName = pageNames[position]
                 when (position) {
-                    IDX_HOME -> if (::message.isInitialized) refresh()
-                    IDX_CHAT -> Unit
+                    // 行情轮询只在停在首页时转（2026-11-09 用户定：每分钟刷一次）；划去聊天页即停
+                    IDX_HOME -> if (::message.isInitialized) { refresh(); startQuotesPoll() }
+                    IDX_CHAT -> stopQuotesPoll()
                 }
             }
         })
@@ -310,6 +313,62 @@ class MainActivity : ComponentActivity() {
     private var pendingOpenSession: String? = null
     private var notifPermAsked = false
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** 聊天加号上传（2026-11-10）：两个选择器的落点都汇到 onChatPicked——
+     *  launch 必须在活动注册期完成，而聊天页是构造期才建的，所以注册挂在这里、sink 由页面填。 */
+    private var chatAttachSink: ((Uri, Boolean) -> Unit)? = null
+    private val chatImagePick = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) chatAttachSink?.invoke(uri, true)
+    }
+    private val chatDocPick = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) chatAttachSink?.invoke(uri, false)
+    }
+    private fun pickChatImage() {
+        chatImagePick.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    private fun pickChatDoc() { chatDocPick.launch("*/*") }
+
+    /** 附件选择器回的 Uri 是临时的，不能直接给 uploadFileToGuard（它要可定位 File）：
+     *  先拉一份进本机缓存目录，重编码图片（HEIC 等引擎不收的格式一律落成 JPEG），再流式上传守护。 */
+    private fun prepareChatAttach(uri: Uri, image: Boolean, mime: String?, done: (java.io.File?, String?, Boolean) -> Unit) {
+        executor.execute {
+            try {
+                val cr = contentResolver
+                val type = mime ?: cr.getType(uri)
+                val display = queryDisplayName(uri)
+                    ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                    ?: "附件"
+                val supportedImage = type?.startsWith("image/") == true &&
+                        type in setOf("image/jpeg", "image/png", "image/gif", "image/webp")
+                val looksImage = image || type?.startsWith("image/") == true
+                val stamp = java.text.SimpleDateFormat("HHmmssSSS", java.util.Locale.US).format(java.util.Date())
+                val out: java.io.File
+                if (looksImage && !supportedImage) {
+                    // HEIC/AVIF 这类引擎看不见的图：解码后重编码 JPEG（引擎只认 JPEG/PNG/GIF/WebP）
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                    var sample = 1
+                    while (opts.outWidth / sample > 2000 || opts.outHeight / sample > 2000) sample *= 2
+                    val bmp = cr.openInputStream(uri)?.use { ins ->
+                        val opts2 = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                        android.graphics.BitmapFactory.decodeStream(ins, null, opts2)
+                    } ?: throw IllegalStateException("这张图解码不了")
+                    out = java.io.File(cacheDir, "attach-$stamp.jpg")
+                    out.outputStream().use { o ->
+                        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, o)
+                        bmp.recycle()
+                    }
+                } else {
+                    out = java.io.File(cacheDir, "attach-$stamp-$display")
+                    cr.openInputStream(uri)?.use { ins -> out.outputStream().use { o -> ins.copyTo(o) } }
+                        ?: throw IllegalStateException("读不到这个文件")
+                }
+                runOnUiThread { done(out, display, looksImage) }
+            } catch (e: Exception) {
+                runOnUiThread { done(null, e.message ?: "读取失败", false) }
+            }
+        }
+    }
 
     private fun notifyQuestionPending(sid: String, rid: String, qs: JSONArray) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
@@ -627,6 +686,8 @@ class MainActivity : ComponentActivity() {
         }
         updatePagerInput()  // 不退回可滑，横滑就永久失效了
         pageName = pageNames[pager.currentItem]
+        // 子页面摘干净露出首页＝重新停在首页，轮询就此续上（盖着子页面时 tick 自己会停）
+        if (pageName == "services") startQuotesPoll()
         if (refreshUnderlying && pageName == "services" && ::message.isInitialized) refresh()
     }
 
@@ -641,6 +702,14 @@ class MainActivity : ComponentActivity() {
         // 首页顺序编辑态也关横滑：拖动换序的这一下必须留在浮层里，不能让 pager 抢走当翻页
         val overlayBlocks = (overlays.isNotEmpty() && !chatOverStack) || homeEditing
         pager.isUserInputEnabled = !overlayBlocks && !verticalGesture
+    }
+
+    /** 图片预览捏合期间锁住横滑浮层（2026-11-09 修"一放大图片就没了"）：
+     *  SwipeOverlay 用 verticalIntent 这条现成闸门判"这一下手势归纵向、不抢横滑"，
+     *  两指捏合的横向位移本来会被它当成"右滑回聊天页"，整页划走＝看着像图片消失。 */
+    fun setImageGestureLock(on: Boolean) {
+        if (!::overlay.isInitialized) return
+        overlay.verticalIntent = on || verticalGesture
     }
 
     private fun spin(v: View?) {
@@ -746,40 +815,126 @@ class MainActivity : ComponentActivity() {
         v.setOnTouchListener(down)
     }
 
-    /** 长按会话气泡弹出的删除小气泡：点一下即删，不做二次确认。
+    /** 长按会话气泡弹出的操作小气泡：分支（复制同上下文会话）＋删除，点一下即生效、不做二次确认。
      *
      * 只允许一个气泡存在：列表刷新后旧气泡的 anchor 已被摘掉，留着它会让用户
-     * 误点到「已经删掉的会话」，再发一次删除。点一次即失效，不重复触发。
+     * 误点到「已经删掉的会话」，再删一次。点一次即失效，不重复触发。
      */
-    private var sessionDeletePop: PopupWindow? = null
+    /** 弹出菜单的一行（共享组件 showPopupMenu 的数据形状，action 放最后方便尾随 lambda 调用）。 */
+    private class PopupRow(
+        val label: String,
+        val iconRes: Int,
+        val labelColorRes: Int = R.color.white,
+        val iconTintRes: Int = R.color.muted,
+        val action: () -> Unit,
+    )
 
-    private fun showSessionDeleteBubble(anchor: View, onDelete: () -> Unit) {
+    /** 当前挂着的弹出菜单：全 App 只允许一个（旧 anchor 会随列表刷新被摘掉，留着会误点）。 */
+    private var popupMenu: PopupWindow? = null
+
+    /**
+     * 无框实底弹出菜单，全 App 唯一形态（2026-11-10 从"分支/删除气泡"与"加号附件菜单"
+     * 两处复制粘贴的实现收敛而来）：bg_inner 暗实底 10dp 圆角，行＝17dp 图标 + 13.5sp 文案，
+     * **行与行之间一律画 1dp card_border 横线**（左右各缩进 14dp），整块宽度取最宽的一行，
+     * 点一次即失效，anchor 压暗到 0.85、关闭复原。
+     *
+     * @param above 按钮贴屏幕底时要往上弹（yoff 取负），默认往下弹一格
+     */
+    private fun showPopupMenu(anchor: View, rows: List<PopupRow>, above: Boolean = false) {
         val ctx = this
-        sessionDeletePop?.dismiss()
-        sessionDeletePop = null
-        val bubble = TextView(ctx).apply {
-            text = "删除"
-            textSize = 13f
-            setTextColor(getColor(R.color.red))
-            setBackgroundResource(R.drawable.bg_delete_bubble)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            maxLines = 1
+        popupMenu?.dismiss()
+        popupMenu = null
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_inner)
         }
-        val pop = PopupWindow(bubble, ViewGroup.LayoutParams.WRAP_CONTENT,
+        var used = 0
+        val built = rows.map { spec ->
+            val r = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(18), dp(10))
+            }
+            val iv = android.widget.ImageView(ctx).apply {
+                setImageResource(spec.iconRes)
+                imageTintList = ColorStateList.valueOf(getColor(spec.iconTintRes))
+            }
+            r.addView(iv, LinearLayout.LayoutParams(dp(17), dp(17)).apply { marginEnd = dp(10) })
+            r.addView(TextView(ctx).apply {
+                text = spec.label
+                textSize = 13.5f
+                setTextColor(getColor(spec.labelColorRes))
+            })
+            pressScale(r)
+            r.setOnClickListener {
+                if (used == 0) {
+                    used = 1
+                    popupMenu?.dismiss()
+                    spec.action()
+                }
+            }
+            r
+        }
+        // 自适应宽度：裸量一次各行取较宽者当整块定宽——竖排 LinearLayout 给子项默认
+        // MATCH_PARENT，会把弹层一路撑到整屏宽。行还没挂进父容器时 layoutParams 是 null
+        // （历史闪退根因），参数一律新建、不问旧的。
+        fun rowWidth(r: View): Int {
+            r.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            return r.measuredWidth
+        }
+        val w = built.maxOf { rowWidth(it) } + dp(2)
+        built.forEach { r ->
+            r.layoutParams = LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        built.forEachIndexed { i, r ->
+            if (i > 0) {
+                val divider = View(ctx).apply { setBackgroundColor(getColor(R.color.card_border)) }
+                val lp = LinearLayout.LayoutParams(w - dp(28), dp(1))
+                lp.setMargins(dp(14), 0, dp(14), 0)
+                divider.layoutParams = lp
+                box.addView(divider)
+            }
+            box.addView(r)
+        }
+        val pop = PopupWindow(box, ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT, true)
         pop.setBackgroundDrawable(null)
-        var used = false
-        bubble.setOnClickListener {
-            if (used) return@setOnClickListener
-            used = true
-            pop.dismiss()
-            onDelete()
-        }
+        pop.isOutsideTouchable = true
         pop.setOnDismissListener { anchor.alpha = 1f }
         anchor.alpha = 0.85f
-        sessionDeletePop = pop
-        // 气泡挂在被长按的 chip 正下方；横向滚动区内坐标由 anchor 自己换算
-        pop.showAsDropDown(anchor, 0, dp(2))
+        popupMenu = pop
+        // 贴屏幕底的入口（加号）默认往下弹会跑到屏外：量出菜单实高，把底对到 anchor 上缘再收一格。
+        box.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        pop.showAsDropDown(anchor, 0, if (above) -(anchor.height + dp(4) + box.measuredHeight) else dp(2))
+    }
+
+    /** 长按会话气泡弹出的操作小气泡：分支（复制同上下文会话）＋删除，点一下即生效、不做二次确认。 */
+    private fun showSessionDeleteBubble(anchor: View, onFork: () -> Unit, onDelete: () -> Unit) {
+        showPopupMenu(anchor, listOf(
+            PopupRow("分支", R.drawable.ic_git_branch,
+                labelColorRes = R.color.accent, iconTintRes = R.color.accent) { onFork() },
+            PopupRow("删除", R.drawable.ic_trash,
+                labelColorRes = R.color.red, iconTintRes = R.color.red) { onDelete() },
+        ))
+    }
+
+        /** 会话操作的无图标提示（2026-11-10 用户定）：HyperOS 的系统 Toast 卡上带 APP 图标，
+         *  换成自定义视图 Toast——前台合法，视觉与系统提示同位（底部居中），没有图标芯。 */
+    private fun iconlessToast(msg: String) {
+        val t = Toast(this)
+        @Suppress("DEPRECATION")
+        t.view = TextView(this).apply {
+            text = msg
+            textSize = 13f
+            setTextColor(getColor(R.color.white))
+            setBackgroundResource(R.drawable.bg_inner)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+        }
+        t.duration = Toast.LENGTH_SHORT
+        t.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(96))
+        t.show()
     }
 
     /** 入场级联：整卡淡入 + 8% 上移回弹落位，index×30ms 逐卡错峰；重复刷新不打扰。 */
@@ -835,7 +990,6 @@ class MainActivity : ComponentActivity() {
         val root = LayoutInflater.from(this).inflate(R.layout.page_services, null)
         message = root.findViewById(R.id.message); list = root.findViewById(R.id.service_list); servicesLoading = root.findViewById(R.id.servicesLoading)
         root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { refresh() }
-        root.findViewById<View>(R.id.tunnel_entry).also{pressScale(it)}.setOnClickListener { showTunnel() }  // 首页服务入口
         // 扩展入口卡（与隧道同一张卡形，2026-11-09 用户定名「扩展」）：点进列表页，副标题报工具数与本机已占体积
         h5EntrySub = root.findViewById(R.id.h5_tools_entry_sub)
         root.findViewById<View>(R.id.h5_tools_entry).also{pressScale(it)}.setOnClickListener { openH5ToolsPage() }
@@ -843,8 +997,8 @@ class MainActivity : ComponentActivity() {
         // 模型入口：Mac 指标下方一条长条，点整条进「模型」页选择；内容由 paintModelEntry 填
         modelEntry = root.findViewById<View>(R.id.model_entry)
         modelEntry?.let { pressScale(it); it.setOnClickListener { openModelsPage() } }
-        // 2026-11-04 方案A：模型入口并入顶部核心坞，原长条不再占位（数据仍在这里刷新）
-        modelEntry?.visibility = View.GONE
+        // 2026-11-09 用户定：模型退坞，长条卡复活，与「余额」一组（上模型、下余额）；内容由 paintModelEntry 填
+        modelEntry?.visibility = View.VISIBLE
         paintModelEntry()
         autoRelaunchSwitch = root.findViewById(R.id.auto_relaunch_switch)
         autoRelaunchDetail = root.findViewById(R.id.auto_relaunch_detail)
@@ -969,7 +1123,9 @@ class MainActivity : ComponentActivity() {
     private var quotesLoading = false
 
     /** 接口文档卡的句柄（卡片本体 + 标题 + 正文 + 右上角状态位）：与行情卡同一套清单驱动纪律。 */
-    private class ApiTopCard(val card: View, val title: TextView?, val body: LinearLayout, val hint: TextView?)
+    /** 接口文档卡的句柄（卡片本体 + 标题 + 一排概况文字）：与行情卡同一套清单驱动纪律。
+     *  2026-11-09 用户定：卡面收成一排，body（Top3 逐行）与 hint 一起退役。 */
+    private class ApiTopCard(val card: View, val title: TextView?, val stats: TextView?)
     private val apiTopCards = java.util.WeakHashMap<ApiTopCard, Boolean>()
     /** 调用统计回包缓存：卡片重画时先就地显示上一次的数据，再后台取新。 */
     private var apiTopPayload: JSONObject? = null
@@ -1083,12 +1239,37 @@ class MainActivity : ComponentActivity() {
             }
             try {
                 quotesPayload = JSONObject(b ?: "")
+                // 已收盘就摘掉轮询定时器（2026-11-09 用户定：收盘后不再空转）；回到交易时段由
+                // 进首页/下拉刷新/点刷新钮这些入口经 startQuotesPoll 重新计时
+                if (quotesPayload?.optString("session") == "closed") stopQuotesPoll() else startQuotesPoll()
                 for (q in quoteCards.keys.toList()) fillQuotes(q.body, quotesPayload, q.hint)
             } catch (ex: Exception) {
                 for (q in quoteCards.keys.toList()) fillQuotes(q.body, quotesPayload, q.hint, "行情返回解析失败：${ex.message}")
             }
         } }
     }
+
+    /** 行情轮询（2026-11-09 用户定：停在首页就每分钟刷一次；已收盘就不再刷）。
+     *  定时器只在「停在首页」时活着：进聊天页、被子页面盖住、回包 session=closed 都停摆；
+     *  回首页、下拉刷新、点刷新钮这些入口再经 startQuotesPoll 重新计时。 */
+    private val quotesPollHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var quotesPolling = false
+    private val quotesTick = object : Runnable {
+        override fun run() {
+            if (!quotesPolling) return
+            val atHome = ::pager.isInitialized && pager.currentItem == IDX_HOME && overlays.isEmpty()
+            if (!atHome) { stopQuotesPoll(); return }   // 中途划走/盖子页面：不空跑，回首页再启
+            loadQuotes()
+            quotesPollHandler.postDelayed(this, 60_000)
+        }
+    }
+    private fun startQuotesPoll() {
+        if (quotesPolling) return
+        if (quotesPayload?.optString("session") == "closed") return   // 还没拿到回包时允许先转起来
+        quotesPolling = true
+        quotesPollHandler.postDelayed(quotesTick, 60_000)
+    }
+    private fun stopQuotesPoll() { quotesPolling = false; quotesPollHandler.removeCallbacks(quotesTick) }
 
     /** 填行情卡：err 非空就显示错误；否则逐条列现价与涨跌幅（涨红跌绿），默认前 3 只。
      *  payload 为空＝还没拿到行情，显示读取中，不拿 0 冒充价格。 */
@@ -1146,6 +1327,7 @@ class MainActivity : ComponentActivity() {
             // 单条可点：直达该股的综合分析页（reportKind 由服务端随行情带回）
             tapOnly(row) { openStockReportPage(item) }
         }
+        rewireHomeLongPress(message.rootView)
         if (items.length() > n) {
             body.addView(TextView(this).apply {
                 text = "共 ${items.length()} 只 · 点卡片看全部"
@@ -1159,20 +1341,18 @@ class MainActivity : ComponentActivity() {
      *  平板三列纪律下不占整行；卡面三行＝近 7 天调用 Top3。清单没这条目就整卡收掉，不留空壳。 */
     private fun paintApiTopCard(root: View) {
         val card = root.findViewById<View>(R.id.api_card) ?: return
-        val body = root.findViewById<LinearLayout>(R.id.api_card_body) ?: return
-        val a = ApiTopCard(card, root.findViewById(R.id.api_card_title), body,
-            root.findViewById(R.id.api_card_hint))
+        val a = ApiTopCard(card, root.findViewById(R.id.api_card_title), root.findViewById(R.id.api_card_stats))
         apiTopCards[a] = true
         renderApiTopCard(a)
         loadApiTop()
     }
 
-    /** 按清单渲染卡片外壳（可见性、标题、整卡去处），Top 数据另走 fillApiTop。 */
+    /** 按清单渲染卡片外壳（可见性、标题、整卡去处），概况数字另走 fillApiTop。 */
     private fun renderApiTopCard(a: ApiTopCard) {
         val tools = toolManifest
         if (tools == null) {
             a.card.visibility = View.VISIBLE
-            fillApiTop(a.body, apiTopPayload, a.hint)
+            fillApiTop(a.stats, apiTopPayload)
             return
         }
         val entry = (0 until tools.length()).mapNotNull { tools.optJSONObject(it) }
@@ -1181,9 +1361,8 @@ class MainActivity : ComponentActivity() {
         a.card.visibility = View.VISIBLE
         val name = entry.optString("name").ifBlank { "接口文档" }
         a.title?.text = name
-        a.card.contentDescription = "$name · 近 7 天调用 Top3"
         tapOnly(a.card) { openTool(entry) }
-        fillApiTop(a.body, apiTopPayload, a.hint)
+        fillApiTop(a.stats, apiTopPayload)   // contentDescription 由概况一起写
     }
 
     /** 取近 7 天调用 Top：守护侧聚合两面接口计数（本地统计，不打上游）。
@@ -1192,78 +1371,53 @@ class MainActivity : ComponentActivity() {
     private fun loadApiTop() {
         if (apiTopLoading) return
         apiTopLoading = true
-        request("GET", "/api/v1/api/top?limit=3") { b, e -> runOnUiThread {
+        // 首页只要概况，Top 列表不再上卡：limit=1 让回包尽量小
+        request("GET", "/api/v1/api/top?limit=1") { b, e -> runOnUiThread {
             apiTopLoading = false
             if (e != null) {
-                for (a in apiTopCards.keys.toList()) fillApiTop(a.body, apiTopPayload, a.hint, "调用统计读取失败：$e")
+                for (a in apiTopCards.keys.toList()) fillApiTop(a.stats, apiTopPayload, "调用统计读取失败：$e")
                 return@runOnUiThread
             }
             try {
                 apiTopPayload = JSONObject(b ?: "")
-                for (a in apiTopCards.keys.toList()) fillApiTop(a.body, apiTopPayload, a.hint)
+                for (a in apiTopCards.keys.toList()) fillApiTop(a.stats, apiTopPayload)
             } catch (ex: Exception) {
-                for (a in apiTopCards.keys.toList()) fillApiTop(a.body, apiTopPayload, a.hint, "调用统计解析失败：${ex.message}")
+                for (a in apiTopCards.keys.toList()) fillApiTop(a.stats, apiTopPayload, "调用统计解析失败：${ex.message}")
             }
         } }
     }
 
     /** 填 Top 行：左边接口中文名（词典给的），右边近 7 天次数；点行进该接口所属模块页。 */
-    private fun fillApiTop(body: LinearLayout, payload: JSONObject?, hint: TextView?, err: String? = null) {
-        body.removeAllViews()
+    /** 一排概况（2026-11-09 用户定）：沸点/过热各多少接口＋接口总数，点整卡进「接口文档」页。
+     *  数字用与「接口文档」页同一套热度色；分档计数由守护按 api_usage.HEAT_LEVELS 算好送来，
+     *  App 不另立一套阈值——否则首页说"3 个沸点"、点进去数出 4 个，就成了对不上账的两套口径。 */
+    private fun fillApiTop(stats: TextView?, payload: JSONObject?, err: String? = null) {
+        if (stats == null) return
         if (err != null) {
-            body.addView(TextView(this).apply {
-                text = err; textSize = 11f; setTextColor(getColor(R.color.red))
-            })
+            stats.text = err; stats.setTextColor(getColor(R.color.red)); return
+        }
+        val levels = payload?.optJSONObject("heat")?.optJSONArray("levels")
+        if (levels == null) {
+            stats.text = "正在读取热度概况…"
+            stats.setTextColor(getColor(R.color.muted_dim))
+            (stats.parent as? View)?.contentDescription = "接口文档 · 正在读取热度概况"
             return
         }
-        val items = payload?.optJSONArray("items")
-        if (items == null) {
-            body.addView(TextView(this).apply {
-                text = "正在读取调用统计…"; textSize = 11f; setTextColor(getColor(R.color.muted_dim))
-            })
-            return
+        fun countOf(name: String): Int = (0 until levels.length())
+            .mapNotNull { levels.optJSONObject(it) }
+            .firstOrNull { it.optString("name") == name }?.optInt("count") ?: 0
+        val boil = countOf("沸点"); val over = countOf("过热"); val total = payload.optInt("total")
+        val sb = android.text.SpannableStringBuilder()
+        fun put(text: String, color: Int) {
+            val from = sb.length; sb.append(text)
+            sb.setSpan(android.text.style.ForegroundColorSpan(color), from, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        hint?.text = "近 ${payload.optInt("days", 7)} 天 · 共 ${payload.optInt("total", 0)} 个接口"
-        if (items.length() == 0) {
-            body.addView(TextView(this).apply {
-                text = "近 7 天没有调用记录"; textSize = 11f; setTextColor(getColor(R.color.muted_dim))
-            })
-            return
-        }
-        for (i in 0 until items.length()) {
-            val it = items.optJSONObject(i) ?: continue
-            val count = it.optInt("count")
-            // 紧凑一行：序号＋接口名·方法＋次数（2026-11-09 用户定：不要占比条，行就是数据本身）
-            val line = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            }
-            line.addView(TextView(this).apply {
-                text = "${i + 1}"
-                textSize = 11f; setTextColor(getColor(R.color.muted_dim))
-                typeface = android.graphics.Typeface.MONOSPACE
-                setPadding(0, 0, dp(7), 0)
-            })
-            line.addView(TextView(this).apply {
-                text = "${it.optString("name").ifBlank { it.optString("path")}} · ${it.optString("method")}"
-                textSize = 12.5f; setTextColor(getColor(R.color.fg_soft))
-                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            line.addView(TextView(this).apply {
-                text = "$count"
-                textSize = 12f; setTextColor(getColor(R.color.accent))
-                typeface = android.graphics.Typeface.MONOSPACE
-                setPadding(dp(8), 0, 0, 0)
-            })
-            line.contentDescription = "第 ${i + 1} 名 ${it.optString("name")} · 近 7 天 ${count} 次"
-            pressScale(line)
-            val mod = it.optString("module")
-            tapOnly(line) { if (mod.isNotBlank()) openApiDocsModule(mod) else openApiDocsPage() }
-            body.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { if (i > 0) topMargin = dp(8) })
-        }
+        put("沸点 $boil", heatColor(0.95f))
+        put(" · 过热 $over", heatColor(0.80f))
+        put(" · 共 $total 个接口", getColor(R.color.muted_dim))
+        stats.text = sb
+        (stats.parent as? View)?.contentDescription = "接口文档 · 沸点 $boil · 过热 $over · 共 $total 个接口"
     }
-
-    /** 交易时段的中文口径（与守护侧 stock_quote 的 session 字段一一对应）。 */
     private fun sessionLabel(s: String) = when (s) {
         "trading" -> "交易中"
         "pre_open" -> "开盘前"
@@ -2124,7 +2278,9 @@ class MainActivity : ComponentActivity() {
         }
         if (next.isEmpty()) return
         deviceStates = next
+
         next.forEach { renderDeviceCard(root, it) }
+        rewireHomeLongPress(message.rootView)
     }
     /** 设备卡指标串的唯一格式化出口：devices[].metrics 是对象，直接 optString 会塞进原始 JSON，
      *  下游正则不认就整卡"不可用"（2026-10-07 实录：2 秒轮询路把全量路的成品字符串冲掉）。缺哪个字段单独点不可用。 */
@@ -2148,7 +2304,11 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (error != null) { message.text = "连接失败：$error"; message.setTextColor(getColor(R.color.red)); message.visibility = View.VISIBLE; markMacUnavailable(); return@runOnUiThread }
-        try { val snapshot = JSONObject(body!!); val services = snapshot.optJSONObject("services") ?: JSONObject(); list.removeAllViews(); var running=0; var bad=0
+        try { val snapshot = JSONObject(body!!); val services = snapshot.optJSONObject("services") ?: JSONObject(); var running=0; var bad=0
+            // 只清服务行，不清守护行容器：daemon_slot 已并进 list 同一张"服务整体"卡，
+            // 它由 paintDaemonCard 自己重画；服务行＋行间分隔线在这里清了重来。
+            // daemon_slot 没搬走：只摘服务行与分隔线（id 无 daemon_slot 的都摘）
+            for (i in list.childCount - 1 downTo 0) if (list.getChildAt(i).id != R.id.daemon_slot) list.removeViewAt(i)
             // 保活总开关跟守护真相走；守护在线但回包缺该字段=旧守护无保活，落实为关，不许永远假呼吸
             // 缺字段代表这次没有拿到真相，不得把未知状态落成“关闭”。
             if (snapshot.has("autoRelaunch")) autoRelaunch = snapshot.optBoolean("autoRelaunch")
@@ -2156,27 +2316,34 @@ class MainActivity : ComponentActivity() {
             paintDaemonCard(snapshot)
             // 设备组（繁忙只读展示）跟 /status 同步重画：busy/self 全按守护判定
             snapshot.optJSONArray("devices")?.let { applyDeviceCards(message.rootView, it) }
-            fixed.forEach { (id,name,port) -> val s=services.optJSONObject(id); if(s?.optBoolean("running")==true) running++; if(s?.optBoolean("healthy")!=true) bad++; if (id != "tunnel") addCard(id,name,port,s) }
+            fixed.forEach { (id,name,port) -> val s=services.optJSONObject(id); if(s?.optBoolean("running")==true) running++; if(s?.optBoolean("healthy")!=true) bad++; addCard(id,name,port,s) }
             val t=services.optJSONObject("tool-service"); if(t?.optBoolean("running")==true) running++; if(t?.optBoolean("healthy")!=true) bad++
             // 「最近检查」摘要挪到页眉 kicker；守护本体单独成卡（回包成功即运行中），计数含它
             message.rootView.findViewById<TextView>(resources.getIdentifier("daemon_kicker", "id", packageName))?.text="最近检查：刚刚 · ${running+1}/${fixed.size+2} 个服务运行中" + if (bad>0) " · $bad 个需关注" else ""
             message.visibility = View.GONE
-            if (!tunnelEntryLoaded) { tunnelEntryLoaded = true; loadTunnelEntry() }
+            loadTunnelOverview()
+            rewireHomeLongPress(message.rootView)
         } catch(e:Exception) { message.text="返回数据格式错误：${e.message}"; message.setTextColor(getColor(R.color.red)); message.visibility = View.VISIBLE; markMacUnavailable() }
     } } }
-    /** 首页「常驻入口」卡的真实流量：已用/总额 + 百分比，只来自 /api/v1/tunnel/overview。 */
-    private fun loadTunnelEntry() {
-        val root = message.rootView
-        val sub = root.findViewById<TextView>(R.id.tunnel_entry_sub) ?: return
-        val pct = root.findViewById<TextView>(R.id.tunnel_entry_pct)
+    /** 首页隧道服务行的流量详情：只来自 /api/v1/tunnel/overview，不编造（详情=已用/总量 GB）。 */
+    private fun loadTunnelOverview() {
         request("GET", "/api/v1/tunnel/overview") { body, error -> runOnUiThread {
-            if (error != null) { pct?.text = "--"; sub.text = "流量获取失败"; return@runOnUiThread }
-            val d = try { JSONObject(body!!) } catch (_: Exception) { return@runOnUiThread }
-            if (!d.optBoolean("ok")) { pct?.text = "--"; sub.text = d.optString("message", "流量 -- / -- GB"); return@runOnUiThread }
-            val used = d.optDouble("usedGb", 0.0); val limit = d.optDouble("limitGb", 0.0)
-            pct?.text = if (limit > 0) "${(used / limit * 100).toInt()}%" else "--"
-            sub.text = "已用 " + "%.3f".format(used) + " / " + (if (limit > 0) "%.0f".format(limit) else "--") + " GB"
+            val d = if (error != null || body == null) null else try { JSONObject(body) } catch (_: Exception) { null }
+            tunnelOverview = d?.takeIf { it.optBoolean("ok") }
+            tunnelOverview?.let { _ ->
+                serviceRows["tunnel"]?.let { rowTunnel ->
+                    rowTunnel.findViewById<TextView>(R.id.service_detail)?.text = tunnelDetailText()
+                }
+            }
         }}
+    }
+
+    /** 隧道行详情：有流量快照就显示已用/总量 GB，快照没到就沿用 /status 快照给的进程文案。 */
+    private fun tunnelDetailText(base: String = serviceRowDetail["tunnel"].orEmpty().ifEmpty { "读取流量中…" }): String {
+        val d = tunnelOverview ?: return base
+        if (!d.optBoolean("ok")) return base
+        val used = d.optDouble("usedGb", 0.0); val limit = d.optDouble("limitGb", 0.0)
+        return "已用 " + "%.3f".format(used) + " / " + (if (limit > 0) "%.0f".format(limit) else "--") + " GB"
     }
 
     /**
@@ -2214,7 +2381,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun flowGutter(params: GridLayout.LayoutParams, old: ViewGroup.LayoutParams?, cols: Int) {
         val m = old as? ViewGroup.MarginLayoutParams
-        val side = resources.getDimensionPixelSize(if (cols > 1) R.dimen.card_gap_side_wide else R.dimen.card_gap_side)
+        // 横距与首页各栏卡片同口径（多列格子不再单独放宽，否则宫格与上方卡片左右对不齐）
+        val side = resources.getDimensionPixelSize(R.dimen.card_gap_side)
         val bottom = resources.getDimensionPixelSize(R.dimen.card_gap_bottom)
         fun keep(v: Int, fallback: Int) = if (v > 0) v else fallback
         params.setMargins(
@@ -2271,12 +2439,11 @@ class MainActivity : ComponentActivity() {
     private data class HomeSlot(val id: String, val col: Int)
     private val homeDefaultOrder = listOf(
         HomeSlot("mac_card", 1), HomeSlot("core_tools_dock", 1), HomeSlot("quotes_card", 1),
-        HomeSlot("balance_card", 2), HomeSlot("device_group", 2), HomeSlot("tunnel_entry", 2),
+        HomeSlot("model_balance_group", 2), HomeSlot("device_group", 2),   // 模型＋余额一张卡组（组内模型上、余额下），排序整组走
         HomeSlot("h5_tools_entry", 2), HomeSlot("api_card", 2),
-        HomeSlot("daemon_slot", 3), HomeSlot("service_list", 3))
+        HomeSlot("service_list", 3))   // 服务整体一张卡：守护＋服务＋隧道都画在 service_list 里（XML 已合并）
     /** 附属控件不单独排序，插在宿主卡片前面（标题、加载态、已退役的开关行）。 */
     private val homeAttachBefore = mapOf(
-        "core_tools_dock" to listOf("model_entry"),
         "device_group" to listOf("device_title"),
         "service_list" to listOf("service_title", "auto_relaunch_row", "servicesLoading"))
     private var homeOrder: List<HomeSlot> = homeDefaultOrder
@@ -2297,11 +2464,11 @@ class MainActivity : ComponentActivity() {
         "mac_card" -> R.id.mac_card
         "core_tools_dock" -> R.id.core_tools_dock
         "model_entry" -> R.id.model_entry
+        "model_balance_group" -> R.id.model_balance_group
         "quotes_card" -> R.id.quotes_card
         "balance_card" -> R.id.balance_card
         "device_title" -> R.id.device_title
         "device_group" -> R.id.device_group
-        "tunnel_entry" -> R.id.tunnel_entry
         "h5_tools_entry" -> R.id.h5_tools_entry
         "api_card" -> R.id.api_card
         "service_title" -> R.id.service_title
@@ -2333,6 +2500,21 @@ class MainActivity : ComponentActivity() {
     /** 按 homeOrder 重建首页：平板三栏各占 1/3、手机把同一份顺序摊成单列；
      *  工具区（分区标题＋加载位＋宫格）永远钉在所有卡片之后。拖动换序后整体重排一次，
      *  卡片实例不变，所以抖动动画不用重启。 */
+    /** 卡片左右边距全站接管（2026-11-09 用户定"宽度与左右间距要统一"）：
+     *  XML 里各卡原生横距不一致——service_list 干脆没写，第三栏的服务整卡就比同栏其他卡宽一圈；
+     *  底部工具宫格还单独用 12dp 宽间距，与上方卡片左右对不齐。现在统一由布局代码设同一个值：
+     *  每卡左右 5dp（＝栏间 10dp、离页边 25dp），宫格格子同口径。顶距仍走「首个 0、其余 10dp」。 */
+    private val homeCardSidePx get() = resources.getDimensionPixelSize(R.dimen.card_gap_side)
+
+    private fun normalizeHomeMargins(v: View, top: Int) {
+        (v.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.topMargin = top
+            lp.marginStart = homeCardSidePx
+            lp.marginEnd = homeCardSidePx
+            v.layoutParams = lp
+        }
+    }
+
     private fun applyHomeLayout(root: View): Boolean {
         val page = root.findViewById<ViewGroup>(R.id.services_page) ?: return false
         page.clipChildren = false   // 手机单列时卡片直接排在 page 下，拖动出界也不能被裁
@@ -2380,15 +2562,12 @@ class MainActivity : ComponentActivity() {
             cols.forEach { c ->
                 // 统一上下边距（2026-11-09 用户定：每张卡上下的边距要一致）：各卡 XML 自带的 topMargin
                 // 4/10/12/16/22dp 混着用，重排换列后就参差、甚至贴上上一张卡。布局代码接管——
-                // 每栏第一个可见子项顶距 0，其余一律 10dp，横距不动各卡原生值；顶线同线（2026-11-06）由"第一个顶距 0"保证
+                // 每栏第一个可见子项顶距 0，其余一律 10dp，横距同时统一（每卡左右 5dp）；顶线同线（2026-11-06）由"第一个顶距 0"保证
                 var firstVisible = true
                 for (i in 0 until c.childCount) {
                     val ch = c.getChildAt(i)
                     if (ch.visibility == View.GONE) continue
-                    (ch.layoutParams as? ViewGroup.MarginLayoutParams)?.let { mp ->
-                        mp.topMargin = if (firstVisible) 0 else dp(10)
-                        ch.layoutParams = mp
-                    }
+                    normalizeHomeMargins(ch, if (firstVisible) 0 else dp(10))
                     firstVisible = false
                 }
                 // 栏底 spacer：三栏内容长短不同，矮栏靠它撑到与最高栏等高
@@ -2414,18 +2593,14 @@ class MainActivity : ComponentActivity() {
                 homeAttachBefore[slot.id]?.forEach { aux ->
                     views[aux]?.let {
                         if (it.visibility != View.GONE) {
-                            (it.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-                                lp.topMargin = if (firstSingle) 0 else dp(10); it.layoutParams = lp
-                            }
+                            normalizeHomeMargins(it, if (firstSingle) 0 else dp(10))
                             firstSingle = false
                         }
                         page.addView(it, idx.coerceAtMost(page.childCount)); idx++
                     }
                 }
                 if (host.visibility != View.GONE) {
-                    (host.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
-                        lp.topMargin = if (firstSingle) 0 else dp(10); host.layoutParams = lp
-                    }
+                    normalizeHomeMargins(host, if (firstSingle) 0 else dp(10))
                     firstSingle = false
                 }
                 page.addView(host, idx.coerceAtMost(page.childCount)); idx++
@@ -2436,17 +2611,30 @@ class MainActivity : ComponentActivity() {
         homeShakers.clear()
         for (slot in homeOrder) views[slot.id]?.let { v ->
             homeShakers.add(slot.id to v)
-            wireHomeLongPress(v, root)
+            wireHomeLongPress(v, root, true)
         }
         return threeCol
     }
 
-    /** 长按要铺满整张卡：卡内的行/按钮各自可点，事件被它们先吃掉（股票行、设备卡、服务行都是），
-     *  只在卡本体挂监听的话按住这些地方进不了编辑态（2026-11-09 平板实测）。首页这些子控件没有别的长按用途，直接覆盖。 */
-    private fun wireHomeLongPress(node: View, root: View) {
-        node.isLongClickable = true
-        node.setOnLongClickListener { enterHomeEdit(root); true }
+    /** 长按要铺满整张卡。挂的位置有讲究（2026-11-09 三修，用户报"只有卡的左右边缘点得动"）：
+     * 任何被挂 OnLongClickListener 的 View 都会消费整条触摸，所以中间层容器（行内的 LinearLayout）
+     * 绝不能挂——挂了就掐断冒泡，点按只有直接命中卡本体（左右 padding 边缘）才活着。
+     * 最终规则：①排序卡根必挂（它是空区落点的最后一站，吞了也无点按副作用）；
+     * ②本来就消费触摸的节点（clickable/longClickable 的行、开关、宫格格）挂——它们本来
+     *   就接 DOWN，长按由它自己触发，行为与点按互不相干；平淡叶子与中间容器一律不碰，
+     *   长按与点按都原路冒泡到最近的可点祖先。 */
+    private fun wireHomeLongPress(node: View, root: View, isRoot: Boolean = false) {
+        if (isRoot || node.isClickable || node.isLongClickable) {
+            node.isLongClickable = true
+            node.setOnLongClickListener { enterHomeEdit(root); true }
+        }
         if (node is ViewGroup) for (i in 0 until node.childCount) wireHomeLongPress(node.getChildAt(i), root)
+    }
+
+    /** 长按重铺（2026-11-09 用户报"卡内小选项摁住不触发排序"）：服务行、设备行、股票行、开关这些
+     *  都在数据回包后才画进卡里，布局时铺的长按盖不到后来的子级——每条刷新路径画完就整卡重铺一遍。 */
+    private fun rewireHomeLongPress(root: View) {
+        for ((_, v) in homeShakers) wireHomeLongPress(v, root, true)
     }
 
     /** 进编辑态：盖一层透明浮层接管全部触摸，所有卡片原地抖动（±1.1°，无缩放、不加速）。 */
@@ -2513,8 +2701,10 @@ class MainActivity : ComponentActivity() {
                 val dy = e.rawY - dragDownY
                 if (abs(dx) > dp(4) || abs(dy) > dp(4)) dragMoved = true
                 v.translationX = dx; v.translationY = dy
+                applyGapPreview(id, e.rawX, e.rawY)   // 跟手开洞：让位的卡片当场挪出空位
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                clearGapPreview()
                 val id = dragId
                 val v = id?.let { want -> homeShakers.firstOrNull { it.first == want }?.second }
                 if (v == null) {
@@ -2522,6 +2712,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     v.translationX = 0f; v.translationY = 0f
                     v.translationZ = 0f; v.elevation = 0f
+                    clearGapPreview()   // 落位前先把洞收回，applyHomeLayout 重建才是唯一一次位移
                     if (dragMoved) {
                         // 落位只看松手点在哪：压住卡＝上半插前、下半插后；没压住（空白/栏尾/跨列半空）
                         // 就按 x 认栏、按 y 在栏内找插入点。不做「换栏一律置顶」：第一版这么做过，
@@ -2536,6 +2727,76 @@ class MainActivity : ComponentActivity() {
             }
         }
         return true
+    }
+
+    /** 拖拽中的「开洞让位」预览（2026-11-09 用户要求）：手指此刻会落在哪，就给那儿腾出一格——
+     *  目标插入点「这一张卡＋它下面全部」当一个整体往下挪一格，被拖卡原位置之后的卡往上收一格。
+     *  位移是**每张卡一次算清的最终值**（HashMap 累积，不逐次叠加动画）：同栏换位时
+     *  「插入点之后」的卡收一格又让一格＝净 0，正好待在原位，洞只开在插入点那一个位置；
+     *  早先按调用瞬间的 translationY 逐次 animate，同一批卡被两个循环各加一次，
+     *  结果每张卡上方都空出一格（2026-11-09 用户报「开洞开的有问题」）。
+     *  只改 translationY 做视觉预留，homeOrder 不动；落位判定复用 dropSpec（纯查询），与 dropTarget 同口径。 */
+    private val gapDeltas = HashMap<View, Int>()
+    private var gapLastSpec: Pair<String, Boolean>? = null
+    private var gapLastNone = false
+
+    private fun applyGapPreview(dragId: String, x: Float, y: Float) {
+        val spec = dropSpec(x, y, dragId)
+        if (spec == gapLastSpec && (spec != null || gapLastNone)) return
+        val dragged = shakerView(dragId) ?: return
+        val step = dragged.height + dp(10)
+        val from = homeOrder.indexOfFirst { it.id == dragId }
+        if (from < 0) return
+        val fromCol = homeOrder[from].col
+        val target = HashMap<View, Int>()
+        fun add(id: String, d: Int) {
+            val v = shakerView(id) ?: return
+            target[v] = (target[v] ?: 0) + d
+        }
+        // ① 源栏收口：同栏（手机单列即同一条列表）里排在被拖卡后面的，往上收一格
+        for (i in from + 1 until homeOrder.size) {
+            val slot = homeOrder[i]
+            if (slot.id == dragId) continue
+            if (homeThreeCol && slot.col != fromCol) continue
+            add(slot.id, -step)
+        }
+        // ② 目标处开洞：从插入点那张卡起，连同它下面的整组一起往下让一格
+        if (spec != null) {
+            val (tid, before) = spec
+            val ti = homeOrder.indexOfFirst { it.id == tid }
+            if (ti >= 0) {
+                val cut = if (before) ti else ti + 1
+                val targetCol = homeOrder[ti].col
+                for (i in cut until homeOrder.size) {
+                    val slot = homeOrder[i]
+                    if (slot.id == dragId) continue
+                    if (homeThreeCol && slot.col != targetCol) continue
+                    add(slot.id, step)
+                }
+            }
+        }
+        gapLastSpec = spec
+        gapLastNone = spec == null
+        if (target == gapDeltas) return
+        val moved = HashSet<View>(target.keys); moved.addAll(gapDeltas.keys)
+        for (v in moved) {
+            val to = (target[v] ?: 0).toFloat()
+            if (v.translationY == to && (target[v] ?: 0) == (gapDeltas[v] ?: 0)) continue
+            v.animate().translationY(to).setDuration(130).setInterpolator(DecelerateInterpolator(1.2f)).start()
+        }
+        gapDeltas.clear(); gapDeltas.putAll(target)
+    }
+
+    private fun shakerView(id: String): View? =
+        homeShakers.firstOrNull { it.first == id }?.second?.takeIf { it.visibility == View.VISIBLE }
+
+    /** 收洞：所有让过位的卡回到原位（松手、退出编辑态都要清，否则偏移会带进重建）。 */
+    private fun clearGapPreview() {
+        gapLastSpec = null; gapLastNone = false
+        for (v in gapDeltas.keys) {
+            v.animate().translationY(0f).setDuration(120).setInterpolator(DecelerateInterpolator(1.2f)).start()
+        }
+        gapDeltas.clear()
     }
 
     private fun cardAt(x: Float, y: Float, exclude: String? = null): Pair<String, View>? {
@@ -2596,10 +2857,41 @@ class MainActivity : ComponentActivity() {
         return best
     }
 
+    /** 把卡挪到扁列表任意位置并同时改栏号：空栏接卡用（栏里没卡，只能按栏号落）。 */
+    private fun moveHomeCardFlat(id: String, insertIdx: Int, col: Int) {
+        val cur = homeOrder.toMutableList()
+        val from = cur.indexOfFirst { it.id == id }
+        if (from < 0) return
+        val slot = cur.removeAt(from)
+        val at = (if (from < insertIdx) insertIdx - 1 else insertIdx).coerceIn(0, cur.size)
+        cur.add(at, slot.copy(col = col))
+        homeOrder = cur
+    }
+
     /** 松手点 →（插到谁的前面，前/后）：压住卡按上下半；没压住（空白/栏尾/跨列半空）先按 x 认栏，
      *  再在该栏的卡里找「第一个中心在松手点下面的卡」插到它前面，全在下面就排到该栏最后一张后面；
      *  x 不在任何栏里才退化成全页最近卡。核心口径：松手在哪儿，卡就落在哪儿——不跳顶、不掉底。 */
     private fun dropTarget(x: Float, y: Float, exclude: String): Pair<String, Boolean>? {
+        dropSpec(x, y, exclude)?.let { return it }
+        // 空栏接卡（2026-11-09 用户报：一栏拖空后拖不回去）：栏里一张卡都没有，"最近卡"无从谈起，
+        // 照旧退化成全页最近卡会把卡插进别的栏——直接按栏号插扁列表里"上一栏之后/下一栏之前"。
+        val colIdx = homeColViews.indexOfFirst { c ->
+            val loc = IntArray(2); c.getLocationOnScreen(loc)
+            x >= loc[0] && x <= loc[0] + c.width
+        }
+        if (colIdx >= 0) {
+            val colNum = colIdx + 1
+            if (homeOrder.none { it.col == colNum }) {
+                val insertIdx = homeOrder.indexOfFirst { it.col > colNum }.let { if (it < 0) homeOrder.size else it }
+                moveHomeCardFlat(exclude, insertIdx, colNum)
+            }
+        }
+        return null
+    }
+
+    /** 纯查询版落位判定（不改任何状态）：拖拽中的「开洞预览」每帧都要问一次"这会儿会落在哪"，
+     *  所以必须能把落位判断和落位动作分开。 */
+    private fun dropSpec(x: Float, y: Float, exclude: String): Pair<String, Boolean>? {
         cardAt(x, y, exclude)?.let { (tid, tv) ->
             val loc = IntArray(2); tv.getLocationOnScreen(loc)
             return tid to (y < loc[1] + tv.height / 2f)
@@ -2610,7 +2902,9 @@ class MainActivity : ComponentActivity() {
         }
         if (colIdx >= 0) {
             val loc = IntArray(2)
-            val colCards = homeOrder.filter { it.col == colIdx + 1 }
+            val colNum = colIdx + 1
+            val colCards = homeOrder.filter { it.col == colNum }
+            if (colCards.isEmpty()) return null   // 空栏：预览开不了洞，落位交给 dropTarget 按栏号插
             colCards.firstOrNull { slot ->
                 homeShakers.firstOrNull { it.first == slot.id }?.second?.let { v ->
                     if (v.visibility == View.VISIBLE) {
@@ -2770,7 +3064,7 @@ class MainActivity : ComponentActivity() {
         autoRelaunchDetail = null   // 保活状态由开关本身表达，不再单挂一行文案
         paintAutoRelaunch()
         v.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { setMargins(dp(5), 0, dp(5), dp(8)) }
+            .apply { setMargins(0, 0, 0, 0) }   // 行卡进同一张"服务整体"，间隙归外层容器与分隔线
         slot.addView(v)
     }
 
@@ -2779,15 +3073,28 @@ class MainActivity : ComponentActivity() {
         val running = s?.optBoolean("running") == true
         val detail=listOfNotNull(s?.optString("process","")?.takeIf{it.isNotBlank()}, s?.optString("lifecycle","")?.takeIf{it.isNotBlank()}).joinToString(" · ").ifEmpty { if (serviceKnown) "内置服 · 守护自有" else "读取服务状态…" }
         val cols = serviceColumns()
-        val last = if (list.childCount > 0) list.getChildAt(list.childCount - 1) as? LinearLayout else null
+        // 2026-11-09 修（用户报服务行点不进日志/隧道点不动）：守护行并进 service_list 后它就是
+        // 最后一个子项、tag 又为空，旧逻辑把服务行全追加进 daemon_slot——每次 /status 重画守护
+        // removeAllViews 连服务行一起端走，手指按着的行被拆掉重建，点击永远落空。
+        // 挑行容器要跳过 daemon_slot；分隔线只在新开一行时插（复用行时插会插进行与行之间）
+        val lastRow = (0 until list.childCount)
+            .map { list.getChildAt(it) }
+            .lastOrNull { it.id != R.id.daemon_slot } as? LinearLayout
         val row: LinearLayout
-        if (cols > 1 && last != null && (last.tag as? Int) != 1) {   // 多列：往未满的行里塞
-            row = last
+        if (cols > 1 && lastRow != null && (lastRow.tag as? Int) != 1) {   // 多列：往未满的行里塞
+            row = lastRow
         } else {                                                     // 单列：每张卡独占一行
+            // 新开一行：行间 1dp 分隔线画在上一行之后（daemon 之后的第一行也插一条）
+            if (list.childCount > 0) list.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(dp(12), 0, dp(12), 0) }
+                setBackgroundColor(getColor(R.color.card_border))
+            })
             row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val v=LayoutInflater.from(this).inflate(R.layout.service_card,list,false)
+        serviceRowDetail[id] = detail
+        serviceRows[id] = v   // 登记：隧道行要在流量回包后单独重画详情
         v.findViewById<TextView>(R.id.service_name).text=name
         v.findViewById<TextView>(R.id.service_tag).text="$port"
         v.findViewById<TextView>(R.id.service_detail).text=detail
@@ -2808,6 +3115,13 @@ class MainActivity : ComponentActivity() {
         swPower.isEnabled = hasServiceState
         swPower.isChecked = running
         swPower.contentDescription = if (!hasServiceState) "服务状态读取中" else if (running) "停止 $name" else "启动 $name"
+        if (id == "tunnel") {
+            // 隧道也是服务（2026-11-09 用户定）：与其它服务同一张行卡，点开隧道页；不给启停开关（启停走隧道页）
+            v.findViewById<TextView>(R.id.service_tag).text = "88FRP"
+            v.findViewById<TextView>(R.id.service_detail).text = tunnelDetailText(detail)
+            swPower.visibility = View.GONE
+            v.setOnClickListener { showTunnel() }
+        }
         var syncing = false   // 失败回弹时程序改开关不算用户操作，不再发一次指令
         swPower.setOnCheckedChangeListener { _, on ->
             if (syncing) return@setOnCheckedChangeListener
@@ -2830,10 +3144,10 @@ class MainActivity : ComponentActivity() {
                 refresh()   // 结果以 /status 回包为准，重画整页（卡片重建，不必再复位开关）
             }}
         }
-        // 单列卡片通栏铺满；多列时按权重均分，行间留 11dp
+        // 行卡进"服务整体"外层卡：不自带边距（行间分隔线在开新行时插）
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         if (cols > 1) { lp.width = 0; lp.weight = 1f }
-        lp.setMargins(dp(5), 0, dp(5), dp(8))
+        lp.setMargins(0, 0, 0, 0)
         v.layoutParams = lp; v.tag = 0
         row.addView(v)
         enterStagger(v, list.childCount)
@@ -2955,6 +3269,67 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---- AI 聊天页（Bridge）：会话选择 + 历史 + SSE 流式对话；数据只来自守护 /api/v1/bridge/*，拉不到就诚实空态 ----
+    /** 聊天加号上传的一条待传附件（2026-11-10）：本机已备好缓存文件，macPath 是上传成功后
+     *  守护回包里的电脑侧绝对路径（发送时挂进 prompt 的 files）；err 非空就是失败了。 */
+    private data class ChatAttach(val name: String, val image: Boolean,
+                                  var macPath: String? = null, var uploading: Boolean = false,
+                                  var err: String? = null)
+    /** 当前待传附件 + 附件条视图（聊天加号上传，2026-11-10）：放类字段——
+     *  send() 定义在附件态代码之前，局部变量挂不住；chatPage 是单例，随页同寿就是作用域。 */
+    private val chatAttach = ArrayList<ChatAttach>()
+    private var chatAttachStrip: LinearLayout? = null
+    private var chatAttachStripScroll: View? = null
+    /** 附件条重画：每一项一条 chip（图标＋名字＋叉），上传中只给名字，失败给红字失败原因 */
+    private fun renderAttachStripNow() {
+        val strip = chatAttachStrip ?: return
+        val scroll = chatAttachStripScroll ?: return
+        strip.removeAllViews()
+        if (chatAttach.isEmpty()) {
+            scroll.visibility = View.GONE
+            return
+        }
+        scroll.visibility = View.VISIBLE
+        for ((idx, item) in chatAttach.withIndex()) {
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_input)
+                setPadding(dp(10), dp(7), dp(8), dp(7))
+            }
+            val iv = android.widget.ImageView(this).apply {
+                setImageResource(if (item.image) R.drawable.ic_file_image else R.drawable.ic_file_doc)
+                imageTintList = ColorStateList.valueOf(getColor(R.color.accent))
+            }
+            chip.addView(iv, LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(6) })
+            val name = TextView(this).apply {
+                text = when {
+                    item.uploading -> "${item.name} · 上传中…"
+                    item.err != null -> "${item.name} · ${item.err}"
+                    else -> item.name
+                }
+                textSize = 11.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                setTextColor(getColor(if (item.err != null) R.color.red else R.color.muted))
+                setSingleLine(true)
+            }
+            chip.addView(name, LinearLayout.LayoutParams(dp(168), ViewGroup.LayoutParams.WRAP_CONTENT))
+            val rm = android.widget.ImageView(this).apply {
+                setImageResource(R.drawable.ic_close)
+                imageTintList = ColorStateList.valueOf(getColor(R.color.muted))
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(8) }
+            }
+            chip.addView(rm, rm.layoutParams)
+            pressScale(rm)
+            tapOnly(rm) {
+                val at = chatAttach.indexOf(item)
+                if (at >= 0) { chatAttach.removeAt(at); renderAttachStripNow() }
+            }
+            strip.addView(chip, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(if (idx == 0) 0 else 6) })
+        }
+    }
     private data class ChatMsg(val role: String, var text: String, var collapsed: Boolean = false,
                                /** 「工作过程」抽屉里每个分组（思考 / 各工具动作）的展开状态：分组名 → 是否展开 */
                                val procOpen: MutableMap<String, Boolean> = mutableMapOf(),
@@ -2986,7 +3361,19 @@ class MainActivity : ComponentActivity() {
     /** 「工作过程」抽屉的一个分组：标题（思考 / 某个工具动作）+ 组内条目 */
     private class ProcGroup(val title: String) { val items = mutableListOf<String>() }
 
-    /** 抽屉原文 → 分组：💭 行归「思考」，⚙ 行按动作名归组，同名合并（同一动作调多次算多次） */
+    /** 本轮更早几步的正文在抽屉里的组名（2026-11-10 用户定：除最后的结论，中间产物全收进过程） */
+    private val MID_GROUP = "✍ 中间正文"
+
+    /** 用户按停止后的终态标记行（红字，与"—— 已结束 ——"同款形态） */
+    private val ABORT_MARK = "—— 已打断 ——"
+
+    /** 抽屉里的中间正文只留一行摘要：原文可能几百字，抽屉是"看一眼干了啥"的地方，
+     *  与守护侧思考记录截 200 字同一口径（2026-10-30 历史过长把 App 卡死过的教训） */
+    private fun procDigest(text: String): String =
+        text.replace('\n', ' ').replace(Regex("\\s+"), " ").trim().take(200)
+
+    /** 抽屉原文 → 分组：💭 行归「思考」，⚙ 行按动作名归组（同名合并，同一动作调多次算多次），
+     *  ✍ 行是本轮更早几步的正文（中间产物，2026-11-10 用户定收进过程）归「中间正文」 */
     private fun parseProcGroups(text: String): List<ProcGroup> {
         val groups = LinkedHashMap<String, ProcGroup>()
         for (raw in text.split("\n")) {
@@ -2997,6 +3384,9 @@ class MainActivity : ComponentActivity() {
             if (line.startsWith("💭")) {
                 g = groups.getOrPut("💭 思考") { ProcGroup("💭 思考") }
                 item = line.removePrefix("💭").trim()
+            } else if (line.startsWith("✍")) {
+                g = groups.getOrPut(MID_GROUP) { ProcGroup(MID_GROUP) }
+                item = line.removePrefix("✍").trim()
             } else if (line.startsWith("⚙")) {
                 val body = line.removePrefix("⚙").trim()
                 val sep = body.indexOf("：")
@@ -3012,17 +3402,21 @@ class MainActivity : ComponentActivity() {
         return groups.values.toList()
     }
 
-    /** 三档计数（2026-11-08 用户定）：紧凑显示思考/读取/执行各多少次，不带接口档与其它文案。
+    /** 计数档（思考/读取/执行三档为主，2026-11-08 用户定）；「中间」只在真的折进过中间正文时才露，
+     *  没折就不显示，别在标题里挂个 0 制造噪音。
      *  「执行」只统计工具执行：未识别的杂行（「其他」组）不算进去，别搞错口径 */
     private fun bucketSummary(groups: List<ProcGroup>): String {
-        var think = 0; var reads = 0; var execs = 0
+        var think = 0; var reads = 0; var execs = 0; var mids = 0
         for (g in groups) when {
             g.title.contains("思考") -> think += g.items.size
+            g.title == MID_GROUP -> mids += g.items.size
             g.title == "其他" -> {}   // 杂行不是工具执行，不计
             isReadAction(g.title) -> reads += g.items.size
             else -> execs += g.items.size
         }
-        return "思考 $think · 读取 $reads · 执行 $execs"
+        val parts = mutableListOf("思考 $think", "读取 $reads", "执行 $execs")
+        if (mids > 0) parts.add("中间 $mids")
+        return parts.joinToString(" · ")
     }
 
     /** 计数分桶（2026-10-29 用户定三档显示）：读查类动作归「读取」，其余动作归「执行」 */
@@ -3091,6 +3485,9 @@ class MainActivity : ComponentActivity() {
         var streaming = false
         var streamMsg: ChatMsg? = null   // 本轮正在续写的回复气泡：抽屉可能插在它前面，不能只认最后一条
         var procMsg: ChatMsg? = null     // 本轮大抽屉：连续的思考+工具活动合并成一条，默认折叠
+        /** 气泡正在写的是本轮哪一步（伪 partID 的 assistant 消息前缀）：前缀一变，前一步的正文
+         *  就定性成中间产物，折进抽屉（2026-11-10 用户定「除最后的结论都收进过程」） */
+        var streamStepKey = ""
         var chatMarkwon: io.noties.markwon.Markwon? = null   // AI 回复按 Markdown 渲染
         val chatLinkMovement = ChatLinkMovement()            // 聊天气泡可点链接的路由器（整页共用一个）
         // Markdown 渲染备忘录（2026-11-08 用户报"任务结束还闪"）：缓存挂在消息对象上会被收尾/
@@ -3145,6 +3542,12 @@ class MainActivity : ComponentActivity() {
         list.itemAnimator = null   // 流式高频刷新时关掉增删动画：动画本身是滚动卡顿的一大来源
         list.setItemViewCacheSize(16)   // 多缓存 16 条已绑好的行：往回滑直接贴现成的，不重新绑定重建
         val wide = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+        // 过程抽屉的限宽：页根 LinearLayout 自带左右 20dp 内边距，能用的整行宽＝屏宽−40dp；
+        // bg_inner 盒子再吃 10dp 横向内边距，逐条 TextView 再让 14dp 缩进＋4dp 余量。
+        // 旧版按"屏宽 94%"算上限（0.94×屏宽 > 可用行宽），手机上整条抽屉伸出屏幕右缘
+        // （2026-11-10 用户报"超出了屏幕宽度"）——先扣页级 padding 再谈百分比。
+        // 头部条、分组行、磨砂盒都用 MATCH_PARENT 撑满行，这里只给逐条 TextView 兜底。
+        val procWide = resources.displayMetrics.widthPixels - dp(68)
         val density = resources.displayMetrics.density
 
         // 抽屉分组解析缓存：文本没变直接复用上次结果，滚动回看/重绘不再整段重解析
@@ -3169,7 +3572,7 @@ class MainActivity : ComponentActivity() {
                 probe.textSize = 10.5f
                 probe.typeface = android.graphics.Typeface.MONOSPACE
                 probe.setLineSpacing(0f, 1.2f)
-                probe.measure(View.MeasureSpec.AT_MOST or wide, View.MeasureSpec.UNSPECIFIED)
+                probe.measure(View.MeasureSpec.AT_MOST or procWide, View.MeasureSpec.UNSPECIFIED)
                 flowRowH = probe.measuredHeight.coerceAtLeast(dp(12))
             }
             return flowRowH * 6 + (2 * density).toInt() * 6
@@ -3184,7 +3587,7 @@ class MainActivity : ComponentActivity() {
                 textSize = 10.5f
                 setTextColor(getColor(R.color.muted_dim))
                 typeface = android.graphics.Typeface.MONOSPACE
-                maxWidth = wide
+                maxWidth = procWide
                 setLineSpacing(0f, 1.2f)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -3201,7 +3604,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 「工作过程」抽屉：标题行可折叠整个抽屉；展开后每个分组（思考 / 各工具动作）再单独折叠。
+        // 「工作过程」抽屉：标题行是整个抽屉的开关。2026-11-10 用户定「控制器做大」——旧版是
+        // 一颗小图标 + 11sp 灰字，看着不像能点的地方；改成一整块带底描边的实心条（≥46dp 触达高，
+        // 主标题＋计数副标题两行，尾部矢量尖角表明开合方向）。展开后每个分组再单独折叠。
         // 视图复用（2026-10-29 掉帧修复）：这条消息这个版本已经建好就直接返回，
         // 滚动回看不再整段重建几十个 TextView；只有折叠状态变了（版本号 +1）才重建
         fun renderProc(box: LinearLayout, m: ChatMsg, holder: RecyclerView.ViewHolder) {
@@ -3210,13 +3615,19 @@ class MainActivity : ComponentActivity() {
                 prev.third == m.text && box.childCount > 0) return
             box.removeAllViews()
             box.tag = Triple(m, m.procVersion, m.text)
+            fun toggle(action: () -> Unit) {
+                action()
+                m.procVersion++
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) list.adapter?.notifyItemChanged(pos)
+            }
             fun line(text: String, size: Float, color: Int, indentDp: Int = 0, topDp: Int = 0): TextView {
                 val t = TextView(this)
                 t.text = text
                 t.textSize = size
                 t.setTextColor(getColor(color))
                 t.typeface = android.graphics.Typeface.MONOSPACE
-                t.maxWidth = wide
+                t.maxWidth = procWide
                 t.setLineSpacing(0f, 1.2f)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -3225,37 +3636,100 @@ class MainActivity : ComponentActivity() {
                 t.layoutParams = lp
                 return t
             }
+            /** 尖角：展开朝下、收起朝右（矢量图标转 90°，不用字符冒充图标） */
+            fun chevron(sizeDp: Int, open: Boolean, tint: Int): ImageView {
+                val iv = ImageView(this)
+                val lp = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+                lp.marginStart = dp(6)
+                iv.layoutParams = lp
+                iv.setImageResource(R.drawable.ic_arrow_down)
+                iv.imageTintList = ColorStateList.valueOf(getColor(tint))
+                iv.rotation = if (open) 0f else -90f
+                return iv
+            }
             val groups = groupsOf(m)
             // 开始执行还没拿到任何事件：如实显示"思考中…"，不摆一排 0 次
-            val head = if (groups.isEmpty()) "思考中…" else bucketSummary(groups)
-            // 折叠提示不写字：点按区域就是整行，省掉「点击展开」几个字的噪音（2026-10-29 用户定）
-            val headTv = line(head, 11f, R.color.muted)
-            // 工具箱 emoji 换成大脑矢量图标（2026-10-29 用户定）
-            headTv.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_brain, 0, 0, 0)
-            headTv.compoundDrawablePadding = dp(5)
-            headTv.setOnClickListener {
-                m.collapsed = !m.collapsed
-                m.procVersion++
-                val pos = holder.bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION) list.adapter?.notifyItemChanged(pos)
+            val summary = if (groups.isEmpty()) "思考中…" else bucketSummary(groups)
+            val open = !m.collapsed
+            // 底盘盒子（2026-11-10 用户定，同日"雾面/透明"撤回）：过程不走描边卡片——
+            // 用共享的 bg_inner 实底（card_inner 暗色、无描边、10dp 圆角），开关行和
+            // 展开后的分组/条目全落在这同一个盒子里；收起时盒子里只剩一行开关。
+            val dock = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_inner)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
             }
-            box.addView(headTv)
-            if (m.collapsed) return
-            for (g in groups) {
-                val unit = if (g.title == "💭 思考") "段" else "次"
-                val open = m.procOpen[g.title] == true
-                val gt = line("${if (open) "▾" else "▸"} ${g.title}（${g.items.size}$unit）",
-                    11f, if (open) R.color.accent else R.color.fg_soft, topDp = 3)
-                gt.setOnClickListener {
-                    m.procOpen[g.title] = !open
-                    m.procVersion++
-                    val pos = holder.bindingAdapterPosition
-                    if (pos != RecyclerView.NO_POSITION) list.adapter?.notifyItemChanged(pos)
+            val dlp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            dlp.topMargin = dp(2); dlp.bottomMargin = dp(2)
+            dock.layoutParams = dlp
+            val head = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(38)
+                contentDescription = "工作过程"
+            }
+            val brain = ImageView(this).apply {
+                setImageResource(R.drawable.ic_brain)
+                imageTintList = ColorStateList.valueOf(getColor(R.color.accent))
+            }
+            val blp = LinearLayout.LayoutParams(dp(18), dp(18))
+            blp.marginEnd = dp(8)
+            brain.layoutParams = blp
+            val titleTv = TextView(this).apply {
+                text = "过程"
+                textSize = 13f
+                setTextColor(getColor(if (open) R.color.accent else R.color.fg_soft))
+            }
+            val subTv = TextView(this).apply {
+                text = summary
+                textSize = 11f
+                setTextColor(getColor(R.color.muted))
+                typeface = android.graphics.Typeface.MONOSPACE
+                setLineSpacing(0f, 1.15f)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val slp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            slp.marginStart = dp(8); slp.marginEnd = dp(8)
+            slp.width = 0; slp.weight = 1f    // 计数占满中段：尖角自然顶到行尾，向上翻时不再顶着标题挤
+            subTv.layoutParams = slp
+            head.addView(brain); head.addView(titleTv); head.addView(subTv)
+            head.addView(chevron(18, open, R.color.muted))
+            tapOnly(head) { toggle { m.collapsed = !m.collapsed } }
+            dock.addView(head)
+            if (!m.collapsed) {
+                // 展开后的分组与条目同住一个磨砂盒（不再散在盒外）
+                for (g in groups) {
+                    val unit = if (g.title == "💭 思考" || g.title == MID_GROUP) "段" else "次"
+                    val gOpen = m.procOpen[g.title] == true
+                    val gRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        minimumHeight = dp(36)
+                        setPadding(dp(2), dp(4), dp(2), dp(4))
+                    }
+                    val glp = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    glp.topMargin = dp(4)
+                    gRow.layoutParams = glp
+                    val gTitle = TextView(this).apply {
+                        text = "${g.title}（${g.items.size}$unit）"
+                        textSize = 12f
+                        setTextColor(getColor(if (gOpen) R.color.accent else R.color.fg_soft))
+                        typeface = android.graphics.Typeface.MONOSPACE
+                    }
+                    gTitle.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    gRow.addView(chevron(16, gOpen, if (gOpen) R.color.accent else R.color.muted_dim))
+                    gRow.addView(gTitle)
+                    tapOnly(gRow) { toggle { m.procOpen[g.title] = !gOpen } }
+                    dock.addView(gRow)
+                    if (!gOpen) continue
+                    for (it in g.items) dock.addView(line("• $it", 10.5f, R.color.muted_dim, indentDp = 14, topDp = 2))
                 }
-                box.addView(gt)
-                if (!open) continue
-                for (it in g.items) box.addView(line("• $it", 10.5f, R.color.muted_dim, indentDp = 14, topDp = 2))
             }
+            box.addView(dock)
         }
 
         // 「AI 问题」卡片：守护 question 事件的题组 → 每题题干+选项（multiple 可多选）
@@ -3602,6 +4076,9 @@ class MainActivity : ComponentActivity() {
                 val tv = (holder.itemView as LinearLayout).findViewById<TextView>(R.id.chat_text) ?: return
                 // 流式中的 assistant 行本来就是纯文本形态（收尾后整行绑定切换渲染）
                 tv.text = m.text
+                // 整行绑定里那条"空气泡收起"的规则同样要在这跟上：折完中间正文的下一拍
+                // 走的是这条廉价路径，不重算可见性就会把刚来的正文一直藏着（2026-11-10）
+                if (m.role == "assistant") tv.visibility = if (m.text.isBlank()) View.GONE else View.VISIBLE
             }
             override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
                 val m = messages[position]
@@ -3694,12 +4171,13 @@ class MainActivity : ComponentActivity() {
                         tv.typeface = null
                         tv.maxWidth = Int.MAX_VALUE
                     }
-                    else -> {  // note：居中灰字提示
+                    else -> {  // note：居中灰字提示；"已打断"那条终态标记例外（红字，2026-11-10 用户定）
                         row.gravity = Gravity.CENTER_HORIZONTAL
                         tv.background = null
                         tv.setPaddingRelative(0, dp(2), 0, dp(2))
                         edges(0, 0, 0, 0)
-                        tv.setTextColor(getColor(R.color.muted_dim)); tv.textSize = 11f
+                        tv.setTextColor(getColor(if (m.text == ABORT_MARK) R.color.red_ink else R.color.muted_dim))
+                        tv.textSize = 11f
                         tv.typeface = android.graphics.Typeface.MONOSPACE
                         tv.maxWidth = Int.MAX_VALUE
                     }
@@ -3769,7 +4247,7 @@ class MainActivity : ComponentActivity() {
                 } else { tv.tag = null; tv.text = m.text }
                 // 大抽屉「工作过程」：干活时显四档计数呼吸行；跑完是「计数标题 + 可再折叠的分组」
                 if (m.role == "process") {
-                    tv.maxWidth = wide
+                    tv.maxWidth = procWide
                     // 复用显式重置（2026-11-02 重影根因修复）：呼吸动画是无限循环（repeat=-1），
                     // 行视图被回收复用时旧头部即使已 removeAllViews 移除，动画对象仍可能被视图树
                     // 持有驱动重绘；绑定时无条件清掉 procBox 及其所有子视图上的残留动画。
@@ -3796,17 +4274,26 @@ class MainActivity : ComponentActivity() {
                             fillProcTail(cachedTail, groups)
                         } else {
                             procBox.removeAllViews()
+                            // 底盘盒子（2026-11-10 用户定，同日"雾面/透明"撤回）：bg_inner 实底
+                            // 不描边，运行中摊开的头行与信息流窗全落进同一个盒子；tag 契约不变：
+                            // (m, 信息流窗 ScrollView, 计数 TextView)，重绘只改计数与增量追加行
+                            val dock = LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setBackgroundResource(R.drawable.bg_inner)
+                                setPadding(dp(10), dp(6), dp(10), dp(6))
+                            }
                             val head = LinearLayout(this@MainActivity)
                             head.orientation = LinearLayout.HORIZONTAL
                             head.gravity = Gravity.CENTER_VERTICAL
+                            head.setPadding(dp(2), dp(4), dp(2), dp(4))
                             val brain = android.widget.ImageView(this@MainActivity)
-                            val blp = LinearLayout.LayoutParams(dp(15), dp(15))
-                            blp.marginEnd = dp(5)
+                            val blp = LinearLayout.LayoutParams(dp(18), dp(18))
+                            blp.marginEnd = dp(8)
                             brain.layoutParams = blp
                             brain.setImageResource(R.drawable.ic_brain)
                             val cnt = TextView(this@MainActivity)
                             cnt.text = s
-                            cnt.textSize = 11f
+                            cnt.textSize = 12f
                             cnt.setTextColor(getColor(R.color.accent))
                             head.addView(brain); head.addView(cnt)
                             // 2026-11-08 方案5：抽屉计数行静态显示，不再跑无限呼吸动画（同方案注释）
@@ -3820,7 +4307,8 @@ class MainActivity : ComponentActivity() {
                                     orientation = LinearLayout.VERTICAL
                                 })
                             }
-                            procBox.addView(head); procBox.addView(tail)
+                            dock.addView(head); dock.addView(tail)
+                            procBox.addView(dock)
                             fillProcTail(tail, groups)
                             procBox.tag = Triple(m, tail, cnt)
                         }
@@ -3839,7 +4327,9 @@ class MainActivity : ComponentActivity() {
                     if (m.role == "permission") renderPermission(qBox, m, holder)
                     else renderQuestion(qBox, m, holder)
                 } else {
-                    tv.visibility = View.VISIBLE
+                    // 空正文的回复气泡不给它留一行白：折进过程后、下一步第一个字还没到的那零点几秒，
+                    // 列表里会剩一条空气泡（2026-11-10「中间产物收进过程」带来的中间态）
+                    tv.visibility = if (m.role == "assistant" && m.text.isBlank()) View.GONE else View.VISIBLE
                     procBox.visibility = View.GONE
                     procBox.removeAllViews()
                     procBox.tag = null
@@ -3912,6 +4402,8 @@ class MainActivity : ComponentActivity() {
         var applyStreamingUi: (Boolean) -> Unit = {}
         // 删除会话：loadSessions 定义在后面，用 var 前向接住
         var deleteSession: (String) -> Unit = {}
+        var forkSession: (String) -> Unit = {}
+        val forkInFlight = HashSet<String>()
 
         // OpenCode 原生事件流的会话 busy/idle 快照（/bridge/events 实时驱动，单一真相源）：
         // chips 的"进行中"圆点只认这里，不再读会话清单里的二手 working/state 字段
@@ -3959,7 +4451,7 @@ class MainActivity : ComponentActivity() {
                 if (enabled && sid != null) {
                     // 长按弹删除小气泡：点一下就删，不做二次确认
                     chip.setOnLongClickListener {
-                        showSessionDeleteBubble(chip) { deleteSession(sid) }
+                        showSessionDeleteBubble(chip, { forkSession(sid) }) { deleteSession(sid) }
                         true
                     }
                 }
@@ -4016,7 +4508,7 @@ class MainActivity : ComponentActivity() {
                         wrap.isClickable = true
                         pressScale(wrap)
                         wrap.setOnClickListener { selectSession(sid) }
-                        wrap.setOnLongClickListener { showSessionDeleteBubble(wrap) { deleteSession(sid) }; true }
+                        wrap.setOnLongClickListener { showSessionDeleteBubble(wrap, { forkSession(sid) }) { deleteSession(sid) }; true }
                         sessionsBox.addView(wrap)
                         // 2026-11-08 方案5（用户定）：进行中一律不跑无限循环动画——
                         // 呼吸点/描边色变每帧 invalidate，进行中滚动时与滚动帧抢预算正是
@@ -4082,7 +4574,7 @@ class MainActivity : ComponentActivity() {
         fun resetToNewSession() {
             currentSessionId = null
             messages.clear(); adapter.notifyDataSetChanged()
-            streamMsg = null; procMsg = null; procLastThought = false
+            streamMsg = null; procMsg = null; procLastThought = false; streamStepKey = ""
             histRounds = 3
             followOn = true
             setChatLoading(false)
@@ -4153,7 +4645,7 @@ class MainActivity : ComponentActivity() {
                     if (gen != chatGen) return@runOnUiThread
                     val e = err
                     if (e != null) {
-                        Toast.makeText(this, "删除失败：$e", Toast.LENGTH_SHORT).show()
+                        iconlessToast("删除失败：$e")
                         return@runOnUiThread
                     }
                     sessionList = sessionList.filterNot { it.optString("id") == sid }
@@ -4164,7 +4656,38 @@ class MainActivity : ComponentActivity() {
                         missingSid = null; missingCount = 0
                     }
                     loadSessions()
-                    Toast.makeText(this, "已删除该会话", Toast.LENGTH_SHORT).show()
+                    // 不再弹"已删除"提示（2026-11-10 用户定）：气泡从清单里消失就是 feedback 本身
+                }
+            }
+        }
+
+        // 会话分支（2026-11-10 用户定）：serve 原生分身——新会话带与被分叉会话同一段上下文，
+        // 之后两边各自对话互不影响；守护侧只透传。成功后刷新会话清单并切到分身，原会话原地不动。
+        forkSession = forkSession@{ sid ->
+            if (sid in forkInFlight) return@forkSession
+            forkInFlight.add(sid)
+            executor.execute {
+                val resp = try {
+                    ControlLink.post(this, "/api/v1/bridge/session/fork",
+                        JSONObject().put("id", sid), 20000)
+                } catch (e: Exception) { null }
+                runOnUiThread {
+                    forkInFlight.remove(sid)
+                    if (gen != chatGen) return@runOnUiThread
+                    if (resp == null) {
+                        iconlessToast("创建分支失败：守护没回应")
+                        return@runOnUiThread
+                    }
+                    val newSid = resp.optString("sessionID").orEmpty().ifBlank {
+                        resp.optJSONObject("data")?.optString("sessionID").orEmpty() }
+                    if (newSid.isBlank()) {
+                        iconlessToast("创建分支失败：${resp.optString("error", "?")}")
+                        loadSessions()
+                        return@runOnUiThread
+                    }
+                    loadSessions()
+                    selectSession(newSid)
+                    iconlessToast("已创建分支会话，上下文一致")
                 }
             }
         }
@@ -4172,10 +4695,13 @@ class MainActivity : ComponentActivity() {
         // "工作中"会话的静默轮询令牌：selectSession 每次进入都作废旧轮询
         var workingPollToken = 0
 
-        // 会话历史 JSON → 消息列表：连续思考+工具回放合并成一个大抽屉，和流式展示同一套格式。
+        // 会话历史 JSON → 消息列表：一轮（user 提问到下一条 user 提问）里的中间产物——思考、工具动态、
+        // 以及更早几步写完的 assistant 正文——合并成一个大抽屉，只有本轮最后那条 assistant 正文
+        // 当结论上气泡（2026-11-10 用户定「除最后的结论，其它中间产物都收进过程」），
+        // 和流式展示同一套格式。
         // dropAfterLastUser=true 时最后一条用户消息之后的 assistant 正文丢掉——那一段属于
         // "正在跑的这一轮"，由轮次事件流重放，否则历史与实时流会叠出两份；但同段的 thought/tool
-        // 过程收进 procTail 返回（2026-11-06 修"点进进行中的会话只剩思考中"：事件流只续写切入
+        // 与已写完的中间步正文收进 procTail 返回（2026-11-06 修"点进进行中的会话只剩思考中"：事件流只续写切入
         // 之后的增量，切入前的思考与工具动态必须靠历史种子带进抽屉）。
         // 返回 Pair(消息列表, 进行轮过程尾料)
         fun buildHistory(arr: JSONArray, dropAfterLastUser: Boolean = false):
@@ -4184,6 +4710,29 @@ class MainActivity : ComponentActivity() {
             val procTail = StringBuilder()
             var proc: ChatMsg? = null
             fun flushProc() { proc?.let { out.add(it) }; proc = null }
+            fun appendProc(line: String) {
+                val p = proc ?: ChatMsg("process", "", collapsed = true).also { proc = it }
+                // 与流式同一道闸（2026-10-30 卡死修复）：抽屉总长超 3 万字不再并条目
+                if (p.text.length >= 30000) return
+                p.text = if (p.text.isEmpty()) line else p.text + "\n" + line
+            }
+            fun appendProcTail(line: String) {
+                if (procTail.isNotEmpty()) procTail.append('\n')
+                procTail.append(line)
+            }
+            // 每轮里"哪一条是结论"＝该轮最后一条 assistant 正文，其余 assistant 正文都是中间产物
+            val finalIdx = HashSet<Int>()
+            run {
+                var lastAssistant = -1
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    when (o.optString("role")) {
+                        "user" -> { if (lastAssistant >= 0) finalIdx.add(lastAssistant); lastAssistant = -1 }
+                        "assistant" -> lastAssistant = i
+                    }
+                }
+                if (lastAssistant >= 0) finalIdx.add(lastAssistant)
+            }
             var lastUser = -1
             if (dropAfterLastUser) {
                 for (i in 0 until arr.length()) {
@@ -4200,28 +4749,25 @@ class MainActivity : ComponentActivity() {
                 when (role) {
                     "user" -> { flushProc(); out.add(ChatMsg("user", text)) }
                     "tool" -> {
-                        if (inRunRound) {
-                            if (procTail.isNotEmpty()) procTail.append('\n'); procTail.append(text)
-                        } else {
-                            val p = proc ?: ChatMsg("process", "", collapsed = true).also { proc = it }
-                            p.text = if (p.text.isEmpty()) text else p.text + "\n" + text
-                        }
+                        if (inRunRound) appendProcTail(text) else appendProc(text)
                     }
                     "thought" -> {
-                        if (inRunRound) {
-                            if (procTail.isNotEmpty()) procTail.append('\n')
-                            procTail.append("💭 ").append(text)
-                        } else {
-                            val p = proc ?: ChatMsg("process", "", collapsed = true).also { proc = it }
-                            // 与流式同一道闸（2026-10-30 卡死修复）：抽屉总长超 3 万字不再并思考
-                            if (p.text.length < 30000)
-                                p.text = if (p.text.isEmpty()) "💭 $text" else p.text + "\n💭 $text"
-                        }
+                        // 与流式同一道闸（2026-10-30 卡死修复）：抽屉总长超 3 万字不再并思考
+                        if (inRunRound) appendProcTail("💭 $text") else appendProc("💭 $text")
                     }
                     // 失败轮次：守护端把 stopReason='error' 的那一轮按 role:'error' 回填，
                     // 里面已经是给普通用户看的大白话。这里单独成条（不当正文），保证出错时聊天页真有提示
                     "error" -> { flushProc(); if (!inRunRound) out.add(ChatMsg("error", text.trim())) }
-                    else -> { flushProc(); if (!inRunRound) out.add(ChatMsg("assistant", text.trim())) }
+                    else -> {
+                        if (i in finalIdx) {
+                            flushProc()
+                            if (!inRunRound) out.add(ChatMsg("assistant", text.trim()))
+                        } else {
+                            // 本轮更早几步的正文：中间产物，折一行摘要进过程抽屉
+                            val line = "✍ ${procDigest(text)}"
+                            if (inRunRound) appendProcTail(line) else appendProc(line)
+                        }
+                    }
                 }
             }
             flushProc()
@@ -4318,6 +4864,9 @@ class MainActivity : ComponentActivity() {
                     if (run) {
                         val pm = ChatMsg("process", tail, collapsed = false)
                         procMsg = pm
+                        // 整表重建后旧的 streamMsg 已经不在列表里了：不摘引用，后续增量会写进一条
+                        // 脱管的对象（字看不见、也不报错）；正文一律由事件流重新落一条气泡
+                        streamMsg = null; streamStepKey = ""
                         messages.addAll(hist); messages.add(pm)
                         streaming = true; applyStreamingUi(true)
                     } else {
@@ -4374,7 +4923,7 @@ class MainActivity : ComponentActivity() {
             // 先切到"加载中"再清消息：不然空态插画会闪一下再被加载骨架盖掉
             if (sid != null) setChatLoading(true, "正在读取会话记录…")
             messages.clear(); adapter.notifyDataSetChanged()
-            streamMsg = null; procMsg = null; procLastThought = false
+            streamMsg = null; procMsg = null; procLastThought = false; streamStepKey = ""
             paintSessionChips()
             if (sid == null) { setChatLoading(false); return@selectSession }
             // 该会话在跑（事件流的 liveWorking 快照）：历史只画到最近一条用户消息为止，
@@ -4441,7 +4990,7 @@ class MainActivity : ComponentActivity() {
             // 紧跟 selectSession 会被 clear+notifyDataSetChanged 掩盖，但单独调用时没人补刀。
             val pi = procMsg?.let { messages.indexOf(it) } ?: -1
             val si = streamMsg?.let { messages.indexOf(it) } ?: -1
-            streamMsg = null; procMsg = null; procLastThought = false
+            streamMsg = null; procMsg = null; procLastThought = false; streamStepKey = ""
             curWasNew = false
             if (pi >= 0) adapter.notifyItemChanged(pi)
             if (si >= 0) adapter.notifyItemChanged(si)
@@ -4495,7 +5044,7 @@ class MainActivity : ComponentActivity() {
                 messages.add(ChatMsg("note", "—— 已结束 ——"))
                 adapter.notifyItemInserted(messages.size - 1)
             }
-            streamMsg = null; procMsg = null; procLastThought = false
+            streamMsg = null; procMsg = null; procLastThought = false; streamStepKey = ""
             // 轮次收尾时若发现当前会话已被外部删掉（定时提炼），这时清最稳：不打断正在写的界面
             if (sessionGonePending) {
                 sessionGonePending = false
@@ -4508,12 +5057,12 @@ class MainActivity : ComponentActivity() {
             if (reloadSessions && currentSessionId != null) loadSessions()
         }
 
-        // “—— 已结束 ——”只描述“此刻没有轮次在跑”：上一轮收尾留在列表末尾的那条，
+        // “—— 已结束 ——”/“—— 已打断 ——”只描述“此刻没有轮次在跑”：上一轮收尾留在列表末尾的那条，
         // 新一轮开跑时要退场，不然它卡在旧内容和新动态中间，看上去就是这个进行中的
-        // 任务被标了已结束（2026-11-06 用户报）。新一轮收尾时终态回填会再补一条到真正的结尾
+        // 任务被标了已结束/已打断（2026-11-06 用户报）。新一轮收尾时终态回填会再补一条到真正的结尾
         fun dropTrailingEndNote() {
             val last = messages.lastOrNull() ?: return
-            if (last.role == "note" && last.text == "—— 已结束 ——") {
+            if (last.role == "note" && (last.text == "—— 已结束 ——" || last.text == ABORT_MARK)) {
                 val idx = messages.size - 1
                 messages.removeAt(idx)
                 adapter.notifyItemRemoved(idx)
@@ -4532,10 +5081,12 @@ class MainActivity : ComponentActivity() {
                     if (gen != chatGen) return@runOnUiThread
                     sendBtn.isEnabled = true
                     if (e != null) {
-                        Toast.makeText(this, "打断失败：$e", Toast.LENGTH_SHORT).show()
+                        iconlessToast("打断失败：$e")
                     } else {
                         turnAborted = true
-                        messages.add(ChatMsg("note", "已打断这一轮"))
+                        turnErrored = true   // 收尾时不再叠"已结束/没有回复"：这条红标记本身就是终态（2026-11-10 用户定）
+                        // 不再用"已打断这一轮"气泡说话：像"已结束"那样落一条终态标记行，红字
+                        messages.add(ChatMsg("note", ABORT_MARK))
                         adapter.notifyItemInserted(messages.size - 1)
                         scrollToBottom()
                         // 终态事件多半随后就到；万一不来（连接已断），5 秒后自己收尾
@@ -4547,33 +5098,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 流式中按发送键＝想打断这一轮，但这个键紧挨输入框，容易被当发送键再按一下
-        // （2026-11-07 用户报"这轮以思考结尾、没有总结"：连按两下就把刚起的轮次 abort 掉了）。
-        // 所以打断走一次确认：默认落在"继续等待"上，误触按默认键不打断。
-        fun confirmAbortTurn() {
-            if (!streaming) return
-            val dlg = AlertDialog.Builder(this, R.style.AppDialog)
-                .setTitle("这一轮还在跑")
-                .setMessage("要停掉它吗？停掉后这一轮不会有总结，可以重发一次。")
-                .setNegativeButton("继续等待", null)
-                .setPositiveButton("停掉这一轮", null)
-                .create()
-            dlg.setOnShowListener {
-                dlg.window?.setBackgroundDrawableResource(R.drawable.bg_dialog)
-                dlg.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
-                    setTextColor(getColor(R.color.accent)); isAllCaps = false
-                }
-                dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.apply {
-                    setTextColor(getColor(R.color.accent)); isAllCaps = false
-                }
-            }
-            dlg.show()
-            // 确认键被按下才真的打断；取消/点外面一律不动当前轮次
-            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                dlg.dismiss()
-                abortCurrentTurn()
-            }
-        }
+        // 打断不再二次确认（2026-11-10 用户定）：按一次停止就停，误触的代价（半轮没结论）用
+        // 一条红色"已打断"终态标记呈现，比每次都弹框轻。原"这一轮还在跑"确认框整段删除。
 
         // 流式刷新合并（2026-10-29 卡顿修复）：事件逐条到达不立刻重绘，攒到最多每 120ms 刷一次，
         // 滚动和渲染不再被逐字刷新拖垮
@@ -4716,17 +5242,23 @@ class MainActivity : ComponentActivity() {
             return ""
         }
 
+        // 本轮的过程抽屉：没有就建一条，位置钉在回复气泡前面（过程在上、结论在下）
+        fun ensureProc(): ChatMsg {
+            procMsg?.let { return it }
+            val pm = ChatMsg("process", "", collapsed = false)
+            procMsg = pm
+            val at = messages.indexOf(streamMsg).let { i -> if (i >= 0) i else messages.size }
+            messages.add(at, pm); adapter.notifyItemInserted(at)
+            return pm
+        }
+
         // 工具行进抽屉：同标题的「进行中」行原地并入——第一次只到工具名，第二次（带 input）来时
         // 把内容（命令/文件/关键词）补进同一行；终态就地翻状态，内容保留。同态重复事件无新内容时直接返回。
         fun addToolLine(title: String, detail: String, rawStatus: String) {
             val statusZh = when (rawStatus) {
                 "completed" -> "完成"; "error" -> "出错"; else -> "进行中"
             }
-            val pm = procMsg ?: ChatMsg("process", "", collapsed = false).also {
-                procMsg = it
-                val at = messages.indexOf(streamMsg).let { i -> if (i >= 0) i else messages.size }
-                messages.add(at, it); adapter.notifyItemInserted(at)
-            }
+            val pm = ensureProc()
             val lines = if (pm.text.isEmpty()) ArrayList<String>()
             else ArrayList(pm.text.split("\n"))
             fun makeLine(t: String, d: String, s: String) =
@@ -4757,11 +5289,7 @@ class MainActivity : ComponentActivity() {
         // 思考增量进抽屉（连续并段、3 万字封顶）
         fun addThought(text: String) {
             if (text.isEmpty()) return
-            val pm = procMsg ?: ChatMsg("process", "", collapsed = false).also {
-                procMsg = it
-                val at = messages.indexOf(streamMsg).let { i -> if (i >= 0) i else messages.size }
-                messages.add(at, it); adapter.notifyItemInserted(at)
-            }
+            val pm = ensureProc()
             if (pm.text.length >= 30000) {
                 if (!pm.text.endsWith("后续省略）"))
                     pm.text = pm.text + "\n…（思考记录过长，后续省略）"
@@ -4771,6 +5299,30 @@ class MainActivity : ComponentActivity() {
             }
             procLastThought = true
             requestFlush()
+        }
+
+        // 中间正文进抽屉（2026-11-10 用户定「除最后的结论，其余中间产物都收进过程」）：
+        // 本轮更早几步写完的正文不是结论，压成一行摘要折进过程，气泡只留给正在写的这一步
+        fun addMidLine(text: String) {
+            val d = procDigest(text)
+            if (d.isBlank()) return
+            val pm = ensureProc()
+            if (pm.text.length < 30000)
+                pm.text = if (pm.text.isEmpty()) "✍ $d" else pm.text + "\n✍ $d"
+            procLastThought = false
+            requestFlush()
+        }
+
+        /** 上一步的正文折进抽屉、气泡清空让位给新的一步 */
+        fun foldStepIntoProc() {
+            val sm = streamMsg ?: return
+            if (sm.text.isBlank()) return
+            addMidLine(sm.text)
+            sm.text = ""
+            sm.mdRendered = null; sm.mdSrc = null
+            resetWs()   // 新的一步从头开始过滤空白，别把上一步的尾随换行带进气泡
+            val i = messages.indexOf(sm)
+            if (i >= 0) adapter.notifyItemChanged(i)
         }
 
         // 正文增量进回复气泡（首个可见字符才建气泡，一轮只有一个回复气泡）
@@ -4797,7 +5349,25 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun routeDelta(ptype: String, text: String) {
+        /** 伪 partID 里的消息段：桥把文本增量挂在 `<assistant消息ID>:text`、思考增量挂在
+         *  `…:reasoning` 上（opencode_bridge.py），前缀一变＝引擎开出了本轮的新一步。
+         *  判据取 delta 自带的前缀，比猜 `message.updated` 的时序稳——快照与 delta 会交错，
+         *  等 updated 到了再折，新步骤已经吐出的字会被当中间产物吞掉。 */
+        fun stepKeyOf(pid: String): String {
+            val i = pid.lastIndexOf(':')
+            if (i <= 0) return ""
+            val tail = pid.substring(i + 1)
+            return if (tail == "text" || tail == "reasoning") pid.substring(0, i) else ""
+        }
+
+        fun routeDelta(pid: String, ptype: String, text: String) {
+            // 换了 assistant 消息 id＝上一步已经写完，它那几行不是本轮结论：折进过程抽屉，
+            // 气泡让给正在写的这一步（2026-11-10 用户定「除最后的结论都收进过程」）
+            val key = stepKeyOf(pid)
+            if (key.isNotBlank()) {
+                if (streamStepKey.isNotBlank() && key != streamStepKey) foldStepIntoProc()
+                streamStepKey = key
+            }
             if (ptype == "reasoning") addThought(text)
             else {
                 val out = feedText(text)
@@ -4924,8 +5494,16 @@ class MainActivity : ComponentActivity() {
                             || etype.equals("aborted", true)
                             || msg.equals("Aborted", true)
                             || msg.contains("Step interrupted", true)
+                        // 供应商网关转发模型厂失败（原文 "Upstream request failed: …"）：按错误码给人话，
+                        // 别把英文原文甩给用户。地区被拒（unsupported_country_region_territory）是
+                        // 服务商中转出口的问题，原样重试多半没用，提示换模型（2026-11-10 用户报）
+                        val upstream = msg.contains("Upstream", true)
                         val line = if (aborted) {
                             "这一轮被中断了，没有跑完"
+                        } else if (upstream && msg.contains("unsupported_country_region_territory", true)) {
+                            "模型服务商的中转出口被对方按地区拒收了（重试多半没用），换一个模型更实际"
+                        } else if (upstream) {
+                            "模型服务商那边临时出错了，稍后再试一次；反复出现就换个模型"
                         } else when {
                             msg.isBlank() -> if (name.isBlank()) "本轮异常中断" else "本轮异常中断：$name"
                             name.isBlank() -> "本轮异常中断：$msg"
@@ -4998,7 +5576,7 @@ class MainActivity : ComponentActivity() {
                         if (pid.isNotBlank()) partTypes[pid] = ptype
                         val buffered = pendingDeltas.remove(pid)
                         if (pid.isNotBlank() && buffered != null && buffered.isNotEmpty()) {
-                            routeDelta(ptype, buffered.toString())
+                            routeDelta(pid, ptype, buffered.toString())
                         }
                     }
                 }
@@ -5011,7 +5589,7 @@ class MainActivity : ComponentActivity() {
                     val ptype = partTypes[pid]
                     if (ptype == null) {
                         if (pid.isNotBlank()) pendingDeltas.getOrPut(pid) { StringBuilder() }.append(d)
-                    } else routeDelta(ptype, d)
+                    } else routeDelta(pid, ptype, d)
                 }
                 "question.asked" -> {
                     val rid = p.optString("id")
@@ -5153,15 +5731,23 @@ class MainActivity : ComponentActivity() {
         fun send(preset: String? = null) {
             if (streaming) return
             val text = (preset ?: input.text.toString()).trim()
-            if (text.isEmpty()) return
+            // 加号上传（2026-11-10）：带附件时可不打字；还在上传的先拦一下，失败的不管（只送成好的）
+            if (chatAttach.any { it.uploading }) {
+                iconlessToast("附件还在上传，稍候"); return
+            }
+            val ready = chatAttach.filter { it.macPath != null }
+            if (text.isEmpty() && ready.isEmpty()) return
             // 上一轮收尾的“—— 已结束 ——”不能压在新发言下面继续呆着（2026-11-06 用户报）
             dropTrailingEndNote()
-            messages.add(ChatMsg("user", text))
-            lastSentText = text
+            val bubble = if (text.isNotEmpty()) text
+                else "[附件 " + ready.joinToString("、") { it.name } + "]"
+            messages.add(ChatMsg("user", bubble))
+            lastSentText = bubble
             // 发起即挂「工作过程」抽屉：全程只有抽屉这一颗呼吸脑花（空抽屉头部自带"思考中…"文字），
             // 不再先摆一个无文字的空脑花气泡——旧版抽屉一出现就叠成两颗呼吸脑花（2026-10-30 用户定）
             procMsg = null; procLastThought = false
             streamMsg = null
+            streamStepKey = ""   // 新一轮从第一条 assistant 消息重新认步
             val pm = ChatMsg("process", "", collapsed = false)
             procMsg = pm
             messages.add(pm)
@@ -5181,6 +5767,11 @@ class MainActivity : ComponentActivity() {
             trustSnapshotEnd = false
             currentSessionId?.let { liveWorking[it] = true }   // chips 立刻按在跑显示
             val body = JSONObject().put("text", text)
+            if (ready.isNotEmpty()) {
+                val fs = JSONArray()
+                for (a in ready) fs.put(JSONObject().put("uri", "file://" + a.macPath).put("name", a.name))
+                body.put("files", fs)
+            }
             currentSessionId?.let { body.put("sessionId", it) }
             // 选中的模型跟着请求走（模型库口径：额度页同一份清单）；守护按别名表翻成 Bridge 侧的 provider。
             // 选哪个就是哪个：不再有"不传就跟随默认"这档，列表里选中的永远会被带上去。
@@ -5214,6 +5805,11 @@ class MainActivity : ComponentActivity() {
                     }
                     if (!sid.isBlank()) {
                         if (wasNew) currentSessionId = sid   // 新会话就此定型，事件流从这里开始归属
+                        // 附件已随消息上路：发送成功才清空附件条，失败留着好重发（2026-11-10 加号上传）
+                        if (ready.isNotEmpty()) {
+                            chatAttach.removeAll(ready.toSet())
+                            renderAttachStripNow()
+                        }
                         liveWorking[sid] = true             // 新会话同样是"在跑"，别让快照空档把它判成空闲
                         // 补看一眼历史：覆盖 POST 返回前事件流里已发生的头几拍（新会话 id 未定时到不了的）
                         refreshHistoryQuietly(sid)
@@ -5288,10 +5884,59 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        sendBtn.setOnClickListener { if (streaming) confirmAbortTurn() else send() }
+        sendBtn.setOnClickListener { if (streaming) abortCurrentTurn() else send() }
         setStreamingUi(false)   // 建页即上色：箭头墨色与圆底，不吃 XML 里的白色初值
         pressScale(newBubble)
         newBubble.setOnClickListener { selectSession(null) }
+
+        // ---- 加号上传（2026-11-10）：附件态在类字段（见 ChatAttach 注释），这里接视图与选择入口 ----
+        chatAttachStrip = root.findViewById(R.id.chat_attached)
+        chatAttachStripScroll = root.findViewById(R.id.chat_attached_scroll)
+        val attachBtn = root.findViewById<ImageButton>(R.id.chat_attach)
+        pressScale(attachBtn)
+
+        // 加号弹出菜单（两行：图片＝系统相册选择器；文件＝任意 content:// 文档）。
+        // 走共享组件 showPopupMenu（无框实底 + 行间横线），入口贴屏幕底所以要往上弹。
+        fun showAttachMenu() = showPopupMenu(attachBtn, listOf(
+            PopupRow("图片", R.drawable.ic_file_image) { pickChatImage() },
+            PopupRow("文件", R.drawable.ic_file_doc) { pickChatDoc() },
+        ), above = true)
+
+        // 附件选择落地：选完先备本机缓存（引擎不收的图重编码 JPEG），再流式上传守护；
+        // 上传回包里的 path 就是发送时 prompt.files 里的 file:// 绝对路径
+        chatAttachSink = onChatPicked@{ uri, wantImage ->
+            if (gen != chatGen) return@onChatPicked
+            prepareChatAttach(uri, wantImage, null) { file, display, looksImage ->
+                if (gen != chatGen) { file?.delete(); return@prepareChatAttach }
+                if (file == null) {
+                    iconlessToast("附件读不出来：${display ?: "?"}"); return@prepareChatAttach
+                }
+                if (file.length() > 128L * 1024 * 1024) {
+                    iconlessToast("文件超过 128 MB 上传上限")
+                    file.delete(); return@prepareChatAttach
+                }
+                val item = ChatAttach(display ?: file.name, looksImage)
+                item.uploading = true
+                chatAttach.add(item)
+                renderAttachStripNow()
+                // 上传名加毫秒戳：分享两回同一文件名会落在同一秒里（守护重名后缀只到 HHMMSS）
+                val stem = (display ?: file.name).substringBeforeLast('.')
+                val dot = (display ?: file.name).substringAfterLast('.', "").takeIf { it.isNotBlank() }
+                    ?.let { ".$it" } ?: ""
+                val uploadName = "$stem-${java.text.SimpleDateFormat("HHmmssSSS", java.util.Locale.US).format(java.util.Date())}$dot"
+                uploadFileToGuard(file, uploadName) { macPath, err ->
+                    runOnUiThread {
+                        item.uploading = false
+                        if (macPath == null) item.err = err ?: "上传失败" else item.macPath = macPath
+                        file.delete()   // 内容已在守护侧，本机缓存不留
+                        renderAttachStripNow()
+                    }
+                }
+            }
+        }
+
+        tapOnly(attachBtn) { showAttachMenu() }
+
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) { send(); true } else false
         }
@@ -7248,7 +7893,7 @@ class MainActivity : ComponentActivity() {
         } }
     }
 
-    /** 一任务一卡：开关、改时刻、立即运行、删除。清单只喂未删除的任务，这里不再分支判断已删除。 */
+    /** 一任务一卡：开关、改时刻、立即运行、删除。清单只feedFile未删除的任务，这里不再分支判断已删除。 */
     private fun scheduleRow(t: JSONObject, list: ViewGroup): View {
         val row = LayoutInflater.from(this).inflate(R.layout.view_schedule_row, list, false)
         val id = t.optString("id")
@@ -8762,7 +9407,12 @@ class MainActivity : ComponentActivity() {
     private val AUDIO_EXTS = setOf("mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "amr", "wma")
 
     /** 文件页可预览的图片后缀。 */
-    private val IMAGE_EXTS = setOf("jpg", "jpeg")
+    /** 图片预览清单（2026-11-09 盘点补齐，不止 PNG）：
+     *  BitmapFactory 通吃——jpg/jpeg/png/bmp/gif/webp/ico（gif 静态预览只显首帧）；
+     *  ImageDecoder 兜底——heic/heif/avif/tif/tiff 这类要新解码器的格式（API 28+，26/27 解不出走失败文案）；
+     *  svg 不算位图，单走 WebView 矢量渲染（SVG_EXTS）。 */
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "bmp", "gif", "webp", "ico", "heic", "heif", "avif", "tif", "tiff")
+    private val SVG_EXTS = setOf("svg")
 
     private fun fmtMs(ms: Int): String {
         val s = ms / 1000
@@ -8850,6 +9500,96 @@ class MainActivity : ComponentActivity() {
     /** 图片阅读页：不走文本接口，用 raw 拉原始字节落缓存，按视口采样解码后进 ImageView。
      *  与 openAudioFile 同套路：先收起其余视图、禁下拉刷新，退场即删缓存文件。
      *  连接失败时若当前走的是局域网，顺手重探一次路由（下次打开自动走隧道），本页只给如实错误。 */
+    /** BitmapFactory 认不认得这个文件（能读出宽高就认得）：认得就直接feedFile分块解码器，不必整张解进内存。 */
+    private fun bitmapDecodable(tmp: java.io.File): Boolean {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(tmp.path, o)
+        return o.outWidth > 0 && o.outHeight > 0
+    }
+
+    /** 图片解码两条腿（2026-11-09 盘点）：BitmapFactory 先按视口上限 2048px 采样（原图不进内存）；
+     *  读不出宽高或解不出再交给 ImageDecoder——heic/heif/avif/tif/tiff 这类要新系统解码器的格式走这条路，
+     *  API 28+ 才有；26/27 上它直接缺席，调用方按失败文案处理。 */
+    private fun decodePreviewBitmap(tmp: java.io.File): Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(tmp.path, bounds)
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 2048 || bounds.outHeight / (sample * 2) >= 2048) sample *= 2
+            val bmp = android.graphics.BitmapFactory.decodeFile(tmp.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+            if (bmp != null) return bmp
+        }
+        if (android.os.Build.VERSION.SDK_INT < 28) return null
+        return try {
+            // decodeBitmap(Source, OnHeaderDecodedListener)：回调里按 2048px 上限缩着解，与 BitmapFactory 同口径
+            val src = android.graphics.ImageDecoder.createSource(tmp)
+            android.graphics.ImageDecoder.decodeBitmap(src, object : android.graphics.ImageDecoder.OnHeaderDecodedListener {
+                override fun onHeaderDecoded(decoder: android.graphics.ImageDecoder,
+                                             info: android.graphics.ImageDecoder.ImageInfo,
+                                             source: android.graphics.ImageDecoder.Source) {
+                    val iw = info.size.width; val ih = info.size.height
+                    val scale = minOf(1f, 2048f / maxOf(iw, ih).toFloat())
+                    decoder.setTargetSize((iw * scale).toInt().coerceAtLeast(1), (ih * scale).toInt().coerceAtLeast(1))
+                    decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_DEFAULT)
+                }
+            })
+        } catch (_: Exception) { null }
+    }
+
+    /** SVG 预览（2026-11-09 盘点）：系统位图解码器不吃矢量格式，raw 拉原文本交给 WebView 画；
+     *  与阅读页 WebView 同一套设置（横向可滑、viewport 生效），退场即删缓存副本。 */
+    private fun openSvgFile(root: View, path: String, name: String, shownPath: String) {
+        root.findViewById<ScrollView>(R.id.reader_scroll).visibility = View.GONE
+        root.findViewById<EditText>(R.id.reader_edit).visibility = View.GONE
+        root.findViewById<View>(R.id.reader_image).visibility = View.GONE
+        root.findViewById<com.lbzz.servicemanager.PdfPageView>(R.id.reader_pdf).visibility = View.GONE
+        root.findViewById<Button>(R.id.reader_raw).visibility = View.GONE
+        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).refreshEnabled = false
+        val web = root.findViewById<WebView>(R.id.reader_web)
+        val area = root.findViewById<TextView>(R.id.reader_text)
+        web.visibility = View.VISIBLE
+        web.settings.javaScriptEnabled = false   // 预览本地矢量图，不给脚本
+        web.settings.allowFileAccess = false
+        web.settings.allowContentAccess = false
+        web.settings.builtInZoomControls = true
+        web.settings.displayZoomControls = false
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = false
+        web.isHorizontalScrollBarEnabled = true
+        web.webViewClient = WebViewClient()
+        var alive = true
+        var networkFailed = false
+        executor.execute {
+            try {
+                val base = resolvedBase ?: run { networkFailed = true; throw Exception("未连接守护程序") }
+                val c = URL("$base/api/v1/files/raw?path=" + enc(path)).openConnection() as HttpURLConnection
+                c.requestMethod = "GET"; c.connectTimeout = 3000; c.readTimeout = 60000
+                c.setRequestProperty("X-Android-ID", deviceId())
+                val code = c.responseCode
+                if (code !in 200..299) {
+                    val msg = try { JSONObject(c.errorStream?.bufferedReader()?.use { it.readText() } ?: "").optString("message", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
+                    throw Exception(msg)
+                }
+                val text = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                if (!alive) return@execute
+                runOnUiThread { web.loadDataWithBaseURL(null, text, "image/svg+xml", "utf-8", null) }
+            } catch (e: Exception) {
+                if (!alive) return@execute
+                networkFailed = true
+                runOnUiThread {
+                    web.visibility = View.GONE
+                    area.text = "图片加载失败：${e.message ?: "未知错误"}"
+                    root.findViewById<ScrollView>(R.id.reader_scroll).visibility = View.VISIBLE
+                }
+            }
+        }
+        openPage("reader", root, onLeave = {
+            alive = false
+            web.loadUrl("about:blank")
+            if (networkFailed) executor.execute { reprobeLan() }
+        })
+    }
+
     private fun openImageFile(root: View, path: String, name: String, shownPath: String) {
         root.findViewById<ScrollView>(R.id.reader_scroll).visibility = View.GONE
         root.findViewById<EditText>(R.id.reader_edit).visibility = View.GONE
@@ -8857,10 +9597,11 @@ class MainActivity : ComponentActivity() {
         root.findViewById<com.lbzz.servicemanager.PdfPageView>(R.id.reader_pdf).visibility = View.GONE
         root.findViewById<Button>(R.id.reader_raw).visibility = View.GONE
         root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).refreshEnabled = false
-        val image = root.findViewById<ImageView>(R.id.reader_image); image.visibility = View.VISIBLE
+        val image = root.findViewById<ImageZoomView>(R.id.reader_image); image.visibility = View.VISIBLE   // 捏合缩放/双击放大/拖拽平移（SubsamplingScaleImageView）
         val scroll = root.findViewById<ScrollView>(R.id.reader_scroll)
         val area = root.findViewById<TextView>(R.id.reader_text)
         var cacheFile: java.io.File? = null
+        var convFile: java.io.File? = null      // 系统位图解码器读不出的格式（heic/avif/tif）转出的 PNG 副本
         var alive = true
         var networkFailed = false
         executor.execute {
@@ -8878,16 +9619,19 @@ class MainActivity : ComponentActivity() {
                 }
                 c.inputStream.use { input -> java.io.FileOutputStream(tmp).use { input.copyTo(it, 8192) } }
                 cacheFile = tmp
-                // 先只读宽高，再按视口上限（2048px）算采样率逐级取 2 的幂——原图不解码进内存
-                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeFile(tmp.path, bounds)
-                var sample = 1
-                while (bounds.outWidth / (sample * 2) >= 2048 || bounds.outHeight / (sample * 2) >= 2048) sample *= 2
-                val bmp = android.graphics.BitmapFactory.decodeFile(tmp.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                // 分块解码器自己会读宽高：BitmapFactory 认得的格式直接喂原文件；
+                // 认不出的（heic/heif/avif/tif/tiff）先用 ImageDecoder 转成 PNG 副本再喂，缩放照样能用
+                val feedFile = if (bitmapDecodable(tmp)) tmp else decodePreviewBitmap(tmp)?.let { bmp ->
+                    val conv = java.io.File(cacheDir, "reader-img-conv-${System.currentTimeMillis()}.png")
+                    try { java.io.FileOutputStream(conv).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }; conv } catch (_: Exception) { null }
+                }
+                if (feedFile != null && feedFile !== tmp) convFile = feedFile
                 if (!alive) return@execute
                 runOnUiThread {
-                    if (bmp != null) image.setImageBitmap(bmp) else {
-                        area.text = "无法解码这张图片（文件可能损坏，或不是 JPG 支持的格式）"
+                    if (feedFile != null) {
+                        image.showFile(feedFile)   // 分块解码＋捏合缩放（边界已放开，见 ImageZoomView）
+                    } else {
+                        area.text = "无法解码这张图片（文件损坏，或这台设备的系统解码器不支持该格式）"
                         image.visibility = View.GONE; scroll.visibility = View.VISIBLE
                     }
                 }
@@ -8903,6 +9647,7 @@ class MainActivity : ComponentActivity() {
         openPage("reader", root, onLeave = {
             alive = false
             cacheFile?.let { try { it.delete() } catch (_: Exception) {} }
+            convFile?.let { try { it.delete() } catch (_: Exception) {} }
             // 隧道兜底：局域网请求挂了就在后台重探路由，平台不阻塞离开页面的手势
             if (networkFailed) executor.execute { reprobeLan() }
         })
@@ -8953,8 +9698,9 @@ class MainActivity : ComponentActivity() {
         val root = LayoutInflater.from(this).inflate(R.layout.page_reader, null)
         // 音频类文件不进文本阅读器，直接进播放页
         if (name.substringAfterLast('.', "").lowercase() in AUDIO_EXTS) { openAudioFile(root, path, name); return }
-        // 图片类文件不进文本阅读器：raw 拉原始字节落缓存再解码预览
+        // 图片类文件不进文本阅读器：raw 拉原始字节落缓存再解码预览；svg 走 WebView 矢量渲染
         if (name.substringAfterLast('.', "").lowercase() in IMAGE_EXTS) { openImageFile(root, path, name, pretty(path)); return }
+        if (name.substringAfterLast('.', "").lowercase() in SVG_EXTS) { openSvgFile(root, path, name, pretty(path)); return }
         val area = root.findViewById<TextView>(R.id.reader_text)
         val web = root.findViewById<WebView>(R.id.reader_web)
         val pdf = root.findViewById<com.lbzz.servicemanager.PdfPageView>(R.id.reader_pdf)
@@ -9122,7 +9868,7 @@ class MainActivity : ComponentActivity() {
         if (e.optBoolean("dir")) return R.drawable.ic_file_dir
         return when (e.optString("suffix")) {
             ".md", ".markdown" -> R.drawable.ic_file_doc
-            ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic" -> R.drawable.ic_file_image
+            ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".heif", ".avif", ".bmp", ".tif", ".tiff", ".ico", ".svg" -> R.drawable.ic_file_image
             ".mp4", ".mov", ".m4a" -> R.drawable.ic_file_media
             ".mp3", ".wav", ".flac" -> R.drawable.ic_file_media
             ".zip", ".tar", ".gz", ".dmg", ".apk", ".pkg" -> R.drawable.ic_file_zip
@@ -9214,6 +9960,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy(){
+        stopQuotesPoll()
         stopLogStream()
         // 聊天页是常驻主页，SSE 连接不随页面切换断开，只在 Activity 销毁时收尾
         chatGen++

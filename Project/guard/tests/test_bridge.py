@@ -6,7 +6,9 @@
 发送（建会话/忙拒绝/模型解析）与守护侧会话历史的回查格式。
 """
 import threading
+import tempfile
 import unittest
+import pathlib
 from unittest import mock
 
 from guard import bridge
@@ -19,6 +21,7 @@ class FakeBridge:
         self.active = list(active or [])   # /health.activeSessions：忙判定依据
         self.session_exists = session_exists
         self.prompts = []
+        self.prompt_files = []
         self.models = []
         self.created = False
         self.ops = []                      # 发送顺序：'model' 必须落在 'prompt' 前（2026-11-09 用户实测翻车）
@@ -40,6 +43,7 @@ class FakeBridge:
             return {'id': 'sid-1'}
         if path.startswith('/session/') and path.endswith('/prompt'):
             self.prompts.append(payload['text'])
+            self.prompt_files.append(payload.get('files') or [])
             self.ops.append('prompt')
             return None
         # v2.2.6：模型选择独立成会话级端点（POST /session/{sid}/model，字段 model{id,providerID}）
@@ -83,6 +87,65 @@ class SendPromptTest(unittest.TestCase):
             with self.assertRaises(bridge.BridgeChatError) as ctx:
                 bridge.send_prompt('sid-1', '追问')
         self.assertIn('会话不存在', str(ctx.exception))
+
+
+class AttachFilesTest(unittest.TestCase):
+    """聊天附件（2026-11-10 加号上传）：file:// 校验透传 serve，家门口拦不存在的文件。"""
+
+    @staticmethod
+    def _tmp_file(dirpath, name, size=10):
+        p = pathlib.Path(dirpath) / name
+        p.write_bytes(b'x' * size)
+        return p
+
+    def test_files_forwarded_to_prompt(self):
+        with tempfile.TemporaryDirectory() as d:
+            pic = self._tmp_file(d, 'shot.png')
+            fake = FakeBridge()
+            with mock.patch.object(bridge, '_bridge', fake), \
+                    mock.patch.object(bridge, 'get_model_selection', lambda: None):
+                out = bridge.send_prompt('sid-1', '看图',
+                                         files=[{'uri': f'file://{pic}', 'name': 'shot.png'}])
+            self.assertEqual(out, {'sessionId': 'sid-1'})
+            self.assertEqual(fake.prompt_files,
+                             [[{'uri': f'file://{pic}', 'name': 'shot.png'}]])
+            self.assertEqual(fake.ops, ['prompt'])
+
+    def test_empty_text_with_files_allowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            pic = self._tmp_file(d, 'shot.png')
+            fake = FakeBridge()
+            with mock.patch.object(bridge, '_bridge', fake), \
+                    mock.patch.object(bridge, 'get_model_selection', lambda: None):
+                out = bridge.send_prompt('', ' ', files=[{'uri': f'file://{pic}'}])
+            self.assertEqual(out, {'sessionId': 'sid-1'})
+            self.assertEqual(fake.prompts, [' '])
+
+    def test_missing_file_rejected_before_serve(self):
+        fake = FakeBridge()
+        with mock.patch.object(bridge, '_bridge', fake):
+            with self.assertRaises(bridge.BridgeChatError) as ctx:
+                bridge.send_prompt('sid-1', '看', files=[{'uri': 'file:///no/such/empty.png'}])
+        self.assertIn('不存在', str(ctx.exception))
+        self.assertEqual(fake.prompts, [])
+
+    def test_non_file_uri_rejected(self):
+        fake = FakeBridge()
+        with mock.patch.object(bridge, '_bridge', fake):
+            with self.assertRaises(bridge.BridgeChatError) as ctx:
+                bridge.send_prompt('sid-1', '看', files=[{'uri': 'https://example.com/a.png'}])
+        self.assertIn('file://', str(ctx.exception))
+        self.assertEqual(fake.prompts, [])
+
+    def test_oversize_file_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            big = self._tmp_file(d, 'big.png', size=21 * 1024 * 1024)
+            fake = FakeBridge()
+            with mock.patch.object(bridge, '_bridge', fake):
+                with self.assertRaises(bridge.BridgeChatError) as ctx:
+                    bridge.send_prompt('sid-1', '看', files=[{'uri': f'file://{big}'}])
+            self.assertIn('20 MiB', str(ctx.exception))
+            self.assertEqual(fake.prompts, [])
 
 
 class AbortSessionTest(unittest.TestCase):

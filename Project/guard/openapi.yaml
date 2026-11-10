@@ -1566,6 +1566,39 @@ paths:
           description: 删除失败（error.code=BRIDGE_DELETE_FAILED）
           content:
             application/json: { schema: { type: object } }
+  /api/v1/bridge/session/fork:
+    post:
+      tags: [Bridge]
+      operationId: bridgeSessionFork
+      summary: 会话分叉（serve 原生分身，新会话同上下文）
+      description: >-
+        经桥调 serve POST /session/:id/fork：新会话携带与原会话到此刻为止的同一段
+        上下文（引擎按当前消息边界整段复制），之后两边各自对话互不影响；
+        标题自动「原标题 (fork #N)」。手机端长按会话气泡点「分支」后调它，
+        端上刷新会话清单并切到分身。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: '要分叉的会话 id（来自 GET /api/v1/bridge/sessions）' }
+      responses:
+        '200':
+          description: 'Envelope：data={sessionID, title}（title 为分身标题）'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 缺少 id（error.code=INVALID_REQUEST）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 分叉失败：不会话不存在/serve 未返回分身 id（error.code=BRIDGE_FORK_FAILED）
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/bridge/prompt:
     post:
       tags: [Bridge]
@@ -1575,8 +1608,11 @@ paths:
         守护把消息转发 opencode serve 的 prompt_async（轮次本体在 OpenCode 里跑），
         立刻回 Envelope data={sessionId}。sessionId = 空：开新会话（标题取首条消息前 40 字）；
         非空：直接在那个会话追问。给了 provider+model 由守护按 BRIDGE_PROVIDER_ALIAS
-        翻成 opencode 侧 id 随请求附上，并记为用户当前选择。
-        同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY，不排队；不同会话并行。
+        翻成 opencode 侧 id 随请求附上，并记为用户当前选择。files 是聊天附件
+        （2026-11-10 聊天加号上传）：发的元素 {uri, name 可选}，uri 用
+        POST /api/v1/files/upload 回包里的电脑侧绝对路径（file://），serve 收理后按文件
+        字节读入并转给模型——图片要走支持视觉输入的模型；一批最多 8 个，单个 20 MiB 内，
+        文件必须真实存在。同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY，不排队；不同会话并行。
         输出与状态走 GET /api/v1/bridge/events（端上订阅一次，按 sessionID 过滤）。
         非回环来源必须携带允许清单内的 X-Android-ID。
       requestBody:
@@ -1585,12 +1621,24 @@ paths:
           application/json:
             schema:
               type: object
-              required: [text]
+              required: []
               properties:
-                text: { type: string, description: 用户消息（非空） }
+                text:
+                  type: string
+                  description: 用户消息；带 files 时可为空（text 与 files 至少有一样）
                 sessionId: { type: string, description: 会话 id；省略=新会话 }
                 provider: { type: string, description: Bridge 模型清单里的 provider；省略=沿用当前 }
                 model: { type: string, description: 与 provider 成对的模型 id }
+                files:
+                  type: array
+                  maxItems: 8
+                  description: 聊天附件；uri 用上传接口回包里的 path（file:// 绝对路径，文件须存在且 20 MiB 内）
+                  items:
+                    type: object
+                    required: [uri]
+                    properties:
+                      uri: { type: string, description: file:// 开头的电脑侧绝对路径 }
+                      name: { type: string, description: 展示名（缺省由 serve 按路径取） }
       responses:
         '200':
           description: 'Envelope：data={sessionId}'

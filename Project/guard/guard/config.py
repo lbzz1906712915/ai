@@ -110,10 +110,13 @@ OPENGO_PROXY_PORT = int(os.environ.get('GUARD_OPENGO_PROXY_PORT', '8899'))
 # 起因：用户在 OpenCode 网页端手动关掉了一批模型分组，但网页版的开关状态本地读不到
 # （引擎 /config、/api/model、opencode.db 三处都没有分组级 enable/disable 字段），
 # 每次配置一变就得回网页端抓一遍。用户定案：不去网页端取，直接在守护侧本地写死名单。
-# 名单口径：只留三家国产——阿里千问、智谱 GLM、DeepSeek；国外厂商（OpenAI/Anthropic/xAI/
+# 名单口径：只留国产三家——阿里千问、智谱 GLM、DeepSeek；国外厂商（OpenAI/Anthropic/xAI/
 # Meta/Google 等）在本机不可用，免费目录也一并去掉。
 # 写死的是「厂商分组」这一层，不是模型 id：上游以后新增同厂商模型会自动出现，
 # 新增别的厂商则默认不显示（要显示就往这个列表里加一条 vendor key）。
+# 2026-11-10 曾加过 tencent（上游 Go 目录的混元组有 hy3 / hy4-preview / hy4），同日用户
+# 嫌贵撤回：hy4 输入 0.834、输出 2.501，是 hy3 的六倍；hy3 便宜但 DeepSWE 只有 28.0，
+# 长程改代码不如在用的 flash 档。要再放行，往这个元组加回 'tencent' 一条即可。
 OPENGO_VISIBLE_VENDORS = ('alibaba', 'zhipuai', 'deepseek')
 
 # OpenCode 内置免费目录是否显示。2026-11-06 用户定案不显示；2026-11-08 用户定向修订：
@@ -121,6 +124,9 @@ OPENGO_VISIBLE_VENDORS = ('alibaba', 'zhipuai', 'deepseek')
 # 组内按 OPENCODE_FREE_VENDOR_PREFIXES 前缀过滤（内置免费目录的模型 id 无厂商段，
 # 已实测：免费档只有 deepseek-v4.1-flash-free 与 glm-5.3-flash-free 两条国产模型，
 # qwen 没有免费版；iceman/inkling/mimo 等不在国产三家，不进组）。
+# 2026-11-10 复核：腾讯混元在内置免费目录里没有 -free 条目（opencode models 实测只有
+# deepseek/glm/iceman/inkling/longcat/mimo/minimax 的 -free），所以不加 hy 前缀——
+# 没有免费档就不进组，不在这里猜。
 OPENCODE_FREE_VISIBLE = True
 OPENCODE_FREE_VENDOR_PREFIXES = (('deepseek', 'deepseek'), ('glm', 'zhipuai'), ('qwen', 'alibaba'))
 
@@ -288,6 +294,7 @@ ZSTD_BIN = os.environ.get('GUARD_ZSTD_BIN', '/opt/homebrew/bin/zstd')
 # 改完即时生效（调度线程被唤醒重算，不等守护重启）。测试用 GUARD_SCHEDULE_STATE_PATH 指到临时文件。
 SCHEDULE_STATE_PATH = _env_dir('GUARD_SCHEDULE_STATE_PATH', str(STATE_DIR / 'schedule-state.json'))
 SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
+ETF_TIME = os.environ.get('GUARD_ETF_TIME', '15:36')
 CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
 CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
@@ -397,6 +404,13 @@ MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze', 'bridge', 'websearch
 # websearch 同理：一次搜索可能在端上有排队，守护自身重启不该把在途请求砍掉。
 DETACHED_SERVICES = ('bridge', 'websearch')
 BUILTIN_SERVICES = ('tool-service',)
+# 自愈策略（2026-11-10 用户定案）：托管服务异常断开（非人工停止、非守护停机）后，
+# 等 SELF_HEAL_RETRY_SEC 秒只重试拉起一次；那一次仍"拉不起"就放弃——要么启动直接抛错，
+# 要么拉起来活不过 SELF_HEAL_STABLE_SEC 秒（崩溃循环），此后监督线程只挂起不再重启，
+# 避免无限重启刷爆日志和 CPU。放弃后恢复只靠显式动作：start/restart（走 spawn）
+# 或把自动拉起总开关关掉再打开（set_auto_relaunch）。
+SELF_HEAL_RETRY_SEC = 5
+SELF_HEAL_STABLE_SEC = 60
 # Bridge 桥 HTTP 口（guard/opencode_bridge.py 监听；bridge.py 按此地址找桥）。
 BRIDGE_HOST = os.environ.get('GUARD_BRIDGE_HOST', '0.0.0.0')
 BRIDGE_PORT = int(os.environ.get('GUARD_BRIDGE_PORT', '8897'))
@@ -461,8 +475,8 @@ ANDROID_KEEPALIVE_DEVICES = (
     ('平板', 'c43806ba', '192.168.1.64'),
     ('手机', '7PZHLB6DQKXWYDJN', '192.168.1.60'),
 )
-# 正常几小时不用不至断（实测约半天不动仍在线），每 6 小时巡检一次正好兜住偶发掉线。
-ANDROID_KEEPALIVE_INTERVAL = 21600
+# 正常几小时不用不至断（实测约半天不动仍在线）；2026-11-10 用户定改为每 1.5 小时巡检一次。
+ANDROID_KEEPALIVE_INTERVAL = 5400
 # 自动拉起总开关持久化（守护 App 首页保活开关）：测试用 GUARD_AUTO_RELAUNCH_PATH 覆写。
 AUTO_RELAUNCH_PATH = _env_dir('GUARD_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-relaunch.json'))
 # 模型库（守护侧模型清单的唯一真相源，额度页数据源）：SQLite 单表，测试用 GUARD_MODELS_DB_PATH 覆写。

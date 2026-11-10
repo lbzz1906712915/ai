@@ -34,7 +34,14 @@
             <!-- 滚到底部浮标：内容没贴底时才显示（2026-10-30 用户要求） -->
             <ImageView android:id="@+id/chat_to_bottom" android:layout_width="30dp" android:layout_height="30dp" android:layout_gravity="bottom|end" android:layout_marginEnd="4dp" android:layout_marginBottom="10dp" android:padding="5dp" android:src="@drawable/ic_arrow_down" android:background="@drawable/fab_bottom_bg" android:scaleType="fitCenter" android:clickable="true" android:focusable="true" android:contentDescription="滚到底部" android:visibility="gone"/>
         </FrameLayout>
+        <!-- 附件条（2026-11-10 加号上传）：发送前待传的图片/文件一行排开，点叉移除；
+             空整行收起（visibility 在代码里管），不占底盘高度 -->
+        <HorizontalScrollView android:id="@+id/chat_attached_scroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none" android:overScrollMode="never" android:visibility="gone" android:layout_marginBottom="8dp">
+            <LinearLayout android:id="@+id/chat_attached" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal"/>
+        </HorizontalScrollView>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="bottom" android:layout_marginTop="6dp" android:layout_marginBottom="10dp">
+            <!-- 加附件钮：进图片/文件选择，选中项先传守护再挂在 prompt 上 -->
+            <ImageButton android:id="@+id/chat_attach" android:layout_width="42dp" android:layout_height="42dp" android:layout_marginEnd="6dp" android:padding="10dp" android:scaleType="fitCenter" android:src="@drawable/ic_plus" android:background="@drawable/bg_input" android:stateListAnimator="@null" android:minHeight="0dp" android:minWidth="0dp" android:contentDescription="加附件"/>
             <!-- 输入框：文字装在横向滚动容器里——左右滑动＝滚动输入框里的文字，不是挪光标。
                  EditText 宽度按文字本身，容器负责滚；没得滚时不抢手势，页面横滑照旧。 -->
             <com.lbzz.servicemanager.InputScrollView android:id="@+id/chat_input_scroll" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:background="@drawable/bg_input" android:scrollbars="none" android:overScrollMode="never">

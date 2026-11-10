@@ -1177,7 +1177,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects（MCP: guard_system_catalog）'},
             {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游（MCP: guard_schedule_tasks_list）'},
             {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404（MCP: guard_schedule_tasks_detail）'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/hengli/muyuan（MCP: guard_market_query）'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou（MCP: guard_market_query）'},
             {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}（MCP: guard_practice_exam_inspect）'},
             {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}（MCP: guard_practice_exam_page_images）'},
             {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}（MCP: guard_practice_exam_parse）'},
@@ -1255,13 +1255,13 @@ def capabilities():
 
     market_props = {
         'kind': prop('string', '行情种类：A股实时/全球指数/上海金/费城半导体/公告/财报三大报表/板块情绪/买卖决策审计/'
-                              '盘中低吸/低吸三档/石化链价差/个股综合(hengli、muyuan、diantou)；输出是状态描述非买卖指令',
+                              '盘中低吸/低吸三档/石化链价差/ETF动向/个股综合(hengli、muyuan、diantou)；输出是状态描述非买卖指令',
                      enum=['quote', 'global', 'gold', 'sox', 'announcement', 'financial',
-                           'sentiment', 'decision', 'bottom', 'lowxi-analysis', 'chain',
+                           'sentiment', 'decision', 'bottom', 'lowxi-analysis', 'chain', 'etf',
                            'hengli', 'muyuan', 'diantou']),
         'symbol': prop('string', '6 位 A 股代码，可带 sh/sz/bj 前缀；quote/announcement/financial/decision/bottom/lowxi-analysis 必填'),
         'code': prop('string', 'symbol 别名，两者都给时以 symbol 为准'),
-        'symbols': prop('string', '逗号分隔全球指数 key；global 用，省略即全部'),
+        'symbols': prop('string', '逗号分隔全球指数 key；global 用，省略即全部；etf 用：逗号分隔 6 位 ETF 代码，省略即宽基篮子'),
         'all': prop('boolean', 'quote：全部标的快照'),
         'intraday': prop('boolean', 'quote：分时数据'),
         'analysis': prop('boolean', 'quote：附估值分析块'),
@@ -1275,6 +1275,7 @@ def capabilities():
         'budget': prop('integer', 'bottom：总金额元，折算 40/30/30 档'),
         'horizon': prop('string', 'lowxi-analysis：短/中/长', enum=['short', 'mid', 'long']),
         'window': prop('integer', 'chain/hengli/muyuan/diantou：分位窗口交易日 60-750（默认250）'),
+        'days': prop('integer', 'etf：主力资金日K历史根数 5-60（默认20）'),
         'history': prop('boolean', 'chain：附各指标最近 120 日序列'),
     }
     memory_props = {
@@ -1574,6 +1575,27 @@ def market_chain(query):
     return payload, []
 
 
+def market_etf(query):
+    """ETF 动向（宽基指数 ETF 份额/主力资金/成交额，日级）。
+
+    份额=交易所最新披露总份额（T+1，push2 快照）；净申购估算依赖本地 etf.db 份额日序列
+    （定时任务每工作日收盘后积累，冷启动返回 null 并给 warning）；主力=超大单+大单净额
+    （东财口径，资金归属不可唯一判定）。输出是状态描述，非买卖指令。"""
+    symbols = (query.get('symbols', [''])[0] or '').strip()
+    args = []
+    if symbols:
+        codes = [s.strip().lower() for s in symbols.split(',') if s.strip()]
+        if not all(re.fullmatch(r'(?:sh|sz)?[0-9]{6}', c) for c in codes):
+            raise ToolError('INVALID_SYMBOL', 'etf 的 symbols 必须是逗号分隔的 6 位 ETF 代码（可带 sh/sz 前缀）')
+        args.extend(['--symbols', ','.join(c[-6:] for c in codes)])
+    days = int_param(query, 'days', 20, 5, 60)
+    args.extend(['--days', str(days)])
+    payload = run_json_command('etf_flows.py', args, 'ETF动向', timeout_ms=90000)
+    if isinstance(payload, dict):
+        return payload, payload.pop('warnings', [])
+    return payload, []
+
+
 def market_hengli(query):
     """恒力石化（600346）综合分析：石化链价差 + 短/中/长三档（含威克夫分时+多周期均线体系）+ 机构五档评级。
 
@@ -1648,6 +1670,7 @@ MARKET_KINDS = {
     'bottom': market_bottom,
     'lowxi-analysis': market_lowxi_analysis,
     'chain': market_chain,
+    'etf': market_etf,
     'hengli': market_hengli,
     'muyuan': market_muyuan,
     'diantou': market_diantou,
