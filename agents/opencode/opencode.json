@@ -69,6 +69,7 @@
       }
     }
   },
+  "plugins": ["/Users/mac/AI/agents/opencode/plugins/openwebsearch"],
   "mcp": {
     "guard-hub": {
       "type": "local",

@@ -194,6 +194,21 @@ class SessionHistoryTest(unittest.TestCase):
         self.assertIn('⚙ 列目录：/x · 完成', sess['messages'][2]['text'])
         self.assertIn('⚙ 执行命令：echo hi · 出错', sess['messages'][2]['text'])
 
+    def test_aborted_round_replays_as_abort_mark(self):
+        """被打断的轮次不回放"中断了什么"的说明（2026-11-11 用户定）：
+        按 role:'note' 回"—— 已打断 ——"标记行，与"已结束"同款形态、端上红字。"""
+        msgs = [
+            {'info': {'role': 'user', 'time': {'created': 1}},
+             'parts': [{'type': 'text', 'text': '跑一个长任务'}]},
+            {'info': {'role': 'assistant', 'time': {'created': 2},
+                      'error': {'type': 'aborted', 'message': 'Step interrupted'}},
+             'parts': []},
+        ]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            sess = bridge.get_session('sid-1')
+        self.assertEqual([m['role'] for m in sess['messages']], ['user', 'note'])
+        self.assertEqual(sess['messages'][1]['text'], '—— 已打断 ——')
+
     def test_assistant_without_text_still_shows_tool_row(self):
         msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
                  'parts': [{'type': 'tool', 'tool': 'grep',

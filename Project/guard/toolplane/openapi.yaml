@@ -306,9 +306,9 @@ paths:
       operationId: memoryVerify
       summary: 归档链路·写入后校验（机械规则）
       description: >-
-        body {files:[1..20 个记忆 .md 文件名]}。逐项检查：文件存在、frontmatter 必备字段
-        （name/description/type）、type 在约定集合内、updated=今天、正文非空、记忆根 README.md
-        已登记。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
+        body {files:[1..20 个 .md 文件，记忆根相对路径，子目录如 persona/决策日志.md]}。逐项检查：文件存在、
+        frontmatter 必备字段（name/description/type）、type 在约定集合内、updated=今天、正文非空、
+        记忆根 README.md 已登记（按相对路径匹配链接）。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -1038,8 +1038,8 @@ components:
           type: array
           minItems: 1
           maxItems: 20
-          items: { type: string, pattern: '^[^/][^/]*\.md$', maxLength: 120 }
-          description: 记忆根内同目录 .md 文件名。
+          items: { type: string, pattern: '^[^/].*\.md$', maxLength: 120 }
+          description: 记忆根相对路径（子目录用 / 分隔；绝对路径与 .. 会被拒绝）。
     ArchiveLedgerRequest:
       type: object
       required: [sessionId]
@@ -1050,8 +1050,8 @@ components:
           type: array
           minItems: 0
           maxItems: 20
-          items: { type: string, pattern: '^[^/][^/]*\.md$', maxLength: 120 }
-          description: 该会话提炼产出的记忆文件名（同目录 .md）；0 条表示判定无长期价值，此时 note 必填。
+          items: { type: string, pattern: '^[^/].*\.md$', maxLength: 120 }
+          description: 该会话提炼产出的记忆文件（记忆根相对路径，子目录用 / 分隔，拒绝绝对路径与 ..）；0 条表示判定无长期价值，此时 note 必填。
         note: { type: string, maxLength: 200 }
         remove: { type: boolean, default: false, description: true 时删除该 sessionId 的条目。 }
     OpenCodeSessionDeleteRequest:

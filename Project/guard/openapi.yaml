@@ -1599,6 +1599,39 @@ paths:
           description: 分叉失败：不会话不存在/serve 未返回分身 id（error.code=BRIDGE_FORK_FAILED）
           content:
             application/json: { schema: { type: object } }
+  /api/v1/bridge/compact:
+    post:
+      tags: [Bridge]
+      operationId: bridgeCompact
+      summary: 主动压缩上下文（serve 原生端点透传）
+      description: >-
+        经桥调 serve POST /session/:id/compact：旧对话换成会话模型自写的结构化摘要，
+        最近约 1.5 万 token 原样保留。App 长按会话气泡、用量到阈值（85%，对齐
+        OpenCode 自动压缩默认触发点）时展示「压缩上下文」调它。
+        回包只代表已受理；真正完成以事件流 session.compaction 为准。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: '要压缩的会话 id（来自 GET /api/v1/bridge/sessions）' }
+      responses:
+        '200':
+          description: 'Envelope：data={sessionID, requested:true}（已受理，异步完成）'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 缺少 id（error.code=INVALID_REQUEST）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 压缩请求失败（error.code=BRIDGE_COMPACT_FAILED）
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/bridge/prompt:
     post:
       tags: [Bridge]

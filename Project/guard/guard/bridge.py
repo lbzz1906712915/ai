@@ -83,6 +83,14 @@ def _fmt_time(ms):
     return time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(v / 1000)) if v > 0 else ''
 
 
+def _is_abort_error(raw):
+    """轮次被打断（abort）的原始报错特征。引擎 v2 给 type='aborted' /
+    message='Step interrupted'（name 字段是旧契约，v2 没有）。历史回放据此把
+    中断降级成"已打断"标记，不甩英文原文（2026-11-07 用户报"以思考结尾没有总结"）。"""
+    s = (raw or '').lower()
+    return 'aborted' in s or 'step interrupted' in s or 'messageaborted' in s
+
+
 def friendly_error(raw):
     """把模型/供应商的原始报错翻成普通用户看得懂的大白话。
 
@@ -119,10 +127,7 @@ def friendly_error(raw):
         return '请求太频繁了，等一会儿再试。'
     if 'unauthorized' in low or 'invalid_api_key' in low or 'authentication' in low:
         return '模型服务的密钥无效或已过期，需要在「模型」页重新选一个可用模型。'
-    # 轮次被中断（abort）：端上把它当"这轮没跑完"，别甩英文原文给用户
-    # （2026-11-07 用户报"以思考结尾没有总结"：引擎记 error={"type":"aborted",
-    # "message":"Step interrupted"}，直出就是一句英文）。
-    if 'aborted' in low or 'step interrupted' in low or 'messageaborted' in low:
+    if _is_abort_error(s):
         return '这一轮被中断了，没有跑完。可以重发一次，或点「停止」后重新提问。'
     if 'connection' in low and 'error' in low:
         return '连不上模型服务，多半是这台电脑的网络或服务商那边出问题了，稍后重试；反复出现就换一个模型试试。'
@@ -185,8 +190,54 @@ def _session_infos():
     return out
 
 
+def _context_usage(items):
+    """从 serve 消息列表折算当前上下文占用（最后一条带用量的 assistant 消息）。
+
+    口径：contextTokens = input + cache.read + cache.write——下一次请求真正进模型
+    的部分（output/reasoning 尚在窗外，下一轮才并入）。没有带用量的 assistant
+    消息（空会话/全部打断未产出）返回 None。
+    """
+    best = None
+    for m in items:
+        info = m.get('info') if isinstance(m, dict) else None
+        if not isinstance(info, dict) or info.get('role') != 'assistant':
+            continue
+        tk = info.get('tokens')
+        if not isinstance(tk, dict) or not tk:
+            continue
+        cache = tk.get('cache') if isinstance(tk.get('cache'), dict) else {}
+        total = (tk.get('input') or 0) + (cache.get('read') or 0) + (cache.get('write') or 0)
+        if total > 0:
+            model = info.get('model') if isinstance(info.get('model'), dict) else {}
+            best = {'tokens': total,
+                    'modelId': model.get('id') or '', 'providerId': model.get('providerID') or ''}
+    return best
+
+
+def model_windows():
+    """各模型的上下文窗口：{('providerID','modelID'): tokens}。
+
+    真相源是 serve 的 /model 行（limit.context，上游实时目录随模型自动更新）；
+    拿不到的模型不进表，端上水位就不画百分比。
+    """
+    out = {}
+    try:
+        rows = _bridge.get('/model', timeout=15) or []
+        rows = rows.get('data') if isinstance(rows, dict) else rows
+        for m in (rows if isinstance(rows, list) else []):
+            if not isinstance(m, dict):
+                continue
+            lim = m.get('limit') or {}
+            ctx = lim.get('context')
+            if ctx:
+                out[(m.get('providerID') or '', m.get('modelID') or '')] = int(ctx)
+    except Exception:  # noqa: BLE001 — 窗口拿不到只影响水位百分比，列表照回
+        pass
+    return out
+
+
 def list_sessions(limit=50):
-    """会话列表：按更新时间倒序，[{id, name, updatedAt, messageCount}]。
+    """会话列表：按更新时间倒序，[{id, name, updatedAt, messageCount, context, contextPct}]。
 
     标题用 serve 侧的显式命名（新会话建题=首句前 40 字）。opencode 的会话信息
     不带消息数，messageCount 逐会话拉历史统计——只统计返回的 limit 条（App 上限
@@ -198,13 +249,14 @@ def list_sessions(limit=50):
     for s in infos[:max(1, int(limit))]:
         sid = s.get('id') or ''
         try:
-            count = sum(1 for m in (_bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/message') or [])
+            msgs = _bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/message') or []
+            count = sum(1 for m in msgs
                         if (m.get('info') or {}).get('role') in ('user', 'assistant'))
         except BridgeChatError:
-            count = 0
+            msgs, count = [], 0
         out.append({'id': sid, 'name': s.get('title') or '',
                     'updatedAt': _fmt_time((s.get('time') or {}).get('updated')),
-                    'messageCount': count})
+                    'messageCount': count, 'context': _context_usage(msgs)})
     return out
 
 
@@ -246,8 +298,15 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
             # （2026-11-03 用户报"守护APP报错却不显示错误信息"）。
             # 引擎对同一轮可能重试多次（连着好几条同样的 error），
             # 只保留最后一条，界面上就是一行错误说明，不刷屏。
-            pending_error = {'role': 'error', 'text': friendly_error(_error_text(mi['error'])),
-                             'createdAt': created}
+            # 被打断的轮次例外：不用气泡解释"中断了什么"（2026-11-11 用户定），
+            # 回放成与"已结束"同款形态的"—— 已打断 ——"标记行（端上 note 渲染红字）
+            etxt = _error_text(mi['error'])
+            if _is_abort_error(etxt):
+                pending_error = {'role': 'note', 'text': '—— 已打断 ——',
+                                 'createdAt': created}
+            else:
+                pending_error = {'role': 'error', 'text': friendly_error(etxt),
+                                 'createdAt': created}
             continue
         if pending_error:
             # 错误行属于它所在的那一轮：新用户提问开始前落地；同轮后来又成功回答了，
@@ -344,7 +403,8 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
     session = {'id': sid, 'name': info.get('title') or '',
                'updatedAt': _fmt_time((info.get('time') or {}).get('updated')),
                'messageCount': sum(1 for m in raw
-                                   if (m.get('info') or {}).get('role') in ('user', 'assistant'))}
+                                   if (m.get('info') or {}).get('role') in ('user', 'assistant')),
+               'context': _context_usage(raw)}
     out = {'session': session, 'messages': msgs, 'totalMessages': total}
     # 该会话此刻挂着的待答提问（2026-11-08 用户报"点进等回答的会话，弹窗过了很久才出"）：
     # 提问是一次性事件、不在消息历史里，端上只能等下一份快照（最长一个 ticker 周期）才补卡。
@@ -402,6 +462,20 @@ def fork_session(session_id):
     if not new_sid:
         raise BridgeChatError('serve 未返回分身会话 id')
     return {'sessionID': new_sid, 'title': title}
+
+
+def compact_session(session_id):
+    """主动压缩上下文：POST /session/:id/compact（OpenCode 原生端点，摘要由会话模型自写）。
+
+    回包只代表"已受理"（serve 侧在下一个安全点执行），压缩完成以
+    session.compaction 事件为准——App 消息流据此插提示行。
+    """
+    sid = (session_id or '').strip()
+    if not sid:
+        raise BridgeChatError('缺少 sessionId')
+    _bridge._request(f'/session/{urllib.parse.quote(sid, safe="")}/compact',
+                     payload={}, timeout=ABORT_CMD_TIMEOUT)
+    return {'sessionID': sid, 'requested': True}
 
 
 def question_reply(request_id, answers):

@@ -58,6 +58,9 @@
 - [wenzhi-application-procedures](wenzhi-application-procedures.md) — 文职报名口径
 - [investment-methodology-distillations](investment-methodology-distillations.md) — 五套方法论蒸馏
 - [diantou-energy-aluminum-cyclical-not-defensive](diantou-energy-aluminum-cyclical-not-defensive.md) — 电投能源定位
+- [daqin-railway-volume-character](daqin-railway-volume-character.md) — 大秦量能特性（缩量失效／放量恐慌底）
+- [hengli-volume-character](hengli-volume-character.md) — 恒力量能特性（缩量谷底成立／放量区走开关）
+- [diantou-volume-character](diantou-volume-character.md) — 电投量能特性（双口径：放量衰竭日＋缩量极致）
 
 ---
 
@@ -68,3 +71,7 @@
 登记：2026-11-09 新增 [ai-behavior-rules-must-be-mechanically-decidable](ai-behavior-rules-must-be-mechanically-decidable.md)（AI 行为规则要写成机械可判阈值、互相拉扯的规则给反向那条设上限）；更新 [opencode-harness-context-and-permissions](opencode-harness-context-and-permissions.md)（内置 websearch 只认五家服务商、未配置报 Web search cancelled）、[guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)（联网搜索受管服务的零鉴权与引擎白名单）、[project-lowxi-page-design](project-lowxi-page-design.md)（行情 pb 字段失真须重算）。源自 OpenCode 会话 ses_e459c3293ffe／ses_e45681994ffe／ses_e43f5aa51ffe 精炼。
 
 登记：2026-11-10 更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)——新增"受管服务自愈只重试一次"边界（异常断开等 5 秒重试一次，启动抛错或活不过 60 秒即放弃，撤销只认 start/restart 与重开自动拉起；`/status.services[].selfHeal`）；更新 [service-manager-model-groups-pricing](service-manager-model-groups-pricing.md)——OpenGo 可见名单同日加 tencent 又同日撤回（嫌 hy4 贵、hy3 能力不够），现为国产三家，放行只加一条 vendor key；更新 [model-gateway-upstream-quirks](model-gateway-upstream-quirks.md)——OpenCode Go 用量接口无模型维度、`allowance` 是本次扣减、本机消息级 cost 与账号百分比差一个量级。dupcheck 无近重复，verify 三条全过。
+
+登记：2026-11-10 新增 [daqin-railway-volume-character](daqin-railway-volume-character.md)、[hengli-volume-character](hengli-volume-character.md)、[diantou-volume-character](diantou-volume-character.md)——用户提出量能方法论（"缩量极致=谷底"）后，agent 按 120 日实测将三票量能特性分档落档：大秦为反例（机构流量票，抬头看放量恐慌底），恒力为主口径成立例，电投为双口径例（放量衰竭日＋缩量极致）；问票时自动带出佐证。dupcheck 无近重复、verify 已跑。
+
+登记：2026-11-10 OpenCode 历史会话蒸馏（11 条，台账逐条落账）——更新 [android-device-ops-and-verify](android-device-ops-and-verify.md)（装机回包全绿≠装全：半掉线已知设备会被静默摘出，装机后必核对 installedDeviceIds）；新增 [user-llm-channel-selection-policy](user-llm-channel-selection-policy.md)（挑通道/模型口径：特惠分组一票否决稳定性优先、旗舰先看长程编码实测差距、实付按缓存读九成口径折算）；其余 9 条会话内容已由存量记忆或代码/文档覆盖，判 0。dupcheck 无近重复、verify 通过。

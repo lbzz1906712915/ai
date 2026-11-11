@@ -12,6 +12,11 @@
     <!-- AI 问题卡片容器（role=question）：按题分组渲染选项卡，绑定/复用由代码管理 -->
     <LinearLayout android:id="@+id/chat_question_box" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:visibility="gone"/>
+    <!-- 已发消息的图片附件 chip 容器（2026-11-10 用户定：图片不走正文气泡，用「引用」条同款 chip；
+         位置在气泡之前——先看到带了什么，再看说了什么）：只在 user 行有图片附件时点亮，
+         chip 由代码按引用条样式现做，右对齐排在气泡上面 -->
+    <LinearLayout android:id="@+id/chat_att_box" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:gravity="end" android:visibility="gone"/>
     <TextView android:id="@+id/chat_text" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="8dp" android:paddingBottom="8dp"
         android:textColor="@color/white" android:textSize="13.5sp" android:textIsSelectable="true" android:lineSpacingExtra="2dp"/>

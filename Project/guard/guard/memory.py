@@ -389,11 +389,12 @@ def verify(payload, root=None):
     for name in files:
         name = str(name or '').strip()
         checks = []
-        if not name.endswith('.md') or '/' in name or name.startswith('.'):
-            raise ValueError(f'files 条目必须是同目录 .md 文件名: {name!r}')
+        if (not name.endswith('.md') or name.startswith('/') or name.startswith('.')
+                or '..' in name.split('/') or '\\' in name):
+            raise ValueError(f'files 条目必须是记忆根相对路径的 .md 文件: {name!r}')
         path = (root / name).resolve()
         try:
-            path.relative_to(root.resolve())
+            rel = path.relative_to(root.resolve())
         except ValueError:
             raise ValueError(f'files 条目越出记忆根: {name!r}') from None
         if not path.is_file():
@@ -429,7 +430,8 @@ def verify(payload, root=None):
                        'detail': None if checked == today else f'updated={checked or "缺失"}，应为 {today}'})
         checks.append({'rule': 'body-nonempty', 'ok': bool(body.strip()),
                        'detail': None if body.strip() else '正文为空'})
-        in_index = re.search(r'\]\(%s\)' % re.escape(name), _README_TEXT(root)) is not None
+        in_index = re.search(r'\]\(%s\)' % re.escape(rel.as_posix()),
+                             _README_TEXT(root)) is not None
         checks.append({'rule': 'indexed-in-memory', 'ok': in_index,
                        'detail': None if in_index else '记忆根 README.md 没有该文件的条目'})
         ok = all(c['ok'] for c in checks)

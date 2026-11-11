@@ -92,8 +92,9 @@ def _messages_v1(items):
                 if isinstance(f, dict):
                     name = (f.get('name') or '').strip()
                     # 附件回放：一张图/一个文件的文件名当正文一并回填（不外泄 base64 data），
-                    # 端上有气泡看得见附件用过，别只回一条干巴巴的提问（2026-11-10 加号上传）
-                    parts.append({'type': 'text', 'text': f'[附件 {name or (f.get("mime") or "文件")}]'})
+                    # 端上有气泡看得见附件用过，别只回一条干巴巴的提问（2026-11-10 加号上传）。
+                    # 每个标记前带换行：bridge 侧 parts 是 ''.join 拼接，不另起行就黏在正文尾巴上
+                    parts.append({'type': 'text', 'text': '\n' + f'[附件 {name or (f.get("mime") or "文件")}]'})
         else:
             for c in (m.get('content') or []):
                 if not isinstance(c, dict):
@@ -107,7 +108,11 @@ def _messages_v1(items):
         out.append({'info': {'id': m.get('id'), 'role': t,
                              'time': m.get('time') or {},
                              'finish': m.get('finish'),
-                             'error': m.get('error')},
+                             'error': m.get('error'),
+                             # 用量与模型随行（2026-11-11）：会话水位折算靠它——
+                             # assistant 每条带 tokens{input,output,reasoning,cache} 与 model
+                             'tokens': m.get('tokens') or {},
+                             'model': m.get('model') or {}},
                     'parts': parts})
     out.reverse()   # v2.2.6 的 /message 回新→旧（2026-11-07 实测默认仅回最新 50 条），
     return out      # 旧契约是旧→新全量，不翻正历史的展示、轮次切分与尾判定全反着来

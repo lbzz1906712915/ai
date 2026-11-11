@@ -250,6 +250,7 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/bridge/permission/reply', 'params': {'body': '{"sessionId": "权限框所属会话 id", "permissionID": "permission.asked 事件里的 id（per…）", "response": "once=允许一次|always=允许并记住|reject=拒绝"}'}, 'purpose': '应答权限确认框（需 X-Android-ID）：serve 在等人工放行时（permission.asked），App 封装此接口代答，透传 serve POST /session/{id}/permission/{permissionID}/reply（v2.2.6 契约：单数 permission、请求体 decision=once|always|reject，serve 回 204 空体）；成功回 {sessionID, permissionID, replied:true}，终态由 permission.replied 事件落；缺字段 400；框不存在/已处理 502 BRIDGE_PERMISSION_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/session/delete', 'params': {'body': '{"id": "会话 id（见 GET /api/v1/bridge/sessions）"}'}, 'purpose': '删除 Bridge 会话（需 X-Android-ID）：经桥删会话（DELETE /session/:id，serve 侧清理；OpenCode 多会话并存，无"桥当前会话"顾虑）；手机端长按会话气泡点“删除”后调它，无需二次确认；幂等——会话已不存在返回 deleted=false（200），真删掉返回 deleted=true；缺 id 400 INVALID_REQUEST；删除失败 502 BRIDGE_DELETE_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/session/fork', 'params': {'body': '{"id": "要分叉的会话 id（见 GET /api/v1/bridge/sessions）"}'}, 'purpose': '会话分叉（需 X-Android-ID）：经桥调 serve POST /session/:id/fork——serve 原生分身，新会话携带与原会话到此刻为止的同一段上下文，之后两边各自对话互不影响；标题自动「原标题 (fork #N)」；手机端长按会话气泡点「分支」后调它，回包 data={sessionID, title}，端上刷新会话清单并切到分身；缺 id 400 INVALID_REQUEST；会话不存在/桥失败 502 BRIDGE_FORK_FAILED'},
+            {'method': 'POST', 'path': '/api/v1/bridge/compact', 'params': {'body': '{"id": "要压缩的会话 id（见 GET /api/v1/bridge/sessions）"}'}, 'purpose': '主动压缩上下文（需 X-Android-ID）：经桥调 serve POST /session/:id/compact（OpenCode 原生端点，摘要由会话模型自写，旧对话换摘要、最近约 1.5 万 token 原样保留）；回包只代表已受理（data={sessionID, requested:true}），真正完成以事件流 session.compaction 为准——App 长按会话气泡、用量到阈值时展示「压缩上下文」调它；缺 id 400 INVALID_REQUEST；会话不存在/桥失败 502 BRIDGE_COMPACT_FAILED'},
             {'method': 'POST', 'path': '/api/v1/voice/generate', 'params': {'body': '{"text": "待合成文本（必填输入框，≤2000字）", "voice": "下拉 9 选 1：serena温柔女|vivian女|uncle_fu沉稳男|ryan英男|aiden英男|ono_anna日女|sohee韩女|eric川腔男|dylan京腔男，默认 serena", "instruct": "语气指令文本（可选），默认「语气轻松亲切，像给朋友讲重点，自然口语化」", "speed": "语速滑条 0.5-2.0，默认 1.0", "lang_code": "下拉 zh|en，默认 zh"}'}, 'purpose': '音色试听（语音合成）：守护在本机跑 mlx_audio.tts.generate（模型已缓存，离线可用），产物落 ~/AI/.tmp/tts/ 按时间戳命名；同步等合成完成（短句约 10-30 秒，客户端读超时给足 120 秒），同一时刻只跑一个合成、撞锁回 409 busy；回包 {ok, name, seconds, size, url}，url 是相对路径，App 用自己的守护基址拼绝对地址播放'},
             {'method': 'GET', 'path': '/api/v1/voice/audio', 'params': {'name': 'generate 回包的文件名（形如 tts-20261028-223000-serena.wav，只认 tts 目录内该形状）'}, 'purpose': '回传合成音频（audio/wav 流式，与 /api/v1/apk 同一 send_file 模式）：App 播放器直接吃这个地址；文件不存在或名字不合法 404'},
             {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网让小爱音箱退出投播（Stop + 空 URI 顶掉挂着的当前项 + 再 Stop；只发 Stop 那台音箱只是暂停，文件和灯都还挂着），并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处'},
@@ -295,6 +296,7 @@ def control_help():
                 '/api/v1/bridge/session': 'Bridge 会话历史',
                 '/api/v1/bridge/session/delete': '删除 Bridge 会话',
                 '/api/v1/bridge/session/fork': '会话分叉',
+                '/api/v1/bridge/compact': '主动压缩上下文',
                 '/api/v1/bridge/prompt': 'Bridge 发消息',
                 '/api/v1/bridge/events': 'Bridge 事件流',
                 '/api/v1/bridge/abort': '打断 Bridge 轮次',
@@ -419,6 +421,7 @@ for _m, _rs in {
                 ('mgmt', 'GET', '/api/v1/bridge/model'), ('mgmt', 'POST', '/api/v1/bridge/model'),
                 ('mgmt', 'POST', '/api/v1/bridge/session/delete'),
                 ('mgmt', 'POST', '/api/v1/bridge/session/fork'),
+                ('mgmt', 'POST', '/api/v1/bridge/compact'),
                 ('mgmt', 'POST', '/api/v1/bridge/prompt'),
                 ('mgmt', 'POST', '/api/v1/bridge/abort'),
                 ('mgmt', 'POST', '/api/v1/bridge/question/reply'),
@@ -830,9 +833,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 toolplane.ToolError('BRIDGE_SESSIONS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
             return
         # 只管会话的名字与时间：working/state 不在这里（那是事件流的职责，
-        # App 从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）
+        # App 从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）。
+        # 上下文水位：tokens 由桥折算，窗口先取 serve 实时目录（limit.context）、
+        # 再用守护模型库兜底——都没有则不带 contextPct，端上画不了水位就保持原样；
+        # compactThreshold 对齐 OpenCode 自动压缩的默认触发点（窗口 85%）。
+        windows = {}
+        try:
+            windows.update(bridge.model_windows())
+        except Exception:  # noqa: BLE001 — serve 目录拿不到就走模型库兜底
+            pass
+        try:
+            from . import model_store
+            for m in model_store.list_models():
+                windows.setdefault((m.get('provider'), m.get('id')), m.get('contextWindow'))
+        except Exception:  # noqa: BLE001 — 模型库读不到只是水位缺省，列表照回
+            pass
+        for s in sessions:
+            ctx = s.get('context') or {}
+            window = windows.get((ctx.get('providerId'), ctx.get('modelId')))
+            if window and ctx.get('tokens'):
+                s['contextPct'] = min(100, round(ctx['tokens'] * 100 / window))
         self.send_json(toolplane.envelope('GET /api/v1/bridge/sessions', rid,
-                                          {'sessions': sessions}))
+                                          {'sessions': sessions, 'compactThreshold': 85}))
 
     def _bridge_session(self, params):
         """Bridge 单会话历史：id 必填；缺 id 400、会话不存在 404 NOT_FOUND、桥读取失败 502。"""
@@ -1615,6 +1637,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                         502)), 502)
                 return
             self.send_json(toolplane.envelope('POST /api/v1/bridge/session/fork', rid, payload))
+            return
+        if finger_path == '/api/v1/bridge/compact':
+            # 主动压缩上下文：管理面只做参数校验与错误映射，真压缩在 bridge（serve 原生 /session/:id/compact）。
+            if not isinstance(body, dict) or not isinstance(body.get('id'), str) \
+                    or not body['id'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"id": "会话 id"}'}, 400)
+                return
+            from . import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            try:
+                payload = bridge.compact_session(body['id'].strip())
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/compact', rid,
+                    toolplane.ToolError('BRIDGE_COMPACT_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/compact', rid, payload))
             return
         if finger_path == '/api/v1/bridge/model':
             # 记录用户当前聊天模型选择：App 模型页换模型时推一次；

@@ -58,7 +58,9 @@ class ControlHelpTest(unittest.TestCase):
         # （自选个股现价与当日涨跌，批量一次拿全），79 → 80。
         # 2026-11-09 接口文档从核心坞挪成首页独立卡，加 1 条 GET /api/v1/api/top
         # （近 7 天调用次数 Top，卡片只显示 Top3、点卡进接口文档页），80 → 81。
-        self.assertEqual(len(help_data["routes"]), 82)
+        # 2026-11-11 聊天上下文压缩加 1 条 POST /api/v1/bridge/compact
+        # （App 长按会话、用量到阈值出「压缩上下文」，透传 serve 原生 compact，受理即回，完成以事件流为准），82 → 83。
+        self.assertEqual(len(help_data["routes"]), 83)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -391,7 +393,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
-                         ['sentiment', 'cleanup', 'opencode_distill', 'frp88_checkin',
+                         ['sentiment', 'etf', 'cleanup', 'opencode_distill', 'frp88_checkin',
                           'android_keepalive', 'morning_audio', 'bai_baseline'])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典

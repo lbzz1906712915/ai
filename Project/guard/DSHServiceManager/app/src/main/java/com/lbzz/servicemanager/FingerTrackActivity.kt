@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * 推流端口 8080，接口与原采集端一致：/stream、/photo.jpg、/info、/mark、/clock、/timing。
  */
-class FingerTrackActivity : ComponentActivity() {
+class FingerTrackActivity : FontScaleActivity() {
 
     private lateinit var previewImage: ImageView
     private lateinit var overlay: FingertipOverlay

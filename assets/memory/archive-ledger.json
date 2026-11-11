@@ -3680,6 +3680,85 @@
    ],
    "note": "提炼1条：小鼠眼动科研合作已定边界（只做前庭OKN、头固定、约600Hz相机并以ROI提速兜底、单工作站在线监看+离线分析、端侧不考虑、闭环待判据、采购按照明/存储>算力排序、扭转性眼震视频测不了）更新进 project-vog-practice.md；人用 VOG 设备监听指标清单已由该文件硬件底线覆盖，不重复。dupcheck 未命中，verify 全过。",
    "at": "2026-11-09T19:04:25Z"
+  },
+  "opencode-ses-e3bdbe3ebffeBn66rVlex665Pg": {
+   "memoryFiles": [],
+   "note": "股票盘面会话：量能三篇、persona P-17~P-19 与决策日志 D-011~D-018 已有存量落点，判 0 新增",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3c374bf5ffeSnqnUxTT6cWlj6": {
+   "memoryFiles": [],
+   "note": "OpenGo 对比/混元加又撤/守护自愈 5 秒：model-gateway-upstream-quirks、guard-runtime-scheduling-and-tunnel、service-manager-model-groups-pricing 当日已更新，判 0 新增",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3bc4ffc7ffe5kTE1DYakUL7b4": {
+   "memoryFiles": [
+    "user-llm-channel-selection-policy.md"
+   ],
+   "note": "元衡分组价格对比：蒸馏出通道筛选稳定口径，新建 user-llm-channel-selection-policy.md",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3bb9176fffebawgNe1Vd28v8x": {
+   "memoryFiles": [],
+   "note": "浮框/分割线只读勘查：结论可从代码与组件化落地复得，判 0 新增",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3bf6ef57ffePdylG9Mxup7wHY": {
+   "memoryFiles": [
+    "android-device-ops-and-verify.md"
+   ],
+   "note": "守护自愈勘查＋装机漏装根因（半掉线设备静默摘出、回包全绿）：更新 android-device-ops-and-verify.md 补核验纪律",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3c23ceb5ffeQ6cyik2CCcUSIO": {
+   "memoryFiles": [],
+   "note": "额度页与模型清单代码勘查：可从代码反推，判 0 新增",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3c718f6cffeA77rzAkPaMQxrT": {
+   "memoryFiles": [],
+   "note": "聊天附件加号与保活 1.5h 改班：guard-app-chat-attach-plus、android-online-signals 已覆盖，判 0 新增",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3c59ecdcffeQw39Fk8Yi8IMoa": {
+   "memoryFiles": [],
+   "note": "格林公式第 5 题复核：一次性结论，判 0",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3d41db62ffe9ZcMW72oUlwkNv": {
+   "memoryFiles": [],
+   "note": "眼动相机 850nm/帧率咨询：一次性采购咨询，判 0",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3d760994ffeojJF2Gpblggr8C": {
+   "memoryFiles": [],
+   "note": "MacBook/NAS 搭公司服务器咨询：一次性选型问答，判 0",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3e06642dffeafyIpiRSCBM2ml": {
+   "memoryFiles": [],
+   "note": "过程抽屉/会话分支/套餐比价：guard-app-sessions-and-tools-pages、service-manager-chat-stream 已覆盖，比价一次性，判 0 新增",
+   "at": "2026-11-10T07:56:36Z"
+  },
+  "opencode-ses-e3a5c9ad2ffeNvy98k3uNWQZUi": {
+   "memoryFiles": [],
+   "note": "判0：bili提取接口根因（脚本写死旧模型路径）修复已落码，守护状态真相源与先修再用的执行口径均已有记忆覆盖（user-working-preferences 根因修复条、guard-runtime 口径）；韭菜指数当期快照与 CPI/沪铝/持仓配置均为一次性行情结论，当期快照会话内已落 investment-methodology-distillations.md。无新增不落重复。",
+   "at": "2026-11-10T19:03:21Z"
+  },
+  "opencode-ses-e3a60ec09ffeGreKoJ1eWmmh0V": {
+   "memoryFiles": [],
+   "note": "判0：一次性咨询问答，答复口径全部可由现有记忆独立推出——project-vog-practice.md 已收小鼠眼动合作的已定边界、用户侧角色、经典算法主通路、验收精度≤0.1°；『我是前端开发』属外部协作语境的临时职业标签，无跨任务复用场景。",
+   "at": "2026-11-10T19:03:21Z"
+  },
+  "opencode-ses-e3a8e3b9dffehTFwTXzOKXyqk0": {
+   "memoryFiles": [],
+   "note": "判0：文件页「引用」全链路契约（不走上传直挂 macPath、上限8个目录拦截、发送气泡一律展示附件名、图片用引用同款 chip 且排在气泡前）与自愈/回放细节，会话内已逐条落进 guard-app-chat-attach-plus.md，本轮复核无增量；文职报名统计为一次性分析。",
+   "at": "2026-11-10T19:03:21Z"
+  },
+  "opencode-ses-e3b703b4cffeGzTK0hUorFyYg5": {
+   "memoryFiles": [],
+   "note": "判0：iconlessToast 扩展为全 App 通用提示出口的口径（90 处系统 Toast 统一转换、HyperOS 系统卡自带 APP 图标芯根因、深浅主题配色、时长参数兼容）会话内已落 guard-app-sessions-and-tools-pages.md；数学一导数定义专项 10 题属任务产出，已在 Practice 题库，非长期记忆。",
+   "at": "2026-11-10T19:03:21Z"
   }
  }
 }

@@ -83,7 +83,7 @@ private const val SWIPE_CLICK_BLOCK_MS = 350L
 /** 行情盒默认展示条数（2026-11-09 用户定：默认前 3 个）。 */
 private const val QUOTES_BOX_MAX = 3
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FontScaleActivity() {
     // 并发线程池：文件页点目录、隧道页、状态刷新可能同时发请求；单线程队列会让
     // 一个慢请求（如等局域网地址超时）把后面所有点击都堵上。
     // 2026-10-29 改弹性池：重连(120s)、任务运行(130s)、逐句合成(160s)这类长请求会长时间占线程，
@@ -427,11 +427,11 @@ class MainActivity : ComponentActivity() {
             else @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
         }
         if (uris.isEmpty()) {
-            Toast.makeText(this, "该分享没有携带文件，AI 只接收文件分享", Toast.LENGTH_LONG).show()
+            iconlessToast("该分享没有携带文件，AI 只接收文件分享",Toast.LENGTH_LONG)
             return
         }
-        Toast.makeText(this, if (uris.size == 1) "收到分享，正在把文件传到电脑…"
-        else "收到 ${uris.size} 个文件，正在逐个传到电脑…", Toast.LENGTH_SHORT).show()
+        iconlessToast(if (uris.size == 1) "收到分享，正在把文件传到电脑…"
+        else "收到 ${uris.size} 个文件，正在逐个传到电脑…",Toast.LENGTH_SHORT)
         executor.execute {
             val type = intent.type ?: "bin"
             val okPaths = java.util.Collections.synchronizedList(ArrayList<String>())
@@ -443,12 +443,12 @@ class MainActivity : ComponentActivity() {
                 if (doneCount.incrementAndGet() != total) return
                 runOnUiThread {
                     val err = firstErr.get()
-                    Toast.makeText(this, when {
+                    iconlessToast(when {
                         total == 1 && okPaths.size == 1 -> "已传到电脑：${okPaths[0]}"
                         err == null -> "已传到电脑 $total 个文件"
                         okPaths.isNotEmpty() -> "已传 ${okPaths.size}/$total 个文件，失败：${err ?: "未知错误"}"
                         else -> "传输失败：${err ?: "未知错误"}"
-                    }, Toast.LENGTH_LONG).show()
+                    },Toast.LENGTH_LONG)
                 }
             }
             uris.forEach { stream ->
@@ -910,29 +910,41 @@ class MainActivity : ComponentActivity() {
         pop.showAsDropDown(anchor, 0, if (above) -(anchor.height + dp(4) + box.measuredHeight) else dp(2))
     }
 
-    /** 长按会话气泡弹出的操作小气泡：分支（复制同上下文会话）＋删除，点一下即生效、不做二次确认。 */
-    private fun showSessionDeleteBubble(anchor: View, onFork: () -> Unit, onDelete: () -> Unit) {
-        showPopupMenu(anchor, listOf(
-            PopupRow("分支", R.drawable.ic_git_branch,
-                labelColorRes = R.color.accent, iconTintRes = R.color.accent) { onFork() },
-            PopupRow("删除", R.drawable.ic_trash,
-                labelColorRes = R.color.red, iconTintRes = R.color.red) { onDelete() },
-        ))
+    /** 长按会话气泡弹出的操作小气泡：用量到阈值才带「压缩上下文」，另有分支（复制同上下文会话）＋删除，
+     *  点一下即生效、不做二次确认。canCompact 由调用方按会话水位算好传入。 */
+    private fun showSessionDeleteBubble(anchor: View, canCompact: Boolean, onFork: () -> Unit,
+                                        onCompact: () -> Unit, onDelete: () -> Unit) {
+        val rows = buildList {
+            if (canCompact) add(PopupRow("压缩上下文", R.drawable.ic_archive) { onCompact() })
+            add(PopupRow("分支", R.drawable.ic_git_branch,
+                labelColorRes = R.color.accent, iconTintRes = R.color.accent) { onFork() })
+            add(PopupRow("删除", R.drawable.ic_trash,
+                labelColorRes = R.color.red, iconTintRes = R.color.red) { onDelete() })
+        }
+        showPopupMenu(anchor, rows)
     }
 
-        /** 会话操作的无图标提示（2026-11-10 用户定）：HyperOS 的系统 Toast 卡上带 APP 图标，
-         *  换成自定义视图 Toast——前台合法，视觉与系统提示同位（底部居中），没有图标芯。 */
-    private fun iconlessToast(msg: String) {
+        /** App 通用无图标提示（2026-11-10 用户定）：HyperOS 的系统 Toast 卡上带 APP 图标芯，
+         *  全 App 的 Toast.makeText 一律改走这里换成自定义视图——前台合法，底部居中，没有图标。
+         *  配色跟系统深浅主题走（同日用户报"要适应一下主题"），不写死暗色。
+     */
+    private fun iconlessToast(msg: String, dur: Int = Toast.LENGTH_SHORT) {
         val t = Toast(this)
+        val night = (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
         @Suppress("DEPRECATION")
         t.view = TextView(this).apply {
             text = msg
             textSize = 13f
-            setTextColor(getColor(R.color.white))
-            setBackgroundResource(R.drawable.bg_inner)
+            setTextColor(if (night) 0xFFEAF0F6.toInt() else 0xFF1B2228.toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (night) 0xF2151515.toInt() else 0xF2FFFFFF.toInt())
+                cornerRadius = dp(10).toFloat()
+            }
             setPadding(dp(14), dp(9), dp(14), dp(9))
         }
-        t.duration = Toast.LENGTH_SHORT
+        t.duration = dur
         t.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(96))
         t.show()
     }
@@ -1541,7 +1553,7 @@ class MainActivity : ComponentActivity() {
                 "script_audio" -> openScriptAudioPage()
                 "finger" -> openFingerTrack()
                 "files" -> showFiles()
-                else -> Toast.makeText(this, "本版本 App 不认识入口：$client", Toast.LENGTH_SHORT).show()
+                else -> iconlessToast("本版本 App 不认识入口：$client",Toast.LENGTH_SHORT)
             }
             return
         }
@@ -1598,7 +1610,7 @@ class MainActivity : ComponentActivity() {
     }
     private val h5CameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) h5BindCamera(h5CameraFront)
-        else Toast.makeText(this, "未授予相机权限，插件拿不到画面", Toast.LENGTH_LONG).show()
+        else iconlessToast("未授予相机权限，插件拿不到画面",Toast.LENGTH_LONG)
     }
 
     /** 拉扩展资源清点（体积/共享依赖）：失败保住旧数据，只有从没拉到才显示失败行（与工具清单同一纪律）。 */
@@ -1647,8 +1659,8 @@ class MainActivity : ComponentActivity() {
      *  中途断网留在原目录里会留半份包，工具会拿残缺资源跑出莫名其妙的错。 */
     private fun downloadH5Plugin(plugin: String, name: String) {
         val base = resolvedBase
-        if (base == null) { Toast.makeText(this, "未连接守护程序", Toast.LENGTH_LONG).show(); return }
-        Toast.makeText(this, "正在下载「$name」的算法资源…", Toast.LENGTH_SHORT).show()
+        if (base == null) { iconlessToast("未连接守护程序",Toast.LENGTH_LONG); return }
+        iconlessToast("正在下载「$name」的算法资源…",Toast.LENGTH_SHORT)
         executor.execute {
             var tmp: java.io.File? = null
             try {
@@ -1680,12 +1692,12 @@ class MainActivity : ComponentActivity() {
                     if (!top.renameTo(target)) throw Exception("落盘失败：${top.name}")
                 }
                 runOnUiThread {
-                    Toast.makeText(this, "已下载「$name」的算法资源到本机", Toast.LENGTH_LONG).show()
+                    iconlessToast("已下载「$name」的算法资源到本机",Toast.LENGTH_LONG)
                     for (l in h5AssetLists.keys.toList()) paintH5ToolList(l)
                     paintH5ToolEntry()   // 入口卡副标题里的"本机已占"要跟着变
                 }
             } catch (ex: Exception) {
-                runOnUiThread { Toast.makeText(this, "下载失败：${ex.message ?: "网络错误"}", Toast.LENGTH_LONG).show() }
+                runOnUiThread { iconlessToast("下载失败：${ex.message ?: "网络错误"}",Toast.LENGTH_LONG) }
             } finally {
                 try { tmp?.deleteRecursively() } catch (_: Exception) {}
             }
@@ -1706,7 +1718,7 @@ class MainActivity : ComponentActivity() {
             h5PluginDir(plugin).deleteRecursively()
             for (s in deps) if (h5SharedUsers(s) == 0) h5SharedDir(s).deleteRecursively()
             runOnUiThread {
-                Toast.makeText(this, "已移除「$name」的本机副本，在线照常用", Toast.LENGTH_LONG).show()
+                iconlessToast("已移除「$name」的本机副本，在线照常用",Toast.LENGTH_LONG)
                 for (l in h5AssetLists.keys.toList()) paintH5ToolList(l)
                 paintH5ToolEntry()   // 移除后入口卡的"本机已占"要跟着变
             }
@@ -1783,7 +1795,7 @@ class MainActivity : ComponentActivity() {
         // 点行进工具本体；滑动隔离照旧，别把手势的落点当点按
         tapOnly(row) {
             val t = entry
-            if (t == null) Toast.makeText(this, "工具清单里找不到这个入口，暂时打不开", Toast.LENGTH_SHORT).show()
+            if (t == null) iconlessToast("工具清单里找不到这个入口，暂时打不开",Toast.LENGTH_SHORT)
             else openTool(t)
         }
         return row
@@ -1812,7 +1824,7 @@ class MainActivity : ComponentActivity() {
         val plugin = t.optString("h5")
         val name = t.optString("name").ifBlank { plugin }
         val base = ControlLink.base(this)
-        if (base == null) { Toast.makeText(this, "未连接守护程序", Toast.LENGTH_SHORT).show(); return }
+        if (base == null) { iconlessToast("未连接守护程序",Toast.LENGTH_SHORT); return }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.bg))
@@ -1932,7 +1944,7 @@ class MainActivity : ComponentActivity() {
                 // 相机权限此刻已授予，可以安全地以 camera 型前台服务保活（退后台继续出帧）
                 H5ToolService.start(this@MainActivity, h5ToolName)
             } catch (e: Throwable) {
-                Toast.makeText(this, "相机绑定失败：${e.message}", Toast.LENGTH_LONG).show()
+                iconlessToast("相机绑定失败：${e.message}",Toast.LENGTH_LONG)
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -2120,7 +2132,7 @@ class MainActivity : ComponentActivity() {
         request("POST", "/api/v1/services/auto-relaunch", JSONObject().put("enabled", on).toString()) { _, error -> runOnUiThread {
             autoRelaunchBusy = false
             autoRelaunchSwitch?.isEnabled = true
-            if (error != null) Toast.makeText(this, "切换失败：$error", Toast.LENGTH_SHORT).show()
+            if (error != null) iconlessToast("切换失败：$error",Toast.LENGTH_SHORT)
             refresh()
         } }
     }
@@ -2214,7 +2226,7 @@ class MainActivity : ComponentActivity() {
                 val wantBusy = !sw.isChecked   // 拨到关=标记繁忙（拒绝安装/调试）；拨到开=解除
                 request("POST", "/v1/android/busy",
                     JSONObject().put("deviceSerial", state.key).put("busy", wantBusy).toString()) { _, e -> runOnUiThread {
-                    if (e != null) { Toast.makeText(this, "切换失败：$e", Toast.LENGTH_LONG).show(); renderDeviceCard(root, state) }
+                    if (e != null) { iconlessToast("切换失败：$e",Toast.LENGTH_LONG); renderDeviceCard(root, state) }
                     else refresh()
                 } }
             }
@@ -2225,9 +2237,9 @@ class MainActivity : ComponentActivity() {
              when (state.discovered) {
                  false -> if (state.self) openWirelessDebugSettings() else {
                      // 未发现的远端设备：点卡片让守护重连一次（mDNS→last-good→全端口扫描），结果以 /status 重画为准
-                     Toast.makeText(this, "正在尝试重连 ${state.name}…", Toast.LENGTH_SHORT).show()
+                     iconlessToast("正在尝试重连 ${state.name}…",Toast.LENGTH_SHORT)
                      request("POST", "/v1/android/reconnect", JSONObject().put("force", true).toString(), 120_000) { _, e -> runOnUiThread {
-                         if (e != null) Toast.makeText(this, "${state.name} 重连失败：$e（也可能无线调试确实没开）", Toast.LENGTH_LONG).show()
+                         if (e != null) iconlessToast("${state.name} 重连失败：$e（也可能无线调试确实没开）",Toast.LENGTH_LONG)
                          refresh()
                      } }
                  }
@@ -2246,7 +2258,7 @@ class MainActivity : ComponentActivity() {
         val search = Intent(android.content.Intent.ACTION_SEARCH)
             .setClassName("com.android.settings", "com.android.settings.Settings")
         if (runCatching { startActivity(search); true }.getOrDefault(false)) {
-            Toast.makeText(this, "在搜索框粘贴「无线」，第一条就是无线调试（已复制到剪贴板）", Toast.LENGTH_LONG).show()
+            iconlessToast("在搜索框粘贴「无线」，第一条就是无线调试（已复制到剪贴板）",Toast.LENGTH_LONG)
             return
         }
         val dev = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -3137,10 +3149,10 @@ class MainActivity : ComponentActivity() {
                     pill.setTextColor(getColor(if (running) R.color.green else R.color.red))
                     pill.setBackgroundResource(if (running) R.drawable.pill_soft_green else R.drawable.pill_soft_red)
                     syncing = false
-                    Toast.makeText(this, "操作失败：${e ?: "后端未确认状态"}", Toast.LENGTH_SHORT).show()
+                    iconlessToast("操作失败：${e ?: "后端未确认状态"}",Toast.LENGTH_SHORT)
                     return@runOnUiThread
                 }
-                Toast.makeText(this, if (on) "服务已启动" else "服务已停止", Toast.LENGTH_SHORT).show()
+                iconlessToast(if (on) "服务已启动" else "服务已停止",Toast.LENGTH_SHORT)
                 refresh()   // 结果以 /status 回包为准，重画整页（卡片重建，不必再复位开关）
             }}
         }
@@ -3193,7 +3205,7 @@ class MainActivity : ComponentActivity() {
                     AlertDialog.Builder(this).setTitle("关闭后台程序？").setMessage("关闭该程序可能导致未保存内容丢失。")
                         .setNegativeButton("取消", null).setPositiveButton("确认关闭") { _, _ ->
                             request("POST", "/api/v1/mac/processes/close", JSONObject().put("pid", pid).toString()) { _, e -> runOnUiThread {
-                                if (e != null) Toast.makeText(this, "关闭失败：$e", Toast.LENGTH_SHORT).show() else reload()
+                                if (e != null) iconlessToast("关闭失败：$e",Toast.LENGTH_SHORT) else reload()
                             } }
                         }.show()
                 }; addFlowCard(list, row)
@@ -3250,7 +3262,7 @@ class MainActivity : ComponentActivity() {
             val stick = atBottom()
             request("GET", "/api/v1/logs?port=$port&limit=50") { body, error -> runOnUiThread {
                 pull.finishRefresh()
-                if (error != null || body == null) { Toast.makeText(this, "刷新日志失败：${error ?: "无响应"}", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                if (error != null || body == null) { iconlessToast("刷新日志失败：${error ?: "无响应"}",Toast.LENGTH_SHORT); return@runOnUiThread }
                 try {
                     val d = JSONObject(body!!); val a = d.optJSONArray("lines") ?: JSONArray(); val det = d.optJSONArray("details")
                     for (i in 0 until a.length()) { val detail = if (det != null && i < det.length()) det.optJSONObject(i) else null; appendUnique(a.getString(i), detail) }
@@ -3279,6 +3291,41 @@ class MainActivity : ComponentActivity() {
     private val chatAttach = ArrayList<ChatAttach>()
     private var chatAttachStrip: LinearLayout? = null
     private var chatAttachStripScroll: View? = null
+
+    /** 把消息文本里的 [附件 名字] 行拆出来：返回（剩余正文, 附件名清单）。
+     *  活动气泡（send 拼的）与历史回放（守护 _messages_v1 补的 part）同款格式，两端共用这一个拆法。 */
+    private fun splitAttTags(text: String): Pair<String, List<String>> {
+        if (!text.contains("[附件 ")) return Pair(text, emptyList())
+        val body = StringBuilder(); val names = ArrayList<String>()
+        for (ln in text.split("\n")) {
+            val t = ln.trim()
+            if (t.startsWith("[附件 ") && t.endsWith("]") && t.length > 6) names.add(t.removePrefix("[附件 ").removeSuffix("]"))
+            else body.append(ln).append("\n")
+        }
+        return Pair(body.toString().trimEnd('\n'), names)
+    }
+
+    /** 已发消息下方的图片附件 chip（2026-11-10 用户定）：「引用」附件条同款样式——
+     *  bg_input 实底 + ic_file_image accent 图标 + 名字（超 168dp 中间截断）；不带叉，发出去的不可摘。 */
+    private fun makeSentAttChip(name: String): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundResource(R.drawable.bg_input)
+        setPadding(dp(10), dp(7), dp(8), dp(7))
+        val iv = android.widget.ImageView(this@MainActivity).apply {
+            setImageResource(R.drawable.ic_file_image)
+            imageTintList = ColorStateList.valueOf(getColor(R.color.accent))
+        }
+        addView(iv, LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(6) })
+        val name1 = TextView(this@MainActivity).apply {
+            text = name; textSize = 11.5f; maxLines = 1; setSingleLine(true)
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            setTextColor(getColor(R.color.muted))
+            maxWidth = dp(168)
+        }
+        addView(name1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
     /** 附件条重画：每一项一条 chip（图标＋名字＋叉），上传中只给名字，失败给红字失败原因 */
     private fun renderAttachStripNow() {
         val strip = chatAttachStrip ?: return
@@ -3468,6 +3515,14 @@ class MainActivity : ComponentActivity() {
         val empty = root.findViewById<View>(R.id.chat_empty)
         val sessionsBox = root.findViewById<LinearLayout>(R.id.chat_sessions)
         val sessionsScroll = root.findViewById<View>(R.id.chat_sessions_scroll)
+        // 滚动冻结水位动画（2026-11-08 掉帧教训的护栏）：滚动回调置 paused，
+        // 静止 120ms 自动恢复——滚动帧预算不让给波浪重绘
+        val waveResumeTick = Runnable { WaveFillDrawable.scrollPaused = false }
+        sessionsScroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            WaveFillDrawable.scrollPaused = true
+            sessionsScroll.removeCallbacks(waveResumeTick)
+            sessionsScroll.postDelayed(waveResumeTick, 120)
+        }
         val input = root.findViewById<ChatInput>(R.id.chat_input)
         val inputScroll = root.findViewById<HorizontalScrollView>(R.id.chat_input_scroll)
         // 输入框左右滑动＝滚动输入框里的文字（InputScrollView 接管，光标不跟着跑）；
@@ -3512,6 +3567,7 @@ class MainActivity : ComponentActivity() {
         var trustSnapshotEnd = false
         var lastSentText = ""             // 本轮发送的原文：新会话拿到 id 时先拿它占位标题
         var sessionList: List<JSONObject> = emptyList()
+        var compactThreshold = 85   // 压缩入口的用量阈值：对齐 OpenCode 自动压缩默认触发点（窗口 85%），清单接口下发
         var sessionsError: String? = null
         var sessionsLoaded = false
         // 首次成功拿到会话清单前，若用户主动选了新会话/其他会话，不能再覆盖他的选择。
@@ -3522,6 +3578,21 @@ class MainActivity : ComponentActivity() {
         var missingCount = 0
         var sessionGonePending = false   // 正在流式时先记下，等这轮收完再清，不打断界面
         var initialSessionDecisionMade = false
+
+        // 输入框暂存跟会话走（2026-11-11 用户定）：切换会话时暂存内容同步切换——
+        // 每个会话（含"新对话"态，键用空串）各记一份草稿，切走前存、切入即还；
+        // 发送即清掉该会话那份（发出去的话不再回填）。LRU 上限 40 份防长内存积
+        val draftBySession = LinkedHashMap<String, String>(16, 0.75f, true)
+        fun saveDraft() {
+            draftBySession[currentSessionId ?: ""] = input.text.toString()
+            val dit = draftBySession.keys.iterator()
+            while (draftBySession.size > 40) { dit.next(); dit.remove() }
+        }
+        fun restoreDraft() {
+            input.setText(draftBySession[currentSessionId ?: ""] ?: "")
+            input.setSelection(input.text.length)
+        }
+        fun clearDraft() { draftBySession.remove(currentSessionId ?: "") }
 
         // 空态占位（2026-11-02 用户要求）：聊天页没有会话、没有内容时显示一张插画，
         // 出现即代表"消息区真的空"，不是装饰；加载中不显示，免得跟骨架打架。
@@ -3673,14 +3744,10 @@ class MainActivity : ComponentActivity() {
                 setImageResource(R.drawable.ic_brain)
                 imageTintList = ColorStateList.valueOf(getColor(R.color.accent))
             }
+            // 标题行只有图标＋计数（2026-11-11 用户定："过程"两个字删掉，图标本身就说明是什么）
             val blp = LinearLayout.LayoutParams(dp(18), dp(18))
             blp.marginEnd = dp(8)
             brain.layoutParams = blp
-            val titleTv = TextView(this).apply {
-                text = "过程"
-                textSize = 13f
-                setTextColor(getColor(if (open) R.color.accent else R.color.fg_soft))
-            }
             val subTv = TextView(this).apply {
                 text = summary
                 textSize = 11f
@@ -3695,7 +3762,7 @@ class MainActivity : ComponentActivity() {
             slp.marginStart = dp(8); slp.marginEnd = dp(8)
             slp.width = 0; slp.weight = 1f    // 计数占满中段：尖角自然顶到行尾，向上翻时不再顶着标题挤
             subTv.layoutParams = slp
-            head.addView(brain); head.addView(titleTv); head.addView(subTv)
+            head.addView(brain); head.addView(subTv)
             head.addView(chevron(18, open, R.color.muted))
             tapOnly(head) { toggle { m.collapsed = !m.collapsed } }
             dock.addView(head)
@@ -3873,7 +3940,7 @@ class MainActivity : ComponentActivity() {
                         if (m.qState != 0) return@setOnClickListener
                         val (answers, incomplete) = answersOf()
                         if (incomplete) {
-                            Toast.makeText(this@MainActivity, "还有问题没有作答", Toast.LENGTH_SHORT).show()
+                            iconlessToast("还有问题没有作答",Toast.LENGTH_SHORT)
                             return@setOnClickListener
                         }
                         reply.buttonLoading(true)
@@ -3884,7 +3951,7 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread {
                                 reply.buttonLoading(false)
                                 if (gen != chatGen) return@runOnUiThread
-                                if (e != null) Toast.makeText(this@MainActivity, "提交失败：$e", Toast.LENGTH_SHORT).show()
+                                if (e != null) iconlessToast("提交失败：$e",Toast.LENGTH_SHORT)
                                 // 终态由 question_closed 事件落：整行收起进抽屉，不本地预判
                             }
                         }
@@ -3904,7 +3971,7 @@ class MainActivity : ComponentActivity() {
                             runOnUiThread {
                                 reject.buttonLoading(false)
                                 if (gen != chatGen) return@runOnUiThread
-                                if (e != null) Toast.makeText(this@MainActivity, "提交失败：$e", Toast.LENGTH_SHORT).show()
+                                if (e != null) iconlessToast("提交失败：$e",Toast.LENGTH_SHORT)
                             }
                         }
                     }
@@ -3990,7 +4057,7 @@ class MainActivity : ComponentActivity() {
                 t.setOnClickListener {
                     val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("action", action))
-                    Toast.makeText(this@MainActivity, "已复制完整内容", Toast.LENGTH_SHORT).show()
+                    iconlessToast("已复制完整内容",Toast.LENGTH_SHORT)
                 }
                 card.addView(t)
             }
@@ -4022,7 +4089,7 @@ class MainActivity : ComponentActivity() {
                                     if (e != null) {
                                         // 应答失败把卡片放回来重试（终态以 permission.replied 为准，本地不预判）
                                         if (m.qState == -1) { m.qState = 0; refresh() }
-                                        Toast.makeText(this@MainActivity, "提交失败：$e", Toast.LENGTH_SHORT).show()
+                                        iconlessToast("提交失败：$e",Toast.LENGTH_SHORT)
                                     }
                                 }
                             }
@@ -4086,8 +4153,13 @@ class MainActivity : ComponentActivity() {
                 val tv = row.findViewById<TextView>(R.id.chat_text)
                 val procBox = row.findViewById<LinearLayout>(R.id.chat_proc_box)
                 val qBox = row.findViewById<LinearLayout>(R.id.chat_question_box)
-                row.orientation = if (m.role == "question" || m.role == "permission") LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                val attBox = row.findViewById<LinearLayout>(R.id.chat_att_box)
+                row.orientation = if (m.role == "question" || m.role == "permission" || m.role == "user") LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                // 附件 chip 容器回收复用安全：每次绑定先清空收起，只有 user 行有图片附件才点亮
+                attBox.removeAllViews(); attBox.visibility = View.GONE
                 tv.setTextIsSelectable(true)
+                // 字距回收复用安全：先归零，正文行再单独放宽（2026-11-11 用户令：正文字间距调大）
+                tv.letterSpacing = 0f
                 // 气泡样式（2026-10-29 用户定）：AI 的回答不要气泡，直接铺正文；
                 // 我的发言保留圆角气泡，四边留出边距，不贴屏幕边缘
                 val lp = tv.layoutParams as LinearLayout.LayoutParams
@@ -4125,6 +4197,8 @@ class MainActivity : ComponentActivity() {
                         tv.setPaddingRelative(dp(2), dp(6), dp(2), dp(6))
                         edges(0, 8, 2, 2)
                         tv.setTextColor(getColor(R.color.fg_soft)); tv.textSize = 14.5f; tv.typeface = null
+                        // 正文放宽字间距：0.05em（em 随字号自动缩放，2026-11-11 用户令）
+                        tv.letterSpacing = 0.05f
                         // AI 正文按屏幕宽度自适应铺满（2026-10-30 用户定）：不设 78% 上限。
                         // 2026-11-02 全黑根因：TextView.setMaxWidth(0) 不是"取消限宽"，
                         // 而是"最大宽度 0 像素"——文本被压成 0 宽、逐字换行撑出几万像素高的空行，
@@ -4244,7 +4318,24 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                } else { tv.tag = null; tv.text = m.text }
+                } else {
+                    tv.tag = null
+                    if (m.role == "user") {
+                        // 图片附件不走正文气泡（2026-11-10 用户定"图片和消息气泡不要用同一个"）：
+                        // [附件 名字] 行拆出来，图片名转「引用」条同款 chip 摆在气泡下面，
+                        // 文件名维持文本标记；正文只剩真实文字（发给引擎的原文不受影响）
+                        val (body, ics) = splitAttTags(m.text)
+                        val imgIcs = ics.filter { it.substringAfterLast('.', "").lowercase() in IMAGE_EXTS }
+                        val fileLines = ics.filter { it.substringAfterLast('.', "").lowercase() !in IMAGE_EXTS }
+                            .map { "[附件 $it]" }
+                        tv.text = (listOf(body) + fileLines).filter { it.isNotEmpty() }.joinToString("\n")
+                        tv.visibility = if (tv.text.isEmpty()) View.GONE else View.VISIBLE
+                        for (n in imgIcs) attBox.addView(makeSentAttChip(n),
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                                .apply { topMargin = dp(3) })
+                        if (imgIcs.isNotEmpty()) attBox.visibility = View.VISIBLE
+                    } else tv.text = m.text
+                }
                 // 大抽屉「工作过程」：干活时显四档计数呼吸行；跑完是「计数标题 + 可再折叠的分组」
                 if (m.role == "process") {
                     tv.maxWidth = procWide
@@ -4328,8 +4419,9 @@ class MainActivity : ComponentActivity() {
                     else renderQuestion(qBox, m, holder)
                 } else {
                     // 空正文的回复气泡不给它留一行白：折进过程后、下一步第一个字还没到的那零点几秒，
-                    // 列表里会剩一条空气泡（2026-11-10「中间产物收进过程」带来的中间态）
-                    tv.visibility = if (m.role == "assistant" && m.text.isBlank()) View.GONE else View.VISIBLE
+                    // 列表里会剩一条空气泡（2026-11-10「中间产物收进过程」带来的中间态）。
+                    // user 同口径：纯图片发送正文为空，只露 chip 不露空气泡
+                    tv.visibility = if ((m.role == "assistant" || m.role == "user") && tv.text.isBlank()) View.GONE else View.VISIBLE
                     procBox.visibility = View.GONE
                     procBox.removeAllViews()
                     procBox.tag = null
@@ -4403,6 +4495,8 @@ class MainActivity : ComponentActivity() {
         // 删除会话：loadSessions 定义在后面，用 var 前向接住
         var deleteSession: (String) -> Unit = {}
         var forkSession: (String) -> Unit = {}
+        var compactSession: (String) -> Unit = {}
+        val compactInFlight = HashSet<String>()
         val forkInFlight = HashSet<String>()
 
         // OpenCode 原生事件流的会话 busy/idle 快照（/bridge/events 实时驱动，单一真相源）：
@@ -4424,6 +4518,17 @@ class MainActivity : ComponentActivity() {
             newBubble.isSelected = currentSessionId == null
             // 选中态是浅色实底，文字跟着换成深色，否则浅底浅字看不清
             newBubble.setTextColor(getColor(if (newBubble.isSelected) R.color.accent_ink else R.color.accent))
+            // 水位读数与判据（2026-11-11 用户定）：守护只在模型窗口已知时回 contextPct，
+            // 没登记窗口的会话没有百分比，画不了水位就保持原底
+            fun ctxPctOf(sid: String): Int? {
+                val o = sessionList.firstOrNull { it.optString("id") == sid } ?: return null
+                return if (o.has("contextPct")) o.optInt("contextPct") else null
+            }
+            fun canCompact(sid: String): Boolean {
+                val pct = ctxPctOf(sid) ?: return false
+                return pct >= compactThreshold
+            }
+
             fun chip(label: String, sid: String?, enabled: Boolean, forceColor: Int? = null): TextView {
                 val chip = TextView(this)
                 chip.text = label
@@ -4451,7 +4556,8 @@ class MainActivity : ComponentActivity() {
                 if (enabled && sid != null) {
                     // 长按弹删除小气泡：点一下就删，不做二次确认
                     chip.setOnLongClickListener {
-                        showSessionDeleteBubble(chip, { forkSession(sid) }) { deleteSession(sid) }
+                        showSessionDeleteBubble(chip, canCompact(sid), { forkSession(sid) },
+                            { compactSession(sid) }) { deleteSession(sid) }
                         true
                     }
                 }
@@ -4487,7 +4593,13 @@ class MainActivity : ComponentActivity() {
                         val wrap = LinearLayout(this)
                         wrap.orientation = LinearLayout.HORIZONTAL
                         wrap.gravity = Gravity.CENTER_VERTICAL
-                        wrap.background = stroke
+                        // 水位罐（2026-11-11 用户定）：进行中的会话同样带水位，滚动冻结期间为静帧
+                        wrap.background = ctxPctOf(sid)?.let { pct ->
+                            WaveFillDrawable(dp(14).toFloat(), pct / 100f, gaugeColor(pct),
+                                selected = false, accent = getColor(R.color.accent),
+                                border = getColor(R.color.border),
+                                borderWidth = dp(1).toFloat())
+                        } ?: stroke
                         wrap.setPadding(dp(12), dp(6), dp(12), dp(6))
                         val wlp = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -4508,7 +4620,7 @@ class MainActivity : ComponentActivity() {
                         wrap.isClickable = true
                         pressScale(wrap)
                         wrap.setOnClickListener { selectSession(sid) }
-                        wrap.setOnLongClickListener { showSessionDeleteBubble(wrap, { forkSession(sid) }) { deleteSession(sid) }; true }
+                        wrap.setOnLongClickListener { showSessionDeleteBubble(wrap, canCompact(sid), { forkSession(sid) }, { compactSession(sid) }) { deleteSession(sid) }; true }
                         sessionsBox.addView(wrap)
                         // 2026-11-08 方案5（用户定）：进行中一律不跑无限循环动画——
                         // 呼吸点/描边色变每帧 invalidate，进行中滚动时与滚动帧抢预算正是
@@ -4516,7 +4628,16 @@ class MainActivity : ComponentActivity() {
                         return@forEach
                     }
                     // 不在跑：纯名字气泡（上一轮跑完/被打断的结果，点开看历史，不在 chip 上标 ✓✕）
+                    // 水位罐（2026-11-11 用户定）：气泡当罐子，水位=上下文用量，水色随用量无级渐变；
+                    // 模型库没登记窗口的会话没有百分比，保持原底
                     val c = chip(label, sid, true)
+                    val ctxPct = ctxPctOf(sid)
+                    if (ctxPct != null) {
+                        c.background = WaveFillDrawable(dp(14).toFloat(), ctxPct / 100f,
+                            gaugeColor(ctxPct), selected = sid == currentSessionId,
+                            accent = getColor(R.color.accent), border = getColor(R.color.border),
+                            borderWidth = dp(1).toFloat())
+                    }
                     c.clearAnimation()  // View 复用坑：非运行项必须清掉可能带过来的旧动画
                 }
             }
@@ -4572,11 +4693,13 @@ class MainActivity : ComponentActivity() {
 
         // 清空上下文回到"新会话"状态：本地删除和外部删除（定时提炼删掉自己那条会话）走同一套
         fun resetToNewSession() {
+            saveDraft()   // 记下当前会话的暂存（按会话 id 归档，删了的会话那份不会再被翻出来）
             currentSessionId = null
             messages.clear(); adapter.notifyDataSetChanged()
             streamMsg = null; procMsg = null; procLastThought = false; streamStepKey = ""
             histRounds = 3
             followOn = true
+            restoreDraft()   // 回"新对话"态：换成"新对话"自己的暂存（2026-11-11 用户定）
             setChatLoading(false)
         }
 
@@ -4596,6 +4719,7 @@ class MainActivity : ComponentActivity() {
                     else {
                         val arr = r.optJSONObject("data")?.optJSONArray("sessions") ?: JSONArray()
                         sessionList = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                        compactThreshold = r.optJSONObject("data")?.optInt("compactThreshold", 85) ?: 85
                         sessionsError = null; sessionsLoaded = true
                         // 当前会话被外部删掉了（定时提炼任务会删掉自己那条会话）：清单里已经没有它 →
                         // 清空回到"新会话"状态，别把已删掉的记录继续挂在界面上。
@@ -4692,6 +4816,46 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // 主动压缩上下文（2026-11-11 用户定）：长按会话、用量到阈值才出的入口；
+        // 守护回包只代表受理（serve 在下一个安全点执行），完成以 session.compaction 事件为准。
+        compactSession = compactSession@{ sid ->
+            if (sid in compactInFlight) return@compactSession
+            compactInFlight.add(sid)
+            executor.execute {
+                val resp = try {
+                    ControlLink.post(this, "/api/v1/bridge/compact",
+                        JSONObject().put("id", sid), 20000)
+                } catch (e: Exception) { null }
+                runOnUiThread {
+                    compactInFlight.remove(sid)
+                    if (gen != chatGen) return@runOnUiThread
+                    if (resp == null) iconlessToast("压缩请求失败：守护没回应")
+                    else if (resp.optBoolean("ok", true)) iconlessToast("已请求压缩，完成后消息流里会提示")
+                    else iconlessToast("压缩请求失败：${resp.optString("error", "?")}")
+                }
+            }
+        }
+
+        // 主动压缩上下文（2026-11-11 用户定）：长按会话、用量到阈值才出的入口；
+        // 回包只代表受理（serve 在下一个安全点执行），完成以 session.compaction 事件为准。
+        compactSession = compactSession@{ sid ->
+            if (sid in compactInFlight) return@compactSession
+            compactInFlight.add(sid)
+            executor.execute {
+                val resp = try {
+                    ControlLink.post(this, "/api/v1/bridge/compact",
+                        JSONObject().put("id", sid), 20000)
+                } catch (e: Exception) { null }
+                runOnUiThread {
+                    compactInFlight.remove(sid)
+                    if (gen != chatGen) return@runOnUiThread
+                    if (resp == null) iconlessToast("压缩请求失败：守护没回应")
+                    else if (resp.optBoolean("ok", true)) iconlessToast("已请求压缩，完成后消息流里会提示")
+                    else iconlessToast("压缩请求失败：${resp.optString("error", "?")}")
+                }
+            }
+        }
+
         // "工作中"会话的静默轮询令牌：selectSession 每次进入都作废旧轮询
         var workingPollToken = 0
 
@@ -4758,6 +4922,9 @@ class MainActivity : ComponentActivity() {
                     // 失败轮次：守护端把 stopReason='error' 的那一轮按 role:'error' 回填，
                     // 里面已经是给普通用户看的大白话。这里单独成条（不当正文），保证出错时聊天页真有提示
                     "error" -> { flushProc(); if (!inRunRound) out.add(ChatMsg("error", text.trim())) }
+                    // 被打断的轮次：守护按 role:'note' 回"—— 已打断 ——"（2026-11-11 用户定：
+                    // 中断不甩说明气泡，与"已结束"同款标记行，note 渲染例外已是红字）
+                    "note" -> { flushProc(); if (!inRunRound) out.add(ChatMsg("note", text.trim())) }
                     else -> {
                         if (i in finalIdx) {
                             flushProc()
@@ -4808,7 +4975,7 @@ class MainActivity : ComponentActivity() {
                     if (tok != histToken || gen != chatGen) return@runOnUiThread
                     if (currentSessionId != sid || streaming) return@runOnUiThread
                     val data = r?.optJSONObject("data") ?: run {
-                        Toast.makeText(this, "更早记录加载失败", Toast.LENGTH_SHORT).show()
+                        iconlessToast("更早记录加载失败",Toast.LENGTH_SHORT)
                         return@runOnUiThread
                     }
                     val arr = data.optJSONArray("messages") ?: return@runOnUiThread
@@ -4916,10 +5083,12 @@ class MainActivity : ComponentActivity() {
                 detachStream()
             }
             val token = ++workingPollToken  // 作废上一个静默回填
+            saveDraft()   // 切走前把输入框暂存记到旧会话名下
             currentSessionId = sid
             lastHistoryJson = ""
             histRounds = 3   // 每次打开会话重新只装最近 3 轮，「加载更早」翻页从下一页起步
             followOn = true  // 打开会话直接落最新一条并把跟随打开（同次改版的锁存开关）
+            restoreDraft()   // 切入即还该会话自己的暂存（2026-11-11 用户定：草稿跟会话走）
             // 先切到"加载中"再清消息：不然空态插画会闪一下再被加载骨架盖掉
             if (sid != null) setChatLoading(true, "正在读取会话记录…")
             messages.clear(); adapter.notifyDataSetChanged()
@@ -4949,7 +5118,7 @@ class MainActivity : ComponentActivity() {
                             resetToNewSession()
                             paintSessionChips()
                             loadSessions()
-                            Toast.makeText(this, "该会话已被删除，已切到新对话", Toast.LENGTH_SHORT).show()
+                            iconlessToast("该会话已被删除，已切到新对话",Toast.LENGTH_SHORT)
                             return@runOnUiThread
                         }
                         messages.add(ChatMsg("error", "会话记录读取失败：$err")); adapter.notifyItemInserted(0); return@runOnUiThread
@@ -5481,8 +5650,8 @@ class MainActivity : ComponentActivity() {
                     if (sid != currentSessionId || !streaming) return
                     val err = p.optJSONObject("error")
                     if (err != null && !turnAborted) {
-                        // 用户自己按的停止已报过"已打断这一轮"（事件常比 POST 回包先到，靠 turnAborted 区分），
-                        // 不再叠一句；其余异常如实显示
+                        // 用户自己按的停止已落过"—— 已打断 ——"标记（事件常比 POST 回包先到，
+                        // 靠 turnAborted 区分），不再叠；其余异常如实显示
                         val name = err.optString("name").ifBlank { "" }
                         val etype = err.optString("type").ifBlank { "" }
                         val msg = err.optJSONObject("data")?.optString("message").orEmpty()
@@ -5498,9 +5667,7 @@ class MainActivity : ComponentActivity() {
                         // 别把英文原文甩给用户。地区被拒（unsupported_country_region_territory）是
                         // 服务商中转出口的问题，原样重试多半没用，提示换模型（2026-11-10 用户报）
                         val upstream = msg.contains("Upstream", true)
-                        val line = if (aborted) {
-                            "这一轮被中断了，没有跑完"
-                        } else if (upstream && msg.contains("unsupported_country_region_territory", true)) {
+                        val line = if (upstream && msg.contains("unsupported_country_region_territory", true)) {
                             "模型服务商的中转出口被对方按地区拒收了（重试多半没用），换一个模型更实际"
                         } else if (upstream) {
                             "模型服务商那边临时出错了，稍后再试一次；反复出现就换个模型"
@@ -5511,7 +5678,14 @@ class MainActivity : ComponentActivity() {
                             else -> "本轮异常中断：$msg（$name）"
                         }
                         turnErrored = true
-                        messages.add(ChatMsg("error", line))
+                        if (aborted) {
+                            // 被打断不用气泡解释"中断了什么"（2026-11-11 用户定，含别处打断——
+                            // 电脑端/接口触发的 abort）：落一条与"已结束"同款形态的红字标记行，
+                            // 与手按停止的口径一致
+                            messages.add(ChatMsg("note", ABORT_MARK))
+                        } else {
+                            messages.add(ChatMsg("error", line))
+                        }
                         adapter.notifyItemInserted(messages.size - 1)
                         scrollToBottom()
                     }
@@ -5539,8 +5713,26 @@ class MainActivity : ComponentActivity() {
                     if (sid == currentSessionId) {
                         resetToNewSession()
                         loadSessions()
-                        Toast.makeText(this, "该会话已被删除，已切到新对话", Toast.LENGTH_SHORT).show()
+                        iconlessToast("该会话已被删除，已切到新对话",Toast.LENGTH_SHORT)
                     } else loadSessions()
+                }
+                "session.compaction" -> {
+                    // 上下文压缩完成（主动请求或引擎自动触发）：水位回落、清单重画；
+                    // 正在看的会话顺带静默回填历史，摘要起点直接可见
+                    if (sid == currentSessionId) {
+                        iconlessToast("上下文已压缩", Toast.LENGTH_SHORT)
+                        refreshHistoryQuietly(sid)
+                    }
+                    loadSessions()
+                }
+                "session.compaction" -> {
+                    // 上下文压缩完成（主动请求或到阈值自动触发）：水位回落，清单重画；
+                    // 正在看的会话顺带静默回填历史，压缩后的摘要起点直接可见
+                    if (sid == currentSessionId) {
+                        iconlessToast("上下文已压缩", Toast.LENGTH_SHORT)
+                        refreshHistoryQuietly(sid)
+                    }
+                    loadSessions()
                 }
                 // ---- 展示事件 ----
                 "message.updated" -> {
@@ -5739,8 +5931,17 @@ class MainActivity : ComponentActivity() {
             if (text.isEmpty() && ready.isEmpty()) return
             // 上一轮收尾的“—— 已结束 ——”不能压在新发言下面继续呆着（2026-11-06 用户报）
             dropTrailingEndNote()
-            val bubble = if (text.isNotEmpty()) text
-                else "[附件 " + ready.joinToString("、") { it.name } + "]"
+            val bubble = run {
+                // 附件名必须跟着气泡走（2026-11-10 用户报"不展示名字以为没引用成功"）：
+                // 带字没带字都把 [附件 名字] 摆出来，一行一个，与历史回放（守护 _messages_v1）同款；
+                // 只是本地展示——发给引擎的 text 仍是原文，不含这些标记
+                val attTag = ready.joinToString("\n") { "[附件 ${it.name}]" }
+                when {
+                    ready.isEmpty() -> text
+                    text.isEmpty() -> attTag
+                    else -> text + "\n" + attTag
+                }
+            }
             messages.add(ChatMsg("user", bubble))
             lastSentText = bubble
             // 发起即挂「工作过程」抽屉：全程只有抽屉这一颗呼吸脑花（空抽屉头部自带"思考中…"文字），
@@ -5755,6 +5956,7 @@ class MainActivity : ComponentActivity() {
             // 只报一条会让 RecyclerView 计数差 1，滚动时可能崩（2026-11-03 修）
             adapter.notifyItemRangeInserted(messages.size - 2, 2)
             input.setText("")
+            clearDraft()   // 发出去的话不再当暂存：清掉该会话那份草稿
             // 发送是用户主动行为：无条件滚到底，让自己刚发的内容可见。
             // 不能走默认 scrollToBottom——它"往上翻就不硬拽"的判断用的是旧布局位置，
             // 刚插入的两条还没参与布局，永远被判成"不在底部"而直接 return（2026-11-03 用户定）
@@ -5892,6 +6094,7 @@ class MainActivity : ComponentActivity() {
         // ---- 加号上传（2026-11-10）：附件态在类字段（见 ChatAttach 注释），这里接视图与选择入口 ----
         chatAttachStrip = root.findViewById(R.id.chat_attached)
         chatAttachStripScroll = root.findViewById(R.id.chat_attached_scroll)
+        renderAttachStripNow()  // 页面（重）建好就把已挂的附件条画回来——文件页「引用」来的附件此刻可能已经在了
         val attachBtn = root.findViewById<ImageButton>(R.id.chat_attach)
         pressScale(attachBtn)
 
@@ -6320,7 +6523,7 @@ class MainActivity : ComponentActivity() {
         //（2026-11-09 用户报：选完模型分组上的已选择还是旧的那家）
         modelsPage?.findViewById<ViewGroup>(R.id.models_list)?.let { paintModelGroups(it) }
         val label = chatModelName(provider, modelId) ?: modelId
-        Toast.makeText(this, "已选择 $label", Toast.LENGTH_SHORT).show()
+        iconlessToast("已选择 $label",Toast.LENGTH_SHORT)
     }
 
     /** 首页 Mac 指标下方的模型长条：只报当前模型名与分组；清单没到就如实显示读取中。
@@ -7106,11 +7309,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun downloadAndInstallApk(item: ApkItem) {
-        Toast.makeText(this, "正在下载 ${item.name}…", Toast.LENGTH_SHORT).show()
+        iconlessToast("正在下载 ${item.name}…",Toast.LENGTH_SHORT)
         executor.execute {
             try {
                 val base = resolvedBase ?: run {
-                    runOnUiThread { Toast.makeText(this, "未连接守护程序", Toast.LENGTH_SHORT).show() }
+                    runOnUiThread { iconlessToast("未连接守护程序",Toast.LENGTH_SHORT) }
                     return@execute
                 }
                 val urlStr = "$base/api/v1/apk?project=${java.net.URLEncoder.encode(item.key, "UTF-8")}"
@@ -7149,11 +7352,11 @@ class MainActivity : ComponentActivity() {
                             && !packageManager.canRequestPackageInstalls()) {
                             intent.data = pkgUri
                             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply { data = pkgUri })
-                            Toast.makeText(this, "请先允许本应用安装未知来源，返回后再次点击 APK 下载", Toast.LENGTH_LONG).show()
+                            iconlessToast("请先允许本应用安装未知来源，返回后再次点击 APK 下载",Toast.LENGTH_LONG)
                             return@runOnUiThread
                         }
                         startActivity(intent)
-                        Toast.makeText(this, if (isInstalled) "已打开安装器覆盖安装" else "已打开安装器", Toast.LENGTH_SHORT).show()
+                        iconlessToast(if (isInstalled) "已打开安装器覆盖安装" else "已打开安装器",Toast.LENGTH_SHORT)
                     } catch (e: Exception) {
                         AlertDialog.Builder(this).setTitle("无法安装").setMessage(e.message ?: e.javaClass.simpleName).show()
                     }
@@ -7166,11 +7369,11 @@ class MainActivity : ComponentActivity() {
 
     /** 文件页点开 .apk：走守护 /api/v1/files/raw 拉原始字节 → FileProvider → 系统安装器。 */
     private fun installApkFromFilesPage(path: String, name: String) {
-        Toast.makeText(this, "正在下载 $name…", Toast.LENGTH_SHORT).show()
+        iconlessToast("正在下载 $name…",Toast.LENGTH_SHORT)
         executor.execute {
             try {
                 val base = resolvedBase ?: run {
-                    runOnUiThread { Toast.makeText(this, "未连接守护程序", Toast.LENGTH_SHORT).show() }
+                    runOnUiThread { iconlessToast("未连接守护程序",Toast.LENGTH_SHORT) }
                     return@execute
                 }
                 val c = URL("$base/api/v1/files/raw?path=" + enc(path)).openConnection() as HttpURLConnection
@@ -7180,7 +7383,7 @@ class MainActivity : ComponentActivity() {
                 val code = c.responseCode
                 if (code !in 200..299) {
                     val msg = try { JSONObject(c.errorStream?.bufferedReader()?.use { it.readText() } ?: "").optString("message", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
-                    runOnUiThread { Toast.makeText(this, "下载失败：$msg", Toast.LENGTH_LONG).show() }
+                    runOnUiThread { iconlessToast("下载失败：$msg",Toast.LENGTH_LONG) }
                     return@execute
                 }
                 val outFile = java.io.File(cacheDir, name)   // FileProvider cache-path 已覆盖 cacheDir
@@ -7196,16 +7399,16 @@ class MainActivity : ComponentActivity() {
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
                             startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply { data = Uri.parse("package:$packageName") })
-                            Toast.makeText(this, "请先允许本应用安装未知来源应用，返回后再次点开 APK", Toast.LENGTH_LONG).show()
+                            iconlessToast("请先允许本应用安装未知来源应用，返回后再次点开 APK",Toast.LENGTH_LONG)
                             return@runOnUiThread
                         }
                         startActivity(intent)
                     } catch (e: Exception) {
-                        Toast.makeText(this, "无法安装：${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+                        iconlessToast("无法安装：${e.message ?: e.javaClass.simpleName}",Toast.LENGTH_LONG)
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, "下载失败：${e.message ?: "未知错误"}", Toast.LENGTH_LONG).show() }
+                runOnUiThread { iconlessToast("下载失败：${e.message ?: "未知错误"}",Toast.LENGTH_LONG) }
             }
         }
     }
@@ -7215,12 +7418,12 @@ class MainActivity : ComponentActivity() {
         request("GET", "/api/v1/files/zip-list?path=" + enc(path)) { body, err -> runOnUiThread {
             val data = try { JSONObject(body ?: "") } catch (_: Exception) { null }
             if (data?.optBoolean("ok") != true) {
-                Toast.makeText(this, "打不开 zip：${data?.optString("message").orEmpty().ifBlank { err ?: "回包异常" }}", Toast.LENGTH_LONG).show()
+                iconlessToast("打不开 zip：${data?.optString("message").orEmpty().ifBlank { err ?: "回包异常" }}",Toast.LENGTH_LONG)
                 return@runOnUiThread
             }
             val arr = data.optJSONArray("entries") ?: JSONArray()
-            if (arr.length() == 0) { Toast.makeText(this, "这个 zip 里没有文件", Toast.LENGTH_SHORT).show(); return@runOnUiThread }
-            if (data.optBoolean("truncated")) Toast.makeText(this, "条目太多，只能浏览前 2000 条", Toast.LENGTH_SHORT).show()
+            if (arr.length() == 0) { iconlessToast("这个 zip 里没有文件",Toast.LENGTH_SHORT); return@runOnUiThread }
+            if (data.optBoolean("truncated")) iconlessToast("条目太多，只能浏览前 2000 条",Toast.LENGTH_SHORT)
             browseZipLevel(path, name, arr, "")
         } }
     }
@@ -7244,7 +7447,7 @@ class MainActivity : ComponentActivity() {
         if (up == 1) labels.add("↑ 上一级")
         dirList.forEach { labels.add("▸ $it/") }
         files.forEach { labels.add("${it.second}  ${it.third}") }
-        if (labels.size == up) { Toast.makeText(this, "这一层没有可看的内容", Toast.LENGTH_SHORT).show(); return }
+        if (labels.size == up) { iconlessToast("这一层没有可看的内容",Toast.LENGTH_SHORT); return }
         AlertDialog.Builder(this, R.style.AppDialog)
             .setTitle(if (prefix.isEmpty()) zipName else "$zipName · ${prefix.trimEnd('/').substringAfterLast('/')}")
             .setItems(labels.toTypedArray()) { _, i ->
@@ -7264,11 +7467,11 @@ class MainActivity : ComponentActivity() {
         request("GET", "/api/v1/files/zip-entry?path=" + enc(zipPath) + "&entry=" + java.net.URLEncoder.encode(entry, "UTF-8")) { body, err -> runOnUiThread {
             val data = try { JSONObject(body ?: "") } catch (_: Exception) { null }
             if (data?.optBoolean("ok") != true) {
-                Toast.makeText(this, "读取失败：${data?.optString("message").orEmpty().ifBlank { err ?: "回包异常" }}", Toast.LENGTH_LONG).show()
+                iconlessToast("读取失败：${data?.optString("message").orEmpty().ifBlank { err ?: "回包异常" }}",Toast.LENGTH_LONG)
                 return@runOnUiThread
             }
             if (data.optString("kind") !in listOf("text", "html")) {
-                Toast.makeText(this, data.optString("message", "这个文件不是文本，暂不显示内容"), Toast.LENGTH_SHORT).show()
+                iconlessToast(data.optString("message", "这个文件不是文本，暂不显示内容"),Toast.LENGTH_SHORT)
                 return@runOnUiThread
             }
             val area = TextView(this).apply {
@@ -7304,7 +7507,7 @@ class MainActivity : ComponentActivity() {
                     button.setOnClickListener { button.buttonLoading(true); status.text = "正在诊断连接…"; request("POST", "/api/v1/repair/run", JSONObject().put("model", ids[spinner.selectedItemPosition]).toString()) { result, failure -> runOnUiThread {
                         button.buttonLoading(false); dialog.dismiss()
                         val msg = if (failure != null && result == null) "修复失败：$failure" else try { val o = JSONObject(result ?: ""); if (o.optBoolean("ok")) o.optString("message", "修复已开始") else "修复失败：${o.optString("message", o.optString("error", "未知错误"))}" } catch (_: Exception) { "修复结果无法解析" }
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        iconlessToast(msg,Toast.LENGTH_LONG)
                     } } }
                 } catch (_: Exception) { status.text = "模型列表解析失败，将使用默认模型"; button.isEnabled = true }
             } }
@@ -8048,7 +8251,7 @@ class MainActivity : ComponentActivity() {
         sw.isEnabled = false
         request("POST", "/api/v1/schedule/tasks/$id/enabled", JSONObject().put("enabled", on).toString()) { _, e -> runOnUiThread {
             scheduleBusy.remove("$id:enabled")
-            if (e != null) { sw.isEnabled = true; Toast.makeText(this, "「$name」开关没改成：$e", Toast.LENGTH_LONG).show() }
+            if (e != null) { sw.isEnabled = true; iconlessToast("「$name」开关没改成：$e",Toast.LENGTH_LONG) }
             schedulePage?.let { loadSchedule(it) }
         } }
     }
@@ -8069,7 +8272,7 @@ class MainActivity : ComponentActivity() {
             text = "保存"
             setOnClickListener {
                 val v = input.text.toString().trim()
-                if (v.isEmpty()) Toast.makeText(this@MainActivity, "先填上时刻，例如 03:30", Toast.LENGTH_SHORT).show()
+                if (v.isEmpty()) iconlessToast("先填上时刻，例如 03:30",Toast.LENGTH_SHORT)
                 else { d.dismiss(); postScheduleTime(t.optString("id"), v) }
             }
         }
@@ -8082,7 +8285,7 @@ class MainActivity : ComponentActivity() {
         request("POST", "/api/v1/schedule/tasks/$id/time", JSONObject().put("time", value).toString()) { body, e -> runOnUiThread {
             scheduleBusy.remove("$id:time")
             val why = e ?: try { JSONObject(body ?: "").optString("message") } catch (_: Exception) { "" }
-            if (why.isNotBlank()) Toast.makeText(this, "时刻没改成：$why", Toast.LENGTH_LONG).show()
+            if (why.isNotBlank()) iconlessToast("时刻没改成：$why",Toast.LENGTH_LONG)
             schedulePage?.let { loadSchedule(it) }
         } }
     }
@@ -8099,14 +8302,14 @@ class MainActivity : ComponentActivity() {
             scheduleBusy.remove("$id:run")
             btn.alpha = 1f; btn.isEnabled = true
             if (e != null) {
-                Toast.makeText(this, "「$name」没跑起来：$e", Toast.LENGTH_LONG).show()
+                iconlessToast("「$name」没跑起来：$e",Toast.LENGTH_LONG)
             } else {
                 val resp = try { JSONObject(body ?: "") } catch (_: Exception) { null }
                 val task = resp?.optJSONObject("task")
                 val secs = if (resp != null && !resp.isNull("seconds")) resp.optDouble("seconds") else 0.0
-                if (task == null) Toast.makeText(this, "「$name」跑完了，但回包没有任务状态", Toast.LENGTH_LONG).show()
-                else if (task.optBoolean("lastOk")) Toast.makeText(this, "「$name」跑完了（${fmtSeconds(secs)}）", Toast.LENGTH_SHORT).show()
-                else Toast.makeText(this, "「$name」跑失败了：${task.optString("lastResult", "无原因")}", Toast.LENGTH_LONG).show()
+                if (task == null) iconlessToast("「$name」跑完了，但回包没有任务状态",Toast.LENGTH_LONG)
+                else if (task.optBoolean("lastOk")) iconlessToast("「$name」跑完了（${fmtSeconds(secs)}）",Toast.LENGTH_SHORT)
+                else iconlessToast("「$name」跑失败了：${task.optString("lastResult", "无原因")}",Toast.LENGTH_LONG)
             }
             schedulePage?.let { loadSchedule(it) }
         } }
@@ -8194,7 +8397,7 @@ class MainActivity : ComponentActivity() {
         if(value.endsWith("Z")) { val parser=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSX",Locale.US); parser.timeZone=TimeZone.getTimeZone("UTC"); val date=try { parser.parse(value) } catch(_:Exception) { val p2=SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX",Locale.US); p2.timeZone=TimeZone.getTimeZone("UTC"); p2.parse(value) }; SimpleDateFormat("MM-dd HH:mm",Locale.US).format(date ?: Date()) }
         else { val norm=value.replace('T',' '); val date=try { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",Locale.US).parse(norm) } catch(_:Exception) { SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US).parse(norm) }; SimpleDateFormat("MM-dd HH:mm",Locale.US).format(date ?: Date()) }
     } catch(_:Exception) { value.take(19).replace('T',' ') } }
-    private fun control(path:String, root: View? = null, id: String? = null, opView: TextView? = null){request("POST",path){body,e->runOnUiThread{opView?.buttonLoading(false);val operation=path.substringAfterLast('/');val ok=e==null&&(try{JSONObject(body?:"").optBoolean("ok",true)}catch(_:Exception){false});Toast.makeText(this,if(ok)(if(operation=="stop")"服务已停止" else "服务已启动") else "操作失败：${e ?: "后端未确认状态"}",Toast.LENGTH_SHORT).show(); if(e==null && root!=null) applyStateSnapshot(root,id,body)}}}
+    private fun control(path:String, root: View? = null, id: String? = null, opView: TextView? = null){request("POST",path){body,e->runOnUiThread{opView?.buttonLoading(false);val operation=path.substringAfterLast('/');val ok=e==null&&(try{JSONObject(body?:"").optBoolean("ok",true)}catch(_:Exception){false});iconlessToast(if(ok)(if(operation=="stop")"服务已停止" else "服务已启动") else "操作失败：${e ?: "后端未确认状态"}",Toast.LENGTH_SHORT); if(e==null && root!=null) applyStateSnapshot(root,id,body)}}}
 
     // ---- 日志页实时流（SSE）：一条长连接挂在日志页上，新请求亚秒级出现，替代手动刷新 ----
     private fun startLogStream(port: Int, onLine: (String, JSONObject?) -> Unit) {
@@ -8345,7 +8548,7 @@ class MainActivity : ComponentActivity() {
             fill.visibility = if (missing > 0) View.VISIBLE else View.GONE
             fill.setOnClickListener {
                 request("POST", "/api/v1/script-audio/generate-all", "{}", 15000) { _, e -> runOnUiThread {
-                    if (e != null) Toast.makeText(this, "批量生成启动失败：$e", Toast.LENGTH_SHORT).show()
+                    if (e != null) iconlessToast("批量生成启动失败：$e",Toast.LENGTH_SHORT)
                     loadScriptAudio(root)
                 } }
             }
@@ -8361,8 +8564,8 @@ class MainActivity : ComponentActivity() {
             jobTv.setOnClickListener {
                 if (job.optBoolean("stop")) return@setOnClickListener
                 request("POST", "/api/v1/script-audio/stop", "{}", 10000) { _, e -> runOnUiThread {
-                    if (e != null) Toast.makeText(this, "取消失败：$e", Toast.LENGTH_SHORT).show()
-                    else Toast.makeText(this, "已请求取消，当前句跑完即停", Toast.LENGTH_SHORT).show()
+                    if (e != null) iconlessToast("取消失败：$e",Toast.LENGTH_SHORT)
+                    else iconlessToast("已请求取消，当前句跑完即停",Toast.LENGTH_SHORT)
                     loadScriptAudio(root)
                 } }
             }
@@ -8409,16 +8612,16 @@ class MainActivity : ComponentActivity() {
         box.addView(TextView(this).apply { setText("总体基调：只保留你输入并保存的这一句（存在守护侧），合成时拼在每句语气前面，对每一句都生效"); textSize = 11.5f; setTextColor(getColor(R.color.muted_dim)); setPadding(0, dp(8), 0, dp(4)) })
         box.addView(et, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         fun saveTone(text: String, regen: Boolean) {
-            if (text.isEmpty()) { Toast.makeText(this, "基调不能为空", Toast.LENGTH_SHORT).show(); return }
+            if (text.isEmpty()) { iconlessToast("基调不能为空",Toast.LENGTH_SHORT); return }
             request("POST", "/api/v1/script-audio/tone",
                 JSONObject().put("tone", text)
                     .put("voice", voiceKeys.getOrElse(voiceSpinner.selectedItemPosition) { "eric" })
                     .put("regenerate", regen).toString(), 30_000) { b, e -> runOnUiThread {
                     if (scriptAudioPage !== root) return@runOnUiThread
-                    if (e != null) { Toast.makeText(this, "基调保存失败：$e", Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                    if (e != null) { iconlessToast("基调保存失败：$e",Toast.LENGTH_LONG); return@runOnUiThread }
                     try { saData = JSONObject(b ?: ""); renderScriptAudio(root) }
                     catch (ex: Exception) { loadScriptAudio(root) }
-                    Toast.makeText(this, if (regen) "基调已保存，正在按新基调重生成全部句子" else "基调已保存（重生成后生效）", Toast.LENGTH_LONG).show()
+                    iconlessToast(if (regen) "基调已保存，正在按新基调重生成全部句子" else "基调已保存（重生成后生效）",Toast.LENGTH_LONG)
                 } }
         }
         val dialog = AlertDialog.Builder(this, R.style.AppDialog).setTitle("总体基调")
@@ -8431,12 +8634,12 @@ class MainActivity : ComponentActivity() {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply { setTextColor(getColor(R.color.muted)); isAllCaps = false }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val t = et.text.toString().trim()
-                if (t.isEmpty()) { Toast.makeText(this, "基调不能为空", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                if (t.isEmpty()) { iconlessToast("基调不能为空",Toast.LENGTH_SHORT); return@setOnClickListener }
                 dialog.dismiss(); saveTone(t, true)
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val t = et.text.toString().trim()
-                if (t.isEmpty()) { Toast.makeText(this, "基调不能为空", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                if (t.isEmpty()) { iconlessToast("基调不能为空",Toast.LENGTH_SHORT); return@setOnClickListener }
                 dialog.dismiss(); saveTone(t, false)
             }
         }
@@ -8519,8 +8722,8 @@ class MainActivity : ComponentActivity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply { setTextColor(getColor(R.color.accent)); isAllCaps = false }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val t = et.text.toString().trim()
-                if (t.isEmpty()) { Toast.makeText(this, "文案不能为空", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
-                if (saBusy.containsKey(id)) { Toast.makeText(this, "这一句正在合成", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                if (t.isEmpty()) { iconlessToast("文案不能为空",Toast.LENGTH_SHORT); return@setOnClickListener }
+                if (saBusy.containsKey(id)) { iconlessToast("这一句正在合成",Toast.LENGTH_SHORT); return@setOnClickListener }
                 dialog.dismiss()
                 saSynth(root, id, JSONObject().put("text", t))
             }
@@ -8580,7 +8783,7 @@ class MainActivity : ComponentActivity() {
             ids.add(s.optInt("id"))
             items.add(MediaItem.fromUri(android.net.Uri.parse(url)))
         }
-        if (ids.isEmpty()) { Toast.makeText(this, "还没有已合成的句子", Toast.LENGTH_SHORT).show(); return }
+        if (ids.isEmpty()) { iconlessToast("还没有已合成的句子",Toast.LENGTH_SHORT); return }
         stopSaPlayer()
         saIds = ids
         val http = DefaultHttpDataSource.Factory()
@@ -8608,7 +8811,7 @@ class MainActivity : ComponentActivity() {
             }
             override fun onPlayerError(error: PlaybackException) {
                 runOnUiThread {
-                    Toast.makeText(this@MainActivity, "播放失败：${error.errorCodeName}", Toast.LENGTH_SHORT).show()
+                    iconlessToast("播放失败：${error.errorCodeName}",Toast.LENGTH_SHORT)
                     finishSaPlayback(root)
                 }
             }
@@ -8668,7 +8871,7 @@ class MainActivity : ComponentActivity() {
             saBusy.remove(id)
             if (scriptAudioPage !== root) return@runOnUiThread
             if (e != null) {
-                Toast.makeText(this, "第 $id 句合成失败：$e", Toast.LENGTH_LONG).show()
+                iconlessToast("第 $id 句合成失败：$e",Toast.LENGTH_LONG)
                 loadScriptAudio(root)   // 失败详情以守护状态为准，重拉一次把 error 落到行上
                 return@runOnUiThread
             }
@@ -8713,7 +8916,7 @@ class MainActivity : ComponentActivity() {
             dialog.window?.setBackgroundDrawableResource(R.drawable.bg_dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply { setTextColor(getColor(R.color.accent)); isAllCaps = false }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if (saBusy.containsKey(id)) { Toast.makeText(this, "这一句正在合成", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                if (saBusy.containsKey(id)) { iconlessToast("这一句正在合成",Toast.LENGTH_SHORT); return@setOnClickListener }
                 val over = JSONObject()
                     .put("instruct", instructEt.text.toString().trim())
                     .put("speed", curSpeed())
@@ -8742,7 +8945,7 @@ class MainActivity : ComponentActivity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply { setTextColor(getColor(R.color.accent)); isAllCaps = false }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val t = et.text.toString().trim()
-                if (t.isEmpty()) { Toast.makeText(this, "先写要插入的文案", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                if (t.isEmpty()) { iconlessToast("先写要插入的文案",Toast.LENGTH_SHORT); return@setOnClickListener }
                 dialog.dismiss()
                 saEditScript(root, "/api/v1/script-audio/insert",
                     JSONObject().put("afterId", afterId).put("text", t), "插入")
@@ -8774,7 +8977,7 @@ class MainActivity : ComponentActivity() {
         stopSaPlayer(); saHighlight = -1; saSetPlayIcon(root, false)
         request("POST", path, body.toString(), 60_000) { b, e -> runOnUiThread {
             if (scriptAudioPage !== root) return@runOnUiThread
-            if (e != null) { Toast.makeText(this, "${verb}失败：$e", Toast.LENGTH_LONG).show(); loadScriptAudio(root); return@runOnUiThread }
+            if (e != null) { iconlessToast("${verb}失败：$e",Toast.LENGTH_LONG); loadScriptAudio(root); return@runOnUiThread }
             try { saData = JSONObject(b ?: ""); renderScriptAudio(root) }
             catch (ex: Exception) { loadScriptAudio(root) }
         } }
@@ -8783,11 +8986,11 @@ class MainActivity : ComponentActivity() {
     /** 导出整轨：守护现场按句序合并一份，直接覆盖定时任务在播的 ~/AI/output/时政早听.mp3，成功提示落点路径。 */
     private fun saExport(root: View) {
         request("POST", "/api/v1/script-audio/export", "{}", 30_000) { b, e -> runOnUiThread {
-            if (e != null) { Toast.makeText(this, "导出失败：$e", Toast.LENGTH_LONG).show(); return@runOnUiThread }
+            if (e != null) { iconlessToast("导出失败：$e",Toast.LENGTH_LONG); return@runOnUiThread }
             val r = try { JSONObject(b ?: "") } catch (ex: Exception) { null }
             if (r?.optBoolean("ok") == true)
-                Toast.makeText(this, "已导出：${r.optString("path")}", Toast.LENGTH_LONG).show()
-            else Toast.makeText(this, "导出失败：${r?.optString("message") ?: "回包异常"}", Toast.LENGTH_LONG).show()
+                iconlessToast("已导出：${r.optString("path")}",Toast.LENGTH_LONG)
+            else iconlessToast("导出失败：${r?.optString("message") ?: "回包异常"}",Toast.LENGTH_LONG)
         } }
     }
 
@@ -8908,8 +9111,9 @@ class MainActivity : ComponentActivity() {
             if (selectedPaths.size == fileRows.size) clearSelection()
             else { selectedPaths.clear(); fileRows.forEach { selectedPaths.add(it.path) }; paintSelection(); repaintRows() }
         }
+        root.findViewById<View>(R.id.edit_refer).also{pressScale(it)}.setOnClickListener { referSelectedFilesToChat() }
         root.findViewById<View>(R.id.edit_rename).also{pressScale(it)}.setOnClickListener {
-            if (selectedPaths.size == 1) fileRows.firstOrNull { it.path == selectedPaths.first() }?.let { clearSelection(); promptRename(it) } else Toast.makeText(this, "重命名只能选中一项", Toast.LENGTH_SHORT).show()
+            if (selectedPaths.size == 1) fileRows.firstOrNull { it.path == selectedPaths.first() }?.let { clearSelection(); promptRename(it) } else iconlessToast("重命名只能选中一项",Toast.LENGTH_SHORT)
         }
         root.findViewById<View>(R.id.edit_share).also{pressScale(it)}.setOnClickListener { shareSelectedFiles() }
         root.findViewById<View>(R.id.edit_download).also{pressScale(it)}.setOnClickListener { downloadSelectedFiles() }
@@ -8924,7 +9128,7 @@ class MainActivity : ComponentActivity() {
                 pending--
                 if (pending == 0) {
                     loadDir(filePath)
-                    if (failed.isNotEmpty()) Toast.makeText(this@MainActivity, "压缩失败：${failed.joinToString("、")}", Toast.LENGTH_LONG).show()
+                    if (failed.isNotEmpty()) iconlessToast("压缩失败：${failed.joinToString("、")}",Toast.LENGTH_LONG)
                 }
             } } }
         }
@@ -8944,7 +9148,7 @@ class MainActivity : ComponentActivity() {
                     pending--
                     if (pending == 0) {
                         loadDir(filePath)
-                        if (failed.isNotEmpty()) Toast.makeText(this@MainActivity, "删除失败：${failed.joinToString("、")}", Toast.LENGTH_LONG).show()
+                        if (failed.isNotEmpty()) iconlessToast("删除失败：${failed.joinToString("、")}",Toast.LENGTH_LONG)
                     }
                 } } }
             } }
@@ -9219,12 +9423,12 @@ class MainActivity : ComponentActivity() {
     private fun downloadSelectedFiles() {
         val targets = fileRows.filter { it.path in selectedPaths }
         if (targets.isEmpty()) return
-        if (targets.any { it.dir }) { Toast.makeText(this, "目录不能下载，请选中文件", Toast.LENGTH_SHORT).show(); return }
-        Toast.makeText(this, if (targets.size == 1) "正在下载「${targets[0].name}」…"
-        else "正在下载 ${targets.size} 个文件…", Toast.LENGTH_SHORT).show()
+        if (targets.any { it.dir }) { iconlessToast("目录不能下载，请选中文件",Toast.LENGTH_SHORT); return }
+        iconlessToast(if (targets.size == 1) "正在下载「${targets[0].name}」…"
+        else "正在下载 ${targets.size} 个文件…",Toast.LENGTH_SHORT)
         executor.execute {
             val base = resolvedBase
-            if (base == null) { runOnUiThread { Toast.makeText(this, "未连接守护程序", Toast.LENGTH_LONG).show() }; return@execute }
+            if (base == null) { runOnUiThread { iconlessToast("未连接守护程序",Toast.LENGTH_LONG) }; return@execute }
             var done = 0
             var loc = ""
             var fail: String? = null
@@ -9242,12 +9446,32 @@ class MainActivity : ComponentActivity() {
                 }
             }
             runOnUiThread {
-                if (fail != null) Toast.makeText(this, fail, Toast.LENGTH_LONG).show()
-                else Toast.makeText(this, if (done == 1) "已下载到手机：$loc"
-                else "已下载 $done 个文件到手机的下载目录", Toast.LENGTH_LONG).show()
+                if (fail != null) iconlessToast(fail,Toast.LENGTH_LONG)
+                else iconlessToast(if (done == 1) "已下载到手机：$loc"
+                else "已下载 $done 个文件到手机的下载目录",Toast.LENGTH_LONG)
                 if (done > 0) clearSelection()
             }
         }
+    }
+
+    /** 引用到聊天（2026-11-10）：文件页选中项直接挂进聊天附件条——文件本来就在电脑上，
+     *  不走上传，macPath 就是它自己的绝对路径，发送时照旧按 prompt.files 传 file://；
+     *  多选一次全带上（一批上限 8 个，与守护 _validate_attach_files 同口径，超限拦截在人话）。
+     *  挂完滑到聊天页：子页面栈不拆，往左滑还能回文件页（2026-10-30 导航契约）。 */
+    private fun referSelectedFilesToChat() {
+        val targets = fileRows.filter { it.path in selectedPaths && !it.dir }
+        if (targets.isEmpty()) { iconlessToast("目录不能引用，请选中文件", Toast.LENGTH_SHORT); return }
+        if (targets.size > 8) { iconlessToast("一次最多引用 8 个文件", Toast.LENGTH_SHORT); return }
+        var added = 0
+        for (t in targets) {
+            if (chatAttach.any { it.macPath == t.path }) continue  // 已经挂过的不再重复挂
+            chatAttach.add(ChatAttach(name = t.name, image = t.name.substringAfterLast('.', "").lowercase() in IMAGE_EXTS, macPath = t.path))
+            added++
+        }
+        clearSelection()
+        if (added == 0) { iconlessToast("已挂在聊天附件里", Toast.LENGTH_SHORT); return }
+        renderAttachStripNow()
+        openChatOverStack()
     }
 
     /** 一条流写进手机下载目录，回给用户看的落点描述；写不进就抛，由调用方如实报原因。 */
@@ -9324,11 +9548,11 @@ class MainActivity : ComponentActivity() {
     private fun shareSelectedFiles() {
         val targets = fileRows.filter { it.path in selectedPaths }
         if (targets.isEmpty()) return
-        if (targets.any { it.dir }) { Toast.makeText(this, "目录不能分享，请选中文件", Toast.LENGTH_SHORT).show(); return }
-        Toast.makeText(this, "正在准备 ${targets.size} 个文件…", Toast.LENGTH_SHORT).show()
+        if (targets.any { it.dir }) { iconlessToast("目录不能分享，请选中文件",Toast.LENGTH_SHORT); return }
+        iconlessToast("正在准备 ${targets.size} 个文件…",Toast.LENGTH_SHORT)
         executor.execute {
             val base = resolvedBase
-            if (base == null) { runOnUiThread { Toast.makeText(this, "未连接守护程序", Toast.LENGTH_SHORT).show() }; return@execute }
+            if (base == null) { runOnUiThread { iconlessToast("未连接守护程序",Toast.LENGTH_SHORT) }; return@execute }
             val outDir = java.io.File(cacheDir, "share"); if (!outDir.exists()) outDir.mkdirs()
             val got = ArrayList<java.io.File>()
             var fail: String? = null
@@ -9351,7 +9575,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             runOnUiThread {
-                if (fail != null) { Toast.makeText(this, fail, Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                if (fail != null) { iconlessToast(fail,Toast.LENGTH_LONG); return@runOnUiThread }
                 try {
                     val authority = "$packageName.fileprovider"
                     val uris = got.map { androidx.core.content.FileProvider.getUriForFile(this, authority, it) }
@@ -9368,7 +9592,7 @@ class MainActivity : ComponentActivity() {
                     else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
                     startActivity(Intent.createChooser(send, "分享 ${got.size} 个文件"))
                 } catch (e: Exception) {
-                    Toast.makeText(this, "打开分享面板失败：${e.message}", Toast.LENGTH_LONG).show()
+                    iconlessToast("打开分享面板失败：${e.message}",Toast.LENGTH_LONG)
                 }
             }
         }
@@ -9842,11 +10066,11 @@ class MainActivity : ComponentActivity() {
                             val why = try { if (resp != null) JSONObject(resp).optString("error") else "" } catch (_: Exception) { "" }
                             val msg = try { if (resp != null) JSONObject(resp).optString("message") else "" } catch (_: Exception) { "" }
                             rawBtn.text = "保存"
-                            Toast.makeText(this, if (why == "too-large-to-save") "文件太大，不能在这里保存" else (if (msg.isNotEmpty()) msg else "保存失败：$error"), Toast.LENGTH_LONG).show()
+                            iconlessToast(if (why == "too-large-to-save") "文件太大，不能在这里保存" else (if (msg.isNotEmpty()) msg else "保存失败：$error"),Toast.LENGTH_LONG)
                             return@runOnUiThread
                         }
                         raw = content   // 保存成功：不重建页面，直接切回阅读态并恢复滚动位置
-                        Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+                        iconlessToast("已保存",Toast.LENGTH_SHORT)
                         showReading()
                     } }
                 }
@@ -9938,6 +10162,7 @@ class MainActivity : ComponentActivity() {
     /** 服务页/文件页回到前台即自动刷新（原手动刷新按钮移除后的替代路径）。 */
     override fun onResume() {
         super.onResume()
+        WaterMotion.register(applicationContext)   // 水位罐运动引擎：回前台注册加速度计
         NetAnnouncer.onFront(applicationContext)  // 回前台=正要操作设备的时刻，顺手发一次上线信号
         // 回前台先补一次 LAN 重探：人在家回到 Wi-Fi 时，下一次刷新就走局域网（隧道失败历史不再锁定路由）
         if (resolvedBase == tunnelBase) executor.execute { reprobeLan() }
@@ -9951,6 +10176,11 @@ class MainActivity : ComponentActivity() {
         // 并拉一次最新历史——后台冻结期间流已僵死，重连定时器也停摆（2026-11-07 用户报"必须杀掉重开"）
         chatRefreshSessions?.invoke()
         maybeCleanCache()   // 每日一次的缓存清扫（本机幂等标记，不依赖守护排班）
+    }
+
+    override fun onPause() {
+        WaterMotion.unregister(applicationContext)   // 离开前台即停传感器，不白耗电
+        super.onPause()
     }
 
     /** 离开 APP 即记一笔：只有真离开过（onStop）才需要在回前台时重建事件流。 */

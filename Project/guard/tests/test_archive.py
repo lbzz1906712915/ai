@@ -64,6 +64,13 @@ class LedgerTest(unittest.TestCase):
             archive.ledger_add('session-aaaaaaaa-1', ['../escape.md'])
         with self.assertRaises(ValueError):
             archive.ledger_add('session-aaaaaaaa-1', ['a.json'])
+        with self.assertRaises(ValueError):
+            archive.ledger_add('session-aaaaaaaa-1', ['/abs/path.md'])
+        with self.assertRaises(ValueError):
+            archive.ledger_add('session-aaaaaaaa-1', ['persona/../escape.md'])
+        # 子目录相对路径合法
+        entry = archive.ledger_add('session-aaaaaaaa-1', ['persona/决策日志.md'], 'note')
+        self.assertEqual(entry['entry']['memoryFiles'], ['persona/决策日志.md'])
 
     def test_remove_missing_raises_not_found(self):
         with self.assertRaises(FileNotFoundError):
@@ -270,11 +277,36 @@ class MemoryVerifyTest(unittest.TestCase):
                                         if not c['ok']})
         self.assertEqual(by_file['ghost.md']['checks'][0]['rule'], 'exists')
 
+    def test_subdir_file_passes(self):
+        sub = self.root / 'persona'
+        sub.mkdir()
+        (sub / '日志.md').write_text(
+            f'---\nname: 日志\ndescription: 测试记忆文件\n'
+            f'type: user\nupdated: {self.today}\n---\n\n正文。\n', encoding='utf-8')
+        (self.root / 'README.md').write_text(
+            '- [日志](persona/日志.md) — 测试\n', encoding='utf-8')
+        payload = memory.verify({'files': ['persona/日志.md']}, self.root)
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['items'][0]['file'], 'persona/日志.md')
+
+    def test_subdir_file_without_index_fails(self):
+        sub = self.root / 'persona'
+        sub.mkdir()
+        (sub / '孤儿.md').write_text(
+            f'---\nname: 孤儿\ndescription: 测试\ntype: user\n'
+            f'updated: {self.today}\n---\n\n正文。\n', encoding='utf-8')
+        payload = memory.verify({'files': ['persona/孤儿.md']}, self.root)
+        self.assertFalse(payload['ok'])
+        self.assertIn('indexed-in-memory',
+                      {c['rule'] for c in payload['items'][0]['checks'] if not c['ok']})
+
     def test_rejects_path_escape(self):
         with self.assertRaises(ValueError):
             memory.verify({'files': ['../outside.md']}, self.root)
         with self.assertRaises(ValueError):
-            memory.verify({'files': ['sub/dir.md']}, self.root)
+            memory.verify({'files': ['/etc/passwd.md']}, self.root)
+        with self.assertRaises(ValueError):
+            memory.verify({'files': ['sub/../outside.md']}, self.root)
 
 
 if __name__ == '__main__':

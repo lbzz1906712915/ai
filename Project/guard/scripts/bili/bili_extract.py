@@ -19,14 +19,17 @@ import subprocess
 import sys
 import tempfile
 
+AI_ROOT = os.environ.get('AI_ROOT') or str(pathlib.Path(__file__).resolve().parents[2])
+
 UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0 Safari/537.36')
 REFERER = 'https://www.bilibili.com/'
 # 可选登录态：部分视频未登录只发 60 秒试看流，配置 SESSDATA Cookie 后拿全量
 BILI_COOKIE = os.environ.get('GUARD_BILI_COOKIE', '').strip()
 WHISPER_BIN = os.environ.get('GUARD_WHISPER_BIN', '/opt/homebrew/bin/whisper-cli')
+# 模型文件在守护状态区（2026-10 起真相源，与 config.STATE_DIR 同源）；旧 ~/.guard/models 已不存在
 WHISPER_MODEL = os.environ.get('GUARD_WHISPER_MODEL',
-                               str(pathlib.Path.home() / '.guard' / 'models' / 'ggml-small.bin'))
+                               str(pathlib.Path(AI_ROOT) / 'state' / 'models' / 'ggml-small.bin'))
 FFMPEG_BIN = os.environ.get('GUARD_FFMPEG_BIN', '/opt/homebrew/bin/ffmpeg')
 TMP_DIR = os.environ.get('GUARD_TMP_DIR') or None
 # 转写加速：whisper 耗时 ∝ 音频时长，先变速再转写（1.5 倍对中文 small 模型精度影响很小）。
@@ -135,6 +138,8 @@ def parse_srt(text):
 
 def transcribe(bvid, cid, work, duration_sec=0):
     """下载音频（DASH 优先，旧版 durl 回退）→ wav → whisper；返回 (segments, meta, warnings)。"""
+    if not pathlib.Path(WHISPER_MODEL).exists():
+        fail('BILI_TRANSCRIBE_FAILED', f'whisper 模型文件不存在: {WHISPER_MODEL}（GUARD_WHISPER_MODEL 可覆写）', 500, False)
     play = curl_json(f'https://api.bilibili.com/x/player/playurl?bvid={bvid}&cid={cid}&fnval=16')
     playdata = (play or {}).get('data') or {}
     warnings = []

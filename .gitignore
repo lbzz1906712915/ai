@@ -18,6 +18,8 @@ cache/
 *.pid
 *.sqlite
 *.sqlite3
+*.db-shm
+*.db-wal
 *.db
 .tmp/
 tmp/

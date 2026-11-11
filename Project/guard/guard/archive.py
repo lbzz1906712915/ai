@@ -228,8 +228,9 @@ def ledger_add(session_id, memory_files, note=''):
     files = []
     for f in memory_files:
         f = str(f).strip()
-        if not f.endswith('.md') or '/' in f or f.startswith('.'):
-            raise ValueError(f'memoryFiles 条目必须是同目录 .md 文件名: {f}')
+        if (not f.endswith('.md') or f.startswith('/') or f.startswith('.')
+                or '..' in f.split('/') or '\\' in f):
+            raise ValueError(f'memoryFiles 条目必须是记忆根相对路径的 .md 文件: {f}')
         files.append(f)
     with _LEDGER_LOCK:
         data = _ledger_read()
