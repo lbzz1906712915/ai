@@ -2,6 +2,15 @@
   "$schema": "https://opencode.ai/config.json",
   "model": "tokenhub/deepseek-v4-flash",
   "permission": "allow",
+  "compaction": {
+    "auto": true,
+    "keep": { "tokens": 15000 },
+    "buffer": "45%"
+  },
+  "tool_output": {
+    "max_lines": 800,
+    "max_bytes": 20480
+  },
   "instructions": [
     "/Users/mac/AI/AGENTS.md",
     "/Users/mac/AI/agents/opencode/rules/execution-loop-fuses.md"

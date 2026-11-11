@@ -196,6 +196,10 @@ def _context_usage(items):
     口径：contextTokens = input + cache.read + cache.write——下一次请求真正进模型
     的部分（output/reasoning 尚在窗外，下一轮才并入）。没有带用量的 assistant
     消息（空会话/全部打断未产出）返回 None。
+
+    压缩不改任何消息的 tokens，所以压缩完成后到下一轮 assistant 消息之间，这里返回的
+    仍是压缩前的旧数字；list_sessions 会拿 at 跟「最后一次压缩完成」比新旧，把这段
+    空窗标成 compacted（端上水位归零），下一轮一到自然回真实值。
     """
     best = None
     for m in items:
@@ -209,8 +213,13 @@ def _context_usage(items):
         total = (tk.get('input') or 0) + (cache.get('read') or 0) + (cache.get('write') or 0)
         if total > 0:
             model = info.get('model') if isinstance(info.get('model'), dict) else {}
+            # 这条消息的完成时刻（毫秒）：水位侧用它跟「最后一次压缩」比新旧——
+            # 压缩不改消息 tokens，旧数字会在压缩后继续挂着（见 _context_usage 上方说明）
+            t = info.get('time') if isinstance(info.get('time'), dict) else {}
+            at = t.get('completed') or t.get('created') or 0
             best = {'tokens': total,
-                    'modelId': model.get('id') or '', 'providerId': model.get('providerID') or ''}
+                    'modelId': model.get('id') or '', 'providerId': model.get('providerID') or '',
+                    'at': int(at) if isinstance(at, (int, float)) else 0}
     return best
 
 
@@ -237,14 +246,25 @@ def model_windows():
 
 
 def list_sessions(limit=50):
-    """会话列表：按更新时间倒序，[{id, name, updatedAt, messageCount, context, contextPct}]。
+    """会话列表：按更新时间倒序，[{id, name, updatedAt, messageCount, context, contextPct, sub?}]。
 
     标题用 serve 侧的显式命名（新会话建题=首句前 40 字）。opencode 的会话信息
     不带消息数，messageCount 逐会话拉历史统计——只统计返回的 limit 条（App 上限
     200），本机回环 HTTP 每条毫秒级，与 Pi 时代全量扫 JSONL 文件的成本同量级。
+    subagent 子会话（serve 会话行带 parentID，2026-11-11 用户定）：回包带 sub=true，
+    并在排序上垫底——正常会话在前（各自按更新时间倒序），子会话整体排在最后，
+    避免派发子任务的探索会话把用户自己的会话挤出首屏。
     """
     infos = _session_infos()
-    infos.sort(key=lambda s: (s.get('time') or {}).get('updated') or 0, reverse=True)
+    # 非 sub 会话（0）排前、sub（1）垫底；同组内按更新时间倒序（负值升序＝倒序）
+    infos.sort(key=lambda s: (1 if s.get('parentID') else 0,
+                              -((s.get('time') or {}).get('updated') or 0)))
+    # 各行「最后一次压缩完成」时刻：压缩不改消息 tokens，没有这张表水位会挂着压缩前的旧值
+    try:
+        from .opencode_sessions import last_compaction_times
+        compactions = last_compaction_times()
+    except Exception:  # noqa: BLE001 — 读不到只影响压缩后那一小段的水位，列表照回
+        compactions = {}
     out = []
     for s in infos[:max(1, int(limit))]:
         sid = s.get('id') or ''
@@ -254,9 +274,19 @@ def list_sessions(limit=50):
                         if (m.get('info') or {}).get('role') in ('user', 'assistant'))
         except BridgeChatError:
             msgs, count = [], 0
-        out.append({'id': sid, 'name': s.get('title') or '',
-                    'updatedAt': _fmt_time((s.get('time') or {}).get('updated')),
-                    'messageCount': count, 'context': _context_usage(msgs)})
+        ctx = _context_usage(msgs)
+        row = {'id': sid, 'name': s.get('title') or '',
+               'updatedAt': _fmt_time((s.get('time') or {}).get('updated')),
+               'messageCount': count, 'context': ctx}
+        # 压缩完成比最后一条带用量的 assistant 消息新：这段空窗没有真实用量可比，
+        # 标成 compacted 让端上把水位归零（不然压缩后还顶着压缩前的四十几）
+        if ctx and compactions.get(sid, 0) > (ctx.get('at') or 0):
+            row['compacted'] = True
+        elif not ctx and compactions.get(sid, 0) > 0:
+            row['compacted'] = True
+        if s.get('parentID'):
+            row['sub'] = True   # 子会话标志（字段缺省＝普通会话），端上挂 SUB 标
+        out.append(row)
     return out
 
 

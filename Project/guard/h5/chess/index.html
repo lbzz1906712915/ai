@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>象棋</title>
+<style>
+  :root { --bg:#000; --card:#1A1A1A; --line:#333; --fg:#EAF0F6; --muted:#91A2AF;
+          --accent:#83C9F4; --ok:#70DEA7; --err:#F06A75; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; padding:12px; }
+  /* 手机竖屏（默认）：棋盘在上，控件分两组顺次排在下面，整页窄栏居中 */
+  .wrap { display:flex; flex-direction:column; gap:10px; max-width:430px; margin:0 auto; }
+  .stage { position:relative; order:1; width:100%; display:flex; align-items:center; justify-content:center; }
+  canvas { display:block; border-radius:12px; background:#10151B; touch-action:manipulation; }
+  .side { order:2; display:flex; flex-direction:column; gap:8px; background:var(--card);
+          border-radius:12px; padding:12px; }
+  .side.right { order:3; }
+  .btn { border:0; border-radius:10px; padding:11px 16px; font-size:14px; font-weight:600;
+         color:#04121D; background:var(--accent); }
+  .btn.plain { background:#2A3138; color:var(--fg); }
+  .btn:disabled { opacity:.4; }
+  select { background:#2A3138; color:var(--fg); border:0; border-radius:10px;
+           padding:10px 12px; font-size:14px; }
+  .stat { color:var(--muted); font-size:13px; text-align:center; }
+  /* 平板/宽屏横放（2026-11-11 用户定）：棋盘吃满可用高度，控件与状态分列左右两侧 */
+  @media (min-width:700px) and (min-aspect-ratio:4/3) {
+    body { overflow:hidden; }
+    .wrap { flex-direction:row; align-items:stretch; height:100%; max-width:none; gap:14px; }
+    .stage { order:0; flex:1 1 auto; min-width:0; height:100%; }
+    .side { order:0; flex:0 0 200px; width:200px; justify-content:center; }
+    .side.right { order:0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="side left">
+    <button class="btn plain" id="restart">重开</button>
+    <button class="btn plain" id="undo">悔棋</button>
+  </aside>
+
+  <div class="stage"><canvas id="cv"></canvas></div>
+
+  <aside class="side right">
+    <select id="level">
+      <option value="0">新手</option>
+      <option value="1" selected>进阶</option>
+      <option value="2">高手</option>
+    </select>
+    <button class="btn plain" id="first">电脑先手：关</button>
+    <div class="stat" id="status">你执红先行，点自己的棋子再点落点</div>
+  </aside>
+</div>
+
+<script src="./xqwlight.js"></script>
+<script>
+/* 象棋扩展（守护 App 扩展 2026-11-11）：引擎是现成的 XiangQi Wizard Light
+   （xqbase/xqwlight，alpha-beta 迭代加深＋置换表＋实战开局库），本页自写棋盘 UI。
+   引擎坐标：sq=(rank<<4)|file，rank 3..12（3=顶=黑方），file 3..11（3=左）。 */
+const RED_PIECES = {8:'帥',9:'仕',10:'相',11:'傌',12:'俥',13:'炮',14:'兵'};
+const BLACK_PIECES = {16:'將',17:'士',18:'象',19:'馬',20:'車',21:'砲',22:'卒'};
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const statusEl = document.getElementById('status');
+const restartBtn = document.getElementById('restart');
+const undoBtn = document.getElementById('undo');
+const levelSel = document.getElementById('level');
+const firstBtn = document.getElementById('first');
+
+// 宽屏（平板横放）判定与 CSS media 同口径：棋盘吃满高度，控件在两侧
+const wideMQ = window.matchMedia('(min-width:700px) and (min-aspect-ratio:4/3)');
+
+// 难度三档：深度给满（引擎自己迭代加深到时间预算），只差思考时限
+const LEVELS = [
+  { depth: 16, ms: 300  },
+  { depth: 16, ms: 1200 },
+  { depth: 16, ms: 2500 },
+];
+
+let pos, search, human, gameOver, thinking, selSq, lastMv, flipped;
+let geometry = { margin: 0, cell: 0, width: 0, height: 0 };
+
+// ---- 声音：WebAudio 现场合成落子声（同五子棋插件口径，吃子更重） ----
+let audioCtx = null;
+function stoneSound(strength) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const og = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240 + strength * 60, t);
+    osc.frequency.exponentialRampToValueAtTime(140, t + 0.08);
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(strength ? 0.5 : 0.35, t + 0.008);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    osc.connect(og).connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + 0.1);
+    const len = Math.floor(audioCtx.sampleRate * 0.012);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+    const src = audioCtx.createBufferSource();
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 1.2;
+    const ng = audioCtx.createGain();
+    ng.gain.value = strength ? 0.5 : 0.32;
+    src.buffer = buf;
+    src.connect(bp).connect(ng).connect(audioCtx.destination);
+    src.start(t);
+  } catch (e) { /* 声音失败不影响下棋 */ }
+}
+
+// ---- 坐标换算（flip 支持人执黑时把棋面转过来） ----
+function viewRC(sq) {   // 引擎 sq → 棋面行列
+  let col = (sq & 15) - 3, row = ((sq >> 4) - 3);
+  if (flipped) { col = 8 - col; row = 9 - row; }
+  return [row, col];
+}
+function rcSq(row, col) {  // 棋面行列 → 引擎 sq
+  if (flipped) { row = 9 - row; col = 8 - col; }
+  return ((row + 3) << 4) | (col + 3);
+}
+
+// 盘面宽高比：cell=宽/9.8、margin=(宽-8*cell)/2 → 高=宽*1.102，即 宽=高*0.907
+const RATIO = 9.8 / 10.8;
+
+function layout() {
+  const dpr = window.devicePixelRatio || 1;
+  const st = cv.parentElement.getBoundingClientRect();
+  // 宽屏：按可用高度定盘（高占满、宽按比例退让）；窄屏：照旧跟宽度走
+  let css = st.width;
+  if (wideMQ.matches && st.height > 0) css = Math.min(st.width, st.height * RATIO);
+  if (!(css > 0)) return;
+  geometry.cell = css / 9.8;
+  geometry.margin = (css - 8 * geometry.cell) / 2;
+  geometry.width = css;
+  geometry.height = Math.round(geometry.margin * 2 + 9 * geometry.cell);
+  cv.style.width = css + 'px'; cv.style.height = geometry.height + 'px';
+  cv.width = Math.floor(css * dpr); cv.height = Math.floor(geometry.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  paint();
+}
+
+function px(col) { return geometry.margin + col * geometry.cell; }
+function py(row) { return geometry.margin + row * geometry.cell; }
+
+function paint() {
+  if (!pos) return;   // 启动序：layout 先于重开跑，没局面先不画（此处一抛错整个脚本就死）
+  const { margin, cell, width, height } = geometry;
+  ctx.clearRect(0, 0, width, height);
+  // 棋盘底：中灰（与五子棋同口径，2026-11-11 用户定）
+  const grad = ctx.createLinearGradient(0, 0, width, height);
+  grad.addColorStop(0, '#424B54'); grad.addColorStop(1, '#363E47');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = '#242B33'; ctx.lineWidth = 1;
+  // 横线 10 条全画
+  for (let r = 0; r < 10; r++) {
+    ctx.beginPath(); ctx.moveTo(px(0), py(r)); ctx.lineTo(px(8), py(r)); ctx.stroke();
+  }
+  // 竖线：中间 7 条在河界断开（上半段/下半段），两条边线贯通
+  for (let c = 0; c < 9; c++) {
+    if (c === 0 || c === 8) {
+      ctx.beginPath(); ctx.moveTo(px(c), py(0)); ctx.lineTo(px(c), py(9)); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(px(c), py(0)); ctx.lineTo(px(c), py(4)); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px(c), py(5)); ctx.lineTo(px(c), py(9)); ctx.stroke();
+    }
+  }
+  // 九宫斜线
+  for (const [r1, r2] of [[0, 2], [7, 9]]) {
+    ctx.beginPath(); ctx.moveTo(px(3), py(r1)); ctx.lineTo(px(5), py(r2)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px(5), py(r1)); ctx.lineTo(px(3), py(r2)); ctx.stroke();
+  }
+  // 兵/炮位的炮架小标记（四角短线，传统样式）
+  ctx.lineWidth = 1.2;
+  for (const [c, r] of [[1,2],[7,2],[1,7],[7,7]]) markCross(c, r);
+  for (const c of [0,2,4,6,8]) { if (c !== 0 && c !== 8) markCross(c, 3); markCross(c, 6); }
+
+  // 上一步的出发/落点标记
+  if (lastMv) {
+    const [sr, sc] = viewRC(SRC(lastMv));
+    const [dr, dc] = viewRC(DST(lastMv));
+    drawBracket(sc, sr); drawBracket(dc, dr);
+  }
+  // 选中高亮
+  if (selSq) {
+    const [r, c] = viewRC(selSq);
+    ctx.strokeStyle = '#83C9F4'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(px(c), py(r), cell*0.47, 0, 7); ctx.stroke();
+  }
+  // 棋子
+  for (let sq = 0; sq < 256; sq++) {
+    const pc = pos.squares[sq];
+    if (!pc || !IN_BOARD(sq)) continue;
+    const [r, c] = viewRC(sq);
+    drawPiece(pc, c, r);
+  }
+}
+
+function markCross(c, r) {
+  const { cell } = geometry, g = cell * 0.14, o = cell * 0.3;
+  ctx.strokeStyle = '#242B33';
+  for (const [dx, dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
+    ctx.beginPath();
+    ctx.moveTo(px(c) + dx*o, py(r) + dy*o);
+    ctx.lineTo(px(c) + dx*o + dx*g, py(r) + dy*o);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px(c) + dx*o, py(r) + dy*o);
+    ctx.lineTo(px(c) + dx*o, py(r) + dy*o + dy*g);
+    ctx.stroke();
+  }
+}
+
+function drawBracket(c, r) {
+  const { cell } = geometry, g = cell * 0.2, o = cell * 0.44;
+  ctx.strokeStyle = '#83C9F4'; ctx.lineWidth = 2;
+  for (const [dx, dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
+    ctx.beginPath();
+    ctx.moveTo(px(c) + dx*o, py(r) + dy*(o - g));
+    ctx.lineTo(px(c) + dx*o, py(r) + dy*o);
+    ctx.lineTo(px(c) + dx*(o - g), py(r) + dy*o);
+    ctx.stroke();
+  }
+}
+
+function drawPiece(pc, c, r) {
+  const { cell } = geometry;
+  const pxs = px(c), pys = py(r), rad = cell * 0.43;
+  const red = pc < 16;
+  const g = ctx.createRadialGradient(pxs - rad*0.25, pys - rad*0.25, rad*0.1, pxs, pys, rad);
+  g.addColorStop(0, '#F5EEDD'); g.addColorStop(1, '#CFC4A8');
+  ctx.beginPath(); ctx.arc(pxs, pys, rad, 0, 7);
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = 'rgba(10,14,18,.55)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = red ? '#B03A2E' : '#1D242B';
+  ctx.font = 'bold ' + Math.floor(cell*0.5) + 'px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const name = (red ? RED_PIECES : BLACK_PIECES)[pc] || '?';
+  ctx.fillText(name, pxs, pys + cell*0.02);
+}
+
+// ---- 落子交互 ----
+cv.addEventListener('pointerdown', (ev) => {
+  if (gameOver || thinking || pos.sdPlayer !== human) return;
+  const rect = cv.getBoundingClientRect();
+  const sx = (ev.clientX - rect.left) * (geometry.width / rect.width);
+  const sy = (ev.clientY - rect.top) * (geometry.height / rect.height);
+  const col = Math.round((sx - geometry.margin) / geometry.cell);
+  const row = Math.round((sy - geometry.margin) / geometry.cell);
+  if (col < 0 || col > 8 || row < 0 || row > 9) return;
+  if (Math.hypot(sx - px(col), sy - py(row)) > geometry.cell * 0.46) return;
+  const sq = rcSq(row, col);
+  const pc = pos.squares[sq];
+  const myTag = 8 + (human << 3);
+  if (selSq) {
+    const mv = (sq << 8) | selSq;   // 引擎 MOVE(sqSrc, sqDst)＝(sqDst<<8)|sqSrc
+    // 目标有己方棋子＝改选；否则是尝试走子
+    if (pc && (pc & myTag) !== 0 && sq !== selSq) { selSq = sq; paint(); return; }
+    if (pos.legalMove(mv)) { doMove(mv, human); return; }
+    selSq = null; paint(); return;
+  }
+  if (pc && (pc & myTag) !== 0) { selSq = sq; stoneSound(false); paint(); }
+});
+
+function doMove(mv, mover) {
+  const dst = pos.squares[DST(mv)];
+  if (!pos.makeMove(mv)) return;
+  lastMv = mv; selSq = null;
+  stoneSound(dst ? true : false);   // 吃子声更重
+  paint(); refreshButtons();
+  if (pos.isMate()) {   // 将死或困毙：轮到谁走谁输
+    endGame(mover); return;
+  }
+  if (mover === human) {
+    statusEl.textContent = 'AI 思考中…'; statusEl.className = 'stat';
+    thinking = true; undoBtn.disabled = true; restartBtn.disabled = true;
+    setTimeout(aiThink, 60);
+  } else {
+    statusEl.textContent = '轮到你了（执' + (human === 0 ? '红' : '黑') + '）';
+    statusEl.className = 'stat';
+  }
+}
+
+function aiThink() {
+  const lv = LEVELS[levelSel.value | 0];
+  let mv = 0;
+  try { mv = search.searchMain(lv.depth, lv.ms); } catch (e) { mv = 0; }
+  thinking = false; restartBtn.disabled = false;
+  if (!mv) {
+    // 引擎兜底：理论上到不了，真到了就随便走一步合法棋
+    const mvs = pos.generateMoves();
+    if (!mvs.length) { endGame(human); return; }
+    mv = mvs[0];
+  }
+  doMove(mv, human ^ 1);
+}
+
+function endGame(winner) {
+  gameOver = true; paint(); refreshButtons();
+  if (winner === human) { statusEl.textContent = '你赢了 🎉'; statusEl.className = 'stat win'; }
+  else { statusEl.textContent = 'AI 赢了，再来一局？'; statusEl.className = 'stat lose'; }
+}
+
+// ---- 控制 ----
+function refreshButtons() {
+  const hist = pos ? pos.mvList.filter(m => m) : [];
+  const canUndo = !thinking && hist.length > 0 &&
+      !(hist.length === 1 && human !== 0);   // 电脑先手的第一手没得悔
+  undoBtn.disabled = !canUndo;
+  restartBtn.disabled = thinking;
+}
+
+document.getElementById('undo').addEventListener('click', () => {
+  if (thinking) return;
+  const hist = pos.mvList.filter(m => m);
+  if (!hist.length) return;
+  if (hist.length === 1 && human !== 0) return;
+  // 轮到人走＝AI 已应过：退两手；轮到 AI＝人刚走：退一手
+  const steps = pos.sdPlayer === human ? 2 : 1;
+  for (let k = 0; k < steps && pos.mvList.some(m => m); k++) pos.undoMakeMove();
+  gameOver = false; selSq = null; lastMv = null;
+  statusEl.textContent = '已悔棋，轮到你了'; statusEl.className = 'stat';
+  paint(); refreshButtons();
+});
+
+restartBtn.addEventListener('click', newGame);
+
+firstBtn.addEventListener('click', () => {
+  firstBtn.dataset.on = firstBtn.dataset.on === '1' ? '' : '1';
+  firstBtn.textContent = '电脑先手：' + (firstBtn.dataset.on === '1' ? '开' : '关');
+  newGame();
+});
+
+function newGame() {
+  const aiFirst = firstBtn.dataset.on === '1';
+  human = aiFirst ? 1 : 0;   // 0=红 1=黑
+  flipped = human === 1;     // 人执黑时把棋面转过来，自己一方永远在下方
+  pos = new Position();
+  pos.fromFen('rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w');
+  search = new Search(pos);
+  gameOver = false; thinking = false; selSq = null; lastMv = null;
+  paint(); refreshButtons();
+  if (aiFirst) {
+    statusEl.textContent = 'AI 执红先行，思考中…'; statusEl.className = 'stat';
+    thinking = true; undoBtn.disabled = true; restartBtn.disabled = true;
+    setTimeout(aiThink, 60);
+  } else {
+    statusEl.textContent = '你执红先行，点自己的棋子再点落点'; statusEl.className = 'stat';
+  }
+}
+
+window.addEventListener('resize', layout);
+if (wideMQ.addEventListener) wideMQ.addEventListener('change', layout);
+layout();
+newGame();
+</script>
+</body>
+</html>

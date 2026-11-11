@@ -4,7 +4,7 @@ description: 守护 App 扩展（原名「扩展工具」，2026-11-09 用户定
 type: project
 scope: global
 created: 2026-11-08
-updated: 2026-11-09
+updated: 2026-11-11
 ---
 
 **名称与首页落位（2026-11-09 用户定）**：这个入口就叫**「扩展」**——入口卡标题、列表页标题（`openPage`）、读取中文案（"正在读取扩展资源…"）、宫格分区标题（`tools_section_title`）都不再写"扩展工具"。平板三栏里它不留在下方全宽区，而是进第三栏（服务那栏）**最后**一张卡；全宽区从此不再挂这两张卡（另一张是行情卡，见 [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md)）。
@@ -17,7 +17,7 @@ updated: 2026-11-09
 
 **离线生效靠拦截**：容器 WebViewClient 里加 `shouldInterceptRequest`，只按 URL 的 **path** 判断（`/h5/...`），不按 host——局域网与隧道切地址时同一份离线包仍该命中；命中本机文件回 `WebResourceResponse`（`.wasm` 必须显式给 `application/wasm`，onnxruntime 才肯接），否则 `return null` 照常回源。
 
-**能打开不等于已装载**：不下载也能用，因为资源每次在线从电脑回源，所以"点进去能用"不能当成已装载状态（2026-11-08 用户就是这么理解的，沟通时要说破）。列表页 **一行只有两样东西**：名称 + 装载到手机会占用的体积（`totalBytes`，含它依赖的共用库），上下都不写解释性文字、不写状态描述；状态全部由按钮本身表达——本机有 `index.html` 就写「移除」，没有就写「下载」。页顶"点开就是在线跑…"那行说明和底部"共用算法库只存一份"那行都按用户要求删了：多余信息不如把口径做对。
+**未下载不给用（2026-11-11 用户改口，推翻旧口径"能打开不等于已装载、不下载也能在线跑"）**：`openH5Page` 开头先查 `h5Downloaded(plugin)`，本机没副本就只弹提示"还没下载，先去「扩展」列表下载"，**不再在线回源试用**。配套两条：H5 容器 WebView 一律 `LOAD_NO_CACHE`（读写都禁，插件只从本机离线包出，不给 WebView 留 HTTP 缓存副本）；onResume 跑一次 `purgeWebViewCacheOnce()`（SharedPreferences 幂等标记），把改造前攒下的 WebView 共享 HTTP 缓存一次性清干净。列表页一行仍是两样东西：名称 + 装载到手机会占用的体积（`totalBytes`，含它依赖的共用库），状态由按钮本身表达——本机有 `index.html` 就写「移除」（内容指纹对不上服务端 `version` 时前面多一个「更新」），没有就写「下载」。
 
 **Why:** 落 filesDir 而不是 cacheDir——App 已有"每日缓存清扫"会把 `cacheDir` 里的一次性副本删掉，离线包必须活过清扫；且清扫清单只认 `share-in-*`/`reader-img-*`/`preview-*.pdf`/`share/` 这些前缀，新增落缓存的文件不补进清扫清单就是永久残留。
 

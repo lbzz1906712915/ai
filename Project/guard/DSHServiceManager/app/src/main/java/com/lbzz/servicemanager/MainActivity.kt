@@ -2,6 +2,7 @@ package com.lbzz.servicemanager
 
 import android.animation.ValueAnimator
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -21,6 +22,10 @@ import android.graphics.Color
 import android.content.res.ColorStateList
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaPlayer
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -242,7 +247,9 @@ class MainActivity : FontScaleActivity() {
                 when (position) {
                     // 行情轮询只在停在首页时转（2026-11-09 用户定：每分钟刷一次）；划去聊天页即停
                     IDX_HOME -> if (::message.isInitialized) { refresh(); startQuotesPoll() }
-                    IDX_CHAT -> stopQuotesPoll()
+                    // 落在聊天页就重拉一次会话清单（2026-11-11 用户定）：压缩百分比/水位
+                    // 读的是这份清单，切页进来不重拉会拿旧值糊菜单
+                    IDX_CHAT -> { stopQuotesPoll(); chatRefreshSessions?.invoke() }
                 }
             }
         })
@@ -255,6 +262,8 @@ class MainActivity : FontScaleActivity() {
                 if (homeEditing) { exitHomeEdit(); return }
                 // 子页面里滑到了聊天页：返回＝回到刚才那层子页面（栈还在）
                 if (chatOverStack) { restoreStackFromChat(); return }
+                // H5 页全屏：返回＝先退出全屏（2026-11-11 用户定），再退一次才回父页
+                if (h5Fullscreen && h5FullscreenExit != null) { h5FullscreenExit?.invoke(); return }
                 // 返回只有一个含义：回父页。有子页面浮着就先退一层（文件页正多选时先收选择态，不算一层），
                 // 栈空了才退回首页；首页是根，再退才退出应用。
                 if (overlays.isNotEmpty()) {
@@ -647,6 +656,8 @@ class MainActivity : FontScaleActivity() {
         // 真切换由 onPageSelected 负责刷新；本来就在这一页时它不回调，这里补一次，否则落地看到的是旧数据
         if (changed) pager.setCurrentItem(index, true)
         else if (index == IDX_HOME && ::message.isInitialized) refresh()
+        // 本来就停在聊天页再点聊天：一样补重拉（2026-11-11 用户定，同 onPageSelected 口径）
+        else if (index == IDX_CHAT) chatRefreshSessions?.invoke()
     }
 
     /** 退一层子页面，回到它的父页：上一层子页面，或底下那页主页面。 */
@@ -910,12 +921,13 @@ class MainActivity : FontScaleActivity() {
         pop.showAsDropDown(anchor, 0, if (above) -(anchor.height + dp(4) + box.measuredHeight) else dp(2))
     }
 
-    /** 长按会话气泡弹出的操作小气泡：用量到阈值才带「压缩上下文」，另有分支（复制同上下文会话）＋删除，
-     *  点一下即生效、不做二次确认。canCompact 由调用方按会话水位算好传入。 */
-    private fun showSessionDeleteBubble(anchor: View, canCompact: Boolean, onFork: () -> Unit,
+    /** 长按会话气泡弹出的操作小气泡：用量到阈值才带「压缩」（2026-11-11 用户定，菜单字只留
+     *  "压缩"两字、后面跟当前上下文占用百分比），另有分支（复制同上下文会话）＋删除，
+     *  点一下即生效、不做二次确认。compactPct 非空＝可压缩并作菜单文字，由调用方按会话水位算好传入。 */
+    private fun showSessionDeleteBubble(anchor: View, compactPct: Int?, onFork: () -> Unit,
                                         onCompact: () -> Unit, onDelete: () -> Unit) {
         val rows = buildList {
-            if (canCompact) add(PopupRow("压缩上下文", R.drawable.ic_archive) { onCompact() })
+            if (compactPct != null) add(PopupRow("压缩($compactPct%)", R.drawable.ic_archive) { onCompact() })
             add(PopupRow("分支", R.drawable.ic_git_branch,
                 labelColorRes = R.color.accent, iconTintRes = R.color.accent) { onFork() })
             add(PopupRow("删除", R.drawable.ic_trash,
@@ -1588,6 +1600,14 @@ class MainActivity : FontScaleActivity() {
     @Volatile private var h5CameraFront = false   // 视线焦点页要前置摄像头，其余插件用后置
     private var h5ToolName = "H5 工具"
     private var h5CamOwner: H5CamOwner? = null
+    // H5 页全屏（2026-11-11 用户定）：只藏容器页头，让页面吃满屏；系统状态栏保留。
+    // 退出＝右上角同一个钮或系统返回手势（全局返回回调里优先判它）。
+    @Volatile private var h5Fullscreen = false
+    private var h5FullscreenExit: (() -> Unit)? = null
+    // 倾斜注入句柄：H5 页要，才注册加速度计（30fps 推给页面），退页/退后台即解绑。
+    private var h5TiltListener: android.hardware.SensorEventListener? = null
+    private var h5TiltSensor: android.hardware.Sensor? = null
+    @Volatile private var h5TiltWanted = false
 
     // ---- 扩展离线化（2026-11-08 用户定：宫格四条 h5 入口收成一张卡，2026-11-09 定名「扩展」，点进去是列表）----
     // 数据源 GET /api/v1/h5/tools（guard/h5_assets.py）：每个插件的本体体积 + 它依赖的共享算法库（_ort/_mp）。
@@ -1622,6 +1642,7 @@ class MainActivity : FontScaleActivity() {
                 else if (h5Assets == null) h5AssetsError = "清点数据格式不对"
             } else if (h5Assets == null) h5AssetsError = error ?: "无响应"
             for (l in h5AssetLists.keys.toList()) paintH5ToolList(l)
+            h5ComputeLocalVersions()   // 清单到手才算本机指纹，「更新」按钮靠它
         } }
     }
 
@@ -1629,6 +1650,49 @@ class MainActivity : FontScaleActivity() {
     private fun h5SharedDir(name: String) = java.io.File(h5LocalRoot, "_shared/$name")
     /** 认 index.html 在不在：缺它等于没下全，不能冒充"已离线"。 */
     private fun h5Downloaded(plugin: String) = plugin.isNotEmpty() && java.io.File(h5PluginDir(plugin), "index.html").isFile
+
+    // 本机副本的内容指纹（plugin → 指纹/null）：与守护 _dir_version 同一条算法，
+    // 清单载入、下载、移除后重算。指纹对不上服务端 version ＝电脑端有新版本。
+    // key 不在表里＝还没算过；值 null＝本机没有副本。
+    private val h5LocalVersions = HashMap<String, String?>()
+
+    /** 本机副本指纹复算：排序相对路径逐个喂 relpath + NUL + 文件内容，SHA-256。
+     *  跳过的噪声文件与守护 SKIP_NAMES 口径一致（.DS_Store、._ 资源叉）。 */
+    private fun h5LocalVersion(plugin: String): String? {
+        val d = h5PluginDir(plugin)
+        if (!d.isDirectory) return null
+        val dig = java.security.MessageDigest.getInstance("SHA-256")
+        val files = d.walk().filter { it.isFile && it.name != ".DS_Store" && !it.name.startsWith("._") }
+            .sortedBy { it.relativeTo(d).path }
+        for (f in files) {
+            dig.update(f.relativeTo(d).path.toByteArray(Charsets.UTF_8))
+            dig.update(byteArrayOf(0))
+            try {
+                java.io.FileInputStream(f).use { ins ->
+                    val buf = ByteArray(8192)
+                    while (true) { val n = ins.read(buf); if (n < 0) break; dig.update(buf, 0, n) }
+                }
+            } catch (e: Exception) { return null }
+        }
+        return dig.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** 后台重算全部本机指纹，算完重画扩展列表（列表行靠它判「更新」按钮出不出现）。 */
+    private fun h5ComputeLocalVersions() {
+        executor.execute {
+            val versions = HashMap<String, String?>()
+            val items = h5Assets?.optJSONArray("items")
+            if (items != null) for (i in 0 until items.length()) {
+                val a = items.optJSONObject(i) ?: continue
+                val p = a.optString("plugin")
+                versions[p] = if (h5Downloaded(p)) h5LocalVersion(p) else null
+            }
+            runOnUiThread {
+                h5LocalVersions.clear(); h5LocalVersions.putAll(versions)
+                for (l in h5AssetLists.keys.toList()) paintH5ToolList(l)
+            }
+        }
+    }
 
     /** 这条共享库还被几个「已下载」的插件用着（移除时靠它决定共享库删不删）。 */
     private fun h5SharedUsers(name: String): Int {
@@ -1695,6 +1759,7 @@ class MainActivity : FontScaleActivity() {
                     iconlessToast("已下载「$name」的算法资源到本机",Toast.LENGTH_LONG)
                     for (l in h5AssetLists.keys.toList()) paintH5ToolList(l)
                     paintH5ToolEntry()   // 入口卡副标题里的"本机已占"要跟着变
+                    h5ComputeLocalVersions()   // 新副本的指纹重算，更新按钮随之消失
                 }
             } catch (ex: Exception) {
                 runOnUiThread { iconlessToast("下载失败：${ex.message ?: "网络错误"}",Toast.LENGTH_LONG) }
@@ -1721,6 +1786,7 @@ class MainActivity : FontScaleActivity() {
                 iconlessToast("已移除「$name」的本机副本，在线照常用",Toast.LENGTH_LONG)
                 for (l in h5AssetLists.keys.toList()) paintH5ToolList(l)
                 paintH5ToolEntry()   // 移除后入口卡的"本机已占"要跟着变
+                h5ComputeLocalVersions()
             }
         }
     }
@@ -1762,6 +1828,11 @@ class MainActivity : FontScaleActivity() {
         val plugin = a.optString("plugin")
         val name = a.optString("name").ifBlank { plugin }
         val downloaded = h5Downloaded(plugin)
+        // 有新版本＝本机已装载、服务端 version 已下发、两端指纹算出来且对不上。
+        // 清单没给 version（旧守护）或还没算完本机指纹时都不亮更新，宁不误报
+        val updateAvailable = downloaded && a.optString("version").isNotEmpty() &&
+            h5LocalVersions.containsKey(plugin) &&
+            h5LocalVersions[plugin] != a.optString("version")
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = getDrawable(R.drawable.bg_card); setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -1780,6 +1851,22 @@ class MainActivity : FontScaleActivity() {
             setPadding(0, dp(3), 0, 0)
         })
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // 有新版本：先给「更新」（就是把电脑端最新包重新拉一份盖掉旧副本），移除照旧跟在后面
+        if (updateAvailable) {
+            val ub = TextView(this).apply {
+                text = "更新"
+                textSize = 12f; setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8))
+                setBackgroundResource(R.drawable.btn_primary)
+                setTextColor(getColor(R.color.accent_ink))
+                contentDescription = "更新 $name 的本机副本"
+                setOnClickListener { downloadH5Plugin(plugin, name) }
+            }
+            pressScale(ub)
+            row.addView(ub, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(8) })
+        }
         val btn = TextView(this).apply {
             // 装载到手机了才给「移除」；没装载时是「下载」，按下就是把算法挪一份到本机
             text = if (downloaded) "移除" else "下载"
@@ -1820,9 +1907,68 @@ class MainActivity : FontScaleActivity() {
         ) ?: "application/octet-stream"
     }
 
+    /** H5 页全屏开关：藏页头、页面吃满整屏；退出靠右上角同一个钮或系统返回手势。 */
+    private fun h5SetFullscreen(on: Boolean, bar: View, btn: ImageView) {
+        h5Fullscreen = on
+        h5FullscreenExit = if (on) { { h5SetFullscreen(false, bar, btn) } } else null
+        bar.visibility = if (on) View.GONE else View.VISIBLE
+        btn.setImageResource(if (on) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen)
+        btn.contentDescription = if (on) "退出全屏" else "全屏"
+    }
+
+    /** 页面要方向感应：原生读加速度计，按约 30fps 推设备坐标的重力分量（单位 g）给页面。
+     *  为什么不在网页里监听：WebView 加载的是明文 http，不是安全上下文，
+     *  Chromium 直接不派发 deviceorientation/devicemotion，页面怎么监听都是"设备不支持"。 */
+    private fun h5StartTilt(): Boolean {
+        h5TiltWanted = true
+        if (h5TiltListener != null) return true
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
+        val s = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false
+        val listener = object : SensorEventListener {
+            private var lastPush = 0L
+            override fun onSensorChanged(e: SensorEvent?) {
+                val values = e?.values ?: return
+                val now = System.currentTimeMillis()
+                if (now - lastPush < 33) return      // 约 30fps：再快只会拖慢页面
+                lastPush = now
+                val web = h5Web ?: return
+                // 发设备坐标原值，屏幕旋转补偿交给页面（同一段 JS 逻辑管两边）
+                val gx = values[0]; val gy = values[1]
+                runOnUiThread {
+                    try { web.evaluateJavascript("window.onNativeTilt&&window.onNativeTilt($gx,$gy)", null) }
+                    catch (_: Exception) {}
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        if (!sm.registerListener(listener, s, SensorManager.SENSOR_DELAY_GAME)) return false
+        h5TiltListener = listener
+        h5TiltSensor = s
+        return true
+    }
+
+    private fun h5UnbindTilt() {
+        val l = h5TiltListener ?: return
+        (getSystemService(Context.SENSOR_SERVICE) as? SensorManager)?.unregisterListener(l)
+        h5TiltListener = null
+        h5TiltSensor = null
+    }
+
+    /** 页面主动关掉感应：连"待恢复"的意愿一起清掉。 */
+    private fun h5StopTilt() {
+        h5TiltWanted = false
+        h5UnbindTilt()
+    }
+
     private fun openH5Page(t: JSONObject) {
         val plugin = t.optString("h5")
         val name = t.optString("name").ifBlank { plugin }
+        // 未下载装载就不给用（2026-11-11 用户定）：插件必须先把资源落到本机，
+        // 不做"在线回源试用"，也就不会在 WebView 里留下随手抓来的缓存副本
+        if (!h5Downloaded(plugin)) {
+            iconlessToast("「$name」还没下载，先去「扩展」列表下载到本机", Toast.LENGTH_LONG)
+            return
+        }
         val base = ControlLink.base(this)
         if (base == null) { iconlessToast("未连接守护程序",Toast.LENGTH_SHORT); return }
         val box = LinearLayout(this).apply {
@@ -1838,11 +1984,27 @@ class MainActivity : FontScaleActivity() {
         bar.addView(TextView(this).apply {
             text = name; textSize = 15f; setTextColor(getColor(R.color.white))
             setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(dp(8), 0, 0, 0)
-        })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // 右上角全屏开关：点了藏起本页页头，页面吃到整屏；系统状态栏不藏（状态栏藏着没法看电量）
+        val fsBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_fullscreen)
+            setColorFilter(getColor(R.color.muted))
+            contentDescription = "全屏"
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { h5SetFullscreen(!h5Fullscreen, bar, this) }
+            pressScale(this)
+        }
+        bar.addView(fsBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         box.addView(bar)
+        h5Fullscreen = false
+        h5FullscreenExit = null
         val web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        // 禁 HTTP 缓存（2026-11-11 用户定）：插件只从本机离线包出，WebView 不再往
+        // 自己的缓存里存副本；LOAD_NO_CACHE 读写都禁，缓存目录里的旧账由启动清扫处理
+        web.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         // TTS 逐句连播要在上一句 ended 后自动起播，不能逼用户每句再点一次
         web.settings.mediaPlaybackRequiresUserGesture = false
         web.setBackgroundColor(getColor(R.color.bg))
@@ -1871,6 +2033,8 @@ class MainActivity : FontScaleActivity() {
         h5Web = web
         h5ToolName = name
         openPage("h5-$plugin", box, onLeave = {
+            h5StopTilt()
+            h5Fullscreen = false; h5FullscreenExit = null
             h5StopCamera()
             H5ToolService.stop(this)
             h5CamOwner?.destroy(); h5CamOwner = null
@@ -1891,6 +2055,16 @@ class MainActivity : FontScaleActivity() {
         fun startFrontCamera() = runOnUiThread { h5RequestCamera(front = true) }
         @android.webkit.JavascriptInterface
         fun stopCamera() = runOnUiThread { h5StopCamera() }
+        /** 方向感应：有没有传感器同步答，绑定动作回主线程做（WebView 桥线程没有主 Looper）。 */
+        @android.webkit.JavascriptInterface
+        fun startTilt(): Boolean {
+            val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val has = sm?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+            if (has) runOnUiThread { h5StartTilt() }
+            return has
+        }
+        @android.webkit.JavascriptInterface
+        fun stopTilt() = runOnUiThread { h5StopTilt() }
         @android.webkit.JavascriptInterface
         fun close() = runOnUiThread { popOverlay() }
     }
@@ -3567,7 +3741,7 @@ class MainActivity : FontScaleActivity() {
         var trustSnapshotEnd = false
         var lastSentText = ""             // 本轮发送的原文：新会话拿到 id 时先拿它占位标题
         var sessionList: List<JSONObject> = emptyList()
-        var compactThreshold = 85   // 压缩入口的用量阈值：对齐 OpenCode 自动压缩默认触发点（窗口 85%），清单接口下发
+        var compactThreshold = 10   // 压缩入口的用量阈值（2026-11-11 用户定：超 10% 即放出，不再对齐自动压缩触发点）
         var sessionsError: String? = null
         var sessionsLoaded = false
         // 首次成功拿到会话清单前，若用户主动选了新会话/其他会话，不能再覆盖他的选择。
@@ -4524,9 +4698,12 @@ class MainActivity : FontScaleActivity() {
                 val o = sessionList.firstOrNull { it.optString("id") == sid } ?: return null
                 return if (o.has("contextPct")) o.optInt("contextPct") else null
             }
-            fun canCompact(sid: String): Boolean {
-                val pct = ctxPctOf(sid) ?: return false
-                return pct >= compactThreshold
+            fun compactPct(sid: String): Int? {
+                // 压缩已在跑（或已受理）的会话不再给入口，避免叠着发第二次；
+                // 回包值直接当菜单文字用（"压缩42%"）
+                if (sid in compactInFlight) return null
+                val pct = ctxPctOf(sid) ?: return null
+                return pct.takeIf { it >= compactThreshold }
             }
 
             fun chip(label: String, sid: String?, enabled: Boolean, forceColor: Int? = null): TextView {
@@ -4556,7 +4733,7 @@ class MainActivity : FontScaleActivity() {
                 if (enabled && sid != null) {
                     // 长按弹删除小气泡：点一下就删，不做二次确认
                     chip.setOnLongClickListener {
-                        showSessionDeleteBubble(chip, canCompact(sid), { forkSession(sid) },
+                        showSessionDeleteBubble(chip, compactPct(sid), { forkSession(sid) },
                             { compactSession(sid) }) { deleteSession(sid) }
                         true
                     }
@@ -4575,7 +4752,13 @@ class MainActivity : FontScaleActivity() {
                 if (sid.isNotBlank()) {
                     // 气泡上的标题最多 8 个字，超出的用省略号收尾（2026-10-30 用户要求）
                     val raw = o.optString("name").ifBlank { sid }
-                    val label = if (raw.length > 8) raw.take(8) + "…" else raw
+                    val short = if (raw.length > 8) raw.take(8) + "…" else raw
+                    // SUB 标志（2026-11-11 用户定）：subagent 子会话（守护回包 sub=true、排序整体垫底）
+                    // 名字前挂"SUB·"；普通会话不带该字段，不挂标
+                    val shortTagged = if (o.optBoolean("sub")) "SUB·" + short else short
+                    // 压缩中标记（2026-11-11 用户定）：started→ended 事件驱动 compactInFlight，
+                    // 压缩执行期在名字前挂"压缩中…"，主动压缩与引擎自动压缩都算
+                    val label = if (sid in compactInFlight) "压缩中…" + shortTagged else shortTagged
                     // "进行中"只认事件流的 liveWorking 快照（busy 忙 = 有轮次在跑）：
                     // 圆点标记 + 边框同节奏呼吸，文字静止；状态翻转会话由事件流即时驱动重绘
                     // 等回答优先于在跑（2026-11-08 用户定）：轮次挂在提问/权限框上时，
@@ -4593,10 +4776,12 @@ class MainActivity : FontScaleActivity() {
                         val wrap = LinearLayout(this)
                         wrap.orientation = LinearLayout.HORIZONTAL
                         wrap.gravity = Gravity.CENTER_VERTICAL
-                        // 水位罐（2026-11-11 用户定）：进行中的会话同样带水位，滚动冻结期间为静帧
+                        // 水位罐（2026-11-11 用户定）：进行中的会话同样带水位，滚动冻结期间为静帧；
+                        // 水面按 55% 压缩点拉满显示（waterLevelPct），配色跟着水位走
                         wrap.background = ctxPctOf(sid)?.let { pct ->
-                            WaveFillDrawable(dp(14).toFloat(), pct / 100f, gaugeColor(pct),
-                                selected = false, accent = getColor(R.color.accent),
+                            val lv = waterLevelPct(pct)
+                            WaveFillDrawable(dp(14).toFloat(), lv / 100f, gaugeColor(lv),
+                                selected = active, accent = getColor(R.color.accent),
                                 border = getColor(R.color.border),
                                 borderWidth = dp(1).toFloat())
                         } ?: stroke
@@ -4620,7 +4805,7 @@ class MainActivity : FontScaleActivity() {
                         wrap.isClickable = true
                         pressScale(wrap)
                         wrap.setOnClickListener { selectSession(sid) }
-                        wrap.setOnLongClickListener { showSessionDeleteBubble(wrap, canCompact(sid), { forkSession(sid) }, { compactSession(sid) }) { deleteSession(sid) }; true }
+                        wrap.setOnLongClickListener { showSessionDeleteBubble(wrap, compactPct(sid), { forkSession(sid) }, { compactSession(sid) }) { deleteSession(sid) }; true }
                         sessionsBox.addView(wrap)
                         // 2026-11-08 方案5（用户定）：进行中一律不跑无限循环动画——
                         // 呼吸点/描边色变每帧 invalidate，进行中滚动时与滚动帧抢预算正是
@@ -4633,10 +4818,15 @@ class MainActivity : FontScaleActivity() {
                     val c = chip(label, sid, true)
                     val ctxPct = ctxPctOf(sid)
                     if (ctxPct != null) {
-                        c.background = WaveFillDrawable(dp(14).toFloat(), ctxPct / 100f,
-                            gaugeColor(ctxPct), selected = sid == currentSessionId,
+                        // 水面按 55% 压缩点拉满显示（与进行分支同款）
+                        val lv = waterLevelPct(ctxPct)
+                        c.background = WaveFillDrawable(dp(14).toFloat(), lv / 100f,
+                            gaugeColor(lv), selected = sid == currentSessionId,
                             accent = getColor(R.color.accent), border = getColor(R.color.border),
                             borderWidth = dp(1).toFloat())
+                        // 选中态不再铺 accent 实底，深色 accent_ink 字在黑洞底上会看不见，
+                        // 改成 accent 亮字跟描边同色（2026-11-11 用户定）
+                        if (sid == currentSessionId) c.setTextColor(getColor(R.color.accent))
                     }
                     c.clearAnimation()  // View 复用坑：非运行项必须清掉可能带过来的旧动画
                 }
@@ -4719,7 +4909,7 @@ class MainActivity : FontScaleActivity() {
                     else {
                         val arr = r.optJSONObject("data")?.optJSONArray("sessions") ?: JSONArray()
                         sessionList = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-                        compactThreshold = r.optJSONObject("data")?.optInt("compactThreshold", 85) ?: 85
+                        compactThreshold = r.optJSONObject("data")?.optInt("compactThreshold", 10) ?: 10
                         sessionsError = null; sessionsLoaded = true
                         // 当前会话被外部删掉了（定时提炼任务会删掉自己那条会话）：清单里已经没有它 →
                         // 清空回到"新会话"状态，别把已删掉的记录继续挂在界面上。
@@ -4817,27 +5007,9 @@ class MainActivity : FontScaleActivity() {
         }
 
         // 主动压缩上下文（2026-11-11 用户定）：长按会话、用量到阈值才出的入口；
-        // 守护回包只代表受理（serve 在下一个安全点执行），完成以 session.compaction 事件为准。
-        compactSession = compactSession@{ sid ->
-            if (sid in compactInFlight) return@compactSession
-            compactInFlight.add(sid)
-            executor.execute {
-                val resp = try {
-                    ControlLink.post(this, "/api/v1/bridge/compact",
-                        JSONObject().put("id", sid), 20000)
-                } catch (e: Exception) { null }
-                runOnUiThread {
-                    compactInFlight.remove(sid)
-                    if (gen != chatGen) return@runOnUiThread
-                    if (resp == null) iconlessToast("压缩请求失败：守护没回应")
-                    else if (resp.optBoolean("ok", true)) iconlessToast("已请求压缩，完成后消息流里会提示")
-                    else iconlessToast("压缩请求失败：${resp.optString("error", "?")}")
-                }
-            }
-        }
-
-        // 主动压缩上下文（2026-11-11 用户定）：长按会话、用量到阈值才出的入口；
-        // 回包只代表受理（serve 在下一个安全点执行），完成以 session.compaction 事件为准。
+        // 回包只代表受理（serve 在下一个安全点执行）。进度与完成以 serve 的
+        // session.compaction.started / .ended / .failed 事件为准（v2.2.6 实测事件名，
+        // 旧 "session.compaction" 是 v1 名，升级后收不到）。
         compactSession = compactSession@{ sid ->
             if (sid in compactInFlight) return@compactSession
             compactInFlight.add(sid)
@@ -5482,6 +5654,14 @@ class MainActivity : FontScaleActivity() {
             requestFlush()
         }
 
+        // 压缩提示行是本地临时条目（会话历史里没有它）：压缩不改可见历史，
+        // refreshHistoryQuietly 的"内容没变就不重绘"闸门会直接 return，这条提示永远清不掉
+        // （2026-11-11 用户报"压缩完成后还显示正在压缩上下文"）。结束时显式摘掉。
+        fun dropCompactNote() {
+            val i = messages.indexOfLast { it.role == "note" && it.text.startsWith("正在压缩上下文") }
+            if (i >= 0) { messages.removeAt(i); adapter.notifyItemRemoved(i) }
+        }
+
         /** 上一步的正文折进抽屉、气泡清空让位给新的一步 */
         fun foldStepIntoProc() {
             val sm = streamMsg ?: return
@@ -5697,6 +5877,8 @@ class MainActivity : FontScaleActivity() {
                     if (liveWorking[sid] != false) { liveWorking[sid] = false; paintSessionChips() }
                     // 轮次收尾＝挂在半空的提问/权限框一起作废，"等待"标记必须跟着撤
                     dropWaiting(sid)
+                    // 兜底：ended 事件漏收时（重连丢事件），轮次收尾顺手清掉压缩提示行
+                    if (sid == currentSessionId && sid !in compactInFlight) dropCompactNote()
                     if (sid == currentSessionId && streaming) {
                         finishStream(curWasNew, "idle-event")
                         refreshHistoryQuietly(sid)
@@ -5716,20 +5898,41 @@ class MainActivity : FontScaleActivity() {
                         iconlessToast("该会话已被删除，已切到新对话",Toast.LENGTH_SHORT)
                     } else loadSessions()
                 }
-                "session.compaction" -> {
-                    // 上下文压缩完成（主动请求或引擎自动触发）：水位回落、清单重画；
-                    // 正在看的会话顺带静默回填历史，摘要起点直接可见
+                "session.compaction.started" -> {
+                    // 压缩开始（主动请求或引擎到阈值自动触发都走这里）：chip 挂"压缩中…"，
+                    // 正在看的会话顺带在消息流里插一条提示——压缩没有百分比进度，
+                    // serve 只给 开始→摘要流式→结束 三态，进度就是"压缩中"这一态
+                    if (sid.isBlank() || sid in compactInFlight) return
+                    compactInFlight.add(sid)
+                    paintSessionChips()
                     if (sid == currentSessionId) {
+                        dropCompactNote()   // 上一轮漏收 ended 时留下的旧提示先清掉，免得叠两条
+                        messages.add(ChatMsg("note", "正在压缩上下文…"))
+                        adapter.notifyItemInserted(messages.size - 1)
+                    }
+                }
+                "session.compaction.ended" -> {
+                    // 压缩完成：水位回落、清单重画；正在看的会话静默回填历史，
+                    // 压缩后的摘要起点直接可见
+                    compactInFlight.remove(sid)
+                    paintSessionChips()
+                    if (sid == currentSessionId) {
+                        dropCompactNote()
                         iconlessToast("上下文已压缩", Toast.LENGTH_SHORT)
                         refreshHistoryQuietly(sid)
                     }
                     loadSessions()
                 }
-                "session.compaction" -> {
-                    // 上下文压缩完成（主动请求或到阈值自动触发）：水位回落，清单重画；
-                    // 正在看的会话顺带静默回填历史，压缩后的摘要起点直接可见
+                "session.compaction.failed" -> {
+                    // 压缩失败：状态撤掉，如实报错（引擎自动压缩失败同样到这）
+                    compactInFlight.remove(sid)
+                    paintSessionChips()
                     if (sid == currentSessionId) {
-                        iconlessToast("上下文已压缩", Toast.LENGTH_SHORT)
+                        dropCompactNote()
+                        val err = p.optJSONObject("error")
+                        val msg = err?.optString("message").orEmpty()
+                            .ifBlank { err?.optString("name").orEmpty() }.ifBlank { "未知错误" }
+                        iconlessToast("上下文压缩失败：$msg", Toast.LENGTH_SHORT)
                         refreshHistoryQuietly(sid)
                     }
                     loadSessions()
@@ -5960,6 +6163,10 @@ class MainActivity : FontScaleActivity() {
             // 发送是用户主动行为：无条件滚到底，让自己刚发的内容可见。
             // 不能走默认 scrollToBottom——它"往上翻就不硬拽"的判断用的是旧布局位置，
             // 刚插入的两条还没参与布局，永远被判成"不在底部"而直接 return（2026-11-03 用户定）
+            // 同时把"内容跟随"打开（2026-11-11 用户定）：发送后「工作过程」抽屉每 120ms
+            // 长高一截，靠的就是这批滚动各自 clamp 到底；上一轮用户往上翻让开关处于关闭时，
+            // 抽屉下半部分会被顶到可视区外，看着就像被输入框挡住
+            followOn = true
             scrollToBottom(force = true)
             streaming = true
             setStreamingUi(true)
@@ -6756,7 +6963,9 @@ class MainActivity : FontScaleActivity() {
                 val baiBar = row.findViewById<ProgressBar>(R.id.quota_bai_balance_bar)
                 val baiRatio = row.findViewById<TextView>(R.id.quota_bai_balance_ratio)
                 if (ok && p.has("credits") && !p.isNull("credits")) {
-                    val c = p.optLong("credits").coerceAtLeast(0); val total = 15_000_000L
+                    val c = p.optLong("credits").coerceAtLeast(0)
+                    // 进度条基准＝首充实付那笔：¥75.10 按正常汇率＝10,000,000 Credits（首月赠送的 1.5 倍不计入）
+                    val total = 10_000_000L
                     numbers.text = "余额 ¥${String.format("%.2f", baiRmb(c))}"
                     row.findViewById<TextView>(R.id.quota_bai_total).text = "总额 ¥${String.format("%.2f", baiRmb(total))}"
                         baiBar.visibility = View.VISIBLE; baiBar.progress = (c * 100 / total).toInt().coerceIn(0, 100)
@@ -6826,8 +7035,9 @@ class MainActivity : FontScaleActivity() {
         } catch (e: Exception) { /* 单卡失败不影响其他家 */ }
     }
 
-    /** b.ai 的 Credits → 人民币：1 USD = 1,500,000 Credits，按本次实付 ¥75.10 / $10 = 7.51 折算。 */
-    private fun baiRmb(credits: Long): Double = credits / 1_500_000.0 * 7.51
+    /** b.ai 的 Credits → 人民币：官方 1 USD = 1,000,000 Credits（首充 1.5 倍是首月优惠，不算汇率），
+     *  按实际汇率 ¥7.51 / $1 折算。 */
+    private fun baiRmb(credits: Long): Double = credits / 1_000_000.0 * 7.51
 
     // ---- 首页「余额」卡（2026-11-06 用户定）：只报正在使用分组的额度，形态随分组：
     //      OpenCode Go 三条（滚动/周/月），TokenHub 两条（周/总），b.ai·元衡一行余额。
@@ -9503,6 +9713,23 @@ class MainActivity : FontScaleActivity() {
      *  以及分享导出副本 `cacheDir/share/` 里的全部；APK 只删 7 天前的旧包，保留还能重试安装的那份。
      *  不碰什么：公共下载目录（「下载」写的是用户文件，不归缓存管）；最近 30 分钟改过的文件一律跳过——
      *  正在预览的 PDF、正在上传的副本都还被人拿着，删了就是假成功真坏事。 */
+    /** 一次性清掉 WebView 的历史 HTTP 缓存（2026-11-11 用户定）：扩展改为"未下载不给用"后
+     *  容器已 LOAD_NO_CACHE 不再写缓存，这里把改造前攒下的旧副本一次清干净，每次安装只跑一遍。 */
+    private fun purgeWebViewCacheOnce() {
+        val prefs = getSharedPreferences("cache-cleaner", MODE_PRIVATE)
+        if (prefs.getBoolean("webview-cache-purged-v1", false)) return
+        prefs.edit().putBoolean("webview-cache-purged-v1", true).apply()
+        // WebView 的 HTTP 缓存全 App 共享一个目录，拿任意实例清即可；必须在 UI 线程建实例
+        try {
+            val w = android.webkit.WebView(this)
+            w.clearCache(true)
+            w.destroy()
+            android.util.Log.d("H5CACHE", "WebView HTTP 缓存已一次性清理")
+        } catch (e: Exception) {
+            android.util.Log.d("H5CACHE", "WebView 缓存清理失败：${e.message}")
+        }
+    }
+
     private fun maybeCleanCache() {
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
         val prefs = getSharedPreferences("cache-cleaner", MODE_PRIVATE)
@@ -10163,6 +10390,7 @@ class MainActivity : FontScaleActivity() {
     override fun onResume() {
         super.onResume()
         WaterMotion.register(applicationContext)   // 水位罐运动引擎：回前台注册加速度计
+        if (h5TiltWanted && h5TiltListener == null) h5StartTilt()  // 游戏页感应：回前台续绑
         NetAnnouncer.onFront(applicationContext)  // 回前台=正要操作设备的时刻，顺手发一次上线信号
         // 回前台先补一次 LAN 重探：人在家回到 Wi-Fi 时，下一次刷新就走局域网（隧道失败历史不再锁定路由）
         if (resolvedBase == tunnelBase) executor.execute { reprobeLan() }
@@ -10175,11 +10403,13 @@ class MainActivity : FontScaleActivity() {
         // 聊天页：回前台重拉会话清单（名字/时间会变）；真的离开过 APP 还要重建事件流
         // 并拉一次最新历史——后台冻结期间流已僵死，重连定时器也停摆（2026-11-07 用户报"必须杀掉重开"）
         chatRefreshSessions?.invoke()
+        purgeWebViewCacheOnce()   // 扩展改"未下载不给用"后，把改造前的 WebView 旧缓存清一次
         maybeCleanCache()   // 每日一次的缓存清扫（本机幂等标记，不依赖守护排班）
     }
 
     override fun onPause() {
         WaterMotion.unregister(applicationContext)   // 离开前台即停传感器，不白耗电
+        if (h5TiltWanted) h5UnbindTilt()             // 游戏页的感应同理：留意愿，回前台再绑
         super.onPause()
     }
 

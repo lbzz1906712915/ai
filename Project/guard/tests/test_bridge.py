@@ -349,6 +349,47 @@ class SessionScopeTest(unittest.TestCase):
         self.assertEqual(fake.get.call_args.args[0], '/session')
 
 
+class SubSessionListTest(unittest.TestCase):
+    """subagent 子会话（serve 会话行带 parentID，2026-11-11 用户定）：回包带 sub=true 并整体垫底。"""
+
+    class FakeBridge:
+        def __init__(self, sessions):
+            self.sessions = sessions
+
+        def get(self, path, timeout=30, directory=None):
+            if path == '/session':
+                return self.sessions
+            return []   # /session/:id/message：空历史
+
+    def test_sub_flag_and_sorted_last(self):
+        fake = self.FakeBridge([
+            {'id': 's-sub-old', 'title': '子会话旧', 'parentID': 's-main',
+             'time': {'updated': 100}},
+            {'id': 's-main-old', 'title': '主会话旧', 'time': {'updated': 200}},
+            {'id': 's-main-new', 'title': '主会话新', 'time': {'updated': 900}},
+            {'id': 's-sub-new', 'title': '子会话新', 'parentID': 's-main-new',
+             'time': {'updated': 950}},
+        ])
+        with mock.patch.object(bridge, '_bridge', fake):
+            out = bridge.list_sessions()
+        self.assertEqual([r['id'] for r in out],
+                         ['s-main-new', 's-main-old', 's-sub-new', 's-sub-old'],
+                         '正常会话在前按更新时间倒序，子会话整体垫底（组内同样倒序）')
+        self.assertTrue(out[2]['sub'] and out[3]['sub'])
+        self.assertNotIn('sub', out[0])
+        self.assertNotIn('sub', out[1], '字段缺省＝普通会话，端上不挂标')
+
+    def test_missing_updated_time_does_not_crash_sort(self):
+        fake = self.FakeBridge([
+            {'id': 's-none', 'title': '没有时间', 'parentID': 'x'},
+            {'id': 's-ok', 'title': '有时间', 'time': {'updated': 5}},
+        ])
+        with mock.patch.object(bridge, '_bridge', fake):
+            out = bridge.list_sessions()
+        self.assertEqual([r['id'] for r in out], ['s-ok', 's-none'])
+        self.assertTrue(out[1]['sub'])
+
+
 class QuestionApiTest(unittest.TestCase):
     """回答/拒绝请求：透传 serve 的 /question/{requestID}/reply|reject。"""
 

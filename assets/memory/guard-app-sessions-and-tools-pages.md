@@ -1,6 +1,6 @@
 ---
 name: guard-app-sessions-and-tools-pages
-description: 守护 APP 端会话页、工具页与模型页的行为契约——默认打开最近会话、外部删除自检、只看最近三轮、加载更早翻页、输入框暂存跟会话走、中间产物全收进「工作过程」抽屉、工具清单重绘、模型与余额入口位置
+description: 守护 APP 端会话页、工具页与模型页的行为契约——默认打开最近会话、外部删除自检、只看最近三轮、加载更早翻页、输入框暂存跟会话走、中间产物全收进「工作过程」抽屉、工具清单重绘、模型与余额入口位置、压缩完成水位归零与提示行撤除
 type: project
 scope: global
 created: 2026-10-28
@@ -54,3 +54,19 @@ updated: 2026-11-11
 **Why:** 会话被定时提炼删掉后界面一直停在一条已不存在的会话上，看着像"删不掉"，点发送还会打到一条没了的会话；加载提示行残留在重建后的宫格里；模型选择入口散在聊天页与额度页两处，两页清单不一致时端上就没有单一真相源。
 
 **How to apply:** 端上展示会拉的东西默认按"最近 N 轮"裁，接口支持服务端裁剪就别端上拉全量；打开会话默认定位到最新一条。清单驱动的东西只改守护清单＋重启守护，App 端不硬编码清单。架构与端点见 service-manager-chat-bridge，流式与终态见 service-manager-chat-stream，页面与组件契约见 guard-app-interaction-contract。
+
+**subagent 子会话＝SUB 标志＋排序垫底（2026-11-11 用户定）**：serve 会话行带 `parentID` 的就是别的会话派出来的子会话（subagent，`agent` 字段是派发角色名）。守护 `bridge.list_sessions`：这类会话回包带 `sub=true`（普通会话字段缺省），排序**整体垫底**——正常会话在前按更新时间倒序，子会话排在最后、组内同样倒序，别让派发子任务的探索会话把用户自己的会话挤出首屏（App 默认打开"最近会话"取清单第一条，垫底后自然不会误开子会话）。App 端不重排清单（排序单一真相源在守护），chip 名字前挂「SUB·」前缀当标志（`o.optBoolean("sub")`），进行中/压缩中分支同吃这一个 label。
+
+**水位罐倾角按显示旋转补偿（2026-11-11 用户报平板横屏修正）**：水面方向来自加速度计重力角，而重力原始值在设备自然方向坐标系里——平板横屏时 UI 已转 90°，不补偿水面就永远停在竖屏的横线上。修法：`WaterMotion.kt` 顶部纯函数 `screenGravity(x, y, rotation)` 按当前 `display.rotation` 把重力向量旋进屏幕系再 `atan2`；**符号以平板实机钉死（2026-11-11 用户验证：设备逆时针转 90°＝`ROTATION_90`，此姿位静止时物理上＝设备 +x，必须映射出 sy>0 水贴罐底，即 90°↔(−y,x)、270°↔(y,−x)、180°↔(−x,−y)、0 恒等）**——照抄"传感器重映射"惯用表会把水翻到罐顶，别信表格信直觉，以实机为准。`register(context)` 缓存 Display、每次传感器事件现读 rotation，用户转横竖屏不用重注册、下一拍水线方向就跟着换。模长（晃动能量）与 z 轴（平放判定）与平面旋转无关，不补偿。
+
+**水量不同，晃动轨迹也不同（2026-11-11 用户定，端上已落地）**：水位罐原先所有会话共用 `WaterMotion` 单例的同一份相位与波幅，看起来每个会话晃得一模一样。真实罐子的晃动周期随水深变（矩形罐 ω²=g·k·tanh(kh)，浅水 ω≈k√gh），所以改成**倾角仍共用**（整机姿态本来就一致），**相位、波幅、余晃衰减按各自 `level` 派生**：`WaveFillDrawable` 里 `waveSpeed=0.35·√(tanh(3h)/tanh(3))`（h=1 时等于原速，浅水变慢）、`ampK=1+0.5(1−h)`（浅水相对波高更大）、`damp=0.86+0.04h`（浅水收得快）、相位起点按 `level·7.31` 错开。`WaterMotion.tick` 在原有 20fps 心跳里逐罐调 `advance()`，不新增定时器、不增加重绘次数、不新增分配——性能代价可忽略。同水量的罐仍然同步，这是物理上对的，不拿随机数硬造差异。**选中态只加 accent 描边（1.6 倍粗）不铺实底**（2026-11-11 用户报"选中背景色把水位挡住了"），文字同步改 accent 亮色——原选中态是 accent 浅底＋深色 accent_ink 字，在黑洞底上没底就看不见。描边按线宽一半往内缩（`edge` 矩形，圆角同步减 inset）：Canvas 的描边以路径为中心，半根线落在 View 边界外直接被裁，直边只剩半宽、圆角内外都在界内显得更粗，就是"四角比直线粗"的根因；自定义 drawable 画描边一律先内缩，别贴满 bounds。
+
+**Why:** 表现层把物理常量当成全局值是最省事的写法，但用户一眼就能看出"所有水都在同一拍晃"；真按水量派生只多几次浮点运算，比加动画帧省得多。
+
+**Why:** 子会话是工具性探索记录，更新时间常常最新，按纯时间倒序会顶到最前面，用户找自己的会话要先划过它们。
+
+**How to apply:** 改 `list_sessions` 排序先想清楚"默认打开最近会话"取的是清单第一条——把子会话垫底的口径挪走前先确认这条不破；App 侧只在 `paintSessionChips` 的 label 构造处挂标，别在排序端再写一份。口径测试锁在 `tests/test_bridge.py` 的 `SubSessionListTest`（sub 标志＋垫底＋缺时间不崩三条）。
+
+**压缩完成后水位必须归零、提示行必须摘掉（2026-11-11 用户报"压缩完成了还显示正在压缩、还占四十几"）**：根因两条，都与压缩本身无关（压缩一直是成功的，本地库里 4 条 compaction 全 status=completed）。① **压缩不改任何一条消息的 tokens**，serve 的 `/session/:id/message` 里也看不到压缩记录（只有 user/assistant），所以压缩完成到下一轮 assistant 落地之间，`_context_usage` 读到的仍是压缩前那条带用量的消息——用户看到的四十几正是压缩前的真实用量（实测 86,491/200k≈43%）。修法：守护 `opencode_sessions.last_compaction_times()` 从 v2 本地库取 `session_message.type='compaction'` 且 `data.status=='completed'` 的每会话最大 `time_created`（v1 无此表回空表）；`bridge._context_usage` 多回一个 `at`（该消息 `time.completed`/`created` 毫秒）；`list_sessions` 拿压缩时刻跟 `at` 比新旧，压缩更新就标 `compacted: True`；`control._bridge_sessions` 见 `compacted` 直接把 `contextPct=0` 并跳过窗口换算——水位空、压缩入口收起，下一轮 assistant 一到自然回真实值。② **「正在压缩上下文…」是端上本地临时 note 行**，历史里没有它，`refreshHistoryQuietly` 的 `js == lastHistoryJson` 闸门直接 return，这条提示永远清不掉；修法 `MainActivity.kt` 加局部函数 `dropCompactNote()`（摘 role=note 且以「正在压缩上下文」开头的那行），在 `session.compaction.started`（先去重再插）、`.ended`、`.failed`、`session.idle`（且 sid 不在 `compactInFlight`）四处调用，ended/failed 是主路径、idle 是漏收事件的兜底。
+**Why:** 压缩改的是"下一轮请求带什么"，不是任何一条已存消息的数字；水位与提示行都是端上按历史推算的派生量，压缩后没人通知它们，就会一起卡在压缩前的状态，看起来像压缩失败。
+**How to apply:** 以后再给水位加新口径，先分清"引擎能给的真相"（`/message` 的 tokens）与"引擎不给的过渡态"（压缩空窗）——过渡态一律显式标记（`compacted`）让端上归零，别用字符估算或猜 token（`/session/:id/context` 有压缩后活跃上下文但无 token 计数，实测误差太大，不采用）。端上任何"本地插入、历史里没有"的临时行都必须自带撤除路径：历史刷新闸门按内容指纹判断，永远看不见这类行。

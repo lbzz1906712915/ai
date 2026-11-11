@@ -92,6 +92,8 @@ def main():
     # 暂停态闪灯（2026-11-08 早上就这样挂了一整天），启动时按 state 里的记录补上。
     morning_audio.resume_pending_stop()
     android_mdns_listen.start()  # 设备上线 mDNS 事件 → 立即跑一轮保活（无轮询，见模块注释）
+    # 设备发现预热：/status 快路的缓存先在后台算一版，守护重启后的第一个下拉不等冷缓存
+    snapshot.device_discovery_cached(warm=True)
     api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
     bai_proxy.start()  # Bridge（opencode）侧 b.ai 回环转发口（Node 直连被 DNS 污染，见 bai_proxy.py）

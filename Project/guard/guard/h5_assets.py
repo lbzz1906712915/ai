@@ -76,8 +76,30 @@ def _deps(name, all_shared):
     return sorted(used)
 
 
+def _dir_version(d: pathlib.Path):
+    """插件本体的内容指纹：排序路径逐个喂 relpath+NUL+文件内容，SHA-256 十六进制。
+
+    App 端对本机副本跑同一条算法（MainActivity.h5LocalVersion），指纹对不上
+    ＝电脑端有新版本，扩展列表给「更新」按钮。只算插件本体，共享库不掺和——
+    共享库被多个插件共用，它变了不该逼所有插件都显示更新。"""
+    import hashlib
+    h = hashlib.sha256()
+    if not d.is_dir():
+        return ''
+    for p in sorted(d.rglob('*'), key=lambda p: p.relative_to(d).as_posix()):
+        if not p.is_file() or _skip(p):
+            continue
+        h.update(p.relative_to(d).as_posix().encode('utf-8'))
+        h.update(b'\0')
+        try:
+            h.update(p.read_bytes())
+        except OSError:
+            return ''
+    return h.hexdigest()
+
+
 def manifest():
-    """每个插件的体积 + 它依赖的共享库，外加共享库被谁共用（同一份统计口径给 App 和自述用）。"""
+    """每个插件的体积 + 内容指纹 + 它依赖的共享库，外加共享库被谁共用（同一份统计口径给 App 和自述用）。"""
     all_shared = shared_dirs()
     stats_shared = {s: _dir_stats(_root() / s) for s in all_shared}
     used_by = {s: [] for s in all_shared}
@@ -94,7 +116,8 @@ def manifest():
         items.append({'plugin': name, 'id': t['id'], 'name': t['name'],
                       'description': t.get('description', ''), 'icon': t.get('icon', ''),
                       'files': files, 'bytes': size, 'shared': deps,
-                      'sharedBytes': shared_bytes, 'totalBytes': size + shared_bytes})
+                      'sharedBytes': shared_bytes, 'totalBytes': size + shared_bytes,
+                      'version': _dir_version(_root() / name)})
     shared = [{'name': s, 'files': stats_shared[s][0], 'bytes': stats_shared[s][1],
                'usedBy': used_by[s]} for s in all_shared]
     return {'items': items, 'shared': shared}

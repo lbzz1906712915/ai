@@ -42,6 +42,9 @@
                     </LinearLayout>
                     <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_chevron_right" android:tint="@color/muted_dim" android:scaleType="centerInside" android:importantForAccessibility="no"/>
                 </LinearLayout>
+                <!-- 模型与余额之间的分隔线（2026-11-11 用户定）：1dp 细线，左右内缩 8dp（加组内 6dp 边距＝距卡边 14dp，与设备卡分隔线同节奏），
+                     不贴着图标也不通到卡边，把「选择」与「额度」两块分开。余额卡常驻不隐藏，线不会悬空。 -->
+                <View android:id="@+id/model_balance_divider" android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="8dp" android:layout_marginEnd="8dp" android:background="@color/card_border" android:importantForAccessibility="no"/>
                 <!-- 余额卡（2026-11-06 用户定）：只报正在使用分组的额度——右上角分组名，形态随分组
                      （OpenCode Go 三条、TokenHub 两条、其余一行余额），点整卡进「余额」页看全部供应商。 -->
                 <LinearLayout android:id="@+id/balance_card" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="12dp" android:paddingTop="11dp" android:paddingEnd="12dp" android:paddingBottom="11dp" android:clickable="true" android:focusable="true" android:contentDescription="余额 · 查看全部供应商">

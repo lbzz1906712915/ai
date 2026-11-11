@@ -1269,7 +1269,8 @@ paths:
       summary: 扩展工具资源清点（守护 App「扩展工具」列表页数据源）
       description: >-
         只读清点 guard/h5_assets.py 口径：items[] 每个 H5 插件一条，含 plugin/id/name/description/icon、
-        files 文件数、bytes 插件本体字节、shared 依赖的共享算法库目录名、sharedBytes 与 totalBytes（含共享合计）；
+        files 文件数、bytes 插件本体字节、shared 依赖的共享算法库目录名、sharedBytes 与 totalBytes（含共享合计）、
+        version 插件本体内容指纹（App 端同算法对本机副本复算，对不上＝电脑端有新版本，列表给「更新」按钮）；
         shared[] 是 h5 根下以 _ 开头的共享库（_ort/_mp 这类），带 files/bytes/usedBy 标明被哪些插件共用——
         多插件共用的库只算一份，不按插件复制。插件名单跟着 /api/v1/tools 的 h5 字段走，新增插件不改本接口。
       responses:
@@ -1420,8 +1421,10 @@ paths:
       summary: Bridge 最近会话列表（经桥读会话清单）
       description: >-
         经 Bridge 聊天桥（guard/opencode_bridge.py，常驻 HTTP 服务代理 opencode serve）读会话清单（serve 侧管理会话）：
-        OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重，按更新时间倒序，最多 limit 条。回包为 Envelope
-        （ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount——只管名字与时间，
+        OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重。排序：正常会话在前（按更新时间倒序），
+        subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏。
+        最多 limit 条。回包为 Envelope
+        （ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount，子会话另带 sub=true——只管名字与时间，
         工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。
         非回环来源必须携带允许清单内的 X-Android-ID。
       parameters:
@@ -1432,7 +1435,7 @@ paths:
           description: 最多返回的会话条数
       responses:
         '200':
-          description: 'Envelope：data.sessions=[{id,name,updatedAt,messageCount}]'
+          description: 'Envelope：data.sessions=[{id,name,updatedAt,messageCount,sub?}]'
           content:
             application/json: { schema: { type: object } }
         '502':

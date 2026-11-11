@@ -346,6 +346,109 @@ class DeviceBusyTest(unittest.TestCase):
         self.assertEqual(payload['debugTarget'], judged['debugTarget'])
 
 
+class DeviceDiscoveryCacheTest(unittest.TestCase):
+    """设备发现快慢路拆分（2026-11-11）：/status 快路吃缓存不碰 adb，繁忙态仍即时生效。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.busy_file = pathlib.Path(self.tmp.name) / 'device-busy.json'
+        patcher = mock.patch.object(tools, 'BUSY_FILE', self.busy_file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_debug_targets_with_discovery_never_probes(self):
+        """传缓存发现卡时不做任何实时探测；空闲在线的照旧给调试目标（口径不因缓存改变）。"""
+        cards = [{'key': 'phone', 'name': 'Drill Phone', 'serial': 'PHYS-PHONE',
+                  'transport': 't-phone', 'discovered': True},
+                 {'key': 'tablet', 'name': 'Drill Tab', 'serial': 'drill-tab-serial',
+                  'transport': '', 'discovered': False}]
+        with mock.patch.object(tools, 'connected_devices') as probe, \
+             mock.patch.object(tools, '_physical_serial') as serial:
+            out = tools.debug_targets(discovery=cards)
+        probe.assert_not_called()
+        serial.assert_not_called()
+        by_key = {c['key']: c for c in out['devices']}
+        self.assertTrue(by_key['phone']['discovered'])
+        self.assertFalse(by_key['phone']['busy'])
+        self.assertTrue(by_key['phone']['debuggable'])
+        self.assertFalse(by_key['tablet']['discovered'])
+        self.assertTrue(out['debugTarget']['usable'])
+        self.assertEqual(out['debugTarget']['key'], 'phone',
+                         '唯一空闲在线设备的判定与现场发现同一口径')
+
+    def test_busy_toggle_applies_live_over_cached_discovery(self):
+        """缓存是发现快照，busy 是现贴文件读：开关状态不随缓存迟到。"""
+        cards = [{'key': 'phone', 'name': 'Drill Phone', 'serial': 'PHYS-PHONE',
+                  'transport': 't-phone', 'discovered': True},
+                 {'key': 'tablet', 'name': 'Drill Tab', 'serial': 'drill-tab-serial',
+                  'transport': '', 'discovered': False}]
+        # 先在不打桩发现的条件下登记（设备不在线时折算成字面键），再让判定吃缓存
+        with mock.patch.object(tools, 'connected_devices',
+                               side_effect=tools.ToolError('DEVICE_NOT_FOUND', 'x', 409, True)):
+            tools.set_busy({'deviceSerial': 'PHYS-PHONE', 'note': '占用中'})
+        with mock.patch.object(tools, 'connected_devices') as probe, \
+             mock.patch.object(tools, '_physical_serial') as serial:
+            out = tools.debug_targets(discovery=cards)
+        probe.assert_not_called()
+        serial.assert_not_called()
+        by_key = {c['key']: c for c in out['devices']}
+        self.assertTrue(by_key['phone']['busy'])
+        self.assertFalse(by_key['phone']['debuggable'], '繁忙中的设备不许给调试目标')
+
+    def test_cache_serves_stale_without_blocking(self):
+        """/status 快路：有缓存（哪怕过期）立刻回旧值，后台刷新只是被点起、不占请求线。"""
+        from guard import snapshot
+        cards = [{'key': 'phone', 'serial': 'S', 'transport': 't', 'discovered': True, 'name': 'x'},
+                 {'key': 'tablet', 'serial': '', 'transport': '', 'discovered': False, 'name': 'y'}]
+        with mock.patch.object(snapshot, '_discovery_cache',
+                               {'cards': cards, 'at': 0.0}), \
+             mock.patch.object(snapshot, '_discovery_refresh_async') as refresh:
+            got = snapshot.device_discovery_cached()
+        self.assertEqual(got, cards, '过期缓存也要立刻回，绝不在请求线上等发现')
+        refresh.assert_called_once_with()
+
+    def test_cache_warm_only_kicks_background(self):
+        """warm=True 供守护启动预热：只点后台扫描，不返回值、不现场算。"""
+        from guard import snapshot
+        with mock.patch.object(snapshot, '_discovery_cache', {'cards': None, 'at': 0.0}), \
+             mock.patch.object(snapshot, '_discovery_refresh_async') as refresh, \
+             mock.patch.object(tools, 'discover_cards') as disc:
+            got = snapshot.device_discovery_cached(warm=True)
+        self.assertIsNone(got)
+        refresh.assert_called_once_with()
+        disc.assert_not_called()
+
+    def test_cache_first_call_computes_inline(self):
+        """没缓存（守护刚启动）才现场算一遍，算完落缓存。"""
+        from guard import snapshot
+        cards = [{'key': 'phone', 'serial': 'S', 'transport': '', 'discovered': False, 'name': 'x'},
+                 {'key': 'tablet', 'serial': '', 'transport': '', 'discovered': False, 'name': 'y'}]
+        with mock.patch.object(snapshot, '_discovery_cache', {'cards': None, 'at': 0.0}), \
+             mock.patch.object(tools, 'discover_cards', return_value=cards) as disc:
+            got = snapshot.device_discovery_cached()
+            disc.assert_called_once_with()
+            self.assertEqual(got, cards)
+            self.assertEqual(snapshot._discovery_cache['cards'], cards)
+
+    def test_snapshot_passes_cached_discovery(self):
+        """/status 主路只把缓存卡递给 debug_targets，不再让它自己现场发现。"""
+        from guard import snapshot
+        cards = [{'key': 'phone', 'serial': 'S', 'transport': '', 'discovered': False, 'name': 'x'},
+                 {'key': 'tablet', 'serial': '', 'transport': '', 'discovered': False, 'name': 'y'}]
+        judged = {'devices': [], 'debugTarget': {'usable': False, 'reason': 'r'}}
+        with mock.patch.object(snapshot, 'device_discovery_cached', return_value=cards) as cached, \
+             mock.patch.object(tools, 'debug_targets', return_value=judged) as dt, \
+             mock.patch.object(tools, 'discover_cards') as disc, \
+             mock.patch.object(snapshot, 'discover_listeners', return_value=({}, {})), \
+             mock.patch.object(snapshot, 'mac_processes', return_value=[]):
+            payload = snapshot.snapshot('')
+        cached.assert_called_once_with()
+        dt.assert_called_once_with(discovery=cards)
+        disc.assert_not_called()
+        self.assertEqual(payload['debugTarget'], judged['debugTarget'])
+
+
 class RotationGuardTest(unittest.TestCase):
     """横竖屏锁定复原：厂商安装器装机期间会改掉它，工具必须装后写回用户装前的值（全打桩，不碰真机）。"""
 

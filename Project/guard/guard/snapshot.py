@@ -3,6 +3,7 @@ import os
 import re
 import threading
 import socket
+import time
 
 from . import config, health, log, quota_relay, runtime, util
 
@@ -346,6 +347,65 @@ def mac_metrics():
     return out
 
 
+# ---- 设备发现缓存（/status 快路，2026-11-11）----
+# 实时发现（adb devices ＋ 断线时的 mDNS 自动重连决策树）最坏 35 秒级，App 工具页下拉刷新
+# 就是被它拖住的。口径：/status 永不等发现——回上一次的发现卡立刻走人，超过 TTL 就后台重算，
+# 客户端下一拍拿到新值；繁忙态不走缓存（tools.debug_targets 每次现贴 busy），设备卡开关即时生效。
+DISCOVERY_TTL_SEC = 20.0
+_discovery_cache = {'cards': None, 'at': 0.0}
+_discovery_lock = threading.Lock()
+_discovery_refreshing = False
+
+
+def _discovery_refresh_async():
+    """后台重算一轮发现：单飞（上一轮没跑完不叠扫描），失败保旧值下个周期再试。"""
+    global _discovery_refreshing
+    with _discovery_lock:
+        if _discovery_refreshing:
+            return
+        _discovery_refreshing = True
+
+    def _job():
+        global _discovery_refreshing
+        try:
+            from . import tools as toolplane
+            cards = toolplane.discover_cards()
+            with _discovery_lock:
+                _discovery_cache['cards'] = cards
+                _discovery_cache['at'] = time.time()
+        except Exception:
+            pass
+        finally:
+            with _discovery_lock:
+                _discovery_refreshing = False
+
+    threading.Thread(target=_job, name='device-discovery-refresh', daemon=True).start()
+
+
+def device_discovery_cached(warm=False):
+    """/status 的设备发现入口：有缓存立刻回（哪怕已过期，照样先回旧值再后台补算），
+    从没算过（守护刚启动）才现场算一遍——这条阻塞只发生在启动后的第一个请求。
+    warm=True 供守护启动预热：只把后台扫描点起来，调用方不取值。"""
+    with _discovery_lock:
+        cached = _discovery_cache['cards']
+    if cached is not None:
+        if time.time() - _discovery_cache['at'] > DISCOVERY_TTL_SEC:
+            _discovery_refresh_async()
+        return cached
+    if warm:
+        _discovery_refresh_async()
+        return None
+    try:
+        from . import tools as toolplane
+        cards = toolplane.discover_cards()
+    except Exception:
+        cards = []
+    with _discovery_lock:
+        _discovery_cache['cards'] = cards
+        _discovery_cache['at'] = time.time()
+    return cards
+
+
 def devices(android_id='', android=None):
     """守护 App 首页设备卡数据：两台已知设备与 Mac 的型号 / 身份令牌 / 繁忙态 / 本机标记。
     self 由请求头（X-Android-ID）与 config.DEVICE_TOKENS 比对得出——App 端不自行猜测本机；
@@ -391,10 +451,11 @@ def devices(android_id='', android=None):
 
 
 def snapshot(android_id=''):
-    # 设备判定只算一次：devices[] 与顶层 debugTarget 共用（同一批 getprop 缓存，不额外付探测代价）。
+    # 设备判定只算一次：devices[] 与顶层 debugTarget 共用；发现走缓存（/status 快路），
+    # 繁忙态由 debug_targets 每次现贴，设备卡开关不因缓存迟到。
     try:
         from . import tools as toolplane
-        device_judgment = toolplane.debug_targets()
+        device_judgment = toolplane.debug_targets(discovery=device_discovery_cached())
     except Exception:
         device_judgment = {'devices': [], 'debugTarget': {
             'usable': False, 'key': '', 'name': '', 'serial': '', 'transport': '',

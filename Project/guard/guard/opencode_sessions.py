@@ -135,6 +135,42 @@ def list_sessions():
     return out
 
 
+def last_compaction_times():
+    """各会话最后一次「压缩完成」的毫秒时间戳：{session_id: ms}。
+
+    存在的理由：压缩不改任何一条消息的 tokens，serve 的 /session/:id/message 里也看不到压缩记录，
+    所以压缩完成到下一轮 assistant 消息之间，只看消息用量会一直显示压缩前的旧水位
+    （2026-11-11 用户报"压缩完还占四十几、是不是没压成功"）。水位侧拿这张表判断"压缩比用量新"。
+
+    v2 才把压缩写进 session_message.type='compaction'，只认 status=='completed'；
+    v1（opencode ≤1.19）没有这张表，返回空表即可。
+    """
+    out = {}
+    try:
+        conn = _connect()
+    except SessionUnavailable:
+        return out
+    try:
+        if not _table_exists(conn, 'session_message'):
+            return out
+        rows = conn.execute(
+            "select session_id, time_created, data from session_message where type='compaction'")
+        for sid, ts, data in rows:
+            try:
+                rec = json.loads(data or '{}')
+            except (TypeError, ValueError):
+                rec = {}
+            if not isinstance(rec, dict) or rec.get('status') != 'completed':
+                continue
+            if not isinstance(ts, (int, float)) or not sid:
+                continue
+            if ts > out.get(sid, 0):
+                out[sid] = int(ts)
+    finally:
+        conn.close()
+    return out
+
+
 def _iso(ms):
     if not ms:
         return ''

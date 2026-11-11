@@ -4,7 +4,7 @@ description: 守护聊天层 Bridge（引擎无关命名，底层 OpenCode）的
 type: project
 scope: global
 created: 2026-11-06
-updated: 2026-11-09
+updated: 2026-11-11
 ---
 **两层结构**：聊天接口层用 CLI 无关名字 **Bridge** 承载，底层引擎是 OpenCode（`/opt/homebrew/bin/opencode`）。`guard/opencode_bridge.py` 是常驻桥，监听 8897，内部拉起并监督 `opencode serve` 于 4096（cwd=`~/AI/agents/opencode`），职责：拉起/监督 serve、旁路跟 `/event` 维护会话 busy/idle、设备白名单（回环免检，局域网须带 `X-Android-ID`）、`/provider` 脱敏（剥 apiKey）、`/config/providers` 直接 404。`guard/bridge.py` 是守护协议层，只做转发＋会话元数据：发消息＝转发 serve `prompt_async` 即刻回 `sessionId`，`GET /api/v1/bridge/events` 把 serve `/event` 原样转给 App（零加工，端上自己解析映射），会话历史/清单/模型/问答走普通代理。引擎差异全部收敛在桥层，不泄漏进协议层与 App。
 
@@ -21,6 +21,8 @@ updated: 2026-11-09
 **发消息先落模型再受理（2026-11-09 用户实测翻车）**：`send_prompt` 里会话级模型端点（`POST /session/:id/model`）必须设在 `prompt_async` 之前——prompt 一受理 serve 就用会话当时的模型起跑，先发后设的结果是当轮还走旧模型、第二发才换上新模型；设模型失败显式报错，不降级成悄悄用旧模型跑。顺序由 `tests/test_bridge.py` 的 `ops=['model','prompt']` 断言钉死。
 
 **MCP 参数坑**：给引擎用的 MCP 桥参数如需数组/对象，桥侧在 POST 前把以 `[`/`{` 开头的字符串参数 `JSON.parse` 还原，工具描述注明"以 JSON 数组字符串传入"；TRAE 不严格校验所以无感，只在严格 schema 校验的客户端暴露。
+
+**上下文成本开关（2026-11-11 实测官方 config schema 后定的，全在 `opencode.json`，改完需重启 serve 生效）**：`compaction.buffer`＝留给新工作的空量百分比，默认 `"15%"`（即 85% 用量才自动压缩），现设 `"45%"`＝用量到 55% 就压；`compaction.keep.tokens` 默认 15000（摘要旁逐字保留的近况）；`tool_output.max_lines` 默认 2000、`max_bytes` 默认 51200，超线引擎自己把工具输出截断并落盘、只回头尾＋文件路径——这是引擎原生能力，不是我们写的钩子（v2.2.6 二进制实测没有任何 tool.execute.before/after 类插件钩子，别按老文档的钩子名设计守护侧工具）。现设 800 行 / 20480 字节。**省钱的真口径**：缓存读 ≈ 每轮上下文体量 × 剩余轮次，一段 20k 的输出躺在上下文里、会话还剩 100 轮就是 2M 缓存读；落盘＋按需读段只付确需的那几轮。水位罐显示按 55% 压缩点拉满（`WaveFillDrawable.waterLevelPct`），菜单与 toast 的百分比仍是实际用量，两侧别混。
 
 **Why:** 名字绑死具体 CLI 后每换一次引擎都要全链路改名，成本随范围放大；用户明确要求"以后接别的 CLI 不用改名字"，所以接口名抽象为 Bridge、引擎差异收敛到桥层。模型清单一度两页不一致，端上就没有单一真相源。
 

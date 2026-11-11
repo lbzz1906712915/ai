@@ -107,7 +107,9 @@ object QuotaDirect {
         }
     }
 
-    private const val BAI_CREDITS_PER_USD = 1_500_000.0
+    /** b.ai 官方结算口径（docs.b.ai Pricing and Usage）：1 USD = 1,000,000 Credits。
+     *  新用户首充有 1.5 倍赠送，那是首月一次性优惠，不能当长期汇率——按 1.5M 折会让余额虚少三分之一。 */
+    private const val BAI_CREDITS_PER_USD = 1_000_000.0
     private const val BAI_RMB_PER_USD = 75.10 / 10.0
     private const val META_QUOTA_PER_CNY = 2_500_000.0
 

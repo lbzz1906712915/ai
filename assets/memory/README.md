@@ -34,10 +34,13 @@
 - [guard-app-file-share-and-upload](guard-app-file-share-and-upload.md) — 分享与上传契约
 - [guard-app-chat-attach-plus](guard-app-chat-attach-plus.md) — 聊天加号上传（选择/重编码/prompt files 三层）
 - [guard-app-h5-offline](guard-app-h5-offline.md) — 「扩展」卡片化与离线包
+- [guard-app-h5-fullscreen-and-sensors](guard-app-h5-fullscreen-and-sensors.md) — H5 容器全屏开关与原生倾斜桥（http 非安全上下文拿不到网页传感器）
+- [guard-app-gomoku-extension](guard-app-gomoku-extension.md) — 五子棋/象棋扩展（开源引擎打包、登记与测试断言、WebAudio 合成声、更新按钮指纹）
 - [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md) — 核心坞分排与首页两张独立卡（行情卡刷新钮、接口文档卡 Top3）
 
 ## 端上与本机运行时
 - [android-device-ops-and-verify](android-device-ops-and-verify.md) — 设备操作与实测
+- [guard-status-device-discovery-cache](guard-status-device-discovery-cache.md) — /status 设备发现快慢路（缓存快路、busy 现贴）
 - [android-online-signals](android-online-signals.md) — 设备上线信号三路互补
 - [android-webview-ui-gotchas](android-webview-ui-gotchas.md) — 输入与手势坑
 - [macos-and-local-runtime-gotchas](macos-and-local-runtime-gotchas.md) — 本机静默失效坑
@@ -75,3 +78,9 @@
 登记：2026-11-10 新增 [daqin-railway-volume-character](daqin-railway-volume-character.md)、[hengli-volume-character](hengli-volume-character.md)、[diantou-volume-character](diantou-volume-character.md)——用户提出量能方法论（"缩量极致=谷底"）后，agent 按 120 日实测将三票量能特性分档落档：大秦为反例（机构流量票，抬头看放量恐慌底），恒力为主口径成立例，电投为双口径例（放量衰竭日＋缩量极致）；问票时自动带出佐证。dupcheck 无近重复、verify 已跑。
 
 登记：2026-11-10 OpenCode 历史会话蒸馏（11 条，台账逐条落账）——更新 [android-device-ops-and-verify](android-device-ops-and-verify.md)（装机回包全绿≠装全：半掉线已知设备会被静默摘出，装机后必核对 installedDeviceIds）；新增 [user-llm-channel-selection-policy](user-llm-channel-selection-policy.md)（挑通道/模型口径：特惠分组一票否决稳定性优先、旗舰先看长程编码实测差距、实付按缓存读九成口径折算）；其余 9 条会话内容已由存量记忆或代码/文档覆盖，判 0。dupcheck 无近重复、verify 通过。
+
+登记：2026-11-11 新增 [guard-status-device-discovery-cache](guard-status-device-discovery-cache.md)——用户报工具页下拉加载很久，排查定案 `/status` 偶发 35 秒（设备半掉线时 mDNS 自动重连决策树全串在一次请求里），快慢路拆分后实测 0.25 秒内；busy 现贴、构建安装决策路径仍现场发现。dupcheck 无近重复。
+
+登记：2026-11-11 更新 [guard-app-sessions-and-tools-pages](guard-app-sessions-and-tools-pages.md)——新增"subagent 子会话＝SUB 标志＋排序垫底"：serve 会话行带 parentID 即子会话，守护 `list_sessions` 回包带 `sub=true` 并整体垫底（App 默认打开最近会话取第一条，垫底后不会误开子会话），App chip 挂「SUB·」前缀、排序单一真相源在守护。dupcheck 无近重复。
+
+登记：2026-11-11 更新 [guard-app-sessions-and-tools-pages](guard-app-sessions-and-tools-pages.md)——新增"压缩完成后水位归零、提示行撤除"：压缩不改任何消息 tokens、serve `/message` 也无压缩记录，`session_message.type='compaction'`（status=completed）的最大时刻与最后一条带用量 assistant 的 `at` 比新旧，压缩更新即 `compacted=True`→`contextPct=0`；端上「正在压缩上下文…」是本地 note，历史指纹闸门看不见它，必须 `dropCompactNote()` 在 ended/failed/idle 显式摘。dupcheck 无近重复。

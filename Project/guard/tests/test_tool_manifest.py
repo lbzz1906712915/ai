@@ -35,7 +35,7 @@ class ManifestShapeTest(unittest.TestCase):
         grid = [t for t in tool_manifest.tools()
                 if not t.get('group') and not t.get('homeStrip') and not t.get('core') and not t.get('homeCard')]
         # 宫格里只剩扩展工具（h5 插件）：核心功能与首页卡片条目都不占宫格
-        self.assertEqual([t['id'] for t in grid], ['finger', 'gaze'])
+        self.assertEqual([t['id'] for t in grid], ['finger', 'gaze', 'gomoku', 'chess', 'zombie'])
         for t in grid:
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
 

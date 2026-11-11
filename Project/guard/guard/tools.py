@@ -67,6 +67,12 @@ PROJECTS = {
                     'packageName': 'com.lbzz.vogcapture',
                     'permissions': ['android.permission.CAMERA'],
                     'launch': 'com.lbzz.vogcapture/.MainActivity'},
+    'music': {'name': '音乐（洛雪音源播放器）',
+              'root': str(config.AI_ROOT / 'Project' / 'music'),
+              'apk': 'app/build/outputs/apk/debug/app-debug.apk',
+              'build': [config.GRADLE_BIN, ':app:assembleDebug', '--console=plain'],
+              'packageName': 'com.lbzz.music',
+              'launch': 'com.lbzz.music/.MainActivity'},
 }
 
 
@@ -634,17 +640,14 @@ def _busy_rejection(skipped):
                      409, False, {'busyDevices': [s['deviceSerial'] for s in skipped]})
 
 
-def debug_targets():
-    """设备侧调试（adb shell / am start / dumpsys / uiautomator / screencap 等一切直连设备的操作）
-    该用哪台：唯一判定出口。真相源只有设备卡开关（繁忙清单）与实时发现——开关打开（未标记繁忙）
-    且当前可发现，才算可调试；唯一可用设备才给 debugTarget，多台可用或没有可用设备时 usable=false
-    并给出原因，由调用方停下问用户，不猜。禁止拿安装回执或本机 adb devices 反推调试目标：
-    安装事实不等于调试授权。繁忙清单读不了时调试目标按 fail-closed 处理（宁可不给，不放行）。"""
-    busy, busy_known = set(), True
-    try:
-        busy = {str(k).strip().lower() for k in _read_busy()}
-    except ToolError:
-        busy_known = False  # 展示面照旧出卡，调试判定不给目标
+def discover_cards():
+    """慢路：两台已知设备的实时发现（adb devices ＋ 列表为空时的无线自动重连决策树）。
+
+    自动重连要按 mDNS 逐级试探（mdns check/connect、dns-sd 解析、直连），设备不在
+    adb 列表时最坏 35 秒级（2026-11-11 /status 拖慢 App 工具页下拉的实测根因）。
+    所以这是一条必须能被缓存包住的纯发现：只回 key/name/serial/transport/discovered
+    五个展示字段，不掺繁忙态——busy 只是一次快文件读，由 debug_targets 每次现贴，
+    设备卡开关始终即时生效。"""
     cards = []
     for key in ('tablet', 'phone'):
         serial = str(DEVICE_ALIASES.get(key, ''))  # 离线时按别名展开，繁忙态仍可按序列号判
@@ -657,6 +660,30 @@ def debug_targets():
             transport = transports[0]
             serial = _physical_serial(transport)
             discovered = True
+        cards.append({'key': key, 'name': config.DEVICE_MODELS.get(key, key),
+                      'serial': serial, 'transport': transport, 'discovered': discovered})
+    return cards
+
+
+def debug_targets(discovery=None):
+    """设备侧调试（adb shell / am start / dumpsys / uiautomator / screencap 等一切直连设备的操作）
+    该用哪台：唯一判定出口。真相源只有设备卡开关（繁忙清单）与实时发现——开关打开（未标记繁忙）
+    且当前可发现，才算可调试；唯一可用设备才给 debugTarget，多台可用或没有可用设备时 usable=false
+    并给出原因，由调用方停下问用户，不猜。禁止拿安装回执或本机 adb devices 反推调试目标：
+    安装事实不等于调试授权。繁忙清单读不了时调试目标按 fail-closed 处理（宁可不给，不放行）。
+    discovery 传缓存好的发现卡（/status 快路，见 snapshot.device_discovery_cached）就不再现场
+    探测；缺省现场发现，构建安装等决策路径行为不变。"""
+    busy, busy_known = set(), True
+    try:
+        busy = {str(k).strip().lower() for k in _read_busy()}
+    except ToolError:
+        busy_known = False  # 展示面照旧出卡，调试判定不给目标
+    cards = []
+    for base in (discovery if discovery is not None else discover_cards()):
+        key = base['key']
+        transport = base.get('transport', '')
+        discovered = bool(base.get('discovered'))
+        serial = base.get('serial') or str(DEVICE_ALIASES.get(key, ''))
         hit_busy = bool(serial) and serial.strip().lower() in busy
         if not hit_busy and transport:
             hit_busy = transport.strip().lower() in busy  # 双通道匹配，与安装守卫同口径
@@ -1390,8 +1417,8 @@ def capabilities():
             side_effects=True, idempotent=True),
         cap('android.build-install', 'POST', '/v1/android/build',
             '构建并安装 APK 到指定/全部设备；无设备连接时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath。',
-            obj({'project': prop('string', 'harness/practice/service-manager/vog-capture（缺省 service-manager）',
-                                 enum=['practice', 'service-manager', 'vog-capture']),
+            obj({'project': prop('string', 'harness/practice/service-manager/vog-capture/music（缺省 service-manager）',
+                                 enum=['practice', 'service-manager', 'vog-capture', 'music']),
                  'device': prop('string', 'phone|tablet 单台，可选；不传装到所有已发现且开关打开的设备'),
                  'deviceSerial': prop('string', '旧参数名，与 device 同效')}),
             side_effects=True, idempotent='best-effort'),
