@@ -29,6 +29,10 @@
 # 余额入口（2026-11-05 曾拆成坞里一格）2026-11-06 退役：首页由原生余额卡承担（形态随正在使用分组），
 # 从「余额」页仍可看全部供应商——没有清单条目时 App 零兜底，页面入口只走首页那张卡。
 # 没有 core 字段的条目照旧进宫格（扩展工具区）。
+# 2026-11-12 用户定：TTS 从 App 整体摘掉（逐句页不再有入口），改成纯 AI 配给——
+# 工具面 POST /v1/tts/synthesize（整篇合成一条整轨，块间音高对齐）+ GET /v1/tts/job +
+# POST /v1/tts/analyze（语气波动检测），对应 MCP guard_tts_synthesize / guard_tts_job /
+# guard_tts_analyze；分层算法在 guard/tts.py，App 零改动、不留入口。
 TOOLS = [
     {'id': 'files', 'name': '文件', 'description': '浏览 · 编辑 · 隐藏文件',
      'icon': 'folder', 'client': 'files', 'core': True},
@@ -42,11 +46,6 @@ TOOLS = [
      'icon': 'docs', 'client': 'api_docs', 'homeCard': True, 'box': 'api_top'},
     {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 开关 · 执行记录',
      'icon': 'schedule', 'client': 'schedule', 'core': True},
-    {'id': 'tts', 'name': 'TTS', 'description': '逐句合成 · 文案联动播放',
-     # 2026-11-09 用户定：TTS 与股票从扩展工具（h5 插件）拎出来，算法在守护侧跑，
-     # 手机端不需要下载算法资源，直接用 App 原生页，core=true 进核心坞。
-     # 同日接口文档独立、模型退坞后，坞里只剩这一排：文件/定时任务/TTS，dockRow 不再单独分排。
-     'icon': 'voice', 'client': 'script_audio', 'core': True},
     {'id': 'stocks', 'name': '股票', 'description': '个股算法工具 · 综合结论',
      # 2026-11-09 用户改口：股票不进功能坞，单独用一张卡片放在功能坞下方。
      # homeCard=卡片位（首页坞下方），box='quotes' 说明卡片内容是行情卡（数据源 /api/v1/stocks/quotes）。

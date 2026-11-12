@@ -43,9 +43,10 @@ class ManifestShapeTest(unittest.TestCase):
         # 2026-11-09 用户定（当日三改）：模型退坞与「余额」一组（上模型下余额，homeStrip 只当宫格排除位）；
         # 接口文档与股票都不进坞，改成首页独立卡片（homeCard + box）。
         core = [t for t in tool_manifest.tools() if t.get('core')]
-        self.assertEqual([t['id'] for t in core], ['files', 'schedule', 'tts'])
+        # 2026-11-12 TTS 从 App 摘掉（改成 AI 侧接口 /v1/tts/*），核心坞只剩文件与定时任务
+        self.assertEqual([t['id'] for t in core], ['files', 'schedule'])
         row1 = [t['id'] for t in core if t.get('dockRow', 1) == 1]
-        self.assertEqual(row1, ['files', 'schedule', 'tts'])
+        self.assertEqual(row1, ['files', 'schedule'])
         # 模型：homeStrip 保留（不进宫格），去 core（不进坞）
         quota = next(t for t in tool_manifest.tools() if t['id'] == 'quota')
         self.assertFalse(quota.get('core'), '模型已退坞')
@@ -59,10 +60,11 @@ class ManifestShapeTest(unittest.TestCase):
         for box in ('quotes', 'api_top'):
             self.assertFalse(by_box[box].get('core'), f'{box} 卡已移出核心坞')
             self.assertTrue(by_box[box].get('client'), f'{box} 卡要点开有去处')
-        # TTS 与股票都不再是 h5 插件
-        for tid in ('tts', 'stocks'):
-            entry = next(t for t in tool_manifest.tools() if t['id'] == tid)
-            self.assertFalse(entry.get('h5'), f'{tid} 不应再是 h5 插件')
+        # TTS 2026-11-12 已整体摘出 App（改 AI 侧接口 /v1/tts/*），清单里不应再有入口
+        self.assertNotIn('tts', [t['id'] for t in tool_manifest.tools()])
+        # 股票不再是 h5 插件
+        stocks = next(t for t in tool_manifest.tools() if t['id'] == 'stocks')
+        self.assertFalse(stocks.get('h5'), 'stocks 不应再是 h5 插件')
         # 行情卡要有行情代码
         for t in tool_manifest.tools():
             if t.get('group') == 'stocks':

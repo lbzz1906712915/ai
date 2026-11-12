@@ -558,6 +558,7 @@ function mapRecordQuestion(question){
     explanationFormat: question.explanation_format || 'plain',
     my: question.selected_answer,
     ok: question.result === 'correct' ? true : question.result === 'wrong' ? false : null,
+    recordResult: question.result || '',
     draft: question.draft || null
   };
 }
@@ -1049,6 +1050,8 @@ $('quizArea')&&document.addEventListener('click',function(e){
   // 列表里每行的作答状态跟着这次点选一起更新。
   buildRecRows();
   updateProgress();
+  // 答够交卷门槛就当场露出交卷键，不必等翻到下一题才出现。
+  updateSubmitVisibility();
   // 交卷结算下：单选/判断选中就翻页；多选勾满需选数量才翻页（取消勾选到不满不翻）。
   var complete = multiple ? values.length === multiNeed : !!selectedValue;
   if(QuizState.settleMode === 'immediate'){
@@ -1348,15 +1351,16 @@ function nextWrongIndex(from){
   return -1;
 }
 
-/* 交卷只在整套题都答完时才出现；没答完就让位给「下一题」，不留空槽。
-   错题练习例外：已答超过 20 题就出交卷键，不必等整本刷完（未答的题留在错题本）。 */
+/* 交卷门槛：答够 10 题就能交卷，不必等整份题集答完。
+   提前交卷只结算已作答的题：已答的题从题集移出（整套答完才删题集），
+   没答的题留在题集里，下次打开接着做；错题练习同门槛，没答的留在错题本。 */
+var EARLY_SUBMIT_MIN = 10;
 function submitReady(){
   if(QuizState.isHistoryMode) return false;
   var total=QuizState.totalQuestions||0;
   if(total<=0) return false;
   var answered=SM.answered();
-  if(QuizState.sessionKind==='wrong_book') return answered>20 || answered>=total;
-  return answered>=total;
+  return answered>=EARLY_SUBMIT_MIN || answered>=total;
 }
 function updateSubmitVisibility(){
   if(!$submitBtn) return;
@@ -2195,13 +2199,17 @@ function enableResultButtons(){
 }
 window.enableResultButtons = enableResultButtons;
 
-function showSubmitResult(result){
+function showSubmitResult(result, setInfo){
   var total=result.answered_count;
   var percentage=safePct(result.correct_count,total);
   $resultIcon.className='ri '+(percentage>=60?'g':'b');
   $resultIcon.textContent=percentage>=60?'✓':'✗';
   $resultScore.innerHTML=percentage+'<span class="u">%</span>';
-  $resultDetail.textContent=gradeLabel(percentage);
+  var detail=gradeLabel(percentage);
+  // 提前交卷：题集里没做的题还在，告诉用户剩下几题、下次接着做。
+  var left=setInfo && typeof setInfo.remaining==='number' ? setInfo.remaining : 0;
+  if(left>0) detail+=' · 题集还剩 '+left+' 题';
+  $resultDetail.textContent=detail;
   $resultStats.innerHTML='<div>正确<b class="sg">'+result.correct_count+'</b></div><div>错误<b class="sr">'+result.wrong_count+'</b></div><div>未答<b style="color:var(--faint)">'+result.unanswered_count+'</b></div><div>共计<b>'+total+'</b></div>';
   $resultOverlay.classList.add('s');
   document.body.style.overflow='hidden';
@@ -2227,7 +2235,16 @@ function requestSubmit(){
   if(QuizState.isPaused) return;
   var c = recCounts();
   var msg = '已答 '+c.answered+'/'+c.total+' 题'+(c.unanswered?('，未答 '+c.unanswered+' 题'):'')+
-    '，用时 '+shellElapsed(elapsedSeconds())+'。交卷后这份题集会被删除，不能重做。';
+    '，用时 '+shellElapsed(elapsedSeconds())+'。';
+  if(c.unanswered){
+    msg += QuizState.sessionKind==='wrong_book'
+      ? '只结算已答的题，未答的 '+c.unanswered+' 题留在错题本。'
+      : '只结算已答的题，已答的题从题集移出，未答的 '+c.unanswered+' 题留在题集可以继续做。';
+  }else{
+    msg += QuizState.sessionKind==='wrong_book'
+      ? '交卷后生成答题记录。'
+      : '整套都答完了，交卷后这份题集会被移除。';
+  }
   if(c.unanswered===0){ submitQuiz(); return; }
   if(!(window.PracticeShell && typeof PracticeShell.confirm === 'function')){
     if(window.confirm(msg)) submitQuiz();
@@ -2245,7 +2262,6 @@ function submitQuiz(){
   $submitBtn.classList.add('is-hidden'); $pauseBtn.classList.add('is-hidden');
   if(QuizState.sessionId){
     var sessionId=QuizState.sessionId;
-    var setId=QuizState.setId;
     var elapsed=elapsedSeconds();
     $resultActions.innerHTML='<button class="btn btnp" disabled style="opacity:.5;cursor:default">提交中...</button>';
     // 只提交当前明确作答的题目；未作答题不发送 null，交给后端继续使用已落库草稿。
@@ -2262,7 +2278,7 @@ function submitQuiz(){
       return PracticeAPI.submitPractice(sessionId,elapsed,submittedAnswers);
     }).then(function(data){
       if(!data || !data.result) throw new Error('交卷响应缺少成绩');
-      showSubmitResult(data.result);
+      showSubmitResult(data.result, data.question_set);
       $resultActions.innerHTML='<button class="btn btnp" disabled style="opacity:.5;cursor:default">校验归档...</button>';
       return verifyArchivedRecord(sessionId).then(function(){
         return {result:data.result, verified:true};
@@ -2275,26 +2291,17 @@ function submitQuiz(){
     }).then(function(){
       QuizState.archivedFile=sessionId;
       stripSetFromHistory();
-      if(!setId){
-        enableResultButtons();
-        return null;
-      }
-      $resultActions.innerHTML='<button class="btn btnp" disabled style="opacity:.5;cursor:default">清理题集...</button>';
-      return PracticeAPI.deleteQuestionSet(setId).then(function(){
-        QuizState.setId='';
-        enableResultButtons();
-      }).catch(function(error){
-        enableResultButtons();
-        alert('成绩已归档，但题集删除失败，可稍后在题库手动删除：'+error.message);
-      });
+      // 题集由后端在交卷事务里处理：已答的题移出，没答的题留在题库；整套做完才删题集。
+      QuizState.setId='';
+      enableResultButtons();
     }).catch(function(error){
       if(error && error.submitted){
         QuizState.archivedFile=sessionId;
         enableResultButtons();
-        alert(error.message+'\n题集未删除，请先到「答题记录」确认后再手动删题集。');
+        alert(error.message+'\n请先到「答题记录」确认成绩。');
         return;
       }
-      alert('交卷失败：'+(error&&error.message?error.message:error)+'\n题集未删除。');
+      alert('交卷失败：'+(error&&error.message?error.message:error)+'\n题集未改动。');
       QuizState.isSubmitting = false;
       updateSubmitVisibility();
       $pauseBtn.classList.remove('is-hidden');
@@ -2323,12 +2330,13 @@ function printPaperModel(q){
 }
 
 function paperHtml(){
-  var qs=QuizState.questions||[], h='', rows=[];
-  // 题面只出自己那一步（纸上不给正解），正解集中进纸尾答案表
-  for(var i=0;i<qs.length;i++){
-    var model=printPaperModel(qs[i]);
-    h+=PracticeRender.paperQuestionHtml(model,i);
-    rows.push({q:model,no:i+1});
+  var h='', rows=[];
+  // 纸面只出已作答的题（提前交卷口径），题号保留记录里的原位置：见 PracticeRender.paperSettledItems。
+  var items=PracticeRender.paperSettledItems(QuizState.questions||[]);
+  for(var i=0;i<items.length;i++){
+    var model=printPaperModel(items[i].q);
+    h+=PracticeRender.paperQuestionHtml(model,items[i].no-1);
+    rows.push({q:model,no:items[i].no});
   }
   h+=PracticeRender.paperAnswerKeyHtml(PracticeRender.paperAnswerKeyRows(rows));
   return h;

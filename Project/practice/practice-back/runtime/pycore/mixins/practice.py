@@ -611,29 +611,38 @@ class PracticeMixin:
                 if selected:
                     supplied[sid] = selected
 
-            answered = correct = wrong = 0
-            wb_wrongs, wb_corrects = [], []
+            # 提前交卷（答够门槛就能交）只结算已作答的题：先按最终作答算一遍判定，
+            # 未答的题不进记录；一题都没答就当场退回，避免落一条空记录。
+            graded, skipped_item_ids = [], []
             for item in items:
                 iid, qid, tid, rev, snap_raw, correct_ans, draft, sort_order = item
                 selected = supplied[iid] if iid in supplied else draft
-                snap = json_loads(snap_raw, {})
-                qt = snap.get("question_type", "single_choice")
                 result = answer_result(selected, correct_ans)
-                if result == "unanswered" and sess_kind == "wrong_book":
-                    # 错题练习允许提前交卷：没答的题不归档，留在错题本里等下一轮。
+                if result == "unanswered":
+                    skipped_item_ids.append(iid)
                     continue
-                if result != "unanswered":
-                    answered += 1
-                    if result == "correct":
-                        correct += 1
-                    else:
-                        wrong += 1
-                    # 错题本成员与「划掉」都在这条事务里判定（见 wrong_book.py）。
-                    if result == "wrong":
-                        wb_wrongs.append((qid, snap_raw, selected, correct_ans,
-                                          (sort_order + 1) if sort_order is not None else None))
-                    elif sess_kind == "wrong_book":
-                        wb_corrects.append(qid)
+                graded.append((item, selected, result))
+            if not graded:
+                return fail(400, "至少作答一道题才能交卷")
+
+            answered = correct = wrong = 0
+            answered_question_ids = []
+            wb_wrongs, wb_corrects = [], []
+            for item, selected, result in graded:
+                iid, qid, tid, rev, snap_raw, correct_ans, draft, sort_order = item
+                snap = json_loads(snap_raw, {})
+                answered += 1
+                answered_question_ids.append(qid)
+                if result == "correct":
+                    correct += 1
+                else:
+                    wrong += 1
+                # 错题本成员与「划掉」都在这条事务里判定（见 wrong_book.py）。
+                if result == "wrong":
+                    wb_wrongs.append((qid, snap_raw, selected, correct_ans,
+                                      (sort_order + 1) if sort_order is not None else None))
+                elif sess_kind == "wrong_book":
+                    wb_corrects.append(qid)
 
                 aid = f"{session_id}:{iid}"
                 conn.execute(
@@ -641,10 +650,10 @@ class PracticeMixin:
                     "question_snapshot,selected_answer,result,answered_at,session_item_id) "
                     "VALUES(?,?,?,?,?,?,?,?,?)",
                     (aid, session_id, qid, rev, snap_raw, selected, result,
-                     submitted_at if result != "unanswered" else None, iid)
+                     submitted_at, iid)
                 )
                 # 考点统计只算保留会话；归档练习的 subject/daily（仪表盘口径）照常累计。
-                if tid and result != "unanswered" and sess_archived is None:
+                if tid and sess_archived is None:
                     c_inc = 1 if result == "correct" else 0
                     w_inc = 1 if result == "wrong" else 0
                     conn.execute(
@@ -687,11 +696,9 @@ class PracticeMixin:
             self._wrong_book_apply(conn, sess_kind, sess_set_id, sess_title,
                                    submitted_at, session_id, wb_wrongs, wb_corrects)
 
-            unanswered = len(items) - answered
-            # 错题练习只归档已作答的题：记录里的总题数就是已答题数，没有未答占位。
-            item_total = answered if sess_kind == "wrong_book" else len(items)
-            if sess_kind == "wrong_book":
-                unanswered = 0
+            # 只归档已作答的题：记录里的总题数就是已答题数，没有未答占位。
+            item_total = answered
+            unanswered = 0
             subject_row = conn.execute(
                 "SELECT subject_id FROM practice_sessions WHERE id=?", (session_id,)
             ).fetchone()
@@ -728,14 +735,59 @@ class PracticeMixin:
             # 即时结算的台账到此为止：最终判定已经写进 practice_answers（记录正文），
             # 留着两份只会让同一道题有两个口径。
             conn.execute("DELETE FROM practice_item_settlements WHERE session_id=?", (session_id,))
-            if sess_kind == "wrong_book":
-                # 记录列表的未答数按会话题目行数算：提前交卷后把没答的题行删掉，
-                # 记录里总题数=已答题数，不留未答占位。
+            # 未作答的题不进记录、也不留在会话里：记录列表的未答数按会话题目行数算。
+            if skipped_item_ids:
+                marks = ",".join("?" for _ in skipped_item_ids)
                 conn.execute(
-                    "DELETE FROM practice_session_items WHERE session_id=? "
-                    "AND id NOT IN (SELECT session_item_id FROM practice_answers WHERE session_id=?)",
-                    (session_id, session_id)
+                    "DELETE FROM practice_item_drafts WHERE session_item_id IN (%s)" % marks,
+                    skipped_item_ids,
                 )
+                conn.execute(
+                    "DELETE FROM practice_session_items WHERE id IN (%s)" % marks,
+                    skipped_item_ids,
+                )
+
+            # 原题集：已作答的题移出，题集里留下的是还没做的题，下次打开接着做；
+            # 整套都做完了才删题集，题库不留空壳。错题练习不挂题集，这里自然跳过。
+            set_remaining = None
+            if sess_set_id and answered_question_ids:
+                has_set = conn.execute(
+                    "SELECT 1 FROM question_sets WHERE id=?", (sess_set_id,)
+                ).fetchone()
+                if has_set:
+                    marks = ",".join("?" for _ in answered_question_ids)
+                    conn.execute(
+                        "DELETE FROM question_set_items WHERE question_set_id=? "
+                        "AND question_id IN (%s)" % marks,
+                        [sess_set_id] + answered_question_ids,
+                    )
+                    left_ids = [r[0] for r in conn.execute(
+                        "SELECT question_id FROM question_set_items "
+                        "WHERE question_set_id=? ORDER BY sort_order,question_id",
+                        (sess_set_id,),
+                    ).fetchall()]
+                    if not left_ids:
+                        conn.execute("DELETE FROM question_set_items WHERE question_set_id=?",
+                                     (sess_set_id,))
+                        conn.execute("DELETE FROM question_sets WHERE id=?", (sess_set_id,))
+                        set_remaining = 0
+                    else:
+                        # 剩余题按原顺序重排题号；先整体抬到高位，避免唯一序号约束冲突。
+                        conn.execute(
+                            "UPDATE question_set_items SET sort_order=sort_order+1000000 "
+                            "WHERE question_set_id=?", (sess_set_id,)
+                        )
+                        for order, qid in enumerate(left_ids):
+                            conn.execute(
+                                "UPDATE question_set_items SET sort_order=? "
+                                "WHERE question_set_id=? AND question_id=?",
+                                (order, sess_set_id, qid)
+                            )
+                        conn.execute(
+                            "UPDATE question_sets SET updated_at=? WHERE id=?",
+                            (submitted_at, sess_set_id)
+                        )
+                        set_remaining = len(left_ids)
             conn.commit()
             return ok({
                 "result": {
@@ -743,7 +795,11 @@ class PracticeMixin:
                     "correct_count": correct,
                     "wrong_count": wrong,
                     "unanswered_count": unanswered,
-                }
+                },
+                "question_set": {
+                    "id": sess_set_id,
+                    "remaining": set_remaining,
+                },
             })
 
     def _delete_record(self, session_id):
@@ -819,22 +875,43 @@ class PracticeMixin:
             ).fetchone()
             set_id = existing[0] if existing else new_id("set")
             if existing:
+                # 提前交卷只把已答的题移出题集，没答的题还留在里面；还原是「并回去」，
+                # 先清空会把那些没答的题一起抹掉。按 sort_order 合并后统一重排题号。
+                merged = {}
+                for q_id, so in conn.execute(
+                    "SELECT question_id,sort_order FROM question_set_items WHERE question_set_id=?",
+                    (set_id,)
+                ).fetchall():
+                    if q_id:
+                        merged[q_id] = so
+                for q_id, so in session_items:
+                    if q_id and q_id not in merged:
+                        merged[q_id] = so
                 conn.execute("DELETE FROM question_set_items WHERE question_set_id=?", (set_id,))
                 conn.execute(
                     "UPDATE question_sets SET subject_id=?,source='restored',updated_at=? WHERE id=?",
                     (subject_id, now, set_id),
                 )
+                ordered = sorted(
+                    merged.items(),
+                    key=lambda kv: (kv[1] if isinstance(kv[1], int) else 0, kv[0]),
+                )
+                for order, (question_id, _so) in enumerate(ordered):
+                    conn.execute(
+                        "INSERT OR IGNORE INTO question_set_items(question_set_id,question_id,sort_order) "
+                        "VALUES(?,?,?)", (set_id, question_id, order),
+                    )
             else:
                 conn.execute(
                     "INSERT INTO question_sets(id,subject_id,title,source,status,created_at,updated_at) "
                     "VALUES(?,?,?,'restored','ready',?,?)",
                     (set_id, subject_id, title, now, now),
                 )
-            for order, question_id in enumerate(question_ids):
-                conn.execute(
-                    "INSERT OR IGNORE INTO question_set_items(question_set_id,question_id,sort_order) "
-                    "VALUES(?,?,?)", (set_id, question_id, order),
-                )
+                for order, question_id in enumerate(question_ids):
+                    conn.execute(
+                        "INSERT OR IGNORE INTO question_set_items(question_set_id,question_id,sort_order) "
+                        "VALUES(?,?,?)", (set_id, question_id, order),
+                    )
 
             # 已交卷记录产生过统计，删除记录前把统计扣回；其他状态通常没有统计。
             if status == "submitted":

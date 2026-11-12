@@ -464,7 +464,9 @@
     if(!row||!data||!data.qs||!data.qs.length){ PracticeShell.toast('这条记录没有可打印的题目'); return; }
     // 只看错题时先筛一遍，没错题就不该拉起打印。
     // 纸面题号一律用原卷题号：只打错题也不能把题号重排成 1..n，否则和纸尾答案表对不上。
-    var items = data.qs.map(function(q, i){ return {q:q, no:i+1}; });
+    // 纸面只出已作答的题（提前交卷口径），题号保留记录里的原位置：见 PracticeRender.paperSettledItems。
+    var items = PracticeRender.paperSettledItems(data.qs);
+    if(!items.length && !wrongOnly){ PracticeShell.toast('这条记录没有可打印的题目'); return; }
     if(wrongOnly) items = items.filter(function(it){ return it.q.result === 'wrong'; });
     if(!items.length){ PracticeShell.toast('这套题没有错题'); return; }
     var title=displayTitle(row.question_set_title,row.subject_name);
@@ -566,7 +568,7 @@
      错题本：答题记录上方的一个容器，两行分别是「错题回忆」「错题练习」。
      题数只在容器标题报一次（wbRecallCnt），两行各显示自己的进度：
        · 错题回忆 —— 已回顾 x / n 题（全部标记完显示"已全部回顾"）；
-       · 错题练习 —— 已答 x / n 题（答满显示"去交卷"）。
+       · 错题练习 —— 已答 x / n 题（答满或答够 10 题显示"可交卷"）。
      两个动作共用同一个错题本：回忆按标记逐题过，练习重做并答对划掉。
      数据都来自 /wrong-book；错题本为空或读取失败时整块隐藏，页面回到纯练习记录。
      ================================================================ */
@@ -598,9 +600,11 @@
     var n=wbCount;
     var a=wbOpen?(wbOpen.answered_count||0):0;
     var done=!!wbOpen&&n>0&&a>=n;
+    // 交卷门槛与答题页一致：答够 10 题就能交卷，没答的留在错题本。
+    var canSubmit=!!wbOpen&&a>=10;
     // 按钮固定「练习」两字；答完的状态说明放在按钮下方。
     wbPracticeStat.textContent = wbOpen
-      ? (done?('已答满 '+n+' 题 · 去交卷'):('已答 '+a+' / '+n+' 题'))
+      ? (done?('已答满 '+n+' 题 · 去交卷'):(canSubmit?('已答 '+a+' / '+n+' 题 · 可交卷'):('已答 '+a+' / '+n+' 题')))
       : (wbCount+' 道错题待练');
   }
   function startWbPractice(btn){

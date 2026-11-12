@@ -40,6 +40,7 @@
 
 ## 端上与本机运行时
 - [android-device-ops-and-verify](android-device-ops-and-verify.md) — 设备操作与实测
+- [android-dependency-version-policy](android-dependency-version-policy.md) — 依赖取最新稳定版与 16 KB 对齐
 - [guard-status-device-discovery-cache](guard-status-device-discovery-cache.md) — /status 设备发现快慢路（缓存快路、busy 现贴）
 - [android-online-signals](android-online-signals.md) — 设备上线信号三路互补
 - [android-webview-ui-gotchas](android-webview-ui-gotchas.md) — 输入与手势坑
@@ -47,9 +48,11 @@
 - [android-push-channel-and-sideload-boundary](android-push-channel-and-sideload-boundary.md) — 厂商推送与侧载边界（未上架只能前台服务＋补拉）
 - [macos-and-local-runtime-gotchas](macos-and-local-runtime-gotchas.md) — 本机静默失效坑
 - [tts-local-qwen3-and-lan-speaker](tts-local-qwen3-and-lan-speaker.md) — 语音与播放
+- [tts-ai-interface-whole-track](tts-ai-interface-whole-track.md) — 朗读合成走 AI 接口、整轨对齐
 - [project-vog-practice](project-vog-practice.md) — VOG 项目
 - [project-lowxi-page-design](project-lowxi-page-design.md) — 低吸页设计
 - [project-music-app-architecture](project-music-app-architecture.md) — 音乐 App 架构边界
+- [project-music-app-external-chart-sources](project-music-app-external-chart-sources.md) — 站外权威榜数据源与 id 映射
 
 ## Practice 长期约束
 - [practice-question-authoring](practice-question-authoring.md) — 出题与导入
@@ -91,3 +94,7 @@
 登记：2026-11-12 OpenCode 历史会话蒸馏（15 条，台账逐条落账）——新增 [project-music-app-architecture](project-music-app-architecture.md)（独立 App 边界、音源脚本各需独立上下文否则事件名互顶、只下 320k 及以上整首且仅收藏进缓存）、[android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md)（硬件画布 clipPath 无抗锯齿走 Path 求交、Paint 默认黑、多 View 抢帧改单一全局心跳、倾斜水体面积守恒与 ±π 卷绕）；更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)（kickstart 连带重启 serve 掐断在途会话与写入、半截写入伪装成回滚、两份 openapi 分属两个面）、[android-device-ops-and-verify](android-device-ops-and-verify.md)（已认可手感参数不凭理论换算改，单点调并留回退）、[user-market-analysis-preferences](user-market-analysis-preferences.md)（投资对话要校验并反驳用户原话）；其余 9 条已由存量记忆或代码覆盖，判 0。
 
 登记：2026-11-12 OpenCode 历史会话蒸馏（15 条，台账逐条落账）——本批与同日上一批正文同源（v2 会话 id 不同），主结论已由存量记忆覆盖，仅补四处缺口：新增 [android-push-channel-and-sideload-boundary](android-push-channel-and-sideload-boundary.md)（进程被杀收消息只有厂商系统通道、只对已上架开放，侧载自用包走前台服务＋补拉）；更新 [android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md)（描边沿 View 边界 stroke 会被裁半，圆角显粗直边显细，须内缩半线宽）；更新 [android-device-ops-and-verify](android-device-ops-and-verify.md)（保活守连接不守开关，开关被系统掐掉巡检空跑、间隔不必调短，电池优化「无限制」才是正解）；更新 [user-llm-channel-selection-policy](user-llm-channel-selection-policy.md)（比价结论只给同量实付金额，额度内计价只解释额度烧速）。dupcheck 无近重复。
+
+登记：2026-11-12 新增 [android-dependency-version-policy](android-dependency-version-policy.md)——用户定"以后都尽量用最高版本"后收敛为可判口径：默认最新稳定版、预发布版不用、升级须过 minCompileSdk 与装机冒烟两道门槛、跨 compileSdk 大版本单独升；同条目收 CameraX 1.3.4 `libimage_processing_util_jni.so` 4 KB 对齐导致 Android 15+ 16 KB 警告、1.4.2 起 `p_align=0x4000` 且 `minCompileSdk=34` 可直接升（守护 APP 与 VOG 采集端均已升级）。dupcheck 无近重复，verify 该篇全过。
+
+登记：2026-11-12 更新 [project-vog-practice](project-vog-practice.md)——用户定"VOG 只是插件"，删掉独立采集 APK `guard/vog/vog-capture/`、`PROJECTS['vog-capture']` 注册、openapi 项目枚举与 README 说明，平板采集改记由守护 APP（MjpegServer + h5/finger、h5/gaze 插件）承担，电脑端 launchd label 改为 `com.lbzz.vog-controller`。dupcheck 无近重复。

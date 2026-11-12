@@ -365,6 +365,68 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/NotFoundError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/tts/synthesize:
+    post:
+      tags: [TTS]
+      operationId: ttsSynthesize
+      summary: 整篇朗读合成（一条整轨，块间音高/响度对齐）
+      description: >-
+        body {text 或 path, 可选 voice/instruct/speed/chunkChars/alignPitch/out}。
+        按 chunkChars 把朗读稿拼成若干块，逐块合成后测基频中值、用 rubberband 把偏离块拉回
+        同一条线（±2.5 半音内，保留共振峰），再按中位响度对齐并拼接成一条整轨。
+        后台跑、立刻回 {jobId}；进度用 GET /v1/tts/job。默认落点覆盖定时任务在播的
+        ~/AI/output/时政早听.mp3。同一时刻只跑一个任务，撞车 409。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TTSSynthesizeRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /v1/tts/job:
+    get:
+      tags: [TTS]
+      operationId: ttsJob
+      summary: 合成任务进度与结果
+      description: >-
+        id 省略时回最近 5 个任务概况；给 id 返回该任务全量（state queued/running/done/failed、
+        total/done、message、result{out,seconds,blocks,pitchShifts,gainsDb,quality}）。
+      parameters:
+        - name: id
+          in: query
+          required: false
+          schema: { type: string }
+          description: 任务 id（tts-YYYYMMDD-HHMMSS）
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+  /v1/tts/analyze:
+    post:
+      tags: [TTS]
+      operationId: ttsAnalyze
+      summary: 语气波动检测（基频起伏/句间漂移/响度/静音比）
+      description: >-
+        body {path}。纯本地声学测量，不上 ASR：判读口径为句内 2~3 半音、句间极差 <2.5 =
+        自然念稿；句间极差 >4 = 听感每句换个人；句内 <1.5 = 播报机。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string, description: 音频文件绝对路径 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
   /v1/opencode/sessions:
     get:
       tags: [OpenCodeSession]
@@ -993,7 +1055,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        project: { type: string, enum: [practice, service-manager, vog-capture, music], default: service-manager, description: 省略时按 service-manager 构建。 }
+        project: { type: string, enum: [practice, service-manager, music], default: service-manager, description: 省略时按 service-manager 构建。 }
         device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备。 }
         deviceSerial: { type: string, minLength: 1, description: 兼容旧参数名，与 device 同效。 }
     AndroidBusySetRequest:
@@ -1040,6 +1102,21 @@ components:
           maxItems: 20
           items: { type: string, pattern: '^[^/].*\.md$', maxLength: 120 }
           description: 记忆根相对路径（子目录用 / 分隔；绝对路径与 .. 会被拒绝）。
+    TTSSynthesizeRequest:
+      type: object
+      properties:
+        text: { type: string, description: 朗读稿正文（与 path 二选一） }
+        path: { type: string, description: 朗读稿文件路径（与 text 二选一） }
+        voice:
+          type: string
+          description: 音色名（默认 serena 温柔女；整篇一个声音）
+          enum: [serena, vivian, uncle_fu, ryan, aiden, ono_anna, sohee, eric, dylan]
+        instruct: { type: string, description: 语气指令，默认「平稳叙述，句尾收音干脆，不拖长音」 }
+        speed: { type: number, minimum: 0.5, maximum: 2.0, default: 1.0 }
+        chunkChars: { type: integer, minimum: 80, maximum: 600, default: 260 }
+        alignPitch: { type: boolean, default: true }
+        out: { type: string, description: 整轨落点，默认 ~/AI/output/时政早听.mp3 }
+      additionalProperties: false
     ArchiveLedgerRequest:
       type: object
       required: [sessionId]

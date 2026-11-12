@@ -245,7 +245,7 @@ def make_mark_sender(base_url: str):
 
 
 CONTROL_PORT = 18889
-CONTROL_LABEL = "com.lbzz.vog-capture-controller"
+CONTROL_LABEL = "com.lbzz.vog-controller"
 _control_lock = threading.RLock()
 _control_state = {
     "requested": False, "running": False, "state": "等待平板", "error": "",

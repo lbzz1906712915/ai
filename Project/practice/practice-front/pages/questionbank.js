@@ -107,8 +107,8 @@
     var name = set.title || '未命名题集';
     var model = modelName(set);
     var isMath = /^(高等数学|线性代数|概率论与数理统计)$/.test(subjectNameOf(set));
-    // 有进行中会话（未交卷）就显示进度：包括已答满 10/10 但没交卷的情况，
-    // 否则答满后进度条消失，用户会以为作答丢了或整套题"不见了"；
+    // 有进行中会话（未交卷）就显示进度：包括已答够交卷门槛但没交卷的情况，
+    // 否则答够后进度条消失，用户会以为作答丢了或整套题"不见了"；
     // 交卷后没有进行中会话，恢复成普通卡片。
     var answered = set.answered_count || 0;
     var total = set.question_count || 0;
@@ -122,7 +122,8 @@
       var meta = [];
       if(ing){
         meta.push('已答 '+answered+'/'+total+' · '+pct+'%');
-        if(answered >= total) meta.push('待交卷');
+        // 答够 10 题就能交卷，不必等整份题集答完（与答题页交卷门槛一致）。
+        if(answered >= 10 || answered >= total) meta.push('待交卷');
       }
       meta.push(genTime(set) || (total+' 题'));
       var difficulty = {low:'低', medium:'中', high:'高'}[set.difficulty];

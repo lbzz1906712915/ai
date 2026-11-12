@@ -23,7 +23,7 @@ import time
 import urllib.parse
 
 from . import (api_usage, archive, config, control, exam_import, files, memory, opencode_sessions,
-               schedule, skill_store, util, websearch, wireless_adb)
+               schedule, skill_store, tts, util, websearch, wireless_adb)
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -60,13 +60,6 @@ PROJECTS = {
                         'script': 'build-install-debug.sh',
                         'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                         'packageName': 'com.lbzz.servicemanager'},
-    'vog-capture': {'name': 'VOG 采集端（相机推流）',
-                    'root': str(config.AI_ROOT / 'Project' / 'guard' / 'vog' / 'vog-capture'),
-                    'apk': 'app/build/outputs/apk/debug/app-debug.apk',
-                    'build': [config.GRADLE_BIN, ':app:assembleDebug', '--console=plain'],
-                    'packageName': 'com.lbzz.vogcapture',
-                    'permissions': ['android.permission.CAMERA'],
-                    'launch': 'com.lbzz.vogcapture/.MainActivity'},
     'music': {'name': '音乐（洛雪音源播放器）',
               'root': str(config.AI_ROOT / 'Project' / 'music'),
               'apk': 'app/build/outputs/apk/debug/app-debug.apk',
@@ -1216,6 +1209,9 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（MCP: guard_memory_dupcheck）'},
             {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md 文件，记忆根相对路径，子目录可如 persona/决策日志.md]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（MCP: guard_archive_digest）'},
+            {'method': 'POST', 'path': '/v1/tts/synthesize', 'purpose': '整篇朗读合成（MCP: guard_tts_synthesize）：朗读稿→一条整轨，块间基频/响度对齐，后台跑回 jobId'},
+            {'method': 'GET', 'path': '/v1/tts/job', 'purpose': '合成任务进度与结果（MCP: guard_tts_job）'},
+            {'method': 'POST', 'path': '/v1/tts/analyze', 'purpose': '语气波动检测：基频起伏/句间漂移/响度/静音比（MCP: guard_tts_analyze）'},
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源（MCP: guard_archive_ledger_get）'},
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错（MCP: guard_archive_ledger_set）'},
             {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序（MCP: guard_opencode_sessions_list）'},
@@ -1411,14 +1407,36 @@ def capabilities():
             obj({'sessionId': prop('string', '会话 ID（ses_…）'),
                  'maxMessages': prop('integer', '正文消息上限 1-500（默认 200）')},
                 required=['sessionId']), read_only=True),
+        cap('tts.synthesize', 'POST', '/v1/tts/synthesize',
+            '整篇朗读合成：给一段朗读稿（text 或 path），后台合成一条整轨，块间基频/响度对齐，'
+            '听感像同一个人一口气念完；默认覆盖定时任务在播的 ~/AI/output/时政早听.mp3。'
+            '立刻回 jobId，进度用 tts.job 查（81 条约十几到二十几分钟）。',
+            obj({
+                'text': prop('string', '朗读稿正文（与 path 二选一）；数字建议先写成中文读法'),
+                'path': prop('string', '朗读稿文件路径（与 text 二选一）'),
+                'voice': prop('string', '音色：serena 温柔女/vivian 女/uncle_fu 沉稳男/eric 川腔男/dylan 京腔男 等',
+                              enum=list(tts.voice_tts.VOICES)),
+                'instruct': prop('string', '语气指令（默认「平稳叙述，句尾收音干脆，不拖长音」）'),
+                'speed': prop('number', '语速 0.5-2.0（默认 1.0）'),
+                'chunkChars': prop('integer', '每块目标字数 80-600（默认 260）：越大接缝越少'),
+                'alignPitch': prop('boolean', '是否把块间基频拉回同一条线（默认 true）'),
+                'out': prop('string', '整轨落点（默认 ~/AI/output/时政早听.mp3）'),
+            }), side_effects=True),
+        cap('tts.job', 'GET', '/v1/tts/job',
+            '合成任务进度/结果：不传 id 回最近 5 个任务的概况，传 id 返回该任务（state/total/done/result）。',
+            obj({'id': prop('string', '任务 id（tts-YYYYMMDD-HHMMSS）')}), read_only=True),
+        cap('tts.analyze', 'POST', '/v1/tts/analyze',
+            '语气波动检测：量基频起伏、说话人一致性（30 秒窗口极差）、响度与静音比，验收「像不像一个人念」。'
+            '判读：句内 2~3 半音 = 正常语调，<1.5 = 播报机；窗口极差 <1.5 = 同一个人（旧逐句链路实测 5.5）。',
+            obj({'path': prop('string', '要检测的音频文件路径')}, required=['path']), read_only=True),
         cap('opencode.session.delete', 'POST', '/v1/opencode/session/delete',
             '删 OpenCode 会话：v2 走 serve API，v1 则直写 SQLite；幂等。',
             obj({'sessionId': prop('string', '会话 ID（ses_…）')}, required=['sessionId']),
             side_effects=True, idempotent=True),
         cap('android.build-install', 'POST', '/v1/android/build',
             '构建并安装 APK 到指定/全部设备；无设备连接时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath。',
-            obj({'project': prop('string', 'harness/practice/service-manager/vog-capture/music（缺省 service-manager）',
-                                 enum=['practice', 'service-manager', 'vog-capture', 'music']),
+            obj({'project': prop('string', 'practice/service-manager/music（缺省 service-manager）',
+                                 enum=['practice', 'service-manager', 'music']),
                  'device': prop('string', 'phone|tablet 单台，可选；不传装到所有已发现且开关打开的设备'),
                  'deviceSerial': prop('string', '旧参数名，与 device 同效')}),
             side_effects=True, idempotent='best-effort'),
@@ -1775,6 +1793,23 @@ def skill_call(op, *args):
         raise ToolError('SKILL_IO', f'技能库读写失败: {exc}', 503, True) from None
 
 
+def tts_call(op, *args):
+    """朗读合成 /v1/tts/*：参数非法 400，已有任务在跑 409，引擎缺失 503。"""
+    try:
+        return getattr(tts, op)(*args)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    except FileNotFoundError as exc:
+        raise ToolError('NOT_FOUND', str(exc), 404) from None
+    except RuntimeError as exc:
+        msg = str(exc)
+        if '已有任务' in msg:
+            raise ToolError('TTS_BUSY', msg, 409, True) from None
+        raise ToolError('TTS_FAILED', msg, 500, True) from None
+    except OSError as exc:
+        raise ToolError('TTS_IO', str(exc), 503, True) from None
+
+
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
     if method == 'GET':
@@ -1820,6 +1855,9 @@ def dispatch(method, path, query, body):
             max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
             sid = (query.get('sessionId', [''])[0] or '').strip()
             return 'archive.digest', archive_call('digest', sid, max_msgs), []
+        if path == '/v1/tts/job':
+            job_id = (query.get('id', [''])[0] or '').strip() or None
+            return 'tts.job', tts_call('job_status', job_id), []
         if path == '/v1/archive/ledger':
             return 'archive.ledger', archive_call('ledger_get'), []
         if path == '/v1/opencode/sessions':
@@ -1837,6 +1875,15 @@ def dispatch(method, path, query, body):
         if path.startswith('/v1/skill/'):
             return 'skill.get', skill_call('get_skill', urllib.parse.unquote(path[len('/v1/skill/'):])), []
     elif method == 'POST':
+        if path == '/v1/tts/synthesize':
+            return 'tts.synthesize', tts_call('start', body), []
+        if path == '/v1/tts/analyze':
+            target = str(body.get('path') or '').strip()
+            if not target:
+                raise ToolError('INVALID_ARGUMENT', 'path 必填')
+            if not pathlib.Path(target).expanduser().is_file():
+                raise ToolError('NOT_FOUND', f'音频不存在：{target}', 404)
+            return 'tts.analyze', tts_call('measure', target), []
         if path == '/v1/practice/exam/inspect':
             source = str(body.get('path') or '').strip()
             if not source:

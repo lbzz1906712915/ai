@@ -23,9 +23,10 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
-    implementation("androidx.camera:camera-core:1.3.4")
-    implementation("androidx.camera:camera-camera2:1.3.4")
-    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    // CameraX 1.4.2 起预编译 .so 按 16 KB 页对齐（1.3.4 的 libimage_processing_util_jni.so 是 4 KB 对齐，Android 15+ 会弹兼容性警告）
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("io.noties.markwon:core:4.6.2")
     // GFM 表格：core 不含表格解析，缺它时 `|` 行原样显示（2026-11-09 用户报"表格里一堆竖线"）
     implementation("io.noties.markwon:ext-tables:4.6.2")

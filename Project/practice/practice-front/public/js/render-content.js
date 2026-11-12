@@ -193,6 +193,19 @@
     return rows;
   }
 
+  /* 成卷打印的题目清单：只出已作答（判过对错）的题，未答的行不上纸——提前交卷只结算
+     已作答的题，纸面同口径；题号一律用记录里的原位置（筛选后不重排），否则与纸尾答案表对不上。
+     list 每项可以是 /records/{id} 的原字段（result），也可以是答题页回顾态的题卡模型（recordResult）。 */
+  function paperSettledItems(list){
+    var items = [];
+    (Array.isArray(list) ? list : []).forEach(function(q, i){
+      var result = String((q && (q.result || q.recordResult)) || '').toLowerCase();
+      if(result === 'unanswered') return;
+      items.push({q: q, no: i + 1});
+    });
+    return items;
+  }
+
   window.PracticeRender = {
     ensureKatex: ensureKatex,
     containsMath: containsMath,
@@ -203,6 +216,7 @@
     paperQuestionHtml: paperQuestionHtml,
     paperAnswerKeyHtml: paperAnswerKeyHtml,
     paperAnswerKeyRows: paperAnswerKeyRows,
+    paperSettledItems: paperSettledItems,
     escapeHtml: escapeHtml
   };
 })();

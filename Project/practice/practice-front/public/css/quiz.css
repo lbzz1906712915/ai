@@ -461,6 +461,18 @@ body.quiz-page .draft-write-area{
   body.quiz-page .qz-bar > .wb-tools{order:2;margin-left:0}
   body.quiz-page .qz-clock{order:3;margin-left:0}
 }
+
+/* 平板即使跑在手机宽度布局里（viewport 窄、但 device-width 仍是平板）：
+   草稿编辑态保留书写/橡皮两颗，并把工具按钮压窄一点，保证整排完整显示、不被顶栏裁掉。
+   手机（device-width 也窄）继续按原样只留撤销/清空/复制。 */
+@media(max-width:760px) and (min-device-width:761px){
+  body.quiz-page.in-draft .draft-tools [data-action="draft-pen"],
+  body.quiz-page.in-draft .draft-tools [data-action="draft-eraser"]{display:inline-flex}
+  body.quiz-page .draft-tools{gap:1px}
+  body.quiz-page .draft-tools .tbtn{width:26px}
+  body.quiz-page .draft-tools .tbtn.active{width:38px}
+  body.quiz-page .draft-tools .tbtn svg{width:14px;height:14px}
+}
 body.quiz-page .qc.drafting .draft-write-area{background:transparent!important;box-shadow:none!important}
 /* 编辑时隐藏该题已保存的底层预览，避免透明画布上的橡皮擦只擦掉上层、旧笔迹仍留在下层。 */
 body.quiz-page .qc.drafting .saved-draft-preview{display:none}

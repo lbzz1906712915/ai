@@ -59,7 +59,11 @@ CREATE TABLE question_options(
 CREATE TABLE question_assets(
   question_id TEXT, role TEXT, option_key TEXT, path TEXT, mime TEXT,
   sort_order INTEGER DEFAULT 0, alt TEXT);
-CREATE TABLE question_sets(id TEXT PRIMARY KEY, source TEXT, title TEXT, difficulty TEXT);
+CREATE TABLE question_sets(id TEXT PRIMARY KEY, source TEXT, title TEXT, difficulty TEXT,
+  updated_at TEXT DEFAULT '2026-01-01T00:00:00Z');
+CREATE TABLE question_set_items(
+  question_set_id TEXT NOT NULL, question_id TEXT NOT NULL, sort_order INTEGER NOT NULL,
+  PRIMARY KEY(question_set_id, question_id));
 CREATE TABLE topics(id TEXT PRIMARY KEY, name TEXT);
 CREATE TABLE wrong_recall_state(
   id INTEGER PRIMARY KEY, recall_index INTEGER, reviewed_ids TEXT);
@@ -186,8 +190,8 @@ class BackfillTest(WrongBookBase):
         self.add_question("qmock")
         self.add_question("qai")
         self.add_question("qsim")
-        self.conn.execute("INSERT INTO question_sets VALUES('set-ok','current_affairs_import','时政·2026年4月',NULL)")
-        self.conn.execute("INSERT INTO question_sets VALUES('set-ai','ai_generated','公共科目·2015年真题·第1套',NULL)")
+        self.conn.execute("INSERT INTO question_sets(id,source,title,difficulty) VALUES('set-ok','current_affairs_import','时政·2026年4月',NULL)")
+        self.conn.execute("INSERT INTO question_sets(id,source,title,difficulty) VALUES('set-ai','ai_generated','公共科目·2015年真题·第1套',NULL)")
         self._session("s1", "公共科目·2015年真题·第1套")           # 题集已删：真题标题兜底
         self._answer("a1", "s1", "q15")
         self._session("s2", "数学1·向量·第1套")                    # AI 出题
@@ -296,7 +300,7 @@ class SubmitHookTest(WrongBookBase):
         self.add_question("qnew")
         self.add_question("qdone")
         self.add_entry("qdone", last="2026-10-19T00:00:00Z")
-        self.conn.execute("INSERT INTO question_sets VALUES('set1','true_exam_import','数学1·2024年真题',NULL)")
+        self.conn.execute("INSERT INTO question_sets(id,source,title,difficulty) VALUES('set1','true_exam_import','数学1·2024年真题',NULL)")
         self._seed_session("n1", "", "set1", "数学1·2024年真题",
                            {"qnew": (0, "B", "A"), "qdone": (1, "A", "A")})
         Composed.test_body = {"answers": [], "elapsed_seconds": 10}
@@ -314,7 +318,7 @@ class SubmitHookTest(WrongBookBase):
 
     def test_ai_generated_submit_stays_out_of_book(self):
         self.add_question("qai")
-        self.conn.execute("INSERT INTO question_sets VALUES('setai','ai_generated','数学1·向量·第1套',NULL)")
+        self.conn.execute("INSERT INTO question_sets(id,source,title,difficulty) VALUES('setai','ai_generated','数学1·向量·第1套',NULL)")
         self._seed_session("a1", "", "setai", "数学1·向量·第1套", {"qai": (0, "B", "A")})
         Composed.test_body = {"answers": [], "elapsed_seconds": 10}
         self.addCleanup(setattr, Composed, "test_body", {})
@@ -327,6 +331,110 @@ class SubmitHookTest(WrongBookBase):
         self.assertIsNotNone(self.conn.execute(
             "SELECT 1 FROM subject_metrics WHERE subject_id='sub1'").fetchone())
         self.assertIsNotNone(self.conn.execute("SELECT 1 FROM daily_metrics").fetchone())
+
+
+class EarlySubmitTest(WrongBookBase):
+    """提前交卷：只结算已作答的题，原题集只移出已答的题。"""
+
+    def _seed(self, sid, set_id, title, answers):
+        self.conn.execute(
+            "INSERT INTO practice_sessions(id,question_set_id,subject_id,status,started_at,"
+            "question_set_title,kind,item_count) VALUES(?,?,?,'in_progress','2026-11-01T00:00:00Z',"
+            "?,'',?)",
+            (sid, set_id, "sub1", title, len(answers)),
+        )
+        for qid, (no, selected, correct) in answers.items():
+            iid = f"{sid}:{no}"
+            self.conn.execute(
+                "INSERT INTO practice_session_items(id,session_id,question_id,topic_id,"
+                "question_revision,question_snapshot,correct_answer,sort_order) "
+                "VALUES(?,?,?,'t1',1,?,?,?)",
+                (iid, sid, qid, snap(qid), correct, no),
+            )
+            if selected is not None:
+                self.conn.execute(
+                    "INSERT INTO practice_answer_drafts(session_item_id,session_id,selected_answer,updated_at) "
+                    "VALUES(?,?,?,'2026-11-01T00:00:01Z')",
+                    (iid, sid, selected),
+                )
+        self.conn.execute(
+            "INSERT INTO question_sets(id,source,title) VALUES(?,'true_exam_import',?)",
+            (set_id, title),
+        )
+        for qid, (no, _selected, _correct) in answers.items():
+            self.conn.execute(
+                "INSERT INTO question_set_items(question_set_id,question_id,sort_order) "
+                "VALUES(?,?,?)", (set_id, qid, no),
+            )
+        self.conn.commit()
+
+    def _submit(self, sid, answers=None):
+        Composed.test_body = {"answers": answers or [], "elapsed_seconds": 60}
+        self.addCleanup(setattr, Composed, "test_body", {})
+        return self.api._submit_session(sid)
+
+    def test_partial_submit_settles_only_answered_and_keeps_rest_in_set(self):
+        for qid in ("q1", "q2", "q3", "q4"):
+            self.add_question(qid)
+        self._seed("p1", "set-part", "公共科目·2019年真题",
+                   {"q1": (0, "A", "A"), "q2": (1, "B", "A"),
+                    "q3": (2, None, "A"), "q4": (3, None, "A")})
+        result = self._submit("p1")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["question_set"], {"id": "set-part", "remaining": 2})
+        sess = self.conn.execute(
+            "SELECT status,answered_count,correct_count,wrong_count,item_count,unanswered_count "
+            "FROM practice_sessions WHERE id='p1'"
+        ).fetchone()
+        self.assertEqual(tuple(sess), ("submitted", 2, 1, 1, 2, 0))
+        # 未答的题不写记录、不占会话行
+        rows = self.conn.execute(
+            "SELECT question_id,result FROM practice_answers WHERE session_id='p1' "
+            "ORDER BY question_id"
+        ).fetchall()
+        self.assertEqual(rows, [("q1", "correct"), ("q2", "wrong")])
+        self.assertEqual(
+            [r[0] for r in self.conn.execute(
+                "SELECT question_id FROM practice_session_items WHERE session_id='p1'")],
+            ["q1", "q2"],
+        )
+        # 原题集只移出已答的题，剩下的题保留并重排题号
+        left = self.conn.execute(
+            "SELECT question_id,sort_order FROM question_set_items "
+            "WHERE question_set_id='set-part' ORDER BY sort_order"
+        ).fetchall()
+        self.assertEqual(left, [("q3", 0), ("q4", 1)])
+
+    def test_full_submit_removes_question_set(self):
+        for qid in ("q1", "q2"):
+            self.add_question(qid)
+        self._seed("p2", "set-full", "公共科目·2020年真题",
+                   {"q1": (0, "A", "A"), "q2": (1, "A", "A")})
+        result = self._submit("p2")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["question_set"], {"id": "set-full", "remaining": 0})
+        self.assertIsNone(self.conn.execute(
+            "SELECT 1 FROM question_sets WHERE id='set-full'").fetchone())
+        self.assertIsNone(self.conn.execute(
+            "SELECT 1 FROM question_set_items WHERE question_set_id='set-full'").fetchone())
+
+    def test_submit_without_any_answer_is_rejected(self):
+        for qid in ("q1", "q2"):
+            self.add_question(qid)
+        self._seed("p3", "set-empty", "公共科目·2021年真题",
+                   {"q1": (0, None, "A"), "q2": (1, None, "A")})
+        result = self._submit("p3")
+        payload = result[1] if isinstance(result, tuple) else result
+        self.assertFalse(payload["ok"])
+        status = self.conn.execute(
+            "SELECT status,item_count FROM practice_sessions WHERE id='p3'").fetchone()
+        self.assertEqual(tuple(status), ("in_progress", 2))
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM question_set_items WHERE question_set_id='set-empty'"
+            ).fetchone()[0],
+            2,
+        )
 
 
 class WrongBookEndpointsTest(WrongBookBase):

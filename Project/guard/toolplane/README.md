@@ -328,6 +328,9 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
 | `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源拒绝（例外：允许清单设备可读 GET /v1/market） |
 | `CROSS_ORIGIN_FORBIDDEN` | 403 | 否 | 浏览器带外部站点 Origin 的跨站请求被拒绝；原生 App/curl 无 Origin 不受影响 |
+| `TTS_BUSY` | 409 | 是 | 已有一个整篇合成任务在跑（/v1/tts/synthesize）；查 GET /v1/tts/job 等它完 |
+| `TTS_FAILED` | 500 | 是 | 合成/对齐/拼接失败（引擎退出码非 0、转码失败等，message 带原因） |
+| `TTS_IO` | 503 | 是 | 合成任务状态或产物读写失败（权限/磁盘） |
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
 | `DEVICE_BUSY` | 409 | 否 | 目标设备均已标记繁忙，构建安装整单止步（不跑构建）；解除见 POST /v1/android/busy |
 | `DEVICE_BUSY_STATE_UNREADABLE` | 500 | 否 | 繁忙状态文件损坏（~/.guard/device-busy.json），修复或删除后重试 |

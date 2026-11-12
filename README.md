@@ -16,7 +16,7 @@ ai/
 │   │   ├── mcp-hub/                  # 中枢 MCP 桥：把 /v1/* 桥成 MCP 工具（stdio，零依赖）
 │   │   ├── toolplane/               # 工具面契约：openapi.yaml + schemas/envelope.schema.json
 │   │   ├── scripts/                 # 行情抓取 market/、git/、bili/、契约校验与索引同步脚本
-│   │   ├── vog/                     # 托管扩展模块：vog-capture 平板采集端 + vog-practice 电脑端识别/控制
+│   │   ├── vog/                     # 托管扩展模块：vog-practice 电脑端识别/控制（采集走守护 APP 插件，不再单独出 APK）
 │   │   └── DSHServiceManager/       # 前端：手机服务管理器 App（com.lbzz.servicemanager）
 ├── agents/              # AI agent 资产：mcp（MCP 中枢标准写法）
 ├── output/              # 成品文档默认输出区（临时稿一律进 .tmp/）
