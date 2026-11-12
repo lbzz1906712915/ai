@@ -3759,6 +3759,191 @@
    "memoryFiles": [],
    "note": "判0：iconlessToast 扩展为全 App 通用提示出口的口径（90 处系统 Toast 统一转换、HyperOS 系统卡自带 APP 图标芯根因、深浅主题配色、时长参数兼容）会话内已落 guard-app-sessions-and-tools-pages.md；数学一导数定义专项 10 题属任务产出，已在 Practice 题库，非长期记忆。",
    "at": "2026-11-10T19:03:21Z"
+  },
+  "ses_e352c846bffeyT4mAEYnzfANVp": {
+   "memoryFiles": [
+    "project-music-app-architecture.md"
+   ],
+   "note": "独立音乐 App 边界、音源脚本独立上下文、下载与缓存口径",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e37947517ffeWzTeLvOO8i9Cyg": {
+   "memoryFiles": [
+    "android-custom-draw-motion-gotchas.md",
+    "guard-runtime-scheduling-and-tunnel.md"
+   ],
+   "note": "自绘 clipPath/Paint/抢帧坑；kickstart 重启 serve 掐断在途、半截写入伪装回滚、两份 openapi 分面",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e353a6304ffeOzYR8mDdW43jqH": {
+   "memoryFiles": [
+    "android-custom-draw-motion-gotchas.md"
+   ],
+   "note": "倾斜水体面积守恒与角度差 ±π 卷绕",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e35411648ffe76mx4YhIC3Qe5h": {
+   "memoryFiles": [
+    "android-device-ops-and-verify.md"
+   ],
+   "note": "已认可手感参数不凭理论换算改，单点调并留回退",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e36b6fd64ffeoPro7FNlfriO8F": {
+   "memoryFiles": [
+    "guard-runtime-scheduling-and-tunnel.md"
+   ],
+   "note": "两份 openapi.yaml 分属管理面与工具面",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e36441875ffeDY4N6yBR8vtYT2": {
+   "memoryFiles": [
+    "user-market-analysis-preferences.md"
+   ],
+   "note": "投资对话要校验并反驳用户原话，不能只记进决策日志",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e3487ea1effeanQOJqAEvh30xj": {
+   "memoryFiles": [],
+   "note": "仅一句打招呼，无实质内容，无长期复用价值",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e349b1f46ffecaZ7wDkNeEUTUn": {
+   "memoryFiles": [],
+   "note": "过程窗口改为有记录才滚动的实现细节，可由代码反推，非稳定偏好",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e352adcceffe7W6OrQ6I5isdvn": {
+   "memoryFiles": [],
+   "note": "仅界面分隔线调整，已被 guard-app 界面契约覆盖，无新增判据",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e34b1fb92ffeVRpzWh0fV55tjW": {
+   "memoryFiles": [],
+   "note": "仅一次构建安装 music APK 的回包，流程已由 android-device-ops 与守护工具覆盖",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e34d30d1fffegE4gLM6fvo9Zgb": {
+   "memoryFiles": [],
+   "note": "构建安装回包会话，subagent 与装机口径已入库，无新增事实",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e34d25988ffe26j4vllzY4xrt6": {
+   "memoryFiles": [],
+   "note": "MiPush 接入调研，用户未表态采用，未形成确认边界",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e36024b42ffeTMNlN1SlmD4NM7": {
+   "memoryFiles": [],
+   "note": "h5 扩展接入方式调查，结论已由 guard-app-h5 系列记忆覆盖",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e3613eb24ffeKpCl3gVjBmxm5B": {
+   "memoryFiles": [],
+   "note": "/status 缓存、SUB 排序、重力映射均已由存量记忆覆盖，无新增",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "ses_e3712f674fferGlfwwXudrB5qt": {
+   "memoryFiles": [],
+   "note": "已打断标记与输入框草稿随会话，已由存量记忆覆盖",
+   "at": "2026-11-11T19:20:35Z"
+  },
+  "opencode-ses-e352c846bffeyT4mAEYnzfANVp": {
+   "memoryFiles": [
+    "project-music-app-architecture.md"
+   ],
+   "note": "音乐App架构边界（单独App、音源脚本各需独立JS上下文、只下320k整首且仅收藏缓存）已由该记忆覆盖，本次不重复落笔",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e3487ea1effeanQOJqAEvh30xj": {
+   "memoryFiles": [],
+   "note": "仅一条「你好」寒暄，无任何事实、偏好或项目边界",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e349b1f46ffecaZ7wDkNeEUTUn": {
+   "memoryFiles": [],
+   "note": "过程窗口自动滚动一事现场未复现、按用户意思不动代码，会话本身只是改动推送汇报，无可复用事实",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e35411648ffe76mx4YhIC3Qe5h": {
+   "memoryFiles": [
+    "guard-app-h5-fullscreen-and-sensors.md",
+    "android-device-ops-and-verify.md"
+   ],
+   "note": "http扩展页非安全上下文拿不到传感器须走原生桥（已有记忆覆盖）；原生值乘57.3的手感与「已认可参数不凭理论换算改」已覆盖，其余为游戏实现细节",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e34b1fb92ffeVRpzWh0fV55tjW": {
+   "memoryFiles": [],
+   "note": "子会话未挂载守护MCP致构建未执行，属派发环境问题；构建只走守护工具的纪律已在存量记忆，无新事实",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e34d25988ffe26j4vllzY4xrt6": {
+   "memoryFiles": [
+    "android-push-channel-and-sideload-boundary.md"
+   ],
+   "note": "厂商系统推送只对已上架应用开放、侧载自用包未授权，守护不上架故走前台服务+补拉，本次新落记忆",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e34d30d1fffegE4gLM6fvo9Zgb": {
+   "memoryFiles": [],
+   "note": "子会话报MCP工具project枚举未刷新、未执行构建，属一次性环境状态，不构成长期事实",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e352adcceffe7W6OrQ6I5isdvn": {
+   "memoryFiles": [],
+   "note": "余额卡与模型入口之间加1dp分隔线，纯一次性UI改动，代码即事实",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e353a6304ffeOzYR8mDdW43jqH": {
+   "memoryFiles": [
+    "android-custom-draw-motion-gotchas.md"
+   ],
+   "note": "描边沿View边界stroke会被裁半致圆角粗直边细，已补入自绘坑记忆；水位按水量差异化属项目实现",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e37947517ffeWzTeLvOO8i9Cyg": {
+   "memoryFiles": [
+    "android-custom-draw-motion-gotchas.md",
+    "android-device-ops-and-verify.md",
+    "user-llm-channel-selection-policy.md"
+   ],
+   "note": "水位罐绘制/传感器坑已覆盖；本次补保活守连接不守开关、比价只给同量实付；压缩阈值与模型单价属配置和现测数据不入记忆",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e3613eb24ffeKpCl3gVjBmxm5B": {
+   "memoryFiles": [
+    "guard-status-device-discovery-cache.md",
+    "guard-app-sessions-and-tools-pages.md"
+   ],
+   "note": "/status设备发现缓存与SUB子会话垫底均已存记忆；重力旋转符号表属项目实现细节",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e36024b42ffeTMNlN1SlmD4NM7": {
+   "memoryFiles": [],
+   "note": "子会话调查h5插件接入方式，结论全部可从代码读出，无长期事实",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e36441875ffeDY4N6yBR8vtYT2": {
+   "memoryFiles": [
+    "user-market-analysis-preferences.md"
+   ],
+   "note": "比亚迪/中信为决策流水；原则准入四条已落persona原则文件并与存量记忆等价，不重复落笔",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e36b6fd64ffeoPro7FNlfriO8F": {
+   "memoryFiles": [
+    "guard-runtime-scheduling-and-tunnel.md"
+   ],
+   "note": "kickstart连带重启serve掐断在途调用、写入成半截伪装成回滚，已由该记忆覆盖",
+   "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e3712f674fferGlfwwXudrB5qt": {
+   "memoryFiles": [
+    "guard-app-sessions-and-tools-pages.md"
+   ],
+   "note": "打断改落「—— 已打断 ——」标记、输入框草稿跟会话走，均属端上契约已覆盖",
+   "at": "2026-11-11T19:35:00Z"
   }
  }
 }

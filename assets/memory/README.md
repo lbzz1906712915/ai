@@ -43,10 +43,13 @@
 - [guard-status-device-discovery-cache](guard-status-device-discovery-cache.md) — /status 设备发现快慢路（缓存快路、busy 现贴）
 - [android-online-signals](android-online-signals.md) — 设备上线信号三路互补
 - [android-webview-ui-gotchas](android-webview-ui-gotchas.md) — 输入与手势坑
+- [android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md) — 自绘与动效坑
+- [android-push-channel-and-sideload-boundary](android-push-channel-and-sideload-boundary.md) — 厂商推送与侧载边界（未上架只能前台服务＋补拉）
 - [macos-and-local-runtime-gotchas](macos-and-local-runtime-gotchas.md) — 本机静默失效坑
 - [tts-local-qwen3-and-lan-speaker](tts-local-qwen3-and-lan-speaker.md) — 语音与播放
 - [project-vog-practice](project-vog-practice.md) — VOG 项目
 - [project-lowxi-page-design](project-lowxi-page-design.md) — 低吸页设计
+- [project-music-app-architecture](project-music-app-architecture.md) — 音乐 App 架构边界
 
 ## Practice 长期约束
 - [practice-question-authoring](practice-question-authoring.md) — 出题与导入
@@ -84,3 +87,7 @@
 登记：2026-11-11 更新 [guard-app-sessions-and-tools-pages](guard-app-sessions-and-tools-pages.md)——新增"subagent 子会话＝SUB 标志＋排序垫底"：serve 会话行带 parentID 即子会话，守护 `list_sessions` 回包带 `sub=true` 并整体垫底（App 默认打开最近会话取第一条，垫底后不会误开子会话），App chip 挂「SUB·」前缀、排序单一真相源在守护。dupcheck 无近重复。
 
 登记：2026-11-11 更新 [guard-app-sessions-and-tools-pages](guard-app-sessions-and-tools-pages.md)——新增"压缩完成后水位归零、提示行撤除"：压缩不改任何消息 tokens、serve `/message` 也无压缩记录，`session_message.type='compaction'`（status=completed）的最大时刻与最后一条带用量 assistant 的 `at` 比新旧，压缩更新即 `compacted=True`→`contextPct=0`；端上「正在压缩上下文…」是本地 note，历史指纹闸门看不见它，必须 `dropCompactNote()` 在 ended/failed/idle 显式摘。dupcheck 无近重复。
+
+登记：2026-11-12 OpenCode 历史会话蒸馏（15 条，台账逐条落账）——新增 [project-music-app-architecture](project-music-app-architecture.md)（独立 App 边界、音源脚本各需独立上下文否则事件名互顶、只下 320k 及以上整首且仅收藏进缓存）、[android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md)（硬件画布 clipPath 无抗锯齿走 Path 求交、Paint 默认黑、多 View 抢帧改单一全局心跳、倾斜水体面积守恒与 ±π 卷绕）；更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)（kickstart 连带重启 serve 掐断在途会话与写入、半截写入伪装成回滚、两份 openapi 分属两个面）、[android-device-ops-and-verify](android-device-ops-and-verify.md)（已认可手感参数不凭理论换算改，单点调并留回退）、[user-market-analysis-preferences](user-market-analysis-preferences.md)（投资对话要校验并反驳用户原话）；其余 9 条已由存量记忆或代码覆盖，判 0。
+
+登记：2026-11-12 OpenCode 历史会话蒸馏（15 条，台账逐条落账）——本批与同日上一批正文同源（v2 会话 id 不同），主结论已由存量记忆覆盖，仅补四处缺口：新增 [android-push-channel-and-sideload-boundary](android-push-channel-and-sideload-boundary.md)（进程被杀收消息只有厂商系统通道、只对已上架开放，侧载自用包走前台服务＋补拉）；更新 [android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md)（描边沿 View 边界 stroke 会被裁半，圆角显粗直边显细，须内缩半线宽）；更新 [android-device-ops-and-verify](android-device-ops-and-verify.md)（保活守连接不守开关，开关被系统掐掉巡检空跑、间隔不必调短，电池优化「无限制」才是正解）；更新 [user-llm-channel-selection-policy](user-llm-channel-selection-policy.md)（比价结论只给同量实付金额，额度内计价只解释额度烧速）。dupcheck 无近重复。
