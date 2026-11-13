@@ -8,9 +8,13 @@
 mDNS 缓存不可单独信赖（2026-10 实测）：Mac 本机 Bonjour 缓存会长期挂着设备的死记录——
 平板无线调试重启后监听端口已换，但新广播到不了 Mac（AP 疑似挡组播），dns-sd 永远回旧端口，
 adb connect 永远 Connection refused。因此每台设备按三级顺序重连：
-1. mDNS 给出的 endpoint；2. 上次成功连上的持久化端口（last-good，android-endpoints.json）；
+1. mDNS 给出的 endpoint；2. 端口池（最近几个成功端口，android-endpoints.json）；
 3. 限时全端口扫描兜底（仅 force=true 时启用，冷却窗口内的普通重连不扫描）。
 命中后把可用端口写回状态文件，守护重启不丢。
+
+广播与实际端口脱节（2026-11-13 平板实测）：平板 mDNS 广播 39809、实际监听 38063，
+广播没跟着端口变；连上去后会把"广播 vs 实际"的偏差报给日志。设备连广告都没了时
+（Bonjour 里查不到它的服务），按配置 IP 走 connect_host：端口池按 IP 匹配 → 扫描。
 
 边界：
 - 只做 connect（不改设备设置、不装包、不启动 App、不解锁）。
@@ -79,11 +83,19 @@ def _raise_fd_limit(need=2048):
         pass
 
 
+ENDPOINT_POOL_MAX = 5      # 每台设备记住最近几个成功端口：端口来回漂移时不必再全扫
+
+
 class EndpointStore:
-    """每台设备最近一次成功 adb connect 的 endpoint 持久化（原子写，守护重启不丢）。
+    """每台设备成功 adb connect 过的 endpoint 持久化（原子写，守护重启不丢）。
 
     键 = mDNS 实例名（adb-<serial>-<hash>，设备身份不变、端口会变）；
-    值 = {endpoint, updatedAt}。写失败静默——端口记忆是增益项，不影响本次重连结果。"""
+    值 = {endpoint, updatedAt, recent: [{endpoint, updatedAt}...]}，recent 是端口池。
+
+    为什么要池子（2026-11-13 实测）：平板 mDNS 广播的端口会和实际监听端口脱节
+    （广播 39809、实际 38063），断网重连后广告还是旧值，只记一个 last-good
+    等于每次都得重扫 8 万端口（实测 86 秒）。记住最近几个端口后，端口在已知值之间
+    来回切换时毫秒级就能连回。写失败静默——端口记忆是增益项，不影响本次重连结果。"""
 
     def __init__(self, path):
         self.path = pathlib.Path(path)
@@ -98,13 +110,49 @@ class EndpointStore:
             return rec['endpoint']
         return None
 
+    def endpoints(self, key):
+        """该设备成功过的端点，新的在前（兼容只有 endpoint 的旧记录）。"""
+        rec = self.load().get(key)
+        if not isinstance(rec, dict):
+            return []
+        out = []
+        cur = rec.get('endpoint')
+        if isinstance(cur, str) and cur:
+            out.append(cur)
+        for item in rec.get('recent') or []:
+            ep = item.get('endpoint') if isinstance(item, dict) else item
+            if isinstance(ep, str) and ep and ep not in out:
+                out.append(ep)
+        return out[:ENDPOINT_POOL_MAX]
+
     def remember(self, key, endpoint):
         if not key or not endpoint:
             return
         data = self.load()
-        data[key] = {'endpoint': endpoint,
-                     'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%S+08:00', time.gmtime())}
+        rec = data.get(key) if isinstance(data.get(key), dict) else {}
+        recent = [r for r in (rec.get('recent') or [])
+                  if isinstance(r, dict) and r.get('endpoint') and r['endpoint'] != endpoint]
+        now = time.strftime('%Y-%m-%dT%H:%M:%S+08:00', time.gmtime())
+        recent.insert(0, {'endpoint': endpoint, 'updatedAt': now})
+        data[key] = {'endpoint': endpoint, 'updatedAt': now,
+                     'recent': recent[:ENDPOINT_POOL_MAX]}
         util.write_json_file(self.path, data)
+
+    def endpoints_for_host(self, host):
+        """按 IP 找这台设备历史上成功过的端口（mDNS 完全没有广告时的唯一线索）。"""
+        if not host:
+            return []
+        out = []
+        for key in self.load():
+            for endpoint in self.endpoints(key):
+                if _host_of(endpoint) == host and endpoint not in out:
+                    out.append(endpoint)
+        return out
+
+    def remember_host(self, host, endpoint):
+        """按 IP 记一笔：设备连 mDNS 广告都没有时，下次靠它直连。"""
+        if host and endpoint:
+            self.remember(f'ip:{host}', endpoint)
 
 
 def pty_runner(args, timeout_ms=6000):
@@ -285,9 +333,12 @@ class WirelessAutoconnect:
         return ok, detail
 
     def _remember(self, service, endpoint):
-        """成功连上即持久化端口；写失败静默（记忆是增益项，不影响本次结果）。"""
+        """成功连上即持久化端口（按服务名 + 按 IP 各记一笔）；写失败静默。"""
         if self.store and endpoint:
             self.store.remember(service, endpoint)
+            host = _host_of(endpoint)
+            if host:
+                self.store.remember_host(host, endpoint)
 
     def connect_service(self, service, allow_scan=False):
         """单台设备的重连决策树：mDNS endpoint → last-good 记忆端口 → 限时全端口扫描。
@@ -320,24 +371,34 @@ class WirelessAutoconnect:
                 self._remember(service, mdns_endpoint)
                 return {'service': service, 'connected': True, 'stage': 'mdns',
                         'endpoint': mdns_endpoint, 'attempts': attempts}
-        # 3) last-good：上次成功连上的端口（mDNS 死记录时靠它救场）
-        last_good = self.store.endpoint(service) if self.store else None
+        # 3) 端口池：这台设备成功过的端口，新的在前（mDNS 广播脱节时靠它救场）
+        pool = self.store.endpoints(service) if self.store else []
+        last_good = pool[0] if pool else None
         last_detail = ''
-        if last_good and last_good != mdns_endpoint:
-            ok, last_detail = self._try_connect(last_good, f'adb connect {last_good} (last-good)',
-                                                attempts, timeout_ms=10000)
+        tried_ports = {_port_of(mdns_endpoint)} - {None}
+        for candidate in pool:
+            port = _port_of(candidate)
+            if candidate == mdns_endpoint or port is None or port in tried_ports:
+                continue
+            label = 'last-good' if candidate == last_good else 'port-pool'
+            ok, detail = self._try_connect(candidate, f'adb connect {candidate} ({label})',
+                                           attempts, timeout_ms=10000)
+            tried_ports.add(port)
+            last_detail = detail
             if ok:
-                out = {'service': service, 'connected': True, 'stage': 'last-good',
-                       'endpoint': last_good, 'attempts': attempts}
+                out = {'service': service, 'connected': True, 'stage': label,
+                       'endpoint': candidate, 'attempts': attempts}
                 if mdns_endpoint:
-                    out['mdnsStale'] = True  # mDNS 端点被拒而旧端口连上了：Bonjour 缓存没跟上
+                    out['mdnsStale'] = True  # mDNS 端点被拒而记忆端口连上了：广播没跟上真实端口
+                mismatch = _endpoint_mismatch(mdns_endpoint, candidate)
+                if mismatch:
+                    out['mdnsMismatch'] = mismatch
                 return out
         # 4) 限时全端口扫描兜底（仅 force；冷却窗口内的普通重连不扫）
         host = _host_of(mdns_endpoint) or _host_of(last_good)
         scan_info = None
         if allow_scan and host and IP_RE.fullmatch(host):
-            hit, scan_info = self.scan_adb_endpoint(host, exclude={_port_of(mdns_endpoint),
-                                                                   _port_of(last_good)})
+            hit, scan_info = self.scan_adb_endpoint(host, exclude=tried_ports)
             attempts.append({'method': f'port scan {host}:{SCAN_PORT_MIN}-{SCAN_PORT_MAX}',
                              'ok': bool(hit), 'seconds': scan_info['seconds'],
                              'openPorts': scan_info['openPorts'], 'tried': scan_info['tried']})
@@ -347,6 +408,9 @@ class WirelessAutoconnect:
                        'attempts': attempts, 'scanSeconds': scan_info['seconds']}
                 if mdns_endpoint:
                     out['mdnsStale'] = True
+                mismatch = _endpoint_mismatch(mdns_endpoint, hit)
+                if mismatch:
+                    out['mdnsMismatch'] = mismatch
                 return out
         return {'service': service, 'connected': False,
                 'stage': 'scan' if scan_info else ('last-good' if last_detail else 'mdns'),
@@ -354,6 +418,47 @@ class WirelessAutoconnect:
                 'scanSeconds': scan_info['seconds'] if scan_info else None,
                 'reason': _failure_reason(mdns_endpoint, mdns_detail, last_good, last_detail,
                                           scan_info, allow_scan, host)}
+
+    # ---- 按 IP 直连（mDNS 没广告时的兜底） ----
+
+    def connect_host(self, host, allow_scan=False):
+        """mDNS 上找不到这台设备时按 IP 直连：先试端口池里属于该主机的端口，再限时扫描。
+
+        2026-11-13 实录：平板掉线后连 mDNS 广告都没了（Bonjour 里查不到它的服务），
+        只按服务名重连的设备永远不会被尝试——这就是"掉一次再也回不来"的原因。
+        有 IP 和端口池就能自己救回来，不依赖广播。"""
+        attempts = []
+        pool = self.store.endpoints_for_host(host) if self.store else []
+        tried = set()
+        for endpoint in pool:
+            port = _port_of(endpoint)
+            ok, _ = self._try_connect(endpoint, f'adb connect {endpoint} (port-pool)',
+                                     attempts, timeout_ms=10000)
+            if port is not None:
+                tried.add(port)
+            if ok:
+                self._remember_host(host, endpoint)
+                return {'connected': True, 'stage': 'port-pool', 'endpoint': endpoint,
+                        'attempts': attempts}
+        if allow_scan:
+            hit, info = self.scan_adb_endpoint(host, exclude=tried)
+            attempts.append({'method': f'port scan {host}:{SCAN_PORT_MIN}-{SCAN_PORT_MAX}',
+                             'ok': bool(hit), 'seconds': info['seconds'],
+                             'openPorts': info['openPorts'], 'tried': info['tried']})
+            if hit:
+                self._remember_host(host, hit)
+                return {'connected': True, 'stage': 'scan', 'endpoint': hit,
+                        'attempts': attempts, 'scanSeconds': info['seconds']}
+            return {'connected': False, 'stage': 'scan', 'endpoint': None, 'attempts': attempts,
+                    'scanSeconds': info['seconds'],
+                    'reason': _failure_reason(None, '', None, '',
+                                              info, True, host)}
+        return {'connected': False, 'stage': 'port-pool', 'endpoint': None, 'attempts': attempts,
+                'reason': f'{host} 无端口记忆（等设备重新广播，或 force 时全端口扫描）'}
+
+    def _remember_host(self, host, endpoint):
+        if self.store:
+            self.store.remember_host(host, endpoint)
 
     # ---- 扫描兜底 ----
 
@@ -521,6 +626,20 @@ def _port_of(endpoint):
         except ValueError:
             return None
     return None
+
+
+def _endpoint_mismatch(advertised, actual):
+    """mDNS 广播端点与实际连上的端点不一致时给一句人话。
+
+    2026-11-13 实测：平板广播 39809、实际监听 38063，广播没跟着端口变，
+    导致每次重连都得全端口扫。这里把偏差如实回给日志与接口，供排查。"""
+    if not advertised or not actual or advertised == actual:
+        return None
+    if _host_of(advertised) != _host_of(actual):
+        return None
+    return {'advertised': advertised, 'actual': actual,
+            'note': f'mDNS 广播端口 {_port_of(advertised)} 与实际监听 {_port_of(actual)} 不一致'
+                    f'（已按实际端口 {actual} 记录）'}
 
 
 def _failure_reason(mdns_endpoint, mdns_detail, last_good, last_detail, scan_info, allow_scan, host):

@@ -11,10 +11,11 @@ import org.json.JSONObject
 /**
  * 设备上线信号：本机一进局域网（Wi-Fi 可用）就手套护，Mac 侧立刻感知"设备在线了"
  * 并自动补连无线调试。单播 HTTP 可靠，专补 mDNS 广播被 Wi-Fi 环境挡住的硬伤；
- * App 进程被系统冻结收不到回调的时段由守护 6 小时兜底巡检接住。
+ * App 进程被系统冻结收不到回调的时段由守护兜底巡检（每 1.5 小时一班）接住。
  *
  * 三个动作源（App 信号 / Mac 侧 mDNS 监听 / 兜底定时）都汇到守护同一个手跑任务
- * （android_keepalive），共任务锁、不双跑、设备都在线时只是读一次设备列表，无感。
+ * （android_keepalive），共任务锁、不双跑。信号带 auto=true：守护侧设备都在线、
+ * 或离线设备还在失败退避冷却里时会直接跳过，不跑任务也不写运行记录（2026-11-13 收紧）。
  * 30 秒去抖；发送失败静默，下一个网络事件再试。
  */
 object NetAnnouncer {
@@ -55,7 +56,7 @@ object NetAnnouncer {
         }
         Thread {
             try {
-                ControlLink.post(context, RUN_PATH, JSONObject(), readTimeoutMs = READ_TIMEOUT_MS)
+                ControlLink.post(context, RUN_PATH, JSONObject().put("auto", true), readTimeoutMs = READ_TIMEOUT_MS)
                 Log.d("NetAnnouncer", "上线信号已发（$reason）")
             } catch (e: Exception) {
                 if (!silent) Log.w("NetAnnouncer", "上线信号未送达（$reason）: ${e.message}")

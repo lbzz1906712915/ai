@@ -1,10 +1,10 @@
 ---
 name: model-gateway-upstream-quirks
-description: 模型网关与上游的硬规则——窗口/输出上限不手写走默认值、OpenRouter 模型 ID 与 :free 后缀、思考载荷按实测适配、OpenCode Go 的会话头/地区/计费三类错与两个只读端点
+description: 模型网关与上游的硬规则——窗口/输出上限不手写走默认值、OpenRouter 模型 ID 与 :free 后缀、思考载荷按实测适配、OpenCode Go 的会话头/地区/计费三类错与两个只读端点、第三方兼容订阅接自定义 provider 的三项实损
 type: reference
 scope: global
 created: 2026-09-07
-updated: 2026-11-10
+updated: 2026-11-13
 ---
 
 **OpenCode v2.2.6 的桌面 API / 配置供给面变化（2026-11-07 实测，升级事故适配的依据）**：①serve 全部 API 挂 `/api/*` 前缀，老平铺路径回 SPA HTML；`/api/*` 强制 HTTP Basic（用户名 opencode，密码由 `OPENCODE_SERVER_PASSWORD` 注入，不设则每次随机生成且只打进日志，桥拿不到就 401 空转）。②供应商与模型的真相源换成 `GET /api/model`（全量模型行：providerID/modelID/name/cost/capabilities，settings.disabled 过滤网页端开关）＋ `GET /api/provider`（集成目录：id/name/activation/settings），`/config` 文档层里集成供应商不再带模型清单、不再回显 apiKey——老口径读 /config 拼快照会把 opencode-go 判成未连接，Go 分组与守护 App 的 Go 卡片随之消失。③问答改 form 三件套（`/api/form`、`/api/session/{id}/form/{fid}/reply` 请求体 `{"answer":{fieldKey:值}}`、`DELETE /form/{fid}`），权限应答改 `POST /api/session/{id}/permission/{perID}/reply`，请求体 `{"decision":"once|always|reject"}`（单数 permission），serve 回 204 空体、终态靠 permission.replied 事件；事件字段 permission→action、patterns→resources。④配置键 `permission`（宽松形状）改为 `permissions`（规则集数组 `[{action,resource,effect}]`，effect=allow|deny|ask），旧键仍被兼容执行（deprecated）。适配原则：守护桥的入站契约不变，引擎形状差异全部收敛在桥层翻译回旧形状。
@@ -22,6 +22,8 @@ OpenCode Go 推理网关（opencode.ai/inference）三条硬规则：①每次�
 OpenCode Go 的两个只读端点（上游已有、本地拿不到的事实，每次现取不手抄）：用量 `GET https://opencode.ai/inference/go/v1/usage`，带 `Authorization: Bearer oc_sk_…` 回 `usage.rolling / usage.weekly / usage.monthly`，每档只有 `status`、`percent`（已用百分比）与 `resetsAt`（UTC ISO）——Go 是订阅制，没有"余额"这个数，页面要说"周额度/月额度已用多少%"，不许折算成金额冒充余额；定价 `GET https://opencode.ai/inference/go/v1/models` 无需鉴权即带每模型 `cost.text.input.price` / `cost.text.output.price`（USD/百万 token）与 `cost.text.input.cache.read/write`，部分模型另有 `cost.multipliers`（按 UTC 星期与时段生效的倍率，如工作日某两段 ×2），倍率的生效窗口在 `multipliers[].when` 里，展示层只说"高峰加倍"，别把倍率乘进基础价冒充现价。
 
 **Go 额度没有模型维度（2026-11-10 实测）**：`GET /inference/go/v1/usage` 那三段就是账号级唯一读数——`?model=gpt-6-luna&period=monthly` 回包与不带参数一字不变，`/v1/usage/<model>` 直接 404；`GET /v1/models` 每条只有 `limit.context` / `limit.output`（token 上限），官方文档里的"各模型月度美元额度"在接口里没有对应字段。响应体 `usage.opencode` 的 `allowance` 与 `list_cost` 相等，含义是**本次按 token 单价折算出的美元扣减量**（实测 glm-5.3-flash 一次 19 in / 3 out 回 `0.00000435` = 19×0.15/1e6 + 3×0.5/1e6），没有任何字段说"某模型还剩多少"。Go 计费时 OpenCode 本地 `~/.local/share/opencode/opencode.db` 的 `session_v2.cost` 记 0，但 `event` 表消息级 `info.cost` 仍写 list cost，可按 `info.modelID` 累计**本机**用量（实测本周期 glm-5.3-flash 147 条消息合计 $0.3623，同期账号月额度显示 68%，以文档那档 $60 上限折算约 $40.8）：本机量与账号读数差一个量级，说明大头用量来自其他设备与客户端。
+
+**第三方 OpenAI 兼容订阅（Command Code 一类）接成自定义 provider 的三项实损（2026-11-13 实测对比）**：模型与价格和 OpenCode Go 一样，差别全在链路上——①**缓存路由**：Go 通路带 `x-opencode-session` 会话头，上游按它优化缓存；换成自定义 provider 这个头不一定发得出去，缓存命中率掉下来就是多花钱。②**思考档位不透传**：Go 的 DeepSeek 有 low/high/max 三档推理强度，自定义 provider 默认只原样转发标准参数，thinking 档位可能就用不上。③**用量统计为零**：自定义 provider 在 OpenCode 里显示的成本是 0，`/usage` 看不到真实花费。tool call 修复层在 OpenCode 客户端侧做，接哪家都照常生效，不必为这一条换供应商。结论口径：**要稳定运行仍用 OpenCode Go**，接第三方订阅主要是为了多一份能叠加的额度；第三方单价、额度档位、抵扣系数属时点价格结论，不写进记忆，用时现查。
 
 配置改动面：整体更换某上游的模型（套餐到期换型号）时固定涉及四处——网页版配置、桌面版配置、守护模型库、密钥库模型清单；守护模型库变更后还需同步接入的 Agent 端配置并重启才生效，只改一处会留下其余链路仍指向旧模型。Bridge（OpenCode 引擎）的模型配置与守护的模型配置各自维护，不能互相投影或回写；Bridge 配置在 `~/AI/agents/opencode/opencode.json`（provider 段，apiKey 走 `{env:NAME}` 引用），密钥由 launchd 作业 com.bridge.env 提供，该作业不可删除。Goose 已于 2026-10-28 删除、PI 已于 2026-11-05 随聊天接口层改名退役，勿再找它们。
 

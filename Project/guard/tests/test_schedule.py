@@ -94,7 +94,7 @@ class ScheduleLoopTest(ScheduleBase):
 class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'cleanup', 'opencode_distill', 'frp88_checkin',
+                         ['sentiment', 'etf', 'cleanup', 'opencode_distill', 'frp88_checkin',
                           'android_keepalive', 'morning_audio', 'bai_baseline'])
 
     def test_pi_distill_is_not_scheduled_here(self):
@@ -459,6 +459,106 @@ class AdapterTest(ScheduleBase):
     def test_non_dict_result_normalized(self):
         self.assertEqual(schedule._normalize('x', lambda logger: True)['ok'], True)
         self.assertEqual(schedule._normalize('x', lambda logger: None)['ok'], False)
+
+
+class KeepaliveFallbackTest(ScheduleBase):
+    """保活：设备在 adb 列表里假在线/干脆不见时，按配置 IP 走端口池直连。"""
+
+    def _run(self, devices_after_connect=(), devices_start=(), probe_ok=True):
+        state = {'devices': list(devices_start)}
+
+        class FakeClient:
+            @staticmethod
+            def port_probe(host, port, timeout=1):
+                return port == 38063 or probe_ok
+
+            def autoconnect(self, force=False):
+                return {'connected': [], 'results': [], 'scanned': 0}
+
+            def connect_host(self, host, allow_scan=False):
+                if allow_scan:
+                    return {'connected': False}
+                state['devices'] = [(host, 38063)]
+                return {'connected': True, 'stage': 'port-pool', 'endpoint': f'{host}:38063'}
+
+        class FakeTools:
+            def run(self, binary, args, cwd, env, timeout):
+                if args[:1] == ['disconnect']:
+                    state['devices'] = []
+                    return {'ok': True, 'stdout': ''}
+                lines = ['List of devices attached'] + [
+                    f'{host}:{port}\tdevice' for host, port in state['devices']]
+                return {'ok': True, 'stdout': '\n'.join(lines) + '\n'}
+
+            def _parse_adb_transports(self, stdout):
+                return [line.split('\t')[0] for line in stdout.splitlines()[1:] if '\t' in line]
+
+            def _wireless_autoconnect(self):
+                return FakeClient()
+
+        with mock.patch.object(config, 'ANDROID_KEEPALIVE_DEVICES',
+                               (('平板', 'c43806ba', '192.168.1.64'),)), \
+             mock.patch.object(schedule, '_lazy_tools', lambda: FakeTools()), \
+             mock.patch.object(schedule, '_adb_key_vault', lambda logger: ''):
+            return schedule._run_android_keepalive(mock.Mock())
+
+    def test_host_fallback_when_device_missing(self):
+        out = self._run(devices_start=())
+        self.assertTrue(out['ok'])
+        self.assertIn('平板', out['result'])
+
+    def test_fake_online_transport_is_reconnected(self):
+        # adb 列表里挂着传输但端口已死：先退旧连接，再按 IP 直连回来
+        out = self._run(devices_start=[('192.168.1.64', 41467)], probe_ok=False)
+        self.assertTrue(out['ok'])
+        self.assertIn('平板', out['result'])
+
+
+class KeepaliveBackoffTest(ScheduleBase):
+    """失败退避与自动信号闸门（2026-11-13 用户报"报警太多"后的收紧）。"""
+
+    def tearDown(self):
+        schedule._KEEPALIVE.clear()
+        super().tearDown()
+
+    def test_backoff_doubles_and_caps(self):
+        f = schedule._keepalive_backoff_seconds
+        self.assertEqual([f(n) for n in (1, 2, 3, 4, 5, 9)],
+                         [900, 1800, 3600, 7200, 7200, 7200])
+
+    def _gate(self, devices_online, cooling_until=0):
+        class FakeTools:
+            def run(self, binary, args, cwd, env, timeout):
+                lines = ['List of devices attached'] + (
+                    ['192.168.1.64:33917\tdevice'] if devices_online else [])
+                return {'ok': True, 'stdout': '\n'.join(lines) + '\n'}
+
+            def _parse_adb_transports(self, stdout):
+                return [l.split('\t')[0] for l in stdout.splitlines()[1:] if '\t' in l]
+
+        schedule._keepalive_note('192.168.1.64', nextRetryAt=cooling_until)
+        with mock.patch.object(config, 'ANDROID_KEEPALIVE_DEVICES',
+                               (('平板', 'c43806ba', '192.168.1.64'),)), \
+             mock.patch.object(schedule, '_lazy_tools', lambda: FakeTools()):
+            return schedule.keepalive_gate()
+
+    def test_gate_skips_when_all_online(self):
+        need, why = self._gate(devices_online=True)
+        self.assertFalse(need)
+        self.assertIn('都在线', why)
+
+    def test_gate_skips_while_cooling(self):
+        need, why = self._gate(devices_online=False, cooling_until=time.time() + 600)
+        self.assertFalse(need)
+        self.assertIn('冷却', why)
+
+    def test_gate_allows_when_offline_and_not_cooling(self):
+        need, _ = self._gate(devices_online=False, cooling_until=0)
+        self.assertTrue(need)
+
+    def test_ai_flag_exposed_for_distill_only(self):
+        ai_ids = [t['id'] for t in schedule.tasks() if t.get('ai')]
+        self.assertEqual(ai_ids, ['opencode_distill'])
 
 
 if __name__ == '__main__':

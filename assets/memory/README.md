@@ -36,14 +36,14 @@
 - [guard-app-h5-offline](guard-app-h5-offline.md) — 「扩展」卡片化与离线包
 - [guard-app-h5-fullscreen-and-sensors](guard-app-h5-fullscreen-and-sensors.md) — H5 容器全屏开关与原生倾斜桥（http 非安全上下文拿不到网页传感器）
 - [guard-app-gomoku-extension](guard-app-gomoku-extension.md) — 五子棋/象棋扩展（开源引擎打包、登记与测试断言、WebAudio 合成声、更新按钮指纹）
-- [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md) — 核心坞分排与首页两张独立卡（行情卡刷新钮、接口文档卡 Top3）
+- [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md) — 核心坞一排四格（文件/定时任务/接口文档/股票）与平板三栏落位；两张首页独立卡已退役
 
 ## 端上与本机运行时
 - [android-device-ops-and-verify](android-device-ops-and-verify.md) — 设备操作与实测
 - [android-dependency-version-policy](android-dependency-version-policy.md) — 依赖取最新稳定版与 16 KB 对齐
 - [guard-status-device-discovery-cache](guard-status-device-discovery-cache.md) — /status 设备发现快慢路（缓存快路、busy 现贴）
 - [android-online-signals](android-online-signals.md) — 设备上线信号三路互补
-- [android-webview-ui-gotchas](android-webview-ui-gotchas.md) — 输入与手势坑
+- [android-webview-ui-gotchas](android-webview-ui-gotchas.md) — 输入与手势坑（含下拉刷新收尾归属）
 - [android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md) — 自绘与动效坑
 - [android-push-channel-and-sideload-boundary](android-push-channel-and-sideload-boundary.md) — 厂商推送与侧载边界（未上架只能前台服务＋补拉）
 - [macos-and-local-runtime-gotchas](macos-and-local-runtime-gotchas.md) — 本机静默失效坑
@@ -52,6 +52,7 @@
 - [project-vog-practice](project-vog-practice.md) — VOG 项目
 - [project-lowxi-page-design](project-lowxi-page-design.md) — 低吸页设计
 - [project-music-app-architecture](project-music-app-architecture.md) — 音乐 App 架构边界
+- [project-music-app-player-and-ui-contracts](project-music-app-player-and-ui-contracts.md) — 播放页与界面口径（评论只读、通知栏三键、图标扁平实心、国旗本地资源）
 - [project-music-app-external-chart-sources](project-music-app-external-chart-sources.md) — 站外权威榜数据源与 id 映射
 
 ## Practice 长期约束
@@ -69,6 +70,7 @@
 - [diantou-energy-aluminum-cyclical-not-defensive](diantou-energy-aluminum-cyclical-not-defensive.md) — 电投能源定位
 - [daqin-railway-volume-character](daqin-railway-volume-character.md) — 大秦量能特性（缩量失效／放量恐慌底）
 - [hengli-volume-character](hengli-volume-character.md) — 恒力量能特性（缩量谷底成立／放量区走开关）
+- [byd-volume-character](byd-volume-character.md) — 比亚迪箱体与量能（放量区无缩量底依据／破 78.49 作废吸筹假设）
 - [diantou-volume-character](diantou-volume-character.md) — 电投量能特性（双口径：放量衰竭日＋缩量极致）
 
 ---
@@ -94,6 +96,8 @@
 登记：2026-11-12 OpenCode 历史会话蒸馏（15 条，台账逐条落账）——新增 [project-music-app-architecture](project-music-app-architecture.md)（独立 App 边界、音源脚本各需独立上下文否则事件名互顶、只下 320k 及以上整首且仅收藏进缓存）、[android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md)（硬件画布 clipPath 无抗锯齿走 Path 求交、Paint 默认黑、多 View 抢帧改单一全局心跳、倾斜水体面积守恒与 ±π 卷绕）；更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)（kickstart 连带重启 serve 掐断在途会话与写入、半截写入伪装成回滚、两份 openapi 分属两个面）、[android-device-ops-and-verify](android-device-ops-and-verify.md)（已认可手感参数不凭理论换算改，单点调并留回退）、[user-market-analysis-preferences](user-market-analysis-preferences.md)（投资对话要校验并反驳用户原话）；其余 9 条已由存量记忆或代码覆盖，判 0。
 
 登记：2026-11-12 OpenCode 历史会话蒸馏（15 条，台账逐条落账）——本批与同日上一批正文同源（v2 会话 id 不同），主结论已由存量记忆覆盖，仅补四处缺口：新增 [android-push-channel-and-sideload-boundary](android-push-channel-and-sideload-boundary.md)（进程被杀收消息只有厂商系统通道、只对已上架开放，侧载自用包走前台服务＋补拉）；更新 [android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md)（描边沿 View 边界 stroke 会被裁半，圆角显粗直边显细，须内缩半线宽）；更新 [android-device-ops-and-verify](android-device-ops-and-verify.md)（保活守连接不守开关，开关被系统掐掉巡检空跑、间隔不必调短，电池优化「无限制」才是正解）；更新 [user-llm-channel-selection-policy](user-llm-channel-selection-policy.md)（比价结论只给同量实付金额，额度内计价只解释额度烧速）。dupcheck 无近重复。
+
+登记：2026-11-13 OpenCode 历史会话蒸馏（11 条，台账逐条落账）——新增 [project-music-app-player-and-ui-contracts](project-music-app-player-and-ui-contracts.md)（网易云评论免登录只读、深翻页 -601、公开接口无红心收藏数、表情标签走本地 Unicode 映射、通知栏收起态要 MediaStyle 三键加进度、系统媒体卡缺键是没声明 skipToNext、图标扁平实心带圆角、国旗用本地图片资源、设置持久化 music_state.xml 且自动播放开关优先于 play_intent）、[byd-volume-character](byd-volume-character.md)（60 日吸筹箱 78.49–93.23、现价处 12% 位置、5/20 量比 1.01 属放量区、放量破 78.49 即作废吸筹假设减半到 100 股）；更新 [android-webview-ui-gotchas](android-webview-ui-gotchas.md)（下拉刷新收尾只归用户主动那次，后台 refresh 不得 finishRefresh、在飞请求挂补读标记、强制重读保留旧值显「更新中…」、兜底收尾时长要大于上游最慢耗时）、[android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md)（Compose 每帧重建径向渐变 Brush 卡顿，改静态 Brush 加 graphicsLayer）、[user-market-analysis-preferences](user-market-analysis-preferences.md)（组合层集中度要单看一层，算法只看单票）、[model-gateway-upstream-quirks](model-gateway-upstream-quirks.md)（第三方兼容订阅接自定义 provider 的三项实损：丢会话头影响缓存命中、思考档位不透传、用量统计为零）；其余 6 条已由存量记忆或代码/规则层覆盖，判 0。dupcheck 无近重复。
 
 登记：2026-11-12 新增 [android-dependency-version-policy](android-dependency-version-policy.md)——用户定"以后都尽量用最高版本"后收敛为可判口径：默认最新稳定版、预发布版不用、升级须过 minCompileSdk 与装机冒烟两道门槛、跨 compileSdk 大版本单独升；同条目收 CameraX 1.3.4 `libimage_processing_util_jni.so` 4 KB 对齐导致 Android 15+ 16 KB 警告、1.4.2 起 `p_align=0x4000` 且 `minCompileSdk=34` 可直接升（守护 APP 与 VOG 采集端均已升级）。dupcheck 无近重复，verify 该篇全过。
 

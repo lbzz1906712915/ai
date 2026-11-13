@@ -41,7 +41,7 @@ def plugin_names():
     """登记表里带 h5 字段的条目就是扩展工具插件目录名。
 
     2026-11-09 起只有真正需要往手机下发算法资源的插件才带 h5 字段：
-    TTS 与股票已改成 App 原生页（清单里的 core/homeCard 条目），不再登记 h5。
+    TTS 与股票已改成 App 原生页（清单里的 core 条目），不再登记 h5。
     """
     return [t['h5'] for t in tool_manifest.tools() if t.get('h5')]
 

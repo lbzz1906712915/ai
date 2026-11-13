@@ -35,6 +35,17 @@ class SwipeOverlay @JvmOverloads constructor(
     /** 外层方向锁判给纵向时（用户在下拉），这一层绝不抢横滑手势。 */
     var verticalIntent: Boolean = false
 
+    /** 当前页是不是内置浏览器：浏览器页要让出横滑（否则 WebView 吞掉手势，滑不回聊天）。
+     *  H5 插件页仍然不给抢——那是插件自己的横向手势（轮播、画布）。 */
+    var allowWebViewSwipe: Boolean = false
+
+    /** 浏览器页只在左边缘起手才认横滑：页面中间的点击/长按一点都不碰，
+     *  否则输入框、按钮会被这一层半路抢走手势（2026-11-13 用户报"点输入框没反应"）。 */
+    var edgeSwipeOnly: Boolean = false
+
+    private val edgePx = (20 * resources.displayMetrics.density).toInt()
+    private var downFromEdge = false
+
     /** 本次手势是否起自横向滚动容器内：起自那里就不抢。 */
     private var fromHorizontalScroller = false
     /** 本次手势是否已判为横向滑动：判为滑动后，子页面的按压/点按一律作废。 */
@@ -84,6 +95,7 @@ class SwipeOverlay @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.rawX
                 downY = ev.rawY
+                downFromEdge = ev.x <= edgePx
                 swiping = false
                 verticalLocked = false
                 travel = 0f
@@ -101,7 +113,8 @@ class SwipeOverlay @JvmOverloads constructor(
                         verticalLocked = true
                     }
                     if (!verticalLocked && !verticalIntent &&
-                        abs(dx) > minTravelPx && abs(dx) > abs(dy) * HORIZONTAL_RATIO
+                        abs(dx) > minTravelPx && abs(dx) > abs(dy) * HORIZONTAL_RATIO &&
+                        (!edgeSwipeOnly || downFromEdge)
                     ) {
                         swiping = true
                     }
@@ -121,7 +134,8 @@ class SwipeOverlay @JvmOverloads constructor(
         var v: View? = deepestChildAt(this, x, y)
         while (v != null) {
             if (v is HorizontalScrollView) return true
-            if (v is WebView) return true   // H5 页面自己的横向手势不抢
+            // H5 插件页保留它自己的横向手势；浏览器页不保留，横滑要能回聊天页
+            if (v is WebView && !allowWebViewSwipe) return true
             v = v.parent as? View
         }
         return false

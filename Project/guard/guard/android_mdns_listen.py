@@ -67,8 +67,18 @@ class MdnsListener:
                 pass
 
     def _fire(self, logger, instance, label):
-        """事件 → 跑一轮保活；run_now 与定时一班共锁，正在跑时排队不双跑。"""
+        """事件 → 跑一轮保活；run_now 与定时一班共锁，正在跑时排队不双跑。
+
+        先过 `schedule.keepalive_gate()`：设备都在线、或离线设备还在退避冷却时直接跳过，
+        不产生运行记录（2026-11-13 用户报"报警太多"，闸门把事件噪声压掉）。"""
         from . import schedule
+        try:
+            need, why = schedule.keepalive_gate()
+        except Exception as exc:  # noqa: BLE001 —— 闸门出错按"要跑"处理，不误挡
+            need, why = True, f'闸门异常：{exc}'
+        if not need:
+            logger.info(f'mDNS 上线事件（{label}）跳过：{why}')
+            return
         try:
             out = schedule.run_now('android_keepalive')
         except ValueError as exc:   # 任务被删除后的口径（_require_live 抛出）

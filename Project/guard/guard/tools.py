@@ -64,8 +64,7 @@ PROJECTS = {
               'root': str(config.AI_ROOT / 'Project' / 'music'),
               'apk': 'app/build/outputs/apk/debug/app-debug.apk',
               'build': [config.GRADLE_BIN, ':app:assembleDebug', '--console=plain'],
-              'packageName': 'com.lbzz.music',
-              'launch': 'com.lbzz.music/.MainActivity'},
+              'packageName': 'com.lbzz.music'},
 }
 
 
@@ -1171,6 +1170,194 @@ def secret_get(category):
         return {'exists': False, 'category': category, 'data': None}
     return {'exists': True, 'category': category, 'updatedAt': entry.get('updatedAt'),
             'data': entry.get('data'), 'note': entry.get('note'), 'source': entry.get('source')}
+
+
+# ---- 密钥库·平铺条目（items[]）----
+# 与 categories 并存于同一个 vault 文件（0600）：categories 留给程序读的结构化配置
+# （llm 被 Practice 读、frp 被隧道读），items 是给人手拿的平铺条目——SSH 私钥、GitHub
+# token、各家 API Key、网站账号密码同一层，kind 只是标签，不构成层级（2026-11-13 用户定）。
+# 读取分权：清单接口不回 secret/account；取值必须带一次性会话令牌 + 条目 id，一条一取。
+
+VAULT_ITEM_MAX = 500
+VAULT_ITEM_SECRET_MAX = 1024 * 1024   # SSH 私钥这类大文本也装得下
+VAULT_TOKEN_TTL = 600                 # 10 分钟
+VAULT_TOKEN_MAX = 20
+_VAULT_TOKENS = {}                    # token -> {'device': str, 'expires': float}
+
+
+def _item_text(value, label, limit, required=False):
+    if value is None:
+        if required:
+            raise ToolError('INVALID_ARGUMENT', f'{label} 必填')
+        return ''
+    if not isinstance(value, str):
+        raise ToolError('INVALID_ARGUMENT', f'{label} 必须是字符串')
+    if len(value) > limit:
+        raise ToolError('INVALID_ARGUMENT', f'{label} 超过最大长度 {limit}')
+    return value
+
+
+def _items_of(doc):
+    items = doc.get('items')
+    if not isinstance(items, list):
+        items = []
+    doc['items'] = [i for i in items if isinstance(i, dict) and i.get('id')]
+    return doc['items']
+
+
+def _public_item(item):
+    """清单口径：只回书目，永不出现 secret/account。"""
+    return {'id': item.get('id'), 'name': item.get('name'), 'kind': item.get('kind'),
+            'host': item.get('host'), 'note': item.get('note'),
+            'updatedAt': item.get('updatedAt')}
+
+
+def vault_token(device):
+    """签发一次性会话令牌：进密钥页取一次，10 分钟、绑设备、退页作废。"""
+    now = time.time()
+    for key, meta in list(_VAULT_TOKENS.items()):
+        if meta['expires'] <= now:
+            _VAULT_TOKENS.pop(key, None)
+    if len(_VAULT_TOKENS) >= VAULT_TOKEN_MAX:
+        oldest = min(_VAULT_TOKENS.items(), key=lambda kv: kv[1]['expires'])[0]
+        _VAULT_TOKENS.pop(oldest, None)
+    token = secrets.token_hex(24)
+    _VAULT_TOKENS[token] = {'device': device or '', 'expires': now + VAULT_TOKEN_TTL}
+    return {'ok': True, 'token': token, 'expiresIn': VAULT_TOKEN_TTL}
+
+
+def _check_vault_token(token, device):
+    meta = _VAULT_TOKENS.get(token or '')
+    if not meta:
+        raise ToolError('VAULT_TOKEN_INVALID', '令牌无效或已过期，重新进一次密钥页', 401)
+    if meta['expires'] <= time.time():
+        _VAULT_TOKENS.pop(token, None)
+        raise ToolError('VAULT_TOKEN_EXPIRED', '令牌已过期，重新进一次密钥页', 401)
+    if (meta.get('device') or '') != (device or ''):
+        raise ToolError('VAULT_TOKEN_DEVICE', '令牌不是这台设备签发的', 403)
+    return meta
+
+
+def vault_items():
+    """密钥清单：条目无层级，只回 name/kind/host 这类书目信息。"""
+    doc = _read_secret_doc()
+    items = sorted(_items_of(doc), key=lambda i: (i.get('name') or '', i.get('id') or ''))
+    return {'ok': True, 'count': len(items), 'items': [_public_item(i) for i in items]}
+
+
+def vault_item_get(body):
+    """取一条的值：body {id, token}；一次一条，令牌绑设备。"""
+    if not isinstance(body, dict):
+        raise ToolError('INVALID_ARGUMENT', '请求体要是一段 JSON')
+    _check_vault_token(body.get('token'), body.get('device'))
+    item_id = body.get('id')
+    doc = _read_secret_doc()
+    for item in _items_of(doc):
+        if item.get('id') == item_id:
+            return {'ok': True, 'item': dict(item)}
+    raise ToolError('VAULT_ITEM_NOT_FOUND', '没有这个条目，可能已被删掉', 404)
+
+
+def vault_item_save(body):
+    """新增或修改一条：body {id?, name, kind?, host?, account?, secret, note?}。
+
+    令牌只校验写权限的调用方（App 密钥页）；id 缺省即新增。
+    """
+    if not isinstance(body, dict):
+        raise ToolError('INVALID_ARGUMENT', '请求体要是一段 JSON')
+    _check_vault_token(body.get('token'), body.get('device'))
+    name = _item_text(body.get('name'), 'name', 80, required=True).strip()
+    if not name:
+        raise ToolError('INVALID_ARGUMENT', 'name 必填')
+    payload = {
+        'name': name,
+        'kind': _item_text(body.get('kind'), 'kind', 24).strip(),
+        'host': _item_text(body.get('host'), 'host', 200).strip(),
+        'account': _item_text(body.get('account'), 'account', 200),
+        'secret': _item_text(body.get('secret'), 'secret', VAULT_ITEM_SECRET_MAX),
+        'note': _item_text(body.get('note'), 'note', 500),
+    }
+    with STATE_STORE_LOCK:
+        doc = _read_secret_doc()
+        items = _items_of(doc)
+        item_id = body.get('id')
+        now = now_iso()
+        if item_id:
+            for item in items:
+                if item.get('id') == item_id:
+                    item.update(payload)
+                    item['updatedAt'] = now
+                    doc['version'] = 1
+                    doc['updatedAt'] = now
+                    _write_secret_doc(doc)
+                    return {'ok': True, 'item': _public_item(item)}
+            raise ToolError('VAULT_ITEM_NOT_FOUND', '没有这个条目，可能已被删掉', 404)
+        if len(items) >= VAULT_ITEM_MAX:
+            raise ToolError('VAULT_ITEM_LIMIT', f'条目最多 {VAULT_ITEM_MAX} 条，先删几条')
+        item = dict(payload, id=secrets.token_hex(6), createdAt=now, updatedAt=now)
+        items.append(item)
+        doc['version'] = 1
+        doc['updatedAt'] = now
+        _write_secret_doc(doc)
+        return {'ok': True, 'item': _public_item(item)}
+
+
+def vault_item_delete(body):
+    """按 id 删一条：body {id, token}。"""
+    if not isinstance(body, dict):
+        raise ToolError('INVALID_ARGUMENT', '请求体要是一段 JSON')
+    _check_vault_token(body.get('token'), body.get('device'))
+    item_id = body.get('id')
+    with STATE_STORE_LOCK:
+        doc = _read_secret_doc()
+        items = _items_of(doc)
+        kept = [i for i in items if i.get('id') != item_id]
+        if len(kept) == len(items):
+            raise ToolError('VAULT_ITEM_NOT_FOUND', '没有这个条目，可能已被删掉', 404)
+        doc['items'] = kept
+        doc['version'] = 1
+        doc['updatedAt'] = now_iso()
+        _write_secret_doc(doc)
+    return {'ok': True, 'removed': True}
+
+
+# 一次性搬运：把 categories 里的手工密钥摊成平铺条目。
+# llm/frp/practice 是程序读的结构化配置，一律跳过——平铺会破坏调用方（Practice 读 doc['llm']）。
+VAULT_IMPORT_SKIP = ('llm', 'frp', 'practice')
+
+
+def vault_import(body):
+    """把历史分类密钥导入 items[]（幂等：同名同 kind 已存在就跳过）。"""
+    if not isinstance(body, dict):
+        raise ToolError('INVALID_ARGUMENT', '请求体要是一段 JSON')
+    _check_vault_token(body.get('token'), body.get('device'))
+    imported, skipped = [], []
+    with STATE_STORE_LOCK:
+        doc = _read_secret_doc()
+        cats = doc.get('categories', {})
+        items = _items_of(doc)
+        have = {(i.get('name'), i.get('kind')) for i in items}
+        now = now_iso()
+        for name, entry in sorted((cats or {}).items()):
+            if name in VAULT_IMPORT_SKIP or not isinstance(entry, dict) or 'data' not in entry:
+                skipped.append(name)
+                continue
+            if (name, name) in have:
+                skipped.append(name)
+                continue
+            data = entry.get('data')
+            secret = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=2)
+            items.append({'id': secrets.token_hex(6), 'name': name, 'kind': name,
+                          'host': '', 'account': '',
+                          'secret': secret[:VAULT_ITEM_SECRET_MAX],
+                          'note': entry.get('note') or '',
+                          'createdAt': entry.get('updatedAt') or now, 'updatedAt': now})
+            imported.append(name)
+        if imported:
+            doc['version'] = 1
+            doc['updatedAt'] = now
+            _write_secret_doc(doc)
+    return {'ok': True, 'imported': imported, 'skipped': skipped}
 
 
 # ---- 目录 / 健康 ----

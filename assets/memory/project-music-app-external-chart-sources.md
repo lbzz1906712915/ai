@@ -1,16 +1,17 @@
 ---
 name: project-music-app-external-chart-sources
-description: 音乐 App 外部权威榜的可落地数据源实测——Circle 官网 JSON 接口、Billboard Japan Hot 100 表格、Apple 官方 RSS；外部榜曲目靠网易云 cloudsearch 反查 songId 才能播放，含匹配打分口径与命中率
+description: 音乐 App 外部权威榜的可落地数据源实测——Circle 官网 JSON 接口、Billboard Japan Hot 100 表格、Billboard Global 200 整页 HTML、Apple 官方 RSS（可换国家码，含 es/mx）；外部榜曲目靠网易云 cloudsearch 反查 songId 才能播放，含匹配打分口径与命中率
 type: project
 scope: global
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-11-13
 ---
 音乐 App 除网易云站内榜单外，要上 Circle / Billboard Japan / Apple Music / Spotify 这类站外权威榜时，2026-11-12 实测过四条可用直连数据源：
 
 - **Circle Chart（韩国）**：官网有隐藏 JSON 接口 `POST https://circlechart.kr/data/api/chart/onoff`，参数 `nationGbn / serviceGbn / termGbn / hitYear / targetTime / yearTime / curUrl`；返回 `List` 含 `SONG_NAME`、`ARTIST_NAME`、`ALBUM_NAME`、`SERVICE_RANKING`、`RankStatus`。用站内 `page_chart/onoff.circle?serviceGbn=ALL` 页面里的同名 ajax 调用反推参数即可。
 - **Billboard Japan Hot 100**：`https://www.billboard-japan.com/charts/detail?a=hot100`（不是 `/charts/hot-100/日期`，那个 404）。表格在单个 `<table>` 里，标题取 `class="musuc_title"`，艺人取 `class="artist_name"`，实测 100 行。
-- **Apple Music**：官方 RSS `https://rss.marketingtools.apple.com/api/v2/{cc}/music/most-played/{50|100}/songs.json`，字段 `name` / `artistName` / `artworkUrl100` / `url`，免 key 可用。
+- **Apple Music**：官方 RSS `https://rss.marketingtools.apple.com/api/v2/{cc}/music/most-played/{50|100}/songs.json`，字段 `name` / `artistName` / `artworkUrl100` / `url`，免 key 可用。国家码任意换，2026-11-13 实测 `es`（西班牙）/`mx`（墨西哥）都返回 200、Top canciones 50 首，西语曲目在网易云基本都能反查到 songId。
+- **Billboard Global 200**：`https://www.billboard.com/charts/billboard-global-200/`，整页 HTML 约 5MB、200 行。按 `o-chart-results-list-row-container` 切行，歌名取 `<h3 id="title-of-a-story">`，艺人取紧跟其后 `class=" c-label a-no-trucate …"` 的 `<span>`（里面套 `<a>`，要去标签并解 `&amp;`/`&#039;`）。
 - **Spotify**：没有免 key 官方接口；可从 `https://kworb.net/spotify/country/{cc}_daily.html` 解析表格（`<td class="text mp">` 内是「艺人 - 歌名」，附 Spotify trackId）。
 
 **关键约束**：App 的音源只认 `platform=wy` 的网易云 songId，站外榜给的是「歌名 + 艺人」，必须再走网易云搜索接口反查 songId 才能播放；实测 Circle 的 NEON/A2O、Billboard Japan 的 Emotion/Aぇ! group 都能搜到对应曲目。
@@ -25,7 +26,7 @@ updated: 2026-11-12
 
 **真机验证结论**：三榜在手机端都能拉到 50 条并渲染（Circle 首次 40–50 秒、Billboard Japan 约 3 秒、Apple 约 23 秒，慢的是官网本身），点播站外曲目能反查到网易云 songId 并由现有 3 个音源正常播放。
 
-**已上线范围**：只接 `ext:circle`、`ext:billboard_jp`、`ext:apple_us` 三个，接口层按 id 白名单放行。Spotify 未接——无免 key 官方接口，kworb 有改版与合规风险。
+**已上线范围（2026-11-13 定稿）**：只接 `ext:circle`（韩国）与 `ext:apple_es`（西班牙）。Billboard Japan、Billboard Global 200、Apple 美国/墨西哥均已撤——同国家/同语种已有更权威的榜，避免同批歌反复出现。Spotify 未接——无免 key 官方接口，kworb 有改版与合规风险。
 
 GitHub 上可参考的现成项目：`max-jang/korea-music-chart-api`（Java，Melon/Genie/Vibe/Bugs TOP100）、`hyunchel/mochart`（Python，melon/naver/mnet/gaon/oricon）、`guoguo12/billboard-charts`（Python，billboard.com 全榜种）、`aoaibiz/chartscope`（TypeScript，Cloudflare Worker 读 Billboard JAPAN Hot 100）、`kelvingakuo/fycharts`（Python，Spotify Charts 200/Viral 50 非官方 API）。这些多是各站点爬虫，不能直接当数据源用，但解析口径可抄。
 

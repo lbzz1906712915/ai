@@ -85,8 +85,6 @@ import java.util.TimeZone
 
 /** 横向滑动后"点按保护窗"的时长（毫秒）：滑动刚发生这段时间里落下的点按一律不认。 */
 private const val SWIPE_CLICK_BLOCK_MS = 350L
-/** 行情盒默认展示条数（2026-11-09 用户定：默认前 3 个）。 */
-private const val QUOTES_BOX_MAX = 3
 
 class MainActivity : FontScaleActivity() {
     // 并发线程池：文件页点目录、隧道页、状态刷新可能同时发请求；单线程队列会让
@@ -245,11 +243,11 @@ class MainActivity : FontScaleActivity() {
                 if (overlays.isNotEmpty()) return  // 有子页面浮在上面时，页面命名由栈自己负责
                 pageName = pageNames[position]
                 when (position) {
-                    // 行情轮询只在停在首页时转（2026-11-09 用户定：每分钟刷一次）；划去聊天页即停
-                    IDX_HOME -> if (::message.isInitialized) { refresh(); startQuotesPoll() }
+                    // 落在首页就刷一遍状态（行情轮询随卡片一起退役，2026-11-13）
+                    IDX_HOME -> if (::message.isInitialized) refresh()
                     // 落在聊天页就重拉一次会话清单（2026-11-11 用户定）：压缩百分比/水位
                     // 读的是这份清单，切页进来不重拉会拿旧值糊菜单
-                    IDX_CHAT -> { stopQuotesPoll(); chatRefreshSessions?.invoke() }
+                    IDX_CHAT -> chatRefreshSessions?.invoke()
                 }
             }
         })
@@ -264,6 +262,11 @@ class MainActivity : FontScaleActivity() {
                 if (chatOverStack) { restoreStackFromChat(); return }
                 // H5 页全屏：返回＝先退出全屏（2026-11-11 用户定），再退一次才回父页
                 if (h5Fullscreen && h5FullscreenExit != null) { h5FullscreenExit?.invoke(); return }
+                // 浏览器页：返回＝先网页后退（用户 2026-11-13 定），退到头才退出本页
+                if (pageName == "browser") {
+                    val w = browserWeb
+                    if (w != null && w.canGoBack()) { w.goBack(); return }
+                }
                 // 返回只有一个含义：回父页。有子页面浮着就先退一层（文件页正多选时先收选择态，不算一层），
                 // 栈空了才退回首页；首页是根，再退才退出应用。
                 if (overlays.isNotEmpty()) {
@@ -555,6 +558,8 @@ class MainActivity : FontScaleActivity() {
         overlays.add(o)
         updatePagerInput()  // 覆盖页在上层时，别让横滑穿透到下面的 pager
         pageName = o.name
+        overlay.allowWebViewSwipe = (o.name == "browser")
+        overlay.edgeSwipeOnly = false
     }
 
     /**
@@ -635,6 +640,7 @@ class MainActivity : FontScaleActivity() {
                 "models" -> "模型"
                 "balance" -> "余额"
                 "reader" -> "阅读"
+                "browser" -> "浏览器"
                 else -> name
             }
             textSize = 15f; setTextColor(getColor(R.color.white))
@@ -667,12 +673,16 @@ class MainActivity : FontScaleActivity() {
         val top = overlays.removeAt(overlays.lastIndex)
         top.onLeave?.invoke()
         slideOut(top.view)
+        overlay.allowWebViewSwipe = (overlays.lastOrNull()?.name == "browser")
+        overlay.edgeSwipeOnly = false
         revealParent(refreshUnderlying = true)
     }
 
     /** 一次性摘掉挂着的全部子页面（dock 直达主页面）；出栈逻辑仍只有 popOverlay 这一套。 */
     private fun popOverlays() {
         chatOverStack = false
+        overlay.allowWebViewSwipe = false
+        overlay.edgeSwipeOnly = false
         while (overlays.isNotEmpty()) {
             val top = overlays.removeAt(overlays.lastIndex)
             top.onLeave?.invoke()
@@ -697,8 +707,6 @@ class MainActivity : FontScaleActivity() {
         }
         updatePagerInput()  // 不退回可滑，横滑就永久失效了
         pageName = pageNames[pager.currentItem]
-        // 子页面摘干净露出首页＝重新停在首页，轮询就此续上（盖着子页面时 tick 自己会停）
-        if (pageName == "services") startQuotesPoll()
         if (refreshUnderlying && pageName == "services" && ::message.isInitialized) refresh()
     }
 
@@ -1013,11 +1021,16 @@ class MainActivity : FontScaleActivity() {
     private fun buildServicesPage(): View {
         val root = LayoutInflater.from(this).inflate(R.layout.page_services, null)
         message = root.findViewById(R.id.message); list = root.findViewById(R.id.service_list); servicesLoading = root.findViewById(R.id.servicesLoading)
-        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { refresh() }
+        root.findViewById<PullRefreshLayout>(R.id.page_pull_refresh).onRefresh = { refresh(forceBalance = true) }
         // 扩展入口卡（与隧道同一张卡形，2026-11-09 用户定名「扩展」）：点进列表页，副标题报工具数与本机已占体积
         h5EntrySub = root.findViewById(R.id.h5_tools_entry_sub)
         root.findViewById<View>(R.id.h5_tools_entry).also{pressScale(it)}.setOnClickListener { openH5ToolsPage() }
         paintH5ToolEntry()
+        // 浏览器入口（2026-11-13）：与扩展同形，点开就是书签首页；标题/描述走清单 homeEntry 条目
+        browserEntrySub = root.findViewById(R.id.browser_entry_sub)
+        browserEntryTitle = root.findViewById(R.id.browser_entry_title)
+        root.findViewById<View>(R.id.browser_entry).also{pressScale(it)}.setOnClickListener { openBrowserPage() }
+        paintBrowserEntry()
         // 模型入口：Mac 指标下方一条长条，点整条进「模型」页选择；内容由 paintModelEntry 填
         modelEntry = root.findViewById<View>(R.id.model_entry)
         modelEntry?.let { pressScale(it); it.setOnClickListener { openModelsPage() } }
@@ -1108,6 +1121,8 @@ class MainActivity : FontScaleActivity() {
             if (t.optString("h5").isNotEmpty()) continue
             // 2026-11-09 用户定：带 homeCard 的条目（股票行情卡、接口文档卡）自己成卡，不占宫格
             if (t.optBoolean("homeCard")) continue
+            // 2026-11-13：带 homeEntry 的条目（浏览器）走「扩展」同形的入口卡，也不占宫格
+            if (t.optBoolean("homeEntry")) continue
             val lp = GridLayout.LayoutParams(GridLayout.spec(slot / cols), GridLayout.spec(slot % cols, 1f)).apply {
                 width = 0; setMargins(dp(5), dp(5), dp(5), dp(5))
             }
@@ -1117,6 +1132,18 @@ class MainActivity : FontScaleActivity() {
         // 扩展工具不占宫格位，宫格一条不留时分区标题跟着收掉
         title?.visibility = if (slot > 0) View.VISIBLE else View.GONE
         paintH5ToolEntry()   // 入口卡的副标题跟着清单走（工具数与本机占用）
+        paintBrowserEntry()  // 浏览器入口卡的文字也跟清单走
+    }
+
+    /** 浏览器入口卡（2026-11-13）：标题/描述取清单里 client=browser 那条，App 不写死文案。 */
+    private fun paintBrowserEntry() {
+        val sub = browserEntrySub
+        val entry = toolManifest?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                .firstOrNull { it.optString("client") == "browser" }
+        }
+        browserEntryTitle?.text = entry?.optString("name").orEmpty().ifBlank { "浏览器" }
+        sub?.text = entry?.optString("description").orEmpty().ifBlank { "网页 · 书签 · 桌面模式" }
     }
 
     /** 首页入口卡（隧道形）的副标题：工具数 + 本机已占体积。
@@ -1138,43 +1165,22 @@ class MainActivity : FontScaleActivity() {
     // 模型原来的长条并入坞里（它本就是四项之一）。清单驱动，App 不写死条目；
     // 副标题按工具取实时状态，取不到就退回清单描述，不显示空、不显示 0。
     private val coreToolRows = java.util.WeakHashMap<LinearLayout, Boolean>()
-    /** 首页行情卡句柄（卡片本体 + 正文 + 右上角状态位 + 左上角刷新钮）：页面可能被重建，每份都跟着清单与行情重画。 */
-    private class QuoteCard(val card: View, val body: LinearLayout, val hint: TextView?,
-                            val refresh: View? = null, val refreshLabel: TextView? = null)
-    private val quoteCards = java.util.WeakHashMap<QuoteCard, Boolean>()
-    /** 行情回包缓存：卡片重画时先就地显示上一次的数据，再后台取新。 */
-    private var quotesPayload: JSONObject? = null
-    private var quotesLoading = false
 
-    /** 接口文档卡的句柄（卡片本体 + 标题 + 正文 + 右上角状态位）：与行情卡同一套清单驱动纪律。 */
-    /** 接口文档卡的句柄（卡片本体 + 标题 + 一排概况文字）：与行情卡同一套清单驱动纪律。
-     *  2026-11-09 用户定：卡面收成一排，body（Top3 逐行）与 hint 一起退役。 */
-    private class ApiTopCard(val card: View, val title: TextView?, val stats: TextView?)
-    private val apiTopCards = java.util.WeakHashMap<ApiTopCard, Boolean>()
-    /** 调用统计回包缓存：卡片重画时先就地显示上一次的数据，再后台取新。 */
-    private var apiTopPayload: JSONObject? = null
-    private var apiTopLoading = false
-
-    /** 建页时登记坞格与两张首页卡（行情卡、接口文档卡）：都由清单驱动，清单到了会一起重画。 */
+    /** 建页时登记坞格：清单驱动，清单到了会重画。 */
     private fun paintCoreTools(root: View) {
         root.findViewById<LinearLayout>(R.id.core_tools_rows)?.let { host ->
             coreToolRows[host] = true
             paintCoreRows(host)
         }
-        paintQuotesCard(root)
-        paintApiTopCard(root)
     }
 
-    /** 坞内容与两张首页卡重画（模型换了、文件目录变了、清单到了都会调它）。 */
+    /** 坞内容重画（模型换了、文件目录变了、清单到了都会调它）。 */
     private fun refreshCoreTools() {
         for (host in coreToolRows.keys.toList()) paintCoreRows(host)
-        for (q in quoteCards.keys.toList()) renderQuoteCard(q)
-        for (a in apiTopCards.keys.toList()) renderApiTopCard(a)
-        loadQuotes()
     }
 
-    /** 坞按 dockRow 分排（缺省第一排）：2026-11-09 接口文档与股票都改成卡片后，
-     *  坞里只剩一排——文件/模型/定时任务/TTS，两张卡的渲染见 paintQuotesCard 与 paintApiTopCard。 */
+    /** 坞按 dockRow 分排（缺省第一排）；2026-11-13 起坞里是文件/定时任务/接口文档/股票 一排四格。 */
+
     private fun paintCoreRows(host: LinearLayout) {
         host.removeAllViews()
         val tools = toolManifest
@@ -1202,252 +1208,6 @@ class MainActivity : FontScaleActivity() {
                 .apply { if (rowNo > 0) topMargin = dp(10) })
             rowNo++
         }
-    }
-
-    /** 股票行情卡（清单里带 box='quotes' 的条目驱动）：自选股现价 + 当日涨跌，默认前 3 个。
-     *  清单没到先占位；清单里确实没有这种条目就整卡收掉——App 不写死条目，也不留空壳。
-     *  左上角是刷新钮（2026-11-09 用户定，取代「股票行情」标题）：点它绕开服务端 5 秒缓存实拿最新价，
-     *  钮上写「刷新中…」；这份读取态是静态文案不是动画（沿用"运行中不跑无限动画"口径）。 */
-    private fun paintQuotesCard(root: View) {
-        val card = root.findViewById<View>(R.id.quotes_card) ?: return
-        val body = root.findViewById<LinearLayout>(R.id.quotes_body) ?: return
-        val refresh = root.findViewById<View>(R.id.quotes_refresh)
-        val q = QuoteCard(card, body, root.findViewById(R.id.quotes_hint),
-            refresh, root.findViewById(R.id.quotes_refresh_label))
-        quoteCards[q] = true
-        refresh?.let { btn ->
-            pressScale(btn)
-            tapOnly(btn) { loadQuotes(force = true) }
-        }
-        paintQuotesRefreshState()
-        renderQuoteCard(q)
-        loadQuotes()
-    }
-
-    /** 刷新钮的文字跟着在跑的那次行情读取变：手动刷新与页面自动刷新共用同一份状态。 */
-    private fun paintQuotesRefreshState() {
-        for (q in quoteCards.keys.toList())
-            q.refreshLabel?.text = if (quotesLoading) "刷新中…" else "刷新"
-    }
-
-    /** 按当前清单渲染卡片外壳（可见性 + 整卡去处），行情数据另走 fillQuotes。 */
-    private fun renderQuoteCard(q: QuoteCard) {
-        val tools = toolManifest
-        if (tools == null) {
-            q.card.visibility = View.VISIBLE
-            fillQuotes(q.body, null, q.hint)
-            return
-        }
-        val entry = (0 until tools.length()).mapNotNull { tools.optJSONObject(it) }
-            .firstOrNull { it.optString("box") == "quotes" }
-        if (entry == null) { q.card.visibility = View.GONE; return }
-        q.card.visibility = View.VISIBLE
-        q.card.contentDescription = entry.optString("name").ifBlank { "股票" } + " · 自选股现价与当日涨跌"
-        tapOnly(q.card) { openTool(entry) }
-        fillQuotes(q.body, quotesPayload, q.hint)
-    }
-
-    /** 取行情：守护侧批量接口一次拿全部自选股（实测 0.15 秒），服务端 5 秒缓存防连点。
-     *  force=true 是卡上「刷新」钮点的——带 refresh=1 绕开缓存实拿最新价。 */
-    private fun loadQuotes(force: Boolean = false) {
-        if (quotesLoading) return
-        quotesLoading = true
-        paintQuotesRefreshState()
-        val path = if (force) "/api/v1/stocks/quotes?refresh=1" else "/api/v1/stocks/quotes"
-        request("GET", path) { b, e -> runOnUiThread {
-            quotesLoading = false
-            paintQuotesRefreshState()
-            if (e != null) {
-                for (q in quoteCards.keys.toList()) fillQuotes(q.body, quotesPayload, q.hint, "行情读取失败：$e")
-                return@runOnUiThread
-            }
-            try {
-                quotesPayload = JSONObject(b ?: "")
-                // 已收盘就摘掉轮询定时器（2026-11-09 用户定：收盘后不再空转）；回到交易时段由
-                // 进首页/下拉刷新/点刷新钮这些入口经 startQuotesPoll 重新计时
-                if (quotesPayload?.optString("session") == "closed") stopQuotesPoll() else startQuotesPoll()
-                for (q in quoteCards.keys.toList()) fillQuotes(q.body, quotesPayload, q.hint)
-            } catch (ex: Exception) {
-                for (q in quoteCards.keys.toList()) fillQuotes(q.body, quotesPayload, q.hint, "行情返回解析失败：${ex.message}")
-            }
-        } }
-    }
-
-    /** 行情轮询（2026-11-09 用户定：停在首页就每分钟刷一次；已收盘就不再刷）。
-     *  定时器只在「停在首页」时活着：进聊天页、被子页面盖住、回包 session=closed 都停摆；
-     *  回首页、下拉刷新、点刷新钮这些入口再经 startQuotesPoll 重新计时。 */
-    private val quotesPollHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var quotesPolling = false
-    private val quotesTick = object : Runnable {
-        override fun run() {
-            if (!quotesPolling) return
-            val atHome = ::pager.isInitialized && pager.currentItem == IDX_HOME && overlays.isEmpty()
-            if (!atHome) { stopQuotesPoll(); return }   // 中途划走/盖子页面：不空跑，回首页再启
-            loadQuotes()
-            quotesPollHandler.postDelayed(this, 60_000)
-        }
-    }
-    private fun startQuotesPoll() {
-        if (quotesPolling) return
-        if (quotesPayload?.optString("session") == "closed") return   // 还没拿到回包时允许先转起来
-        quotesPolling = true
-        quotesPollHandler.postDelayed(quotesTick, 60_000)
-    }
-    private fun stopQuotesPoll() { quotesPolling = false; quotesPollHandler.removeCallbacks(quotesTick) }
-
-    /** 填行情卡：err 非空就显示错误；否则逐条列现价与涨跌幅（涨红跌绿），默认前 3 只。
-     *  payload 为空＝还没拿到行情，显示读取中，不拿 0 冒充价格。 */
-    private fun fillQuotes(body: LinearLayout, payload: JSONObject?, hint: TextView?, err: String? = null) {
-        body.removeAllViews()
-        if (err != null) {
-            body.addView(TextView(this).apply {
-                text = err; textSize = 11f; setTextColor(getColor(R.color.red))
-            })
-            return
-        }
-        val items = payload?.optJSONArray("items")
-        if (items == null) {
-            body.addView(TextView(this).apply {
-                text = "正在读取行情…"; textSize = 11f; setTextColor(getColor(R.color.muted_dim))
-            })
-            return
-        }
-        // 状态位窄卡（平板三栏 1/3 宽）只放得下时刻：日期省掉，"盘中 · 11:20"足够说明这份行情多新
-        val at = payload.optString("fetchedAt")
-        val clock = if (at.length >= 16) at.substring(11, 16) else at
-        hint?.text = "${sessionLabel(payload.optString("session"))} · $clock"
-        if (items.length() == 0) {
-            body.addView(TextView(this).apply {
-                text = "清单里还没有带代码的自选股"; textSize = 11f; setTextColor(getColor(R.color.muted_dim))
-            })
-            return
-        }
-        val n = minOf(items.length(), QUOTES_BOX_MAX)
-        for (i in 0 until n) {
-            val item = items.optJSONObject(i) ?: continue
-            val pct = item.optDouble("pct", 0.0)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                contentDescription = item.optString("name")
-            }
-            row.addView(TextView(this).apply {
-                text = item.optString("name").ifBlank { item.optString("symbol") }
-                textSize = 12.5f; setTextColor(getColor(R.color.fg_soft))
-                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(TextView(this).apply {
-                text = String.format("%.2f", item.optDouble("price", 0.0))
-                textSize = 14f; setTextColor(getColor(R.color.white))
-                setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-            })
-            row.addView(TextView(this).apply {
-                text = String.format("%+.2f%%", pct)
-                textSize = 12f; setTextColor(getColor(if (pct >= 0) R.color.red else R.color.green))
-                typeface = android.graphics.Typeface.MONOSPACE
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { marginStart = dp(10) })
-            body.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { if (i > 0) topMargin = dp(7) })
-            // 单条可点：直达该股的综合分析页（reportKind 由服务端随行情带回）
-            tapOnly(row) { openStockReportPage(item) }
-        }
-        rewireHomeLongPress(message.rootView)
-        if (items.length() > n) {
-            body.addView(TextView(this).apply {
-                text = "共 ${items.length()} 只 · 点卡片看全部"
-                textSize = 10f; setTextColor(getColor(R.color.muted_dim))
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = dp(7) })
-        }
-    }
-
-    /** 接口文档卡（清单里带 box='api_top' 的条目驱动）：第二栏最后占一列，
-     *  平板三列纪律下不占整行；卡面三行＝近 7 天调用 Top3。清单没这条目就整卡收掉，不留空壳。 */
-    private fun paintApiTopCard(root: View) {
-        val card = root.findViewById<View>(R.id.api_card) ?: return
-        val a = ApiTopCard(card, root.findViewById(R.id.api_card_title), root.findViewById(R.id.api_card_stats))
-        apiTopCards[a] = true
-        renderApiTopCard(a)
-        loadApiTop()
-    }
-
-    /** 按清单渲染卡片外壳（可见性、标题、整卡去处），概况数字另走 fillApiTop。 */
-    private fun renderApiTopCard(a: ApiTopCard) {
-        val tools = toolManifest
-        if (tools == null) {
-            a.card.visibility = View.VISIBLE
-            fillApiTop(a.stats, apiTopPayload)
-            return
-        }
-        val entry = (0 until tools.length()).mapNotNull { tools.optJSONObject(it) }
-            .firstOrNull { it.optString("box") == "api_top" }
-        if (entry == null) { a.card.visibility = View.GONE; return }
-        a.card.visibility = View.VISIBLE
-        val name = entry.optString("name").ifBlank { "接口文档" }
-        a.title?.text = name
-        tapOnly(a.card) { openTool(entry) }
-        fillApiTop(a.stats, apiTopPayload)   // contentDescription 由概况一起写
-    }
-
-    /** 取近 7 天调用 Top：守护侧聚合两面接口计数（本地统计，不打上游）。
-     *  2026-11-09 用户定：卡片要紧凑（三条、屏宽等宽即可），"一部分"就是 Top3，
-     *  全量数字在右上角状态位，别把整页清单塞进卡片。 */
-    private fun loadApiTop() {
-        if (apiTopLoading) return
-        apiTopLoading = true
-        // 首页只要概况，Top 列表不再上卡：limit=1 让回包尽量小
-        request("GET", "/api/v1/api/top?limit=1") { b, e -> runOnUiThread {
-            apiTopLoading = false
-            if (e != null) {
-                for (a in apiTopCards.keys.toList()) fillApiTop(a.stats, apiTopPayload, "调用统计读取失败：$e")
-                return@runOnUiThread
-            }
-            try {
-                apiTopPayload = JSONObject(b ?: "")
-                for (a in apiTopCards.keys.toList()) fillApiTop(a.stats, apiTopPayload)
-            } catch (ex: Exception) {
-                for (a in apiTopCards.keys.toList()) fillApiTop(a.stats, apiTopPayload, "调用统计解析失败：${ex.message}")
-            }
-        } }
-    }
-
-    /** 填 Top 行：左边接口中文名（词典给的），右边近 7 天次数；点行进该接口所属模块页。 */
-    /** 一排概况（2026-11-09 用户定）：沸点/过热各多少接口＋接口总数，点整卡进「接口文档」页。
-     *  数字用与「接口文档」页同一套热度色；分档计数由守护按 api_usage.HEAT_LEVELS 算好送来，
-     *  App 不另立一套阈值——否则首页说"3 个沸点"、点进去数出 4 个，就成了对不上账的两套口径。 */
-    private fun fillApiTop(stats: TextView?, payload: JSONObject?, err: String? = null) {
-        if (stats == null) return
-        if (err != null) {
-            stats.text = err; stats.setTextColor(getColor(R.color.red)); return
-        }
-        val levels = payload?.optJSONObject("heat")?.optJSONArray("levels")
-        if (levels == null) {
-            stats.text = "正在读取热度概况…"
-            stats.setTextColor(getColor(R.color.muted_dim))
-            (stats.parent as? View)?.contentDescription = "接口文档 · 正在读取热度概况"
-            return
-        }
-        fun countOf(name: String): Int = (0 until levels.length())
-            .mapNotNull { levels.optJSONObject(it) }
-            .firstOrNull { it.optString("name") == name }?.optInt("count") ?: 0
-        val boil = countOf("沸点"); val over = countOf("过热"); val total = payload.optInt("total")
-        val sb = android.text.SpannableStringBuilder()
-        fun put(text: String, color: Int) {
-            val from = sb.length; sb.append(text)
-            sb.setSpan(android.text.style.ForegroundColorSpan(color), from, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        put("沸点 $boil", heatColor(0.95f))
-        put(" · 过热 $over", heatColor(0.80f))
-        put(" · 共 $total 个接口", getColor(R.color.muted_dim))
-        stats.text = sb
-        (stats.parent as? View)?.contentDescription = "接口文档 · 沸点 $boil · 过热 $over · 共 $total 个接口"
-    }
-    private fun sessionLabel(s: String) = when (s) {
-        "trading" -> "交易中"
-        "pre_open" -> "开盘前"
-        "post_close_pending" -> "收盘待结算"
-        "closed" -> "已收盘"
-        else -> s.ifBlank { "行情" }
     }
 
     /** 坞里的一格：42dp 图标块 + 一行名称（2026-11-06 用户定：副标题整行不要，四格紧凑一排）。
@@ -1565,6 +1325,7 @@ class MainActivity : FontScaleActivity() {
                 "script_audio" -> openScriptAudioPage()
                 "finger" -> openFingerTrack()
                 "files" -> showFiles()
+                "browser" -> openBrowserPage()
                 else -> iconlessToast("本版本 App 不认识入口：$client",Toast.LENGTH_SHORT)
             }
             return
@@ -1617,6 +1378,8 @@ class MainActivity : FontScaleActivity() {
     private var h5Assets: JSONObject? = null
     private var h5AssetsError: String? = null
     private var h5EntrySub: TextView? = null
+    private var browserEntrySub: TextView? = null
+    private var browserEntryTitle: TextView? = null
     private val h5AssetLists = java.util.WeakHashMap<LinearLayout, Boolean>()
     private val h5LocalRoot: java.io.File get() = java.io.File(filesDir, "h5")
 
@@ -1999,22 +1762,17 @@ class MainActivity : FontScaleActivity() {
         box.addView(bar)
         h5Fullscreen = false
         h5FullscreenExit = null
-        val web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        // 禁 HTTP 缓存（2026-11-11 用户定）：插件只从本机离线包出，WebView 不再往
-        // 自己的缓存里存副本；LOAD_NO_CACHE 读写都禁，缓存目录里的旧账由启动清扫处理
-        web.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+        val web = newWebView(WebMode.H5)
         // TTS 逐句连播要在上一句 ended 后自动起播，不能逼用户每句再点一次
         web.settings.mediaPlaybackRequiresUserGesture = false
-        web.setBackgroundColor(getColor(R.color.bg))
         web.addJavascriptInterface(H5Bridge(), "GuardNative")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, req: android.webkit.WebResourceRequest?): Boolean {
                 val url = req?.url?.toString() ?: return true
                 if (url.startsWith(base)) return false   // 插件内部跳转（含 #hash 路由）留在本页
-                return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); true }
-                catch (_: Exception) { true }            // 外部链接交系统浏览器，插件页里不加载
+                // 站外链接不再丢给系统浏览器：统一进 App 内置浏览器（2026-11-13 用户定）
+                openUrl(url)
+                return true                              // 插件页里不加载站外内容
             }
 
             // 离线优先：本机已下载过这份资源就直接回文件，没下的照常回源守护。
@@ -2067,6 +1825,855 @@ class MainActivity : FontScaleActivity() {
         fun stopTilt() = runOnUiThread { h5StopTilt() }
         @android.webkit.JavascriptInterface
         fun close() = runOnUiThread { popOverlay() }
+    }
+
+    // ===== 内置浏览器（2026-11-13 用户定稿）=====
+    // 口径：单标签、暗色优先、前进后退、桌面模式、首页=书签、退出即清历史、下载交电脑。
+    // 与 H5 扩展共用同一套容器配置（newWebView/WebMode），但**不注入任何 JS 桥**：
+    // H5 那套 GuardNative（相机/方向）在浏览器场景等于把设备能力开给任意网页。
+    // 外链统一走 openUrl()：http/https 进本页，其余 scheme 交系统。
+    private enum class WebMode { H5, WEB }
+
+    private var browserWeb: WebView? = null
+    private var browserInput: EditText? = null
+    private var browserBookmarkBtn: ImageView? = null
+    private var browserDesktopBtn: ImageView? = null
+    private var browserHome: View? = null
+    private var browserHomeList: LinearLayout? = null
+    private var browserError: View? = null
+    private var browserErrorText: TextView? = null
+    private var browserDesktop = false
+    private var browserMobileUa: String? = null
+    private var browserCurrentUrl: String = ""
+
+    /** 表单提交钩子用的私有前缀：网页 prompt 里的内容带这个头才认。 */
+    private val SAVE_PROMPT_PREFIX = "__guard_save__"
+
+    private val browserDesktopUa =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    /** 全局链接路由：网页、聊天、文件页里的链接都从这里过，不再各写一句 startActivity。 */
+    private fun openUrl(raw: String) {
+        val url = raw.trim()
+        if (url.isEmpty()) return
+        val scheme = try { Uri.parse(url).scheme?.lowercase() } catch (_: Exception) { null }
+        if (scheme == "http" || scheme == "https") { openBrowserPage(url); return }
+        // mailto/tel/intent 这类交系统；打不开就明说，不静默失败
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        catch (_: Exception) { iconlessToast("没有能打开这个链接的应用", Toast.LENGTH_SHORT) }
+    }
+
+    /** 两种容器的唯一创建口：H5 禁缓存（只从离线包出），浏览器走默认缓存与桌面 UA。 */
+    @Suppress("DEPRECATION")
+    private fun newWebView(mode: WebMode): WebView {
+        val web = WebView(this)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            if (mode == WebMode.H5) {
+                cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
+            } else {
+                cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                builtInZoomControls = true
+                displayZoomControls = false
+                setSupportZoom(true)
+                mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                // 浏览器页不给文件域与本地内容访问：任意网页都不该读本机文件
+                allowFileAccess = false
+                allowContentAccess = false
+                allowFileAccessFromFileURLs = false
+                allowUniversalAccessFromFileURLs = false
+                // 2026-11-13 修：登录完"不跳转"多半是新窗口被丢掉——
+                // 单标签里由 onCreateWindow 把新窗口地址接过来在本页打开
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = true
+                mediaPlaybackRequiresUserGesture = true
+            }
+        }
+        web.setBackgroundColor(getColor(R.color.bg))
+        // 暗色：系统 WebView 的自带反色（新版本 WebView 已忽略 forceDark，靠下面的 JS 兜底）
+        if (mode == WebMode.WEB && Build.VERSION.SDK_INT >= 29) {
+            try { web.settings.forceDark = android.webkit.WebSettings.FORCE_DARK_ON } catch (_: Throwable) {}
+        }
+        return web
+    }
+
+    private fun openBrowserPage(startUrl: String? = null) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(getColor(R.color.bg))
+        }
+        // 顶栏（2026-11-13 用户定）：后退 / 前进 / 输入框 / 加书签 / 电脑版 / 刷新。
+        // 输入框口径：像地址就直接跳，别的内容一律交给必应搜。
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+        }
+        // 2026-11-13 用户定：整页只有一排操作栏，App 的返回钮就在这一排里，
+        // 不再另起一条页头（那样等于上下两行工具条）。前进后退都不做按钮。
+        bar.addView(LayoutInflater.from(this).inflate(R.layout.chip_back, bar, false))
+        val input = EditText(this).apply {
+            hint = "输入网址或搜索内容"
+            textSize = 12.5f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            setTextColor(getColor(R.color.white))
+            setHintTextColor(getColor(R.color.muted_dim))
+            background = getDrawable(R.drawable.bg_input)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            contentDescription = "地址或搜索"
+            // 只在用户真的点进输入框时全选一次，别挂在焦点变化上：
+            // 输入法弹起/收起也会触发 focus 抖动，一抖就 selectAll，接着上屏的文字把前面全替掉。
+            setOnClickListener { selectAll() }
+            setOnEditorActionListener { _, actionId, _ ->
+                val go = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                if (!go) return@setOnEditorActionListener false
+                doBrowserGo()
+                true
+            }
+            // 有些输入法不吃 IME_ACTION_GO（只给换行）：回车键也当"前往"
+            setOnKeyListener { _, keyCode, event ->
+                val enter = keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+                    keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                if (enter && event.action == android.view.KeyEvent.ACTION_DOWN) {
+                    doBrowserGo(); true
+                } else false
+            }
+        }
+        browserInput = input
+        bar.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginStart = dp(6); marginEnd = dp(4) })
+        // 不再放「前往」钮（2026-11-13 用户定：输入法右下角回车就能提交），
+        // 这一格宽度还给地址栏。
+        // 主页：关掉当前网页回书签列表（2026-11-13 用户定：等同退出浏览器）
+        bar.addView(browserBarButton(R.drawable.ic_home, "书签首页") { showBrowserHome() })
+        val addBtn = browserBarButton(R.drawable.ic_plus, "加入书签") {
+            if (browserCurrentUrl.isEmpty()) { iconlessToast("先打开一个网页", Toast.LENGTH_SHORT); return@browserBarButton }
+            saveBrowserBookmark(browserCurrentUrl, browserWeb?.title.orEmpty())
+        }
+        browserBookmarkBtn = addBtn
+        bar.addView(addBtn)
+
+        // 电脑版按钮改图标（2026-11-13 用户定：手机上不展示"电脑版"字样）；
+        // 开着时图标亮成主题色，关着是常态色
+        val desk = browserBarButton(R.drawable.ic_desktop, "桌面模式") { toggleBrowserDesktop() }
+        browserDesktopBtn = desk
+        bar.addView(desk)
+        box.addView(bar)
+
+        // 内容区：WebView 与书签页叠着放（不是 GONE/VISIBLE 抢权重）。
+        // 2026-11-13 实测：WebView 从 GONE 变 VISIBLE 那一下常常拿不到测量，出来是一片空白。
+        val stage = FrameLayout(this)
+        val web = newWebView(WebMode.WEB)
+        browserWeb = web
+        browserMobileUa = web.settings.userAgentString
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, req: android.webkit.WebResourceRequest?): Boolean {
+                val url = req?.url?.toString() ?: return false
+                val scheme = try { Uri.parse(url).scheme?.lowercase() } catch (_: Exception) { null }
+                if (scheme == "http" || scheme == "https") return false   // 留在本页
+                openUrl(url)   // mailto/tel/intent… 交系统
+                return true
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                browserError?.visibility = View.GONE
+                url?.let { browserCurrentUrl = it; paintBrowserAddress(it) }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                url?.let { browserCurrentUrl = it; paintBrowserAddress(it); browserAutoFill(it) }
+                applyBrowserDark(view)
+                applyBrowserDesktopViewport(view)
+                installBrowserSaveHook(view)   // 提交登录表单时把账号密码带回 App（双向的"存"）
+            }
+
+            override fun onReceivedError(view: WebView?, req: android.webkit.WebResourceRequest?,
+                                         err: android.webkit.WebResourceError?) {
+                // 只报主框架失败，子资源失败是常态、不拿它吓人；错误留在页面里而不是一闪而过的提示，
+                // 打不开时要能看清是哪一步挂了（用户 2026-11-13 报"网页打不开"但看不到原因）。
+                if (req?.isForMainFrame != true) return
+                android.util.Log.w("BROWSER", "load failed: ${req.url} ${err?.description}")
+                val why = err?.description?.toString().orEmpty()
+                val hint = if (why.contains("ERR_CONNECTION") || why.contains("ERR_NAME") ||
+                    why.contains("ERR_TIMED_OUT") || why.contains("ERR_ADDRESS")) {
+                    "\n这条网络到不了这个站点（境外站点多半需要代理），不是浏览器的问题。"
+                } else ""
+                browserErrorText?.text = "打不开：${why.ifBlank { "网络错误" }}\n${req.url}$hint"
+                browserError?.visibility = View.VISIBLE
+            }
+        }
+        web.webChromeClient = object : android.webkit.WebChromeClient() {
+            /** 新窗口（window.open / target=_blank）：开成真正的子窗口，而不是把地址搬到本页。
+             *  2026-11-13 踩的坑：Google 一类 OAuth 弹窗靠 `window.opener.postMessage` 把结果交回
+             *  原页面；把地址搬到本页等于把 opener 关系拆了，授权完成后弹窗那侧永远等不到回执，
+             *  用户看到的就是"授权完了不跳回"。子窗口挂在 Dialog 里，opener 才成立。 */
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean,
+                                        resultMsg: android.os.Message?): Boolean {
+                // 只认真人点出来的弹窗；页面自己偷偷弹的（广告、追踪）直接丢掉，
+                // 否则一个空弹层盖上来，用户会觉得"点哪都没反应"
+                if (!isUserGesture) return false
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val child = newWebView(WebMode.WEB)
+                child.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, req: android.webkit.WebResourceRequest?): Boolean {
+                        val url = req?.url?.toString() ?: return false
+                        val scheme = try { Uri.parse(url).scheme?.lowercase() } catch (_: Exception) { null }
+                        if (scheme == "http" || scheme == "https") return false   // 弹窗自己走
+                        openUrl(url)
+                        return true
+                    }
+                }
+                child.webChromeClient = object : android.webkit.WebChromeClient() {
+                    override fun onCloseWindow(window: WebView?) { dismissBrowserPopup(window) }
+                }
+                transport.webView = child
+                resultMsg.sendToTarget()
+                showBrowserPopup(child)
+                return true
+            }
+
+            /** 表单提交钩子会把账号密码塞进 prompt 的私有前缀送回 App。
+             *  不用 @JavascriptInterface：那样等于给网页开原生调用口；prompt 只是一次单向取值，
+             *  而且这里必弹原生确认框，用户不点"保存"就不落库。 */
+            override fun onJsPrompt(view: WebView?, url: String?, message: String?,
+                                    defaultValue: String?, result: android.webkit.JsPromptResult?): Boolean {
+                result?.confirm("")            // 先放行页面：别把用户的登录提交卡住
+                val msg = message.orEmpty()
+                if (!msg.startsWith(SAVE_PROMPT_PREFIX)) return true
+                if (savePromptOpen) return true
+                val payload = try { JSONObject(msg.removePrefix(SAVE_PROMPT_PREFIX)) }
+                catch (_: Exception) { return true }
+                val host = browserHost(url.orEmpty()) ?: return true
+                val account = payload.optString("u")
+                val secret = payload.optString("p")
+                if (secret.isEmpty()) return true
+                if (savePromptOpen) return true
+                savePromptOpen = true
+                // 先跟密钥库里已有的比对：账号密码都一样就当作已保存，不再问一遍
+                executor.execute {
+                    var same = savedSignatures.contains(signatureOf(host, account, secret))
+                    if (!same) {
+                        try {
+                            val token = vaultToken()
+                            if (token != null) {
+                                val list = ControlLink.get(this@MainActivity, "/api/v1/vault/items")
+                                    .optJSONArray("items") ?: org.json.JSONArray()
+                                vaultItems = list
+                                val meta = vaultFindItem(host)
+                                if (meta != null) {
+                                    val full = ControlLink.post(this@MainActivity, "/api/v1/vault/item",
+                                        JSONObject().put("id", meta.optString("id")).put("token", token)
+                                    ).optJSONObject("item")
+                                    same = full != null &&
+                                        full.optString("account") == account &&
+                                        full.optString("secret") == secret
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    if (same) {
+                        savedSignatures.add(signatureOf(host, account, secret))
+                        runOnUiThread { savePromptOpen = false }
+                        return@execute
+                    }
+                    runOnUiThread { confirmBrowserSave(host, account, secret) }
+                }
+                return true
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                // 标题只做无障碍说明，不往输入框里写内容：输入期间任何 setText 都可能打断组合态
+                (title ?: "").takeIf { it.isNotBlank() && !it.startsWith("http") }?.let { t ->
+                    view?.contentDescription = t
+                }
+            }
+        }
+        // 下载交电脑：走 /api/v1/browser/download（守护侧限公网 80/443、128MB/60s），落 ~/AI/.tmp/
+        web.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+            if (url.startsWith("blob:") || url.startsWith("data:")) {
+                iconlessToast("这类链接（blob/data）没法交给电脑下载", Toast.LENGTH_LONG)
+                return@setDownloadListener
+            }
+            if (mimeType?.startsWith("text/html") == true && contentDisposition == null) {
+                return@setDownloadListener   // 网页自己打开的内容不当下载
+            }
+            iconlessToast("已交给电脑下载…", Toast.LENGTH_SHORT)
+            executor.execute {
+                try {
+                    val r = ControlLink.post(this@MainActivity, "/api/v1/browser/download",
+                        JSONObject().put("url", url), 75000)
+                    val name = r.optString("name").ifBlank { "文件" }
+                    val days = r.optInt("expiresDays", 0)
+                    runOnUiThread {
+                        iconlessToast("已存到电脑 .tmp/$name" + if (days > 0) "（$days 天后自动清理）" else "",
+                            Toast.LENGTH_LONG)
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { iconlessToast("下载失败：${e.message ?: "网络错误"}", Toast.LENGTH_LONG) }
+                }
+            }
+        }
+        stage.addView(web, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // 书签页盖在 WebView 上：没有起始地址时它就是首页（点一条或直接在输入框打字都行）
+        val home = browserHomeView()
+        browserHome = home
+        stage.addView(home, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // 打不开时把原因写在页面里，别只闪一个 Toast
+        val errBox = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 12f
+            setTextColor(getColor(R.color.muted))
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(18), dp(24), dp(18), dp(24))
+            setBackgroundColor(getColor(R.color.bg))
+            contentDescription = "网页错误"
+        }
+        browserErrorText = errBox
+        browserError = errBox
+        stage.addView(errBox, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+
+        box.addView(stage, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        loadBrowserBookmarks()
+        startUrl?.takeIf { it.isNotBlank() }?.let { showBrowserUrl(it) }
+            ?: run { browserCurrentUrl = ""; paintBrowserAddress("") }
+
+        openPage("browser", box, onLeave = {
+            if (browserWeb === web) browserWeb = null
+            browserInput = null
+            browserBookmarkBtn = null
+            browserDesktopBtn = null
+            browserHome = null
+            browserHomeList = null
+            browserError = null
+            browserErrorText = null
+            browserCurrentUrl = ""
+            dismissBrowserPopup(null)
+            hideBrowserKeyboard()
+            (web.parent as? ViewGroup)?.removeView(web)
+            try { web.stopLoading(); web.loadUrl("about:blank") } catch (_: Exception) {}
+            // 退出即清历史：单标签用完不留档（书签另存服务端，不受影响）
+            try { web.clearHistory(); web.clearFormData() } catch (_: Exception) {}
+            try { web.destroy() } catch (_: Exception) {}
+        })
+    }
+
+    // ---- 密钥：浏览器的主动填充（2026-11-13 用户定）----
+    // 只有宿主域名跟条目对上才动作：cookie 条目注登录态，账号密码条目填表单；填完不提交、不点登录。
+    // 令牌 10 分钟、绑设备，隧道来源守护侧 403，这里静默降级（不拿"未连接"吓人）。
+    private var vaultSession: String? = null
+    private var vaultSessionAt = 0L
+    private var vaultItems: org.json.JSONArray = org.json.JSONArray()
+    private val vaultFilledHosts = HashSet<String>()
+
+    private fun browserHost(url: String): String? = try {
+        Uri.parse(url).host?.lowercase()?.removePrefix("www.")
+    } catch (_: Exception) { null }
+
+    /** 会话令牌：8 分钟内复用（服务端 10 分钟过期）。必须在后台线程调用。 */
+    private fun vaultToken(): String? {
+        val now = System.currentTimeMillis()
+        vaultSession?.let { if (now - vaultSessionAt < 8 * 60_000) return it }
+        val tok = try {
+            ControlLink.post(this, "/api/v1/vault/token", JSONObject()).optString("token")
+        } catch (_: Exception) { "" }
+        if (tok.isEmpty()) { vaultSession = null; return null }
+        vaultSession = tok
+        vaultSessionAt = now
+        return tok
+    }
+
+    /** host 字段支持多个域名（逗号/分号/空格/竖线分隔）：同站不同域名只存一条密码。
+     *  匹配是"相等或后缀"，所以 `meta-api.com` 也能匹配 `api.meta-api.com`。 */
+    private fun vaultFindItem(host: String): JSONObject? {
+        for (i in 0 until vaultItems.length()) {
+            val it = vaultItems.optJSONObject(i) ?: continue
+            val names = it.optString("host").lowercase()
+                .split(',', ';', '|', ' ', '\n')
+                .map { h -> h.trim().removePrefix("www.") }
+                .filter { h -> h.isNotEmpty() }
+            if (names.any { h -> host == h || host.endsWith(".$h") }) return it
+        }
+        return null
+    }
+
+    /** 页面加载完自动填；点钥匙钮 force=true 再填一次。 */
+    private fun browserAutoFill(url: String, force: Boolean = false) {
+        val host = browserHost(url) ?: return
+        if (!force && host in vaultFilledHosts) return
+        val web = browserWeb ?: return
+        executor.execute {
+            try {
+                val token = vaultToken() ?: return@execute
+                vaultItems = ControlLink.get(this, "/api/v1/vault/items")
+                    .optJSONArray("items") ?: org.json.JSONArray()
+                val meta = vaultFindItem(host) ?: return@execute   // 这个站点密钥库里没有条目：什么都不做
+                val item = ControlLink.post(this, "/api/v1/vault/item",
+                    JSONObject().put("id", meta.optString("id")).put("token", token)
+                ).optJSONObject("item") ?: return@execute
+                vaultFilledHosts.add(host)
+                applyVaultItem(web, meta, item, host)
+            } catch (_: Exception) {
+                // 未连接 / 隧道来源被拒（密钥面只走局域网）：静默跳过，不打扰看网页
+            }
+        }
+    }
+
+    private fun applyVaultItem(web: WebView, meta: JSONObject, item: JSONObject, host: String) {
+        val host = host
+        val kind = item.optString("kind").lowercase()
+        val secret = item.optString("secret").trim()
+        val account = item.optString("account")
+        if (secret.isEmpty()) {
+            runOnUiThread { iconlessToast("「${meta.optString("name")}」还没存密码", Toast.LENGTH_LONG) }
+            return
+        }
+        runOnUiThread {
+            if (kind == "cookie") {
+                // 已经有同样的 cookie 就别再刷一次：点了也只是原地刷新，没有意义
+                if (injectVaultCookies(host, secret)) {
+                    web.reload()
+                    iconlessToast("已注入 $host 的登录态，正在刷新", Toast.LENGTH_SHORT)
+                } else {
+                    iconlessToast("$host 的登录态已经在里面了，不用重复注入", Toast.LENGTH_SHORT)
+                }
+            } else {
+                web.evaluateJavascript(browserFillJs(account, secret)) { r ->
+                    // pending = 表单还没渲染出来，页面里自己会重试，不用打扰用户
+                    when {
+                        r?.contains("ok") == true -> iconlessToast("已填入 $host 的账号密码", Toast.LENGTH_SHORT)
+                        r?.contains("pending") == true -> Unit
+                        else -> iconlessToast("这个页面没找到密码框", Toast.LENGTH_SHORT)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 填表：只赋值 + 派发 input/change（框架表单才认），绝不 submit。
+     *  页面是 SPA 时表单晚于 onPageFinished 才渲染，所以没找到密码框就每 0.5 秒重试、最多 8 秒；
+     *  已经填过的（value 非空）不再覆盖，免得盖掉用户自己刚敲的字。 */
+    private fun browserFillJs(account: String, secret: String): String {
+        val u = org.json.JSONObject.quote(account)
+        val p = org.json.JSONObject.quote(secret)
+        return "(function(u,p){try{" +
+            "function set(el,v){var d=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value');" +
+            "if(d&&d.set)d.set.call(el,v);else el.value=v;" +
+            "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}" +
+            "function fill(){var pw=document.querySelector('input[type=password]');if(!pw)return 'nopw';" +
+            "if(pw.value)return 'ok';" +   // 已经有内容：不覆盖
+            "var f=pw.form||document;" +
+            "var list=[].slice.call(f.querySelectorAll('input')).filter(function(e){" +
+            "return e.type!=='password'&&e.offsetParent!==null&&(e.type==='text'||e.type==='email'||e.type==='tel'||e.type==='');});" +
+            "if(u&&list.length&&!list[0].value)set(list[0],u);set(pw,p);return 'ok';}" +
+            "if(fill()==='ok')return 'ok';" +
+            "var n=0;var t=setInterval(function(){n++;if(fill()==='ok'||n>=16)clearInterval(t);},500);" +
+            "return 'pending';}catch(e){return 'err';}})($u,$p)"
+    }
+
+    /** cookie 条目：把登录态写进 CookieManager（很多站点只认会话，不认密码框）。
+     *  返回 true 表示这次确实写进了新 cookie，调用方据此决定要不要刷新。 */
+    private fun injectVaultCookies(host: String, cookie: String): Boolean {
+        val cm = android.webkit.CookieManager.getInstance()
+        val base = "https://$host/"
+        val existing = try { cm.getCookie(base).orEmpty() } catch (_: Exception) { "" }
+        var changed = false
+        for (piece in cookie.split(';')) {
+            val kv = piece.trim()
+            val eq = kv.indexOf('=')
+            if (eq <= 0) continue                 // 没有名或没有值的一律跳过
+            if (kv.length > 4000) continue
+            if (existing.contains(kv)) continue   // 已经有，不重复写
+            cm.setCookie(base, "$kv; path=/")
+            changed = true
+        }
+        if (changed) cm.flush()
+        return changed
+    }
+
+    /** 输入框口径（2026-11-13 用户定）：像地址就直接跳，否则用必应搜。
+     *  域名/IP/localhost 后面带端口也认；补协议时内网地址用 http（https 多半连不上）。 */
+    private fun browserUrlFor(raw: String): String {
+        val s = raw.trim()
+        if (s.isEmpty()) return ""
+        if (s.startsWith("https://") || s.startsWith("http://")) return s
+        // 其它 scheme（file:/javascript:/intent:）一律不当地址，走搜索，避免网页被本地协议带跑
+        val ip = Regex("^\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?(/.*)?$")
+        val local = Regex("^localhost(:\\d+)?(/.*)?$", RegexOption.IGNORE_CASE)
+        val host = Regex("^([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}(:\\d+)?(/.*)?$")
+        return when {
+            ip.matches(s) || local.matches(s) -> "http://$s"
+            host.matches(s) -> "https://$s"
+            else -> "https://www.bing.com/search?q=" + java.net.URLEncoder.encode(s, "UTF-8")
+        }
+    }
+
+    private fun doBrowserGo() {
+        val raw = browserInput?.text?.toString().orEmpty()
+        val url = browserUrlFor(raw)
+        if (url.isEmpty()) { iconlessToast("先输入网址或要搜的内容", Toast.LENGTH_SHORT); return }
+        showBrowserUrl(url)
+    }
+
+    /** 收键盘只针对地址栏自己（2026-11-13 用户报"网页里输入一个字就被清空"）：
+     *  守护这边一调 hideSoftInputFromWindow，收的是整个窗口的输入法，网页输入框正连着同一份
+     *  输入法，组合态被打断就成了"敲一个字母断一次"。所以地址栏没焦点时一律什么都不做。 */
+    private fun hideBrowserKeyboard() {
+        val v = browserInput ?: return
+        if (!v.hasFocus()) return
+        try {
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(v.windowToken, 0)
+            v.clearFocus()
+        } catch (_: Exception) {}
+    }
+
+    /** 地址栏回填：输入框有焦点时不动它（用户正在打字）。
+     *  已经收藏过的页面不再露「加书签」——重复添加只会多一条同样的书签。 */
+    private fun paintBrowserAddress(url: String) {
+        val input = browserInput
+        if (input != null && !input.hasFocus()) {
+            input.setText(url)
+            input.setSelection(0)
+        }
+        val marked = url.isNotEmpty() && browserBookmarked(url)
+        browserBookmarkBtn?.visibility = if (url.isEmpty() || marked) View.GONE else View.VISIBLE
+    }
+
+    private fun browserBarButton(iconRes: Int, desc: String, rotate: Float = 0f,
+                                 onClick: () -> Unit): ImageView = ImageView(this).apply {
+        setImageResource(iconRes)
+        setColorFilter(getColor(R.color.fg_soft))
+        contentDescription = desc
+        rotation = rotate
+        setPadding(dp(9), dp(9), dp(9), dp(9))
+        pressScale(this)
+        tapOnly(this) { onClick() }
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+    }
+
+    private var browserPopup: android.app.Dialog? = null
+
+    /** 子窗口：满屏 Dialog + 右上角关闭；关闭即销毁，不留在内存里。
+     *  用真窗口是为了保住 `window.opener`（OAuth 回执靠它回来）。 */
+    private fun showBrowserPopup(child: WebView) {
+        dismissBrowserPopup(null)
+        val root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.bg)) }
+        root.addView(child, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val close = ImageView(this).apply {
+            setImageResource(R.drawable.ic_close)
+            setColorFilter(getColor(R.color.fg_soft))
+            contentDescription = "关闭"
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(getColor(R.color.card))
+            setOnClickListener { dismissBrowserPopup(child) }
+        }
+        root.addView(close, FrameLayout.LayoutParams(dp(36), dp(36)).apply {
+            gravity = Gravity.TOP or Gravity.END
+            topMargin = dp(6); marginEnd = dp(6)
+        })
+        val d = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        d.setContentView(root)
+        d.setCanceledOnTouchOutside(false)
+        d.setOnDismissListener { try { child.destroy() } catch (_: Exception) {} }
+        d.show()
+        d.window?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+        browserPopup = d
+    }
+
+    private fun dismissBrowserPopup(child: WebView?) {
+        val d = browserPopup ?: return
+        browserPopup = null
+        try { d.dismiss() } catch (_: Exception) {}
+        if (child != null) { try { child.destroy() } catch (_: Exception) {} }
+    }
+
+    private var savePromptOpen = false
+    /** 本会话刚存过的「域名+账号+密码」签名：页面自动重提交时别再弹第二遍。 */
+    private val savedSignatures = HashSet<String>()
+
+    private fun signatureOf(host: String, account: String, secret: String): String =
+        "$host|$account|$secret" 
+
+    /** 给页面装一次性的"提交时抓账号密码"钩子：只装在含密码框的表单上，
+     *  提交那一刻通过 prompt 私有前缀送回 App，再由用户点确认才入库。 */
+    private fun installBrowserSaveHook(web: WebView?) {
+        if (web == null) return
+        web.evaluateJavascript(
+            "(function(){try{if(window.__guardSaveHook)return;window.__guardSaveHook=true;" +
+                "document.addEventListener('submit',function(ev){" +
+                "try{var f=ev.target;if(!f||f.tagName!=='FORM')return;" +
+                "var p=f.querySelector('input[type=password]');if(!p||!p.value)return;" +
+                "if(window.__guardSaveSent)return;window.__guardSaveSent=true;" +
+                "var u='';var c=[].slice.call(f.querySelectorAll('input')).filter(function(e){" +
+                "return e.type!=='password'&&e.offsetParent!==null&&(e.type==='text'||e.type==='email'||e.type==='tel');});" +
+                "if(c.length)u=c[0].value||'';" +
+                "prompt('__guard_save__'+JSON.stringify({u:u,p:p.value}));" +
+                "}catch(e){}},true);}catch(e){}})()", null)
+    }
+
+    /** 保存确认：主机名+账号给用户看一眼，点「保存」才写进密钥库（同站点覆盖更新）。 */
+    private fun confirmBrowserSave(host: String, account: String, secret: String) {
+        val root = LayoutInflater.from(this).inflate(R.layout.dialog_confirm, null)
+        val d = showDialog(root)
+        root.findViewById<TextView>(R.id.dg_title).text =
+            "保存 $host 的登录密码？" + if (account.isNotBlank()) "\n账号：$account" else ""
+        root.findViewById<TextView>(R.id.dg_cancel).apply {
+            text = "不保存"
+            setOnClickListener { d.dismiss() }
+        }
+        root.findViewById<TextView>(R.id.dg_ok).apply {
+            text = "保存"
+            setOnClickListener {
+                d.dismiss()
+                executor.execute {
+                    try {
+                        val token = vaultToken() ?: return@execute
+                        val list = ControlLink.get(this@MainActivity, "/api/v1/vault/items")
+                            .optJSONArray("items") ?: org.json.JSONArray()
+                        // 命中已有条目就沿用它的名字/域名/种类：一条密码可能绑着多个域名
+                        // （如 cn.meta-api.vip,meta-api.com），不能被这次登录的 host 覆盖掉
+                        var meta: JSONObject? = null
+                        for (i in 0 until list.length()) {
+                            val it = list.optJSONObject(i) ?: continue
+                            val names = it.optString("host").lowercase().split(',', ';', '|', ' ', '\n')
+                                .map { h -> h.trim().removePrefix("www.") }
+                            if (names.any { h -> h == host || host.endsWith(".$h") }) { meta = it; break }
+                        }
+                        val body = JSONObject()
+                            .put("token", token)
+                            .put("name", meta?.optString("name")?.ifBlank { host } ?: host)
+                            .put("kind", meta?.optString("kind")?.ifBlank { "password" } ?: "password")
+                            .put("host", meta?.optString("host")?.ifBlank { host } ?: host)
+                            .put("account", account).put("secret", secret)
+                            .put("note", meta?.optString("note")?.ifBlank { "浏览器登录时记住" } ?: "浏览器登录时记住")
+                        meta?.optString("id")?.takeIf { it.isNotEmpty() }?.let { body.put("id", it) }
+                        ControlLink.post(this@MainActivity, "/api/v1/vault/item/save", body)
+                        savedSignatures.add(signatureOf(host, account, secret))
+                        vaultFilledHosts.remove(host)
+                        runOnUiThread { iconlessToast("已保存 $host 的账号密码", Toast.LENGTH_SHORT) }
+                    } catch (e: Exception) {
+                        runOnUiThread { iconlessToast("保存失败：${e.message ?: "网络错误"}", Toast.LENGTH_LONG) }
+                    }
+                }
+            }
+        }
+        d.setOnDismissListener { savePromptOpen = false }
+        d.show()
+    }
+
+    /** 主页（2026-11-13 用户定）：把当前网页清掉再回书签列表——
+     *  载空白、清历史、清表单，页面本身留着当书签容器，效果等同退出这次浏览。 */
+    private fun showBrowserHome() {
+        browserWeb?.let { w ->
+            try {
+                w.stopLoading()
+                w.loadUrl("about:blank")
+                w.clearHistory()
+                w.clearFormData()
+            } catch (_: Exception) {}
+        }
+        browserCurrentUrl = ""
+        browserError?.visibility = View.GONE
+        browserHome?.visibility = View.VISIBLE
+        browserInput?.setText("")
+        browserBookmarkBtn?.visibility = View.GONE
+        vaultFilledHosts.clear()   // 关掉网页等于重开，下次进同一站点还要再填一次
+        hideBrowserKeyboard()
+    }
+
+    private fun showBrowserUrl(url: String) {
+        val web = browserWeb ?: return
+        browserHome?.visibility = View.GONE
+        browserError?.visibility = View.GONE
+        web.visibility = View.VISIBLE
+        hideBrowserKeyboard()
+        web.loadUrl(url)
+    }
+
+    private fun toggleBrowserDesktop() {
+        browserDesktop = !browserDesktop
+        val web = browserWeb ?: return
+        web.settings.userAgentString = if (browserDesktop) browserDesktopUa else browserMobileUa
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = browserDesktop
+        browserDesktopBtn?.let {
+            it.setColorFilter(getColor(if (browserDesktop) R.color.accent else R.color.fg_soft))
+            it.contentDescription = if (browserDesktop) "手机版" else "桌面模式"
+        }
+        web.reload()
+    }
+
+    /** 桌面模式补一刀 viewport：光改 UA 很多站点仍是移动布局。 */
+    private fun applyBrowserDesktopViewport(web: WebView?) {
+        if (web == null || !browserDesktop) return
+        web.evaluateJavascript(
+            "(function(){try{var m=document.querySelector('meta[name=viewport]');" +
+                "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
+                "m.setAttribute('content','width=1280');}catch(e){}})()", null)
+    }
+
+    /** 暗色兜底：只对白底页面反色，已自带暗色的站点不重复处理（否则会把暗色翻成亮的）。 */
+    private fun applyBrowserDark(web: WebView?) {
+        if (web == null) return
+        web.evaluateJavascript(
+            "(function(){try{" +
+                "var el=document.body||document.documentElement;" +
+                "var bg=getComputedStyle(el).backgroundColor||'';" +
+                "var m=bg.match(/(\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)/);" +
+                "var lum=m?(0.299*+m[1]+0.587*+m[2]+0.114*+m[3])/255:1;" +
+                "if(lum<0.5)return;" +
+                "var s=document.getElementById('__guard_dark');" +
+                "if(!s){s=document.createElement('style');s.id='__guard_dark';" +
+                "(document.head||document.documentElement).appendChild(s);}" +
+                "s.textContent='html{filter:invert(1) hue-rotate(180deg)!important;background:#000!important}" +
+                "img,video,picture,canvas,iframe,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg)!important}';" +
+                "}catch(e){}})()", null)
+    }
+
+    // ---- 书签：服务端一份、多设备共用；浏览器首页就是这张表 ----
+    private var browserBookmarks: org.json.JSONArray = org.json.JSONArray()
+
+    private fun browserBookmarked(url: String): Boolean {
+        for (i in 0 until browserBookmarks.length()) {
+            if (browserBookmarks.optJSONObject(i)?.optString("url") == url) return true
+        }
+        return false
+    }
+
+    private fun loadBrowserBookmarks() {
+        browserHomeList?.let { host ->
+            host.removeAllViews()
+            host.addView(TextView(this).apply {
+                text = "正在读取书签…"; textSize = 12f; setTextColor(getColor(R.color.muted_dim))
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+            })
+        }
+        executor.execute {
+            try {
+                val r = ControlLink.get(this, "/api/v1/browser/bookmarks")
+                val arr = r.optJSONArray("items") ?: org.json.JSONArray()
+                runOnUiThread {
+                    browserBookmarks = arr
+                    paintBrowserBookmarks()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    browserHomeList?.let { host ->
+                        host.removeAllViews()
+                        host.addView(TextView(this).apply {
+                            text = "书签读取失败：${e.message ?: "网络错误"}"
+                            textSize = 12f; setTextColor(getColor(R.color.muted_dim))
+                            setPadding(dp(4), dp(10), dp(4), dp(10))
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    private fun paintBrowserBookmarks() {
+        val host = browserHomeList ?: return
+        host.removeAllViews()
+        if (browserBookmarks.length() == 0) {
+            host.addView(TextView(this).apply {
+                text = "还没有书签。打开网页后点右上角「＋」把当前页存进来，书签存在电脑上、多设备共用。"
+                textSize = 12f; setTextColor(getColor(R.color.muted_dim)); setLineSpacing(dp(3).toFloat(), 1f)
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+            })
+            return
+        }
+        for (i in 0 until browserBookmarks.length()) {
+            val b = browserBookmarks.optJSONObject(i) ?: continue
+            val url = b.optString("url")
+            val title = b.optString("title").ifBlank { url }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = getDrawable(R.drawable.bg_card)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                contentDescription = title
+                tapOnly(this) { showBrowserUrl(url) }
+                setOnLongClickListener { confirmBrowserBookmarkDelete(b.optString("id"), title); true }
+            }
+            row.addView(TextView(this).apply {
+                text = title; textSize = 14.5f; setTextColor(getColor(R.color.white))
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            row.addView(TextView(this).apply {
+                text = try { Uri.parse(url).host ?: url } catch (_: Exception) { url }
+                textSize = 10f; setTextColor(getColor(R.color.muted_dim))
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
+            })
+            host.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
+    }
+
+    private fun browserHomeView(): View {
+        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false }
+        // 书签页只放列表（2026-11-13 用户定：不要任何标题/说明文字）
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(12))
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        browserHomeList = list
+        col.addView(list)
+        scroll.addView(col)
+        return scroll
+    }
+
+    private fun saveBrowserBookmark(url: String, title: String) {
+        executor.execute {
+            try {
+                val body = JSONObject().put("url", url).put("title", title.take(120))
+                ControlLink.post(this, "/api/v1/browser/bookmarks/save", body)
+                runOnUiThread { iconlessToast("已加入书签", Toast.LENGTH_SHORT); loadBrowserBookmarks() }
+            } catch (e: Exception) {
+                runOnUiThread { iconlessToast("加书签失败：${e.message ?: "网络错误"}", Toast.LENGTH_LONG) }
+            }
+        }
+    }
+
+    private fun confirmBrowserBookmarkDelete(id: String, title: String) {
+        if (id.isEmpty()) return
+        val root = LayoutInflater.from(this).inflate(R.layout.dialog_confirm, null)
+        val d = showDialog(root)
+        root.findViewById<TextView>(R.id.dg_title).text = "删除书签「$title」？"
+        root.findViewById<TextView>(R.id.dg_cancel).apply { text = "取消"; setOnClickListener { d.dismiss() } }
+        root.findViewById<TextView>(R.id.dg_ok).apply {
+            text = "删除"
+            setOnClickListener {
+                d.dismiss()
+                executor.execute {
+                    try {
+                        ControlLink.post(this@MainActivity, "/api/v1/browser/bookmarks/delete",
+                            JSONObject().put("id", id))
+                        runOnUiThread { loadBrowserBookmarks() }
+                    } catch (e: Exception) {
+                        runOnUiThread { iconlessToast("删除失败：${e.message ?: "网络错误"}", Toast.LENGTH_LONG) }
+                    }
+                }
+            }
+        }
+        d.show()
     }
 
     private fun h5RequestCamera(front: Boolean) {
@@ -2477,8 +3084,25 @@ class MainActivity : FontScaleActivity() {
         return parts.joinToString(" · ") { (label, v) -> "$label ${if (v == null || v == JSONObject.NULL) "不可用" else v.toString()}" }
     }
 
-    private fun refresh() { loadTools(); balanceCard?.let { if (!balanceLoading) refreshBalanceCard() }; if (list.childCount == 0) setLoading(servicesLoading, true, "正在同步服务状态…"); message.visibility = View.GONE; request("GET", "/status") { body, error -> runOnUiThread {
-        message.rootView.findViewById<PullRefreshLayout>(R.id.page_pull_refresh)?.finishRefresh()
+    /** forceBalance=true 只给"用户主动下拉"用：额度卡必须真重读一遍。
+     *  其它触发（切页、onResume、状态回包）走默认，不重开直连。 */
+    private fun refresh(forceBalance: Boolean = false) {
+        loadTools()
+        // 下拉的收尾要等两件都回来：服务状态 + 额度卡（直连最慢 20 多秒）。
+        // 否则 spinner 先收、额度后到，用户会以为下拉没生效。
+        val pull = message.rootView.findViewById<PullRefreshLayout>(R.id.page_pull_refresh)
+        var statusDone = false
+        var balanceDone = !forceBalance
+        // 只有下拉那一次刷新有资格收 spinner。后台刷新（切页/onResume/状态回包）也走这个函数，
+        // 它们回包时若看见 isRefreshing 就收，会把用户正在看的下拉态提前收掉——
+        // 表现就是"下拉根本没进入加载状态"。
+        val ownsPull = forceBalance
+        fun maybeFinishPull() { if (ownsPull && statusDone && balanceDone) pull?.finishRefresh() }
+        val card = balanceCard
+        if (card == null) balanceDone = true
+        else refreshBalanceCard(force = forceBalance) { balanceDone = true; maybeFinishPull() }
+        if (list.childCount == 0) setLoading(servicesLoading, true, "正在同步服务状态…"); message.visibility = View.GONE; request("GET", "/status") { body, error -> runOnUiThread {
+        statusDone = true; maybeFinishPull()
         setLoading(servicesLoading, false)
         // 连不上守护时 Mac 卡与所有开关不许永远"读取中…"假象：连接失败就是真实不可用
         fun markMacUnavailable() {
@@ -2624,9 +3248,9 @@ class MainActivity : FontScaleActivity() {
     private val homeOrderPrefs by lazy { getSharedPreferences("home_order", MODE_PRIVATE) }
     private data class HomeSlot(val id: String, val col: Int)
     private val homeDefaultOrder = listOf(
-        HomeSlot("mac_card", 1), HomeSlot("core_tools_dock", 1), HomeSlot("quotes_card", 1),
+        HomeSlot("mac_card", 1), HomeSlot("core_tools_dock", 1),
         HomeSlot("model_balance_group", 2), HomeSlot("device_group", 2),   // 模型＋余额一张卡组（组内模型上、余额下），排序整组走
-        HomeSlot("h5_tools_entry", 2), HomeSlot("api_card", 2),
+        HomeSlot("h5_tools_entry", 2), HomeSlot("browser_entry", 2),
         HomeSlot("service_list", 3))   // 服务整体一张卡：守护＋服务＋隧道都画在 service_list 里（XML 已合并）
     /** 附属控件不单独排序，插在宿主卡片前面（标题、加载态、已退役的开关行）。 */
     private val homeAttachBefore = mapOf(
@@ -2651,12 +3275,11 @@ class MainActivity : FontScaleActivity() {
         "core_tools_dock" -> R.id.core_tools_dock
         "model_entry" -> R.id.model_entry
         "model_balance_group" -> R.id.model_balance_group
-        "quotes_card" -> R.id.quotes_card
         "balance_card" -> R.id.balance_card
         "device_title" -> R.id.device_title
         "device_group" -> R.id.device_group
         "h5_tools_entry" -> R.id.h5_tools_entry
-        "api_card" -> R.id.api_card
+        "browser_entry" -> R.id.browser_entry
         "service_title" -> R.id.service_title
         "daemon_slot" -> R.id.daemon_slot
         "auto_relaunch_row" -> R.id.auto_relaunch_row
@@ -7047,6 +7670,12 @@ class MainActivity : FontScaleActivity() {
     private var balanceGroup: TextView? = null
     private var balanceSerial = 0
     private var balanceLoading = false
+    /** 正在直连的是哪一家：换分组时不能被"在飞"这条短路误吞（不同家要各读各的） */
+    private var balanceLoadingQid: String? = null
+    /** 下拉撞上"在飞"的那次读时，挂起的强制重读（等在飞那次落地后再补读一遍） */
+    private var balanceForceQueue = false
+    private var balanceForceQueueQid: String? = null
+    private var balanceForceQueueDone: (() -> Unit)? = null
     private var balanceShownProvider: String? = null
 
     private fun setupBalanceCard(root: View) {
@@ -7075,10 +7704,11 @@ class MainActivity : FontScaleActivity() {
         return pid
     }
 
-    private fun refreshBalanceCard() {
-        val body = balanceBody ?: return
-        balanceSerial++
-        val serial = balanceSerial
+    private fun refreshBalanceCard(force: Boolean = false, onDone: (() -> Unit)? = null) {
+        // onDone 只许触发一次：等外部的"刷新收尾"计数不被重复回调带偏
+        var doneCalled = false
+        val done = { if (!doneCalled) { doneCalled = true; onDone?.invoke() } }
+        val body = balanceBody ?: run { done(); return }
         val pid = (chatSelectedProvider() ?: chatDefaultModel()?.first)?.takeIf { it.isNotBlank() }
         balanceGroup?.text = pid?.let { modelProviderDisplayName(it) } ?: "未选择"
         val qid = quotaIdOfModelProvider(pid)
@@ -7090,6 +7720,7 @@ class MainActivity : FontScaleActivity() {
             body.removeAllViews()
             body.addView(balanceNote("免费"))
             body.tag = "ok"
+            done()
             return
         }
         when {
@@ -7097,43 +7728,113 @@ class MainActivity : FontScaleActivity() {
                 balanceShownProvider = null
                 body.removeAllViews()
                 body.addView(balanceNote(if (modelsConfig == null) "读取中…" else "还没选好模型分组"), 0)
+                done()
             }
             qid == "deepseek" -> {
                 balanceShownProvider = pid
                 body.removeAllViews()
                 body.addView(balanceNote("这组没有额度口径"))
+                done()
             }
-            qid == null -> { balanceShownProvider = null; body.removeAllViews() }
-            qid == balanceShownProvider && (body.tag == "ok" || balanceLoading) -> Unit   // 同一家：已有真数或在跑，不重开
-            else -> {
-                balanceShownProvider = qid
-                body.removeAllViews()
-                body.addView(balanceNote("读取中…"))
-                body.tag = null
-                val pulse = android.view.animation.AnimationUtils.loadAnimation(this, R.anim.skeleton_pulse)
-                balanceCard?.startAnimation(pulse)
-                balanceLoading = true
-                val goDirect = {
-                    QuotaDirect.fetchOne(qid, quotaCreds ?: JSONObject()) { p -> runOnUiThread {
-                        if (serial != balanceSerial) return@runOnUiThread
-                        balanceLoading = false
-                        balanceCard?.clearAnimation()
-                        paintBalanceCard(qid, p)
-                    } }
-                }
-                if (quotaCreds != null) goDirect()
-                else request("GET", "/api/v1/providers/credentials") { credsBody, err -> runOnUiThread {
-                    if (serial != balanceSerial) return@runOnUiThread
-                    if (err != null || credsBody == null) {
-                        balanceLoading = false; balanceCard?.clearAnimation()
-                        body.removeAllViews(); body.addView(balanceNote("额度密钥没拿到", red = true)); return@runOnUiThread
+            qid == null -> { balanceShownProvider = null; body.removeAllViews(); done() }
+            // 同一家的那次直连还在飞：不叠并发请求（叠了只会多打一遍供应商接口）。
+            // 但用户主动下拉（force）不能在这里短路掉——短路掉就等于下拉没触发。
+            // 做法：挂一个补读，等在飞这次落地后再串一次真读，期间下拉态一直开着。
+            balanceLoading && balanceLoadingQid == qid -> {
+                if (force) {
+                    balanceForceQueue = true
+                    balanceForceQueueQid = qid
+                    balanceForceQueueDone = done
+                } else done()
+            }
+            // 同一家且已有真数：默认不重开。force=true 是"用户主动下拉"，必须真重读一遍——
+            // 2026-11-12 用户报"主页额度下拉不刷新"就是卡在这条短路里。
+            qid == balanceShownProvider && body.tag == "ok" && !force -> done()
+            else -> startBalanceRead(qid, pid, done)
+        }
+    }
+
+    /**
+     * 真正发一次额度直连读。抽成独立函数是为了能"等在飞那次落地后再补一次强制重读"：
+     * 下拉撞上正在飞的请求时不能并发叠一个，但也不能就此把下拉吞掉。
+     */
+    private fun startBalanceRead(qid: String, pid: String?, done: () -> Unit) {
+            val body = balanceBody
+            val serial = ++balanceSerial
+            val prevShown = balanceShownProvider
+            val hadData = body?.tag == "ok" && prevShown == qid
+            balanceShownProvider = qid
+            balanceLoadingQid = qid
+            // 强制重读时保留旧值，等新回包再替换：下拉刷新不该先把卡面清空
+            if (!hadData) {
+                body?.removeAllViews()
+                body?.addView(balanceNote("读取中…"))
+                if (body != null) body.tag = null
+                balanceCard?.startAnimation(android.view.animation.AnimationUtils.loadAnimation(this, R.anim.skeleton_pulse))
+            } else {
+                // 旧值还在，但得告诉用户正在重读——不然下拉后数值不动，像没刷新
+                balanceGroup?.text = (pid?.let { modelProviderDisplayName(it) } ?: "未选择") + " · 更新中…"
+                // 条形同时切成不确定态：正在重取（读回来会重建条形）
+                body?.let { markBarsReloading(it) }
+            }
+            balanceLoading = true
+            val finish: (JSONObject) -> Unit = { p -> runOnUiThread {
+                if (serial == balanceSerial) {
+                    balanceLoading = false
+                    balanceLoadingQid = null
+                    balanceCard?.clearAnimation()
+                    paintBalanceCard(qid, p)
+                    balanceGroup?.text = pid?.let { modelProviderDisplayName(it) } ?: "未选择"
+                    // 在飞这次落地了：期间用户下拉过 → 补一次强制重读（串在后面，不并发）
+                    if (balanceForceQueue) {
+                        val queuedQid = balanceForceQueueQid
+                        val queuedDone = balanceForceQueueDone
+                        balanceForceQueue = false
+                        balanceForceQueueQid = null
+                        balanceForceQueueDone = null
+                        if (queuedQid == qid && queuedDone != null) {
+                            // 补读期间不收尾：下拉态要等这次真读完才收
+                            startBalanceRead(qid, pid, queuedDone)
+                            return@runOnUiThread
+                        }
+                        // 分组已经换掉了：挂起的下拉没意义，直接放行收尾（别白等兜底 75 秒）
+                        queuedDone?.invoke()
                     }
-                    quotaCreds = try { JSONObject(credsBody) } catch (e: Exception) { null }
-                    if (quotaCreds == null) {
-                        balanceLoading = false; balanceCard?.clearAnimation()
-                        body.removeAllViews(); body.addView(balanceNote("额度密钥解析失败", red = true))
-                    } else goDirect()
-                } }
+                }
+                done()
+            } }
+            val goDirect = {
+                QuotaDirect.fetchOne(qid, quotaCreds ?: JSONObject()) { p -> finish(p) }
+            }
+            if (quotaCreds != null) goDirect()
+            else request("GET", "/api/v1/providers/credentials") { credsBody, err -> runOnUiThread {
+                if (serial != balanceSerial) { done(); return@runOnUiThread }
+                if (err != null || credsBody == null) {
+                    balanceLoading = false; balanceLoadingQid = null; balanceCard?.clearAnimation()
+                    body?.removeAllViews(); body?.addView(balanceNote("额度密钥没拿到", red = true))
+                    balanceGroup?.text = pid?.let { modelProviderDisplayName(it) } ?: "未选择"
+                    done(); return@runOnUiThread
+                }
+                quotaCreds = try { JSONObject(credsBody) } catch (e: Exception) { null }
+                if (quotaCreds == null) {
+                    balanceLoading = false; balanceLoadingQid = null; balanceCard?.clearAnimation()
+                    body?.removeAllViews(); body?.addView(balanceNote("额度密钥解析失败", red = true))
+                    balanceGroup?.text = pid?.let { modelProviderDisplayName(it) } ?: "未选择"
+                    done()
+                } else goDirect()
+            } }
+    }
+
+    /**
+     * 强制重读期间，把卡里的额度条切成不确定态（转圈）：旧值保留，但用户一眼能看出正在重取。
+     * 读回来的回包会整块重建条形，这里只需把现有条形标记一遍。
+     */
+    private fun markBarsReloading(root: View) {
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val c = root.getChildAt(i)
+                if (c is ProgressBar) c.isIndeterminate = true
+                else markBarsReloading(c)
             }
         }
     }
@@ -7159,14 +7860,19 @@ class MainActivity : FontScaleActivity() {
             text = label; textSize = 10f; setTextColor(getColor(R.color.muted_dim))
             layoutParams = LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.WRAP_CONTENT)
         })
+        // 顺序有讲究：先给 progressDrawable 再设 progress。
+        // 反过来（先 progress 后 drawable）时，新 drawable 拿不到已设的进度层级，
+        // 条形会画成空槽或满槽——看着就像"下拉了但进度条没跟着变"。
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100; progress = pct ?: 0
-            // 分档着色：<60 蓝、60-84 琥珀、≥85 红（三张 layer-list 只是填充色不同）
             progressDrawable = resources.getDrawable(
                 when { pct == null || pct < 60 -> R.drawable.progress_quota
                     pct < 85 -> R.drawable.progress_quota_amber
                     else -> R.drawable.progress_quota_red }, null)
+            max = 100
+            progress = pct ?: 0
         }
+        // 百分比也写进无障碍描述：uiautomator dump 看得到这条，验证条形跟着刷新不用靠截图
+        bar.contentDescription = "$label ${pct ?: "--"}%"
         bar.layoutParams = LinearLayout.LayoutParams(0, dp(5), 1f)
         row.addView(bar)
         row.addView(TextView(this).apply {
@@ -8319,6 +9025,9 @@ class MainActivity : FontScaleActivity() {
         val tagTv = row.findViewById<TextView>(R.id.sch_tag)
         if (tag.isNotBlank()) { tagTv.text = tag; tagTv.visibility = View.VISIBLE }
         else tagTv.visibility = View.GONE
+        // 有 AI 参与的班次（守护接口 ai=true）打「AI」角标；没有就不占位
+        val aiTv = row.findViewById<TextView>(R.id.sch_ai)
+        if (t.optBoolean("ai")) aiTv.visibility = View.VISIBLE else aiTv.visibility = View.GONE
         row.findViewById<TextView>(R.id.sch_purpose).text = t.optString("purpose")
         sw.isChecked = enabled
         sw.alpha = if (enabled) 1f else 0.45f
@@ -10118,8 +10827,7 @@ class MainActivity : FontScaleActivity() {
                 if (path.isNullOrBlank()) return
                 openFile(path, path.substringAfterLast('/'))
             }
-            link.startsWith("http://") || link.startsWith("https://") ->
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } catch (_: Exception) {}
+            link.startsWith("http://") || link.startsWith("https://") -> openUrl(link)
         }
     }
 
@@ -10420,7 +11128,6 @@ class MainActivity : FontScaleActivity() {
     }
 
     override fun onDestroy(){
-        stopQuotesPoll()
         stopLogStream()
         // 聊天页是常驻主页，SSE 连接不随页面切换断开，只在 Activity 销毁时收尾
         chatGen++

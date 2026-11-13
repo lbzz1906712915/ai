@@ -1255,6 +1255,7 @@ paths:
         key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），
         App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；
         分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方，不进工具宫格；
+        带 core 的条目（文件/定时任务/接口文档/股票）进首页工具坞，按 dockRow 分排（缺省第一排）；
         扩展功能入口带 h5 字段（守护托管的插件文件夹名，App 用通用 WebView 容器打开）。
         清单有多少 App 就展示多少，新增工具只加登记数据、App 零改动。
       responses:
@@ -1343,6 +1344,164 @@ paths:
           content:
             '*/*': { schema: { type: string, format: binary } }
         '404': { description: 插件或文件不存在 }
+  /api/v1/browser/bookmarks:
+    get:
+      tags: [Browser]
+      operationId: browserBookmarks
+      summary: 内置浏览器书签清单（App 浏览器首页唯一数据源）
+      description: >-
+        读 state/browser-bookmarks.json（0600）：items[] 按 order/createdAt 排好，每条
+        id/url/title/order/createdAt/updatedAt。多设备共用同一份，不做设备维度分区；
+        条目只存 url/title，不存任何登录信息。
+      responses:
+        '200':
+          description: '{{ok: true, items: [...]}}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/browser/bookmarks/save:
+    post:
+      tags: [Browser]
+      operationId: browserBookmarkSave
+      summary: 新增或修改一条书签
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, description: http/https 地址，必填 }
+                title: { type: string, maxLength: 200, description: 缺省取域名 }
+                id: { type: string, description: 带上即改这条；不带就是新增 }
+      responses:
+        '200': { description: '{{ok: true, item: {...}}}' }
+        '404': { description: 'bookmark-not-found：这条书签已被别的设备删掉' }
+  /api/v1/browser/bookmarks/delete:
+    post:
+      tags: [Browser]
+      operationId: browserBookmarkDelete
+      summary: 删一条书签
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '200': { description: '{{ok: true, removed: true}}' }
+        '404': { description: 'bookmark-not-found' }
+  /api/v1/browser/download:
+    post:
+      tags: [Browser]
+      operationId: browserDownload
+      summary: 服务端代下：守护替手机把 URL 抓到 ~/AI/.tmp/
+      description: >-
+        落 config.TMP_DIR（~/AI/.tmp/），重名加时分秒后缀不覆盖；临时目录每日清扫、
+        隔夜即删，回包 expiresDays 说明保留天数，正合「下载完就没用」的用法。
+        安全：只放行 http/https 的 80/443；域名解析后每个地址必须是公网地址（拒回环/私网/
+        链路本地/保留段/组播）；重定向逐跳复检；限 128 MB / 60 秒。这是防网页借守护访问
+        本机管理面（SSRF）的硬约束，不得为方便放宽。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, description: 要下载的 http/https 地址 }
+      responses:
+        '200': { description: '{{ok: true, name, path, bytes, expiresDays}}' }
+        '403': { description: 'download-blocked-host：目标不是公网地址' }
+        '413': { description: 'download-too-large：超过 128 MB' }
+  /api/v1/vault/items:
+    get:
+      tags: [Vault]
+      operationId: vaultItems
+      summary: 密钥库平铺清单（不含值）
+      description: >-
+        条目无层级：SSH 私钥、GitHub token、网站账号密码同一层，kind 只是标签。
+        清单只回 id/name/kind/host/note/updatedAt，secret 与 account 一律不下发。
+        仅回环与局域网可用，隧道来源 403（隧道是明文链路，密钥不走）。
+      responses:
+        '200': { description: '{{ok: true, count, items: [...]}}' }
+        '403': { description: 'tunnel-forbidden：隧道来源被拒' }
+  /api/v1/vault/token:
+    post:
+      tags: [Vault]
+      operationId: vaultToken
+      summary: 签发密钥页一次性会话令牌
+      description: >-
+        10 分钟有效、绑定 X-Android-ID 设备、最多 20 个；取值/存值/删除/导入都必须带它，
+        令牌只进请求体不进 URL（避免落进接口日志）。
+      responses:
+        '200': { description: '{{ok: true, token, expiresIn: 600}}' }
+        '403': { description: 'tunnel-forbidden' }
+  /api/v1/vault/item:
+    post:
+      tags: [Vault]
+      operationId: vaultItemGet
+      summary: 按 id 取一条密钥的完整值
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, token]
+              properties:
+                id: { type: string }
+                token: { type: string, description: 会话令牌 }
+      responses:
+        '200': { description: '{{ok: true, item: {{...含 account/secret}}}}' }
+        '401': { description: '令牌无效或已过期' }
+        '403': { description: '令牌不是这台设备签发的' }
+  /api/v1/vault/item/save:
+    post:
+      tags: [Vault]
+      operationId: vaultItemSave
+      summary: 新增或修改一条平铺密钥
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, token]
+              properties:
+                token: { type: string }
+                id: { type: string, description: 带上即改这条 }
+                name: { type: string, maxLength: 80 }
+                kind: { type: string, maxLength: 24, description: '标签：ssh/github/网站…' }
+                host: { type: string, maxLength: 200 }
+                account: { type: string, maxLength: 200 }
+                secret: { type: string, maxLength: 1048576, description: '值，可放多行私钥' }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200': { description: '{{ok: true, item: {{书目信息}}}}' }
+        '401': { description: '令牌无效或已过期' }
+  /api/v1/vault/item/delete:
+    post:
+      tags: [Vault]
+      operationId: vaultItemDelete
+      summary: 删一条密钥条目
+      responses:
+        '200': { description: '{{ok: true, removed: true}}' }
+        '404': { description: 'VAULT_ITEM_NOT_FOUND' }
+  /api/v1/vault/import:
+    post:
+      tags: [Vault]
+      operationId: vaultImport
+      summary: 把历史分类密钥摊成平铺条目（幂等）
+      description: >-
+        categories 里 ssh/github/android 这类手工密钥搬进 items[]，同名同 kind 已存在就跳过；
+        llm/frp/practice 是程序读的结构化配置（Practice 读 doc['llm']），一律跳过不平铺。
+      responses:
+        '200': { description: '{{ok: true, imported: [...], skipped: [...]}}' }
   /api/v1/voice/generate:
     post:
       tags: [Voice]
@@ -2259,6 +2418,7 @@ components:
         name: { type: string, description: '中文名，直接给客户端显示' }
         tag: { type: string, description: '归类短标签：行情|运维|额度' }
         purpose: { type: string, description: '这个任务干什么、失败怎么补，一句话说清' }
+        ai: { type: boolean, description: '这一班是否有 AI 参与（模型判断/语音合成等）：true 时 App 任务卡打「AI」角标' }
         enabled: { type: boolean, description: '开关当前生效值（持久值优先，否则环境变量默认值）' }
         time: { type: string, description: '触发时刻 HH:MM（本地时区）' }
         defaultTime: { type: string, description: '未被改过时的默认时刻' }

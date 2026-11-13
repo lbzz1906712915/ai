@@ -196,7 +196,17 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai / OpenCode Go 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，各家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡只下发网页登录账号，App 自己登录读余额；守护不再代跑签到。OpenCode Go 没有余额概念（订阅制），App 拿这份 key 直连 GET https://opencode.ai/inference/go/v1/usage 读 rolling/weekly/monthly 三个周期的已用百分比与重置时间，额度页那张卡显示周额度与月额度。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
                 {'method': 'GET', 'path': '/api/v1/h5/tools', 'params': {}, 'purpose': '扩展工具资源清点：items[] 每个 H5 插件一条（plugin/id/name/description/icon、files 文件数、bytes 插件本体字节、shared 依赖的共享算法库目录名、sharedBytes 与 totalBytes 含共享的合计、version 插件本体内容指纹）；shared[] 是 h5 根下以 _ 开头的共享库（_ort/_mp 这类，带 files/bytes/usedBy 被哪些插件用），多插件共用的库只算一份、不按插件复制。手机壳「扩展工具」列表页唯一数据源，插件名单跟着 /api/v1/tools 的 h5 字段走，新增插件不改本接口'},
             {'method': 'GET', 'path': '/api/v1/h5/pull', 'params': {'plugin': '插件目录名（见 /api/v1/h5/tools 的 items[].plugin）'}, 'purpose': '把一个扩展工具打离线包：内存里现打 zip 直接回（服务器侧不落中间文件），条目路径与 /h5/ 的 URL 路径一致（finger/index.html、_mp/wasm/…），手机端按路径原样落盘即可离线加载；包体含插件本体 + 它用到的共享算法库，响应头 X-Bundle-Files 报文件数，.DS_Store 一类噪声不入包；plugin 不在位回 404 plugin-not-found'},
-                {'method': 'GET', 'path': '/api/v1/stocks/quotes', 'params': {'refresh': '1=跳过 5 秒缓存实拿最新价（行情卡「刷新」按钮用），缺省走缓存'}, 'purpose': '自选个股实时快照：清单里 group=stocks 的条目（symbol 字段给 6 位代码）逐条返回 id/name/symbol/price 现价/preClose 昨收/change 涨跌额/pct 涨跌幅%/time 行情时点/channel 渠道。走腾讯批量接口一条请求拿全部（实测 0.15 秒），东财单只兜底；服务端带 5 秒缓存防连点打爆上游，refresh=1 绕开缓存但仍回写。手机壳首页「股票行情卡」数据源，涨跌幅口径与 /v1/market?kind=quote 一致'},
+                {'method': 'GET', 'path': '/api/v1/browser/bookmarks', 'params': {}, 'purpose': '内置浏览器书签清单（App 浏览器首页唯一数据源）：items[] 按 order/createdAt 排好，每条 id/url/title/order/createdAt/updatedAt；多设备共用同一份（落 state/browser-bookmarks.json，0600）'},
+            {'method': 'POST', 'path': '/api/v1/browser/bookmarks/save', 'params': {'body': '{"url":"https://…","title":"可选","id":"可选，带 id 即改这条"}'}, 'purpose': '新增或修改一条书签；只收 http/https，title 缺省取域名；同名不合并，按 id 区分'},
+            {'method': 'POST', 'path': '/api/v1/browser/bookmarks/delete', 'params': {'body': '{"id":"书签 id"}'}, 'purpose': '删一条书签；条目已被别的设备删掉时回 404 bookmark-not-found'},
+            {'method': 'POST', 'path': '/api/v1/browser/download', 'params': {'body': '{"url":"https://…"}'}, 'purpose': '手机点下载时由守护代抓：落 ~/AI/.tmp/（每日清扫、隔夜即删，回包 expiresDays 说明保留天数），重名加时分秒后缀；只放行 http/https 的 80/443，域名解析后必须是公网地址、重定向逐跳复检，限 128 MB / 60 s——这条防的是网页借守护访问本机管理面（SSRF）'},
+            {'method': 'GET', 'path': '/api/v1/vault/items', 'params': {}, 'purpose': '密钥库平铺清单（不含值）：每条只回 id/name/kind/host/note/updatedAt，secret 与 account 一律不下发；仅回环与局域网可用，隧道来源 403（隧道是明文链路，密钥不走）'},
+            {'method': 'POST', 'path': '/api/v1/vault/token', 'params': {'body': '{}'}, 'purpose': '签发密钥页一次性会话令牌（10 分钟、绑 X-Android-ID 设备、最多 20 个）；取值/存值/删除/导入都必须带它，令牌不进 URL 只进请求体；仅回环与局域网可用'},
+            {'method': 'POST', 'path': '/api/v1/vault/item', 'params': {'body': '{"id":"条目 id","token":"会话令牌","device":"X-Android-ID 原值"}'}, 'purpose': '按 id 取一条密钥的完整值（含 account/secret），一次一条；缺令牌/过期/设备不符分别回 401/401/403；仅回环与局域网可用'},
+            {'method': 'POST', 'path': '/api/v1/vault/item/save', 'params': {'body': '{"token":"…","id":"可选，带 id 即改","name":"必填","kind":"标签如 ssh/github/网站","host":"可选，网站域名","account":"可选","secret":"值（可放多行私钥，上限 1 MB）","note":"可选"}'}, 'purpose': '新增或修改一条平铺密钥；条目无层级，kind 只是标签；仅回环与局域网可用'},
+            {'method': 'POST', 'path': '/api/v1/vault/item/delete', 'params': {'body': '{"id":"条目 id","token":"…"}'}, 'purpose': '删一条密钥条目；仅回环与局域网可用'},
+            {'method': 'POST', 'path': '/api/v1/vault/import', 'params': {'body': '{"token":"…"}'}, 'purpose': '把历史分类密钥一次性摊成平铺条目（幂等，同名同 kind 跳过）：ssh/github/android 这类手工密钥搬进 items[]；llm/frp/practice 是程序读的结构化配置，一律跳过不平铺'},
+            {'method': 'GET', 'path': '/api/v1/stocks/quotes', 'params': {'refresh': '1=跳过 5 秒缓存实拿最新价（行情卡「刷新」按钮用），缺省走缓存'}, 'purpose': '自选个股实时快照：清单里 group=stocks 的条目（symbol 字段给 6 位代码）逐条返回 id/name/symbol/price 现价/preClose 昨收/change 涨跌额/pct 涨跌幅%/time 行情时点/channel 渠道。走腾讯批量接口一条请求拿全部（实测 0.15 秒），东财单只兜底；服务端带 5 秒缓存防连点打爆上游，refresh=1 绕开缓存但仍回写。手机壳首页「股票行情卡」数据源，涨跌幅口径与 /v1/market?kind=quote 一致'},
             {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：OpenCode Go 厂商分组走上游实时目录（清单里每个模型带 pricing：上游 cost 原样透出的每百万 token 输入/输出价与缓存价，带时段倍率的另标 hasTimeMultipliers；上游没给价的就不带该字段，端上不猜价），分组的可见名单写死在 config.OPENGO_VISIBLE_VENDORS（2026-11-06 用户定案：网页版开关本地读不到，只留国产三家 alibaba/zhipuai/deepseek；2026-11-10 曾加 tencent 混元、同日按用户要求撤回——hy4 单价是 flash 档的六倍、hy3 长程编码又不如在用的，要放行往名单加回一条 vendor key 即可）；后面的模型库分组（bai / meta / tokenhub-gpt，DeepSeek 官方那组同日按用户要求删除）真相源是 ~/.guard/models.db，enabled 表示该模型可选。App 的「模型」页与首页模型长条都读这一份；原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
             {'method': 'POST', 'path': '/api/v1/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
             {'method': 'POST', 'path': '/api/v1/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；只写守护库，参数一律以厂商实时口径为准，不填不猜'},
@@ -264,7 +274,7 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/script-audio/insert', 'params': {'body': '{"afterId": 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）, "text": "要插入的文案（按句读可一次多句）"}'}, 'purpose': '在句子清单中间/末尾插入新句：靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；批量生成在跑时自动请停（当前句合成完就落笔，请不下来 409）；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时自动请停（当前句合成完就落笔，请不下来 409）；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/export', 'purpose': '现场按句序合并整轨并直接覆盖定时任务在播的 ~/AI/output/时政早听.mp3（固定文件名整轨覆盖：在 TTS 页调完某些句的发音后点导出即发布，第二天定时任务播的就是新版）；无 ffmpeg 时如实降级成 .wav、旧 .mp3 原样保留；回 {path, seconds, bytes, missing}；没有任何已合成句 400'},
-            {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染（dockRow 字段决定坞内第几排，缺省第一排）；带 homeCard=true 的条目在核心坞下方单独成一张卡（box 说明卡片内容形态，"quotes"=自选股行情卡）。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动'},
+            {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染（dockRow 字段决定坞内第几排，缺省第一排；当前是文件/定时任务/接口文档/股票四格）。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动'},
             {'method': 'GET', 'path': '/api/v1/api/top', 'params': {'limit': '取前几条，1-10，默认 3'}, 'purpose': '接口热度概况（首页「接口文档」卡数据源）：heat.levels[] 六档（冰点/过冷/微冷/微热/过热/沸点）各有多少接口、heat.total 与 total=两面已登记接口总数；items[] 仍按近 7 天次数降序给前 limit 条（首页卡已不收 Top 列表，留给别的使用方）；分档阈值归 api_usage.HEAT_LEVELS 单一口径；口径与 /api/v1/api-docs 完全一致（同一份 usage_for 聚合），只读本地用量统计，不打上游'},
             {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
@@ -368,7 +378,7 @@ def control_help():
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
 _API_MODULE_ORDER = ['状态', '日志', '服务控制', '隧道', '额度', '模型', '文件',
                      '定时任务', '指尖跟踪', '音色试听', 'Bridge 聊天', '行情', '记忆', '安卓',
-                     '真题转录', 'B站提取', '联网搜索', 'Git', '密钥', '系统']
+                     '真题转录', 'B站提取', '联网搜索', 'Git', '密钥', '浏览器', '系统']
 _API_MODULES = {}
 for _m, _rs in {
     '状态': [('mgmt', 'GET', '/status'), ('mgmt', 'GET', '/api/v1/discovery')],
@@ -443,7 +453,17 @@ for _m, _rs in {
     'B站提取': [('tools', 'GET', '/v1/bili')],
     'Git': [('tools', 'POST', '/v1/git/sync')],
     '密钥': [('tools', 'GET', '/v1/secret'), ('tools', 'GET', '/v1/secret/{category}'),
-             ('tools', 'POST', '/v1/secret/{category}')],
+             ('tools', 'POST', '/v1/secret/{category}'),
+             ('mgmt', 'GET', '/api/v1/vault/items'),
+             ('mgmt', 'POST', '/api/v1/vault/token'),
+             ('mgmt', 'POST', '/api/v1/vault/item'),
+             ('mgmt', 'POST', '/api/v1/vault/item/save'),
+             ('mgmt', 'POST', '/api/v1/vault/item/delete'),
+             ('mgmt', 'POST', '/api/v1/vault/import')],
+    '浏览器': [('mgmt', 'GET', '/api/v1/browser/bookmarks'),
+               ('mgmt', 'POST', '/api/v1/browser/bookmarks/save'),
+               ('mgmt', 'POST', '/api/v1/browser/bookmarks/delete'),
+               ('mgmt', 'POST', '/api/v1/browser/download')],
     '技能': [('tools', 'GET', '/v1/skill'), ('tools', 'GET', '/v1/skill/{name}'),
              ('tools', 'POST', '/v1/skill/{name}'), ('tools', 'POST', '/v1/skill/{name}/delete')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
@@ -675,6 +695,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
             except OSError:
                 pass
+
+    def _vault_denied(self):
+        """密钥面专用闸门：只允许回环与局域网，隧道来源一律 403。
+
+        隧道那一路是 http 明文（frpc 的 use_encryption 只保护 Mac↔VPS 隧道，
+        手机→VPS:16178 是裸 TCP），密钥不走明文链路；要远程取用先在 VPS 上做 TLS 终结。
+        """
+        peer = self.client_address[0] if self.client_address else ''
+        if util.peer_via(peer) != 'tunnel':
+            return False
+        self.send_json({'ok': False, 'error': 'tunnel-forbidden',
+                        'message': '密钥接口只允许局域网内使用，隧道来源已拒绝'}, 403)
+        return True
 
     def _device_denied(self, params=None):
         """管理面统一设备白名单校验：本机回环免校验；局域网/公网来源需清单内标识。
@@ -1096,6 +1129,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             m = h5_assets.manifest()
             self.send_json({'ok': True, 'items': m['items'], 'shared': m['shared']})
             return
+        if parsed.path == '/api/v1/browser/bookmarks':
+            from . import browser
+            self.send_json(browser.bookmarks())
+            return
+        if parsed.path == '/api/v1/vault/items':
+            if self._vault_denied():
+                return
+            from . import tools as _tools
+            self.send_json(_tools.vault_items())
+            return
         if parsed.path == '/api/v1/stocks/quotes':
             # 首页行情卡的数据源：清单里 group=stocks 的个股，现价 + 当日涨跌。
             # 走腾讯批量接口一条请求拿全部（实测 0.15 秒），带 5 秒缓存防连点打爆上游；
@@ -1504,7 +1547,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _handle_post(self):
         self.record_api_call()
         # 保存文件要带整篇正文，请求体上限单独放宽；其余 POST 维持原来的小上限
-        body_cap = 600 * 1024 if self.path.rstrip('/') == '/api/v1/files/write' else 64 * 1024
+        _post_path = urllib.parse.urlparse(self.path).path.rstrip('/')
+        if _post_path == '/api/v1/files/write':
+            body_cap = 600 * 1024
+        elif _post_path == '/api/v1/vault/item/save':
+            # 密钥条目里可能塞多行 SSH 私钥：正文上限 1 MB，JSON 转义后留一倍余量
+            body_cap = 2 * 1024 * 1024
+        else:
+            body_cap = 64 * 1024
         if self.path.rstrip('/') in ('/api/v1/finger/frame', '/api/v1/gaze/frame'):
             # 平板推来的 JPEG 帧（base64 塞在 JSON 里），正文比一般接口大得多
             body_cap = 512 * 1024
@@ -1522,6 +1572,58 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             'jpegBytes': len(jpeg) if isinstance(jpeg, str) else 0}
         self._target_port = None
         if self._device_denied():
+            return
+        # 内置浏览器：书签写操作与「服务端代下」。
+        _browser_path = urllib.parse.urlparse(self.path).path.rstrip('/')
+        if _browser_path == '/api/v1/browser/bookmarks/save':
+            from . import browser
+            try:
+                self.send_json(browser.bookmark_save(body))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                **exc.extra}, exc.status)
+            return
+        if _browser_path == '/api/v1/browser/bookmarks/delete':
+            from . import browser
+            try:
+                self.send_json(browser.bookmark_delete(body))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                **exc.extra}, exc.status)
+            return
+        if _browser_path == '/api/v1/browser/download':
+            from . import browser
+            try:
+                self.send_json(browser.download(body))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                **exc.extra}, exc.status)
+            return
+        # 密钥面：先过隧道闸门（明文链路不收密钥），再按令牌分权。
+        if _browser_path.startswith('/api/v1/vault/'):
+            if self._vault_denied():
+                return
+            from . import tools as _tools
+            device = self.headers.get('X-Android-ID', '')
+            payload = body if isinstance(body, dict) else {}
+            payload.setdefault('device', device)
+            try:
+                if _browser_path == '/api/v1/vault/token':
+                    self.send_json(_tools.vault_token(device))
+                elif _browser_path == '/api/v1/vault/item':
+                    self.send_json(_tools.vault_item_get(payload))
+                elif _browser_path == '/api/v1/vault/item/save':
+                    self.send_json(_tools.vault_item_save(payload))
+                elif _browser_path == '/api/v1/vault/item/delete':
+                    self.send_json(_tools.vault_item_delete(payload))
+                elif _browser_path == '/api/v1/vault/import':
+                    self.send_json(_tools.vault_import(payload))
+                else:
+                    self.send_json({'ok': False, 'error': 'not-found',
+                                    'message': '没有这个密钥接口'}, 404)
+            except _tools.ToolError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                'retryable': exc.retryable}, exc.status)
             return
         # 指尖跟踪：平板把帧推上来（公网走隧道进管理面），同一次响应里带回标记。
         # 这样平板不必反向拉流，也就不需要 adb 链路，人在外面也能用。
@@ -1949,6 +2051,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if action == 'restore':
                 self.send_json({'ok': True, 'task': schedule.restore_task(job_id)})
                 return
+            # 自动信号（设备 App 的上线提示，body 带 auto=true）先过闸门：设备都在线
+            # 或离线设备还在退避冷却时直接跳过，不跑任务、不写运行记录（2026-11-13）。
+            # 用户手点「立即运行」不带 auto，永远真跑。
+            if job_id == 'android_keepalive' and isinstance(body, dict) and body.get('auto'):
+                need, why = schedule.keepalive_gate()
+                if not need:
+                    self.send_json({'ok': True, 'ran': None, 'skipped': why,
+                                    'task': schedule.task(job_id)})
+                    return
             # 手动运行：与定时那一班共用任务锁，跑完回最新状态（runNow 的 HTTP 200
             # 只代表"跑完了"，成功与否看 task.lastOk——抓取失败也是有效结果，不是接口错）。
             try:

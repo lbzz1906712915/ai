@@ -3944,6 +3944,73 @@
    ],
    "note": "打断改落「—— 已打断 ——」标记、输入框草稿跟会话走，均属端上契约已覆盖",
    "at": "2026-11-11T19:35:00Z"
+  },
+  "opencode-ses-e2fc74587ffeaDEOlOI0mmg3B0": {
+   "memoryFiles": [
+    "android-webview-ui-gotchas.md"
+   ],
+   "note": "下拉刷新收尾只归用户主动那次、后台 refresh 不得 finishRefresh、在飞请求挂补读标记、强制重读保留旧值显「更新中…」，已写入 android-webview-ui-gotchas.md",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e30266a18ffeBzaos4ltgdIekF": {
+   "memoryFiles": [],
+   "note": "无新增——榜单只留官方四榜与国际权威榜的白名单口径已由 project-music-app-architecture.md 与 project-music-app-external-chart-sources.md 覆盖，本次仅复核，无新事实",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e301764a4ffeACD12XdzjQ2Z69": {
+   "memoryFiles": [
+    "project-music-app-player-and-ui-contracts.md"
+   ],
+   "note": "国际榜国旗用本地图片资源不用 emoji、设置持久化 music_state.xml 且自动播放开关优先于 play_intent，已写入 project-music-app-player-and-ui-contracts.md",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e32e3c0fcffeKvZZw2DcSWSmBh": {
+   "memoryFiles": [
+    "project-music-app-player-and-ui-contracts.md",
+    "android-custom-draw-motion-gotchas.md"
+   ],
+   "note": "网易云评论免登录只读接口与深翻页 -601、公开接口无红心收藏数、表情标签走本地 Unicode 映射、通知栏 MediaStyle 三键加进度与系统媒体卡需显式声明 skipToNext、图标扁平实心带圆角（project-music-app-player-and-ui-contracts.md）；Compose 每帧重建渐变 Brush 卡顿改静态 Brush 加 graphicsLayer（",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e309d200dffeabNmkfzEIJ7zLS": {
+   "memoryFiles": [
+    "model-gateway-upstream-quirks.md"
+   ],
+   "note": "第三方兼容订阅接自定义 provider 的三项实损：丢会话头影响缓存命中、思考档位不透传、用量统计为零，已写入 model-gateway-upstream-quirks.md；具体价格与额度档位属时点数据不入记忆",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e30a5c67dffemNo31NRmOC0I0f": {
+   "memoryFiles": [],
+   "note": "无新增——依赖取最新稳定版与 16 KB 对齐口径已由 android-dependency-version-policy.md 覆盖，删 APK 属一次性操作",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e30c84b5dffeVLShKSJantPQed": {
+   "memoryFiles": [],
+   "note": "无新增——数学一出题过程与题目内容为一次性产物，不满足跨会话复用",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e30cf2f92ffe3RhDFNvuF300K6": {
+   "memoryFiles": [
+    "byd-volume-character.md",
+    "user-market-analysis-preferences.md"
+   ],
+   "note": "比亚迪 60 日吸筹箱 78.49–93.23、现价处 12% 位置、5/20 量比 1.01 属放量区、放量破 78.49 即作废吸筹假设减半到 100 股（byd-volume-character.md）；组合层集中度要单看一层、算法只看单票（user-market-analysis-preferences.md）",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e316a63b3ffe1AdBX53YMiCX1Y": {
+   "memoryFiles": [],
+   "note": "无新增——Practice 提前交卷门槛与纸面口径已由 practice-app-ui-contract.md 覆盖",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e311ac50dffeKGDl5dxNjqMwuB": {
+   "memoryFiles": [],
+   "note": "无新增——禁截屏属规则层，已写入 ~/AI/AGENTS.md，不在记忆库",
+   "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e316c9f63ffeh76TkuAJIYEmj1": {
+   "memoryFiles": [],
+   "note": "无新增——TTS 走 AI 接口整轨对齐口径已由 tts-ai-interface-whole-track.md 覆盖",
+   "at": "2026-11-12T19:07:52Z"
   }
  }
 }

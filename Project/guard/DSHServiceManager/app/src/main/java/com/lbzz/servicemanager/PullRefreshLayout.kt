@@ -18,7 +18,7 @@ class PullRefreshLayout @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : FrameLayout(context, attrs) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val trigger = (72 * resources.displayMetrics.density).toInt()
+    private val trigger = (56 * resources.displayMetrics.density).toInt()
     private val maxPull = (112 * resources.displayMetrics.density).toInt()
     private val headerHeight = (48 * resources.displayMetrics.density).toInt()
     private val header = FrameLayout(context)
@@ -133,9 +133,12 @@ class PullRefreshLayout @JvmOverloads constructor(
             MotionEvent.ACTION_DOWN -> { startY = event.y; return true }
             MotionEvent.ACTION_MOVE -> {
                 val dy = event.y - startY
+                // 拖距直接跟手指走（不再乘 0.52）：触发距离量的是手指实际拖了多远，
+                // 之前乘完再比 72dp，等于要拖 138dp 才算"下拉到位"——很多人根本拖不到那个距离，
+                // 于是看着像"下拉没反应"。56dp 是常见的触发距离。
                 pull = when {
-                    dy >= 0 -> (dy * .52f).coerceAtMost(maxPull.toFloat())
-                    onRefreshUp != null -> (dy * .52f).coerceAtLeast(-maxPull.toFloat())
+                    dy >= 0 -> dy.coerceAtMost(maxPull.toFloat())
+                    onRefreshUp != null -> dy.coerceAtLeast(-maxPull.toFloat())
                     else -> 0f
                 }
                 setPullOffset(pull)
@@ -195,9 +198,11 @@ class PullRefreshLayout @JvmOverloads constructor(
         val action = onRefresh
         if (action == null) finishRefresh() else {
             action()
-            // 兜底：页面忘了收就 30 秒后强制收；用代次把旧计时器作废，不许它收掉下一笔刷新
+            // 兜底：页面忘了收就 75 秒后强制收；用代次把旧计时器作废，不许它收掉下一笔刷新。
+            // 75 秒不是随手写的：首页额度是手机直连供应商，最慢 40 秒（QuotaDirect 的 OVERALL_S），
+            // 30 秒兜底会在数据还没回来时就把下拉态收掉——用户看着像"下拉没生效"。
             val gen = finishGen
-            postDelayed({ if (refreshing && finishGen == gen) finishRefresh() }, 30_000)
+            postDelayed({ if (refreshing && finishGen == gen) finishRefresh() }, 75_000)
         }
     }
 

@@ -4,10 +4,10 @@ description: 守护 App 扩展（原名「扩展工具」，2026-11-09 用户定
 type: project
 scope: global
 created: 2026-11-08
-updated: 2026-11-11
+updated: 2026-11-13
 ---
 
-**名称与首页落位（2026-11-09 用户定）**：这个入口就叫**「扩展」**——入口卡标题、列表页标题（`openPage`）、读取中文案（"正在读取扩展资源…"）、宫格分区标题（`tools_section_title`）都不再写"扩展工具"。平板三栏里它不留在下方全宽区，而是进第三栏（服务那栏）**最后**一张卡；全宽区从此不再挂这两张卡（另一张是行情卡，见 [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md)）。
+**名称与首页落位（2026-11-09 用户定）**：这个入口就叫**「扩展」**——入口卡标题、列表页标题（`openPage`）、读取中文案（"正在读取扩展资源…"）、宫格分区标题（`tools_section_title`）都不再写"扩展工具"。平板三栏里它不留在下方全宽区，而是进第三栏（服务那栏）**最后**一张卡；全宽区从此不再挂这两张卡（另一张行情卡 2026-11-13 已随接口文档卡一起收进核心坞，见 [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md)）。
 
 **入口是一张「隧道形」卡，不在宫格占位**：首页服务页里「扩展工具」入口与「隧道 · 88FRP」完全同款（`page_services.xml` 的 `h5_tools_entry`：bg_card + 32dp 图标块 + 12.5sp 标题 + 10sp 副标题 + 右 chevron），`paintToolGrid` 里带 `h5` 字段的条目一律 `continue` 不占宫格；宫格一条不留时分区标题（`tools_section_title`，原文案就是"扩展工具"）自动 GONE——2026-11-08 用户定：宫格上方那行标题不要，卡片要跟隧道一样。副标题"4 个 · 本机已占 X"里的 X **直接扫 `filesDir/h5` 实测**（`paintH5ToolEntry()`），不依赖服务端清单，启动即准确。点入口进 `openH5ToolsPage()`，**点列表行才进插件本体**，且必须用 `h5ManifestEntries()` 按插件名回查清单条目再走 `openTool`，不在列表页重写路由。
 

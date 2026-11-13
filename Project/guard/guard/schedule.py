@@ -142,7 +142,7 @@ def task_detail(job_id):
 # ---------------------------------------------------------------- 任务定义
 def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
               done=None, retry_in=None, max_retries=0, run_on_start=False,
-              editable=True, detail=None, done_local=False, every_seconds=None):
+              editable=True, detail=None, done_local=False, every_seconds=None, ai=False):
     """登记一个定时任务。
 
     run(logger) → {'ok','result','retryIn'}   任务本体（必填）
@@ -156,13 +156,14 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
     detail()                                  附加展示信息，只许读本地文件
     every_seconds                             巡检类任务：不走每日点分，排班线程每轮跑一次
                                               后睡 N 秒（开关/删除/停机即时生效）
+    ai                                        这一班要模型/语音合成参与：App 任务卡上打「AI」角标
     """
     JOBS[job_id] = {
         'id': job_id, 'name': name, 'tag': tag, 'purpose': purpose,
         'run': run, 'done': done, 'detail': detail, 'doneLocal': bool(done_local),
         'timeDefault': time_default, 'weekdays': tuple(weekdays),
         'retryIn': retry_in, 'maxRetries': max_retries,
-        'everySeconds': every_seconds,
+        'everySeconds': every_seconds, 'ai': bool(ai),
         'runOnStart': run_on_start, 'editable': editable,
         'lock': threading.Lock(), 'startupPending': bool(run_on_start),
     }
@@ -243,7 +244,7 @@ _register('opencode_distill', '记忆精炼', '记忆',
           '台账核对后再删除提炼完的会话（v2 走 serve，v1 直写 SQLite）；'
           '失败/未核对/正在运行的会话保留，等下一班。',
           lambda logger: _normalize('opencode_distill', _run_opencode_distill),
-          config.OPENCODE_DISTILL_TIME, retry_in=600, max_retries=4)
+          config.OPENCODE_DISTILL_TIME, retry_in=600, max_retries=4, ai=True)
 _register('frp88_checkin', '隧道每日签到', '额度',
           '每天在 88FRP 面板签到并把赠送流量自动兑换进套餐；当天没签到成功会每隔 10 分钟补跑。',
           lambda logger: _normalize('frp88_checkin', _run_frp88_checkin), config.CHECKIN_TIME,
@@ -294,54 +295,181 @@ def _lazy_tools():
     return tools
 
 
-def _wireless_online(transports, serial, ip):
-    """一台目标是否已在 adb 设备列表：无线 serial 是 ip:port，USB serial 含序列号，mDNS 服务名也含。"""
+KEEPALIVE_BACKOFF_BASE = 900       # 失败后第一次冷却 15 分钟
+KEEPALIVE_BACKOFF_MAX = 7200       # 连续失败翻倍到 2 小时封顶
+KEEPALIVE_SCAN_INTERVAL = 1800     # 同一台设备的全端口扫描 30 分钟内最多一次
+_KEEPALIVE = {}                    # ip → {failStreak, nextRetryAt, lastScanAt}（进程内，重启即清）
+_KEEPALIVE_LOCK = threading.Lock()
+
+
+def _keepalive_state(ip):
+    with _KEEPALIVE_LOCK:
+        return dict(_KEEPALIVE.get(ip) or {})
+
+
+def _keepalive_note(ip, **fields):
+    with _KEEPALIVE_LOCK:
+        rec = _KEEPALIVE.setdefault(ip, {})
+        rec.update(fields)
+        return dict(rec)
+
+
+def _keepalive_backoff_seconds(streak):
+    """连续失败第 N 次的冷却时长：15 分钟起、逐次翻倍、封顶 2 小时。"""
+    return min(KEEPALIVE_BACKOFF_BASE * (2 ** max(0, streak - 1)), KEEPALIVE_BACKOFF_MAX)
+
+
+def keepalive_gate():
+    """自动信号闸门（mDNS 上线事件、设备 App 主动信号）要不要真的跑一轮保活。
+
+    只读本地 adb 列表与内存冷却表，毫秒级，不跑任务本体、也不写运行记录——
+    这是把"设备离线时每两分钟一条失败"压掉的闸门（2026-11-13 用户要求重新调整）。
+    返回 (是否需要跑, 不跑的原因)。用户手动点「立即运行」不走这道闸。"""
+    try:
+        tools = _lazy_tools()
+        listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 8000)
+        transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
+    except Exception:  # noqa: BLE001 — 读不到设备列表就按"需要跑"处理，宁可多跑一次
+        return True, ''
+    now = time.time()
+    offline, cooling = [], []
+    for label, _serial, ip in config.ANDROID_KEEPALIVE_DEVICES:
+        if _wireless_online(transports, _serial, ip):
+            continue
+        retry_at = _keepalive_state(ip).get('nextRetryAt', 0)
+        if retry_at > now:
+            cooling.append(f'{label}（{max(1, round((retry_at - now) / 60))} 分钟后再试）')
+        else:
+            offline.append(label)
+    if offline:
+        return True, ''
+    if cooling:
+        return False, '离线冷却中：' + '、'.join(cooling)
+    return False, '设备都在线'
+
+
+def _wireless_transport(transports, serial, ip):
+    """该目标在 adb 列表里的传输名（无线是 ip:port，USB 含序列号）；不在列表返回 None。"""
     for t in transports:
         head = t.split(':')[0]
         if head == ip or serial in t:
-            return True
-    return False
+            return t
+    return None
+
+
+def _transport_alive(transport, probe):
+    """对无线传输做一次 TCP 探活；USB 传输、探不了或无 probe 时按在线处理。
+
+    只看 adb 列表不够（2026-11-13 实录）：平板换端口后旧传输还挂着 device，
+    巡检一直报"全部在线"，直到下一次断网才暴露。探活把这种假在线当场识别出来。"""
+    host, _, port = (transport or '').partition(':')
+    if not probe or not host or not port.isdigit():
+        return True
+    try:
+        return bool(probe(host, int(port)))
+    except OSError:
+        return True      # 句柄耗尽等探测异常不作为掉线结论，宁可漏报不误报
+
+
+def _wireless_online(transports, serial, ip, probe=None):
+    """一台目标是否真的在线：adb 列表里有它，且（给了 probe 时）无线端口能握手。"""
+    transport = _wireless_transport(transports, serial, ip)
+    return bool(transport) and _transport_alive(transport, probe)
 
 
 def _run_android_keepalive(logger):
     # 延迟导入：tools 模块体量大且依赖 http 栈，调度登记阶段不需要
     tools = _lazy_tools()
     key_note = _adb_key_vault(logger)
+    client = tools._wireless_autoconnect()
+    probe = getattr(client, 'port_probe', None)
     listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
     transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
-    missing = [(label, serial, ip) for label, serial, ip in config.ANDROID_KEEPALIVE_DEVICES
-               if not _wireless_online(transports, serial, ip)]
+    missing = []
+    stale = []
+    for label, serial, ip in config.ANDROID_KEEPALIVE_DEVICES:
+        transport = _wireless_transport(transports, serial, ip)
+        if not transport:
+            missing.append((label, serial, ip))
+        elif not _transport_alive(transport, probe):
+            stale.append(transport)   # 列表里有、端口已死：假在线，退掉重连
+            missing.append((label, serial, ip))
     if not missing:
+        for _label, _serial, ip in config.ANDROID_KEEPALIVE_DEVICES:
+            _keepalive_note(ip, failStreak=0, nextRetryAt=0)
         return {'ok': True,
                 'result': f'{len(config.ANDROID_KEEPALIVE_DEVICES)} 台全部在线'
                           + (f'（{key_note}）' if key_note else '')}
+    if stale:
+        logger.info('无线端口已不通（adb 仍显示在线），先退掉旧连接：%s' % '、'.join(stale))
+        for transport in stale:
+            tools.run(config.ADB_BIN, ['disconnect', transport], os.getcwd(), {}, 10000)
     logger.info('无线设备掉线待重连：%s' % '、'.join(m[0] for m in missing))
-    client = tools._wireless_autoconnect()
+
+    def snapshot():
+        listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
+        return tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
+
+    def still_missing():
+        transports = snapshot()
+        return [(label, serial, ip) for label, serial, ip in missing
+                if not _wireless_online(transports, serial, ip, probe)]
+
     result = client.autoconnect(force=False)
-    if not result.get('connected'):
-        # 轻重连（mDNS→last-good）没救回来再升级限时全端口扫描兜底；平时永远走不到扫描。
-        logger.info('轻重连未命中，升级扫描兜底：%s' % '、'.join(m[0] for m in missing))
-        result = client.autoconnect(force=True)
-    # 重连后回读设备列表，只认可见事实；还缺谁就如实报谁。
-    listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
-    transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
-    still = [(label, serial, ip) for label, serial, ip in missing
-             if not _wireless_online(transports, serial, ip)]
+    for item in result.get('results') or []:
+        mismatch = item.get('mdnsMismatch')
+        if mismatch:
+            logger.warning('端口已按实际值同步：%s' % mismatch.get('note'))
+    # mDNS 广告没了的设备（平板实录）按配置 IP 直连：先端口池，再限时扫描
+    now = time.time()
+    scan_allowed = {}
+    for _label, _serial, ip in missing:
+        scan_allowed[ip] = (now - _keepalive_state(ip).get('lastScanAt', 0)) >= KEEPALIVE_SCAN_INTERVAL
+    pending = still_missing()
+    for label, serial, ip in pending:
+        if ip:
+            logger.info('mDNS 无广告，按 IP 直连 %s：%s' % (label, ip))
+            client.connect_host(ip, allow_scan=False)
+    pending = still_missing()
+    skipped = [m for m in pending if m[2] and not scan_allowed.get(m[2], True)]
+    if skipped:
+        logger.info('扫描冷却中（%d 分钟内已扫过），本轮只走端口池：%s'
+                    % (KEEPALIVE_SCAN_INTERVAL // 60, '、'.join(m[0] for m in skipped)))
+    pending = [m for m in pending if m[2] and scan_allowed.get(m[2], True)]
+    if pending:
+        logger.info('端口池未命中，升级扫描兜底：%s' % '、'.join(m[0] for m in pending))
+        for label, serial, ip in pending:
+            if ip:
+                client.connect_host(ip, allow_scan=True)
+                _keepalive_note(ip, lastScanAt=time.time())
+    still = still_missing()
     if not still:
+        for _label, _serial, ip in missing:
+            _keepalive_note(ip, failStreak=0, nextRetryAt=0)
         logger.info('无线设备掉线后已自动重连：%s' % '、'.join(m[0] for m in missing))
         return {'ok': True, 'result': f"掉线已重连（{'、'.join(m[0] for m in missing)}）"}
     if result.get('needsPairing'):
         return {'ok': False, 'result': '设备未配对/未授权，需要一次性配对码'}
+    # 失败退避：连续失败逐次翻倍冷却，自动信号在冷却期内不再触发（闸门看 nextRetryAt）
+    detail_parts = []
+    for _label, _serial, ip in still:
+        streak = int(_keepalive_state(ip).get('failStreak', 0)) + 1
+        wait = _keepalive_backoff_seconds(streak)
+        _keepalive_note(ip, failStreak=streak, nextRetryAt=time.time() + wait)
+        detail_parts.append(f'已连续 {streak} 次，{wait // 60} 分钟后再试')
     return {'ok': False,
             'result': f"{'、'.join(m[0] for m in still)} 仍离线"
-                      f"（扫描 {result.get('scanned', 0)} 个 mDNS 服务未命中）"}
+                      f"（{'；'.join(detail_parts)}）"}
 
 
 _register('android_keepalive', '无线设备保活', '运维',
           '每 1.5 小时看一眼平板和手机是否都在 adb 设备列表：哪台掉线只补哪台'
-          '（先 mDNS→last-good，救不回来才限时全端口扫描兜底），'
+          '（先 mDNS→端口池，救不回来才限时全端口扫描兜底；巡检时对在线设备做端口探活，'
+          '端口漂移当场纠正，不等下次断网），'
           '让守护 App 与构建安装随时可用；顺带把 adb 身份密钥备份进守护目录，'
-          '密钥文件丢失时自动恢复、免重新配对。',
+          '密钥文件丢失时自动恢复、免重新配对。'
+          '离线设备失败后按 15/30/60/120 分钟退避，同一台的全端口扫描 30 分钟最多一次；'
+          'mDNS 事件与设备 App 的上线信号先过闸门——设备都在线或还在冷却就直接跳过，不写运行记录。',
           lambda logger: _normalize('android_keepalive', _run_android_keepalive),
           config.CHECKIN_TIME, every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
           max_retries=0)
@@ -520,6 +648,7 @@ def task(job_id):
         'name': j['name'],
         'tag': j['tag'],
         'purpose': j['purpose'],
+        'ai': bool(j.get('ai')),
         'enabled': enabled,
         'time': schedule_time(job_id),
         'defaultTime': '%02d:%02d' % parse_time(j['timeDefault'], j['timeDefault']),

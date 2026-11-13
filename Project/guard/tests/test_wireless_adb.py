@@ -229,7 +229,10 @@ class TestEndpointMemory(unittest.TestCase):
 
 
 class ScanRunner:
-    """假 adb（扫描兜底专用）：3333 连上后 devices 显示 offline，37497 是真 device。"""
+    """假 adb（扫描兜底专用）：36011 连上后 devices 显示 offline，37497 是真 device。
+
+    两个端口都落在扫描优先的高端口段（SCAN_HIGH_MIN 以上）：命中高端即停，
+    低段不会被扫，用 3333 那种低端口测残留清理与现行扫描策略相悖。"""
 
     def __init__(self):
         self.calls = []
@@ -241,14 +244,14 @@ class ScanRunner:
             return _fail(stderr='adb: unknown mdns command [connect]')
         if 'connect 10.0.0.7:39809' in joined:
             return _ok("failed to connect to '10.0.0.7:39809': Connection refused\n")
-        if 'connect 10.0.0.7:3333' in joined:
-            return _ok('connected to 10.0.0.7:3333\n')
+        if 'connect 10.0.0.7:36011' in joined:
+            return _ok('connected to 10.0.0.7:36011\n')
         if 'connect 10.0.0.7:37497' in joined:
             return _ok('connected to 10.0.0.7:37497\n')
         if 'devices' in joined:
             last = next((c for c in reversed(self.calls) if c[:2] == ['adb', 'connect']), None)
-            if last and last[2] == '10.0.0.7:3333':
-                return _ok('List of devices attached\n10.0.0.7:3333\toffline\n')
+            if last and last[2] == '10.0.0.7:36011':
+                return _ok('List of devices attached\n10.0.0.7:36011\toffline\n')
             if last and last[2] == '10.0.0.7:37497':
                 return _ok('List of devices attached\n10.0.0.7:37497\tdevice\n')
             return _ok('List of devices attached\n')
@@ -292,11 +295,11 @@ class TestScanFallback(unittest.TestCase):
         runner = ScanRunner()
         seen = []
         auto = _auto(runner, pty_responses=self.lookup, endpoint_path=self.store_path,
-                     port_probe=self._probe({3333, 37497}, seen))
+                     port_probe=self._probe({36011, 37497}, seen))
         out = auto.connect_service(SERVICE, allow_scan=True)
         self.assertTrue(out['connected'])
         self.assertEqual(out['endpoint'], '10.0.0.7:37497')
-        self.assertIn(['adb', 'disconnect', '10.0.0.7:3333'], runner.calls)
+        self.assertIn(['adb', 'disconnect', '10.0.0.7:36011'], runner.calls)
 
     def test_scan_miss_reason_is_honest(self):
         runner = ScanRunner()
@@ -330,6 +333,99 @@ class TestScanFallback(unittest.TestCase):
         self.assertIn('mDNS 死记录已跳过', reason)
         self.assertIn('last-good 被拒', reason)
         self.assertIn('扫描兜底未启用', reason)
+
+
+class TestPortPool(unittest.TestCase):
+    """端口池：记住最近几个成功端口，端口来回漂移时不必再全端口扫（2026-11-13 平板实测）。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='guard-pool-'))
+        self.store_path = self.tmp / 'android-endpoints.json'
+        self.lookup = {'dns-sd': _ok('can be reached at tablet.local.:39809 (interface 11)\n')}
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_remember_keeps_recent_pool_newest_first(self):
+        store = wireless_adb.EndpointStore(self.store_path)
+        for port in (41467, 38063, 30011):
+            store.remember(SERVICE, f'10.0.0.7:{port}')
+        self.assertEqual(store.endpoint(SERVICE), '10.0.0.7:30011')
+        self.assertEqual(store.endpoints(SERVICE),
+                         ['10.0.0.7:30011', '10.0.0.7:38063', '10.0.0.7:41467'])
+
+    def test_pool_caps_size(self):
+        store = wireless_adb.EndpointStore(self.store_path)
+        for port in range(30001, 30009):
+            store.remember(SERVICE, f'10.0.0.7:{port}')
+        self.assertEqual(len(store.endpoints(SERVICE)), wireless_adb.ENDPOINT_POOL_MAX)
+
+    def test_pool_hit_skips_scan_and_reports_mdns_mismatch(self):
+        # 广播还挂着旧端口 39809，实际已换到池子里的 38063：不必全扫就能连回
+        self.store_path.write_text(json.dumps({SERVICE: {
+            'endpoint': '10.0.0.7:41467',
+            'recent': [{'endpoint': '10.0.0.7:41467'}, {'endpoint': '10.0.0.7:38063'}],
+        }}), encoding='utf-8')
+        runner = FakeRunner({
+            'mdns connect': _ok('adb: unknown mdns command [connect]\n'),
+            'connect 10.0.0.7:39809': _ok("failed to connect to '10.0.0.7:39809': "
+                                          'Connection refused\n'),
+            'connect 10.0.0.7:41467': _ok("failed to connect to '10.0.0.7:41467': "
+                                          'Connection refused\n'),
+            'connect 10.0.0.7:38063': _ok('connected to 10.0.0.7:38063\n'),
+        })
+        auto = _auto(runner, pty_responses=self.lookup, endpoint_path=self.store_path)
+        out = auto.connect_service(SERVICE, allow_scan=False)
+        self.assertTrue(out['connected'])
+        self.assertEqual(out['endpoint'], '10.0.0.7:38063')
+        self.assertEqual(out['stage'], 'port-pool')
+        self.assertTrue(out.get('mdnsStale'))
+        self.assertEqual(out['mdnsMismatch']['advertised'], '10.0.0.7:39809')
+        self.assertEqual(out['mdnsMismatch']['actual'], '10.0.0.7:38063')
+        self.assertIn('广播端口 39809', out['mdnsMismatch']['note'])
+        self.assertFalse(any('port scan' in ' '.join(c) for c in runner.calls))
+
+
+class TestConnectHost(unittest.TestCase):
+    """mDNS 完全没有广告时按 IP 直连（平板实录：掉线后连广播都没了）。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='guard-host-'))
+        self.store_path = self.tmp / 'android-endpoints.json'
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_pool_hit_without_mdns_evidence(self):
+        store = wireless_adb.EndpointStore(self.store_path)
+        store.remember_host('10.0.0.7', '10.0.0.7:38063')
+        runner = FakeRunner({'connect 10.0.0.7:38063': _ok('connected to 10.0.0.7:38063\n')})
+        auto = _auto(runner, endpoint_path=self.store_path)
+        out = auto.connect_host('10.0.0.7', allow_scan=False)
+        self.assertTrue(out['connected'])
+        self.assertEqual(out['stage'], 'port-pool')
+        self.assertEqual(out['endpoint'], '10.0.0.7:38063')
+
+    def test_no_memory_no_scan_reports_honestly(self):
+        runner = FakeRunner({})
+        auto = _auto(runner, endpoint_path=self.store_path)
+        out = auto.connect_host('10.0.0.7', allow_scan=False)
+        self.assertFalse(out['connected'])
+        self.assertIn('无端口记忆', out['reason'])
+        self.assertEqual(runner.calls, [])   # 没有端口记忆就不瞎连、也不扫
+
+    def test_scan_path_remembers_under_ip(self):
+        seen = []
+        runner = FakeRunner({'connect 10.0.0.7:38063': _ok('connected to 10.0.0.7:38063\n')})
+        runner.responses['devices'] = _ok('List of devices attached\n10.0.0.7:38063\tdevice\n')
+        auto = _auto(runner, endpoint_path=self.store_path,
+                     port_probe=lambda host, port, timeout: seen.append(port) or port == 38063)
+        out = auto.connect_host('10.0.0.7', allow_scan=True)
+        self.assertTrue(out['connected'])
+        self.assertEqual(out['stage'], 'scan')
+        store = wireless_adb.EndpointStore(self.store_path)
+        self.assertIn('10.0.0.7:38063', store.endpoints_for_host('10.0.0.7'))
+        self.assertIn(38063, seen)
 
 
 if __name__ == "__main__":

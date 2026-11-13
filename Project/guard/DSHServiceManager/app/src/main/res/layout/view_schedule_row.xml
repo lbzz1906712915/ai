@@ -16,6 +16,13 @@
             android:background="@drawable/bg_pill"
             android:textColor="@color/muted" android:textSize="10sp"
             android:maxLines="1" android:ellipsize="end"/>
+        <!-- 有 AI 参与的任务角标（守护接口 ai=true 才显示）：记忆提炼这类要模型判断的班次一眼可辨 -->
+        <TextView android:id="@+id/sch_ai" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="6dp" android:paddingStart="7dp" android:paddingEnd="7dp"
+            android:paddingTop="1.5dp" android:paddingBottom="1.5dp"
+            android:background="@drawable/bg_pill"
+            android:text="AI" android:textColor="@color/accent" android:textSize="10sp"
+            android:textStyle="bold" android:maxLines="1" android:visibility="gone"/>
         <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
         <Switch android:id="@+id/sch_switch" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginStart="8dp" android:clickable="false" android:focusable="false"

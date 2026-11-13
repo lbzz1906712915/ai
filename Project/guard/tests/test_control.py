@@ -60,7 +60,9 @@ class ControlHelpTest(unittest.TestCase):
         # （近 7 天调用次数 Top，卡片只显示 Top3、点卡进接口文档页），80 → 81。
         # 2026-11-11 聊天上下文压缩加 1 条 POST /api/v1/bridge/compact
         # （App 长按会话、用量到阈值出「压缩上下文」，透传 serve 原生 compact，受理即回，完成以事件流为准），82 → 83。
-        self.assertEqual(len(help_data["routes"]), 83)
+        # 2026-11-13 内置浏览器与密钥面：书签 3 条 + 代下 1 条 + 密钥平铺 6 条
+        # （items/token/item/item.save/item.delete/import），83 → 93。
+        self.assertEqual(len(help_data["routes"]), 93)
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -75,6 +77,11 @@ class ControlHelpTest(unittest.TestCase):
         self.assertIn('/api/v1/h5/pull', routes)
         # 首页股票行情卡的行情源必须可被外部发现
         self.assertIn('/api/v1/stocks/quotes', routes)
+        # 内置浏览器的书签与代下、密钥平铺条目必须可被外部发现
+        self.assertIn('/api/v1/browser/bookmarks', routes)
+        self.assertIn('/api/v1/browser/download', routes)
+        self.assertIn('/api/v1/vault/items', routes)
+        self.assertIn('/api/v1/vault/token', routes)
         # 自动拉起总开关必须可被外部发现（守护 App 首页保活开关数据源）
         self.assertIn('/api/v1/services/auto-relaunch', routes)
         # 统一身份：faces 必须同时列出管理面与工具面
@@ -401,6 +408,9 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertIn('工作日', by_id['sentiment']['scheduleLabel'])
         self.assertIsInstance(by_id['cleanup']['nextRunAt'], int)
         self.assertIn('serverTime', cap['data'])
+        # AI 角标：只有模型参与的班次为 true，App 据此画「AI」标
+        self.assertTrue(by_id['opencode_distill']['ai'])
+        self.assertFalse(by_id['cleanup']['ai'])
 
     def test_enabled_toggle_persists(self):
         cap = self._h('POST', '/api/v1/schedule/tasks/sentiment/enabled', {'enabled': False})
@@ -430,6 +440,17 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['data']['task']['lastTrigger'], 'manual')
         self.assertTrue(cap['data']['task']['lastOk'])
         self.assertIn('临时文件', cap['data']['task']['lastResult'])
+
+    def test_auto_keepalive_signal_is_gated(self):
+        """设备 App 的自动上线信号（body.auto）过闸门：不需要跑时直接跳过、不写流水。"""
+        with mock.patch.object(self.schedule, 'keepalive_gate',
+                               return_value=(False, '设备都在线')):
+            cap = self._h('POST', '/api/v1/schedule/tasks/android_keepalive/run', {'auto': True})
+        self.assertEqual(cap['code'], 200)
+        self.assertIsNone(cap['data']['ran'])
+        self.assertIn('都在线', cap['data']['skipped'])
+        self.assertEqual(self._h('GET', '/api/v1/schedule/tasks/android_keepalive')
+                         ['data']['runs'], [])   # 跳过不落运行记录
 
     def test_detail_route_shows_run_history(self):
         # 点进任务卡看执行情况：跑一次之后详情里要有这条流水
