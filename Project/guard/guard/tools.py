@@ -1668,8 +1668,8 @@ def project_catalog():
 def capabilities():
     """能力目录：MCP 桥的输入 schema 与 OpenAPI 契约同源（参数类型/必填/路径参数一致）。
 
-    每个能力带 mcpTool 字段：AI 侧的正式调用名（mcp-hub/server.mjs 按同一规则从 id 派生，
-    此处用代码生成保证与桥永远一致）。AI 调用入口为 MCP 工具（guard_*），
+    每个能力带 mcpTool 字段：AI 侧的正式调用名（`guard/mcp_hub.py` 的桥直接取这个字段，
+    不再自己按规则重算，名字只有一处真相）。AI 调用入口为 MCP 工具（guard_*），
     HTTP 路由仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连。
 
     每个能力带一份 JSON Schema（draft-07 子集）：
@@ -1690,7 +1690,7 @@ def capabilities():
         return schema
 
     def cap(cid, method, path, summary, schema, read_only=False, side_effects=False, idempotent=None):
-        # 与桥 server.mjs 的 toolName() 同规则：guard_ + id 中非字母数字归一为下划线、去尾部下划线
+        # 与桥（guard/mcp_hub.py::tool_name）同规则：guard_ + id 中非字母数字归一为下划线、去尾部下划线
         item = {'id': cid, 'method': method, 'path': path,
                 'mcpTool': 'guard_' + re.sub(r'[^a-zA-Z0-9]+', '_', cid).strip('_'),
                 'readOnly': read_only, 'sideEffects': side_effects}

@@ -438,8 +438,9 @@ FIXED_SERVICES = {
     'opencode-serve': {'name': 'OpenCode 引擎', 'port': BRIDGE_SERVE_PORT, 'process': 'opencode',
                        'health_path': '/', 'external': True},
     # MCP 中枢（AI 的唯一入口）：stdio 型服务、没有监听端口，按命令行匹配判存活。
-    'mcp-hub': {'name': 'MCP 中枢', 'port': 0, 'process': 'node', 'health_path': '/',
-                'process_only': True, 'cmd_match': 'mcp-hub/server.mjs'},
+    # 2026-11-15（P3.5）：桥从 Node（mcp-hub/server.mjs）改为 Python（guard/mcp_hub.py）。
+    'mcp-hub': {'name': 'MCP 中枢', 'port': 0, 'process': 'python3', 'health_path': '/',
+                'process_only': True, 'cmd_match': 'scripts/mcp_hub.py'},
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {

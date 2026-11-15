@@ -83,8 +83,8 @@
     "guard-hub": {
       "type": "local",
       "command": [
-        "/opt/homebrew/bin/node",
-        "/Users/mac/AI/Project/guard/mcp-hub/server.mjs"
+        "/usr/bin/python3",
+        "/Users/mac/AI/Project/guard/scripts/mcp_hub.py"
       ]
     }
   }

@@ -10,21 +10,25 @@
 
 | 面 | 默认地址 | 消费方 | 职责 |
 |---|---|---|---|
-| 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | 中枢 MCP（`../mcp-hub/server.mjs`，TRAE 等 Agent 经它接入） | 工具 API、行情、构建安装、Git 资产同步 |
+| 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | 中枢 MCP（`guard/mcp_hub.py`，各类 Agent 经它接入） | 工具 API、行情、构建安装、Git 资产同步 |
 | 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | practice / tunnel / finger 启停与状态、日志、隧道额度；tool-service 内嵌于守护进程 |
 
 正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=dsh-gateway）。
 
 ## 中枢 MCP（mcp-hub）：工具面到 Agent 的唯一桥
 
-`../mcp-hub/server.mjs` 是零依赖 Node stdio MCP server，注册在 TRAE 全局
-`~/Library/Application Support/Trae CN/User/mcp.json`（server 名 `guard-hub`，所有工作区可用）。
-它启动时调 `GET /v1/catalog?kind=capabilities` 拉接口清单，把每个能力映射为一个
-`guard_*` 工具（如 `guard_memory_search`）：GET 能力拼 query、POST 能力转 body，响应原样透出。
+`guard/mcp_hub.py`（启动壳 `scripts/mcp_hub.py`）是 stdio MCP server，宿主配置里写一行
+`python3 scripts/mcp_hub.py` 即接入（标准写法见 `~/AI/agents/mcp/guard-hub.json`，server 名 `guard-hub`）。
+它优先问运行中的守护 `GET /v1/catalog?kind=capabilities` 拉接口清单，**守护不在线时退回
+直接 import `guard.tools.capabilities()` 读本地清单**——旧 Node 桥在守护断连时以 0 个工具
+启动、只能重启桥恢复，这条缺陷随实现一起消失。清单每 5 分钟刷一次，拉失败沿用上次。
+每个能力映射为一个 `guard_*` 工具（如 `guard_memory_search`）：GET 能力拼 query、
+POST 能力转 body，响应原样透出；工具名直接取清单里的 `mcpTool`，桥不重算规则。
 
 **接口管理只有一处真相源**：增删改 `guard/tools.py` 的 `capabilities()` 清单即可——
-重启守护生效服务端，重启 TRAE 会话生效 Agent 侧工具列表，桥本身永远不用改。
-旧桥 `dsh-tool-service.mjs`（手写转发、依赖已删除的 dsh 包）已废弃删除。
+重启守护生效服务端，重启宿主会话生效 Agent 侧工具列表，桥本身永远不用改。
+旧桥 `dsh-tool-service.mjs`（手写转发、依赖已删除的 dsh 包）已废弃删除；
+Node 版 `mcp-hub/server.mjs` 已于 2026-11-15（P3.5）由 Python 实现取代并删除。
 
 Agent 侧当前主要工具（完整以后台清单为准）：
 

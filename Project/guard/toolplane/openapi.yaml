@@ -10,7 +10,7 @@ info:
     Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help 的 tools 键。
     本面所有接口（OPTIONS 除外）返回统一 Envelope。
     调用入口政策与 MCP 工具名映射：AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥
-    （mcp-hub/server.mjs，规则 guard_ + 能力 id 非字母数字归一为下划线）内部传输与本机运维，
+    （guard/mcp_hub.py，工具名取能力清单的 mcpTool 字段）内部传输与本机运维，
     技能与 agent 不得 curl 直连。路由→MCP 工具：
     GET /help→guard_system_help；GET /v1/catalog→guard_system_catalog；
     GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→guard_schedule_tasks_detail；
