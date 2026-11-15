@@ -6,9 +6,9 @@ literal-ip	guard/bai_proxy.py:40 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_quota.py:45 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bridge.py:662 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/browser.py:10 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:1300 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:218 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:297 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/control.py:1020 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/control.py:123 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/control.py:202 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/morning_audio.py:125 硬编码地址 239.255.255.250，提到 config
 literal-ip	guard/morning_audio.py:134 硬编码地址 239.255.255.250，提到 config
 literal-ip	guard/morning_audio.py:330 硬编码地址 0.0.0.0，提到 config

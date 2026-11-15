@@ -4,7 +4,6 @@
 包内实现不向外部暴露任何直接调用。
 接口清单以 GET /help 为准（与 Practice 的 /help 同风格），路由见 control_help()。
 """
-import http.server
 import json
 import mimetypes
 import pathlib
@@ -16,106 +15,12 @@ import urllib.parse
 from . import (api_usage, bai_quota, config, documents, files, frp88, h5_assets, health, log,
                model_catalog, proc, repair, runtime, schedule, snapshot, stock_quote,
                tool_manifest, tunnel, util)
+from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
-
-# ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
-# 回环免鉴权是有意设计（原生 App/curl 都没有 Origin 头），但通配 CORS 会让用户浏览器里
-# 打开的任意网页跨站读写 8888。凡带 Origin 的请求，必须属于本机自有来源：
-# 回环、局域网地址、frp 隧道公网地址。
-_OWN_ORIGIN_RE = re.compile(
-    r'^https?://(?:127\.0\.0\.1|localhost|\[::1\]|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|'
-    + re.escape(config.FRP_SERVER_HOST) + r')(?::[0-9]{1,5})?$')
 
 # 单个定时任务的执行情况：GET /api/v1/schedule/tasks/{id}。只匹配到尾段为止，
 # 带 enabled/time/run/remove/restore 后缀的写路由由 do_POST 自己 fullmatch，不共用自己的清单。
 _sched_detail_re = re.compile(r'^/api/v1/schedule/tasks/([^/]+)$')
-
-
-# ---- bridge/prompt 的 requestId 幂等闸 ----
-# 2026-11-06 实证（api-logs/8888.log + serve 双会话 ses_e507d58…）：App 端测量到首次
-# 失败后，同一 requestId 4edab41d-… 在 56ms 内两 POST，守护两次都当新消息处理，
-# 同一句话开出两个会话。App 已带幂等键，守护此前没用它——这里按 requestId 去重：
-# 同键重发不再碰 serve，直接回放第一次的响应；首次失败则把坑位退掉让重试真发。
-_PROMPT_IDEM: dict = {}          # requestId → _PromptIdemEntry
-_PROMPT_IDEM_LOCK = threading.Lock()
-_PROMPT_IDEM_TTL = 600.0         # 秒：同 requestId 10 分钟内重发都算重复
-_PROMPT_IDEM_WAIT = 30.0         # 秒：并发同键最多等首次落账这么久，超时放行（尾部竞态兜底）
-
-
-class _LimitedBody:
-    """只允许读 Content-Length 字节的请求体视图：不会把长连接里后续请求的字节读进来。
-
-    files.store_upload 用 shutil.copyfileobj 一路读到 EOF——裸的 rfile 在 keep-alive
-    连接上永远等不到 EOF，会把挂在同一连接上的下一个请求当正文吞掉，这里在边界上锁死。
-    """
-
-    def __init__(self, raw, remaining):
-        self._raw = raw
-        self._left = remaining
-
-    def read(self, size=-1):
-        if self._left <= 0:
-            return b''
-        want = self._left if size is None or size < 0 else min(size, self._left)
-        chunk = self._raw.read(want)
-        self._left -= len(chunk)
-        return chunk
-
-
-class _PromptIdemEntry:
-    __slots__ = ('t', 'done', 'payload', 'failed')
-
-    def __init__(self):
-        self.t = time.monotonic()
-        self.done = threading.Event()
-        self.payload = None
-        self.failed = False
-
-
-def _prompt_idem_enter(key):
-    """幂等闸登记。返回 (回放payload | None, entry)：
-    (payload, entry) → 命中重复，调用方直接 send_json 回放，不碰 serve；
-    (None, entry) → 放行真发，完成时必须 _prompt_idem_settle（成功）或 _prompt_idem_fail（失败）。
-    首次还在跑时同键再来：等落账（≤ _PROMPT_IDEM_WAIT）后回放；超时放行按兜底处理。
-    首次失败后同键再来：坑位已退，重新登记真发（失败允许重试）。"""
-    while True:
-        now = time.monotonic()
-        with _PROMPT_IDEM_LOCK:
-            for k in [k for k, e in _PROMPT_IDEM.items() if now - e.t > _PROMPT_IDEM_TTL]:
-                del _PROMPT_IDEM[k]
-            e = _PROMPT_IDEM.get(key)
-            if e is None:
-                e = _PromptIdemEntry()
-                _PROMPT_IDEM[key] = e
-                return None, e
-        if e.done.wait(_PROMPT_IDEM_WAIT):
-            if e.failed:
-                continue      # 坑位已退，登记自己的重发
-            return e.payload, e
-        return None, e        # 超时兜底：放行（极端竞态，罕见）
-
-
-def _prompt_idem_settle(key, entry, payload):
-    with _PROMPT_IDEM_LOCK:
-        entry.payload = payload
-    entry.done.set()
-
-
-def _prompt_idem_fail(key, entry):
-    """首次真发失败：退掉坑位，让同 requestId 的重试真正重发。"""
-    entry.failed = True
-    with _PROMPT_IDEM_LOCK:
-        if _PROMPT_IDEM.get(key) is entry:
-            del _PROMPT_IDEM[key]
-    entry.done.set()
-
-
-def request_origin(headers):
-    """None=非浏览器请求（无 Origin，放行）；''=外部站点（拒绝）；其余=自有来源（回显放行）。"""
-    origin = (headers.get('Origin') or '').strip()
-    if not origin:
-        return None
-    return origin if _OWN_ORIGIN_RE.match(origin) else ''
 
 # 健康检查轮询是高频噪音：日志页读取时统一过滤（原始日志文件不动）。
 HEALTH_LINE_RE = re.compile(r'\bGET\s+\S*health', re.IGNORECASE)
@@ -596,166 +501,7 @@ def _api_top_payload(limit=3):
             'items': rows[:limit]}
 
 
-class Handler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *_):
-        return
-
-    def handle_one_request(self):
-        # HTTP/1.1 长连接会在同一个 handler 实例上连续处理多个请求：
-        # 每个请求开头清掉上一请求的请求体缓存，否则第二个 POST 会读到第一个 POST 的 body
-        # （2026-10-28 实测：删除会话的 {"id":...} 串进了同连接后续的 /bridge/prompt，回 400）。
-        self.__dict__.pop('_body_cache', None)
-        super().handle_one_request()
-
-    def record_api_call(self):
-        # 8888 是控制面，不属于任何业务服务；控制面请求不写入服务日志。
-        return
-
-    def record_service_control(self, service_id, operation):
-        # 已由 _flush_api_call 写结构化记录（见 send_json）；保留该方法仅为向后兼容。
-        return
-
-    def _net_via(self):
-        """请求来源通道：回环=本机，frpc 转发地址=隧道，其余=局域网。写进接口记录（via 字段）。"""
-        return util.peer_via(self.client_address[0] if self.client_address else '')
-
-    def _src_label(self):
-        """调用来源设备：X-Android-ID 命中 DEVICE_TOKENS 就标营销型号（日志一眼看出哪台设备在调），
-        带了令牌但不在册标「未登记设备」，没带令牌返回空（本机回环等）。"""
-        token = self.headers.get('X-Android-ID', '')
-        if not token:
-            return ''
-        for key, tok in config.DEVICE_TOKENS.items():
-            if tok == token:
-                return config.DEVICE_MODELS.get(key, key)
-        return '未登记设备'
-
-    def _flush_api_call(self):
-        """send_json 后调用：若该请求命中某服务（_target_port），写一条输入/输出记录。"""
-        api_usage.record(getattr(self, 'command', 'GET'), self.path,
-                         self._src_label() or ('本机' if self._net_via() == 'local' else self._net_via()))
-        port = getattr(self, '_target_port', None)
-        resp = getattr(self, '_resp', {}) or {}
-        req_in = getattr(self, '_req_in', {}) or {}
-        if not port:
-            # 管理面请求不落服务日志（既有纪律）；但非本机来源（守护 App 走局域网/隧道）
-            # 记一条审计行——否则 App 实际携带的 X-Android-ID 无从核对（/status 回显的
-            # androidId 就在这里看）。本机回环噪音（健康轮询等）仍不记。
-            if self._net_via() != 'local':
-                try:
-                    util.write_api_record(config.CONTROL_PORT, getattr(self, 'command', 'GET'),
-                                          self.path, req_in, resp.get('status'), resp.get('out'),
-                                          via=self._net_via(), src=self._src_label())
-                except Exception:
-                    pass
-            return
-        util.write_api_record(port, getattr(self, 'command', 'GET'), self.path,
-                              req_in, resp.get('status'), resp.get('out'), via=self._net_via(),
-                              src=self._src_label())
-        self._target_port = None
-
-    def send_json(self, data, code=200):
-        raw = json.dumps(data, ensure_ascii=False).encode()
-        self._resp = {'status': code, 'out': data}
-        self.send_response(code)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(raw)))
-        _cors = request_origin(self.headers)
-        if _cors:
-            self.send_header('Access-Control-Allow-Origin', _cors)
-            self.send_header('Vary', 'Origin')
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(raw)
-        try:
-            self._flush_api_call()
-        except Exception:
-            pass
-
-    def send_file(self, path, content_type='application/octet-stream', attachment_name=None,
-                  code=200, allow_range=True):
-        """流式发送本机文件（APK、安装包等）。走设备白名单（由调用方 _device_denied 前置）。"""
-        p = pathlib.Path(path)
-        if not p.is_file():
-            self.send_json({'ok': False, 'error': 'not-found',
-                            'message': f'文件不存在: {path}'}, 404)
-            return
-        try:
-            size = p.stat().st_size
-        except OSError as exc:
-            self.send_json({'ok': False, 'error': 'stat-failed', 'message': str(exc)}, 500)
-            return
-        self._resp = {'status': code, 'file': str(p)}
-        self.send_response(code)
-        self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(size))
-        if attachment_name:
-            # 头必须 latin-1 可编码：中文名直接塞进去会在 send_header 抛 UnicodeEncodeError、
-            # 响应体整个发不出来（2026-10-29 files/raw 中文 mp3 实测 0 字节）。
-            # 按 RFC 5987：filename 给 ASCII 兜底，filename* 给百分号编码的 UTF-8 原名。
-            fb = ''.join(ch for ch in attachment_name if 32 <= ord(ch) < 127)
-            fb = fb.replace('"', '').replace('\\', '').strip() or 'download'
-            self.send_header('Content-Disposition',
-                             "attachment; filename=\"%s\"; filename*=UTF-8''%s"
-                             % (fb, urllib.parse.quote(attachment_name)))
-        if allow_range:
-            self.send_header('Accept-Ranges', 'bytes')
-        self.send_header('Cache-Control', 'no-cache')
-        _cors = request_origin(self.headers)
-        if _cors:
-            self.send_header('Access-Control-Allow-Origin', _cors)
-            self.send_header('Vary', 'Origin')
-        self.end_headers()
-        try:
-            with p.open('rb') as fh:
-                while True:
-                    chunk = fh.read(64 * 1024)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            self.close_connection = True
-        try:
-            self._flush_api_call()
-        except Exception:
-            pass
-
-    def send_bytes(self, data, content_type='application/octet-stream', attachment_name=None,
-                   code=200, extra_headers=None):
-        """发送内存里的字节（现打的 zip 等），不经过临时文件。
-
-        与 send_file 同一套头：CORS 回显、no-store（每次现打包，缓存没有意义）、
-        文件名按 RFC 5987 编码——中文名直接塞进 header 会在 send_header 抛
-        UnicodeEncodeError，整个响应发不出去。"""
-        self._resp = {'status': code, 'bytes': len(data)}
-        self.send_response(code)
-        self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(len(data)))
-        if attachment_name:
-            fb = ''.join(ch for ch in attachment_name if 32 <= ord(ch) < 127)
-            fb = fb.replace('"', '').replace('\\', '').strip() or 'download'
-            self.send_header('Content-Disposition',
-                             "attachment; filename=\"%s\"; filename*=UTF-8''%s"
-                             % (fb, urllib.parse.quote(attachment_name)))
-        for k, v in (extra_headers or {}).items():
-            self.send_header(k, str(v))
-        _cors = request_origin(self.headers)
-        if _cors:
-            self.send_header('Access-Control-Allow-Origin', _cors)
-            self.send_header('Vary', 'Origin')
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(data)
-
-    def _cross_origin_denied(self):
-        # 语义：None=非浏览器（放行）；''=外部站点（拒绝）；其余=自有来源（放行）。
-        # 写成 != '' 会把无 Origin 的原生 App/curl 全灭、反放外部站（2026-09-14 实测回归）。
-        if request_origin(self.headers) == '':
-            self.send_json({'ok': False, 'error': 'cross-origin-forbidden',
-                            'message': '浏览器跨站请求被拒绝：只允许本机自有页面来源'}, 403)
-            return True
-        return False
-
+class Handler(BaseHandler):
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
@@ -767,32 +513,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': 'internal-error', 'message': str(exc)}, 500)
             except OSError:
                 pass
-
-    def _vault_denied(self):
-        """密钥面专用闸门：只允许回环与局域网，隧道来源一律 403。
-
-        隧道那一路是 http 明文（frpc 的 use_encryption 只保护 Mac↔VPS 隧道，
-        手机→VPS:16178 是裸 TCP），密钥不走明文链路；要远程取用先在 VPS 上做 TLS 终结。
-        """
-        peer = self.client_address[0] if self.client_address else ''
-        if util.peer_via(peer) != 'tunnel':
-            return False
-        self.send_json({'ok': False, 'error': 'tunnel-forbidden',
-                        'message': '密钥接口只允许局域网内使用，隧道来源已拒绝'}, 403)
-        return True
-
-    def _device_denied(self, params=None):
-        """管理面统一设备白名单校验：本机回环免校验；局域网/公网来源需清单内标识。
-        公网流量由 frpc 拨局域网 IP 转入（见 frpc-mac.toml），来源非回环，自然落入本校验。"""
-        peer = self.client_address[0] if self.client_address else ''
-        if peer.startswith('127.') or peer in ('::1', '[::1]'):
-            return False
-        device = self.headers.get('X-Android-ID', '') or (params or {}).get('android_id', [''])[0]
-        if files.allowed_device(device):
-            return False
-        self.send_json({'ok': False, 'error': 'device-not-allowed',
-                        'message': '这台设备不在允许清单内，请求已拒绝。本机标识 %s' % (device or '未发送')}, 401)
-        return True
 
     def _stream_logs(self, params):
         """SSE 实时日志流：先补发 tail 行，再按字节增量 tail 文件推送新行。
@@ -1602,13 +1322,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_file(str(target), content_type=ctype,
                        attachment_name=target.name if as_attachment else None)
 
-    def handle_one_request(self):
-        # HTTP/1.1 长连接会复用同一个 handler 实例：每个请求开头清掉上一次的请求体缓存。
-        # 不清的话，同一连接上的第二个 POST 会读到第一个 POST 的 body（2026-10-28 实测：
-        # 删除会话的 body 串进了随后的 prompt 请求，回 400「text 不能为空」）。
-        self.__dict__.pop('_body_cache', None)
-        super().handle_one_request()
-
     def _handle_files_upload(self):
         """POST /api/v1/files/upload：手机分享来的文件按原始字节流落 ~/AI/.tmp/。
 
@@ -1639,38 +1352,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         payload = files.store_upload(name, _LimitedBody(self.rfile, length))
         self._req_in = {'name': name, 'bytes': length}
         self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
-
-    def read_json_body(self, max_bytes=64 * 1024):
-        """取 POST 的 JSON 请求体；空、超限或格式错都回 None。读一次并缓存。
-
-        文件保存（/api/v1/files/write）要整篇正文塞进 JSON，上限单独放宽到
-        读文件接口同样的 400000 字节（正文 + JSON 转义余量）。
-        """
-        if hasattr(self, '_body_cache'):
-            return self._body_cache
-        try:
-            length = int(self.headers.get('Content-Length', '0') or 0)
-        except ValueError:
-            self._body_cache = None
-            return None
-        if length <= 0:
-            self._body_cache = None
-            return None
-        if length > max_bytes:
-            # 超限也不能把正文留在连接里：残留字节会被下一个请求当请求行解析（长连接串包）。
-            self._body_cache = None
-            try:
-                self.rfile.read(length)
-            except OSError:
-                self.close_connection = True
-            return None
-        try:
-            data = json.loads(self.rfile.read(length).decode('utf-8'))
-        except (OSError, UnicodeDecodeError, ValueError):
-            self._body_cache = None
-            return None
-        self._body_cache = data if isinstance(data, dict) else None
-        return self._body_cache
 
     def do_POST(self):
         try:

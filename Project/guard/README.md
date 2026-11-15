@@ -39,6 +39,7 @@ guard/
     ├── runtime.py / proc.py     # 进程共享状态与生命周期
     ├── health.py / snapshot.py  # 健康探测、服务发现与状态快照
     ├── control.py / tools.py    # 管理面与本机工具面路由
+    ├── http_base.py             # 两面共用的 HTTP 基座：send_json/send_file、跨站与设备闸门、请求体解析
     ├── model_store.py / model_catalog.py # 守护侧模型库与清单目录层
     ├── files.py / memory.py / archive.py # 文件、记忆与会话归档
     ├── api_spec.py              # 接口文档的入参/出参/示例：解析两份 openapi.yaml
