@@ -6,12 +6,12 @@ Mac 上的 Clash；而 Clash Verge 的局域网共享会被它自己写回 false
 窄隧道——"能不能借到代理"不再赌第三方 GUI 的开关。
 
 纪律：这是传输层，不是额度抓取。余额仍由 App 自己打 api.b.ai/v1/balance，守护不解析、不缓存、
-不留第二份口径（见 memory/dsh-daemon-merge-plan.md「额度页改 App 直连、零轮询」）。
+不留第二份口径（口径记录：「额度页改 App 直连、零轮询」）。
 
 门禁只有目标白名单：只放行配置里那家的 443，其余一律 403；再加同时在途隧道数与单条隧道字节数上限。
 局域网设备借它只能"以本机为出口去连 api.b.ai"——TLS 端到端，看不到内容，也带不走本机任何凭据。
 不加口令门禁是实测定的：JDK 的 HttpURLConnection 建隧道时只发 CONNECT/Host/Proxy-Connection，
-自定义请求头根本不会出现在 CONNECT 上（2026-09-19 实测：带 X-Dsh-Relay 一样被自己判 403），
+自定义请求头根本不会出现在 CONNECT 上（2026-09-19 实测：带自定义标头一样被自己判 403），
 押在头部口令上手机端可能永远连不通。要口令就得走 Authenticator 那套全局状态，为一个窄隧道不值。
 """
 import select

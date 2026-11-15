@@ -12,5 +12,5 @@ import os
 import pathlib
 import tempfile
 
-_SANDBOX = pathlib.Path(tempfile.mkdtemp(prefix='dsh-tests-'))
+_SANDBOX = pathlib.Path(tempfile.mkdtemp(prefix='guard-tests-'))
 os.environ.setdefault('GUARD_STATE_DIR', str(_SANDBOX))

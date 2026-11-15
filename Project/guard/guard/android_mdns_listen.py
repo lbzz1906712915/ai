@@ -53,7 +53,7 @@ class MdnsListener:
         if self._thread_alive():
             return
         threading.Thread(target=self._loop, daemon=True,
-                         name='dsh-android-mdns-listen').start()
+                         name='guard-android-mdns-listen').start()
 
     def _thread_alive(self):
         return self._proc is not None or getattr(self, '_started', False)

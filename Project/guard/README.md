@@ -1,4 +1,4 @@
-# DSH Gateway — 本机唯一常驻网关（dsh-gateway）
+# Guard — 本机唯一常驻网关（guard）
 
 一个 Python 进程、一个监听面（8888，2026-09-06 端口统一），对外即一个服务：
 
@@ -6,9 +6,9 @@
   状态快照、日志、隧道额度。接口自述 `curl http://127.0.0.1:8888/help`（自由 JSON，契约冻结）。
 - **工具路由** `http://127.0.0.1:8888/v1/*`（仅本机回环来源可调）：工具 API、行情、
   Android 构建安装。合并自述 `curl http://127.0.0.1:8888/help`（tools 键），
-  机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=dsh-gateway）。
+  机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=guard）。
 
-- 服务名/版本：`dsh-gateway` / `2.0.0`（见 guard/config.py，两面共用）
+- 服务名/版本：`guard` / `2.0.0`（见 guard/config.py，两面共用）
 - 自启：LaunchAgent `com.guard.daemon`（launchd 指向本目录 `guard.py`）
 - 守护自身日志：`~/.guard/guard.log`（统一 logging，5MB × 3 轮转）
 - 服务运行日志：`~/AI/Project/practice/practice-back/runtime/logs/unified-{name}.log`

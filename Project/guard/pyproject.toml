@@ -1,7 +1,7 @@
 [project]
 name = "guard-daemon"
 version = "0.1.0"
-description = "方寸守护（DSH Gateway）：服务管理 + 工具面 + 定时排班，单进程常驻"
+description = "方寸守护（Guard）：服务管理 + 工具面 + 定时排班，单进程常驻"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",

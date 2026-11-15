@@ -108,7 +108,7 @@ if readme and impl_src:
     check(not missing, f'代码里的错误/告警码未写进 toolplane/README.md 清单: {missing}')
     check(not stale, f'toolplane/README.md 清单里有代码不再产出的码: {stale}')
 
-check('dsh-gateway' in text, 'OpenAPI 应使用统一服务身份 dsh-gateway')
+check('const: guard }' in text or 'const: guard}' in text, 'OpenAPI 应使用统一服务身份 guard')
 
 if errors:
     print(json.dumps({'ok': False, 'errors': errors}, ensure_ascii=False, indent=2))

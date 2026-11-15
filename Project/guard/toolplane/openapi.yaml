@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
-  title: DSH Gateway MCP 供给面 API（给模型调用）
+  title: Guard MCP 供给面 API（给模型调用）
   version: 2.1.0
   description: >-
     本机接口分两类：本文件是"MCP 供给"类——工具路由（/v1/*），由 Bridge（OpenCode）、TRAE 等客户端经 MCP
     供模型调用，仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
     "服务供给"类——给守护 APP 等端上工具的管理路由契约在同项目 openapi.yaml。
-    DSH Gateway（dsh-gateway）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、能力发现、
+    Guard（guard）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、能力发现、
     Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help 的 tools 键。
     本面所有接口（OPTIONS 除外）返回统一 Envelope。
     调用入口政策与 MCP 工具名映射：AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥
@@ -1172,7 +1172,7 @@ components:
         ok: { type: boolean }
         requestId: { type: string }
         operation: { type: string }
-        service: { type: string, const: dsh-gateway }
+        service: { type: string, const: guard }
         fetchedAt: { type: string, format: date-time }
         data: {}
         warnings: { type: array, items: { $ref: '#/components/schemas/Warning' } }

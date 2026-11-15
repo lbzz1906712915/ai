@@ -213,7 +213,7 @@ def control_help():
     return {
         'ok': True,
         'service': config.GATEWAY_NAME,
-        'name': 'DSH Gateway 管理面（supervisor）',
+        'name': 'Guard 管理面（supervisor）',
         'version': config.GATEWAY_VERSION,
         'base_url': f'http://127.0.0.1:{config.CONTROL_PORT}',
         'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Android-ID（或 android_id 参数），'
@@ -236,7 +236,7 @@ def control_help():
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
             {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态（含常驻能力型服务「无线设备保活」：taskId 指向排班开关、detail 报巡检节奏与最后一轮结果）；services[] 每条带 selfHeal（自愈口径与结果：retrySec/backoffFactor/maxDelaySec/maxAttempts/stableSec 是策略值，attempt 是当前已连续重试次数，giveUp=true 表示按 5s→15s→45s… 递进重试 maxAttempts 次仍拉不起、已放弃自动拉起，reason 与 at 说明是哪次失败，恢复要显式 start/restart 或重开自动拉起）；devices[] 返回型号/身份令牌/serial/busy/debuggable/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因；顶层 debugTarget 是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且可发现的唯一设备才 usable=true，多台或没有时 usable=false 并给 reason，不猜）（注意：/health 现为工具面心跳，快照用本接口）'},
-            {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'gateway|practice，默认 gateway'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态（gateway 指守护网关自身，旧别名 harness 仍兼容；practice 为业务服务）'},
+            {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/guard.json', '/.well-known/dsh.json'], 'params': {'service': 'gateway|practice，默认 gateway'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态（gateway 指守护网关自身；旧别名 harness 与旧路径 dsh.json 仍兼容；practice 为业务服务）'},
             {'method': 'GET', 'path': '/h5/{plugin}/{file}', 'params': {'plugin': 'h5/ 目录下的插件文件夹名（tts/stocks/finger，见 GET /api/v1/tools 的 h5 字段）', 'file': '插件目录内的相对路径（一般 index.html，也可 js/css/图片）'}, 'purpose': 'H5 扩展插件静态托管：返回插件目录内的页面/脚本/样式（壳内无数据，数据接口照旧走设备白名单；目录穿越拒绝）。App 用通用 WebView 容器打开 /h5/<插件>/index.html，页面 JS 直调本清单里的现有接口'},
             {'method': 'GET', 'path': '/dl/{file}', 'params': {'file': 'dl/ 目录下的文件名（<project>-latest.apk 或 versions.json）'}, 'purpose': '安装包公开下载：返回 dl/ 目录内的构建产物，按附件下发（手机点链接直接下载）。免设备鉴权——目录里只有安装包与版本清单，没有业务数据；构建成功后同批覆盖 `<project>-latest.apk` 并刷新 versions.json，链接保持不变。App「检查更新」读 versions.json 比 versionCode，发现新版就用系统浏览器打开对应 apk 链接。目录穿越拒绝'},
             {'method': 'GET', 'path': '/api/v1/documents', 'purpose': '「文档」页的文件板块清单：读取 AI 资产目录 Document/ 下的 *.md（`_` 开头的是草稿，不列出），回 sections[]（id、标题取首个 # 标题、bytes、updatedAt）。加板块只需丢一个 md 文件，不改 App、不重装'},
@@ -1279,7 +1279,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_bytes(data, 'application/zip', attachment_name=f'{plugin}.zip',
                             extra_headers={'X-Bundle-Files': str(count)})
             return
-        if parsed.path in ('/.well-known/dsh.json', '/api/v1/discovery'):
+        if parsed.path in (config.WELL_KNOWN_PATH, *config.WELL_KNOWN_COMPAT_PATHS, '/api/v1/discovery'):
             service = urllib.parse.parse_qs(parsed.query).get('service', ['gateway'])[0].lower()
             if service == 'harness':
                 service = 'gateway'   # 旧别名：harness 指的就是守护网关自身
@@ -1305,7 +1305,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         route['healthy'] = probed.get('practice') is True
                     else:
                         route['healthy'] = probed.get('frp') is True
-                self.send_json({'schema': 'dsh.discovery.v1', 'service': 'practice', 'routes': routes, 'port': port})
+                self.send_json({'schema': 'guard.discovery.v1', 'service': 'practice', 'routes': routes, 'port': port})
             else:
                 self.send_json(snapshot.daemon_discovery())
         elif parsed.path == '/api/v1/documents':

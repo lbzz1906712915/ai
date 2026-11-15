@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
-  title: DSH Gateway 服务供给面 API（给 APP 与工具）
+  title: Guard 服务供给面 API（给 APP 与工具）
   version: 2.1.0
   description: >-
     本机接口分两类：本文件是"服务供给"类——给守护 APP、Practice 壳等端上工具用的管理路由
     （8888 局域网监听，非回环来源需设备白名单）；"MCP 供给"类——给模型调用的工具路由（/v1/*）
     契约在同项目 toolplane/openapi.yaml，仅本机回环可调，端上来源一律 403。
-    dsh-gateway 是一个进程、一个监听面：本文件描述 8888 管理路由——服务状态、启停控制、日志、
+    Guard（guard）是一个进程、一个监听面：本文件描述 8888 管理路由——服务状态、启停控制、日志、
     隧道签到与额度、服务发现；2026-09-06 起与工具路由共用 8888 单监听。
     接口清单与实现以 GET /help 的返回为准；本文件是同一契约的机器可读形式，
     供客户端代码生成、契约校验和工具集成使用。
@@ -147,7 +147,7 @@ paths:
     get:
       tags: [Discovery]
       operationId: serviceDiscovery
-      summary: 服务发现（别名 /.well-known/dsh.json）
+      summary: 服务发现（规范路径 /.well-known/guard.json，旧路径 /.well-known/dsh.json 仍兼容）
       parameters:
         - name: service
           in: query
@@ -2434,7 +2434,7 @@ components:
       required: [ok, service, name, version, base_url, auth, faces, conventions, routes, services]
       properties:
         ok: { type: boolean, const: true }
-        service: { type: string, const: dsh-gateway }
+        service: { type: string, const: guard }
         name: { type: string }
         version: { type: string }
         base_url: { type: string }
@@ -2462,7 +2462,7 @@ components:
       type: object
       required: [schema]
       properties:
-        schema: { type: string, const: dsh.discovery.v1 }
+        schema: { type: string, const: guard.discovery.v1 }
         service: { type: string, enum: [practice], description: '仅 practice 查询回包出现；gateway（守护网关自身，兼容别名 harness）回包用 services.daemon-gateway 表达' }
         instanceId: { type: string }
         generatedAt: { type: string, format: date-time }

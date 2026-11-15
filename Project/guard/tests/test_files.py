@@ -14,7 +14,7 @@ _REAL_DEVICE_ALLOWLIST = pathlib.Path.home() / '.guard' / 'practice-device-allow
 
 class ListDirTest(unittest.TestCase):
     def setUp(self):
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix='dsh-files-test-'))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='guard-files-test-'))
         (self.root / 'zeta').mkdir()
         (self.root / 'Alpha').mkdir()
         (self.root / 'beta.md').write_text('# 标题\n正文', encoding='utf-8')
@@ -74,7 +74,7 @@ class ListDirTest(unittest.TestCase):
 
 class ReadFileTest(unittest.TestCase):
     def setUp(self):
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix='dsh-files-read-'))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='guard-files-read-'))
         self.md = self.root / 'note.md'
         self.md.write_text('# 标题\n\n- 项目一\n', encoding='utf-8')
         self.bin = self.root / 'pic.png'
@@ -135,7 +135,7 @@ class ReadFileTest(unittest.TestCase):
 
 class DeviceGateTest(unittest.TestCase):
     def _with_list(self, text):
-        tmp = pathlib.Path(tempfile.mkdtemp(prefix='dsh-allow-')) / 'allowlist'
+        tmp = pathlib.Path(tempfile.mkdtemp(prefix='guard-allow-')) / 'allowlist'
         if text is not None:
             tmp.write_text(text, encoding='utf-8')
         return tmp
@@ -204,7 +204,7 @@ class MutateTest(unittest.TestCase):
     # 改名与删除：删除只搬进临时废纸篓，绝不碰真实文件，也绝不抹除内容。
 
     def setUp(self):
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix='dsh-mutate-test-'))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='guard-mutate-test-'))
         self.trash = self.root / 'trash'
         self.trash.mkdir()
         self.working = self.root / 'work'
@@ -272,7 +272,7 @@ class CompressTest(unittest.TestCase):
     # 压缩：产物 <原名>.zip 放在源旁边；撞名拒绝、超限拒绝，都不留半截文件。
 
     def setUp(self):
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix='dsh-compress-test-'))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='guard-compress-test-'))
         (self.root / 'docs').mkdir()
         (self.root / 'docs' / 'note.md').write_text('# 标题', encoding='utf-8')
         (self.root / 'docs' / 'sub').mkdir()
@@ -326,7 +326,7 @@ class ZipPreviewTest(unittest.TestCase):
     # zip 预览：列条目 + 读条目文本，不落盘；坏 zip、缺条目、目录条目都有明确错误。
 
     def setUp(self):
-        self.root = pathlib.Path(tempfile.mkdtemp(prefix='dsh-zip-test-'))
+        self.root = pathlib.Path(tempfile.mkdtemp(prefix='guard-zip-test-'))
         self.zip_path = self.root / 'pack.zip'
         with zipfile.ZipFile(self.zip_path, 'w') as pack:
             pack.writestr('dir/', '')

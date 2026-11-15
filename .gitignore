@@ -57,9 +57,6 @@ goose/
 .goose/
 GOOSE/
 
-# 隧道配置（含 FRP 认证，勿推）
-Project/DSHUnifiedDaemon/config/
-
 # VOG local media, generated results, and downloaded model
 Project/guard/vog/vog-practice/clips/
 

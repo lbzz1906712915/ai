@@ -301,8 +301,15 @@ CONTRACT_VALIDATOR = SCRIPTS_DIR / 'validate-contract.py'
 TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所在
 
 # ---- 服务身份（一个进程、两个监听面共用） ----
-GATEWAY_NAME = 'dsh-gateway'
+GATEWAY_NAME = 'guard'
 GATEWAY_VERSION = '2.0.0'
+
+# ---- 服务发现路径 ----
+# 规范路径是 /.well-known/guard.json。旧名 /.well-known/dsh.json 作为兼容别名保留：
+# 已安装的 Practice APK 里硬编码了旧路径（MainActivity.java、PracticeBootstrap.java），
+# 删掉会让线上 Practice 发现不到网关。App 侧改完后（需重装 APK）才能移除别名。
+WELL_KNOWN_PATH = '/.well-known/guard.json'
+WELL_KNOWN_COMPAT_PATHS = ('/.well-known/dsh.json',)
 
 # ---- 控制面 ----
 CONTROL_HOST = '0.0.0.0'

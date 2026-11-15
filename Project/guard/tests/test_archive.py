@@ -118,7 +118,7 @@ class DigestTest(unittest.TestCase):
 
     @unittest.skipUnless(_zstd_available(), 'zstd 工具不可用')
     def test_session_file_prefers_highest_version(self):
-        """DSH 0.2.0 正文叫 session.vN.jsonl.zstd：取版本号最大的，别只认无版本号。"""
+        """旧版 0.2.0 正文叫 session.vN.jsonl.zstd：取版本号最大的，别只认无版本号。"""
         sid = 'session-22222222-2222-2222-2222-222222222222'
         real = [self.LINES[0], self.LINES[1], self.LINES[4]]
         d = self._write_session(sid, real, packed_name='session.v4.jsonl.zstd')

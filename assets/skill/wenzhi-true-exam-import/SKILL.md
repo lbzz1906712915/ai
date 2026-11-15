@@ -12,7 +12,7 @@ description: "军队文职正式真题整卷导入：渲染原卷→视觉转录
 ## 唯一流程（全部经 `scripts/exam_import.py`，可断点续跑：已有产物自动跳过）
 
 1. **盘点**：`inspect`（MCP 工具 `guard_practice_exam_inspect`；走脚本时由脚本内部调用）看页数、文字层、内嵌图；确认原卷与解析成对。题量以原卷实际连续题号为准（2018=69、2019=68、2020回忆版=60、2021=63、2023=63、2024=65；100 是分值不是题量），不得把 20 题练习或印象值当整卷。
-2. **probe**：视觉通道从正式配置 `~/.dsh/config-vault.json` 的 `llm.providers` 动态解析，按 `scripts/vision_channel.json` 的通道偏好（首选模型与渠道、禁用渠道、转录请求载荷、批量页数）排序候选，再用图片实测（读字 + LaTeX 转录）选出真能读图的模型并缓存 7 天；缓存带配置签名，改配置自动重测。`DSH_VISION_PROVIDER` / `DSH_VISION_MODEL` 是最高优先级覆盖，同样先实测。模型名与密钥只落正式配置和 vision_channel.json，不写死在代码或文档里。
+2. **probe**：视觉通道从正式配置 `~/.guard/config-vault.json` 的 `llm.providers` 动态解析，按 `scripts/vision_channel.json` 的通道偏好（首选模型与渠道、禁用渠道、转录请求载荷、批量页数）排序候选，再用图片实测（读字 + LaTeX 转录）选出真能读图的模型并缓存 7 天；缓存带配置签名，改配置自动重测。`GUARD_VISION_PROVIDER` / `GUARD_VISION_MODEL` 是最高优先级覆盖，同样先实测。模型名与密钥只落正式配置和 vision_channel.json，不写死在代码或文档里。
 3. **render**：原卷与解析整卷渲染 PNG（`scripts/pdfpage.swift` 缺失时自动编译到 `ai/.tmp/pdfpage`），并写 `source.json` 记录 `ans_start`——答案卷解析段起始页用显式 `--ans-start` 指定（题目+解析合并卷=题目页数+1；独立解析卷=1，缺省即 1），题目段页不转录成答案。
 4. **auto `<subject>`**：正常导入的单条命令，内部三件事并行组织——
    - **题面转录**：视觉逐页转录 JSON（题号、题干、4 个选项、考点清单来自 `topics.json`；公式一律 `$...$` LaTeX；跨页续文 `no=0` 合并）；题面流与答案流双线程并行，每批 2 页一次请求（图前标注页码），**题号重开即早停**（卷内自带解析段之后的页不再转录，18 页卷只转前几页）；批量解析缺页或失败自动回退单页重试。

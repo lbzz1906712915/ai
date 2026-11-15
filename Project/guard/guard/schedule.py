@@ -929,7 +929,7 @@ def start():
     threads = []
     for job_id in _ORDER:
         t = threading.Thread(target=_job_loop, args=(job_id,), daemon=True,
-                             name=f'dsh-schedule-{job_id}')
+                             name=f'guard-schedule-{job_id}')
         t.start()
         threads.append(t)
     return threads

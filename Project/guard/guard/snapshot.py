@@ -76,7 +76,7 @@ def daemon_discovery():
     lan_healthy = bool(lan_url) and probes.get('lan') is True
     tunnel_healthy = probes.get('tunnel') is True
     return {
-        'schema': 'dsh.discovery.v1',
+        'schema': 'guard.discovery.v1',
         'instanceId': f'{os.uname().nodename}:{os.getuid()}',
         'generatedAt': util.now_iso_utc(),
         'ttlSec': 30,
@@ -119,7 +119,7 @@ def mac_process_name(command, args):
     if 'KotlinCompileDaemon' in text:
         return 'Kotlin 编译器守护'
     if 'guard' in text or 'guard.py' in text:
-        return 'DSH 统一守护'
+        return 'Guard 统一守护'
     if 'Safari' in text or 'safari' in text:
         return 'Safari'
     tokens = text.split()

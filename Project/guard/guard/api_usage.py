@@ -102,7 +102,7 @@ def _flusher():
 
 def start():
     load()
-    threading.Thread(target=_flusher, daemon=True, name='dsh-api-usage').start()
+    threading.Thread(target=_flusher, daemon=True, name='guard-api-usage').start()
 
 
 def stop():

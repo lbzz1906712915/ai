@@ -10,7 +10,7 @@ ai/
 │   ├── memory/          # 长期记忆：README.md 为人工目录与登记簿；AI 访问一律走守护接口
 │   └── skill/           # 技能真相源：<名称>/SKILL.md + scripts/；各平台入口用目录级软链整目录回指
 ├── Project/             # ★ 项目统一管理目录
-│   ├── guard/    # DSH Gateway（dsh-gateway）：一进程一面（8888：管理路由 + 仅回环的工具路由 /v1/*）
+│   ├── guard/    # Guard（guard）：一进程一面（8888：管理路由 + 仅回环的工具路由 /v1/*）
 │   │   ├── guard.py        # 入口：8888 管理面（拉活、状态、日志、签到、每日清理）+ 8888 工具路由（/v1/*）
 │   │   ├── guard/tools.py  # 工具面实现（行情、构建安装、记忆、技能、密钥、Git 同步）
 │   │   ├── guard/mcp_hub.py        # 中枢 MCP 桥：把 /v1/* 桥成 MCP 工具（stdio，Python）

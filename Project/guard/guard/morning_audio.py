@@ -287,7 +287,7 @@ def resume_pending_stop(logger=None):
         target=_stop_later,
         args=(max(0.0, late * -1.0), logger),
         kwargs={'window_s': max(30.0, STOP_MAX_LATE_S - max(0.0, late))},
-        daemon=True, name='dsh-morning-stop').start()
+        daemon=True, name='guard-morning-stop').start()
     return True
 
 
@@ -368,7 +368,7 @@ def _push_to_speaker(audio, ip, logger):
                 _latest_stop_due[0] = due_at
                 _write_pending(due_at, audio)
                 threading.Thread(target=_stop_later, args=(dur + STOP_LAG_S, logger),
-                                 daemon=True, name='dsh-morning-stop').start()
+                                 daemon=True, name='guard-morning-stop').start()
             else:
                 logger.warning('早听：拿不到音频时长，跳过播完后的自动 Stop')
 

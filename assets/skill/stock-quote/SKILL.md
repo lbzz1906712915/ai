@@ -5,7 +5,7 @@ description: "A股与全球市场行情/公告统一抓取：实时值、涨跌�
 
 # stock-quote
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 DSH 通用工具服务的 MCP 工具（`guard_market_query` / `guard_bili_extract`），不直接运行本目录脚本，也不 curl 直连 HTTP 路由（HTTP 仅供桥内部传输与本机运维）。工具面 API 契约以 `ai/Project/guard/toolplane/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。运行时必须调用 Guard 通用工具服务的 MCP 工具（`guard_market_query` / `guard_bili_extract`），不直接运行本目录脚本，也不 curl 直连 HTTP 路由（HTTP 仅供桥内部传输与本机运维）。工具面 API 契约以 `ai/Project/guard/toolplane/openapi.yaml` 为准，使用说明以同目录 `README.md` 为准。
 
 ## 决策辅助：persona 规则（最高权重）
 
@@ -129,7 +129,7 @@ guard_bili_extract {url: "https://b23.tv/xxxxxxx"}
 
 ## 统一接口规范
 
-唯一运行入口是 DSH 通用工具服务的 MCP 工具：行情用 `guard_market_query` 加 `kind` 参数区分（quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain），B 站视频提取用 `guard_bili_extract`；完整参数、响应和错误约定见 `ai/Project/guard/toolplane/README.md` 与 `openapi.yaml`（HTTP 路由 `/v1/market`、`/v1/bili` 仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连）。行情抓取脚本随实现放在 `Project/guard/scripts/market/`，B 站提取脚本在 `Project/guard/scripts/bili/`，调用方一律走 MCP 工具，不直接跑脚本。
+唯一运行入口是 Guard 通用工具服务的 MCP 工具：行情用 `guard_market_query` 加 `kind` 参数区分（quote/global/gold/sox/announcement/sentiment/decision/bottom/lowxi-analysis/chain），B 站视频提取用 `guard_bili_extract`；完整参数、响应和错误约定见 `ai/Project/guard/toolplane/README.md` 与 `openapi.yaml`（HTTP 路由 `/v1/market`、`/v1/bili` 仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连）。行情抓取脚本随实现放在 `Project/guard/scripts/market/`，B 站提取脚本在 `Project/guard/scripts/bili/`，调用方一律走 MCP 工具，不直接跑脚本。
 
 所有成功结果必须保留 `fetchedAt`、`source`、`scope`、单位和数据时间字段。HTTP 200 不代表每个标的都有数据，须同时检查响应中的 `error` 和 `data`。
 
@@ -139,7 +139,7 @@ VIX、美元兑人民币、美国10年期国债收益率、铜等，当前没有
 
 ## 维护边界
 
-- 行情脚本仅作为 DSH 通用工具服务的内部实现；调用方统一使用 MCP 工具 `guard_market_query`（kind=quote|global|gold|sox|announcement|sentiment|decision 等）和 `guard_bili_extract`，不得 curl 直连 HTTP 路由。
+- 行情脚本仅作为 Guard 通用工具服务的内部实现；调用方统一使用 MCP 工具 `guard_market_query`（kind=quote|global|gold|sox|announcement|sentiment|decision 等）和 `guard_bili_extract`，不得 curl 直连 HTTP 路由。
 - 本技能只维护使用规则、来源和数据口径，不在 `memory/` 重复维护接口字段。
 - 不把 API Token、Cookie、私钥、动态设备信息和运行缓存放入仓库。
 - 新闻、研报和非公告外部信息不能只依赖本技能，仍需单独查证。

@@ -1,7 +1,7 @@
-"""工具面（8888 单监听内的 /v1/* 路由，仅本机回环可调）：dsh-gateway 的工具面，
+"""工具面（8888 单监听内的 /v1/* 路由，仅本机回环可调）：guard 的工具面，
 由原 tool-service.js 合并进守护进程，2026-09-06 起与管理面共用 8888 端口（单监听双面）。
 
-保持与旧 Node 实现完全一致的行为契约（AI 插件 dsh-tool-service.mjs 无感知）：
+行为契约与它取代的旧 Node 转发桥保持一致（旧桥已删除）：
 - Envelope schemaVersion '1.1'：ok/requestId/operation/service/fetchedAt/data/warnings/error，
   成功时 payload 平铺进顶层；错误时不平铺、operation 为 "METHOD /path"。
 - 成功 HTTP 200；错误码/消息/状态码逐条对齐；X-Request-Id 回传。
@@ -32,7 +32,7 @@ from .services import (announcements as announcement_service, chain as chain_ser
                        quotes as quotes_service, sentiment as sentiment_service)
 
 SCHEMA_VERSION = '1.1'
-SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
+SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：guard（schema const 同步，插件不校验）
 SERVICE_VERSION = config.GATEWAY_VERSION  # 与守护共用同一版本号（统一身份）
 STARTED_AT = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + 'Z'
 STOCK_SCRIPTS = config.MARKET_SCRIPTS  # 行情抓取脚本随实现同项目（scripts/market）
@@ -94,7 +94,7 @@ def _base36(n):
 
 
 def new_request_id():
-    return f"dsh-{_base36(int(time.time() * 1000))}-{secrets.token_hex(4)}"
+    return f"guard-{_base36(int(time.time() * 1000))}-{secrets.token_hex(4)}"
 
 
 def request_id(headers):
@@ -2535,7 +2535,7 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
     - /v1/* 与 GET /health → 工具面逻辑，且仅本机回环来源可调（403 LOOPBACK_ONLY）；
     - GET /health → 工具面心跳（含 daemonPid；快照请用 /status）；
     - GET /help → 合并自述：管理面文档为骨架，工具面自述整体挂在 tools 键；
-    - 其余（/、/status、/api/*、/.well-known/dsh.json）→ 管理面逻辑。
+    - 其余（/、/status、/api/*、/.well-known/guard.json）→ 管理面逻辑。
     """
 
     def _handle(self):

@@ -571,7 +571,7 @@ def set_tone(tone, regenerate=False, voice=None):
     if regenerate:
         # 等旧任务真停下来再按新基调重开；放后台线程，接口不阻塞（旧任务可能还要跑几十秒）。
         threading.Thread(target=_restart_after_stop, args=(stopped,), daemon=True,
-                         name='dsh-tts-rejob').start()
+                         name='guard-tts-rejob').start()
     return payload()
 
 
@@ -633,7 +633,7 @@ def start_generate_all(force=False):
         _JOB.update({'running': True, 'current': None, 'done': 0, 'total': len(todo),
                      'stop': False})
     threading.Thread(target=_generate_worker, args=(todo,), daemon=True,
-                     name='dsh-script-audio-job').start()
+                     name='guard-script-audio-job').start()
     return dict(_JOB)
 
 

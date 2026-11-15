@@ -1,6 +1,6 @@
-# DSH Gateway 工具面契约（dsh-gateway @8888 /v1/*，仅本机回环）
+# Guard 工具面契约（guard @8888 /v1/*，仅本机回环）
 
-本目录承载 DSH Gateway **工具面**的接口契约：`openapi.yaml` + `schemas/envelope.schema.json`。
+本目录承载 Guard **工具面**的接口契约：`openapi.yaml` + `schemas/envelope.schema.json`。
 实现在上一级 `guard/tools.py`；行情抓取脚本在 `../scripts/`（只剩命令行外壳）——
 **算法与口径在 `guard/services/`，上游渠道适配在 `guard/ports/`**，分层规则见项目 `README.md`「目录分层」。服务总览与运维说明见项目 `README.md`。网关是一个 Python 进程、一个监听面（2026-09-06 端口统一）：
 8888 同时承载管理路由（局域网，Android 管理器）与工具路由（本文件所述，仅本机回环来源可调，
@@ -13,7 +13,7 @@
 | 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | 中枢 MCP（`guard/mcp_hub.py`，各类 Agent 经它接入） | 工具 API、行情、构建安装、Git 资产同步 |
 | 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | practice / tunnel / finger 启停与状态、日志、隧道额度；tool-service 内嵌于守护进程 |
 
-正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=dsh-gateway）。
+正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=guard）。
 
 ## 中枢 MCP（mcp-hub）：工具面到 Agent 的唯一桥
 
@@ -27,7 +27,7 @@ POST 能力转 body，响应原样透出；工具名直接取清单里的 `mcpTo
 
 **接口管理只有一处真相源**：增删改 `guard/tools.py` 的 `capabilities()` 清单即可——
 重启守护生效服务端，重启宿主会话生效 Agent 侧工具列表，桥本身永远不用改。
-旧桥 `dsh-tool-service.mjs`（手写转发、依赖已删除的 dsh 包）已废弃删除；
+上一代 Node 手写转发桥已废弃删除（依赖包同步移除）；
 Node 版 `mcp-hub/server.mjs` 已于 2026-11-15（P3.5）由 Python 实现取代并删除。
 
 Agent 侧当前主要工具（完整以后台清单为准）：

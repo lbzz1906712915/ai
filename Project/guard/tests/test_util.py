@@ -40,7 +40,7 @@ class UtilCmdTest(unittest.TestCase):
         self.assertIn('timed out', res.stderr)
 
     def test_run_cmd_missing_binary_becomes_rc_minus_one(self):
-        res = util.run_cmd(['/nonexistent/dsh-nope'], timeout=2)
+        res = util.run_cmd(['/nonexistent/guard-nope'], timeout=2)
         self.assertEqual(res.returncode, -1)
 
 
