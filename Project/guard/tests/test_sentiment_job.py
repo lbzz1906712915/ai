@@ -1,48 +1,52 @@
-"""sentiment_job 任务本体：抓取子进程的每种结局都要收敛成布尔值（排班计算已归 schedule，见 test_schedule.py）。"""
-import json
-import subprocess
+"""sentiment_job 任务本体：直调服务层的每种结局都要收敛成布尔值（排班计算已归 schedule，见 test_schedule.py）。
+
+2026-11-15（P3）：收盘任务从"起 sentiment_fetch.py 子进程再解析 stdout"改成进程内
+直调 `guard.services.sentiment.report`，断言随之改为 mock 服务层函数——不再有
+returncode／非 JSON 输出这两类中间态，但"成功、上游失败、超时、意外异常"四种结局
+仍必须各自收敛成布尔值，排班线程不能被打断。
+"""
 import unittest
 from unittest import mock
 
-from guard import config, sentiment_job
+from guard import sentiment_job
 
 
 class SnapshotOnceTest(unittest.TestCase):
-    def _run(self, result=None, side_effect=None):
+    def _run(self, payload=None, side_effect=None):
         logger = mock.Mock()
-        with mock.patch.object(sentiment_job.subprocess, 'run',
-                              return_value=result, side_effect=side_effect) as run:
-            return sentiment_job.snapshot_once(logger), logger, run
+        with mock.patch.object(sentiment_job.sentiment, 'report',
+                               return_value=payload, side_effect=side_effect) as report:
+            return sentiment_job.snapshot_once(logger), logger, report
 
     def test_stored_sample_is_success(self):
-        out = mock.Mock(returncode=0, stderr='',
-                        stdout=json.dumps({'ok': True, 'tradeDate': '2026-09-04', 'stored': 30}))
-        ok, logger, run = self._run(result=out)
+        payload = {'ok': True, 'tradeDate': '2026-09-04', 'stored': 30, 'gubaMeta': {},
+                   'warnings': []}
+        ok, logger, report = self._run(payload=payload)
         self.assertTrue(ok)
         self.assertIn('2026-09-04', logger.info.call_args.args[0])
+        self.assertIn('stored=30', logger.info.call_args.args[0])
+        self.assertEqual(report.call_args.kwargs, {'guba': True, 'store': True})
 
     def test_upstream_failure_is_failure(self):
-        out = mock.Mock(returncode=0, stderr='',
-                        stdout=json.dumps({'ok': False, 'errorCode': 'UPSTREAM_TIMEOUT',
-                                           'message': '板块接口超时'}))
-        ok, logger, _ = self._run(result=out)
+        payload = {'ok': False, 'errorCode': 'UPSTREAM_EMPTY', 'message': '板块资金流上游未返回数据'}
+        ok, logger, _ = self._run(payload=payload)
         self.assertFalse(ok)
-        self.assertIn('UPSTREAM_TIMEOUT', logger.error.call_args.args[0])
+        self.assertIn('UPSTREAM_EMPTY', logger.error.call_args.args[0])
 
-    def test_nonzero_rc_non_json_and_timeout_all_false(self):
-        self.assertFalse(self._run(result=mock.Mock(returncode=1, stdout='', stderr='boom'))[0])
-        self.assertFalse(self._run(result=mock.Mock(returncode=0, stdout='not json', stderr=''))[0])
-        self.assertFalse(self._run(side_effect=subprocess.TimeoutExpired('fetch', 300))[0])
+    def test_timeout_and_unexpected_exception_are_false(self):
+        ok, logger, _ = self._run(side_effect=sentiment_job.util.CallTimeout('超时'))
+        self.assertFalse(ok)
+        self.assertIn('超时', logger.error.call_args.args[0])
+        ok, logger, _ = self._run(side_effect=RuntimeError('boom'))
+        self.assertFalse(ok)
+        self.assertIn('RuntimeError', logger.error.call_args.args[0])
 
-    def test_command_uses_declared_python_and_store_flag(self):
-        out = mock.Mock(returncode=0, stdout='{"ok": true}', stderr='')
-        _, _, run = self._run(result=out)
-        argv = run.call_args.args[0]
-        self.assertEqual(argv[0], config.PYTHON_BIN)     # 用配置里的 Python 真身，不绕 TCC 授权
-        self.assertEqual(argv[1], sentiment_job.FETCH_SCRIPT)
-        self.assertIn('--store', argv)
-        self.assertIn('--guba', argv)
-        self.assertEqual(run.call_args.kwargs['timeout'], sentiment_job.FETCH_TIMEOUT)
+    def test_timeout_uses_declared_budget(self):
+        logger = mock.Mock()
+        with mock.patch.object(sentiment_job.util, 'call_with_timeout',
+                               return_value={'ok': True}) as call:
+            self.assertTrue(sentiment_job.snapshot_once(logger))
+        self.assertEqual(call.call_args.kwargs['seconds'], sentiment_job.FETCH_TIMEOUT)
 
 
 if __name__ == '__main__':

@@ -315,6 +315,10 @@ CONTROL_PORT = int(os.environ.get('GUARD_CONTROL_PORT', '8888'))
 # 报出一个从未监听的幽灵端口（2026-09-14 审计）。
 TOOL_PORT = CONTROL_PORT
 
+# 本机回环地址：自述里的 base_url、来源闸门的网段判断都从这里取，不在代码里写死字面量。
+LOOPBACK = os.environ.get('GUARD_LOOPBACK', '127.0.0.1')
+LOOPBACK_V4_PREFIX = '127.'                                 # IPv4 回环整段（127.0.0.0/8）
+
 # ---- 构建工具链（同一份 homebrew 前缀派生，换机/换版本只需覆盖一个变量） ----
 HOMEBREW_PREFIX = os.environ.get('GUARD_HOMEBREW_PREFIX', '/opt/homebrew')
 NODE_BIN = os.environ.get('GUARD_NODE_BIN', HOMEBREW_PREFIX + '/bin/node')

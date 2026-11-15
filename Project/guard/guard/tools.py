@@ -252,30 +252,19 @@ def run_json_command(script, args, operation, timeout_ms=30000):
 
 
 def run_service(operation, fn, *args, timeout_ms=30000, **kwargs):
-    """在请求线程外跑一个服务层函数，超时按旧子进程口径报 `UPSTREAM_TIMEOUT`。
+    """把服务层函数当本地调用跑，超时按旧子进程口径报 `UPSTREAM_TIMEOUT`。
 
     2026-11-15：行情脚本全部只剩命令行外壳（逻辑在 `guard/services/`），网关不再为了
     调一个函数而起 Python 子进程——少一次解释器启动、一次模块重载和一次 JSON 往返。
-    Python 不能强杀线程，所以线程只做"等"，上游端口自己的 socket 超时仍是第一道闸门；
-    超时后 worker 会自己跑完退出（daemon，不影响进程退出）。
+    限时等待在 `util.call_with_timeout`（排班任务共用同一份实现）。
     """
-    box = {}
-
-    def _target():
-        try:
-            box['value'] = fn(*args, **kwargs)
-        except BaseException as exc:        # noqa: BLE001  原样抛回请求线程
-            box['error'] = exc
-
-    worker = threading.Thread(target=_target, name=f'service:{operation}', daemon=True)
-    worker.start()
-    worker.join(timeout_ms / 1000)
-    if worker.is_alive():
-        raise ToolError('UPSTREAM_TIMEOUT', f'{operation} 上游执行超时', 504, True)
-    if 'error' in box:
-        raise box['error']
+    try:
+        payload = util.call_with_timeout(operation, fn, *args, seconds=timeout_ms / 1000,
+                                         **kwargs)
+    except util.CallTimeout:
+        raise ToolError('UPSTREAM_TIMEOUT', f'{operation} 上游执行超时', 504, True) from None
     # 旧路径经过 JSON 序列化，整数值的浮点会被 JS 风格压成整数；这里保持同一整形。
-    return _normalize_numbers(box.get('value'))
+    return _normalize_numbers(payload)
 
 
 # ---- 行情 ----
@@ -1618,13 +1607,13 @@ def tool_help():
         'name': config.GATEWAY_NAME,
         'service': SERVICE_ID,
         'version': config.GATEWAY_VERSION,
-        'base_url': f'http://127.0.0.1:{config.TOOL_PORT}',
+        'base_url': f'http://{config.LOOPBACK}:{config.TOOL_PORT}',
         'conventions': {
             'envelope': '所有响应为 Envelope（schemaVersion 1.1）：成功时 data 平铺进顶层，错误时看 error{code,message,retryable}',
             'requestId': '可带 X-Request-Id 头（1..200 字符），响应原样回传',
             '调用入口': 'AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连；各路由对应工具名见下方 routes 标注',
             '文档': '机器可读契约见本项目 toolplane/openapi.yaml（Envelope schema：toolplane/schemas/envelope.schema.json）；POST 均有真实副作用',
-            '管理面': '服务启停/日志走 8888 管理面：curl http://127.0.0.1:8888/help',
+            '管理面': f'服务启停/日志走 8888 管理面：curl http://{config.LOOPBACK}:8888/help',
         },
         'routes': [
             {'method': 'GET', 'path': '/health', 'purpose': '综合健康检查（含 daemonPid 心跳；快照请用 /status）（无 MCP 工具，仅运维）'},
@@ -2535,8 +2524,9 @@ class ToolPlaneHandler(http.server.BaseHTTPRequestHandler):
 
 
 def _is_loopback(peer):
-    """工具路由来源闸门：仅本机回环可调（IPv4 127.0.0.0/8 与 IPv6 ::1）。"""
-    return bool(peer) and (peer.startswith('127.') or peer in ('::1', '[::1]'))
+    """工具路由来源闸门：仅本机回环可调（IPv4 回环整段与 IPv6 回环）。"""
+    return bool(peer) and (peer.startswith(config.LOOPBACK_V4_PREFIX)
+                           or peer in ('::1', '[::1]'))
 
 
 class GatewayHandler(ToolPlaneHandler, control.Handler):

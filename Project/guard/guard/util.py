@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 
 from . import config
@@ -47,6 +48,35 @@ def run_cmd(argv, timeout=2):
         return subprocess.CompletedProcess(list(argv), proc.returncode, stdout, stderr)
     except (subprocess.SubprocessError, OSError) as exc:
         return subprocess.CompletedProcess(list(argv), returncode=-1, stdout='', stderr=str(exc))
+
+
+class CallTimeout(TimeoutError):
+    """`call_with_timeout` 的超时信号：只表示"等够了"，worker 线程可能还在跑。"""
+
+
+def call_with_timeout(operation, fn, *args, seconds=30.0, **kwargs):
+    """在 daemon 线程里跑一个函数，超过 `seconds` 抛 `CallTimeout`，其余异常原样抛回。
+
+    Python 不能强杀线程，所以这道闸门只解决"调用方不能无限等"：把长任务从请求线程/
+    排班线程里摘出去，超时后由调用方决定当次算失败，worker 自己在上游 socket 超时后退出。
+    网关的行情直调与收盘后的两个抓取任务共用这一份实现，不再各写一套线程 + join。
+    """
+    box = {}
+
+    def _target():
+        try:
+            box['value'] = fn(*args, **kwargs)
+        except BaseException as exc:        # noqa: BLE001  原样抛回调用方
+            box['error'] = exc
+
+    worker = threading.Thread(target=_target, name=f'task:{operation}', daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        raise CallTimeout(f'{operation} 超过 {seconds:g}s')
+    if 'error' in box:
+        raise box['error']
+    return box.get('value')
 
 
 def read_json_file(path, default=None):

@@ -30,8 +30,5 @@ literal-ip	guard/quota_relay.py:133 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:179 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/quota_relay.py:185 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/snapshot.py:568 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/tools.py:1621 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/tools.py:1627 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/tools.py:2538 硬编码地址 127.0.0.0，提到 config
 literal-ip	guard/websearch.py:56 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/wireless_adb.py:615 硬编码地址 192.168.1.64，提到 config
