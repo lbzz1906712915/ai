@@ -162,6 +162,35 @@ def _try(label, fn, errs):
         return None
 
 
+def first_working(channels, warnings, label):
+    """按顺序试渠道，第一个有值的胜出；失败原因带上渠道名记进 warnings。
+
+    `channels` 是 `(名字, 无参函数)` 序列。这是行情多源降级的唯一写法：
+    决策审计、盘中低吸以前各抄一份，连"哪个渠道报的错"都打不出来。
+    """
+    for name, fn in channels:
+        try:
+            value = fn()
+        except Exception as exc:            # noqa: BLE001  降级本来就是"这家挂了换下家"
+            warnings.append(f'{label}.{name}: {exc}')
+            continue
+        if value:
+            return value
+    return None
+
+
+def realtime_any(symbol, warnings=None):
+    """实时快照降级：东财→新浪→腾讯。返回第一个有值的快照，全挂给 None。"""
+    warnings = [] if warnings is None else warnings
+    mkt, code = norm(symbol)
+    sym = mkt + code
+    secid = secid_of(mkt, code)
+    return first_working(
+        (('eastmoney', lambda: eastmoney.realtime(secid, code)),
+         ('sina', lambda: sina.realtime(sym)),
+         ('tencent', lambda: tencent.realtime(sym))), warnings, 'realtime')
+
+
 def quote(symbol, *, all_=False, intraday=False, kline_n=0, use_cache=True,
           store=None, now=None, today=None):
     """取一只股票的行情。参数与旧的 `quote.py` 命令行一一对应，输出逐字段一致。"""

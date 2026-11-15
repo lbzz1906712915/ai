@@ -16,8 +16,9 @@
 """
 import time
 
-from guard.ports.quotes import eastmoney, sina, tencent
+from guard.ports.quotes import sina, tencent
 from guard.services import quotes
+from guard.services.errors import ServiceError
 
 SOURCE = 'eastmoney/sina/tencent 公开行情接口（零搜索额度）'
 SCHEMA_VERSION = '1.0'
@@ -27,15 +28,8 @@ ZONE_MIN_GAP_PCT = 0.5  # 相邻档位最小间隔；差价小于此的参考位
 USAGE = '用法: intraday_bottom.py <A股代码> [--budget 元] [--kline N]'
 
 
-class IntradayError(Exception):
+class IntradayError(ServiceError):
     """带错误码的失败。旧脚本的错误信封是 `{"error": {...}}` 且退出码 1，保持原样。"""
-
-    def __init__(self, code, message, status=400, retryable=False):
-        super().__init__(f'{code}: {message}')
-        self.code = code
-        self.message = message
-        self.status = status
-        self.retryable = retryable
 
     def envelope(self):
         return {'error': {'code': self.code, 'message': self.message,
@@ -178,19 +172,6 @@ def build_ladder(levels, price, budget=None, tr=(0.4, 0.3, 0.3)):
 
 # ---------- 数据装配 ----------
 
-def _first_working(channels, warnings, label):
-    """按顺序试渠道；第一个成功的胜出，失败原因（带渠道名）记进 warnings。"""
-    for name, fn in channels:
-        try:
-            value = fn()
-        except Exception as exc:                # noqa: BLE001  多源降级本就是"这家挂了换下家"
-            warnings.append(f'{label}.{name}: {exc}')
-            continue
-        if value:
-            return value
-    return None
-
-
 def report(symbol, budget=0, kline_n=500, today=None):
     """一次完整装配；数据渠道全挂时抛 `IntradayError`，外壳翻成错误信封 + 退出码 1。"""
     symbol = (symbol or '').strip()
@@ -209,9 +190,7 @@ def report(symbol, budget=0, kline_n=500, today=None):
     warnings = []
 
     # 实时价 + 名称
-    rt = _first_working((('eastmoney', lambda: eastmoney.realtime(secid, code)),
-                         ('sina', lambda: sina.realtime(sym)),
-                         ('tencent', lambda: tencent.realtime(sym))), warnings, 'realtime')
+    rt = quotes.realtime_any(sym, warnings)
     if not rt:
         raise IntradayError('UPSTREAM_FAILED',
                             '实时渠道均失败：' + '；'.join(warnings[:3]), 502, True)
@@ -222,8 +201,8 @@ def report(symbol, budget=0, kline_n=500, today=None):
                        'pctUnit': '%', 'period': '今日实时快照'}
 
     # 分时
-    idata = _first_working((('tencent', lambda: tencent.intraday(sym)),
-                            ('sina', lambda: sina.intraday(sym))), warnings, 'intraday')
+    idata = quotes.first_working((('tencent', lambda: tencent.intraday(sym)),
+                                  ('sina', lambda: sina.intraday(sym))), warnings, 'intraday')
     if not idata or not idata.get('rows'):
         raise IntradayError('UPSTREAM_FAILED', '分时渠道均失败，确认信号不可用', 502, True)
     mins = parse_minutes(idata['rows'])

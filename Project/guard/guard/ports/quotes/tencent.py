@@ -1,8 +1,12 @@
-"""腾讯渠道：实时快照、估值降级、分时、海外指数备用源。"""
+"""腾讯渠道：实时快照、估值降级、分时、海外指数备用源、ifzq 日K。"""
+import json
+import urllib.parse
+
 from guard.ports import http
 
 QUOTE = 'https://qt.gtimg.cn/q='
 MINUTE = 'https://web.ifzq.gtimg.cn/appstock/app/minute/query?code='
+FQKLINE = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param='
 
 
 def realtime(sym):
@@ -68,3 +72,21 @@ def global_index(symbol):
         raise http.FetchError('bad_payload', f'腾讯接口返回格式异常: {exc}') from exc
     return {'value': value, 'changePct': change_pct, 'changeAbs': change_abs,
             'quoteTime': quote_time, 'source': '腾讯财经 qt.gtimg.cn', 'sourceSymbol': symbol}
+
+
+def kline_raw(sym, days=120):
+    """ifzq 日K原始行：[[日期, 开, 收, 高, 低, 成交量(手), 成交额?], ...]。
+
+    只做"取出数组"这一步，不换算单位、不拼字段：调用方要的是
+    "历史与当日同源同量纲"（两市量能分位就靠这个），换算口径属于业务。
+    `qfq` 参数对指数无影响，对个股给前复权价。
+    """
+    url = FQKLINE + urllib.parse.quote(f'{sym},day,,,{days},qfq')
+    text = http.fetch(url, referer='https://gu.qq.com/')
+    if '([' not in text and '"day"' not in text:
+        raise http.FetchError('bad_payload', f'{sym} 日K获取失败', url)
+    try:
+        node = json.loads(text)['data'][sym]
+    except (KeyError, ValueError) as exc:
+        raise http.FetchError('bad_payload', f'{sym} 日K结构异常: {exc}', url) from exc
+    return node.get('day') or node.get('qfqday') or []

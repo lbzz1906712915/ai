@@ -132,12 +132,12 @@ class _Patch:
             return lambda *a, **kw: value
 
         patches = [
-            mock.patch.object(ib.eastmoney, "realtime", ok(self._rt) if self._rt else boom),
-            mock.patch.object(ib.sina, "realtime", boom),
-            mock.patch.object(ib.tencent, "realtime", boom),
-            mock.patch.object(ib.tencent, "intraday",
+            mock.patch.object(ib.quotes.eastmoney, "realtime", ok(self._rt) if self._rt else boom),
+            mock.patch.object(ib.quotes.sina, "realtime", boom),
+            mock.patch.object(ib.quotes.tencent, "realtime", boom),
+            mock.patch.object(ib.quotes.tencent, "intraday",
                               ok(self._intraday) if self._intraday else boom),
-            mock.patch.object(ib.sina, "intraday", boom),
+            mock.patch.object(ib.quotes.sina, "intraday", boom),
             mock.patch.object(ib.quotes, "kline_any",
                               mock.Mock(side_effect=self.bars) if isinstance(self.bars, Exception)
                               else ok(self.bars)),
