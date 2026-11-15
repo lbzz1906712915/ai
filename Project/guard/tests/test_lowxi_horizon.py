@@ -1,4 +1,4 @@
-"""低吸三档分析（lowxi_analysis）纯函数单测：合成数据驱动，不依赖外部行情。
+"""低吸三档分析（lowxi）纯函数单测：合成数据驱动，不依赖外部行情。
 覆盖：
 - 短线：分时威氏四判据 + 日线趋势/MACD/量能
 - 中线：周 K 合成 + 周 K 指标 + 威克夫中线阶段 + 形态扫描 + 大盘相对强度
@@ -10,10 +10,9 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPTS = os.path.join(HERE, "..", "scripts", "market")
-sys.path.insert(0, SCRIPTS)
+sys.path.insert(0, os.path.join(HERE, ".."))
 
-import lowxi_analysis as la  # noqa: E402
+from guard.services import lowxi as la  # noqa: E402
 
 
 def _uptrend(close_start, n=20, step=0.5):

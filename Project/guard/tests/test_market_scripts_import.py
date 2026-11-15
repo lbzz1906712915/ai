@@ -1,10 +1,12 @@
 """脚本层导入闸门：`scripts/market/` 下每份脚本都必须能被真正 import 起来。
 
-为什么要有这一条：脚本之间用裸模块名互相引用（`from quote import norm`、`import
-sentiment_store`、`import fundamental`），`quote.py` 从"一个大文件"被拆成分层实现以后，
-这些名字只剩一层过渡期转发。转发一旦少写一个名字，受影响的不是 `quote.py` 自己，而是
-**别的脚本**——而且只在真的被调用那一刻炸 `ImportError`，跑单元测试、跑 golden 都不会发现。
-所以这里按实际运行方式（工作目录在脚本目录、模块按裸名 import）逐个起子进程导入一遍。
+为什么要有这一条：脚本会被守护按"工作目录在脚本目录、模块按裸名 import"的方式起子进程
+（`python quote.py`、`python sentiment_fetch.py`），脚本自己也会 import 同级模块或
+`guard.*`。任何一处 sys.path 或名字写错，都只在真的被调用那一刻炸 `ImportError`——
+跑单元测试、跑 golden 都不会发现。所以这里按实际运行方式逐个起子进程导入一遍。
+
+2026-11-15：脚本间的裸名互相引用（`from quote import norm` 这类过渡期转发）已随 B 类脚本
+搬到服务层而清零，这条闸门现在守的是"脚本自己能起来"，口径不变。
 
 代价是每份脚本一个子进程，全部加起来一秒左右；换来的是"改一份脚本不会静默弄坏另一份"。
 """

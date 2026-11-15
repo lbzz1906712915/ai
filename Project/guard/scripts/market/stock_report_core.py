@@ -4,7 +4,7 @@
 保证多只股票的口径、权重、评级分档与顶格确认规则完全一致。
 
 配置 cfg 字段：
-  symbol          股票代码（lowxi_analysis.analyze 用）
+  symbol          股票代码（guard.services.lowxi.analyze 用）
   name            股票名
   chain           chain_spread.py 的 --chain 链别（polyester/pig）；与 external 二选一
   external        外部参照键列表（external_trend.py：nasdaq/hstech/sox/lithium/aluminum/coal），
@@ -18,7 +18,7 @@
                   （材料分位/方向 × 年线与250日高折价 × 量能衰竭），不参与评分只进结论
 
 口径：
-- 三档 verdict 来自 lowxi_analysis.analyze（short 含分时威克夫盘口判据）
+- 三档 verdict 来自 guard.services.lowxi.analyze（short 含分时威克夫盘口判据）
 - 多周期均线体系（MA20/30/60/120/240）为正式判据进入三档：
   短线深度偏空强制偏弱、中线偏多/偏空各计 ±2 分、长线以年线 MA240 定牛熊
 - 产业链指标来自 chain_spread（主连收盘口径，分位/近20日方向）
@@ -32,9 +32,11 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+GUARD_ROOT = SCRIPT_DIR.parents[1]
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(GUARD_ROOT))
 
-import lowxi_analysis  # noqa: E402
+from guard.services import lowxi as lowxi_analysis  # noqa: E402
 
 _TONE_SCORE = {'good': 1.0, 'watch': 0.0, 'neutral': 0.0, 'warn': -1.0}
 _WEIGHTS = {'short': 0.15, 'mid': 0.25, 'long': 0.25, 'chain': 0.15, 'fundamental': 0.20}
