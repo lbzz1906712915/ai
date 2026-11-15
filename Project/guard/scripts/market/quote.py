@@ -29,7 +29,7 @@ from guard.services.quotes import quote  # noqa: E402
 from guard.ports.http import FetchError, fetch as http_get  # noqa: E402,F401
 from guard.ports.quotes import eastmoney as _em, sina as _sina, tencent as _tc  # noqa: E402
 from guard.services.quotes import (  # noqa: E402,F401
-    _kline_any as kline_any, _valuation_any as valuation_any,
+    kline_any, _valuation_any as valuation_any,
     market_session, norm, standardize_output,
 )
 

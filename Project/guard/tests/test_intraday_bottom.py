@@ -1,11 +1,19 @@
 # -*- coding: utf-8 -*-
-"""intraday_bottom 纯函数单元测试：parse_minutes / new_lows / S1 / S2 / ladder。"""
+"""intraday_bottom 纯函数单元测试：parse_minutes / new_lows / S1 / S2 / ladder。
+
+算法已搬到 `guard/services/intraday.py`（脚本只剩参数外壳），这里直接测服务层。
+"""
+import importlib.util
+import json
 import os
+import pathlib
 import sys
 import unittest
+from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts", "market"))
-import intraday_bottom as ib  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from guard.services import intraday as ib  # noqa: E402
 
 
 def minute(t, price, vol, vwap=None):
@@ -96,6 +104,135 @@ class TestLadder(unittest.TestCase):
     def test_no_zone_below_all(self):
         r = ib.build_ladder([18.50, 18.38], 18.30)
         self.assertEqual(r["state"], "no-zone")
+
+
+MIN_ROWS = [
+    {"t": "0930", "price": 10.0, "cumVol": 100, "cumAmt": 100000, "cumVolUnit": "手"},
+    {"t": "0931", "price": 9.9, "cumVol": 300, "cumAmt": 298000, "cumVolUnit": "手"},
+    {"t": "0932", "price": 9.95, "cumVol": 500, "cumAmt": 496500, "cumVolUnit": "手"},
+]
+
+BARS = [{"date": "2026-11-12", "low": 9.5, "high": 10.5, "close": 10.0},
+        {"date": "2026-11-13", "low": 9.6, "high": 10.2, "close": 10.1}]
+
+
+class _Patch:
+    """把三条渠道都按给定行为装好；没显式给的一律抛错（模拟该渠道挂了）。"""
+
+    def __init__(self, *, rt=None, intraday=None, bars=None):
+        self.bars = bars if bars is not None else BARS
+        self._rt = rt
+        self._intraday = intraday
+
+    def __enter__(self):
+        def boom(*a, **kw):
+            raise RuntimeError("渠道挂了")
+
+        def ok(value):
+            return lambda *a, **kw: value
+
+        patches = [
+            mock.patch.object(ib.eastmoney, "realtime", ok(self._rt) if self._rt else boom),
+            mock.patch.object(ib.sina, "realtime", boom),
+            mock.patch.object(ib.tencent, "realtime", boom),
+            mock.patch.object(ib.tencent, "intraday",
+                              ok(self._intraday) if self._intraday else boom),
+            mock.patch.object(ib.sina, "intraday", boom),
+            mock.patch.object(ib.quotes, "kline_any",
+                              mock.Mock(side_effect=self.bars) if isinstance(self.bars, Exception)
+                              else ok(self.bars)),
+        ]
+        for p in patches:
+            p.start()
+        self._patches = patches
+        return self
+
+    def __exit__(self, *exc):
+        for p in self._patches:
+            p.stop()
+        return False
+
+
+class TestReport(unittest.TestCase):
+    def test_三渠道全挂给_UPSTREAM_FAILED(self):
+        with _Patch():
+            with self.assertRaises(ib.IntradayError) as ctx:
+                ib.report("600346")
+        self.assertEqual(ctx.exception.code, "UPSTREAM_FAILED")
+        self.assertEqual(ctx.exception.status, 502)
+        self.assertTrue(ctx.exception.retryable)
+
+    def test_分时全挂判确认信号不可用(self):
+        with _Patch(rt={"price": 10.0, "name": "测试", "pct": 1.0}):
+            with self.assertRaises(ib.IntradayError) as ctx:
+                ib.report("600346")
+        self.assertIn("分时渠道均失败", ctx.exception.message)
+
+    def test_正常路径的位置层与档位(self):
+        with _Patch(rt={"price": 10.0, "name": "测试", "pct": 1.0},
+                    intraday={"rows": MIN_ROWS}):
+            out = ib.report("600346", budget=20000, kline_n=500,
+                            today="2026-11-14")
+        self.assertEqual(out["market"], "sh")
+        self.assertEqual(out["code"], "600346")
+        self.assertEqual(out["realtime"]["price"], 10.0)
+        self.assertEqual(out["intraday"]["sessionLow"]["price"], 9.9)
+        self.assertEqual(out["position"]["prevLow"], 9.6)
+        self.assertEqual(out["position"]["low5"], 9.5)
+        self.assertEqual(out["position"]["ma20"], 10.05)
+        self.assertEqual(out["ladder"]["state"], "ok")
+        self.assertEqual(out["warnings"], [])
+        self.assertEqual(out["schemaVersion"], "1.0")
+
+    def test_日K挂了只记警告不中断(self):
+        with _Patch(rt={"price": 10.0, "name": "测试", "pct": 1.0},
+                    intraday={"rows": MIN_ROWS}, bars=RuntimeError("日K断连")):
+            out = ib.report("600346")
+        self.assertEqual(len(out["warnings"]), 1)
+        self.assertIn("kline: 日K断连", out["warnings"][0])
+        self.assertNotIn("prevLow", out["position"])
+        self.assertEqual(out["ladder"]["state"], "no-zone")
+
+    def test_日K为空也不中断(self):
+        with _Patch(rt={"price": 10.0, "name": "测试", "pct": 1.0},
+                    intraday={"rows": MIN_ROWS}, bars=[]):
+            out = ib.report("600346")
+        self.assertEqual(out["warnings"], [])
+        self.assertNotIn("prevLow", out["position"])
+
+    def test_没有代码给_INVALID_SYMBOL(self):
+        with self.assertRaises(ib.IntradayError) as ctx:
+            ib.report("")
+        self.assertEqual(ctx.exception.code, "INVALID_SYMBOL")
+        self.assertEqual(ctx.exception.status, 400)
+
+
+class TestShell(unittest.TestCase):
+    def _shell(self):
+        script = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "market" / "intraday_bottom.py"
+        spec = importlib.util.spec_from_file_location("bottom_shell", script)
+        shell = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(shell)
+        return shell
+
+    def test_参数翻成入参(self):
+        shell = self._shell()
+        with mock.patch.object(shell, "report", return_value={"ok": True}) as spy, \
+                mock.patch("builtins.print") as printed:
+            self.assertEqual(shell.main(["600346", "--budget", "20000", "--kline", "800"]), 0)
+        self.assertEqual(spy.call_args[0], ("600346",))
+        self.assertEqual(spy.call_args[1], {"budget": 20000, "kline_n": 750})
+        self.assertEqual(json.loads(printed.call_args[0][0]), {"ok": True})
+
+    def test_失败信封退出_1(self):
+        shell = self._shell()
+        err = ib.IntradayError("UPSTREAM_FAILED", "全挂", 502, True)
+        with mock.patch.object(shell, "report", side_effect=err), \
+                mock.patch("builtins.print") as printed:
+            self.assertEqual(shell.main(["600346"]), 1)
+        self.assertEqual(json.loads(printed.call_args[0][0]),
+                         {"error": {"code": "UPSTREAM_FAILED", "message": "全挂",
+                                    "status": 502, "retryable": True}})
 
 
 if __name__ == "__main__":

@@ -216,7 +216,7 @@ def quote(symbol, *, all_=False, intraday=False, kline_n=0, use_cache=True,
 
     if kline_n > 0:
         try:
-            out['kline'] = _kline_any(secid, sym, kline_n, today)
+            out['kline'] = kline_any(secid, sym, kline_n, today)
         except Exception as e:
             out['kline'] = {'error': str(e)}
 
@@ -230,7 +230,8 @@ def _valuation_any(secid, sym):
         return tencent.valuation(sym)
 
 
-def _kline_any(secid, sym, n, today=None):
+def kline_any(secid, sym, n, today=None):
+    """日K多源降级：东财优先，失败退新浪。口径（条数、today 过滤）由各渠道端口管。"""
     try:
         return eastmoney.kline(secid, n, today=today)
     except Exception:
