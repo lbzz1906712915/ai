@@ -14,7 +14,7 @@ PRACTICE_ROOT = RUNTIME_DIR.parents[1]
 
 DB = RUNTIME_DIR / "data" / "exam.sqlite3"
 
-# 临时/备份文件统一放 DSH 兜底临时目录 ai/.tmp（守护进程每天清理超过 2 天的条目，见
+# 临时/备份文件统一放守护兜底临时目录 ai/.tmp（守护进程每天清理超过 2 天的条目，见
 # guard/guard/cleanup.py），不在项目里散落 .tmp。
 # 路径从项目位置反推（practice 的上上级就是 ai 根），不写死绝对路径：上一版默认值指向
 # 迁走的旧 ai 根 ~/Documents/ai/.tmp，守护清理不到，导入备份在那儿堆了 1.3GB。
@@ -39,7 +39,7 @@ if _addr:
 
 # 接口调用日志目录：统一守护侧的约定位置，可用环境变量覆盖，不在源码里写死绝对路径。
 API_LOG_DIR = pathlib.Path(
-    os.environ.get("PRACTICE_API_LOG_DIR", str(pathlib.Path.home() / ".dsh" / "api-logs"))
+    os.environ.get("PRACTICE_API_LOG_DIR", str(pathlib.Path.home() / ".guard" / "api-logs"))
 ).expanduser()
 
 # 公网访问设备白名单：Android 壳通过 X-Android-ID 发送 Settings.Secure.ANDROID_ID。

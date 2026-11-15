@@ -1,8 +1,8 @@
 """军队文职蒸馏库接入出题提示词。
 
-- 知识来源：`~/.guard/skills/wenzhi/knowledge/`（软链到 ai/skill/wenzhi，同一真相源）。
+- 知识来源：`~/AI/assets/skill/wenzhi/knowledge/`（技能库真相源，守护启动时以 WENZHI_DIR 注入）。
   按科目选文件（公共科目 01+05，数学类 02），按考点抽最贴合的章节。
-- 技巧来源：`~/.guard/skills/practice/references/`（命题质量必检项 + 时政命题纪律）。
+- 技巧来源：`~/AI/assets/skill/practice/references/`（命题质量必检项 + 时政命题纪律）。
 - 文件内容按 mtime 缓存：技能改了，出题提示词自动跟着变。
 - 技能目录缺失或无命中时返回空串：出题流程照常，不报错。
 - 只依赖标准库；目录可用 WENZHI_DIR / PRACTICE_SKILL_DIR 覆盖（测试用）。
@@ -15,8 +15,8 @@ import threading
 from collections import OrderedDict
 from pathlib import Path
 
-WENZHI_DIR = Path(os.environ.get("WENZHI_DIR") or Path.home() / ".dsh" / "skills" / "wenzhi")
-PRACTICE_SKILL_DIR = Path(os.environ.get("PRACTICE_SKILL_DIR") or Path.home() / ".dsh" / "skills" / "practice")
+WENZHI_DIR = Path(os.environ.get("WENZHI_DIR") or Path.home() / ".guard" / "skills" / "wenzhi")
+PRACTICE_SKILL_DIR = Path(os.environ.get("PRACTICE_SKILL_DIR") or Path.home() / ".guard" / "skills" / "practice")
 KNOWLEDGE_MAX = 1600
 TECHNIQUE_MAX = 900
 # 数学命题方式一段带改写对照，比通用必检项长；只有数学科目会注入它，单独放宽上限。

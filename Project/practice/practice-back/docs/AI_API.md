@@ -214,9 +214,9 @@ GET /ai/question-sets/{set_id}/detail
 导入走题集原子导入同一核心（validate → 备份 → 事务 → 回读），`verified=true` 才算成功。
 任务台账存 `generation_tasks` 表。
 
-出题模型配置由 DSH 工具服务（`GET 127.0.0.1:8888/v1/secret/llm`）统一下发：
+出题模型配置由 Guard 工具服务（`GET 127.0.0.1:8888/v1/secret/llm`）统一下发：
 服务商名称、密钥、模型清单都从工具服务读，工具服务不可达时回退本地
-`~/.dsh/config-vault.json`；密钥不进题库接口响应与日志。当前出题模型持久化在
+`~/AI/Project/guard/state/config-vault.json`；密钥不进题库接口响应与日志。当前出题模型持久化在
 `runtime/data/ai_llm.json`，具体服务商和模型以运行时配置为准；也可用
 `PRACTICE_LLM_PROVIDER` / `PRACTICE_LLM_MODEL` 环境变量临时覆盖。文档和调用方不得硬编码具体模型。提示词会自动注入
 wenzhi 蒸馏资料（按科目/考点命中章节）与命题技巧（必检项 + 时政命题纪律）。
@@ -529,7 +529,7 @@ AI 只有在导入响应同时满足 `ok=true`、`verified=true` 后，才能报
 - **请求体上限 2MiB**：超限返回 413 `PAYLOAD_TOO_LARGE` 并断开连接；正文不是合法 JSON 对象返回 400 `INVALID_JSON`（旧行为是静默当成 `{}`，调用方只看到「字段缺失」）。
 - **HEAD**：与 GET 同一路由，只回头部不落正文。
 - **历史前缀**：`apps/exam/` 仍被剥掉（日志实测仍有请求），不要删。
-- **接口日志**：`~/.dsh/api-logs/<port>.log`，超过 8MiB 滚动只留一份，超 32MiB 的旧文件直接丢弃；响应正文 >24KiB 时只记体积，不再二次序列化。
+- **接口日志**：`~/AI/Project/guard/state/api-logs/<port>.log`，超过 8MiB 滚动只留一份，超 32MiB 的旧文件直接丢弃；响应正文 >24KiB 时只记体积，不再二次序列化。
 
 ## 维护脚本与数据库边界
 

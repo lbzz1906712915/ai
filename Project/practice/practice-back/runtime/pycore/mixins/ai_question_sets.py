@@ -231,7 +231,7 @@ class AIQuestionSetsMixin:
 
     def _backup_before_import(self):
         db_path = Path(config.DB)
-        # 备份统一进 DSH 兜底临时目录（ai/.tmp，守护进程每天清理），不落在项目里
+        # 备份统一进守护兜底临时目录（ai/.tmp，守护进程每天清理），不落在项目里
         backup_dir = config.TMP_DIR
         backup_dir.mkdir(parents=True, exist_ok=True)
         target = backup_dir / f"{db_path.name}.{now_ts().replace(':', '').replace('-', '')}.bak"

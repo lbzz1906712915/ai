@@ -57,7 +57,7 @@ class ApiLogDirTest(unittest.TestCase):
     def test_default_lives_outside_the_repo(self):
         with declared() as mod:
             self.assertTrue(mod.API_LOG_DIR.is_absolute())
-            self.assertEqual(mod.API_LOG_DIR, pathlib.Path.home() / ".dsh" / "api-logs")
+            self.assertEqual(mod.API_LOG_DIR, pathlib.Path.home() / ".guard" / "api-logs")
             self.assertNotIn("practice-back", str(mod.API_LOG_DIR))
 
     def test_env_override_and_tilde(self):

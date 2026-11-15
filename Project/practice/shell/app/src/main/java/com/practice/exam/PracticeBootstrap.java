@@ -53,8 +53,8 @@ final class PracticeBootstrap {
         List<String> routes = new ArrayList<>();
         String deviceId = getDeviceId(context);
         String[] discoveryUrls = {
-                "http://" + MAC_HOST + ":" + CONTROL_PORT + "/.well-known/dsh.json?service=practice",
-                "http://" + TUNNEL_HOST + ":" + PUBLIC_DISCOVERY_PORT + "/.well-known/dsh.json?service=practice"
+                "http://" + MAC_HOST + ":" + CONTROL_PORT + "/.well-known/guard.json?service=practice",
+                "http://" + TUNNEL_HOST + ":" + PUBLIC_DISCOVERY_PORT + "/.well-known/guard.json?service=practice"
         };
         for (String discoveryUrl : discoveryUrls) {
             String json = httpGet(discoveryUrl, 700, deviceId);
@@ -214,10 +214,10 @@ final class PracticeBootstrap {
         }
     }
 
-    /** 设置控制面认证 Header（X-DSH-Device-ID + X-Android-ID）。 */
+    /** 设置控制面认证 Header（X-Guard-Device-ID + X-Android-ID）。 */
     private static void setAuthHeaders(HttpURLConnection conn, String deviceId) {
         if (deviceId != null && !deviceId.isEmpty()) {
-            conn.setRequestProperty("X-DSH-Device-ID", deviceId);
+            conn.setRequestProperty("X-Guard-Device-ID", deviceId);
             conn.setRequestProperty("X-Android-ID", deviceId);
         }
     }

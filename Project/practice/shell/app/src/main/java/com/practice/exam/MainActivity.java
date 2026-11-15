@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     // 统一发现接口：由守护程序按 service=practice 返回当前后端地址/端口。
     private static final String LAN_HOST = "192.168.1.65";
     private static final int DISCOVERY_PORT = 8888;
-    private static final String DISCOVERY_URL = "http://" + LAN_HOST + ":" + DISCOVERY_PORT + "/.well-known/dsh.json?service=practice";
+    private static final String DISCOVERY_URL = "http://" + LAN_HOST + ":" + DISCOVERY_PORT + "/.well-known/guard.json?service=practice";
     private static final int LAN_PORT = 19531;
     // 控制面：统一守护程序 API 8888（状态/启动/重启）
     private static final int CONTROL_PORT = 8888;

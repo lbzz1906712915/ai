@@ -27,7 +27,7 @@ python3 runtime/practice_backend.py
 | --- | --- | --- |
 | `PRACTICE_BACKEND_ADDRESS` | 监听地址端口 | `127.0.0.1:19531` |
 | `PRACTICE_FRONT_ROOT` | 静态根目录 | `../practice-front` |
-| `PRACTICE_API_LOG_DIR` | 接口调用日志目录 | `~/.dsh/api-logs` |
+| `PRACTICE_API_LOG_DIR` | 接口调用日志目录 | `~/.guard/api-logs`（守护启动时注入其状态目录） |
 | `PRACTICE_TMP_DIR` | 导入与改答案前的备份目录 | `ai/.tmp`（由项目位置反推，守护每天清理超 2 天条目） |
 | `PRACTICE_REQUIRE_DEVICE_AUTH` | 公网设备白名单开关 | `0` |
 | `PRACTICE_PUBLIC_DEVICE_IDS` | 白名单设备 ID，逗号分隔；由守护按 `DEVICE_TOKENS` 分发注入，不在本机手改 | 空 |
