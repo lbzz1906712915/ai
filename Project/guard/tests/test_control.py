@@ -4,7 +4,7 @@ import pathlib
 import unittest
 from unittest import mock
 
-from guard import config, control
+from guard import config, control, files as guard_files
 from guard.api import logs as logs_api
 
 
@@ -644,9 +644,11 @@ class FileOpsPostRouteTest(unittest.TestCase):
     def setUp(self):
         self._tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(mock.patch.stopall)
+        # 2026-11-15 P4.3：文件四件套搬进 guard/api/files.py，补丁点跟着回到 guard.files 本体
+        # （control 不再 import files，`control.files` 这个别名已不存在）。
         for p in (
-            mock.patch.object(control.files, 'TRASH_DIR', self._tmp / 'trash'),
-            mock.patch.object(control.files, 'allowed_device', return_value=True),
+            mock.patch.object(guard_files, 'TRASH_DIR', self._tmp / 'trash'),
+            mock.patch.object(guard_files, 'allowed_device', return_value=True),
         ):
             p.start()
 

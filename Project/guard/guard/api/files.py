@@ -1,10 +1,30 @@
 """文件与静态资源域：文档板块、文件浏览与读写、安装包分发、H5 插件壳。"""
 
-import urllib.parse
-import pathlib
 import mimetypes
+import pathlib
+import urllib.parse
 
-from .. import (archive, documents, files, h5_assets)
+from .. import archive, config, documents, files, h5_assets
+
+
+class _LimitedBody:
+    """只允许读 Content-Length 字节的请求体视图：不会把长连接里后续请求的字节读进来。
+
+    files.store_upload 用 shutil.copyfileobj 一路读到 EOF——裸的 rfile 在 keep-alive
+    连接上永远等不到 EOF，会把挂在同一连接上的下一个请求当正文吞掉，这里在边界上锁死。
+    """
+
+    def __init__(self, raw, remaining):
+        self._raw = raw
+        self._left = remaining
+
+    def read(self, size=-1):
+        if self._left <= 0:
+            return b''
+        want = self._left if size is None or size < 0 else min(size, self._left)
+        chunk = self._raw.read(want)
+        self._left -= len(chunk)
+        return chunk
 
 
 class FilesApi:
@@ -114,3 +134,109 @@ class FilesApi:
             return True
 
         return False
+
+    def _post_files(self, body):
+        """本域 POST 路由；返回 True 表示已处理（含错误响应）。"""
+        if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write',
+                         '/api/v1/files/compress'):
+            device = self.headers.get('X-Android-ID', '')
+            if not files.allowed_device(device):
+                self.send_json({'ok': False, 'error': 'device-not-allowed',
+                                'message': '这台设备不在允许清单内，文件操作已拒绝。本机标识 %s' % (device or '未发送')}, 401)
+                return True
+            body = self.read_json_body()
+            if body is None:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，且带上 path'}, 400)
+                return True
+            if self.path.endswith('/rename'):
+                payload = files.rename_entry(body.get('path', ''), body.get('name', ''))
+            elif self.path.endswith('/write'):
+                # content 必须显式给且是字符串：旧写法 get('content','') 让漏传字段
+                # 变成"把整个文件清成空"（2026-09-14 审计，静默数据丢失路径）。
+                if not isinstance(body.get('content'), str):
+                    self.send_json({'ok': False, 'error': 'bad-request',
+                                    'message': '请求体要带 content 字段（整篇新正文，UTF-8 文本）'}, 400)
+                    return True
+                payload = files.write_file(body.get('path', ''), body['content'])
+            elif self.path.endswith('/compress'):
+                payload = files.compress_entry(body.get('path', ''))
+            else:
+                payload = files.delete_entry(body.get('path', ''))
+            self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))
+            return True
+        return False
+
+    def _send_h5(self, path):
+        """H5 扩展插件静态托管：/h5/<插件>/<文件> → config.H5_ROOT 下对应文件。
+
+        页面壳本身不含任何数据（数据全部由页面 JS 现调 /api/v1/* 接口，那边照旧走
+        设备白名单），所以这里不校验设备；跨站已由 do_GET 顶部的来源闸门挡住
+        （只有回环/局域网/隧道来源的页面能发请求）。目录穿越一律拒绝。
+        """
+        self._send_static(path, '/h5/', config.H5_ROOT, attachment=False)
+
+
+    def _send_dl(self, path):
+        """安装包静态托管：/dl/<文件名> → config.DL_ROOT 下对应文件。
+
+        同样免设备鉴权（目录里只有构建产物，没有业务数据）；目录穿越一律拒绝。
+        按附件下发，手机浏览器点链接就进下载而不是在页面里打开。
+        """
+        self._send_static(path, '/dl/', config.DL_ROOT, attachment=True)
+
+
+    def _send_static(self, path, prefix, root, attachment=False):
+        """静态目录托管：<prefix><相对路径> → root 下对应文件；两个公开目录共用这一份实现。"""
+        rel = urllib.parse.unquote(path[len(prefix):]).strip('/')
+        root = pathlib.Path(root).resolve()
+        target = (root / rel).resolve() if rel else root
+        if root not in target.parents and target != root:
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
+        if target.is_dir():
+            target = target / 'index.html'
+        if not target.is_file():
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
+        base_ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+        ctype = base_ctype
+        if ctype.startswith('text/') or ctype.endswith('/javascript') or ctype.endswith('/json'):
+            ctype += '; charset=utf-8'
+        # 只有二进制产物按附件下发；versions.json 这类文本保持可直接打开（App 也是直接取正文）。
+        as_attachment = (attachment and not base_ctype.startswith('text/')
+                         and not base_ctype.endswith('/json') and not base_ctype.endswith('/javascript'))
+        self.send_file(str(target), content_type=ctype,
+                       attachment_name=target.name if as_attachment else None)
+
+
+    def _handle_files_upload(self):
+        """POST /api/v1/files/upload：手机分享来的文件按原始字节流落 ~/AI/.tmp/。
+
+        正文不是 JSON，不进 read_json_body；按 Content-Length 流式落盘（128 MB
+        以内），避免把大文件整块读进内存。鉴权与其余管理面 POST 一致走 _device_denied。
+        """
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        device = self.headers.get('X-Android-ID', '')
+        if not files.allowed_device(device):
+            self.send_json({'ok': False, 'error': 'device-not-allowed',
+                            'message': '这台设备不在允许清单内，文件上传已拒绝。本机标识 %s' % (device or '未发送')}, 401)
+            return
+        name = urllib.parse.unquote(params.get('name', [''])[0])
+        try:
+            length = int(self.headers.get('Content-Length', '0') or 0)
+        except ValueError:
+            self.send_json({'ok': False, 'error': 'bad-request', 'message': 'Content-Length 非法'}, 400)
+            return
+        if length <= 0:
+            self.send_json({'ok': False, 'error': 'bad-request', 'message': '请求体不能为空（要传原始文件字节）'}, 400)
+            return
+        if length > files.MAX_UPLOAD_BYTES:
+            # 超限不把正文留在连接里：关掉这条连接，防止残留字节被下一个请求当请求行解析。
+            self.send_json({'ok': False, 'error': 'too-large',
+                            'message': '文件超过 %d MB 上限，不接收' % (files.MAX_UPLOAD_BYTES // (1024 * 1024))}, 413)
+            self.close_connection = True
+            return
+        payload = files.store_upload(name, _LimitedBody(self.rfile, length))
+        self._req_in = {'name': name, 'bytes': length}
+        self.send_json(payload, 200 if payload.get('ok') else files.status_for(payload.get('error')))

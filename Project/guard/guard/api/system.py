@@ -2,7 +2,8 @@
 
 import urllib.parse
 
-from .. import (bai_quota, config, h5_assets, health, model_catalog, repair, snapshot, tool_manifest, util)
+from .. import (bai_quota, config, h5_assets, health, model_catalog, proc, repair, snapshot,
+               tool_manifest, util)
 
 
 class SystemApi:
@@ -85,4 +86,66 @@ class SystemApi:
             self.send_json(snapshot.snapshot(android_id=self.headers.get('X-Android-ID', '')))
             return True
 
+        return False
+
+    def _post_system(self, body):
+        """本域 POST 路由；返回 True 表示已处理（含错误响应）。"""
+        if self.path.rstrip('/') == '/api/v1/repair/run':
+            if not isinstance(body, dict):
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': '请求体要是一段 JSON，可选 model'}, 400)
+                return True
+            model = body.get('model')
+            if model is not None and not isinstance(model, str):
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': 'model 必须是字符串'}, 400)
+                return True
+            self.send_json(repair.run(model))
+            return True
+        # 模型管理（守护 App「模型」页 + 外部接口）：真相源是守护侧模型库，只改守护库，
+        # 不投影到任何外部应用（Goose 已于 2026-10-28 删除）。
+        model_action = {'/api/v1/models/toggle': 'toggle',
+                        '/api/v1/models/upsert': 'upsert',
+                        '/api/v1/models/remove': 'remove'}.get(self.path.rstrip('/'))
+        if model_action:
+            if not isinstance(body, dict):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON'}, 400)
+                return True
+            try:
+                if model_action == 'toggle':
+                    if not isinstance(body.get('provider'), str) or not isinstance(body.get('model'), str) \
+                            or not isinstance(body.get('enabled'), bool):
+                        raise ValueError('请求体需为 {"provider":"...","model":"...","enabled":true|false}')
+                    payload = model_catalog.set_enabled(body['provider'], body['model'], body['enabled'])
+                elif model_action == 'upsert':
+                    if not isinstance(body.get('provider'), str) or not isinstance(body.get('model'), str):
+                        raise ValueError('请求体需含 provider 与 model；可选 name/contextWindow/maxTokens/enabled')
+                    payload = model_catalog.upsert_model(
+                        body['provider'], body['model'], name=body.get('name'),
+                        context_window=body.get('contextWindow'), max_tokens=body.get('maxTokens'),
+                        enabled=body.get('enabled'))
+                elif model_action == 'remove':
+                    if not isinstance(body.get('provider'), str) or not isinstance(body.get('model'), str):
+                        raise ValueError('请求体需为 {"provider":"...","model":"..."}')
+                    payload = model_catalog.remove_model(body['provider'], body['model'])
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'conflict', 'message': str(exc)}, 409)
+                return True
+            except Exception as exc:
+                self.send_json({'ok': False, 'error': 'models-unavailable', 'message': str(exc)}, 502)
+                return True
+            self.send_json(payload)
+            return True
+        if self.path.rstrip('/') in ('/api/v1/quota/baseline',):
+            # App 读到余额顺手补锚：只在今天还没有基线时落笔（基线的定义是当天最早一次余额，
+            # 晚到的值不许覆盖更早的），已经有就原样回它。credits 非法一律不落笔。
+            credits = body.get('credits') if isinstance(body, dict) else None
+            self.send_json(bai_quota.anchor_from_app(credits))
+            return True
+        if self.path == '/api/v1/mac/processes/close':
+            if body is None or not isinstance(body.get('pid'), int):
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': 'pid 必须是整数'}, 400)
+                return True
+            ok, message = proc.stop_external_pid(body['pid'])
+            self.send_json({'ok': ok, 'message': message, 'pid': body['pid']}, 200 if ok else 400)
+            return True
         return False

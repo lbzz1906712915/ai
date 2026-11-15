@@ -1,5 +1,5 @@
 dup-shape	同一结构复制 2 份（仅字面量/变量名不同）：guard/opencode_bridge.py:596 _json | guard/opengo_proxy.py:138 _json
-literal-ip	guard/api/system.py:38 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/api/system.py:39 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:1 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:132 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:138 硬编码地址 127.0.0.1，提到 config
@@ -7,8 +7,8 @@ literal-ip	guard/bai_proxy.py:40 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_quota.py:45 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bridge.py:662 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/browser.py:10 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:116 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:195 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/control.py:108 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/control.py:29 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/morning_audio.py:125 硬编码地址 239.255.255.250，提到 config
 literal-ip	guard/morning_audio.py:134 硬编码地址 239.255.255.250，提到 config
 literal-ip	guard/morning_audio.py:330 硬编码地址 0.0.0.0，提到 config

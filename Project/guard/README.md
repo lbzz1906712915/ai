@@ -40,7 +40,7 @@ guard/
     ├── health.py / snapshot.py  # 健康探测、服务发现与状态快照
     ├── control.py / tools.py    # 管理面与本机工具面路由
     ├── http_base.py             # 两面共用的 HTTP 基座：send_json/send_file、跨站与设备闸门、请求体解析
-    ├── api/                     # 管理面路由按域拆分：system/media/files/logs/services/bridge 各一个 mixin
+    ├── api/                     # 管理面路由按域拆分（GET/POST 都在域内）：system/media/files/logs/services/bridge 各一个 mixin
     ├── model_store.py / model_catalog.py # 守护侧模型库与清单目录层
     ├── files.py / memory.py / archive.py # 文件、记忆与会话归档
     ├── api_spec.py              # 接口文档的入参/出参/示例：解析两份 openapi.yaml
@@ -55,7 +55,8 @@ guard/
 ```
 
 依赖方向单向：`config` 被所有模块引用；`runtime` 被 proc/health/snapshot 等引用；
-`control` 聚合 proc/frp88/snapshot/tunnel/health/schedule；`schedule` 只做排班与状态，任务本体在
+`control` 只留路由分发、`/help` 与接口文档，具体业务路由在 `api/` 各域 mixin 里聚合
+proc/frp88/snapshot/tunnel/health/schedule；`schedule` 只做排班与状态，任务本体在
 sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖它。改动功能只动对应模块。
 
 ## 配置（环境变量）
