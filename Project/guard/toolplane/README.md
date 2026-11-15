@@ -1,8 +1,8 @@
 # DSH Gateway 工具面契约（dsh-gateway @8888 /v1/*，仅本机回环）
 
 本目录承载 DSH Gateway **工具面**的接口契约：`openapi.yaml` + `schemas/envelope.schema.json`。
-实现在上一级 `guard/tools.py`，行情抓取脚本在 `../scripts/`；
-服务总览与运维说明见项目 `README.md`。网关是一个 Python 进程、一个监听面（2026-09-06 端口统一）：
+实现在上一级 `guard/tools.py`；行情抓取脚本在 `../scripts/`（只剩命令行外壳）——
+**算法与口径在 `guard/services/`，上游渠道适配在 `guard/ports/`**，分层规则见项目 `README.md`「目录分层」。服务总览与运维说明见项目 `README.md`。网关是一个 Python 进程、一个监听面（2026-09-06 端口统一）：
 8888 同时承载管理路由（局域网，Android 管理器）与工具路由（本文件所述，仅本机回环来源可调，
 非回环来源访问 /v1/* 一律 403）。
 
