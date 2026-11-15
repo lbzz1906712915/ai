@@ -1,0 +1,19 @@
+{
+ "ok": true,
+ "symbol": "600519",
+ "reportName": "2026三季报",
+ "noticeDate": "2026-10-31",
+ "data": {
+  "revenueYuan": 133283652508.95,
+  "revenueYoyPct": 1.817946648268,
+  "profitYuan": 64467425981.95,
+  "profitYoyPct": -0.246524447439,
+  "deductProfitYuan": 64324824599.18,
+  "deductProfitYoyPct": -0.55007489361,
+  "roe": 24.47,
+  "grossMargin": 89.581093798
+ },
+ "score": 0.0,
+ "plain": "2026三季报归母净利 644.7 亿元（同比 -0.2%）",
+ "note": "业绩腿=净利方向定腿(亏损=-1/盈利按同比增速分档)+营收同比±0.25辅助；进入综合评级个股20%权重，ETF无公司业绩不接此腿；非买卖指令"
+}

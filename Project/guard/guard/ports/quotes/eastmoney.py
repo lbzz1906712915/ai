@@ -12,6 +12,8 @@ BASE = 'https://push2.eastmoney.com/api/qt/stock/get'
 HIS = 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
 ULIST = 'https://push2.eastmoney.com/api/qt/ulist.np/get'
 DATACENTER = 'https://datacenter-web.eastmoney.com/api/data/v1/get'
+# 个股 F10（财务摘要、三大报表）在另一台主机上，路径也不同，别和数据中心报表混用。
+SECURITIES = 'https://datacenter.eastmoney.com/securities/api/data/v1/get'
 REFERER = 'https://quote.eastmoney.com/'
 
 
@@ -88,3 +90,18 @@ def datacenter(params, timeout=None):
     """数据中心报表（`RPT_INDUSTRY_INDEX` 这类）。参数原样发，不做字段改名。"""
     kw = {'timeout': timeout} if timeout else {}
     return http.fetch_json(DATACENTER + '?' + urllib.parse.urlencode(params), **kw)
+
+
+def securities(report_name, secucode, page_size=1, sort_columns='REPORT_DATE', sort_types='-1'):
+    """个股 F10 报表（财务摘要 `RPT_F10_FINANCE_MAINFINADATA`、三表 `RPT_F10_FINANCE_GINCOME` 等）。
+
+    统一按 `SECUCODE="600519.SH"` 过滤、按报告期倒序，返回原始行（字段名一律东财英文键）。
+    """
+    params = {
+        'reportName': report_name, 'columns': 'ALL',
+        'filter': f'(SECUCODE="{secucode}")',
+        'pageNumber': '1', 'pageSize': str(page_size),
+        'sortTypes': sort_types, 'sortColumns': sort_columns,
+    }
+    obj = http.fetch_json(SECURITIES + '?' + urllib.parse.urlencode(params), timeout=20) or {}
+    return (obj.get('result') or {}).get('data') or []
