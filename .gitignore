@@ -14,6 +14,7 @@ venv/
 # Runtime / cache
 .cache/
 cache/
+*.hprof
 *.log
 *.pid
 *.sqlite
