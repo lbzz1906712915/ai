@@ -65,19 +65,21 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `GUARD_BASE_DIR` | `/Users/mac/Documents` | 文稿根目录；AI 资产根为 `~/AI` |
-| `GUARD_STATE_DIR` | `/Users/mac/.guard` | 守护运行时状态（日志/锁/签到） |
-| `GUARD_API_LOGS_DIR` | `~/.guard/api-logs` | 服务控制操作日志目录 |
+| `GUARD_BASE_DIR` | `/Users/mac/Documents` | 文稿根目录 |
+| `GUARD_AI_ROOT` | `~/AI` | AI 资产根：状态、被管项目、临时目录都从这里推导；换机器或把程序包装到别处只改这一个 |
+| `GUARD_STATE_DIR` | `~/AI/Project/guard/state` | 守护运行时状态（日志/锁/签到） |
+| `GUARD_API_LOGS_DIR` | `~/AI/Project/guard/state/api-logs` | 服务控制操作日志目录 |
+| `GUARD_SKIP_MANAGED_SERVICES` | 空 | 置 `1` 只起 HTTP 面、不认领也不启停子服务：并跑演练与打包自检必须带上，否则第二个实例会把线上 practice/tunnel 收掉 |
 | `GUARD_TMP_DIR` | `~/AI/.tmp` | 兜底临时目录（每天清掉隔夜未动的条目） |
 | `GUARD_TMP_MAX_AGE_DAYS` | `1` | 保留几个**自然日**：1 = 只留当天，2 = 昨天和今天都留 |
 | `GUARD_CONTROL_PORT` | `8888` | 控制面端口 |
-| `GUARD_INSTANCE_LOCK` | `~/.guard/guard.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
+| `GUARD_INSTANCE_LOCK` | `~/AI/Project/guard/state/guard.lock` | 实例锁；并跑演练时另给路径，避免与真守护互斥 |
 | `GUARD_PANEL_ACCOUNT_FILE` | `~/.guard/88frp-account.json` | 88FRP 面板账号 |
 | `GUARD_FRPC_CONFIG` / `GUARD_FRPC_RUNTIME_CONFIG` | 项目 `config/frpc-mac.toml` / `~/.guard/frpc/frpc-mac.toml` | 隧道源配置与运行时副本 |
 | `GUARD_HOMEBREW_PREFIX`（派生 `GUARD_NODE_BIN`/`GUARD_ADB_BIN`/`GUARD_GRADLE_BIN`/`GUARD_JAVA_HOME`/`GUARD_ANDROID_HOME`） | `/opt/homebrew` | 构建工具链前缀，换机只改这一个 |
 | `GUARD_PRACTICE_PORT` / `GUARD_PRACTICE_TUNNEL_PORT` | 19531 / 13981 | 被管服务端口（管理面自述与服务发现都从这里取） |
 | `GUARD_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
-| `GUARD_SCHEDULE_STATE_PATH` | `~/.guard/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
+| `GUARD_SCHEDULE_STATE_PATH` | `~/AI/Project/guard/state/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
 | `GUARD_SENTIMENT_TIME` / `GUARD_CLEANUP_TIME` / `GUARD_CHECKIN_TIME` | 15:30 / 00:01 / 00:05 | 各任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
 | `GUARD_FRP_SERVER_HOST` | `8.137.213.214` | frps 服务器地址（服务发现回包与隧道代理共用） |
 
@@ -214,6 +216,26 @@ python3 scripts/validate-contract.py
 
 为什么这么定：本仓库曾经把 `http_get` 写了 4 份、5 个脚本各自 `curl` 子进程、2 份各自的 `.cache` 目录；
 改一处限流要翻 4 个文件。这条规则的收益不在"代码短"，而在下次改动只改一个地方。
+
+## 打包（解压即用的 macOS 程序）
+
+```bash
+python3 scripts/build_dist.py            # 打包
+python3 scripts/build_dist.py --verify   # 打包 + 解压到临时目录用备用端口真跑一遍
+```
+
+产物在 `~/AI/output/dist/`：`方寸-<版本>-<arch>.zip`，解压得到 `方寸.app` 与 `使用说明.md`。
+
+- 包里带内嵌 CPython 3.12 运行时与依赖（numpy / pyyaml / pypdf），不需要系统 Python、不需要 pip；
+  启动器 `Contents/MacOS/fangcun` 用**包内**解释器，并把 `GUARD_PYTHON_BIN` 指向它，
+  守护内部起的 Python 子进程跟着用同一个解释器。
+- 业务数据不进包：`state/`、`dl/`、`data/`、`vog/` 一概不拷，运行时仍读 `~/AI`（`GUARD_AI_ROOT` 可改）。
+- `Contents/Resources/install.command` 装成开机自启（LaunchAgent，标签沿用 `com.guard.daemon`，
+  所以 App 里的启停按钮不用改）；`uninstall.command` 卸载并还原旧配置。
+- `--verify` 会用 `GUARD_SKIP_MANAGED_SERVICES=1`、临时状态目录与备用端口（18999 起）起一遍，
+  只验 `/status`、`/help`、定时任务清单与日志无 Traceback，跑完自己关掉——**不会**碰线上子服务。
+- 首次安装要在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里给 `方寸.app` 授权一次
+  （launchd 起的进程拿不到终端已有的授权）。
 
 ## 改完怎么验
 

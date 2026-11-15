@@ -31,7 +31,9 @@ def _declared(root):
 
 # ---- 基础路径（GUARD_* 可覆盖） ----
 BASE = _env_dir('GUARD_BASE_DIR', str(pathlib.Path.home() / 'Documents'))
-AI_ROOT = pathlib.Path.home() / 'AI'  # AI 资产根（2026-10-25 从已删除的 macOS Harness 安装目录迁出）
+# AI 资产根（2026-10-25 从已删除的 macOS Harness 安装目录迁出）。业务数据不随程序走：
+# 默认仍指 ~/AI，解压到别处或另一台机器时用 GUARD_AI_ROOT 指过去（2026-11-15 P6 打包）。
+AI_ROOT = _env_dir('GUARD_AI_ROOT', str(pathlib.Path.home() / 'AI'))
 # 守护运行时状态（日志/锁/签到）：唯一实体路径在 AI 资产仓库内（2026-11-06 从 ~/.guard 迁入），
 # 旧的 ~/.guard 只当兼容别名。GUARD_STATE_DIR 仍是测试覆写口
 STATE_DIR = _env_dir('GUARD_STATE_DIR', str(AI_ROOT / 'Project' / 'guard' / 'state'))
@@ -39,7 +41,9 @@ STATE_DIR = _env_dir('GUARD_STATE_DIR', str(AI_ROOT / 'Project' / 'guard' / 'sta
 DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
 # 抓取缓存（行情/情绪等）：一个 sqlite 文件取代各脚本目录下各自的 .cache/
 CACHE_DB = pathlib.Path(_env_dir('GUARD_CACHE_DB', str(STATE_DIR / 'cache.sqlite')))
-PRACTICE_ROOT = _env_dir('GUARD_PRACTICE_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'practice-back'))
+# 被管项目（Practice）根：默认按 AI 资产根推导，包内不再靠自身位置猜——
+# 打包后程序在 ~/Applications 下也能找到同一个项目（2026-11-15 P6）。
+PRACTICE_ROOT = _env_dir('GUARD_PRACTICE_ROOT', str(AI_ROOT / 'Project' / 'practice' / 'practice-back'))
 # 指尖跟踪算法所在项目（守护自带解释器没有 cv2，算法必须用项目自带的 .venv-mp 独立进程跑）
 PRACTICE_DECL = _declared(PRACTICE_ROOT)
 RUNTIME = PRACTICE_ROOT / PRACTICE_DECL.get('runtime_dir', 'runtime')
@@ -386,6 +390,10 @@ WEBSEARCH_ALLOWED_ENGINES = os.environ.get('GUARD_WEBSEARCH_ALLOWED_ENGINES', 'b
 # practice/tunnel/bridge/websearch 由本守护直接托管（spawn/stop/监督/日志）；
 # opencode-serve 是外部进程，只认领与探活，不托管。
 MANAGED_SERVICES = ('practice', 'tunnel', 'bridge', 'websearch')
+# 并跑演练 / 打包自检（2026-11-15 P6）：置 1 时只起 HTTP 面，不碰真在跑的子服务。
+# 起因：打包验收在备用端口起了第二个守护，它按同一端口认领进程，把线上 practice/tunnel
+# 当成自家子进程收掉了。自检必须与线上互不干扰，所以给一条显式跳过通道。
+SKIP_MANAGED_SERVICES = os.environ.get('GUARD_SKIP_MANAGED_SERVICES') == '1'
 # 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
 # bridge 在此列：守护重启不得打断进行中的对话轮次（2026-10-29「打开TRAE」会话中断事故教训）。
 # websearch 同理：一次搜索可能在端上有排队，守护自身重启不该把在途请求砍掉。
