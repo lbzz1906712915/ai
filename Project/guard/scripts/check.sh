@@ -4,7 +4,12 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-PY="${GUARD_PYTHON_BIN:-python3}"
+PY="${GUARD_PYTHON_BIN:-}"
+if [ -z "$PY" ]; then
+  # 项目自带虚拟环境优先：依赖版本锁在 pyproject/uv.lock 里，
+  # 系统自带的 python3 可能缺 PyYAML 之类的包（缺了不报错、只是静默降级，最难查）。
+  if [ -x .venv/bin/python ]; then PY="$PWD/.venv/bin/python"; else PY=python3; fi
+fi
 fail=0
 
 step() { printf '\n== %s\n' "$1"; }
