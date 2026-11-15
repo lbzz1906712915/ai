@@ -245,7 +245,7 @@ curl -fsS "http://127.0.0.1:8888/v1/market?kind=etf&symbols=510300,510050"
 
 `GET /v1/bili?url=<BV号|视频页URL|b23.tv短链>`：返回视频元数据 + 全文转写。
 CC 字幕存在时直接取字幕（秒级）；没有字幕就下载音频流，用本机 whisper.cpp（small 模型，
-`~/.guard/models/ggml-small.bin`）转写——音频先 1.5 倍速变速再转写（`GUARD_BILI_ASR_SPEED` 可调 0.5-4.0），
+`state/models/ggml-small.bin`，`GUARD_WHISPER_MODEL` 可覆写）转写——音频先 1.5 倍速变速再转写（`GUARD_BILI_ASR_SPEED` 可调 0.5-4.0），
 每 5 分钟视频约 0.5-1 分钟，长视频等待属正常。
 `transcript` 是拼接全文；`segments` 带时间戳（from/to 秒）；`transcriptSource.engine`
 标明来源（`cc` 或 `whisper.cpp`），whisper 路径还带 `coverage`（转写覆盖视频时长的比例）。

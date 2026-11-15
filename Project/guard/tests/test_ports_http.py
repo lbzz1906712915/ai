@@ -3,6 +3,8 @@
 这一层是"唯一实现"，它错了所有抓取就一起错，所以超时/重试/编码/限流都得有用例盯着。
 """
 import json
+import os
+import tempfile
 import unittest
 import urllib.error
 from unittest import mock
@@ -11,11 +13,19 @@ from guard.ports import http
 
 
 class _Resp:
-    def __init__(self, raw):
+    def __init__(self, raw, final=None):
         self.raw = raw
+        self.final = final
 
-    def read(self):
-        return self.raw
+    def read(self, size=-1):
+        if size is None or size < 0:
+            data, self.raw = self.raw, b''
+            return data
+        chunk, self.raw = self.raw[:size], self.raw[size:]
+        return chunk
+
+    def geturl(self):
+        return self.final
 
     def __enter__(self):
         return self
@@ -147,6 +157,60 @@ class FetchTest(unittest.TestCase):
         with self.assertRaises(http.FetchError) as ctx:
             http.fetch_jsonp('https://example.test/x', min_interval=0)
         self.assertEqual(ctx.exception.code, 'bad_payload')
+
+
+class FinalUrlTest(unittest.TestCase):
+    def setUp(self):
+        http.reset_throttle()
+        self.tmp = tempfile.mkdtemp()
+
+    def _patch(self, *results):
+        calls = []
+
+        def fake_open(req, timeout):
+            calls.append(req.full_url)
+            item = results[min(len(calls) - 1, len(results) - 1)]
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        patcher = mock.patch.object(http, '_open', fake_open)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_跟随跳转取最终地址(self):
+        self._patch(_Resp(b'<html>', final='https://www.bilibili.com/video/BV1xx411c7mD'))
+        got = http.final_url('https://b23.tv/abc', min_interval=0)
+        self.assertEqual(got, 'https://www.bilibili.com/video/BV1xx411c7mD')
+
+    def test_下载流式落盘且不留_part(self):
+        payload = b'x' * 600_000          # 跨多个 256 KB chunk
+        self._patch(_Resp(payload))
+        path = os.path.join(self.tmp, 'audio.m4s')
+        self.assertEqual(http.download('https://cdn.test/a.m4s', path, min_interval=0),
+                         len(payload))
+        with open(path, 'rb') as fh:
+            self.assertEqual(fh.read(), payload)
+        self.assertEqual(sorted(os.listdir(self.tmp)), ['audio.m4s'])
+
+    def test_空响应不落半截文件(self):
+        self._patch(_Resp(b''))
+        path = os.path.join(self.tmp, 'audio.m4s')
+        with self.assertRaises(http.FetchError) as ctx:
+            http.download('https://cdn.test/a.m4s', path, min_interval=0)
+        self.assertEqual(ctx.exception.code, 'empty')
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_网络错误重试一次后报错且清掉_part(self):
+        err = urllib.error.URLError('timed out')
+        calls = self._patch(err, err)
+        path = os.path.join(self.tmp, 'audio.m4s')
+        with self.assertRaises(http.FetchError) as ctx:
+            http.download('https://cdn.test/a.m4s', path, min_interval=0)
+        self.assertEqual(ctx.exception.code, 'network')
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(os.listdir(self.tmp), [])
 
 
 if __name__ == '__main__':

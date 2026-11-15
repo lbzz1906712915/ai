@@ -15,6 +15,7 @@
 再换 httpx，调用方签名不用变。
 """
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -155,3 +156,90 @@ def fetch_jsonp(url, **kw):
         return json.loads(seg)
     except json.JSONDecodeError as e:
         raise FetchError('bad_payload', f'JSONP 内容不是合法 JSON：{e.msg}', url)
+
+
+def final_url(url, *, referer=None, headers=None, timeout=DEFAULT_TIMEOUT,
+              min_interval=DEFAULT_MIN_INTERVAL, retries=1):
+    """跟随跳转后拿最终地址（给 b23.tv 短链展开用）。
+
+    只发 HEAD 太依赖服务端实现，这里沿用 GET 但把响应读完就丢——短链页本身几十 KB，
+    比"猜跳转规则"省事。响应头里的 `geturl()` 是 urllib 跟随 redirect 之后的地址。
+    """
+    hdrs = {'User-Agent': DEFAULT_UA, 'Accept': '*/*'}
+    if referer:
+        hdrs['Referer'] = referer
+    hdrs.update(headers or {})
+
+    last = None
+    for attempt in range(retries + 1):
+        _throttle(min_interval)
+        req = urllib.request.Request(url, headers=hdrs)
+        try:
+            with _open(req, timeout) as resp:
+                resp.read()
+                return resp.geturl()
+        except urllib.error.HTTPError as e:
+            # 短链会直接 30x 到目标页；urllib 自己跟完还回 4xx 才算真失败。
+            last = FetchError('http_status', f'HTTP {e.code}', url)
+            if 400 <= e.code < 500 and e.code != 429:
+                raise last
+        except (urllib.error.URLError, OSError) as e:
+            last = FetchError('network', str(getattr(e, 'reason', e)), url)
+        if attempt < retries:
+            _sleep(RETRY_BACKOFF * (attempt + 1))
+    raise last
+
+
+def download(url, path, *, referer=None, headers=None, timeout=DEFAULT_TIMEOUT,
+             min_interval=DEFAULT_MIN_INTERVAL, retries=1):
+    """流式落盘（音频流几十 MB，不进内存）。返回写入的字节数。
+
+    先写 `.part` 再改名：中途断流时目标文件要么不存在要么是完整的，
+    调用方不用自己判断"这半截文件能不能用"。
+    """
+    hdrs = {'User-Agent': DEFAULT_UA, 'Accept': '*/*'}
+    if referer:
+        hdrs['Referer'] = referer
+    hdrs.update(headers or {})
+
+    target = str(path)
+    part = target + '.part'
+    last = None
+    for attempt in range(retries + 1):
+        _throttle(min_interval)
+        req = urllib.request.Request(url, headers=hdrs)
+        try:
+            written = 0
+            with _open(req, timeout) as resp, open(part, 'wb') as fh:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    written += len(chunk)
+            if not written:
+                raise FetchError('empty', '下载到 0 字节', url)
+            os.replace(part, target)
+            return written
+        except FetchError:
+            _discard(part)
+            raise
+        except urllib.error.HTTPError as e:
+            _discard(part)
+            last = FetchError('http_status', f'HTTP {e.code}', url)
+            if 400 <= e.code < 500 and e.code != 429:
+                raise last
+        except (urllib.error.URLError, OSError) as e:
+            _discard(part)
+            last = FetchError('network', str(getattr(e, 'reason', e)), url)
+        if attempt < retries:
+            _sleep(RETRY_BACKOFF * (attempt + 1))
+    raise last
+
+
+def _discard(path):
+    """删掉没写完的临时文件；文件不存在不算错（OSError 一起吞）。"""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
