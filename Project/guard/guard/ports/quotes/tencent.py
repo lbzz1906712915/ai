@@ -1,4 +1,4 @@
-"""腾讯渠道：实时快照、估值降级、分时。"""
+"""腾讯渠道：实时快照、估值降级、分时、海外指数备用源。"""
 from guard.ports import http
 
 QUOTE = 'https://qt.gtimg.cn/q='
@@ -43,3 +43,28 @@ def intraday(sym):
                      'cumVolUnit': '手', 'cumAmtUnit': '元',
                      'period': '当日开盘至该分钟'})
     return {'rows': rows, 'chan': 'tencent'}
+
+
+def global_index(symbol):
+    """海外指数备用源（`usNDX`/`hkHSI` 这类代码）。
+
+    字段位置沿用旧实现：3 现价、4 昨收、30 行情时间、31 涨跌额、32 涨跌幅。
+    腾讯的指数接口是 GBK，`http.fetch` 会先试 utf-8 再降级到 gbk。
+    """
+    text = http.fetch(QUOTE + symbol)
+    if 'v_pv_none_match' in text:
+        raise http.FetchError('not_matched', '腾讯接口未匹配该指数')
+    try:
+        payload = text.split('="', 1)[1].rsplit('"', 1)[0]
+        fields = payload.split('~')
+        if len(fields) < 33 or fields[3] in ('', '-', '--'):
+            raise ValueError('字段不完整')
+        value = float(fields[3])
+        previous = float(fields[4])
+        change_abs = float(fields[31]) if fields[31] else value - previous
+        change_pct = float(fields[32])
+        quote_time = fields[30]
+    except (IndexError, ValueError) as exc:
+        raise http.FetchError('bad_payload', f'腾讯接口返回格式异常: {exc}') from exc
+    return {'value': value, 'changePct': change_pct, 'changeAbs': change_abs,
+            'quoteTime': quote_time, 'source': '腾讯财经 qt.gtimg.cn', 'sourceSymbol': symbol}

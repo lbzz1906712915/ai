@@ -1,0 +1,87 @@
+{
+ "data": [
+  {
+   "changeAbs": -345.45,
+   "changePct": -1.22,
+   "isRealtime": true,
+   "key": "nasdaq",
+   "name": "纳斯达克",
+   "quoteTime": "2026-11-13 17:15:59",
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "腾讯财经 qt.gtimg.cn（备用）",
+   "sourceSymbol": "usNDX",
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 27943.74
+  },
+  {
+   "changeAbs": -30.73,
+   "changePct": -0.4,
+   "isRealtime": true,
+   "key": "sp500",
+   "name": "标普500",
+   "quoteTime": "2026-11-13 16:43:19",
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "腾讯财经 qt.gtimg.cn（备用）",
+   "sourceSymbol": "usINX",
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 7561.67
+  },
+  {
+   "changeAbs": -370.95,
+   "changePct": -1.55,
+   "isRealtime": true,
+   "key": "hang_seng",
+   "name": "恒生指数",
+   "quoteTime": "2026/11/13 18:31:15",
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "腾讯财经 qt.gtimg.cn（备用）",
+   "sourceSymbol": "hkHSI",
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 23637.6
+  },
+  {
+   "changeAbs": -118.74,
+   "changePct": -3.02,
+   "isRealtime": true,
+   "key": "hang_seng_tech",
+   "name": "恒生科技指数",
+   "quoteTime": "2026/11/13 16:08:40",
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "腾讯财经 qt.gtimg.cn（备用）",
+   "sourceSymbol": "hkHSTECH",
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 3813.19
+  },
+  {
+   "changeAbs": -119.23,
+   "changePct": -1.48,
+   "isRealtime": true,
+   "key": "hang_seng_china",
+   "name": "恒生国企指数",
+   "quoteTime": "2026/11/13 16:08:40",
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "腾讯财经 qt.gtimg.cn（备用）",
+   "sourceSymbol": "hkHSCEI",
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 7937.53
+  },
+  {
+   "error": "主源与腾讯备用源均失败: 腾讯暂无稳定的美元指数代码",
+   "fallbackSource": "腾讯财经 qt.gtimg.cn",
+   "key": "dxy",
+   "name": "美元指数",
+   "primaryError": "curl rc=6"
+  }
+ ],
+ "schemaVersion": "1.1",
+ "source": "东方财富主源；腾讯财经备用源",
+ "timezone": "Asia/Shanghai",
+ "warnings": [
+  "东方财富主源失败，已切换腾讯备用源: curl rc=6"
+ ]
+}

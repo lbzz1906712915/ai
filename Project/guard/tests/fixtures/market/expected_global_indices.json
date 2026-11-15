@@ -1,0 +1,92 @@
+{
+ "data": [
+  {
+   "changeAbs": -229.82,
+   "changePct": -0.91,
+   "isRealtime": true,
+   "key": "nasdaq",
+   "name": "纳斯达克",
+   "quoteTime": 1794603600,
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "东方财富全球指数公开行情接口",
+   "sourceSymbol": null,
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 25136.27
+  },
+  {
+   "changeAbs": -30.73,
+   "changePct": -0.4,
+   "isRealtime": true,
+   "key": "sp500",
+   "name": "标普500",
+   "quoteTime": 1794603585,
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "东方财富全球指数公开行情接口",
+   "sourceSymbol": null,
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 7561.67
+  },
+  {
+   "changeAbs": -370.95,
+   "changePct": -1.55,
+   "isRealtime": true,
+   "key": "hang_seng",
+   "name": "恒生指数",
+   "quoteTime": 1794557320,
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "东方财富全球指数公开行情接口",
+   "sourceSymbol": null,
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 23637.6
+  },
+  {
+   "changeAbs": -118.74,
+   "changePct": -3.02,
+   "isRealtime": true,
+   "key": "hang_seng_tech",
+   "name": "恒生科技指数",
+   "quoteTime": 1794557320,
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "东方财富全球指数公开行情接口",
+   "sourceSymbol": null,
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 3813.19
+  },
+  {
+   "changeAbs": -119.23,
+   "changePct": -1.48,
+   "isRealtime": true,
+   "key": "hang_seng_china",
+   "name": "恒生国企指数",
+   "quoteTime": 1794557320,
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "东方财富全球指数公开行情接口",
+   "sourceSymbol": null,
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 7937.53
+  },
+  {
+   "changeAbs": 0.24,
+   "changePct": 0.23,
+   "isRealtime": true,
+   "key": "dxy",
+   "name": "美元指数",
+   "quoteTime": 1794607135,
+   "scope": "最新行情；收盘后为最近交易日收盘，交易中为最新值",
+   "source": "东方财富全球指数公开行情接口",
+   "sourceSymbol": null,
+   "timezone": "Asia/Shanghai",
+   "unit": "点",
+   "value": 103.42
+  }
+ ],
+ "schemaVersion": "1.1",
+ "source": "东方财富主源；腾讯财经备用源",
+ "timezone": "Asia/Shanghai",
+ "warnings": []
+}

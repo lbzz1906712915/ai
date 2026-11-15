@@ -1,14 +1,17 @@
-"""东方财富渠道：实时快照、估值快照、历史日K。
+"""东方财富渠道：实时快照、估值快照、历史日K、全球指数批量、数据中心报表。
 
 解析逻辑与旧实现逐行一致（字段号、除以 100 的价格口径、保留几位小数都没动）——
 重写只换传输层，换算口径不碰。
 """
 import datetime
+import urllib.parse
 
 from guard.ports import http
 
 BASE = 'https://push2.eastmoney.com/api/qt/stock/get'
 HIS = 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
+ULIST = 'https://push2.eastmoney.com/api/qt/ulist.np/get'
+DATACENTER = 'https://datacenter-web.eastmoney.com/api/data/v1/get'
 REFERER = 'https://quote.eastmoney.com/'
 
 
@@ -70,3 +73,18 @@ def kline(secid, n=20, today=None):
                     'amount': float(p[6]), 'volUnit': '股', 'amountUnit': '元',
                     'period': '交易日全天'})
     return out[-n:]
+
+
+def ulist(secids, fields='f2,f3,f4,f12,f13,f14,f124'):
+    """批量取多个标的的最新快照（全球指数走这条）。一次请求拿一批，别一个标的发一次。"""
+    url = f'{ULIST}?fltt=2&fields={fields}&secids={",".join(secids)}'
+    obj = http.fetch_json(url, referer=REFERER) or {}
+    if obj.get('data') is None:
+        raise http.FetchError('no_data', f'接口无数据 rc={obj.get("rc")}', url)
+    return obj['data'].get('diff') or []
+
+
+def datacenter(params, timeout=None):
+    """数据中心报表（`RPT_INDUSTRY_INDEX` 这类）。参数原样发，不做字段改名。"""
+    kw = {'timeout': timeout} if timeout else {}
+    return http.fetch_json(DATACENTER + '?' + urllib.parse.urlencode(params), **kw)
