@@ -38,7 +38,9 @@ LAYER_RULES = {
     'services': (('subprocess', 'fastapi', 'http.server'), 'services/ 只做业务：外部世界走 ports/'),
     'ports': (('fastapi', 'http.server'), 'ports/ 是出站适配器，不承载 HTTP 框架'),
 }
-IPV4_RE = re.compile(r'\b(?:\d{1,3}\.){3}\d{1,3}\b')
+# 排除「字母/数字.数字」这种版本号：UA 里的 Chrome/120.0.0.0 是版本号，不是地址；
+# 但 http://127.0.0.1 这类 URL 里的地址必须照报，所以只看斜杠前是不是字母
+IPV4_RE = re.compile(r'(?<![A-Za-z]/)(?<![\w.-])(?:\d{1,3}\.){3}\d{1,3}(?![\w.-])')
 PORT_RE = re.compile(r'["\'](?:127\.0\.0\.1|0\.0\.0\.0|localhost):(\d{2,5})["\']|\bport\s*=\s*(\d{4,5})\b')
 
 

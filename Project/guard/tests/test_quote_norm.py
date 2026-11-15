@@ -3,13 +3,14 @@
 背景：2026-09-09 裸代码 512880/518880（沪市 ETF）被旧规则判成 sz，
 三个实时渠道全部失败；旧规则只认 6/9 开头归沪市。
 """
-import os
+import pathlib
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'scripts', 'market'))
+# 2026-11-15 口径没变，实现从 scripts/market/quote.py 搬到了 guard/services/quotes.py
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-import quote  # noqa: E402
+from guard.services import quotes as quote  # noqa: E402
 
 
 class NormMarketTest(unittest.TestCase):

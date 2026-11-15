@@ -37,6 +37,8 @@ AI_ROOT = pathlib.Path.home() / 'AI'  # AI 资产根（2026-10-25 从已删除�
 STATE_DIR = _env_dir('GUARD_STATE_DIR', str(AI_ROOT / 'Project' / 'guard' / 'state'))
 # 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
 DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
+# 抓取缓存（行情/情绪等）：一个 sqlite 文件取代各脚本目录下各自的 .cache/
+CACHE_DB = pathlib.Path(_env_dir('GUARD_CACHE_DB', str(STATE_DIR / 'cache.sqlite')))
 PRACTICE_ROOT = _env_dir('GUARD_PRACTICE_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'practice-back'))
 # 指尖跟踪算法所在项目（守护自带解释器没有 cv2，算法必须用项目自带的 .venv-mp 独立进程跑）
 PRACTICE_DECL = _declared(PRACTICE_ROOT)

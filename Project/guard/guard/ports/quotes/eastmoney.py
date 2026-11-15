@@ -1,0 +1,72 @@
+"""东方财富渠道：实时快照、估值快照、历史日K。
+
+解析逻辑与旧实现逐行一致（字段号、除以 100 的价格口径、保留几位小数都没动）——
+重写只换传输层，换算口径不碰。
+"""
+import datetime
+
+from guard.ports import http
+
+BASE = 'https://push2.eastmoney.com/api/qt/stock/get'
+HIS = 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
+REFERER = 'https://quote.eastmoney.com/'
+
+
+def realtime(secid, name):
+    url = (f'{BASE}?secid={secid}'
+           '&fields=f43,f44,f45,f46,f47,f48,f57,f58,f60,f170,f169')
+    j = (http.fetch_json(url) or {}).get('data') or {}
+
+    def v(k, div=100.0):
+        x = j.get(k)
+        return round(x / div, 3) if isinstance(x, (int, float)) else None
+
+    return {'name': name, 'price': v('f43'), 'open': v('f46'), 'high': v('f44'),
+            'low': v('f45'), 'preClose': v('f60'),
+            'pct': round(j.get('f170') / 100.0, 2) if isinstance(j.get('f170'), (int, float)) else None,
+            'vol': j.get('f47'), 'amount': j.get('f48'), 'chan': 'eastmoney',
+            'volUnit': '手'}
+
+
+def valuation(secid):
+    """估值快照。只输出做过交叉验证的字段：价格×总股本=总市值，价格÷每股净资产=PB，
+    PE_TTM 落在静态与动态之间。分位数字段 f167/f168 是东财官方历史分位，非本工具计算。"""
+    url = (f'{BASE}?secid={secid}'
+           '&fields=f57,f58,f84,f85,f92,f116,f117,f162,f163,f164,f165,f166,f167,f168,f173')
+    j = (http.fetch_json(url, referer=REFERER) or {}).get('data') or {}
+
+    def num(k, div=1.0):
+        x = j.get(k)
+        return round(x / div, 4) if isinstance(x, (int, float)) else None
+
+    if num('f116') is None:
+        raise http.FetchError('bad_payload', '东财估值字段缺失')
+    return {'chan': 'eastmoney', 'name': j.get('f58'),
+            'peTtm': num('f164', 100.0), 'peLy': num('f163', 100.0), 'peDynamic': num('f162', 100.0),
+            'peTtmPercentile5y': num('f167', 100.0), 'pbPercentile10y': num('f168', 100.0),
+            'pb': num('f166', 100.0), 'psTtm': num('f173'),
+            'totalShares': num('f84'), 'floatShares': num('f85'),
+            'totalMarketCapYuan': num('f116'), 'floatMarketCapYuan': num('f117'),
+            'bookValuePerShare': num('f92'),
+            'units': {'pe': '倍', 'pb': '倍', 'ps': '倍', 'percentile': '%（越大越接近历史高位）',
+                      'shares': '股', 'marketCap': '元', 'bookValuePerShare': '元/股'},
+            'fieldNotes': ('peTtm=滚动市盈率(近12个月)，peLy=静态(上一年报)，peDynamic=动态(当年预测口径)；'
+                           'peTtmPercentile5y/pbPercentile10y 为东财官方历史分位，直接用于估值高低判断')}
+
+
+def kline(secid, n=20, today=None):
+    today = today or datetime.date.today()
+    beg = (today - datetime.timedelta(days=int(n * 1.6))).strftime('%Y%m%d')
+    end = today.strftime('%Y%m%d')
+    url = (f'{HIS}?secid={secid}'
+           '&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56,f57,f58'
+           f'&klt=101&fqt=1&beg={beg}&end={end}')
+    j = (http.fetch_json(url) or {}).get('data') or {}
+    out = []
+    for k in j.get('klines') or []:
+        p = k.split(',')
+        out.append({'date': p[0], 'open': float(p[1]), 'close': float(p[2]),
+                    'high': float(p[3]), 'low': float(p[4]), 'vol': float(p[5]),
+                    'amount': float(p[6]), 'volUnit': '股', 'amountUnit': '元',
+                    'period': '交易日全天'})
+    return out[-n:]
