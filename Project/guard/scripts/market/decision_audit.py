@@ -3,6 +3,8 @@
 """买卖决策审计命令行外壳（`GET /v1/market?kind=decision` 的执行体）。
 
 逻辑全在 `guard/services/decision.py`，这里只解析参数、打一行 JSON、定退出码。
+2026-11-15 起工具面（`/v1/market?kind=decision`）改为进程内直调服务层，
+本脚本只留给命令行自查。
 
 用法：
     decision_audit.py <A股代码> [kline N] [--guba] [--boards=BK0433,BK0475]

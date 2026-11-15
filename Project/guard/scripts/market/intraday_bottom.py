@@ -2,6 +2,8 @@
 """盘中低吸辅助命令行外壳（`GET /v1/market?kind=bottom` 的执行体）。
 
 逻辑全在 `guard/services/intraday.py`，这里只解析参数、打一行 JSON、定退出码。
+2026-11-15 起工具面（`/v1/market?kind=bottom`）改为进程内直调服务层，
+本脚本只留给命令行自查。
 
 用法（随 8888 网关调用，不直接运行本脚本）：
   GET /v1/market?kind=bottom&symbol=600346[&budget=20000][&kline=500]

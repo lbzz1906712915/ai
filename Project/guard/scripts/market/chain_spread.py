@@ -3,8 +3,8 @@
 """产业链价差指数命令行外壳（`GET /v1/market?kind=chain` 的执行体）。
 
 逻辑全在 `guard/services/chain.py`（渠道在 `guard/ports/quotes/sina.py`，缓存在
-`guard/ports/store.py`），这里只解析参数、打一行 JSON。对外统一调用
-http://127.0.0.1:8888/v1/market?kind=chain，不直接运行本脚本。
+`guard/ports/store.py`），这里只解析参数、打一行 JSON。2026-11-15 起工具面
+（`/v1/market?kind=chain`）改为进程内直调服务层，本脚本只留给命令行自查。
 
 用法：
     chain_spread.py [--chain polyester|pig] [--window N] [--history]

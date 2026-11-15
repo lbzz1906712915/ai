@@ -25,6 +25,11 @@ import urllib.parse
 
 from . import (api_usage, archive, config, control, exam_import, files, log, memory,
                opencode_sessions, schedule, skill_store, tts, util, websearch, wireless_adb)
+from .services import (announcements as announcement_service, chain as chain_service,
+                       decision as decision_service, etf_flows as etf_service,
+                       financials as financial_service, index_quote as index_service,
+                       intraday as intraday_service, lowxi as lowxi_service,
+                       quotes as quotes_service, sentiment as sentiment_service)
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -246,6 +251,33 @@ def run_json_command(script, args, operation, timeout_ms=30000):
                         {'stderr': result['stderr'][:300]})
 
 
+def run_service(operation, fn, *args, timeout_ms=30000, **kwargs):
+    """在请求线程外跑一个服务层函数，超时按旧子进程口径报 `UPSTREAM_TIMEOUT`。
+
+    2026-11-15：行情脚本全部只剩命令行外壳（逻辑在 `guard/services/`），网关不再为了
+    调一个函数而起 Python 子进程——少一次解释器启动、一次模块重载和一次 JSON 往返。
+    Python 不能强杀线程，所以线程只做"等"，上游端口自己的 socket 超时仍是第一道闸门；
+    超时后 worker 会自己跑完退出（daemon，不影响进程退出）。
+    """
+    box = {}
+
+    def _target():
+        try:
+            box['value'] = fn(*args, **kwargs)
+        except BaseException as exc:        # noqa: BLE001  原样抛回请求线程
+            box['error'] = exc
+
+    worker = threading.Thread(target=_target, name=f'service:{operation}', daemon=True)
+    worker.start()
+    worker.join(timeout_ms / 1000)
+    if worker.is_alive():
+        raise ToolError('UPSTREAM_TIMEOUT', f'{operation} 上游执行超时', 504, True)
+    if 'error' in box:
+        raise box['error']
+    # 旧路径经过 JSON 序列化，整数值的浮点会被 JS 风格压成整数；这里保持同一整形。
+    return _normalize_numbers(box.get('value'))
+
+
 # ---- 行情 ----
 
 def market_quote(query):
@@ -256,14 +288,11 @@ def market_quote(query):
     all_ = bool_param(query, 'all', False)
     intraday = bool_param(query, 'intraday', False)
     kline = int_param(query, 'kline', 60 if analysis else 0, 0, 120)
-    args = [symbol]
-    if all_ or analysis:
-        args.append('--all')
-    if intraday:
-        args.append('--intraday')
-    if kline > 0:
-        args.extend(['--kline', str(kline)])
-    payload = run_json_command('quote.py', args, 'A股行情')
+    # `--all` 在旧外壳里同时打开分时；analysis 走同一条“全量”路径。
+    payload = run_service('A股行情', quotes_service.quote, symbol,
+                          all_=all_ or analysis,
+                          intraday=intraday or all_ or analysis,
+                          kline_n=kline)
     if analysis and isinstance(payload, dict):
         payload['analysisRequested'] = True
     return payload
@@ -271,8 +300,22 @@ def market_quote(query):
 
 def market_script(script, query):
     symbols = [s.strip() for s in (query.get('symbols', [''])[0] or '').split(',') if s.strip()]
-    operation = {'global_quote.py': '全球指数', 'gold_quote.py': '上海金', 'sox_quote.py': 'SOX'}[script]
-    return run_json_command(script, symbols if script == 'global_quote.py' else [], operation)
+    if script == 'global_quote.py':
+        try:
+            return run_service('全球指数', index_service.global_indices, symbols)
+        except index_service.UnknownInstruments as exc:
+            raise ToolError('INVALID_ARGUMENT', '未知标的: ' + ', '.join(exc.keys)) from None
+        except Exception as exc:            # noqa: BLE001  与旧脚本一致：失败也回一条可读信封
+            return index_service.error_envelope(index_service.GLOBAL_SOURCE, exc)
+    if script == 'gold_quote.py':
+        try:
+            return run_service('上海金', index_service.gold_au9999)
+        except Exception as exc:            # noqa: BLE001
+            return index_service.error_envelope(index_service.GOLD_SOURCE, f'未取得Au99.99数据: {exc}')
+    try:
+        return run_service('SOX', index_service.sox)
+    except Exception as exc:                # noqa: BLE001
+        return index_service.error_envelope(index_service.SOX_SOURCE, exc)
 
 
 def market_announcement(query):
@@ -283,10 +326,14 @@ def market_announcement(query):
     since = query.get('since', [None])[0]
     if since and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', since):
         raise ToolError('INVALID_DATE', 'since 必须是 YYYY-MM-DD')
-    args = [symbol, '--count', str(count)]
-    if since:
-        args.extend(['--since', since])
-    return run_json_command('announcement.py', args, '公告')
+    try:
+        return run_service('公告', announcement_service.list_announcements, symbol,
+                           count=count, since=since)
+    except (announcement_service.AnnouncementNotFound,
+            announcement_service.cninfo.CompanyNotFound) as exc:
+        return {'error': str(exc)}
+    except Exception as exc:                # noqa: BLE001  与旧脚本一致：一行错误信封
+        return {'error': f'{type(exc).__name__}: {exc}'}
 
 
 def market_financial(query):
@@ -299,10 +346,10 @@ def market_financial(query):
         raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
     periods = int_param(query, 'periods', 8, 1, 12)
     tables = (query.get('tables', [''])[0] or '').strip()
-    args = [symbol, '--periods', str(periods)]
-    if tables:
-        args.extend(['--tables', tables])
-    payload = run_json_command('financial.py', args, '财报三大报表', timeout_ms=60000)
+    table_list = [t.strip() for t in tables.split(',') if t.strip()] if tables \
+        else list(financial_service.DEFAULT_TABLES)
+    payload = run_service('财报三大报表', financial_service.report, symbol,
+                          periods=periods, tables=table_list, timeout_ms=60000)
     if isinstance(payload, dict) and payload.get('ok') is False:
         raise ToolError(payload.get('error') or 'FINANCIAL_FAILED',
                         payload.get('message') or '财报查询失败', 502, True)
@@ -1914,17 +1961,16 @@ def dispatch_catalog(query):
 
 def market_sentiment(query):
     guba = bool_param(query, 'guba', False)
-    args = []
-    if guba:
-        args.append('--guba')
     boards = query.get('boards', [None])[0]
+    boards_filter = None
     if boards:
         boards = boards.strip()
         if not re.fullmatch(r'BK[0-9A-Za-z]{3,10}(?:,BK[0-9A-Za-z]{3,10})*', boards):
             raise ToolError('INVALID_SYMBOL', 'boards 必须是逗号分隔的板块代码（BK…，如 BK0433）')
-        args.extend(['--boards', boards])
-    payload = run_json_command('sentiment_fetch.py', args, '情绪面',
-                               timeout_ms=120000 if guba else 60000)
+        boards_filter = [s.strip().upper() for s in boards.split(',') if s.strip()]
+    payload = run_service('情绪面', sentiment_service.report, guba=guba,
+                          boards_filter=boards_filter,
+                          timeout_ms=120000 if guba else 60000)
     # warnings 是 Envelope 保留字，payload 里的会被吞掉，显式走第三通道
     if isinstance(payload, dict):
         return payload, payload.pop('warnings', [])
@@ -1937,16 +1983,21 @@ def market_decision(query):
         raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
     kline = int_param(query, 'kline', 500, 60, 750)
     guba = bool_param(query, 'guba', False)
-    args = [symbol, str(kline)]
-    if guba:
-        args.append('--guba')
     boards = query.get('boards', [None])[0]
+    boards_filter = None
     if boards:
         boards = boards.strip()
         if not re.fullmatch(r'BK[0-9A-Za-z]{3,10}(?:,BK[0-9A-Za-z]{3,10})*', boards):
             raise ToolError('INVALID_SYMBOL', 'boards 必须是逗号分隔的板块代码（BK…，如 BK0433）')
-        args.append('--boards=' + boards)
-    payload = run_json_command('decision_audit.py', args, '买卖决策审计', timeout_ms=150000)
+        boards_filter = [s.strip().upper() for s in boards.split(',') if s.strip()]
+    try:
+        payload = run_service('买卖决策审计', decision_service.audit, symbol, n=kline,
+                              guba=guba, boards_filter=boards_filter, timeout_ms=150000)
+    except decision_service.DecisionError as exc:
+        return exc.envelope(), []
+    except Exception as exc:                # noqa: BLE001  旧外壳把意外翻成 INTERNAL 信封
+        return {'ok': False, 'errorCode': 'INTERNAL', 'message': f'{type(exc).__name__}: {exc}',
+                'status': 500, 'retryable': True}, []
     if isinstance(payload, dict):
         return payload, payload.pop('warnings', [])
     return payload, []
@@ -1958,10 +2009,11 @@ def market_bottom(query):
         raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
     budget = int_param(query, 'budget', 0, 0, 100_000_000)
     kline = int_param(query, 'kline', 500, 60, 750)
-    args = [symbol, '--kline', str(kline)]
-    if budget > 0:
-        args.extend(['--budget', str(budget)])
-    payload = run_json_command('intraday_bottom.py', args, '盘中低吸辅助', timeout_ms=60000)
+    try:
+        payload = run_service('盘中低吸辅助', intraday_service.report, symbol,
+                              budget=budget, kline_n=kline, timeout_ms=60000)
+    except intraday_service.IntradayError as exc:
+        return exc.envelope(), []
     if isinstance(payload, dict):
         return payload, payload.pop('warnings', [])
     return payload, []
@@ -1980,7 +2032,8 @@ def market_lowxi_analysis(query):
     if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
         raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
     horizon = _choice(query, 'horizon', {'short', 'mid', 'long'}, default='short')
-    payload = run_json_command('lowxi_analysis.py', [symbol, horizon], '低吸' + horizon + '档分析', timeout_ms=90000)
+    payload = run_service('低吸' + horizon + '档分析', lowxi_service.analyze, symbol, horizon,
+                          timeout_ms=90000)
     if isinstance(payload, dict) and not payload.get('ok'):
         raise ToolError(payload.get('error') or 'ANALYSIS_FAILED',
                         payload.get('message') or '分析失败', 502, True)
@@ -1996,10 +2049,8 @@ def market_chain(query):
     主连换月跳变由 rollGuard 标记并从统计中剔除。输出是价差状态，不是买卖指令。"""
     window = int_param(query, 'window', 250, 60, 750)
     history = bool_param(query, 'history', False)
-    args = ['--window', str(window)]
-    if history:
-        args.append('--history')
-    payload = run_json_command('chain_spread.py', args, '石化链价差', timeout_ms=60000)
+    payload = run_service('石化链价差', chain_service.report, window=window, history=history,
+                          timeout_ms=60000)
     if isinstance(payload, dict) and payload.get('ok') is False:
         raise ToolError(payload.get('error') or 'CHAIN_SPREAD_FAILED',
                         payload.get('message') or '石化链价差计算失败', 502, True)
@@ -2015,15 +2066,14 @@ def market_etf(query):
     （定时任务每工作日收盘后积累，冷启动返回 null 并给 warning）；主力=超大单+大单净额
     （东财口径，资金归属不可唯一判定）。输出是状态描述，非买卖指令。"""
     symbols = (query.get('symbols', [''])[0] or '').strip()
-    args = []
+    codes = ''
     if symbols:
-        codes = [s.strip().lower() for s in symbols.split(',') if s.strip()]
-        if not all(re.fullmatch(r'(?:sh|sz)?[0-9]{6}', c) for c in codes):
+        bare = [s.strip().lower() for s in symbols.split(',') if s.strip()]
+        if not all(re.fullmatch(r'(?:sh|sz)?[0-9]{6}', c) for c in bare):
             raise ToolError('INVALID_SYMBOL', 'etf 的 symbols 必须是逗号分隔的 6 位 ETF 代码（可带 sh/sz 前缀）')
-        args.extend(['--symbols', ','.join(c[-6:] for c in codes)])
+        codes = ','.join(c[-6:] for c in bare)
     days = int_param(query, 'days', 20, 5, 60)
-    args.extend(['--days', str(days)])
-    payload = run_json_command('etf_flows.py', args, 'ETF动向', timeout_ms=90000)
+    payload = run_service('ETF动向', etf_service.report, codes, days=days, timeout_ms=90000)
     if isinstance(payload, dict):
         return payload, payload.pop('warnings', [])
     return payload, []

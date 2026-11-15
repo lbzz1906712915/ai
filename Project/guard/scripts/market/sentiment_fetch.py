@@ -6,6 +6,9 @@
 （板块资金流/市场宽度/涨跌停池），讨论原料在 `guard/ports/guba.py`，
 样本库在 `guard/ports/series.py` 的 `SentimentSamples`。
 
+2026-11-15 起工具面（`/v1/market?kind=sentiment`）改为进程内直调
+`guard.services.sentiment.report`，本脚本只留给命令行自查与定时回填。
+
 用法：
     sentiment_fetch.py [--guba] [--store] [--boards BK0433,BK0475]
     sentiment_fetch.py --backfill [--days 60]

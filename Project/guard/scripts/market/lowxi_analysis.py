@@ -3,7 +3,8 @@
 """低吸三档分析命令行外壳（`GET /v1/market?kind=lowxi-analysis` 的执行体）。
 
 逻辑全在 `guard/services/lowxi.py`（取数走 `guard.services.quotes`），
-这里只解析参数、打一段缩进 JSON、定退出码。
+这里只解析参数、打一段缩进 JSON、定退出码。2026-11-15 起工具面
+（`/v1/market?kind=lowxi-analysis`）改为进程内直调服务层，本脚本只留给命令行自查。
 
 用法：
     lowxi_analysis.py <6位代码> [short|mid|long]

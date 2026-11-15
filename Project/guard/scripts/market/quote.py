@@ -3,8 +3,8 @@
 """行情命令行外壳。
 
 逻辑全在 `guard/services/quotes.py`（渠道适配在 `guard/ports/quotes/`），这里只做一件事：
-把命令行参数翻成函数入参，把结果打成 JSON。外部调用口径不变——`/v1/market?kind=quote`
-仍按老参数走这个壳，等 P3 把 Python→Python 的子进程改成进程内直调后它只剩命令行用途。
+把命令行参数翻成函数入参，把结果打成 JSON。2026-11-15 起工具面（`/v1/market?kind=quote`）
+已改为进程内直调服务层，这个壳只留给命令行自查与定时任务。
 
 2026-11-15：过渡期兼容块已删。B 类脚本（decision / bottom / lowxi / chain）全部搬到
 `guard/services/` 之后，脚本目录里不再有 `from quote import norm` 这类裸名引用，

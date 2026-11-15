@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -649,7 +650,12 @@ class BiliExtractTest(unittest.TestCase):
 
 
 class MarketSentimentTest(unittest.TestCase):
-    """kind=sentiment：入参校验与脚本参数透传（不碰网络）。"""
+    """kind=sentiment：入参校验与服务层直调入参（不碰网络）。
+
+    2026-11-15：网关从"起 sentiment_fetch.py 子进程"改成进程内直调
+    `guard.services.sentiment.report`（P3），断言随之从"脚本参数数组 + 超时"改成
+    "服务函数 + 入参 + 超时"，校验点不变。
+    """
 
     def test_boards_validation(self):
         for bad in ('xx', 'BK0433;rm', 'BK0433,'):
@@ -658,42 +664,101 @@ class MarketSentimentTest(unittest.TestCase):
                     tools.market_sentiment({'boards': [bad]})
                 self.assertEqual(ctx.exception.code, 'INVALID_SYMBOL')
 
-    def test_args_passthrough(self):
+    def _spy(self, result):
         captured = {}
-        orig = tools.run_json_command
+        orig = tools.run_service
 
-        def fake(script, args, op, timeout_ms=30000):
-            captured.update(script=script, args=list(args), timeout=timeout_ms)
-            return {'ok': True, 'warnings': ['w1']}
+        def fake(operation, fn, *args, timeout_ms=30000, **kwargs):
+            captured.update(operation=operation, fn=fn, args=args, timeout=timeout_ms,
+                            kwargs=kwargs)
+            return result
 
-        tools.run_json_command = fake
-        try:
-            payload, warn = tools.market_sentiment({})
-            self.assertEqual(captured['script'], 'sentiment_fetch.py')
-            self.assertEqual(captured['args'], [])
-            self.assertEqual(captured['timeout'], 60000)
-            self.assertEqual(warn, ['w1'], 'payload 的 warnings 必须上提到返回元组')
-            self.assertNotIn('warnings', payload)
-            payload, warn = tools.market_sentiment({'guba': ['true'], 'boards': ['BK0433,BK0475']})
-            self.assertEqual(captured['args'], ['--guba', '--boards', 'BK0433,BK0475'])
-            self.assertEqual(captured['timeout'], 120000)
-        finally:
-            tools.run_json_command = orig
+        tools.run_service = fake
+        self.addCleanup(setattr, tools, 'run_service', orig)
+        return captured
+
+    def test_args_passthrough(self):
+        captured = self._spy({'ok': True, 'warnings': ['w1']})
+        payload, warn = tools.market_sentiment({})
+        self.assertIs(captured['fn'], tools.sentiment_service.report)
+        self.assertEqual(captured['operation'], '情绪面')
+        self.assertEqual(captured['kwargs'], {'guba': False, 'boards_filter': None})
+        self.assertEqual(captured['timeout'], 60000)
+        self.assertEqual(warn, ['w1'], 'payload 的 warnings 必须上提到返回元组')
+        self.assertNotIn('warnings', payload)
+
+        payload, warn = tools.market_sentiment({'guba': ['true'], 'boards': ['BK0433,BK0475']})
+        self.assertEqual(captured['kwargs'], {'guba': True,
+                                             'boards_filter': ['BK0433', 'BK0475']})
+        self.assertEqual(captured['timeout'], 120000)
 
     def test_dispatch_market_extracts_tuple_warnings(self):
-        orig = tools.run_json_command
+        self._spy({'ok': True, 'warnings': ['sentiment-history-building: x']})
+        op, payload, warn = tools.dispatch_market({'kind': ['sentiment']})
+        self.assertEqual(op, 'market.sentiment')
+        self.assertEqual(warn, ['sentiment-history-building: x'])
+        self.assertNotIn('warnings', payload)
 
-        def fake(script, args, op, timeout_ms=30000):
-            return {'ok': True, 'warnings': ['sentiment-history-building: x']}
+class RunServiceTest(unittest.TestCase):
+    """行情服务直调（2026-11-15 P3）：超时翻译、异常透传、整数浮点整形。
 
-        tools.run_json_command = fake
-        try:
-            op, payload, warn = tools.dispatch_market({'kind': ['sentiment']})
-            self.assertEqual(op, 'market.sentiment')
-            self.assertEqual(warn, ['sentiment-history-building: x'])
-            self.assertNotIn('warnings', payload)
-        finally:
-            tools.run_json_command = orig
+    旧的子进程路径靠"stdout 为空/不是 JSON/超时"三种判据报错；进程内直调后这些
+    中间态不存在了，只剩三件事要守：超时口径不变、异常原样抛回、数字整形一致。
+    """
+
+    def test_结果按旧契约整形(self):
+        out = tools.run_service('整形', lambda: {'a': 3.0, 'nested': [2.0, 1.5]})
+        self.assertIsInstance(out['a'], int)
+        self.assertEqual(out['nested'], [2, 1.5])
+
+    def test_异常原样抛回(self):
+        with self.assertRaises(ValueError):
+            tools.run_service('异常', lambda: (_ for _ in ()).throw(ValueError('炸了')))
+
+    def test_超时翻成_UPSTREAM_TIMEOUT(self):
+        with self.assertRaises(tools.ToolError) as ctx:
+            tools.run_service('慢查询', time.sleep, 0.3, timeout_ms=50)
+        self.assertEqual(ctx.exception.code, 'UPSTREAM_TIMEOUT')
+        self.assertEqual(ctx.exception.status, 504)
+        self.assertTrue(ctx.exception.retryable)
+
+
+class MarketServiceWiringTest(unittest.TestCase):
+    """kind=quote / decision：网关把 HTTP 参数翻成服务层入参（不碰网络）。"""
+
+    def test_quote_全量同时打开分时(self):
+        captured = {}
+        with mock.patch.object(tools.quotes_service, 'quote',
+                               side_effect=lambda symbol, **kw: captured.update(
+                                   symbol=symbol, **kw) or {'price': 1}):
+            tools.market_quote({'symbol': ['600519'], 'all': ['true']})
+        self.assertEqual(captured, {'symbol': '600519', 'all_': True, 'intraday': True,
+                                    'kline_n': 0})
+
+    def test_quote_analysis_默认取_60_根日K(self):
+        captured = {}
+        with mock.patch.object(tools.quotes_service, 'quote',
+                               side_effect=lambda symbol, **kw: captured.update(
+                                   symbol=symbol, **kw) or {'price': 1}):
+            out = tools.market_quote({'symbol': ['600519'], 'analysis': ['true']})
+        self.assertEqual(captured['kline_n'], 60)
+        self.assertTrue(captured['all_'])
+        self.assertIs(out['analysisRequested'], True)
+
+    def test_decision_失败回旧信封不抛错(self):
+        err = tools.decision_service.DecisionError('UPSTREAM_FAILED', '全挂', 502, True)
+        with mock.patch.object(tools.decision_service, 'audit', side_effect=err):
+            payload, warn = tools.market_decision({'symbol': ['600346']})
+        self.assertEqual(payload, {'ok': False, 'errorCode': 'UPSTREAM_FAILED',
+                                   'message': '全挂', 'status': 502, 'retryable': True})
+        self.assertEqual(warn, [])
+
+    def test_decision_意外异常翻_INTERNAL(self):
+        with mock.patch.object(tools.decision_service, 'audit', side_effect=ValueError('炸了')):
+            payload, _ = tools.market_decision({'symbol': ['600346']})
+        self.assertEqual(payload['errorCode'], 'INTERNAL')
+        self.assertIn('ValueError', payload['message'])
+
 
 class EnvelopeReservedTest(unittest.TestCase):
     """payload 不得覆盖 Envelope 保留键（含平铺后的 data/operation，2026-09-14 审计）。"""

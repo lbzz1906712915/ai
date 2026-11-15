@@ -3,7 +3,8 @@
 """ETF 动向命令行外壳：宽基 ETF 份额 / 主力资金 / 成交额。
 
 逻辑全在 `guard/services/etf_flows.py`（渠道在 `guard/ports/quotes/`，份额日序列在
-`guard/ports/series.py`）。对外统一走 http://127.0.0.1:8888/v1/market?kind=etf。
+`guard/ports/series.py`）。2026-11-15 起工具面（`/v1/market?kind=etf`）改为进程内
+直调服务层，本脚本只留给命令行自查与定时任务。
 
 用法：
     etf_flows.py [--symbols 510300,159915] [--days 20] [--store]

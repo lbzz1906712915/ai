@@ -3,8 +3,8 @@
 """个股财报三大报表命令行外壳。
 
 逻辑全在 `guard/services/financials.py`（数据源在 `guard/ports/quotes/eastmoney.py`，
-摘要字段复用 `guard/services/fundamentals.py`）。对外统一走
-http://127.0.0.1:8888/v1/market?kind=financial，本脚本只由工具服务内部调用。
+摘要字段复用 `guard/services/fundamentals.py`）。2026-11-15 起工具面
+（`/v1/market?kind=financial`）改为进程内直调服务层，本脚本只留给命令行自查。
 
 用法：
     financial.py <6位代码或带市场前缀> [--periods N] [--tables income,balance,cashflow]
