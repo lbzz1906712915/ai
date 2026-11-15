@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 日志行（草稿 .logline）：左 2dp 边线，通道 pill + 消息 + 时间 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="top" android:background="@drawable/log_line_bg" android:paddingStart="12dp" android:paddingEnd="0dp" android:paddingTop="9dp" android:paddingBottom="9dp">
-    <TextView android:id="@+id/log_type" android:layout_width="wrap_content" android:minWidth="34dp" android:maxLines="1" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="请求" android:textColor="@color/accent" android:textSize="10sp" android:textStyle="bold" android:fontFamily="monospace" />
-    <TextView android:id="@+id/log_message" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:lineSpacingExtra="2dp" android:textColor="@color/fg_soft" android:textSize="11sp" android:fontFamily="monospace" />
-    <TextView android:id="@+id/log_timestamp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:singleLine="true" android:maxLines="1" android:text="08-28 17:48" android:textColor="@color/muted_dim" android:textSize="10sp" android:fontFamily="monospace" />
-</LinearLayout>

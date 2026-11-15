@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 通道行（草稿 .card）：名称+端口映射副行+状态 pill，独立小卡 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/bg_card" android:layout_marginStart="5dp" android:layout_marginEnd="5dp" android:layout_marginBottom="10dp" android:padding="12dp">
-    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-        <TextView android:id="@+id/tunnel_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/white" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end"/>
-        <TextView android:id="@+id/tunnel_port" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="@color/muted_dim" android:textSize="10.5sp" android:fontFamily="monospace"/>
-    </LinearLayout>
-    <TextView android:id="@+id/tunnel_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp" android:text="在线" android:textColor="@color/green" android:textSize="10.5sp" android:textStyle="bold" android:fontFamily="monospace" android:background="@drawable/pill_soft_green"/>
-</LinearLayout>
