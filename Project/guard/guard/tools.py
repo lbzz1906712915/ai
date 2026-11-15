@@ -62,7 +62,7 @@ PROJECTS = {
                  'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
                  'packageName': 'com.practice.exam'},
     'service-manager': {'name': '守护 服务管理器',
-                        'root': str(config.PROJECT_ROOT / 'GuardServiceManager'),
+                        'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                         'script': 'build-install-debug.sh',
                         'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                         'packageName': 'com.lbzz.servicemanager'},

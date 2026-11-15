@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-15T12:34:44+0800",
+  "updated": "2026-11-15T17:15:58+0800",
   "items": [
     {
       "project": "music",
@@ -19,10 +19,10 @@
       "packageName": "com.lbzz.servicemanager",
       "versionCode": 3,
       "versionName": "1.1.0",
-      "size": 14528636,
-      "sha256": "2e33b3b024121fe813c9ab490759ddb3bde175384946d85317a0435dbae1a515",
+      "size": 14528684,
+      "sha256": "2a4c869d3081b010496b906216cc929ef00403e8adde35c34681c90bd0901b5e",
       "url": "/dl/service-manager-latest.apk",
-      "publishedAt": "2026-11-15T12:34:44+0800"
+      "publishedAt": "2026-11-15T17:15:58+0800"
     }
   ]
 }

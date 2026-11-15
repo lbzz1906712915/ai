@@ -24,6 +24,8 @@
 
 ## 目录结构
 
+守护 App 与桌面端在 `~/AI/Project/fangcun/`（android / desktop），不在本目录。
+
 ```
 guard/
 ├── guard.py            # 入口 shim（launchd 指向此文件；只做 sys.path + 调 main()）
@@ -32,7 +34,6 @@ guard/
 ├── toolplane/                   # 工具路由契约：README.md + openapi.yaml + schemas/
 ├── scripts/                     # 工具面脚本：market/ 行情抓取、git/asset-sync.py 资产同步、validate-contract.py
 ├── tests/                       # 标准库 unittest；模块覆盖范围以实际 test_*.py 为准
-├── GuardServiceManager/           # 守护程序的 Java/Android 管理 App（独立 Gradle 工程，见其 README.md）
 └── guard/              # Python 包（按功能拆分，勿退回单文件）
     ├── __init__.py              # 包边界
     ├── config.py                # GUARD_* 配置与运行时路径
@@ -97,7 +98,7 @@ curl http://127.0.0.1:8888/help
 
 `openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，目前覆盖管理面的 41 条路径 / 42 个方法级接口
 （`/api/v1/quota/baseline` 一条路径两种方法），
-供客户端代码生成（如 GuardServiceManager 消费 8888 时）、契约校验与工具集成使用。
+供客户端代码生成（如方寸 Android 端消费 8888 时）、契约校验与工具集成使用。
 `/help` 面向人工、openapi.yaml 面向机器，两者与实现保持一致，改动接口时需同步更新。
 常用操作：
 

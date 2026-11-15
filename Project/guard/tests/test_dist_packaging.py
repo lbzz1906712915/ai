@@ -51,7 +51,7 @@ class PackagingTemplateTest(unittest.TestCase):
         text = (ROOT / 'scripts' / 'build_dist.py').read_text(encoding='utf-8')
         self.assertIn("APP_ITEMS = ['guard', 'config', 'h5', 'toolplane', 'scripts', "
                       "'openapi.yaml', 'guard.py']", text)
-        for leak in ("'state'", "'dl'", "'data'", "'vog'", 'GuardServiceManager'):
+        for leak in ("'state'", "'dl'", "'data'", "'vog'", 'android', 'desktop'):
             self.assertNotIn(leak, text.split('APP_ITEMS = ')[1].split('\n')[0],
                              f'打包清单里不该有 {leak}（业务数据不随程序走）')
 

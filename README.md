@@ -10,14 +10,14 @@ ai/
 │   ├── memory/          # 长期记忆：README.md 为人工目录与登记簿；AI 访问一律走守护接口
 │   └── skill/           # 技能真相源：<名称>/SKILL.md + scripts/；各平台入口用目录级软链整目录回指
 ├── Project/             # ★ 项目统一管理目录
-│   ├── guard/    # Guard（guard）：一进程一面（8888：管理路由 + 仅回环的工具路由 /v1/*）
+│   ├── fangcun/  # 方寸客户端：android/（Gradle 工程）+ desktop/（Tauri）
+│   ├── guard/    # 守护后端：一进程一面（8888 管理路由 + 回环工具路由 /v1/*）；客户端见 fangcun/
 │   │   ├── guard.py        # 入口：8888 管理面（拉活、状态、日志、签到、每日清理）+ 8888 工具路由（/v1/*）
 │   │   ├── guard/tools.py  # 工具面实现（行情、构建安装、记忆、技能、密钥、Git 同步）
 │   │   ├── guard/mcp_hub.py        # 中枢 MCP 桥：把 /v1/* 桥成 MCP 工具（stdio，Python）
 │   │   ├── toolplane/               # 工具面契约：openapi.yaml + schemas/envelope.schema.json
 │   │   ├── scripts/                 # 行情抓取 market/、git/、bili/、契约校验与索引同步脚本
-│   │   ├── vog/                     # 托管扩展模块：vog-practice 电脑端识别/控制（采集走守护 APP 插件，不再单独出 APK）
-│   │   └── GuardServiceManager/       # 前端：手机服务管理器 App（com.lbzz.servicemanager）
+│   │   └── vog/                     # 托管扩展模块：vog-practice 电脑端识别/控制（采集走守护 APP 插件，不再单独出 APK）
 ├── agents/              # AI agent 资产：mcp（MCP 中枢标准写法）
 ├── output/              # 成品文档默认输出区（临时稿一律进 .tmp/）
 ├── .agents/skills       # 软链 → ../assets/skill：外部 agent 工具的通用技能入口

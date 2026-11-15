@@ -4,7 +4,7 @@
 
 ### 调用地址
 
-`POST http://127.0.0.1:18999/v1/git/sync`
+`POST http://127.0.0.1:8888/v1/git/sync`
 
 ### 入参格式
 
@@ -55,7 +55,7 @@
 ### 调用示例
 
 ```bash
-curl -X POST 'http://127.0.0.1:18999/v1/git/sync' \
+curl -X POST 'http://127.0.0.1:8888/v1/git/sync' \
   -H 'Content-Type: application/json' \
   -d '{
   "repos": [
@@ -77,6 +77,6 @@ curl -X POST 'http://127.0.0.1:18999/v1/git/sync' \
 
 Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard_git_sync）
 
-本机基址：`http://127.0.0.1:18999`
+本机基址：`http://127.0.0.1:8888`
 
 <!-- /route -->
