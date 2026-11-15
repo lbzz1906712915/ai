@@ -86,10 +86,18 @@ def _decode(raw, encodings, url):
 def fetch(url, *, referer=None, headers=None, timeout=DEFAULT_TIMEOUT,
           encodings=DEFAULT_ENCODINGS, min_interval=DEFAULT_MIN_INTERVAL,
           retries=1, data=None):
-    """取一段字节，按顺序尝试编码后返回文本。
+    """取一段文本，按顺序尝试编码后返回。
 
     `data` 非空即 POST（传 dict 会按表单编码，传 str/bytes 原样发）。
     """
+    raw = fetch_bytes(url, referer=referer, headers=headers, timeout=timeout,
+                      min_interval=min_interval, retries=retries, data=data)
+    return _decode(raw.strip(), encodings, url)
+
+
+def fetch_bytes(url, *, referer=None, headers=None, timeout=DEFAULT_TIMEOUT,
+                min_interval=DEFAULT_MIN_INTERVAL, retries=1, data=None):
+    """同上，但不解码——给 PDF 这类二进制用。空回复同样判错。"""
     hdrs = {'User-Agent': DEFAULT_UA, 'Accept': '*/*'}
     if referer:
         hdrs['Referer'] = referer
@@ -112,7 +120,9 @@ def fetch(url, *, referer=None, headers=None, timeout=DEFAULT_TIMEOUT,
         try:
             with _open(req, timeout) as resp:
                 raw = resp.read()
-            return _decode(raw.strip(), encodings, url)
+            if not raw:
+                raise FetchError('empty', '空回复（可能被限流），请稍后重试或换渠道', url)
+            return raw
         except FetchError:
             raise
         except urllib.error.HTTPError as e:

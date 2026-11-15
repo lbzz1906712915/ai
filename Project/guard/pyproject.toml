@@ -9,6 +9,9 @@ dependencies = [
     # 以前靠系统解释器自带的转出一份，换 venv 后就在；漏装时 api_spec 会静默降级成 None，
     # 表现是「接口文档没有字段表」而不是报错，所以必须显式声明。
     "pyyaml>=6.0",
+    # 公告 PDF 抽正文（scripts/market/announcement.py 的 --read）。系统解释器本来就装着，
+    # 但守护将来要跑在 venv 里；缺了不会报错、只会退化成「已下载但不能读」，属于静默降级。
+    "pypdf>=4.0",
 ]
 
 [tool.uv]
