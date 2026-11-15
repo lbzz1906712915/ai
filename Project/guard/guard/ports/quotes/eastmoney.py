@@ -92,6 +92,29 @@ def datacenter(params, timeout=None):
     return http.fetch_json(DATACENTER + '?' + urllib.parse.urlencode(params), **kw)
 
 
+def industry_index(indicator_id, page_size=500):
+    """行业指数日收盘序列（如费城半导体 `EMI00055562`）：单页取回，按日期去重后升序。
+
+    接口按日期倒序给、偶有同日重复行（修正值），所以先按日期去重再排序——
+    "保留先出现的那条"是旧口径，别改成保留最新值。
+    """
+    obj = datacenter({
+        'reportName': 'RPT_INDUSTRY_INDEX', 'columns': 'REPORT_DATE,INDICATOR_VALUE',
+        'filter': f'(INDICATOR_ID="{indicator_id}")', 'source': 'WEB', 'client': 'WEB',
+        'pageNumber': '1', 'pageSize': str(page_size),
+        'sortColumns': 'REPORT_DATE', 'sortTypes': '-1',
+    })
+    rows = ((obj or {}).get('result') or {}).get('data') or []
+    seen, pairs = set(), []
+    for r in rows:
+        day = str(r.get('REPORT_DATE', ''))[:10]
+        value = r.get('INDICATOR_VALUE')
+        if day and day not in seen and isinstance(value, (int, float)):
+            seen.add(day)
+            pairs.append((day, float(value)))
+    return sorted(pairs)
+
+
 def securities(report_name, secucode, page_size=1, sort_columns='REPORT_DATE', sort_types='-1'):
     """个股 F10 报表（财务摘要 `RPT_F10_FINANCE_MAINFINADATA`、三表 `RPT_F10_FINANCE_GINCOME` 等）。
 

@@ -1,9 +1,11 @@
-"""新浪渠道：实时快照、分时、日K（后两个是 JSONP 外壳）。"""
+"""新浪渠道：实时快照、分时、日K、期货主连日K（后三个是 JSONP 外壳）。"""
 from guard.ports import http
 
 REFERER = 'https://finance.sina.com.cn'
 JSONP = ('https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20_=/'
          'CN_MarketDataService.getKLineData')
+FUTURES_DAILY = ('https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_data=/'
+                 'InnerFuturesNewService.getDailyKLine')
 
 
 def realtime(sym):
@@ -32,3 +34,22 @@ def kline(sym, n=20):
              'high': float(r['high']), 'low': float(r['low']), 'vol': float(r.get('volume', 0)),
              'volUnit': '股', 'period': '交易日全天'}
             for r in rows][-n:]
+
+
+def futures_daily(symbol):
+    """期货主连日K（`lc0` 碳酸锂、`al0` 沪铝……），按日期升序。
+
+    只做字段清洗（`d`→date、`c`→close，脏行跳过）和排序；换月跳变由调用方判断，
+    这里不剔除——判据是业务口径，不属于渠道。
+    """
+    rows = http.fetch_jsonp(f'{FUTURES_DAILY}?symbol={symbol}', referer=REFERER)
+    out = []
+    for row in rows:
+        try:
+            out.append({'date': row['d'], 'close': float(row['c'])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    out.sort(key=lambda x: x['date'])
+    if not out:
+        raise http.FetchError('empty', f'{symbol} 日K为空', FUTURES_DAILY)
+    return out

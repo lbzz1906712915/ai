@@ -1,0 +1,24 @@
+{
+ "ok": true,
+ "schemaVersion": "1.0",
+ "window": 500,
+ "indices": [
+  {
+   "key": "nasdaq",
+   "label": "纳斯达克",
+   "latest": {
+    "value": 25136.27,
+    "percentile": 53.8,
+    "chg20Pct": -3.84
+   },
+   "window": 275
+  }
+ ],
+ "note": "分位=收盘价在窗口内位置，越高趋势越强（动人口径）；主连换月跳变已剔除；非买卖指令",
+ "warnings": [
+  {
+   "code": "UNKNOWN_KEY",
+   "message": "未知外部参照键：nope"
+  }
+ ]
+}

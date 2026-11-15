@@ -1,0 +1,51 @@
+{
+ "ok": true,
+ "schemaVersion": "1.0",
+ "window": 250,
+ "indices": [
+  {
+   "key": "nasdaq",
+   "label": "纳斯达克",
+   "latest": {
+    "value": 25136.27,
+    "percentile": 49.2,
+    "chg20Pct": -3.84
+   },
+   "window": 250
+  },
+  {
+   "key": "sox",
+   "label": "费城半导体",
+   "latest": {
+    "value": 10146.32,
+    "percentile": 44.8,
+    "chg20Pct": -8.9
+   },
+   "window": 250
+  },
+  {
+   "key": "lithium",
+   "label": "碳酸锂主连",
+   "latest": {
+    "value": 90580.0,
+    "percentile": 6.8,
+    "chg20Pct": -5.96
+   },
+   "window": 250,
+   "lastDate": "2026-11-13"
+  },
+  {
+   "key": "coal",
+   "label": "动力煤（郑煤主连·2022-12停更）",
+   "latest": {
+    "value": 921.0,
+    "percentile": 84.4,
+    "chg20Pct": 7.59
+   },
+   "window": 250,
+   "lastDate": "2022-12-30"
+  }
+ ],
+ "note": "分位=收盘价在窗口内位置，越高趋势越强（动人口径）；主连换月跳变已剔除；非买卖指令",
+ "warnings": []
+}
