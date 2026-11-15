@@ -211,3 +211,22 @@ python3 scripts/validate-contract.py
 
 为什么这么定：本仓库曾经把 `http_get` 写了 4 份、5 个脚本各自 `curl` 子进程、2 份各自的 `.cache` 目录；
 改一处限流要翻 4 个文件。这条规则的收益不在"代码短"，而在下次改动只改一个地方。
+
+## 改完怎么验
+
+一条命令，五道闸门：`bash scripts/check.sh`（想指定解释器就加 `GUARD_PYTHON_BIN=...`）。
+
+1. 语法与导入冒烟：每个模块都能编译、都能 import。
+2. 单元测试：`tests/` 全跑。
+3. 契约自检：`openapi.yaml` / `toolplane/openapi.yaml` 与实现三方比对。
+4. 复用与分层闸门：跨文件重复实现、层级越界、`print`、硬编码 IP 端口。
+5. golden 形状快照：对着**正在跑的守护**逐条比对响应形状（守护没起就自动跳过）。
+
+golden 只锁形状不锁取值——余额、行情、pid、会话数这些每次刷新都变的数字逐值比对必然红，
+真正会被重构打坏的是结构（字段没了、嵌套换了、`ok` 从 true 变成 "true"）。所以快照里
+记的是字段集合、嵌套层次和类型；`fetchedAt`/`requestId`/`pid` 一类易变键先摘掉再比，
+按 Session ID 当键的台账、按「名字-pid」当键的临时进程表按映射处理，不逐键录。
+
+改了契约（加字段、删字段、换类型）：跑 `scripts/golden.py record` 重录，
+并在提交信息里写清改了什么、为什么。**不要手改 `tests/golden/routes.json`**——
+它是机器录出来的，手改等于把闸门改成装饰。

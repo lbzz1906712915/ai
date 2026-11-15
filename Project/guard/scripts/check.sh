@@ -22,6 +22,15 @@ step '契约自检'
 step '复用与分层闸门'
 "$PY" scripts/check_reuse.py "$@" || fail=1
 
+step 'golden 形状快照'
+BASE="${GUARD_BASE:-http://127.0.0.1:8888}"
+if ! curl -sf -m 2 -o /dev/null "$BASE/help"; then
+  echo "守护没在跑（$BASE），跳过：纯改代码时这条本来就无从比对"
+elif ! "$PY" scripts/golden.py check --base "$BASE"; then
+  echo '确认是有意改契约后，跑 scripts/golden.py record 重录，并在提交信息里说明改了什么'
+  fail=1
+fi
+
 printf '\n'
 if [ "$fail" -ne 0 ]; then
   echo '检查未通过'
