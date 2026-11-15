@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 from guard import config, control
+from guard.api import logs as logs_api
 
 
 class ControlHelpTest(unittest.TestCase):
@@ -420,7 +421,8 @@ class ControlLogsAndOriginTest(unittest.TestCase):
                 f'"p": "/status/{i}", "status": 200}}\n' for i in range(40))
             (logs / f'{config.CONTROL_PORT}.log').write_text(body, encoding='utf-8')
             with mock.patch.object(config, 'API_LOGS', logs), \
-                    mock.patch.object(control, 'LOG_TAIL_BYTES', 600):
+                    mock.patch.object(logs_api, 'LOG_TAIL_BYTES', 600):
+                # 2026-11-15 P4 拆域：日志读取搬到 guard/api/logs.py，这个可调窗口的补丁点跟着搬家
                 cap = self._get(f'/api/v1/logs?port={config.CONTROL_PORT}&limit=1')
         self.assertTrue(cap['data']['hasEarlier'], '窗口内还有更早的行可翻')
         self.assertEqual(len(cap['data']['lines']), 1)

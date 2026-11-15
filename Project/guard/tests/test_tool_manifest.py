@@ -101,7 +101,7 @@ class RouteSyncTest(unittest.TestCase):
         self.assertIn('/api/v1/tools', {r['path'] for r in sysmod['routes']})
 
     def test_handler_get_tools_returns_manifest(self):
-        class Fake:
+        class Fake(control.Handler):
             command = 'GET'
             path = '/api/v1/tools'
             client_address = ('127.0.0.1', 55555)
@@ -118,7 +118,10 @@ class RouteSyncTest(unittest.TestCase):
             def send_json(self, payload, code=200):
                 self.sent.append((payload, code))
 
-        fake = Fake()
+        # 2026-11-15 P4 拆域：_handle_get 现在按域分发给 mixin 方法，
+        # 直接用 __new__ 造实例（不走 BaseHTTPRequestHandler.__init__ 的 socket 绑定）。
+        fake = Fake.__new__(Fake)
+        fake.sent = []
         control.Handler._handle_get(fake)  # 真走 _handle_get 的接线，不起 HTTP
         payload, code = fake.sent[0]
         self.assertEqual(code, 200)
