@@ -1062,8 +1062,8 @@ def _validate_attach_files(files):
     return out
 
 
-def send_prompt(session_id, text, provider=None, model=None, files=None):
-    """发一条消息：建会话（或校验已有会话）→ 会话级模型端点先落地 → prompt_async 受理，
+def send_prompt(session_id, text, provider=None, model=None, files=None, agent=None):
+    """发一条消息：建会话（或校验已有会话）→ 会话级模型/agent 端点先落地 → prompt_async 受理，
     立刻返回 sessionId。
 
     轮次本体在 serve 进程里跑：delta/thought/tool/question 等输出全部由 serve /event
@@ -1109,6 +1109,11 @@ def send_prompt(session_id, text, provider=None, model=None, files=None):
         bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/model",
                         payload={'model': {'providerID': sel['providerID'],
                                            'id': sel['modelID']}}, timeout=CMD_TIMEOUT)
+    if agent:
+        # agent（build|plan）也是会话级状态：POST /session/:id/agent，字段 agent；
+        # 同样必须在 prompt 受理之前切好，否则本轮还按旧 agent 起跑（与模型同一时序教训）。
+        bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/agent",
+                        payload={'agent': agent}, timeout=CMD_TIMEOUT)
     payload = {"text": text}
     if attachment:
         payload["files"] = attachment
