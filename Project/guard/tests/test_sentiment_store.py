@@ -1,14 +1,14 @@
-"""sentiment_store：SQLite 样本库的写入/读取/覆盖（不碰网络）。"""
+"""情绪面样本库（`guard.ports.series.SentimentSamples`）：写入/读取/覆盖（不碰网络）。"""
 import os
 import pathlib
 import sys
 import tempfile
 import unittest
 
-os.environ['GUARD_SENTIMENT_DB'] = os.path.join(tempfile.mkdtemp(), 'test-sentiment.db')
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'market'))
+from guard.ports.series import SentimentSamples
 
-import sentiment_store  # noqa: E402
+os.environ.setdefault('GUARD_SENTIMENT_DB',
+                      os.path.join(tempfile.mkdtemp(), 'test-sentiment.db'))
 
 MARKET = {'up': 1, 'down': 2, 'flat': 3, 'turnover': 4.0,
           'limitUp': 5, 'limitDown': 6, 'upRatio': 0.3}
@@ -24,9 +24,9 @@ def boards(posts=10):
 
 class SentimentStoreTest(unittest.TestCase):
     def setUp(self):
-        conn = sentiment_store.connect()
+        self.store = SentimentSamples()
+        conn = self.store.connect()
         try:
-            sentiment_store.init(conn)
             conn.execute('DELETE FROM board_daily')
             conn.execute('DELETE FROM snapshot')
             conn.commit()
@@ -36,21 +36,17 @@ class SentimentStoreTest(unittest.TestCase):
     def test_missing_db_file_reads_as_zero_history(self):
         """样本库文件被删掉后，只读路径要答"零天"，不许抛 no such table（情绪面接口 502 的根因）。"""
         fresh = os.path.join(tempfile.mkdtemp(), 'brand-new.db')
-        old = sentiment_store.DB_PATH
-        sentiment_store.DB_PATH = fresh
-        try:
-            self.assertEqual(sentiment_store.count_days(), 0)
-            self.assertEqual(sentiment_store.load_history(), [])
-            self.assertTrue(os.path.exists(fresh))  # 读的时候顺手把空库建回来
-        finally:
-            sentiment_store.DB_PATH = old
+        store = SentimentSamples(fresh)
+        self.assertEqual(store.count_days(), 0)
+        self.assertEqual(store.load_history(), [])
+        self.assertTrue(os.path.exists(fresh))  # 读的时候顺手把空库建回来
 
     def test_save_count_load(self):
-        sentiment_store.save_snapshot('20260904', MARKET, boards(), {'boards': 1})
-        sentiment_store.save_snapshot('20260903', MARKET, boards(), None)
-        self.assertEqual(sentiment_store.count_days(), 2)
-        self.assertEqual(sentiment_store.count_days(exclude_date='20260904'), 1)
-        hist = sentiment_store.load_history(exclude_date='20260904')
+        self.store.save_snapshot('20260904', MARKET, boards(), {'boards': 1})
+        self.store.save_snapshot('20260903', MARKET, boards(), None)
+        self.assertEqual(self.store.count_days(), 2)
+        self.assertEqual(self.store.count_days(exclude_date='20260904'), 1)
+        hist = self.store.load_history(exclude_date='20260904')
         self.assertEqual([h['date'] for h in hist], ['20260903'])
         dims = hist[0]['boards']['BK1']
         self.assertEqual(dims['heat'], 30)
@@ -58,12 +54,45 @@ class SentimentStoreTest(unittest.TestCase):
         self.assertAlmostEqual(dims['leekTalk'], 2.0)
 
     def test_same_date_overwrites_without_duplicate(self):
-        sentiment_store.save_snapshot('20260905', MARKET, boards(posts=1), None)
-        sentiment_store.save_snapshot('20260905', MARKET, boards(posts=99), None)
-        self.assertEqual(sentiment_store.count_days(), 1)
-        hist = sentiment_store.load_history()
+        self.store.save_snapshot('20260905', MARKET, boards(posts=1), None)
+        self.store.save_snapshot('20260905', MARKET, boards(posts=99), None)
+        self.assertEqual(self.store.count_days(), 1)
+        hist = self.store.load_history()
         self.assertEqual([h['date'] for h in hist], ['20260905'])
         self.assertEqual(hist[0]['boards']['BK1']['heat'], 119)
+
+
+class EnvOverrideTest(unittest.TestCase):
+    def test_环境变量能改库位置(self):
+        fresh = os.path.join(tempfile.mkdtemp(), 'env-override.db')
+        old = os.environ.get('GUARD_SENTIMENT_DB')
+        os.environ['GUARD_SENTIMENT_DB'] = fresh
+        try:
+            self.assertEqual(SentimentSamples().count_days(), 0)
+            self.assertTrue(os.path.exists(fresh))
+        finally:
+            if old is None:
+                os.environ.pop('GUARD_SENTIMENT_DB', None)
+            else:
+                os.environ['GUARD_SENTIMENT_DB'] = old
+
+
+class ForwardingShellTest(unittest.TestCase):
+    """`scripts/market/sentiment_store.py` 还在被 sentiment_fetch 用裸名 import，转发不许断。"""
+
+    def test_旧名字转发到端口(self):
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'market'))
+        try:
+            import sentiment_store
+        finally:
+            sys.path.pop(0)
+        self.assertIsInstance(sentiment_store.count_days(), int)
+        conn = sentiment_store.connect()
+        try:
+            self.assertEqual(conn.execute('SELECT COUNT(*) n FROM snapshot').fetchone()['n'],
+                             sentiment_store.count_days())
+        finally:
+            conn.close()
 
 
 if __name__ == '__main__':

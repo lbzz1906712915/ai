@@ -1,7 +1,7 @@
 """ETF 份额快照抓取（排班与开关统一在 schedule.py，本模块只留"跑一次"的动作）。
 
 工作日收盘后跑一次：直接在守护进程里起 etf_flows.py --store 子进程，不走 AI、不走 launchd；
-快照写进 data/etf.db（见 scripts/market/etf_store.py），只存提炼字段。
+快照写进 data/etf.db（表结构与读写见 `guard/ports/series.py` 的 `EtfShares`），只存提炼字段。
 交易所份额为 T+1 披露口径，收盘后取当日披露值入库；触发时刻默认 15:36（错开情绪面 15:30），
 可用 GUARD_ETF_TIME 改默认、或在守护 App 的定时任务页直接改。
 """

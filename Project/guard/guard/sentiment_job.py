@@ -1,7 +1,8 @@
 """板块情绪面样本抓取（排班与开关统一在 schedule.py，本模块只留"跑一次"的动作）。
 
 工作日收盘后跑一次：直接在守护进程里起 sentiment_fetch.py 子进程（--guba --store），
-不走 AI、不走 launchd；样本写进 data/sentiment.db（见 scripts/market/sentiment_store.py），
+不走 AI、不走 launchd；样本写进 data/sentiment.db（表结构见 `guard/ports/series.py` 的
+`SentimentSamples`，旧名 `scripts/market/sentiment_store.py` 只剩转发），
 只存提炼字段。触发时刻默认 15:30（A 股收盘后，避免盘中快照被误存为交易日样本），
 可用 GUARD_SENTIMENT_TIME 改默认、或在守护 App 的定时任务页直接改。
 """

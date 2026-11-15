@@ -123,7 +123,8 @@ curl -fsS -X POST http://127.0.0.1:8888/v1/secret/master-token \
   顶层 `warnings` 出现 `sentiment-history-building`。样本由工具服务进程内定时任务
   （`guard/sentiment_job.py`，工作日 03:30，`--guba --store`，守护启动时会补跑当日）
   自动积累；样本库是
-  SQLite `data/sentiment.db`（`sentiment_store.py`，`GUARD_SENTIMENT_DB` 可改位置），只存提炼字段
+  SQLite `data/sentiment.db`（`guard/ports/series.py` 的 `SentimentSamples`，`GUARD_SENTIMENT_DB`
+  可改位置），只存提炼字段
   （快照表 + 板块每日一行，同交易日覆盖）。接口调用默认只读样本库、不写样本；
   脚本加 `--store` 才写入。资金类历史曾可用 `sentiment_fetch.py --backfill --days 30` 从东财历史接口
   回填，但该 fflow daykline 接口 **2026-09 实测退化**：push2his 被风控直接断连（curl 52），

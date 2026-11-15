@@ -77,6 +77,39 @@ def kline(secid, n=20, today=None):
     return out[-n:]
 
 
+FFLOW = 'https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get'
+
+
+def etf_snapshot(secid):
+    """ETF 快照（`fltt=2` 已标度：现价是元、份额是份、市值是元，不用再除 100）。
+
+    字段：f58 名称、f43 现价、f170 涨跌幅、f84 最新披露总份额、f116 总市值。
+    f84 是交易所披露口径（T+1），不是盘中实时申赎——这层区分归业务层讲，端口只管取数。
+    """
+    url = f'{BASE}?secid={secid}&fields=f43,f57,f58,f84,f116,f170&invt=2&fltt=2'
+    j = (http.fetch_json(url, referer=REFERER) or {}).get('data') or {}
+    if not j:
+        raise http.FetchError('empty', '无快照数据', url)
+    return {'name': j.get('f58'), 'price': j.get('f43'), 'changePct': j.get('f170'),
+            'shares': float(j.get('f84') or 0), 'marketCapYuan': float(j.get('f116') or 0)}
+
+
+def fflow(secid, days):
+    """主力资金日频（升序）。字段位次与旧实现一致：p[1] 主力净额、p[5] 超大单净额、
+    p[11] 收盘、p[12] 涨跌幅——后两个上游偶尔留空，留空给 None，不拿 0 冒充。"""
+    url = (f'{FFLOW}?lmt={days}&klt=101&secid={secid}'
+           '&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63'
+           '&ut=b2884a393a59ad64002292a3e90d46a5')
+    j = (http.fetch_json(url, referer=REFERER) or {}).get('data') or {}
+    rows = []
+    for k in j.get('klines') or []:
+        p = k.split(',')
+        rows.append({'date': p[0], 'mainNet': float(p[1]), 'xlargeNet': float(p[5]),
+                     'close': float(p[11]) if len(p) > 11 and p[11] else None,
+                     'chgPct': float(p[12]) if len(p) > 12 and p[12] else None})
+    return rows
+
+
 def ulist(secids, fields='f2,f3,f4,f12,f13,f14,f124'):
     """批量取多个标的的最新快照（全球指数走这条）。一次请求拿一批，别一个标的发一次。"""
     url = f'{ULIST}?fltt=2&fields={fields}&secids={",".join(secids)}'
