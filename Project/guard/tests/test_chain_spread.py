@@ -1,15 +1,16 @@
-"""石化链价差（chain_spread）纯函数单测：合成数据驱动，不依赖外部行情。
+"""石化链价差（chain）纯函数单测：合成数据驱动，不依赖外部行情。
 覆盖：单耗公式、换月守卫、分位/变化率、归一化指数。
+算法已搬到 `guard/services/chain.py`（脚本只剩参数外壳），这里直接测服务层。
 """
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPTS = os.path.join(HERE, "..", "scripts", "market")
-sys.path.insert(0, SCRIPTS)
+sys.path.insert(0, os.path.join(HERE, ".."))
 
-import chain_spread as cs  # noqa: E402
+from guard.services import chain as cs  # noqa: E402
 
 
 def _rows(n, ta0=6000.0, pf0=8000.0, pr0=8100.0, eg0=4800.0, sc0=700.0, step=10.0):
@@ -105,6 +106,91 @@ class TestAlign(unittest.TestCase):
         dailies = {"TA": {"d1": 1.0, "d2": 2.0}, "PF": {"d2": 3.0, "d3": 4.0}}
         rows = cs.align_series(dailies)
         self.assertEqual(list(rows), ["d2"])
+
+
+class _FakeStore:
+    def __init__(self):
+        self.data = {}
+
+    def get(self, ns, key, ttl=None):
+        return self.data.get((ns, key))
+
+    def put(self, ns, key, value):
+        self.data[(ns, key)] = value
+
+
+class TestPort(unittest.TestCase):
+    def test_夜盘快照按固定字段位置解析(self):
+        from guard.ports.quotes import sina
+
+        line = ('var hq_str_nf_TA0="PTA连续,0,4800,4850,4780,0,0,0,4820,0,4805,0,0,123456,'
+                '65432,0,0,2026-11-14,0,0";\nvar hq_str_nf_XX0="";\n')
+        with mock.patch.object(sina.http, "fetch", return_value=line):
+            got = sina.futures_night(["TA"])
+        self.assertEqual(got["TA"]["name"], "PTA连续")
+        self.assertEqual(got["TA"]["last"], 4820.0)
+        self.assertEqual(got["TA"]["prevSettle"], 4805.0)
+        self.assertEqual(got["TA"]["date"], "2026-11-14")
+        self.assertNotIn("XX", got)
+
+    def test_日K脏行跳过且按日期升序(self):
+        from guard.ports.quotes import sina
+
+        rows = [{"d": "2026-01-03", "c": "12.5"}, {"d": "2026-01-02", "c": "1"},
+                {"d": "2026-01-04"}]
+        with mock.patch.object(sina.http, "fetch_jsonp", return_value=rows):
+            got = sina.futures_daily("TA0")
+        self.assertEqual([r["date"] for r in got], ["2026-01-02", "2026-01-03"])
+        self.assertEqual(got[-1]["close"], 12.5)
+
+
+class TestReport(unittest.TestCase):
+    def setUp(self):
+        self.fake = _FakeStore()
+        patcher = mock.patch.object(cs.store, "default_store", return_value=self.fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_全腿失败只给错误信封不抛异常(self):
+        def boom(symbol):
+            raise RuntimeError("断连")
+
+        with mock.patch.object(cs.sina_port, "futures_daily", side_effect=boom):
+            payload = cs.report()
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error"], "NO_LEG_DATA")
+        self.assertEqual(len(payload["warnings"]), 5)
+        self.assertIn("LEG_UNAVAILABLE", payload["warnings"][0]["code"])
+
+    def test_日K进缓存第二次不再抓(self):
+        calls = []
+
+        def fake_daily(symbol):
+            calls.append(symbol)
+            return [{"date": "2026-01-02", "close": 100.0},
+                    {"date": "2026-01-03", "close": 101.0}]
+
+        with mock.patch.object(cs.sina_port, "futures_daily", side_effect=fake_daily), \
+                mock.patch.object(cs.sina_port, "futures_night", return_value={}):
+            cs.report(window=250)
+            cs.report(window=250)
+        self.assertEqual(len(calls), 5, "第二次应全部命中缓存")
+        self.assertEqual(sorted(self.fake.data),
+                         [("market.chain", f"daily:{leg}0") for leg in ("EG", "PF", "PR", "SC", "TA")]
+                         + [("market.chain", "night")])
+
+    def test_生猪链只给两个比值(self):
+        def fake_daily(symbol):
+            return [{"date": "2026-01-02", "close": 100.0},
+                    {"date": "2026-01-03", "close": 101.0}]
+
+        with mock.patch.object(cs.sina_port, "futures_daily", side_effect=fake_daily), \
+                mock.patch.object(cs.sina_port, "futures_night", return_value={}):
+            payload = cs.report(chain="pig")
+        self.assertEqual([i["key"] for i in payload["indices"]],
+                         ["hog_grain_ratio", "hog_feed_ratio"])
+        self.assertEqual(payload["rollGuard"]["thresholdPct"], 8.0)
+        self.assertEqual(payload["nightSessionEstimate"], {})
 
 
 if __name__ == "__main__":
