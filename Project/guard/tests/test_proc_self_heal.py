@@ -1,6 +1,6 @@
-"""托管服务自愈策略单测：异常断开只重试拉起一次，仍拉不起就放弃（proc._supervise）。
+"""托管服务自愈策略单测：异常断开按 5s→15s→45s… 递进重试，次数用尽才放弃（proc._supervise）。
 
-口径见 config.SELF_HEAL_RETRY_SEC / SELF_HEAL_STABLE_SEC 与 guard/proc.py 的 _supervise。
+口径见 config.SELF_HEAL_* 与 guard/proc.py 的 _supervise。
 监督线程内部会调用 proc.spawn，所以"只尝试几次"按 proc.spawn 计数，
 不打底层 _spawn_unlocked（那会绕过放弃标记的撤销逻辑，测不到真实路径）。
 """
@@ -100,8 +100,8 @@ class SelfHealTest(unittest.TestCase):
         self.assertFalse(self.thread.is_alive(), '监督线程应在停机后退出')
         return calls
 
-    def test_abnormal_exit_retries_exactly_once(self):
-        """异常断开：等 5 秒重试一次，第二次仍立刻退出就放弃，不再无限重启。"""
+    def test_abnormal_exit_backs_off_until_attempts_exhausted(self):
+        """异常断开：5s→15s→45s→135s→300s 递进重试，第 5 次仍立刻退出才放弃。"""
         def impl(calls):
             def spawn(name):
                 calls.append(name)
@@ -109,13 +109,16 @@ class SelfHealTest(unittest.TestCase):
             return spawn
 
         calls = self._run_supervisor(impl)
-        self.assertEqual(calls, [NAME, NAME], '只允许一次重试，第三次不该再自动拉起')
+        expected = 1 + config.SELF_HEAL_MAX_ATTEMPTS      # 首次拉起 + 5 次重试
+        self.assertEqual(len(calls), expected, '次数用尽后不该再自动拉起')
+        self.assertEqual(self.clock.sleeps[:config.SELF_HEAL_MAX_ATTEMPTS],
+                         [5, 15, 45, 135, 300], '等待间隔要逐次递增到上限')
         self.assertIn(NAME, runtime.SELF_HEAL_GIVEUP)
-        self.assertIn(config.SELF_HEAL_RETRY_SEC, self.clock.sleeps, '重试前要等 5 秒')
-        self.assertIn('再次退出', runtime.SELF_HEAL_INFO[NAME]['reason'])
+        self.assertIn('都没能稳住', runtime.SELF_HEAL_INFO[NAME]['reason'])
+        self.assertEqual(runtime.SELF_HEAL_INFO[NAME]['attempt'], config.SELF_HEAL_MAX_ATTEMPTS)
 
-    def test_spawn_error_also_gives_up_after_one_retry(self):
-        """启动就抛错＝拉不起：第一次给 5 秒后重试，第二次直接放弃。"""
+    def test_spawn_error_also_backs_off(self):
+        """启动就抛错＝拉不起：同样按递进间隔重试，次数用尽才放弃。"""
         def impl(calls):
             def spawn(name):
                 calls.append(name)
@@ -123,12 +126,12 @@ class SelfHealTest(unittest.TestCase):
             return spawn
 
         calls = self._run_supervisor(impl)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1 + config.SELF_HEAL_MAX_ATTEMPTS)
         self.assertIn(NAME, runtime.SELF_HEAL_GIVEUP)
-        self.assertIn('重试拉起仍启动失败', runtime.SELF_HEAL_INFO[NAME]['reason'])
+        self.assertIn('均启动失败', runtime.SELF_HEAL_INFO[NAME]['reason'])
 
-    def test_stable_after_retry_earns_a_fresh_retry(self):
-        """重试后稳定跑过 SELF_HEAL_STABLE_SEC 再断，算新一轮故障，重新给一次机会。"""
+    def test_stable_after_retry_earns_a_fresh_round(self):
+        """重试后稳定跑过 SELF_HEAL_STABLE_SEC 再断，算新一轮故障，档位归零重新递进。"""
         def impl(calls):
             def spawn(name):
                 calls.append(name)
@@ -137,8 +140,33 @@ class SelfHealTest(unittest.TestCase):
             return spawn
 
         calls = self._run_supervisor(impl)
-        self.assertEqual(len(calls), 3, '第二次故障要再重试一次，之后才放弃')
+        self.assertEqual(len(calls), 2 + config.SELF_HEAL_MAX_ATTEMPTS,
+                         '稳定后的第二次故障要重新给满一轮重试')
         self.assertIn(NAME, runtime.SELF_HEAL_GIVEUP)
+
+    def test_self_heal_events_visible_in_daemon_log(self):
+        """自愈动态要落进 8888 接口日志：App 的守护日志页才能看见「第几次、隔多久」。"""
+        logs = Path(self.tmp.name) / 'api-logs'
+        logs.mkdir()
+
+        def impl(calls):
+            def spawn(name):
+                calls.append(name)
+                runtime.PROCS[name] = DeadProc(self.clock)
+            return spawn
+
+        with mock.patch.object(config, 'API_LOGS', logs):
+            self._run_supervisor(impl)
+        body = (logs / f'{config.CONTROL_PORT}.log').read_text(encoding='utf-8')
+        self.assertIn('[守护程序]', body)
+        self.assertIn('第 1 次拉起', body)
+        self.assertIn('300 秒', body)
+        self.assertIn('放弃自动拉起', body)
+
+    def test_delay_sequence_is_capped(self):
+        """递进间隔：5/15/45/135/300，超过上限一律 300。"""
+        self.assertEqual([proc._self_heal_delay(n) for n in range(1, 8)],
+                         [5, 15, 45, 135, 300, 300, 300])
 
     def test_give_up_parks_without_touching_spawn(self):
         """放弃后监督线程只挂起：不再打 spawn，也不抹掉放弃标记。"""

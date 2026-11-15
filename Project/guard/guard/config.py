@@ -39,7 +39,6 @@ STATE_DIR = _env_dir('GUARD_STATE_DIR', str(AI_ROOT / 'Project' / 'guard' / 'sta
 DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
 PRACTICE_ROOT = _env_dir('GUARD_PRACTICE_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'practice' / 'practice-back'))
 # 指尖跟踪算法所在项目（守护自带解释器没有 cv2，算法必须用项目自带的 .venv-mp 独立进程跑）
-FINGER_ROOT = _env_dir('GUARD_FINGER_ROOT', str(pathlib.Path(__file__).resolve().parent.parent.parent / 'guard' / 'vog' / 'vog-practice'))
 PRACTICE_DECL = _declared(PRACTICE_ROOT)
 RUNTIME = PRACTICE_ROOT / PRACTICE_DECL.get('runtime_dir', 'runtime')
 LOGS = PRACTICE_ROOT / PRACTICE_DECL.get('logs_dir', 'runtime/logs')
@@ -47,14 +46,20 @@ LOGS.mkdir(parents=True, exist_ok=True)
 API_LOGS = _env_dir('GUARD_API_LOGS_DIR', str(STATE_DIR / 'api-logs'))
 API_LOGS.mkdir(parents=True, exist_ok=True)
 # H5 扩展插件目录：每个子目录一个插件（index.html + 资源），守护静态托管在 /h5/<插件名>/。
-# 常驻功能（文件/额度/接口文档/定时任务）走 App 原生页；TTS/股票/手指跟踪等扩展功能做成 H5，
+# 常驻功能（文件/额度/接口文档/定时任务）走 App 原生页；TTS/手指跟踪等扩展功能做成 H5，
 # 页面里的 JS 直接调用现有 /api/v1/* 接口，新增插件只放目录、不改 App。
 H5_ROOT = _env_dir('GUARD_H5_ROOT', str(pathlib.Path(__file__).resolve().parent.parent / 'h5'))
+# 安装包公开下载目录：静态托管在 /dl/<文件名>，与 /h5/ 同构、同样免设备鉴权。
+# 两者语义分开——h5/ 只放网页插件资源，dl/ 只放构建产物（<project>-latest.apk + versions.json）。
+# 免鉴权意味着任何人拿到地址都能下，所以这里只留安装包，不放任何业务数据。
+DL_ROOT = _env_dir('GUARD_DL_ROOT', str(pathlib.Path(__file__).resolve().parent.parent / 'dl'))
 
 # VAULT_FILE / 凭据读取函数见文末「配置库（vault）只读回落」一节。
-TOKENHUB_API_BASE = os.environ.get('GUARD_TOKENHUB_API_BASE', 'https://tokenhub.cash')
 # b.ai 只放行推理路径与 /v1/balance，其余 /v1/* 一律 403：额度走 API Key 直读，不用网页账号密码。
 BAI_API_BASE = os.environ.get('GUARD_BAI_API_BASE', 'https://api.b.ai')
+# Command Code（GOAT 订阅）：额度走同一 host 下的 /alpha/billing/credits（命令行客户端 /usage 用的就是这条），
+# 推理走 /provider/v1。两者同域，故只下发一个 base，App 自己拼路径。
+CMD_API_BASE = os.environ.get('GUARD_CMD_API_BASE', 'https://api.commandcode.ai')
 # 额度页里 api.b.ai 手机直连不到（2026-09-18 实测：DNS 被投毒成 Facebook/Twitter 段地址，三档 IP 全部 TLS 握手失败），
 # 必须借这台 Mac 上 Clash Verge 的混合端口。守护把代理地址随凭证一起下发，App 只对这几家走代理，其余仍直连。
 QUOTA_PROXY_PORT = int(os.environ.get('GUARD_QUOTA_PROXY_PORT', '7897'))
@@ -117,7 +122,8 @@ OPENGO_PROXY_PORT = int(os.environ.get('GUARD_OPENGO_PROXY_PORT', '8899'))
 # 2026-11-10 曾加过 tencent（上游 Go 目录的混元组有 hy3 / hy4-preview / hy4），同日用户
 # 嫌贵撤回：hy4 输入 0.834、输出 2.501，是 hy3 的六倍；hy3 便宜但 DeepSWE 只有 28.0，
 # 长程改代码不如在用的 flash 档。要再放行，往这个元组加回 'tencent' 一条即可。
-OPENGO_VISIBLE_VENDORS = ('alibaba', 'zhipuai', 'deepseek')
+# 2026-11-14 用户要求隐藏智谱与千问，只剩 DeepSeek 一家可见（要放行就加回 vendor key）。
+OPENGO_VISIBLE_VENDORS = ('deepseek',)
 
 # OpenCode 内置免费目录是否显示。2026-11-06 用户定案不显示；2026-11-08 用户定向修订：
 # 免费模型单独做成 Free 分组好让 App 选择，但同样只收国产三家——目录重新可见，
@@ -133,12 +139,10 @@ OPENCODE_FREE_VENDOR_PREFIXES = (('deepseek', 'deepseek'), ('glm', 'zhipuai'), (
 
 # 模型库（models.db）的供应商 id → Bridge（opencode）侧 provider id。
 # App 的聊天页与额度页共用同一份模型库（守卫同一口径：能选的就是额度页里开着的那几个），
-# 但 opencode 的 provider 命名不同：额度页 tokenhub-gpt / deepseek-official / meta
-# 在 opencode.json 里叫 tokenhub / deepseek / metacn。选中的模型按这张表翻译后再传入 prompt。
+# 但 opencode 的 provider 命名不同：模型库 deepseek-official 在 opencode.json 里叫 deepseek
+# （TokenHub 分组 2026-11-14 按用户要求整组删除，别名一并移除）。选中的模型按这张表翻译后再传入 prompt。
 BRIDGE_PROVIDER_ALIAS = {
-    'tokenhub-gpt': 'tokenhub',
     'deepseek-official': 'deepseek',
-    'meta': 'metacn',
     'bai': 'bai',
 }
 
@@ -196,7 +200,7 @@ def provider_api_key(provider_id):
     后加供应商（如 b.ai）不必回来改这张表。
     """
     entries = [p for p in _provider_entries(vault_data()) if p.get('id') == provider_id]
-    legacy_env = {'tokenhub': 'TOKENHUB_API_KEY', 'deepseek': 'DEEPSEEK_API_KEY', 'bai': 'BAI_API_KEY'}
+    legacy_env = {'deepseek': 'DEEPSEEK_API_KEY', 'bai': 'BAI_API_KEY'}
     env_name = next((p.get('apiKeyEnv') for p in entries if isinstance(p.get('apiKeyEnv'), str) and p['apiKeyEnv']),
                     legacy_env.get(provider_id))
     if env_name and os.environ.get(env_name):
@@ -225,34 +229,6 @@ def provider_api_keys_by_env():
     return out  # opencode.json 用 {env:NAME} 引用密钥，拉起 serve 前把这张表注入环境
 
 
-def meta_console():
-    """元衡控制台凭据：逐字段 环境变量 > vault 顶层 metaConsole > 历史 categories.metaConsole.data。
-
-    返回 {base, username, password}；password 允许为空（未配置时由调用方报缺凭据）。
-    """
-    data = vault_data()
-    top = data.get('metaConsole')
-    top = top if isinstance(top, dict) else {}
-    cats = data.get('categories')
-    entry = cats.get('metaConsole') if isinstance(cats, dict) else None
-    legacy = entry.get('data') if isinstance(entry, dict) else None
-    legacy = legacy if isinstance(legacy, dict) else {}
-
-    def field(env_name, key, default=''):
-        env = os.environ.get(env_name)
-        if env:
-            return env
-        for src in (top, legacy):
-            value = src.get(key)
-            if isinstance(value, str) and value:
-                return value
-        return default
-
-    return {'base': field('GUARD_META_CONSOLE_BASE', 'baseURL', 'https://cn.meta-api.vip'),
-            'username': field('GUARD_META_USERNAME', 'username', 'lbzz1906@qq.com'),
-            'password': field('GUARD_META_PASSWORD', 'password', '')}
-
-
 # ---- 88FRP 面板（https://88frp.com/）：签到与流量额度查询 ----
 PANEL_BASE = 'https://api.88frp.com/api'
 PANEL_ACCOUNT_FILE = pathlib.Path(os.environ.get(
@@ -277,6 +253,9 @@ MEMORY_ROOT = _env_dir('GUARD_MEMORY_DIR', str(AI_ROOT / 'assets' / 'memory'))
 
 # ---- 技能库真相源（工具面 /v1/skill 按技能名 CRUD；测试用 GUARD_SKILL_DIR 覆写） ----
 SKILL_ROOT = _env_dir('GUARD_SKILL_DIR', str(AI_ROOT / 'assets' / 'skill'))
+# 「文档」页的板块来源（2026-11-13 用户定）：AI 资产目录下 Document/ 里的每个 .md 就是一个板块，
+# 加板块只需往这个文件夹丢文件，不改 App、不重装。接口清单仍是原生板块，不在这里。
+DOCUMENT_ROOT = _env_dir('GUARD_DOCUMENT_DIR', str(AI_ROOT / 'assets' / 'Document'))
 
 # ---- 归档链路（/v1/archive：正文提炼 digest 与提炼台账；/v1/memory 的 verify/dupcheck 在 memory.py） ----
 # 会话正文与提炼台账的默认落点；台账是"哪些会话已提炼出哪些记忆文件"的唯一事实源。
@@ -303,6 +282,11 @@ MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
                                        '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
 OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
+# OpenCode 引擎每日换新（2026-11-15 用户定）：凌晨把 serve 停掉、等几秒再拉起。
+# 长跑实例的内存只涨不落，凌晨换新比白天手动重启安全；停与起之间留出的秒数
+# 让旧进程把日志和会话文件落完，不要压成 0 秒的硬替换。
+SERVE_RESTART_TIME = os.environ.get('GUARD_SERVE_RESTART_TIME', '03:30')
+SERVE_RESTART_WAIT_SEC = float(os.environ.get('GUARD_SERVE_RESTART_WAIT_SEC', '5'))
 
 # ---- 项目内资产（契约与脚本随实现同项目） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -358,16 +342,6 @@ FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '8.137.213.214')
 # 代理的 remotePort，现在只是守护 App 沿用的日志槽位标识，本机与 frps 都不再监听它。
 TUNNEL_LOG_PORT = int(os.environ.get('GUARD_TUNNEL_LOG_PORT', '10585'))
 
-# ---- 指尖跟踪算法（独立进程，跑在项目自带 .venv-mp，因为守护的解释器没有 cv2）----
-FINGER_PORT = int(os.environ.get('GUARD_FINGER_PORT', '18891'))
-FINGER_PYTHON = FINGER_ROOT / '.venv-mp' / 'bin' / 'python'
-FINGER_ENTRY = FINGER_ROOT / 'finger_service.py'
-
-# ---- 视线焦点算法（独立进程，与指尖跟踪共用 .venv-mp 与项目目录）----
-GAZE_PORT = int(os.environ.get('GUARD_GAZE_PORT', '18892'))
-GAZE_PYTHON = FINGER_ROOT / '.venv-mp' / 'bin' / 'python'
-GAZE_ENTRY = FINGER_ROOT / 'gaze_service.py'
-
 # ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
 PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
 PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981'))
@@ -395,22 +369,30 @@ WEBSEARCH_PORT = int(os.environ.get('GUARD_WEBSEARCH_PORT', '18893'))
 # sogou 返 0 条、duckduckgo/brave 直连不通。放开无效引擎只会让 AI 选错引擎。
 WEBSEARCH_DEFAULT_ENGINE = os.environ.get('GUARD_WEBSEARCH_DEFAULT_ENGINE', 'baidu')
 WEBSEARCH_ALLOWED_ENGINES = os.environ.get('GUARD_WEBSEARCH_ALLOWED_ENGINES', 'baidu,bing')
-# tool-service（工具路由 /v1/*，随 8888 单监听）已并入守护进程本体（BUILTIN_SERVICES）：
-# 不再有独立子进程，随守护启停；对其 start/stop/restart 做内置化应答。
-# practice/tunnel/finger 由本守护直接托管（spawn/stop/监督/日志）。
-MANAGED_SERVICES = ('practice', 'tunnel', 'finger', 'gaze', 'bridge', 'websearch')
+# 工具面（/v1/*）与管理面是同一进程同一端口，不再单列成服务（2026-11-13 用户定）。
+# practice/tunnel/bridge/websearch 由本守护直接托管（spawn/stop/监督/日志）；
+# opencode-serve 是外部进程，只认领与探活，不托管。
+MANAGED_SERVICES = ('practice', 'tunnel', 'bridge', 'websearch')
 # 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
 # bridge 在此列：守护重启不得打断进行中的对话轮次（2026-10-29「打开TRAE」会话中断事故教训）。
 # websearch 同理：一次搜索可能在端上有排队，守护自身重启不该把在途请求砍掉。
 DETACHED_SERVICES = ('bridge', 'websearch')
-BUILTIN_SERVICES = ('tool-service',)
-# 自愈策略（2026-11-10 用户定案）：托管服务异常断开（非人工停止、非守护停机）后，
-# 等 SELF_HEAL_RETRY_SEC 秒只重试拉起一次；那一次仍"拉不起"就放弃——要么启动直接抛错，
-# 要么拉起来活不过 SELF_HEAL_STABLE_SEC 秒（崩溃循环），此后监督线程只挂起不再重启，
+BUILTIN_SERVICES = ()
+# 自愈策略（2026-11-13 用户定案）：托管服务异常断开（非人工停止、非守护停机）后，
+# 第一次隔 SELF_HEAL_RETRY_SEC 秒拉起；仍失败就按 SELF_HEAL_BACKOFF_FACTOR 倍递增
+# （5s → 15s → 45s → 135s → 300s），单次等待上限 SELF_HEAL_MAX_DELAY_SEC。
+# 拉起来活不过 SELF_HEAL_STABLE_SEC 秒算这次重试失败（崩溃循环），继续下一档；
+# 连续 SELF_HEAL_MAX_ATTEMPTS 次都拉不起才放弃，监督线程挂起不再重启，
 # 避免无限重启刷爆日志和 CPU。放弃后恢复只靠显式动作：start/restart（走 spawn）
 # 或把自动拉起总开关关掉再打开（set_auto_relaunch）。
 SELF_HEAL_RETRY_SEC = 5
+SELF_HEAL_BACKOFF_FACTOR = 3
+SELF_HEAL_MAX_DELAY_SEC = 300
+SELF_HEAL_MAX_ATTEMPTS = 5
 SELF_HEAL_STABLE_SEC = 60
+# 单个服务接口日志上限：超过就滚一份 .1 覆盖旧的，避免像 8888.log 那样长到 300MB
+# 让日志页每次都要整份读（2026-11-13 用户报「点开守护没日志」的根因之一）。
+API_LOG_MAX_BYTES = int(os.environ.get('GUARD_API_LOG_MAX_BYTES', str(32 * 1024 * 1024)))
 # Bridge 桥 HTTP 口（guard/opencode_bridge.py 监听；bridge.py 按此地址找桥）。
 BRIDGE_HOST = os.environ.get('GUARD_BRIDGE_HOST', '0.0.0.0')
 BRIDGE_PORT = int(os.environ.get('GUARD_BRIDGE_PORT', '8897'))
@@ -419,10 +401,6 @@ COMMANDS = {
                  str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
     'practice-front': ['/bin/true'],
     'tunnel': ['/opt/homebrew/bin/frpc', '-c', str(FRPC_RUNTIME_CONFIG)],
-    # 指尖跟踪算法：守护的解释器没有 cv2，必须用项目自带 .venv-mp 独立进程。
-    'finger': [str(FINGER_PYTHON), str(FINGER_ENTRY)],
-    # 视线焦点算法：同指尖跟踪，用 .venv-mp 独立进程。
-    'gaze': [str(GAZE_PYTHON), str(GAZE_ENTRY)],
     # Bridge 聊天桥：独立常驻 HTTP 服务，内部监督 opencode serve（守护重启不连坐）。
     'bridge': [PYTHON_BIN, '-m', 'guard.opencode_bridge'],
     # 联网搜索：固定版本的上游 daemon（open-websearch），只绑 127.0.0.1，
@@ -431,29 +409,39 @@ COMMANDS = {
 }
 # 这些是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
-    # Practice 前后端目前由同一个 HTTP 进程提供，但在管理器中分别展示各自入口状态。
+    # Practice 前后端由同一个 HTTP 进程提供：practice-front 只是兼容旧调用方的别名槽位
+    # （alias_of 指向真实服务），不进 /status.servicesOrder —— App 服务清单里只显示一份
+    # （2026-11-13 用户定：服务就 6 个＋守护 1 个，同一进程不能再占两行）。
     'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/',
-                       'health_skip': True},  # 与后端同一进程：不单独探测根路径，复用 practice 槽位结果
+                       'health_skip': True, 'alias_of': 'practice'},
     'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3',
                'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
-    'tool-service': {'name': 'DSH Gateway 工具面', 'port': CONTROL_PORT, 'process': 'python3', 'health_path': '/health'},
     # 隧道的槽位端口是 frpc 日志键（TUNNEL_LOG_PORT），不是真实监听端口：
     # frpc 的 remotePort 只存在于远端 frps，本机不监听；健康以 frpc 进程存活为准（listener_only）。
     'tunnel': {'name': '隧道', 'port': TUNNEL_LOG_PORT, 'process': 'frpc', 'health_path': '/',
                'health_url': f'http://{FRP_SERVER_HOST}:{TUNNEL_LOG_PORT}/', 'listener_only': True},
-    'finger': {'name': '指尖跟踪算法', 'port': FINGER_PORT, 'process': 'python3', 'health_path': '/status'},
-    'gaze': {'name': '视线焦点算法', 'port': GAZE_PORT, 'process': 'python3', 'health_path': '/status'},
     'bridge': {'name': 'Bridge 聊天桥', 'port': BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
     'websearch': {'name': '联网搜索', 'port': WEBSEARCH_PORT, 'process': 'node', 'health_path': '/health'},
+    # 无线设备保活（2026-11-13 用户定）：「保活」是守护的常驻能力，不是内容型定时任务——
+    # 展示上归服务清单，启停落到排班任务 android_keepalive 的开关，点击看它的运行流水。
+    # 没有监听端口也没有独立进程（mDNS 监听是守护内的线程），状态由 schedule 任务推导。
+    'android-keepalive': {'name': '无线设备保活', 'port': 0, 'process': 'guard', 'health_path': '',
+                          'schedule_task': 'android_keepalive', 'tag': 'ADB'},
+    # OpenCode 引擎：桥的上游本体，独立进程、不属于守护托管（external=True，不 spawn、不 stop），
+    # 守护只按 4096 端口认领并探活，死了在列表里就能看见（2026-11-13 用户定：该监控的都要监控上）。
+    'opencode-serve': {'name': 'OpenCode 引擎', 'port': BRIDGE_SERVE_PORT, 'process': 'opencode',
+                       'health_path': '/', 'external': True},
+    # MCP 中枢（AI 的唯一入口）：stdio 型服务、没有监听端口，按命令行匹配判存活。
+    'mcp-hub': {'name': 'MCP 中枢', 'port': 0, 'process': 'node', 'health_path': '/',
+                'process_only': True, 'cmd_match': 'mcp-hub/server.mjs'},
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {
     'practice-front': 'practice', 'practice': 'practice', 'python3-19531': 'practice',
-    'tool-service': 'tool-service', 'gateway-tools': 'tool-service',
     'tunnel': 'tunnel',
-    'finger': 'finger', f'python3-{FINGER_PORT}': 'finger',
-    'gaze': 'gaze', f'python3-{GAZE_PORT}': 'gaze',
     'bridge': 'bridge', f'python3-{BRIDGE_PORT}': 'bridge',
+    'opencode-serve': 'opencode-serve', f'opencode-{BRIDGE_SERVE_PORT}': 'opencode-serve',
+    'mcp-hub': 'mcp-hub', 'mcp': 'mcp-hub',
     'websearch': 'websearch', f'node-{WEBSEARCH_PORT}': 'websearch',
 }
 

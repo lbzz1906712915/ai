@@ -26,6 +26,12 @@ import urllib.request
 from . import config, log, util
 
 BOOKMARK_FILE = config.STATE_DIR / 'browser-bookmarks.json'
+COOKIE_FILE = config.STATE_DIR / 'browser-cookies.json'
+COOKIE_MAX_BYTES = 64 * 1024      # 单个站点 cookie 头上限
+COOKIE_HOSTS_MAX = 2000
+STORAGE_FILE = config.STATE_DIR / 'browser-storage.json'
+STORAGE_MAX_BYTES = 512 * 1024     # 单个源（scheme://host）的 localStorage 上限
+STORAGE_ORIGINS_MAX = 2000
 BOOKMARK_MAX = 2000
 URL_MAX = 4000
 TITLE_MAX = 200
@@ -319,3 +325,151 @@ def download(body):
     log.get_logger().info(f'浏览器下载：{url} → {target}（{written} 字节）')
     return {'ok': True, 'name': target.name, 'path': str(target), 'bytes': written,
             'expiresDays': config.TMP_MAX_AGE_DAYS}
+
+
+# ---- 登录态（cookie）跨设备同步 ----
+# 浏览器缓存的二进制档没法跨设备搬，能同步的是登录态：CookieManager 里某个域名的 cookie 头。
+# 口径（2026-11-13 用户定）：一台设备登录完，另一台打开同一站点自动补上，不用重复登录。
+# 只存 host → {cookie, updatedAt}，整体 0600；按最后写入时间覆盖（登录态没有合并的意义）。
+# 与密钥面同闸门：只允许回环与局域网，隧道是明文链路，cookie 等于凭证，不走。
+
+def _read_cookie_doc():
+    data = util.read_json_file(COOKIE_FILE)
+    if not isinstance(data, dict):
+        return {'version': 1, 'hosts': {}}
+    if not isinstance(data.get('hosts'), dict):
+        data['hosts'] = {}
+    return data
+
+
+def _write_cookie_doc(doc):
+    COOKIE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = pathlib.Path(f'{COOKIE_FILE}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    try:
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, COOKIE_FILE)
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise BrowserError('cookie-write-failed', f'登录态写入失败: {exc}', 500)
+
+
+def _clean_host(host):
+    h = (host or '').strip().lower().removeprefix('www.')
+    if not h or len(h) > 200 or any(c in h for c in ' /\\\n\r'):
+        raise BrowserError('bad-request', 'host 非法')
+    return h
+
+
+def cookies_get(host):
+    """取某域名的登录态；没有回空串（端上照常直接打开页面）。"""
+    h = _clean_host(host)
+    doc = _read_cookie_doc()
+    entry = doc['hosts'].get(h) or {}
+    return {'ok': True, 'host': h, 'cookie': entry.get('cookie') or '',
+            'updatedAt': entry.get('updatedAt')}
+
+
+def cookies_save(body):
+    """写入某域名的登录态：body {host, cookie}。空 cookie 视为清除该域名的同步记录。"""
+    if not isinstance(body, dict):
+        raise BrowserError('bad-request', '请求体要是一段 JSON')
+    h = _clean_host(body.get('host'))
+    cookie = body.get('cookie') or ''
+    if not isinstance(cookie, str):
+        raise BrowserError('bad-request', 'cookie 必须是字符串')
+    if len(cookie.encode('utf-8')) > COOKIE_MAX_BYTES:
+        raise BrowserError('cookie-too-large', '单个站点的登录态超过 64 KB', 413)
+    doc = _read_cookie_doc()
+    hosts = doc['hosts']
+    if not cookie.strip():
+        hosts.pop(h, None)
+    else:
+        hosts[h] = {'cookie': cookie, 'updatedAt': int(time.time())}
+    if len(hosts) > COOKIE_HOSTS_MAX:
+        # 超出上限按最久没更新的丢掉，别让档案无限长
+        keep = sorted(hosts.items(), key=lambda kv: kv[1].get('updatedAt') or 0)[-COOKIE_HOSTS_MAX:]
+        doc['hosts'] = dict(keep)
+    doc['version'] = 1
+    doc['updatedAt'] = _now()
+    _write_cookie_doc(doc)
+    return {'ok': True, 'host': h, 'saved': bool(cookie.strip()),
+            'count': len(doc['hosts'])}
+
+
+# ---- 站点状态（localStorage）跨设备同步 ----
+# WebView 不暴露 localStorage 的读写接口，只能在页面上下文里用 JS 取与写；
+# 所以这条路是「页面内 dump → 存到 Mac → 另一台打开同一源时注入」。
+# 覆盖范围就是 localStorage；IndexedDB / CacheStorage / Service Worker 没有原生接口，同步不了。
+# 与登录态同一道闸门：仅回环与局域网。
+
+def _clean_origin(origin):
+    o = (origin or '').strip().lower()
+    if not o.startswith(('http://', 'https://')):
+        raise BrowserError('bad-request', 'origin 必须是 http(s)://host 形式')
+    host = o.split('://', 1)[1]
+    if not host or len(o) > 300 or any(c in host for c in ' /\\\n\r'):
+        raise BrowserError('bad-request', 'origin 非法')
+    return o
+
+
+def _read_storage_doc():
+    data = util.read_json_file(STORAGE_FILE)
+    if not isinstance(data, dict):
+        return {'version': 1, 'origins': {}}
+    if not isinstance(data.get('origins'), dict):
+        data['origins'] = {}
+    return data
+
+
+def _write_storage_doc(doc):
+    STORAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = pathlib.Path(f'{STORAGE_FILE}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    try:
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, STORAGE_FILE)
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise BrowserError('storage-write-failed', f'站点状态写入失败: {exc}', 500)
+
+
+def storage_get(origin):
+    """取某源的 localStorage 快照（JSON 字符串）；没有记录回空串。"""
+    o = _clean_origin(origin)
+    doc = _read_storage_doc()
+    entry = doc['origins'].get(o) or {}
+    return {'ok': True, 'origin': o, 'data': entry.get('data') or '',
+            'updatedAt': entry.get('updatedAt')}
+
+
+def storage_save(body):
+    """写入某源的 localStorage 快照：body {origin, data}（data 是 JSON 字符串）。空串=清除。"""
+    if not isinstance(body, dict):
+        raise BrowserError('bad-request', '请求体要是一段 JSON')
+    o = _clean_origin(body.get('origin'))
+    data = body.get('data') or ''
+    if not isinstance(data, str):
+        raise BrowserError('bad-request', 'data 必须是字符串')
+    if len(data.encode('utf-8')) > STORAGE_MAX_BYTES:
+        raise BrowserError('storage-too-large', '单个站点的 localStorage 超过 512 KB', 413)
+    doc = _read_storage_doc()
+    origins = doc['origins']
+    if not data.strip() or data.strip() == '{}':
+        origins.pop(o, None)
+    else:
+        origins[o] = {'data': data, 'updatedAt': int(time.time())}
+    if len(origins) > STORAGE_ORIGINS_MAX:
+        keep = sorted(origins.items(), key=lambda kv: kv[1].get('updatedAt') or 0)[-STORAGE_ORIGINS_MAX:]
+        doc['origins'] = dict(keep)
+    doc['version'] = 1
+    doc['updatedAt'] = _now()
+    _write_storage_doc(doc)
+    return {'ok': True, 'origin': o, 'saved': bool(data.strip() and data.strip() != '{}'),
+            'count': len(doc['origins'])}

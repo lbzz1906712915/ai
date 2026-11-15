@@ -71,12 +71,12 @@ class SendPromptTest(unittest.TestCase):
         fake = FakeBridge()
         with mock.patch.object(bridge, '_bridge', fake), \
                 mock.patch.object(bridge, 'get_model_selection', lambda: None), \
-                mock.patch.object(bridge, 'config', mock.Mock(bridge_provider_for=lambda p: 'tokenhub')):
-            out = bridge.send_prompt('sid-1', '追问', provider='tokenhub-gpt', model='deepseek-v4-flash')
+                mock.patch.object(bridge, 'config', mock.Mock(bridge_provider_for=lambda p: 'bai')):
+            out = bridge.send_prompt('sid-1', '追问', provider='bai', model='deepseek-v4.1-flash')
         self.assertEqual(out, {'sessionId': 'sid-1'})
         self.assertEqual(fake.prompts, ['追问'])
         self.assertEqual(fake.models,
-                         [{'providerID': 'tokenhub', 'id': 'deepseek-v4-flash'}])
+                         [{'providerID': 'bai', 'id': 'deepseek-v4.1-flash'}])
         self.assertEqual(fake.ops, ['model', 'prompt'],
                          '模型必须在 prompt 受理前落地，否则当轮还用旧模型跑（2026-11-09 翻车）')
 

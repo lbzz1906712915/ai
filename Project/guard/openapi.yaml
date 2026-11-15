@@ -79,12 +79,53 @@ paths:
       summary: 接口文档（守护 App「接口文档」页数据源）
       description: >-
         按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1）、累计次数、
-        最近调用日与近 7 天次数；只读本地用量统计，不打任何上游。
+        最近调用日与近 7 天次数；另带 spec（入参 params、请求体 body、出参 response、
+        curl 示例 example、本机基址 baseUrl），由 guard/api_spec.py 即时解析本文件与
+        toolplane/openapi.yaml 生成，App「接口文档」页按 地址/入参/出参/示例/说明/调用情况 渲染；
+        只读本地用量统计，不打任何上游。
       responses:
         '200':
-          description: modules[] 分组接口清单
+          description: >-
+            {ok, modules:[{name, routes:[{method, path, plane, purpose, params, heat,
+            total, lastUsed, recent7, recent, spec}]}]}；spec 缺省表示该接口未在规格里登记
           content:
             application/json: { schema: { type: object } }
+  /api/v1/api-docs/md:
+    get:
+      tags: [System]
+      operationId: apiDocMarkdown
+      summary: 接口文档的静态 Markdown 正文
+      description: >-
+        接口文档正文不再是 App 里拼的字段表：守护把每条接口渲染成 Markdown 落到
+        Document/api-docs/<模块>.md（六段顺序：调用地址/入参格式/出参格式/调用示例/接口基本说明），
+        App 只渲染。改内容改规格或直接改这些 md 即可，不需要重装 App；
+        调用热度与累计次数不写进文件，App 另取 /api/v1/api-docs 的用量数据在文末拼数据块。
+        不带参数返回模块清单；带 module 返回整篇模块正文（切接口不再请求）；带 method+path 返回单条。
+      parameters:
+        - name: module
+          in: query
+          required: false
+          schema: { type: string }
+          description: 模块名，如「状态」「安卓」；取自模块清单或 /api/v1/api-docs 的 modules[].name
+        - name: method
+          in: query
+          required: false
+          schema: { type: string }
+          description: 与大写方法名一致，如 GET / POST；与 path 同时给才按单条查
+        - name: path
+          in: query
+          required: false
+          schema: { type: string }
+          description: 接口路径模板，如 /api/v1/api-docs
+      responses:
+        '200':
+          description: >-
+            列表 {ok, modules}；整篇 {ok, module, markdown}；单条 {ok, method, path, module,
+            markdown, updated}
+          content:
+            application/json: { schema: { type: object } }
+        '404':
+          $ref: '#/components/responses/ClientError'
   /status:
     get:
       tags: [System]
@@ -94,6 +135,9 @@ paths:
         固定服务槽位（practice-front/practice/tool-service/tunnel/finger）的状态以真实监听端口
         与健康探针为准；另附 lsof 发现的临时监听端口。devices[] 里 debuggable、顶层 debugTarget
         是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且当前可发现的唯一设备才 usable=true）。
+        devices[] 的 key=mac 一项带 metrics：cpuPercent/memoryPercent/diskPercent（启动盘已用占比，
+        与 Finder 同口径）/temperatureC/batteryPercent/uptimeSeconds（开机时长，秒），
+        读不到的字段为 null——客户端显示「不可用」，不拿 0 冒充。
       responses:
         '200':
           description: 状态快照
@@ -117,6 +161,90 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/DiscoveryResponse' } }
         '400':
           $ref: '#/components/responses/ClientError'
+  /api/v1/documents:
+    get:
+      tags: [System]
+      operationId: documentSections
+      summary: 「文档」页的文件板块清单
+      description: 读取 AI 资产目录 Document/ 下的 Markdown（`_` 开头为草稿不列出）。新增板块只需丢一个 .md，无需改 App。
+      responses:
+        '200':
+          description: 板块清单
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  root: { type: string }
+                  sections:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        bytes: { type: integer }
+                        updatedAt: { type: string }
+  /api/v1/documents/{id}:
+    get:
+      tags: [System]
+      operationId: documentRead
+      summary: 读一个文档板块的 Markdown 原文
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          description: 板块 id（文件名去掉 .md，不接受路径）
+      responses:
+        '200':
+          description: 文档原文
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  id: { type: string }
+                  title: { type: string }
+                  markdown: { type: string }
+                  bytes: { type: integer }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '404':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/overview:
+    get:
+      tags: [System]
+      operationId: overview
+      summary: 首页收起态摘要（服务/设备存活计数）
+      description: 轻量统计：只回服务总数/运行数、设备在线数与离线 key、autoRelaunch；不跑健康探测、不读 Mac 进程清单、不给设备详情。展开设备或服务卡时 App 再拉 /status。
+      responses:
+        '200':
+          description: 计数摘要
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  updatedAt: { type: string }
+                  version: { type: string }
+                  autoRelaunch: { type: boolean }
+                  services:
+                    type: object
+                    properties:
+                      total: { type: integer }
+                      running: { type: integer }
+                  devices:
+                    type: object
+                    properties:
+                      total: { type: integer }
+                      online: { type: integer }
+                      offline:
+                        type: array
+                        items: { type: string }
   /api/v1/logs:
     get:
       tags: [System]
@@ -547,10 +675,10 @@ paths:
     get:
       tags: [System]
       operationId: providersCredentials
-      summary: 额度页密钥仓库：一次下发四家供应商 API Key/基址与元衡网页账号，供 App 直连读余额
+      summary: 额度页密钥仓库：一次下发 DeepSeek / b.ai / OpenCode Go 的 API Key 与基址，供 App 直连读余额
       responses:
         '200':
-          description: providers.{tokenhub,deepseek,bai}.apiKey+base、providers.meta.{base,username,password}、units 换算口径（b.ai 1 USD = 1,500,000 Credits、¥7.51/$；元衡 2,500,000 点 = ¥1）；providers.bai.proxy{host,port,open,via} 是 Mac 侧借道出口：优先守护常驻的定向转发口（via=relay，只放行 api.b.ai:443），探不到退回 Clash 局域网端口（via=clash）；open=false 时 App 标「未代理」。守护不代跑额度，无缓存无预取
+          description: providers.{deepseek,bai}.apiKey+base（TokenHub 2026-11-14 整组删除，不再下发）、units 换算口径（b.ai 1 USD = 1,500,000 Credits、¥7.51/$）；providers.bai.proxy{host,port,open,via} 是 Mac 侧借道出口：优先守护常驻的定向转发口（via=relay，只放行 api.b.ai:443），探不到退回 Clash 局域网端口（via=clash）；open=false 时 App 标「未代理」。守护不代跑额度，无缓存无预取
           content:
             application/json: { schema: { type: object } }
   /api/v1/models:
@@ -780,7 +908,8 @@ paths:
       summary: 定时任务清单（守护 App「定时任务」页）
       description: >-
         守护进程内所有"到点自己跑"的任务统一在调度器登记（guard/schedule.py）：
-        板块情绪面样本、临时目录清理、88FRP 隧道签到、b.ai 余额快照。
+        行情抓取、临时目录清理、隧道签到、余额快照、记忆精炼、引擎每日重启等；
+        具体名单以本接口回包为准，文档不维护第二份副本。
         **这张表就是排班本身**：删除过的任务不在此表内（状态文件里也只留 deleted 清单的一个 id），
         调用方不必再自己过滤 removed；要看或恢复已删除任务按其 id 走 /api/v1/schedule/tasks/{id} 与 .../restore。
         回包只读排班与持久运行记录（~/.guard/schedule-state.json），不请求任何上游，可放心高频刷新。
@@ -1001,116 +1130,6 @@ paths:
           description: 任务 id 不存在（error=unknown-task）
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/finger/frame:
-    post:
-      tags: [Finger]
-      operationId: fingerFrame
-      summary: 指尖跟踪：推一帧画面，同一响应带回指尖标记
-      description: >-
-        数据流是「平板推帧 → Mac 算标记 → 同一响应回标记」：平板不需要反向拉流，不依赖 adb 链路，
-        人在外面通过隧道也能用。守护把帧转给独立算法进程（FINGER_PORT，仅监听回环）。
-        回包 ok=false 表示这一帧没检出指尖（坐标为 null）。请求体上限 512KB（base64 JPEG 比一般正文大）。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [jpeg]
-              properties:
-                jpeg: { type: string, description: base64 编码的 JPEG 帧 }
-                frameId: { type: integer, description: 平板侧帧号，原样带回 }
-                captureNs: { type: integer, description: 平板侧采集时间戳（纳秒） }
-      responses:
-        '200':
-          description: 算法进程算出的标记（x/y/conf/speed/frameId）；未检出或算法不可达时 ok=false
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
-  /api/v1/finger/algorithm:
-    post:
-      tags: [Finger]
-      operationId: fingerAlgorithm
-      summary: 启停指尖跟踪算法（关掉后推帧不再计算）
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [enabled]
-              properties:
-                enabled: { type: boolean }
-      responses:
-        '200':
-          description: 算法进程回的最新状态
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
-  /api/v1/finger/status:
-    get:
-      tags: [Finger]
-      operationId: fingerStatus
-      summary: 指尖跟踪算法服务状态（守护 App 手指跟踪页轮询）
-      description: >-
-        透传读独立算法进程的 /status：enabled/running/frames/detections/last；
-        算法进程不可达时回 ok=false + error=algorithm-unreachable。
-      responses:
-        '200':
-          description: 算法服务状态
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/gaze/frame:
-    post:
-      tags: [Gaze]
-      operationId: gazeFrame
-      summary: 视线焦点：推一帧画面，同一响应带回焦点坐标
-      description: >-
-        手机把前置摄像头一帧推上来，同一次响应带回焦点坐标（fx/fy 为用户视角 0..1 归一化坐标，
-        已含镜像翻转与头部姿态补偿；conf/calibrating）。算法在独立进程跑 MediaPipe FaceLandmarker。
-        标定：算法启动后前 ~25 帧取平均作"注视中心"基线，期间 calibrating=true、焦点为 null；
-        回包 ok=false 表示未检出人脸或仍在标定。请求体上限 512KB（base64 JPEG 比一般正文大）。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [jpeg]
-              properties:
-                jpeg: { type: string, description: base64 编码的 JPEG 帧 }
-                frameId: { type: integer, description: 手机侧帧号，原样带回 }
-                captureNs: { type: integer, description: 手机侧采集时间戳（纳秒） }
-      responses:
-        '200':
-          description: 焦点坐标（fx/fy/conf/calibrating/frameId）；未检出或仍在标定时 ok=false
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
-  /api/v1/gaze/algorithm:
-    post:
-      tags: [Gaze]
-      operationId: gazeAlgorithm
-      summary: 启停视线焦点算法（关掉即清空标定基线）
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [enabled]
-              properties:
-                enabled: { type: boolean }
-      responses:
-        '200':
-          description: 算法进程回的最新状态
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
   /api/v1/websearch/search:
     post:
       tags: [WebSearch]
@@ -1195,55 +1214,6 @@ paths:
           description: 上游未就绪或不可达（error=search_upstream_unreachable 等），可重试
           content:
             application/json: { schema: { type: object } }
-  /api/v1/gaze/status:
-    get:
-      tags: [Gaze]
-      operationId: gazeStatus
-      summary: 视线焦点算法服务状态
-      description: >-
-        enabled/running/frames/detections/calibrating/baseline/orient/last；算法进程不可达
-        时回 ok=false + error=algorithm-unreachable。
-      responses:
-        '200':
-          description: 算法服务状态
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/gaze/calibrate:
-    post:
-      tags: [Gaze]
-      operationId: gazeCalibrate
-      summary: 视线焦点五点校准
-      description: >-
-        用户正注视该屏幕点时提交，算法进程取最近眼动特征均值作样本；攒满 5 点
-        （中心+四角）自动最小二乘训练"眼动→屏幕坐标"映射，光标幅度贴合用户本人视线。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [x, y]
-              properties:
-                x: { type: number, description: 0..1 归一化屏幕 x }
-                y: { type: number, description: 0..1 归一化屏幕 y }
-      responses:
-        '200':
-          description: 校准进度（点数/配置状态）
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
-  /api/v1/gaze/stream:
-    get:
-      tags: [Gaze]
-      operationId: gazeStream
-      summary: 视线焦点坐标 SSE 流（text/event-stream）
-      description: >-
-        守护轮询算法进程最新结果，一变即推 data 行（JSON：ok/fx/fy/conf/calibrating/calibrated）；
-        页面光标由本流驱动，与推帧响应解耦；每 15 秒一行 : ping 心跳。仅允许清单内设备。
-      responses:
-        '200':
-          description: "text/event-stream；焦点坐标行，空闲期 : ping 心跳注释行"
   /api/v1/tools:
     get:
       tags: [Tools]
@@ -1344,6 +1314,24 @@ paths:
           content:
             '*/*': { schema: { type: string, format: binary } }
         '404': { description: 插件或文件不存在 }
+  /dl/{file}:
+    get:
+      tags: [Tools]
+      operationId: downloadFile
+      summary: 安装包公开下载
+      description: >-
+        返回 config.DL_ROOT（仓库 dl/ 目录）下的构建产物，按附件（Content-Disposition: attachment）下发。
+        免设备鉴权——目录里只有安装包与版本清单，没有业务数据；目录穿越一律 404。
+        构建成功后同批覆盖 <project>-latest.apk 并刷新 versions.json，链接保持不变。
+        App「检查更新」读 /dl/versions.json 比对 versionCode；有新版本就在 App 内用前台服务下载（通知栏进度条 + 取消），下完校验 sha256 后交给系统安装器。
+      parameters:
+        - { name: file, in: path, required: true, schema: { type: string }, description: 文件名（<project>-latest.apk 或 versions.json） }
+      responses:
+        '200':
+          description: 安装包或版本清单
+          content:
+            '*/*': { schema: { type: string, format: binary } }
+        '404': { description: 文件不存在 }
   /api/v1/browser/bookmarks:
     get:
       tags: [Browser]
@@ -1394,6 +1382,74 @@ paths:
       responses:
         '200': { description: '{{ok: true, removed: true}}' }
         '404': { description: 'bookmark-not-found' }
+  /api/v1/browser/storage:
+    get:
+      tags: [Browser]
+      operationId: browserStorageGet
+      summary: 取某源 localStorage 快照（跨设备同步）
+      description: >-
+        读 state/browser-storage.json（0600）里该源的 localStorage 快照（JSON 字符串）。
+        WebView 不暴露 localStorage 的读写接口，只能由页面上下文 dump/注入；同步范围只到
+        localStorage，IndexedDB 与 CacheStorage 没有原生接口、不在范围内。
+        仅回环与局域网，隧道来源 403。
+      parameters:
+        - { name: origin, in: query, required: true, schema: { type: string }, description: '站点源，形如 https://mail.google.com' }
+      responses:
+        '200': { description: '{{ok: true, origin, data, updatedAt}}' }
+        '403': { description: 'tunnel-forbidden' }
+    post:
+      tags: [Browser]
+      operationId: browserStorageSave
+      summary: 写入/覆盖某源 localStorage 快照
+      description: >-
+        单源上限 512 KB，超过 2000 个源按最久未更新淘汰；空串或 {} 表示清除该记录。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [origin]
+              properties:
+                origin: { type: string }
+                data: { type: string, description: 'localStorage 的 JSON 字符串；空串=清除' }
+      responses:
+        '200': { description: '{{ok: true, origin, saved, count}}' }
+        '403': { description: 'tunnel-forbidden' }
+  /api/v1/browser/cookies:
+    get:
+      tags: [Browser]
+      operationId: browserCookiesGet
+      summary: 取某站点的登录态（跨设备同步用）
+      description: >-
+        读 state/browser-cookies.json（0600）里该域名的 cookie 头，供另一台设备打开同一站点时
+        自动补上，免掉重复登录。只同步登录态，不搬浏览器磁盘缓存（那是不可移植的二进制档）。
+        与密钥面同闸门：仅回环与局域网，隧道来源 403（明文链路不传凭证）。
+      parameters:
+        - { name: host, in: query, required: true, schema: { type: string }, description: 站点域名，不带 www.（如 mail.google.com） }
+      responses:
+        '200': { description: '{{ok: true, host, cookie, updatedAt}}' }
+        '403': { description: 'tunnel-forbidden' }
+    post:
+      tags: [Browser]
+      operationId: browserCookiesSave
+      summary: 写入/覆盖某站点的登录态
+      description: >-
+        一台设备登录完把 CookieManager 里该域名的 cookie 头推上来，另一台读走即可复用登录态；
+        空 cookie 表示清除该记录。单站点上限 64 KB，超过 2000 个域名按最久未更新淘汰。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string, description: 站点域名 }
+                cookie: { type: string, description: 'cookie 头，如 a=1; b=2；空串=清除' }
+      responses:
+        '200': { description: '{{ok: true, host, saved, count}}' }
+        '403': { description: 'tunnel-forbidden' }
   /api/v1/browser/download:
     post:
       tags: [Browser]
@@ -1868,6 +1924,44 @@ paths:
           description: "text/event-stream；raw 事件逐条推送，空闲期 : ping"
         '502':
           description: 桥不可达，连接关闭
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/chat/events:
+    get:
+      tags: [Bridge]
+      operationId: chatEvents
+      summary: 聊天域事件流（SSE，text/event-stream）——端无关契约，端上不再解析引擎形状
+      description: >-
+        守护把 serve 原始事件归类成域事件：每条带 contractVersion/seq/at/sessionId/turnId/type。
+        type=status（busy|idle|retry|error，轮次起止的唯一真相）、tool（toolId/name/raw/state、
+        detail 为一句话目标，动作名已翻中文）、message（partId/part/delta，正文与思考增量）、
+        question（requestId/questions/state，reason=snapshot 表示由校准补发）、permission、
+        session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。
+        seq 全局单调递增，?since=<seq> 从环形缓冲（最近 500 条）续传，太旧则先回 resync。
+        每 15 秒写 : ping 心跳。GET /api/v1/bridge/events 原样转发照旧可用。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      parameters:
+        - name: since
+          in: query
+          required: false
+          schema: { type: integer }
+          description: 上一条收到事件的 seq；省略＝只看新事件
+      responses:
+        '200':
+          description: "text/event-stream；event 名固定 chat，空闲期 : ping"
+  /api/v1/chat/snapshot:
+    get:
+      tags: [Bridge]
+      operationId: chatSnapshot
+      summary: 聊天域状态快照（会话忙闲、轮次、进行中工具、待答提问）
+      description: >-
+        Envelope：data={contractVersion, seq, sessions[{sessionId,turnId,status,tools[],
+        pendingCount,updatedAt}], pending[{sessionId,requestId,questions}]}。seq 对齐事件流，
+        端上先取快照再带 ?since=<seq> 订阅；断线重连同理。只读，不触发 serve 写操作。
+        非回环来源必须携带允许清单内的 X-Android-ID。
+      responses:
+        '200':
+          description: Envelope
           content:
             application/json: { schema: { type: object } }
   /api/v1/bridge/abort:

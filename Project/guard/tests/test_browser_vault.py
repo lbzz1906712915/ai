@@ -75,6 +75,75 @@ class BrowserDownloadGuardTest(unittest.TestCase):
         self.assertEqual(self._blocked('http://example.com:22/a').code, 'download-bad-port')
 
 
+class BrowserCookieTest(unittest.TestCase):
+    """登录态跨设备同步：按域名覆盖、空值清除、超限拒绝。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.file = pathlib.Path(self.tmp.name) / 'browser-cookies.json'
+        patcher = mock.patch.object(browser, 'COOKIE_FILE', self.file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_save_and_get_by_host(self):
+        browser.cookies_save({'host': 'mail.google.com', 'cookie': 'SID=abc; HSID=def'})
+        self.assertEqual(browser.cookies_get('mail.google.com')['cookie'], 'SID=abc; HSID=def')
+        # 覆盖写：登录态没有合并的意义，以最后一次为准
+        browser.cookies_save({'host': 'mail.google.com', 'cookie': 'SID=xyz'})
+        self.assertEqual(browser.cookies_get('mail.google.com')['cookie'], 'SID=xyz')
+        # www. 前缀归一
+        browser.cookies_save({'host': 'www.example.com', 'cookie': 'a=1'})
+        self.assertEqual(browser.cookies_get('example.com')['cookie'], 'a=1')
+
+    def test_empty_clears_and_unknown_returns_empty(self):
+        browser.cookies_save({'host': 'a.com', 'cookie': 'x=1'})
+        browser.cookies_save({'host': 'a.com', 'cookie': ''})
+        self.assertEqual(browser.cookies_get('a.com')['cookie'], '')
+        self.assertEqual(browser.cookies_get('never-seen.com')['cookie'], '')
+
+    def test_rejects_bad_host_and_oversize(self):
+        for bad in ('', 'a b.com', 'x/y.com'):
+            with self.assertRaises(browser.BrowserError):
+                browser.cookies_save({'host': bad, 'cookie': 'x=1'})
+        with self.assertRaises(browser.BrowserError):
+            browser.cookies_save({'host': 'big.com', 'cookie': 'x=' + 'a' * (browser.COOKIE_MAX_BYTES + 10)})
+
+
+class BrowserStorageTest(unittest.TestCase):
+    """站点 localStorage 同步：按源存取、空快照清除、超限拒绝。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.file = pathlib.Path(self.tmp.name) / 'browser-storage.json'
+        patcher = mock.patch.object(browser, 'STORAGE_FILE', self.file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_roundtrip_by_origin(self):
+        origin = 'https://mail.google.com'
+        browser.storage_save({'origin': origin, 'data': '{"token":"t1"}'})
+        self.assertEqual(browser.storage_get(origin)['data'], '{"token":"t1"}')
+        browser.storage_save({'origin': origin, 'data': '{"token":"t2"}'})
+        self.assertEqual(browser.storage_get(origin)['data'], '{"token":"t2"}')
+
+    def test_empty_and_empty_object_clear(self):
+        o = 'https://a.com'
+        browser.storage_save({'origin': o, 'data': '{"k":"v"}'})
+        browser.storage_save({'origin': o, 'data': '{}'})
+        self.assertEqual(browser.storage_get(o)['data'], '')
+        browser.storage_save({'origin': o, 'data': '{"k":"v"}'})
+        browser.storage_save({'origin': o, 'data': ''})
+        self.assertEqual(browser.storage_get(o)['data'], '')
+
+    def test_rejects_non_http_origin_and_oversize(self):
+        with self.assertRaises(browser.BrowserError):
+            browser.storage_save({'origin': 'file:///tmp/x', 'data': '{"a":1}'})
+        with self.assertRaises(browser.BrowserError):
+            browser.storage_save({'origin': 'https://big.com', 'data': 'x' * (browser.STORAGE_MAX_BYTES + 10)})
+
+
 class VaultItemsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

@@ -11,6 +11,8 @@ Bridge 命名是 CLI 无关的：这层协议代理当前由 OpenCode 实现（o
 接口（监听 BRIDGE_HOST:BRIDGE_PORT，默认 0.0.0.0:8897）：
 - GET  /health -> {ok, alive:<serve 可达>, pid:<桥进程>, servePid, busy, activeSessions:[sessionID]}
   busy/activeSessions 由桥对 serve /event 的旁路跟踪得出：守护侧"工作中"标记与忙判定靠它。
+- POST /internal/serve/restart -> 主动换新 serve（停 → 等 config.SERVE_RESTART_WAIT_SEC → 起），
+  仅本机回环可调；守护的「OpenCode 引擎重启」定时任务经此触发。
 - 其余任意方法/路径 -> 原样透明代理到 127.0.0.1:BRIDGE_SERVE_PORT（含 SSE 流式转发）。
   serve 鉴权（v2.2.6 起）：/api/* 要求 HTTP Basic，密码由 launch_env 注入固定值
   OPENCODE_SERVER_PASSWORD（不设则每次启动随机生成、桥无从拿到，会 401 → 监督
@@ -33,6 +35,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config
@@ -341,6 +344,18 @@ class _Existing:
             return None
         return None
 
+    def wait(self, timeout=None):
+        """Popen 兼容：等进程真的消失。认领的实例没句柄，只能轮询。
+
+        没有这个方法时，_stop_locked 里 `old.wait(timeout=5)` 抛 AttributeError，
+        被 except 兜住后直接走 SIGKILL——认领来的 serve 永远没有优雅退出的机会。"""
+        deadline = time.time() + (timeout or 0)
+        while self.poll() is None:
+            if timeout and time.time() >= deadline:
+                raise subprocess.TimeoutExpired(str(self.pid), timeout)
+            time.sleep(0.1)
+        return 0
+
 
 class Supervisor:
     """持有 opencode serve 子进程：懒启动 + 死了重拉 + 桥重启时认领既有实例；
@@ -389,7 +404,36 @@ class Supervisor:
         if started:
             self._start_tracker()
 
-    def _restart_locked(self):
+    def restart(self, wait_sec=None):
+        """主动换新：停旧进程 → 等 wait_sec（默认 config.SERVE_RESTART_WAIT_SEC）→ 拉起。
+
+        与 ensure() 的分工：ensure 只在不可用时补拉，这里不论死活都换新。用于每天凌晨
+        的排班重启——长跑 serve 的内存只涨不落，凌晨换一次比白天手动重启安全。
+        停与起共用 _start_lock：窗口期内进来的代理请求会阻塞到重启结束，
+        随后 ensure() 看到端口已通就直接用，不会插队再拉第二个 serve。"""
+        wait = config.SERVE_RESTART_WAIT_SEC if wait_sec is None else max(0.0, float(wait_sec))
+        busy = self.active_sessions()
+        if busy:
+            _log(f'重启 serve 时仍有会话在跑：{",".join(busy)}（这些轮次会被中断）')
+        with self._start_lock:
+            try:
+                self._restart_locked(wait_sec=wait)
+            except BridgeError as exc:
+                _log(f'serve 重启失败：{exc}')
+                return {'ok': False, 'error': str(exc), 'waitSec': wait}
+        self._start_tracker()
+        _log(f'serve 已换新 pid={self._proc.pid if self.proc_alive() else None}')
+        return {'ok': True, 'waitSec': wait,
+                'servePid': self._proc.pid if self.proc_alive() else None}
+
+    def _restart_locked(self, wait_sec=0):
+        self._stop_locked()
+        if wait_sec:
+            _log(f'serve 已停止，{wait_sec:g} 秒后重新拉起')
+            time.sleep(wait_sec)
+        self._start_locked()
+
+    def _stop_locked(self):
         old = self._proc
         self._proc = None
         if old is not None and old.poll() is None:
@@ -412,6 +456,8 @@ class Supervisor:
                     os.kill(pid, signal.SIGKILL)
                 except OSError:
                     pass
+
+    def _start_locked(self):
         cmd = [config.BRIDGE_BIN, 'serve', '--hostname', '127.0.0.1',
                '--port', str(config.BRIDGE_SERVE_PORT)]
         try:
@@ -584,12 +630,28 @@ class Handler(BaseHTTPRequestHandler):
         self._proxy('GET')
 
     def do_POST(self):
+        # 内部运维入口走自己的回环校验，不做设备白名单：手机在清单里也不能远程换引擎。
+        if self.path.split('?', 1)[0] == '/internal/serve/restart':
+            self._restart_serve()
+            return
         if self._device_denied():
             return
         if self.path.split('?', 1)[0].startswith('/question/'):
             self._question_legacy()
             return
         self._proxy('POST')
+
+    def _restart_serve(self):
+        """把 serve 停掉、等 config.SERVE_RESTART_WAIT_SEC 秒再拉起（仅本机回环）。
+
+        调用方是守护的「OpenCode 引擎重启」定时任务与本机运维脚本；这是管理动作，
+        不对外，所以不认设备白名单，只认 127.0.0.1。"""
+        peer = self.client_address[0] if self.client_address else ''
+        if not (peer.startswith('127.') or peer in ('::1', '[::1]')):
+            self._json(403, {'ok': False, 'error': 'loopback-only', 'result': '只允许本机调用'})
+            return
+        result = _SUPERVISOR.restart()
+        self._json(200 if result.get('ok') else 502, result)
 
     def _question_legacy(self):
         """v1 契约保留（2026-11-07 升级事故适配）：守护/端上仍打 POST /question/{rid}/reply|reject
@@ -802,6 +864,32 @@ class Handler(BaseHTTPRequestHandler):
 def _log(msg):
     """桥自己的日志走 stdout/stderr——由守护统一重定向到 unified-bridge.log。"""
     print(f'[{time.strftime("%Y-%m-%d %H:%M:%S")}] {msg}', flush=True)
+
+
+def restart_serve(timeout=60):
+    """守护侧入口：请持有 serve 的桥进程换新一次，返回 {ok, result, servePid, waitSec}。
+
+    走本机回环 HTTP，不自建第二套进程控制——serve 的生死只在桥这一处管
+    （守护直接杀端口会碰上"残留在跑但没人监督"的老问题）。"""
+    url = f'http://127.0.0.1:{config.BRIDGE_PORT}/internal/serve/restart'
+    req = urllib.request.Request(url, data=b'', method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode('utf-8', 'replace')
+    except Exception as exc:  # noqa: BLE001 — 桥不在/超时都是任务失败，不去猜细节
+        return {'ok': False, 'result': f'桥请求失败: {exc}'}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {'ok': False, 'result': f'桥回包非 JSON: {raw[:120]}'}
+    if not isinstance(data, dict):
+        return {'ok': False, 'result': '桥回包格式异常'}
+    data['ok'] = bool(data.get('ok'))
+    if data['ok']:
+        data['result'] = f"serve 已换新 pid={data.get('servePid')}"
+    else:
+        data['result'] = str(data.get('error') or data.get('result') or '重启失败')
+    return data
 
 
 def serve():

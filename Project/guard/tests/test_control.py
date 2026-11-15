@@ -62,7 +62,23 @@ class ControlHelpTest(unittest.TestCase):
         # （App 长按会话、用量到阈值出「压缩上下文」，透传 serve 原生 compact，受理即回，完成以事件流为准），82 → 83。
         # 2026-11-13 内置浏览器与密钥面：书签 3 条 + 代下 1 条 + 密钥平铺 6 条
         # （items/token/item/item.save/item.delete/import），83 → 93。
-        self.assertEqual(len(help_data["routes"]), 93)
+        # 同日指尖跟踪/视线焦点算法挪到手机本地插件，8 条路由下线（frame/algorithm/status ×2、
+        # calibrate、stream），93 → 85。
+        # 同日登录态跨设备同步加 2 条 GET/POST /api/v1/browser/cookies，85 → 87；
+        # 站点 localStorage 同步再加 2 条 GET/POST /api/v1/browser/storage，87 → 89；
+        # 2026-11-13 首页收起态轻量摘要加 1 条 GET /api/v1/overview，89 → 90；
+        # 同日「文档」页文件板块加 2 条 GET /api/v1/documents[/{id}]，90 → 92；
+        # 同日聊天域契约加 2 条 GET /api/v1/chat/events 与 /api/v1/chat/snapshot
+        # （守护侧把 serve 事件归类成端无关事件流，带 seq 可续传），92 → 94。
+        # 2026-11-14 安装包公开下载加 1 条 GET /dl/{file}
+        # （构建成功即覆盖 dl/<project>-latest.apk 并刷新 versions.json），94 → 95。
+        # 2026-11-15 起不再手抄路由条数：管理面 (path, method) 的精确集合已由
+        # scripts/validate-contract.py 的 _check_help_sync 与 openapi.yaml 双向比对，
+        # 手写数字只会漂移（上一轮加路由就漏跟，96 条被断言 95 卡住）。
+        # 这里改守契约比对覆盖不到的一点：同一 (method, path) 不许重复登记——
+        # _check_help_sync 用集合比较，重复项会被静默吞掉。
+        pairs = [(r["method"], r["path"]) for r in help_data["routes"]]
+        self.assertEqual(len(pairs), len(set(pairs)), "路由表存在重复的 (method, path)")
         self.assertEqual(len(help_data['services']), len(config.FIXED_SERVICES))
         self.assertIn('边界', help_data['conventions'])
         # 文件浏览必须出现在自述里：外部只能靠 /help 发现它
@@ -75,6 +91,8 @@ class ControlHelpTest(unittest.TestCase):
         # 扩展工具清点与离线包必须可被外部发现（守护 App「扩展工具」列表页数据源）
         self.assertIn('/api/v1/h5/tools', routes)
         self.assertIn('/api/v1/h5/pull', routes)
+        # 安装包下载链接必须能被外部发现（App「检查更新」靠它拿新包）
+        self.assertIn('/dl/{file}', routes)
         # 首页股票行情卡的行情源必须可被外部发现
         self.assertIn('/api/v1/stocks/quotes', routes)
         # 内置浏览器的书签与代下、密钥平铺条目必须可被外部发现
@@ -84,6 +102,9 @@ class ControlHelpTest(unittest.TestCase):
         self.assertIn('/api/v1/vault/token', routes)
         # 自动拉起总开关必须可被外部发现（守护 App 首页保活开关数据源）
         self.assertIn('/api/v1/services/auto-relaunch', routes)
+        # 聊天域契约必须可被外部发现（端上据此摆脱引擎事件形状）
+        self.assertIn('/api/v1/chat/events', routes)
+        self.assertIn('/api/v1/chat/snapshot', routes)
         # 统一身份：faces 必须同时列出管理面与工具面
         self.assertEqual({f['id'] for f in help_data['faces']}, {'management', 'tools'})
 
@@ -103,6 +124,8 @@ class ControlHelpTest(unittest.TestCase):
     def test_service_control_ids_present(self):
         help_data = control.control_help()
         for service in help_data['services']:
+            if service.get('schedule_task'):
+                continue   # 常驻能力型服务（无线设备保活）：启停走排班开关，没有 start/stop 别名
             self.assertTrue(service['control_ids'], f"{service['id']} 缺少控制别名")
 
 
@@ -166,6 +189,15 @@ class DeviceBusyToggleTest(unittest.TestCase):
         self._patcher = mock.patch.object(tools, 'BUSY_FILE', self._busy_file)
         self._patcher.start()
         self.addCleanup(self._patcher.stop)
+        # 2026-11-15：snapshot.snapshot() 的设备判定走 device_discovery_cached()（模块级缓存，
+        # TTL 20s）。整个类连跑时，前一条用例已把真实发现结果（本机没插设备＝全部离线）缓存进去，
+        # 后面用 _fake_discovery() 打桩 connected_devices 就再也进不去发现路径，
+        # debugTarget 只能给出"没有已连接"。每条用例清空缓存，让打桩生效；
+        # 产品侧的缓存行为不动（它本来就是 /status 快路，见 snapshot.py）。
+        from guard import snapshot as _snapshot
+        cache = mock.patch.object(_snapshot, '_discovery_cache', {'cards': None, 'at': 0.0})
+        cache.start()
+        self.addCleanup(cache.stop)
         self._json = json
 
     def test_snapshot_devices_self_and_busy(self):
@@ -260,6 +292,23 @@ class DeviceBusyToggleTest(unittest.TestCase):
         self.assertTrue(cards['phone']['debuggable'])
         self.assertFalse(cards['tablet']['debuggable'])
 
+    def test_status_lists_keepalive_as_schedule_backed_service(self):
+        """无线设备保活是服务不是定时任务（2026-11-13 用户定）：/status 给 taskId + 巡检详情。"""
+        from guard import schedule, snapshot
+        self._fake_discovery()
+        job = {'enabled': True, 'removed': False, 'lastRunAt': 1760000000000,
+               'lastOk': True, 'lastResult': '2 台全部在线', 'scheduleLabel': '每 1.5 小时巡检'}
+        with mock.patch.object(schedule, 'task', return_value=job):
+            state = snapshot.snapshot('')
+        svc = state['services']['android-keepalive']
+        self.assertEqual(svc['taskId'], 'android_keepalive')
+        self.assertEqual(svc['tag'], 'ADB')
+        self.assertTrue(svc['running'])
+        self.assertTrue(svc['healthy'])
+        self.assertIn('每 1.5 小时巡检', svc['detail'])
+        self.assertIn('2 台全部在线', svc['detail'])
+        self.assertIn('android-keepalive', state['servicesOrder'])
+
 
 class AutoRelaunchToggleTest(unittest.TestCase):
     """自动拉起总开关：路由校验、落盘持久、开启时拒绝单服务 stop。"""
@@ -348,6 +397,48 @@ class ControlLogsAndOriginTest(unittest.TestCase):
         self.assertTrue(cap['data']['ok'])
         self.assertEqual(cap['data'].get('lines'), [])
 
+    def test_control_port_log_is_served(self):
+        """守护行（8888）的日志页：控制端口曾在白名单之外，永远返回空（2026-11-13 用户报）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = pathlib.Path(tmp)
+            (logs / f'{config.CONTROL_PORT}.log').write_text(
+                '{"t": "2026-11-13T11:30:21Z", "port": 8888, "m": "GET", "p": "/status", '
+                '"status": 200}\n', encoding='utf-8')
+            with mock.patch.object(config, 'API_LOGS', logs):
+                cap = self._get(f'/api/v1/logs?port={config.CONTROL_PORT}&limit=5')
+        self.assertEqual(cap['code'], 200)
+        self.assertEqual(len(cap['data']['lines']), 1)
+        self.assertIn('/status', cap['data']['lines'][0])
+        self.assertEqual(cap['data']['details'][0]['n'], 0, '详情定位串是行在文件中的字节偏移')
+
+    def test_big_log_reads_tail_window_only(self):
+        """大日志只读尾部窗口：整份 read_text 300MB 要 2 秒，App 等不到就显示空。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            logs = pathlib.Path(tmp)
+            body = ''.join(
+                f'{{"t": "2026-11-13T11:30:{i:02d}Z", "port": 8888, "m": "GET", '
+                f'"p": "/status/{i}", "status": 200}}\n' for i in range(40))
+            (logs / f'{config.CONTROL_PORT}.log').write_text(body, encoding='utf-8')
+            with mock.patch.object(config, 'API_LOGS', logs), \
+                    mock.patch.object(control, 'LOG_TAIL_BYTES', 600):
+                cap = self._get(f'/api/v1/logs?port={config.CONTROL_PORT}&limit=1')
+        self.assertTrue(cap['data']['hasEarlier'], '窗口内还有更早的行可翻')
+        self.assertEqual(len(cap['data']['lines']), 1)
+        self.assertLess(cap['data']['total'], 40, '只读尾部窗口，不该整份读')
+        self.assertGreater(cap['data']['lines'][-1].count('/status/39'), 0, '尾部必须是最新行')
+
+    def test_overview_is_light_counts_only(self):
+        """首页收起态只拉 overview：只有计数，不带设备详情/进程清单（2026-11-13 用户定）。"""
+        cap = self._get('/api/v1/overview')
+        self.assertEqual(cap['code'], 200)
+        d = cap['data']
+        self.assertGreaterEqual(d['services']['total'], 6)
+        self.assertLessEqual(d['services']['running'], d['services']['total'] + 1)
+        self.assertEqual(d['devices']['total'], 3)
+        self.assertIn('offline', d['devices'])
+        for heavy in ('servicesOrder', 'macProcesses', 'debugTarget'):
+            self.assertNotIn(heavy, d, f'{heavy} 不该出现在轻量摘要里')
+
     def test_request_origin_three_states(self):
         self.assertIsNone(control.request_origin({}))
         self.assertEqual(control.request_origin({'Origin': 'http://evil.example.com'}), '')
@@ -400,8 +491,10 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
-                         ['sentiment', 'etf', 'cleanup', 'opencode_distill', 'frp88_checkin',
-                          'android_keepalive', 'morning_audio', 'bai_baseline'])
+                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'opencode_distill',
+                          'frp88_checkin', 'morning_audio', 'bai_baseline'],
+                         '无线设备保活归服务清单，不在定时任务清单里')
+        self.assertNotIn('android_keepalive', [t['id'] for t in tasks])
         by_id = {t['id']: t for t in tasks}
         # App 直接渲染这些字段，不需要内置字典
         self.assertTrue(by_id['cleanup']['name'].startswith('临时'))
@@ -536,6 +629,60 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(dictionary['paths']['/api/v1/schedule/tasks'], '定时任务清单')
         self.assertEqual(dictionary['paths']['/api/v1/discovery'], '路由探测')
         self.assertEqual(dictionary['segments']['discovery'], '路由探测')
+
+
+class FileOpsPostRouteTest(unittest.TestCase):
+    """文件四件套（改名/删除/写回/压缩）走 _handle_post 的 500 回归（2026-11-15）。
+
+    /api/v1/bridge/prompt 分支里曾写 `files = body.get('files')`，Python 据此把整个
+    _handle_post 的 files 当成局部变量，于是任何文件操作在 files.allowed_device 这一行
+    就 UnboundLocalError，被子类 do_POST 兜成 500——手机端看起来就是「删除文件失败」。
+    """
+
+    def setUp(self):
+        self._tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(mock.patch.stopall)
+        for p in (
+            mock.patch.object(control.files, 'TRASH_DIR', self._tmp / 'trash'),
+            mock.patch.object(control.files, 'allowed_device', return_value=True),
+        ):
+            p.start()
+
+    def _post(self, path, body):
+        h = control.Handler.__new__(control.Handler)
+        h.path = path
+        h.command = 'POST'
+        h._body_cache = body
+        h.headers = {'X-Android-ID': 'test-device'}
+        h.client_address = ('127.0.0.1', 0)
+        h.record_api_call = lambda: None
+        captured = {}
+        h.send_json = lambda data, code=200: captured.update(data=data, code=code)
+        h._handle_post()
+        return captured
+
+    def test_delete_moves_file_into_trash(self):
+        src = self._tmp / 'note.md'
+        src.write_text('旧内容', encoding='utf-8')
+        cap = self._post('/api/v1/files/delete', {'path': str(src)})
+        self.assertEqual(cap['code'], 200, cap)
+        self.assertTrue(cap['data']['ok'])
+        self.assertFalse(src.exists())
+        self.assertEqual((self._tmp / 'trash' / 'note.md').read_text(encoding='utf-8'), '旧内容')
+
+    def test_rename_write_compress_reachable(self):
+        src = self._tmp / 'draft.md'
+        src.write_text('一', encoding='utf-8')
+        cap = self._post('/api/v1/files/write', {'path': str(src), 'content': '二'})
+        self.assertEqual(cap['code'], 200, cap)
+        self.assertEqual(src.read_text(encoding='utf-8'), '二')
+        cap = self._post('/api/v1/files/rename', {'path': str(src), 'name': 'final.md'})
+        self.assertEqual(cap['code'], 200, cap)
+        renamed = self._tmp / 'final.md'
+        self.assertTrue(renamed.exists())
+        cap = self._post('/api/v1/files/compress', {'path': str(renamed)})
+        self.assertEqual(cap['code'], 200, cap)
+        self.assertTrue((self._tmp / 'final.md.zip').exists())
 
 
 if __name__ == '__main__':

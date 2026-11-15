@@ -304,11 +304,15 @@ class DeviceBusyTest(unittest.TestCase):
              mock.patch.object(tools, 'run', return_value=ok), \
              mock.patch.object(tools, 'install_apk') as inst, \
              mock.patch.object(tools.config, 'TMP_DIR', pathlib.Path(self.tmp.name) / 'ai-tmp'), \
+             mock.patch.object(tools.config, 'DL_ROOT', pathlib.Path(self.tmp.name) / 'dl'), \
              mock.patch.object(tools, 'debug_targets', return_value=judged):
             payload = tools.build_project({'project': 'drill'})
         inst.assert_not_called()
         self.assertTrue(payload['noDevice'])
         self.assertFalse(payload['installed'])
+        # 无设备也要发布：对外链接必须跟着最新构建走
+        self.assertTrue(payload['published']['ok'])
+        self.assertEqual(payload['published']['url'], '/dl/drill-latest.apk')
         self.assertEqual(payload['debugTarget'], judged['debugTarget'])
         dropped = pathlib.Path(payload['artifactPath'])
         self.assertTrue(dropped.exists())
@@ -340,6 +344,7 @@ class DeviceBusyTest(unittest.TestCase):
              mock.patch.object(tools, '_physical_serial', return_value='PHYS-FREE'), \
              mock.patch.object(tools, 'run', return_value=ok), \
              mock.patch.object(tools, 'install_apk', return_value={'installedDeviceIds': ['PHYS-FREE']}), \
+             mock.patch.object(tools.config, 'DL_ROOT', pathlib.Path(self.tmp.name) / 'dl'), \
              mock.patch.object(tools, 'debug_targets', return_value=judged):
             payload = tools.build_project({'project': 'service-manager'})
         self.assertEqual(payload['installedDeviceIds'], ['PHYS-FREE'])
@@ -447,6 +452,61 @@ class DeviceDiscoveryCacheTest(unittest.TestCase):
         dt.assert_called_once_with(discovery=cards)
         disc.assert_not_called()
         self.assertEqual(payload['debugTarget'], judged['debugTarget'])
+
+
+class StaleWirelessTransportTest(unittest.TestCase):
+    """adb 列表里的"假在线"：无线调试重开后端口变了，旧传输还挂着 device。
+
+    不摘就会一路当在线——设备卡显示已连接、保活闸门判"都在线"从此不再重连
+    （2026-11-13 平板实录）。"""
+
+    def setUp(self):
+        tools._TRANSPORT_ALIVE.clear()
+        self.addCleanup(tools._TRANSPORT_ALIVE.clear)
+
+    def test_dead_port_is_disconnected_and_device_reported_missing(self):
+        state = {'devices': 'List of devices attached\n192.168.1.64:33917\tdevice\n'}
+        calls = []
+
+        def fake_run(binary, args, cwd, env, timeout):
+            calls.append(list(args))
+            if args[:1] == ['disconnect']:
+                state['devices'] = 'List of devices attached\n'
+            return {'ok': True, 'stdout': state['devices'] if args[:1] == ['devices'] else '',
+                    'stderr': ''}
+
+        class FakeClient:
+            port_probe = staticmethod(lambda host, port, timeout=1: False)
+
+            def autoconnect(self, force=False):
+                return {'connected': []}
+
+        with mock.patch.object(tools, 'run', side_effect=fake_run), \
+             mock.patch.object(tools, '_wireless_autoconnect', return_value=FakeClient()):
+            with self.assertRaises(tools.ToolError) as ctx:
+                tools.connected_devices('tablet')
+        self.assertEqual(ctx.exception.code, 'DEVICE_NOT_FOUND')
+        self.assertTrue(any(c[:1] == ['disconnect'] for c in calls), '端口不通的旧传输要断开')
+
+    def test_probe_result_is_cached_for_ttl(self):
+        """探活结论 15 秒内复用：/status 每几秒判两台设备，不能每次都现探。"""
+        hits = []
+
+        class FakeClient:
+            def port_probe(self, host, port, timeout=1):
+                hits.append((host, port))
+                return True
+
+        with mock.patch.object(tools, '_wireless_autoconnect', return_value=FakeClient()):
+            self.assertFalse(tools._wireless_transport_dead('192.168.1.64:33917'))
+            self.assertFalse(tools._wireless_transport_dead('192.168.1.64:33917'))
+        self.assertEqual(len(hits), 1)
+
+    def test_usb_transport_is_never_probed(self):
+        """序列号/USB 传输不做 TCP 探活（没有 ip:port 可探）。"""
+        with mock.patch.object(tools, '_wireless_autoconnect') as client:
+            self.assertFalse(tools._wireless_transport_dead('7PZHLB6DQKXWYDJN'))
+        client.assert_not_called()
 
 
 class RotationGuardTest(unittest.TestCase):

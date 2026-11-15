@@ -41,6 +41,8 @@ class ManifestTest(unittest.TestCase):
         self.assertIn('音色试听', mods)
         voice = next(m for m in payload['modules'] if m['name'] == '音色试听')
         # 音色试听模块除了试听三路由，还挂着 App「TTS」页的逐句音频整包一族。
+        # 2026-11-15 补：2026-11-12 TTS 改纯 AI 配给后，整篇合成/任务查询/音频检测
+        # 迁到工具面（/v1/tts/synthesize|job|analyze），文档页按同一分组呈现，共 16 条。
         self.assertEqual({r['path'] for r in voice['routes']},
                          {'/api/v1/voice/generate', '/api/v1/voice/audio',
                           '/api/v1/voice/stop',
@@ -48,7 +50,8 @@ class ManifestTest(unittest.TestCase):
                           '/api/v1/script-audio/text', '/api/v1/script-audio/sentence',
                           '/api/v1/script-audio/generate-all', '/api/v1/script-audio/tone',
                           '/api/v1/script-audio/stop', '/api/v1/script-audio/insert',
-                          '/api/v1/script-audio/delete', '/api/v1/script-audio/export'})
+                          '/api/v1/script-audio/delete', '/api/v1/script-audio/export',
+                          '/v1/tts/synthesize', '/v1/tts/job', '/v1/tts/analyze'})
 
 
 class ValidateTest(unittest.TestCase):

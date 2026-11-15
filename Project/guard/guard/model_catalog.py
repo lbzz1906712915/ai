@@ -16,8 +16,7 @@ import threading
 from . import config, model_store, opengo_catalog
 
 # 供应商 id → 展示名兜底。
-_PROVIDER_NAMES = {'bai': 'b.ai', 'meta': 'Meta', 'tokenhub-gpt': 'TokenHub',
-                   'deepseek-official': 'DeepSeek'}
+_PROVIDER_NAMES = {'bai': 'b.ai', 'deepseek-official': 'DeepSeek', 'cmd': 'Command Code'}
 
 _LOCK = threading.RLock()
 
@@ -61,7 +60,7 @@ def _bridge_default_model():
         return None
     if not isinstance(s, dict):
         return None
-    ref = str(s.get('model') or '').strip()  # 形如 "tokenhub/deepseek-v4-flash"
+    ref = str(s.get('model') or '').strip()  # 形如 "bai/deepseek-v4.1-flash"
     pid, sep, mid = ref.partition('/')
     if not sep or not pid or not mid:
         return None

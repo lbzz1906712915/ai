@@ -39,16 +39,19 @@ class ManifestShapeTest(unittest.TestCase):
         self.assertEqual([t['id'] for t in grid], ['finger', 'gaze', 'gomoku', 'chess', 'zombie'])
         for t in grid:
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
-        # 2026-11-13：浏览器走「扩展」同形的入口卡（homeEntry），不进宫格
-        self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('homeEntry')], ['browser'])
+        # 2026-11-13：浏览器改名「书签」收进核心坞（core），独立入口卡机制退役
+        self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('homeEntry')], [])
+        self.assertIn('browser', [t['id'] for t in tool_manifest.tools() if t.get('core')])
 
     def test_core_dock_rows_and_home_cards(self):
-        # 2026-11-13 用户定：接口文档与股票各自的独立卡收掉，坞里只留图标格——
-        # 核心坞一排四格：文件/定时任务/接口文档/股票。
+        # 2026-11-13 用户定：坞里一排四格——文件/定时任务/接口文档/书签；
+        # 股票从坞里撤掉（接口保留只给 AI 用），App 不再有股票入口。
         core = [t for t in tool_manifest.tools() if t.get('core')]
-        self.assertEqual([t['id'] for t in core], ['files', 'schedule', 'api_docs', 'stocks'])
+        self.assertEqual([t['id'] for t in core], ['files', 'schedule', 'api_docs', 'browser'])
         row1 = [t['id'] for t in core if t.get('dockRow', 1) == 1]
-        self.assertEqual(row1, ['files', 'schedule', 'api_docs', 'stocks'])
+        self.assertEqual(row1, ['files', 'schedule', 'api_docs', 'browser'])
+        self.assertNotIn('stocks', [t['id'] for t in tool_manifest.tools()],
+                         '股票不再有任何 App 入口（个股条目仍留在 group 里给取价用）')
         # 模型：homeStrip 保留（不进宫格），去 core（不进坞）
         quota = next(t for t in tool_manifest.tools() if t['id'] == 'quota')
         self.assertFalse(quota.get('core'), '模型已退坞')
@@ -56,15 +59,12 @@ class ManifestShapeTest(unittest.TestCase):
         # 首页独立卡机制整体退役：清单里不应再有 homeCard/box 条目，App 也不再渲染这两种卡
         self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('homeCard')], [])
         self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('box')], [])
-        # 坞里两格都要点得开：client 路由进「接口文档」页与「股票」页
-        for tid in ('api_docs', 'stocks'):
+        # 坞里每格都要点得开：client 路由进「接口文档」页与「书签」页
+        for tid in ('api_docs', 'browser'):
             entry = next(t for t in tool_manifest.tools() if t['id'] == tid)
             self.assertTrue(entry.get('client'), f'{tid} 要点开有去处')
         # TTS 2026-11-12 已整体摘出 App（改 AI 侧接口 /v1/tts/*），清单里不应再有入口
         self.assertNotIn('tts', [t['id'] for t in tool_manifest.tools()])
-        # 股票不再是 h5 插件
-        stocks = next(t for t in tool_manifest.tools() if t['id'] == 'stocks')
-        self.assertFalse(stocks.get('h5'), 'stocks 不应再是 h5 插件')
         # 自选股条目要有行情代码
         for t in tool_manifest.tools():
             if t.get('group') == 'stocks':

@@ -13,8 +13,9 @@ import threading
 import time
 import urllib.parse
 
-from . import (api_usage, bai_quota, config, files, frp88, h5_assets, health, log, model_catalog,
-               proc, repair, runtime, schedule, snapshot, stock_quote, tool_manifest, tunnel, util)
+from . import (api_usage, bai_quota, config, documents, files, frp88, h5_assets, health, log,
+               model_catalog, proc, repair, runtime, schedule, snapshot, stock_quote,
+               tool_manifest, tunnel, util)
 
 
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
@@ -132,21 +133,65 @@ def _log_source_path(port):
     return config.API_LOGS / f'{port}.log'
 
 
-def service_log_pairs(lines):
-    """把日志行解析成 (展示行, 详情摘要) 列表；与 /api/v1/logs 同源同过滤。
+# 日志页只读尾部窗口：8888.log 曾长到 300MB，整份 read_text 要 2 秒且吃满内存，
+# App 端等不到回包就当成「没日志」。4MB ≈ 一千多条接口记录，翻页够用。
+LOG_TAIL_BYTES = 4 * 1024 * 1024
 
-    摘要只带方法/路径/状态/时间 + 原始行号 n；完整请求输入/输出不进列表报文，
-    点开某一行时由 /api/v1/logs/detail?port&n 单独取（日志只追加，行号稳定）。
+
+def log_port_ok(port):
+    """日志接口认的端口：服务清单内的端口 + 守护自己的控制端口。
+
+    守护行（8888）不在 FIXED_SERVICES 里——它只是控制面端口，所以旧白名单
+    一律拒绝，日志页永远空白（2026-11-13 用户报「点开守护没日志」）。
+    """
+    if not port:
+        return False
+    try:
+        value = int(port)
+    except (TypeError, ValueError):
+        return False
+    if value == config.CONTROL_PORT:
+        return True
+    return value in {meta['port'] for meta in config.FIXED_SERVICES.values()}
+
+
+def _log_entries(port):
+    """日志行 + 每行的字节偏移；隧道读 frpc 自己的文件，其余读接口日志尾部窗口。"""
+    if port == config.TUNNEL_LOG_PORT:
+        return [(None, line) for line in tunnel.tunnel_runtime_lines()]
+    return util.read_log_entries(_log_source_path(port), LOG_TAIL_BYTES)
+
+
+def chunk_entries(raw, base):
+    """把一段以换行结尾的字节切成 [(字节偏移, 行文本)]（实时流增量用）。"""
+    entries = []
+    pos = base
+    for line in raw.split(b'\n')[:-1]:
+        entries.append((pos, line.decode('utf-8', 'replace')))
+        pos += len(line) + 1
+    return entries
+
+
+def service_log_pairs(entries):
+    """把日志条目解析成 (展示行, 详情摘要) 列表；与 /api/v1/logs 同源同过滤。
+
+    entries 是 [(字节偏移, 行)] 或裸行字符串。摘要只带方法/路径/状态/时间 + 定位串 n
+    （文件字节偏移；行号会随追加漂移，偏移不会）；完整请求输入/输出不进列表报文，
+    点开某一行时由 /api/v1/logs/detail?port&n 单独取。
     """
     pairs = []
-    for n, ln in enumerate(lines):
+    for index, item in enumerate(entries):
+        if isinstance(item, tuple):
+            locate, ln = item
+        else:
+            locate, ln = index, item
         rec = util.parse_api_record(ln)
         if rec:
             dis = rec.get('d') or f"{rec.get('t', '')} :{rec.get('port')} {rec.get('m')} {rec.get('p')}"
             if HEALTH_LINE_RE.search(dis):
                 continue
             pairs.append((dis, {'m': rec.get('m'), 'path': rec.get('p'),
-                               'status': rec.get('status'), 't': rec.get('t'), 'n': n,
+                               'status': rec.get('status'), 't': rec.get('t'), 'n': locate,
                                'via': rec.get('via')}))
         else:
             if HEALTH_LINE_RE.search(ln):
@@ -160,7 +205,11 @@ def control_help():
     for sid, meta in config.FIXED_SERVICES.items():
         aliases = sorted(k for k, v in config.CONTROL_IDS.items() if v == sid)
         if not aliases and sid == 'practice-front': aliases = ['practice-front']
-        services.append({'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases})
+        entry = {'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases}
+        if meta.get('schedule_task'):
+            # 常驻能力型服务没有 start/stop 路由：启停落在排班开关上（/api/v1/schedule/tasks/{id}/enabled）
+            entry['schedule_task'] = meta['schedule_task']
+        services.append(entry)
     return {
         'ok': True,
         'service': config.GATEWAY_NAME,
@@ -186,19 +235,28 @@ def control_help():
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
-            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态；services[] 每条带 selfHeal（自愈口径与结果：retrySec/stableSec 是策略值，giveUp=true 表示异常断开后重试一次仍拉不起、已放弃自动拉起，reason 与 at 说明是哪次失败，恢复要显式 start/restart 或重开自动拉起）；devices[] 返回型号/身份令牌/serial/busy/debuggable/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因；顶层 debugTarget 是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且可发现的唯一设备才 usable=true，多台或没有时 usable=false 并给 reason，不猜）（注意：/health 现为工具面心跳，快照用本接口）'},
+            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态（含常驻能力型服务「无线设备保活」：taskId 指向排班开关、detail 报巡检节奏与最后一轮结果）；services[] 每条带 selfHeal（自愈口径与结果：retrySec/backoffFactor/maxDelaySec/maxAttempts/stableSec 是策略值，attempt 是当前已连续重试次数，giveUp=true 表示按 5s→15s→45s… 递进重试 maxAttempts 次仍拉不起、已放弃自动拉起，reason 与 at 说明是哪次失败，恢复要显式 start/restart 或重开自动拉起）；devices[] 返回型号/身份令牌/serial/busy/debuggable/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因；顶层 debugTarget 是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且可发现的唯一设备才 usable=true，多台或没有时 usable=false 并给 reason，不猜）（注意：/health 现为工具面心跳，快照用本接口）'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/dsh.json'], 'params': {'service': 'gateway|practice，默认 gateway'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态（gateway 指守护网关自身，旧别名 harness 仍兼容；practice 为业务服务）'},
             {'method': 'GET', 'path': '/h5/{plugin}/{file}', 'params': {'plugin': 'h5/ 目录下的插件文件夹名（tts/stocks/finger，见 GET /api/v1/tools 的 h5 字段）', 'file': '插件目录内的相对路径（一般 index.html，也可 js/css/图片）'}, 'purpose': 'H5 扩展插件静态托管：返回插件目录内的页面/脚本/样式（壳内无数据，数据接口照旧走设备白名单；目录穿越拒绝）。App 用通用 WebView 容器打开 /h5/<插件>/index.html，页面 JS 直调本清单里的现有接口'},
-            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，其余读控制操作日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤）；返回 lines 展示行 + details 摘要（方法/路径/状态/原始行号 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
-            {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口', 'n': '必填，/api/v1/logs 返回的原始行号'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
+            {'method': 'GET', 'path': '/dl/{file}', 'params': {'file': 'dl/ 目录下的文件名（<project>-latest.apk 或 versions.json）'}, 'purpose': '安装包公开下载：返回 dl/ 目录内的构建产物，按附件下发（手机点链接直接下载）。免设备鉴权——目录里只有安装包与版本清单，没有业务数据；构建成功后同批覆盖 `<project>-latest.apk` 并刷新 versions.json，链接保持不变。App「检查更新」读 versions.json 比 versionCode，发现新版就用系统浏览器打开对应 apk 链接。目录穿越拒绝'},
+            {'method': 'GET', 'path': '/api/v1/documents', 'purpose': '「文档」页的文件板块清单：读取 AI 资产目录 Document/ 下的 *.md（`_` 开头的是草稿，不列出），回 sections[]（id、标题取首个 # 标题、bytes、updatedAt）。加板块只需丢一个 md 文件，不改 App、不重装'},
+            {'method': 'GET', 'path': '/api/v1/documents/{id}', 'params': {'id': '板块 id（文件名去 .md，见清单；不接受路径）'}, 'purpose': '读一个文档板块的 Markdown 原文（title/markdown/bytes），由 App 自行渲染；单份上限 512 KB，越界 400、不存在 404'},
+            {'method': 'GET', 'path': '/api/v1/api-docs/md', 'params': {'module': '模块名（可选，给了就返回整篇模块正文）', 'method': '大写方法名，与 path 同时给才按单条查', 'path': '接口路径模板（可选）'}, 'purpose': '接口文档的静态 Markdown 正文：守护把每条接口按 调用地址/入参格式/出参格式/调用示例/接口基本说明 渲染进 Document/api-docs/<模块>.md，App 只渲染；不带参数回模块清单，带 module 回整篇，带 method+path 回单条。改内容改规格或直接改 md，不用重装 App；调用热度与累计次数不写进文件，另取 /api/v1/api-docs 拼数据块'},
+            {'method': 'GET', 'path': '/api/v1/overview', 'purpose': '首页收起态摘要（守护 App 首页下拉框都收起时用的轻量接口）：只回服务总数/运行数与设备在线数/离线 key，外加 autoRelaunch；不跑健康探测、不读 Mac 进程清单、不下发设备详情，比 /status 轻一个量级。展开设备或服务卡时 App 再拉 /status'},
+            {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，8888 读守护自身接口日志，其余读对应服务接口日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤；只读文件尾部约 4MB 窗口，大文件不整份读）；返回 lines 展示行 + details 摘要（方法/路径/状态/定位串 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
+            {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口或 8888', 'n': '必填，/api/v1/logs 返回的定位串（该行在日志文件中的字节偏移）'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
-            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 TokenHub / DeepSeek / b.ai / OpenCode Go 的 API Key 与基址、元衡的网页登录账号密码，外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币；元衡 2,500,000 点 = ¥1）。App 首次进额度页取一次存内存，各家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；元衡只下发网页登录账号，App 自己登录读余额；守护不再代跑签到。OpenCode Go 没有余额概念（订阅制），App 拿这份 key 直连 GET https://opencode.ai/inference/go/v1/usage 读 rolling/weekly/monthly 三个周期的已用百分比与重置时间，额度页那张卡显示周额度与月额度。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
+            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 DeepSeek / b.ai / OpenCode Go / Command Code 的 API Key 与基址（TokenHub 2026-11-14 按用户要求整组删除，不再下发），外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币）。App 首次进额度页取一次存内存，各家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；守护不再代跑签到。OpenCode Go 没有余额概念（订阅制），App 拿这份 key 直连 GET https://opencode.ai/inference/go/v1/usage 读 rolling/weekly/monthly 三个周期的已用百分比与重置时间，额度页那张卡显示周额度与月额度。Command Code 是 GOAT 订阅，App 直连 GET https://api.commandcode.ai/alpha/billing/credits（命令行 /usage 同一条）读 5 小时 / 每周两个窗口的 used·cap·resetAt 与剩余月度 credits，再用 GET /alpha/usage/summary 的已用月度 credits 凑出月度百分比；卡面三段都是已用百分比加重置时刻。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
                 {'method': 'GET', 'path': '/api/v1/h5/tools', 'params': {}, 'purpose': '扩展工具资源清点：items[] 每个 H5 插件一条（plugin/id/name/description/icon、files 文件数、bytes 插件本体字节、shared 依赖的共享算法库目录名、sharedBytes 与 totalBytes 含共享的合计、version 插件本体内容指纹）；shared[] 是 h5 根下以 _ 开头的共享库（_ort/_mp 这类，带 files/bytes/usedBy 被哪些插件用），多插件共用的库只算一份、不按插件复制。手机壳「扩展工具」列表页唯一数据源，插件名单跟着 /api/v1/tools 的 h5 字段走，新增插件不改本接口'},
             {'method': 'GET', 'path': '/api/v1/h5/pull', 'params': {'plugin': '插件目录名（见 /api/v1/h5/tools 的 items[].plugin）'}, 'purpose': '把一个扩展工具打离线包：内存里现打 zip 直接回（服务器侧不落中间文件），条目路径与 /h5/ 的 URL 路径一致（finger/index.html、_mp/wasm/…），手机端按路径原样落盘即可离线加载；包体含插件本体 + 它用到的共享算法库，响应头 X-Bundle-Files 报文件数，.DS_Store 一类噪声不入包；plugin 不在位回 404 plugin-not-found'},
                 {'method': 'GET', 'path': '/api/v1/browser/bookmarks', 'params': {}, 'purpose': '内置浏览器书签清单（App 浏览器首页唯一数据源）：items[] 按 order/createdAt 排好，每条 id/url/title/order/createdAt/updatedAt；多设备共用同一份（落 state/browser-bookmarks.json，0600）'},
             {'method': 'POST', 'path': '/api/v1/browser/bookmarks/save', 'params': {'body': '{"url":"https://…","title":"可选","id":"可选，带 id 即改这条"}'}, 'purpose': '新增或修改一条书签；只收 http/https，title 缺省取域名；同名不合并，按 id 区分'},
             {'method': 'POST', 'path': '/api/v1/browser/bookmarks/delete', 'params': {'body': '{"id":"书签 id"}'}, 'purpose': '删一条书签；条目已被别的设备删掉时回 404 bookmark-not-found'},
+            {'method': 'GET', 'path': '/api/v1/browser/cookies', 'params': {'host': '站点域名（不带 www.）'}, 'purpose': '取某站点的登录态（CookieManager 口径的 cookie 头），供另一台设备打开同一站点时自动补上；没有记录回空串。与密钥面同闸门：仅回环与局域网，隧道来源 403'},
+            {'method': 'GET', 'path': '/api/v1/browser/storage', 'params': {'origin': '站点源，形如 https://mail.google.com'}, 'purpose': '取某源 localStorage 快照（JSON 字符串），供另一台设备打开同一站点时注入；没有记录回空串。WebView 不暴露 localStorage 接口，只能靠页面上下文 dump/注入；IndexedDB 与 CacheStorage 没有原生接口，不在同步范围。仅回环与局域网'},
+            {'method': 'POST', 'path': '/api/v1/browser/storage', 'params': {'body': '{"origin":"https://example.com","data":"{\"k\":\"v\"}"}'}, 'purpose': '写入/覆盖某源的 localStorage 快照；空串或 {} 表示清除；单源上限 512 KB，超过 2000 个源按最久未更新淘汰；仅回环与局域网'},
+            {'method': 'POST', 'path': '/api/v1/browser/cookies', 'params': {'body': '{"host":"example.com","cookie":"a=1; b=2"}'}, 'purpose': '写入/覆盖某站点的登录态（一台设备登录完就推上来，另一台读走）；空 cookie 表示清除该记录；单站点上限 64 KB，超出按最久未更新淘汰；仅回环与局域网'},
             {'method': 'POST', 'path': '/api/v1/browser/download', 'params': {'body': '{"url":"https://…"}'}, 'purpose': '手机点下载时由守护代抓：落 ~/AI/.tmp/（每日清扫、隔夜即删，回包 expiresDays 说明保留天数），重名加时分秒后缀；只放行 http/https 的 80/443，域名解析后必须是公网地址、重定向逐跳复检，限 128 MB / 60 s——这条防的是网页借守护访问本机管理面（SSRF）'},
             {'method': 'GET', 'path': '/api/v1/vault/items', 'params': {}, 'purpose': '密钥库平铺清单（不含值）：每条只回 id/name/kind/host/note/updatedAt，secret 与 account 一律不下发；仅回环与局域网可用，隧道来源 403（隧道是明文链路，密钥不走）'},
             {'method': 'POST', 'path': '/api/v1/vault/token', 'params': {'body': '{}'}, 'purpose': '签发密钥页一次性会话令牌（10 分钟、绑 X-Android-ID 设备、最多 20 个）；取值/存值/删除/导入都必须带它，令牌不进 URL 只进请求体；仅回环与局域网可用'},
@@ -206,9 +264,9 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/vault/item/save', 'params': {'body': '{"token":"…","id":"可选，带 id 即改","name":"必填","kind":"标签如 ssh/github/网站","host":"可选，网站域名","account":"可选","secret":"值（可放多行私钥，上限 1 MB）","note":"可选"}'}, 'purpose': '新增或修改一条平铺密钥；条目无层级，kind 只是标签；仅回环与局域网可用'},
             {'method': 'POST', 'path': '/api/v1/vault/item/delete', 'params': {'body': '{"id":"条目 id","token":"…"}'}, 'purpose': '删一条密钥条目；仅回环与局域网可用'},
             {'method': 'POST', 'path': '/api/v1/vault/import', 'params': {'body': '{"token":"…"}'}, 'purpose': '把历史分类密钥一次性摊成平铺条目（幂等，同名同 kind 跳过）：ssh/github/android 这类手工密钥搬进 items[]；llm/frp/practice 是程序读的结构化配置，一律跳过不平铺'},
-            {'method': 'GET', 'path': '/api/v1/stocks/quotes', 'params': {'refresh': '1=跳过 5 秒缓存实拿最新价（行情卡「刷新」按钮用），缺省走缓存'}, 'purpose': '自选个股实时快照：清单里 group=stocks 的条目（symbol 字段给 6 位代码）逐条返回 id/name/symbol/price 现价/preClose 昨收/change 涨跌额/pct 涨跌幅%/time 行情时点/channel 渠道。走腾讯批量接口一条请求拿全部（实测 0.15 秒），东财单只兜底；服务端带 5 秒缓存防连点打爆上游，refresh=1 绕开缓存但仍回写。手机壳首页「股票行情卡」数据源，涨跌幅口径与 /v1/market?kind=quote 一致'},
-            {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：OpenCode Go 厂商分组走上游实时目录（清单里每个模型带 pricing：上游 cost 原样透出的每百万 token 输入/输出价与缓存价，带时段倍率的另标 hasTimeMultipliers；上游没给价的就不带该字段，端上不猜价），分组的可见名单写死在 config.OPENGO_VISIBLE_VENDORS（2026-11-06 用户定案：网页版开关本地读不到，只留国产三家 alibaba/zhipuai/deepseek；2026-11-10 曾加 tencent 混元、同日按用户要求撤回——hy4 单价是 flash 档的六倍、hy3 长程编码又不如在用的，要放行往名单加回一条 vendor key 即可）；后面的模型库分组（bai / meta / tokenhub-gpt，DeepSeek 官方那组同日按用户要求删除）真相源是 ~/.guard/models.db，enabled 表示该模型可选。App 的「模型」页与首页模型长条都读这一份；原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
-            {'method': 'POST', 'path': '/api/v1/models/toggle', 'params': {'body': '{"provider":"tokenhub-gpt","model":"glm-5.3","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
+            {'method': 'GET', 'path': '/api/v1/stocks/quotes', 'params': {'refresh': '1=跳过 5 秒缓存实拿最新价，缺省走缓存'}, 'purpose': '自选个股实时快照：清单里 group=stocks 的条目（symbol 字段给 6 位代码）逐条返回 id/name/symbol/price 现价/preClose 昨收/change 涨跌额/pct 涨跌幅%/time 行情时点/channel 渠道。走腾讯批量接口一条请求拿全部（实测 0.15 秒），东财单只兜底；服务端带 5 秒缓存防连点打爆上游，refresh=1 绕开缓存但仍回写。2026-11-13 起 App 无股票入口，接口保留给 AI/脚本取价；涨跌幅口径与 /v1/market?kind=quote 一致'},
+            {'method': 'GET', 'path': '/api/v1/models', 'purpose': '读取守护侧模型清单：OpenCode Go 厂商分组走上游实时目录（清单里每个模型带 pricing：上游 cost 原样透出的每百万 token 输入/输出价与缓存价，带时段倍率的另标 hasTimeMultipliers；上游没给价的就不带该字段，端上不猜价），分组的可见名单写死在 config.OPENGO_VISIBLE_VENDORS（2026-11-06 用户定案：网页版开关本地读不到，起初只留国产三家 alibaba/zhipuai/deepseek；2026-11-14 用户要求隐藏智谱与千问，现只剩 deepseek 一家，要放行往名单加回对应 vendor key 即可；2026-11-10 曾加 tencent 混元、同日按用户要求撤回——hy4 单价是 flash 档的六倍、hy3 长程编码又不如在用的）；后面的模型库分组（只剩 bai；元衡、DeepSeek 官方、TokenHub 三组均按用户要求整组删除）真相源是 ~/.guard/models.db，enabled 表示该模型可选。App 的「模型」页与首页模型长条都读这一份；原路径 /api/v1/harness/models，2026-10-29 去掉 Harness 字样（App 已同步改名）'},
+            {'method': 'POST', 'path': '/api/v1/models/toggle', 'params': {'body': '{"provider":"bai","model":"qwen3.8-flash","enabled":false}'}, 'purpose': '开关一个模型（只改守护库）；每组最后一个启用模型不能关，库里没有的模型要先 upsert 加进来'},
             {'method': 'POST', 'path': '/api/v1/models/upsert', 'params': {'body': '{"provider":"bai","model":"deepseek-v4.1-flash","name":"DeepSeek-Flash","contextWindow":128000,"maxTokens":131072}'}, 'purpose': '新增或改写一个模型（name/contextWindow/maxTokens/enabled 可选，未给的字段保留库中原值）；只写守护库，参数一律以厂商实时口径为准，不填不猜'},
             {'method': 'POST', 'path': '/api/v1/models/remove', 'params': {'body': '{"provider":"bai","model":"deepseek-v4-flash"}'}, 'purpose': '从守护侧模型库删除一个模型；每组最后一个启用模型不能删（要删先关掉再删）'},
             {'method': 'GET', 'path': '/api/v1/tunnel/overview', 'purpose': '88FRP 通道列表+运行状态+官方按天流量（今天/7天/30天）'},
@@ -225,28 +283,20 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/compress', 'params': {'path': '要压缩的文件/目录绝对路径'}, 'purpose': '打包成 <原名>.zip 放在源的同一目录；同名 zip 已存在即拒绝不覆盖，源超过 512 MB 或 2 万个文件也拒绝（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）；自动拉起开启时 stop 被 409 拒绝；start/restart 会撤销该服务的自愈放弃标记'},
-            {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务异常断开后等 5 秒只重试拉起一次，仍拉不起（启动抛错或活不过 60 秒）就放弃自动拉起；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch，放弃与否见 services[].selfHeal.giveUp，重开开关会撤销全部放弃标记'},
+            {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务异常断开后第一次隔 5 秒拉起，仍失败则按 3 倍递增（5s→15s→45s→135s→300s）重试，最多 5 次；拉起来活不过 60 秒算失败继续下一档，5 次都拉不起才放弃；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch，放弃与否见 services[].selfHeal.giveUp，重开开关会撤销全部放弃标记'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关在 /api/v1/schedule/tasks 管理）'},
             {'method': 'GET', 'path': '/api/v1/quota/baseline', 'params': {}, 'purpose': 'b.ai 今日消耗的差值基准：b.ai 上游只放行推理路径与 /v1/balance，回包里只有余额、没有"今日用量"（/v1/usage 等一律 403），所以"今天花了多少"只能拿当天最早一次余额减当前余额。守护每天 0 点（定时任务 bai_baseline）读一次余额记成当天基线，回包 date/at/source/credits/data，data 是上游原样回包、怎么折算 credits 由 App 决定（与读实时余额同一套派生）；今天还没有基线时 date/credits 为 null，App 那行就不显示今日消耗'},
             {'method': 'POST', 'path': '/api/v1/quota/baseline', 'params': {'body': '{"credits": 13979053}'}, 'purpose': '0 点那一班没跑成时（Mac 睡了、代理不通、任务被停用）由 App 补锚：App 读到余额顺手报一次，守护只在当天还没有基线时落笔，已有基线就原样回它——基线的定义是当天最早一次余额，晚到的值不许覆盖更早的，否则今日消耗会算少；补锚记 source=first-read，App 那行会标"自 HH:MM 起算"（自动那一路是定时任务 bai_baseline）'},
-            {'method': 'GET', 'path': '/api/v1/schedule/tasks', 'purpose': '定时任务清单（守护 App「定时任务」页）：tasks[] 逐个给 id、名称、用途、开关、触发时刻与计划描述、下次触发时刻、上次运行时间/结果；**这张表就是排班本身**——删除掉的任务不在这张表里（也不在状态文件的排班行里，只在 deleted 清单留一个 id），调用方不必再自己过滤 removed；要看或恢复已删除的按 id 走下面两条；只读本地排班与运行记录，绝不打上游'},
+            {'method': 'GET', 'path': '/api/v1/schedule/tasks', 'purpose': '定时任务清单（守护 App「定时任务」页）：tasks[] 逐个给 id、名称、用途、开关、触发时刻与计划描述、下次触发时刻、上次运行时间/结果；**这张表就是排班本身**——删除掉的任务不在这张表里（也不在状态文件的排班行里，只在 deleted 清单留一个 id），调用方不必再自己过滤 removed；常驻能力型任务（无线设备保活 android_keepalive）也不在表里，它在 /status.services 里当服务展示，但按 id 仍可查详情/改开关/手动跑；要看或恢复已删除的按 id 走下面两条；只读本地排班与运行记录，绝不打上游'},
             {'method': 'GET', 'path': '/api/v1/schedule/tasks/{id}', 'params': {'id': '任务 id，见 tasks[].id；已删除的要按 id 点名'}, 'purpose': '单个定时任务的执行情况：task=排班状态（同清单），runs=最近最多 20 次运行流水（时间、触发方式、成败、耗时、结果摘要，新→旧），runStats=流水里成功/失败条数；已删除的任务也仍可按 id 查到（task.removed=true、流水已被清空），恢复靠这条认得它；只读本地记录，绝不打上游；未知 id 404'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/enabled', 'params': {'id': '任务 id，见 tasks[].id', 'body': '{"enabled": true|false}'}, 'purpose': '定时任务开关：停用=到点不再跑（已在跑的那一班不中断，手动运行也不受影响）；改完即时生效，调度线程被唤醒重算，不等守护重启；未知 id 404'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/time', 'params': {'id': '任务 id', 'body': '{"time": "HH:MM"}'}, 'purpose': '改定时任务的触发时刻（24 小时制，只到分钟）；持久化后立即按新时刻重排；格式不合法 400'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/run', 'params': {'id': '任务 id'}, 'purpose': '立刻手动跑一次（不受开关限制，与定时那一班共用同一把任务锁，绝不双跑）；同步等跑完再回包，情绪面抓取约 30-60 秒，客户端读超时要给足；回包 seconds=本次耗时、task=最新状态（成功与否看 task.lastOk）'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并把它的行从排班表里整条拿掉（个性化时刻/开关与运行流水一起抹掉，状态文件只在 deleted 清单留一个 id 作凭据）；清单接口从此不再返回它，找回按 id 调 restore'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id（不在清单里，只能按 id 点名）'}, 'purpose': '恢复被删除的定时任务：把 id 从 deleted 清单摘掉，重新按代码默认时刻与默认开关排班并回到清单里（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
-            {'method': 'POST', 'path': '/api/v1/finger/frame', 'params': {'body': '{"jpeg": "<base64 JPEG>", "frameId": 12, "captureNs": 123456789}'}, 'purpose': '指尖跟踪：平板把一帧画面推上来，同一次响应里带回指尖标记（x/y/conf/speed/frameId）。数据流是「平板推帧 → Mac 算标记 → 同一响应回标记」，平板不需要反向拉流，因此不依赖 adb 链路，人在外面通过隧道也能用。守护把帧转给独立算法进程（守护自带解释器没有 cv2，算法跑在项目自带 .venv-mp 里）。回包 ok=false 表示这一帧没检出指尖（坐标为 null）'},
-            {'method': 'POST', 'path': '/api/v1/finger/algorithm', 'params': {'body': '{"enabled": true}'}, 'purpose': '启停指尖跟踪算法（关掉后推帧不再计算）'},
-            {'method': 'GET', 'path': '/api/v1/finger/status', 'purpose': '指尖跟踪算法服务状态：enabled/running/frames/detections/last'},
-            {'method': 'POST', 'path': '/api/v1/gaze/frame', 'params': {'body': '{"jpeg": "<base64 JPEG>", "frameId": 12, "captureNs": 123456789}'}, 'purpose': '视线焦点：手机把前置摄像头一帧推上来，同一次响应带回焦点坐标（fx/fy 为用户视角 0..1 归一化坐标，已含镜像翻转与头部姿态补偿；conf/calibrating）。算法在独立进程跑 MediaPipe FaceLandmarker。标定：算法启动后前 ~25 帧取平均作"注视中心"基线，期间 calibrating=true、焦点为 null；回包 ok=false 表示未检出人脸或仍在标定'},
-            {'method': 'POST', 'path': '/api/v1/gaze/algorithm', 'params': {'body': '{"enabled": true}'}, 'purpose': '启停视线焦点算法（关掉即清空标定基线；重新打开自动重新标定）'},
-            {'method': 'GET', 'path': '/api/v1/gaze/status', 'purpose': '视线焦点算法服务状态：enabled/running/frames/detections/calibrating/baseline/orient/last'},
             {'method': 'POST', 'path': '/api/v1/websearch/search', 'purpose': '联网搜索：body {"q":"搜索词","limit":1-50,"engines":["baidu"]}（engines 也可给逗号串，省略用默认引擎）。守护转给本机托管的 open-websearch 上游（只绑 127.0.0.1、免密钥爬公开结果页），回 {ok,data:{query,engines,count,seconds,results[],partialFailures}}；参数非法 400（search_bad_request/search_engine_not_allowed），上游没起 503（search_upstream_unreachable 等），超时 504；每次调用按服务端口落一行接口日志，守护 App「联网搜索」服务卡的日志页读这条流'},
             {'method': 'POST', 'path': '/api/v1/websearch/fetch', 'purpose': '网页正文抓取：body {"url":"https://…","maxChars":1000-200000,"renderMode":"request|auto|browser"}；与 /api/v1/websearch/search 配套（先搜链接再取全文）。本机未装 Playwright，browser 与 auto 的浏览器兜底都回 search_browser_unavailable，不静默降级'},
             {'method': 'GET', 'path': '/api/v1/websearch/status', 'purpose': '联网搜索服务自述：上游版本/能力/生效引擎与搜索模式 + 守护侧端口与允许引擎；用来区分"搜索没结果是站点问题"还是"服务没起"（上游没起回 503）'},
-            {'method': 'POST', 'path': '/api/v1/gaze/calibrate', 'params': {'body': '{"x": 0..1, "y": 0..1}'}, 'purpose': '视线焦点五点校准：用户正注视该屏幕点时提交，算法进程取最近眼动特征均值作样本；攒满 5 点（中心+四角）自动最小二乘训练"眼动→屏幕坐标"映射，光标幅度贴合用户本人视线'},
-            {'method': 'GET', 'path': '/api/v1/gaze/stream', 'purpose': '视线焦点坐标 SSE 流（text/event-stream）：守护轮询算法进程最新结果，一变即推 data 行（JSON：ok/fx/fy/conf/calibrating/calibrated）；页面光标由本流驱动，与推帧响应解耦；每 15 秒一行 : ping 心跳'},
             {'method': 'GET', 'path': '/api/v1/bridge/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Bridge 最近会话列表（需 X-Android-ID）：经 Bridge 聊天桥读会话清单（serve 侧管理会话；OpenCode 会话按项目隔离，这里合并 serve 上所有项目目录的会话再按 id 去重）；排序：正常会话在前（按更新时间倒序），subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏；回包 Envelope（ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount、子会话另带 sub=true——只管名字与时间，工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）；桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/abort', 'params': {'body': '{"sessionId": "会话 id"}'}, 'purpose': '打断某会话在跑的轮次（需 X-Android-ID）：经桥向 opencode serve 发 abort；轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失；幂等——没有在跑的轮次也回 200'},
             {'method': 'GET', 'path': '/api/v1/bridge/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/bridge/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）', 'keepRunning': '可选，1/true=允许守护把在跑轮次的未完成 assistant 正文裁掉、保留 thought/tool 过程（端上确信该会话在跑时才带，跑完的会话不带；守护按引擎完成标记兜底，已完成内容不裁）'}, 'purpose': 'Bridge 单会话历史（需 X-Android-ID）：经桥读会话历史；Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，user/assistant 正文外还回放 thought 思考与 tool 动态，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；另带 pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions}]（空数组＝确认没有，字段缺省＝serve 拉不到＝未知）——提问是一次性事件不在历史里，端上打开会话据此立刻补卡，不用等事件流快照 ticker（2026-11-08 用户报"点进等回答的会话弹窗过很久才出"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；桥读取失败 502 BRIDGE_SESSION_FAILED'},
@@ -255,6 +305,8 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/bridge/model', 'params': {'body': '{"provider": "供应商 id", "model": "模型 id"}（见 GET /api/v1/models，两者非空）'}, 'purpose': '记录用户当前聊天模型选择：App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型'},
             {'method': 'POST', 'path': '/api/v1/bridge/prompt', 'params': {'body': '{"text": "用户消息（带附件时可为空）", "sessionId": "可选，省略=新会话", "provider": "可选，Bridge 模型清单里的 provider", "model": "可选，与 provider 成对", "files": [{"uri": "file://电脑侧绝对路径", "name": "可选，上传接口回包里的 name"}]}'}, 'purpose': 'Bridge 发消息（需 X-Android-ID）：守护把消息转发 serve 的 prompt_async（轮次本体在 OpenCode 里跑）立刻回 Envelope data={sessionId}；files 是聊天附件（2026-11-10 加号上传）：uri 用 POST /api/v1/files/upload 回包里的 path，serve 收理后按文件字节读入转给模型（图片要走支持视觉的模型；file:// 必须指向这台 Mac 上真实存在的文件，一批最多 8 个、单个 20 MiB 内）；输出与状态走 GET /api/v1/bridge/events（端上自己解析，无二次加工流）；同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY 一句话说明，不同会话并行互不阻塞；会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED'},
             {'method': 'GET', 'path': '/api/v1/bridge/events', 'purpose': 'OpenCode 原生事件流 SSE（需 X-Android-ID，text/event-stream）：serve 的 /event 事件原样转发（守护零加工、零过滤），端上状态与实时输出的唯一来源；event 名固定 raw，data 是 serve 事件原样 JSON {type, properties}，代表性 type：session.status（properties.status.type=busy|idle）、session.idle、session.deleted、合成快照 bridge.status.snapshot、message.part.updated（part{id,type,tool,state}）、message.part.delta（partID/field/delta）、message.updated、question.asked/replied/rejected；守护在读 serve 事件流每次（重）连后先补一条合成事件 bridge.status.snapshot（properties.active=当前真忙的会话清单，properties.pending=serve 上此刻挂着的待答提问清单[{sessionID,requestID,questions}]，空数组＝确认没有、字段缺省＝未知，端上据此清或保持「等待」标记）用于端上自愈错过的终态与错过的 question.asked（提问无重放、漏了会话就永远等不到答案，2026-11-08 用户报），且每个有订阅者的时段每 15 秒再广播一次同款快照（终态在任何一跳静默丢失时最迟一个周期内校正），之后每 5 秒注入 : ping 心跳；断开重连不重放（没收到的事件去 GET /api/v1/bridge/session 历史补）；守护进程与 serve 都不因本连接断开受影响'},
+            {'method': 'GET', 'path': '/api/v1/chat/events', 'params': {'since': '可选，上一条收到事件的 seq；从环形缓冲（最近 500 条）续传，太旧则先回一条 type=resync'}, 'purpose': '聊天域事件流（需 X-Android-ID，text/event-stream）：守护把 serve 原始事件归类成端无关契约，端上不必再自己解析引擎形状。事件名固定 chat，data 每条带 contractVersion/seq/at/sessionId/turnId/type；type=status（busy|idle|retry|error，轮次起止的唯一真相）、tool（toolId/name/raw/state=running|done|error/detail，已翻成中文动作名）、message（partId/part/delta，正文与思考的增量）、question（requestId/questions/state=asked|answered|rejected，reason=snapshot 表示由校准补发）、permission、session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。终态丢失由桥的 15 秒真忙闲快照校准（reason=snapshot）。连接每 15 秒写 : ping 心跳；GET /api/v1/bridge/events 原样转发照旧可用'},
+            {'method': 'GET', 'path': '/api/v1/chat/snapshot', 'purpose': '聊天域状态快照（需 X-Android-ID）：Envelope 回包 data={contractVersion, seq, sessions[{sessionId,turnId,status,tools[],pendingCount,updatedAt}], pending[{sessionId,requestId,questions}]}；seq 对齐事件流，端上先取快照再带 ?since=<seq> 订阅，断线重连同理。只读、不触发 serve 写操作'},
             {'method': 'POST', 'path': '/api/v1/bridge/question/reply', 'params': {'body': '{"requestID": "question 事件里的 requestID（que…）", "answers": [["已选项 label，可追加自定义补充文本..."], ...]（外层每项对应一道题，按 questions 顺序）}'}, 'purpose': '回答模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reply（请求体 {answers}，每题是"已选项 label"字符串数组，自定义输入的补充文本按条追加）；成功回 {requestID, replied:true}，问题随即被 question_closed 事件落成已答终态；缺 requestID 400；问题不存在/已回答 502 BRIDGE_QUESTION_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/question/reject', 'params': {'body': '{"requestID": "question 事件里的 requestID（que…）"}'}, 'purpose': '拒绝（跳过）模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reject；成功回 {requestID, rejected:true}，问题随即被 question_closed{rejected:true} 事件落成已拒绝终态；缺 requestID 400；问题不存在/已处理 502 BRIDGE_QUESTION_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/permission/reply', 'params': {'body': '{"sessionId": "权限框所属会话 id", "permissionID": "permission.asked 事件里的 id（per…）", "response": "once=允许一次|always=允许并记住|reject=拒绝"}'}, 'purpose': '应答权限确认框（需 X-Android-ID）：serve 在等人工放行时（permission.asked），App 封装此接口代答，透传 serve POST /session/{id}/permission/{permissionID}/reply（v2.2.6 契约：单数 permission、请求体 decision=once|always|reject，serve 回 204 空体）；成功回 {sessionID, permissionID, replied:true}，终态由 permission.replied 事件落；缺字段 400；框不存在/已处理 502 BRIDGE_PERMISSION_FAILED'},
@@ -274,9 +326,9 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/script-audio/insert', 'params': {'body': '{"afterId": 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）, "text": "要插入的文案（按句读可一次多句）"}'}, 'purpose': '在句子清单中间/末尾插入新句：靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；批量生成在跑时自动请停（当前句合成完就落笔，请不下来 409）；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时自动请停（当前句合成完就落笔，请不下来 409）；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/export', 'purpose': '现场按句序合并整轨并直接覆盖定时任务在播的 ~/AI/output/时政早听.mp3（固定文件名整轨覆盖：在 TTS 页调完某些句的发音后点导出即发布，第二天定时任务播的就是新版）；无 ffmpeg 时如实降级成 .wav、旧 .mp3 原样保留；回 {path, seconds, bytes, missing}；没有任何已合成句 400'},
-            {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染（dockRow 字段决定坞内第几排，缺省第一排；当前是文件/定时任务/接口文档/股票四格）。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动'},
+            {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染（dockRow 字段决定坞内第几排，缺省第一排；当前是文件/定时任务/接口文档/书签四格）。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动'},
             {'method': 'GET', 'path': '/api/v1/api/top', 'params': {'limit': '取前几条，1-10，默认 3'}, 'purpose': '接口热度概况（首页「接口文档」卡数据源）：heat.levels[] 六档（冰点/过冷/微冷/微热/过热/沸点）各有多少接口、heat.total 与 total=两面已登记接口总数；items[] 仍按近 7 天次数降序给前 limit 条（首页卡已不收 Top 列表，留给别的使用方）；分档阈值归 api_usage.HEAT_LEVELS 单一口径；口径与 /api/v1/api-docs 完全一致（同一份 usage_for 聚合），只读本地用量统计，不打上游'},
-            {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数'},
+            {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数；另带 spec=入参 params、请求体 body、出参 response、curl 示例 example 与本机基址 baseUrl，由 guard/api_spec.py 即时解析 openapi.yaml 与 toolplane/openapi.yaml 生成，规格没登记的接口不带 spec；App 按 地址/入参/出参/示例/基本说明/调用情况 六段渲染'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
         'dict': {
@@ -293,12 +345,6 @@ def control_help():
                 '/api/v1/discovery': '路由探测',
                 '/api/v1/services/auto-relaunch': '自动拉起开关',
                 '/api/v1/schedule/tasks': '定时任务清单',
-                '/api/v1/finger/frame': '推帧取标记',
-                '/api/v1/finger/algorithm': '指尖算法开关',
-                '/api/v1/finger/status': '指尖算法状态',
-                '/api/v1/gaze/frame': '推帧取焦点',
-                '/api/v1/gaze/algorithm': '视线算法开关',
-                '/api/v1/gaze/status': '视线算法状态',
                 '/api/v1/websearch/search': '联网搜索',
                 '/api/v1/websearch/fetch': '网页正文抓取',
                 '/api/v1/websearch/status': '联网搜索服务自述',
@@ -309,6 +355,8 @@ def control_help():
                 '/api/v1/bridge/compact': '主动压缩上下文',
                 '/api/v1/bridge/prompt': 'Bridge 发消息',
                 '/api/v1/bridge/events': 'Bridge 事件流',
+                '/api/v1/chat/events': '聊天事件流',
+                '/api/v1/chat/snapshot': '聊天状态快照',
                 '/api/v1/bridge/abort': '打断 Bridge 轮次',
                 '/api/v1/bridge/question/reply': '回答 AI 提问',
                 '/api/v1/bridge/question/reject': '拒绝 AI 提问',
@@ -352,8 +400,6 @@ def control_help():
                 'schedule': '定时任务', 'tasks': '任务清单', 'enabled': '开关', 'time': '时刻',
                 'run': '立即运行', 'remove': '删除排班', 'restore': '恢复排班',
                 'learner': '记忆提炼', 'cleanup': '临时清理',
-                'finger': '指尖跟踪', 'frame': '推帧', 'algorithm': '算法',
-                'gaze': '视线焦点',
                 'bridge': 'Bridge 聊天', 'sessions': '会话列表', 'session': '会话',
                 'models': '模型清单', 'prompt': '发消息',
                 'voice': '音色', 'generate': '合成', 'audio': '音频',
@@ -382,6 +428,9 @@ _API_MODULE_ORDER = ['状态', '日志', '服务控制', '隧道', '额度', '�
 _API_MODULES = {}
 for _m, _rs in {
     '状态': [('mgmt', 'GET', '/status'), ('mgmt', 'GET', '/api/v1/discovery')],
+    '概览': [('mgmt', 'GET', '/api/v1/overview')],
+    '文档': [('mgmt', 'GET', '/api/v1/documents'), ('mgmt', 'GET', '/api/v1/documents/{id}'),
+             ('mgmt', 'GET', '/api/v1/api-docs/md')],
     '日志': [('mgmt', 'GET', '/api/v1/logs'), ('mgmt', 'GET', '/api/v1/logs/detail'),
              ('mgmt', 'GET', '/api/v1/logs/stream')],
     '服务控制': [('mgmt', 'POST', '/api/v1/services/{id}/{operation}'),
@@ -401,15 +450,12 @@ for _m, _rs in {
              ('mgmt', 'POST', '/api/v1/files/write'), ('mgmt', 'POST', '/api/v1/files/compress'),
              ('mgmt', 'POST', '/api/v1/files/upload')],
     '定时任务': [('mgmt', 'GET', '/api/v1/schedule/tasks'), ('mgmt', 'GET', '/api/v1/schedule/tasks/{id}'),
+                ('tools', 'GET', '/v1/schedule/tasks'), ('tools', 'GET', '/v1/schedule/tasks/{id}'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/enabled'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/time'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/run'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/remove'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/restore')],
-    '指尖跟踪': [('mgmt', 'POST', '/api/v1/finger/frame'), ('mgmt', 'POST', '/api/v1/finger/algorithm'),
-                ('mgmt', 'GET', '/api/v1/finger/status')],
-    '视线焦点': [('mgmt', 'POST', '/api/v1/gaze/frame'), ('mgmt', 'POST', '/api/v1/gaze/algorithm'),
-                ('mgmt', 'POST', '/api/v1/gaze/calibrate'), ('mgmt', 'GET', '/api/v1/gaze/status')],
     '联网搜索': [('mgmt', 'POST', '/api/v1/websearch/search'), ('mgmt', 'POST', '/api/v1/websearch/fetch'),
                 ('mgmt', 'GET', '/api/v1/websearch/status'),
                 ('tools', 'GET', '/v1/search'), ('tools', 'GET', '/v1/search/fetch'),
@@ -424,10 +470,14 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/script-audio/insert'),
                 ('mgmt', 'POST', '/api/v1/script-audio/delete'),
                 ('mgmt', 'POST', '/api/v1/script-audio/tone'),
-                ('mgmt', 'POST', '/api/v1/script-audio/export')],
+                ('mgmt', 'POST', '/api/v1/script-audio/export'),
+                ('tools', 'POST', '/v1/tts/synthesize'), ('tools', 'GET', '/v1/tts/job'),
+                ('tools', 'POST', '/v1/tts/analyze')],
     'Bridge 聊天': [('mgmt', 'GET', '/api/v1/bridge/sessions'), ('mgmt', 'GET', '/api/v1/bridge/session'),
                 ('mgmt', 'GET', '/api/v1/bridge/models'),
                 ('mgmt', 'GET', '/api/v1/bridge/events'),
+                ('mgmt', 'GET', '/api/v1/chat/events'),
+                ('mgmt', 'GET', '/api/v1/chat/snapshot'),
                 ('mgmt', 'GET', '/api/v1/bridge/model'), ('mgmt', 'POST', '/api/v1/bridge/model'),
                 ('mgmt', 'POST', '/api/v1/bridge/session/delete'),
                 ('mgmt', 'POST', '/api/v1/bridge/session/fork'),
@@ -461,6 +511,10 @@ for _m, _rs in {
              ('mgmt', 'POST', '/api/v1/vault/item/delete'),
              ('mgmt', 'POST', '/api/v1/vault/import')],
     '浏览器': [('mgmt', 'GET', '/api/v1/browser/bookmarks'),
+               ('mgmt', 'GET', '/api/v1/browser/cookies'),
+               ('mgmt', 'GET', '/api/v1/browser/storage'),
+               ('mgmt', 'POST', '/api/v1/browser/storage'),
+               ('mgmt', 'POST', '/api/v1/browser/cookies'),
                ('mgmt', 'POST', '/api/v1/browser/bookmarks/save'),
                ('mgmt', 'POST', '/api/v1/browser/bookmarks/delete'),
                ('mgmt', 'POST', '/api/v1/browser/download')],
@@ -473,24 +527,42 @@ for _m, _rs in {
              ('mgmt', 'GET', '/api/v1/h5/tools'), ('mgmt', 'GET', '/api/v1/h5/pull'),
              ('mgmt', 'GET', '/api/v1/stocks/quotes'),
              ('tools', 'GET', '/health'), ('tools', 'GET', '/help'),
-             ('tools', 'GET', '/v1/catalog')],
+             ('tools', 'GET', '/v1/catalog'),
+             ('mgmt', 'GET', '/h5/{plugin}/{file}'), ('mgmt', 'GET', '/dl/{file}')],
 }.items():
     for _r in _rs:
         _API_MODULES[_r] = _m
 
 
+def api_module_for(plane, method, path):
+    """某条接口归在哪个功能模块；归类表只在 _API_MODULES 一处，文档生成也读它。"""
+    return _API_MODULES.get((plane, str(method or '').upper(), path), '其他')
+
+
 def _api_docs_payload():
-    """合并两面接口清单 + 调用热度，按功能模块分组（守护 App「接口文档」页数据源）。"""
+    """合并两面接口清单 + 调用热度，按功能模块分组（守护 App「接口文档」页数据源）。
+
+    `spec` 是这条接口在 OpenAPI 规格里的入参/出参/示例（[api_spec]）：文档页按
+    「地址 → 入参 → 出参 → 示例 → 说明 → 调用情况」的书写顺序渲染，字段类型这类
+    机械信息只在规格里，App 不另抄一份。规格没登记的接口不带 spec，端上退回接口自述。
+    """
+    from . import api_spec as _api_spec  # 延迟导入：PyYAML 只是文档页的增强，缺了不影响主体
     from . import tools as _tools  # tools 依赖 control，只能函数内延迟导入避免循环
+    help_mgmt = control_help()
+    help_tools = _tools.tool_help()
+    bases = {'mgmt': help_mgmt.get('base_url') or '', 'tools': help_tools.get('base_url') or ''}
     grouped = {}
-    for plane, routes in (('mgmt', control_help()['routes']), ('tools', _tools.tool_help()['routes'])):
+    for plane, routes in (('mgmt', help_mgmt['routes']), ('tools', help_tools['routes'])):
         for r in routes:
-            mod = _API_MODULES.get((plane, r['method'], r['path']), '其他')
+            mod = api_module_for(plane, r['method'], r['path'])
             u = api_usage.usage_for(r['method'], r['path'])
             item = {'method': r['method'], 'path': r['path'], 'plane': plane,
                     'purpose': r.get('purpose', ''), 'params': r.get('params') or {},
                     'heat': u['heat'], 'total': u['total'],
                     'lastUsed': u['lastUsed'], 'recent7': u['recent7'], 'recent': u['recent']}
+            spec = _api_spec.spec_for(plane, r['method'], r['path'], bases[plane])
+            if spec:
+                item['spec'] = spec
             grouped.setdefault(mod, []).append(item)
     modules = [{'name': m, 'routes': grouped.pop(m)} for m in _API_MODULE_ORDER if m in grouped]
     modules.extend({'name': m, 'routes': rs} for m, rs in grouped.items())
@@ -733,9 +805,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             port = int(params.get('port', ['0'])[0])
         except (TypeError, ValueError):
             port = 0
-        if port not in {meta['port'] for meta in config.FIXED_SERVICES.values()}:
+        if not log_port_ok(port):
             self.send_json({'ok': False, 'error': 'bad-request',
-                            'message': 'port 必须是服务清单内的端口'}, 400)
+                            'message': 'port 必须是服务清单内的端口（或守护控制端口）'}, 400)
             return
         try:
             tail = max(0, min(100, int(params.get('tail', ['20'])[0])))
@@ -761,8 +833,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 客户端僵死时写超时抛错，线程得以退出，不随连接泄漏。
             self.connection.settimeout(60)
             if tail:
-                for dis, det in service_log_pairs(
-                        path.read_text(encoding='utf-8', errors='replace').splitlines())[-tail:]:
+                for dis, det in service_log_pairs(_log_entries(port))[-tail:]:
                     emit({'line': dis, 'detail': det})
             self.wfile.write(b': connected\n\n')
             self.wfile.flush()
@@ -786,59 +857,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         chunk = fh.read(size - offset)
                     nl = chunk.rfind(b'\n')
                     if nl >= 0:  # 只消费完整行，半行留到下一轮
-                        offset += nl + 1
+                        fresh = chunk[:nl + 1]
                         if port == config.TUNNEL_LOG_PORT:
-                            raw = util.strip_ansi(chunk[:nl + 1].decode('utf-8', errors='replace'))
-                            fresh = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+                            raw = util.strip_ansi(fresh.decode('utf-8', errors='replace'))
+                            entries = [ln.strip() for ln in raw.splitlines() if ln.strip()]
                         else:
-                            fresh = chunk[:nl + 1].decode('utf-8', errors='replace').splitlines()
-                        for dis, det in service_log_pairs(fresh):
+                            entries = chunk_entries(fresh, offset)
+                        offset += nl + 1
+                        for dis, det in service_log_pairs(entries):
                             emit({'line': dis, 'detail': det})
                 time.sleep(LOG_STREAM_TICK)
-        except (OSError, ValueError):
-            pass  # 客户端断开/写超时：正常结束流
-
-    def _gaze_stream(self):
-        """视线焦点坐标 SSE 流：轮询算法进程 /latest，一变就推给手机。
-
-        坐标不再等"下一帧推帧的响应"才回传——算法算完 ~40ms 内就推到光标，
-        推帧通道只管送画面，两条路解耦，响应更快。
-        """
-        from . import gaze
-        self.send_response(200)
-        self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
-        self.send_header('Cache-Control', 'no-cache')
-        _cors = request_origin(self.headers)
-        if _cors:
-            self.send_header('Access-Control-Allow-Origin', _cors)
-            self.send_header('Vary', 'Origin')
-        self.send_header('Connection', 'close')
-        self.end_headers()
-        self.close_connection = True
-
-        def emit(payload):
-            self.wfile.write(b'data: ' + json.dumps(payload, ensure_ascii=False).encode('utf-8') + b'\n\n')
-            self.wfile.flush()
-
-        try:
-            # 客户端僵死时写超时抛错，线程得以退出，不随连接泄漏。
-            self.connection.settimeout(60)
-            self.wfile.write(b': connected\n\n')
-            self.wfile.flush()
-            last_t = None
-            last_beat = time.monotonic()
-            while True:
-                now = time.monotonic()
-                if now - last_beat >= LOG_STREAM_HEARTBEAT:
-                    self.wfile.write(b': ping\n\n')
-                    self.wfile.flush()
-                    last_beat = now
-                j = gaze.latest()
-                t = j.get('t')
-                if t is not None and t != last_t:
-                    last_t = t
-                    emit({k: j.get(k) for k in ('ok', 'fx', 'fy', 'conf', 'calibrating')})
-                time.sleep(0.04)
         except (OSError, ValueError):
             pass  # 客户端断开/写超时：正常结束流
 
@@ -1028,6 +1056,49 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 bridge.unwatch_events(q)
         self._stream_bridge_sse(events())
 
+    def _stream_chat_events(self, params):
+        """GET /api/v1/chat/events：聊天域事件流（契约见 guard/chat_contract.py）。
+
+        `?since=<seq>` 从环形缓冲续传，比缓冲最旧一条还旧就回一条 resync 让端上重建，
+        不去猜断线间隙里发生了什么。事件名固定 chat，data 是域事件 JSON。
+        """
+        import queue
+        from . import chat_contract
+        since = None
+        raw_since = (params.get('since') or [None])[0]
+        if raw_since not in (None, ''):
+            try:
+                since = int(raw_since)
+            except (TypeError, ValueError):
+                since = None
+        h = chat_contract.hub()
+        sub, replay, resync = h.subscribe(since)
+
+        def events():
+            try:
+                if resync:
+                    yield ('chat', {'contractVersion': chat_contract.CONTRACT_VERSION,
+                                   'type': 'resync', 'reason': 'since-too-old'})
+                for ev in replay:
+                    yield ('chat', ev)
+                while True:
+                    try:
+                        item = sub.get(timeout=15)
+                    except queue.Empty:
+                        yield ('ping', {})
+                        continue
+                    yield ('chat', item)
+            finally:
+                h.unsubscribe(sub)
+        self._stream_bridge_sse(events())
+
+    def _chat_snapshot(self):
+        """GET /api/v1/chat/snapshot：此刻每个会话的真状态 + 序号（端上重建本地状态的唯一依据）。"""
+        from . import chat_contract, tools as toolplane
+        rid = self._bridge_rid()
+        self.send_json(toolplane.envelope('GET /api/v1/chat/snapshot', rid,
+                                          chat_contract.hub().snapshot()))
+
     def _handle_voice_generate(self, body):
         """音色试听：管理面只做参数校验与错误映射，合成在 voice_tts（本机 CLI，全局一把锁）。
         同步等跑完：短句 10-30 秒，客户端读超时要给足（清单里已注明 120 秒）。"""
@@ -1109,6 +1180,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 而页面子资源（js/css）由 WebView 自动请求、带不上设备标识。
             self._send_h5(parsed.path)
             return
+        if parsed.path.startswith('/dl/'):
+            # 安装包下载同样先于设备校验：手机点链接就能下，没有业务数据可泄露。
+            self._send_dl(parsed.path)
+            return
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
             return
         if parsed.path == '/api/v1/api/top':
@@ -1122,6 +1197,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parsed.path == '/api/v1/api-docs':
             self.send_json(_api_docs_payload())
             return
+        if parsed.path == '/api/v1/api-docs/md':
+            # 接口文档正文：静态 md 切片（2026-11-15 用户定：文档一律静态文件，改内容不重装 App）。
+            # 带 module 取整篇，带 method+path 取单条；都不给就只回模块清单。
+            from . import api_doc_md as _doc_md
+            q = urllib.parse.parse_qs(parsed.query)
+            module = (q.get('module', [''])[0] or '').strip()
+            method = (q.get('method', [''])[0] or '').strip()
+            path = (q.get('path', [''])[0] or '').strip()
+            if module:
+                text = _doc_md.module_md(module)
+                if text is None:
+                    self.send_json({'ok': False, 'error': 'not-found',
+                                    'message': f'没有这个模块：{module}'}, 404)
+                    return
+                self.send_json({'ok': True, 'module': module, 'markdown': text})
+                return
+            if method and path:
+                hit = _doc_md.route_md(method, path)
+                if hit is None:
+                    self.send_json({'ok': False, 'error': 'not-found',
+                                    'message': '静态文档里没有这条接口'}, 404)
+                    return
+                self.send_json({'ok': True, 'method': method.upper(), 'path': path, **hit})
+                return
+            self.send_json({'ok': True, 'modules': _doc_md.module_names()})
+            return
         if parsed.path == '/api/v1/tools':
             self.send_json({'ok': True, 'tools': tool_manifest.tools()})
             return
@@ -1133,6 +1234,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             from . import browser
             self.send_json(browser.bookmarks())
             return
+        if parsed.path == '/api/v1/browser/storage':
+            if self._vault_denied():
+                return
+            from . import browser
+            origin = urllib.parse.parse_qs(parsed.query).get('origin', [''])[0]
+            try:
+                self.send_json(browser.storage_get(origin))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message}, exc.status)
+            return
+        if parsed.path == '/api/v1/browser/cookies':
+            if self._vault_denied():
+                return
+            from . import browser
+            host = urllib.parse.parse_qs(parsed.query).get('host', [''])[0]
+            try:
+                self.send_json(browser.cookies_get(host))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message}, exc.status)
+            return
         if parsed.path == '/api/v1/vault/items':
             if self._vault_denied():
                 return
@@ -1140,9 +1261,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(_tools.vault_items())
             return
         if parsed.path == '/api/v1/stocks/quotes':
-            # 首页行情卡的数据源：清单里 group=stocks 的个股，现价 + 当日涨跌。
+            # AI/脚本取价的数据源：清单里 group=stocks 的个股，现价 + 当日涨跌（App 已无股票入口）。
             # 走腾讯批量接口一条请求拿全部（实测 0.15 秒），带 5 秒缓存防连点打爆上游；
-            # ?refresh=1（行情卡上的「刷新」按钮）跳过缓存实拿最新价。
+            # ?refresh=1 跳过缓存实拿最新价。
             q = urllib.parse.parse_qs(parsed.query)
             force = (q.get('refresh', [''])[0] or '').strip() in ('1', 'true', 'yes')
             self.send_json(stock_quote.quotes(force=force))
@@ -1187,6 +1308,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'schema': 'dsh.discovery.v1', 'service': 'practice', 'routes': routes, 'port': port})
             else:
                 self.send_json(snapshot.daemon_discovery())
+        elif parsed.path == '/api/v1/documents':
+            # 「文档」页的文件板块清单（AI 资产目录 Document/*.md；接口板块不在这里）
+            self.send_json(documents.sections())
+        elif parsed.path.startswith('/api/v1/documents/'):
+            doc_id = urllib.parse.unquote(parsed.path[len('/api/v1/documents/'):])
+            try:
+                self.send_json(documents.read(doc_id))
+            except ValueError as exc:
+                reason = str(exc)
+                code = 404 if reason == 'not-found' else 400
+                self.send_json({'ok': False, 'error': reason,
+                                'message': {'bad-id': '板块 id 不合法',
+                                            'not-found': '没有这个文档板块',
+                                            'too-large': '文档超过 512 KB'}.get(reason, reason)}, code)
+        elif parsed.path == '/api/v1/overview':
+            # 首页收起态摘要：只报服务/设备存活计数，不跑健康探测、不读进程清单
+            self.send_json(snapshot.overview())
         elif parsed.path in ('/api/v1/logs', '/logs'):
             params = urllib.parse.parse_qs(parsed.query)
             port = params.get('port', [None])[0]
@@ -1202,15 +1340,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # 曾是假象——details 从未赋值，末尾 send_json 引用它直接 NameError 变 500
             # （日志文件被轮转/首启未生成即可触发，2026-09-14 审计）。
             details = []
-            if port and port.isdigit() and int(port) in {meta['port'] for meta in config.FIXED_SERVICES.values()}:
+            if log_port_ok(port):
                 try:
-                    # 隧道（10585）读 frpc 运行日志；其余服务读控制操作日志。
-                    if int(port) == config.TUNNEL_LOG_PORT:
-                        all_lines = tunnel.tunnel_runtime_lines()
-                    else:
-                        all_lines = (config.API_LOGS / f'{int(port)}.log').read_text(
-                            encoding='utf-8', errors='replace').splitlines()
-                    pairs = service_log_pairs(all_lines)
+                    # 隧道（10585）读 frpc 运行日志；其余（含守护 8888）读接口日志尾部窗口。
+                    pairs = service_log_pairs(_log_entries(int(port)))
                     total = len(pairs)
                     try:
                         before = int(params.get('before', [str(total)])[0])
@@ -1241,20 +1374,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 n = -1
             detail = None
-            if port and port.isdigit() and n >= 0 and \
-                    int(port) in {meta['port'] for meta in config.FIXED_SERVICES.values()}:
-                try:
-                    lines = _log_source_path(int(port)).read_text(
-                        encoding='utf-8', errors='replace').splitlines()
-                    if n < len(lines):
-                        rec = util.parse_api_record(lines[n])
-                        if rec:
-                            detail = {'m': rec.get('m'), 'path': rec.get('p'),
-                                      'in': rec.get('in'), 'status': rec.get('status'),
-                                      'out': rec.get('out'), 't': rec.get('t'),
-                                      'via': rec.get('via')}
-                except OSError:
-                    pass
+            # n 是列表报文里的定位串：该行在日志文件中的字节偏移（旧版是行号，行号会漂移）。
+            if log_port_ok(port) and n >= 0 and int(port) != config.TUNNEL_LOG_PORT:
+                line = util.read_line_at(_log_source_path(int(port)), n)
+                rec = util.parse_api_record(line) if line else None
+                if rec:
+                    detail = {'m': rec.get('m'), 'path': rec.get('p'),
+                              'in': rec.get('in'), 'status': rec.get('status'),
+                              'out': rec.get('out'), 't': rec.get('t'),
+                              'via': rec.get('via')}
             self.send_json({'ok': detail is not None, 'detail': detail})
         elif parsed.path == '/api/v1/logs/stream':
             self._stream_logs(urllib.parse.parse_qs(parsed.query))
@@ -1264,7 +1392,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             force = urllib.parse.parse_qs(parsed.query).get('refresh', ['0'])[0] in ('1', 'true', 'yes')
             self.send_json(frp88.tunnel_overview(force=force))
         elif parsed.path == '/api/v1/providers/credentials':
-            # 额度页密钥仓库：App 首次进页面取一次，之后四家供应商接口由手机自己直连（守护不再代跑、不再缓存）
+            # 额度页密钥仓库：App 首次进页面取一次，之后各家供应商接口由手机自己直连（守护不再代跑、不再缓存）
             self.send_json(snapshot.provider_credentials())
         elif parsed.path == '/api/v1/quota/baseline':
             # b.ai 今日消耗的差值基准（当天 0 点那一班记的余额）；今天还没有基线时 date/credits 为 null
@@ -1391,14 +1519,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 'message': f'没有这个定时任务：{job_id}，可选 id 见 GET /api/v1/schedule/tasks'}, 404)
             else:
                 self.send_json(detail)
-        elif parsed.path == '/api/v1/finger/status':
-            # 指尖跟踪算法服务状态（守护 App 手指跟踪页轮询）
-            from . import finger
-            self.send_json(finger.status())
-        elif parsed.path == '/api/v1/gaze/status':
-            # 视线焦点算法服务状态（守护 App 视线焦点页轮询）
-            from . import gaze
-            self.send_json(gaze.status())
         elif parsed.path == '/api/v1/websearch/status':
             # 联网搜索上游自述（版本/能力/生效引擎与模式）：用来区分"站点没结果"
             # 和"服务没起"，别让端上把上游没起来渲染成"搜索失败"。
@@ -1411,9 +1531,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 'port': config.WEBSEARCH_PORT},
                                503 if exc.code in ('upstream_unreachable', 'upstream_not_ready',
                                                    'start_failed') else 502)
-        elif parsed.path == '/api/v1/gaze/stream':
-            # 视线焦点坐标 SSE 流：算完即推，页面光标不依赖推帧响应
-            self._gaze_stream()
         elif parsed.path == '/api/v1/bridge/sessions':
             # Bridge 会话列表（守护 App 聊天页历史区）：经聊天桥只读会话，绝不写
             self._bridge_sessions(urllib.parse.parse_qs(parsed.query))
@@ -1429,6 +1546,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif parsed.path == '/api/v1/bridge/events':
             # OpenCode 原生事件流（serve /event 原样转发）：端上状态与实时输出的唯一来源
             self._stream_bridge_events()
+        elif parsed.path == '/api/v1/chat/events':
+            # 聊天域事件流：守护侧把 serve 事件归类成端无关契约（带 seq，可续传）
+            self._stream_chat_events(urllib.parse.parse_qs(parsed.query))
+        elif parsed.path == '/api/v1/chat/snapshot':
+            self._chat_snapshot()
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
         elif parsed.path in ('/', '/status', '/api/status'):
@@ -1447,8 +1569,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         设备白名单），所以这里不校验设备；跨站已由 do_GET 顶部的来源闸门挡住
         （只有回环/局域网/隧道来源的页面能发请求）。目录穿越一律拒绝。
         """
-        rel = urllib.parse.unquote(path[len('/h5/'):]).strip('/')
-        root = config.H5_ROOT.resolve()
+        self._send_static(path, '/h5/', config.H5_ROOT, attachment=False)
+
+    def _send_dl(self, path):
+        """安装包静态托管：/dl/<文件名> → config.DL_ROOT 下对应文件。
+
+        同样免设备鉴权（目录里只有构建产物，没有业务数据）；目录穿越一律拒绝。
+        按附件下发，手机浏览器点链接就进下载而不是在页面里打开。
+        """
+        self._send_static(path, '/dl/', config.DL_ROOT, attachment=True)
+
+    def _send_static(self, path, prefix, root, attachment=False):
+        """静态目录托管：<prefix><相对路径> → root 下对应文件；两个公开目录共用这一份实现。"""
+        rel = urllib.parse.unquote(path[len(prefix):]).strip('/')
+        root = pathlib.Path(root).resolve()
         target = (root / rel).resolve() if rel else root
         if root not in target.parents and target != root:
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
@@ -1458,10 +1592,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not target.is_file():
             self.send_json({'ok': False, 'error': 'not-found'}, 404)
             return
-        ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+        base_ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+        ctype = base_ctype
         if ctype.startswith('text/') or ctype.endswith('/javascript') or ctype.endswith('/json'):
             ctype += '; charset=utf-8'
-        self.send_file(str(target), content_type=ctype)
+        # 只有二进制产物按附件下发；versions.json 这类文本保持可直接打开（App 也是直接取正文）。
+        as_attachment = (attachment and not base_ctype.startswith('text/')
+                         and not base_ctype.endswith('/json') and not base_ctype.endswith('/javascript'))
+        self.send_file(str(target), content_type=ctype,
+                       attachment_name=target.name if as_attachment else None)
 
     def handle_one_request(self):
         # HTTP/1.1 长连接会复用同一个 handler 实例：每个请求开头清掉上一次的请求体缓存。
@@ -1555,9 +1694,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body_cap = 2 * 1024 * 1024
         else:
             body_cap = 64 * 1024
-        if self.path.rstrip('/') in ('/api/v1/finger/frame', '/api/v1/gaze/frame'):
-            # 平板推来的 JPEG 帧（base64 塞在 JSON 里），正文比一般接口大得多
-            body_cap = 512 * 1024
         # 手机分享上传：正文是原始二进制（不是 JSON），不进 read_json_body，单独分流处理。
         # 必须按 URL 的纯路径比较——name 走查询参数，self.path 会带着 "?name=…" 尾巴
         if urllib.parse.urlparse(self.path).path.rstrip('/') == '/api/v1/files/upload':
@@ -1565,11 +1701,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         body = self.read_json_body(body_cap)
         self._req_in = {'body': body} if body is not None else {}
-        if self.path.rstrip('/') in ('/api/v1/finger/frame', '/api/v1/gaze/frame') and body is not None:
-            # 帧正文是 base64 图片，进接口记录会把日志撑爆；只留摘要
-            jpeg = body.get('jpeg') if isinstance(body, dict) else None
-            self._req_in = {'frameId': body.get('frameId') if isinstance(body, dict) else None,
-                            'jpegBytes': len(jpeg) if isinstance(jpeg, str) else 0}
         self._target_port = None
         if self._device_denied():
             return
@@ -1587,6 +1718,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             from . import browser
             try:
                 self.send_json(browser.bookmark_delete(body))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                **exc.extra}, exc.status)
+            return
+        if _browser_path == '/api/v1/browser/storage':
+            if self._vault_denied():
+                return
+            from . import browser
+            try:
+                self.send_json(browser.storage_save(body))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                **exc.extra}, exc.status)
+            return
+        if _browser_path == '/api/v1/browser/cookies':
+            # 登录态是凭证：与密钥面同一道隧道闸门
+            if self._vault_denied():
+                return
+            from . import browser
+            try:
+                self.send_json(browser.cookies_save(body))
             except browser.BrowserError as exc:
                 self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
                                 **exc.extra}, exc.status)
@@ -1657,57 +1809,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_json({'ok': False, 'error': f'search_{exc.code}', 'message': exc.message}, code)
                 return
             self.send_json({'ok': True, 'data': data})
-            return
-        if finger_path == '/api/v1/finger/frame':
-            from . import finger
-            if not isinstance(body, dict):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON：{"jpeg": "<base64>", "frameId": 1}'}, 400)
-                return
-            if not isinstance(body.get('jpeg'), str) or not body.get('jpeg'):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': 'jpeg 必须是非空的 base64 字符串'}, 400)
-                return
-            self.send_json(finger.frame(body))
-            return
-        if finger_path == '/api/v1/finger/algorithm':
-            from . import finger
-            if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON：{"enabled": true|false}'}, 400)
-                return
-            self.send_json(finger.algorithm(body))
-            return
-        # 视线焦点：与指尖跟踪同套路，帧推上来、同一响应带回焦点光标位置。
-        if finger_path == '/api/v1/gaze/frame':
-            from . import gaze
-            if not isinstance(body, dict):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON：{"jpeg": "<base64>", "frameId": 1}'}, 400)
-                return
-            if not isinstance(body.get('jpeg'), str) or not body.get('jpeg'):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': 'jpeg 必须是非空的 base64 字符串'}, 400)
-                return
-            self.send_json(gaze.frame(body))
-            return
-        if finger_path == '/api/v1/gaze/algorithm':
-            from . import gaze
-            if not isinstance(body, dict) or not isinstance(body.get('enabled'), bool):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON：{"enabled": true|false}'}, 400)
-                return
-            self.send_json(gaze.algorithm(body))
-            return
-        if finger_path == '/api/v1/gaze/calibrate':
-            # 五点校准：页面在用户注视某点并点击时提交该点屏幕坐标（0..1）
-            from . import gaze
-            if not isinstance(body, dict) or not all(
-                    isinstance(body.get(k), (int, float)) for k in ('x', 'y')):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON：{"x": 0..1, "y": 0..1}'}, 400)
-                return
-            self.send_json(gaze.calibrate({'x': float(body['x']), 'y': float(body['y'])}))
             return
         if finger_path == '/api/v1/bridge/session/delete':
             # 删除会话：管理面只做参数校验与错误映射，真删在 bridge（经桥 DELETE /session/:id）。
@@ -1886,14 +1987,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if finger_path == '/api/v1/bridge/prompt':
             # Bridge 发消息：守护只转发 serve 的 prompt_async，立刻回 sessionId。
             # 输出与状态全部走 GET /api/v1/bridge/events（端上自己解析，没有二次流）。
-            files = body.get('files')
-            if files is not None and not (isinstance(files, list) and all(isinstance(f, dict) for f in files)):
+            attach_files = body.get('files')
+            if attach_files is not None and not (isinstance(attach_files, list) and all(isinstance(f, dict) for f in attach_files)):
                 self.send_json({'ok': False, 'error': 'bad-request',
                                 'message': 'files 必须是 [{"uri": "file://…", "name": 可选}] 的数组（uri 是上传接口回包里的电脑侧绝对路径）'}, 400)
                 return
             # 正文允许为空：带上附件时只发图/文件不打字也放行（2026-11-10 聊天加号上传）
             text = body.get('text') if isinstance(body, dict) else None
-            has_files = isinstance(files, list) and len(files) > 0
+            has_files = isinstance(attach_files, list) and len(attach_files) > 0
             if not isinstance(text, str) or (not text.strip() and not has_files):
                 self.send_json({'ok': False, 'error': 'bad-request',
                                 'message': '请求体要是一段 JSON：{"text": "用户消息", "sessionId": 可选, '
@@ -1930,7 +2031,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             bridge.set_model_selection(provider, model)
             try:
                 payload = bridge.send_prompt(sid or '', body['text'], provider=provider,
-                                             model=model, files=files)
+                                             model=model, files=attach_files)
             except bridge.BridgeChatError as exc:
                 if ide_entry is not None:
                     _prompt_idem_fail(ide_key, ide_entry)

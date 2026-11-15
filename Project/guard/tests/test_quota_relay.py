@@ -72,6 +72,10 @@ class _Relay(object):
     def __init__(self, clash_port):
         self.patch = [
             mock.patch.object(config, 'QUOTA_PROXY_PORT', clash_port),
+            # 只打桩 QUOTA_PROXY_PORT 不够：转发口实际拨的是 proxy_egress_port()，
+            # 它带 15 秒缓存，会把上一条用例的假代理端口（已关闭）缓存下来 → 502。
+            # 直接把出口钉到本用例的假代理，隧道行为不依赖缓存时序。
+            mock.patch.object(config, 'proxy_egress_port', lambda: clash_port),
             mock.patch.object(config, 'QUOTA_RELAY_MAX_BYTES', 8 * 1024 * 1024),
         ]
         for p in self.patch:

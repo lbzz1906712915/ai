@@ -94,7 +94,7 @@ def _is_abort_error(raw):
 def friendly_error(raw):
     """把模型/供应商的原始报错翻成普通用户看得懂的大白话。
 
-    上游原文长这样（tokenhub 额度用尽）：
+    上游原文长这样（b.ai 额度用尽）：
         403: {"code":"model_forbidden","message":"您当前请求模型所对应套餐的周额度已经用尽…"}
     直接端上展示等于把 JSON 甩给用户。这里统一出口：能识别的错误码给一句人话，
     认不出的原样透传（本身已是中文短句的，如"等待 bridge 回答超时"）。

@@ -123,34 +123,37 @@ class ReadBalanceTest(BaiBaselineBase):
         self.assertFalse(out['ok'])
         self.assertIn('未配置', out['error'])
 
+    def _conn(self, payload=b'', connect_error=None):
+        """打桩 http.client.HTTPSConnection：read_balance 现在是显式 CONNECT 隧道
+        （走本机 Clash，见 bai_quota 模块注释），不再用 urllib——2026-11-15 起按连接打桩。"""
+        resp = mock.MagicMock()
+        resp.read.return_value = payload
+        conn = mock.MagicMock()
+        conn.getresponse.return_value = resp
+        if connect_error is not None:
+            conn.connect.side_effect = connect_error
+        return conn
+
     def test_http_failure_is_reported(self):
-        import urllib.error
+        conn = self._conn(connect_error=OSError('TLS 握手失败'))
         with mock.patch.object(config, 'provider_api_key', lambda pid: 'sk-x'), \
-             mock.patch('urllib.request.urlopen',
-                        side_effect=urllib.error.URLError('TLS 握手失败')):
+             mock.patch('http.client.HTTPSConnection', return_value=conn):
             out = bai_quota.read_balance()
         self.assertFalse(out['ok'])
         self.assertIn('TLS', out['error'])
 
     def test_403_shape_is_reported(self):
         payload = b'{"success":false,"message":"HTTP node only allows access to inference API paths"}'
-        resp = mock.MagicMock()
-        resp.read.return_value = payload
-        resp.__enter__ = lambda s: s
-        resp.__exit__ = lambda s, *a: False
         with mock.patch.object(config, 'provider_api_key', lambda pid: 'sk-x'), \
-             mock.patch('urllib.request.urlopen', return_value=resp):
+             mock.patch('http.client.HTTPSConnection', return_value=self._conn(payload)):
             out = bai_quota.read_balance()
         self.assertFalse(out['ok'])
         self.assertIn('inference API paths', out['error'])
 
     def test_ok_returns_raw_data(self):
-        resp = mock.MagicMock()
-        resp.read.return_value = b'{"success":true,"data":{"personal_balance":7,"api_key_type":"personal"}}'
-        resp.__enter__ = lambda s: s
-        resp.__exit__ = lambda s, *a: False
+        payload = b'{"success":true,"data":{"personal_balance":7,"api_key_type":"personal"}}'
         with mock.patch.object(config, 'provider_api_key', lambda pid: 'sk-x'), \
-             mock.patch('urllib.request.urlopen', return_value=resp):
+             mock.patch('http.client.HTTPSConnection', return_value=self._conn(payload)):
             out = bai_quota.read_balance()
         self.assertTrue(out['ok'])
         self.assertEqual(out['data']['personal_balance'], 7)

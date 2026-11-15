@@ -257,7 +257,7 @@ def mac_apps():
 
 
 # 额度不再由守护代跑：守护只做密钥仓库，App 首次进额度页取一次凭证，
-# 之后四家供应商接口由手机自己直连，既无 5 分钟预取也无缓存（见 DSHServiceManager QuotaDirect.kt）。
+# 之后各家供应商接口由手机自己直连，既无 5 分钟预取也无缓存（见 GuardServiceManager QuotaDirect.kt）。
 def _tcp_open(host, port):
     try:
         with socket.create_connection((host, port), timeout=0.6):
@@ -285,34 +285,106 @@ def quota_proxy():
 
 
 def provider_credentials():
-    """额度页所需的四家凭证与口径常量，一次下发给允许清单内的设备。
+    """额度页所需的各家凭证与口径常量，一次下发给允许清单内的设备。
 
-    元衡是网页登录体系（cookie 会话），守护只下发网页账号；
-    App 自己登录读余额，不再代跑签到。回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Android-ID。
+    回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Android-ID。
 
     个别家（b.ai）手机直连不到，另挂 proxy{host,port,open}：open=false 表示这台 Mac 的代理没对局域网开放，
     App 那一行会显示「未代理」而不是「不可用」——代理没开不是供应商坏了，不许混为一谈。
+
+    Command Code 下发的是 api.commandcode.ai（额度在 /alpha/*，推理在 /provider/v1），
+    App 自己拼路径：额度卡读 /alpha/billing/credits + /alpha/usage/summary。
     """
-    meta = config.meta_console()
     proxy = quota_proxy()
     providers = {}
-    for pid, base in (('tokenhub', config.TOKENHUB_API_BASE), ('deepseek', 'https://api.deepseek.com'),
-                      ('bai', config.BAI_API_BASE), ('opencode-go', 'https://opencode.ai')):
+    for pid, base in (('deepseek', 'https://api.deepseek.com'),
+                      ('bai', config.BAI_API_BASE), ('opencode-go', 'https://opencode.ai'),
+                      ('cmd', config.CMD_API_BASE)):
         key = config.provider_api_key(pid)
         providers[pid] = {'base': base, 'apiKey': key or '', 'configured': bool(key)}
         if pid in config.QUOTA_PROXY_PROVIDERS:
             # 只有实测手机直连不到的家才挂代理；其余家不给，避免 App 把内网可达的也绕一圈
             providers[pid]['proxy'] = proxy
-    providers['meta'] = {'base': meta['base'], 'username': meta['username'],
-                         'password': meta['password'], 'configured': bool(meta['password'])}
     return {'ok': True, 'updatedAt': util.now_iso_utc(), 'providers': providers,
-            'units': {'baiCreditsPerUsd': 1500000.0, 'baiRmbPerUsd': 75.10 / 10.0,
-                      'metaQuotaPerCny': 2500000.0}}
+            'units': {'baiCreditsPerUsd': 1500000.0, 'baiRmbPerUsd': 75.10 / 10.0}}
+
+
+def overview():
+    """首页收起态用的轻量统计（2026-11-13 用户定）：服务/设备只报存活计数。
+
+    故意不跑健康探测（每家一次 HTTP）、不读 Mac 进程清单与设备详情——收起状态下首页
+    只需要"存活几成"；展开设备或服务卡时 App 再拉完整 /status。
+    """
+    discovered, _temporary = discover_listeners()
+    ports = {item.get('port') for item in discovered.values()}
+    total = running = 0
+    for sid, meta in config.FIXED_SERVICES.items():
+        if meta.get('alias_of'):
+            continue
+        total += 1
+        task = meta.get('schedule_task')
+        if task:
+            from . import schedule as _schedule
+            try:
+                if _schedule.is_scheduled(task):
+                    running += 1
+            except Exception:  # noqa: BLE001 —— 排班状态读不到只影响这一格计数
+                pass
+            continue
+        proc = runtime.PROCS.get(sid)
+        alive = proc is not None and proc.poll() is None
+        if not alive and (meta.get('process_only') or meta.get('external')):
+            from . import proc as _proc
+            try:
+                alive = _proc.existing_pid(sid) is not None
+            except Exception:  # noqa: BLE001
+                alive = False
+        if alive or (meta['port'] and meta['port'] in ports):
+            running += 1
+    offline = []
+    try:
+        cards = device_discovery_cached() or []
+    except Exception:  # noqa: BLE001 —— 设备发现不可用只报离线，别把首页统计打挂
+        cards = []
+    for key in ('tablet', 'phone'):
+        card = next((c for c in cards if c.get('key') == key), None)
+        if not card or not card.get('discovered'):
+            offline.append(key)
+    return {'ok': True, 'updatedAt': util.now_iso_utc(), 'version': config.GATEWAY_VERSION,
+            'autoRelaunch': runtime.AUTO_RELAUNCH,
+            'services': {'total': total, 'running': running},
+            'devices': {'total': 3, 'online': 3 - len(offline), 'offline': offline}}
+
+
+def mac_boot_seconds():
+    """开机时长（秒）：kern.boottime 的 sec 到现在的差值；读不到返回 None。"""
+    try:
+        p = util.run_cmd(['/usr/sbin/sysctl', '-n', 'kern.boottime'], timeout=2)
+        m = re.search(r'sec\s*=\s*(\d+)', p.stdout)
+        if m:
+            return max(0, int(time.time()) - int(m.group(1)))
+    except Exception:  # noqa: BLE001 —— 指标读不到只留空，不影响首页
+        pass
+    return None
+
+
+def mac_disk_percent():
+    """启动盘已用占比：与 Finder「已用空间」同口径（总容量 − 可用），读不到返回 None。"""
+    try:
+        st = os.statvfs('/')
+        total = st.f_blocks * st.f_frsize
+        free = st.f_bavail * st.f_frsize
+        if total > 0:
+            return round((total - free) / total * 100, 1)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
 
 
 def mac_metrics():
     """Mac 首页监控指标：只读取公开系统数据，无法确认口径时返回空值。"""
-    out = {'cpuPercent': None, 'temperatureC': None, 'memoryPercent': None, 'batteryPercent': None}
+    out = {'cpuPercent': None, 'temperatureC': None, 'memoryPercent': None,
+           'batteryPercent': None, 'diskPercent': mac_disk_percent(), 'uptimeSeconds': mac_boot_seconds()}
     try:
         p = util.run_cmd(['/usr/bin/top', '-l', '1', '-n', '0'], timeout=3)
         m = re.search(r'CPU usage:\s*([0-9.]+)% user,\s*([0-9.]+)% sys', p.stdout)
@@ -468,15 +540,47 @@ def snapshot(android_id=''):
     # 再一次性并发执行——串行时挂掉的端点每个要吃满 1.5s 超时，/status 会被拖到数秒。
     probes = []
     for service_id, meta in config.FIXED_SERVICES.items():
+        schedule_task = meta.get('schedule_task')
+        if schedule_task:
+            # 常驻能力型「服务」（无线设备保活）：没有独立进程/端口，状态由排班任务推导——
+            # 开关开着=运行中，健康看最后一轮结果；详情行给巡检节奏 + 最后一轮结论。
+            from . import schedule as _schedule
+            job = _schedule.task(schedule_task) or {}
+            scheduled = bool(job.get('enabled')) and not job.get('removed')
+            last_at = job.get('lastRunAt')
+            is_healthy = bool(job.get('lastOk')) if last_at else scheduled
+            last = str(job.get('lastResult') or '').strip()
+            label = str(job.get('scheduleLabel') or '').strip()
+            services[service_id] = {
+                'id': service_id, 'name': meta['name'], 'port': 0, 'pid': None,
+                'process': meta['process'], 'healthy': is_healthy,
+                'running': scheduled, 'discovered': False,
+                'category': '项目服务', 'lifecycle': '常驻',
+                'tag': meta.get('tag') or '',
+                'detail': ' · '.join(part for part in (label, last or '尚未运行') if part),
+                # 端上据此把启停换成排班开关、点击换成运行流水（不写死任务 id）
+                'taskId': schedule_task,
+                'lastRunAt': last_at, 'lastOk': job.get('lastOk'),
+            }
+            continue
         proc = runtime.PROCS.get(service_id) or (runtime.PROCS.get('practice') if service_id == 'practice-front' else None)
         port = meta['port']
         endpoint = meta.get('health_url', f"http://127.0.0.1:{port}{meta.get('health_path', '/')}")
         discovered_item = discovered_by_port.get(port)
         is_listening = discovered_item is not None
-        process_running = bool(proc and proc.poll() is None)
+        live_pid = proc.pid if proc and (proc.poll() is None) else None
+        if live_pid is None and (meta.get('process_only') or meta.get('external')):
+            # 外部/进程型服务不由守护拉起，PROCS 里没有它：按端口或命令行现场认领一次，
+            # 否则 /status 永远报 running=false（用户看的就是这个数）
+            from . import proc as _proc
+            live_pid = _proc.existing_pid(service_id)
+        process_running = live_pid is not None
         # FRP 的 remotePort 只存在于远端 frps，本机不会监听 10585；隧道健康以
         # frpc 进程存活为主，避免把正常运行的公网代理误判为故障。
-        if meta.get('health_skip'):
+        if meta.get('process_only'):
+            # 无监听端口的进程型服务（MCP 中枢）：存活即健康，不发网络请求
+            is_healthy = process_running
+        elif meta.get('health_skip'):
             # practice-front 与后端同进程：不发探测请求（日志里不再刷无名 GET /），循环后复用后端结果。
             is_healthy = False
             probes.append((service_id, None))  # 稍后复用 practice 结果
@@ -492,14 +596,19 @@ def snapshot(android_id=''):
         heal = runtime.SELF_HEAL_INFO.get(service_id) or {}
         services[service_id] = {
             'id': service_id, 'name': meta['name'], 'port': port,
-            'pid': proc.pid if proc and (proc.poll() is None) else (discovered_item.get('pid') if discovered_item else None), 'process': meta['process'],
+            'pid': live_pid if live_pid is not None else (discovered_item.get('pid') if discovered_item else None),
+            'process': meta['process'],
             'healthy': is_healthy,
             'running': running, 'discovered': is_listening,
             'category': '项目服务', 'lifecycle': '常驻',
-            # 自愈口径与状态（策略见 config.SELF_HEAL_*）：异常断开只重试一次，
-            # giveUp=true 表示已放弃自动拉起，reason/at 说明是哪一次失败留下的。
+            # 自愈口径与状态（策略见 config.SELF_HEAL_*）：异常断开后按 5s→15s→45s…
+            # 递进重试，attempt 是当前连续重试次数；giveUp=true 表示次数用尽已放弃。
             'selfHeal': {'retrySec': config.SELF_HEAL_RETRY_SEC,
+                         'backoffFactor': config.SELF_HEAL_BACKOFF_FACTOR,
+                         'maxDelaySec': config.SELF_HEAL_MAX_DELAY_SEC,
+                         'maxAttempts': config.SELF_HEAL_MAX_ATTEMPTS,
                          'stableSec': config.SELF_HEAL_STABLE_SEC,
+                         'attempt': heal.get('attempt', 0),
                          'giveUp': service_id in runtime.SELF_HEAL_GIVEUP,
                          'reason': heal.get('reason'), 'at': heal.get('at')},
         }
@@ -520,6 +629,12 @@ def snapshot(android_id=''):
         'control': {'host': config.CONTROL_HOST, 'port': config.CONTROL_PORT, 'pid': os.getpid()},
         'full_disk_access': full_disk_access(),
         'services': services,
+        # 服务槽位顺序（唯一真相源：config.FIXED_SERVICES 的声明顺序）：
+        # App 首页服务卡按这个数组渲染，不再自己写死 id 与端口。
+        # alias_of 的兼容别名（practice-front 与 practice 同进程）不进展示顺序，
+        # 否则同一进程在清单里占两行；services 里仍保留该槽位供旧调用方使用。
+        'servicesOrder': [sid for sid, meta in config.FIXED_SERVICES.items()
+                          if not meta.get('alias_of')],
         'autoRelaunch': runtime.AUTO_RELAUNCH,
         'devices': devices(android_id, device_judgment['devices']),
         'debugTarget': device_judgment['debugTarget'],

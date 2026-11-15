@@ -81,12 +81,67 @@ def write_json_file(path, data, indent=None):
 
 
 def append_api_log(port, line):
-    """向服务控制操作日志（~/.guard/api-logs/{port}.log）追加一行。"""
+    """向服务控制操作日志（~/.guard/api-logs/{port}.log）追加一行。
+
+    文件超过 config.API_LOG_MAX_BYTES 就先滚一份 .1（同目录 os.replace，旧 .1 被覆盖）：
+    单个服务日志曾无上限长到 300MB，日志页每次整份读要 2 秒，也是「点开守护没日志」的根因之一。
+    """
+    path = config.API_LOGS / f'{port}.log'
     try:
-        with (config.API_LOGS / f'{port}.log').open('a', encoding='utf-8') as handle:
+        if path.exists() and path.stat().st_size >= config.API_LOG_MAX_BYTES:
+            try:
+                os.replace(path, path.with_name(path.name + '.1'))
+            except OSError:
+                pass
+        with path.open('a', encoding='utf-8') as handle:
             handle.write(line + '\n')
     except OSError:
         pass
+
+
+def read_log_entries(path, max_bytes=None):
+    """按行读日志文件，返回 [(该行在文件中的字节偏移, 行文本)]。
+
+    max_bytes 给定时只读尾部窗口（300MB 级文件不再整份读进内存/磁盘），
+    窗口首行若被截断就丢掉。定位用字节偏移而不是行号：行号会随日志追加整体漂移，
+    偏移不会，详情接口据此稳定定位（见 guard/control.py 的 /api/v1/logs/detail）。
+    """
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return []
+    start = max(0, size - max_bytes) if max_bytes else 0
+    try:
+        with path.open('rb') as handle:
+            handle.seek(start)
+            data = handle.read()
+    except OSError:
+        return []
+    if not data:
+        return []
+    if start > 0:
+        nl = data.find(b'\n')
+        if nl < 0:
+            return []       # 窗口里连一个完整行都没有：宁可空，也不吐半行
+        start += nl + 1
+        data = data[nl + 1:]
+    entries = []
+    pos = start
+    for raw in data.split(b'\n'):
+        if raw:
+            entries.append((pos, raw.decode('utf-8', 'replace')))
+        pos += len(raw) + 1
+    return entries
+
+
+def read_line_at(path, offset):
+    """按字节偏移取一行（日志详情用）；读不到返回 None。"""
+    try:
+        with path.open('rb') as handle:
+            handle.seek(max(0, offset))
+            return handle.readline().decode('utf-8', 'replace').rstrip('\n')
+    except OSError:
+        return None
 
 
 # ---- 接口输入/输出记录（守护控制面、工具面与被管服务共用同一形状） ----

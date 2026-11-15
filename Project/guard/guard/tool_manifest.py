@@ -29,8 +29,8 @@
 # 工具面 POST /v1/tts/synthesize（整篇合成一条整轨，块间音高对齐）+ GET /v1/tts/job +
 # POST /v1/tts/analyze（语气波动检测），对应 MCP guard_tts_synthesize / guard_tts_job /
 # guard_tts_analyze；分层算法在 guard/tts.py，App 零改动、不留入口。
-# 2026-11-13 用户定：接口文档与股票各自那两张独立卡收掉，只留坞里两个图标格——
-# 首页不再挂「行情卡」「接口文档卡」，App 侧卡片渲染与行情轮询一并退役（清单只有 core）。
+# 2026-11-13 用户定：接口文档卡片收进工具坞；股票从坞里撤掉（接口保留，只给 AI 用），
+# App 侧股票页与个股综合分析页一并删除。
 TOOLS = [
     {'id': 'files', 'name': '文件', 'description': '浏览 · 编辑 · 隐藏文件',
      'icon': 'folder', 'client': 'files', 'core': True},
@@ -39,22 +39,23 @@ TOOLS = [
      'icon': 'model', 'client': 'quota', 'homeStrip': True},
     {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 开关 · 执行记录',
      'icon': 'schedule', 'client': 'schedule', 'core': True},
-    {'id': 'api_docs', 'name': '接口文档', 'description': '热度概况 · 全部接口',
-     # 2026-11-13 用户定：接口文档独立卡收进工具坞，坞里只留这一个图标格
-     'icon': 'docs', 'client': 'api_docs', 'core': True},
-    {'id': 'stocks', 'name': '股票', 'description': '个股算法工具 · 综合结论',
-     # 2026-11-13 用户定：行情卡收进工具坞，坞里只留这一个图标格；自选股现价改在「股票」页看
-     'icon': 'stock', 'client': 'stocks', 'core': True},
+    {'id': 'api_docs', 'name': '文档', 'description': '接口 · 说明 · 可扩展板块',
+     # 2026-11-13 用户定改名为「文档」：接口只是其中一个板块，其余板块由
+     # AI 资产目录 Document/*.md 动态提供（丢文件即可，不改 App、不重装）。
+     'icon': 'docs', 'client': 'docs', 'core': True},
+    # 个股条目只给服务端取价与 AI 分析用（group=stocks 不进 App 任何列表）：
+    # 2026-11-13 用户定股票不做界面入口，接口保留（/v1/market、/api/v1/stocks/quotes）。
     {'id': 'hengli', 'name': '恒力石化', 'description': '行情 · 链价差 · 综合结论',
      'icon': 'logo_hengli', 'group': 'stocks', 'reportKind': 'hengli', 'symbol': '600346'},
     {'id': 'muyuan', 'name': '牧原股份', 'description': '行情 · 生猪链 · 综合结论',
      'icon': 'logo_muyuan', 'group': 'stocks', 'reportKind': 'muyuan', 'symbol': '002714'},
     {'id': 'diantou', 'name': '电投能源', 'description': '行情 · 煤电铝链 · 综合结论',
      'icon': 'stock', 'group': 'stocks', 'reportKind': 'diantou', 'symbol': '002128'},
-    {'id': 'browser', 'name': '浏览器', 'description': '网页 · 书签 · 桌面模式',
-     # 2026-11-13 用户定：内置浏览器（单标签、暗色、下载交电脑 ~/AI/.tmp/）。
-     # 书签存服务端 state/browser-bookmarks.json，多设备共用；密码与密钥不在这里，另起独立功能。
-     'icon': 'browser', 'client': 'browser', 'homeEntry': True},
+    {'id': 'browser', 'name': '书签', 'description': '书签 · 网页 · 桌面模式',
+     # 2026-11-13 用户定：入口改名「书签」并收进工具坞（原独立入口卡退役）。
+     # 内置浏览器（单标签、暗色、下载交电脑 ~/AI/.tmp/）；书签存服务端
+     # state/browser-bookmarks.json，多设备共用；密码与密钥不在这里，另起独立功能。
+     'icon': 'browser', 'client': 'browser', 'core': True},
     {'id': 'finger', 'name': '手指跟踪', 'description': '手机本地识别 · 指尖标记',
      'icon': 'finger', 'h5': 'finger'},
     {'id': 'gaze', 'name': '视线焦点', 'description': '手机本地识别 · 焦点光标',

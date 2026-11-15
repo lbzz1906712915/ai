@@ -23,10 +23,10 @@ remotePort = 16178
 
 [[proxies]]
 type = "tcp"
-name = "finger"
+name = "websearch"
 localIP = "127.0.0.1"
-localPort = {config.FINGER_PORT}
-remotePort = 18891
+localPort = {config.WEBSEARCH_PORT}
+remotePort = 18893
 '''
 
 
@@ -36,7 +36,7 @@ class FrpcLocalIpTests(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(text.count('localIP = "10.0.0.8"'), 2)
         # 非业务代理保持回环，隧道端口与其余字段不动。
-        self.assertIn(f'localIP = "127.0.0.1"\nlocalPort = {config.FINGER_PORT}', text)
+        self.assertIn(f'localIP = "127.0.0.1"\nlocalPort = {config.WEBSEARCH_PORT}', text)
         self.assertIn('remotePort = 13981', text)
 
     def test_idempotent(self):

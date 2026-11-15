@@ -91,6 +91,13 @@ def existing_pid(name):
     meta = config.FIXED_SERVICES.get(name)
     if not meta:
         return None
+    if meta.get('cmd_match'):
+        # 无监听端口的进程型服务（MCP 中枢）：按命令行认领，避免拉起第二个
+        result = util.run_cmd(['/usr/bin/pgrep', '-f', meta['cmd_match']])
+        for line in result.stdout.splitlines():
+            if line.strip().isdigit():
+                return int(line.strip())
+        return None
     result = util.run_cmd(['/usr/sbin/lsof', '-nP', '-t', f"-iTCP:{meta['port']}", '-sTCP:LISTEN'])
     for line in result.stdout.splitlines():
         if line.strip().isdigit():
@@ -172,6 +179,14 @@ def _spawn_unlocked(name):
     if name in config.BUILTIN_SERVICES:
         # 内置服务（工具面随守护进程运行）：没有独立子进程，无可 spawn。
         return
+    meta = config.FIXED_SERVICES.get(name) or {}
+    if meta.get('external') or meta.get('process_only'):
+        # 外部/进程型服务（opencode serve、MCP 中枢）不归守护拉起：
+        # 只按端口或命令行认领现有实例，认不到就让它保持"未运行"，绝不代拉。
+        pid = existing_pid(name)
+        if pid:
+            runtime.PROCS[name] = ExistingProcess(pid)
+        return
     if runtime.PROCS.get(name) and runtime.PROCS[name].poll() is None:
         return
     if name == 'tunnel':
@@ -226,9 +241,8 @@ def _spawn_unlocked(name):
     try:
         proc = subprocess.Popen(config.COMMANDS[name],
                                 cwd=str(config.PRACTICE_ROOT) if name == 'practice' else
-                                    (str(config.FINGER_ROOT) if name in ('finger', 'gaze') else
-                                        (str(config.WEBSEARCH_ROOT) if name == 'websearch' else
-                                            ('/private/tmp' if name == 'tunnel' else str(config.PROJECT_ROOT)))),
+                                    (str(config.WEBSEARCH_ROOT) if name == 'websearch' else
+                                        ('/private/tmp' if name == 'tunnel' else str(config.PROJECT_ROOT))),
                                 env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)
     except OSError as exc:
@@ -378,25 +392,61 @@ def _self_heal_give_up(name, reason):
         at = None
     with START_LOCK:
         runtime.SELF_HEAL_GIVEUP.add(name)
-        runtime.SELF_HEAL_INFO[name] = {'reason': reason, 'at': at}
+        runtime.SELF_HEAL_INFO[name] = {'attempt': config.SELF_HEAL_MAX_ATTEMPTS,
+                                        'reason': reason, 'at': at}
+    _self_heal_log(f'{name} 自愈失败，放弃自动拉起：{reason}（需 start/restart 或重开自动拉起恢复）')
+
+
+def _self_heal_log(text):
+    """自愈动态双写：守护运行日志 + App 守护日志页（8888 接口日志）。
+
+    用户要在 App 的守护日志里确认「第一次 5 秒、失败后递增」真的生效；
+    只写 guard.log 端上看不到。行首带时间戳，App 的日志行解析器能正常归类成「守护」。
+    """
     try:
-        log.get_logger().error(f'{name} 自愈失败，放弃自动拉起：{reason}（需 start/restart 或重开自动拉起恢复）')
+        log.get_logger().warning(text)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        util.append_api_log(config.CONTROL_PORT,
+                            time.strftime('%Y-%m-%d %H:%M:%S') + ' [守护程序] ' + text)
     except Exception:  # noqa: BLE001
         pass
 
 
+def _self_heal_delay(attempt):
+    """第 attempt 次重试前该等多久：5s、15s、45s…，单次上限 config.SELF_HEAL_MAX_DELAY_SEC。"""
+    delay = config.SELF_HEAL_RETRY_SEC * (config.SELF_HEAL_BACKOFF_FACTOR ** max(0, attempt - 1))
+    return int(min(delay, config.SELF_HEAL_MAX_DELAY_SEC))
+
+
+def _self_heal_note(name, attempt, reason=None):
+    """把当前重试档位写进 /status（attempt=0 表示没有在途重试）。"""
+    with START_LOCK:
+        if attempt <= 0:
+            runtime.SELF_HEAL_INFO.pop(name, None)
+            return
+        runtime.SELF_HEAL_INFO[name] = {
+            'attempt': attempt,
+            'nextDelaySec': _self_heal_delay(attempt),
+            'reason': reason,
+            'at': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+        }
+
+
 def _supervise(name):
-    """事件驱动的单服务监督：异常断开只重试拉起一次，仍拉不起就放弃并挂起。
+    """事件驱动的单服务监督：异常断开后按 5s→15s→45s… 递进等待重试拉起。
 
     真正由本守护拉起的子进程（Popen）用无超时 wait()——操作系统在该信号上唤醒，
     全程零轮询、零 CPU；只有"启动前就存在、被我们认领"的旧实例（ExistingProcess）
     不是我们的子进程、无法阻塞 wait，才用带超时的兜底探测（仅这种情况）。
 
-    自愈口径（2026-11-10 用户定案，参数见 config.SELF_HEAL_*）：非手动停止、非守护停机的
-    退出算异常断开，等 5 秒只重试一次；那一次仍拉不起（启动抛错，或拉起来活不过 60 秒）
-    就放弃，不再无限重启。放弃后线程只挂起，直到显式 start/restart 或重开自动拉起撤销标记。
+    自愈口径（2026-11-13 用户定案，参数见 config.SELF_HEAL_*）：非手动停止、非守护停机的
+    退出算异常断开，第一次等 5 秒拉起；再失败就按 3 倍递增（5s→15s→45s→135s→300s），
+    最多 5 次。拉起来的实例活不过 60 秒算这次重试失败，继续下一档；连续 5 次都拉不起
+    才放弃，不再无限重启。放弃后线程只挂起，直到显式 start/restart 或重开自动拉起撤销标记。
     """
-    retried = False  # 本轮异常是否已用掉那唯一一次重试
+    fails = 0  # 这一轮连续失败的拉起次数（稳住 60 秒后清零）
     while not runtime.STOPPING:
         spawned_at = time.time()
         if name in runtime.SELF_HEAL_GIVEUP:
@@ -413,13 +463,17 @@ def _supervise(name):
                 spawn(name)
                 spawned_at = time.time()
         except Exception as exc:
-            # 启动异常＝拉不起：第一次给 5 秒后的唯一一次重试，第二次直接放弃。
+            # 启动抛错＝这次拉起失败：记一档，按递进间隔再试；次数用尽才放弃。
             log.get_logger().error(f'{name} 启动/监督异常: {exc}')
-            if retried:
-                _self_heal_give_up(name, f'重试拉起仍启动失败：{exc}')
+            fails += 1
+            if fails > config.SELF_HEAL_MAX_ATTEMPTS:
+                _self_heal_give_up(name, f'连续 {fails - 1} 次拉起均启动失败：{exc}')
+                fails = 0
                 continue
-            retried = True
-            time.sleep(config.SELF_HEAL_RETRY_SEC)
+            delay = _self_heal_delay(fails)
+            _self_heal_note(name, fails, str(exc))
+            _self_heal_log(f'{name} 第 {fails} 次拉起失败，{delay} 秒后再试')
+            time.sleep(delay)
             continue
         proc = runtime.PROCS.get(name)
         if proc is None:
@@ -452,23 +506,29 @@ def _supervise(name):
             if keep_down:
                 runtime.MANUAL_STOP.add(name)
         if keep_down:
+            fails = 0
+            _self_heal_note(name, 0)
             log.get_logger().info(f'{name} 进程退出；自动拉起关闭或为手动停止，保持停止等待启动指令')
             while not runtime.STOPPING and name in runtime.MANUAL_STOP:
                 time.sleep(1)
             continue
-        if retried and time.time() - spawned_at < config.SELF_HEAL_STABLE_SEC:
-            # 重试拉起来的实例立刻就死＝崩溃循环，再重启只是刷日志，判为拉不起。
-            _self_heal_give_up(name, f'重试拉起后 {int(time.time() - spawned_at)} 秒内再次退出')
+        # 上一轮拉起来的实例活够了稳定期：这算新一起异常，重试档位归零重来。
+        if time.time() - spawned_at >= config.SELF_HEAL_STABLE_SEC:
+            fails = 0
+        fails += 1
+        if fails > config.SELF_HEAL_MAX_ATTEMPTS:
+            _self_heal_give_up(
+                name, f'连续 {fails - 1} 次拉起后都没能稳住 {config.SELF_HEAL_STABLE_SEC} 秒')
+            fails = 0
             continue
-        if retried:
-            # 上次重试之后已稳定运行，这算新一轮异常，重新给一次重试机会。
-            retried = False
-        log.get_logger().warning(
-            f'{name} 进程异常退出，{config.SELF_HEAL_RETRY_SEC} 秒后重试拉起一次（本轮唯一一次）')
-        time.sleep(config.SELF_HEAL_RETRY_SEC)
+        delay = _self_heal_delay(fails)
+        _self_heal_note(name, fails, '进程异常退出')
+        _self_heal_log(
+            f'{name} 进程异常退出，{delay} 秒后第 {fails} 次拉起'
+            f'（最多 {config.SELF_HEAL_MAX_ATTEMPTS} 次）')
+        time.sleep(delay)
         if runtime.STOPPING or name in runtime.MANUAL_STOP or not runtime.AUTO_RELAUNCH:
             continue
-        retried = True
 
 
 AUTO_RELAUNCH_FILE = config.AUTO_RELAUNCH_PATH  # 测试/演练用 GUARD_AUTO_RELAUNCH_PATH 指到临时文件

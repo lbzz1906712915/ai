@@ -346,6 +346,16 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `INSTALL_VERIFY_FAILED` | 500 | 否 | 安装后 pm path 校验未通过 |
 | `INTERNAL_ERROR` | 500 | 否 | 未分类异常兜底 |
 | `VAULT_WRITE_FAILED` | 500 | 否 | 密钥库写入失败（权限/磁盘） |
+| `VAULT_ITEM_LIMIT` | 400 | 否 | 密钥条目达到上限（先删几条再新增） |
+| `VAULT_ITEM_NOT_FOUND` | 404 | 否 | 条目不存在（可能已被删掉，重新拉一次列表） |
+| `VAULT_TOKEN_INVALID` | 401 | 否 | 密钥页令牌无效，重新进一次密钥页换取新令牌 |
+| `VAULT_TOKEN_EXPIRED` | 401 | 是 | 密钥页令牌已过期，重新进一次密钥页换取新令牌 |
+| `VAULT_TOKEN_DEVICE` | 403 | 否 | 令牌不是当前设备签发的（换设备或重装 App 后重新取令牌） |
+| `VAULT_ITEM_NOT_FOUND` | 404 | 否 | 指定 id 的密钥条目不存在（可能已被删掉） |
+| `VAULT_ITEM_LIMIT` | 400 | 否 | 密钥条目达到上限，先删几条再加 |
+| `VAULT_TOKEN_INVALID` | 401 | 是 | 密钥页令牌无效（未签发或已从内存清除），重新进一次密钥页再试 |
+| `VAULT_TOKEN_EXPIRED` | 401 | 是 | 密钥页令牌已过期（短时令牌），重新进一次密钥页再试 |
+| `VAULT_TOKEN_DEVICE` | 403 | 否 | 令牌不是这台设备签发的，换回签发设备或重新签发 |
 | `SCRIPT_MISSING` | 500 | 否 | 项目内脚本缺失（Git 同步脚本未随实现部署） |
 | `GIT_SYNC_EMPTY` | 502 | 是 | Git 同步脚本未返回数据 |
 | `GIT_SYNC_INVALID_JSON` | 502 | 是 | Git 同步脚本输出不是合法 JSON |

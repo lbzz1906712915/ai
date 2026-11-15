@@ -1,0 +1,20 @@
+[project]
+name = "guard-daemon"
+version = "0.1.0"
+description = "方寸守护（DSH Gateway）：服务管理 + 工具面 + 定时排班，单进程常驻"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    # 接口文档（api_spec.py）与契约自检（scripts/validate-contract.py）都读 OpenAPI 规格。
+    # 以前靠系统解释器自带的转出一份，换 venv 后就在；漏装时 api_spec 会静默降级成 None，
+    # 表现是「接口文档没有字段表」而不是报错，所以必须显式声明。
+    "pyyaml>=6.0",
+]
+
+[tool.uv]
+# 守护是「装到本机常驻」而不是「发布到 PyPI」的项目：不建包、不做 sdist/wheel，
+# 只用一个 venv 锁住解释器和依赖版本，源代码继续由 guard.py 直接跑。
+package = false
+
+[dependency-groups]
+dev = []

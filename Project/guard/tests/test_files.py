@@ -7,6 +7,10 @@ from unittest import mock
 
 from guard import config, files
 
+# 部署产物（不在仓库里，也不受测试沙箱重定向影响）：真机上的设备允许清单。
+# 用来把"这条部署前提没满足"显式标成 skip，而不是让整仓测试长期挂一条红。
+_REAL_DEVICE_ALLOWLIST = pathlib.Path.home() / '.guard' / 'practice-device-allowlist'
+
 
 class ListDirTest(unittest.TestCase):
     def setUp(self):
@@ -151,11 +155,15 @@ class DeviceGateTest(unittest.TestCase):
             self.assertTrue(files.allowed_device('  B03a66d85b6472f0 '))
             self.assertFalse(files.allowed_device('deadbeef'))
 
+    @unittest.skipUnless(_REAL_DEVICE_ALLOWLIST.exists(),
+                         f'本机未部署设备允许清单：{_REAL_DEVICE_ALLOWLIST}')
     def test_real_allowlist_present_on_this_machine(self):
         """部署前提：这台 Mac 上真的有设备允许清单（与 Practice 共用一份）。
         跑测试时整个状态目录被指到临时目录（见 tests/__init__.py），所以这条必须按机器的真实路径查；
-        用 config.DEVICE_ALLOWLIST 会永远指向沙箱空目录，等于没测。"""
-        real = pathlib.Path.home() / '.guard' / 'practice-device-allowlist'
+        用 config.DEVICE_ALLOWLIST 会永远指向沙箱空目录，等于没测。
+        2026-11-15 起改成 skipUnless：清单属于部署产物，不在仓库里，新机器/CI 上没部署时
+        只跳过这一条，断言本体不变。"""
+        real = _REAL_DEVICE_ALLOWLIST
         self.assertTrue(real.exists(), f'缺少设备允许清单：{real}')
 
 

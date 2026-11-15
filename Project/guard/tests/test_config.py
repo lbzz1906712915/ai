@@ -81,6 +81,18 @@ class ServiceDeclarationTest(unittest.TestCase):
             finally:
                 importlib.reload(config)
 
+    def test_alias_service_does_not_take_a_display_row(self):
+        """同一进程的兼容别名（practice-front）不进展示顺序；服务清单不出现重复行。"""
+        aliases = {sid: meta['alias_of'] for sid, meta in config.FIXED_SERVICES.items()
+                   if meta.get('alias_of')}
+        self.assertEqual(aliases, {'practice-front': 'practice'})
+        order = [sid for sid, meta in config.FIXED_SERVICES.items() if not meta.get('alias_of')]
+        self.assertNotIn('practice-front', order)
+        # 6 个托管/外部服务 + 无线设备保活（常驻能力型，2026-11-13 用户定从定时任务挪进服务）
+        self.assertEqual(order, ['practice', 'tunnel', 'bridge', 'websearch',
+                                 'android-keepalive', 'opencode-serve', 'mcp-hub'])
+        self.assertIn('practice-front', config.FIXED_SERVICES, '别名槽位仍保留给旧调用方')
+
     def test_practice_declaration_matches_reality(self):
         """真相：practice 声明的入口必须真的存在，否则守护会拉空。"""
         self.assertTrue(config.PRACTICE_ROOT.is_dir(), f'practice 项目根缺失：{config.PRACTICE_ROOT}')

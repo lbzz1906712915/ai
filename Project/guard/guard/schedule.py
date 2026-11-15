@@ -18,8 +18,8 @@ import os
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, etf_job, frp88, log, morning_audio, opencode_distill, runtime,
-               sentiment_job, util)
+from . import (bai_quota, cleanup, config, etf_job, frp88, log, morning_audio, opencode_bridge,
+               opencode_distill, runtime, sentiment_job, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -142,7 +142,8 @@ def task_detail(job_id):
 # ---------------------------------------------------------------- 任务定义
 def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
               done=None, retry_in=None, max_retries=0, run_on_start=False,
-              editable=True, detail=None, done_local=False, every_seconds=None, ai=False):
+              editable=True, detail=None, done_local=False, every_seconds=None, ai=False,
+              hidden=False):
     """登记一个定时任务。
 
     run(logger) → {'ok','result','retryIn'}   任务本体（必填）
@@ -157,6 +158,8 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
     every_seconds                             巡检类任务：不走每日点分，排班线程每轮跑一次
                                               后睡 N 秒（开关/删除/停机即时生效）
     ai                                        这一班要模型/语音合成参与：App 任务卡上打「AI」角标
+    hidden                                    不在定时任务清单里展示（常驻能力型，如无线设备保活：
+                                              它作为服务出现在首页服务清单，启停仍走这里的开关）
     """
     JOBS[job_id] = {
         'id': job_id, 'name': name, 'tag': tag, 'purpose': purpose,
@@ -164,7 +167,7 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
         'timeDefault': time_default, 'weekdays': tuple(weekdays),
         'retryIn': retry_in, 'maxRetries': max_retries,
         'everySeconds': every_seconds, 'ai': bool(ai),
-        'runOnStart': run_on_start, 'editable': editable,
+        'runOnStart': run_on_start, 'editable': editable, 'hidden': bool(hidden),
         'lock': threading.Lock(), 'startupPending': bool(run_on_start),
     }
     _ORDER.append(job_id)
@@ -218,6 +221,11 @@ def _run_cleanup(logger):
                       if removed.get('removed') else '无超期临时文件'}
 
 
+def _run_serve_restart(logger):
+    """凌晨换新 OpenCode 引擎：停 serve、等几秒、拉起，全在桥进程里做。"""
+    return opencode_bridge.restart_serve()
+
+
 def _run_opencode_distill(logger):
     return opencode_distill.run_once(logger)
 
@@ -238,6 +246,12 @@ _register('cleanup', '临时目录清理', '运维',
           '项目内的 tmp/ 不归守护管。',
           lambda logger: _normalize('cleanup', _run_cleanup), config.CLEANUP_TIME,
           run_on_start=True)
+_register('serve_restart', 'OpenCode 引擎重启', '运维',
+          '每天凌晨把 OpenCode 引擎（serve）停掉、等 5 秒再拉起：长跑实例的内存只涨不落，'
+          '凌晨换新进程比白天手动重启安全；重启窗口内 Bridge 桥会短暂不可用，正在跑的轮次会被中断，'
+          '失败 10 分钟后重试，最多补 2 次。',
+          lambda logger: _normalize('serve_restart', _run_serve_restart),
+          config.SERVE_RESTART_TIME, retry_in=600, max_retries=2)
 _register('opencode_distill', '记忆精炼', '记忆',
           '每天 03:00 把现有 OpenCode 全部会话提炼成长期记忆：守护开一个专用会话投提示词、'
           '判断交给模型（先假定无价值、0-3 条原子事实、先 dupcheck 后 verify 再落台账），'
@@ -324,9 +338,14 @@ def keepalive_gate():
 
     只读本地 adb 列表与内存冷却表，毫秒级，不跑任务本体、也不写运行记录——
     这是把"设备离线时每两分钟一条失败"压掉的闸门（2026-11-13 用户要求重新调整）。
+    判定口径必须与任务本体一致：**列表里有传输还要做端口探活**。只看 adb 列表时，
+    无线调试重新打开换了端口，旧传输还挂着 device，闸门就一直回"设备都在线"，
+    上线信号被吞、设备永远等下一次定时巡检才回来（2026-11-13 平板实录）。
     返回 (是否需要跑, 不跑的原因)。用户手动点「立即运行」不走这道闸。"""
     try:
         tools = _lazy_tools()
+        # 探活句柄来自自动重连客户端（与 _run_android_keepalive 同一个）；拿不到就退回"要跑"
+        probe = getattr(tools._wireless_autoconnect(), 'port_probe', None)
         listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 8000)
         transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
     except Exception:  # noqa: BLE001 — 读不到设备列表就按"需要跑"处理，宁可多跑一次
@@ -334,7 +353,7 @@ def keepalive_gate():
     now = time.time()
     offline, cooling = [], []
     for label, _serial, ip in config.ANDROID_KEEPALIVE_DEVICES:
-        if _wireless_online(transports, _serial, ip):
+        if _wireless_online(transports, _serial, ip, probe):
             continue
         retry_at = _keepalive_state(ip).get('nextRetryAt', 0)
         if retry_at > now:
@@ -472,7 +491,7 @@ _register('android_keepalive', '无线设备保活', '运维',
           'mDNS 事件与设备 App 的上线信号先过闸门——设备都在线或还在冷却就直接跳过，不写运行记录。',
           lambda logger: _normalize('android_keepalive', _run_android_keepalive),
           config.CHECKIN_TIME, every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
-          max_retries=0)
+          max_retries=0, hidden=True)   # 展示在首页服务清单，不在定时任务页（2026-11-13 用户定）
 _register('morning_audio', '时政早听', '学习',
           '每天 8:30 局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（~/AI/output/时政早听.mp3，'
           '输出目录不会被临时清理兜底清掉）；音箱不在网上或局域网不通时自动回退用 Mac 扬声器播放，'
@@ -677,9 +696,12 @@ def tasks():
 
     已删除的不在这里出现——清单接口、守护 App 与状态文件三者口径一致（2026-09-27 用户要求
     "排班表要完全同步定时任务"）。要看某条已删除任务或恢复它，走详情/restore 路由按 id 点名。
+    hidden 的常驻能力（无线设备保活）同样不在这里：它属于首页服务清单，
+    但按 id 仍可查详情/改开关/手动跑（路由器不经过这里）。
     """
     gone = set(deleted_ids())
-    return [task(jid) for jid in _ORDER if jid not in gone]
+    return [task(jid) for jid in _ORDER
+            if jid not in gone and not JOBS[jid].get('hidden')]
 
 
 def tasks_payload():

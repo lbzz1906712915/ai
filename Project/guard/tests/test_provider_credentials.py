@@ -1,6 +1,6 @@
 """额度页密钥仓库测试：守护只发密钥，不再代跑任何一家的额度。
 
-额度改由 App 直连供应商（见 DSHServiceManager 的 QuotaDirect.kt）之后，
+额度改由 App 直连供应商（见 GuardServiceManager 的 QuotaDirect.kt）之后，
 守护这边只剩两件事：把密钥和换算口径发出去，以及确保"缓存/预取"不会被谁偷偷加回来。
 
 b.ai 手机直连不到，密钥里另带一份 Mac 代理地址（proxy{host,port,open}），
@@ -22,36 +22,30 @@ class ProviderCredentialsTest(unittest.TestCase):
         self.assertTrue(d['ok'])
         self.assertIn('updatedAt', d)
         providers = d['providers']
-        # 五家一个不能少：OpenCode Go 也通过凭证仓库下发密钥，额度由 App 直连读取。
-        self.assertEqual({'tokenhub', 'deepseek', 'bai', 'meta', 'opencode-go'}, set(providers))
-        for pid in ('tokenhub', 'deepseek', 'bai', 'opencode-go'):
+        # 元衡（meta）2026-11-13、TokenHub 2026-11-14 已整体删除；Command Code（cmd）2026-11-15 加入。
+        self.assertEqual({'deepseek', 'bai', 'opencode-go', 'cmd'}, set(providers))
+        for pid in ('deepseek', 'bai', 'opencode-go', 'cmd'):
             self.assertTrue(providers[pid]['base'].startswith('https://'), pid)
             self.assertIn('apiKey', providers[pid])
             self.assertIsInstance(providers[pid]['configured'], bool)
-        meta = providers['meta']
-        self.assertTrue(meta['base'].startswith('https://'))
-        self.assertIn('username', meta)
-        self.assertIn('password', meta)
+        # Command Code 的额度与推理同域：base 只给 host，App 自己拼 /alpha/* 与 /provider/v1
+        self.assertEqual(providers['cmd']['base'], config.CMD_API_BASE)
         # App 端换算必须与守护旧实现同口径，两边不一致就会出现"金额对不上"
         self.assertEqual(d['units']['baiCreditsPerUsd'], 1_500_000.0)
         self.assertAlmostEqual(d['units']['baiRmbPerUsd'], 7.51, places=4)
-        self.assertEqual(d['units']['metaQuotaPerCny'], 2_500_000.0)
+        self.assertNotIn('metaQuotaPerCny', d['units'])
         # 只有实测直连不到的家挂代理，其余家不给：全挂就会把内网可达的也绕一圈
         self.assertEqual(d['providers']['bai']['proxy'], _PROXY)
-        for pid in ('tokenhub', 'deepseek', 'meta'):
+        for pid in ('deepseek', 'opencode-go', 'cmd'):
             self.assertNotIn('proxy', d['providers'][pid], pid)
 
     def test_unconfigured_key_is_reported_not_faked(self):
         with mock.patch.object(snapshot, 'quota_proxy', return_value=dict(_PROXY)), \
-                mock.patch.object(config, 'provider_api_key', return_value=''), \
-                mock.patch.object(config, 'meta_console',
-                                  return_value={'base': 'https://cn.meta-api.vip',
-                                                'username': 'u', 'password': ''}):
+                mock.patch.object(config, 'provider_api_key', return_value=''):
             d = snapshot.provider_credentials()
-        for pid in ('tokenhub', 'deepseek', 'bai'):
+        for pid in ('deepseek', 'bai'):
             self.assertEqual(d['providers'][pid]['apiKey'], '')
             self.assertFalse(d['providers'][pid]['configured'], pid)
-        self.assertFalse(d['providers']['meta']['configured'])
 
     def test_proxy_open_reflects_lan_probe(self):
         # 端口在局域网地址上连得上才算 open；连不上必须如实给 false，App 才会先试直连再标未代理

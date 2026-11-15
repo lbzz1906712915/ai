@@ -32,7 +32,7 @@ guard/
 ├── toolplane/                   # 工具路由契约：README.md + openapi.yaml + schemas/
 ├── scripts/                     # 工具面脚本：market/ 行情抓取、git/asset-sync.py 资产同步、validate-contract.py
 ├── tests/                       # 标准库 unittest；模块覆盖范围以实际 test_*.py 为准
-├── DSHServiceManager/           # 守护程序的 Java/Android 管理 App（独立 Gradle 工程，见其 README.md）
+├── GuardServiceManager/           # 守护程序的 Java/Android 管理 App（独立 Gradle 工程，见其 README.md）
 └── guard/              # Python 包（按功能拆分，勿退回单文件）
     ├── __init__.py              # 包边界
     ├── config.py                # GUARD_* 配置与运行时路径
@@ -41,6 +41,8 @@ guard/
     ├── control.py / tools.py    # 管理面与本机工具面路由
     ├── model_store.py / model_catalog.py # 守护侧模型库与清单目录层
     ├── files.py / memory.py / archive.py # 文件、记忆与会话归档
+    ├── api_spec.py              # 接口文档的入参/出参/示例：解析两份 openapi.yaml
+    ├── api_doc_md.py            # 接口文档静态正文：渲染成 Document/api-docs/<模块>.md（改内容不重装 App）
     ├── schedule.py              # 统一排班与运行记录
     ├── cleanup.py / sentiment_job.py # 调度任务本体
     ├── frp88.py / tunnel.py     # 隧道平台与运行日志
@@ -90,7 +92,7 @@ curl http://127.0.0.1:8888/help
 
 `openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，目前覆盖管理面的 41 条路径 / 42 个方法级接口
 （`/api/v1/quota/baseline` 一条路径两种方法），
-供客户端代码生成（如 DSHServiceManager 消费 8888 时）、契约校验与工具集成使用。
+供客户端代码生成（如 GuardServiceManager 消费 8888 时）、契约校验与工具集成使用。
 `/help` 面向人工、openapi.yaml 面向机器，两者与实现保持一致，改动接口时需同步更新。
 常用操作：
 
@@ -108,8 +110,8 @@ curl http://127.0.0.1:8888/help
 
 ### 定时任务（guard/schedule.py）
 
-任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项（当前 5 项：
-sentiment、cleanup、frp88_checkin、meta_checkin、bai_baseline），接口不提供新建。排班状态落在
+任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项，接口不提供新建；
+具体有哪些以 `GET /api/v1/schedule/tasks` 回包为准，文档不维护第二份名单。排班状态落在
 `~/.guard/schedule-state.json`（`GUARD_SCHEDULE_STATE_PATH`，version 2：`jobs` 只装还在排班的任务，
 `deleted` 记已删除的 id），优先级高于 `GUARD_*_TIME` 环境默认值，改完即时生效（调度线程被唤醒重算，不等守护重启）。
 
@@ -188,3 +190,24 @@ python3 -m unittest discover -s tests -v
 # 契约自检：OpenAPI ↔ Envelope schema ↔ 实现路由不漂移
 python3 scripts/validate-contract.py
 ```
+
+### 复用与封装（硬规则）
+
+**优先级高于任何风格偏好：同一个方法只写一次，写进单独的文件，用的时候 import。**
+
+- 判据不是"这函数只有十行"，而是**语义只有一个**：同一份限流、同一套 UA、同一条渠道降级链、同一种缓存 TTL，
+  出现第二份就删旧改引用，不并行维护两套。
+- 落点固定，同一件事不许出现在两个层级：
+  - `guard/ports/`：出站世界——HTTP 抓取、adb、git、node、隧道、LLM。
+  - `guard/services/`：业务流程与算法，不碰 HTTP、不碰 argv、不起 Python 子进程。
+  - `guard/common/`：纯函数（时间、编码、数值、文本清洗）。
+  - `guard/api/`：HTTP 形状（入参模型、响应映射）。
+- 一个数据源一个 adapter，一个外部协议一个 `Protocol` 定义；测试用 Fake 实现，生产代码不自己拼请求。
+- 基址、超时、并发度、限流间隔、缓存 TTL 一律进配置，函数体里不写字面量：换渠道/换基址只改一处。
+- 能力函数不 `print`、不读 `argv`、不自己起 Python 子进程；返回结构化结果，错误抛带错误码的异常。
+- **机械闸门**：`scripts/check_reuse.py` 随 `scripts/check.sh` 每次必跑——AST 归一化后比对函数体指纹，
+  跨文件重复实现直接报红；同时禁止 `services/` 里出现 `import subprocess` / `import fastapi`、禁止 `print(`、
+  禁止硬编码 IP 与端口。
+
+为什么这么定：本仓库曾经把 `http_get` 写了 4 份、5 个脚本各自 `curl` 子进程、2 份各自的 `.cache` 目录；
+改一处限流要翻 4 个文件。这条规则的收益不在"代码短"，而在下次改动只改一个地方。

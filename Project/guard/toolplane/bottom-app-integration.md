@@ -6,7 +6,7 @@
 
 - 后端已上线：`GET /v1/market?kind=bottom`（脚本 `scripts/market/intraday_bottom.py`，网关派发 `market_bottom`，单测 11 项全过）。
 - `/help` 已自述：routes 的 /v1/market purpose 含 bottom；`dict.segments['bottom']='低吸'`——APP 日志行按词典自动译为「行情 · 低吸」。
-- 守护 APP（`DSHServiceManager/app/src/main/java/com/lbzz/servicemanager/MainActivity.kt`，单 Activity）现为纯控制台：服务卡/日志流/文件/Practice，无行情 UI。
+- 守护 APP（`GuardServiceManager/app/src/main/java/com/lbzz/servicemanager/MainActivity.kt`，单 Activity）现为纯控制台：服务卡/日志流/文件/Practice，无行情 UI。
 
 ## 1. 调用契约（冻结）
 

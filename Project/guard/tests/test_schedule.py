@@ -93,9 +93,12 @@ class ScheduleLoopTest(ScheduleBase):
 
 class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
+        # 无线设备保活是常驻能力，展示在首页服务清单，不在定时任务页（2026-11-13 用户定）
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'etf', 'cleanup', 'opencode_distill', 'frp88_checkin',
-                          'android_keepalive', 'morning_audio', 'bai_baseline'])
+                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'opencode_distill',
+                          'frp88_checkin', 'morning_audio', 'bai_baseline'])
+        self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
+        self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
 
     def test_pi_distill_is_not_scheduled_here(self):
         """PI 已退役（2026-11-05）：排班表里不许再出现 pi_distill。"""
@@ -526,7 +529,10 @@ class KeepaliveBackoffTest(ScheduleBase):
         self.assertEqual([f(n) for n in (1, 2, 3, 4, 5, 9)],
                          [900, 1800, 3600, 7200, 7200, 7200])
 
-    def _gate(self, devices_online, cooling_until=0):
+    def _gate(self, devices_online, cooling_until=0, probe_ok=True):
+        class FakeClient:
+            port_probe = staticmethod(lambda host, port, timeout=1: probe_ok)
+
         class FakeTools:
             def run(self, binary, args, cwd, env, timeout):
                 lines = ['List of devices attached'] + (
@@ -535,6 +541,9 @@ class KeepaliveBackoffTest(ScheduleBase):
 
             def _parse_adb_transports(self, stdout):
                 return [l.split('\t')[0] for l in stdout.splitlines()[1:] if '\t' in l]
+
+            def _wireless_autoconnect(self):
+                return FakeClient()
 
         schedule._keepalive_note('192.168.1.64', nextRetryAt=cooling_until)
         with mock.patch.object(config, 'ANDROID_KEEPALIVE_DEVICES',
@@ -555,6 +564,13 @@ class KeepaliveBackoffTest(ScheduleBase):
     def test_gate_allows_when_offline_and_not_cooling(self):
         need, _ = self._gate(devices_online=False, cooling_until=0)
         self.assertTrue(need)
+
+    def test_gate_probes_stale_transport_instead_of_trusting_list(self):
+        """闸门必须探端口：列表里挂着旧传输但端口已死（无线调试重开后换端口）时，
+        只信列表就会一路回"设备都在线"，上线信号被吞、设备再也连不回来。"""
+        need, why = self._gate(devices_online=True, probe_ok=False)
+        self.assertTrue(need, '假在线要判成需要跑')
+        self.assertEqual(why, '')
 
     def test_ai_flag_exposed_for_distill_only(self):
         ai_ids = [t['id'] for t in schedule.tasks() if t.get('ai')]

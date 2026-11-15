@@ -10,8 +10,8 @@ import signal
 import threading
 import time
 
-from . import (android_mdns_listen, api_usage, bai_proxy, config, control, log, morning_audio,
-               opengo_proxy, proc, quota_relay, runtime, schedule, snapshot, tools)
+from . import (android_mdns_listen, api_doc_md, api_usage, bai_proxy, config, control, log,
+               morning_audio, opengo_proxy, proc, quota_relay, runtime, schedule, snapshot, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -68,6 +68,20 @@ def _check_disk_access(logger):
         )
 
 
+def _sync_api_docs():
+    """接口文档静态正文：启动时与规格对齐一次（内容没变不落盘）。
+
+    放后台线程：一份 200KB 的渲染不该挡在 8888 绑定前面；生成失败只记日志，
+    文档页拿不到正文时如实回 404，不拖垮守护。
+    """
+    try:
+        changed = api_doc_md.sync()
+        if changed:
+            log.get_logger().info(f'api-docs 静态正文已更新: {", ".join(changed)}')
+    except Exception as exc:  # noqa: BLE001 — 文档生成失败不能影响守护启动
+        log.get_logger().warning(f'api-docs 静态正文生成失败: {exc}')
+
+
 def main():
     logger = log.setup_logging()
     acquire_instance_lock()
@@ -95,10 +109,11 @@ def main():
     # 设备发现预热：/status 快路的缓存先在后台算一版，守护重启后的第一个下拉不等冷缓存
     snapshot.device_discovery_cached(warm=True)
     api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程
+    threading.Thread(target=_sync_api_docs, daemon=True).start()  # 接口文档静态正文跟上规格
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
     bai_proxy.start()  # Bridge（opencode）侧 b.ai 回环转发口（Node 直连被 DNS 污染，见 bai_proxy.py）
     opengo_proxy.start()  # OpenCode Go 补头转发口（TRAE 无自定义请求头，见 opengo_proxy.py）
-    # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后四家余额由手机直连（见 snapshot.provider_credentials）
+    # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后各家余额由手机直连（见 snapshot.provider_credentials）
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。
     # 切走旧 tool-service 子进程的几秒空窗里端口可能仍被占用，

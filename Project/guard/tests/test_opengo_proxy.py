@@ -62,17 +62,24 @@ class OpengoProxyTest(unittest.TestCase):
         self.upstream.shutdown()
         self.upstream.server_close()
 
-    def _start_proxy(self):
-        """起新的真实转发口，但上游指向 mock（断言的是到达上游的头，不碰真网络）。"""
+    def _start_proxy(self, api_key='oc_sk_test'):
+        """起新的真实转发口，但上游指向 mock（断言的是到达上游的头，不碰真网络）。
+
+        打桩必须活到请求处理完：处理发生在 start() 返回之后，若只包在 with 里，
+        _api_key() 会退回真实 vault（本机没配就是空）→ 每个请求都 503。
+        """
         def fake_conn():
             return http.client.HTTPConnection('127.0.0.1', self.upstream_port, timeout=5)
 
-        with mock.patch.object(opengo_proxy, '_upstream_conn', fake_conn), \
-             mock.patch.object(opengo_proxy, '_api_key', lambda: 'oc_sk_test'), \
-             mock.patch.object(config, 'OPENGO_PROXY_PORT', self.proxy_port):
-            opengo_proxy._SERVER = None   # 确保每次测试起新实例
-            srv = opengo_proxy.start()
-            self.assertIsNotNone(srv)
+        for patcher in (mock.patch.object(opengo_proxy, '_upstream_conn', fake_conn),
+                        mock.patch.object(opengo_proxy, '_api_key', lambda: api_key),
+                        mock.patch.object(config, 'OPENGO_PROXY_PORT', self.proxy_port)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        opengo_proxy._SERVER = None   # 确保每次测试起新实例
+        srv = opengo_proxy.start()
+        self.assertIsNotNone(srv)
+        return srv
 
     def _post(self, path):
         data = json.dumps({'model': 'qwen3.8-flash', 'messages': []}).encode()
@@ -99,11 +106,9 @@ class OpengoProxyTest(unittest.TestCase):
         self.assertEqual(_MockUpstream.captured['path'], '/v1/chat/completions')
 
     def test_missing_vault_key_returns_503(self):
-        with mock.patch.object(opengo_proxy, '_api_key', lambda: ''), \
-             mock.patch.object(config, 'OPENGO_PROXY_PORT', self.proxy_port):
-            opengo_proxy._SERVER = None
-            dict(opengo_proxy.start() and {'_': None})   # start() 只在 OSError 时回 None
-        self._start_proxy()
+        # 只起一次口：同一个 proxy_port 起第二次会绑定失败（start() 回 None）。
+        # 这里直接把 _api_key 打桩成空串，覆盖整个用例生命周期。
+        self._start_proxy(api_key='')
         try:
             self._post('/v1/chat/completions')
         except urllib.error.HTTPError as exc:  # noqa: BLE001

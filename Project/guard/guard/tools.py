@@ -10,6 +10,7 @@
   不阻塞监督循环。
 """
 import http.server
+import hashlib
 import json
 import os
 import pathlib
@@ -22,8 +23,8 @@ import threading
 import time
 import urllib.parse
 
-from . import (api_usage, archive, config, control, exam_import, files, memory, opencode_sessions,
-               schedule, skill_store, tts, util, websearch, wireless_adb)
+from . import (api_usage, archive, config, control, exam_import, files, log, memory,
+               opencode_sessions, schedule, skill_store, tts, util, websearch, wireless_adb)
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：dsh-gateway（schema const 同步，插件不校验）
@@ -55,8 +56,8 @@ PROJECTS = {
                  'root': str(config.AI_ROOT / 'Project' / 'practice'),
                  'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
                  'packageName': 'com.practice.exam'},
-    'service-manager': {'name': 'DSH 服务管理器',
-                        'root': str(config.PROJECT_ROOT / 'DSHServiceManager'),
+    'service-manager': {'name': '守护 服务管理器',
+                        'root': str(config.PROJECT_ROOT / 'GuardServiceManager'),
                         'script': 'build-install-debug.sh',
                         'apk': 'app/build/outputs/apk/debug/app-debug.apk',
                         'packageName': 'com.lbzz.servicemanager'},
@@ -471,6 +472,38 @@ def reconnect_wireless_devices(force=True):
     }
 
 
+# 无线传输探活结果缓存（transport → (时刻, 端口是否通)）。
+# /status 每 8 秒就要判两台设备，逐次现探会把管理面拖慢；15 秒内复用结论——
+# 端口真的死了，最多也只会被当成"在线"多 15 秒，比一直挂着假在线强。
+_TRANSPORT_ALIVE_TTL = 15.0
+_TRANSPORT_ALIVE = {}
+_TRANSPORT_ALIVE_LOCK = threading.Lock()
+
+
+def _wireless_transport_dead(transport):
+    """列表里有、端口却已不通的无线传输：True。USB/序列号传输与探测异常一律不算死。"""
+    head, _, port = (transport or '').partition(':')
+    if not port.isdigit():
+        return False
+    now = time.time()
+    with _TRANSPORT_ALIVE_LOCK:
+        hit = _TRANSPORT_ALIVE.get(transport)
+        if hit and now - hit[0] < _TRANSPORT_ALIVE_TTL:
+            return not hit[1]
+    try:
+        ok = bool(_wireless_autoconnect().port_probe(head, int(port)))
+    except OSError:
+        ok = True       # 句柄耗尽不等于端口关闭（与扫描侧同口径）
+    except Exception:  # noqa: BLE001 — 探活出问题别把设备判死
+        ok = True
+    with _TRANSPORT_ALIVE_LOCK:
+        _TRANSPORT_ALIVE[transport] = (now, ok)
+        if len(_TRANSPORT_ALIVE) > 32:      # 端口每轮都可能换，别把缓存养成无界表
+            for key in [k for k, v in _TRANSPORT_ALIVE.items() if now - v[0] >= _TRANSPORT_ALIVE_TTL]:
+                _TRANSPORT_ALIVE.pop(key, None)
+    return not ok
+
+
 def connected_devices(device_serial):
     """列出已连接且授权的设备，每台物理机只返回一条当前传输。
     phone/tablet 先按当前机型动态解析；物理序列号其次；mDNS 别名只作兼容兜底。
@@ -480,6 +513,14 @@ def connected_devices(device_serial):
     if not listing['ok']:
         raise ToolError('ADB_UNAVAILABLE', listing['stderr'] or '无法读取 ADB 设备列表', 503, True)
     transports = _parse_adb_transports(listing['stdout'])
+    # 假在线摘除：无线调试重新打开后端口变了，adb server 还把旧端口挂在 device 列表里。
+    # 不摘就会一路当在线——设备卡显示已连接、保活闸门判"都在线"跳过重连（2026-11-13 平板实录）。
+    stale = [t for t in transports if _wireless_transport_dead(t)]
+    if stale:
+        log.get_logger().warning(f'无线传输端口已不通（adb 仍显示在线），先断开：{"、".join(stale)}')
+        for t in stale:
+            run(config.ADB_BIN, ['disconnect', t], os.getcwd(), {}, 8000)
+        transports = [t for t in transports if t not in stale]
     if not transports:
         # 无线调试服务重启后端口会变，adb server 还守着旧端口；自动把 mDNS 上的服务连回来
         try:
@@ -842,6 +883,157 @@ def install_via_shell(project, serial, apk):
 
 
 
+# ---- 构建产物发布：覆盖 /dl/<project>-latest.apk 并刷新 versions.json ----
+# 只留最新一版（用户定：不留 -prev 回滚包），链接固定不变。
+
+def _aapt2_bin():
+    """取本机最新的 aapt2 可执行文件；没有就返回 None（版本信息留空，不猜）。"""
+    base = pathlib.Path(config.ANDROID_HOME_DEFAULT) / 'build-tools'
+    found = [p / 'aapt2' for p in base.glob('*') if (p / 'aapt2').is_file()]
+    return max(found, key=lambda p: p.parent.name) if found else None
+
+
+def _apk_identity(apk):
+    """从 APK 本体读 package/versionCode/versionName——清单据此比对，不手填避免漂移。"""
+    bin_path = _aapt2_bin()
+    if not bin_path:
+        return {}
+    got = run(str(bin_path), ['dump', 'badging', str(apk)], str(apk.parent), {}, 60000)
+    line = ((got.get('stdout') or '').splitlines() or [''])[0] if got['ok'] else ''
+    ident = {}
+    for key, pattern in (('packageName', r"package: name='([^']*)'"),
+                         ('versionCode', r"versionCode='([^']*)'"),
+                         ('versionName', r"versionName='([^']*)'")):
+        hit = re.search(pattern, line)
+        if hit:
+            ident[key] = hit.group(1)
+    if 'versionCode' in ident:
+        try:
+            ident['versionCode'] = int(ident['versionCode'])
+        except ValueError:
+            ident.pop('versionCode')
+    return ident
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_versions(root, entry):
+    """把一条发布记录写进 versions.json；同项目旧记录被替换，顺序按首次发布排。"""
+    manifest = root / 'versions.json'
+    items = []
+    if manifest.is_file():
+        try:
+            items = json.loads(manifest.read_text(encoding='utf-8')).get('items') or []
+        except (ValueError, OSError):
+            items = []
+    items = [it for it in items if isinstance(it, dict) and it.get('project') != entry['project']]
+    items.append(entry)
+    items.sort(key=lambda it: it.get('project') or '')
+    payload = {'schemaVersion': 1,
+               'updated': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+               'items': items}
+    tmp = root / '.versions.json.part'
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    os.replace(tmp, manifest)
+    return payload
+
+
+def publish_apk(pid, project):
+    """构建成功后发布到公开下载目录：先写临时文件再原子替换，半包不会被下载到。
+
+    发布失败不抛异常——构建已经成功，装机结果照常回，失败原因如实放进 published。
+    """
+    try:
+        apk = pathlib.Path(project['root'], project['apk'])
+        if not apk.is_file():
+            return {'ok': False, 'error': 'artifact-not-found',
+                    'message': f"构建产物不存在: {project['apk']}"}
+        root = pathlib.Path(config.DL_ROOT)
+        root.mkdir(parents=True, exist_ok=True)
+        name = f'{pid}-latest.apk'
+        target = root / name
+        tmp = root / f'.{name}.part'
+        shutil.copyfile(apk, tmp)
+        os.replace(tmp, target)
+        ident = _apk_identity(apk)
+        entry = {
+            'project': pid,
+            'name': project['name'],
+            'packageName': ident.get('packageName') or project.get('packageName'),
+            'versionCode': ident.get('versionCode'),
+            'versionName': ident.get('versionName'),
+            'size': target.stat().st_size,
+            'sha256': _sha256(target),
+            'url': f'/dl/{name}',
+            'publishedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+        }
+        _write_versions(root, entry)
+        return {'ok': True, 'path': str(target), **entry}
+    except Exception as exc:  # noqa: BLE001 — 发布不影响构建结果，失败只回报
+        log.get_logger().warning(f'安装包发布失败（{pid}）：{exc}')
+        return {'ok': False, 'error': 'publish-failed', 'message': str(exc)[:300]}
+
+
+# 编译守护进程默认常驻：Gradle daemon 与 Kotlin compile daemon 在 8G 机器上合计约 2G，
+# 构建完不退就一直占着（2026-11-15 用户定：构建收尾一并退出，下次构建由工具自己拉起来）。
+KOTLIN_DAEMON_MARKERS = ('kotlin-build-tools-compat', 'KotlinCompileDaemon')
+
+
+def _kotlin_daemon_pids():
+    """找出 Kotlin 编译守护进程 PID：按命令行特征匹配，不按名字猜。"""
+    res = util.run_cmd(['/bin/ps', '-Ao', 'pid=,args='], timeout=5)
+    pids = []
+    for line in res.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        raw_pid, _, args = line.partition(' ')
+        if not raw_pid.isdigit():
+            continue
+        if any(marker in args for marker in KOTLIN_DAEMON_MARKERS):
+            pids.append(int(raw_pid))
+    return pids
+
+
+def _stop_build_daemons(project):
+    """构建收尾停掉常驻编译守护进程；只对 Gradle 项目做，失败只回报不影响构建结果。"""
+    root = pathlib.Path(project['root'])
+    wrapper = root / 'gradlew'
+    if not wrapper.exists():
+        return {'stopped': False, 'reason': 'not-gradle'}
+    out = {'stopped': False, 'gradle': 'skipped', 'kotlin': []}
+    try:
+        res = run(str(wrapper), ['--stop'], root, {'GUARD_BUILD_ALLOW': '1'}, 60000)
+        out['gradle'] = 'stopped' if res['ok'] else f"failed:{res['exitCode']}"
+    except Exception as exc:  # noqa: BLE001 —— 清理失败不该把构建结果改成失败
+        out['gradle'] = f'error:{str(exc)[:120]}'
+    for pid in _kotlin_daemon_pids():
+        try:
+            os.kill(pid, 15)
+            out['kotlin'].append(pid)
+        except OSError:
+            pass
+    if out['kotlin']:
+        time.sleep(1)
+        for pid in out['kotlin']:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                continue
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+    out['stopped'] = out['gradle'] == 'stopped' or bool(out['kotlin'])
+    return out
+
+
 def build_project(args):
     pid = safe_part(args.get('project') or 'service-manager', 'project')
     project = PROJECTS.get(pid)
@@ -874,14 +1066,19 @@ def build_project(args):
             env['PRACTICE_INSTALL_TARGET'] = 'none'
         result = run('/bin/zsh', [str(pathlib.Path(project['root'], project['script'])),
                                   '--no-install'], project['root'], env, 600000)
+    # 构建一结束就清守护进程：成功失败都清，内存不能等下次构建才还回来。
+    daemons = _stop_build_daemons(project)
     if not result['ok']:
         command = (project['build'] if project.get('build') else
                    ['/bin/zsh', str(pathlib.Path(project['root'], project['script'])), '--no-install'])
         details = _process_failure_details(result, 'build', command, project['root'])
+        details['buildDaemons'] = daemons
         raise ToolError('BUILD_TIMEOUT' if result['timedOut'] else 'BUILD_FAILED',
                         ('Android 构建超时（已等待 10 分钟）' if result['timedOut']
                          else f"Android 构建失败：{details['summary']}"),
                         504 if result['timedOut'] else 500, result['timedOut'], details)
+    # 构建成功即发布到 /dl/：不管这次有没有设备、装了几台，对外链接始终是最新产物。
+    published = publish_apk(pid, project)
     if offline:
         # 无设备：构建产物复制到 ~/AI/.tmp/apk/（每日清理兜底，要留久一点就及时取走），如实回路径
         apk = pathlib.Path(project['root'], project['apk'])
@@ -894,6 +1091,8 @@ def build_project(args):
         return {'ok': True, 'installed': False, 'noDevice': True,
                 'message': f'没有已连接设备：只构建未安装，安装包已放 {dest}',
                 'artifactPath': str(dest), 'artifactSize': dest.stat().st_size,
+                'published': published,
+                'buildDaemons': daemons,
                 'project': pid, 'projectName': project['name'],
                 'device': device, 'requestedDevice': serial or 'all',
                 'debugTarget': debug_targets()['debugTarget'],
@@ -906,6 +1105,8 @@ def build_project(args):
     install.update({'project': pid, 'projectName': project['name'],
                     'device': device, 'requestedDevice': serial or 'all',
                     'debugTarget': judgment['debugTarget'],
+                    'published': published,
+                    'buildDaemons': daemons,
                     'artifact': {'kind': 'apk', 'relativePath': project['apk'], 'exists': True},
                     'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
                     'buildStderr': result['stderr']})
@@ -1406,7 +1607,7 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（MCP: guard_opencode_session_delete）'},
             {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（MCP: guard_android_pair）'},
             {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（MCP: guard_android_reconnect）'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过（MCP: guard_android_build_install）'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过；构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些，下次构建由工具自动重启（MCP: guard_android_build_install）'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行（MCP: guard_android_busy_list）'},
             {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定（MCP: guard_android_busy_set）'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard_git_sync）'},
