@@ -1,3 +1,7 @@
 {
-  "password": "oCVdVpFMAUQmcbowbd6XHL0S6ZVci2ZYsZjUWRmXq2w"
+  "remoteAccepted": true,
+  "password": "oCVdVpFMAUQmcbowbd6XHL0S6ZVci2ZYsZjUWRmXq2w",
+  "remote": {
+    "route": "b142846769c9bc16"
+  }
 }

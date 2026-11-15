@@ -1,10 +1,15 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "tokenhub/deepseek-v4-flash",
+  "model": "bai/deepseek-v4.1-flash",
+  "disabled_providers": [
+    "commandcode"
+  ],
   "permission": "allow",
   "compaction": {
     "auto": true,
-    "keep": { "tokens": 15000 },
+    "keep": {
+      "tokens": 15000
+    },
     "buffer": "45%"
   },
   "tool_output": {
@@ -16,35 +21,6 @@
     "/Users/mac/AI/agents/opencode/rules/execution-loop-fuses.md"
   ],
   "provider": {
-    "tokenhub": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "TokenHub",
-      "options": {
-        "baseURL": "https://api.tokenhub.market/v1",
-        "apiKey": "{env:TOKENHUB_API_KEY}"
-      },
-      "models": {
-        "deepseek-v4-flash": {
-          "name": "DeepSeek V4 Flash"
-        }
-      }
-    },
-    "metacn": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "Meta API",
-      "options": {
-        "baseURL": "https://nan.meta-api.vip/v1",
-        "apiKey": "{env:META_API_KEY}"
-      },
-      "models": {
-        "gpt-5.6-luna": {
-          "name": "GPT-5.6 Luna"
-        },
-        "gpt-5.6-sol": {
-          "name": "GPT-5.6 Sol"
-        }
-      }
-    },
     "bai": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "b.ai",
@@ -76,9 +52,21 @@
           "name": "DeepSeek V4 Flash"
         }
       }
+    },
+    "cmd": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Command Code",
+      "options": {
+        "baseURL": "https://api.commandcode.ai/provider/v1",
+        "apiKey": "{env:COMMAND_CODE_API_KEY}"
+      },
+      "models": {
+        "deepseek/deepseek-v4.1-flash": {
+          "name": "DeepSeek V4.1 Flash"
+        }
+      }
     }
   },
-  "plugins": ["/Users/mac/AI/agents/opencode/plugins/openwebsearch"],
   "mcp": {
     "guard-hub": {
       "type": "local",

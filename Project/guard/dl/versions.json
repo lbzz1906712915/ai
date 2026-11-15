@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-11-15T12:34:44+0800",
+  "items": [
+    {
+      "project": "music",
+      "name": "音乐（洛雪音源播放器）",
+      "packageName": "com.lbzz.music",
+      "versionCode": 4,
+      "versionName": "0.3.1",
+      "size": 10044636,
+      "sha256": "bb6497694e3a5b1a212129b4eb89e2ba67ffa540570bf95ce7707588756d217b",
+      "url": "/dl/music-latest.apk",
+      "publishedAt": "2026-11-15T12:01:55+0800"
+    },
+    {
+      "project": "service-manager",
+      "name": "守护 服务管理器",
+      "packageName": "com.lbzz.servicemanager",
+      "versionCode": 3,
+      "versionName": "1.1.0",
+      "size": 14528636,
+      "sha256": "2e33b3b024121fe813c9ab490759ddb3bde175384946d85317a0435dbae1a515",
+      "url": "/dl/service-manager-latest.apk",
+      "publishedAt": "2026-11-15T12:34:44+0800"
+    }
+  ]
+}

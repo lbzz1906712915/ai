@@ -4,14 +4,14 @@ description: VOG 前庭眼动项目：资产位置、平板采集走守护 APP �
 type: project
 scope: global
 created: 2026-10-22
-updated: 2026-11-12
+updated: 2026-11-14
 ---
 
 VOG（视频眼震/前庭-眼动）方向的项目落在 AI 资产仓库里，作为守护的托管扩展模块位于 `ai/Project/guard/vog/`（2026-11-05 定案；旧顶层路径 `ai/Project/vog-*` 与曾短暂迁入的 `ai/Project/practice/vog/` 均已失效）：
 
 - `ai/Project/guard/vog/vog-practice/` — 电脑端：指尖追踪器（几何管线练手靶子）、局域网拉流探测、一键运行脚本
 
-分工约定：**平板只出画面，所有识别与算法在电脑端跑**。平板侧采集是守护 APP 自身的能力（App 内 `MjpegServer` 推 8080 + `h5/finger`、`h5/gaze` 插件），**不再有独立采集 APK**：2026-11-12 用户定案"VOG 只是插件"，已删掉 `ai/Project/guard/vog/vog-capture/`（原 `com.lbzz.vogcapture`）整包及其构建安装注册（`PROJECTS['vog-capture']`）、openapi 项目枚举与 README 说明；电脑端 `run_tablet_capture.py` 早已改为对守护 APP（`com.lbzz.servicemanager`）取流，其 Mac 侧 launchd 控制服务 label 同步改为 `com.lbzz.vog-controller`。
+分工约定：**平板只出画面，所有识别与算法在电脑端跑**。平板侧采集是守护 APP 自身的能力（App 内 `MjpegServer` 推 8080 + `h5/finger`、`h5/gaze` 插件），**不再有独立采集 APK**：2026-11-12 用户定案"VOG 只是插件"，已删掉 `ai/Project/guard/vog/vog-capture/`（原 `com.lbzz.vogcapture`）整包及其构建安装注册（`PROJECTS['vog-capture']`）、openapi 项目枚举与 README 说明；电脑端 `run_tablet_capture.py` 早已改为对守护 APP（`com.lbzz.servicemanager`）取流，其 Mac 侧 launchd 控制服务 label 同步改为 `com.lbzz.vog-controller`；**2026-11-13 用户确认已长期不用（要用也是在手机本地跑），该 launchd 任务已 bootout + disable、plist 已删，18889 端口不再监听**，目录 `vog/vog-practice` 暂留（含 clips/out 实验产物）。
 
 硬件事实（实测）：平板 2410CRP4CC / Android 16，前摄可用、后摄被遮挡时画面全黑；安卓内置
 "USB 摄像头"（DeviceAsWebcam）只能走 USB，无线必须平板侧有推流服务。
@@ -20,7 +20,7 @@ VOG（视频眼震/前庭-眼动）方向的项目落在 AI 资产仓库里，�
 `adb-c43806ba-WxsNGj`，固定 IP 192.168.1.64，当前连接端口 39809；与 Mac 的配对密钥已落盘，
 **保持平板「无线调试」开关常开即可免配对直连**——一旦关掉开关或换 Wi-Fi，连接端口会变、
 TLS 握手被拒，必须重新走配对码流程（窗口期几十秒，配对码到手后要立刻执行）。
-平板已装守护 APP（DSHServiceManager）。
+平板已装守护 APP（GuardServiceManager）。
 
 商用化与技术边界（2026-10-31 眼震算法逆向会话蒸馏）：
 

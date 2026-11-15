@@ -4,11 +4,11 @@ description: 聊天加号上传契约——输入框左侧加号弹图片/文件
 type: project
 scope: global
 created: 2026-11-10
-updated: 2026-11-10
+updated: 2026-11-14
 ---
 **聊天加号上传（2026-11-10 用户定，全链路实装）**：手机聊天输入框发图片/文件给 AI，入口是输入框左侧 42dp 加号（不是桌面/web 那种"框内加号"——终端与纯原生页都可以有入口，形态按各自技术办）。
 
-**端上（DSHServiceManager）**：
+**端上（GuardServiceManager）**：
 ① `page_chat.xml` 输入行加 `chat_attach`（ic_plus，bg_input 底）＋输入框上方 `chat_attached_scroll`/`chat_attached` 附件条；两个矢量新增：`ic_plus.xml`、`ic_close.xml`（Lucide，描边语言照 ic_arrow_down，尺寸 18/14dp 视觉）。
 ② 点加号弹无框实底菜单（照会话分支/删除弹层同款：bg_inner、白字、pressScale、宽度按两行裸量取宽；PopupWindow 单例 `attachMenuPop`），两行：**图片**＝`ActivityResultContracts.PickVisualMedia(ImageOnly)`、**文件**＝`GetContent("*/*")`。选择器注册挂在 Activity 属性（`chatImagePick`/`chatDocPick`），落点统一 `chatAttachSink`——聊天页是构造期才建的，`registerForActivityResult` 不能放 buildChatPage。
 ③ 附件态放**类字段**（`chatAttach`/`chatAttachStrip`/`renderAttachStripNow()`）：`fun send()` 定义在附件态代码之前，局部变量挂不住；chatPage 是单例，随页同寿就是作用域。chip＝图标（ic_file_image/ic_file_doc，accent 色）＋名字（168dp maxLines1 MIDDLE 截断）＋叉（ic_close 灰）。

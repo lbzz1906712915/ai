@@ -1,10 +1,10 @@
 ---
 name: android-device-ops-and-verify
-description: Android 设备操作与实测纪律——构建安装只走守护工具、设备状态以实时发现为准、无线调试配对与重连三级、授权绑定关系不可借 App 中转、实测前先核对装机包版本、用户认可的手感参数不凭理论换算改
+description: Android 设备操作与实测纪律——所有 Android App（方寸/聆）装机包禁开 debuggable（不许走调试解释器，只允许 -Pdebuggable=true 临时一次）、构建安装只走守护工具、安装包外网交付走隧道 /dl/ 固定链接且构建成功即自动发布、设备状态以实时发现为准、无线调试配对与重连三级、授权绑定关系不可借 App 中转、实测前先核对装机包版本、用户认可的手感参数不凭理论换算改
 type: feedback
 scope: global
 created: 2026-08-29
-updated: 2026-11-13
+updated: 2026-11-15
 ---
 构建与安装：Android 构建、安装和校验只调用守护工具（`guard_android_build_install`），不在工具外运行 Gradle/Java/SDK/ADB，不自行改写目标设备，不自动启动 App。设备安装和调试以守护端实时发现、设备卡授权、`debugTarget` 和物理序列号为准，不凭旧地址、别名、缓存、安装回执或 `adb devices` 猜目标。安装不得改动用户系统设置；若厂商安装器改变横竖屏开关，只能恢复安装前原值。**未经用户当次明确允许，不做任何真机测试与取证**——点击、滑动、uiautomator dump、截图、切页都算，构建装完即交回用户验证，构建前先清理残留。用户表态"我来测试""你负责修复"时同样立即停手，只改代码。这条是 2026-11-13 用户点名的硬约束（此前只写成"界面由用户手动验证"的条件句，被当成"用户没表态就能自己验"绕过去了）：当天改完音乐 App 榜单分组后自行 adb 点击切页＋uiautomator dump 验证，被判越界。
 
@@ -20,7 +20,7 @@ updated: 2026-11-13
 
 装机回包全绿≠装全（2026-11-10实测）：未点名设备（requestedDevice=all）的构建只对当时在线设备执行安装，半掉线（无线调试端口漂移性的间歇掉线）的已知设备会被静默摘出——`installedDeviceIds` 不含它、`skippedDevices` 也不报、回包仍 ok:true，看着像都装上。当日手机一天掉线 9 次期间，两次构建实际只装到平板，用户以"怎么没装到手机"曝光。根因链：掉线设备当场不进 adb transports，守护只在"一台都没连"时才走自动重连；回包没有"缺席点名"字段。
 
-实测前核对版本：平板（192.168.1.64）DSHServiceManager 聊天报「连接失败：流已结束但未收到完成事件」时，serve 侧轮次实际完整跑完、守护事件泵也正常，真因是平板装的还是前一天 23:59 的旧包，而聊天链路的新逻辑只在当天本地未提交源码/新构建里；装新包后连续 3 轮消息全部正常。平板实测前先做两步核对——`adb shell dumpsys package com.lbzz.servicemanager | grep lastUpdateTime` 对比本地 `app/build/outputs/apk/debug` 产物时间与 git 工作区状态（核心文件有未提交改动时默认装机落后），不一致就先走 `guard_android_build_install`（project=service-manager，device=tablet）再测。
+实测前核对版本：平板（192.168.1.64）GuardServiceManager 聊天报「连接失败：流已结束但未收到完成事件」时，serve 侧轮次实际完整跑完、守护事件泵也正常，真因是平板装的还是前一天 23:59 的旧包，而聊天链路的新逻辑只在当天本地未提交源码/新构建里；装新包后连续 3 轮消息全部正常。平板实测前先做两步核对——`adb shell dumpsys package com.lbzz.servicemanager | grep lastUpdateTime` 对比本地 `app/build/outputs/apk/debug` 产物时间与 git 工作区状态（核心文件有未提交改动时默认装机落后），不一致就先走 `guard_android_build_install`（project=service-manager，device=tablet）再测。
 
 **已认可的手感参数不凭理论换算改**：用户说"这个手感可以"的参数（惯性、阻尼、跟随系数那类）就是基准，不能用物理公式或"更正确"的模型整体换算一遍——换算会一次改掉所有曲线，把已调好的体感打散。要改只按用户当次描述的偏差单点调一个系数，每次留可回退的旧值并让用户实测确认。
 
@@ -28,6 +28,18 @@ updated: 2026-11-13
 
 **How to apply:** 手感类反馈按"只动一处、留回退、交用户测"处理；不要用"按公式重算更合理"说服用户，也不要在同一轮同时改多个手感参数。
 
+**安装包外网交付走隧道 /dl/ 固定链接**（2026-11-14 用户定）：用户说"要安装包/给我安装包"时，直接回隧道公网地址 `http://8.137.213.214:16178/dl/<project>-latest.apk`，不再用 litterbox/catbox 这类 72 小时过期的临时中转站，也不用再手动 cp。`/dl/` 是与 `/h5/` 同构的独立静态托管（`_handle_get` 里先于 `_device_denied` 返回，免设备鉴权），根目录 `~/AI/Project/guard/dl/`，只放安装包和 versions.json，不放业务数据；`/h5/` 只留网页插件资源，两者语义分开。构建成功后 `guard/tools.py` 的 `publish_apk` 自动覆盖 `<project>-latest.apk` 并刷新 `versions.json`（versionCode/versionName 由 aapt2 从 APK 本体读，不手填；先写 `.part` 再原子替换，不产生半包），只留最新一版、不留 `-prev` 回滚包；回包 `published` 字段带 url/size/sha256。隧道开着、Mac 在线（不睡眠）地址才有效，交付时要一并说明这个前提和 HTTP 会提示不安全。
+
+**Why:** 用户常在外面用手机装包，要的是能直接点的外网地址；litterbox 只保 72 小时且无续期，过期就白传一次；隧道是用户自己的基础设施，固定路径覆盖同名文件就等于永久链接。放 `/dl/` 而不是 `h5/dl/`：h5 目录是网页插件资源根，安装包混进去会让人分不清目录里哪些是网页、哪些是包。
+
+**How to apply:** 构建走 `guard_android_build_install`，成功后发布自动完成，正文直接给 `/dl/<project>-latest.apk` 链接并附"隧道和 Mac 在线才能下"；要确认新版已上架就读 `/dl/versions.json` 比 versionCode，别凭文件时间猜。
+
 **Why:** 曾按"手机没授权"反复重试配对码多轮无果，实为 Mac 侧密钥损坏；平板断连被 mDNS 死记录误导；误装忙设备、抢占用户前台、安装器改变旋转开关、包名误认和假指标都造成过真实问题；旧包上对 UI 状态取证会把新代码里的显示路径当假想敌。安装产物会被升级覆盖，补丁只叠症状且难以复现。
 
 **How to apply:** 先读守护的实时状态和 `debugTarget`，不可用就停下；只认可工具返回的构建、安装和校验事实。配对失败先核对「USB 调试（安全设置）」开关与屏幕常亮，再验证 Mac 侧密钥；密钥由守护程序备份托管，丢失走恢复而不是重新配对。设备掉线先调守护 android.reconnect（force），它会自己走 last-good→扫描链路；只有扫描也失败才怀疑平板侧开关或授权被清。排查 App 界面先取控件树，截图是降级手段不是默认路径。装机完成必核对 `installedDeviceIds` 是否等于请求的全部目标设备，回包 ok:true 不等于装全（半掉线设备会被静默摘出），差一台就按重连三级把设备救回再点名补装；若回包带了 offlineDevices/离线警告字段，以它为准。
+
+**装机包不能是 debuggable 的（2026-11-15 定，适用于全部 Android App）**：方寸与聆的日常装机包都走 debug 变体，但 `isDebuggable = false`（规范写在各自项目 README：方寸「构建与装机规范」、聆「六、动效与性能约束」下的装机条款）。用户报「打开前 5 秒特别卡」排查发现：debuggable=true 会让 ART 走调试解释器、安装时不做 AOT，Compose 首帧要现 JIT，冷启动头几秒发涩；与官方 release 包对比自然显得慢，也与"一次加载太多"无关（首页在没滑过去之前一个接口都不发，聊天页只取最近三轮，模型库 JSON 在 IO 线程解析）。
+
+**Why:** 性能与"装的是哪种包"强绑定，不写下来会被反复当成代码里的加载问题；但断点调试又确实需要 debuggable。
+
+**How to apply:** 默认保持 false；真需要断点/布局检查时用 `./gradlew :app:assembleDebug -Pdebuggable=true`，不要改回默认值。`androidx.compose.ui:ui-tooling` 也不进装机包（只加体积）。怀疑启动卡顿时先确认装机包是不是被临时改回 debuggable，再谈代码；要定位具体帧耗时必须在用户当次允许下做设备侧取样。

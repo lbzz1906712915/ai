@@ -4011,6 +4011,190 @@
    "memoryFiles": [],
    "note": "无新增——TTS 走 AI 接口整轨对齐口径已由 tts-ai-interface-whole-track.md 覆盖",
    "at": "2026-11-12T19:07:52Z"
+  },
+  "opencode-ses-e2c0bf868ffefqsMVO6FW2qdDK": {
+   "memoryFiles": [
+    "guard-app-docs-and-component-library.md",
+    "guard-app-interaction-contract.md"
+   ],
+   "note": "守护 App 呈现层以 OpenCode 官方 App 对标、只换呈现层功能不减；文档板块改文件驱动（Document 丢 md 即板块）；组件库分层与跨端复用落守护契约",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e2b7091e1ffeaxi6BDNLHcM6DT": {
+   "memoryFiles": [],
+   "note": "fork 前段与主会话同源（OpenCode App 交互搬用），用户中途叫停只许改指定片段，无新增可复用事实",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e2ce7b489ffe1N4henBt6kvBtf": {
+   "memoryFiles": [
+    "guard-browser-state-sync.md"
+   ],
+   "note": "内置浏览器功能范围定稿：单页 WebView、不做多标签/历史/电脑模式、下载进 Mac 临时目录、密钥不注入网页",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e2cb1abd2ffeBdJ3lE8dQU1rkm": {
+   "memoryFiles": [],
+   "note": "比亚迪单次持仓决策，箱体与量能结论已由 byd-volume-character 覆盖，无新增可复用事实",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e2d160167ffe6zAp789kbKtrdR": {
+   "memoryFiles": [],
+   "note": "坞四格已由 guard-app-core-dock-and-stock-quotes 覆盖，端口池/广播脱节/退避闸门已由 android-online-signals 覆盖；AI 角标属代码可查",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e2d235ea2ffe7qq24C5erzL0zW": {
+   "memoryFiles": [],
+   "note": "榜单去重与只留 Circle/Apple 西语已由 project-music-app-external-chart-sources 覆盖，真机测试红线已在规则层与 android-device-ops-and-verify",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e2d2f07d1ffeaED8OirAlFZ9B0": {
+   "memoryFiles": [],
+   "note": "一次性证明图合并与 output 目录清理，无可复用事实",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e2d95e0ddffeCZjyAJVMGq7SSA": {
+   "memoryFiles": [],
+   "note": "一次性改岗咨询与体检口径答疑，无稳定偏好或可复用边界",
+   "at": "2026-11-13T19:03:27Z"
+  },
+  "opencode-ses-e25a7c4faffeLX5IBEU2PZlEPo": {
+   "memoryFiles": [],
+   "note": "方寸/聆应用内更新与低用户量的讨论，结论已由 android-app-update-in-app 与 /dl/ 固定链接发布口径覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e25f47d3affeKvb6QWvSHvygWN": {
+   "memoryFiles": [
+    "project-music-app-player-and-ui-contracts.md"
+   ],
+   "note": "新增媒体卡 sessionActivity 复用与随机模式卡片起播随机",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e25a7791dffeFv6qaChb7YxeKX": {
+   "memoryFiles": [],
+   "note": "跟随功能排查，latch 开关口径已由存量记忆覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e25d9abe7ffef8kDkKAqRgRM8a": {
+   "memoryFiles": [],
+   "note": "工具页发送按钮视觉微调，一次性界面改动",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e26046bafffeCg7OhhWAVbXF69": {
+   "memoryFiles": [],
+   "note": "浏览器首次打开黑屏修复，一次性缺陷处理",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e2609b8b9ffeRiomaojqLh9LsE": {
+   "memoryFiles": [],
+   "note": "b.ai 额度仅蜂窝不可查的诊断，已由 b.ai 只走手机网络的口径覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e267d460dffeMVEBaoELB6C7rg": {
+   "memoryFiles": [],
+   "note": "恒力石化/比亚迪单日操作分析，行情特性已由 hengli/byd-volume-character 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e26ff9a19ffeFZkPDtW1pN0pkB": {
+   "memoryFiles": [],
+   "note": "音乐收藏跨设备同步排查，双向对账口径已由 project-music-app-architecture 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e27ab8951fferKxnmQw9RUs52V": {
+   "memoryFiles": [
+    "guard-app-docs-and-component-library.md",
+    "skill-authoring-project-agnostic.md"
+   ],
+   "note": "新增组件入库四步与机械闸门；新增技能正文跨项目通用红线",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e288550afffe0MA4BPHL1V1jc7": {
+   "memoryFiles": [
+    "android-view-to-compose-migration.md"
+   ],
+   "note": "新增 View→Compose 迁移路线（包壳不算迁移、入口最后切）",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e279222fbffepPyfhgPZbssALt": {
+   "memoryFiles": [],
+   "note": "聊天页滑动文字重渲染审计，性能口径已由聊天流与性能记忆覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e28675651ffe9mi1TvEfkpnj9d": {
+   "memoryFiles": [
+    "project-music-app-player-and-ui-contracts.md"
+   ],
+   "note": "新增 START_STICKY 空 intent 重建僵尸媒体卡及三处配套改",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e28482220ffeo5zlpOURDuJkra": {
+   "memoryFiles": [],
+   "note": "子会话：补全Compose首页卡片，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e283e14a3ffe4HX0Uk6PPw499s": {
+   "memoryFiles": [],
+   "note": "子会话：补齐聊天页到旧版等价，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e2848e27fffeWg1mWPswVYgint": {
+   "memoryFiles": [],
+   "note": "子会话：迁移浏览器页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e284880c5ffe3QXLMpEwML7WCr": {
+   "memoryFiles": [],
+   "note": "子会话：迁移扩展列表与H5容器，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e284880c6ffe5nzHJYZeqMDX36": {
+   "memoryFiles": [],
+   "note": "子会话：迁移脚本音频页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e2848e280ffe03DhzrWsRIg0x4": {
+   "memoryFiles": [],
+   "note": "子会话：迁移文件页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e2848e274ffeQ3lOvV8b6JA7zC": {
+   "memoryFiles": [],
+   "note": "子会话：迁移隧道页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e284880ccffeGnCcXWxnx9MhXG": {
+   "memoryFiles": [],
+   "note": "子会话：迁移文件阅读页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e2848e275ffesfzdyvxUI58F2G": {
+   "memoryFiles": [],
+   "note": "子会话：迁移模型与余额页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:25Z"
+  },
+  "opencode-ses-e2847895dffeq5YMA62sICfLtT": {
+   "memoryFiles": [],
+   "note": "子会话：迁移工具表单与结果到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:26Z"
+  },
+  "opencode-ses-e284880cdffdtstqd2fgtU0kvd": {
+   "memoryFiles": [],
+   "note": "子会话：迁移日志页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:26Z"
+  },
+  "opencode-ses-e2848e279ffdH8U0ZKMrJNy8N3": {
+   "memoryFiles": [],
+   "note": "子会话：迁移定时任务页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:26Z"
+  },
+  "opencode-ses-e284880c8ffdESJnjz3PMbB2l7": {
+   "memoryFiles": [],
+   "note": "子会话：迁移番茄钟页到Compose，迁移施工过程记录，结论已由 android-view-to-compose-migration 覆盖",
+   "at": "2026-11-14T19:05:30Z"
+  },
+  "trae-6af12fa41312eec47a53de4c-6af12fda1312eec47a53de63": {
+   "memoryFiles": [],
+   "note": "两行均为流程元信息与一次性故障（守护8888不可达致提炼中止、control.py 引号 SyntaxError 修复），无跨会话复用价值，判定无长期价值",
+   "at": "2026-11-15T05:25:38Z"
   }
  }
 }

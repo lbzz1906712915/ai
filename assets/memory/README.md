@@ -20,8 +20,8 @@
 - [ai-repo-layout-and-retired-entries](ai-repo-layout-and-retired-entries.md) — AI 仓库布局与退役项
 - [ai-behavior-rules-must-be-mechanically-decidable](ai-behavior-rules-must-be-mechanically-decidable.md) — AI 规则要写成可判阈值
 - [opencode-harness-context-and-permissions](opencode-harness-context-and-permissions.md) — OpenCode 注入与权限
-- [trae-integration-boundaries](trae-integration-boundaries.md) — TRAE 接管边界
 - [skill-store-directory-must-stay](skill-store-directory-must-stay.md) — 技能存储源
+- [skill-authoring-project-agnostic](skill-authoring-project-agnostic.md) — 技能正文要跨项目通用
 - [project-guard-mcp-hub-contract](project-guard-mcp-hub-contract.md) — MCP 桥契约
 
 ## 守护 APP 与聊天层
@@ -34,17 +34,23 @@
 - [guard-app-file-share-and-upload](guard-app-file-share-and-upload.md) — 分享与上传契约
 - [guard-app-chat-attach-plus](guard-app-chat-attach-plus.md) — 聊天加号上传（选择/重编码/prompt files 三层）
 - [guard-app-h5-offline](guard-app-h5-offline.md) — 「扩展」卡片化与离线包
+- [guard-browser-state-sync](guard-browser-state-sync.md) — 浏览器范围与跨设备同步边界（单页 WebView、只做 cookie/localStorage）
+- [guard-app-docs-and-component-library](guard-app-docs-and-component-library.md) — 文档文件驱动与组件库分层（Document 丢 md 即板块、组件留源码模块、跨端复用落守护契约）
+- [guard-service-slots-and-monitoring](guard-service-slots-and-monitoring.md) — 服务槽位与监控口径（该监控的/不该做成服务的）
 - [guard-app-h5-fullscreen-and-sensors](guard-app-h5-fullscreen-and-sensors.md) — H5 容器全屏开关与原生倾斜桥（http 非安全上下文拿不到网页传感器）
 - [guard-app-gomoku-extension](guard-app-gomoku-extension.md) — 五子棋/象棋扩展（开源引擎打包、登记与测试断言、WebAudio 合成声、更新按钮指纹）
 - [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md) — 核心坞一排四格（文件/定时任务/接口文档/股票）与平板三栏落位；两张首页独立卡已退役
+- [guard-app-theme-and-typography](guard-app-theme-and-typography.md) — 深色模式与字号档位（双调色板 getter 化、White 是前景色、切换靠 recreate、原生 View 不读 R.color）
 
 ## 端上与本机运行时
 - [android-device-ops-and-verify](android-device-ops-and-verify.md) — 设备操作与实测
+- [android-app-update-in-app](android-app-update-in-app.md) — 应用内检查更新（直下、通知栏进度、自动装）
 - [android-dependency-version-policy](android-dependency-version-policy.md) — 依赖取最新稳定版与 16 KB 对齐
 - [guard-status-device-discovery-cache](guard-status-device-discovery-cache.md) — /status 设备发现快慢路（缓存快路、busy 现贴）
 - [android-online-signals](android-online-signals.md) — 设备上线信号三路互补
 - [android-webview-ui-gotchas](android-webview-ui-gotchas.md) — 输入与手势坑（含下拉刷新收尾归属）
 - [android-custom-draw-motion-gotchas](android-custom-draw-motion-gotchas.md) — 自绘与动效坑
+- [android-view-to-compose-migration](android-view-to-compose-migration.md) — View→Compose 迁移路线（包壳不算迁移）
 - [android-push-channel-and-sideload-boundary](android-push-channel-and-sideload-boundary.md) — 厂商推送与侧载边界（未上架只能前台服务＋补拉）
 - [macos-and-local-runtime-gotchas](macos-and-local-runtime-gotchas.md) — 本机静默失效坑
 - [tts-local-qwen3-and-lan-speaker](tts-local-qwen3-and-lan-speaker.md) — 语音与播放
@@ -102,3 +108,9 @@
 登记：2026-11-12 新增 [android-dependency-version-policy](android-dependency-version-policy.md)——用户定"以后都尽量用最高版本"后收敛为可判口径：默认最新稳定版、预发布版不用、升级须过 minCompileSdk 与装机冒烟两道门槛、跨 compileSdk 大版本单独升；同条目收 CameraX 1.3.4 `libimage_processing_util_jni.so` 4 KB 对齐导致 Android 15+ 16 KB 警告、1.4.2 起 `p_align=0x4000` 且 `minCompileSdk=34` 可直接升（守护 APP 与 VOG 采集端均已升级）。dupcheck 无近重复，verify 该篇全过。
 
 登记：2026-11-12 更新 [project-vog-practice](project-vog-practice.md)——用户定"VOG 只是插件"，删掉独立采集 APK `guard/vog/vog-capture/`、`PROJECTS['vog-capture']` 注册、openapi 项目枚举与 README 说明，平板采集改记由守护 APP（MjpegServer + h5/finger、h5/gaze 插件）承担，电脑端 launchd label 改为 `com.lbzz.vog-controller`。dupcheck 无近重复。
+
+登记：2026-11-14 OpenCode 历史会话蒸馏（8 条，台账逐条落账）——新增 [guard-app-docs-and-component-library](guard-app-docs-and-component-library.md)（文档板块文件驱动、组件库分层与三条否决、跨端复用落守护契约）；更新 [guard-app-interaction-contract](guard-app-interaction-contract.md)（呈现层对标 OpenCode App、去边框靠底色分层、只换呈现层功能不减、动效按性能预算收缩）、[guard-browser-state-sync](guard-browser-state-sync.md)（单页 WebView 范围、下载进 Mac 临时目录、密钥不注入网页）；其余 5 条已由存量记忆或代码/规则层覆盖，判 0。dupcheck 无近重复、verify 三篇全过。
+
+登记：2026-11-14 新增 [guard-app-theme-and-typography](guard-app-theme-and-typography.md)——设置页加「深色模式」开关：GuardColors 全量 getter 化读双调色板、White 是正文前景色浅色下必须是深墨、切主题与字号同在 recreate 前登记回设置页、原生 ProcessPanelView/WebView 取色改从 GuardColors 走。dupcheck 无近重复。
+
+登记：2026-11-15 OpenCode 历史会话蒸馏（25 条，台账逐条落账）——新增 [skill-authoring-project-agnostic](skill-authoring-project-agnostic.md)（开发类技能不绑具体项目名/工具名/组件库名）、[android-view-to-compose-migration](android-view-to-compose-migration.md)（ComposeView 包旧页面不算迁移，入口/页面栈/页面都在 Compose 才算，切启动入口放最后一页迁完）；更新 [project-music-app-player-and-ui-contracts](project-music-app-player-and-ui-contracts.md)（媒体卡点击走 sessionActivity 复用界面否则串歌叠页、`START_STICKY` 空 intent 重建僵尸媒体卡、随机模式下卡片起播第一首也随机）、[guard-app-docs-and-component-library](guard-app-docs-and-component-library.md)（组件入库四步与 preBuild 机械闸门、登记零调用的库内垃圾要清）；其余 21 条为一次性修界面或迁移过程，已由存量记忆或代码/规则层覆盖，判 0。dupcheck 无近重复。

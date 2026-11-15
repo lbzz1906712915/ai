@@ -57,5 +57,5 @@ user-invocable: true
 ## 配合使用
 
 - 项目代码：先加载 `project-development` 和该项目专用技能。
-- Practice：使用项目现有守护/构建入口，不假定旧环境脚本可用。
+- 构建、安装与调试：使用项目现有封装入口，不假定旧环境脚本可用。
 - 仅讨论方案：`grill-me`。

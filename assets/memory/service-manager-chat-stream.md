@@ -1,10 +1,10 @@
 ---
 name: service-manager-chat-stream
-description: 聊天流的硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态只认引擎终止事件快照仅补漏不判提前结束、空白 delta 两端口径一致、serve 的 /message 倒序限量要在桥侧翻正、keep_running 裁尾以引擎完成标记判定、后台被冻结回前台一次性补数、供应商透传的英文报错要翻人话
+description: 聊天流的硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态只认引擎终止事件快照仅补漏不判提前结束、静默超线先问快照不拿沉默判卡住、空白 delta 两端口径一致、serve 的 /message 倒序限量要在桥侧翻正、keep_running 裁尾以引擎完成标记判定、后台被冻结回前台一次性补数、供应商透传的英文报错要翻人话
 type: note
 scope: global
 created: 2026-11-06
-updated: 2026-11-10
+updated: 2026-11-14
 ---
 **SSE 转发必须 read1，不能 read(amt)**：Python `http.client.HTTPResponse.read(amt)` 是"攒满 amt 字节才返回"的缓冲语义，`read1(amt)` 才是"缓冲区有几个字节吐几个字节"。桥侧 `_relay` 与 `_track_once` 曾都写 `read(4096)`：小事件（首连 server.connected、轮次增量 deltas、10s 心跳）永远凑不满 4KB 全部滞留缓冲，连带 App 消息流整体不实时、轻轮次几乎只能靠 idle 历史兜底才见内容；守护 reader 拿不到心跳，`guard.log` 每 ~63 秒刷一次"桥事件流瞬断（timed out）"。chunked 响应也不保证分块及时返回，chunked ≠ 流式。任何 Python SSE/流式转发代码一律 `read1(...)`，评审时看到 `read(数字)` 转发流直接列为缺陷。一级分流：分别抽测 serve:4096/event 与桥:8897/event 各 ~10 秒——桥 0 字节＝桥转发层；桥有数据守护没有＝守护 reader；都同迟＝引擎。
 
@@ -29,6 +29,10 @@ updated: 2026-11-10
 **历史取数上限回归（2026-11-08 实测）**：v2.2.6 /api 前缀适配把 `_serve_path` 的段位整体后移一格，`_messages_fresh` 仍按 seg[0]=='session' 判断，limit=200 从此注入不上，桥取会话历史只剩 serve 默认的最新 50 条——更早的轮次、"这轮调了哪些工具"的细节全回放不出来（用户报"过程展示太笼统"排查时实证；端上表现为打开会话只有最近几条，且不分页也不报差多少）。修法：seg[:1]==['api'] 时把段位表整块后移一格再判，锁死在 tests/test_bridge.py 的 MessagesWindowTest（注入、限参不改、别路径不搭车三条）。**Why:** 前缀适配只加了一行拼接，没想到后面的判断口径也依赖段位；带条件注入的凭据类参数，适配层一动必须回查所有调用点。**How to apply:** 凡"按路径段位路由/判断"的工具函数，前面再给同一函数包一层路径翻译时要一并回查段位口径；怀疑历史被截，先直接打 serve 原生 `/message?limit=200` 对比桥回包条数。
 
 **供应商透传的英文报错要翻人话（2026-11-10 用户报"Upstream request field 是啥"）**：网关转发模型厂失败时，serve 的 session.error 原文是英文（`Upstream request failed: [unsupported_country_region_territory] Country, region, or territory not supported`，HTTP 403 / code upstream_error），App 当场甩出来用户看不懂。落点两处、口径镜像：① 守护 `guard/bridge.py` `friendly_error()`——认不出 code/msg 时原样透传的兜底前面加规则：含 `unsupported_country_region_territory` ＝"服务商中转出口被按地区拒收（重试多半没用），换模型更实际"；含 `upstream` ＝"供应商临时出错，稍后再试，反复出现就换模型"。② App `MainActivity.kt` 的 `session.error` 分支——现场报错不走 friendly_error（那是历史回填 role:'error' 用的），同两条规则要在端上再写一份，按 `msg.contains("Upstream", true)` 命中。**Why:** "认不出就原样透传"是兜底，不该成为把英文甩给用户的常客。**How to apply:** 新增英文报错翻认时两端（friendly_error 与 App session.error）同改；改完跑 `tests/test_bridge.py` 全量 + App 侧 `guard_android_build_install`；守护侧改了 bridge.py 必须 `launchctl kickstart -k gui/$(id -u)/com.guard.daemon`。
+
+**打断只留一条终态（2026-11-14 用户报「打断后『已结束』和『已打断』并排」）**：服务端 `idle` 常常比 abort 回包先到，`finishTurn()` 先按"正常收尾"落了「已结束」，回包再补「已打断」，两条终态同时挂在消息流尾部。修法：用户按停止时同步把本轮标成 `turnAborted` 并清掉尾部终态行，`finishTurn` 的 `bad = errored || turnErrored || turnAborted` 一并抑制「（本轮没有回复）」与「已结束」；电脑端触发打断走 `session.error` 的 abort 分支，同样先落标记再清尾。新一轮 `busy` 时复位。
+
+**静默不等于卡住（2026-11-14 用户报「息屏久回来看对话早跑完了，界面却提示 90 秒没有输出、让我打断」）**：聊天页原来靠"90 秒没有事件"直接往消息流里写一条"引擎卡住、可按停止重发"，这是拿沉默推结论——长工具/长思考本来就没有增量，桥重启后端点状态也可能归零，于是跑完的对话被判成卡死。修法：超 90 秒没有事件先拉 `GET /api/v1/chat/snapshot` 判真忙闲——快照说 `idle` 就地 `finishTurn()` 并静默回填历史；快照说 `busy` 什么都不提示、继续等；快照里认不到这个会话（桥重启后状态归零的典型现场）要连续两次都认不到才收尾，避免新会话首条事件未到被误判。`rebuild()`（进页/重连 resync）同样按快照校正，但"不忙"要过了发送后 20 秒窗口才允许收尾，守住上面 2026-11-07 的盲区纪律。
 
 **Why:** 「消息流迟迟不出最新内容」「发消息没响应」「发一次开出两条会话」「任务异常中断后 App 还在呼吸」四类症状各自有独立根因，但都落在"靠单点信号判断状态"上；快照自愈与幂等闸是同一思路的两次落地。空白累积则暴露了流式与回放两条路径口径分叉的历史欠账。「终态靠快照自愈」的旧口径被 2026-11-07 实测推翻一半：快照"不忙"就地收尾造成任务未结束就提前显示结束标志——发送瞬间引擎还没登记忙碌，快照盲区不可用于提前收尾，只能补漏；同轮实测确认后台冻结会同时掐断连接与重连定时器，故补数动作放在前台恢复时一次性执行。
 
