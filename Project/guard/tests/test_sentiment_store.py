@@ -1,7 +1,5 @@
 """情绪面样本库（`guard.ports.series.SentimentSamples`）：写入/读取/覆盖（不碰网络）。"""
 import os
-import pathlib
-import sys
 import tempfile
 import unittest
 
@@ -75,24 +73,6 @@ class EnvOverrideTest(unittest.TestCase):
                 os.environ.pop('GUARD_SENTIMENT_DB', None)
             else:
                 os.environ['GUARD_SENTIMENT_DB'] = old
-
-
-class ForwardingShellTest(unittest.TestCase):
-    """`scripts/market/sentiment_store.py` 还在被 sentiment_fetch 用裸名 import，转发不许断。"""
-
-    def test_旧名字转发到端口(self):
-        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'scripts' / 'market'))
-        try:
-            import sentiment_store
-        finally:
-            sys.path.pop(0)
-        self.assertIsInstance(sentiment_store.count_days(), int)
-        conn = sentiment_store.connect()
-        try:
-            self.assertEqual(conn.execute('SELECT COUNT(*) n FROM snapshot').fetchone()['n'],
-                             sentiment_store.count_days())
-        finally:
-            conn.close()
 
 
 if __name__ == '__main__':

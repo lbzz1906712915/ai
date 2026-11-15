@@ -110,6 +110,96 @@ def fflow(secid, days):
     return rows
 
 
+# ---- 板块层（情绪面脚本用）----
+
+CLIST = '/api/qt/clist/get'
+# 板块资金流：主用 push2delay（对连续请求宽容），push2 被风控时直接断连（curl 52）。
+BOARD_HOSTS = ('https://push2delay.eastmoney.com', 'https://push2.eastmoney.com')
+BREADTH = 'https://push2delay.eastmoney.com/api/qt/ulist.np/get'
+POOL = 'https://push2ex.eastmoney.com'
+# 板块资金流历史日线：push2delay 是延迟镜像只回 1 天，完整历史只有 push2his。
+FLOW_HIST_HOSTS = ('https://push2his.eastmoney.com', 'https://push2delay.eastmoney.com')
+CLIST_MAX_PAGES = 12
+POOL_REFERER = 'https://quote.eastmoney.com/center/'
+
+
+def _first_json(hosts, path, key, referer=REFERER):
+    """换节点重试：前几个节点断连/空回复时继续试下一个，都没有就返回空。
+
+    返回的是 `data` 段；调用方只关心 `key`（diff/klines）在不在。
+    """
+    for host in hosts:
+        try:
+            data = (http.fetch_json(host + path, referer=referer) or {}).get('data') or {}
+        except http.FetchError:
+            continue
+        if data.get(key):
+            return data
+    return {}
+
+
+def board_flows(board_type):
+    """行业/概念板块资金流列表（board_type: '2' 行业、'3' 概念），按主力净额倒序。
+
+    只保留 `f14` 是字符串的行（旧口径：上游偶有一行只有代码没有名字，跳过）。
+    分页到 `total` 为止，最多 12 页（上游目前 90 个板块，两页就够，12 页是保险）。
+    """
+    rows, page = [], 1
+    while page <= CLIST_MAX_PAGES:
+        path = (CLIST + '?pn=%d&pz=100&po=1&np=1&fltt=2&invt=2'
+                '&fid=f62&fs=m:90+t:%s+f:!50'
+                '&fields=f12,f14,f3,f6,f62,f66,f72,f78,f84' % (page, board_type))
+        data = _first_json(BOARD_HOSTS, path, 'diff')
+        diff = data.get('diff') or []
+        rows += [d for d in diff if isinstance(d.get('f14'), str)]
+        if len(rows) >= int(data.get('total') or 0) or not diff:
+            break
+        page += 1
+    return rows
+
+
+def breadth():
+    """沪深两市涨跌家数 + 成交额（`f104` 涨 / `f105` 跌 / `f106` 平 / `f6` 成交额）。
+
+    返回原始行，求和与换算归业务层（这几个字段 `fltt=2` 下仍可能是字符串）。
+    """
+    url = (f'{BREADTH}?ut=bd1d9ddb04089700cf9c27f6f7426281&fltt=2&np=1'
+           '&secids=1.000001,0.399001&fields=f12,f14,f104,f105,f106,f6')
+    try:
+        data = (http.fetch_json(url, referer='https://guba.eastmoney.com/') or {}).get('data') or {}
+    except http.FetchError:
+        return []
+    return data.get('diff') or []
+
+
+def pool_count(pool, date_str):
+    """指定交易日的涨停/跌停家数（pool: 'ZT' / 'DT'）。拿不到给 (None, None)，不回退。
+
+    `qdate` 是上游回的实际交易日：周末请求会拿到上一交易日的池子，所以要用它而非请求日。
+    """
+    url = (f'{POOL}/getTopic{pool}Pool?ut=7eea3edcaed734bea9cbfc24409ed989'
+           f'&dpt=wz.ztzt&Pageindex=0&pagesize=1&sort=fbt%3Aasc&date={date_str}')
+    try:
+        data = (http.fetch_json(url, referer=POOL_REFERER) or {}).get('data') or {}
+    except http.FetchError:
+        return None, None
+    if data.get('tc') is not None:
+        return int(data['tc']), str(data.get('qdate') or date_str)
+    return None, None
+
+
+def board_flow_history(board_code, days):
+    """单个板块的主力/中单/小单净额日K（历史回填用）。
+
+    列位与旧实现一致：0 日期、1 主力、2 中单、3 小单、4 大单、5 特大单、
+    6-10 是对应净额占比（%）。字段只取到 f61——多头字段上游不认。
+    """
+    path = ('/api/qt/stock/fflow/daykline/get?lmt=%d&klt=101&secid=90.%s'
+            '&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'
+            % (days, board_code))
+    return _first_json(FLOW_HIST_HOSTS, path, 'klines').get('klines') or []
+
+
 def ulist(secids, fields='f2,f3,f4,f12,f13,f14,f124'):
     """批量取多个标的的最新快照（全球指数走这条）。一次请求拿一批，别一个标的发一次。"""
     url = f'{ULIST}?fltt=2&fields={fields}&secids={",".join(secids)}'
