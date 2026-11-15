@@ -19,6 +19,85 @@ from .api import BridgeApi, FilesApi, LogsApi, MediaApi, ServicesApi, SystemApi
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
 
+# ---- bridge/prompt 的 requestId 幂等闸 ----
+# 2026-11-06 实证（api-logs/8888.log + serve 双会话 ses_e507d58…）：App 端测量到首次
+# 失败后，同一 requestId 4edab41d-… 在 56ms 内两 POST，守护两次都当新消息处理，
+# 同一句话开出两个会话。App 已带幂等键，守护此前没用它——这里按 requestId 去重：
+# 同键重发不再碰 serve，直接回放第一次的响应；首次失败则把坑位退掉让重试真发。
+_PROMPT_IDEM: dict = {}          # requestId → _PromptIdemEntry
+_PROMPT_IDEM_LOCK = threading.Lock()
+_PROMPT_IDEM_TTL = 600.0         # 秒：同 requestId 10 分钟内重发都算重复
+_PROMPT_IDEM_WAIT = 30.0         # 秒：并发同键最多等首次落账这么久，超时放行（尾部竞态兜底）
+
+
+class _LimitedBody:
+    """只允许读 Content-Length 字节的请求体视图：不会把长连接里后续请求的字节读进来。
+
+    files.store_upload 用 shutil.copyfileobj 一路读到 EOF——裸的 rfile 在 keep-alive
+    连接上永远等不到 EOF，会把挂在同一连接上的下一个请求当正文吞掉，这里在边界上锁死。
+    """
+
+    def __init__(self, raw, remaining):
+        self._raw = raw
+        self._left = remaining
+
+    def read(self, size=-1):
+        if self._left <= 0:
+            return b''
+        want = self._left if size is None or size < 0 else min(size, self._left)
+        chunk = self._raw.read(want)
+        self._left -= len(chunk)
+        return chunk
+
+
+class _PromptIdemEntry:
+    __slots__ = ('t', 'done', 'payload', 'failed')
+
+    def __init__(self):
+        self.t = time.monotonic()
+        self.done = threading.Event()
+        self.payload = None
+        self.failed = False
+
+
+def _prompt_idem_enter(key):
+    """幂等闸登记。返回 (回放payload | None, entry)：
+    (payload, entry) → 命中重复，调用方直接 send_json 回放，不碰 serve；
+    (None, entry) → 放行真发，完成时必须 _prompt_idem_settle（成功）或 _prompt_idem_fail（失败）。
+    首次还在跑时同键再来：等落账（≤ _PROMPT_IDEM_WAIT）后回放；超时放行按兜底处理。
+    首次失败后同键再来：坑位已退，重新登记真发（失败允许重试）。"""
+    while True:
+        now = time.monotonic()
+        with _PROMPT_IDEM_LOCK:
+            for k in [k for k, e in _PROMPT_IDEM.items() if now - e.t > _PROMPT_IDEM_TTL]:
+                del _PROMPT_IDEM[k]
+            e = _PROMPT_IDEM.get(key)
+            if e is None:
+                e = _PromptIdemEntry()
+                _PROMPT_IDEM[key] = e
+                return None, e
+        if e.done.wait(_PROMPT_IDEM_WAIT):
+            if e.failed:
+                continue      # 坑位已退，登记自己的重发
+            return e.payload, e
+        return None, e        # 超时兜底：放行（极端竞态，罕见）
+
+
+def _prompt_idem_settle(key, entry, payload):
+    with _PROMPT_IDEM_LOCK:
+        entry.payload = payload
+    entry.done.set()
+
+
+def _prompt_idem_fail(key, entry):
+    """首次真发失败：退掉坑位，让同 requestId 的重试真正重发。"""
+    entry.failed = True
+    with _PROMPT_IDEM_LOCK:
+        if _PROMPT_IDEM.get(key) is entry:
+            del _PROMPT_IDEM[key]
+    entry.done.set()
+
+
 def control_help():
     services = []
     for sid, meta in config.FIXED_SERVICES.items():
