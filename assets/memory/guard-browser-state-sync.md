@@ -1,10 +1,10 @@
 ---
 name: guard-browser-state-sync
-description: 内置浏览器范围与跨设备状态同步边界——单页 WebView（不做多标签/历史/电脑模式，链接一律 App 内开、下载进 Mac 临时目录）、只同步 cookie 与 localStorage、推送时机（SPA 路由/延迟补推/退页前）、Google 系整站不注入、__Host-/__Secure- 不回写、缓存与 IndexedDB 明确不做（含为什么整包同步不可行）
+description: 内置浏览器范围与状态同步边界（2026-11-17 地址栏搜索引擎由必应改为 Google）
 type: project
 scope: global
 created: 2026-11-13
-updated: 2026-11-15
+updated: 2026-11-17
 ---
 
 **同步范围（2026-11-13 用户定稿）**：只同步 **cookie 与 localStorage**，都以 Mac 为汇聚点（`state/browser-cookies.json`、`state/browser-storage.json`，0600），接口 `/api/v1/browser/cookies`、`/api/v1/browser/storage`，与密钥面同一道闸门（仅回环/局域网，隧道 403）。
@@ -27,3 +27,5 @@ updated: 2026-11-15
 **Why:** 用户最初的目标是"多设备无感切换"，先试过整包/代理/静态快照三条路，都卡在加密、交互失效或 OAuth 断裂上；最后确认只有结构化状态同步能稳定落地。中间踩过的真实故障：只推一次导致登录态永不更新、注入 Google/OIDC cookie 导致授权卡死、刚注入就被另一台旧值反推覆盖（现用 10 秒回声保护）。
 
 **How to apply:** 再扩同步面时先问"WebView 有没有原生接口"，没有就走页面上下文 JS（dump/注入），并接受"必须重载一次"的代价；新增站点适配前先确认它的登录态在哪一层（cookie / localStorage / IndexedDB），IndexedDB 型站点直接告诉用户要重登，不给假承诺。密码填充与密钥条目（host 支持逗号分隔多域名）见 [guard-service-slots-and-monitoring](guard-service-slots-and-monitoring.md) 同批改动的 `guard/tools.py` vault items。
+
+**2026-11-17 变更**：地址栏输入非网址内容时的搜索引擎由必应改为 Google（`https://www.google.com/search?q=`），实现在 `fangcun/android/.../ui/feature/browser/BrowserScreen.kt` 的 `browserUrlFor`。上方「走必应搜索」的表述以此条为准。

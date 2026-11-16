@@ -2538,6 +2538,79 @@
    ],
    "note": "字号改滑块、检查更新卡极简且整卡点击、结果走底部提示条不用原生 Toast，归入界面只留有判断价值的信息",
    "at": "2026-11-15T19:04:57Z"
+  },
+  "opencode-ses-e1a9524a8fferIZFFWq3WGuDVJ": {
+   "memoryFiles": [],
+   "note": "浏览器搜索改走 Google、再拆出独立浏览器 App：一次性配置与拆包，属代码可见内容与进度，无跨会话复用事实，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1b211ca3ffexnp0RHZp7uLdXg": {
+   "memoryFiles": [
+    "project-ghost-dormitory.md"
+   ],
+   "note": "比对多个复刻工程后选定 LieFlat 拉成本地工程；记 1 条项目边界：无授权只能自用、上架须整体换美术音效。原作者域名失效与本地化改造属代码可见，未记",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1b4e6f63ffenyCeO9sFmTsjaY": {
+   "memoryFiles": [
+    "user-working-preferences.md"
+   ],
+   "note": "前庭眼震学习大纲本身是一次性教程，未收录；只把用户「技术领域学到能指挥与验收」的偏好与三条验收纪律追加进 user-working-preferences.md（1 条）；算法与硬件口径已在 project-vog-practice.md",
+   "at": "2026-11-16T19:02:46Z"
+  },
+  "opencode-ses-e1b782a86ffeN6emeozppXbAql": {
+   "memoryFiles": [],
+   "note": "侧边栏宽度从 34% 到 45% 的反复调参，纯 UI 数值与过程，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1b5e5171ffe3LB3Na1mdmys6j": {
+   "memoryFiles": [
+    "eastmoney-push2-path-blocked.md"
+   ],
+   "note": "定位为东财 push2 按路径拦截（rc=52 空回包，换 IP/UA 无效，clist/get 正常），已记成取数故障判据；ETF 快照任务下线属排班进度，未记",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1c2d89cdffeZ4z0PSYptMP4Nd": {
+   "memoryFiles": [],
+   "note": "serve 重启恢复 MCP 工具表、检索带 source/perSource 收窄、体积实测与返回完整段更省，均已在 unified-content-search.md；定时任务错峰排班属进度，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1c231b45ffeyEWu2QAyLH8uTJ": {
+   "memoryFiles": [],
+   "note": "子代理检索行为验证，结论（先查工具名要 12KB、收窄后 1.8KB）已并入 unified-content-search.md，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1c407fa8ffe15xoIL7SXfy8pf": {
+   "memoryFiles": [],
+   "note": "提问卡片显示完整题干、常驻桥未重启导致改动不生效，两条口径已在 guard-app-sessions-and-tools-pages.md 与 service-manager-chat-bridge.md；进程换新名单属配置，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1dd7d44effewb6KQPuDRNiYk5": {
+   "memoryFiles": [],
+   "note": "文档按主题分工、检索去重、首页只留搜索、组件库下线 md，已分别由 dev-docs-app-split.md、guard-app-docs-and-component-library.md、unified-content-search.md 承载，本会话无新增，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1c7e81d9ffe49jHzDu6875DSg": {
+   "memoryFiles": [],
+   "note": "组件库侧边栏与抽屉样品补齐、脚栏触发区同步，纯界面落地与验收进度，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1cba51e1ffex5JmCYtRsT7n7y": {
+   "memoryFiles": [],
+   "note": "主题改跟随/浅色/深色三档、删默认浏览器入口、脚栏整块可点：均为代码可见的界面口径，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1e3f0634ffeBqUSvFDSYtjXEx": {
+   "memoryFiles": [
+    "feedback-no-narration-in-deliverables.md"
+   ],
+   "note": "用户明确要求「如非必要不得添加描述信息、禁止大段描述」，已记成交付物红线（1 条）；字体内置、界面细节属代码可见，未记",
+   "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e1d8bde99ffeL12c4DjaeIQvwY": {
+   "memoryFiles": [],
+   "note": "子代理把既有 Android 记忆汇编成工程细则文档，属一次性整理产物，素材来源已在库内，判 0 条",
+   "at": "2026-11-16T19:02:40Z"
   }
  }
 }
