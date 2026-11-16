@@ -1,10 +1,13 @@
-"""接口文档的静态正文：把每条接口渲染成 Markdown 落到 `Document/api-docs/`（2026-11-15 用户定）。
+"""接口文档的静态正文：把每条接口渲染成 Markdown 落到 `assets/api-docs/`（2026-11-15 用户定）。
 
 为什么单独一个模块：接口文档的内容必须能改文档就生效，不能改一次字段说明就重装 App。
 所以正文由守护从两份 OpenAPI 规格（经 [api_spec] 摊平）生成静态 md，App 只负责渲染；
 排版要改就改 App 里的通用文档组件，内容要改就改规格或直接改这些 md，两边互不牵连。
 
-边界：本模块只写 `Document/api-docs/` 这一个目录，别处不碰。会变的数据（热度、累计次数、
+为什么不在 `Document/` 里（2026-11-15 用户定）：`Document/` 是规范类静态资源，接口文档是
+从规格生成的产物，混在一起会让"文档"既指规范又指生成物。所以本模块写 `assets/api-docs/`。
+
+边界：本模块只写 `assets/api-docs/` 这一个目录，别处不碰。会变的数据（热度、累计次数、
 最近调用）**不写进文件**——写进去等于每次调用都重写磁盘，diff 全是噪音；这些由 App 拿
 `/api/v1/api-docs` 的用量数据在文末拼一块，不占用静态文件。
 
@@ -21,11 +24,15 @@ ROUTE_OPEN = '<!-- route: {method} {path} -->'
 ROUTE_CLOSE = '<!-- /route -->'
 _ROUTE_KEY = re.compile(r'^<!-- route: ([A-Z]+) (\S+) -->$')
 
+# 接口地址不写死：App 端可以在设置里改基址，正文只放占位符，渲染时各自替换。
+# 这样守护换域名/端口不用重写 md，开发文档 App 也不用重装。
+BASE_TOKEN = '{{base}}'
+
 _PLANE_LABEL = {'mgmt': '管理面', 'tools': '工具面（同 8888 监听，给 AI / MCP 用）'}
 
 
 def folder() -> pathlib.Path:
-    return pathlib.Path(config.DOCUMENT_ROOT) / 'api-docs'
+    return pathlib.Path(config.API_DOC_ROOT)
 
 
 def _one_line(text) -> str:
@@ -74,15 +81,13 @@ def _route_md(module, item):
 
     # ① 调用地址
     lines += ['### 调用地址', '']
-    lines.append(f'`{method} {base}{path}`' if base else f'`{method} {path}`')
+    lines.append(f'`{method} {BASE_TOKEN}{path}`')
     lines.append('')
 
-    # ② 入参格式
-    lines += ['### 入参格式', '']
+    # ② 入参：只留参数/字段表，不写「没有入参」这类叙述句（2026-11-16 用户定）
+    lines += ['### 入参', '']
     params = _param_rows(spec)
     body = spec.get('body') or None
-    if not params and not body:
-        lines += ['这条接口没有入参。', '']
     if params:
         lines += ['**路径与查询参数**', '']
         lines += _table(['名称', '位置', '类型', '必填', '说明'], params, '没有参数。')
@@ -92,34 +97,26 @@ def _route_md(module, item):
         lines += _table(['字段', '类型', '必填', '说明'], _field_rows(body.get('fields')), '没有字段表。')
         if body.get('example'):
             lines += ['```json', body['example'], '```', '']
-    if not spec:
-        lines += ['规格未登记，入参以接口自述与实际返回为准。', '']
 
-    # ③ 出参格式
-    lines += ['### 出参格式', '']
+    # ③ 出参：同上，只留字段表
+    lines += ['### 出参', '']
     response = spec.get('response') or None
-    if response and response.get('desc'):
-        lines += [response['desc'], '']
     if response and response.get('fields'):
-        if response.get('envelope'):
-            lines += ['字段为统一信封（`ok`/`data`/`warnings`/`error`…），业务内容在 `data` 里，'
-                      '具体结构见下方「接口基本说明」。', '']
         lines += _table(['字段', '类型', '必填', '说明'], _field_rows(response.get('fields')),
                         '没有字段表。')
-    elif spec:
-        lines += ['规格里这条接口的出参只登记了类型，没有字段表。', '']
-    else:
-        lines += ['规格未登记，出参以实际返回为准。', '']
 
     # ④ 调用示例
     lines += ['### 调用示例', '']
     if spec.get('example'):
-        lines += ['```bash', spec['example'], '```', '']
+        example = spec['example']
+        if base and base in example:
+            example = example.replace(base, BASE_TOKEN)
+        lines += ['```bash', example, '```', '']
     else:
         lines += ['规格未登记示例。', '']
 
-    # ⑤ 接口基本说明
-    lines += ['### 接口基本说明', '']
+    # ⑤ 说明
+    lines += ['### 说明', '']
     if spec.get('summary'):
         lines += [f'**{_one_line(spec["summary"])}**', '']
     if spec.get('tags'):
@@ -127,8 +124,6 @@ def _route_md(module, item):
     lines += [f'所属面：{_PLANE_LABEL.get(plane, plane)}　分组：{module}', '']
     if item.get('purpose'):
         lines += [item['purpose'], '']
-    if base:
-        lines += [f'本机基址：`{base}`', '']
     lines += [ROUTE_CLOSE, '']
     return lines
 
@@ -146,30 +141,14 @@ def _safe_name(module) -> str:
 
 
 def _modules():
-    """按功能模块把两面接口分组，并带上规格内容（延迟导入，避免与 control 循环）。"""
-    from . import api_spec as _spec
-    from . import control as _control
-    from . import tools as _tools
+    """按功能模块把两面接口分组，并带上规格内容。
 
-    help_mgmt = _control.control_help()
-    help_tools = _tools.tool_help()
-    bases = {'mgmt': help_mgmt.get('base_url') or '', 'tools': help_tools.get('base_url') or ''}
-    grouped = {}
-    order = []
-    for plane, routes in (('mgmt', help_mgmt.get('routes') or []),
-                          ('tools', help_tools.get('routes') or [])):
-        for r in routes:
-            module = _control.api_module_for(plane, r.get('method'), r.get('path'))
-            if module not in grouped:
-                grouped[module] = []
-                order.append(module)
-            item = {'method': r.get('method'), 'path': r.get('path'), 'plane': plane,
-                    'purpose': r.get('purpose') or ''}
-            spec = _spec.spec_for(plane, r.get('method'), r.get('path'), bases.get(plane) or '')
-            if spec:
-                item['spec'] = spec
-            grouped[module].append(item)
-    return [(m, grouped[m]) for m in order]
+    分组、模块顺序与 spec 都来自 control.grouped_routes()——与 App 的 /api/v1/api-docs
+    同一份实现，避免两边各算一套导致模块顺序或归类走岔。延迟导入，避免与 control 循环。
+    """
+    from . import control as _control
+
+    return _control.grouped_routes(with_spec=True)
 
 
 def sync():

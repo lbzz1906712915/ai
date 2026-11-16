@@ -5,6 +5,7 @@
 守护不做二次流、不做记账、没有缓冲/续传/保险丝。这里的测试管两件事：
 发送（建会话/忙拒绝/模型解析）与守护侧会话历史的回查格式。
 """
+import json
 import threading
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ import pathlib
 from unittest import mock
 
 from guard import bridge
+from guard import opencode_bridge
 
 
 class FakeBridge:
@@ -251,6 +253,26 @@ class SessionHistoryTest(unittest.TestCase):
             with mock.patch.object(bridge, '_pending_questions', lambda: pend):
                 sess = bridge.get_session('sid-1')
         self.assertEqual([q['requestID'] for q in sess['pendingQuestions']], ['frm-1'])
+
+    def test_pending_questions_keep_header_and_body(self):
+        """待答清单必须同时给标题和正文：serve 的 form field 是 title(小标题)+description(正文)，
+        只取 title 会让端上卡片只剩一个标题（2026-11-16 用户报"回答问题只显示了一个标题"）。"""
+        fake = mock.Mock()
+        fake.get.return_value = [{
+            'id': 'frm-1', 'sessionID': 'sid-1', 'metadata': {'kind': 'question'},
+            'fields': [
+                {'key': 'q1', 'title': '现象确认', 'description': '具体是哪种异常？',
+                 'multiple': False, 'options': [{'label': 'A'}, {'label': 'B'}]},
+                {'key': 'q2', 'title': '实机取证', 'description': '要不要连设备？',
+                 'multiple': False, 'options': [{'label': '允许'}]},
+            ],
+        }]
+        with mock.patch.object(bridge, '_bridge', fake):
+            pend = bridge._pending_questions()
+        qs = pend[0]['questions']
+        self.assertEqual([q['header'] for q in qs], ['现象确认', '实机取证'])
+        self.assertEqual([q['question'] for q in qs], ['具体是哪种异常？', '要不要连设备？'])
+        self.assertEqual(qs[0]['options'], ['A', 'B'])
 
     def test_session_history_omits_pending_when_unknown(self):
         """serve 拉不到待答清单＝未知：整个字段缺省，端上保持旧状态，不给"没有提问"的假答案。"""
@@ -504,6 +526,25 @@ class SnapshotPendingTest(unittest.TestCase):
             with mock.patch.object(bridge, '_pending_questions', lambda: None):
                 props = bridge._make_snapshot()['properties']
         self.assertNotIn('pending', props)
+
+
+class FormQuestionEventTest(unittest.TestCase):
+    """form.created(kind=question) 译成 question.asked 时必须保留题目正文。"""
+
+    def test_form_created_question_keeps_header_and_body(self):
+        ev = {'type': 'form.created', 'properties': {'form': {
+            'id': 'frm-1', 'sessionID': 'sid-1', 'metadata': {'kind': 'question'},
+            'fields': [{'key': 'q1', 'title': '现象确认', 'description': '具体是哪种异常？',
+                        'multiple': False, 'options': [{'label': 'A'}, {'label': 'B'}]}],
+        }}}
+        lines = opencode_bridge._sse_rekey_line(
+            b'data: ' + json.dumps(ev, ensure_ascii=False).encode('utf-8'))
+        out = json.loads(lines[0][5:].decode('utf-8'))
+        self.assertEqual(out['type'], 'question.asked')
+        q = out['properties']['questions'][0]
+        self.assertEqual(q['header'], '现象确认')
+        self.assertEqual(q['question'], '具体是哪种异常？')
+        self.assertEqual(q['options'], ['A', 'B'])
 
 
 if __name__ == '__main__':

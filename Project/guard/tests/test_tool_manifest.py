@@ -44,12 +44,15 @@ class ManifestShapeTest(unittest.TestCase):
         self.assertIn('browser', [t['id'] for t in tool_manifest.tools() if t.get('core')])
 
     def test_core_dock_rows_and_home_cards(self):
-        # 2026-11-13 用户定：坞里一排四格——文件/定时任务/接口文档/书签；
-        # 股票从坞里撤掉（接口保留只给 AI 用），App 不再有股票入口。
+        # 2026-11-16 用户定：文档（接口文档＋开发规范）整体搬进独立「开发文档」APP，
+        # 坞里回到三格——文件/定时任务/书签；股票从坞里撤掉（接口保留只给 AI 用）。
         core = [t for t in tool_manifest.tools() if t.get('core')]
-        self.assertEqual([t['id'] for t in core], ['files', 'schedule', 'api_docs', 'browser'])
+        self.assertEqual([t['id'] for t in core], ['files', 'schedule', 'browser'])
         row1 = [t['id'] for t in core if t.get('dockRow', 1) == 1]
-        self.assertEqual(row1, ['files', 'schedule', 'api_docs', 'browser'])
+        self.assertEqual(row1, ['files', 'schedule', 'browser'])
+        self.assertNotIn('api_docs', [t['id'] for t in tool_manifest.tools()],
+                         '文档已迁到独立 APP，方寸清单里不再有入口')
+
         self.assertNotIn('stocks', [t['id'] for t in tool_manifest.tools()],
                          '股票不再有任何 App 入口（个股条目仍留在 group 里给取价用）')
         # 模型：homeStrip 保留（不进宫格），去 core（不进坞）
@@ -59,8 +62,8 @@ class ManifestShapeTest(unittest.TestCase):
         # 首页独立卡机制整体退役：清单里不应再有 homeCard/box 条目，App 也不再渲染这两种卡
         self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('homeCard')], [])
         self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('box')], [])
-        # 坞里每格都要点得开：client 路由进「接口文档」页与「书签」页
-        for tid in ('api_docs', 'browser'):
+        # 坞里每格都要点得开：client 路由进「书签」页
+        for tid in ('browser',):
             entry = next(t for t in tool_manifest.tools() if t['id'] == tid)
             self.assertTrue(entry.get('client'), f'{tid} 要点开有去处')
         # TTS 2026-11-12 已整体摘出 App（改 AI 侧接口 /v1/tts/*），清单里不应再有入口

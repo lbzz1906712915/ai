@@ -105,6 +105,87 @@ class GitSyncTest(unittest.TestCase):
             self.assertEqual(tools.run('git', ['log', '--oneline'], repo)['exitCode'], 128,
                              '被拦下时不得产生提交')
 
+    def test_daily_groups_by_top_level_dir(self):
+        """推送分组：Project/<子项目> 各自一组，其余按顶层目录，根文件单独一组。"""
+        group_of = self._asset_sync().group_of
+        self.assertEqual(group_of('Project/guard/guard/schedule.py'), 'Project/guard')
+        self.assertEqual(group_of('Project/fangcun/android/app/a.kt'), 'Project/fangcun')
+        self.assertEqual(group_of('assets/memory/a.md'), 'assets')
+        self.assertEqual(group_of('AGENTS.md'), '__root__')
+
+    def test_daily_commit_message_is_mechanical_and_elided(self):
+        mod = self._asset_sync()
+        files = [f'Project/guard/f{i}.py' for i in range(20)]
+        msg = mod.commit_message('Project/guard', files, '20 files changed, 3 insertions(+)')
+        self.assertTrue(msg.startswith('chore(auto): 同步 Project/guard（20 个文件）'))
+        self.assertIn('另有 5 个文件', msg)
+        self.assertIn('20 files changed', msg)
+
+    def test_daily_makes_one_commit_per_group_and_pushes_once(self):
+        """每日推送：一个目录一条提交，注释机械生成，最后只推一次（离线裸仓库验全程）。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            bare = root / 'lbzz1906712915' / 'drill.git'
+            bare.parent.mkdir(parents=True)
+            subprocess.run(['git', 'init', '--bare', '-q', str(bare)], check=True)
+            repo = self._scratch_repo(root, str(bare))
+            (repo / 'Project' / 'guard').mkdir(parents=True)
+            (repo / 'Project' / 'guard' / 'a.py').write_text('x = 1\n', encoding='utf-8')
+            (repo / 'assets').mkdir()
+            (repo / 'assets' / 'm.md').write_text('# m\n', encoding='utf-8')
+            item = self._asset_sync().daily('drill', repo)
+            self.assertEqual(item['status'], 'pushed', item)
+            groups = {c['group'] for c in item['commits']}
+            self.assertEqual(groups, {'__root__', 'Project/guard', 'assets'})
+            subjects = subprocess.run(['git', '-C', str(repo), 'log', '--format=%s'],
+                                      capture_output=True, text=True).stdout.strip().splitlines()
+            self.assertEqual(len(subjects), 3)
+            for line in subjects:
+                self.assertTrue(line.startswith('chore(auto): 同步 '), line)
+            remote_count = subprocess.run(['git', '-C', str(bare), 'rev-list', '--count', 'HEAD'],
+                                          capture_output=True, text=True).stdout.strip()
+            self.assertEqual(remote_count, '3', '三条提交都该推到 origin')
+
+    def test_daily_stages_deletions(self):
+        """删掉的文件也要能进提交：`git add -- 已删路径` 会 pathspec 报错，必须用 -A。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            bare = root / 'lbzz1906712915' / 'drill.git'
+            bare.parent.mkdir(parents=True)
+            subprocess.run(['git', 'init', '--bare', '-q', str(bare)], check=True)
+            repo = self._scratch_repo(root, str(bare))
+            (repo / 'gone.md').write_text('bye\n', encoding='utf-8')
+            subprocess.run(['git', '-C', str(repo), 'add', '-A'], check=True)
+            subprocess.run(['git', '-C', str(repo), 'commit', '-qm', 'seed'], check=True)
+            (repo / 'gone.md').unlink()
+            item = self._asset_sync().daily('drill', repo)
+            self.assertEqual(item['status'], 'pushed', item)
+            names = subprocess.run(['git', '-C', str(repo), 'show', '--name-status', '--format='],
+                                   capture_output=True, text=True).stdout.split()
+            self.assertEqual(names[0], 'D')
+            self.assertEqual(names[1], 'gone.md')
+
+    def test_daily_blocks_oversized_file_before_commit(self):
+        """单文件超 100MB 推上去也会被 GitHub 拒，脚本要在提交前就拦下。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            bare = root / 'lbzz1906712915' / 'drill.git'
+            bare.parent.mkdir(parents=True)
+            subprocess.run(['git', 'init', '--bare', '-q', str(bare)], check=True)
+            repo = self._scratch_repo(root, str(bare))
+            big = repo / 'big.bin'
+            with open(big, 'wb') as fh:
+                fh.write(b'0')
+                fh.seek(101 * 1024 * 1024)
+                fh.write(b'0')
+            mod = self._asset_sync()
+            item = mod.daily('drill', repo)
+            self.assertEqual(item['status'], 'blocked', item)
+            self.assertIn('big.bin', item['bigPaths'])
+            no_head = subprocess.run(['git', '-C', str(repo), 'rev-parse', '--verify', 'HEAD'],
+                                     capture_output=True, text=True)
+            self.assertNotEqual(no_head.returncode, 0, '拦下的文件不该产生任何提交')
+
     def test_new_secret_like_file_is_blocked(self):
         with tempfile.TemporaryDirectory() as td:
             repo = self._scratch_repo(pathlib.Path(td), 'git@github.com:lbzz1906712915/drill.git')

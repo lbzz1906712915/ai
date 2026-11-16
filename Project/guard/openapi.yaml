@@ -53,25 +53,6 @@ paths:
           description: 接口说明
           content:
             application/json: { schema: { $ref: '#/components/schemas/HelpResponse' } }
-  /api/v1/api/top:
-    get:
-      tags: [System]
-      operationId: apiTop
-      summary: 近 7 天调用次数最多的接口 Top（首页「接口文档」卡数据源）
-      description: >-
-        items[] 每条带 name 中文名、method、path、module、count（近 7 天次数），按 count 降序；
-        与 /api/v1/api-docs 同一份 usage_for 聚合口径，只读本地用量统计，不打上游。
-      parameters:
-        - name: limit
-          in: query
-          required: false
-          schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
-          description: 取前几条；首页卡按紧凑三行口径用 3
-      responses:
-        '200':
-          description: '{days, limit, total, items:[{name, method, path, module, count}]}，total=两面已登记接口总数'
-          content:
-            application/json: { schema: { type: object } }
   /api/v1/api-docs:
     get:
       tags: [System]
@@ -161,6 +142,40 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/DiscoveryResponse' } }
         '400':
           $ref: '#/components/responses/ClientError'
+  /api/v1/search/all:
+    get:
+      tags: [System]
+      operationId: searchAll
+      summary: 统一检索：一次查六源（文档/记忆/组件/技能/接口文档/工具清单）
+      description: 空白拆词后每个词都要出现；只回命中的那一段（body 超 1200 字截断，接口文档单条放宽到 4000 字，参数表不截半截）并带 ref；六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条）；六源全查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略；接口命中共带 module/method/path，App 据此跳到菜单里同一页接口文档。
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: perSource
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
+        - name: source
+          in: query
+          description: 只要这几类，逗号分隔：doc/memory/component/skill/api/tool（也认中文标签）；省略＝六源全查，未知值回 400
+          schema: { type: string }
+        - name: tags
+          in: query
+          description: 标签过滤，逗号分隔可多个且必须全部命中（AND），q 里写 #标签 等价；标签见 assets/search-tags.json
+          schema: { type: string }
+      responses:
+        '200':
+          description: 分组命中
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  query: { type: string }
+                  count: { type: integer }
+                  groups: { type: array, items: { type: object } }
   /api/v1/documents:
     get:
       tags: [System]
@@ -1130,72 +1145,6 @@ paths:
           description: 任务 id 不存在（error=unknown-task）
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/websearch/search:
-    post:
-      tags: [WebSearch]
-      operationId: websearchSearch
-      summary: 联网搜索（管理面转发本机上游）
-      description: >-
-        请求体 {"q": "搜索词", "limit": 1..50, "engines": ["baidu"]}，engines 也接受逗号字符串，省略即用
-        守护设定的默认引擎。守护把请求转给只绑 127.0.0.1 的上游 daemon（open-websearch，免密钥爬公开结果页），
-        回 {ok:true,data:{query,engines,count,seconds,results[],partialFailures[]}}。参数非法 400
-        （search_bad_request / search_engine_not_allowed），上游没起 503（search_upstream_unreachable /
-        search_upstream_not_ready / search_start_failed），超时 504（search_upstream_timeout）。
-        每次调用由守护按服务端口落一行接口日志（含搜索词、条数、耗时、前 10 条标题与链接），
-        守护 App「联网搜索」服务卡的日志页读的就是这条流。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [q]
-              properties:
-                q: { type: string, maxLength: 400, description: 搜索词或完整问句 }
-                limit: { type: integer, minimum: 1, maximum: 50, description: 返回条数，缺省由上游按 10 处理 }
-                engines: { description: 引擎名数组或逗号分隔串，仅允许守护白名单内的引擎 }
-      responses:
-        '200':
-          description: 搜索结果（count 为 0 表示上游回了空列表，通常是站点改版或反爬）
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
-        '503':
-          description: 上游未就绪或不可达（error=search_upstream_unreachable 等），可重试
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/websearch/fetch:
-    post:
-      tags: [WebSearch]
-      operationId: websearchFetch
-      summary: 网页正文抓取（先 /search 拿链接，再取全文）
-      description: >-
-        请求体 {"url": "https://…", "maxChars": 1000..200000, "renderMode": "request|auto|browser"}。
-        内网与环回地址由上游拦截；本机未安装 Playwright，browser 与 auto 的浏览器兜底都会明确报错
-        （search_browser_unavailable），不静默降级。重 JS 页面可能取不出正文，属上游能力边界。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [url]
-              properties:
-                url: { type: string, maxLength: 1000, description: http(s) 完整地址 }
-                maxChars: { type: integer, minimum: 1000, maximum: 200000 }
-                renderMode: { type: string, enum: [request, auto, browser] }
-      responses:
-        '200':
-          description: 正文与页面元信息
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
-        '503':
-          description: 上游未就绪或不可达（error=search_upstream_unreachable 等），可重试
-          content:
-            application/json: { schema: { type: object } }
   /api/v1/websearch/status:
     get:
       tags: [WebSearch]
@@ -1937,6 +1886,8 @@ paths:
         detail 为一句话目标，动作名已翻中文）、message（partId/part/delta，正文与思考增量）、
         question（requestId/questions/state，reason=snapshot 表示由校准补发）、permission、
         session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。
+        questions[] 每题给 {header(引擎小标题), question(问题正文), options[], multiple}：
+        两个字段都要显示——只取 title 会让卡片只剩标题（2026-11-16 修）。
         seq 全局单调递增，?since=<seq> 从环形缓冲（最近 500 条）续传，太旧则先回 resync。
         每 15 秒写 : ping 心跳。GET /api/v1/bridge/events 原样转发照旧可用。
         非回环来源必须携带允许清单内的 X-Android-ID。
@@ -1958,6 +1909,7 @@ paths:
         Envelope：data={contractVersion, seq, sessions[{sessionId,turnId,status,tools[],
         pendingCount,updatedAt}], pending[{sessionId,requestId,questions}]}。seq 对齐事件流，
         端上先取快照再带 ?since=<seq> 订阅；断线重连同理。只读，不触发 serve 写操作。
+        pending 里的 questions 与事件流同形（header/question/options/multiple 四件套）。
         非回环来源必须携带允许清单内的 X-Android-ID。
       responses:
         '200':

@@ -4,7 +4,7 @@ import mimetypes
 import pathlib
 import urllib.parse
 
-from .. import archive, config, documents, files, h5_assets
+from .. import archive, config, documents, files, h5_assets, search_all
 
 
 class _LimitedBody:
@@ -46,6 +46,29 @@ class FilesApi:
         if parsed.path == '/api/v1/documents':
             # 「文档」页的文件板块清单（AI 资产目录 Document/*.md；接口板块不在这里）
             self.send_json(documents.sections())
+            return True
+        elif parsed.path == '/api/v1/search/all':
+            # 开发文档 App 首页的统一检索：和工具面 /v1/search/all 同一实现，只是走设备白名单
+            params = urllib.parse.parse_qs(parsed.query)
+            q = (params.get('q', [''])[0] or '').strip()
+            if not q:
+                self.send_json({'ok': False, 'error': 'bad-q', 'message': '搜索词不能为空'}, 400)
+                return True
+            try:
+                per_source = int((params.get('perSource', ['3'])[0] or '3').strip())
+            except ValueError:
+                per_source = 3
+            try:
+                sources = search_all.parse_sources(params.get('source'))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'bad-source', 'message': str(exc)}, 400)
+                return True
+            try:
+                payload = search_all.search(q, per_source, sources, params.get('tags'))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'bad-tags', 'message': str(exc)}, 400)
+                return True
+            self.send_json(payload)
             return True
         elif parsed.path.startswith('/api/v1/documents/'):
             doc_id = urllib.parse.unquote(parsed.path[len('/api/v1/documents/'):])

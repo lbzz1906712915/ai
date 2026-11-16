@@ -262,6 +262,16 @@ SKILL_ROOT = _env_dir('GUARD_SKILL_DIR', str(AI_ROOT / 'assets' / 'skill'))
 # 「文档」页的板块来源（2026-11-13 用户定）：AI 资产目录下 Document/ 里的每个 .md 就是一个板块，
 # 加板块只需往这个文件夹丢文件，不改 App、不重装。接口清单仍是原生板块，不在这里。
 DOCUMENT_ROOT = _env_dir('GUARD_DOCUMENT_DIR', str(AI_ROOT / 'assets' / 'Document'))
+# 接口文档的静态正文（2026-11-15 用户定）：Document/ 只放规范类静态资源，
+# 接口文档是守护从 OpenAPI 生成的产物，单独放 assets/api-docs/，不和规范混在一个目录。
+API_DOC_ROOT = _env_dir('GUARD_API_DOC_DIR', str(AI_ROOT / 'assets' / 'api-docs'))
+# 组件库索引（2026-11-16 用户定）：组件库不再写成 md，组件本体只在 FathomCatalog 与这份
+# 生成索引里各一份；工具面 /v1/components 读它，App 组件页读登记表：
+# 同一份数据、两个消费者，不会再出现「文档里一份、页面里一份」的重复。
+COMPONENT_INDEX = _env_dir('GUARD_COMPONENT_INDEX', str(AI_ROOT / 'assets' / 'components.json'))
+# 内容标签登记（2026-11-16 用户要求）：统一检索的精确收窄靠标签。
+# 一份文件登记「六源里的谁带哪些标签」，加标签改文件即可，不发版；缺文件＝没有标签。
+SEARCH_TAGS_FILE = _env_dir('GUARD_SEARCH_TAGS', str(AI_ROOT / 'assets' / 'search-tags.json'))
 
 # ---- 归档链路（/v1/archive：正文提炼 digest 与提炼台账；/v1/memory 的 verify/dupcheck 在 memory.py） ----
 # 会话正文与提炼台账的默认落点；台账是"哪些会话已提炼出哪些记忆文件"的唯一事实源。
@@ -291,8 +301,21 @@ OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
 # OpenCode 引擎每日换新（2026-11-15 用户定）：凌晨把 serve 停掉、等几秒再拉起。
 # 长跑实例的内存只涨不落，凌晨换新比白天手动重启安全；停与起之间留出的秒数
 # 让旧进程把日志和会话文件落完，不要压成 0 秒的硬替换。
-SERVE_RESTART_TIME = os.environ.get('GUARD_SERVE_RESTART_TIME', '03:30')
+# 03:00 的记忆精炼最长跑过 20 分钟、失败还会每 10 分钟重试，03:30 换新会腰斩它；
+# 换新挪到 04:00，每日推送 05:00 再排在换新之后（顺序：精炼 → 换新 → 推送）。
+SERVE_RESTART_TIME = os.environ.get('GUARD_SERVE_RESTART_TIME', '04:00')
 SERVE_RESTART_WAIT_SEC = float(os.environ.get('GUARD_SERVE_RESTART_WAIT_SEC', '5'))
+# 每日自动提交推送（2026-11-16 用户定）：本地非 AI 任务，按顶层目录分批提交后推一次。
+GIT_DAILY_TIME = os.environ.get('GUARD_GIT_DAILY_TIME', '05:00')
+# 凌晨进程换新的名单（2026-11-16 用户定）：serve 换新之后再逐个换掉"代码改了不重启就
+# 一直在跑旧版本"的常驻进程。bridge 最先——它是独立常驻进程，只重启守护主进程不会带上
+# 它的新代码（2026-11-16 提问卡片只显示标题就是这么漏的）；practice 同理；guard 放最后，
+# 由 launchd 换新自己（先编译自检、有任务在跑就跳过）。留空串表示只换 serve。
+STACK_RESTART_TARGETS = tuple(
+    x.strip() for x in os.environ.get(
+        'GUARD_STACK_RESTART_TARGETS', 'bridge,practice,guard').split(',') if x.strip())
+# 守护自换新的延时：先让定时任务的运行记录落盘，再让 launchd 杀进程。
+STACK_RESTART_SELF_DELAY_SEC = float(os.environ.get('GUARD_STACK_RESTART_SELF_DELAY_SEC', '5'))
 
 # ---- 项目内资产（契约与脚本随实现同项目） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent

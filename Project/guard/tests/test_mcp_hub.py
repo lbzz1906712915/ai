@@ -223,6 +223,10 @@ class BridgeTest(unittest.TestCase):
                                   'inputSchema': {'type': 'object', 'properties': {}},
                                   'meta': {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory',
                                            'readOnly': True, 'schema': {}, 'typed': True, 'legacy': False}},
+                                 {'name': 'guard_search_all', 'description': 'd',
+                                  'inputSchema': {'type': 'object', 'properties': {}},
+                                  'meta': {'id': 'search.all', 'method': 'GET', 'path': '/v1/search/all',
+                                           'readOnly': True, 'schema': {}, 'typed': True, 'legacy': False}},
                                  {'name': 'guard_archive_ledger_add', 'description': 'd',
                                   'inputSchema': {'type': 'object', 'properties': {}},
                                   'meta': {'id': 'archive.ledger.add', 'method': 'POST',
@@ -251,7 +255,7 @@ class BridgeTest(unittest.TestCase):
         call.assert_not_called()
         result = self._last(out)['result']
         self.assertTrue(result['isError'])
-        self.assertIn('尚未检索记忆', result['content'][0]['text'])
+        self.assertIn('尚未检索', result['content'][0]['text'])
 
     def test_检索一次后解锁且只解锁本会话(self):
         bridge, out = self._bridge()
@@ -263,6 +267,16 @@ class BridgeTest(unittest.TestCase):
                            'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
         self.assertFalse(self._last(out)['result']['isError'])
         self.assertFalse(mcp_hub.Bridge(io.StringIO()).memory_searched, '门槛按桥进程（即会话）生效')
+
+    def test_统一检索也能解锁(self):
+        # 只认记忆检索时，AI 为了解锁会一直停在 memory.search，永远走不到六源检索
+        bridge, out = self._bridge()
+        with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
+            bridge.handle({'jsonrpc': '2.0', 'id': 30, 'method': 'tools/call',
+                           'params': {'name': 'guard_search_all', 'arguments': {'q': '按钮'}}})
+            bridge.handle({'jsonrpc': '2.0', 'id': 31, 'method': 'tools/call',
+                           'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
+        self.assertFalse(self._last(out)['result']['isError'])
 
     def test_未知工具与未知方法(self):
         bridge, out = self._bridge()
@@ -280,6 +294,21 @@ class BridgeTest(unittest.TestCase):
         result = self._last(out)['result']
         self.assertTrue(result['isError'])
         self.assertIn('RuntimeError: 断了', result['content'][0]['text'])
+
+    def test_envelope_只回平铺副本不回双份(self):
+        # 工具面把 payload 同时放 data 和顶层；MCP 只该送一份，否则 AI 白读一遍
+        payload = {'schemaVersion': '1.1', 'ok': True, 'requestId': 'r', 'operation': 'search.all',
+                   'service': 'guard', 'fetchedAt': 't', 'warnings': [], 'error': None,
+                   'data': {'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]},
+                   'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]}
+        text = mcp_hub.Bridge(io.StringIO())._text_result(payload, False)['content'][0]['text']
+        self.assertIn('"count": 1', text)
+        self.assertNotIn('"data"', text)
+        self.assertLess(len(text), len(json.dumps(payload, ensure_ascii=False)))
+
+    def test_顶层没副本时原样返回(self):
+        payload = {'schemaVersion': '1.1', 'ok': True, 'data': {'a': 1}}
+        self.assertEqual(mcp_hub._compact(payload), payload)
 
     def test_notification_不回包(self):
         bridge, out = self._bridge()

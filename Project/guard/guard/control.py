@@ -52,7 +52,9 @@ def control_help():
             {'method': 'GET', 'path': '/dl/{file}', 'params': {'file': 'dl/ 目录下的文件名（<project>-latest.apk 或 versions.json）'}, 'purpose': '安装包公开下载：返回 dl/ 目录内的构建产物，按附件下发（手机点链接直接下载）。免设备鉴权——目录里只有安装包与版本清单，没有业务数据；构建成功后同批覆盖 `<project>-latest.apk` 并刷新 versions.json，链接保持不变。App「检查更新」读 versions.json 比 versionCode，发现新版就用系统浏览器打开对应 apk 链接。目录穿越拒绝'},
             {'method': 'GET', 'path': '/api/v1/documents', 'purpose': '「文档」页的文件板块清单：读取 AI 资产目录 Document/ 下的 *.md（`_` 开头的是草稿，不列出），回 sections[]（id、标题取首个 # 标题、bytes、updatedAt）。加板块只需丢一个 md 文件，不改 App、不重装'},
             {'method': 'GET', 'path': '/api/v1/documents/{id}', 'params': {'id': '板块 id（文件名去 .md，见清单；不接受路径）'}, 'purpose': '读一个文档板块的 Markdown 原文（title/markdown/bytes），由 App 自行渲染；单份上限 512 KB，越界 400、不存在 404'},
-            {'method': 'GET', 'path': '/api/v1/api-docs/md', 'params': {'module': '模块名（可选，给了就返回整篇模块正文）', 'method': '大写方法名，与 path 同时给才按单条查', 'path': '接口路径模板（可选）'}, 'purpose': '接口文档的静态 Markdown 正文：守护把每条接口按 调用地址/入参格式/出参格式/调用示例/接口基本说明 渲染进 Document/api-docs/<模块>.md，App 只渲染；不带参数回模块清单，带 module 回整篇，带 method+path 回单条。改内容改规格或直接改 md，不用重装 App；调用热度与累计次数不写进文件，另取 /api/v1/api-docs 拼数据块'},
+            {'method': 'GET', 'path': '/api/v1/search/all', 'params': {'q': '检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤', 'source': '只要这几类，逗号分隔：doc/memory/component/skill/api/tool（也认中文标签）；省略＝六源全查，未知值回 400 bad-source', 'tags': '标签过滤，逗号分隔可多个且必须全部命中（AND），标签登记在 assets/search-tags.json；只给标签不给检索词回 400 bad-tags', 'perSource': '每个源最多回几条，1-10，默认 3'}, 'purpose': '开发文档 App 首页的统一检索（管理面）：一次查六源——文档、记忆、组件、技能、接口文档、工具清单，与工具面 /v1/search/all 同一实现；回 groups[]（source/label/count/hits），每条带 title、subtitle、snippet、body（命中的那一段，超 1200 字截断；接口文档单条 4000 字）、tags 与 ref，六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回），六源全查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略，接口命中另带 module/method/path 供 App 跳到菜单同一页；单源坏了只记 warnings，不影响其余源'},
+
+            {'method': 'GET', 'path': '/api/v1/api-docs/md', 'params': {'module': '模块名（可选，给了就返回整篇模块正文）', 'method': '大写方法名，与 path 同时给才按单条查', 'path': '接口路径模板（可选）'}, 'purpose': '接口文档的静态 Markdown 正文：守护把每条接口按 调用地址/入参/出参/调用示例/说明 渲染进 assets/api-docs/<模块>.md，App 只渲染；不带参数回模块清单，带 module 回整篇，带 method+path 回单条。改内容改规格或直接改 md，不用重装 App；调用热度与累计次数不写进文件，另取 /api/v1/api-docs 拼数据块'},
             {'method': 'GET', 'path': '/api/v1/overview', 'purpose': '首页收起态摘要（守护 App 首页下拉框都收起时用的轻量接口）：只回服务总数/运行数与设备在线数/离线 key，外加 autoRelaunch；不跑健康探测、不读 Mac 进程清单、不下发设备详情，比 /status 轻一个量级。展开设备或服务卡时 App 再拉 /status'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，8888 读守护自身接口日志，其余读对应服务接口日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤；只读文件尾部约 4MB 窗口，大文件不整份读）；返回 lines 展示行 + details 摘要（方法/路径/状态/定位串 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口或 8888', 'n': '必填，/api/v1/logs 返回的定位串（该行在日志文件中的字节偏移）'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
@@ -105,19 +107,17 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/run', 'params': {'id': '任务 id'}, 'purpose': '立刻手动跑一次（不受开关限制，与定时那一班共用同一把任务锁，绝不双跑）；同步等跑完再回包，情绪面抓取约 30-60 秒，客户端读超时要给足；回包 seconds=本次耗时、task=最新状态（成功与否看 task.lastOk）'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并把它的行从排班表里整条拿掉（个性化时刻/开关与运行流水一起抹掉，状态文件只在 deleted 清单留一个 id 作凭据）；清单接口从此不再返回它，找回按 id 调 restore'},
             {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id（不在清单里，只能按 id 点名）'}, 'purpose': '恢复被删除的定时任务：把 id 从 deleted 清单摘掉，重新按代码默认时刻与默认开关排班并回到清单里（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
-            {'method': 'POST', 'path': '/api/v1/websearch/search', 'purpose': '联网搜索：body {"q":"搜索词","limit":1-50,"engines":["baidu"]}（engines 也可给逗号串，省略用默认引擎）。守护转给本机托管的 open-websearch 上游（只绑 127.0.0.1、免密钥爬公开结果页），回 {ok,data:{query,engines,count,seconds,results[],partialFailures}}；参数非法 400（search_bad_request/search_engine_not_allowed），上游没起 503（search_upstream_unreachable 等），超时 504；每次调用按服务端口落一行接口日志，守护 App「联网搜索」服务卡的日志页读这条流'},
-            {'method': 'POST', 'path': '/api/v1/websearch/fetch', 'purpose': '网页正文抓取：body {"url":"https://…","maxChars":1000-200000,"renderMode":"request|auto|browser"}；与 /api/v1/websearch/search 配套（先搜链接再取全文）。本机未装 Playwright，browser 与 auto 的浏览器兜底都回 search_browser_unavailable，不静默降级'},
-            {'method': 'GET', 'path': '/api/v1/websearch/status', 'purpose': '联网搜索服务自述：上游版本/能力/生效引擎与搜索模式 + 守护侧端口与允许引擎；用来区分"搜索没结果是站点问题"还是"服务没起"（上游没起回 503）'},
+            {'method': 'GET', 'path': '/api/v1/websearch/status', 'purpose': '联网搜索服务自述：上游版本/能力/生效引擎与搜索模式 + 守护侧端口与允许引擎；用来区分"搜索没结果是站点问题"还是"服务没起"（上游没起回 503）。真正跑搜索走工具面 POST /v1/search（本机回环），管理面不再保留同功能转发'},
             {'method': 'GET', 'path': '/api/v1/bridge/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Bridge 最近会话列表（需 X-Android-ID）：经 Bridge 聊天桥读会话清单（serve 侧管理会话；OpenCode 会话按项目隔离，这里合并 serve 上所有项目目录的会话再按 id 去重）；排序：正常会话在前（按更新时间倒序），subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏；回包 Envelope（ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount、子会话另带 sub=true——只管名字与时间，工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）；桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/abort', 'params': {'body': '{"sessionId": "会话 id"}'}, 'purpose': '打断某会话在跑的轮次（需 X-Android-ID）：经桥向 opencode serve 发 abort；轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失；幂等——没有在跑的轮次也回 200'},
-            {'method': 'GET', 'path': '/api/v1/bridge/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/bridge/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）', 'keepRunning': '可选，1/true=允许守护把在跑轮次的未完成 assistant 正文裁掉、保留 thought/tool 过程（端上确信该会话在跑时才带，跑完的会话不带；守护按引擎完成标记兜底，已完成内容不裁）'}, 'purpose': 'Bridge 单会话历史（需 X-Android-ID）：经桥读会话历史；Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，user/assistant 正文外还回放 thought 思考与 tool 动态，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；另带 pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions}]（空数组＝确认没有，字段缺省＝serve 拉不到＝未知）——提问是一次性事件不在历史里，端上打开会话据此立刻补卡，不用等事件流快照 ticker（2026-11-08 用户报"点进等回答的会话弹窗过很久才出"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；桥读取失败 502 BRIDGE_SESSION_FAILED'},
+            {'method': 'GET', 'path': '/api/v1/bridge/session', 'params': {'id': '会话 id，必填，见 GET /api/v1/bridge/sessions', 'limit': '1-500，默认 200', 'rounds': '可选，只回最近 N 轮（按用户提问切轮）', 'keepRunning': '可选，1/true=允许守护把在跑轮次的未完成 assistant 正文裁掉、保留 thought/tool 过程（端上确信该会话在跑时才带，跑完的会话不带；守护按引擎完成标记兜底，已完成内容不裁）'}, 'purpose': 'Bridge 单会话历史（需 X-Android-ID）：经桥读会话历史；Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，user/assistant 正文外还回放 thought 思考与 tool 动态，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；另带 pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions:[{header,question,options,multiple}]}]（header=小标题、question=问题正文，多题各占一条；空数组＝确认没有，字段缺省＝serve 拉不到＝未知）——提问是一次性事件不在历史里，端上打开会话据此立刻补卡，不用等事件流快照 ticker（2026-11-08 用户报"点进等回答的会话弹窗过很久才出"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；桥读取失败 502 BRIDGE_SESSION_FAILED'},
             {'method': 'GET', 'path': '/api/v1/bridge/models', 'purpose': 'Bridge 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是经桥问 opencode serve 的已配置供应商（GET /provider 的 connected）；桥服务未就绪时经托管机制懒拉起，失败 502 BRIDGE_MODELS_FAILED；App 聊天页模型选择器的数据源'},
             {'method': 'GET', 'path': '/api/v1/bridge/model', 'purpose': '读取用户当前聊天模型选择（App 模型页推的、聊天请求顺手记的）：回包 data.selection={provider,model} 或 null；提炼等定时任务按它执行'},
             {'method': 'POST', 'path': '/api/v1/bridge/model', 'params': {'body': '{"provider": "供应商 id", "model": "模型 id"}（见 GET /api/v1/models，两者非空）'}, 'purpose': '记录用户当前聊天模型选择：App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型'},
             {'method': 'POST', 'path': '/api/v1/bridge/prompt', 'params': {'body': '{"text": "用户消息（带附件时可为空）", "sessionId": "可选，省略=新会话", "provider": "可选，Bridge 模型清单里的 provider", "model": "可选，与 provider 成对", "files": [{"uri": "file://电脑侧绝对路径", "name": "可选，上传接口回包里的 name"}], "agent": "可选，build=直接执行 | plan=只读规划（OpenCode 内置两个 agent），省略=沿用会话当前 agent"}'}, 'purpose': 'Bridge 发消息（需 X-Android-ID）：守护把消息转发 serve 的 prompt_async（轮次本体在 OpenCode 里跑）立刻回 Envelope data={sessionId}；files 是聊天附件（2026-11-10 加号上传）：uri 用 POST /api/v1/files/upload 回包里的 path，serve 收理后按文件字节读入转给模型（图片要走支持视觉的模型；file:// 必须指向这台 Mac 上真实存在的文件，一批最多 8 个、单个 20 MiB 内）；输出与状态走 GET /api/v1/bridge/events（端上自己解析，无二次加工流）；同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY 一句话说明，不同会话并行互不阻塞；会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED'},
             {'method': 'GET', 'path': '/api/v1/bridge/events', 'purpose': 'OpenCode 原生事件流 SSE（需 X-Android-ID，text/event-stream）：serve 的 /event 事件原样转发（守护零加工、零过滤），端上状态与实时输出的唯一来源；event 名固定 raw，data 是 serve 事件原样 JSON {type, properties}，代表性 type：session.status（properties.status.type=busy|idle）、session.idle、session.deleted、合成快照 bridge.status.snapshot、message.part.updated（part{id,type,tool,state}）、message.part.delta（partID/field/delta）、message.updated、question.asked/replied/rejected；守护在读 serve 事件流每次（重）连后先补一条合成事件 bridge.status.snapshot（properties.active=当前真忙的会话清单，properties.pending=serve 上此刻挂着的待答提问清单[{sessionID,requestID,questions}]，空数组＝确认没有、字段缺省＝未知，端上据此清或保持「等待」标记）用于端上自愈错过的终态与错过的 question.asked（提问无重放、漏了会话就永远等不到答案，2026-11-08 用户报），且每个有订阅者的时段每 15 秒再广播一次同款快照（终态在任何一跳静默丢失时最迟一个周期内校正），之后每 5 秒注入 : ping 心跳；断开重连不重放（没收到的事件去 GET /api/v1/bridge/session 历史补）；守护进程与 serve 都不因本连接断开受影响'},
-            {'method': 'GET', 'path': '/api/v1/chat/events', 'params': {'since': '可选，上一条收到事件的 seq；从环形缓冲（最近 500 条）续传，太旧则先回一条 type=resync'}, 'purpose': '聊天域事件流（需 X-Android-ID，text/event-stream）：守护把 serve 原始事件归类成端无关契约，端上不必再自己解析引擎形状。事件名固定 chat，data 每条带 contractVersion/seq/at/sessionId/turnId/type；type=status（busy|idle|retry|error，轮次起止的唯一真相）、tool（toolId/name/raw/state=running|done|error/detail，已翻成中文动作名）、message（partId/part/delta，正文与思考的增量）、question（requestId/questions/state=asked|answered|rejected，reason=snapshot 表示由校准补发）、permission、session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。终态丢失由桥的 15 秒真忙闲快照校准（reason=snapshot）。连接每 15 秒写 : ping 心跳；GET /api/v1/bridge/events 原样转发照旧可用'},
-            {'method': 'GET', 'path': '/api/v1/chat/snapshot', 'purpose': '聊天域状态快照（需 X-Android-ID）：Envelope 回包 data={contractVersion, seq, sessions[{sessionId,turnId,status,tools[],pendingCount,updatedAt}], pending[{sessionId,requestId,questions}]}；seq 对齐事件流，端上先取快照再带 ?since=<seq> 订阅，断线重连同理。只读、不触发 serve 写操作'},
+            {'method': 'GET', 'path': '/api/v1/chat/events', 'params': {'since': '可选，上一条收到事件的 seq；从环形缓冲（最近 500 条）续传，太旧则先回一条 type=resync'}, 'purpose': '聊天域事件流（需 X-Android-ID，text/event-stream）：守护把 serve 原始事件归类成端无关契约，端上不必再自己解析引擎形状。事件名固定 chat，data 每条带 contractVersion/seq/at/sessionId/turnId/type；type=status（busy|idle|retry|error，轮次起止的唯一真相）、tool（toolId/name/raw/state=running|done|error/detail，已翻成中文动作名）、message（partId/part/delta，正文与思考的增量）、question（requestId/questions/state=asked|answered|rejected，reason=snapshot 表示由校准补发；questions[] 每题带 header=引擎小标题、question=问题正文、options、multiple，端上两行都要显示）、permission、session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。终态丢失由桥的 15 秒真忙闲快照校准（reason=snapshot）。连接每 15 秒写 : ping 心跳；GET /api/v1/bridge/events 原样转发照旧可用'},
+            {'method': 'GET', 'path': '/api/v1/chat/snapshot', 'purpose': '聊天域状态快照（需 X-Android-ID）：Envelope 回包 data={contractVersion, seq, sessions[{sessionId,turnId,status,tools[],pendingCount,updatedAt}], pending[{sessionId,requestId,questions}]}（questions 与事件流同形：header/question/options/multiple）；seq 对齐事件流，端上先取快照再带 ?since=<seq> 订阅，断线重连同理。只读、不触发 serve 写操作'},
             {'method': 'POST', 'path': '/api/v1/bridge/question/reply', 'params': {'body': '{"requestID": "question 事件里的 requestID（que…）", "answers": [["已选项 label，可追加自定义补充文本..."], ...]（外层每项对应一道题，按 questions 顺序）}'}, 'purpose': '回答模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reply（请求体 {answers}，每题是"已选项 label"字符串数组，自定义输入的补充文本按条追加）；成功回 {requestID, replied:true}，问题随即被 question_closed 事件落成已答终态；缺 requestID 400；问题不存在/已回答 502 BRIDGE_QUESTION_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/question/reject', 'params': {'body': '{"requestID": "question 事件里的 requestID（que…）"}'}, 'purpose': '拒绝（跳过）模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reject；成功回 {requestID, rejected:true}，问题随即被 question_closed{rejected:true} 事件落成已拒绝终态；缺 requestID 400；问题不存在/已处理 502 BRIDGE_QUESTION_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/permission/reply', 'params': {'body': '{"sessionId": "权限框所属会话 id", "permissionID": "permission.asked 事件里的 id（per…）", "response": "once=允许一次|always=允许并记住|reject=拒绝"}'}, 'purpose': '应答权限确认框（需 X-Android-ID）：serve 在等人工放行时（permission.asked），App 封装此接口代答，透传 serve POST /session/{id}/permission/{permissionID}/reply（v2.2.6 契约：单数 permission、请求体 decision=once|always|reject，serve 回 204 空体）；成功回 {sessionID, permissionID, replied:true}，终态由 permission.replied 事件落；缺字段 400；框不存在/已处理 502 BRIDGE_PERMISSION_FAILED'},
@@ -138,8 +138,7 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/script-audio/delete', 'params': {'body': '{"id": 要删除的句子id}'}, 'purpose': '删除一句并删其音频文件：靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时自动请停（当前句合成完就落笔，请不下来 409）；回最新整包 payload'},
             {'method': 'POST', 'path': '/api/v1/script-audio/export', 'purpose': '现场按句序合并整轨并直接覆盖定时任务在播的 ~/AI/output/时政早听.mp3（固定文件名整轨覆盖：在 TTS 页调完某些句的发音后点导出即发布，第二天定时任务播的就是新版）；无 ffmpeg 时如实降级成 .wav、旧 .mp3 原样保留；回 {path, seconds, bytes, missing}；没有任何已合成句 400'},
             {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染（dockRow 字段决定坞内第几排，缺省第一排；当前是文件/定时任务/接口文档/书签四格）。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动'},
-            {'method': 'GET', 'path': '/api/v1/api/top', 'params': {'limit': '取前几条，1-10，默认 3'}, 'purpose': '接口热度概况（首页「接口文档」卡数据源）：heat.levels[] 六档（冰点/过冷/微冷/微热/过热/沸点）各有多少接口、heat.total 与 total=两面已登记接口总数；items[] 仍按近 7 天次数降序给前 limit 条（首页卡已不收 Top 列表，留给别的使用方）；分档阈值归 api_usage.HEAT_LEVELS 单一口径；口径与 /api/v1/api-docs 完全一致（同一份 usage_for 聚合），只读本地用量统计，不打上游'},
-            {'method': 'GET', 'path': '/api/v1/api-docs', 'purpose': '接口文档（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数；另带 spec=入参 params、请求体 body、出参 response、curl 示例 example 与本机基址 baseUrl，由 guard/api_spec.py 即时解析 openapi.yaml 与 toolplane/openapi.yaml 生成，规格没登记的接口不带 spec；App 按 地址/入参/出参/示例/基本说明/调用情况 六段渲染'},
+            {'method': 'GET', 'path': '/api/v1/api-docs', 'params': {'spec': '可选 1/true：额外带每条接口的规格（入参 params、请求体 body、出参 response、curl 示例、本机基址），默认不带——App 的接口页只读热度，正文走 /api/v1/api-docs/md'}, 'purpose': '接口文档清单（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数；模块分组与顺序与静态 md 同一份实现（control.grouped_routes）'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
         ],
         'dict': {
@@ -156,8 +155,6 @@ def control_help():
                 '/api/v1/discovery': '路由探测',
                 '/api/v1/services/auto-relaunch': '自动拉起开关',
                 '/api/v1/schedule/tasks': '定时任务清单',
-                '/api/v1/websearch/search': '联网搜索',
-                '/api/v1/websearch/fetch': '网页正文抓取',
                 '/api/v1/websearch/status': '联网搜索服务自述',
                 '/api/v1/bridge/sessions': 'Bridge 会话列表',
                 '/api/v1/bridge/session': 'Bridge 会话历史',
@@ -188,7 +185,6 @@ def control_help():
                 '/api/v1/script-audio/tone': 'TTS 设置总体基调',
                 '/api/v1/script-audio/export': 'TTS 导出整轨',
                 '/api/v1/tools': '工具清单',
-                '/api/v1/api/top': '接口调用 Top',
                 '/api/v1/h5/tools': '扩展工具清点',
                 '/api/v1/h5/pull': '扩展工具离线包',
                 '/api/v1/stocks/quotes': '自选股实时行情',
@@ -234,14 +230,20 @@ def control_help():
 # 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_help）。
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
 _API_MODULE_ORDER = ['状态', '日志', '服务控制', '隧道', '额度', '模型', '文件',
-                     '定时任务', '指尖跟踪', '音色试听', 'Bridge 聊天', '行情', '记忆', '安卓',
+                     '定时任务', '指尖跟踪', '音色试听', 'Bridge 聊天', '行情', '记忆', '组件', '安卓',
                      '真题转录', 'B站提取', '联网搜索', 'Git', '密钥', '浏览器', '系统']
 _API_MODULES = {}
 for _m, _rs in {
     '状态': [('mgmt', 'GET', '/status'), ('mgmt', 'GET', '/api/v1/discovery')],
     '概览': [('mgmt', 'GET', '/api/v1/overview')],
-    '文档': [('mgmt', 'GET', '/api/v1/documents'), ('mgmt', 'GET', '/api/v1/documents/{id}'),
-             ('mgmt', 'GET', '/api/v1/api-docs/md')],
+    '文档': [('mgmt', 'GET', '/api/v1/search/all'),
+             ('mgmt', 'GET', '/api/v1/documents'),
+             ('mgmt', 'GET', '/api/v1/documents/{id}'),
+             ('mgmt', 'GET', '/api/v1/api-docs/md'),
+             ('tools', 'GET', '/v1/docs'), ('tools', 'GET', '/v1/docs/{id}'),
+             ('tools', 'GET', '/v1/api-doc/{module}')],
+    # 组件库没有 md：这组路由读的是登记表生成的索引，和 App 组件页同一份数据
+    '组件': [('tools', 'GET', '/v1/components'), ('tools', 'GET', '/v1/components/{name}')],
     '日志': [('mgmt', 'GET', '/api/v1/logs'), ('mgmt', 'GET', '/api/v1/logs/detail'),
              ('mgmt', 'GET', '/api/v1/logs/stream')],
     '服务控制': [('mgmt', 'POST', '/api/v1/services/{id}/{operation}'),
@@ -267,8 +269,7 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/run'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/remove'),
                 ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/restore')],
-    '联网搜索': [('mgmt', 'POST', '/api/v1/websearch/search'), ('mgmt', 'POST', '/api/v1/websearch/fetch'),
-                ('mgmt', 'GET', '/api/v1/websearch/status'),
+    '联网搜索': [('mgmt', 'GET', '/api/v1/websearch/status'),
                 ('tools', 'GET', '/v1/search'), ('tools', 'GET', '/v1/search/fetch'),
                 ('tools', 'GET', '/v1/search/status')],
     '音色试听': [('mgmt', 'POST', '/api/v1/voice/generate'), ('mgmt', 'GET', '/api/v1/voice/audio'),
@@ -300,7 +301,8 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/bridge/permission/reply')],
     '行情': [('tools', 'GET', '/v1/market')],
     '记忆': [('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/dupcheck'),
-             ('tools', 'POST', '/v1/memory/verify'), ('tools', 'GET', '/v1/archive/digest'),
+             ('tools', 'POST', '/v1/memory/verify'), ('tools', 'POST', '/v1/memory/write'),
+             ('tools', 'GET', '/v1/archive/digest'),
              ('tools', 'GET', '/v1/archive/ledger'), ('tools', 'POST', '/v1/archive/ledger'),
              ('tools', 'GET', '/v1/opencode/sessions'),
              ('tools', 'GET', '/v1/opencode/session/digest'),
@@ -333,7 +335,6 @@ for _m, _rs in {
              ('tools', 'POST', '/v1/skill/{name}'), ('tools', 'POST', '/v1/skill/{name}/delete')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
              ('mgmt', 'POST', '/api/v1/mac/processes/close'), ('mgmt', 'GET', '/api/v1/api-docs'),
-             ('mgmt', 'GET', '/api/v1/api/top'),
              ('mgmt', 'GET', '/api/v1/tools'),
              ('mgmt', 'GET', '/api/v1/h5/tools'), ('mgmt', 'GET', '/api/v1/h5/pull'),
              ('mgmt', 'GET', '/api/v1/stocks/quotes'),
@@ -350,12 +351,13 @@ def api_module_for(plane, method, path):
     return _API_MODULES.get((plane, str(method or '').upper(), path), '其他')
 
 
-def _api_docs_payload():
-    """合并两面接口清单 + 调用热度，按功能模块分组（守护 App「接口文档」页数据源）。
+def grouped_routes(with_spec=True):
+    """两面全部接口按功能模块分组，模块顺序归 _API_MODULE_ORDER。
 
-    `spec` 是这条接口在 OpenAPI 规格里的入参/出参/示例（[api_spec]）：文档页按
-    「地址 → 入参 → 出参 → 示例 → 说明 → 调用情况」的书写顺序渲染，字段类型这类
-    机械信息只在规格里，App 不另抄一份。规格没登记的接口不带 spec，端上退回接口自述。
+    分组只有这一处实现：接口文档正文（api_doc_md）与 App 的 /api/v1/api-docs 都读它。
+    以前两处各写一遍「遍历两面 + api_module_for + 规格」的循环，模块顺序与 spec 有无
+    会悄悄走岔。`spec` 是 OpenAPI 规格里的入参/出参/示例（[api_spec]）；App 的接口页
+    正文走静态 md，不渲染 spec，所以默认不生成，要规格字段的调用方显式传 with_spec=True。
     """
     from . import api_spec as _api_spec  # 延迟导入：PyYAML 只是文档页的增强，缺了不影响主体
     from . import tools as _tools  # tools 依赖 control，只能函数内延迟导入避免循环
@@ -366,45 +368,35 @@ def _api_docs_payload():
     for plane, routes in (('mgmt', help_mgmt['routes']), ('tools', help_tools['routes'])):
         for r in routes:
             mod = api_module_for(plane, r['method'], r['path'])
-            u = api_usage.usage_for(r['method'], r['path'])
             item = {'method': r['method'], 'path': r['path'], 'plane': plane,
-                    'purpose': r.get('purpose', ''), 'params': r.get('params') or {},
-                    'heat': u['heat'], 'total': u['total'],
-                    'lastUsed': u['lastUsed'], 'recent7': u['recent7'], 'recent': u['recent']}
-            spec = _api_spec.spec_for(plane, r['method'], r['path'], bases[plane])
-            if spec:
-                item['spec'] = spec
+                    'purpose': r.get('purpose', ''), 'params': r.get('params') or {}}
+            if with_spec:
+                spec = _api_spec.spec_for(plane, r['method'], r['path'], bases[plane])
+                if spec:
+                    item['spec'] = spec
             grouped.setdefault(mod, []).append(item)
-    modules = [{'name': m, 'routes': grouped.pop(m)} for m in _API_MODULE_ORDER if m in grouped]
-    modules.extend({'name': m, 'routes': rs} for m, rs in grouped.items())
-    return {'ok': True, 'modules': modules}
+    pairs = [(m, grouped.pop(m)) for m in _API_MODULE_ORDER if m in grouped]
+    pairs.extend(grouped.items())  # 归类表漏登记的模块排最后，不静默丢
+    return pairs
 
 
-def _api_top_payload(limit=3):
-    """首页「接口文档」卡的数据源：近 7 天调用次数最高的几个接口（两面合并）。
+def _api_docs_payload(with_spec=False):
+    """合并两面接口清单 + 调用热度，按功能模块分组（守护 App「接口文档」页数据源）。
 
-    名字优先用接口词典（App 拉的那份单一真相源），词典没收录就退回 path。
-    口径与「接口文档」页完全一致（同一个 usage_for 聚合），卡片只做截断，不再另算一套。
+    App 的接口正文走 /api/v1/api-docs/md 的静态 md，这里只补热度与最近调用，所以默认
+    不带 spec——以前每条都塞一份规格，310 KB 里九成是没人读的字段，进一次页就传一次。
     """
-    docs = _api_docs_payload()
-    rows = []
-    names = (control_help().get('dict') or {}).get('paths') or {}
-    for m in docs['modules']:
-        for r in m['routes']:
-            n = int(r.get('recent7') or 0)
-            if n <= 0:
-                continue
-            rows.append({'name': names.get(r['path']) or r['path'],
-                         'method': r['method'], 'path': r['path'],
-                         'module': m['name'], 'count': n})
-    rows.sort(key=lambda x: (-x['count'], x['path']))
-    limit = max(1, min(int(limit or 3), 10))
-    total = sum(len(m['routes']) for m in docs['modules'])
-    # 首页卡收紧成一排后只报概况：六档热度分布（分档阈值归 api_usage，别在别处再写一遍）
-    heats = [r.get('heat') or 0 for m in docs['modules'] for r in m['routes']]
-    return {'ok': True, 'days': 7, 'limit': limit, 'total': total,
-            'heat': {'levels': api_usage.heat_counts(heats), 'total': total},
-            'items': rows[:limit]}
+    modules = []
+    for mod, routes in grouped_routes(with_spec=with_spec):
+        items = []
+        for r in routes:
+            u = api_usage.usage_for(r['method'], r['path'])
+            item = dict(r)
+            item.update({'heat': u['heat'], 'total': u['total'], 'lastUsed': u['lastUsed'],
+                         'recent7': u['recent7'], 'recent': u['recent']})
+            items.append(item)
+        modules.append({'name': mod, 'routes': items})
+    return {'ok': True, 'modules': modules}
 
 
 class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi):
@@ -447,16 +439,10 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
             return
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
             return
-        if parsed.path == '/api/v1/api/top':
-            q = urllib.parse.parse_qs(parsed.query)
-            try:
-                limit = int((q.get('limit', ['3'])[0] or '3'))
-            except ValueError:
-                limit = 3
-            self.send_json(_api_top_payload(limit))
-            return
         if parsed.path == '/api/v1/api-docs':
-            self.send_json(_api_docs_payload())
+            # spec 默认不发：App 只读热度与最近调用，正文走 /api/v1/api-docs/md 的静态 md。
+            spec = (urllib.parse.parse_qs(parsed.query).get('spec', ['0'])[0] or '0').lower()
+            self.send_json(_api_docs_payload(with_spec=spec in ('1', 'true', 'yes')))
             return
         if parsed.path == '/api/v1/api-docs/md':
             # 接口文档正文：静态 md 切片（2026-11-15 用户定：文档一律静态文件，改内容不重装 App）。

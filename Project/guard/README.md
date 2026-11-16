@@ -45,7 +45,7 @@ guard/
     ├── model_store.py / model_catalog.py # 守护侧模型库与清单目录层
     ├── files.py / memory.py / archive.py # 文件、记忆与会话归档
     ├── api_spec.py              # 接口文档的入参/出参/示例：解析两份 openapi.yaml
-    ├── api_doc_md.py            # 接口文档静态正文：渲染成 Document/api-docs/<模块>.md（改内容不重装 App）
+    ├── api_doc_md.py            # 接口文档静态正文：渲染成 assets/api-docs/<模块>.md（改内容不重装 App）
     ├── schedule.py              # 统一排班与运行记录
     ├── cleanup.py / sentiment_job.py # 调度任务本体
     ├── frp88.py / tunnel.py     # 隧道平台与运行日志

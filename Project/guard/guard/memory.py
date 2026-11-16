@@ -1,8 +1,10 @@
-"""长期记忆检索（只读）+ 归档链路查重/校验：对 engramory 真相源 ai/memory 做确定性全文索引。
+"""长期记忆（真相源 ai/memory）：只读检索 + 归档链路的写入/查重/校验。
 
 职责边界：
-- 检索只读：搜索、目录、取原文；写入仍由 engramory 机制与索引护栏负责。
-- dupcheck/verify 是归档链路的机械步骤：写入前查重信号、写入后格式校验，都不写文件。
+- 检索只读：搜索、目录、取原文。
+- 写入单一入口 `write()`：AI 不再手改 md——frontmatter 由字段拼、README 登记行由接口补、
+  created 保留原值、updated 取当天，写完立刻 verify，机械规则不过就回滚原文件。
+- dupcheck/verify 是配套机械步骤：写入前查重信号、写入后格式校验（verify 也可单独调）。
 - 确定性：同一份记忆文件 + 同一查询 = 同一排序；无随机、无外部依赖、无网络。
 - 路径安全：kind=doc 的 file 只接受记忆根内的相对路径，穿越一律拒绝。
 
@@ -239,7 +241,9 @@ def search_docs(query, limit=5, root=None):
 # ---- kind=doc ----
 
 def read_doc(file, tail=None, root=None):
-    root = pathlib.Path(root).resolve() if root else ROOT
+    # 根也要 resolve：macOS 的 /var 是指向 /private/var 的软链，
+    # 只解析子路径会让 relative_to 两边不一致，误判「越出记忆根」。
+    root = pathlib.Path(root or ROOT).resolve()
     rel = pathlib.PurePosixPath(str(file))
     if rel.is_absolute() or '..' in rel.parts or not rel.parts or rel.suffix != '.md':
         raise ValueError('file 必须是记忆根内的相对 .md 路径')
@@ -376,6 +380,122 @@ def dupcheck(payload, root=None):
 
 _REQUIRED_META = ('name', 'description', 'type')
 _KNOWN_TYPES = {'feedback', 'project', 'reference', 'user', 'note'}
+
+
+# ---- 写入：唯一的记忆改写入径（AI 不再手改 md）----
+
+def _today():
+    return time.strftime('%Y-%m-%d')
+
+
+def _safe_rel(name, root):
+    """记忆根内相对 .md 路径：越根、非 md、点开头、README 本身一律拒绝。"""
+    rel = str(name or '').strip()
+    if not rel:
+        raise ValueError('file 必填：记忆根相对 .md 路径')
+    if len(rel) > 200:
+        raise ValueError('file 过长（上限 200 字符）')
+    if not rel.endswith('.md') or rel.startswith('/') or rel.startswith('.') or '\\' in rel:
+        raise ValueError(f'file 必须是记忆根相对路径的 .md 文件: {rel!r}')
+    if '..' in rel.split('/'):
+        raise ValueError(f'file 不得含 .. 路径段: {rel!r}')
+    rel = pathlib.PurePosixPath(rel).as_posix()
+    if rel == 'README.md':
+        raise ValueError('README.md 是登记簿本体，走 section/label 由本接口维护，不接受直接写')
+    path = (pathlib.Path(root) / rel).resolve()
+    if root.resolve() not in path.parents:
+        raise ValueError(f'file 越出记忆根: {rel!r}')
+    return rel, path
+
+
+def _frontmatter(meta):
+    lines = ['---']
+    for key in ('name', 'description', 'type', 'scope', 'created', 'updated'):
+        value = str(meta.get(key) or '').replace('\n', ' ').strip()
+        if value:
+            lines.append(f'{key}: {value}')
+    lines.append('---')
+    return '\n'.join(lines) + '\n\n'
+
+
+def _readme_register(text, rel, label, section=None):
+    """在 README.md 登记一行；已有该文件条目就原样返回。"""
+    if re.search(r'\]\(%s\)' % re.escape(rel), text):
+        return text, False
+    line = f'- [{pathlib.PurePosixPath(rel).stem}]({rel}) — {label}'
+    lines = text.rstrip('\n').split('\n')
+    if section:
+        head = f'## {section}'.strip()
+        start = next((i for i, row in enumerate(lines) if row.strip() == head), None)
+        if start is None:
+            raise ValueError(f'README.md 没有 section: {section!r}')
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith('## ')), len(lines))
+        last = max((i for i in range(start + 1, end) if lines[i].strip()), default=None)
+        if last is None:
+            lines[start + 1:start + 1] = ['', line]
+        else:
+            lines.insert(last + 1, line)
+        return '\n'.join(lines) + '\n', True
+    lines.extend(['', line])
+    return '\n'.join(lines) + '\n', True
+
+
+def write(payload, root=None):
+    """POST /v1/memory/write：按结构化字段落一份记忆（frontmatter + 正文 + README 登记）。
+
+    mode=upsert 覆盖正文（created 保留原值）；mode=append 追加到正文末尾（流水类条目）。
+    写完立刻跑 verify：机械规则不过就回滚原文件并把失败项抛回，仓库不会留下半成品。
+    """
+    root = pathlib.Path(root or ROOT).resolve()
+    if not isinstance(payload, dict):
+        raise ValueError('请求体必须是 JSON 对象')
+    rel, path = _safe_rel(payload.get('file'), root)
+    mode = str(payload.get('mode') or 'upsert').strip().lower()
+    if mode not in ('upsert', 'append'):
+        raise ValueError('mode 只能是 upsert 或 append')
+    kind = str(payload.get('type') or '').strip() or 'note'
+    if kind not in _KNOWN_TYPES:
+        raise ValueError(f'type={kind!r}，应在 {sorted(_KNOWN_TYPES)}')
+    body = str(payload.get('body') or '').strip()
+    if not body:
+        raise ValueError('body 必填：记忆正文')
+    before = path.read_text(encoding='utf-8', errors='replace') if path.is_file() else None
+    old_meta, old_body = _parse_frontmatter(before) if before else ({}, '')
+    name = str(payload.get('name') or '').strip() or old_meta.get('name') or path.stem
+    description = str(payload.get('description') or '').strip() or old_meta.get('description', '')
+    if not description:
+        raise ValueError('description 必填：一句话摘要（检索与 README 都靠它）')
+    if mode == 'append' and old_body.strip():
+        body = old_body.strip() + '\n\n' + body
+    if kind in ('feedback', 'project') and not ('**Why:**' in body and '**How to apply:**' in body):
+        raise ValueError('type=feedback/project 的正文需要 **Why:** 与 **How to apply:** 两段')
+    meta = {'name': name, 'description': description, 'type': kind,
+            'scope': str(payload.get('scope') or '').strip() or old_meta.get('scope', '') or 'global',
+            'created': old_meta.get('created') or _today(), 'updated': _today()}
+    text = _frontmatter(meta) + body + '\n'
+    label = str(payload.get('label') or '').strip() or description[:40]
+    readme = root / 'README.md'
+    readme_before = readme.read_text(encoding='utf-8', errors='replace') if readme.is_file() else '# memory/README.md\n'
+    readme_after, registered = _readme_register(
+        readme_before, rel, label, str(payload.get('section') or '').strip() or None)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+    if registered:
+        readme.write_text(readme_after, encoding='utf-8')
+    result = verify({'files': [rel]}, root=root)
+    if not result['ok']:
+        failed = [f"{c['rule']}: {c.get('detail') or ''}" for it in result['items'] for c in it['checks'] if not c['ok']]
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(before, encoding='utf-8')
+        if registered:
+            readme.write_text(readme_before, encoding='utf-8')
+        raise ValueError('机械校验未过，已回滚: ' + '；'.join(failed))
+    return {'ok': True, 'file': rel, 'mode': mode, 'created': meta['created'],
+            'updated': meta['updated'], 'bytes': len(text.encode('utf-8')),
+            'readmeRegistered': registered, 'verify': result,
+            'verdict': 'ok=true 只代表机械规则全过；内容正确性仍由 AI 自查'}
 
 
 def verify(payload, root=None):

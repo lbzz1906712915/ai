@@ -293,7 +293,7 @@ def list_sessions(limit=50):
 def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=False):
     """单会话历史：{session, messages:[{role,text,createdAt}], totalMessages, pendingQuestions?}（正序，最近 limit 条）；
     rounds=N 时只回最近 N 轮（按用户提问切轮），配合 totalMessages 让端上知道还差多少。
-    pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions}]（空数组＝确认没有；
+    pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions:[{header,question,options,multiple}]}]（header 是小标题、question 是问题正文，两行都要给端上；空数组＝确认没有；
     serve 拉不到时整个字段缺省＝未知）——提问不在消息历史里，端上打开会话靠这份才不用等快照 ticker。
     round_page=k（k>=1，配 rounds=N 用）：回往前第 k 页的 N 轮切片（page 0=最近 N 轮），
     端上「加载更早」翻更早历史用；切片同时带 olderMessages（切片之前还剩多少条）与
@@ -1156,7 +1156,10 @@ def _pending_questions():
             'sessionID': (f.get('sessionID') or '').strip(),
             'requestID': (f.get('id') or '').strip(),
             'questions': [{
-                'question': fi.get('title') or fi.get('description') or '',
+                # 与事件流同口径：title=小标题，description=问题正文，两个都要给端上，
+                # 只取 title 会让待答卡片只显示标题（2026-11-16 用户报）
+                'header': (fi.get('title') or '').strip(),
+                'question': (fi.get('description') or fi.get('title') or '').strip(),
                 'multiple': bool(fi.get('multiple')),
                 'custom': bool(fi.get('custom')),
                 'options': [o.get('label') if isinstance(o, dict) else o

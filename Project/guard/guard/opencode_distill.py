@@ -201,15 +201,13 @@ def run_once(logger):
     # 上一班提炼过还没删的，本轮一并收尾
     if already:
         deleted0, skipped0 = _delete_done(already)
-        parts.append(f'历史已提炼删除 {len(deleted0)} 条')
+        parts.append(f'上一班遗留的 {len(deleted0)} 条会话已删除')
         if skipped0:
             ok = False
-            parts.append(f'历史收尾跳过 {len(skipped0)} 条')
+            parts.append(f'{len(skipped0)} 条遗留会话没删掉')
 
     if not todo:
-        parts.append('待提炼 0 条')
-        if not parts:
-            parts.append('本轮无事可做')
+        parts.append('落档 0 条记忆')
         return {'ok': ok and not already, 'result': '；'.join(parts)}
 
     # 提炼：专用会话 + 会话清单（正文由专用会话自己 guard_archive_digest 读）
@@ -222,6 +220,11 @@ def run_once(logger):
     # 核对台账：本轮落账的删，没落账的留
     ledger2 = _ledger_map()
     distilled = [s['id'] for s in todo if _distilled_from_ledger(ledger2, s['id']) is not None]
+    # 卡片只报一个数：本班实际落档的记忆条数（同一记忆文件被多个会话更新只算一条）
+    memory_files = set()
+    for done_sid in distilled:
+        rec = _distilled_from_ledger(ledger2, done_sid) or {}
+        memory_files.update(f for f in (rec.get('memoryFiles') or []) if f)
     deleted, skipped = _delete_done(distilled)
     pending_keep = [s['id'] for s in todo if s['id'] not in distilled]
 
@@ -235,14 +238,15 @@ def run_once(logger):
     except Exception as exc:  # noqa: BLE001
         logger.warning(f'opencode_distill 专用会话处理失败: {exc}')
 
-    parts.append(f'提炼 {len(todo)} 条，落台账 {len(distilled)} 条，'
-                 f'删除 {len(deleted)} 条 + 专用会话 {proc_deleted} 条')
+    # 卡片上只写落档了几条记忆；删除条数进日志，不占卡片位置
+    logger.info(f'opencode_distill 本班删除 {len(deleted)} 条、专用会话 {proc_deleted} 条')
+    parts.append(f'落档 {len(memory_files)} 条记忆')
     if skipped:
-        parts.append(f'本轮删除跳过 {len(skipped)} 条')
+        parts.append(f'{len(skipped)} 条会话没删掉')
     if skipped or pending_keep or not turn_ok:
         ok = False
     if not turn_ok:
-        parts.append(f'专用会话收尾异常({turn_detail})，{len(pending_keep)} 条原文保留')
+        parts.append(f'收尾异常({turn_detail})，{len(pending_keep)} 条原文保留')
     elif pending_keep:
-        parts.append(f'{len(pending_keep)} 条未落台账，保留等下一班')
+        parts.append(f'{len(pending_keep)} 条还没提炼完，原文留到下一班')
     return {'ok': ok, 'result': '；'.join(parts)}

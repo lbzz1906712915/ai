@@ -15,11 +15,12 @@
 """
 import datetime
 import os
+import subprocess
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, etf_job, frp88, log, morning_audio, opencode_bridge,
-               opencode_distill, runtime, sentiment_job, util)
+from . import (bai_quota, cleanup, config, etf_job, frp88, git_daily, log, morning_audio,
+               opencode_bridge, opencode_distill, proc, runtime, sentiment_job, snapshot, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -221,13 +222,99 @@ def _run_cleanup(logger):
                       if removed.get('removed') else '无超期临时文件'}
 
 
-def _run_serve_restart(logger):
-    """凌晨换新 OpenCode 引擎：停 serve、等几秒、拉起，全在桥进程里做。"""
-    return opencode_bridge.restart_serve()
+def _busy_jobs(exclude=()):
+    """正在跑的任务 id（排除指定 id）：换新与推送都靠它避让，别半路腰斩别人的一班。"""
+    return [jid for jid, job in JOBS.items()
+            if jid not in exclude and job.get('lock') is not None and job['lock'].locked()]
+
+
+def _run_stack_restart(logger):
+    """凌晨进程换新：serve 换新之后，依次换掉"改完不重启就一直在跑旧代码"的常驻进程。"""
+    # 换新的第一步就是换 serve，正在跑的对话轮次会被直接中断：记忆精炼（03:00，最长跑过
+    # 20 分钟、失败还会重试到 03:40 之后）还在跑时整轮跳过，宁可今晚不换也不腰斩一班。
+    busy = _busy_jobs(exclude=('serve_restart',))
+    if busy:
+        return {'ok': True, 'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮不换新"}
+    notes, ok = [], True
+
+    r = opencode_bridge.restart_serve()
+    ok = ok and bool(r.get('ok'))
+    notes.append(str(r.get('result') or 'serve 换新失败'))
+
+    for name in config.STACK_RESTART_TARGETS:
+        if name == 'guard':
+            step_ok, note = _guard_restart_deferred(logger)
+        else:
+            step_ok, note = _restart_managed(name)
+        ok = ok and step_ok
+        notes.append(note)
+    return {'ok': ok, 'result': ' · '.join(n for n in notes if n)[:240]}
+
+
+def _restart_managed(name, wait_sec=20):
+    """停→起一个受管服务，并等它真的活过来（running + healthy）才算换新成功。
+
+    这里不复用控制面的 HTTP 接口：同一进程内直接走 proc，少一次自打网络，
+    也不会被 /api/v1/services 的 409（自动拉起开启时禁止 stop）挡住。
+    """
+    try:
+        proc.stop_proc(name)
+        time.sleep(1)
+        proc.spawn(name)
+    except Exception as exc:  # noqa: BLE001 — 单个服务换不起来不能把整班任务炸掉
+        return False, f'{name} 换新异常: {str(exc)[:80]}'
+    deadline = time.time() + wait_sec
+    state = {}
+    while time.time() < deadline:
+        state = (snapshot.snapshot().get('services') or {}).get(name) or {}
+        if state.get('running') and state.get('healthy'):
+            return True, f"{name} pid={state.get('pid')}"
+        time.sleep(1)
+    state = (snapshot.snapshot().get('services') or {}).get(name) or {}
+    return False, f"{name} 未就绪（running={state.get('running')}）"
+
+
+def _guard_restart_deferred(logger):
+    """守护自己交给 launchd 换新：先编译自检，再把 kickstart 丢进脱离的子 shell 延时执行。
+
+    三处保守：
+    - 编译自检不过就不换——凌晨把跑得好的旧进程换成起不来的新代码，比不换糟糕得多；
+    - 别的定时任务还在跑（记忆精炼可能正开着会话）就不换，改天再说，不做半路腰斩；
+    - kickstart 延时几秒，让这一班的运行记录先落盘，守护被杀时不留半截状态。
+    """
+    try:
+        check = subprocess.run(
+            [config.PYTHON_BIN, '-m', 'compileall', '-q', str(config.PROJECT_ROOT / 'guard')],
+            cwd=str(config.PROJECT_ROOT), capture_output=True, text=True, timeout=120)
+    except Exception as exc:  # noqa: BLE001
+        return False, f'守护自检没跑成: {str(exc)[:80]}'
+    if check.returncode != 0:
+        return False, f"守护代码编译不过，不换新: {(check.stderr or check.stdout or '').strip()[:80]}"
+    busy = _busy_jobs(exclude=('serve_restart',))
+    if busy:
+        return False, f"另有任务在跑（{'/'.join(busy[:3])}），守护本轮不换新"
+    delay = max(1, int(config.STACK_RESTART_SELF_DELAY_SEC))
+    cmd = ['/bin/sh', '-c',
+           f'sleep {delay}; /bin/launchctl kickstart -k gui/{os.getuid()}/com.guard.daemon']
+    try:
+        subprocess.Popen(cmd, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as exc:  # noqa: BLE001
+        return False, f'守护换新没能排上: {str(exc)[:80]}'
+    return True, f'守护 {delay}s 后由 launchd 换新'
 
 
 def _run_opencode_distill(logger):
     return opencode_distill.run_once(logger)
+
+
+def _run_git_daily(logger):
+    """每日推送：记忆精炼还在跑就不推（会把写了一半的记忆文件提进去）。"""
+    busy = _busy_jobs(exclude=('git_daily',))
+    if busy:
+        return {'ok': False, 'retryIn': 900,
+                'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮不推送"}
+    return git_daily.run_once(logger)
 
 
 _register('sentiment', '板块情绪面样本', '行情',
@@ -246,12 +333,19 @@ _register('cleanup', '临时目录清理', '运维',
           '项目内的 tmp/ 不归守护管。',
           lambda logger: _normalize('cleanup', _run_cleanup), config.CLEANUP_TIME,
           run_on_start=True)
-_register('serve_restart', 'OpenCode 引擎重启', '运维',
-          '每天凌晨把 OpenCode 引擎（serve）停掉、等 5 秒再拉起：长跑实例的内存只涨不落，'
-          '凌晨换新进程比白天手动重启安全；重启窗口内 Bridge 桥会短暂不可用，正在跑的轮次会被中断，'
-          '失败 10 分钟后重试，最多补 2 次。',
-          lambda logger: _normalize('serve_restart', _run_serve_restart),
+_register('serve_restart', '每日进程换新', '运维',
+          '每天凌晨把"改完不重启就一直在跑旧代码"的常驻进程排成一列逐个换新：OpenCode 引擎'
+          '（serve，长跑实例内存只涨不落，凌晨换比白天安全）→ Bridge 桥 → Practice 后端 → '
+          '守护自己（launchd 换新，先过编译自检，有别的任务在跑就跳过）。换新窗口内正在跑的'
+          '对话轮次会被中断，失败 10 分钟后重试，最多补 2 次。',
+          lambda logger: _normalize('serve_restart', _run_stack_restart),
           config.SERVE_RESTART_TIME, retry_in=600, max_retries=2)
+_register('git_daily', '每日代码推送', '运维',
+          '每天 05:00 把工作区没提交的改动按顶层目录分几条提交（chore(auto)：目录 + 文件数 + '
+          '文件清单 + 改动统计，机械生成，不调模型），再推一次到 origin；新增文件先过密钥特征检查，'
+          '超过 100MB 的单文件先拦下，备份件不进提交；记忆精炼还在跑就跳过等下一班。',
+          lambda logger: _normalize('git_daily', _run_git_daily), config.GIT_DAILY_TIME,
+          retry_in=900, max_retries=3)
 _register('opencode_distill', '记忆精炼', '记忆',
           '每天 03:00 把现有 OpenCode 全部会话提炼成长期记忆：守护开一个专用会话投提示词、'
           '判断交给模型（先假定无价值、0-3 条原子事实、先 dupcheck 后 verify 再落台账），'
@@ -493,7 +587,7 @@ _register('android_keepalive', '无线设备保活', '运维',
           config.CHECKIN_TIME, every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
           max_retries=0, hidden=True)   # 展示在首页服务清单，不在定时任务页（2026-11-13 用户定）
 _register('morning_audio', '时政早听', '学习',
-          '每天 8:30 局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（~/AI/output/时政早听.mp3，'
+          '每天早晨局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（~/AI/output/时政早听.mp3，'
           '输出目录不会被临时清理兜底清掉）；音箱不在网上或局域网不通时自动回退用 Mac 扬声器播放，'
           '结果里会标出走的是哪条路。推完就结束任务，音箱自己拉流；播完约两分钟后（时长由 afinfo 读出）'
           '后台补发一次"退出投播"（只发 DLNA Stop 那台音箱只是暂停，文件还挂在当前项上，'

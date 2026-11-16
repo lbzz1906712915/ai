@@ -32,8 +32,8 @@ BASE = f'http://{config.LOOPBACK}:{config.TOOL_PORT}'
 
 _GATE_MSG = {
     'ok': False,
-    'gated': '本会话尚未检索记忆，有副作用的工具已被桥拦截',
-    'how': '先调用 guard_memory_search（kind=search，q=本次任务关键词），成功后重试本工具',
+    'gated': '本会话尚未检索，有副作用的工具已被桥拦截',
+    'how': '先调 guard_search_all（六源一次查，默认含记忆）或 guard_memory_search（kind=search，q=本次任务关键词），成功后重试本工具',
 }
 
 
@@ -343,6 +343,23 @@ def call_capability(meta, args):
 
 # ---- JSON-RPC over stdio ----
 
+_ENVELOPE_KEYS = frozenset(('schemaVersion', 'ok', 'requestId', 'operation', 'service',
+                            'fetchedAt', 'warnings', 'error', 'data'))
+
+
+def _compact(payload):
+    """Envelope 的 `data` 与顶层平铺副本是同一份内容，MCP 只送平铺那份，体积直接减半。
+
+    工具面把 payload 同时放在 `data` 和顶层（方便取数），AI 侧两份都读等于白烧一半 token。
+    只在确有平铺副本时去掉 `data`；顶层没副本（如整个响应就是一个 list）时原样返回。
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get('data'), dict):
+        return payload
+    if not set(payload) - _ENVELOPE_KEYS:
+        return payload
+    return {key: value for key, value in payload.items() if key != 'data'}
+
+
 class Bridge:
     def __init__(self, out, manifest=None):
         self.out = out
@@ -363,7 +380,7 @@ class Bridge:
         self.send({'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}})
 
     def _text_result(self, payload, is_error):
-        text = json.dumps(payload, ensure_ascii=False, indent=2)[:200000]
+        text = json.dumps(_compact(payload), ensure_ascii=False, indent=2)[:200000]
         return {'content': [{'type': 'text', 'text': text}], 'isError': bool(is_error)}
 
     def handle(self, req):
@@ -393,7 +410,9 @@ class Bridge:
                 self.reply_error(rid, -32602, f'未知工具: {name}')
                 return
             meta = tool['meta']
-            if meta['id'] == 'memory.search':
+            # 解锁口径：调过一次检索（记忆检索或六源统一检索）就放开有副作用工具。
+            # 只认记忆检索时，AI 为了解锁只调 memory.search，压根走不到统一检索。
+            if meta['id'] in ('memory.search', 'search.all'):
                 self.memory_searched = True
             elif not meta['readOnly'] and not self.memory_searched:
                 self.reply(rid, self._text_result(_GATE_MSG, True))

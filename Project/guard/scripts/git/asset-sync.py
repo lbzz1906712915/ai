@@ -33,6 +33,10 @@ SECRET_PATTERNS = (
     re.compile(r'\bxox[baprs]-[A-Za-z0-9-]{20,}\b'),
 )
 SCAN_LIMIT = 400_000  # 单个新增文件最多读 400KB
+# 每日自动推送（--daily）：按顶层目录分几条提交，注释机械生成，不调模型。
+DAILY_MAX_FILE_BYTES = 100 * 1024 * 1024   # GitHub 单文件硬上限，超了推上去也会被拒
+DAILY_LIST_MAX = 15                        # 注释正文最多列这么多文件名
+GROUP_LABELS = {'__root__': '根目录'}
 # 备份类改动一律不提交（技能约定：全量提交，仅排除备份）。判定必须偏保守：宁可放过一个
 # 漏网的备份件，也不能把正式源码卡在本地——2026-09-21 就因"路径含 backup 整词"误退过
 # practice-back/tests/test_backup_retention.py。所以源码类文件名一律不算备份。
@@ -90,26 +94,28 @@ def scan_new_secrets(repo: Path, paths: list[str]) -> list[str]:
     return hits
 
 
-def inspect(name: str, repo: Path, apply: bool, force: bool, message: str) -> dict:
-    item: dict = {'repo': name, 'path': str(repo), 'status': 'failed', 'warnings': []}
+def _preflight(name: str, repo: Path, item: dict) -> str:
+    """仓库闸门：目录、分支、origin 归属。通过返回 branch，不通过把原因写进 item 并返回 ''。"""
     if not (repo / '.git').exists():
         item['reason'] = '不是 Git 仓库'
-        return item
-
+        return ''
     branch = git(repo, 'branch', '--show-current').stdout.strip()
     item['branch'] = branch
     if not branch:
         item['reason'] = '当前不在可推送分支（游离 HEAD）'
-        return item
-
+        return ''
     remote = git(repo, 'remote', 'get-url', 'origin').stdout.strip()
     item['remote'] = remote
     tail = f'{OWNER}/{name}.git'
     if not remote.rstrip('/').endswith(tail) and f'{OWNER}/' not in remote:
         item['status'] = 'blocked'
         item['reason'] = f'origin 不属于 {OWNER}，拒绝推送'
-        return item
+        return ''
+    return branch
 
+
+def _changed_paths(repo: Path) -> tuple[list[str], list[str]]:
+    """工作区改动（含未跟踪）与其中的新增文件。"""
     records = git(repo, 'status', '--porcelain=v1', '-z', '--untracked-files=all').stdout.split('\0')
     changed, added, index = [], [], 0
     while index < len(records):
@@ -123,6 +129,135 @@ def inspect(name: str, repo: Path, apply: bool, force: bool, message: str) -> di
             added.append(path)
         if code[0] in {'R', 'C'}:  # 重命名/复制的后一条是原路径
             index += 1
+    return changed, added
+
+
+def group_of(rel: str) -> str:
+    """提交分组：Project/<子项目> 各自一组，其余按顶层目录一组，根目录文件单独一组。"""
+    parts = rel.split('/')
+    if len(parts) == 1:
+        return '__root__'
+    if parts[0] == 'Project' and len(parts) > 2:
+        return f'Project/{parts[1]}'
+    return parts[0]
+
+
+def commit_message(group: str, files: list[str], shortstat: str = '') -> str:
+    """机械注释：目录 + 文件数 + 文件清单（超长只给"另有 N 个"）+ 改动统计。"""
+    label = GROUP_LABELS.get(group, group)
+    lines = [f'chore(auto): 同步 {label}（{len(files)} 个文件）', '']
+    lines += [f'- {rel}' for rel in files[:DAILY_LIST_MAX]]
+    if len(files) > DAILY_LIST_MAX:
+        lines.append(f'- 另有 {len(files) - DAILY_LIST_MAX} 个文件')
+    if shortstat:
+        lines += ['', shortstat]
+    return '\n'.join(lines)[:2000]
+
+
+def _ahead(repo: Path, branch: str) -> int:
+    counts = git(repo, 'rev-list', '--left-right', '--count', f'origin/{branch}...HEAD')
+    if counts.returncode:
+        return 0
+    try:
+        return int(counts.stdout.split()[1])
+    except (IndexError, ValueError):
+        return 0
+
+
+def daily(name: str, repo: Path, force: bool = False) -> dict:
+    """每日自动推送：按顶层目录分几条提交，最后一次推送；无改动但有未推提交时只补推送。"""
+    item: dict = {'repo': name, 'path': str(repo), 'status': 'failed', 'warnings': []}
+    branch = _preflight(name, repo, item)
+    if not branch:
+        return item
+
+    changed, added = _changed_paths(repo)
+    item['count'] = len(changed)
+    ahead = _ahead(repo, branch)
+    item['ahead'] = ahead
+
+    if changed:
+        big = [rel for rel in changed
+               if (repo / rel).is_file() and (repo / rel).stat().st_size > DAILY_MAX_FILE_BYTES]
+        if big:
+            item['status'] = 'blocked'
+            item['reason'] = '有文件超过 GitHub 单文件上限 100MB，先移出仓库再推'
+            item['bigPaths'] = big
+            return item
+        if not force:
+            hits = scan_new_secrets(repo, added)
+            if hits:
+                item['status'] = 'blocked'
+                item['reason'] = '新增文件含高置信密钥特征'
+                item['secretPaths'] = hits
+                return item
+        if not (git(repo, 'config', 'user.email').stdout.strip()):
+            item['status'] = 'blocked'
+            item['reason'] = '仓库未配置 user.email'
+            return item
+
+        # 先整体入暂存区再按路径提交：`git add -- 已删路径`（父目录都删掉了）会 pathspec
+        # 报错，只有 `add -A` 全量入池才不怕删除；分组靠 `commit -- <paths>` 切。
+        add = git(repo, 'add', '-A')
+        if add.returncode:
+            item['reason'] = f'add 失败：{(add.stderr or add.stdout).strip()[:300]}'
+            return item
+        backups = [rel for rel in changed if is_backup(rel)]
+        if backups:
+            git(repo, 'reset', '-q', '--', *backups)
+            item['excluded'] = backups
+
+        groups: dict[str, list[str]] = {}
+        for rel in changed:
+            if rel not in backups:
+                groups.setdefault(group_of(rel), []).append(rel)
+        commits = []
+        for group in sorted(groups):
+            paths = groups[group]
+            staged = [rel for rel in git(repo, 'diff', '--cached', '--name-only', '-z', '--',
+                                         *paths).stdout.split('\0') if rel]
+            if not staged:
+                continue
+            shortstat = git(repo, 'diff', '--cached', '--shortstat', '--', *paths).stdout.strip()
+            commit = git(repo, 'commit', '-m', commit_message(group, staged, shortstat), '--', *paths)
+            if commit.returncode:
+                item['reason'] = f'commit 失败：{(commit.stderr or commit.stdout).strip()[:300]}'
+                return item
+            commits.append({'group': group,
+                            'commit': git(repo, 'rev-parse', '--short').stdout.strip(),
+                            'files': len(staged)})
+        if not commits:
+            item['status'] = 'clean'
+            item['reason'] = '无可提交改动（全部被忽略）'
+            return item
+        item['commits'] = commits
+
+    if not changed and not ahead:
+        item['status'] = 'clean'
+        item['reason'] = '无改动'
+        return item
+
+    push = git(repo, 'push', '-u', 'origin', 'HEAD')
+    if push.returncode:
+        item['status'] = 'failed'
+        item['stage'] = 'push'
+        item['reason'] = (push.stderr or push.stdout).strip()[-400:]
+        return item
+    left = git(repo, 'rev-list', '--count', f'origin/{branch}..HEAD').stdout.strip()
+    item['synced'] = left == '0'
+    item['status'] = 'pushed' if item['synced'] else 'failed'
+    if not item['synced']:
+        item['reason'] = f'推送后仍有 {left} 个提交未同步'
+    return item
+
+
+def inspect(name: str, repo: Path, apply: bool, force: bool, message: str) -> dict:
+    item: dict = {'repo': name, 'path': str(repo), 'status': 'failed', 'warnings': []}
+    branch = _preflight(name, repo, item)
+    if not branch:
+        return item
+
+    changed, added = _changed_paths(repo)
     item['changed'] = changed
     item['count'] = len(changed)
 
@@ -197,6 +332,8 @@ def main() -> int:
     parser.add_argument('--repos', required=True, help='逗号分隔：仓库别名（ai）或绝对路径')
     parser.add_argument('--message', default='', help='提交信息；--apply 时必填')
     parser.add_argument('--apply', action='store_true', help='提交并推送（默认只盘点）')
+    parser.add_argument('--daily', action='store_true',
+                        help='每日自动推送：按顶层目录分几条提交，注释机械生成，一次推送')
     parser.add_argument('--force', action='store_true', help='越过新增密钥检查')
     args = parser.parse_args()
 
@@ -210,14 +347,17 @@ def main() -> int:
         if path is None:
             results.append({'repo': name, 'status': 'skipped', 'reason': err})
             continue
+        if args.daily:
+            results.append(daily(name, path, args.force))
+            continue
         results.append(inspect(name, path, args.apply, args.force, args.message.strip()))
 
     tally: dict[str, int] = {}
     for r in results:
         tally[r['status']] = tally.get(r['status'], 0) + 1
     ok = all(r['status'] in {'ready', 'clean', 'pushed', 'skipped'} for r in results)
-    print(json.dumps({'ok': ok, 'apply': args.apply, 'repos': results, 'summary': tally},
-                     ensure_ascii=False, indent=2))
+    print(json.dumps({'ok': ok, 'apply': bool(args.apply or args.daily), 'daily': bool(args.daily),
+                      'repos': results, 'summary': tally}, ensure_ascii=False, indent=2))
     return 0 if ok else 1
 
 

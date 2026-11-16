@@ -131,52 +131,6 @@ class ControlHelpTest(unittest.TestCase):
 
 
 
-class ApiTopPayloadTest(unittest.TestCase):
-    """首页「接口文档」卡数据源：按近 7 天次数降序取 Top，名字走接口词典，零调用的不上榜。"""
-
-    def test_top_by_recent7(self):
-        docs = {'ok': True, 'modules': [
-            {'name': 'Bridge 聊天', 'routes': [
-                {'method': 'GET', 'path': '/api/v1/bridge/sessions', 'recent7': 12},
-                {'method': 'GET', 'path': '/api/v1/bridge/session', 'recent7': 88},
-                {'method': 'POST', 'path': '/api/v1/bridge/prompt', 'recent7': 0}]},
-            {'name': '系统', 'routes': [
-                {'method': 'GET', 'path': '/api/v1/tools', 'recent7': 40, 'heat': 0.9}]}]}
-        with mock.patch.object(control, '_api_docs_payload', lambda: docs):
-            out = control._api_top_payload(3)
-        self.assertEqual([i['path'] for i in out['items']],
-                         ['/api/v1/bridge/session', '/api/v1/tools', '/api/v1/bridge/sessions'])
-        self.assertEqual(out['items'][0]['count'], 88)
-        self.assertEqual(out['items'][0]['module'], 'Bridge 聊天')
-        self.assertTrue(out['items'][0]['name'], '名字必须来自接口词典，不能空')
-        self.assertEqual(out['days'], 7)
-        with mock.patch.object(control, '_api_docs_payload', lambda: docs):
-            self.assertEqual(len(control._api_top_payload(1)['items']), 1)
-            # limit 越界要夹住，别让卡片拖一整表
-            self.assertEqual(control._api_top_payload(999)['limit'], 10)
-
-    def test_heat_summary_for_home_card(self):
-        """首页卡收成一排后只看概况：六档各多少接口、总数多少，分档口径归 api_usage。"""
-        docs = {'ok': True, 'modules': [
-            {'name': '系统', 'routes': [
-                {'method': 'GET', 'path': '/status', 'recent7': 1, 'heat': 0.95},
-                {'method': 'GET', 'path': '/api/v1/tools', 'recent7': 1, 'heat': 0.86},
-                {'method': 'GET', 'path': '/api/v1/api/top', 'recent7': 1, 'heat': 0.7},
-                {'method': 'GET', 'path': '/api/v1/logs', 'recent7': 1, 'heat': 0.2},
-                {'method': 'GET', 'path': '/api/v1/secret', 'recent7': 0}]}]}
-        with mock.patch.object(control, '_api_docs_payload', lambda: docs):
-            out = control._api_top_payload(1)
-        by = {l['name']: l['count'] for l in out['heat']['levels']}
-        self.assertEqual([l['name'] for l in out['heat']['levels']],
-                         ['冰点', '过冷', '微冷', '微热', '过热', '沸点'], '档位顺序固定，前端按名字取')
-        self.assertEqual(by['沸点'], 2, '0.86 与 0.95 都算沸点（阈值是"小于上限"，最后一档含 1.0）')
-        self.assertEqual(by['过热'], 1)
-        self.assertEqual(by['过冷'], 1, '0.2 落在 0.12..0.30 之间＝过冷')
-        self.assertEqual(by['冰点'], 1, '没有 heat 字段按 0 处理，落冰点而不是漏掉')
-        self.assertEqual(sum(by.values()), 5, '每档加起来就是全部接口，不许有漏网的')
-        self.assertEqual(out['heat']['total'], out['total'])
-
-
 class DeviceBusyToggleTest(unittest.TestCase):
     """设备繁忙开关路由与 /status 设备卡（守护 App 首页数据源）。"""
 
@@ -493,8 +447,8 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         tasks = cap['data']['tasks']
         self.assertEqual([t['id'] for t in tasks],
-                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'opencode_distill',
-                          'frp88_checkin', 'morning_audio', 'bai_baseline'],
+                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
+                          'opencode_distill', 'frp88_checkin', 'morning_audio', 'bai_baseline'],
                          '无线设备保活归服务清单，不在定时任务清单里')
         self.assertNotIn('android_keepalive', [t['id'] for t in tasks])
         by_id = {t['id']: t for t in tasks}

@@ -16,7 +16,8 @@
 """
 
 # 顺序即宫格顺序。
-# 「模型」走 homeStrip 长条，「文件/定时任务/接口文档/股票」标 core=true 进首页工具坞，
+# 「模型」走 homeStrip 长条，「文件/定时任务/书签」标 core=true 进首页工具坞
+# （文档 2026-11-16 整体搬到独立「开发文档」APP，这里不再有入口），
 # 其余是扩展功能（h5 入口：守护在 /h5/<h5>/index.html 托管插件页面，App 用通用 WebView
 # 容器打开，页面 JS 直调现有接口；相机等设备能力通过容器注入的 GuardNative 桥取用）。
 # 新增扩展功能：在 h5/ 目录放一个插件文件夹 + 这里加一条 h5 数据，App 零改动。
@@ -39,10 +40,6 @@ TOOLS = [
      'icon': 'model', 'client': 'quota', 'homeStrip': True},
     {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 开关 · 执行记录',
      'icon': 'schedule', 'client': 'schedule', 'core': True},
-    {'id': 'api_docs', 'name': '文档', 'description': '接口 · 说明 · 可扩展板块',
-     # 2026-11-13 用户定改名为「文档」：接口只是其中一个板块，其余板块由
-     # AI 资产目录 Document/*.md 动态提供（丢文件即可，不改 App、不重装）。
-     'icon': 'docs', 'client': 'docs', 'core': True},
     # 个股条目只给服务端取价与 AI 分析用（group=stocks 不进 App 任何列表）：
     # 2026-11-13 用户定股票不做界面入口，接口保留（/v1/market、/api/v1/stocks/quotes）。
     {'id': 'hengli', 'name': '恒力石化', 'description': '行情 · 链价差 · 综合结论',

@@ -1,6 +1,7 @@
 """接口文档静态正文（2026-11-15）：六段顺序、覆盖全部已登记接口、可变量不进文件。
 
-口径：正文由 `api_doc_md.sync()` 生成的 `Document/api-docs/<模块>.md` 提供，App 只渲染；
+口径：正文由 `api_doc_md.sync()` 生成的 `assets/api-docs/<模块>.md` 提供（2026-11-15 起不再放
+`Document/`，那里只放规范类静态资源），App 只渲染；
 改内容不需要重装 App。所以「每条已登记接口都有正文」是硬约束——漏一条，App 里那条就是空白页。
 调用热度、累计次数会随调用变化，写进文件等于每次调用都要改磁盘，必须由 App 另取接口数据。
 """
@@ -10,14 +11,14 @@ from unittest import mock
 
 from guard import api_doc_md, config, control
 
-SECTIONS = ['### 调用地址', '### 入参格式', '### 出参格式', '### 调用示例', '### 接口基本说明']
+SECTIONS = ['### 调用地址', '### 入参', '### 出参', '### 调用示例', '### 说明']
 
 
 class ApiDocMarkdownTest(unittest.TestCase):
     def setUp(self):
         _tmp = tempfile.TemporaryDirectory()
         self.addCleanup(_tmp.cleanup)
-        self._root = mock.patch.object(config, 'DOCUMENT_ROOT', _tmp.name)
+        self._root = mock.patch.object(config, 'API_DOC_ROOT', _tmp.name)
         self._root.start()
         self.addCleanup(self._root.stop)
         api_doc_md.sync()

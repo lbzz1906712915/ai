@@ -15,7 +15,7 @@ info:
     GET /help→guard_system_help；GET /v1/catalog→guard_system_catalog；
     GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→guard_schedule_tasks_detail；
     GET /v1/market→guard_market_query；GET /v1/bili→guard_bili_extract；
-    GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；
+    GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/write→guard_memory_write；
     GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
     POST /v1/practice/exam/inspect→guard_practice_exam_inspect；POST /v1/practice/exam/page-images→guard_practice_exam_page_images；POST /v1/practice/exam/parse→guard_practice_exam_parse；
@@ -57,6 +57,8 @@ tags:
     description: 定时任务排班与运行记录（只读）
   - name: Secret
     description: 密钥读取（仅本机模型工具用）
+  - name: Docs
+    description: 内容库读取（文档板块与接口文档原文）
   - name: Skill
     description: 技能库 CRUD（按技能名寻址，不暴露存储位置）
 paths:
@@ -315,6 +317,26 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/MemoryVerifyRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/memory/write:
+    post:
+      tags: [Memory]
+      operationId: memoryWrite
+      summary: 记忆写入唯一入口（结构化字段落 md，写完自校验）
+      description: >-
+        body {file, description, body, type?, name?, scope?, mode?, label?, section?}。AI 不再手改记忆 md：
+        frontmatter 由字段拼（created 取原值或今天、updated 取今天），正文 body 写入（mode=append 追加），
+        记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。写完立刻跑 verify，
+        机械规则不过则回滚原文件并返回 400 与失败项。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryWriteRequest' }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
@@ -741,6 +763,121 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '413': { $ref: '#/components/responses/PayloadTooLargeError' }
         '500': { $ref: '#/components/responses/ServerError' }
+  /v1/search/all:
+    get:
+      tags: [Docs]
+      operationId: searchAll
+      summary: 统一检索：一次查六源（文档/记忆/组件/技能/接口文档/工具清单）
+      description: >-
+        本地内容检索，不是联网搜索。空白拆词后每个词都要出现；每个源至多 perSource 条，
+        每条带 title/subtitle/snippet/body（命中那一段，超 1200 字截断；接口文档单条放宽到
+        4000 字，参数表不截半截）与 ref（全文怎么取）；接口命中共带 module/method/path。
+        六源按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，
+        搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。
+        文档与记忆再按各自置信度砍弱命中：不到首条 40% 的不回（至少留 1 条）。
+        六源全查时总长度按 8000 字封顶（按源平分，每源至少留 1 条），单字符英文/数字词直接忽略。
+        单源出错只记 warnings，不影响其余源。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: perSource
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
+        - name: source
+          in: query
+          description: >-
+            只要这几类，逗号分隔（如 `memory`、`doc,skill`）；可选 doc/memory/component/skill/api/tool，
+            也认中文标签（文档/记忆/组件/技能/接口文档/工具）。省略即六源全查；写了不认识的值回 400。
+          schema: { type: string }
+        - name: tags
+          in: query
+          description: >-
+            标签过滤，逗号分隔可给多个，命中项必须带齐全部标签（AND）；q 里写 `#标签` 等价，两者可混用。
+            标签登记在 assets/search-tags.json（`<source>:<id>` → 标签数组）。只给标签、没有检索词回 400。
+          schema: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+  /v1/docs:
+    get:
+      tags: [Docs]
+      operationId: listDocs
+      summary: 内容库·清单：文档板块 + 接口文档模块
+      description: >-
+        一次给全两处内容：文档板块（id、标题、字节、更新时间）与接口文档的模块名。
+        读正文按 id 走 /v1/docs/{id}，读接口文档走 /v1/api-doc/{module}。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/docs/{id}:
+    get:
+      tags: [Docs]
+      operationId: getDoc
+      summary: 内容库·读文档：某板块 Markdown 原文（分页）
+      description: >-
+        id 为文件名去 .md（见 /v1/docs），不接受路径；单份上限 512KB，越界 400、不存在 404。
+        按 maxChars（默认 8000）分页，回 offset/nextOffset/truncated/totalChars；
+        检索内容一律先用 /v1/search/all?source=doc 拿命中的那一段，整篇只在确实需要时按页读。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: maxChars
+          in: query
+          schema: { type: integer, minimum: 500, maximum: 20000, default: 8000 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/ClientError' }
+  /v1/components:
+    get:
+      tags: [Docs]
+      operationId: listComponents
+      summary: 组件库·清单：全部组件一行一个
+      description: >-
+        英文件名、中文名、一句话用途、关键参数。组件库不再有 md——组件本体看 App 组件页，
+        按词找组件走 /v1/search/all?source=component，取单个走 /v1/components/{name}。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/components/{name}:
+    get:
+      tags: [Docs]
+      operationId: getComponent
+      summary: 组件库·取一个组件：英文名或中文名
+      description: >-
+        回用途、参数表、现成用法、取值与注意事项；名字不在登记表里 404。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/ClientError' }
+  /v1/api-doc/{module}:
+    get:
+      tags: [Docs]
+      operationId: getApiDoc
+      summary: 内容库·读接口文档：某功能模块整篇 Markdown
+      description: >-
+        与 App 接口文档页同一份文件（assets/api-docs/<模块>.md），含调用地址、入参、出参、
+        调用示例与说明；模块名见 /v1/docs 的 apiDocs，不存在 404。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+        - name: module
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/ClientError' }
   /v1/skill:
     get:
       tags: [Skill]
@@ -1055,7 +1192,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        project: { type: string, enum: [practice, service-manager, music], default: service-manager, description: 省略时按 service-manager 构建。 }
+        project: { type: string, enum: [practice, service-manager, music, component-library], default: service-manager, description: 省略时按 service-manager 构建。 }
         device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备。 }
         deviceSerial: { type: string, minLength: 1, description: 兼容旧参数名，与 device 同效。 }
     AndroidBusySetRequest:
@@ -1102,6 +1239,32 @@ components:
           maxItems: 20
           items: { type: string, pattern: '^[^/].*\.md$', maxLength: 120 }
           description: 记忆根相对路径（子目录用 / 分隔；绝对路径与 .. 会被拒绝）。
+    MemoryWriteRequest:
+      type: object
+      required: [file, description, body]
+      additionalProperties: false
+      properties:
+        file:
+          type: string
+          pattern: '^[^/.].*\.md$'
+          maxLength: 200
+          description: 记忆根相对 .md 路径（子目录用 / 分隔；README.md 与 .. 拒绝）。
+        description: { type: string, minLength: 1, maxLength: 300, description: 一句话摘要（检索与 README 登记都靠它）。 }
+        body: { type: string, minLength: 1, maxLength: 200000, description: 正文 Markdown；type=feedback/project 需含 **Why:** 与 **How to apply:**。 }
+        type:
+          type: string
+          enum: [feedback, project, reference, user, note]
+          default: note
+          description: 记忆类型。
+        name: { type: string, maxLength: 120, description: 条目名，缺省取文件名。 }
+        scope: { type: string, maxLength: 120, description: 作用域，缺省 global。 }
+        mode:
+          type: string
+          enum: [upsert, append]
+          default: upsert
+          description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾。
+        label: { type: string, maxLength: 120, description: README 登记行的一句话标签，缺省取 description 前 40 字。 }
+        section: { type: string, maxLength: 60, description: README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾。 }
     TTSSynthesizeRequest:
       type: object
       properties:

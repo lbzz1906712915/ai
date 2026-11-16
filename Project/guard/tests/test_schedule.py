@@ -95,10 +95,48 @@ class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
         # 无线设备保活是常驻能力，展示在首页服务清单，不在定时任务页（2026-11-13 用户定）
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'opencode_distill',
-                          'frp88_checkin', 'morning_audio', 'bai_baseline'])
+                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
+                          'opencode_distill', 'frp88_checkin', 'morning_audio', 'bai_baseline'])
         self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
         self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
+
+    def test_night_order_is_distill_then_restart_then_push(self):
+        """深夜三班必须按这个先后：精炼（可能写到 03:40 后）→ 换新 → 推送。
+
+        03:30 换新的第一步就是重启 serve，会腰斩还在跑的精炼；推送排在换新之后，
+        才能把当晚落档的记忆文件一起带走。
+        """
+        order = {job: schedule.parse_time(schedule.JOBS[job]['timeDefault'])
+                 for job in ('opencode_distill', 'serve_restart', 'git_daily')}
+        self.assertLess(order['opencode_distill'], order['serve_restart'])
+        self.assertLess(order['serve_restart'], order['git_daily'])
+        self.assertEqual(schedule.JOBS['serve_restart']['timeDefault'], '04:00')
+        self.assertEqual(schedule.JOBS['git_daily']['timeDefault'], '05:00')
+
+    def test_stack_restart_skips_while_another_task_is_running(self):
+        """记忆精炼还在跑时不许换新：restart_serve 会直接把对话轮次中断。"""
+        lock = schedule.JOBS['opencode_distill']['lock']
+        lock.acquire()
+        try:
+            with mock.patch('guard.schedule.opencode_bridge.restart_serve') as restart:
+                out = schedule._run_stack_restart(mock.Mock())
+        finally:
+            lock.release()
+        restart.assert_not_called()
+        self.assertTrue(out['ok'])
+        self.assertIn('本轮不换新', out['result'])
+
+    def test_git_daily_skips_while_another_task_is_running(self):
+        lock = schedule.JOBS['opencode_distill']['lock']
+        lock.acquire()
+        try:
+            with mock.patch('guard.schedule.git_daily.run_once') as run:
+                out = schedule._run_git_daily(mock.Mock())
+        finally:
+            lock.release()
+        run.assert_not_called()
+        self.assertFalse(out['ok'])
+        self.assertEqual(out['retryIn'], 900)
 
     def test_pi_distill_is_not_scheduled_here(self):
         """PI 已退役（2026-11-05）：排班表里不许再出现 pi_distill。"""

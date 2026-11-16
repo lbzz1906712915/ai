@@ -12,7 +12,8 @@ Bridge 命名是 CLI 无关的：这层协议代理当前由 OpenCode 实现（o
 - GET  /health -> {ok, alive:<serve 可达>, pid:<桥进程>, servePid, busy, activeSessions:[sessionID]}
   busy/activeSessions 由桥对 serve /event 的旁路跟踪得出：守护侧"工作中"标记与忙判定靠它。
 - POST /internal/serve/restart -> 主动换新 serve（停 → 等 config.SERVE_RESTART_WAIT_SEC → 起），
-  仅本机回环可调；守护的「OpenCode 引擎重启」定时任务经此触发。
+  仅本机回环可调；守护的「每日进程换新」定时任务经此触发（serve 换新后同一班任务
+  再换 bridge/practice/guard 的进程）。
 - 其余任意方法/路径 -> 原样透明代理到 127.0.0.1:BRIDGE_SERVE_PORT（含 SSE 流式转发）。
   serve 鉴权（v2.2.6 起）：/api/* 要求 HTTP Basic，密码由 launch_env 注入固定值
   OPENCODE_SERVER_PASSWORD（不设则每次启动随机生成、桥无从拿到，会 401 → 监督
@@ -240,7 +241,11 @@ def _sse_rekey_line(line):
                     'keys': [f.get('key') for f in fields], 'sid': fsid}
             qs = []
             for f in fields:
-                qs.append({'question': f.get('title') or f.get('description') or '',
+                # title 是那行小标题（header），description 才是完整问题正文：
+                # 只回 title 等于把问题正文丢掉，端上卡片就只剩一个标题
+                # （2026-11-16 用户报"回答问题只显示了一个标题"）
+                qs.append({'header': (f.get('title') or '').strip(),
+                           'question': (f.get('description') or f.get('title') or '').strip(),
                            'key': f.get('key'),
                            'multiple': bool(f.get('multiple')),
                            'custom': bool(f.get('custom')),
@@ -644,7 +649,7 @@ class Handler(BaseHTTPRequestHandler):
     def _restart_serve(self):
         """把 serve 停掉、等 config.SERVE_RESTART_WAIT_SEC 秒再拉起（仅本机回环）。
 
-        调用方是守护的「OpenCode 引擎重启」定时任务与本机运维脚本；这是管理动作，
+        调用方是守护的「每日进程换新」定时任务与本机运维脚本；这是管理动作，
         不对外，所以不认设备白名单，只认 127.0.0.1。"""
         peer = self.client_address[0] if self.client_address else ''
         if not (peer.startswith('127.') or peer in ('::1', '[::1]')):

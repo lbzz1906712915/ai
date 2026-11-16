@@ -109,5 +109,71 @@ class DupcheckChannelTest(unittest.TestCase):
                         f'index-line 通道未命中：{hits}')
 
 
+class MemoryWriteTest(unittest.TestCase):
+    """写入唯一入口：frontmatter 由字段拼、README 自动登记、写完自校验、失败回滚。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        (self.root / 'README.md').write_text(
+            '# 记忆索引\n\n## 通用执行纪律\n- [alpha](alpha.md) — 甲\n\n## 其他\n- [beta](beta.md) — 乙\n',
+            encoding='utf-8')
+        (self.root / 'alpha.md').write_text(
+            '---\nname: alpha\ndescription: 甲\ntype: reference\ncreated: 2026-01-02\nupdated: 2026-01-02\n---\n\n旧正文。\n',
+            encoding='utf-8')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_create_writes_frontmatter_and_registers(self):
+        payload = memory.write({'file': 'gamma.md', 'description': '丙的摘要',
+                                'body': '丙的正文。', 'type': 'note'}, root=self.root)
+        self.assertTrue(payload['ok'])
+        text = (self.root / 'gamma.md').read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('---\nname: gamma\ndescription: 丙的摘要\n'))
+        self.assertIn(f'updated: {memory._today()}', text)
+        self.assertIn('](gamma.md)', (self.root / 'README.md').read_text(encoding='utf-8'))
+        self.assertTrue(payload['readmeRegistered'])
+
+    def test_update_keeps_created(self):
+        memory.write({'file': 'alpha.md', 'description': '甲改', 'body': '新正文。'}, root=self.root)
+        meta, body = memory._parse_frontmatter((self.root / 'alpha.md').read_text(encoding='utf-8'))
+        self.assertEqual(meta['created'], '2026-01-02')
+        self.assertEqual(meta['updated'], memory._today())
+        self.assertIn('新正文', body)
+        self.assertNotIn('旧正文', body)
+
+    def test_append_keeps_old_body(self):
+        memory.write({'file': 'alpha.md', 'description': '甲', 'body': '追加一行。', 'mode': 'append'}, root=self.root)
+        _, body = memory._parse_frontmatter((self.root / 'alpha.md').read_text(encoding='utf-8'))
+        self.assertIn('旧正文', body)
+        self.assertIn('追加一行', body)
+        self.assertLess(body.index('旧正文'), body.index('追加一行'))
+
+    def test_section_inserted_into_group(self):
+        memory.write({'file': 'gamma.md', 'description': '丙', 'body': '正文', 'section': '其他'}, root=self.root)
+        lines = (self.root / 'README.md').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(lines.index('- [gamma](gamma.md) — 丙'), lines.index('- [beta](beta.md) — 乙') + 1)
+
+    def test_why_how_required_for_feedback(self):
+        with self.assertRaises(ValueError):
+            memory.write({'file': 'fb.md', 'description': '反馈', 'body': '没有 Why。', 'type': 'feedback'},
+                         root=self.root)
+        self.assertFalse((self.root / 'fb.md').exists())
+
+    def test_bad_paths_rejected(self):
+        for bad in ('../x.md', '/etc/x.md', 'README.md', 'x.txt', 'a/../../b.md'):
+            with self.assertRaises(ValueError):
+                memory.write({'file': bad, 'description': 'x', 'body': '正文'}, root=self.root)
+
+    def test_rollback_when_verify_fails(self):
+        # section 不存在 -> README 登记失败，文件不得落盘（先写后回滚也不留残件）
+        with self.assertRaises(ValueError):
+            memory.write({'file': 'gamma.md', 'description': '丙', 'body': '正文', 'section': '不存在的分组'},
+                         root=self.root)
+        self.assertFalse((self.root / 'gamma.md').exists())
+        self.assertNotIn('gamma.md', (self.root / 'README.md').read_text(encoding='utf-8'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -350,6 +350,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `INSTALL_FAILED` | 500 | 否 | adb install 失败 |
 | `INSTALL_VERIFY_FAILED` | 500 | 否 | 安装后 pm path 校验未通过 |
 | `INTERNAL_ERROR` | 500 | 否 | 未分类异常兜底 |
+| `INTERNAL` | 500 | 否 | 服务端自身状态不完整（如组件索引还没生成），不是调用方参数问题 |
 | `VAULT_WRITE_FAILED` | 500 | 否 | 密钥库写入失败（权限/磁盘） |
 | `VAULT_ITEM_LIMIT` | 400 | 否 | 密钥条目达到上限（先删几条再新增） |
 | `VAULT_ITEM_NOT_FOUND` | 404 | 否 | 条目不存在（可能已被删掉，重新拉一次列表） |

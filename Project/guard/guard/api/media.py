@@ -173,36 +173,6 @@ class MediaApi:
         # 指尖跟踪：平板把帧推上来（公网走隧道进管理面），同一次响应里带回标记。
         # 这样平板不必反向拉流，也就不需要 adb 链路，人在外面也能用。
         finger_path = self.path.rstrip('/')
-        if finger_path in ('/api/v1/websearch/search', '/api/v1/websearch/fetch'):
-            # 联网搜索：端上"搜一下/取正文"转给本机回环上游。日志由 websearch 模块
-            # 按服务端口落盘（点服务卡看的就是这条流），这里不再重复记一条管理面行。
-            from .. import websearch
-            if not isinstance(body, dict):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON：{"q": "搜索词"} 或 {"url": "https://…"}'}, 400)
-                return True
-            try:
-                if finger_path == '/api/v1/websearch/search':
-                    engines = body.get('engines') or []
-                    if isinstance(engines, str):
-                        engines = engines.split(',')
-                    data = websearch.search(body.get('q') or body.get('query') or '',
-                                            limit=body.get('limit'), engines=engines)
-                else:
-                    data = websearch.fetch(body.get('url') or '',
-                                           max_chars=body.get('maxChars'),
-                                           render_mode=body.get('renderMode'))
-            except websearch.WebSearchError as exc:
-                if exc.code in ('bad_request', 'engine_not_allowed', 'validation_failed'):
-                    code = 400
-                elif exc.code in ('upstream_unreachable', 'upstream_not_ready', 'start_failed'):
-                    code = 503
-                else:
-                    code = 502
-                self.send_json({'ok': False, 'error': f'search_{exc.code}', 'message': exc.message}, code)
-                return True
-            self.send_json({'ok': True, 'data': data})
-            return True
         if finger_path == '/api/v1/voice/generate':
             self._handle_voice_generate(body)
             return True

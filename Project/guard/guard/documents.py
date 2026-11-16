@@ -50,6 +50,128 @@ def sections():
     return {'ok': True, 'root': str(folder), 'sections': items}
 
 
+_UI_MARKER = re.compile(r'^\s*@@')
+_COLOR_MARKER = re.compile(r'@c\((#[0-9A-Fa-f]{6})\)')
+
+
+def _plain(text):
+    """去掉界面专属的渲染标记（整行 `@@组件名`、旧写法 `@c(#RRGGBB)`）。
+
+    文档是给人和 AI 读的正文；渲染指令属于界面，界面自己按登记表与十六进制画，
+    所以出口一律剥掉：`@@` 整行删除，`@c(#RRGGBB)` 还原成裸 `#RRGGBB`。
+    """
+    if '@@' not in text and '@c(' not in text:
+        return text
+    text = _COLOR_MARKER.sub(r'\1', text)
+    return '\n'.join(line for line in text.splitlines() if not _UI_MARKER.match(line))
+
+
+_HEADING = re.compile(r'^(#{1,3})\s+(.+)$')
+
+
+def _split_sections(text):
+    """按 1–3 级标题切段：[(heading, line_no, body)]；首个标题前的内容 heading 为空。"""
+    out = []
+    heading = ''
+    start = 1
+    buf = []
+    for index, line in enumerate(text.splitlines(), start=1):
+        match = _HEADING.match(line.strip())
+        if match:
+            if heading or any(part.strip() for part in buf):
+                out.append((heading, start, '\n'.join(buf)))
+            heading = match.group(2).strip()
+            start = index
+            buf = []
+        else:
+            buf.append(line)
+    if heading or any(part.strip() for part in buf):
+        out.append((heading, start, '\n'.join(buf)))
+    return out
+
+
+def _snippet(text, term, width=120):
+    """命中处的那一行：不在字符中间截断，也不回整段（手机上一行够读，整段交段页）。"""
+    best = ''
+    for line in text.splitlines():
+        flat = re.sub(r'\s+', ' ', line).strip()
+        if not flat:
+            continue
+        if term in flat.lower():
+            best = flat
+            break
+    if not best:
+        best = re.sub(r'\s+', ' ', text).strip()
+    if not best:
+        return ''
+    if len(best) <= width:
+        return best
+    index = max(0, best.lower().find(term))
+    begin = max(0, min(index - width // 3, len(best) - width))
+    piece = best[begin:begin + width]
+    return ('…' if begin else '') + piece + ('…' if begin + width < len(best) else '')
+
+
+def _body(body, limit=1200):
+    """一段的正文（不含标题行），超长截断；AI 直接拿这一段，不用再取整份文件。"""
+    text = body.strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + '\n…（截断，全文见该文档）'
+
+
+def search(query, limit=60):
+    """跨全部文档板块按段搜索：命中标题或正文任一处即算，命中越靠前排序越前。
+
+    中文不分词，按空白拆成的每个词都要出现（AND）；搜「字体 倍率」只回同时包含两词的段。
+    同一段只回一条（按段标题去重，留命中最密的那条），每条带 `body`——只给这一段，
+    调用方不必再取整份文件。
+    返回 `hits[]`：doc（板块 id）、title、heading（段标题）、line、snippet（命中的那一行）、body。
+    """
+    terms = [term.lower() for term in (query or '').split() if term.strip()]
+    if not terms:
+        return {'ok': True, 'query': query or '', 'hits': []}
+    hits = []
+    folder = root()
+    if not folder.is_dir():
+        return {'ok': True, 'query': query, 'hits': []}
+    for path in sorted(folder.glob('*.md')):
+        if path.name.startswith(('_', '.')):
+            continue
+        try:
+            text = _plain(path.read_text(encoding='utf-8', errors='replace'))
+        except OSError:
+            continue
+        title = _title(text, path.stem)
+        seen = set()
+        for heading, line, body in _split_sections(text):
+            haystack = f'{title}\n{heading}\n{body}'.lower()
+            if not all(term in haystack for term in terms):
+                continue
+            if heading in seen:
+                continue
+            seen.add(heading)
+            # 只有标题、没有正文的父标题不单独回：点开只有一行字，真正的内容在子段里
+            if not body.strip():
+                continue
+            weight = 0
+            for term in terms:
+                weight += 4 * heading.lower().count(term)
+                weight += 2 * title.lower().count(term)
+                weight += body.lower().count(term)
+            hits.append({
+                'doc': path.stem,
+                'title': title,
+                'heading': heading,
+                'line': line,
+                'snippet': _snippet(body or heading, terms[0]),
+                'body': _body(body),
+                'weight': weight,
+            })
+    hits.sort(key=lambda item: (-item['weight'], item['doc'], item['line']))
+    return {'ok': True, 'query': query, 'hits': hits[:limit]}
+
+
 def read(doc_id):
     """读一份文档板块的 Markdown 原文；id 只允许目录内文件名，拒绝任何路径穿越。"""
     doc_id = (doc_id or '').strip()
@@ -61,6 +183,6 @@ def read(doc_id):
         raise ValueError('not-found')
     if path.stat().st_size > MAX_BYTES:
         raise ValueError('too-large')
-    text = path.read_text(encoding='utf-8', errors='replace')
+    text = _plain(path.read_text(encoding='utf-8', errors='replace'))
     return {'ok': True, 'id': doc_id, 'title': _title(text, doc_id), 'markdown': text,
             'bytes': len(text.encode('utf-8'))}

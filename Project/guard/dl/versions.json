@@ -1,7 +1,18 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-15T17:15:58+0800",
+  "updated": "2026-11-16T17:51:56+0800",
   "items": [
+    {
+      "project": "component-library",
+      "name": "开发文档",
+      "packageName": "com.lbzz.componentlibrary",
+      "versionCode": 26,
+      "versionName": "0.4.9",
+      "size": 9932926,
+      "sha256": "d6820c9e20046057d164bf44b357f7f6e6c04102dd295606ac2bb996a9356aa7",
+      "url": "/dl/component-library-latest.apk",
+      "publishedAt": "2026-11-16T16:41:37+0800"
+    },
     {
       "project": "music",
       "name": "音乐（洛雪音源播放器）",
@@ -17,12 +28,12 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 3,
-      "versionName": "1.1.0",
-      "size": 14528684,
-      "sha256": "2a4c869d3081b010496b906216cc929ef00403e8adde35c34681c90bd0901b5e",
+      "versionCode": 13,
+      "versionName": "1.1.10",
+      "size": 14546940,
+      "sha256": "3d74d58ddf0c0b1bc5352f123a5a5db63ec4b82ec4e3ff31f14195ee54ccdb3e",
       "url": "/dl/service-manager-latest.apk",
-      "publishedAt": "2026-11-15T17:15:58+0800"
+      "publishedAt": "2026-11-16T17:51:56+0800"
     }
   ]
 }

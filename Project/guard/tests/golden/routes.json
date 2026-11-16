@@ -122,7 +122,15 @@
       "pendingCount": "number",
       "sessionId": "string",
       "status": "string",
-      "tools": [],
+      "tools": [
+       {
+        "detail": "string",
+        "name": "string",
+        "raw": "string",
+        "state": "string",
+        "toolId": "string"
+       }
+      ],
       "turnId": "string"
      }
     ]
@@ -139,7 +147,15 @@
      "pendingCount": "number",
      "sessionId": "string",
      "status": "string",
-     "tools": [],
+     "tools": [
+      {
+       "detail": "string",
+       "name": "string",
+       "raw": "string",
+       "state": "string",
+       "toolId": "string"
+      }
+     ],
      "turnId": "string"
     }
    ],
@@ -303,9 +319,7 @@
   "shape": {
    "autoRelaunch": "bool",
    "devices": {
-    "offline": [
-     "string"
-    ],
+    "offline": [],
     "online": "number",
     "total": "number"
    },
@@ -1178,6 +1192,78 @@
    "warnings": []
   },
   "status": 400
+ },
+ "tools /v1/components": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "components": [
+    {
+     "name": "string",
+     "params": "string",
+     "purpose": "string",
+     "zh": "string"
+    }
+   ],
+   "count": "number",
+   "data": {
+    "components": [
+     {
+      "name": "string",
+      "params": "string",
+      "purpose": "string",
+      "zh": "string"
+     }
+    ],
+    "count": "number",
+    "ok": "bool"
+   },
+   "error": "null",
+   "ok": "bool",
+   "operation": "string",
+   "schemaVersion": "string",
+   "service": "string",
+   "warnings": []
+  },
+  "status": 200
+ },
+ "tools /v1/docs": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "apiDocs": [
+    {
+     "module": "string"
+    }
+   ],
+   "data": {
+    "apiDocs": [
+     {
+      "module": "string"
+     }
+    ],
+    "docs": [
+     {
+      "id": "string",
+      "title": "string"
+     }
+    ],
+    "ok": "bool"
+   },
+   "docs": [
+    {
+     "id": "string",
+     "title": "string"
+    }
+   ],
+   "error": "null",
+   "ok": "bool",
+   "operation": "string",
+   "schemaVersion": "string",
+   "service": "string",
+   "warnings": []
+  },
+  "status": 200
  },
  "tools /v1/market": {
   "intent": "error",
