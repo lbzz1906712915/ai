@@ -126,6 +126,19 @@ class RegistrationTest(ScheduleBase):
         self.assertTrue(out['ok'])
         self.assertIn('本轮不换新', out['result'])
 
+    def test_keepalive_does_not_block_night_push(self):
+        """保活是几秒级的隐藏任务，不该让 05:00 的推送白跳一轮。"""
+        lock = schedule.JOBS['android_keepalive']['lock']
+        lock.acquire()
+        try:
+            with mock.patch('guard.schedule.git_daily.run_once') as run:
+                run.return_value = {'ok': True, 'result': '无改动'}
+                out = schedule._run_git_daily(mock.Mock())
+        finally:
+            lock.release()
+        run.assert_called_once()
+        self.assertTrue(out['ok'])
+
     def test_git_daily_skips_while_another_task_is_running(self):
         lock = schedule.JOBS['opencode_distill']['lock']
         lock.acquire()

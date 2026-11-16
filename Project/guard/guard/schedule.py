@@ -223,9 +223,14 @@ def _run_cleanup(logger):
 
 
 def _busy_jobs(exclude=()):
-    """正在跑的任务 id（排除指定 id）：换新与推送都靠它避让，别半路腰斩别人的一班。"""
+    """正在跑的任务 id（排除指定 id）：换新与推送都靠它避让，别半路腰斩别人的一班。
+
+    android_keepalive 是几秒级的隐藏保活（只探端口、备份 adb 密钥），既不写记忆文件也不
+    占对话，不该因为它刚好在跑就把换新/推送推迟一整轮。
+    """
+    skip = {'android_keepalive', *exclude}
     return [jid for jid, job in JOBS.items()
-            if jid not in exclude and job.get('lock') is not None and job['lock'].locked()]
+            if jid not in skip and job.get('lock') is not None and job['lock'].locked()]
 
 
 def _run_stack_restart(logger):
