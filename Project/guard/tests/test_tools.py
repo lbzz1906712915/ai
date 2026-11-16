@@ -137,6 +137,7 @@ class GitSyncTest(unittest.TestCase):
             self.assertEqual(item['status'], 'pushed', item)
             groups = {c['group'] for c in item['commits']}
             self.assertEqual(groups, {'__root__', 'Project/guard', 'assets'})
+            self.assertTrue(all(c['commit'] for c in item['commits']), item['commits'])
             subjects = subprocess.run(['git', '-C', str(repo), 'log', '--format=%s'],
                                       capture_output=True, text=True).stdout.strip().splitlines()
             self.assertEqual(len(subjects), 3)

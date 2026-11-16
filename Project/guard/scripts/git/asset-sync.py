@@ -224,7 +224,7 @@ def daily(name: str, repo: Path, force: bool = False) -> dict:
                 item['reason'] = f'commit 失败：{(commit.stderr or commit.stdout).strip()[:300]}'
                 return item
             commits.append({'group': group,
-                            'commit': git(repo, 'rev-parse', '--short').stdout.strip(),
+                            'commit': git(repo, 'rev-parse', '--short', 'HEAD').stdout.strip(),
                             'files': len(staged)})
         if not commits:
             item['status'] = 'clean'
