@@ -1,15 +1,15 @@
 ---
 name: guard-app-docs-and-component-library
-description: 守护 App 的文档与组件库分层——文档页是原生文档站工作区（顶栏下拉切大类、左导航右正文、不走 H5）、文档大类由文件驱动（丢一个 md 进 Document 就是新大类，改内容不动 App 代码不重装）、组件实现留工程内 Android library 模块且 Document 只放用法索引、跨端复用落守护契约而非 Kotlin 共享代码、组件入库四步（实现/登记/画廊样品/页面收敛）由 preBuild 机械闸门卡住、接口文档详情六段书写顺序（地址/入参/出参/示例/基本说明/调用情况）且字段契约由守护解析 openapi 生成静态 md 正文再下发、所有大类共用 DocArticle 组件渲染
+description: 守护 App 的文档与组件库分层——Document 只放规范类静态资源、接口文档生成在 assets/api-docs/、文档由文件驱动；组件库不再有 md（FathomCatalog + 生成索引 components.json，AI 走 /v1/components）
 type: project
 scope: global
 created: 2026-11-14
-updated: 2026-11-15
+updated: 2026-11-16
 ---
 
 **文档板块由文件驱动（2026-11-13 用户定）**：App 的「文档」页除固定的「接口」板块外，其余板块全部来自 `~/AI/assets/Document/` 下的 `.md`——文件名即板块 id、正文首行 `# 标题` 作板块标题（没有就用文件名）、`_` 开头的文件是草稿不显示；守护只提供只读 `GET /api/v1/documents` 与 `/api/v1/documents/{id}`（带路径穿越拦截与 512KB 上限）。用户原话是「不要每次一动就去改 APP 的代码要重装」，所以加内容只加文件，不为内容发版。
 
-**组件库的分层（2026-11-13 用户拍板）**：可执行代码是唯一真相，留在 App 工程内的 Android library 模块（`Project/fangcun/android/components/`，壳依赖它，改组件只重编这一块）；`Document/组件库.md` 只放「怎么用」——表格列组件名、一句话用途、关键参数、视觉约束与最小调用片段，条目用 `file://` 指到源码。三条明确否决：不新开仓库、不抽 common/KMP 共享层、不把组件说明塞进数据库再走接口或 MCP。拆独立项目的门槛是「第二个 App 要复用 + 要独立版本号发布 + 单模块编译顶不住」三者齐备。
+**组件库的分层（2026-11-13 用户拍板）**：可执行代码是唯一真相，留在 App 工程内的 Android library 模块（`Project/fangcun/android/components/`，壳依赖它，改组件只重编这一块）；`组件库.md` 只放「怎么用」，且是生成的：`tools/gen-component-doc.py` 从 `GuardCatalog.kt` + 组件 KDoc 生成，人写的前言在 `Document/_组件库-前言.md`（下划线开头不出现在文档页）。三条明确否决：不新开仓库、不抽 common/KMP 共享层、不把组件说明塞进数据库再走接口或 MCP。拆独立项目的门槛是「第二个 App 要复用 + 要独立版本号发布 + 单模块编译顶不住」三者齐备。
 
 **跨端复用的落点是守护契约，不是 Kotlin**：真正需要复用、又最容易被 AI 在各端写歪的是客户端状态机（流式事件归类、工具行合并、消息模型、板块目录索引），它们沉到守护侧、变成带 `contractVersion` 与递增 `seq` 的领域事件 SSE（断线按 `since=<seq>` 续），桌面/Web/CLI 接同一条流各自只画 UI。守护那半本来就端无关；App 那半（adb、安装、传感器、WebView 桥、通知）换端没有意义，不做共享。
 
@@ -34,8 +34,32 @@ updated: 2026-11-15
 
 **How to apply:** 新加或修改接口时先更新对应的 openapi.yaml，接口文档页会自动带上入参/出参/示例；改文档页详情时守住六段顺序与"频率跟标题走"，不要恢复大按钮式复制。
 
-**接口文档正文也是静态文件，所有大类共用 DocArticle（2026-11-15 用户定并已落地）**：接口正文不再由端上拼字段表——守护 `guard/api_doc_md.py` 把每条接口渲染进 `~/AI/assets/Document/api-docs/<模块>.md`（一条接口一个 `<!-- route: METHOD path -->` 块，前五段写在文件里），App 通过 `GET /api/v1/api-docs/md` 取（无参=模块清单、`module=`=整篇、`method=`+`path=`=单条）。端上 `ApiSpec`/`parseSpec`/`ApiParam`/`ApiField` 已删，`spec` 仍随 `/api/v1/api-docs` 下发但 App 不解析。渲染统一走 components 模块的 `DocArticle`（`MarkdownView` 同期从 app 模块迁入 components，登记进 `GuardCatalog`）：参数是 `markdown` + 可选标题行插槽 `header` + 文末数据块 `blocks`（`DocBlock.Keys/Table/Code`），接口页用它渲染正文，标题行摆方法徽章、路径、右侧调用频率与小号「复制」，第六段「调用情况」作为 `DocBlock.Keys` 拼在文末。
+**接口文档正文也是静态文件，所有大类共用 DocArticle（2026-11-15 用户定并已落地）**：接口正文不再由端上拼字段表——守护 `guard/api_doc_md.py` 把每条接口渲染进 `~/AI/assets/api-docs/<模块>.md`（一条接口一个 `<!-- route: METHOD path -->` 块，前五段写在文件里），App 通过 `GET /api/v1/api-docs/md` 取（无参=模块清单、`module=`=整篇、`method=`+`path=`=单条）。端上 `ApiSpec`/`parseSpec`/`ApiParam`/`ApiField` 已删，`spec` 仍随 `/api/v1/api-docs` 下发但 App 不解析。渲染统一走 components 模块的 `DocArticle`（`MarkdownView` 同期从 app 模块迁入 components，登记进 `GuardCatalog`）：参数是 `markdown` + 可选标题行插槽 `header` + 文末数据块 `blocks`（`DocBlock.Keys/Table/Code`），接口页用它渲染正文，标题行摆方法徽章、路径、右侧调用频率与小号「复制」，第六段「调用情况」作为 `DocBlock.Keys` 拼在文末。
 
 **Why:** 「改点内容就重装 App」是用户反复划的线，接口文档原先靠端上解析 `spec` 拼卡片，改一段字段说明照样要发版；热度、累计次数却每次调用都变，写进静态文件等于每秒改磁盘、diff 全是噪音。所以正文与数据分开：正文进文件、会变的数据走接口数据块，同一个 `DocArticle` 保证两半观感一致，不在页面里另拼一套卡片。
 
-**How to apply:** 要改接口文档内容，先改 openapi.yaml 或直接改 `Document/api-docs/` 那份 md，不要动 App；要让接口正文出现在文档页，必须保证接口在 `_API_MODULES` 里归了类（漏归类会落进「其他」，测试会比对覆盖率）。新增会随调用变化的展示内容一律用 `DocBlock`，不许塞进静态 md；页面里不要再出现第二个接口详情渲染或私有 md 容器。
+**How to apply:** 要改接口文档内容，先改 openapi.yaml 或直接改 `assets/api-docs/` 那份 md，不要动 App；要让接口正文出现在文档页，必须保证接口在 `_API_MODULES` 里归了类（漏归类会落进「其他」，测试会比对覆盖率）。新增会随调用变化的展示内容一律用 `DocBlock`，不许塞进静态 md；页面里不要再出现第二个接口详情渲染或私有 md 容器。
+
+**接口文档搬出 Document、组件库文档改生成（2026-11-15 用户定并已落地）**：`Document/` 只当规范类静态资源（丢 md 即板块），接口文档是从 OpenAPI 生成的产物，落 `~/AI/assets/api-docs/`（守护 `config.API_DOC_ROOT`，`api_doc_md.py` 只写这一个目录），不再和规范混在一个文件夹。组件库文档不再手写：`GuardCatalog.kt` 是唯一真相（闸门也读它），`tools/gen-component-doc.py` 生成 `Document/组件库.md`（token 表 + 每组件一节：用途/参数/源码行号/签名/实际取值），`--check` 可判文档是否过期；组件说明的正文写进登记表或源码 KDoc，不手改 md。AI 取一个组件用 `tools/component-lookup.py <关键词>` 或 `--name GuardCard`，一次只拿命中的那一个，不整篇读文档。
+
+**Why:** 接口文档会随规格变、由守护生成，混进"规范"目录后同一个文件夹既指规范又指生成物，人分不清哪份能手改；组件库文档手写必然和登记表漂（当时文档列 10 个组件、登记表已有 23 个），漂了以后 AI 按文档选组件就会用到不存在的东西。
+
+**How to apply:** 往 App 加规范类说明仍只丢 md 进 `Document/`；改接口文档改 openapi 或 `assets/api-docs/` 下的 md，别往 `Document/` 里塞；改组件说明改 `GuardCatalog.kt` 的 purpose/params 或组件 KDoc，再跑 `gen-component-doc.py`，不要手改 `组件库.md`。
+
+**组件库独立成单独 App（2026-11-15 用户定，已落地）**：可执行组件仍只有 `:components` 一份，另建 `:gallery` 模块打成独立安装的 App（包名 `com.lbzz.componentlibrary`，守护构建项目名 `component-library`），同仓库不同模块，不是新开仓库；主 App 里的「组件预览」入口已删。定位是"开发规范与组件的唯一出处"，对 AI 以检索接口提供内容，App 只承担人看的可视化审查。组件页固定四段：样品直接摆真组件（不加外层卡片、不写序号、不写"展示"二字）、调用方法（折叠）、注意事项（折叠）、说明（默认展开）；折叠栏标题只写段名，不出现"给 AI 看 / 调用示例与参数"这类解释。组件实现统一加 `Fathom` 前缀，名字本身用本名（Button、IconButton），不加 Card 后缀；业务壳层（GuardApi、GuardSettings、GuardNav）不跟着改名。
+
+**Why:** 用户要的是"规范与组件只有一处真相，AI 走接口、人走 App 审查"，独立 App 才能单独装机审查，不必把审查界面塞进主 App；命名去掉 Pill/Card 是因为按钮已有胶囊、圆角、正圆三种形态，再叫 PillButton 自相矛盾。
+
+**How to apply:** 加组件仍只动 `:components` 并登记，审查走 gallery App；改组件页守住四段顺序与折叠默认值，标题里不解释给谁看。新组件命名先按本名，统一 Fathom 前缀，不要起形态名或 Card 后缀。
+
+**内容库对 AI 的读取入口（2026-11-16 用户要求「我的所有内容 AI 都需要读到」）**：工具面新增三条只读路由——`GET /v1/docs` 一次给全 `Document/` 板块清单与 api-docs 模块名（MCP `guard_docs_list`）、`GET /v1/docs/{id}` 取文档原文（`guard_docs_get`）、`GET /v1/api-doc/{module}` 取某模块整篇接口文档（`guard_api_doc_get`，与 App 接口文档页同一份 md）。此前 AI 只有文件系统或管理面 `/api/v1/...` 两条路，接 MCP 却无工具，只能猜路径。新增工具面路由必须同批改四处：`guard/tools.py`（GET 分发 + `capabilities()` + `tool_help()` 自述）、`guard/control.py` 的 `_API_MODULES` 归类（否则落进「其他」）、`toolplane/openapi.yaml`（每操作一个 operationId）、再跑 `scripts/golden.py record`（不录 `test_golden` 必红），最后 `launchctl kickstart -k` 重启守护。MCP 侧工具名要等 OpenCode 宿主重连才刷新，HTTP 路由即刻可用。
+
+**Why:** 记忆与技能早有 MCP 读写口，文档/接口文档却没有，等于「AI 只能读到一半内容」；用户明确要求所有内容都可被 AI 读到，所以把内容根也纳入工具面，而不是靠 AI 自己摸文件路径。
+
+**How to apply:** 需要读用户写的内容（开发规范、组件库、接口文档）时，先 `guard_docs_list` 看有哪些，再按 id 取原文；给内容库加新能力就照上面四处同批改，别只加 HTTP 路由——那样 App 能用、AI 看不到。
+
+**纠偏：组件库 md 已删除，规则段落改落《设计规范》（2026-11-16 用户拍板，覆盖上面「组件库文档改生成」一段）**：`Document/组件库.md` 已物理删除——组件页（真样品 + 参数 + 用法）本来就比 md 全，md 只是同一份登记表的第二份抄本。现在只有两处：`components/.../FathomCatalog.kt`（唯一真相）与生成索引 `assets/components.json`（AI 检索用，含 arguments/usage/tokens/notes）；规则段落（配色 / Token / 字体 / 排布 / 草稿口径 / 入库流程）拆成 `Document/设计规范.md`，人写前言改叫 `_设计规范-前言.md`。
+
+**Why:** 用户原话「既然能够直接检索组件库 为什么要留着MD文件 属于是重复」；两处真相必然漂，AI 按文档选组件会用到不存在的东西。
+
+**How to apply:** 改组件只改 `FathomCatalog.kt` 再跑 `python3 tools/gen-component-doc.py`（一次产出 `设计规范.md` + `components.json`，`--check` 判过期），不要新建第二份组件文档；组件检索对 AI 用 `guard_components_list/search/get`（`/v1/components*`，只读），对人用 App 组件页。已淘汰的「组件库.md」写法一律以代码为准。

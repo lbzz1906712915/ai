@@ -1,0 +1,671 @@
+{
+  "version": 1,
+  "note": "统一检索的标签登记：key=<source>:<id>，value=[标签]。守护每次检索热读，改完即生效、无需重启；source:id 对应 doc=板块id、memory=记忆相对路径、component=英文组件名、skill=技能名、api=模块名、tool=能力 id。",
+  "tags": {
+    "doc:开发规范": [
+      "规范",
+      "开发"
+    ],
+    "doc:设计规范": [
+      "规范",
+      "设计",
+      "界面"
+    ],
+    "doc:工程细则": [
+      "规范",
+      "工程"
+    ],
+    "memory:agent-execution-discipline.md": [
+      "执行纪律",
+      "agent"
+    ],
+    "memory:agent-runaway-loop-fuses.md": [
+      "执行纪律",
+      "agent"
+    ],
+    "memory:ai-behavior-rules-must-be-mechanically-decidable.md": [
+      "规范",
+      "ai"
+    ],
+    "memory:ai-repo-layout-and-retired-entries.md": [
+      "仓库",
+      "ai"
+    ],
+    "memory:byd-volume-character.md": [
+      "行情",
+      "股票"
+    ],
+    "memory:daqin-railway-volume-character.md": [
+      "行情",
+      "股票"
+    ],
+    "memory:dev-docs-app-split.md": [
+      "开发文档",
+      "app"
+    ],
+    "memory:diantou-energy-aluminum-cyclical-not-defensive.md": [
+      "行情",
+      "股票"
+    ],
+    "memory:diantou-volume-character.md": [
+      "行情",
+      "股票"
+    ],
+    "memory:feedback-trade-review-direction-over-levels.md": [
+      "行情",
+      "复盘"
+    ],
+    "memory:guard-app-chat-attach-plus.md": [
+      "守护app",
+      "聊天"
+    ],
+    "memory:guard-app-core-dock-and-stock-quotes.md": [
+      "守护app",
+      "行情"
+    ],
+    "memory:guard-app-docs-and-component-library.md": [
+      "守护app",
+      "文档",
+      "组件"
+    ],
+    "memory:guard-app-file-share-and-upload.md": [
+      "守护app",
+      "文件"
+    ],
+    "memory:guard-app-gomoku-extension.md": [
+      "守护app",
+      "扩展"
+    ],
+    "memory:guard-app-h5-fullscreen-and-sensors.md": [
+      "守护app",
+      "h5"
+    ],
+    "memory:guard-app-h5-offline.md": [
+      "守护app",
+      "h5"
+    ],
+    "memory:guard-app-interaction-contract.md": [
+      "守护app",
+      "界面"
+    ],
+    "memory:guard-app-sessions-and-tools-pages.md": [
+      "守护app",
+      "聊天",
+      "工具"
+    ],
+    "memory:guard-backend-layering-and-parity.md": [
+      "守护",
+      "后端"
+    ],
+    "memory:guard-browser-state-sync.md": [
+      "守护",
+      "浏览器"
+    ],
+    "memory:guard-runtime-scheduling-and-tunnel.md": [
+      "守护",
+      "定时",
+      "隧道"
+    ],
+    "memory:guard-service-slots-and-monitoring.md": [
+      "守护",
+      "服务"
+    ],
+    "memory:guard-status-device-discovery-cache.md": [
+      "守护",
+      "状态",
+      "设备"
+    ],
+    "memory:hengli-volume-character.md": [
+      "行情",
+      "股票"
+    ],
+    "memory:investment-methodology-distillations.md": [
+      "行情",
+      "方法论"
+    ],
+    "memory:macos-and-local-runtime-gotchas.md": [
+      "macos",
+      "运维"
+    ],
+    "memory:memory-recall-and-archive-discipline.md": [
+      "记忆",
+      "归档"
+    ],
+    "memory:model-gateway-upstream-quirks.md": [
+      "模型",
+      "网关"
+    ],
+    "memory:opencode-harness-context-and-permissions.md": [
+      "opencode",
+      "会话"
+    ],
+    "memory:practice-app-ui-contract.md": [
+      "军队文职",
+      "practice",
+      "界面"
+    ],
+    "memory:practice-archive-and-integrity.md": [
+      "军队文职",
+      "practice",
+      "归档"
+    ],
+    "memory:practice-question-and-answer-ops.md": [
+      "军队文职",
+      "practice"
+    ],
+    "memory:practice-question-audit.md": [
+      "军队文职",
+      "practice",
+      "质检"
+    ],
+    "memory:practice-question-authoring.md": [
+      "军队文职",
+      "practice"
+    ],
+    "memory:practice-settle-mode.md": [
+      "军队文职",
+      "practice"
+    ],
+    "memory:practice-wrong-book.md": [
+      "军队文职",
+      "practice",
+      "错题"
+    ],
+    "memory:project-guard-mcp-hub-contract.md": [
+      "守护",
+      "mcp"
+    ],
+    "memory:project-lowxi-page-design.md": [
+      "行情",
+      "低吸"
+    ],
+    "memory:project-music-app-architecture.md": [
+      "音乐",
+      "app"
+    ],
+    "memory:project-music-app-external-chart-sources.md": [
+      "音乐",
+      "数据源"
+    ],
+    "memory:project-music-app-player-and-ui-contracts.md": [
+      "音乐",
+      "app",
+      "界面"
+    ],
+    "memory:project-vog-practice.md": [
+      "vog",
+      "项目"
+    ],
+    "memory:service-manager-chat-bridge.md": [
+      "守护app",
+      "聊天",
+      "架构"
+    ],
+    "memory:service-manager-chat-stream.md": [
+      "守护app",
+      "聊天",
+      "流"
+    ],
+    "memory:service-manager-model-groups-pricing.md": [
+      "守护app",
+      "模型",
+      "额度"
+    ],
+    "memory:skill-store-directory-must-stay.md": [
+      "技能",
+      "目录"
+    ],
+    "memory:tts-ai-interface-whole-track.md": [
+      "语音",
+      "tts"
+    ],
+    "memory:tts-local-qwen3-and-lan-speaker.md": [
+      "语音",
+      "tts"
+    ],
+    "memory:unified-content-search.md": [
+      "检索",
+      "内容"
+    ],
+    "memory:user-exam-memory-narrative-order.md": [
+      "军队文职",
+      "朗读"
+    ],
+    "memory:user-knowledge-delivery-targets.md": [
+      "偏好",
+      "落点"
+    ],
+    "memory:user-llm-channel-selection-policy.md": [
+      "模型",
+      "偏好"
+    ],
+    "memory:user-market-analysis-preferences.md": [
+      "行情",
+      "偏好"
+    ],
+    "memory:user-wenzhi-exam-identity.md": [
+      "军队文职",
+      "身份"
+    ],
+    "memory:user-working-preferences.md": [
+      "偏好",
+      "用户"
+    ],
+    "memory:wenzhi-application-procedures.md": [
+      "军队文职",
+      "报名"
+    ],
+    "component:FathomButton": [
+      "按钮",
+      "交互",
+      "表单"
+    ],
+    "component:FathomIconButton": [
+      "按钮",
+      "图标",
+      "交互"
+    ],
+    "component:FathomCard": [
+      "卡片",
+      "容器",
+      "布局"
+    ],
+    "component:SectionLabel": [
+      "标题",
+      "布局"
+    ],
+    "component:FathomRow": [
+      "列表",
+      "布局"
+    ],
+    "component:FathomSwitchRow": [
+      "开关",
+      "列表",
+      "设置"
+    ],
+    "component:FathomToggleSwitch": [
+      "开关",
+      "设置"
+    ],
+    "component:ExpandableCard": [
+      "卡片",
+      "折叠",
+      "布局"
+    ],
+    "component:FathomBar": [
+      "进度",
+      "反馈"
+    ],
+    "component:FathomSlider": [
+      "滑条",
+      "表单",
+      "交互"
+    ],
+    "component:AnimatedHeightLayout": [
+      "动效",
+      "布局"
+    ],
+    "component:WorkingOrb": [
+      "动效",
+      "加载",
+      "聊天"
+    ],
+    "component:MessageBubble": [
+      "聊天",
+      "气泡"
+    ],
+    "component:ToolLine": [
+      "聊天",
+      "工具"
+    ],
+    "component:Composer": [
+      "聊天",
+      "输入",
+      "表单"
+    ],
+    "component:EmptyHint": [
+      "空态",
+      "提示"
+    ],
+    "component:LoadingHint": [
+      "加载",
+      "提示"
+    ],
+    "component:LoadingBlock": [
+      "加载",
+      "骨架"
+    ],
+    "component:FathomPullRefresh": [
+      "刷新",
+      "交互"
+    ],
+    "component:FathomNoticeHost": [
+      "提示",
+      "通知"
+    ],
+    "component:rememberFathomNotice": [
+      "提示",
+      "状态"
+    ],
+    "component:FathomNoticeBar": [
+      "提示",
+      "通知"
+    ],
+    "component:MarkdownView": [
+      "聊天",
+      "正文",
+      "markdown"
+    ],
+    "component:DocArticle": [
+      "文档",
+      "正文",
+      "布局"
+    ],
+    "component:AnimatedNumber": [
+      "动效",
+      "数字"
+    ],
+    "component:FathomDrawer": [
+      "抽屉",
+      "导航",
+      "布局"
+    ],
+    "component:FathomDrawerItem": [
+      "抽屉",
+      "导航",
+      "列表"
+    ],
+    "skill:animate": [
+      "动效",
+      "交互"
+    ],
+    "skill:github-asset-sync": [
+      "git",
+      "同步"
+    ],
+    "skill:opencode-session-distill": [
+      "opencode",
+      "会话",
+      "记忆"
+    ],
+    "skill:practice": [
+      "军队文职",
+      "题库"
+    ],
+    "skill:report-page": [
+      "报告",
+      "文档"
+    ],
+    "skill:stock-quote": [
+      "行情",
+      "股票"
+    ],
+    "skill:wenzhi": [
+      "军队文职",
+      "备考"
+    ],
+    "skill:wenzhi-true-exam-import": [
+      "军队文职",
+      "真题"
+    ],
+    "api:Bridge 聊天": [
+      "聊天",
+      "接口"
+    ],
+    "api:B站提取": [
+      "b站",
+      "接口"
+    ],
+    "api:Git": [
+      "git",
+      "接口"
+    ],
+    "api:其他": [
+      "接口"
+    ],
+    "api:安卓": [
+      "安卓",
+      "构建",
+      "接口"
+    ],
+    "api:定时任务": [
+      "定时",
+      "接口"
+    ],
+    "api:密钥": [
+      "密钥",
+      "接口"
+    ],
+    "api:技能": [
+      "技能",
+      "接口"
+    ],
+    "api:文件": [
+      "文件",
+      "接口"
+    ],
+    "api:文档": [
+      "文档",
+      "接口"
+    ],
+    "api:日志": [
+      "日志",
+      "接口"
+    ],
+    "api:服务控制": [
+      "服务",
+      "接口"
+    ],
+    "api:概览": [
+      "概览",
+      "接口"
+    ],
+    "api:模型": [
+      "模型",
+      "接口"
+    ],
+    "api:浏览器": [
+      "浏览器",
+      "接口"
+    ],
+    "api:状态": [
+      "状态",
+      "接口"
+    ],
+    "api:真题转录": [
+      "军队文职",
+      "真题",
+      "接口"
+    ],
+    "api:系统": [
+      "系统",
+      "接口"
+    ],
+    "api:组件": [
+      "组件",
+      "接口"
+    ],
+    "api:联网搜索": [
+      "检索",
+      "接口"
+    ],
+    "api:行情": [
+      "行情",
+      "接口"
+    ],
+    "api:记忆": [
+      "记忆",
+      "接口"
+    ],
+    "api:隧道": [
+      "隧道",
+      "接口"
+    ],
+    "api:音色试听": [
+      "语音",
+      "接口"
+    ],
+    "api:额度": [
+      "额度",
+      "接口"
+    ],
+    "tool:market.query": [
+      "行情"
+    ],
+    "tool:system.help": [
+      "系统",
+      "自述"
+    ],
+    "tool:system.catalog": [
+      "系统",
+      "自述"
+    ],
+    "tool:schedule.tasks.list": [
+      "定时"
+    ],
+    "tool:schedule.tasks.detail": [
+      "定时"
+    ],
+    "tool:bili.extract": [
+      "b站"
+    ],
+    "tool:search.web": [
+      "检索"
+    ],
+    "tool:search.fetch": [
+      "检索"
+    ],
+    "tool:search.all": [
+      "检索",
+      "内容"
+    ],
+    "tool:search.status": [
+      "检索"
+    ],
+    "tool:practice.exam.inspect": [
+      "军队文职",
+      "真题"
+    ],
+    "tool:practice.exam.page-images": [
+      "军队文职",
+      "真题"
+    ],
+    "tool:practice.exam.parse": [
+      "军队文职",
+      "真题"
+    ],
+    "tool:memory.search": [
+      "记忆"
+    ],
+    "tool:memory.dupcheck": [
+      "记忆"
+    ],
+    "tool:memory.verify": [
+      "记忆"
+    ],
+    "tool:memory.write": [
+      "记忆"
+    ],
+    "tool:archive.digest": [
+      "归档",
+      "会话"
+    ],
+    "tool:archive.ledger.get": [
+      "归档"
+    ],
+    "tool:archive.ledger.set": [
+      "归档"
+    ],
+    "tool:opencode.sessions.list": [
+      "opencode",
+      "会话"
+    ],
+    "tool:opencode.session.digest": [
+      "opencode",
+      "会话"
+    ],
+    "tool:tts.synthesize": [
+      "语音"
+    ],
+    "tool:tts.job": [
+      "语音"
+    ],
+    "tool:tts.analyze": [
+      "语音"
+    ],
+    "tool:opencode.session.delete": [
+      "opencode",
+      "会话"
+    ],
+    "tool:android.build-install": [
+      "安卓",
+      "构建",
+      "部署"
+    ],
+    "tool:android.busy.list": [
+      "安卓",
+      "设备"
+    ],
+    "tool:android.pair": [
+      "安卓",
+      "设备"
+    ],
+    "tool:android.reconnect": [
+      "安卓",
+      "设备"
+    ],
+    "tool:android.busy.set": [
+      "安卓",
+      "设备"
+    ],
+    "tool:git.sync": [
+      "git",
+      "同步"
+    ],
+    "tool:secret.list": [
+      "密钥"
+    ],
+    "tool:secret.get": [
+      "密钥"
+    ],
+    "tool:secret.set": [
+      "密钥"
+    ],
+    "tool:docs.list": [
+      "文档"
+    ],
+    "tool:docs.get": [
+      "文档"
+    ],
+    "tool:docs.search": [
+      "文档",
+      "检索"
+    ],
+    "tool:components.list": [
+      "组件"
+    ],
+    "tool:components.search": [
+      "组件",
+      "检索"
+    ],
+    "tool:components.get": [
+      "组件"
+    ],
+    "tool:api_doc.get": [
+      "接口",
+      "文档"
+    ],
+    "tool:skill.list": [
+      "技能"
+    ],
+    "tool:skill.get": [
+      "技能"
+    ],
+    "tool:skill.set": [
+      "技能"
+    ],
+    "tool:skill.delete": [
+      "技能"
+    ]
+  }
+}

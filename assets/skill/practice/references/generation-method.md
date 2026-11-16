@@ -90,7 +90,7 @@ draft: 先写 28～32 题再筛到 20
 
 ### 3.3 error_tags
 
-- 宽、短、1～3 个；错题归类用。  
+- 细粒度、1～3 个，标到具体易错点（规则见 [proposition-guide.md](proposition-guide.md) §3）；错题归类用。
 - 不表示「这点不能再考」。
 
 ### 3.4 多写再筛

@@ -1,11 +1,12 @@
 ---
 name: service-manager-chat-stream
-description: 聊天流的硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态只认引擎终止事件快照仅补漏不判提前结束、静默超线先问快照不拿沉默判卡住、空白 delta 两端口径一致、serve 的 /message 倒序限量要在桥侧翻正、keep_running 裁尾以引擎完成标记判定、后台被冻结回前台一次性补数、供应商透传的英文报错要翻人话
-type: note
+description: 聊天流的硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态只认引擎终止事件快照仅补漏不判提前结束、静默超线先问快照不拿沉默判卡住、空白 delta 两端口径一致、serve 的 /message 倒序限量要在桥侧翻正、keep_running 裁尾以引擎完成标记判定、后台被冻结回前台一次性补数（Compose 版补数实现：ON_RESUME 问快照→finishTurn→refreshHistoryQuiet，streamGen 重建 SSE）、供应商透传的英文报错要翻人话
+type: feedback
 scope: global
 created: 2026-11-06
-updated: 2026-11-14
+updated: 2026-11-16
 ---
+
 **SSE 转发必须 read1，不能 read(amt)**：Python `http.client.HTTPResponse.read(amt)` 是"攒满 amt 字节才返回"的缓冲语义，`read1(amt)` 才是"缓冲区有几个字节吐几个字节"。桥侧 `_relay` 与 `_track_once` 曾都写 `read(4096)`：小事件（首连 server.connected、轮次增量 deltas、10s 心跳）永远凑不满 4KB 全部滞留缓冲，连带 App 消息流整体不实时、轻轮次几乎只能靠 idle 历史兜底才见内容；守护 reader 拿不到心跳，`guard.log` 每 ~63 秒刷一次"桥事件流瞬断（timed out）"。chunked 响应也不保证分块及时返回，chunked ≠ 流式。任何 Python SSE/流式转发代码一律 `read1(...)`，评审时看到 `read(数字)` 转发流直接列为缺陷。一级分流：分别抽测 serve:4096/event 与桥:8897/event 各 ~10 秒——桥 0 字节＝桥转发层；桥有数据守护没有＝守护 reader；都同迟＝引擎。
 
 **prompt 按 requestId 幂等**：App 早在请求体里带了 `requestId` 幂等键，宿主端原先完全没用它，导致"发送失败 → 出现两条同名会话"（同一 requestId 在 56ms 内 POST 两次，守护理两次都当新消息，各建一个 opencode 会话）。`/api/v1/bridge/prompt` 的幂等闸 `_prompt_idem_enter` / `_prompt_idem_settle` / `_prompt_idem_fail` + `_PROMPT_IDEM` 表（TTL 600s，并发等待 30s）：同键重复 POST 直接回放第一次的成功响应（`data.sessionId` 一致）不再碰 serve；首次真发**失败**要 fail 退坑，让同 requestId 的重试能真发（失败不能被回放锁死）；并发同键等首次落账后回放，落账只存成功 payload；无 requestId 的旧客户端不经闸门。enter/settle/fail 三段都要在——成功 settle、BridgeChatError 和兜底 except 里都要 fail，漏掉任一段要么锁死重试、要么回归双开。改 control.py 要重载守护主进程（`launchctl kickstart -k gui/$(id -u)/com.guard.daemon`），只重启 bridge 不加载新代码。
@@ -37,3 +38,5 @@ updated: 2026-11-14
 **Why:** 「消息流迟迟不出最新内容」「发消息没响应」「发一次开出两条会话」「任务异常中断后 App 还在呼吸」四类症状各自有独立根因，但都落在"靠单点信号判断状态"上；快照自愈与幂等闸是同一思路的两次落地。空白累积则暴露了流式与回放两条路径口径分叉的历史欠账。「终态靠快照自愈」的旧口径被 2026-11-07 实测推翻一半：快照"不忙"就地收尾造成任务未结束就提前显示结束标志——发送瞬间引擎还没登记忙碌，快照盲区不可用于提前收尾，只能补漏；同轮实测确认后台冻结会同时掐断连接与重连定时器，故补数动作放在前台恢复时一次性执行。
 
 **How to apply:** 改流式链路先确认 read1 与口径一致性，再谈超时调参；改 prompt 链路确认幂等闸三段齐全；报"没响应"先看会话尾部 finish/tokens；报"卡思考中"先等快照自愈再查引擎。守护 APP 侧改动优先动事件解析（`handleRaw`），守护只改转发；会话状态字段不要再加回会话清单。架构与配置见 service-manager-chat-bridge。
+
+**Compose 版聊天页丢了回前台补数（2026-11-16 用户报「后台跑完切回来没最后一段」）**：Compose 迁移只搬了布局，旧 View 版 `onResume` 的 chat 分支没平移（文件页平了、聊天页没有）。后台冻结期间 SSE 与 90ms 合批一起停摆，轮次在后台结束、终止事件一条没送到，本地 `chat.busy` 残留为真，`refreshHistoryQuiet()` 一进门就早退，最终正文因此不渲染。修法（`ChatScreen.kt`）：`LifecycleEventEffect(ON_RESUME)` → 先 `chat.flushDeltas()` 再 `ChatApi.snapshot()` 问真忙闲；`live == null || live.status != "busy"` 才 `finishTurn()` + `refreshHistoryQuiet()` + `loadSessions()`，仍在跑就不动忙闲、交给事件流；快照拿不到也不动 busy。无论哪种最后都 `streamGen++` 把 `LaunchedEffect(streamGen)` 整条重建（首趟取数只在 `booting` 还立着时跑），续传 `since=lastSeq`，超出守护 500 条环形缓冲由 `resync` 兜底。**Why:** 补数是「回前台」触发的动作，不是新口径；漏掉它的表现和「引擎没回」一模一样，最容易误判成服务端问题。**How to apply:** 迁 Compose 时逐个对照旧 Activity 的 onResume/onStart 分支；凡「后台跑完回前台没内容」，先看端上有没有 resume 补数，再看 `refreshHistoryQuiet` 是否被 `chat.busy` 早退挡住——补数前必须先 `finishTurn()`。

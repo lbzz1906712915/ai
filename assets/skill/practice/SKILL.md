@@ -14,7 +14,7 @@ description: "Practice 全能力唯一入口：题库/题集/资料/导图/练�
 - **调用查询**：`GET {base}/help` 每个会话首查一次、会话内复用（路由+约定+字段指引都在里面）；只在遇到 400 排障或首次用新接口时才翻 `practice-back/docs/AI_API.md`。后端重启后重查。
 - **读操作**：一次请求完成，不做前置探活。
 - **写操作**：接口带 `expect` 守卫的（答案修正类），一次 POST 就完成核对+写入，不匹配返回 409 且完全不写入——这类**不要再先 GET 一遍**，两步都做等于把同一份核对付两次钱。没有守卫的写入才走"GET 核对 → POST 写入"。响应 `verified=true` 即写入成功（派生统计已由后端重建），不强制回读；用户要看到统计变化时才回读 records。
-- **写前说明**：写前向用户说明目标和影响，写完回读确认；方向明确的写入（题目、资料、导图、记录修正）直接执行，不再逐项征求同意。
+- **写操作**：方向明确的写入直接执行，不逐项征求同意；有校验回读的以回读结果为准。
 - **运维**：后端代码更新后经统一守护重启单服务：`POST http://127.0.0.1:8888/api/v1/services/practice/restart`（守护程序控制面接口清单与约定动态查 `GET http://127.0.0.1:8888/help`；勿用 `/api/restart` 或重启整个守护进程，会中断全部服务）；改过后端先在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`（零依赖，后端没起时在线用例自动跳过），再跑一次 `tools/self_check.py` 确认 /help 路由表与实际一致。入口文件、运行时与日志目录变动只改 `practice-back/service.json`，统一守护按这份声明拉起进程。
 
 ## 清空作答
@@ -67,7 +67,7 @@ POST /answer-edits/latest/fix
 4. 写蓝图（默认权重 12×w1 + 6×w2 + 2×w3），按类型生成约 26～32 题草稿，筛选唯一解、题干差异、选项质量和题型占比；数理或解析类题加载 `references/reasoning-review.md` 做完整推演。
 5. 组织成完整题集 JSON，独立复核答案，然后 `validate → import`：只有 `ok=true` 且 `verified=true` 才算导入成功；覆盖已有需 `allow_overwrite=true`，重复题策略用 `duplicate_policy`。
 
-命题必检项、干扰项设计、`error_tags` 粒度、题干尾巴禁令、围绕高频/避免偏难怪/难度贴合分值：出题前过一遍 `references/question-quality.md`。时政题出题前另过 `references/exam-pattern.md` 里的「时政命题纪律」走价值取向，不考无意义精确数值。数学1（高等数学/线性代数/概率论与数理统计）另过同文件的「数学命题方式」：概念只能装在计算里考，题干必须给出可算对象，纯概念题每套 ≤2 道——系统主导出题接口已按这条闸门与配额执行，手工出题同样照此自查。
+命题门槛：出题前过一遍 `references/proposition-guide.md`（官方大纲边界＋命题学底线＋数学命题方式＋高频纪律＋自查清单），选项形态与错项收网的执行细则见 `references/options-chain.md`。时政题出题前另过 `references/exam-pattern.md` 里的「时政命题纪律」走价值取向，不考无意义精确数值。数学1（高等数学/线性代数/概率论与数理统计）按 `proposition-guide.md` §4：概念只能装在计算里考，题干必须给出可算对象，纯概念题每套 ≤2 道——系统主导出题接口已按这条闸门与配额执行，手工出题同样照此自查。
 
 出题证据与范围：
 
@@ -88,11 +88,10 @@ POST /answer-edits/latest/fix
 
 | 文件 | 内容 |
 |---|---|
-| `question-quality.md` | 命题必检项与关键约束（每次出题前过一遍） |
+| `proposition-guide.md` | 命题依据与质量底线（大纲边界、命题学标准、数学命题方式、高频纪律、自查清单；每次出题前必读） |
 | `practice-format.md` | 题集 JSON 载荷与格式标记 |
-| `proposition-guide.md`、`generation-method.md` | 命题方法 |
+| `generation-method.md` | 出题流程（蓝图、题干类型、多写再筛） |
 | `options-chain.md` | 易混点链 |
 | `exam-pattern.md`、`subject-families.md` | 题型规律与科目家族 |
 | `generation-pipeline.md` | 分批委托子代理出题的链路纪律（批大小/配平/重试阶梯） |
 | `reasoning-review.md` | 数理题推演复核 |
-| `tooling.md` | 出题工具链说明 |

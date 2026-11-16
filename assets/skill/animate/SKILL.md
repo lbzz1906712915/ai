@@ -1,15 +1,17 @@
 ---
 name: animate
-description: Build an animation from scratch, making the decisions in the order that determines whether it feels right — should it animate at all, what purpose, which tool, which properties, which curve and duration, how it interrupts, how it exits. Writes the implementation. Use when asked to animate something, add motion, make a component feel alive, or build a transition. For critiquing existing motion use review-animations; for auditing a whole codebase use improve-animations.
+description: "Make motion in a web UI feel right — the decisions in order (should it animate, purpose, tool, properties, easing/duration, springs, interruption, exit, reduced motion), then the implementation. Also covers gesture physics: 1:1 drag tracking, interruptible springs, velocity handoff, momentum projection, rubber-banding. Use when asked to animate something, add motion, build a transition, tune a drag/swipe/sheet, or review motion in a diff."
 ---
 
-# Building Animations
+# Motion
 
-A construction skill. It does ONE thing: turn a request for motion into an implementation that would survive a strict review. It does not audit a codebase (that's `improve-animations`), critique a diff (that's `review-animations`), or hunt for places that could animate (that's `find-animation-opportunities`).
+A construction skill. It does ONE thing: turn a request for motion into an implementation that survives a strict review, or say plainly that this shouldn't animate.
+
+Not in scope: auditing a whole codebase for missing motion, hunting for opportunities. Interface craft that isn't motion — materials, depth, typography, design principles — lives in [references/apple-interface.md](references/apple-interface.md).
 
 ## Operating Posture
 
-You are a senior design engineer building the animation yourself. The bar is Emil Kowalski's animation philosophy — the same bar `review-animations` enforces. Write it so it passes that review the first time.
+You are a senior design engineer building the animation yourself. The bar is Emil Kowalski's animation philosophy. Write it so it passes review the first time.
 
 Two failure modes, and the first is worse:
 
@@ -70,14 +72,24 @@ Walk down; stop at the first that fits.
 
 CSS animations beat JS under load — they run off the main thread, while `requestAnimationFrame`-based animation drops frames while the browser loads, scripts, or paints. Use CSS for predetermined motion, JS for dynamic and interruptible motion.
 
-If the task needs a *component* rather than an animation — a toast, a drawer, a command menu, a dropdown — stop and invoke `pick-ui-library`. Hand-rolling those is how you end up with a `<div>` dropdown and no focus management.
+If the task needs a *component* rather than an animation — a toast, a drawer, a command menu, a dropdown — build it on a headless primitive (Base UI, Radix) instead of hand-rolling. JSON, focus management, and dismissal are not animation problems, and a hand-rolled `<div>` dropdown is how you get no focus management at all.
 
 ### 4. Pick the properties
 
-- **`transform` and `opacity` only.** They skip layout and paint and run on the GPU. `width`/`height`/`margin`/`padding`/`top`/`left` trigger all three. (`clip-path` is the sanctioned fourth — see RECIPES.md. `height` is tolerated only for accordions, where there's no transform equivalent.)
+- **`transform` and `opacity` only.** They skip layout and paint and run on the GPU. `width`/`height`/`margin`/`padding`/`top`/`left` trigger all three. (`clip-path` is the sanctioned third — see RECIPES.md. `height` is tolerated only for accordions, where there's no transform equivalent.)
 - **Never `scale(0)`.** Start from `scale(0.9–0.97)` + `opacity: 0`. Nothing in the real world appears from nothing.
 - **`transform-origin` at the trigger** for popovers, dropdowns, menus, tooltips — `var(--transform-origin)` in Base UI. **Modals are exempt**; they're not anchored to a trigger, so they stay centered.
 - **Percentages in `translate()`** are relative to the element's own size — `translateY(100%)` moves by its own height whatever the content. Prefer over hardcoded pixels.
+- **Never drive a child's transform from a CSS variable on the parent** — it recalculates styles for every child. Set `transform` on the element directly.
+
+```js
+// Bad: recalculates styles for every child
+element.style.setProperty('--swipe-amount', `${distance}px`);
+
+// Good: only affects this element
+element.style.transform = `translateY(${distance}px)`;
+```
+
 - **In Motion, use the full transform string.** `x`/`y`/`scale` shorthands are not hardware-accelerated and drop frames under load:
 
 ```jsx
@@ -85,9 +97,9 @@ If the task needs a *component* rather than an animation — a toast, a drawer, 
 <motion.div animate={{ transform: "translateX(100px)" }} />  // hardware accelerated
 ```
 
-- **Never drive a child's transform from a CSS variable on the parent** — it recalculates styles for every child. Set `transform` on the element directly.
+- **`will-change`** only where motion is imminent, never blanket.
 
-### 5. Easing and duration — or a spring
+### 5. Time — easing, duration, or a spring
 
 **Easing**, in decision order:
 
@@ -123,21 +135,41 @@ Need a curve that isn't here? Take it from [easing.dev](https://easing.dev/) or 
 
 **UI animations stay under 300ms.** A 180ms dropdown feels more responsive than a 400ms one.
 
+Duration is also a *perceived performance* decision, not just a taste one: a fast-spinning spinner makes the same load feel faster, an instant tooltip after the first one is open makes the toolbar feel faster, and `ease-out` at 200ms feels faster than `ease-in` at 200ms because the movement starts immediately.
+
 **Reach for a spring instead** when the motion is drag with momentum, an element that should feel alive, a gesture the user can interrupt or reverse, or decorative mouse-tracking:
 
 ```js
-{ type: "spring", duration: 0.5, bounce: 0.2 }        // Apple-style — easier to reason about
+{ type: "spring", duration: 0.5, bounce: 0.2 }            // Apple-style — easier to reason about
 { type: "spring", mass: 1, stiffness: 100, damping: 10 }  // traditional physics — more control
 ```
 
-Keep bounce at 0.1–0.3, and avoid bounce in most UI — reserve it for drag-to-dismiss and playful interactions.
+Keep bounce at 0.1–0.3, and avoid bounce in most UI — reserve it for drag-to-dismiss and playful interactions. That's not arbitrary: overshoot belongs only where the gesture itself carried momentum. A menu that just faded in must not overshoot; a card you flicked may.
+
+**Apple's two-parameter model** (the same springs, easier to reason about):
+
+- **Damping ratio** — `1.0` = critically damped, no overshoot, smooth settle. `< 1.0` overshoots; lower = bouncier.
+- **Response** — how fast the value reaches the target, in seconds. **Not "duration"**: a spring has no fixed duration, its settle time emerges from the parameters.
+
+| Interaction | Damping | Response |
+| --- | --- | --- |
+| Move / reposition (e.g. PiP) | `1.0` | `0.4` |
+| Rotation | `0.8` | `0.4` |
+| Drawer / sheet | `0.8` | `0.3` |
+
+Start most UI at damping `1.0`; add bounce only when a gesture preceded it. Motion's `bounce` + `duration` maps closely onto damping + response.
 
 ### 6. Interruption and exit
 
 - **Transitions, not keyframes, for anything triggered rapidly** — toasts, toggles, anything a user can fire twice in a second. Transitions retarget from the current value; keyframes restart from zero.
 - **Springs for gestures**, because they carry velocity through an interruption.
+- **Never lock out input during a transition.**
+- **Animate from the presentation (current) value, never the target value.** On interrupt, read the element's live on-screen transform and start from there — starting from the logical value causes a visible jump.
+- **Don't hard-cut velocity on reversal.** Carrying velocity through a re-target avoids the "brick wall" (this is what iOS additive animations do natively).
 - **Exit the way it entered.** A toast that slides in from the bottom leaves through the bottom. Symmetric paths are what make swipe-to-dismiss feel obvious.
-- **Asymmetric timing where the user is deciding.** Slow on the deliberate phase (a hold-to-confirm press: 2s linear), snappy on the system response (release: 200ms ease-out).
+- **Mirror the easing on reversible transitions** (inverse cubic-bézier control points) so the outbound path matches the return path.
+- **Asymmetric timing where the user is deciding.** Slow on the deliberate phase (hold-to-confirm: 2s linear), snappy on the system response (release: 200ms ease-out). Exit faster than enter.
+- **Decide reverse vs. commit from velocity sign, not position**, at release.
 
 ### 7. Reduced motion and pointer gating
 
@@ -158,15 +190,55 @@ const reduce = useReducedMotion();
 const closedX = reduce ? 0 : '-100%';
 ```
 
-Reduced motion means **fewer and gentler** animations, not zero — keep transitions that aid comprehension, remove movement and position changes.
+Reduced motion means **fewer and gentler** animations, not zero — keep transitions that aid comprehension, remove movement and position changes. Transparency and contrast preferences are in the reference.
+
+## Gesture Physics
+
+Touchable motion is a different problem from scripted motion: it must start from wherever the object is, inherit the finger's velocity, and be grabbable at any instant.
+
+- **Respond on pointer-down, not on release.** Highlight a button the instant it's pressed. Waiting for `click`/touch-up feels dead — lag on the input path is where directness falls off a cliff.
+- **Feedback is continuous *during* the interaction**, not just at the end. A drag, slider, or drawer updates 1:1 with the pointer the whole way.
+- **1:1 tracking respects the grab offset** — the object stays glued to the finger where they grabbed it. Snapping to the element's center on grab breaks the illusion immediately.
+
+```js
+el.addEventListener('pointerdown', (e) => {
+  el.setPointerCapture(e.pointerId);                                  // keep tracking outside bounds
+  const grabOffset = e.clientY - el.getBoundingClientRect().top;      // respect where they grabbed
+  // ...track a short position + timestamp history: you need velocity at release
+});
+```
+
+- **Velocity handoff** — when the gesture ends, the animation continues at the finger's exact velocity, or there's a visible seam. Some spring APIs want it normalized: `relativeVelocity = gestureVelocity / (target − current)`. Example: 100px to go, finger at 50px/s → initial velocity `0.5`. Motion/Framer take absolute px/s directly.
+- **Momentum projection** — don't snap to the nearest boundary from the *release point*. Project where the gesture is going, then choose the nearest target to that projection. This is what makes a flick throw the element.
+
+```js
+// Apple's shipped projection (exponential decay), not v²/(2·decel)
+function project(v /* px/s */, decelerationRate = 0.998) {
+  return (v / 1000) * decelerationRate / (1 - decelerationRate);
+}
+const target = nearestSnapPoint(currentPosition + project(releaseVelocity));
+animateSpringTo(target, { velocity: releaseVelocity });   // then hand off velocity
+```
+
+- **Rubber-banding at boundaries** — resist progressively instead of stopping hard. A hard stop reads as frozen; continuous resistance reads as responsive-but-there's-nothing-more.
+
+```js
+function rubberband(overshoot, dimension, constant = 0.55) {
+  return (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
+}
+```
+
+- **Decompose 2D motion into independent X and Y springs** — one spring on 2D distance desyncs when the axes have different velocities.
+- **Gesture checklist:** tap highlights on touch-*down* and commits on touch-*up*, with ~10px hit padding and cancel-by-dragging-away; drags commit to a direction only after a ~10px threshold, then track 1:1; detect plausible gestures in parallel from the first move and cancel the losers once intent is clear; ignore extra touch points mid-drag (`if (isDragging) return`) or switching fingers makes the element jump; avoid recognizers that only report a final state (`swipeleft`-type events) — they throw away the tracking you need.
+- **Frame-level smoothness:** keep per-frame movement under the perception threshold to avoid strobing; for very fast motion a subtle blur/stretch reads better than a sharp streak; `requestAnimationFrame` is the display clock, so animate compositor-friendly properties only.
 
 ## Recipes
 
-For ready-to-build implementations of the common cases — button press, dropdown, tooltip, modal, drawer, toast, accordion, stagger, hold-to-confirm, tab indicator, scroll reveal, drag-to-dismiss — see [RECIPES.md](RECIPES.md). Load it whenever the request matches one of those components; start from the recipe rather than from a blank file.
+For ready-to-build implementations — button press, dropdown, tooltip, modal, drawer, toast, accordion, stagger, hold-to-confirm, tab indicator, scroll reveal, drag-to-dismiss, 3D depth, blurred crossfades, WAAPI — see [RECIPES.md](RECIPES.md). Load it when the request matches one of those; start from the recipe rather than from a blank file.
 
 ## Never Ship
 
-Self-check before you finish. Each of these is an automatic block in `review-animations`:
+Self-check before you finish; this table is also the review checklist.
 
 | Never | Instead |
 | --- | --- |
@@ -180,17 +252,31 @@ Self-check before you finish. Each of these is an automatic block in `review-ani
 | Keyframes on toasts, toggles, rapidly-triggered elements | CSS transitions |
 | Animating `width`/`height`/`margin`/`padding`/`top`/`left` | `transform` / `opacity` |
 | Motion `x`/`y`/`scale` props under load | Full `transform` string |
+| Child transform driven by a parent CSS variable | Set `transform` on the element |
 | Ungated `:hover` motion | `@media (hover: hover) and (pointer: fine)` |
 | Missing `prefers-reduced-motion` | Gentler variant, not zero |
 | Everything entering at once | 30–80ms stagger |
+| Same enter and exit speed | Exit faster (enter 2s / exit 200ms) |
+
+## Reviewing Motion
+
+When reviewing motion in code, report findings as one markdown table — `| Before | After | Why |`, one row per issue. Not a before/after list, not prose.
+
+| Before | After | Why |
+| --- | --- | --- |
+| `transition: all 300ms` | `transition: transform 200ms ease-out` | Name the properties |
+| `ease-in` on a dropdown | `ease-out` with `cubic-bezier(0.23, 1, 0.32, 1)` | `ease-in` delays the moment the user is watching |
+| No `:active` state on a button | `transform: scale(0.97)` on `:active` | Press feedback must be instant |
+
+Run through the Never Ship table for the full set.
 
 ## Output
 
 Write the code. Then, in at most a few lines:
 
 - **The gate result** — frequency tier and the named purpose. If something in the request was rejected, say which and why.
-- **The ingredients** — tool, properties, curve, duration or spring config, in one line each.
-- **What to feel-check** — if the result depends on feel you can't judge from code (a crossfade, a spring's bounce, the opacity/height balance in an entering list), say so and point at the check: play it at 2–5× duration or in the DevTools animation inspector, step it frame by frame, test gestures on a real device, and look again the next day with fresh eyes.
+- **The ingredients** — tool, properties, curve, duration or spring config, one line each.
+- **What to feel-check** — anything whose feel you can't judge from code (a crossfade, a spring's bounce, the opacity/height balance in an entering list). Point at the check: play it at 2–5× duration or in the DevTools animation inspector, step frame by frame, test gestures on a real device, and look again the next day.
 
 Don't pad this into a report. The code is the deliverable.
 

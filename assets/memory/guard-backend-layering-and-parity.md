@@ -1,0 +1,18 @@
+---
+name: guard-backend-layering-and-parity
+description: 方寸后端分层范式（api 只做 HTTP、services 纯函数、ports 出站、workers 长任务，Python 之间不 subprocess）与重构口径（组织方式可重写、计算结果不许改，用 golden 对拍）
+type: project
+scope: global
+created: 2026-11-16
+updated: 2026-11-16
+---
+
+**方寸后端的分层范式（2026-11-15 落地）**：`api/<域>.py` 只做 HTTP 面（入参、响应映射），`services/` 是纯业务函数（不读 argv、不 print），`ports/` 统一出站适配（行情抓取、adb、隧道、LLM 各一个 adapter，httpx 取代 curl 子进程），`workers/` 放长跑线程。Python 之间不再起 subprocess，剩下的外部进程只有 adb、gradle、node、frpc 这类真外部工具。能力契约单一来源：能力清单派生路由、自述与 OpenAPI，不再四份手写字符串互相比对。
+
+**不引 Web 框架是现状边界**：计划书里写的 FastAPI 最终没有落地，实际是标准库 `http.server` 加自建分层；这台机器上没有 pydantic，暂时按"不新增依赖"处理。验收按落地形态看，不按计划书里的框架名卡。
+
+**重写口径**：抓取与组织方式可以整段推翻重做，计算结果的口径不许顺手改。口径敏感的脚本只换外壳（argv、print 换掉，函数体原样搬），用 golden 快照逐字段对拍；对拍不过就是重写写坏了，不是口径该改。
+
+**Why:** 用户 2026-11-15 的原话是"以最终的需求为准，如果有更好的方案直接采纳"，同时要求"抓取方式可以改、结论口径不许改"——行情与决策类输出只描述状态、不给买卖指令，口径漂了整套分析就不能用。计划书与落地分叉过一次（FastAPI → 标准库），按文档验收会误判。
+
+**How to apply:** 加能力先在 `services/` 写纯函数、再由 `api/` 包一层 HTTP，出站一律走 `ports/`，不要在 handler 里现写 http_get 或 subprocess；重构计算类脚本前先录 golden，搬完逐字段对拍；引用改造进度时看代码与提交，不看计划书的阶段名。

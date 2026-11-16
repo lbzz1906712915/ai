@@ -4,8 +4,9 @@ description: 语音合成用本地 Qwen3-TTS（豆包无免费途径）；音箱
 type: feedback
 scope: global
 created: 2026-10-29
-updated: 2026-11-12
+updated: 2026-11-16
 ---
+
 语音合成路线（2026-10-28 实测）：豆包语音只有火山引擎付费 API、需密钥，无干净免费方案；本机已部署开源 Qwen3-TTS，M1 离线可跑、9 种音色、语气可用指令调整，守护经 /api/v1/voice 系列接口供给。音箱定时播放不走蓝牙——小米音箱蓝牙模式需手动开启且存在省电休眠、自动退出等通病，定时可靠性不足；改走局域网 DLNA/HTTP 推送，联网即可、无需维持长连接，音箱断网自动回退 Mac 扬声器并记录。
 
 逐句合成时，短句输入+收紧语气指令可解决拖尾音（2026-10-29 实测，37 句逐句重合成拼整轨成功）。
@@ -27,3 +28,5 @@ TTS 产物目录（2026-11-08 实测翻车）：逐句音频和文案原本住 `
 **Why:** 蓝牙链路实测连不上且稳定性差，局域网方案验证可正常播放与停止；豆包免费路线排查后确认不存在，重查一次浪费一整轮选型。
 
 **How to apply:** 再需要合成整篇朗读直接走 MCP `guard_tts_synthesize`（App 的逐句页 2026-11-12 已退役），不再搜豆包免费方案；音箱播放一律用局域网链路，前提音箱与 Mac 同 Wi-Fi。出片即覆盖 `~/AI/output/时政早听.mp3`，不需要手工搬文件；给「导出/播放」这类要长期存在的成品找落点时选 `~/AI/output/`，别放 `~/AI/.tmp`（凌晨清理杀隔夜文件与正在运行的后台任务）。守护音色接口有 120 秒超时，整篇长文本合成走后台 CLI。
+
+队列写入实测不可用（2026-11-16，S12 在 192.168.1.14:9999）：设备确实暴露 xiaomi `Queue`（AddURI/RemoveAll/Reorder）、`Playlist`（Create/AddURI/SaveQueue…）、tencent `QPlay`（InsertTracks/RemoveTracks/GetTracksInfo/GetMaxTracks）三套服务，但用本机局域网 mp3 和公网 mp3 分别调 `Queue.AddURI`，回包都是 200 且 `NumTracksAdded=0`，`QPlay.GetTracksCount` 始终 0；`Playlist.Create` 直接 501 Not Implemented。所以早听音频没法进音箱自己的播放列表，只能挂 AVTransport 当前项——这是设备限制，不是实现没写。真要让音频出现在列表里，代价是给 Mac 常驻一个固定端口的 HTTP 服务（临时端口地址一旦失效就成了点不动的僵尸条目），而队列是持久状态、每天一条还会越攒越多，清理要靠 RemoveAll 连带清掉用户自己加的条目，不值得。想留着回放，就把 mp3 当共享文件放 Mac 上，别指望塞进音箱列表。

@@ -289,6 +289,31 @@ Settle with a spring so an interrupted drag keeps its velocity:
 
 ---
 
+## 3D depth
+
+`rotateX()` / `rotateY()` with `transform-style: preserve-3d` give real depth in CSS — coin flips, orbiting badges, card tilts, no JavaScript.
+
+```css
+.wrapper {
+  transform-style: preserve-3d;
+}
+
+@keyframes orbit {
+  from { transform: translate(-50%, -50%) rotateY(0deg)   translateZ(72px) rotateY(360deg); }
+  to   { transform: translate(-50%, -50%) rotateY(360deg) translateZ(72px) rotateY(0deg); }
+}
+```
+
+## Before/after comparison slider
+
+Two stacked images; clip the top one by the drag position. No extra DOM, fully hardware-accelerated.
+
+```css
+.top {
+  clip-path: inset(0 50% 0 0); /* right inset follows the drag */
+}
+```
+
 ## Masking a crossfade that won't settle
 
 When two states overlap visibly during a transition and no amount of easing or duration tuning fixes it, blur the seam:

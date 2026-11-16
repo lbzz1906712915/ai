@@ -1,0 +1,1139 @@
+{
+  "ok": true,
+  "components": [
+    {
+      "name": "FathomButton",
+      "zh": "按钮",
+      "purpose": "按钮：主/次/危险/幽灵/描边/透明六种观感 × 小/中/大三档 × 胶囊/圆角方/正圆三种形态，触觉按危险性分档",
+      "params": "text、onClick、tone、size、shape、enabled、leading 图标",
+      "usage": "FathomButton(\n    text = \"保存\",\n    onClick = { save() },\n    tone = FathomButtonTone.Primary,\n    size = FathomButtonSize.Medium,\n    shape = FathomButtonShape.Pill,\n)",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "按钮文字，只写动作，不写「点击」这类提示"
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "tone",
+          "type": "FathomButtonTone",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "size",
+          "type": "FathomButtonSize",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "shape",
+          "type": "FathomButtonShape",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "leading",
+          "type": "ImageVector?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "textStyle",
+          "type": "TextStyle?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomRadius.row = 12dp",
+        "FathomSpace.sm = 6dp",
+        "FathomRadius.pill = 14dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomIconButton",
+      "zh": "图标按钮",
+      "purpose": "只有图标的按钮：小/中/大三档，胶囊/圆角方/正圆三种形态，按钮上不写字",
+      "params": "icon（painterResource 取矢量图）、active（展开态换底色）、enabled、size（三档）、shape（三档）",
+      "usage": "FathomIconButton(\n    icon = painterResource(R.drawable.ic_search),\n    contentDescription = \"搜索\",\n    onClick = { openSearch() },\n    active = false,\n    size = FathomButtonSize.Medium,\n    shape = FathomButtonShape.Circle,\n)",
+      "arguments": [
+        {
+          "name": "icon",
+          "type": "Painter",
+          "default": "",
+          "note": "矢量图，painterResource 取；图标大小由 size 决定，不再单独调"
+        },
+        {
+          "name": "contentDescription",
+          "type": "String",
+          "default": "",
+          "note": "读屏念的名字，按钮上不写字时必须给"
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "active",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "size",
+          "type": "FathomButtonSize",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "shape",
+          "type": "FathomButtonShape",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomRadius.row = 12dp",
+        "FathomRadius.pill = 14dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomCard",
+      "zh": "卡片",
+      "purpose": "所有分组的容器：主题卡面色 + 18dp 圆角，无描边；点按自带按压缩放与触觉",
+      "params": "onClick 可空（为空则纯展示，不可点）、content",
+      "usage": "FathomCard {\n    Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {\n        内容()\n    }\n}\n\n// 整卡可点：\nFathomCard(onClick = { open() }) { 内容() }",
+      "arguments": [
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "卡内不再叠 Material 卡；需要内凹块用 `FathomColors.CardInner`。"
+      ],
+      "tokens": [
+        "FathomRadius.card = 18dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "SectionLabel",
+      "zh": "分组小标题",
+      "purpose": "卡片上方那行小标题，12sp 灰字",
+      "params": "text",
+      "usage": "SectionLabel(\"最近使用\")\nFathomCard { 列表() }",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "分组名，只写名字，不写数量或解释"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomRow",
+      "zh": "列表行",
+      "purpose": "列表行：身份 + 次要说明 + 右侧状态，明细进详情不进行内",
+      "params": "subtitle、status、statusColor、onClick",
+      "usage": "FathomRow(\n    title = \"文件传输\",\n    subtitle = \"192.168.1.8 · 刚刚\",\n    status = \"已连接\",\n    statusColor = FathomColors.Green,\n    onClick = { open() },\n)",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "身份：文件名、服务名、设备名"
+        },
+        {
+          "name": "subtitle",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "status",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "statusColor",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomRadius.row = 12dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomSwitchRow",
+      "zh": "开关行",
+      "purpose": "带开关的整行设置项，点整行切态",
+      "params": "title、checked、onCheckedChange、subtitle",
+      "usage": "var dark by remember { mutableStateOf(true) }\nFathomSwitchRow(\n    title = \"深色主题\",\n    checked = dark,\n    onCheckedChange = { dark = it },\n    subtitle = \"切换后页面重建\",\n)",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "设置项名字"
+        },
+        {
+          "name": "checked",
+          "type": "Boolean",
+          "default": "",
+          "note": "当前状态，由调用方持有"
+        },
+        {
+          "name": "onCheckedChange",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "subtitle",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "titleStyle",
+          "type": "TextStyle",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "整行可点，右侧只显示状态；开关本身别再挂点击，交给 `FathomToggleSwitch(onCheckedChange = null)`。"
+      ],
+      "tokens": [
+        "FathomRadius.row = 12dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomToggleSwitch",
+      "zh": "开关",
+      "purpose": "紧凑开关本体（38×22dp 基准），尺寸随字号档位同比缩放",
+      "params": "checked、onCheckedChange（null 则只显示）、enabled",
+      "usage": "var on by remember { mutableStateOf(false) }\nFathomToggleSwitch(checked = on, onCheckedChange = { on = it })",
+      "arguments": [
+        {
+          "name": "checked",
+          "type": "Boolean",
+          "default": "",
+          "note": "当前状态"
+        },
+        {
+          "name": "onCheckedChange",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "别用 Material3 `Switch`：它的轨道 `requiredSize(52×32dp)`，`Modifier.size` 压不下去。",
+        "轨道 38×22dp 基准，乘当前 `fontScale`；滑块内边距 2dp，位移走 `Motion.spatialDp` 弹簧。",
+        "`onCheckedChange` 传 `null` 表示只显示状态、不可点按（整行已有点按入口时用）。",
+        "设置页开关行、首页开关、定时任务行三处都走它。"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "ExpandableCard",
+      "zh": "可展开卡片",
+      "purpose": "可展开卡片：收起态只留标题行，展开高度走同一组弹簧",
+      "params": "title、expanded、onToggle、body",
+      "usage": "var open by remember { mutableStateOf(false) }\nExpandableCard(\n    title = \"更多设置\",\n    expanded = open,\n    onToggle = { open = !open },\n) {\n    展开区内容()\n}",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "标头文字，同时也是展开按钮"
+        },
+        {
+          "name": "expanded",
+          "type": "Boolean",
+          "default": "",
+          "note": "由调用方持有，组件不自己管状态"
+        },
+        {
+          "name": "onToggle",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "body",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "空段不摆空卡：没有入参／出参／示例就不出这一张。"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomBar",
+      "zh": "进度条",
+      "purpose": "细进度条（占比、额度），固定 6dp 高",
+      "params": "progress 0f..1f",
+      "usage": "FathomBar(progress = used / total)\nText(\"已用 62%\", style = MaterialTheme.typography.bodySmall)",
+      "arguments": [
+        {
+          "name": "progress",
+          "type": "Float",
+          "default": "",
+          "note": "0f..1f，越界会被夹住"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomSlider",
+      "zh": "滑条",
+      "purpose": "连续滑条：字号这类要随手拖、没有整档边界的数值；需要松手才生效就走 onValueChangeFinished",
+      "params": "value、onValueChange、valueRange、onValueChangeFinished",
+      "usage": "var scale by remember { mutableFloatStateOf(1f) }\nFathomSlider(\n    value = scale,\n    onValueChange = { scale = it },\n    valueRange = 0.85f..1.3f,\n    onValueChangeFinished = { applyScale(scale) },\n)",
+      "arguments": [
+        {
+          "name": "value",
+          "type": "Float",
+          "default": "",
+          "note": "当前值，由调用方持有"
+        },
+        {
+          "name": "onValueChange",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "valueRange",
+          "type": "ClosedFloatingPointRange<Float>",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onValueChangeFinished",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "设置页字号滑条用它，形态与取值见「字体」一节。",
+        "拖动只更新本地预览，`onValueChangeFinished` 才落盘并重建；边拖边重建会打断手势。"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "AnimatedHeightLayout",
+      "zh": "高度过渡容器",
+      "purpose": "View 层竖直容器：内容换块（骨架→真值、某块显隐、折叠栏展开收起）时高度弹簧过渡，不再硬跳；Compose 侧对应 animateContentSize",
+      "params": "animateContentChange { 换内容 }；animateFold(expanded) 折叠/展开；只用在 wrap_content 高度的位置",
+      "usage": "// 换块：骨架 → 真值\nbody.animateContentChange {\n    skeleton.visibility = View.GONE\n    content.visibility = View.VISIBLE\n}\n\n// 折叠栏\npanel.animateFold(expanded = open) {\n    body.visibility = if (open) View.VISIBLE else View.GONE\n}",
+      "arguments": [
+        {
+          "name": "animateContentChange",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "animateFold",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "context / attrs",
+          "type": "Context / AttributeSet?",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/AnimatedHeightLayout.kt"
+    },
+    {
+      "name": "WorkingOrb",
+      "zh": "进行中点阵球",
+      "purpose": "进行中过程的点阵球；只给正在跑的过程用，完成态不摆图标",
+      "params": "running",
+      "usage": "WorkingOrb(Modifier.size(18.dp), running = true)\nText(\"正在读取文件\", style = MaterialTheme.typography.bodySmall)",
+      "arguments": [
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "running",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "只在「正在干活」时挂，跑完 `setRunning(false)` 或 `freeze()`，不做常驻无限动画。",
+        "浅色模式整球单色黑；停止钮保持语义红，不跟主题走。",
+        "列表滚动时由 `ScrollPause` 停帧，滚动帧预算优先给列表。"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/WorkingOrb.kt"
+    },
+    {
+      "name": "MessageBubble",
+      "zh": "消息气泡",
+      "purpose": "一条对话内容：用户消息实底气泡靠右，AI 正文平铺靠左，都不加边框",
+      "params": "text、mine",
+      "usage": "MessageBubble(text = \"帮我看下这台机器\", mine = true)\nMessageBubble(text = \"正在读取内存占用…\", mine = false)",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "这一条的内容原文"
+        },
+        {
+          "name": "mine",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 是用户，false 是 AI/系统"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomRadius.card = 18dp",
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.md = 8dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "ToolLine",
+      "zh": "工具步骤行",
+      "purpose": "工具过程一行：动作名 + 一句话目标，进行中摆点阵球，完成/出错只留一个点",
+      "params": "title、detail、state（running / done / error）",
+      "usage": "ToolLine(title = \"读取文件\", detail = \"build.gradle\", state = \"running\")\nToolLine(title = \"读取文件\", detail = \"build.gradle\", state = \"done\")\nToolLine(title = \"执行命令\", detail = \"权限不足\", state = \"error\")",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "动作名：读取 / 搜索 / 执行"
+        },
+        {
+          "name": "detail",
+          "type": "String",
+          "default": "",
+          "note": "一句话目标（文件名、关键词），可空"
+        },
+        {
+          "name": "state",
+          "type": "String",
+          "default": "",
+          "note": "running 转球 / done 灰点 / error 红点"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomSpace.xxs = 2dp",
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.sm = 6dp",
+        "FathomRadius.full = 999dp",
+        "FathomSpace.md = 8dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "Composer",
+      "zh": "输入栏",
+      "purpose": "聊天输入栏：胶囊输入 + 一个主按钮，忙碌时同一位置变「打断」",
+      "params": "text、onText、busy、onSend、onStop、placeholder",
+      "usage": "Composer(\n    text = input,\n    onText = { input = it },\n    busy = running,\n    onSend = { send(input) },\n    onStop = { stop() },\n)",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "输入内容，由调用方持有"
+        },
+        {
+          "name": "onText",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "busy",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 时按钮变「打断」，点击走 onStop"
+        },
+        {
+          "name": "onSend",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onStop",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "placeholder",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "发送前先处理 IME 组合态再发送和清空；发送后立即整体清空会抹掉随后上屏的内容。",
+        "「发出旧内容／首字截断／发送后又冒字」先查 IME composition 时序，不先归因网络。"
+      ],
+      "tokens": [
+        "FathomSpace.pageEdge = 20dp",
+        "FathomSpace.md = 8dp",
+        "FathomRadius.pill = 14dp",
+        "FathomSpace.lg = 12dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "EmptyHint",
+      "zh": "空态提示",
+      "purpose": "居中提示行：空态说明、中断标记",
+      "params": "text",
+      "usage": "EmptyHint(\"还没有对话\")\nEmptyHint(\"已中断\")",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "一句说明"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "LoadingHint",
+      "zh": "行内加载",
+      "purpose": "行内加载：提示跟着被加载的那一行/那一段走，不抢整块版面",
+      "params": "text（默认「正在读取…」）",
+      "usage": "LoadingHint()\nLoadingHint(\"正在读取磁盘占用…\")",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xxs = 2dp",
+        "FathomSpace.md = 8dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
+    },
+    {
+      "name": "LoadingBlock",
+      "zh": "整块加载",
+      "purpose": "整块加载：内容区还没有东西可显示时占住版面，居中一转圈加一行说明",
+      "params": "text（默认「正在读取…」）",
+      "usage": "Box(Modifier.fillMaxWidth().height(160.dp)) {\n    LoadingBlock(\"正在读取服务状态…\")\n}",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xxl = 20dp",
+        "FathomSpace.xxxl = 24dp",
+        "FathomSpace.xxs = 2dp",
+        "FathomSpace.md = 8dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
+    },
+    {
+      "name": "FathomPullRefresh",
+      "zh": "下拉刷新",
+      "purpose": "下拉刷新：包住整页（含页头），指示器从页面最上方滑出",
+      "params": "refreshing、onRefresh、modifier",
+      "usage": "FathomPullRefresh(\n    refreshing = refreshing,\n    onRefresh = { reload() },\n    modifier = Modifier.fillMaxSize(),\n) {\n    Column(Modifier.fillMaxSize()) { 页头(); 内容() }\n}",
+      "arguments": [
+        {
+          "name": "refreshing",
+          "type": "Boolean",
+          "default": "",
+          "note": "由调用方持有，结束时置回 false"
+        },
+        {
+          "name": "onRefresh",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "收尾只归用户主动下拉那一次；切页、`onResume`、回包触发的刷新不碰 `finishRefresh()`。",
+        "同一请求在飞不叠请求，挂补读标记，落地后串一次强制重读，期间保持下拉态。",
+        "强制重读不清空旧值：卡头显「更新中…」，进度条用 indeterminate。",
+        "触发距离 56dp 不乘系数；兜底收尾 75 秒，须大于上游最慢耗时。"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/RefreshComponents.kt"
+    },
+    {
+      "name": "FathomNoticeHost",
+      "zh": "提示条宿主",
+      "purpose": "底部提示条：操作结果弹一句，2.6 秒自己退场",
+      "params": "state（来自 rememberFathomNotice）、modifier",
+      "usage": "val notice = rememberFathomNotice()\nBox(Modifier.fillMaxSize()) {\n    内容()\n    FathomNoticeHost(notice, Modifier.align(Alignment.BottomCenter))\n}",
+      "arguments": [
+        {
+          "name": "state",
+          "type": "FathomNoticeState",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "结果统一用屏下一句提示：正在检查／已是最新／失败原因／已下载；停留约 2.6 秒自动退场。",
+        "进页面不重复弹旧状态；`android.widget.Toast` 一律禁用，设计闸门会拦。",
+        "挂在页面根 `Box` 的 `BottomCenter`，不嵌在卡片里。"
+      ],
+      "tokens": [
+        "FathomSpace.pageEdge = 20dp",
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.md = 8dp",
+        "FathomRadius.pill = 14dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
+    },
+    {
+      "name": "rememberFathomNotice",
+      "zh": "提示条状态",
+      "purpose": "提示条状态入口：state.show(文字) 弹一句，同一条再弹也会重新计时",
+      "params": "无（返回 FathomNoticeState）",
+      "usage": "val notice = rememberFathomNotice()\nFathomButton(text = \"保存\", onClick = {\n    save()\n    notice.show(\"已保存\")\n})",
+      "arguments": [
+        {
+          "name": "返回值",
+          "type": "FathomNoticeState",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "每页一个宿主，`rememberFathomNotice()` 拿到 `show`；跨页共用要提到外层，别各页各造一个。"
+      ],
+      "tokens": [
+        "FathomSpace.pageEdge = 20dp",
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.md = 8dp",
+        "FathomRadius.pill = 14dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
+    },
+    {
+      "name": "FathomNoticeBar",
+      "zh": "只读提示条",
+      "purpose": "只读提示条：不带动画与定时，调用方自己决定显示与否",
+      "params": "text、modifier",
+      "usage": "FathomNoticeBar(\"定位已开启\")",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "一条短说明"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.md = 8dp",
+        "FathomRadius.pill = 14dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
+    },
+    {
+      "name": "MarkdownView",
+      "zh": "Markdown 正文",
+      "purpose": "Markdown 正文渲染：标题/段落/列表/引用/代码块/表格 + 行内粗体、代码、链接；文档页、组件库、聊天回答共用",
+      "params": "markdown、onLink（链接点击）、onHeadingOffset（回报标题纵向位置）",
+      "usage": "MarkdownView(\n    markdown = text,\n    onLink = { url -> open(url) },\n    onHeadingOffset = { title, y -> offsets[title] = y },\n)",
+      "arguments": [
+        {
+          "name": "markdown",
+          "type": "String",
+          "default": "",
+          "note": "md 原文；只认文档里真用到的语法"
+        },
+        {
+          "name": "onLink",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onHeadingOffset",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "表格同列等宽、有格线，格内换行不破版。",
+        "正文只走主题字号与行高，不在渲染里另设字族。"
+      ],
+      "tokens": [
+        "FathomSpace.md = 8dp",
+        "FathomSpace.xs = 4dp",
+        "FathomSpace.sm = 6dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/MarkdownView.kt"
+    },
+    {
+      "name": "DocArticle",
+      "zh": "文档正文容器",
+      "purpose": "文档正文容器：静态 md 正文 + 可选标题行 + 可选文末数据块（键值/表格/代码）。文档页各栏目共用，正文改文件即生效，会变的数据走数据块",
+      "params": "markdown、header（标题行插槽）、blocks（DocBlock.Keys/Table/Code）、onHeadingOffset",
+      "usage": "DocArticle(\n    markdown = doc.markdown,\n    header = { 方法徽章与路径() },\n    blocks = listOf(\n        DocBlock.Keys(\"调用情况\", listOf(DocKeyValue(\"今日\", \"12 次\"))),\n    ),\n)",
+      "arguments": [
+        {
+          "name": "markdown",
+          "type": "String",
+          "default": "",
+          "note": "静态正文，标题由 md 自己带"
+        },
+        {
+          "name": "header",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "blocks",
+          "type": "List<DocBlock>",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onHeadingOffset",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "文档页正文交给它渲染，页面不再自己切分段落与样式。"
+      ],
+      "tokens": [
+        "FathomSpace.md = 8dp",
+        "FathomSpace.xs = 4dp",
+        "FathomSpace.sm = 6dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/DocArticle.kt"
+    },
+    {
+      "name": "AnimatedNumber",
+      "zh": "数字滚动",
+      "purpose": "数字过渡：只滚数字本身，前后缀文字（「已使用」「个工具」「¥」）原地不动；变大向下滚、变小向上滚，不硬切。整串一起滚等于整行在跳",
+      "params": "value、prefix、suffix、style、color、maxLines、textAlign",
+      "usage": "AnimatedNumber(\n    value = used.toString(),\n    prefix = \"已使用 \",\n    suffix = \" MB\",\n    style = MaterialTheme.typography.titleMedium,\n)",
+      "arguments": [
+        {
+          "name": "value",
+          "type": "String",
+          "default": "",
+          "note": "只传会变的数字部分，前后缀走 prefix/suffix"
+        },
+        {
+          "name": "prefix",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "suffix",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "style",
+          "type": "TextStyle",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "maxLines",
+          "type": "Int",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "textAlign",
+          "type": "TextAlign?",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomDuration.fade = 160"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/NumberComponents.kt"
+    },
+    {
+      "name": "FathomDrawer",
+      "zh": "侧边栏抽屉",
+      "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部脚栏），页面里不要再自己拼 scrim 与位移动画",
+      "params": "visible、onDismiss、side、width、footerAlign、content、footer、onFooterClick",
+      "usage": "FathomDrawer(\n    visible = drawer,\n    onDismiss = { drawer = false },\n    side = FathomDrawerSide.Start,\n    width = FathomDrawerWidth.of(LocalConfiguration.current.screenWidthDp.dp),\n    footerAlign = FathomDrawerFooterAlign.Start,\n    content = { 列表() },\n    footer = { 设置图标() },\n    onFooterClick = { 打开设置() },\n)",
+      "arguments": [
+        {
+          "name": "visible",
+          "type": "Boolean",
+          "default": "",
+          "note": "由宿主状态控制；进出场动画在组件内部"
+        },
+        {
+          "name": "onDismiss",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "side",
+          "type": "FathomDrawerSide",
+          "default": "",
+          "note": "Start 左侧滑出，End 右侧滑出"
+        },
+        {
+          "name": "width",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "footerAlign",
+          "type": "FathomDrawerFooterAlign",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "footer",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onFooterClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "宽度由宿主给；同一 App 里统一走 `FathomDrawerWidth.of(屏宽)`：手机按屏宽三成、平板固定 320dp，不写死尺寸。",
+        "开发文档 App 的目录侧栏是另一档：手机屏宽 27% 上限 120dp，右侧目录 62% 上限 280dp。",
+        "顶部不显示 App 标题；内容自带状态栏与手势条让位，底色仍铺满整屏。",
+        "底部脚栏只摆一个居中图标（方寸放「设置」），不写文字；开关、滑条留在设置页。"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
+    },
+    {
+      "name": "FathomDrawerItem",
+      "zh": "抽屉行",
+      "purpose": "抽屉里的一行：选中态用强调底色，长标题省略；左右两侧边栏共用，页面不要再自己拼行底和点击态",
+      "params": "text、selected、onClick、modifier",
+      "usage": "FathomDrawerItem(\n    text = \"会话\",\n    selected = current == \"会话\",\n    onClick = { current = \"会话\" },\n)",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "行标题，只写名称，不写说明"
+        },
+        {
+          "name": "selected",
+          "type": "Boolean",
+          "default": "",
+          "note": "当前选中项；选中态由组件自己上底色和字重"
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomRadius.row = 12dp",
+        "FathomSpace.md = 8dp",
+        "FathomSpace.sm = 6dp",
+        "FathomSpace.xxs = 2dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
+    }
+  ]
+}
