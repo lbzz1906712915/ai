@@ -74,6 +74,11 @@
         "/usr/bin/python3",
         "/Users/mac/AI/Project/guard/scripts/mcp_hub.py"
       ]
+    },
+    "servers": {
+      "guard-hub": {
+        "enabled": true
+      }
     }
   }
 }
