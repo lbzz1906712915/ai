@@ -32,6 +32,8 @@
 # guard_tts_analyze；分层算法在 guard/tts.py，App 零改动、不留入口。
 # 2026-11-13 用户定：接口文档卡片收进工具坞；股票从坞里撤掉（接口保留，只给 AI 用），
 # App 侧股票页与个股综合分析页一并删除。
+# 2026-11-17 用户定：浏览页整体搬到独立的「浏览器」App（com.lbzz.browser），
+# 方寸里的「书签」入口退役；书签/下载代取/登录态同步接口照旧由守护提供。
 TOOLS = [
     {'id': 'files', 'name': '文件', 'description': '浏览 · 编辑 · 隐藏文件',
      'icon': 'folder', 'client': 'files', 'core': True},
@@ -48,11 +50,6 @@ TOOLS = [
      'icon': 'logo_muyuan', 'group': 'stocks', 'reportKind': 'muyuan', 'symbol': '002714'},
     {'id': 'diantou', 'name': '电投能源', 'description': '行情 · 煤电铝链 · 综合结论',
      'icon': 'stock', 'group': 'stocks', 'reportKind': 'diantou', 'symbol': '002128'},
-    {'id': 'browser', 'name': '书签', 'description': '书签 · 网页 · 桌面模式',
-     # 2026-11-13 用户定：入口改名「书签」并收进工具坞（原独立入口卡退役）。
-     # 内置浏览器（单标签、暗色、下载交电脑 ~/AI/.tmp/）；书签存服务端
-     # state/browser-bookmarks.json，多设备共用；密码与密钥不在这里，另起独立功能。
-     'icon': 'browser', 'client': 'browser', 'core': True},
     {'id': 'finger', 'name': '手指跟踪', 'description': '手机本地识别 · 指尖标记',
      'icon': 'finger', 'h5': 'finger'},
     {'id': 'gaze', 'name': '视线焦点', 'description': '手机本地识别 · 焦点光标',

@@ -1,17 +1,28 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-16T17:51:56+0800",
+  "updated": "2026-11-17T01:56:55+0800",
   "items": [
+    {
+      "project": "browser",
+      "name": "浏览器",
+      "packageName": "com.lbzz.browser",
+      "versionCode": 1,
+      "versionName": "1.0.0",
+      "size": 9854666,
+      "sha256": "918a41c8954353ee1e255b26f6d854c60553e0a39c87ad51b816e7cba04de37c",
+      "url": "/dl/browser-latest.apk",
+      "publishedAt": "2026-11-17T01:56:55+0800"
+    },
     {
       "project": "component-library",
       "name": "开发文档",
       "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 26,
-      "versionName": "0.4.9",
+      "versionCode": 28,
+      "versionName": "0.5.1",
       "size": 9932926,
-      "sha256": "d6820c9e20046057d164bf44b357f7f6e6c04102dd295606ac2bb996a9356aa7",
+      "sha256": "daba472d7db7388b7ec084856d04540a886fd9f235d32ba6f01c28530cd583b1",
       "url": "/dl/component-library-latest.apk",
-      "publishedAt": "2026-11-16T16:41:37+0800"
+      "publishedAt": "2026-11-16T21:51:34+0800"
     },
     {
       "project": "music",
@@ -28,12 +39,12 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 13,
-      "versionName": "1.1.10",
-      "size": 14546940,
-      "sha256": "3d74d58ddf0c0b1bc5352f123a5a5db63ec4b82ec4e3ff31f14195ee54ccdb3e",
+      "versionCode": 16,
+      "versionName": "1.1.13",
+      "size": 14546936,
+      "sha256": "58344a0174a35804efcaedf11522f557ffcdaec863da83609320b65a84e0038f",
       "url": "/dl/service-manager-latest.apk",
-      "publishedAt": "2026-11-16T17:51:56+0800"
+      "publishedAt": "2026-11-17T01:33:54+0800"
     }
   ]
 }

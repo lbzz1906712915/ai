@@ -82,6 +82,13 @@ PROJECTS = {
                           'build': [str(config.AI_ROOT / 'Project' / 'fangcun' / 'android' / 'gradlew'),
                                     ':gallery:assembleDebug', '--console=plain'],
                           'packageName': 'com.lbzz.componentlibrary'},
+    # 浏览器也是独立 App（2026-11-17 用户定）：浏览页从方寸整体搬出，同一工程、同一个 :components
+    'browser': {'name': '浏览器',
+                'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
+                'apk': 'browser/build/outputs/apk/debug/browser-debug.apk',
+                'build': [str(config.AI_ROOT / 'Project' / 'fangcun' / 'android' / 'gradlew'),
+                          ':browser:assembleDebug', '--console=plain'],
+                'packageName': 'com.lbzz.browser'},
 }
 
 
@@ -1923,8 +1930,8 @@ def capabilities():
             side_effects=True, idempotent=True),
         cap('android.build-install', 'POST', '/v1/android/build',
             '构建并安装 APK 到指定/全部设备；无设备连接时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath。',
-            obj({'project': prop('string', 'practice/service-manager/music/component-library（缺省 service-manager）',
-                                 enum=['practice', 'service-manager', 'music', 'component-library']),
+            obj({'project': prop('string', 'practice/service-manager/music/component-library/browser（缺省 service-manager）',
+                                 enum=['practice', 'service-manager', 'music', 'component-library', 'browser']),
                  'device': prop('string', 'phone|tablet 单台，可选；不传装到所有已发现且开关打开的设备'),
                  'deviceSerial': prop('string', '旧参数名，与 device 同效')}),
             side_effects=True, idempotent='best-effort'),
