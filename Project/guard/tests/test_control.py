@@ -67,6 +67,8 @@ class ControlHelpTest(unittest.TestCase):
         # calibrate、stream），93 → 85。
         # 同日登录态跨设备同步加 2 条 GET/POST /api/v1/browser/cookies，85 → 87；
         # 站点 localStorage 同步再加 2 条 GET/POST /api/v1/browser/storage，87 → 89；
+        # 2026-11-17 跨设备登录态同步整套下线（cookie / localStorage 都会干扰正常浏览，
+        # 还可能让页面元数据失效）：4 条路由撤掉，89 → 85；
         # 2026-11-13 首页收起态轻量摘要加 1 条 GET /api/v1/overview，89 → 90；
         # 同日「文档」页文件板块加 2 条 GET /api/v1/documents[/{id}]，90 → 92；
         # 同日聊天域契约加 2 条 GET /api/v1/chat/events 与 /api/v1/chat/snapshot

@@ -14,26 +14,6 @@ class MediaApi:
             from .. import browser
             self.send_json(browser.bookmarks())
             return True
-        if parsed.path == '/api/v1/browser/storage':
-            if self._vault_denied():
-                return
-            from .. import browser
-            origin = urllib.parse.parse_qs(parsed.query).get('origin', [''])[0]
-            try:
-                self.send_json(browser.storage_get(origin))
-            except browser.BrowserError as exc:
-                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message}, exc.status)
-            return True
-        if parsed.path == '/api/v1/browser/cookies':
-            if self._vault_denied():
-                return
-            from .. import browser
-            host = urllib.parse.parse_qs(parsed.query).get('host', [''])[0]
-            try:
-                self.send_json(browser.cookies_get(host))
-            except browser.BrowserError as exc:
-                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message}, exc.status)
-            return True
         if parsed.path == '/api/v1/vault/items':
             if self._vault_denied():
                 return
@@ -111,27 +91,6 @@ class MediaApi:
             from .. import browser
             try:
                 self.send_json(browser.bookmark_delete(body))
-            except browser.BrowserError as exc:
-                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
-                                **exc.extra}, exc.status)
-            return True
-        if _browser_path == '/api/v1/browser/storage':
-            if self._vault_denied():
-                return True
-            from .. import browser
-            try:
-                self.send_json(browser.storage_save(body))
-            except browser.BrowserError as exc:
-                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
-                                **exc.extra}, exc.status)
-            return True
-        if _browser_path == '/api/v1/browser/cookies':
-            # 登录态是凭证：与密钥面同一道隧道闸门
-            if self._vault_denied():
-                return True
-            from .. import browser
-            try:
-                self.send_json(browser.cookies_save(body))
             except browser.BrowserError as exc:
                 self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
                                 **exc.extra}, exc.status)
