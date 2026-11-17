@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-17T01:56:55+0800",
+  "updated": "2026-11-17T08:30:58+0800",
   "items": [
     {
       "project": "browser",
@@ -41,10 +41,10 @@
       "packageName": "com.lbzz.servicemanager",
       "versionCode": 16,
       "versionName": "1.1.13",
-      "size": 14546936,
-      "sha256": "58344a0174a35804efcaedf11522f557ffcdaec863da83609320b65a84e0038f",
+      "size": 14481248,
+      "sha256": "2ad37c79a99587a9486c6b2efcd01055dd6fb1568456895338a6f9813e181098",
       "url": "/dl/service-manager-latest.apk",
-      "publishedAt": "2026-11-17T01:33:54+0800"
+      "publishedAt": "2026-11-17T08:30:58+0800"
     }
   ]
 }

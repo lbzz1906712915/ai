@@ -5,31 +5,89 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>象棋</title>
 <style>
-  :root { --bg:#000; --card:#1A1A1A; --line:#333; --fg:#EAF0F6; --muted:#91A2AF;
-          --accent:#83C9F4; --ok:#70DEA7; --err:#F06A75; }
+  /* 配色跟方寸 App 的 FathomTheme 一一对应：容器页把当前主题写成 ?theme=dark|light，
+     单开网页时退回系统 prefers-color-scheme。浅色是米灰纸面不是纯白（App 同款）。 */
+  :root {
+    color-scheme: dark;
+    --bg:#000; --panel:#1A1A1A; --card:#1E1E1E; --card-2:#151515;
+    --line:#333; --line-soft:rgba(51,51,51,.62);
+    --fg:#EAF0F6; --fg-soft:#C6D2DC; --muted:#91A2AF;
+    --accent:#83C9F4; --accent-hi:#A6DBF8; --accent-ink:#04121D;
+    --ok:#70DEA7; --err:#F06A75;
+    --board-a:#424B54; --board-b:#363E47; --board-line:#242B33;
+    --piece-a:#F5EEDD; --piece-b:#CFC4A8;
+    --piece-red:#B03A2E; --piece-ink:#1D242B; --piece-stroke:rgba(10,14,18,.55);
+    --shadow:0 10px 26px rgba(0,0,0,.5);
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg:#EDEBE6; --panel:#F7F5F1; --card:#F7F5F1; --card-2:#E9E6E0;
+    --line:#DAD6CE; --line-soft:rgba(218,214,206,.85);
+    --fg:#121719; --fg-soft:#3C4753; --muted:#5C6A77;
+    --accent:#18669A; --accent-hi:#14567C; --accent-ink:#FFFFFF;
+    --ok:#1B8A5A; --err:#C2404C;
+    --board-a:#B4BBC2; --board-b:#A5ADB5; --board-line:#6F7982;
+    --piece-a:#FFFCF4; --piece-b:#E4DAC2;
+    --piece-red:#A5382B; --piece-ink:#232A31; --piece-stroke:rgba(24,30,36,.42);
+    --shadow:0 10px 24px rgba(24,28,33,.18);
+  }
   * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
   html, body { height:100%; }
-  body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,sans-serif; padding:12px; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font:15px/1.55 -apple-system, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+    padding:12px;
+    padding-top:max(12px, env(safe-area-inset-top));
+    padding-bottom:max(12px, env(safe-area-inset-bottom));
+    padding-left:max(12px, env(safe-area-inset-left));
+    padding-right:max(12px, env(safe-area-inset-right));
+    overscroll-behavior:none; -webkit-user-select:none; user-select:none;
+  }
   /* 手机竖屏（默认）：棋盘在上，控件分两组顺次排在下面，整页窄栏居中 */
-  .wrap { display:flex; flex-direction:column; gap:10px; max-width:430px; margin:0 auto; }
+  .wrap { display:flex; flex-direction:column; gap:10px; max-width:440px; margin:0 auto; }
   .stage { position:relative; order:1; width:100%; display:flex; align-items:center; justify-content:center; }
-  canvas { display:block; border-radius:12px; background:#10151B; touch-action:manipulation; }
-  .side { order:2; display:flex; flex-direction:column; gap:8px; background:var(--card);
-          border-radius:12px; padding:12px; }
-  .side.right { order:3; }
-  .btn { border:0; border-radius:10px; padding:11px 16px; font-size:14px; font-weight:600;
-         color:#04121D; background:var(--accent); }
-  .btn.plain { background:#2A3138; color:var(--fg); }
-  .btn:disabled { opacity:.4; }
-  select { background:#2A3138; color:var(--fg); border:0; border-radius:10px;
-           padding:10px 12px; font-size:14px; }
-  .stat { color:var(--muted); font-size:13px; text-align:center; }
+  canvas {
+    display:block; border-radius:16px; background:var(--board-b);
+    touch-action:manipulation; box-shadow:var(--shadow);
+  }
+  .side {
+    order:2; display:grid; gap:8px; background:var(--card);
+    border:1px solid var(--line-soft); border-radius:16px; padding:12px;
+  }
+  .side.left { grid-template-columns:1fr 1fr; }
+  .side.right { order:3; grid-template-columns:1fr; }
+  .cap { grid-column:1/-1; font-size:11.5px; font-weight:600; letter-spacing:.1em;
+         color:var(--muted); }
+  .btn {
+    border:1px solid transparent; border-radius:12px; padding:11px 16px;
+    min-height:44px; font-family:inherit; font-size:14px; font-weight:600;
+    color:var(--accent-ink); background:var(--accent);
+    transition:background .16s, transform .08s, opacity .16s;
+  }
+  .btn.plain { background:var(--card-2); color:var(--fg); border-color:var(--line-soft); }
+  .btn:disabled { opacity:.38; }
+  .btn:active:not(:disabled) { transform:scale(.97); }
+  .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  select {
+    width:100%; appearance:none; -webkit-appearance:none;
+    background:var(--card-2) url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2391A2AF' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 14px center;
+    color:var(--fg); border:1px solid var(--line-soft); border-radius:12px;
+    padding:11px 34px 11px 14px; min-height:44px; font-family:inherit; font-size:14px;
+  }
+  select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .stat { color:var(--muted); font-size:13px; text-align:center; padding:9px 10px;
+          background:var(--card-2); border-radius:10px; min-height:36px;
+          display:flex; align-items:center; justify-content:center; }
+  .stat.win { color:var(--ok); font-weight:600; }
+  .stat.lose { color:var(--err); font-weight:600; }
   /* 平板/宽屏横放（2026-11-11 用户定）：棋盘吃满可用高度，控件与状态分列左右两侧 */
   @media (min-width:700px) and (min-aspect-ratio:4/3) {
     body { overflow:hidden; }
-    .wrap { flex-direction:row; align-items:stretch; height:100%; max-width:none; gap:14px; }
+    .wrap { flex-direction:row; align-items:stretch; height:100%; max-width:none; gap:16px; }
     .stage { order:0; flex:1 1 auto; min-width:0; height:100%; }
-    .side { order:0; flex:0 0 200px; width:200px; justify-content:center; }
+    .side { order:0; flex:0 0 clamp(190px, 20vw, 250px); width:clamp(190px, 20vw, 250px);
+            justify-content:center; }
+    .side.left { grid-template-columns:1fr; }
     .side.right { order:0; }
   }
 </style>
@@ -37,6 +95,7 @@
 <body>
 <div class="wrap">
   <aside class="side left">
+    <div class="cap">对局</div>
     <button class="btn plain" id="restart">重开</button>
     <button class="btn plain" id="undo">悔棋</button>
   </aside>
@@ -44,13 +103,14 @@
   <div class="stage"><canvas id="cv"></canvas></div>
 
   <aside class="side right">
-    <select id="level">
+    <div class="cap">设置</div>
+    <select id="level" aria-label="难度">
       <option value="0">新手</option>
       <option value="1" selected>进阶</option>
       <option value="2">高手</option>
     </select>
     <button class="btn plain" id="first">电脑先手：关</button>
-    <div class="stat" id="status">你执红先行，点自己的棋子再点落点</div>
+    <div class="stat" id="status" aria-live="polite">你执红先行，点自己的棋子再点落点</div>
   </aside>
 </div>
 
@@ -64,6 +124,7 @@ const BLACK_PIECES = {16:'將',17:'士',18:'象',19:'馬',20:'車',21:'砲',22:'
 
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
+const stageEl = document.querySelector('.stage');
 const statusEl = document.getElementById('status');
 const restartBtn = document.getElementById('restart');
 const undoBtn = document.getElementById('undo');
@@ -82,6 +143,34 @@ const LEVELS = [
 
 let pos, search, human, gameOver, thinking, selSq, lastMv, flipped;
 let geometry = { margin: 0, cell: 0, width: 0, height: 0 };
+
+// ---- 主题：跟方寸 App 走（容器页写 ?theme=dark|light），单开时跟系统 ----
+const lightMQ = window.matchMedia('(prefers-color-scheme: light)');
+const themeParam = new URLSearchParams(location.search).get('theme');
+function applyTheme() {
+  const theme = themeParam === 'light' || themeParam === 'dark'
+    ? themeParam : (lightMQ.matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = theme;
+  readPalette();
+}
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let C = {};
+function readPalette() {
+  C = {
+    boardA: cssVar('--board-a'), boardB: cssVar('--board-b'),
+    boardLine: cssVar('--board-line'),
+    pieceA: cssVar('--piece-a'), pieceB: cssVar('--piece-b'),
+    pieceRed: cssVar('--piece-red'), pieceInk: cssVar('--piece-ink'),
+    pieceStroke: cssVar('--piece-stroke'),
+    accent: cssVar('--accent'), ok: cssVar('--ok'), err: cssVar('--err'),
+  };
+}
+applyTheme();
+if (!themeParam) {
+  const onScheme = () => { applyTheme(); if (pos) paint(); };
+  if (lightMQ.addEventListener) lightMQ.addEventListener('change', onScheme);
+  else if (lightMQ.addListener) lightMQ.addListener(onScheme);
+}
 
 // ---- 声音：WebAudio 现场合成落子声（同五子棋插件口径，吃子更重） ----
 let audioCtx = null;
@@ -131,7 +220,7 @@ const RATIO = 9.8 / 10.8;
 
 function layout() {
   const dpr = window.devicePixelRatio || 1;
-  const st = cv.parentElement.getBoundingClientRect();
+  const st = stageEl.getBoundingClientRect();
   // 宽屏：按可用高度定盘（高占满、宽按比例退让）；窄屏：照旧跟宽度走
   let css = st.width;
   if (wideMQ.matches && st.height > 0) css = Math.min(st.width, st.height * RATIO);
@@ -155,9 +244,9 @@ function paint() {
   ctx.clearRect(0, 0, width, height);
   // 棋盘底：中灰（与五子棋同口径，2026-11-11 用户定）
   const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, '#424B54'); grad.addColorStop(1, '#363E47');
+  grad.addColorStop(0, C.boardA); grad.addColorStop(1, C.boardB);
   ctx.fillStyle = grad; ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = '#242B33'; ctx.lineWidth = 1;
+  ctx.strokeStyle = C.boardLine; ctx.lineWidth = 1;
   // 横线 10 条全画
   for (let r = 0; r < 10; r++) {
     ctx.beginPath(); ctx.moveTo(px(0), py(r)); ctx.lineTo(px(8), py(r)); ctx.stroke();
@@ -190,7 +279,7 @@ function paint() {
   // 选中高亮
   if (selSq) {
     const [r, c] = viewRC(selSq);
-    ctx.strokeStyle = '#83C9F4'; ctx.lineWidth = 2.5;
+    ctx.strokeStyle = C.accent; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(px(c), py(r), cell*0.47, 0, 7); ctx.stroke();
   }
   // 棋子
@@ -204,7 +293,7 @@ function paint() {
 
 function markCross(c, r) {
   const { cell } = geometry, g = cell * 0.14, o = cell * 0.3;
-  ctx.strokeStyle = '#242B33';
+  ctx.strokeStyle = C.boardLine;
   for (const [dx, dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
     ctx.beginPath();
     ctx.moveTo(px(c) + dx*o, py(r) + dy*o);
@@ -219,7 +308,7 @@ function markCross(c, r) {
 
 function drawBracket(c, r) {
   const { cell } = geometry, g = cell * 0.2, o = cell * 0.44;
-  ctx.strokeStyle = '#83C9F4'; ctx.lineWidth = 2;
+  ctx.strokeStyle = C.accent; ctx.lineWidth = 2;
   for (const [dx, dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) {
     ctx.beginPath();
     ctx.moveTo(px(c) + dx*o, py(r) + dy*(o - g));
@@ -233,13 +322,18 @@ function drawPiece(pc, c, r) {
   const { cell } = geometry;
   const pxs = px(c), pys = py(r), rad = cell * 0.43;
   const red = pc < 16;
+  ctx.save();
+  ctx.shadowColor = 'rgba(8,12,16,.34)';
+  ctx.shadowBlur = Math.max(2, cell * 0.1);
+  ctx.shadowOffsetY = Math.max(1, cell * 0.035);
   const g = ctx.createRadialGradient(pxs - rad*0.25, pys - rad*0.25, rad*0.1, pxs, pys, rad);
-  g.addColorStop(0, '#F5EEDD'); g.addColorStop(1, '#CFC4A8');
+  g.addColorStop(0, C.pieceA); g.addColorStop(1, C.pieceB);
   ctx.beginPath(); ctx.arc(pxs, pys, rad, 0, 7);
   ctx.fillStyle = g; ctx.fill();
-  ctx.strokeStyle = 'rgba(10,14,18,.55)'; ctx.lineWidth = 1.2; ctx.stroke();
-  ctx.fillStyle = red ? '#B03A2E' : '#1D242B';
-  ctx.font = 'bold ' + Math.floor(cell*0.5) + 'px system-ui, sans-serif';
+  ctx.restore();
+  ctx.strokeStyle = C.pieceStroke; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = red ? C.pieceRed : C.pieceInk;
+  ctx.font = 'bold ' + Math.floor(cell*0.5) + 'px "PingFang SC", system-ui, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const name = (red ? RED_PIECES : BLACK_PIECES)[pc] || '?';
   ctx.fillText(name, pxs, pys + cell*0.02);
@@ -278,12 +372,11 @@ function doMove(mv, mover) {
     endGame(mover); return;
   }
   if (mover === human) {
-    statusEl.textContent = 'AI 思考中…'; statusEl.className = 'stat';
+    setStatus('AI 思考中…');
     thinking = true; undoBtn.disabled = true; restartBtn.disabled = true;
     setTimeout(aiThink, 60);
   } else {
-    statusEl.textContent = '轮到你了（执' + (human === 0 ? '红' : '黑') + '）';
-    statusEl.className = 'stat';
+    setStatus('轮到你了（执' + (human === 0 ? '红' : '黑') + '）');
   }
 }
 
@@ -303,8 +396,13 @@ function aiThink() {
 
 function endGame(winner) {
   gameOver = true; paint(); refreshButtons();
-  if (winner === human) { statusEl.textContent = '你赢了 🎉'; statusEl.className = 'stat win'; }
-  else { statusEl.textContent = 'AI 赢了，再来一局？'; statusEl.className = 'stat lose'; }
+  if (winner === human) setStatus('你赢了 🎉', 'win');
+  else setStatus('AI 赢了，再来一局？', 'lose');
+}
+
+function setStatus(text, kind) {
+  statusEl.textContent = text;
+  statusEl.className = 'stat' + (kind ? ' ' + kind : '');
 }
 
 // ---- 控制 ----
@@ -325,7 +423,7 @@ document.getElementById('undo').addEventListener('click', () => {
   const steps = pos.sdPlayer === human ? 2 : 1;
   for (let k = 0; k < steps && pos.mvList.some(m => m); k++) pos.undoMakeMove();
   gameOver = false; selSq = null; lastMv = null;
-  statusEl.textContent = '已悔棋，轮到你了'; statusEl.className = 'stat';
+  setStatus('已悔棋，轮到你了');
   paint(); refreshButtons();
 });
 
@@ -347,16 +445,23 @@ function newGame() {
   gameOver = false; thinking = false; selSq = null; lastMv = null;
   paint(); refreshButtons();
   if (aiFirst) {
-    statusEl.textContent = 'AI 执红先行，思考中…'; statusEl.className = 'stat';
+    setStatus('AI 执红先行，思考中…');
     thinking = true; undoBtn.disabled = true; restartBtn.disabled = true;
     setTimeout(aiThink, 60);
   } else {
-    statusEl.textContent = '你执红先行，点自己的棋子再点落点'; statusEl.className = 'stat';
+    setStatus('你执红先行，点自己的棋子再点落点');
   }
 }
 
-window.addEventListener('resize', layout);
-if (wideMQ.addEventListener) wideMQ.addEventListener('change', layout);
+// 容器高度变化（App 全屏切换、旋转）与窗口缩放都重排；rAF 合并避免抖动
+let layoutTick = 0;
+function scheduleLayout() {
+  if (layoutTick) return;
+  layoutTick = requestAnimationFrame(() => { layoutTick = 0; layout(); });
+}
+window.addEventListener('resize', scheduleLayout);
+if (wideMQ.addEventListener) wideMQ.addEventListener('change', scheduleLayout);
+if (window.ResizeObserver) new ResizeObserver(scheduleLayout).observe(stageEl);
 layout();
 newGame();
 </script>
