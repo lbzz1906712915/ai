@@ -416,7 +416,7 @@
       "name": "FathomSlider",
       "zh": "滑条",
       "purpose": "连续滑条：字号这类要随手拖、没有整档边界的数值；需要松手才生效就走 onValueChangeFinished",
-      "params": "value、onValueChange、valueRange、onValueChangeFinished",
+      "params": "value、onValueChange、valueRange、steps、onValueChangeFinished",
       "usage": "var scale by remember { mutableFloatStateOf(1f) }\nFathomSlider(\n    value = scale,\n    onValueChange = { scale = it },\n    valueRange = 0.85f..1.3f,\n    onValueChangeFinished = { applyScale(scale) },\n)",
       "arguments": [
         {
@@ -434,6 +434,12 @@
         {
           "name": "valueRange",
           "type": "ClosedFloatingPointRange<Float>",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "steps",
+          "type": "Int",
           "default": "",
           "note": ""
         },
@@ -457,6 +463,78 @@
       "tokens": [],
       "summary": "",
       "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomFontSizeRow",
+      "zh": "字体大小",
+      "purpose": "设置页的字号一行：标题 + 当前百分比 + 四档刻度滑条（小 90% / 标准 100% / 大 115% / 特大 130%），松手才提交",
+      "params": "value、onCommit、title",
+      "usage": "FathomFontSizeRow(\n    value = settings.fontScale,\n    onCommit = { settings.updateFontScale(it); recreate() },\n)",
+      "arguments": [
+        {
+          "name": "value",
+          "type": "Float",
+          "default": "",
+          "note": "当前倍率（1f = 标准），内部自动吸附到最近一档"
+        },
+        {
+          "name": "onCommit",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.md = 8dp",
+        "FathomSpace.xs = 4dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomFontSize.kt"
+    },
+    {
+      "name": "FathomPageLayer",
+      "zh": "页面转场",
+      "purpose": "子页面进出场：从右侧滑入、返回向右滑出，底层页面原地不动；设置页这类覆盖层一律用它，不要各页自己写 slideIn",
+      "params": "visible、content",
+      "usage": "Box(Modifier.fillMaxSize()) {\n    主页()\n    FathomPageLayer(visible = settingsOpen) {\n        设置页()\n    }\n}",
+      "arguments": [
+        {
+          "name": "visible",
+          "type": "Boolean",
+          "default": "",
+          "note": "子页是否显示；false 时播放退出动画后移出组合"
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomPageLayer.kt"
     },
     {
       "name": "AnimatedHeightLayout",
@@ -648,16 +726,89 @@
       ],
       "notes": [
         "发送前先处理 IME 组合态再发送和清空；发送后立即整体清空会抹掉随后上屏的内容。",
-        "「发出旧内容／首字截断／发送后又冒字」先查 IME composition 时序，不先归因网络。"
+        "「发出旧内容／首字截断／发送后又冒字」先查 IME composition 时序，不先归因网络。",
+        "超过两行在框内自滚，顶部压渐隐提示上面还有内容（同一套 `FathomOverflowFade`）。"
       ],
       "tokens": [
         "FathomSpace.pageEdge = 20dp",
         "FathomSpace.md = 8dp",
         "FathomRadius.pill = 14dp",
-        "FathomSpace.lg = 12dp"
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xl = 16dp"
       ],
       "summary": "",
       "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "FathomOverflowFade",
+      "zh": "溢出渐隐",
+      "purpose": "装不下内容的容器统一用它：上方或下方还有内容被挡住时压一道渐隐，提示那边还能继续看",
+      "params": "moreAbove、moreBelow、enabled（总开关）、color（容器底色）、fadeHeight",
+      "usage": "FathomOverflowFade(\n    moreAbove = listState.canScrollBackward,\n    moreBelow = listState.canScrollForward,\n) {\n    LazyColumn(state = listState) { … }\n}\n\n// 已有 Box 时直接用修饰符：\nBox(Modifier.fathomOverflowFade(moreAbove = overflow, color = FathomColors.Card)) { … }",
+      "arguments": [
+        {
+          "name": "moreAbove",
+          "type": "Boolean",
+          "default": "",
+          "note": "上方还有内容被挡住：列表取 canScrollBackward，输入框自己量行数（TextMeasurer）后再判"
+        },
+        {
+          "name": "moreBelow",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "fadeHeight",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "strength",
+          "type": "Float",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "信息流、输入框、限高卡片统一用它，页面里不要再自己拼 `Brush.verticalGradient`。",
+        "容器是圆角时先 `clip` 再压渐隐，否则四个角会露出直角遮罩。",
+        "滚到头（`canScrollBackward` 为 false）就不画，遮罩不许一直挂着。",
+        "输入框用带 `scrollState` 的 `BasicTextField`（`TextFieldState` + `TextFieldLineLimits.MultiLine`），滚动位置直接读，不测量也不猜光标。",
+        "输入框上/下边缘按它自己的 `ScrollState` 决定：`value > 0` 淡上沿、`value < maxValue` 淡下沿。",
+        "输入框用 `strength = 0.55f`，满浓度在胶囊里像一块脏斑。",
+        "边缘渐隐只看“首/末一项真的越出视口”，不要用 `canScrollForward` 判：它把内边距和键盘动画余量也算进去，底边会一直糊着。"
+      ],
+      "tokens": [
+        "FathomSpace.xxxl = 24dp"
+      ],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomOverflowFade.kt"
     },
     {
       "name": "EmptyHint",
@@ -1030,15 +1181,15 @@
     {
       "name": "FathomDrawer",
       "zh": "侧边栏抽屉",
-      "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部脚栏），页面里不要再自己拼 scrim 与位移动画",
-      "params": "visible、onDismiss、side、width、footerAlign、content、footer、onFooterClick",
-      "usage": "FathomDrawer(\n    visible = drawer,\n    onDismiss = { drawer = false },\n    side = FathomDrawerSide.Start,\n    width = FathomDrawerWidth.of(LocalConfiguration.current.screenWidthDp.dp),\n    footerAlign = FathomDrawerFooterAlign.Start,\n    content = { 列表() },\n    footer = { 设置图标() },\n    onFooterClick = { 打开设置() },\n)",
+      "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部动作行），页面里不要再自己拼 scrim 与位移动画；现行标准形态是「把手」——把手悬浮、不占列宽，平板 docked 常驻、默认展开，手机浮层、默认收起，开合都点面板外沿那块把手",
+      "params": "visible、onDismiss、side、width、modifier、content、onSettings、footerActions、docked、toggle、onToggle",
+      "usage": "FathomDrawer(\n    visible = drawer,\n    onDismiss = { drawer = false },\n    side = FathomDrawerSide.Start, // 页内目录这类右侧栏传 End\n    width = FathomDrawerWidth.of(LocalConfiguration.current.screenWidthDp.dp),\n    content = { 列表() },\n    onSettings = { 打开设置() },\n    footerActions = { 扩展动作() }, // 右端不需要动作就不传\n    toggle = FathomDrawerToggle.Handle, // 平板再传 docked = true\n    onToggle = { drawer = !drawer },\n)",
       "arguments": [
         {
           "name": "visible",
           "type": "Boolean",
           "default": "",
-          "note": "由宿主状态控制；进出场动画在组件内部"
+          "note": "由宿主状态控制；进出场与宽度动画都在组件内部"
         },
         {
           "name": "onDismiss",
@@ -1050,7 +1201,7 @@
           "name": "side",
           "type": "FathomDrawerSide",
           "default": "",
-          "note": "Start 左侧滑出，End 右侧滑出"
+          "note": ""
         },
         {
           "name": "width",
@@ -1059,8 +1210,8 @@
           "note": ""
         },
         {
-          "name": "footerAlign",
-          "type": "FathomDrawerFooterAlign",
+          "name": "modifier",
+          "type": "Modifier",
           "default": "",
           "note": ""
         },
@@ -1071,25 +1222,56 @@
           "note": ""
         },
         {
-          "name": "footer",
+          "name": "onSettings",
           "type": "",
           "default": "",
           "note": ""
         },
         {
-          "name": "onFooterClick",
+          "name": "footerActions",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "docked",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "toggle",
+          "type": "FathomDrawerToggle",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onToggle",
           "type": "",
           "default": "",
           "note": ""
         }
       ],
       "notes": [
-        "宽度由宿主给；同一 App 里统一走 `FathomDrawerWidth.of(屏宽)`：手机按屏宽三成、平板固定 320dp，不写死尺寸。",
-        "开发文档 App 的目录侧栏是另一档：手机屏宽 27% 上限 120dp，右侧目录 62% 上限 280dp。",
-        "顶部不显示 App 标题；内容自带状态栏与手势条让位，底色仍铺满整屏。",
-        "底部脚栏只摆一个居中图标（方寸放「设置」），不写文字；开关、滑条留在设置页。"
+        "形态：把手悬浮在面板外沿，不占列宽——展开时贴正文那侧、收起时贴屏幕边，全程不参与布局；不要用行布局给它留位，否则收起后正文左边缘还会空出一条",
+        "开合：toggle = Handle 时入口就是这块把手，三横线＝展开、转 90° 成三竖线＝收起，点击走 onToggle（宿主在这里翻转 visible）；不给 onToggle 时，展开态点它按 onDismiss 处理",
+        "手机：本体是浮层（遮罩＋平移，盖在正文之上），visible 初值给 false 默认收起，不占正文宽度；点遮罩收起",
+        "平板：docked = true + Handle，visible 初值给 true——默认展开、与正文同一层级（正文让出这一栏），没有遮罩；点把手收起后这一栏完全让出来，正文立刻铺满",
+        "宽度：唯一口径是 FathomDrawerWidth.of(屏宽)，手机 160dp、平板 200dp；不按屏宽比例算，也不写死。页内右侧目录（End）同口径",
+        "页头让位：把手展开收起都压在正文最左，所以两端页头都要让 FathomDrawerHandleWidth + FathomSpace.sm（40 + 8dp），标题落在把手右边；不要只给手机让",
+        "结构：面板＝content（占满剩余高度，列表自己 fillMaxSize）+ 底部动作行；抽屉本体不带标题，要不要标题由 content 决定；顶部不显示 App 标题",
+        "底部动作行只有一种形态：onSettings 钉在左下角，footerActions 在右侧同一行。图标 22dp（FathomDrawerActionIconSize）、点区 38dp（FathomDrawerActionSize）、整行左右各 16dp（FathomSpace.xl）；没有分隔线、没有别的底色、也不是整行可点，点击只落在各自图标区。onSettings 为 null 时整行不出现（页内目录这类侧栏就是这样）",
+        "内边距：面板底色铺满整屏，内容让开状态栏与手势条；手机档再让开底部手势条，平板任务栏是自动隐藏的、不让",
+        "重排：平板开合会改右侧正文宽度，文字重新换行、每行高度都变，旧的像素偏移对不上，内容会往上跳一截。宿主必须锚定——跟随中重新落到底、翻历史时把贴顶那一项放回视口顶，宽度变化期间再轻微淡出当过渡；手机是浮层、正文宽度不变，没有这个问题",
+        "归属：侧栏属于它所在那一侧模块。方寸里它属于聊天页，要挂在页内部，滑到工具页时跟着一起走；别挂到外壳上，否则别的页也会浮着它",
+        "右侧页内目录：side = End + External（开关放页头右端），不传 onSettings，所以没有底部动作行",
+        "把手画法：横向 40dp（FathomDrawerHandleWidth）、竖向 38dp；靠面板的那一侧不描线，外侧三条边从左端渐隐，和侧栏看起来是一整块，不要加整圈 border",
+        "两种入口都保留，但新页面一律用 Handle；External（页面自己顶栏放按钮）只留给还没迁的老页面",
+        "页面里不要手写 scrim + slideInHorizontally，直接用这个组件"
       ],
-      "tokens": [],
+      "tokens": [
+        "FathomBreakpoint.tablet = 600dp"
+      ],
       "summary": "",
       "source": "components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
     },
@@ -1134,6 +1316,113 @@
       ],
       "summary": "",
       "source": "components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
+    },
+    {
+      "name": "FathomSideNav",
+      "zh": "侧边导航栏",
+      "purpose": "文档类页面的常驻导航栏：导航占一栏固定宽度、与正文之间一条 1dp 分隔线；默认在左，需要右侧导航就传 side = End，导航内容与正文都不用改",
+      "params": "nav、content、modifier、side、width",
+      "usage": "FathomSideNav(\n    side = FathomDrawerSide.End, // 默认 Start（左侧）\n    width = 220.dp,\n    nav = { DocTocPane(...) },\n    content = { 正文() },\n)",
+      "arguments": [
+        {
+          "name": "nav",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "side",
+          "type": "FathomDrawerSide",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "width",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/SideNavComponents.kt"
+    },
+    {
+      "name": "FathomReorderGrid",
+      "zh": "宫格拖动排序",
+      "purpose": "宫格拖动排序：平板三列、手机单列同一套（长按进编辑态，拖动换位、跨列落点按列判定），顺序由宿主存偏好；工具页卡片编排就用它",
+      "params": "slots、editing、onEditingChange、onSlotsChange、columns、modifier、itemContent",
+      "usage": "FathomReorderGrid(\n    slots = order, // List<FathomGridSlot>，column 是列号（1 起）\n    editing = editing,\n    onEditingChange = { editing = it },\n    onSlotsChange = { next -> order = next; saveHomeOrder(next) },\n    columns = if (wide) 3 else 1, // 手机单列竖排\n) { id -> 卡片(id) }",
+      "arguments": [
+        {
+          "name": "slots",
+          "type": "List<FathomGridSlot>",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "editing",
+          "type": "Boolean",
+          "default": "",
+          "note": "是否编辑态，由宿主持有（页头的「完成」要改它）"
+        },
+        {
+          "name": "onEditingChange",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onSlotsChange",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "columns",
+          "type": "Int",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "itemContent",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "形态：宫格只排卡片，不带页头与工具区；「完成」这类退出入口放宿主顶栏，编辑态也由宿主持有",
+        "长按任意卡片进编辑态：整块轻微抖动、卡片内的控件暂时点不到；点任意卡片退出编辑",
+        "平板传 columns = 3；手机传 1（单列竖排，column 只用来记原位置，不参与排布）",
+        "落点：先按横坐标判列（列容器自己登记 bounds，空列也算），再在列内按压住的卡或竖向最近卡定位；只按最近卡挑会让空列永远落不进去",
+        "顺序与列都由宿主持久化（id + column），组件不写偏好；跨列拖动时列跟随目标列",
+        "被拖的卡 zIndex 抬到最上层，位移只在图层里改，不触发重新布局",
+        "组件不滚动：放进宿主的滚动容器里；编辑态宿主应关掉该容器的滚动，否则拖动会被当成滚动",
+        "抖动以 State 下传、在 graphicsLayer 里读，不在组合期读值，避免整页跟着无限动画按帧重组"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "components/src/main/java/com/lbzz/guard/components/FathomReorderGrid.kt"
     }
   ]
 }

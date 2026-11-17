@@ -2609,6 +2609,44 @@
    "memoryFiles": [],
    "note": "子代理把既有 Android 记忆汇编成工程细则文档，属一次性整理产物，素材来源已在库内，判 0 条",
    "at": "2026-11-16T19:02:40Z"
+  },
+  "opencode-ses-e15f36cc5ffeXVks3HCGxG2VC7": {
+   "memoryFiles": [
+    "feedback-ui-preview-before-component-library.md"
+   ],
+   "note": "侧栏把手/宽度迭代中用户明确「先落效果，确认后再入组件库」，提炼为 UI 改版流程红线；其余形态与尺寸已在 fangcun-tablet-session-sidebar.md 覆盖",
+   "at": "2026-11-17T19:02:24Z"
+  },
+  "opencode-ses-e16006717ffehAzZT30Coo7llq": {
+   "memoryFiles": [
+    "feedback-ui-preview-before-component-library.md"
+   ],
+   "note": "build/plan 模式开关与图标形态迭代，同一偏好再次出现（组件库未落地前不写库、说「别写库」不是回退），并入同一文件；图标与尺寸属实现细节不另记",
+   "at": "2026-11-17T19:02:24Z"
+  },
+  "opencode-ses-e1632609effewPDh4RBZjPU2Wy": {
+   "memoryFiles": [],
+   "note": "溢出渐隐容器与滚动判据已由既有 fangcun-overflow-fade.md 完整覆盖，无新增可复用事实",
+   "at": "2026-11-17T19:02:24Z"
+  },
+  "opencode-ses-e1746b2f1ffedGfUDL5ddy0ByM": {
+   "memoryFiles": [
+    "guard-browser-state-sync.md"
+   ],
+   "note": "浏览器多标签/图标/宽度等多数已在此文件；新增无痕标签只存内存一条边界，其余为过程修复与实现细节",
+   "at": "2026-11-17T19:02:24Z"
+  },
+  "opencode-ses-e17d03a6effe2u1Kqh62gAfTuD": {
+   "memoryFiles": [
+    "guard-browser-state-sync.md"
+   ],
+   "note": "新增加载反馈须画在 WebView 之上、最短 600ms 保底、不用文字提示一条，并入浏览器契约",
+   "at": "2026-11-17T19:02:24Z"
+  },
+  "opencode-ses-e18a1baccffeD3WkEWDMYk9v5R": {
+   "memoryFiles": [],
+   "note": "纯问答（Telegram 搜索现况），无稳定偏好与方法论可复用",
+   "at": "2026-11-17T19:02:24Z"
   }
  }
 }

@@ -23,6 +23,8 @@
 - [skill-store-directory-must-stay](skill-store-directory-must-stay.md) — 技能存储源
 - [project-guard-mcp-hub-contract](project-guard-mcp-hub-contract.md) — MCP 桥契约
 - [feedback-no-narration-in-deliverables](feedback-no-narration-in-deliverables.md) — 交付物不写解释与铺垫，确需说明≤1 句 40 字
+- [fangcun-download-link-handoff](fangcun-download-link-handoff.md) — 方寸承接下载链接：底部「下载到电脑」
+- [feedback-ui-preview-before-component-library](feedback-ui-preview-before-component-library.md) — UI 先落效果再入组件库
 
 ## 守护 APP 与聊天层
 - [guard-app-interaction-contract](guard-app-interaction-contract.md) — 稳定交互契约（平板兼容硬约束、聊天 Markdown 表格真渲染）
@@ -115,3 +117,6 @@
 - [guard-api-surface-audit](guard-api-surface-audit.md) — 接口面审计口径（两面分工/删前取证）
 - [eastmoney-push2-path-blocked](eastmoney-push2-path-blocked.md) — 东财 push2 路径拦截，rc=52 先分路径对照
 
+- [fangcun-overflow-fade](fangcun-overflow-fade.md) — 方寸溢出提示统一走组件库 FathomOverflowFade（渐隐容器 + e
+
+- [fangcun-tablet-session-sidebar](fangcun-tablet-session-sidebar.md) — 方寸平板会话栏常驻、新建会话在聊天页右上角

@@ -1,31 +1,60 @@
 ---
 name: guard-browser-state-sync
-description: 内置浏览器范围与状态同步边界（2026-11-17 地址栏搜索引擎由必应改为 Google）
-type: project
+description: 浏览器/端上侧边栏契约：图标归属、站点图标磁盘缓存、抽屉宽度分档（手机 160dp、平板 200dp）、无痕标签只在内存
+type: feedback
 scope: global
 created: 2026-11-13
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
-**同步范围（2026-11-13 用户定稿）**：只同步 **cookie 与 localStorage**，都以 Mac 为汇聚点（`state/browser-cookies.json`、`state/browser-storage.json`，0600），接口 `/api/v1/browser/cookies`、`/api/v1/browser/storage`，与密钥面同一道闸门（仅回环/局域网，隧道 403）。
+**跨设备登录态同步（2026-11-17 用户定：整套删除，不再做）**：cookie 与 localStorage 跨设备共用被判定"太不专业"——会干扰正常浏览，还可能让页面元数据失效。端上已删掉全部推送/注入/reload 逻辑与 `click.log` 诊断；服务端删掉 `/api/v1/browser/cookies`、`/api/v1/browser/storage` 的 GET/POST 四条路由、`browser.py` 的实现与 `state/browser-cookies.json`、`state/browser-storage.json` 快照，openapi、/help、api-docs、契约测试一并跟上。**不要再恢复**；要跨设备登录就各自重登。
 
-**推送时机**（只靠 `onPageFinished` 会漏）：登录多是 XHR 或 SPA 路由，必须再加 `doUpdateVisitedHistory`（pushState 唯一可见的钩子）、加载完成后 4 秒与 10 秒各补推一次、点主页回书签列表前、退页前各推一次。缺任何一个，登录态就推不上去，另一台看到的是旧的（表现为"重新登录后又要登录"）。
+**密钥库填充仍然保留**：密码类条目在页面加载完后由 JS 直接填输入框，绝不 submit；`kind=cookie` 条目只把 cookie 写进 `CookieManager`（下次请求生效），**不再为它 reload 页面**——为补 cookie 把用户刚打开的页面刷掉，正是上面那次故障的来源。异步回来的填表动作落地前先比 `navTicket`，用户已经点走就只跳过、不动旧页面。
 
-**注入侧两条硬规则**：
+**功能范围（2026-11-13 定稿，2026-11-17 修订）**：内置浏览器**支持多标签**（口径见下一段），不再是单页；不做历史（退出即清）、不做电脑模式；下载统一进 Mac 侧临时目录（`~/AI/.tmp/`，下载物用完即弃）；书签走独立接口、书签页只列条目不给文字描述；地址栏只有一个输入框（是网址就直跳，其余内容走 Google 搜索）；页头房子＝退出这次浏览（关掉全部标签、清历史、清表单、载 about:blank）。SSH／设备类密钥与密码同库平级保存、但永不注入网页，密钥功能独立成页。
 
-- **Google 系整站不参与**（`google.com`/`googleapis.com`/`gstatic.com` 及子域，含 `accounts.google.com`、`play.google.com`）：这些 cookie 与"设备 + 单次授权流程"绑定，复制出来是半个会话，症状是 Google 账号选择页卡住或点了没反应。
-- **`__Host-` / `__Secure-` 前缀的 cookie 不注入也不推送**：源绑定 + 安全绑定，跨设备复制必然失效（`__Host-console_oidc_flow` 这类 OIDC state cookie 更只对单次流程有效）。
+**标签页（2026-11-17 用户定：新窗口不许再叠两层网页）**：抽屉改成标签列表（`TabDrawer`/`TabDrawerRow`：标题一行、地址一行、当前页高亮、右侧 X 关闭），地址栏多一个「标签页」钮（`ic_menu`，只有网页页有）。每个标签是一个真 WebView 加独立 client；`AndroidView` 的 factory 返回一个 `FrameLayout` 宿主，所有 WebView 都住在宿主里，切标签只改 `visibility`——不重挂、不重建，滚动位置和 JS 状态都留着。`window.open`／`target=_blank` 由 `onCreateWindow` 开成新标签并立刻切过去，`Tab.openerId` 记住是谁开的，关掉子页就回那一个；网页自己 `window.close()` 走 `onCloseWindow` 关对应标签。**WebView 的弹窗子页拿不到 `window.opener`**（实测 `window.opener === null`，`document.referrer` 正常），所以别再声称"保住 opener"；靠 opener 回传结果的 OAuth 站点，本 App 里只能走同窗口流程。
 
-**明确不做**：HTTP 缓存、Service Worker、CacheStorage、IndexedDB。WebView 不提供读写接口；缓存是重下载即得的产物，同步无收益。
+**Compose 里挂 WebView 必须显式 MATCH_PARENT（2026-11-17 黑屏根因）**：`AndroidView` 默认按 `WRAP_CONTENT` 挂子 View，WebView 首次测量高度为 0，Chromium 就按这个 0 定死布局视口——页面里的 `100vh` 全算成 0，整页高度塌成 0、只剩 body 黑底，看着就是"登录后主页黑屏"。修法：`newWeb()` 里 `layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)`。实测对照：裸 WebView 728px、Compose 托管 0、补上 LayoutParams 恢复 728。已排除的无关项：`useWideViewPort`、`loadWithOverviewMode`、`textZoom`、UA 伪装、`attachBaseContext` 的 fontScale/uiMode。
 
-**整包同步（把 profile 当内存块全量复制）不可行**：WebView 不让指定 profile 目录；Chromium 的 Cookies 库用设备绑定密钥加密，跨机解不开；整体替换要杀 WebView 进程且无法合并（两台各改一点只能整包覆写）；连 Chrome 自己的同步也只同步结构化数据、不搬缓存。
+**网页字号与深浅跟 App 对齐（2026-11-17 用户定）**：`settings.textZoom = WEB_TEXT_ZOOM`（84：网页 CSS 16px ≈ App 正文 13.5sp）；系统档位 × App 倍率走资源层 `Configuration.fontScale`（`attachBaseContext` 里 `BrowserTheme.scaled`）；深浅按 `BrowserTheme.dark` 调 `setAlgorithmicDarkeningAllowed`（API ≥33）/`forceDark`（29–32），并把 night 位写进 `Configuration.uiMode`，让网页 `prefers-color-scheme` 跟 App 一致。JS 反色已删，不要再加回来。
 
-**功能范围（2026-11-13 用户定稿）**：内置浏览器就是**单页 WebView**——不做多标签、不做历史（退出即清）、不提供电脑模式，链接也不再跳系统浏览器，一律 App 内打开；下载统一进 Mac 侧临时目录（用户自述「老是忘记清理已下载的内容」，下载物用完即弃，不落手机长期目录）；书签走独立接口、书签页只列条目不给文字描述；地址栏只有一个输入框（是网址就直跳，其余内容走必应搜索），主页键关掉当前 WebView 回书签列表。自动填充只作用于网站密码；SSH／设备类密钥与密码同库平级保存、但永不注入网页，密钥功能独立成页。
+**浏览器身份分工（2026-11-17 用户定）**：默认浏览器是独立「浏览器」App（`com.lbzz.browser`，Manifest 里 `VIEW`+`DEFAULT`+`BROWSABLE` 与 `MAIN`+`APP_BROWSER`）。方寸（`com.lbzz.servicemanager`）的链接过滤器只有 `VIEW`+`DEFAULT`+`http/https`，**故意不带 BROWSABLE**，所以不会成为浏览器候选，只在系统「打开方式」里提供「方寸·下载到电脑」（文件落 `~/AI/.tmp/`）。方寸里点任何链接统一走 `openInBrowser()`：点名 `com.lbzz.browser` + `FLAG_ACTIVITY_NEW_TASK`，开成独立任务、可来回切，不挂进方寸任务栈。
 
-**系统浏览器身份（2026-11-15 用户定）**：方寸本身可以当系统默认浏览器。`AndroidManifest` 给 `GuardComposeActivity` 声明两组过滤器——`VIEW` + `DEFAULT` + `BROWSABLE`（`http`/`https`）与 `MAIN` + `APP_BROWSER`；少任一条，系统「默认应用 · 浏览器」都不会把方寸列进候选。别的 App 点链接进来（冷启动）按 `external=true` 压 `browser` 路由，内置浏览页直接载该地址，**网页里按返回＝退回点链接的那个 App**（`finish()`），自己在方寸里点开的仍照旧先回书签首页；Activity 重建（旋转/换主题）时系统会把同一个 Intent 再递一次，所以只认冷启动那一次，否则用户会被拽回浏览页。设置页「默认浏览器」卡能走 `RoleManager.ROLE_BROWSER` 就弹系统「设为默认」，RoleManager 不实现该角色（部分定制 ROM）就退回 `ACTION_MANAGE_DEFAULT_APPS_SETTINGS`；状态只给三态（已默认/未默认/判不了），判不了不假报未设置。
+**WebView 空闲预热（2026-11-17 用户定）**：内核与渲染进程都在主线程起，进 App 那一刻就建会把书签首页首帧一起拖慢。现在 `BrowserScreen` 写成「`withFrameNanos` 等首帧提交 → `delay(600)` 让书签卡落地 → `session.warm(context)`」；`warm()` 只在没有任何标签、也没有备用 WebView 时 `newWeb().loadUrl("about:blank")`，已经在看网页就直接返回。回书签首页（`goHome()`）关掉全部标签，留最后一个 WebView 当 `spare` 复用（省掉下一次内核初始化），离开浏览页 `close()` 连 spare 一起 destroy。
 
-**Why:** 用户最初的目标是"多设备无感切换"，先试过整包/代理/静态快照三条路，都卡在加密、交互失效或 OAuth 断裂上；最后确认只有结构化状态同步能稳定落地。中间踩过的真实故障：只推一次导致登录态永不更新、注入 Google/OIDC cookie 导致授权卡死、刚注入就被另一台旧值反推覆盖（现用 10 秒回声保护）。
+**刷新不能直接调 `WebView.reload()`（2026-11-17 用户报「搜索中点刷新反而停止加载」）**：`reload()` 重载的是**上一份已提交的文档**，不是正在跑的那次导航。每个标签留一个 `navigating`（`load()` 记目标地址，`onPageFinished` 的真 http 页、主框架 `onReceivedError`、`goHome()` 清掉）；`reload()` 发现它非空就 `loadUrl(navigating)` 重发，为空才 `reload()`。
 
-**How to apply:** 再扩同步面时先问"WebView 有没有原生接口"，没有就走页面上下文 JS（dump/注入），并接受"必须重载一次"的代价；新增站点适配前先确认它的登录态在哪一层（cookie / localStorage / IndexedDB），IndexedDB 型站点直接告诉用户要重登，不给假承诺。密码填充与密钥条目（host 支持逗号分隔多域名）见 [guard-service-slots-and-monitoring](guard-service-slots-and-monitoring.md) 同批改动的 `guard/tools.py` vault items。
+**系统返回按网页历史走（2026-11-17 用户报「返回直接跳主页」）**：页头房子是「退出这次浏览」（`goHome()`），系统返回不能复用它。`BackHandler` 顺序：抽屉 → 设置页 → `canGoBack()` 就 `goBack()` → `tabCount() > 1` 就关当前标签 → 站外入口 `finish()` → 否则 `goHome()`。
 
-**2026-11-17 变更**：地址栏输入非网址内容时的搜索引擎由必应改为 Google（`https://www.google.com/search?q=`），实现在 `fangcun/android/.../ui/feature/browser/BrowserScreen.kt` 的 `browserUrlFor`。上方「走必应搜索」的表述以此条为准。
+**点击要立刻有加载反馈（2026-11-17 用户定）**：等 `onPageStarted` 会让人觉得"点了没反应、半天才跳"。现在手指抬起就亮加载条（`probeTap`：抬起 350ms 内、位移不超过 touchSlop 才算点，滚动/长按不触发），420ms 内没转成真加载就撤；`shouldOverrideUrlLoading` 拦到 http 跳转时 `navTicket++` 并转正为真加载（`beginNavFeedback`，8s 兜底）；`page-start`/`page-finished`/主框架错误都会收尾，不留常亮线。
+
+**地址栏回填的坑（2026-11-17）**：`addressFocused` 只在真的点进输入框时为真，且**回书签首页和切标签时必须归零**——页面摘掉时输入框不会再报一次失焦，这一位留成 true 会让下一次 `onAddress` 回填被整段忽略，看起来就是"地址栏卡在旧地址、标签切了也没变"。
+
+**Why:** 当初目标"多设备无感切换"，实测代价是页面被后台同步 reload 拽回上一页、页面元数据失效，用户判定不值得；黑屏那次差点被误判成站点问题，实际是 Compose 挂载尺寸造成的视口塌陷。**How to apply:** 浏览器的状态归各设备自己管，只有书签这类纯结构化数据才跨设备共用；改 WebView 相关代码时先确认它是挂在 Compose `AndroidView` 里还是裸 View，前者必须显式 MATCH_PARENT，且天空是"视口"不是"布局"。以后想加"同步登录态"，先默认答案是不做。
+
+**2026-11-17 变更**：地址栏非网址内容走 Google（`https://www.google.com/search?q=`），实现是 `browser/src/main/java/com/lbzz/browser/ui/BrowserScreen.kt` 的 `browserUrlFor`。诊断期的 `WEB_DEBUG`/`dbg()`/`dump()`/`web-flags.txt` 开关、`VhProbeActivity` 与设备上的 `web-debug.log` 已全部删除，正式包不再写任何调试日志。
+
+**空白页＝书签首页，且只许有一个首页（2026-11-17 用户定）**：新标签不再画任何"底色空白页"（`loadBlank`/`loadDataWithBaseURL` 已删），也不摆一块空 WebView。`url` 与 `pending` 都为空的标签算"空白标签"（`isBlankTab`），会话把它原地代理成书签首页：`newTab()` 只占一个标签位，`parkOnTab(id)` 置 `parked=true`、全部 WebView `GONE`、`publishTabs(inPage=false)`；已经停在首页且当前页就是空白标签时再点「+」直接返回，不生成第二个首页。`selectTab`/`closeTab` 落到空白标签也走同一路径，不翻到网页态。主框架 `onReceivedError` 不再往黑屏上写错误文案（`pageError` 与 `onError` 通道整条删除），改为 `onNotice("打不开：…")` + `park()` 收回首页，地址栏保留用户刚输入的地址可重试。
+
+**图标只认"这一页自己画的"（2026-11-17 用户报「访问 B 之后 A 的图标被覆盖，再也回不来」）**：抓 favicon 是异步的——`evaluateJavascript` 画图后每 600ms 轮询 `window.__fathomIcon`，最多 5 次（约 2.4s）才退到 `站点根/favicon.ico`。旧代码把结果无条件写入 `hostIcons[站点]`，站点校验只放在 `tab.icon` 那一步，于是慢站点的任务在页面切走后回来，会把新页的图画到旧站点名下（`hostIcons[A] = B 的图`），之后 A 的标签与书签永远显示 B 的图标，还存在标签存档里。现在轮询连带问 `[location.href, window.__fathomIcon]`：文档站点与任务站点不一致就整趟作废、一个字节都不写缓存；统一走 `storeIcon()` 落图，写缓存前再核一次 `siteRootOf(tab.url)`；`onReceivedIcon` 额外拒绝"正在跳去别的站"时迟到的图标。标签存档升到 v2（每项带 `v=2`），读档时 v1 的图标一律丢弃（旧代码可能存过跨站的图），地址照常恢复。
+
+**标签图标要自带站名（2026-11-17 真机复测）**：`load()` 一进新地址就先把 `tab.url` 改成目标站，`onPageStarted` 里再比 `next` 与 `tab.url` 永远相等，跨站导航清不掉旧图标；`ensureIcon` 又因 `tab.icon != null` 提前返回，新站连抓都不抓——真机表现是从 TokenHub 进 Humble（抓不到图标），抽屉里留着的却是上一站的图。现在 `Tab` 多一个 `iconSite`（`icon` 属于哪一站），`onPageStarted` 比 `siteRootOf(next)` 与 `iconSite` 不等就 `clearTabIcon()`；`ensureIcon`/`waitIcon` 的短路条件改成 `icon != null && iconSite == site`；抽屉快照与标签存档只导出 `iconSite == siteRootOf(url)` 的图，读档恢复时补写 `iconSite`。**抓不到图就显示首字/圆点，不许顶着别的站的图标。**
+
+**Why:** 图标归属不能拿 `tab.url` 当依据，它是「要去的地址」不是「这张图的来路」；两者混用会让换站判定恒假。**How to apply:** 以后给标签加任何随页面变化的附属数据，先确认它有没有自己的归属键，别复用 `tab.url` 做校验。
+
+**站点图标磁盘缓存（2026-11-17 用户要求「标签列表把图标缓存一下」）**：图标除了会话内存缓存 `hostIcons`，还落一份到 `browser_icons` prefs（`站点 -> base64`，最多 120 站，按 LRU 丢最旧）。查找顺序是内存 → 磁盘 → 才去抓 `/favicon.ico`；抓到统一走 `cacheIcon()`，**无痕页抓到的图不写盘**。重启后书签列表与恢复出来的标签直接出图，不再先闪首字／圆点。
+
+**侧边栏宽度只有两档，所有 App 必须走组件库（2026-11-17 用户定）**：`FathomDrawerWidth.of(屏宽)`——手机 280dp、平板 400dp，按 `FathomBreakpoint.tablet` 分档，极窄屏才按屏宽收紧。已落地：方寸 `GuardApp`、浏览器标签抽屉、组件库文档（`DevDocsApp`、`DocsScreen`、`MdDocScreen` 的目录侧栏，原来写的是「屏宽×0.62 封顶 280dp」，2026-11-17 改掉）。音乐 App 没有侧边栏（设置是底部玻璃卡），练习也没有。**Why:** 按比例算窄屏只够半句标题、平板越算越胖。**How to apply:** 新增侧边栏一律 `width = FathomDrawerWidth.of(LocalConfiguration.current.screenWidthDp.dp)`，不要写字面量或比例。
+
+**方寸侧边栏固定 200dp（2026-11-17 用户指定）**：只改方寸 App，`GuardApp` 里 `SessionDrawer(width = 200.dp)`，手机/平板同宽；组件库 `FathomDrawerWidth` 的 280/400 两档不动，浏览器与组件库文档照旧。**Why:** 方寸抽屉只有「会话标题 + 时间」两行，200dp 够用且不挡聊天页。**How to apply:** 再调宽度先问清是「单个 App」还是「组件库口径」；方寸在用户改口前就是 200dp。
+
+**平板档改 450dp（2026-11-17 用户指定，替代 400dp）**：`FathomDrawerWidth.tablet = 450.dp`；手机档 280dp、方寸专属 200dp 不变。浏览器与组件库文档（含 `component_doc.py` 说明）已按 450 同步并重新装机。
+
+**侧边栏宽度现行口径（2026-11-17 用户定，覆盖上面 280/400 的记录）**：`FathomDrawerWidth` 只剩一个值 `width = 200.dp`，手机与平板同宽；`of(屏宽)` 保留，只做极窄屏兜底（`屏宽-40dp`、下限 160dp）。方寸、浏览器、组件库文档（含右侧目录）全部 `FathomDrawerWidth.of(...)`，没人再写字面量。**Why:** 抽屉内容只有图标＋一行标题＋关闭，200dp 够用，平板档没必要更宽。**How to apply:** 新增侧边栏照抄 `width = FathomDrawerWidth.of(屏宽)`；要换宽度改组件库那一行，别在各 App 里写死。
+
+**抽屉宽度改回按档（2026-11-17 用户定，覆盖本文件上面所有 200dp 统一、280/400 两档的记录）**：`FathomDrawerWidth.of(屏宽)`——手机 160dp、平板 200dp，按 `FathomBreakpoint.tablet`（600dp）分档，极窄屏才按屏宽收紧（`屏宽-40dp`，下限 140dp）。已落地：方寸 `GuardApp`（手机抽屉与平板常驻栏）、浏览器标签抽屉、组件库文档三个页（`DevDocsApp`、`DocsScreen`、`MdDocScreen`）。**Why:** 手机 200dp 占去 393dp 的一半，正文太窄；平板 200dp 够用，不必跟着变宽。**How to apply:** 新增侧边栏照抄 `width = FathomDrawerWidth.of(屏宽)`，不要写字面量、不要再按屏宽比例算。
+
+**无痕标签只活在内存里（2026-11-17 用户定）**：普通标签始终不主动删除——回首页、按返回键都只把网页收起来（`parked`），地址与图标存档，重开 App 恢复成"待载入"列表；无痕模式是另一套独立标签，只在内存、不写盘，关掉 App 随进程销毁，关闭开关即结束这次无痕会话。无痕标签不进密码库自动填充、不弹保存密码。**Why:** 用户拿成熟浏览器的做法对照——"退出时执行删除"根本来不及，软件是随时被系统杀掉的，只能靠不落盘。**How to apply:** 别再给普通标签加"退出/回首页即清空"的逻辑，也别让无痕标签进任何持久化（`browser_icons` 磁盘缓存、标签存档、prefs）。
+
+**加载反馈要画在 WebView 之上（2026-11-17 用户报「点刷新没进度条」）**：WebView 是真子 View，会整块盖住 Compose 内容，进度条摆在页面区里等于看不见，要单独占一条放在页面区上方。点击/刷新立刻亮线（不等 `onPageStarted`），命中缓存一帧就结束时给最短 600ms 保底；不要再用"正在打开…"这类文字提示，状态只靠这条线。**How to apply:** 以后任何叠在 WebView 上的浮层（提示、遮罩、错误条）都要确认在 WebView 之上，不然会被盖掉。
