@@ -115,4 +115,3 @@
 - [guard-api-surface-audit](guard-api-surface-audit.md) — 接口面审计口径（两面分工/删前取证）
 - [eastmoney-push2-path-blocked](eastmoney-push2-path-blocked.md) — 东财 push2 路径拦截，rc=52 先分路径对照
 
-- [project-ghost-dormitory](project-ghost-dormitory.md) — 幽灵宿舍工程无授权，只能自用，上架须换美术音效

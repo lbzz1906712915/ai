@@ -2545,11 +2545,9 @@
    "at": "2026-11-16T19:02:40Z"
   },
   "opencode-ses-e1b211ca3ffexnp0RHZp7uLdXg": {
-   "memoryFiles": [
-    "project-ghost-dormitory.md"
-   ],
-   "note": "比对多个复刻工程后选定 LieFlat 拉成本地工程；记 1 条项目边界：无授权只能自用、上架须整体换美术音效。原作者域名失效与本地化改造属代码可见，未记",
-   "at": "2026-11-16T19:02:40Z"
+   "memoryFiles": [],
+   "note": "撤销原 1 条记录：用户 2026-11-17 决定不再做该项目并删除工程，project-ghost-dormitory.md 已同步移除",
+   "at": "2026-11-17T00:23:51Z"
   },
   "opencode-ses-e1b4e6f63ffenyCeO9sFmTsjaY": {
    "memoryFiles": [
