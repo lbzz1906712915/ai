@@ -58,8 +58,6 @@ TOOLS = [
      'icon': 'gomoku', 'h5': 'gomoku'},
     {'id': 'chess', 'name': '象棋', 'description': '人机对弈 · 本地 AI',
      'icon': 'chess', 'h5': 'chess'},
-    {'id': 'zombie', 'name': '尸潮墨影', 'description': '割草守关 · 水墨版',
-     'icon': 'zombie', 'h5': 'zombie'},
 ]
 
 
