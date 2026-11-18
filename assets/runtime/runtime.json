@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-11-19",
+  "note": "环境运行时登记表。二进制落 assets/runtime/<kind>/<版本>/，同目录 current 软链指向同一版本；二进制不入库（见 .gitignore），只登记这张表。2026-11-18 起按用户定：只下官方新版，不搬 brew 现成二进制；fdaGrantedAt 为 null 表示还没授全盘访问、守护也还没切过去。",
+  "runtimes": [
+    {
+      "id": "android-sdk",
+      "kind": "android-sdk",
+      "version": "15641748",
+      "path": "assets/runtime/android-sdk/15641748",
+      "current": "assets/runtime/android-sdk/current",
+      "bin": "assets/runtime/android-sdk/current/platform-tools/adb",
+      "source": "dl.google.com 官方：cmdline-tools 15641748 + platform-tools 37.0.1 + sdkmanager 装的 android-36 / 36.0.0",
+      "installedAt": "2026-11-19",
+      "sizeMB": 493,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "android build/install"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "必须整体当作一个 SDK 根：sdkmanager 只有在 <sdk>/cmdline-tools/latest/ 布局下才认。licenses 已接受。未切换，config.ADB_BIN / ANDROID_HOME_DEFAULT 仍指 brew。",
+      "sdkManager": "assets/runtime/android-sdk/current/cmdline-tools/latest/bin/sdkmanager",
+      "components": {
+        "cmdlineTools": "15641748",
+        "platformTools": "37.0.1",
+        "platforms": [
+          "android-36"
+        ],
+        "buildTools": [
+          "36.0.0"
+        ]
+      }
+    },
+    {
+      "id": "ffmpeg",
+      "kind": "ffmpeg",
+      "version": "9.0.1-arm64",
+      "path": "assets/runtime/ffmpeg/9.0.1-arm64",
+      "current": "assets/runtime/ffmpeg/current",
+      "bin": "assets/runtime/ffmpeg/current/bin/ffmpeg",
+      "source": "brew ffmpeg 9.0.1 连全部依赖库一起搬成自包含（lib/ 14 个 dylib，install_name 改 @loader_path，已 ad-hoc 重签）",
+      "installedAt": "2026-11-19",
+      "sizeMB": 37,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "vog 旧脚本兜底"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "arm64 原生，实测转码通过，/opt/homebrew 残留引用 0。evermeet 只出 x86_64 静态包（ARM 上跑不了），所以走这条自包含路线。调用方用 PATH 找 ffmpeg，brew 版删掉后要把它加进 PATH。"
+    },
+    {
+      "id": "frpc",
+      "kind": "frpc",
+      "version": "0.72.0",
+      "path": "assets/runtime/frpc/0.72.0",
+      "current": "assets/runtime/frpc/current",
+      "bin": "assets/runtime/frpc/current/frpc",
+      "source": "github fatedier/frp darwin_arm64 官方包（Go 静态单文件）",
+      "installedAt": "2026-11-19",
+      "sizeMB": 33,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "tunnel"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "隧道客户端；config.SERVICES 里 tunnel 仍指 /opt/homebrew/bin/frpc。配置与证书仍在 state/frpc。"
+    },
+    {
+      "id": "gradle",
+      "kind": "gradle",
+      "version": "8.14.4",
+      "path": "assets/runtime/gradle/8.14.4",
+      "current": "assets/runtime/gradle/current",
+      "bin": "assets/runtime/gradle/current/bin/gradle",
+      "source": "services.gradle.org 官方 bin 发行版（与项目 wrapper 8.14.4 同版）",
+      "installedAt": "2026-11-19",
+      "sizeMB": 145,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "android build"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "纯 Java 程序，靠 JAVA_HOME。项目构建实际走 gradlew；config.GRADLE_BIN 仍指 brew 8.13。"
+    },
+    {
+      "id": "jdk",
+      "kind": "jdk",
+      "version": "17.0.21+9",
+      "path": "assets/runtime/jdk/temurin-17.0.21+9",
+      "current": "assets/runtime/jdk/current",
+      "bin": "assets/runtime/jdk/current/Contents/Home/bin/java",
+      "source": "Adoptium Temurin 17 bundle（自包含 .jdk）",
+      "installedAt": "2026-11-19",
+      "sizeMB": 309,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "gradle",
+        "android-sdk"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "安卓构建用（fangcun/android：Java 17 / compileSdk 36）。未切换，config 仍指 brew temurin-17.jdk。"
+    },
+    {
+      "id": "node",
+      "kind": "node",
+      "version": "26.13.1",
+      "path": "assets/runtime/node/v26.13.1",
+      "current": "assets/runtime/node/current",
+      "bin": "assets/runtime/node/current/bin/node",
+      "source": "nodejs.org 官方 darwin-arm64 tarball（自带 dylib，无 brew 依赖）",
+      "installedAt": "2026-11-19",
+      "sizeMB": 211,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "websearch",
+        "opencode"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "npm 11.20.0 随包。未切换，守护仍用 /opt/homebrew/bin/node。"
+    },
+    {
+      "id": "opencode",
+      "kind": "opencode",
+      "version": "2.3.2",
+      "path": "assets/runtime/opencode/2.3.2",
+      "current": "assets/runtime/opencode/current",
+      "bin": "assets/runtime/opencode/current/bin/opencode",
+      "source": "npm @opencode/cli@2.3.2，用 assets/runtime/node 的 npm 装到独立 prefix",
+      "installedAt": "2026-11-19",
+      "sizeMB": 215,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "bridge"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "本体是 Bun 编译的 arm64 原生二进制，已带官方签名，实测在纯系统 PATH 下可直接跑，不依赖 node。bin/opencode.exe 与平台包二进制做成了硬链接（省 215MB）。未切换，config.BRIDGE_BIN 仍指 /opt/homebrew/bin/opencode（2.2.6）。"
+    },
+    {
+      "id": "python",
+      "kind": "python",
+      "version": "3.14.10",
+      "path": "assets/runtime/python/cpython-3.14.10",
+      "current": "assets/runtime/python/current",
+      "bin": "assets/runtime/python/current/bin/python3.14",
+      "source": "python-build-standalone cpython-3.14.10-macos-aarch64-none（uv 0.13.6 python install 下载）",
+      "installedAt": "2026-11-18",
+      "sizeMB": 69,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [],
+      "fdaGrantedAt": null,
+      "notes": "只依赖系统库，自带 ssl(OpenSSL 3.5.9)/sqlite3 3.53.1/zlib；sys.prefix 解析到本目录。要交给守护用之前，必须先在系统设置里给这个路径授一次完整磁盘访问权限，否则守护会在读 ~/Documents 时静默挂住。"
+    },
+    {
+      "id": "uv",
+      "kind": "uv",
+      "version": "0.13.9",
+      "path": "assets/runtime/uv/0.13.9",
+      "current": "assets/runtime/uv/current",
+      "bin": "assets/runtime/uv/current/uv",
+      "source": "github astral-sh/uv 官方 aarch64-apple-darwin 单文件",
+      "installedAt": "2026-11-19",
+      "sizeMB": 27,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [],
+      "fdaGrantedAt": null,
+      "notes": "装/切 Python 用的工具链自身，不参与守护运行。"
+    },
+    {
+      "id": "zstd",
+      "kind": "zstd",
+      "version": "1.5.7",
+      "path": "assets/runtime/zstd/1.5.7",
+      "current": "assets/runtime/zstd/current",
+      "bin": "assets/runtime/zstd/current/zstd",
+      "source": "官方源码 v1.5.7 本机 CLT 编译（只链 libSystem/libz）",
+      "installedAt": "2026-11-19",
+      "sizeMB": 1,
+      "selfContained": true,
+      "sitePackages": [],
+      "dependents": [
+        "session archive"
+      ],
+      "fdaGrantedAt": null,
+      "notes": "会话归档压缩用；官方只出源码包，所以本地编译。未切换，config.ZSTD_BIN 仍指 brew 版。"
+    }
+  ]
+}

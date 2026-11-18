@@ -1,11 +1,11 @@
 ---
-name: ai-repo-layout-and-retired-entries
-description: ~/AI 唯一真相源的目录布局与退役痕迹——assets 封装区、外部 harness 一律软链、方寸两端在 Project/fangcun/（android+desktop）而后端留 Project/guard、守护状态在 Project/guard/state、PI 与 DeepSeekHarness 已删除、TRAE 2026-11-15 整体退役不可重建
-aliases: 目录布局, 仓库结构, 软链, 退役, AI 目录, 真相源
+name: ~/AI 仓库布局与退役项
+description: ~/AI 唯一真相源的目录布局与退役痕迹——assets 封装区、外部 harness 一律软链、方寸两端在 Project/fangcun/（android+desktop）而后端留 Project/guard、守护状态在 Project/guard/state、output/ 整目录不入库、PI 与 DeepSeekHarness 已删除、TRAE 2026-11-15 整体退役不可重建
+aliases: 目录布局, 仓库结构, 软链, 退役, AI 目录, 真相源, output 不入库
 type: reference
 scope: global
 created: 2026-10-29
-updated: 2026-11-18
+updated: 2026-11-19
 ---
 
 配置真相源只有 `~/AI`（技能 `assets/skill/`、记忆 `assets/memory/`、项目 `Project/`），2026-11-05 起记忆与技能收进 `assets/` 封装区，根目录不再散放。新建的工具与代码项目一律落 `~/AI/Project/<项目名>/`，不建在 `~/Documents`、`~/Desktop` 等文稿目录（用户原话：「不要把工具放在 Document 里面……优先放在我的资产目录里面并且记住我的偏好」）；只有一次性临时产物放 `~/AI/.tmp/`。动手前先读 `ai/README.md` 并 `ls ai/Project/` 对齐命名与归属；发现文稿目录已有项目目录时迁移到 `Project/` 并**重建 venv**（venv 内是绝对路径，直接移动会失效），完成后明确告知最终落位路径。
@@ -19,6 +19,8 @@ updated: 2026-11-18
 构建闸门：`Project/fangcun/android/gradlew` 与 `build-install-debug.sh` 未带 `GUARD_BUILD_ALLOW=1` 时退出码 2 直接拒绝，该变量只由守护 `guard/tools.py` 调构建时内部注入，**不是给调用方用的路**。Android 构建装机的唯一路径是守护 MCP 工具 `guard_android_build_install`（project=service-manager）：被闸门拒绝就直接改走 MCP 工具，不要重试、不要翻 JDK、不要试图解除闸门。2026-11-06 起闸门的旁路提示只在真实终端（stderr 是 tty）追加打印，AI 调用看不到这行。
 
 **方寸的两端与后端分开放（2026-11-15 用户定）**：`~/AI/Project/fangcun/` 下 `android/`（原 `Project/guard/GuardServiceManager`，Gradle 工程、包名 com.lbzz.servicemanager）与 `desktop/`（原 `Project/fangcun-desktop`，Tauri＋React）并列，一屏看清两个客户端。后端 `~/AI/Project/guard/` 不下沉进 fangcun：它同时管 `/dl` 发布、MCP 中枢、717MB `state/` 与 launchd／frpc 的绝对路径，搬它只有断链风险。换目录只需改 `guard/tools.py` 里 `PROJECTS['service-manager']['root']` 一处（已指 `AI_ROOT/Project/fangcun/android`），MCP 的 `project=service-manager` 参数不变；改动后守护进程要重启一次才认新路径。**Why:** 客户端与管理服务混在一个目录里，找 App 得先想到去 guard 里翻；**How to apply:** 新增第二个客户端放 `fangcun/` 下，后端能力仍留 `guard/`。
+
+`~/AI/output/` 整目录不入库：`.gitignore` 第 52 行 `output/` 保持原样，成品文件只在本地留存，要同步就单独复制到目标仓库，别为了让某个产物进 git 去删这条忽略规则。
 
 **Why:** 2026-10-29 发现 54 份 ego-browser 副本、20 条指向已删目录的技能软链、指向已删 DeepSeekHarness 的 `~/.guard/skills`，以及只存在于软规则、无人强制的执行顺序——同一份配置在多个地方漂移，agent 也就有了绕过路径。退役的是壳和运行时，不是方法论：记忆检索、工具调用、构建纪律这些"以接口参与 AI 进程"的做法要留在 MCP＋守护工具面这条线上。
 

@@ -18,6 +18,7 @@
 - [skill-store-directory-must-stay](skill-store-directory-must-stay.md) — 技能存储源
 - [project-guard-mcp-hub-contract](project-guard-mcp-hub-contract.md) — MCP 桥契约
 - [model-gateway-upstream-quirks](model-gateway-upstream-quirks.md) — 网关与上游规则
+- [runtime-assets-layout-and-switching](runtime-assets-layout-and-switching.md) — 运行时资产布局与切换口径
 
 ## 工程项目
 - [guard-app-interaction-contract](guard-app-interaction-contract.md) — 稳定交互契约（平板兼容硬约束、聊天 Markdown 表格真渲染）
@@ -52,6 +53,8 @@
 - [project-music-app-architecture](project-music-app-architecture.md) — 音乐 App 架构边界
 - [project-music-app-player-and-ui-contracts](project-music-app-player-and-ui-contracts.md) — 播放页与界面口径（评论只读、通知栏三键、图标扁平实心、国旗本地资源）
 - [project-music-app-external-chart-sources](project-music-app-external-chart-sources.md) — 站外权威榜数据源与 id 映射
+- [fangcun-extensions-moved-to-browser](fangcun-extensions-moved-to-browser.md) — 方寸 H5 扩展搬到浏览器「应用」栏
+- [fangcun-chat-composer-and-reorder](fangcun-chat-composer-and-reorder.md) — 方寸聊天输入区控件与网格排序
 
 ## 投资决策
 - [user-investment-principles](user-investment-principles.md) — 投资原则

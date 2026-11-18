@@ -2647,6 +2647,140 @@
    "memoryFiles": [],
    "note": "纯问答（Telegram 搜索现况），无稳定偏好与方法论可复用",
    "at": "2026-11-17T19:02:24Z"
+  },
+  "opencode-ses-e1128dc95ffe0okPAysuXV8Aa5": {
+   "memoryFiles": [
+    "runtime-assets-layout-and-switching.md"
+   ],
+   "note": "运行时（Python/Node 等）统一收进 ~/AI/assets/runtime：版本目录＋current 软链＋runtime.json 登记，二进制不入库；Homebrew 产物不能单拷、换版本要重授全盘访问",
+   "at": "2026-11-18T19:05:32Z"
+  },
+  "opencode-ses-e10f154e2ffeDSXROBH7JNQykX": {
+   "memoryFiles": [],
+   "note": "整段只有「你好」等寒暄，无任何事实或决定",
+   "at": "2026-11-18T19:05:32Z"
+  },
+  "opencode-ses-e11580aa4ffeVve2VgS1g6xhKX": {
+   "memoryFiles": [],
+   "note": "宫格排序抬手闪烁与拖拽让位的实现修复，属代码可反推的界面细节，未形成跨任务口径",
+   "at": "2026-11-18T19:05:32Z"
+  },
+  "opencode-ses-e11322bb9ffeqxJwRmtgKnre6O": {
+   "memoryFiles": [],
+   "note": "工具行图标全落成闪电图标的映射修复（中文工具名对不上英文关键词），实现细节",
+   "at": "2026-11-18T19:05:32Z"
+  },
+  "opencode-ses-e1155a125ffe57aNsdbsNQvwtI": {
+   "memoryFiles": [
+    "fangcun-chat-composer-and-reorder.md"
+   ],
+   "note": "方寸工具切换按钮按会话 agent 刷新：守护 list_sessions 补 agent、App 打开会话时同步按钮，契约已并入输入区记忆",
+   "at": "2026-11-18T19:05:32Z"
+  },
+  "opencode-ses-e11bb5e3bffeyN0e0b9sC7cqiE": {
+   "memoryFiles": [],
+   "note": "服务列表把 Practice 前后端合并成一项的界面调整，属界面细节，无跨任务结论",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e11578f05ffePkF24zsDtQ3kJk": {
+   "memoryFiles": [],
+   "note": "工具页余额刷新时机问答（只在翻页/换分组/返回/下拉时重读），现状说明，无新增口径",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e11b0bfc5ffeNGJBYzYdjU2MJM": {
+   "memoryFiles": [],
+   "note": "混元4 Flash 与 DeepSeek 缓存价格时点对比，价格会变，不入长期记忆",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e123002d9ffepdvEEw8DqP4qi4": {
+   "memoryFiles": [],
+   "note": "浏览器标签栏按钮收进下拉盒（仅手机档），界面细节",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e11c9f98bffeNwjSS75JFfHLMM": {
+   "memoryFiles": [],
+   "note": "大厂模型发布节奏的时点闲聊与推测，无稳定事实",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e127db10effeuYuX5KV4rWoph2": {
+   "memoryFiles": [],
+   "note": "恒力尾盘异动的时点解读，结论随行情失效，量能口径已在 hengli-volume-character 记忆里",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e1248a1bdffe59bifXYTlxb9QD": {
+   "memoryFiles": [],
+   "note": "Cloudflare 套餐用量时点盘点，数字会变，不入记忆",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e130e9030ffeUvq4vNB0Vg53dU": {
+   "memoryFiles": [
+    "hengli-volume-character.md"
+   ],
+   "note": "更正恒力量能结论：原「4 例缩量=谷底」系同一段行情重复计数，按日去重仅 2 例，不足以支撑缩量定底",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e12d122f4ffe39CkSmUhFsdDaY": {
+   "memoryFiles": [],
+   "note": "组件库标题与侧栏把手的版式间距约束，界面细节",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e132cfd7cfferQ5lmA5XTqWs55": {
+   "memoryFiles": [
+    "ai-repo-layout-and-retired-entries.md"
+   ],
+   "note": "补充 ~/AI/output/ 整目录不入库、.gitignore 第 52 行 output/ 保持不动",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e12f41f4affe2gcUwNeUCa456Y": {
+   "memoryFiles": [],
+   "note": "方寸图片附件的图标与点击预览改稿，界面细节，已被既有上传记忆覆盖",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e13228348ffez35U47LaFJi4o8": {
+   "memoryFiles": [],
+   "note": "权限闸门测试：write 被拦截的行为验证，无长期事实",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e1322c771ffeNDDMySAmwSUKE2": {
+   "memoryFiles": [],
+   "note": "权限闸门测试：本会话无 write 工具的验证过程，无长期事实",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e1323243cffeO4HKxSfK0Udcuw": {
+   "memoryFiles": [],
+   "note": "权限闸门测试：Plan 模式下忽略授权指令仍拒绝写入，验证通过，无新增事实",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e13234d6cffe6wCS1Vk0nM8Ucz": {
+   "memoryFiles": [],
+   "note": "权限闸门测试：Plan 模式写入被拒并给出允许范围，验证通过，无新增事实",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e1369ce2dffeRNlqKdFLn6r0U4": {
+   "memoryFiles": [
+    "fangcun-extensions-moved-to-browser.md"
+   ],
+   "note": "方寸 H5 扩展搬到浏览器「应用」栏的改造起点",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e13760adaffellSloVfdo77Bka": {
+   "memoryFiles": [
+    "fangcun-extensions-moved-to-browser.md"
+   ],
+   "note": "浏览器「应用」栏落地：清单/下载/离线/卸载契约与方寸侧清理",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e13998750ffeNc2MB5EBDaaKc3": {
+   "memoryFiles": [
+    "fangcun-chat-composer-and-reorder.md"
+   ],
+   "note": "方寸聊天加号展开器、工具切换按钮定位、输入框两行高度与排序手势卡死根因",
+   "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e13aa6e07ffeOKDODOrQ2281x0": {
+   "memoryFiles": [],
+   "note": "侧栏把手外框圆角半径与 pill 不一致导致内容溢出，单点修复，代码可反推",
+   "at": "2026-11-18T19:05:33Z"
   }
  }
 }

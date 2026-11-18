@@ -1,6 +1,6 @@
 ---
 name: macos-and-local-runtime-gotchas
-description: macOS 本机与本地运行时的静默失效坑——电池实时温度在 AppleSmartBatteryPack、spctl 需系统设置二次确认、WAL 库只读连接要探针 SELECT 才算活、Python 必须走 Python.app 真身否则完整磁盘访问授权失效、LaunchAgent plist 写坏则 launchd 静默不加载
+description: 守护解释器已迁到 brew python@3.14（.venv314），TCC 授权对象是 Python.app 真身（org.python.python）；launchd 必须直接启动 Python.app 二进制，软链路径会挂死
 aliases: macOS 坑, 电池温度, spctl, WAL, 本机运行时
 type: feedback
 scope: global
@@ -21,3 +21,24 @@ LaunchAgent plist 写坏不会报错：plist 一旦被覆盖成非 XML 内容（
 **Why:** 这些坑的共同点是失败不抛异常、静默返回看似正常的旧值或半可用连接，最容易被误判成"展示层问题"或"库不可用"。
 
 **How to apply:** 读 macOS 硬件实时指标先确认数据节点是当前系统版本的实时源，再用一个已知参照核对数值合理性，不要因读取成功就认定数据新鲜。涉及 spctl/Gatekeeper 时命令执行后明确告知用户需到系统设置点确认，并用 `spctl --status` 回读，读不到生效状态就报未完成。打开外部 sqlite 库统一走"探针 SELECT + 失败回退"两段式，不要用 `try: connect()` 代替可用性检查。Python 相关报权限错先确认进程树是不是从 `Python.app` 真身起的，再谈授权。Mac 上的常驻任务莫名不启动或启动后消失，先 `plutil -lint` 校验 plist、再 `launchctl print` 看加载状态，最后才查业务代码。
+
+Homebrew Python 与 TCC：守护 2026-11-18 从 CommandLineTools 的 3.9.6 换成 brew python@3.14 的 venv（`/Users/mac/AI/Project/guard/.venv314`），launchd plist 的 `ProgramArguments[0]` 与 `GUARD_PYTHON_BIN` 同指 `.venv314/bin/python`。brew 版二进制是 `.../Frameworks/Python.framework/Versions/3.14/Resources/Python.app`，包标识 `org.python.python`，与 CLT 的 `com.apple.python3` **不是同一个授权对象**：没单独授权时守护在 `os.listdir(~/Documents)` 上永久挂住（栈停 `__opendir2`、0% CPU、无任何报错），不是 EPERM。判活靠启停后 `/status` 的 `full_disk_access.ok` 与 `interpreter` 两字段。brew 升级会换 Cellar 版本目录，必须按新路径重新添加授权。
+
+**Why:** 「后台进程静默挂死、日志里一行报错都没有」最容易误判成代码 bug，实际是 TCC 把无授权的查询挂起而非拒绝；按包标识换人后授权不会自动跟随。
+
+**How to apply:** 改解释器后先给新的 `Python.app` 授完整磁盘访问权限再切 plist；切换用 `bootout`+`bootstrap`（`kickstart -k` 不重读 plist），起不来 5–8 秒内 `/status` 不通就当场回滚。
+
+## launchd 下只能直接启动 Python.app 真身，软链路径会撞 TCC（2026-11-18 实测）
+
+同一台机、同一个 brew Python 3.14.10，在 launchd 任务里读 `~/Documents` 的结果取决于启动的是哪条路径：
+
+- `/opt/homebrew/opt/python@3.14/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python` → 成功，1 秒内返回
+- `/Users/mac/AI/Project/guard/.venv314/bin/python`（软链到 `/opt/homebrew/opt/python@3.14/bin/python3.14`）→ 15 秒无任何返回，进程停在 `os.listdir` 的 `__opendir2` 上，0% CPU、无报错
+
+根因是授权目标、启动器、责任进程三者不一致：完整磁盘访问授给的是 `Python.app`（bundle id `org.python.python`），经 venv 软链启动时 TCC 认不到同一条记录，读 `~/Documents` 就永久挂起（不是 EPERM，是挂死，日志里不会有任何一行）。
+
+修法：plist 的 `ProgramArguments[0]` 与 `GUARD_PYTHON_BIN` 都写 Python.app 里的真身二进制，再用 `PYTHONPATH` 指向 venv 的 site-packages 拿到 numpy/pypdf 等依赖。注意 `PYTHONPATH` 会被所有子 Python 继承，别的项目若用自带解释器起服务，需要显式剥掉。
+
+**Why:** 守护切换解释器后 8888 端口整段不监听、守护日志停在重启前一行，最容易误判成启动崩溃；实际是 launchd 身份与 TCC 记录对不上。
+
+**How to apply:** 换解释器时先跑一次 launchd 探针（`~/AI/.tmp/tcc-probe.sh`），确认新路径能读 `~/Documents` 再切 plist；切完用 `/status` 的 `full_disk_access.interpreter` 核对真实生效路径。
