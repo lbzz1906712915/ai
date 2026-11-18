@@ -406,18 +406,26 @@ class Hub:
             sub.put(ev)
 
     def subscribe(self, since=None):
-        """订阅新事件。返回 (sub, 补发列表, 是否需要 resync)。
+        """订阅新事件。返回 (sub, 补发列表, resync 原因或 None)。
 
         since 给了就按缓冲区续传；比缓冲区最旧一条还旧就别猜了，回 resync。
+        resync 带原因（since-too-old / since-ahead），日志和 logcat 里能直接看出是哪一种。
         """
         self.start()
         with self._lock:
             replay = []
-            resync = False
+            resync = None
             if since is not None:
                 oldest = self._buffer[0]['seq'] if self._buffer else self._seq + 1
-                if since + 1 < oldest:
-                    resync = True
+                # since 比缓冲最旧还旧＝补不齐，回 resync（原有口径）。
+                # since 比 _seq 还新＝端的上一手是**重启前**的进程序号（守护重启后 seq 从 1 重来），
+                # 这种订阅永远等不到 seq>since 的事件：连接照样握手成功、心跳照样跳，却一条业务
+                # 事件都不发，端上忙着看还停在忙、呼吸灯一直闪（2026-11-18 用户报）。
+                # 序号只可能向前走，认得比当前还新的序号只能是跨了进程，必须回 resync 让它重建。
+                if since > self._seq:
+                    resync = 'since-ahead'
+                elif since + 1 < oldest:
+                    resync = 'since-too-old'
                 else:
                     replay = [e for e in self._buffer if e['seq'] > since]
             sub = _Sub()

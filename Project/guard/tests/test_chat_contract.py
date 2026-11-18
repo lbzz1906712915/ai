@@ -153,6 +153,16 @@ class HubTest(unittest.TestCase):
             self.assertTrue(resync)
             self.assertEqual(replay, [])
 
+    def test_since_ahead_of_seq_asks_resync(self):
+        """守护重启后 seq 从 1 重来，端上还揣着上一进程的大序号：必须回 resync，
+        否则续传条件 seq>since 永远不成立，连接握手成功、心跳照跳，却一条事件都不发。"""
+        self.hub._publish_raw(_status('s1', 'busy'))
+        self.assertEqual(self.hub.snapshot()['seq'], 1)
+        sub, replay, resync = self.hub.subscribe(since=1606)
+        self.addCleanup(self.hub.unsubscribe, sub)
+        self.assertEqual(resync, 'since-ahead')
+        self.assertEqual(replay, [])
+
     def test_subscriber_overflow_turns_into_resync(self):
         sub = cc._Sub()
         for _ in range(cc._Sub.MAX + 10):

@@ -571,7 +571,7 @@ class BridgeApi:
             try:
                 if resync:
                     yield ('chat', {'contractVersion': chat_contract.CONTRACT_VERSION,
-                                   'type': 'resync', 'reason': 'since-too-old'})
+                                   'type': 'resync', 'reason': resync})
                 for ev in replay:
                     yield ('chat', ev)
                 while True:

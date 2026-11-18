@@ -792,7 +792,7 @@
         "FathomSpace.md = 8dp",
         "FathomRadius.pill = 14dp",
         "FathomSpace.lg = 12dp",
-        "FathomSpace.xl = 16dp"
+        "FathomSpace.xxs = 2dp"
       ],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
@@ -800,7 +800,7 @@
     {
       "name": "FathomOverflowFade",
       "zh": "溢出渐隐",
-      "purpose": "装不下内容的容器统一用它：上方或下方还有内容被挡住时压一道渐隐，提示那边还能继续看",
+      "purpose": "装不下内容的容器统一用它：上方或下方还有内容被挡住时压一道渐隐，提示那边还能继续看；正文滚动区是默认场景，上下两个边缘都要判",
       "params": "moreAbove、moreBelow、enabled（总开关）、color（容器底色）、fadeHeight",
       "usage": "FathomOverflowFade(\n    moreAbove = listState.canScrollBackward,\n    moreBelow = listState.canScrollForward,\n) {\n    LazyColumn(state = listState) { … }\n}\n\n// 已有 Box 时直接用修饰符：\nBox(Modifier.fathomOverflowFade(moreAbove = overflow, color = FathomColors.Card)) { … }",
       "arguments": [
@@ -1130,6 +1130,8 @@
       ],
       "tokens": [
         "FathomSpace.md = 8dp",
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.lg = 12dp",
         "FathomSpace.xs = 4dp",
         "FathomSpace.sm = 6dp"
       ],
@@ -1487,6 +1489,63 @@
       "tokens": [],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomReorderGrid.kt"
+    },
+    {
+      "name": "FathomPopupActions",
+      "zh": "弹出按钮",
+      "purpose": "点一个按钮，从它边上竖着冒出一列图标按钮（浏览器地址栏下拉、方寸左侧展开这类）：方向可控、进出都有动画，浮层不占布局",
+      "params": "open、onDismiss、actions、side（Below/Above）、gap、anchor",
+      "usage": "var open by remember { mutableStateOf(false) }\n\nFathomPopupActions(\n    open = open,\n    onDismiss = { open = false },\n    side = FathomPopupSide.Below,\n    actions = listOf(\n        FathomPopupAction(R.drawable.ic_refresh, \"刷新\") { reload() },\n        FathomPopupAction(R.drawable.ic_copy, \"复制\") { copy() },\n    ),\n) {\n    GlyphButton(onClick = { open = !open }) { … }\n}",
+      "arguments": [
+        {
+          "name": "open",
+          "type": "Boolean",
+          "default": "",
+          "note": "浮层是否展开，由宿主持有"
+        },
+        {
+          "name": "onDismiss",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "actions",
+          "type": "List<FathomPopupAction>",
+          "default": "",
+          "note": "每项 iconRes + label + onClick，按顺序从上往下排"
+        },
+        {
+          "name": "side",
+          "type": "FathomPopupSide",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "gap",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "anchor",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomSpace.xs = 4dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomPopupActions.kt"
     }
   ]
 }
