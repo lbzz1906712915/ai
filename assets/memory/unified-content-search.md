@@ -1,10 +1,11 @@
 ---
 name: 统一检索六源
 description: 统一检索口径（六源、排序、8000 字封顶、MCP 只回平铺副本）
+aliases: 统一检索, search.all, 六源, 全局搜索, 搜索口径, 口语搜索
 type: project
 scope: global
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
 # 统一检索（六源）
@@ -56,3 +57,5 @@ doc（Document/*.md）→ memory（assets/memory，不含 archive/ 与 README）
 **MCP 只回一份（2026-11-16）**：工具面响应把 payload 同时放在 `data` 和顶层，MCP 桥原来原样透出，AI 每次读两遍；现由 `mcp_hub._compact` 去掉 `data`，只送平铺那份，搜「按钮」单次 20.9KB → 11.9KB。**Why:** 双份纯属白烧 token。**How to apply:** 改工具面响应结构时别指望 MCP 侧再压缩，体积以 `/api/v1` 裸 payload 为准。
 
 **工具表缺 search.all 是 serve 连接过期（2026-11-16 实测）**：守护能力清单里早有 `search.all`（44 条），`python scripts/mcp_hub.py` 手工握手也能列出 `guard_search_all`，但正在跑的那轮会话工具表只有 38 条、调用报 Unknown tool——openocde serve 的 MCP 连接在启动时缓存了旧清单，新会话不刷新，只有 `POST http://127.0.0.1:8897/internal/serve/restart`（停 5 秒→重拉）后新进程重新握手才有。**Why:** 以前记的「新会话/重连 MCP 就出现」不准，实测新会话照样缺，白绕一圈。**How to apply:** 工具表里搜不到刚上线的能力，先 `pgrep -f 'opencode serve'` 看启动时间，早于代码改动就重启 serve，别改用别的只读工具凑合。
+
+**口语化的检索词（2026-11-18 定）**：记忆源不再要求检索词整词字面出现——中文长词按二元组覆盖六成即算命中，问句里的填充字（的了吗呢怎么在哪之类）先剔掉；关联度打分同步用同一口径（字面命中优先，二元组只兜「换个说法」）。其余五源维持字面 AND。**Why:** 用户不会按标题原话提问，「跑飞了怎么办」「音乐播放页」这类问法此前一条记忆都搜不到，最该回的那条以关联度 0 被丢掉。**How to apply:** 改这块先看 `_mentions` 一处通吃闸门、命中段挑选与关联度打分三处调用，别在某一处单独放宽；新增源若也是自然语言形态，照记忆源接同一套，别复制份字面 AND。

@@ -1,11 +1,13 @@
 ---
 name: practice-archive-and-integrity
 description: Practice 归档边界（最近5套保留、软删不删数据）与考点/仪表盘两套统计口径，改动必须按题集身份贯通题库、草稿、历史
+aliases: 套题归档, 软删, 统计口径, 最近 5 套
 type: project
 scope: repo
 created: 2026-10-10
-updated: 2026-11-07
+updated: 2026-11-18
 ---
+
 归档口径（用户明确要求：只归档、不删数据，归档数据只用于仪表盘统计）。划分一次性落在 schema 迁移 v16，之后靠交卷判定延续：
 
 - **保留** = 按交卷时间最近 5 套已提交练习（2015/2014 真题、模拟预测1、时政 3 月/1 月；第 6 套起哪怕标题含"真题"也归档，如综合科目真题）+ 之后新交的真题/模拟/时政（source 或标题口径）与错题练习。交卷时非保留来源当场写 `practice_sessions.archived_at` 并跳过考点统计。

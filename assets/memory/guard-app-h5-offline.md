@@ -1,10 +1,11 @@
 ---
 name: guard-app-h5-offline
 description: 守护 App 扩展（原名「扩展工具」，2026-11-09 用户定名）的卡片化与离线化契约——宫格收成一张「扩展」卡、列表页按 /api/v1/h5/tools 显示体积、/api/v1/h5/pull 打 zip 落 filesDir、共享算法库按引用计数、离线靠 shouldInterceptRequest 命中本机文件、平板三栏里排第二栏最后
+aliases: 扩展离线, 扩展工具, h5 缓存, 扩展卡
 type: project
 scope: global
 created: 2026-11-08
-updated: 2026-11-13
+updated: 2026-11-18
 ---
 
 **名称与首页落位（2026-11-09 用户定）**：这个入口就叫**「扩展」**——入口卡标题、列表页标题（`openPage`）、读取中文案（"正在读取扩展资源…"）、宫格分区标题（`tools_section_title`）都不再写"扩展工具"。平板三栏里它不留在下方全宽区，而是进第三栏（服务那栏）**最后**一张卡；全宽区从此不再挂这两张卡（另一张行情卡 2026-11-13 已随接口文档卡一起收进核心坞，见 [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md)）。

@@ -1,10 +1,11 @@
 ---
 name: service-manager-model-groups-pricing
 description: 守护模型页分组只留国产三家（本地写死名单，2026-11-10 加过腾讯混元同日撤回）、余额页加 OpenCode Go 周月额度、模型选择标纯数字价；2026-11-14 模型库只剩 bai 一家、余额页 b.ai 与 OpenCode Go 两张卡，2026-11-15 加第三张 Command Code（cmd）
+aliases: 模型分组, 定价, 余额, 国产三家, 模型库
 type: project
 scope: global
 created: 2026-11-06
-updated: 2026-11-15
+updated: 2026-11-18
 ---
 
 2026-11-06 用户定案的三件事，落点都在守护与守护 App：

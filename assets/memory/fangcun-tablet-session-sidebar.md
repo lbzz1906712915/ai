@@ -1,6 +1,7 @@
 ---
 name: 方寸平板会话栏常驻
 description: 方寸平板把会话栏常驻窗口最左侧（FathomDrawer docked=true，默认展开可收起），新建会话按钮移到聊天页顶栏右上角、抽屉里不再有
+aliases: 方寸, 平板会话栏, 侧边栏常驻, 抽屉 docked
 type: note
 scope: global
 created: 2026-11-17

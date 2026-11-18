@@ -1,6 +1,7 @@
 ---
 name: dev-docs-app-split
 description: AI资产（原开发文档）App 与内容检索的分工（含 docs.search 已下线、统一走 search.all）
+aliases: AI资产, 开发文档 App, 文档 App, gallery, 拆 App, 记忆板块, 组件库 App
 type: project
 scope: global
 created: 2026-11-16
@@ -147,3 +148,5 @@ updated: 2026-11-18
 **大分类（2026-11-18 用户要）**：列表分组不用 `type`（feedback/project…），改用 README.md 的六个 `##`（用户与协作方式／执行纪律／工程项目／投资决策／备考／登记流水）；服务端 index 由 `_readme_sections()` 解析登记簿，每条 `docs[]` 带 `group`、顶层 `groups` 给顺序，App 原样分组，未登记归「未归类」。`type` 退成次行小标签。**How to apply:** 大分类只在 README.md 里改（挪一条 ＝ 改登记簿那一行），不要在 App 或 memory.py 里另立分类表。
 
 **分类导航（2026-11-18 用户要）**：记忆列表右上角加导航，条目就是六个大分类（名字 + 篇数）；手机点右上角列表图标出右侧抽屉，平板常驻右栏，与文档页目录同一套 `FathomDrawer` / `FathomSideNav`。点一下按表头下标 `animateScrollToItem` 滚到那一组。**How to apply:** 导航天生跟着 README 分组走，不另写分类；要新增页内导航就复用这套面板，别再引第三方目录组件。
+
+**记忆检索改口语口径（2026-11-18）**：记忆板块的搜索跟着守护侧一起放宽——中文长词不再要求整词字面出现，按二元组覆盖六成即算命中，问句里的填充字（的了吗呢怎么在哪）先剔掉；每条记忆可带 `aliases`（口语别称、项目代号、股票简称，最多 12 条），权重压在正式名之下、摘要之上。App 侧无需改动，命中仍走首页搜索进整篇并定位命中段。**Why:** 用户不会按记忆标题的原话提问，「跑飞了怎么办」「音乐播放页」这类问法此前一条都搜不到，最该回的那条以关联度 0 被丢掉。**How to apply:** 记忆检索口径只剩守护侧一处（`search_all._mentions` 通吃闸门、命中段挑选与关联度打分），App 不复制一份；要调权重或闸门改守护并重跑 `tests/test_search_all.py`。

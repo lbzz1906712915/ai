@@ -115,3 +115,5 @@
 登记：2026-11-15 OpenCode 历史会话蒸馏（25 条，台账逐条落账）——新增 skill-authoring-project-agnostic（开发类技能不绑具体项目名/工具名/组件库名）、android-view-to-compose-migration（ComposeView 包旧页面不算迁移，入口/页面栈/页面都在 Compose 才算，切启动入口放最后一页迁完）；更新 [project-music-app-player-and-ui-contracts](project-music-app-player-and-ui-contracts.md)（媒体卡点击走 sessionActivity 复用界面否则串歌叠页、`START_STICKY` 空 intent 重建僵尸媒体卡、随机模式下卡片起播第一首也随机）、[guard-app-docs-and-component-library](guard-app-docs-and-component-library.md)（组件入库四步与 preBuild 机械闸门、登记零调用的库内垃圾要清）；其余 21 条为一次性修界面或迁移过程，已由存量记忆或代码/规则层覆盖，判 0。dupcheck 无近重复。
 
 登记：2026-11-18 目录按主题重排为六组（用户与协作／执行纪律／工程项目／投资决策／备考／登记流水），只调 README 指针位置、不动正文；同时把 persona 两篇并入记忆根为 [user-investment-principles](user-investment-principles.md) 与 [investment-decision-log](investment-decision-log.md)，`kind=persona` 已下线。
+
+- [chat-stream-render-rollbacks](archive/chat-stream-render-rollbacks.md) — 聊天流渲染的已回滚实验（尾窗钉死、分段渲染）——历史取证，不作现行口径

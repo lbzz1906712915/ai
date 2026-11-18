@@ -1,10 +1,11 @@
 ---
 name: model-gateway-upstream-quirks
 description: 模型网关与上游的硬规则——窗口/输出上限不手写走默认值、OpenRouter 模型 ID 与 :free 后缀、思考载荷按实测适配、OpenCode Go 的会话头/地区/计费三类错与两个只读端点、第三方兼容订阅接自定义 provider 的三项实损
+aliases: 模型网关, OpenRouter, 上游配额, 思考载荷, 模型 ID
 type: reference
 scope: global
 created: 2026-09-07
-updated: 2026-11-15
+updated: 2026-11-18
 ---
 
 **OpenCode v2.2.6 的桌面 API / 配置供给面变化（2026-11-07 实测，升级事故适配的依据）**：①serve 全部 API 挂 `/api/*` 前缀，老平铺路径回 SPA HTML；`/api/*` 强制 HTTP Basic（用户名 opencode，密码由 `OPENCODE_SERVER_PASSWORD` 注入，不设则每次随机生成且只打进日志，桥拿不到就 401 空转）。②供应商与模型的真相源换成 `GET /api/model`（全量模型行：providerID/modelID/name/cost/capabilities，settings.disabled 过滤网页端开关）＋ `GET /api/provider`（集成目录：id/name/activation/settings），`/config` 文档层里集成供应商不再带模型清单、不再回显 apiKey——老口径读 /config 拼快照会把 opencode-go 判成未连接，Go 分组与守护 App 的 Go 卡片随之消失。③问答改 form 三件套（`/api/form`、`/api/session/{id}/form/{fid}/reply` 请求体 `{"answer":{fieldKey:值}}`、`DELETE /form/{fid}`），权限应答改 `POST /api/session/{id}/permission/{perID}/reply`，请求体 `{"decision":"once|always|reject"}`（单数 permission），serve 回 204 空体、终态靠 permission.replied 事件；事件字段 permission→action、patterns→resources。④配置键 `permission`（宽松形状）改为 `permissions`（规则集数组 `[{action,resource,effect}]`，effect=allow|deny|ask），旧键仍被兼容执行（deprecated）。适配原则：守护桥的入站契约不变，引擎形状差异全部收敛在桥层翻译回旧形状。

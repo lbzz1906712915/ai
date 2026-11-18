@@ -1,10 +1,11 @@
 ---
 name: project-vog-practice
 description: VOG 前庭眼动项目：资产位置、平板采集走守护 APP 插件与电脑端分工、商用化/合规/硬件底线，以及小鼠眼动科研合作（前庭 OKN）的已定边界
+aliases: VOG, 前庭, 眼动, OKN, 科研合作
 type: project
 scope: global
 created: 2026-10-22
-updated: 2026-11-14
+updated: 2026-11-18
 ---
 
 VOG（视频眼震/前庭-眼动）方向的项目落在 AI 资产仓库里，作为守护的托管扩展模块位于 `ai/Project/guard/vog/`（2026-11-05 定案；旧顶层路径 `ai/Project/vog-*` 与曾短暂迁入的 `ai/Project/practice/vog/` 均已失效）：

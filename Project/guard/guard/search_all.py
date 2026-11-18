@@ -257,9 +257,9 @@ def _best_section(text, terms):
     fallback, fallback_weight = None, -1
     for heading, body in _sections(text):
         low = f'{heading}\n{body}'.lower()
-        weight = sum(low.count(term) for term in terms)
+        weight = sum(_mentions(term, low) for term in terms)
         if heading:
-            weight += sum(4 * heading.lower().count(term) for term in terms)
+            weight += sum(4 * _mentions(term, heading.lower()) for term in terms)
         if weight > fallback_weight:
             fallback, fallback_weight = (heading, body), weight
         if _has_content(body) and weight > best_weight:
@@ -290,6 +290,37 @@ def _hit(source, title, subtitle, snippet, body, ref, score=0, tags=(), body_max
     return hit
 
 
+# 口语里的填充字：不承载检索意图，问句（「跑飞了怎么办」）靠它们才连成一句，
+# 按二元组比对时要把含这些字的片段排除，否则「只差一个『怎么办』」就整条丢。
+_FILLER_CHARS = set('的了着过吗呢吧啊呀嘛哦么怎什啥哪谁如何办用能可以要还又就都也才在了把被')
+
+
+def _term_grams(term):
+    """中文长词的比对单位：二元组，含填充字的片段先剔掉（剔空了就退回全量）。"""
+    grams = [term[i:i + 2] for i in range(len(term) - 1)]
+    content = [gram for gram in grams if not (set(gram) & _FILLER_CHARS)]
+    return content or grams
+
+
+def _mentions(term, text):
+    """term 在 text 里算出现几次：字面命中优先；中文长词按二元组覆盖六成算一次提及。
+
+    记忆是自然语言写的，用户问「音乐播放页」时正文往往写成「音乐 App 的播放页」；
+    整词命不中不代表没关系，否则最该回的那条会以关联度 0 被丢掉。字面命中照旧优先，
+    二元组只用来把「换个说法」救回来，不改变字面命中的排序。
+    """
+    if not term or not text:
+        return 0
+    hits = text.count(term)
+    if hits:
+        return hits
+    if not re.fullmatch(r'[\u4e00-\u9fff]+', term) or len(term) < 3:
+        return 0
+    grams = _term_grams(term)
+    matched = sum(1 for gram in grams if gram in text)
+    return 1 if matched >= max(1, int(len(grams) * 0.6 + 0.5)) else 0
+
+
 def _relevance(terms, title, subtitle='', tags=(), snippet='', body=''):
     """按字段给关联度：标题=检索词 40、标题包含 20、副标题 10、标签 6、片段 4、正文一处 1（至多 3）。
 
@@ -308,15 +339,15 @@ def _relevance(terms, title, subtitle='', tags=(), snippet='', body=''):
             continue
         if title_l == term:
             score += FIELD_WEIGHTS['title_exact']
-        elif term in title_l:
+        elif _mentions(term, title_l):
             score += FIELD_WEIGHTS['title']
-        if term in subtitle_l:
+        if _mentions(term, subtitle_l):
             score += FIELD_WEIGHTS['subtitle']
-        if any(term in tag for tag in tags_l):
+        if any(_mentions(term, tag) for tag in tags_l):
             score += FIELD_WEIGHTS['tag']
-        if term in snippet_l:
+        if _mentions(term, snippet_l):
             score += FIELD_WEIGHTS['snippet']
-        score += min(body_l.count(term), BODY_HITS_MAX) * FIELD_WEIGHTS['body']
+        score += min(_mentions(term, body_l), BODY_HITS_MAX) * FIELD_WEIGHTS['body']
     return score
 
 
@@ -350,6 +381,15 @@ def _doc_hits(query, terms, limit, tag_map):
     return out[:limit]
 
 
+def _memory_term_hit(term, low):
+    """记忆源的逐词闸门：整词出现，或中文长词的二元组覆盖六成（口语说法也能进）。
+
+    别的源按字面 AND 就行，记忆是自然语言写的，用户问「侧边栏宽度」时正文往往只写
+    「侧边栏」「宽度」两处；整词不出现就整条丢掉，等于把最该命中的那条筛掉了。
+    """
+    return _mentions(term, low) > 0
+
+
 def _memory_hits(query, terms, limit, tag_map):
     found = memory.search_docs(query, limit * 4)['hits']
     scored = []
@@ -361,8 +401,11 @@ def _memory_hits(query, terms, limit, tag_map):
             text = memory.read_doc(file)['content']
         except (OSError, ValueError):
             continue
-        low = f"{item.get('name', '')}\n{item.get('description', '')}\n{text}".lower()
-        if not all(term in low for term in terms):
+        # aliases（口语别称/项目代号）也算命中证据：memory.search 已按别名打分，
+        # 这里的逐词闸门不能只看正式标题，否则别名搜到了却被过滤掉。
+        aliases = ' '.join(item.get('aliases') or [])
+        low = f"{item.get('name', '')}\n{item.get('description', '')}\n{aliases}\n{text}".lower()
+        if not all(_memory_term_hit(term, low) for term in terms):
             continue
         heading, body = _best_section(text, terms)
         # 文档头部是一句话结论，正文按命中段给；标题取记忆名，段标题放副标题

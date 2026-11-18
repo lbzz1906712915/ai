@@ -1,6 +1,7 @@
 ---
 name: 界面改版先看效果再入组件库
 description: 界面改版先落到实机给用户看效果、确认后才写入组件库；用户说「先别写组件库」指后续别做，不是让回退已有改动
+aliases: 界面改版, 先看效果, 组件库, 实机预览
 type: feedback
 scope: global
 created: 2026-11-18

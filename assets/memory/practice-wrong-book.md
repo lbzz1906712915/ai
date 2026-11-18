@@ -1,11 +1,13 @@
 ---
 name: practice-wrong-book
 description: Practice 错题本（错题回忆/错题练习）的入本口径、划掉规则与会话身份
+aliases: 错题本, 错题练习, 错题回忆, 划掉
 type: project
 scope: repo
 created: 2026-10-20
-updated: 2026-11-07
+updated: 2026-11-18
 ---
+
 错题本只统计整卷导入来源：题集 source ∈ {true_exam_import, current_affairs_import}（真题与模拟卷共用前者）；题集已被删除（sessions.question_set_id 置空）的历史会话按标题兜底——含「真题」/「模拟预测」/以「时政·」开头才算，AI 出题的题一律不入本。成员落库在 wrong_book 表，题面是入本时的快照；回忆接口按最近一次交卷倒序，练习接口用题库现状建会话。可见性另受归档口径约束：题被软删（archived_at 迁移，见 practice-archive-and-integrity）即从回忆与练习消失——2026-10-20 按「最近 5 套」归档后，第 6 套的综合科目真题 38 条错题行仍在 wrong_book 里但不可见，可见 142 条。
 
 回忆列表行是跳转按钮：`quiz.html?record=<原会话>&q=<题号>` 直接进答题页落在那道题（题干/选项/我的选择/解析随回顾模式呈现），**不做内联展开**——用户明确要求「错题回忆不要展开，做个按钮直接跳到答题页面」。

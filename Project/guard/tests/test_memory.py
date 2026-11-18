@@ -179,6 +179,79 @@ class MemoryWriteTest(unittest.TestCase):
         self.assertFalse((self.root / 'gamma.md').exists())
         self.assertNotIn('gamma.md', (self.root / 'README.md').read_text(encoding='utf-8'))
 
+    def test_meta_mode_only_touches_frontmatter(self):
+        # 补 aliases 不该要求把整篇正文重新粘一遍：正文必须原样保留
+        before = (self.root / 'alpha.md').read_text(encoding='utf-8')
+        memory.write({'file': 'alpha.md', 'description': '甲', 'aliases': '别名甲, 甲代号',
+                      'mode': 'meta'}, root=self.root)
+        after = (self.root / 'alpha.md').read_text(encoding='utf-8')
+        meta, body = memory._parse_frontmatter(after)
+        self.assertEqual(body.strip(), '旧正文。')
+        self.assertEqual(memory.parse_aliases(meta['aliases']), ['别名甲', '甲代号'])
+        self.assertEqual(before.split('\n---', 1)[1], after.split('\n---', 1)[1])
+
+    def test_meta_mode_requires_existing_file(self):
+        with self.assertRaises(ValueError):
+            memory.write({'file': 'nope.md', 'description': 'x', 'mode': 'meta'}, root=self.root)
+
+    def test_alias_limits_enforced(self):
+        with self.assertRaises(ValueError):
+            memory.write({'file': 'alpha.md', 'description': '甲', 'aliases': ','.join(f'a{i}' for i in range(13)),
+                          'mode': 'meta'}, root=self.root)
+        with self.assertRaises(ValueError):
+            memory.write({'file': 'alpha.md', 'description': '甲', 'aliases': 'x' * 31,
+                          'mode': 'meta'}, root=self.root)
+
+    def test_meta_mode_keeps_existing_aliases_when_omitted(self):
+        memory.write({'file': 'alpha.md', 'description': '甲', 'aliases': '甲别名', 'mode': 'meta'}, root=self.root)
+        memory.write({'file': 'alpha.md', 'description': '甲改（摘要更新）', 'mode': 'meta'}, root=self.root)
+        meta, _ = memory._parse_frontmatter((self.root / 'alpha.md').read_text(encoding='utf-8'))
+        self.assertEqual(meta['description'], '甲改（摘要更新）')
+        self.assertEqual(memory.parse_aliases(meta['aliases']), ['甲别名'])
+
+
+class MemoryAliasSearchTest(unittest.TestCase):
+    """别名通道：用户换种说法（口语别称、代号）也要能命中，且权重压在正式名之下。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        (self.root / 'README.md').write_text(
+            '# 记忆索引\n\n- [恒力石化量能特性](hengli-volume.md) — 缩量极致\n'
+            '- [别的条目](other.md) — 无关摘要\n', encoding='utf-8')
+        (self.root / 'hengli-volume.md').write_text(
+            '---\nname: 恒力石化量能特性\ndescription: 缩量极致即底部区\naliases: 恒力, 600346, 情绪盘\n'
+            'type: reference\n---\n\n放量区贴箱上沿改用箱体开关。\n', encoding='utf-8')
+        (self.root / 'other.md').write_text(
+            f'---\nname: 别的条目\ndescription: 无关摘要\ntype: note\n'
+            f'updated: {memory._today()}\n---\n\n正文随便写点什么。\n',
+            encoding='utf-8')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_alias_query_hits(self):
+        payload = memory.search_docs('恒力', root=self.root)
+        self.assertEqual(payload['hits'][0]['file'], 'hengli-volume.md')
+        self.assertEqual(payload['hits'][0]['aliases'], ['恒力', '600346', '情绪盘'])
+
+    def test_alias_ranks_below_name(self):
+        name_score = memory.search_docs('恒力石化量能特性', root=self.root)['hits'][0]['score']
+        alias_score = memory.search_docs('情绪盘', root=self.root)['hits'][0]['score']
+        self.assertGreater(name_score, alias_score)
+
+    def test_index_exposes_aliases(self):
+        docs = {d['file']: d for d in memory.index_docs(self.root)['docs']}
+        self.assertEqual(docs['hengli-volume.md']['aliases'], ['恒力', '600346', '情绪盘'])
+        self.assertNotIn('aliases', docs['other.md'])
+
+    def test_verify_hints_missing_aliases(self):
+        result = memory.verify({'files': ['other.md', 'hengli-volume.md']}, root=self.root)
+        by_file = {item['file']: item for item in result['items']}
+        self.assertTrue(by_file['other.md']['ok'])
+        self.assertTrue(by_file['other.md']['hints'])
+        self.assertNotIn('hints', by_file['hengli-volume.md'])
+
 
 if __name__ == '__main__':
     unittest.main()

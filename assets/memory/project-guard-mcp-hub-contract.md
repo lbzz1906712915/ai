@@ -1,11 +1,13 @@
 ---
 name: project-guard-mcp-hub-contract
 description: 守护 MCP 桥契约：能力目录是唯一真相源、按声明类型转发、MCP 是对 AI 的唯一入口，HTTP /v1 降级为桥内部传输（删路由=断桥）
+aliases: MCP 桥, 能力目录, guard 桥, mcp_hub, 工具清单
 type: project
 scope: global
 created: 2026-10-29
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 守护网关的能力目录（`Project/guard/guard/tools.py` 的 `capabilities()`）是 MCP 桥的唯一真相源：每个能力带一份 JSON Schema（参数类型、必填、枚举），桥据此生成工具签名并按声明类型转发实参——boolean 归一为真布尔（`'true'`/`'false'` 字符串也认），array/object 才解析 JSON，string 原样透传，path 里的 `{name}` 是路径参数（替换并 URL 编码，不进 query/body）。同一份目录还要与 `toolplane/openapi.yaml` 字段级对齐：`tests/test_capability_catalog.py` 比对目录与契约，`scripts/validate-contract.py` 比对契约↔实现↔`/help` 三方。客户端按 `inputSchema` 生成工具签名并校验入参，类型写错在客户端就被拒（如 `files: must be string`），根本到不了网关。
 
 入口分层（2026-11-05 定案）：对 AI 的唯一入口是 MCP `guard_*` 工具，HTTP `/v1/*` 路由保留但降级为桥的内部传输通道——桥按清单里的 `mcpTool`（`guard_` + 能力 id 归一）转发，**删路由等于断桥，绝不能动**；技能正文调守护一律写 MCP 工具名，技能脚本内部传输可用回环 HTTP 但须注明「桥同层设施，不作为 agent 入口」。`/health` 无 MCP 对应，仅运维探针。契约与自述文档（`capabilities()` 的 purpose、`GET /help`、openapi.yaml）逐条标注路由↔MCP 工具名映射，`capabilities()` 带 `mcpTool` 字段，新增能力只在目录里声明、MCP 名自动生成。

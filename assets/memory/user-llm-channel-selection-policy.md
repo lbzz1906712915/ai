@@ -1,10 +1,11 @@
 ---
 name: user-llm-channel-selection-policy
 description: 用户挑模型/通道/订阅套餐的稳定口径——特惠低价分组一票否决、稳定性优先；高价旗舰先看长程编码实测差距再换；实付成本按缓存读九成的请求口径折算，比价结论必须落到同量实付金额
+aliases: 选模型, 通道, 套餐, 比价, 订阅, 特惠分组
 type: feedback
 scope: global
 created: 2026-11-10
-updated: 2026-11-12
+updated: 2026-11-18
 ---
 
 ## 事实

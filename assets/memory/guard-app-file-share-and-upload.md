@@ -1,10 +1,11 @@
 ---
 name: guard-app-file-share-and-upload
 description: 守护 APP 文件分享与上传契约——POST /api/v1/files/upload 落 ~/AI/.tmp、SEND/SEND_MULTIPLE 分享收 EXTRA_STREAM、文件页下载到手机公共下载目录、每日缓存清扫内置 onResume、分享面板条目名靠 intent-filter 的 android:label、流式上传必须先写完正文再取响应码、adb 模拟分享须用 APP 自己的 file:// URI、文件页图片预览格式清单（位图 BitmapFactory＋ImageDecoder 双腿、SVG 走 WebView）
+aliases: 文件分享, 上传, EXTRA_STREAM, 分享进来的文件
 type: project
 scope: global
 created: 2026-11-07
-updated: 2026-11-09
+updated: 2026-11-18
 ---
 
 **上传路由**：`POST /api/v1/files/upload?name=` 是端上→电脑的文件上传入口，落盘到 `~/AI/.tmp/`，重名自动加时分秒后缀不覆盖，上限 128MB（超限 413），鉴权走 X-Android-ID 设备允许清单（`Project/guard/state/practice-device-allowlist`，每次现读改了即生效）。自述已同步补录四处：control.py HELP、图谱「文件」类别、openapi.yaml、tests/test_control.py 的 routes 断言（74 条）。新增管理面接口沿用这套自述补录惯例。

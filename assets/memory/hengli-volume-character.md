@@ -1,10 +1,11 @@
 ---
 name: hengli-volume-character
 description: 恒力石化量能特性:情绪盘票,"缩量极致(5/20≤0.7)=底部区"成立(4 例 5 日后均 +5.96% 无负例);放量区贴箱上沿时改用 17.34/15.00 箱体开关
+aliases: 恒力石化, 恒力, 600346, 箱体, 缩量, 量能
 type: reference
 scope: global
 created: 2026-11-10
-updated: 2026-11-10
+updated: 2026-11-18
 ---
 
 # 恒力石化（600346）量能特性

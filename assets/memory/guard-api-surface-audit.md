@@ -1,10 +1,11 @@
 ---
 name: guard-api-surface-audit
 description: 守护接口面审计口径——管理面/工具面同功能成对是分工不是重复、删前按 api-usage 取证、2026-11-16 删掉的 4 条与替代口、接口页 spec 默认不下发
+aliases: 接口审计, 接口面, 删接口, api-usage, 管理面工具面
 type: project
 scope: global
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
 ## 接口面审计口径（2026-11-16 定）

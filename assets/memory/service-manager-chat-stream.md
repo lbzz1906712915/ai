@@ -1,10 +1,11 @@
 ---
 name: service-manager-chat-stream
 description: 聊天流的硬口径——SSE 转发必须 read1、prompt 按 requestId 幂等、会话尾部悬空轮次要 abort 后重发、终态只认引擎终止事件快照仅补漏不判提前结束、静默超线先问快照不拿沉默判卡住、空白 delta 两端口径一致、serve 的 /message 倒序限量要在桥侧翻正、keep_running 裁尾以引擎完成标记判定、后台被冻结回前台一次性补数（Compose 版补数实现：ON_RESUME 问快照→finishTurn→refreshHistoryQuiet，streamGen 重建 SSE）、供应商透传的英文报错要翻人话
+aliases: 聊天流, SSE, 幂等, abort, 流式输出
 type: feedback
 scope: global
 created: 2026-11-06
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
 **SSE 转发必须 read1，不能 read(amt)**：Python `http.client.HTTPResponse.read(amt)` 是"攒满 amt 字节才返回"的缓冲语义，`read1(amt)` 才是"缓冲区有几个字节吐几个字节"。桥侧 `_relay` 与 `_track_once` 曾都写 `read(4096)`：小事件（首连 server.connected、轮次增量 deltas、10s 心跳）永远凑不满 4KB 全部滞留缓冲，连带 App 消息流整体不实时、轻轮次几乎只能靠 idle 历史兜底才见内容；守护 reader 拿不到心跳，`guard.log` 每 ~63 秒刷一次"桥事件流瞬断（timed out）"。chunked 响应也不保证分块及时返回，chunked ≠ 流式。任何 Python SSE/流式转发代码一律 `read1(...)`，评审时看到 `read(数字)` 转发流直接列为缺陷。一级分流：分别抽测 serve:4096/event 与桥:8897/event 各 ~10 秒——桥 0 字节＝桥转发层；桥有数据守护没有＝守护 reader；都同迟＝引擎。

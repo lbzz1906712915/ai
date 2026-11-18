@@ -1,10 +1,11 @@
 ---
 name: tts-local-qwen3-and-lan-speaker
 description: 语音合成用本地 Qwen3-TTS（豆包无免费途径）；音箱定时播放走局域网 DLNA 不用蓝牙；长任务别放 .tmp
+aliases: Qwen3-TTS, 音箱, DLNA, 局域网播放
 type: feedback
 scope: global
 created: 2026-10-29
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
 语音合成路线（2026-10-28 实测）：豆包语音只有火山引擎付费 API、需密钥，无干净免费方案；本机已部署开源 Qwen3-TTS，M1 离线可跑、9 种音色、语气可用指令调整，守护经 /api/v1/voice 系列接口供给。音箱定时播放不走蓝牙——小米音箱蓝牙模式需手动开启且存在省电休眠、自动退出等通病，定时可靠性不足；改走局域网 DLNA/HTTP 推送，联网即可、无需维持长连接，音箱断网自动回退 Mac 扬声器并记录。

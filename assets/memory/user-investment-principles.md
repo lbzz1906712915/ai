@@ -1,11 +1,13 @@
 ---
 name: user-investment-principles
 description: 用户本人确认的投资原则；决策类请求必读，用于检查一致与冲突
+aliases: 投资原则, P-08, 不追高, 估值看十年, 买卖纪律
 type: user
 scope: global
 created: 2026-09-01
-updated: 2026-11-11
+updated: 2026-11-18
 ---
+
 # 原则
 
 判据来自用户本人写下或明确认可的表述；**最新表态优先于旧条目**。agent 发现用户反复表达且与现有条目构成更新或补充关系时，当天直接追加新条目或改写原条目，不等待口令、不保留新旧并存版本。

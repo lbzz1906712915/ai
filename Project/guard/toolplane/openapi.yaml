@@ -327,7 +327,7 @@ paths:
       operationId: memoryWrite
       summary: 记忆写入唯一入口（结构化字段落 md，写完自校验）
       description: >-
-        body {file, description, body, type?, name?, scope?, mode?, label?, section?}。AI 不再手改记忆 md：
+        body {file, description, body, aliases?, type?, name?, scope?, mode?, label?, section?}。AI 不再手改记忆 md：
         frontmatter 由字段拼（created 取原值或今天、updated 取今天），正文 body 写入（mode=append 追加），
         记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。写完立刻跑 verify，
         机械规则不过则回滚原文件并返回 400 与失败项。
@@ -1258,11 +1258,15 @@ components:
           description: 记忆类型。
         name: { type: string, maxLength: 120, description: 条目名，缺省取文件名。 }
         scope: { type: string, maxLength: 120, description: 作用域，缺省 global。 }
+        aliases:
+          type: string
+          maxLength: 400
+          description: 别名/口语别称，逗号或顿号分隔，最多 12 条、每条 30 字内（如「恒力, 恒力石化, 600346」）。检索时别名权重压在正式标题之下、摘要之上，用户换种说法也能命中。
         mode:
           type: string
-          enum: [upsert, append]
+          enum: [upsert, append, meta]
           default: upsert
-          description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾。
+          description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾 / meta 只改 frontmatter（正文原样保留，用于补 aliases）。
         label: { type: string, maxLength: 120, description: README 登记行的一句话标签，缺省取 description 前 40 字。 }
         section: { type: string, maxLength: 60, description: README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾。 }
     TTSSynthesizeRequest:

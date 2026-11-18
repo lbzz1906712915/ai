@@ -280,6 +280,29 @@ class SearchAllTest(unittest.TestCase):
         self.assertIn('缩量口径', hit['body'])
         self.assertNotEqual(hit['body'].strip(), '# 恒力石化（600346）量能特性')
 
+    def test_colloquial_phrase_hits_memory(self):
+        # 用户不会按标题原话问：「跑飞了怎么办」要能命中「跑飞与熔断」那条
+        (self.memory / 'fuse.md').write_text(
+            '---\nname: agent-runaway-loop-fuses\ndescription: 跑飞与自指循环的熔断\n---\n\n'
+            '# 跑飞熔断\n\n## 三层防护\n\n跑飞时先看指纹滑窗是否误触发。\n', encoding='utf-8')
+        got = search_all.search('跑飞了怎么办', sources='memory')
+        self.assertEqual(got['groups'][0]['hits'][0]['title'], 'agent-runaway-loop-fuses')
+
+    def test_split_phrase_hits_memory(self):
+        # 「音乐播放页」在正文里写成「音乐 App 的播放页」：整词不出现也要能进，否则最该回的以关联度 0 被丢
+        (self.memory / 'player.md').write_text(
+            '---\nname: music-player\ndescription: 音乐 App 的播放页口径\n---\n\n'
+            '# 播放页\n\n## 通知栏\n\n音乐 App 的播放页通知栏收起态要 MediaStyle 三键。\n', encoding='utf-8')
+        got = search_all.search('音乐播放页', sources='memory')
+        self.assertEqual(got['groups'][0]['hits'][0]['title'], 'music-player')
+
+    def test_mentions_keeps_literal_priority(self):
+        # 二元组只救「换个说法」，不抢字面命中的排序：字面出现两次的多算
+        self.assertEqual(search_all._mentions('缩量', '缩量极致与缩量确认'), 2)
+        self.assertEqual(search_all._mentions('字体倍率', '字体大小与倍率'), 1)
+        self.assertEqual(search_all._mentions('字体倍率', '字体'), 0)
+        self.assertEqual(search_all._mentions('abc', 'xabcx'), 1)
+
     def test_relevance_prefers_title_then_subtitle_then_body(self):
         # 标题就是检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文
         exact = search_all._relevance(['按钮'], '按钮', '', [], '', '')

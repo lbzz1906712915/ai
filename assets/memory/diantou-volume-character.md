@@ -1,10 +1,11 @@
 ---
 name: diantou-volume-character
 description: 电投能源量能特性:"缩量极致=谷底"半成立(8 例 10 日后均 +7.89% 为三票最高),但底点半数伴随放量破位事件——识别点改看"放量衰竭日";当前 5/20 量比 0.79 未达极致
+aliases: 电投能源, 002128, 量能, 箱体, 缩量极致
 type: reference
 scope: global
 created: 2026-11-10
-updated: 2026-11-10
+updated: 2026-11-18
 ---
 
 # 电投能源（002128）量能特性

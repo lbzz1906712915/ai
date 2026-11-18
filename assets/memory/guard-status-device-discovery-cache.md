@@ -1,11 +1,13 @@
 ---
 name: guard-status-device-discovery-cache
 description: 守护 /status 设备发现快慢路契约——发现走缓存快路永不等 mDNS 决策树、busy 每次现贴、构建安装决策路径仍现场发现；/status 从最坏 35 秒降到 0.25 秒内
+aliases: 状态接口, 设备发现, mDNS, 缓存, 快路
 type: project
 scope: global
 created: 2026-11-11
-updated: 2026-11-11
+updated: 2026-11-18
 ---
+
 **事实**：2026-11-11 用户报守护 App 工具页下拉刷新要加载很久。排查定案：下拉一次拉五样——`/api/v1/tools`（宫格+核心坞）、`/api/v1/providers/credentials`（余额卡）、`/status`（服务卡+设备卡+debugTarget）、`/help`（词典）、`/api/v1/stocks/quotes`（行情轮询），前四样本机实测都在 30ms 内，唯独 `/status` 实测 35.3 秒。
 
 **根因**：`/status` → `snapshot.snapshot()` → `tools.debug_targets()` → 每台设备 `connected_devices()`，`adb devices` 列表为空时现场跑一轮无线自动重连决策树（`adb mdns check` 15s 上限 → dns-sd 浏览/解析各 6s → `adb mdns connect` 20s → 直连 20s），最坏 35 秒全串在一次请求里；无线重连自带 45 秒冷却窗，所以"隔一会儿再下拉又是全价"。设备在线时这条路毫秒级——35 秒只在设备半掉线/不在 adb 列表时踩中。

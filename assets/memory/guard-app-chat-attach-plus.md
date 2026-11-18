@@ -1,11 +1,13 @@
 ---
 name: guard-app-chat-attach-plus
 description: 聊天加号上传契约——输入框左侧加号弹图片/文件选择、附件 chip 条、端上重编码 JPEG 后走 files/upload、prompt 带 files 三层校验、历史回放补 [附件 name]、空正文只带附件放行；文件页「引用」把选中项按 Mac 绝对路径直接挂附件条不走上传
+aliases: 聊天加号, 上传附件, 图片上传, 发文件, 附件 chip
 type: project
 scope: global
 created: 2026-11-10
-updated: 2026-11-14
+updated: 2026-11-18
 ---
+
 **聊天加号上传（2026-11-10 用户定，全链路实装）**：手机聊天输入框发图片/文件给 AI，入口是输入框左侧 42dp 加号（不是桌面/web 那种"框内加号"——终端与纯原生页都可以有入口，形态按各自技术办）。
 
 **端上（GuardServiceManager）**：

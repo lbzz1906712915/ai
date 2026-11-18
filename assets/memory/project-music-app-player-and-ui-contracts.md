@@ -1,11 +1,13 @@
 ---
 name: project-music-app-player-and-ui-contracts
 description: 音乐 App 播放页与界面细节口径——评论只读接口与深翻页 -601、公开接口无红心收藏数、表情标签走本地 Unicode 映射、通知栏收起态要 MediaStyle 三键加进度、图标扁平实心带圆角、国际榜国旗用本地图片资源、平板发现页榜单铺多列封面网格、设置持久化 music_state.xml 且自动播放开关优先于 play_intent、媒体卡点击走 sessionActivity 复用界面、START_STICKY 空 intent 会重建僵尸媒体卡、随机模式下卡片起播第一首也要随机
+aliases: 音乐播放页, 通知栏, 评论, 收藏, 播放器
 type: project
 scope: global
 created: 2026-11-13
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 音乐 App（独立 App，边界见 `project-music-app-architecture`）的播放页与界面细节，实测确认的口径：
 
 **评论（只读，匿名可读）**：网易云公开接口 `music.163.com/api/v1/resource/comments/R_SO_4_{songId}?limit=30&offset=0` 免登录就能读，返回 15 条热评 + 30 条评论，字段有内容、昵称、头像、点赞数、时间，另有总评论数。限制是匿名只能翻前几页，**深翻页回 -601**（要 Cookie 才能稳定翻全量），且只读、不能点赞回复。评论数按网易云样式展示：四舍五入成「999+」「7万+」这类量级词。**红心收藏数拿不到**——`song/detail`、`playlist/detail`、`v3/song/detail` 等公开接口都不含收藏数字段，只有登录态才返回；要这个数必须做扫码登录。
@@ -57,4 +59,3 @@ updated: 2026-11-15
 **Why:** 「未在播放 / 按钮错一位」不是暂停态样式问题，而是空播放器重建的僵尸卡；「跳另一首歌 + 页面重叠」是媒体卡每次新起 Activity、多了一份播放实例；随机模式固定播第一首则是卡片入口漏了随机起播。
 
 **How to apply:** 改媒体卡先查有没有 `sessionActivity` 与活动复用，再查服务会不会被空 intent 拉起（看 `onStartCommand` 的 intent 判空）；新增"从卡片起播"入口一律复用同一个随机起播函数，不要各自取列表第一首。
-

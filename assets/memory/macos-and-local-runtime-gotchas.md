@@ -1,11 +1,13 @@
 ---
 name: macos-and-local-runtime-gotchas
 description: macOS 本机与本地运行时的静默失效坑——电池实时温度在 AppleSmartBatteryPack、spctl 需系统设置二次确认、WAL 库只读连接要探针 SELECT 才算活、Python 必须走 Python.app 真身否则完整磁盘访问授权失效、LaunchAgent plist 写坏则 launchd 静默不加载
+aliases: macOS 坑, 电池温度, spctl, WAL, 本机运行时
 type: feedback
 scope: global
 created: 2026-10-25
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 电池实时温度：新版 macOS 的实时温度存放在 IORegistry 的 `AppleSmartBatteryPack` 节点，单位 0.01°C（除以 100 得 °C）；旧的电池节点路径只保留历史平均值，按旧路径读取不会报错，只会拿到一个看似正常的陈旧数值。守护程序 Mac 指标温度显示不可用就排查到这里。
 
 spctl 生效判定：`sudo spctl --global-disable` 等命令执行成功只代表命令本身通过，「任意来源」等选项要生效必须在「系统设置 → 隐私与安全性」完成二次确认；系统可能不弹确认框，导致最后一步卡住。状态一律用 `spctl --status` 实测验证，不凭命令退出码断言生效；恢复用 `sudo spctl --global-enable`。

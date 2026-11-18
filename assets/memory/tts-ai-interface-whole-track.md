@@ -1,10 +1,11 @@
 ---
 name: tts-ai-interface-whole-track
 description: 朗读合成从 App 移到 AI 侧接口（/v1/tts/*，MCP guard_tts_*）——整篇分块合成＋基频对齐，验收口径是“像一个人在念”
+aliases: 朗读, TTS, 整篇合成, 语音, 基频
 type: project
 scope: repo
 created: 2026-11-12
-updated: 2026-11-12
+updated: 2026-11-18
 ---
 
 2026-11-12 用户定：守护 App 里的 TTS 功能整体摘掉（`guard/tool_manifest.py` 不再有 `tts` 条目，核心坞只剩文件/定时任务），改成给自己用的 AI 侧接口，实现落在 `guard/tts.py`：

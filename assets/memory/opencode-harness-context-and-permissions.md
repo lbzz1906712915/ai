@@ -1,11 +1,13 @@
 ---
 name: opencode-harness-context-and-permissions
 description: OpenCode 接全局引导层只注入一份 AGENTS.md（instructions 绝对路径，不放软链）、新会话上下文的五样构成与记忆不自动加载、工作区外路径权限确认在端上会悬空、内置 websearch 未配五家服务商时报 Web search cancelled，已用 openwebsearch 插件桥接守护 open-websearch 置默认
+aliases: OpenCode 配置, AGENTS.md 注入, 上下文, 权限确认, harness
 type: reference
 scope: global
 created: 2026-11-05
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 **引导层只注入一份**：`~/AI/AGENTS.md` 是所有 AI 工具唯一引导入口。OpenCode 侧在 `~/AI/agents/opencode/opencode.json` 里写 `"instructions": ["/Users/mac/AI/AGENTS.md"]`，**不要**在 `~/.config/opencode/`（软链到 `~/AI/agents/opencode`）再放一份 AGENTS.md 软链。根因在 OpenCode 1.19.5 的 Instruction 服务：注入路径集合按**路径字符串**去重，用 `path.resolve` 而非 realpath、不解析软链——同一份文件经两条不同路径字符串命中就注入两遍（项目级 `findUp` 从 cwd 往上找 `AGENTS.md`/`CLAUDE.md`/`CONTEXT.md`，cwd 落在 `~/AI` 内时命中 `~/AI/AGENTS.md`，再叠加 config 目录那条软链，恰好两份）。改完必须实测：在目标目录内外各起一次真实会话，问模型系统提示里有几份 `Instructions from:`，不要只看配置文件。其他平台一律软链回指同一真相源（TRAE 的 `~/.trae-cn/user_rules/agents.md` 入口已随其 2026-11-15 退役消失，现役只剩 `~/AI/Project/guard/state/AGENTS.md` 这类守护 state 目录内的软链）；外部工具自己的入口约定不影响 OpenCode 去重。
 
 **新会话上下文构成**：默认注入只有五样——内置系统提示、环境块（cwd/workspace/平台/日期/git）、`~/AI/AGENTS.md` 全文、`~/.agents/skills` 与 `~/AI/.agents/skills` 两路软链下的技能清单（仅名称与描述，SKILL.md 正文触发时才装载）、guard-hub MCP 全部工具 schema。**长期记忆内容不自动进上下文**，只能运行时靠 `guard_memory_search` 现查；`.opencode/` 下的 agent/command/skill 目录不存在、无插件、工作区文件内容也不自动读。

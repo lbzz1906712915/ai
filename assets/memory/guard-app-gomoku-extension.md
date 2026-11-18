@@ -1,10 +1,11 @@
 ---
 name: guard-app-gomoku-extension
 description: 五子棋扩展插件（2026-11-11 上线）——h5/gomoku 用现成开源引擎 lihongxun945/gobang 打包、登记只改 tool_manifest 一条、宫格顺序测试断言要同批改、声音 WebAudio 现场合成不落音频文件
+aliases: 五子棋, 扩展, h5 插件, 小游戏
 type: project
 scope: global
 created: 2026-11-11
-updated: 2026-11-11
+updated: 2026-11-18
 ---
 
 **事实**：守护 App 扩展里新增「五子棋」插件（2026-11-11 用户定名"人机对弈 · 本地 AI"）。引擎是现成开源 `github.com/lihongxun945/gobang`（alpha-beta＋PVS＋静态续搜 quiescence＋VCT/VCF 杀棋搜索＋Rapfi/Gomocup 实战开局库，纯 JS），用仓库 `src/ai` 的 `Board`＋`candidate/minmax.js` 的 `minmax(board, role, depth, enableVCT, {timeLimitMs})`，经 webpack（`--target web --output-library.name GomokuAI --output-library.type window`）打成单文件 `h5/gomoku/gomoku-ai.js`（98KB，含 lodash 与开局库 JSON）挂 `window.GomokuAI`。页面本体 `h5/gomoku/index.html`：15 路自由规则无禁手、canvas 棋盘、三档难度（depth 2/4/6 配 300/1200/2500ms 限时，引擎到时自动出当前最好解）、悔棋按"轮到谁"退 1 或 2 手、电脑先手开关。落子声不用音频文件：WebAudio 现场合成（240Hz 正弦急衰减＋带通噪声瞬态）。登记：`guard/tool_manifest.py` TOOLS 加一条 `{'id':'gomoku','icon':'gomoku','h5':'gomoku'}`，App 端图标 `ic_tools_gomoku.xml`（缺省落 docs 兜底），`tests/test_tool_manifest.py` 的宫格顺序断言（grid 顺序）必须同批改成含 gomoku，否则挂。改动 tool_manifest.py 属守护代码，需 launchd 重启生效；静态 `/h5/gomoku/*` 服务按请求现读清单，App 端下载走既有 `/api/v1/h5/pull` 零改动。

@@ -81,6 +81,28 @@ def _parse_frontmatter(text):
     return meta, body
 
 
+_ALIAS_SEPS = re.compile(r'[,，、;；|]')
+
+
+def parse_aliases(raw):
+    """aliases 字段 → 词表：逗号/顿号/分号分隔，去空去重保序（也接受已经切好的 list）。"""
+    if isinstance(raw, (list, tuple)):
+        items = [str(x) for x in raw]
+    else:
+        items = _ALIAS_SEPS.split(str(raw or ''))
+    out = []
+    for item in items:
+        word = item.strip().strip('"\'').strip()
+        if word and word not in out:
+            out.append(word)
+    return out
+
+
+def alias_text(meta):
+    """aliases 的检索用文本（小写、空格分隔）。"""
+    return ' '.join(parse_aliases(meta.get('aliases'))).lower()
+
+
 def _load_doc(path, root):
     stat = path.stat()
     rel = path.relative_to(root).as_posix()
@@ -95,6 +117,8 @@ def _load_doc(path, root):
         'path': str(path),
         'name': name,
         'description': meta.get('description', ''),
+        'aliases': parse_aliases(meta.get('aliases')),
+        'aliases_text': alias_text(meta),
         'type': meta.get('type', 'note'),
         'scope': meta.get('scope', ''),
         'created': meta.get('created', ''),
@@ -154,7 +178,11 @@ def _pointer_lines(root):
 
 
 def _meta(doc):
-    return {k: doc[k] for k in ('file', 'name', 'description', 'type', 'scope', 'created', 'updated', 'bytes', 'lines')}
+    out = {k: doc[k] for k in ('file', 'name', 'description', 'type', 'scope', 'created', 'updated', 'bytes', 'lines')}
+    # aliases 给调用方看「这条能被哪些别名搜到」，空表就不占字段位
+    if doc.get('aliases'):
+        out['aliases'] = list(doc['aliases'])
+    return out
 
 
 # ---- kind=index ----
@@ -178,6 +206,7 @@ def _score(doc, toks, weights, pointer):
     score = 0
     matched = []
     name_l = doc['name'].lower()
+    alias_l = doc.get('aliases_text') or ''
     desc_l = doc['description'].lower()
     body_l = doc['body'].lower()
     point_l = pointer.lower() if pointer else ''
@@ -185,6 +214,10 @@ def _score(doc, toks, weights, pointer):
         hit = 0
         if tok in name_l:
             hit += 4
+        # 别名是「同一个事实的另一种叫法」：权重压在名字之下、摘要之上，
+        # 让「恒力」「P-08」这类口语/代号能命中，又不至于盖过正式标题。
+        if alias_l and tok in alias_l:
+            hit += 3.5
         if tok in desc_l:
             hit += 3
         if point_l and tok in point_l:
@@ -227,7 +260,8 @@ def search_docs(query, limit=5, root=None):
     weights = []
     for tok in toks:
         df = sum(1 for d in pool if tok in d['body'].lower()
-                 or tok in d['name'].lower() or tok in d['description'].lower())
+                 or tok in d['name'].lower() or tok in d['description'].lower()
+                 or tok in (d.get('aliases_text') or ''))
         weights.append(1.0 / (df ** 0.5) if df else 1.0)
     scored = []
     for doc in pool:
@@ -396,7 +430,7 @@ def _safe_rel(name, root):
 
 def _frontmatter(meta):
     lines = ['---']
-    for key in ('name', 'description', 'type', 'scope', 'created', 'updated'):
+    for key in ('name', 'description', 'aliases', 'type', 'scope', 'created', 'updated'):
         value = str(meta.get(key) or '').replace('\n', ' ').strip()
         if value:
             lines.append(f'{key}: {value}')
@@ -437,16 +471,21 @@ def write(payload, root=None):
         raise ValueError('请求体必须是 JSON 对象')
     rel, path = _safe_rel(payload.get('file'), root)
     mode = str(payload.get('mode') or 'upsert').strip().lower()
-    if mode not in ('upsert', 'append'):
-        raise ValueError('mode 只能是 upsert 或 append')
+    if mode not in ('upsert', 'append', 'meta'):
+        raise ValueError('mode 只能是 upsert / append / meta')
     kind = str(payload.get('type') or '').strip() or 'note'
     if kind not in _KNOWN_TYPES:
         raise ValueError(f'type={kind!r}，应在 {sorted(_KNOWN_TYPES)}')
-    body = str(payload.get('body') or '').strip()
-    if not body:
-        raise ValueError('body 必填：记忆正文')
     before = path.read_text(encoding='utf-8', errors='replace') if path.is_file() else None
     old_meta, old_body = _parse_frontmatter(before) if before else ({}, '')
+    body = str(payload.get('body') or '').strip()
+    if mode == 'meta':
+        # 只改 frontmatter（补 aliases、修摘要）：正文原样保留，避免为补一个别称把整篇重新粘一遍
+        if not before or not old_body.strip():
+            raise ValueError('mode=meta 只能用于已存在的记忆文件')
+        body = old_body.strip()
+    elif not body:
+        raise ValueError('body 必填：记忆正文')
     name = str(payload.get('name') or '').strip() or old_meta.get('name') or path.stem
     description = str(payload.get('description') or '').strip() or old_meta.get('description', '')
     if not description:
@@ -455,7 +494,15 @@ def write(payload, root=None):
         body = old_body.strip() + '\n\n' + body
     if kind in ('feedback', 'project') and not ('**Why:**' in body and '**How to apply:**' in body):
         raise ValueError('type=feedback/project 的正文需要 **Why:** 与 **How to apply:** 两段')
-    meta = {'name': name, 'description': description, 'type': kind,
+    aliases = parse_aliases(payload.get('aliases'))
+    if not aliases:
+        aliases = parse_aliases(old_meta.get('aliases'))
+    if len(aliases) > 12:
+        raise ValueError('aliases 最多 12 条（别名是检索入口，不是同义词库）')
+    too_long = [a for a in aliases if len(a) > 30]
+    if too_long:
+        raise ValueError('aliases 每条最多 30 字（过长会变成缩略段落，检索只会误命中）: ' + ','.join(too_long[:3]))
+    meta = {'name': name, 'description': description, 'aliases': ', '.join(aliases), 'type': kind,
             'scope': str(payload.get('scope') or '').strip() or old_meta.get('scope', '') or 'global',
             'created': old_meta.get('created') or _today(), 'updated': _today()}
     text = _frontmatter(meta) + body + '\n'
@@ -542,8 +589,14 @@ def verify(payload, root=None):
                        'detail': None if in_index else '记忆根 README.md 没有该文件的条目'})
         ok = all(c['ok'] for c in checks)
         all_ok = all_ok and ok
-        items.append({'file': name, 'ok': ok,
-                      'checks': [c for c in checks if c['rule'] != 'exists']})
+        # aliases 是检索层的推荐项，不是格式硬约束：只给提示，不参与 ok 判定
+        hints = []
+        if not parse_aliases(meta.get('aliases')):
+            hints.append('没有 aliases：用户换种说法（口语别称、项目代号、股票简称）搜不到这条')
+        item = {'file': name, 'ok': ok, 'checks': [c for c in checks if c['rule'] != 'exists']}
+        if hints:
+            item['hints'] = hints
+        items.append(item)
     return {'ok': all_ok, 'count': len(items), 'items': items,
             'verdict': 'ok=true 只代表机械规则全过；内容正确性仍由 AI 自查'}
 

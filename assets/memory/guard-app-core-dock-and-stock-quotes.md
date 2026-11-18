@@ -1,10 +1,11 @@
 ---
 name: guard-app-core-dock-and-stock-quotes
 description: 守护 APP 首页核心功能坞与行情口径——清单字段驱动分排、扩展收成一格点击直进扩展管理页、模型与余额合并组卡、股票与接口文档收进坞、个股清单跟工具清单走、行情批量接口
+aliases: 首页核心坞, 功能坞, 行情, 自选股, 个股清单
 type: project
 scope: global
 created: 2026-11-09
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
 **核心功能坞按清单字段分排，App 不写死条目**：工具清单（`guard/tool_manifest.py`，服务端口径 `/api/v1/tools`）里带 `core=true` 的条目进首页顶部核心坞，`dockRow` 字段决定第几排，缺省第一排。**2026-11-13 用户定：坞里一排四格——文件/定时任务/接口文档/股票**（接口文档、股票由原来的独立卡收编成两个图标格，只有图标＋名称，不再显示现价与热度数字）。模型 2026-11-09 用户定**退坞**（只留 `homeStrip` 长条当宫格排除位），与「余额」**合并成一张组卡 `model_balance_group`** 放第二栏（组内模型在上、余额在下）：卡面 bg_card、左右与上下边距全收在组上，model_entry／balance_card 去掉自带底与横边距、内部排布一律不动；排序单元是这张组卡——homeDefaultOrder 里只有 model_balance_group，两块各自的 id 保留（findViewById 找得到嵌套里的视图）。**改 tool_manifest 后守护进程不会热加载，要 `launchctl kickstart -k gui/$(id -u)/com.guard.daemon` 重启守护；App 侧旧清单要重装/强杀重启才会重画坞。**App 侧按 `dockRow` 分组渲染，每排一条横向 LinearLayout、排内条目等权重；**排本身按行号升序排**（`toSortedMap`），不随清单条目先后漂移。清单里已无 `homeCard`/`box` 条目，`homeCard` 整套机制（行情卡、接口文档卡、`homeDefaultOrder` 里的 quotes_card/api_card 槽）在 App 端一并删除。

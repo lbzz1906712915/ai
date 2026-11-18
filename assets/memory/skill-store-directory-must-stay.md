@@ -1,11 +1,13 @@
 ---
 name: skill-store-directory-must-stay
 description: 技能管理走守护 MCP guard_skill_*，但 ~/AI/assets/skill 目录必须保留为唯一存储源，平台入口用整目录级单软链回指
+aliases: 技能目录, skill, 软链, 技能管理
 type: project
 scope: global
 created: 2026-10-31
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 技能的增删改查统一走 `guard_skill_*` 四件套、按技能名寻址（AGENTS.md 已定），接口只操作 `~/AI/assets/skill/<技能名>/` 原文件，不复制内容到别处，避免两份真相源漂移。管理范围是整个技能目录，不只是 `SKILL.md`。
 
 **`assets/skill/` 目录不能因为「已经做成接口」就删除**：平台靠扫描技能目录发现并加载 `SKILL.md`，且不少技能的参考资料、脚本、图片、PDF 都在各自子目录里（如 `wenzhi/knowledge/` 的备考 PDF、`practice/references/` 的出题规范）；删目录就得另做一套加载机制并迁移这些配套文件。目录只能降级为「接口背后的唯一存储位置」。

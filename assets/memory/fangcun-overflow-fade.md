@@ -1,10 +1,11 @@
 ---
 name: 方寸溢出渐隐容器
 description: 方寸溢出渐隐统一走组件库 FathomOverflowFade；输入框改用带 scrollState 的新 BasicTextField，上下边按真实滚动位置判；列表按首末项越界量判
+aliases: 方寸, 溢出渐隐, 渐隐, 输入框滚动, OverflowFade
 type: project
 scope: global
 created: 2026-11-17
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
 ## 2026-11-17 用户定：溢出提示统一成组件库的渐隐容器

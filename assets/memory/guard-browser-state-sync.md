@@ -1,6 +1,7 @@
 ---
 name: guard-browser-state-sync
 description: 浏览器/端上侧边栏契约：图标归属、站点图标磁盘缓存、抽屉宽度分档、无痕标签只在内存、加载条改为悬浮不占位
+aliases: 浏览器 App, 侧边栏, 站点图标, 抽屉宽度, 无痕标签, 加载条
 type: project
 scope: global
 created: 2026-11-13

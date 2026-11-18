@@ -1,10 +1,11 @@
 ---
 name: guard-backend-layering-and-parity
 description: 方寸后端分层范式（api 只做 HTTP、services 纯函数、ports 出站、workers 长任务，Python 之间不 subprocess）与重构口径（组织方式可重写、计算结果不许改，用 golden 对拍）
+aliases: 后端分层, 重构, services ports, 分层范式
 type: project
 scope: global
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
 **方寸后端的分层范式（2026-11-15 落地）**：`api/<域>.py` 只做 HTTP 面（入参、响应映射），`services/` 是纯业务函数（不读 argv、不 print），`ports/` 统一出站适配（行情抓取、adb、隧道、LLM 各一个 adapter，httpx 取代 curl 子进程），`workers/` 放长跑线程。Python 之间不再起 subprocess，剩下的外部进程只有 adb、gradle、node、frpc 这类真外部工具。能力契约单一来源：能力清单派生路由、自述与 OpenAPI，不再四份手写字符串互相比对。

@@ -1,11 +1,13 @@
 ---
 name: guard-service-slots-and-monitoring
 description: 守护服务槽位与监控口径——FIXED_SERVICES 是唯一真相源、App 服务卡按 /status.servicesOrder 渲染不写死端口、opencode serve 4096 以 external 槽位纳入监控、工具面不单列服务、指尖/视线算法服务整条退役（含 8 条路由与 App 死代码）、清理 8099/8790/19599 残留
+aliases: 服务槽位, FIXED_SERVICES, 监控, 端口, 服务卡
 type: project
 scope: global
 created: 2026-11-13
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 # 守护服务槽位与监控口径
 
 **服务槽位唯一真相源是 `config.FIXED_SERVICES`**（声明顺序即展示顺序），App 首页服务卡按 `/status` 回包的 `servicesOrder` 渲染，名称/端口/状态全取回包，**不再写死 id 与端口**（2026-11-13 用户定：守护加槽位或撤槽位不该逼 App 发版）。此前 `MainActivity` 里有一份 `listOf(Triple("bridge",…8897)…)` 的硬编码清单，已删；`tool-service` 的重复计数也一并去掉。

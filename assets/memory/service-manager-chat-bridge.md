@@ -1,11 +1,13 @@
 ---
 name: service-manager-chat-bridge
 description: 守护聊天层 Bridge（引擎无关命名，底层 OpenCode）的架构与配置真相源——两层结构、/api/v1/bridge 端点、opencode.json 与 com.bridge.env、模型清单单一真相源、外网与局域网可达
+aliases: 聊天桥, bridge, opencode.json, 引擎无关
 type: project
 scope: global
 created: 2026-11-06
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 **两层结构**：聊天接口层用 CLI 无关名字 **Bridge** 承载，底层引擎是 OpenCode（`/opt/homebrew/bin/opencode`）。`guard/opencode_bridge.py` 是常驻桥，监听 8897，内部拉起并监督 `opencode serve` 于 4096（cwd=`~/AI/agents/opencode`），职责：拉起/监督 serve、旁路跟 `/event` 维护会话 busy/idle、设备白名单（回环免检，局域网须带 `X-Android-ID`）、`/provider` 脱敏（剥 apiKey）、`/config/providers` 直接 404。`guard/bridge.py` 是守护协议层，只做转发＋会话元数据：发消息＝转发 serve `prompt_async` 即刻回 `sessionId`，`GET /api/v1/bridge/events` 把 serve `/event` 原样转给 App（零加工，端上自己解析映射），会话历史/清单/模型/问答走普通代理。引擎差异全部收敛在桥层，不泄漏进协议层与 App。
 
 **接口与命名**：守护对外统一 `/api/v1/bridge/*`，`/api/v1/pi/*` 恒 404；App 端点前缀已换，聊天页交互契约（抽屉、SSE 事件、状态色、会话 chip、空态占位）全部保留，只换端点。服务槽位名 `bridge`（"Bridge 聊天桥"，端口 8897，健康路径 `/health`），列 `DETACHED_SERVICES`——守护重启不杀桥、不打断进行中轮次。错误码 `PI_*`→`BRIDGE_*`；`repair._bridge_run` 走 `opencode run`；`_bridge_default_model` 读 `opencode.json` 顶层 `model`；两份 openapi.yaml 的 tag/路径/operationId 全换。

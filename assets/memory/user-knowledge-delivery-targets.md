@@ -1,11 +1,13 @@
 ---
 name: user-knowledge-delivery-targets
 description: 用户知识产出的落点约定——备考资料进 Practice 资料库、笔记复盘投资读书进 Obsidian vault、终端操作主要在 Mac 端、已蒸馏资产优先复用
+aliases: 落点, Obsidian, 资料库, 知识产出放哪
 type: user
 scope: global
 created: 2026-08-25
-updated: 2026-11-07
+updated: 2026-11-18
 ---
+
 知识产出落点按内容类型分流：备考考点、思维导图、学习资料默认进 Practice 资料库（资料-思维导图页），交付后回读确认，不能只落成工作区里一个独立 markdown 文件；用户原话「我是让你把这些东西加到 Practice 资料里面 做成思维导图」。日常笔记、复盘、投资、读书类知识整理默认落 Obsidian vault，输出要能直接保存成 Markdown；用户偏好中文、Mac 主用兼顾手机，先用简单可靠的目录和少量插件，不一开始堆复杂模板。
 
 用户主要通过 Mac 完成终端和文件操作，手机端通常是查看或口述入口；不要假定用户能在手机上执行命令。

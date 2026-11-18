@@ -1,10 +1,11 @@
 ---
 name: fangcun-download-link-handoff
 description: 方寸承接下载链接（VIEW http/https，不带 BROWSABLE 以保默认浏览器仍是「浏览器」App），进来后在聊天页底部给「下载到电脑」落 ~/AI/.tmp/；方寸里点链接一律点名 com.lbzz.browser + NEW_TASK 开成独立任务，不许挂进方寸任务栈
+aliases: 方寸, 下载链接, 默认浏览器, 下载到电脑, BROWSABLE
 type: project
 scope: global
 created: 2026-11-17
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
 **入口（2026-11-17 用户定）**：别的 App 点链接时，「打开方式」里能选到「方寸·下载到电脑」。选方寸后不渲染网页——只在聊天页输入区上方挂一条「下载到电脑」（带 host 副标题与关闭钮），点一下才调 `POST /api/v1/browser/download` 让守护去抓，落 `~/AI/.tmp/`（回执 `name`/`expiresDays` 与「浏览器」App 里点下载同一套）。抓完自动收条，失败只把原因留成聊天页 notice，条不动可再点。

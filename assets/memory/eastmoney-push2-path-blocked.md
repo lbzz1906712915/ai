@@ -1,10 +1,11 @@
 ---
 name: 东财 push2 路径级拦截
 description: 东财 push2 部分取数路径被上游按路径拦截（空回包 rc=52），换 IP/UA/Referer 无效，先分路径复测再判故障
+aliases: 东方财富, 东财, push2, 取数拦截, rc52, 空回包
 type: feedback
 scope: global
 created: 2026-11-17
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
 **rc=52 空回包先按「路径级拦截」判，不要先怀疑程序或网络**：`push2` 的 `stock/get`、`ulist.np/get`、`push2his` 的 `kline/get` 从本机请求会直接空回包（curl rc=52，约 0.1 秒断连），换 IP、换 UA、加 Referer 都无效；同一主机同一时刻 `clist/get`、`push2ex`、`datacenter` 全部 200。

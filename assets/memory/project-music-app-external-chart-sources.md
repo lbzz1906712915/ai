@@ -1,11 +1,13 @@
 ---
 name: project-music-app-external-chart-sources
 description: 音乐 App 外部权威榜的可落地数据源实测——Circle 官网 JSON 接口、Billboard Japan Hot 100 表格、Billboard Global 200 整页 HTML、Apple 官方 RSS（可换国家码，含 es/mx）；外部榜曲目靠网易云 cloudsearch 反查 songId 才能播放，含匹配打分口径与命中率
+aliases: 音乐榜单, Circle, Billboard, 外部榜
 type: project
 scope: global
 created: 2026-11-12
-updated: 2026-11-13
+updated: 2026-11-18
 ---
+
 音乐 App 除网易云站内榜单外，要上 Circle / Billboard Japan / Apple Music / Spotify 这类站外权威榜时，2026-11-12 实测过四条可用直连数据源：
 
 - **Circle Chart（韩国）**：官网有隐藏 JSON 接口 `POST https://circlechart.kr/data/api/chart/onoff`，参数 `nationGbn / serviceGbn / termGbn / hitYear / targetTime / yearTime / curUrl`；返回 `List` 含 `SONG_NAME`、`ARTIST_NAME`、`ALBUM_NAME`、`SERVICE_RANKING`、`RankStatus`。用站内 `page_chart/onoff.circle?serviceGbn=ALL` 页面里的同名 ajax 调用反推参数即可。

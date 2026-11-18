@@ -1,10 +1,11 @@
 ---
 name: daqin-railway-volume-character
 description: 大秦铁路量能特性:机构流量票缩量是常态、不等于出清,底由放量恐慌型日确认;2026年6月极致缩量样本其后5日续跌——"缩量极致=谷底"法在此票失效
+aliases: 大秦铁路, 601006, 缩量, 量能, 机构票
 type: reference
 scope: global
 created: 2026-11-10
-updated: 2026-11-10
+updated: 2026-11-18
 ---
 
 # 大秦铁路（601006）量能特性

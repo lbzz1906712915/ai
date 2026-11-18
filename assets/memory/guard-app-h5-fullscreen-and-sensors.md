@@ -1,10 +1,11 @@
 ---
 name: guard-app-h5-fullscreen-and-sensors
 description: 守护 App H5 扩展容器的两个能力——页头右上角全屏开关（藏页头、返回手势优先退出）与原生倾斜桥（http 页面不是安全上下文拿不到 deviceorientation，改由加速度计 30fps 注入 window.onNativeTilt）
+aliases: H5 全屏, 倾斜, 传感器, 横屏, deviceorientation
 type: project
 scope: global
 created: 2026-11-11
-updated: 2026-11-11
+updated: 2026-11-18
 ---
 
 **全屏开关（2026-11-11 用户定）**：`openH5Page` 的页头从「返回钮 + 标题」扩成「返回钮 + 标题(weight=1) + 右上角全屏钮」。钮用 `ic_fullscreen` / `ic_fullscreen_exit`（Lucide maximize/minimize，只有描边不依赖美术），点击走 `h5SetFullscreen(on, bar, btn)`：只把本页 `bar.visibility` 设 GONE，WebView（`weight=1`）自动吃满整屏，**系统状态栏不藏**。退出两条路：右上角同一个钮、系统返回手势（全局 `OnBackPressedCallback` 里在 `chatOverStack` 之后、`overlays` 判断之前判 `h5Fullscreen && h5FullscreenExit != null` → 先退全屏再谈退页）。此开关是容器级，所有 h5 插件通用；`onLeave` 里必须把 `h5Fullscreen/h5FullscreenExit` 复位，否则下次进别的插件一进来就是全屏。

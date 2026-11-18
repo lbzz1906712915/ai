@@ -98,7 +98,21 @@ def _messages_v1(items):
                     # 附件回放：一张图/一个文件的文件名当正文一并回填（不外泄 base64 data），
                     # 端上有气泡看得见附件用过，别只回一条干巴巴的提问（2026-11-10 加号上传）。
                     # 每个标记前带换行：bridge 侧 parts 是 ''.join 拼接，不另起行就黏在正文尾巴上
-                    parts.append({'type': 'text', 'text': '\n' + f'[附件 {name or (f.get("mime") or "文件")}]'})
+                    # 2026-11-18 用户报"图片左侧显示文"：类型与电脑侧路径一并回填——
+                    # 图片写 `[图片 名字](绝对路径)`，文件写 `[附件 名字](绝对路径)`，
+                    # 端上据此出「图」标并按路径点开阅读页预览；没有 source 的老记录退回老标记。
+                    mime = (f.get('mime') or '').strip().lower()
+                    src = f.get('source')
+                    uri = (src.get('uri') or '') if isinstance(src, dict) else ''
+                    path = urllib.parse.unquote(uri[len('file://'):]) \
+                        if uri.startswith('file://') else ''
+                    label = name or (mime or '文件')
+                    if path:
+                        kind = '图片' if mime.startswith('image/') else '附件'
+                        parts.append({'type': 'text',
+                                      'text': '\n' + f'[{kind} {label}]({path})'})
+                    else:
+                        parts.append({'type': 'text', 'text': '\n' + f'[附件 {label}]'})
         else:
             for c in (m.get('content') or []):
                 if not isinstance(c, dict):

@@ -1,11 +1,13 @@
 ---
 name: ai-repo-layout-and-retired-entries
 description: ~/AI 唯一真相源的目录布局与退役痕迹——assets 封装区、外部 harness 一律软链、方寸两端在 Project/fangcun/（android+desktop）而后端留 Project/guard、守护状态在 Project/guard/state、PI 与 DeepSeekHarness 已删除、TRAE 2026-11-15 整体退役不可重建
+aliases: 目录布局, 仓库结构, 软链, 退役, AI 目录, 真相源
 type: reference
 scope: global
 created: 2026-10-29
-updated: 2026-11-15
+updated: 2026-11-18
 ---
+
 配置真相源只有 `~/AI`（技能 `assets/skill/`、记忆 `assets/memory/`、项目 `Project/`），2026-11-05 起记忆与技能收进 `assets/` 封装区，根目录不再散放。新建的工具与代码项目一律落 `~/AI/Project/<项目名>/`，不建在 `~/Documents`、`~/Desktop` 等文稿目录（用户原话：「不要把工具放在 Document 里面……优先放在我的资产目录里面并且记住我的偏好」）；只有一次性临时产物放 `~/AI/.tmp/`。动手前先读 `ai/README.md` 并 `ls ai/Project/` 对齐命名与归属；发现文稿目录已有项目目录时迁移到 `Project/` 并**重建 venv**（venv 内是绝对路径，直接移动会失效），完成后明确告知最终落位路径。
 
 外部 harness 目录一律软链回指、零副本：现役只剩 `~/.agents/skills` 一条目录级软链整条指向 `~/AI/assets/skill`（`~/AI/.agents/skills` 是仓库内同指入口），增删技能零登记维护；原 `~/.trae-cn/skills` 下 3 个本地真目录（json-canvas、obsidian-markdown、report-page）已并入真相源；ego-browser 真相源是 `~/AI/assets/skill/ego-browser`（`~/.local/share/ego/ego-skills` 改指此处）。已删除的多余/孤儿入口：`~/.claude/skills`、`~/.config/goose`、`agents/crush`、`~/.zshenv` 的 GOOSE 变量、`~/.guard/guard.json`、`~/.dsh-daemon`、`~/.dsh`、`~/Library/Application Support/Goose`、`~/.config/opencode` 目录（真实文件在 `~/AI/agents/opencode`）。TRAE 已于 2026-11-15 彻底退役：应用 `/Applications/Trae CN.app`、`~/.trae-cn`、`~/AI/.trae`、`~/Library/Application Support/Trae CN`、`Caches/Trae CN` 与偏好设置全部删除，`~/.trae-cn/memory` 原料删除前已逐条提炼落台账，无备份留存；trae-learner 技能随之作废，不得重建这些路径与入口。

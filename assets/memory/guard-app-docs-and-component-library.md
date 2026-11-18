@@ -1,6 +1,7 @@
 ---
 name: guard-app-docs-and-component-library
 description: 公共组件模块归属组件库 App：Gradle 路径改为 :gallery:components，方寸与浏览器只消费
+aliases: 组件库归属, gallery, 公共组件, 组件模块
 type: project
 scope: global
 created: 2026-11-14

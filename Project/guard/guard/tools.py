@@ -1866,7 +1866,7 @@ def capabilities():
                 required=['files']), read_only=True),
         cap('memory.write', 'POST', '/v1/memory/write',
             '记忆写入唯一入口：按字段落 md（自动拼 frontmatter、补 README 登记、写完自校验，不过则回滚）。'
-            'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目。',
+            'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases）。',
             obj({'file': prop('string', '记忆根相对 .md 路径，如 android-view-to-compose-migration.md 或 user-investment-principles.md'),
                  'description': prop('string', '一句话摘要（必填；检索与 README 登记都靠它）'),
                  'body': prop('string', '正文 Markdown（必填）；type=feedback/project 需含 **Why:** 与 **How to apply:**'),
@@ -1874,8 +1874,10 @@ def capabilities():
                               enum=['feedback', 'project', 'reference', 'user', 'note']),
                  'name': prop('string', '条目名，缺省取文件名'),
                  'scope': prop('string', '作用域，缺省 global'),
-                 'mode': prop('string', 'upsert=覆盖正文（默认）/ append=追加到正文末尾',
-                              enum=['upsert', 'append']),
+                 'aliases': prop('string', '别名/口语别称，逗号分隔、最多 12 条每条 30 字内（如：恒力, 恒力石化, 600346）；'
+                                          '用户换种说法能搜到靠它，写入时尽量给'),
+                 'mode': prop('string', 'upsert=覆盖正文（默认）/ append=追加到正文末尾 / meta=只改 frontmatter（正文原样保留）',
+                              enum=['upsert', 'append', 'meta']),
                  'label': prop('string', 'README 登记行的一句话标签，缺省取 description 前 40 字'),
                  'section': prop('string', 'README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾')},
                 required=['file', 'description', 'body']), side_effects=True),
