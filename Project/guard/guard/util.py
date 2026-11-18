@@ -4,6 +4,7 @@
 """
 import json
 import os
+import pathlib
 import re
 import subprocess
 import threading
@@ -108,6 +109,29 @@ def write_json_file(path, data, indent=None):
             tmp.unlink()
         except OSError:
             pass
+
+
+def log_source_path(port):
+    """服务的日志文件路径（唯一口径）：隧道读 frpc 的运行日志（在 /private/tmp，
+    TCC 同意墙之外），其余读服务接口日志 ~/.guard/api-logs/{port}.log。"""
+    if port == config.TUNNEL_LOG_PORT:
+        return pathlib.Path(config.TUNNEL_LOG_PATH)
+    return config.API_LOGS / f'{port}.log'
+
+
+def has_log_file(port):
+    """这个端口有没有可展示的日志：文件存在且已经写过内容。
+
+    端上据此决定「点不点得进日志页」——没有监听端口（port=0，如无线保活、MCP 中枢）、
+    或压根不写接口日志的外部引擎（如 OpenCode 引擎 4096 从不由守护记日志）都会是 False。
+    空文件也算没有：点进去只会看到一片空白。
+    """
+    try:
+        if not port:
+            return False
+        return log_source_path(int(port)).stat().st_size > 0
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 def append_api_log(port, line):

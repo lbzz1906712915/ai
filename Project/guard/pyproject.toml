@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "方寸守护（Guard）：服务管理 + 工具面 + 定时排班，单进程常驻"
 requires-python = ">=3.12"
 dependencies = [
-    "numpy>=2.0",
     # 接口文档（api_spec.py）与契约自检（scripts/validate-contract.py）都读 OpenAPI 规格。
     # 以前靠系统解释器自带的转出一份，换 venv 后就在；漏装时 api_spec 会静默降级成 None，
     # 表现是「接口文档没有字段表」而不是报错，所以必须显式声明。

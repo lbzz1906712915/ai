@@ -25,7 +25,7 @@ import urllib.parse
 
 from . import (api_doc_md, api_usage, archive, components, config, control, documents, exam_import, files,
                search_all,
-               log, memory, opencode_sessions, schedule, skill_store, tts, util, websearch,
+               log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
 from .services import (announcements as announcement_service, chain as chain_service,
                        decision as decision_service, etf_flows as etf_service,
@@ -1167,40 +1167,6 @@ def build_project(args):
     return install
 
 
-# ---- B 站视频内容提取 ----
-
-def bili_extract(query):
-    """GET /v1/bili：B 站视频元数据 + 字幕/音频转写。长任务：whisper 转写可到 13 分钟。"""
-    target = (query.get('url', query.get('bv', [None]))[0] or '').strip()
-    if not target:
-        raise ToolError('INVALID_ARGUMENT', 'url 必填：BV 号、视频页 URL 或 b23.tv 短链')
-    if len(target) > 500:
-        raise ToolError('INVALID_ARGUMENT', 'url 超过 500 字符')
-    if not config.BILI_SCRIPT.exists():
-        raise ToolError('SCRIPT_MISSING', f'提取脚本缺失: {config.BILI_SCRIPT}', 500)
-    result = run(config.PYTHON_BIN, [str(config.BILI_SCRIPT), target], config.BILI_SCRIPTS, {},
-                 840000)
-    if result['timedOut']:
-        raise ToolError('UPSTREAM_TIMEOUT', 'B 站视频提取超时（840s 上限）', 504, True)
-    if not result['stdout'].strip():
-        raise ToolError('BILI_UPSTREAM', result['stderr'][:400] or 'B 站提取无输出', 502, True)
-    try:
-        payload = json.loads(result['stdout'])
-    except ValueError:
-        raise ToolError('UPSTREAM_INVALID_JSON', 'B 站提取返回格式无效', 502, True,
-                        {'stderr': result['stderr'][:300]})
-    if not isinstance(payload, dict):
-        raise ToolError('UPSTREAM_INVALID_JSON', 'B 站提取返回格式无效', 502, True)
-    if payload.get('ok') is False:
-        raise ToolError(payload.get('errorCode') or 'BILI_UPSTREAM',
-                        payload.get('message') or 'B 站提取失败',
-                        int(payload.get('status') or 502),
-                        payload.get('retryable') is True)
-    warnings = [w for w in (payload.get('warnings') or []) if isinstance(w, str)]
-    payload.pop('warnings', None)  # 拐进 Envelope 的 warnings 通道，payload 保持数据字段
-    return warnings, payload
-
-
 # ---- 联网搜索（上游 = 守护托管的 open-websearch daemon，实现见 guard/websearch.py） ----
 
 # "这台机器此刻拿不到外部结果"的两类失败要分开：服务没起（503，可重试）与上游回了
@@ -1643,7 +1609,6 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}（MCP: guard_practice_exam_inspect）'},
             {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}（MCP: guard_practice_exam_page_images）'},
             {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}（MCP: guard_practice_exam_parse）'},
-            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B站视频内容提取，url=BV号/视频页URL/短链；元数据+CC字幕或本机语音转写，长视频耗时可达十几分钟（MCP: guard_bili_extract）'},
             {'method': 'GET', 'path': '/v1/search', 'purpose': '联网搜索：q 必填（≤400字），engines 逗号分隔（省略用默认 baidu），limit 1-50；守护把请求转给本机托管的 open-websearch daemon（只绑回环、免密钥爬公开结果页），回 data.results[]（title/url/description/engine）+count+seconds；0 条会给 SEARCH_EMPTY_RESULTS 警告而不是假装成功（MCP: guard_search_web）'},
             {'method': 'GET', 'path': '/v1/search/all', 'purpose': '统一检索（本地六源：文档/记忆/组件/技能/接口文档/工具清单）：q 必填、空白拆词每个词都要出现，source 逗号分隔收窄到指定类型（doc/memory/component/skill/api/tool，也认中文，未知值 400），tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在 assets/search-tags.json），perSource 1-10 默认 3；回 groups[] 每条带 tags、snippet、body（整节，超 2600 字截断并注明剩余字数，接口文档单条 4000 字）与 ref（全文去哪儿取），六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条），六源全查时总长度按 12000 字封顶（按源平分，每源至少 1 条，裁掉的条数写进 warnings），单字符英文/数字词忽略，接口命中另带 module/method/path，单源出错只记 warnings（MCP: guard_search_all）'},
             {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文（MCP: guard_search_fetch）'},
@@ -1653,9 +1618,6 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md 文件，记忆根相对路径]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
             {'method': 'POST', 'path': '/v1/memory/write', 'purpose': '记忆写入唯一入口：body {file, description, body, type?, name?, scope?, mode?, label?, section?}，接口自己拼 frontmatter（created 保留、updated 取今天）、补记忆根 README.md 登记行、写完立刻 verify，机械规则不过就回滚原文件；mode=append 追加流水条目（MCP: guard_memory_write）'},
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（MCP: guard_archive_digest）'},
-            {'method': 'POST', 'path': '/v1/tts/synthesize', 'purpose': '整篇朗读合成（MCP: guard_tts_synthesize）：朗读稿→一条整轨，块间基频/响度对齐，后台跑回 jobId'},
-            {'method': 'GET', 'path': '/v1/tts/job', 'purpose': '合成任务进度与结果（MCP: guard_tts_job）'},
-            {'method': 'POST', 'path': '/v1/tts/analyze', 'purpose': '语气波动检测：基频起伏/句间漂移/响度/静音比（MCP: guard_tts_analyze）'},
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源（MCP: guard_archive_ledger_get）'},
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错（MCP: guard_archive_ledger_set）'},
             {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序（MCP: guard_opencode_sessions_list）'},
@@ -1797,10 +1759,6 @@ def capabilities():
         cap('schedule.tasks.detail', 'GET', '/v1/schedule/tasks/{id}',
             '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间/成败/耗时/结果摘要）。',
             obj({'id': prop('string', '任务 id，见清单 tasks[].id')}, required=['id']), read_only=True),
-        cap('bili.extract', 'GET', '/v1/bili',
-            '提取 B 站视频内容（元数据 + CC 字幕或本机转写）；长视频可达十几分钟。',
-            obj({'url': prop('string', 'BV 号、视频页 URL 或 b23.tv 短链')}, required=['url']),
-            read_only=True),
         cap('search.web', 'GET', '/v1/search',
             '联网搜索（多引擎，本机免密钥上游）：q 必填，回结构化结果（title/url/description/engine）。',
             obj({'q': prop('string', '搜索词或完整问句，≤400 字符'),
@@ -1904,28 +1862,6 @@ def capabilities():
             obj({'sessionId': prop('string', '会话 ID（ses_…）'),
                  'maxMessages': prop('integer', '正文消息上限 1-500（默认 200）')},
                 required=['sessionId']), read_only=True),
-        cap('tts.synthesize', 'POST', '/v1/tts/synthesize',
-            '整篇朗读合成：给一段朗读稿（text 或 path），后台合成一条整轨，块间基频/响度对齐，'
-            '听感像同一个人一口气念完；默认覆盖定时任务在播的 ~/AI/output/时政早听.mp3。'
-            '立刻回 jobId，进度用 tts.job 查（81 条约十几到二十几分钟）。',
-            obj({
-                'text': prop('string', '朗读稿正文（与 path 二选一）；数字建议先写成中文读法'),
-                'path': prop('string', '朗读稿文件路径（与 text 二选一）'),
-                'voice': prop('string', '音色：serena 温柔女/vivian 女/uncle_fu 沉稳男/eric 川腔男/dylan 京腔男 等',
-                              enum=list(tts.voice_tts.VOICES)),
-                'instruct': prop('string', '语气指令（默认「平稳叙述，句尾收音干脆，不拖长音」）'),
-                'speed': prop('number', '语速 0.5-2.0（默认 1.0）'),
-                'chunkChars': prop('integer', '每块目标字数 80-600（默认 260）：越大接缝越少'),
-                'alignPitch': prop('boolean', '是否把块间基频拉回同一条线（默认 true）'),
-                'out': prop('string', '整轨落点（默认 ~/AI/output/时政早听.mp3）'),
-            }), side_effects=True),
-        cap('tts.job', 'GET', '/v1/tts/job',
-            '合成任务进度/结果：不传 id 回最近 5 个任务的概况，传 id 返回该任务（state/total/done/result）。',
-            obj({'id': prop('string', '任务 id（tts-YYYYMMDD-HHMMSS）')}), read_only=True),
-        cap('tts.analyze', 'POST', '/v1/tts/analyze',
-            '语气波动检测：量基频起伏、说话人一致性（30 秒窗口极差）、响度与静音比，验收「像不像一个人念」。'
-            '判读：句内 2~3 半音 = 正常语调，<1.5 = 播报机；窗口极差 <1.5 = 同一个人（旧逐句链路实测 5.5）。',
-            obj({'path': prop('string', '要检测的音频文件路径')}, required=['path']), read_only=True),
         cap('opencode.session.delete', 'POST', '/v1/opencode/session/delete',
             '删 OpenCode 会话：v2 走 serve API，v1 则直写 SQLite；幂等。',
             obj({'sessionId': prop('string', '会话 ID（ses_…）')}, required=['sessionId']),
@@ -2331,22 +2267,6 @@ def skill_call(op, *args):
         raise ToolError('SKILL_IO', f'技能库读写失败: {exc}', 503, True) from None
 
 
-def tts_call(op, *args):
-    """朗读合成 /v1/tts/*：参数非法 400，已有任务在跑 409，引擎缺失 503。"""
-    try:
-        return getattr(tts, op)(*args)
-    except ValueError as exc:
-        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
-    except FileNotFoundError as exc:
-        raise ToolError('NOT_FOUND', str(exc), 404) from None
-    except RuntimeError as exc:
-        msg = str(exc)
-        if '已有任务' in msg:
-            raise ToolError('TTS_BUSY', msg, 409, True) from None
-        raise ToolError('TTS_FAILED', msg, 500, True) from None
-    except OSError as exc:
-        raise ToolError('TTS_IO', str(exc), 503, True) from None
-
 
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
@@ -2375,9 +2295,6 @@ def dispatch(method, path, query, body):
             return 'android.busy.list', busy_devices(), []
         if path == '/v1/market':
             return dispatch_market(query)
-        if path == '/v1/bili':
-            warn, payload = bili_extract(query)
-            return 'bili.extract', payload, warn
         if path == '/v1/search':
             warn, payload = search_web(query)
             return 'search.web', payload, warn
@@ -2410,9 +2327,6 @@ def dispatch(method, path, query, body):
             max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
             sid = (query.get('sessionId', [''])[0] or '').strip()
             return 'archive.digest', archive_call('digest', sid, max_msgs), []
-        if path == '/v1/tts/job':
-            job_id = (query.get('id', [''])[0] or '').strip() or None
-            return 'tts.job', tts_call('job_status', job_id), []
         if path == '/v1/archive/ledger':
             return 'archive.ledger', archive_call('ledger_get'), []
         if path == '/v1/opencode/sessions':
@@ -2468,15 +2382,6 @@ def dispatch(method, path, query, body):
         if path.startswith('/v1/skill/'):
             return 'skill.get', skill_call('get_skill', urllib.parse.unquote(path[len('/v1/skill/'):])), []
     elif method == 'POST':
-        if path == '/v1/tts/synthesize':
-            return 'tts.synthesize', tts_call('start', body), []
-        if path == '/v1/tts/analyze':
-            target = str(body.get('path') or '').strip()
-            if not target:
-                raise ToolError('INVALID_ARGUMENT', 'path 必填')
-            if not pathlib.Path(target).expanduser().is_file():
-                raise ToolError('NOT_FOUND', f'音频不存在：{target}', 404)
-            return 'tts.analyze', tts_call('measure', target), []
         if path == '/v1/practice/exam/inspect':
             source = str(body.get('path') or '').strip()
             if not source:

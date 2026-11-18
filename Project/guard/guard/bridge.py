@@ -246,11 +246,13 @@ def model_windows():
 
 
 def list_sessions(limit=50):
-    """会话列表：按更新时间倒序，[{id, name, updatedAt, messageCount, context, contextPct, sub?}]。
+    """会话列表：按更新时间倒序，[{id, name, agent, updatedAt, messageCount, context, contextPct, sub?}]。
 
     标题用 serve 侧的显式命名（新会话建题=首句前 40 字）。opencode 的会话信息
     不带消息数，messageCount 逐会话拉历史统计——只统计返回的 limit 条（App 上限
     200），本机回环 HTTP 每条毫秒级，与 Pi 时代全量扫 JSONL 文件的成本同量级。
+    agent 是会话级模式（build/plan）：端上切换会话时按它刷按钮，缺省才沿用全局
+    选择（2026-11-18 用户报"模式按钮不跟会话刷新"）。
     subagent 子会话（serve 会话行带 parentID，2026-11-11 用户定）：回包带 sub=true，
     并在排序上垫底——正常会话在前（各自按更新时间倒序），子会话整体排在最后，
     避免派发子任务的探索会话把用户自己的会话挤出首屏。
@@ -276,6 +278,8 @@ def list_sessions(limit=50):
             msgs, count = [], 0
         ctx = _context_usage(msgs)
         row = {'id': sid, 'name': s.get('title') or '',
+               # 会话级 agent：serve 每条会话都带，缺省按 OpenCode 默认 build 兜底
+               'agent': s.get('agent') or 'build',
                'updatedAt': _fmt_time((s.get('time') or {}).get('updated')),
                'messageCount': count, 'context': ctx}
         # 压缩完成比最后一条带用量的 assistant 消息新：这段空窗没有真实用量可比，
@@ -842,7 +846,7 @@ _TOOL_ZH = {'bash': '执行命令', 'shell': '执行命令', 'execute': '调用�
 # 按"已知接口名后缀"兜底匹配，见 _tool_title）。
 _GUARD_TOOL_ZH = {'guard_memory_search': '检索记忆', 'guard_memory_dupcheck': '记忆查重',
                   'guard_memory_verify': '核对记忆原文', 'guard_market_query': '查行情',
-                  'guard_bili_extract': '提取视频文案', 'guard_archive_digest': '归档摘要',
+                  'guard_archive_digest': '归档摘要',
                   'guard_archive_ledger_get': '读提炼台账', 'guard_archive_ledger_set': '写提炼台账',
                   'guard_android_build_install': '构建装机', 'guard_android_busy_list': '查设备占用',
                   'guard_android_reconnect': '重连设备', 'guard_android_busy_set': '标记设备占用',

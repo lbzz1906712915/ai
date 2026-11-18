@@ -674,63 +674,6 @@ class RotationGuardTest(unittest.TestCase):
         self.assertEqual(self.writes, [('accelerometer_rotation', '1')])
 
 
-class BiliExtractTest(unittest.TestCase):
-    """GET /v1/bili：入参校验 + 脚本失败码透传（不联网，run 打桩）。"""
-
-    def _fake_run(self, stdout='', timed_out=False):
-        return mock.patch.object(
-            tools, 'run',
-            return_value={'ok': True, 'exitCode': 0, 'signal': None, 'stdout': stdout,
-                          'stderr': '', 'timedOut': timed_out})
-
-    def test_url_is_required(self):
-        with self.assertRaises(tools.ToolError) as ctx:
-            tools.bili_extract({'url': ['']})
-        self.assertEqual(ctx.exception.code, 'INVALID_ARGUMENT')
-
-    def test_success_passthrough(self):
-        payload = {'ok': True, 'video': {'bvid': 'BV18J8i6cEji'}, 'segmentCount': 2,
-                   'transcript': '今天交大会怎么简单看估值', 'segments': []}
-        with self._fake_run(stdout=json.dumps(payload, ensure_ascii=False)):
-            warn, out = tools.bili_extract({'url': ['BV18J8i6cEji']})
-        self.assertEqual(out['video']['bvid'], 'BV18J8i6cEji')
-        self.assertEqual(out['segmentCount'], 2)
-        self.assertEqual(warn, [])
-
-    def test_warnings_extracted_from_payload(self):
-        payload = {'ok': True, 'video': {}, 'segmentCount': 1, 'transcript': 'x',
-                   'segments': [], 'warnings': ['bili-audio-partial: 仅覆盖 35%']}
-        with self._fake_run(stdout=json.dumps(payload, ensure_ascii=False)):
-            warn, out = tools.bili_extract({'url': ['BV18J8i6cEji']})
-        self.assertEqual(warn, ['bili-audio-partial: 仅覆盖 35%'])
-        self.assertNotIn('warnings', out)
-
-    def test_script_failure_code_passthrough(self):
-        fail_doc = json.dumps({'ok': False, 'errorCode': 'BILI_VIDEO_NOT_FOUND',
-                               'message': '视频信息获取失败', 'status': 404, 'retryable': False},
-                              ensure_ascii=False)
-        with self._fake_run(stdout=fail_doc):
-            with self.assertRaises(tools.ToolError) as ctx:
-                tools.bili_extract({'url': ['BV0000000000']})
-        self.assertEqual(ctx.exception.code, 'BILI_VIDEO_NOT_FOUND')
-        self.assertEqual(ctx.exception.status, 404)
-        self.assertFalse(ctx.exception.retryable)
-
-    def test_empty_output_maps_to_bili_upstream(self):
-        with self._fake_run(stdout='  '):
-            with self.assertRaises(tools.ToolError) as ctx:
-                tools.bili_extract({'url': ['BV18J8i6cEji']})
-        self.assertEqual(ctx.exception.code, 'BILI_UPSTREAM')
-        self.assertTrue(ctx.exception.retryable)
-
-    def test_timeout_maps_to_upstream_timeout(self):
-        with self._fake_run(timed_out=True):
-            with self.assertRaises(tools.ToolError) as ctx:
-                tools.bili_extract({'url': ['BV18J8i6cEji']})
-        self.assertEqual(ctx.exception.code, 'UPSTREAM_TIMEOUT')
-        self.assertTrue(ctx.exception.retryable)
-
-
 class MarketSentimentTest(unittest.TestCase):
     """kind=sentiment：入参校验与服务层直调入参（不碰网络）。
 

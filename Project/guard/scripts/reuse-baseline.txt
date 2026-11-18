@@ -9,9 +9,9 @@ literal-ip	guard/bridge.py:662 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/browser.py:10 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/control.py:108 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/control.py:29 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/morning_audio.py:125 硬编码地址 239.255.255.250，提到 config
-literal-ip	guard/morning_audio.py:134 硬编码地址 239.255.255.250，提到 config
-literal-ip	guard/morning_audio.py:330 硬编码地址 0.0.0.0，提到 config
+literal-ip	guard/morning_audio.py:138 硬编码地址 239.255.255.250，提到 config
+literal-ip	guard/morning_audio.py:147 硬编码地址 239.255.255.250，提到 config
+literal-ip	guard/morning_audio.py:343 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:11 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:16 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opencode_bridge.py:322 硬编码地址 127.0.0.1，提到 config

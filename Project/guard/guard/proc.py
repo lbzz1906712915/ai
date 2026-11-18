@@ -210,7 +210,7 @@ def _spawn_unlocked(name):
     # 它只需读 ~/.guard 下的运行时配置，但 stdout/stderr 日志若落在 Documents 同样会挂——
     # 因此 tunnel 的日志统一放 /private/tmp，由 supervisor 侧按需搬运或直接读取。
     if name == 'tunnel':
-        out_path = pathlib.Path('/private/tmp/unified-tunnel.log')
+        out_path = pathlib.Path(config.TUNNEL_LOG_PATH)
     else:
         out_path = config.LOGS / f'unified-{name}.log'
     out = open(out_path, 'ab', buffering=0)

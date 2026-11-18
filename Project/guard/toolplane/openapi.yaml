@@ -14,7 +14,7 @@ info:
     技能与 agent 不得 curl 直连。路由→MCP 工具：
     GET /help→guard_system_help；GET /v1/catalog→guard_system_catalog；
     GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→guard_schedule_tasks_detail；
-    GET /v1/market→guard_market_query；GET /v1/bili→guard_bili_extract；
+    GET /v1/market→guard_market_query；
     GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/write→guard_memory_write；
     GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
@@ -39,8 +39,6 @@ tags:
     description: 能力目录（模型/供应商清单）
   - name: Market
     description: 行情查询
-  - name: Bili
-    description: 哔哩哔哩内容提取
   - name: Search
     description: 联网搜索与网页正文抓取（守护托管的本机上游）
   - name: Memory
@@ -181,26 +179,6 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
-        '502': { $ref: '#/components/responses/UpstreamError' }
-        '504': { $ref: '#/components/responses/TimeoutError' }
-  /v1/bili:
-    get:
-      tags: [Bili]
-      operationId: extractBiliVideo
-      summary: 提取 B 站视频内容（url=BV号/视频页URL/b23.tv短链）
-      description: >-
-        返回视频元数据（标题/UP主/时长/播放等）与全文转写。CC 字幕存在时直接取字幕（秒级完成）；
-        无字幕则下载音频流，1.5 倍速变速后用本机 whisper.cpp 转写（GUARD_BILI_ASR_SPEED 可调），
-        实测每 5 分钟视频约 0.5-1 分钟。transcript 为拼接全文，segments 为带时间戳分段（from/to 秒，已换算回真实时间轴）；
-        transcriptSource.coverage 记录转写覆盖时长比例，音频疑似试看片段（如 60 秒预览）时顶层 warnings
-        出现 bili-audio-partial，此时 transcript 不完整，可配置 GUARD_BILI_COOKIE（登录态）后重试。
-      parameters:
-        - $ref: '#/components/parameters/BiliUrl'
-        - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '404': { $ref: '#/components/responses/NotFoundError' }
         '502': { $ref: '#/components/responses/UpstreamError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
   /v1/search:
@@ -387,68 +365,6 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/NotFoundError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/tts/synthesize:
-    post:
-      tags: [TTS]
-      operationId: ttsSynthesize
-      summary: 整篇朗读合成（一条整轨，块间音高/响度对齐）
-      description: >-
-        body {text 或 path, 可选 voice/instruct/speed/chunkChars/alignPitch/out}。
-        按 chunkChars 把朗读稿拼成若干块，逐块合成后测基频中值、用 rubberband 把偏离块拉回
-        同一条线（±2.5 半音内，保留共振峰），再按中位响度对齐并拼接成一条整轨。
-        后台跑、立刻回 {jobId}；进度用 GET /v1/tts/job。默认落点覆盖定时任务在播的
-        ~/AI/output/时政早听.mp3。同一时刻只跑一个任务，撞车 409。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/TTSSynthesizeRequest' }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '409': { $ref: '#/components/responses/ConflictError' }
-        '500': { $ref: '#/components/responses/ServerError' }
-  /v1/tts/job:
-    get:
-      tags: [TTS]
-      operationId: ttsJob
-      summary: 合成任务进度与结果
-      description: >-
-        id 省略时回最近 5 个任务概况；给 id 返回该任务全量（state queued/running/done/failed、
-        total/done、message、result{out,seconds,blocks,pitchShifts,gainsDb,quality}）。
-      parameters:
-        - name: id
-          in: query
-          required: false
-          schema: { type: string }
-          description: 任务 id（tts-YYYYMMDD-HHMMSS）
-        - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-  /v1/tts/analyze:
-    post:
-      tags: [TTS]
-      operationId: ttsAnalyze
-      summary: 语气波动检测（基频起伏/句间漂移/响度/静音比）
-      description: >-
-        body {path}。纯本地声学测量，不上 ASR：判读口径为句内 2~3 半音、句间极差 <2.5 =
-        自然念稿；句间极差 >4 = 听感每句换个人；句内 <1.5 = 播报机。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [path]
-              properties:
-                path: { type: string, description: 音频文件绝对路径 }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '404': { $ref: '#/components/responses/NotFoundError' }
   /v1/opencode/sessions:
     get:
       tags: [OpenCodeSession]
@@ -1076,12 +992,6 @@ components:
       required: false
       schema: { type: boolean, default: false }
       description: kind=chain 时生效。是否附带各指标最近 120 日的价差序列。
-    BiliUrl:
-      name: url
-      in: query
-      required: true
-      schema: { type: string, minLength: 1, maxLength: 500 }
-      description: B 站视频定位：纯 BV 号、视频页 URL 或 b23.tv 短链均可，自动解析。
     SearchQuery:
       name: q
       in: query
@@ -1269,21 +1179,6 @@ components:
           description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾 / meta 只改 frontmatter（正文原样保留，用于补 aliases）。
         label: { type: string, maxLength: 120, description: README 登记行的一句话标签，缺省取 description 前 40 字。 }
         section: { type: string, maxLength: 60, description: README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾。 }
-    TTSSynthesizeRequest:
-      type: object
-      properties:
-        text: { type: string, description: 朗读稿正文（与 path 二选一） }
-        path: { type: string, description: 朗读稿文件路径（与 text 二选一） }
-        voice:
-          type: string
-          description: 音色名（默认 serena 温柔女；整篇一个声音）
-          enum: [serena, vivian, uncle_fu, ryan, aiden, ono_anna, sohee, eric, dylan]
-        instruct: { type: string, description: 语气指令，默认「平稳叙述，句尾收音干脆，不拖长音」 }
-        speed: { type: number, minimum: 0.5, maximum: 2.0, default: 1.0 }
-        chunkChars: { type: integer, minimum: 80, maximum: 600, default: 260 }
-        alignPitch: { type: boolean, default: true }
-        out: { type: string, description: 整轨落点，默认 ~/AI/output/时政早听.mp3 }
-      additionalProperties: false
     ArchiveLedgerRequest:
       type: object
       required: [sessionId]

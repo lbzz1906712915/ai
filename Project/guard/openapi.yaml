@@ -33,8 +33,8 @@ tags:
     description: 定时任务（守护进程内到点自动跑的任务：清单、开关、触发时刻、手动运行）
   - name: Finger
     description: 指尖跟踪（平板推帧、Mac 算标记、同一响应回标记）
-  - name: Voice
-    description: 音色试听（本机 TTS CLI 合成，产物落临时目录后按文件名回播）
+  - name: 早听
+    description: 早听停止播放（局域网让小爱音箱退出投播并终止本机回退进程）
   - name: Tools
     description: 工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）
   - name: Bridge
@@ -1299,7 +1299,7 @@ paths:
         那边照旧走设备白名单（X-Android-ID / android_id 查询参数）。
         App 打开 /h5/<plugin>/index.html?android_id=…，新增扩展功能=放插件目录+清单登记一条 h5。
       parameters:
-        - { name: plugin, in: path, required: true, schema: { type: string }, description: 插件文件夹名（tts/stocks/finger） }
+        - { name: plugin, in: path, required: true, schema: { type: string }, description: 插件文件夹名（chess/finger/gomoku 等） }
         - { name: file, in: path, required: true, schema: { type: string }, description: 插件目录内相对路径（index.html 等） }
       responses:
         '200':
@@ -1483,67 +1483,9 @@ paths:
         llm/frp/practice 是程序读的结构化配置（Practice 读 doc['llm']），一律跳过不平铺。
       responses:
         '200': { description: '{{ok: true, imported: [...], skipped: [...]}}' }
-  /api/v1/voice/generate:
-    post:
-      tags: [Voice]
-      operationId: voiceGenerate
-      summary: 音色试听：文本转语音，同步合成一个 wav
-      description: >-
-        守护在本机跑 mlx_audio.tts.generate（模型已缓存，离线可用），产物按时间戳落
-        ~/AI/.tmp/tts/。同步等合成完成（短句约 10-30 秒，客户端读超时给足 120 秒）；
-        全局一把锁，撞锁回 409 busy。回包 {ok, name, seconds, size, url}，
-        url 是相对路径（/api/v1/voice/audio?name=...），客户端用自己的守护基址拼绝对地址。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string, maxLength: 2000, description: 待合成文本（输入框，必填） }
-                voice: { type: string, enum: [serena, vivian, uncle_fu, ryan, aiden, ono_anna, sohee, eric, dylan], default: serena, description: 音色下拉（9 选 1） }
-                instruct: { type: string, maxLength: 200, default: '语气轻松亲切，像给朋友讲重点，自然口语化', description: 语气指令文本 }
-                speed: { type: number, minimum: 0.5, maximum: 2.0, default: 1.0, description: 语速滑条 }
-                lang_code: { type: string, enum: [zh, en], default: zh, description: 语种下拉 }
-      responses:
-        '200':
-          description: 合成完成（name/seconds/size/url）
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          $ref: '#/components/responses/ClientError'
-        '409':
-          description: 已有一个合成在跑（busy）
-          content:
-            application/json: { schema: { type: object } }
-        '502':
-          description: 合成引擎缺失/执行失败/超时，error 如实标明
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/voice/audio:
-    get:
-      tags: [Voice]
-      operationId: voiceAudio
-      summary: 回传合成音频（audio/wav 流式，与 /api/v1/apk 同一 send_file 模式）
-      parameters:
-        - in: query
-          name: name
-          required: true
-          schema: { type: string, pattern: '^tts-\d{8}-\d{6}-[a-z_]+(-\d+)?\.wav$' }
-          description: generate 回包的文件名，只认 tts 目录内该形状（防路径穿越）
-      responses:
-        '200':
-          description: wav 音频流
-          content:
-            audio/wav: { schema: { type: string, format: binary } }
-        '404':
-          description: 文件不存在或文件名不合法
-          content:
-            application/json: { schema: { type: object } }
   /api/v1/voice/stop:
     post:
-      tags: [Voice]
+      tags: [早听]
       operationId: voiceStop
       summary: 停止播放（局域网让小爱音箱退出投播：Stop + 空 URI 顶掉挂着的当前项，并终止本机 afplay 回退进程）
       description: >-
@@ -1564,7 +1506,8 @@ paths:
         OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重。排序：正常会话在前（按更新时间倒序），
         subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏。
         最多 limit 条。回包为 Envelope
-        （ok/requestId/data.sessions[]，每条 id/name/updatedAt/messageCount，子会话另带 sub=true——只管名字与时间，
+        （ok/requestId/data.sessions[]，每条 id/name/agent/updatedAt/messageCount，agent 是该会话自己的
+        build/plan 模式（端上切会话时按它刷按钮），子会话另带 sub=true——只管名字、模式与时间，
         工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。
         非回环来源必须携带允许清单内的 X-Android-ID。
       parameters:
@@ -1575,7 +1518,7 @@ paths:
           description: 最多返回的会话条数
       responses:
         '200':
-          description: 'Envelope：data.sessions=[{id,name,updatedAt,messageCount,sub?}]'
+          description: 'Envelope：data.sessions=[{id,name,agent,updatedAt,messageCount,sub?}]'
           content:
             application/json: { schema: { type: object } }
         '502':
@@ -2020,244 +1963,6 @@ paths:
           $ref: '#/components/responses/ClientError'
         '502':
           description: 框不存在/已处理或桥请求失败（error.code=BRIDGE_PERMISSION_FAILED）
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/script-audio:
-    get:
-      tags: [Voice]
-      operationId: getScriptAudioState
-      summary: TTS 逐句音频整包状态
-      description: >-
-        守护 App「TTS」页的数据源。返回 title、tone（总体基调）、defaults（默认音色/语气指令/语速）、
-        voices（音色表）、sentences[]（每句 id/text/status missing|ready|failed，已合成句带 seconds 与 url）、
-        ready/total/duration（已合成句数、总句数、合计时长）、job（批量生成进度 running/current/done/total）。
-        只读本地状态文件，绝不打上游。
-      responses:
-        '200':
-          description: 整包状态
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/script-audio/file:
-    get:
-      tags: [Voice]
-      operationId: getScriptAudioFile
-      summary: 回传单句音频
-      description: >-
-        与 /api/v1/voice/audio 同一模式（send_file 流式）。名字不合法或文件不存在回 404。
-      parameters:
-        - name: name
-          in: query
-          required: true
-          schema: { type: string }
-          description: 回包 url 里的文件名（sNNN.wav）
-      responses:
-        '200':
-          description: 单句音频字节流
-          content:
-            application/octet-stream: { schema: { type: string, format: binary } }
-        '404':
-          description: 文件不存在或名字不合法
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/script-audio/text:
-    post:
-      tags: [Voice]
-      operationId: setScriptAudioText
-      summary: 导入/更换朗读文案
-      description: >-
-        拆成句子清单；文本没变的句子保留已合成音频不重跑，新句标 missing；
-        文案任何改动实时同步写 ~/AI/output/TTS/文案/文案.txt（一句一行）；回最新整包 payload。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                text: { type: string, description: 整篇朗读文案（按行与句读自动拆句）。 }
-                title: { type: string, description: 可选，页面标题。 }
-      responses:
-        '200':
-          description: 最新整包状态
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          description: 文案为空
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/script-audio/sentence:
-    post:
-      tags: [Voice]
-      operationId: synthScriptAudioSentence
-      summary: 合成/重生成一句
-      description: >-
-        走音色试听同一套 CLI 与全局合成锁（撞锁回 409 busy），产物自动裁掉首尾静音后落
-        ~/AI/output/TTS/音频/sNNN.wav（产物目录在 output 下，不被凌晨临时目录清理删掉）；本句用过的 voice/instruct/speed 记在句上，
-        下次重生成默认沿用；同步等合成完成（短句 10-30 秒），失败回 502。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [id]
-              properties:
-                id: { type: string, description: 句子 id。 }
-                text: { type: string, description: 可选，改这句文案。 }
-                instruct: { type: string, description: 可选，这句的语气调试指令。 }
-                speed: { type: string, description: 可选，这句的语速。 }
-                lang_code: { type: string, description: 可选，这句的语言。 }
-      responses:
-        '200':
-          description: 最新整包状态
-          content:
-            application/json: { schema: { type: object } }
-        '404':
-          description: 句子不存在
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-        '409':
-          description: 合成锁被占用
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-        '502':
-          description: 合成失败
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/script-audio/generate-all:
-    post:
-      tags: [Voice]
-      operationId: generateAllScriptAudio
-      summary: 批量生成逐句音频
-      description: >-
-        后台线程逐句跑（与单句共用合成锁），立刻回包不等合成；
-        进度看 GET /api/v1/script-audio 的 job 字段；已在跑时幂等。
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                all: { type: boolean, default: false, description: true=连已合成的也重跑；不传/false=只补未合成句。 }
-      responses:
-        '200':
-          description: 任务已启动
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/script-audio/tone:
-    post:
-      tags: [Voice]
-      operationId: setScriptAudioTone
-      summary: 设置总体基调与全局音色
-      description: >-
-        基调拼在每句语气指令前面一起合成，用来压句与句之间的语气差；
-        音色只在顶部这一处选，整篇一个声音；句子自己存的语气指令保持原样，不会被基调反复叠加。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [tone]
-              properties:
-                tone: { type: string, maxLength: 200, description: 总体基调文本，对每一句生效。 }
-                voice: { type: string, description: 可选，全局音色（整篇统一）。 }
-                regenerate: { type: boolean, default: false, description: 可选，保存后立刻全部重合成。 }
-      responses:
-        '200':
-          description: 最新整包状态
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          description: 基调为空
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/script-audio/stop:
-    post:
-      tags: [Voice]
-      operationId: stopScriptAudioBatch
-      summary: 停掉批量生成
-      description: 当前句跑完后不再继续；已在跑的单句/整轨合成不受影响。
-      responses:
-        '200':
-          description: 已停止
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/script-audio/insert:
-    post:
-      tags: [Voice]
-      operationId: insertScriptAudioSentence
-      summary: 在句子清单中间/末尾插入新句
-      description: >-
-        靠后的句子整体向下补位（id 与已合成音频文件同步改名，不重跑合成）；新句标 missing 等生成；
-        批量生成在跑时回 409；回最新整包 payload。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [text]
-              properties:
-                afterId: { type: integer, description: 在哪句之后插入（0=插到最前，最后一句 id=末尾追加）。 }
-                text: { type: string, description: 要插入的文案（按句读可一次多句）。 }
-      responses:
-        '200':
-          description: 最新整包状态
-          content:
-            application/json: { schema: { type: object } }
-        '409':
-          description: 批量生成在跑
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/script-audio/delete:
-    post:
-      tags: [Voice]
-      operationId: deleteScriptAudioSentence
-      summary: 删除一句并删其音频文件
-      description: >-
-        靠后的句子向上补位（id 与文件同步改名）；批量生成在跑时回 409；回最新整包 payload。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [id]
-              properties:
-                id: { type: string, description: 要删除的句子 id。 }
-      responses:
-        '200':
-          description: 最新整包状态
-          content:
-            application/json: { schema: { type: object } }
-        '404':
-          description: 句子不存在
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-        '409':
-          description: 批量生成在跑
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
-  /api/v1/script-audio/export:
-    post:
-      tags: [Voice]
-      operationId: exportScriptAudioTrack
-      summary: 现场合并并导出整轨
-      description: >-
-        按句序合并整轨并直接覆盖定时任务在播的 ~/AI/output/时政早听.mp3（固定文件名整轨覆
-        盖：在 TTS 页调完某些句的发音后点导出即发布，第二天定时任务播的就是新版）；
-        无 ffmpeg 时如实降级成 .wav、旧 .mp3 原样保留；回 {path, seconds, bytes, missing}；
-        没有任何已合成句回 400。
-      responses:
-        '200':
-          description: 导出结果
-          content:
-            application/json: { schema: { type: object } }
-        '400':
-          description: 没有已合成句
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/restart:

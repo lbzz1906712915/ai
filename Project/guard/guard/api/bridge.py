@@ -381,7 +381,7 @@ class BridgeApi:
                 'GET /api/v1/bridge/sessions', rid,
                 toolplane.ToolError('BRIDGE_SESSIONS_FAILED', str(exc) or exc.__class__.__name__, 502)), 502)
             return
-        # 只管会话的名字与时间：working/state 不在这里（那是事件流的职责，
+        # 只管会话的名字、时间与会话级 agent：working/state 不在这里（那是事件流的职责，
         # App 从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）。
         # 上下文水位：tokens 由桥折算，窗口先取 serve 实时目录（limit.context）、
         # 再用守护模型库兜底——都没有则不带 contextPct，端上画不了水位就保持原样；

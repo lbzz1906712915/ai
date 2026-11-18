@@ -561,6 +561,8 @@ def snapshot(android_id=''):
                 # 端上据此把启停换成排班开关、点击换成运行流水（不写死任务 id）
                 'taskId': schedule_task,
                 'lastRunAt': last_at, 'lastOk': job.get('lastOk'),
+                # 排班型能力没有接口日志（port=0）：日志入口在端上直接禁掉
+                'hasLogs': False,
             }
             continue
         proc = runtime.PROCS.get(service_id) or (runtime.PROCS.get('practice') if service_id == 'practice-front' else None)
@@ -601,6 +603,13 @@ def snapshot(android_id=''):
             'healthy': is_healthy,
             'running': running, 'discovered': is_listening,
             'category': '项目服务', 'lifecycle': '常驻',
+            # 兼容别名槽位标明它指向谁（practice-front → practice，同一进程）：
+            # 端上据此不再给别名单独出第二行，也不靠写死 id 判断。
+            'aliasOf': meta.get('alias_of') or '',
+            # 有没有可展示的日志（端上据此决定这行点不点得进日志页）：
+            # 无监听端口（port=0 的无线保活 / MCP 中枢）与不写接口日志的外部引擎
+            # （OpenCode 引擎 4096）都是 false，点进去只会是空白页。
+            'hasLogs': util.has_log_file(port),
             # 自愈口径与状态（策略见 config.SELF_HEAL_*）：异常断开后按 5s→15s→45s…
             # 递进重试，attempt 是当前连续重试次数；giveUp=true 表示次数用尽已放弃。
             'selfHeal': {'retrySec': config.SELF_HEAL_RETRY_SEC,

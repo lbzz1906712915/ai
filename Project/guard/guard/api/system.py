@@ -1,9 +1,27 @@
 """系统与状态域：自述、概况、模型库、修复与设备/进程。"""
 
+import os
 import urllib.parse
 
-from .. import (bai_quota, config, h5_assets, health, model_catalog, proc, repair, snapshot,
-               tool_manifest, util)
+from .. import (bai_quota, config, h5_assets, health, model_catalog, proc, repair, schedule,
+               snapshot, tool_manifest, util)
+
+
+def _core_count(tool_id):
+    """核心坞瓦片上的即时计数；返回 None 表示这条工具没有可数的东西（App 显示 --）。
+
+    files  = ~/AI/.tmp 下待处理的条目数（含隐藏文件，就是目录里真实的项数）；
+    schedule = 当前在排班（enabled）的任务数，删除掉的不在 tasks() 里。
+    """
+    if tool_id == 'files':
+        try:
+            with os.scandir(config.TMP_DIR) as entries:
+                return sum(1 for _ in entries)
+        except OSError:
+            return None
+    if tool_id == 'schedule':
+        return sum(1 for t in schedule.tasks() if t.get('enabled'))
+    return None
 
 
 class SystemApi:
@@ -12,7 +30,17 @@ class SystemApi:
     def _get_system(self, parsed):
         """本域 GET 路由；返回 True 表示已处理（含错误响应）。"""
         if parsed.path == '/api/v1/tools':
-            self.send_json({'ok': True, 'tools': tool_manifest.tools()})
+            # 登记表是静态真相；core 条目额外带一次即时 count 供首页瓦片显示数量，
+            # 不写回 TOOLS，免得把运行态数据混进登记表。
+            tools = []
+            for t in tool_manifest.tools():
+                item = dict(t)
+                if item.get('core'):
+                    n = _core_count(item['id'])
+                    if n is not None:
+                        item['count'] = n
+                tools.append(item)
+            self.send_json({'ok': True, 'tools': tools})
             return True
         if parsed.path == '/api/v1/h5/tools':
             m = h5_assets.manifest()

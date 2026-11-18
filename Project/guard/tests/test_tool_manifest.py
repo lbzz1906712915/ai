@@ -66,7 +66,7 @@ class ManifestShapeTest(unittest.TestCase):
         # 坞里每格都要点得开
         for entry in core:
             self.assertTrue(entry.get('client'), f'{entry["id"]} 要点开有去处')
-        # TTS 2026-11-12 已整体摘出 App（改 AI 侧接口 /v1/tts/*），清单里不应再有入口
+        # TTS 2026-11-18 整套下线（App 页、接口、模型全清），清单里不应再有入口
         self.assertNotIn('tts', [t['id'] for t in tool_manifest.tools()])
         # 自选股条目要有行情代码
         for t in tool_manifest.tools():

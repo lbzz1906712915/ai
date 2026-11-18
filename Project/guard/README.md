@@ -146,7 +146,7 @@ curl http://127.0.0.1:8888/help
    `warnings[]` 条目恒为 `{code, message}` 对象，禁止塞裸字符串（schema 已约束，测试已钉住）。
 4. 新增错误码/告警码：必须写进 `toolplane/README.md` 的错误码清单（含 HTTP 状态与是否可重试），
    校验器会双向比对——代码有文档没列、或文档列了代码不再抛，都报红。
-5. 第三方依赖：系统 `python3` 已带 numpy 2.0.2 / matplotlib 3.9.4；Git 同步只用标准库 + 系统
+5. 第三方依赖：守护只用标准库 + pyyaml / pypdf；Git 同步走系统
    `/usr/bin/git`（Xcode CLT），无新增 Python 依赖。新增依赖要在此记录
    （原 `/health/ready` 就绪探针路由已随冗余接口删除，不再提供统一挂载点）。
 
@@ -227,7 +227,7 @@ python3 scripts/build_dist.py --verify   # 打包 + 解压到临时目录用备�
 
 产物在 `~/AI/output/dist/`：`方寸-<版本>-<arch>.zip`，解压得到 `方寸.app` 与 `使用说明.md`。
 
-- 包里带内嵌 CPython 3.12 运行时与依赖（numpy / pyyaml / pypdf），不需要系统 Python、不需要 pip；
+- 包里带内嵌 CPython 3.12 运行时与依赖（pyyaml / pypdf），不需要系统 Python、不需要 pip；
   启动器 `Contents/MacOS/fangcun` 用**包内**解释器，并把 `GUARD_PYTHON_BIN` 指向它，
   守护内部起的 Python 子进程跟着用同一个解释器。
 - 业务数据不进包：`state/`、`dl/`、`data/`、`vog/` 一概不拷，运行时仍读 `~/AI`（`GUARD_AI_ROOT` 可改）。

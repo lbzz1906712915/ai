@@ -13,7 +13,7 @@ if [ ! -x "$PY" ]; then
     exit 1
 fi
 
-# 依赖（numpy / pyyaml / pypdf）随包带，走 PYTHONPATH，不进任何用户目录。
+# 依赖（pyyaml / pypdf）随包带，走 PYTHONPATH，不进任何用户目录。
 export PYTHONPATH="$RES/site-packages"
 # 守护内部起 Python 子进程（研报脚本、对拍等）时统一用同一个解释器，避免换机器就找不到。
 export GUARD_PYTHON_BIN="$PY"

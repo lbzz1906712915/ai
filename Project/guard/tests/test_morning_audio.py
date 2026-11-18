@@ -327,6 +327,18 @@ class TestPendingStop(_PendingFileCase):
         self.assertIn('退出投播失败', r['result'])
         self.assertTrue(self.pending.exists())
 
+    def test_manual_stop_survives_discovery_oserror(self):
+        """局域网探测抛 OSError（launchd 会话里偶发 EHOSTUNREACH）也要回 ok，不能 500。"""
+        from unittest import mock
+        with mock.patch.object(morning_audio, '_run', return_value=(False, '')), \
+                mock.patch.object(morning_audio, '_lan_ip', return_value='192.168.1.65'), \
+                mock.patch.object(morning_audio, 'discover_speaker',
+                                  side_effect=OSError(65, 'No route to host')):
+            r = morning_audio.stop_playback()
+        self.assertTrue(r['ok'])
+        self.assertIn('局域网探测失败', r['result'])
+        self.assertNotIn('局域网未发现音箱', r['result'])
+
 
 if __name__ == '__main__':
     unittest.main()

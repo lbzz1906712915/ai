@@ -321,8 +321,6 @@ STACK_RESTART_SELF_DELAY_SEC = float(os.environ.get('GUARD_STACK_RESTART_SELF_DE
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = PROJECT_ROOT / 'scripts'
 MARKET_SCRIPTS = SCRIPTS_DIR / 'market'
-BILI_SCRIPTS = SCRIPTS_DIR / 'bili'                          # B 站视频内容提取脚本
-BILI_SCRIPT = BILI_SCRIPTS / 'bili_extract.py'
 GIT_SYNC_SCRIPT = SCRIPTS_DIR / 'git' / 'asset-sync.py'      # Git 资产盘点/推送脚本
 CONTRACT_VALIDATOR = SCRIPTS_DIR / 'validate-contract.py'
 TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所在
@@ -381,6 +379,8 @@ FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '8.137.213.214')
 # 隧道日志键：/api/v1/logs?port=10585 读 frpc 运行日志。10585 曾是已删除的 Harness 公网
 # 代理的 remotePort，现在只是守护 App 沿用的日志槽位标识，本机与 frps 都不再监听它。
 TUNNEL_LOG_PORT = int(os.environ.get('GUARD_TUNNEL_LOG_PORT', '10585'))
+# frpc 运行日志文件（路径唯一真相）：必须落在 TCC 同意墙之外，所以不在 STATE_DIR 下。
+TUNNEL_LOG_PATH = os.environ.get('GUARD_TUNNEL_LOG_PATH', '/private/tmp/unified-tunnel.log')
 
 # ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
 PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
@@ -458,7 +458,9 @@ FIXED_SERVICES = {
     # （2026-11-13 用户定：服务就 6 个＋守护 1 个，同一进程不能再占两行）。
     'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/',
                        'health_skip': True, 'alias_of': 'practice'},
-    'practice': {'name': 'Practice 后端', 'port': PRACTICE_PORT, 'process': 'python3',
+    # 展示名统一叫「Practice」（2026-11-18 用户定）：前后端是同一个 HTTP 进程，
+    # 服务清单里只出现这一行，名字不再带「后端」后缀。
+    'practice': {'name': 'Practice', 'port': PRACTICE_PORT, 'process': 'python3',
                'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
     # 隧道的槽位端口是 frpc 日志键（TUNNEL_LOG_PORT），不是真实监听端口：
     # frpc 的 remotePort 只存在于远端 frps，本机不监听；健康以 frpc 进程存活为准（listener_only）。

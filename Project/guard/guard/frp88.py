@@ -150,7 +150,7 @@ def _frpc_proxy_states():
     """
     try:
         # frpc 日志在 /private/tmp（Documents 内文件会触发 launchd 环境 TCC 同意墙，见 proc.spawn）。
-        raw = pathlib.Path('/private/tmp/unified-tunnel.log').read_text(encoding='utf-8', errors='replace')
+        raw = pathlib.Path(config.TUNNEL_LOG_PATH).read_text(encoding='utf-8', errors='replace')
     except OSError:
         return {}
     states = {}

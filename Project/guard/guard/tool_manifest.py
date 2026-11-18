@@ -40,7 +40,7 @@ TOOLS = [
     {'id': 'quota', 'name': '模型', 'description': '模型分组 · 点选切换',
      # 2026-11-09 用户定：模型从核心坞拿出来，与「余额」一组（上模型、下余额）；homeStrip 只当宫格排除位
      'icon': 'model', 'client': 'quota', 'homeStrip': True},
-    {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 开关 · 执行记录',
+    {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 执行记录',
      'icon': 'schedule', 'client': 'schedule', 'core': True},
     # 个股条目只给服务端取价与 AI 分析用（group=stocks 不进 App 任何列表）：
     # 2026-11-13 用户定股票不做界面入口，接口保留（/v1/market、/api/v1/stocks/quotes）。

@@ -1,7 +1,6 @@
 """日志域：接口日志分页、单条详情、SSE 实时流。"""
 
 import json
-import pathlib
 import re
 import time
 import urllib.parse
@@ -19,11 +18,8 @@ LOG_STREAM_HEARTBEAT = 15
 
 
 def _log_source_path(port):
-    """流式 tail 的日志文件路径；与 /api/v1/logs 同一数据源。"""
-    if port == config.TUNNEL_LOG_PORT:
-        # frpc 运行日志必须落在 TCC 同意墙之外（见 tunnel.py 说明），在 /private/tmp。
-        return pathlib.Path('/private/tmp/unified-tunnel.log')
-    return config.API_LOGS / f'{port}.log'
+    """流式 tail 的日志文件路径；与 /api/v1/logs 同一数据源（口径见 util.log_source_path）。"""
+    return util.log_source_path(port)
 
 
 # 日志页只读尾部窗口：8888.log 曾长到 300MB，整份 read_text 要 2 秒且吃满内存，

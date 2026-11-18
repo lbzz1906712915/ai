@@ -69,17 +69,30 @@ def stop_playback():
     if killed:
         parts.append('已终止本机播放进程')
     control = ''
+    probe_failed = False
     if _lan_ip():
-        control = discover_speaker(logger)
+        try:
+            control = discover_speaker(logger)
+        except OSError as exc:
+            # launchd 会话里偶发 EHOSTUNREACH/ENETDOWN（局域网权限或 Wi-Fi 刚切）：
+            # 停止是幂等接口，探测失败也照旧回 ok，把原因写进 result
+            logger.warning(f'早听：局域网探测失败：{exc}')
+            parts.append(f'局域网探测失败：{exc}')
+            probe_failed = True
     if control:
-        if evict_session(control, logger):
+        try:
+            evicted = evict_session(control, logger)
+        except OSError as exc:
+            logger.warning(f'早听：退出投播失败：{exc}')
+            evicted = False
+        if evicted:
             parts.append('已通知音箱退出投播')
             # 送达才销掉后台补 Stop 的记录；没送达就留着，
             # 守护下次启动或到点线程仍会补，人按了停止不该让它更糟
             _clear_pending()
         else:
             parts.append('音箱退出投播失败（细节见守护日志）')
-    else:
+    elif not probe_failed:
         parts.append('局域网未发现音箱')
     return {'ok': True, 'result': '；'.join(parts)}
 

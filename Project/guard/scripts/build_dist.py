@@ -5,7 +5,7 @@
     方寸-<版本>-mac<arch>/使用说明.md
     方寸-<版本>-mac<arch>.zip               整个目录的压缩包（保留符号链接与执行权限）
 
-包里有什么：内嵌 CPython 3.12 运行时 + 依赖（numpy / pyyaml / pypdf）+ guard 程序本体。
+包里有什么：内嵌 CPython 3.12 运行时 + 依赖（pyyaml / pypdf）+ guard 程序本体。
 包里没有什么：业务数据（仍在 `~/AI`，可用 GUARD_AI_ROOT 指到别处）、安装包（dl/）、状态（state/）。
 
 用法：
@@ -97,13 +97,13 @@ def build():
     # 4) 机械自检：关键文件在不在、内嵌解释器能不能导入整套程序
     must = [app / 'Contents' / 'Info.plist', app / 'Contents' / 'MacOS' / 'fangcun',
             res / 'python' / 'bin' / 'python3', appdir / 'guard.py',
-            appdir / 'guard' / 'main.py', res / 'site-packages' / 'numpy', res / 'install.command']
+            appdir / 'guard' / 'main.py', res / 'site-packages' / 'yaml', res / 'install.command']
     missing = [str(p) for p in must if not p.exists()]
     if missing:
         raise SystemExit('包内缺件：' + '、'.join(missing))
     probe = subprocess.run(
         [str(res / 'python' / 'bin' / 'python3'), '-c',
-         'import sys, numpy, yaml, pypdf; sys.path.insert(0, sys.argv[1]);'
+         'import sys, yaml, pypdf; sys.path.insert(0, sys.argv[1]);'
          ' from guard import main, control; print("import-ok")', str(appdir)],
         env={**os.environ, 'PYTHONPATH': str(res / 'site-packages'),
              'GUARD_STATE_DIR': str(TMP / 'probe-state')},

@@ -58,6 +58,7 @@
     "compactThreshold": "number",
     "sessions": [
      {
+      "agent": "string",
       "context": {
        "modelId": "string",
        "providerId": "string",
@@ -77,6 +78,7 @@
    "service": "string",
    "sessions": [
     {
+     "agent": "string",
      "context": {
       "modelId": "string",
       "providerId": "string",
@@ -122,7 +124,15 @@
       "pendingCount": "number",
       "sessionId": "string",
       "status": "string",
-      "tools": [],
+      "tools": [
+       {
+        "detail": "string",
+        "name": "string",
+        "raw": "string",
+        "state": "string",
+        "toolId": "string"
+       }
+      ],
       "turnId": "string"
      }
     ]
@@ -139,7 +149,15 @@
      "pendingCount": "number",
      "sessionId": "string",
      "status": "string",
-     "tools": [],
+     "tools": [
+      {
+       "detail": "string",
+       "name": "string",
+       "raw": "string",
+       "state": "string",
+       "toolId": "string"
+      }
+     ],
      "turnId": "string"
     }
    ],
@@ -330,7 +348,9 @@
   "shape": {
    "autoRelaunch": "bool",
    "devices": {
-    "offline": [],
+    "offline": [
+     "string"
+    ],
     "online": "number",
     "total": "number"
    },
@@ -430,56 +450,6 @@
   },
   "status": 200
  },
- "mgmt /api/v1/script-audio": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "defaults": {
-    "instruct": "string",
-    "lang_code": "string",
-    "speed": "number",
-    "voice": "string"
-   },
-   "duration": "number",
-   "job": {
-    "current": "null",
-    "done": "number",
-    "running": "bool",
-    "stop": "bool",
-    "total": "number"
-   },
-   "ok": "bool",
-   "ready": "number",
-   "sentences": [
-    {
-     "error": "null",
-     "id": "number",
-     "instruct": "string",
-     "seconds": "number",
-     "speed": "number",
-     "status": "string",
-     "text": "string",
-     "url": "string",
-     "voice": "string"
-    }
-   ],
-   "title": "string",
-   "tone": "string",
-   "total": "number",
-   "voices": {
-    "aiden": "string",
-    "dylan": "string",
-    "eric": "string",
-    "ono_anna": "string",
-    "ryan": "string",
-    "serena": "string",
-    "sohee": "string",
-    "uncle_fu": "string",
-    "vivian": "string"
-   }
-  },
-  "status": 200
- },
  "mgmt /api/v1/stocks/quotes": {
   "intent": "success",
   "kind": "json",
@@ -513,6 +483,7 @@
     {
      "client": "string",
      "core": "bool",
+     "count": "number",
      "description": "string",
      "icon": "string",
      "id": "string",
@@ -680,7 +651,38 @@
    },
    "dict": {
     "paths": {
-     "*": "string"
+     "/": "string",
+     "/api/v1/bridge/abort": "string",
+     "/api/v1/bridge/compact": "string",
+     "/api/v1/bridge/events": "string",
+     "/api/v1/bridge/model": "string",
+     "/api/v1/bridge/models": "string",
+     "/api/v1/bridge/permission/reply": "string",
+     "/api/v1/bridge/prompt": "string",
+     "/api/v1/bridge/question/reject": "string",
+     "/api/v1/bridge/question/reply": "string",
+     "/api/v1/bridge/session": "string",
+     "/api/v1/bridge/session/delete": "string",
+     "/api/v1/bridge/session/fork": "string",
+     "/api/v1/bridge/sessions": "string",
+     "/api/v1/chat/events": "string",
+     "/api/v1/chat/snapshot": "string",
+     "/api/v1/discovery": "string",
+     "/api/v1/h5/pull": "string",
+     "/api/v1/h5/tools": "string",
+     "/api/v1/providers/credentials": "string",
+     "/api/v1/quota/baseline": "string",
+     "/api/v1/schedule/tasks": "string",
+     "/api/v1/services/auto-relaunch": "string",
+     "/api/v1/stocks/quotes": "string",
+     "/api/v1/tools": "string",
+     "/api/v1/tunnel/checkin": "string",
+     "/api/v1/tunnel/overview": "string",
+     "/api/v1/tunnel/quota": "string",
+     "/api/v1/voice/stop": "string",
+     "/api/v1/websearch/status": "string",
+     "/help": "string",
+     "/status": "string"
     },
     "segments": {
      "*": "string"
@@ -800,6 +802,7 @@
      "category": "string",
      "detail": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lastOk": "bool",
@@ -813,8 +816,10 @@
      "taskId": "string"
     },
     "bridge": {
+     "aliasOf": "string",
      "category": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lifecycle": "string",
@@ -834,8 +839,10 @@
      }
     },
     "mcp-hub": {
+     "aliasOf": "string",
      "category": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lifecycle": "string",
@@ -855,8 +862,10 @@
      }
     },
     "opencode-serve": {
+     "aliasOf": "string",
      "category": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lifecycle": "string",
@@ -876,8 +885,10 @@
      }
     },
     "practice": {
+     "aliasOf": "string",
      "category": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lifecycle": "string",
@@ -897,8 +908,10 @@
      }
     },
     "practice-front": {
+     "aliasOf": "string",
      "category": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lifecycle": "string",
@@ -918,8 +931,10 @@
      }
     },
     "tunnel": {
+     "aliasOf": "string",
      "category": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lifecycle": "string",
@@ -939,8 +954,10 @@
      }
     },
     "websearch": {
+     "aliasOf": "string",
      "category": "string",
      "discovered": "bool",
+     "hasLogs": "bool",
      "healthy": "bool",
      "id": "string",
      "lifecycle": "string",
@@ -1030,7 +1047,38 @@
    },
    "dict": {
     "paths": {
-     "*": "string"
+     "/": "string",
+     "/api/v1/bridge/abort": "string",
+     "/api/v1/bridge/compact": "string",
+     "/api/v1/bridge/events": "string",
+     "/api/v1/bridge/model": "string",
+     "/api/v1/bridge/models": "string",
+     "/api/v1/bridge/permission/reply": "string",
+     "/api/v1/bridge/prompt": "string",
+     "/api/v1/bridge/question/reject": "string",
+     "/api/v1/bridge/question/reply": "string",
+     "/api/v1/bridge/session": "string",
+     "/api/v1/bridge/session/delete": "string",
+     "/api/v1/bridge/session/fork": "string",
+     "/api/v1/bridge/sessions": "string",
+     "/api/v1/chat/events": "string",
+     "/api/v1/chat/snapshot": "string",
+     "/api/v1/discovery": "string",
+     "/api/v1/h5/pull": "string",
+     "/api/v1/h5/tools": "string",
+     "/api/v1/providers/credentials": "string",
+     "/api/v1/quota/baseline": "string",
+     "/api/v1/schedule/tasks": "string",
+     "/api/v1/services/auto-relaunch": "string",
+     "/api/v1/stocks/quotes": "string",
+     "/api/v1/tools": "string",
+     "/api/v1/tunnel/checkin": "string",
+     "/api/v1/tunnel/overview": "string",
+     "/api/v1/tunnel/quota": "string",
+     "/api/v1/voice/stop": "string",
+     "/api/v1/websearch/status": "string",
+     "/help": "string",
+     "/status": "string"
     },
     "segments": {
      "*": "string"
@@ -1167,24 +1215,6 @@
    "warnings": []
   },
   "status": 200
- },
- "tools /v1/bili": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
  },
  "tools /v1/catalog": {
   "intent": "error",
@@ -1632,41 +1662,6 @@
      "updated": "string"
     }
    ],
-   "warnings": []
-  },
-  "status": 200
- },
- "tools /v1/tts/job": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "data": {
-    "jobs": [
-     {
-      "done": "number",
-      "id": "string",
-      "message": "string",
-      "out": "string",
-      "state": "string",
-      "total": "number"
-     }
-    ]
-   },
-   "error": "null",
-   "jobs": [
-    {
-     "done": "number",
-     "id": "string",
-     "message": "string",
-     "out": "string",
-     "state": "string",
-     "total": "number"
-    }
-   ],
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
    "warnings": []
   },
   "status": 200

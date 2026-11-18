@@ -245,26 +245,6 @@ curl -fsS "http://127.0.0.1:8888/v1/market?kind=etf&days=40"
 curl -fsS "http://127.0.0.1:8888/v1/market?kind=etf&symbols=510300,510050"
 ```
 
-## 常用接口：提取 B 站视频内容
-
-`GET /v1/bili?url=<BV号|视频页URL|b23.tv短链>`：返回视频元数据 + 全文转写。
-CC 字幕存在时直接取字幕（秒级）；没有字幕就下载音频流，用本机 whisper.cpp（small 模型，
-`state/models/ggml-small.bin`，`GUARD_WHISPER_MODEL` 可覆写）转写——音频先 1.5 倍速变速再转写（`GUARD_BILI_ASR_SPEED` 可调 0.5-4.0），
-每 5 分钟视频约 0.5-1 分钟，长视频等待属正常。
-`transcript` 是拼接全文；`segments` 带时间戳（from/to 秒）；`transcriptSource.engine`
-标明来源（`cc` 或 `whisper.cpp`），whisper 路径还带 `coverage`（转写覆盖视频时长的比例）。
-音频优先 DASH 流，老视频回落旧版 durl（含多段拼接）。部分被风控的视频未登录只发 60 秒试看流，
-此时顶层 `warnings` 出现 `bili-audio-partial`（附覆盖比例），transcript 不完整；
-给守护进程配置 `GUARD_BILI_COOKIE`（B 站 SESSDATA Cookie，加在 launchd
-`com.guard.daemon` 的 EnvironmentVariables）后重试可取全量。
-脚本侧还可能直接透出 `errorCode`：
-`INVALID_TARGET`（400，无法解析 BV 号）、`BILI_VIDEO_NOT_FOUND`（404，稿件不存在/仅自见/风控）、
-`BILI_TRANSCRIBE_FAILED`（500，转码或转写失败）。
-
-```bash
-curl -fsS "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
-```
-
 ## 常用接口：无线调试自动重连（POST /v1/android/reconnect）
 
 Android 11+ 的无线调试每次服务重启都会换一个随机监听端口，Mac 上常驻的 adb server 仍守着旧端口，
@@ -333,9 +313,6 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
 | `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源拒绝（例外：允许清单设备可读 GET /v1/market） |
 | `CROSS_ORIGIN_FORBIDDEN` | 403 | 否 | 浏览器带外部站点 Origin 的跨站请求被拒绝；原生 App/curl 无 Origin 不受影响 |
-| `TTS_BUSY` | 409 | 是 | 已有一个整篇合成任务在跑（/v1/tts/synthesize）；查 GET /v1/tts/job 等它完 |
-| `TTS_FAILED` | 500 | 是 | 合成/对齐/拼接失败（引擎退出码非 0、转码失败等，message 带原因） |
-| `TTS_IO` | 503 | 是 | 合成任务状态或产物读写失败（权限/磁盘） |
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
 | `DEVICE_BUSY` | 409 | 否 | 目标设备均已标记繁忙，构建安装整单止步（不跑构建）；解除见 POST /v1/android/busy |
 | `DEVICE_BUSY_STATE_UNREADABLE` | 500 | 否 | 繁忙状态文件损坏（~/.guard/device-busy.json），修复或删除后重试 |
@@ -365,7 +342,6 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `SCRIPT_MISSING` | 500 | 否 | 项目内脚本缺失（Git 同步脚本未随实现部署） |
 | `GIT_SYNC_EMPTY` | 502 | 是 | Git 同步脚本未返回数据 |
 | `GIT_SYNC_INVALID_JSON` | 502 | 是 | Git 同步脚本输出不是合法 JSON |
-| `BILI_UPSTREAM` | 502 | 是 | B 站提取脚本无输出 / 音频流下载失败（errorCode 透传见上文 /v1/bili 一节） |
 | `SEARCH_UNAVAILABLE` | 503 | 是 | 联网搜索上游没起或不可达（懒拉起 6s 内没就绪也算）；`details.upstreamCode=browser_unavailable` 时不可重试（本机未装 Playwright） |
 | `SEARCH_UPSTREAM` | 502 | 是 | 联网搜索上游回了业务错误（站点拒绝、解析失败等），原因在 `details.upstreamCode` |
 | `ANALYSIS_FAILED` | 502 | 是 | 低吸量能分析脚本返回 ok=false（QUOTE_FAILED/INCOMPLETE_DATA 等透传） |
