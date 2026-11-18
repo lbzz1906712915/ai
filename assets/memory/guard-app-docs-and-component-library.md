@@ -1,10 +1,10 @@
 ---
 name: guard-app-docs-and-component-library
-description: 守护 App 的文档与组件库分层——Document 只放规范类静态资源、接口文档生成在 assets/api-docs/、文档由文件驱动；组件库不再有 md（FathomCatalog + 生成索引 components.json，AI 走 /v1/components）
+description: 公共组件模块归属组件库 App：Gradle 路径改为 :gallery:components，方寸与浏览器只消费
 type: project
 scope: global
 created: 2026-11-14
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
 **文档板块由文件驱动（2026-11-13 用户定）**：App 的「文档」页除固定的「接口」板块外，其余板块全部来自 `~/AI/assets/Document/` 下的 `.md`——文件名即板块 id、正文首行 `# 标题` 作板块标题（没有就用文件名）、`_` 开头的文件是草稿不显示；守护只提供只读 `GET /api/v1/documents` 与 `/api/v1/documents/{id}`（带路径穿越拦截与 512KB 上限）。用户原话是「不要每次一动就去改 APP 的代码要重装」，所以加内容只加文件，不为内容发版。
@@ -63,3 +63,13 @@ updated: 2026-11-16
 **Why:** 用户原话「既然能够直接检索组件库 为什么要留着MD文件 属于是重复」；两处真相必然漂，AI 按文档选组件会用到不存在的东西。
 
 **How to apply:** 改组件只改 `FathomCatalog.kt` 再跑 `python3 tools/gen-component-doc.py`（一次产出 `设计规范.md` + `components.json`，`--check` 判过期），不要新建第二份组件文档；组件检索对 AI 用 `guard_components_list/search/get`（`/v1/components*`，只读），对人用 App 组件页。已淘汰的「组件库.md」写法一律以代码为准。
+
+**公共组件模块归属组件库 App（2026-11-18 用户定，覆盖「组件留在 App 工程内」的旧说法）**
+
+组件模块不再叫 `:components`，Gradle 路径与物理位置统一为 `:gallery:components`（`Project/fangcun/android/gallery/components/`），由组件库 App（`:gallery`）拥有；方寸 `:app` 与 `:browser` 只写 `implementation(project(":gallery:components"))` 消费，方寸的定位是调试宿主，标准一律以组件库为准。
+
+工具侧同步改：`tools/check-design-rules.py`、`tools/component_doc.py`、`FathomCatalog.SOURCE_ROOT`、`gallery/components/README.md` 全部指向 `gallery/components/...`；`python3 tools/gen-component-doc.py` 重新生成 `assets/Document/设计规范.md` 与 `assets/components.json` 后，三端构建通过。
+
+**Why:** 用户明确「不希望公共模块放在方寸工程，一切参考以组件库为准」；旧结构组件模块挂在工程根，归属含糊。
+
+**How to apply:** 加/改组件只动 `gallery/components/` 并跑生成器；新 App 消费统一写 `project(":gallery:components")`，不要重建模块或另抄一份；把组件搬回工程根、或让方寸自带组件副本都算违规。

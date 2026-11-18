@@ -74,7 +74,7 @@ PROJECTS = {
               'build': [config.GRADLE_BIN, ':app:assembleDebug', '--console=plain'],
               'packageName': 'com.lbzz.music'},
     # 开发文档是独立 App（原组件库）：接口文档＋Document 规范＋组件样品，
-    # 和主 App 同一个工程、同一个 :components，各装各的
+    # 和主 App 同一个工程、同一个 :gallery:components，各装各的
     'component-library': {'name': '开发文档',
                           'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                           'apk': 'gallery/build/outputs/apk/debug/gallery-debug.apk',
@@ -82,7 +82,7 @@ PROJECTS = {
                           'build': [str(config.AI_ROOT / 'Project' / 'fangcun' / 'android' / 'gradlew'),
                                     ':gallery:assembleDebug', '--console=plain'],
                           'packageName': 'com.lbzz.componentlibrary'},
-    # 浏览器也是独立 App（2026-11-17 用户定）：浏览页从方寸整体搬出，同一工程、同一个 :components
+    # 浏览器也是独立 App（2026-11-17 用户定）：浏览页从方寸整体搬出，同一工程、同一个 :gallery:components
     'browser': {'name': '浏览器',
                 'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                 'apk': 'browser/build/outputs/apk/debug/browser-debug.apk',

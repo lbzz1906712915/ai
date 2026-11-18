@@ -70,7 +70,7 @@
         "FathomRadius.pill = 14dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomIconButton",
@@ -129,12 +129,70 @@
         }
       ],
       "notes": [],
-      "tokens": [
-        "FathomRadius.row = 12dp",
-        "FathomRadius.pill = 14dp"
-      ],
+      "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomIconToggleButton",
+      "zh": "两态图标按钮",
+      "purpose": "同一个位置按状态换图标的按钮（编辑↔保存这类）：按钮与底色不动，只让两个图标一进一出",
+      "params": "offIcon、onIcon、checked（两态）、contentDescription、onClick、enabled、size（三档）、shape（三档）",
+      "usage": "FathomIconToggleButton(\n    offIcon = painterResource(R.drawable.ic_pencil),\n    onIcon = painterResource(R.drawable.ic_check),\n    checked = editing,\n    contentDescription = if (editing) \"保存\" else \"编辑\",\n    onClick = { editing = !editing },\n    size = FathomButtonSize.Small,\n)",
+      "arguments": [
+        {
+          "name": "offIcon",
+          "type": "Painter",
+          "default": "",
+          "note": "未进入下一态时的图标"
+        },
+        {
+          "name": "onIcon",
+          "type": "Painter",
+          "default": "",
+          "note": "checked=true 时的图标，两态图标应同一画风、同一视觉重量"
+        },
+        {
+          "name": "checked",
+          "type": "Boolean",
+          "default": "",
+          "note": "是否已进入下一态；文案与图标都跟着它走"
+        },
+        {
+          "name": "contentDescription",
+          "type": "String",
+          "default": "",
+          "note": "读屏念的名字，要随状态换（「编辑」↔「保存」）"
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "size",
+          "type": "FathomButtonSize",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "shape",
+          "type": "FathomButtonShape",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomCard",
@@ -169,7 +227,7 @@
         "FathomRadius.card = 18dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "SectionLabel",
@@ -194,7 +252,7 @@
       "notes": [],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomRow",
@@ -245,7 +303,7 @@
         "FathomRadius.row = 12dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomSwitchRow",
@@ -298,7 +356,7 @@
         "FathomRadius.row = 12dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomToggleSwitch",
@@ -340,7 +398,7 @@
       ],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "ExpandableCard",
@@ -385,7 +443,7 @@
       ],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomBar",
@@ -410,7 +468,7 @@
       "notes": [],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomSlider",
@@ -462,7 +520,7 @@
       ],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
       "name": "FathomFontSizeRow",
@@ -503,7 +561,7 @@
         "FathomSpace.xs = 4dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomFontSize.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomFontSize.kt"
     },
     {
       "name": "FathomPageLayer",
@@ -534,7 +592,7 @@
       "notes": [],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomPageLayer.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomPageLayer.kt"
     },
     {
       "name": "AnimatedHeightLayout",
@@ -565,7 +623,7 @@
       "notes": [],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/AnimatedHeightLayout.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/AnimatedHeightLayout.kt"
     },
     {
       "name": "WorkingOrb",
@@ -594,7 +652,7 @@
       ],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/WorkingOrb.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/WorkingOrb.kt"
     },
     {
       "name": "MessageBubble",
@@ -629,7 +687,7 @@
         "FathomSpace.md = 8dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
     },
     {
       "name": "ToolLine",
@@ -672,7 +730,7 @@
         "FathomSpace.md = 8dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
     },
     {
       "name": "Composer",
@@ -737,7 +795,7 @@
         "FathomSpace.xl = 16dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
     },
     {
       "name": "FathomOverflowFade",
@@ -808,7 +866,7 @@
         "FathomSpace.xxxl = 24dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomOverflowFade.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomOverflowFade.kt"
     },
     {
       "name": "EmptyHint",
@@ -833,7 +891,7 @@
       "notes": [],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
     },
     {
       "name": "LoadingHint",
@@ -862,7 +920,7 @@
         "FathomSpace.md = 8dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
     },
     {
       "name": "LoadingBlock",
@@ -893,7 +951,7 @@
         "FathomSpace.md = 8dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
     },
     {
       "name": "FathomPullRefresh",
@@ -935,13 +993,13 @@
       ],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/RefreshComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/RefreshComponents.kt"
     },
     {
       "name": "FathomNoticeHost",
       "zh": "提示条宿主",
-      "purpose": "底部提示条：操作结果弹一句，2.6 秒自己退场",
-      "params": "state（来自 rememberFathomNotice）、modifier",
+      "purpose": "底部提示条：操作结果弹一句，默认 2.6 秒自己退场（淡入淡出＋上滑，悬浮在内容之上不占布局）",
+      "params": "state（来自 rememberFathomNotice）、modifier、durationMillis（默认 2600ms）",
       "usage": "val notice = rememberFathomNotice()\nBox(Modifier.fillMaxSize()) {\n    内容()\n    FathomNoticeHost(notice, Modifier.align(Alignment.BottomCenter))\n}",
       "arguments": [
         {
@@ -953,6 +1011,12 @@
         {
           "name": "modifier",
           "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "durationMillis",
+          "type": "Long",
           "default": "",
           "note": ""
         }
@@ -970,14 +1034,14 @@
         "FathomRadius.pill = 14dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
     },
     {
       "name": "rememberFathomNotice",
       "zh": "提示条状态",
-      "purpose": "提示条状态入口：state.show(文字) 弹一句，同一条再弹也会重新计时",
+      "purpose": "提示条状态入口：state.show(文字) 弹一句，失败类传 isError = true 换警示色；同一条再弹也会重新计时",
       "params": "无（返回 FathomNoticeState）",
-      "usage": "val notice = rememberFathomNotice()\nFathomButton(text = \"保存\", onClick = {\n    save()\n    notice.show(\"已保存\")\n})",
+      "usage": "val notice = rememberFathomNotice()\nFathomButton(text = \"保存\", onClick = {\n    save()\n    notice.show(\"已保存\", isError = savedFailed)\n})",
       "arguments": [
         {
           "name": "返回值",
@@ -997,7 +1061,7 @@
         "FathomRadius.pill = 14dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
     },
     {
       "name": "FathomNoticeBar",
@@ -1026,7 +1090,7 @@
         "FathomRadius.pill = 14dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
     },
     {
       "name": "MarkdownView",
@@ -1070,7 +1134,7 @@
         "FathomSpace.sm = 6dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/MarkdownView.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/MarkdownView.kt"
     },
     {
       "name": "DocArticle",
@@ -1119,7 +1183,7 @@
         "FathomSpace.sm = 6dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/DocArticle.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/DocArticle.kt"
     },
     {
       "name": "AnimatedNumber",
@@ -1176,7 +1240,7 @@
         "FathomDuration.fade = 160"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/NumberComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NumberComponents.kt"
     },
     {
       "name": "FathomDrawer",
@@ -1265,7 +1329,7 @@
         "重排：平板开合会改右侧正文宽度，文字重新换行、每行高度都变，旧的像素偏移对不上，内容会往上跳一截。宿主必须锚定——跟随中重新落到底、翻历史时把贴顶那一项放回视口顶，宽度变化期间再轻微淡出当过渡；手机是浮层、正文宽度不变，没有这个问题",
         "归属：侧栏属于它所在那一侧模块。方寸里它属于聊天页，要挂在页内部，滑到工具页时跟着一起走；别挂到外壳上，否则别的页也会浮着它",
         "右侧页内目录：side = End + External（开关放页头右端），不传 onSettings，所以没有底部动作行",
-        "把手画法：横向 40dp（FathomDrawerHandleWidth）、竖向 38dp；靠面板的那一侧不描线，外侧三条边从左端渐隐，和侧栏看起来是一整块，不要加整圈 border",
+        "把手画法：横向 40dp（FathomDrawerHandleWidth）、竖向 38dp；靠面板的那一侧不描线，外侧三条边从左端渐隐，和侧栏看起来是一整块，不要加整圈 border。描边弧线的半径必须跟 clip 的圆角（FathomRadius.pill）对齐、只内缩半个描边；按 min(宽,高)/2 算会把弧画大，右上右下两角就露出线外",
         "两种入口都保留，但新页面一律用 Handle；External（页面自己顶栏放按钮）只留给还没迁的老页面",
         "页面里不要手写 scrim + slideInHorizontally，直接用这个组件"
       ],
@@ -1273,7 +1337,7 @@
         "FathomBreakpoint.tablet = 600dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
     },
     {
       "name": "FathomDrawerItem",
@@ -1315,7 +1379,7 @@
         "FathomSpace.xxs = 2dp"
       ],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
     },
     {
       "name": "FathomSideNav",
@@ -1358,7 +1422,7 @@
       "notes": [],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/SideNavComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/SideNavComponents.kt"
     },
     {
       "name": "FathomReorderGrid",
@@ -1422,7 +1486,7 @@
       ],
       "tokens": [],
       "summary": "",
-      "source": "components/src/main/java/com/lbzz/guard/components/FathomReorderGrid.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomReorderGrid.kt"
     }
   ]
 }
