@@ -181,7 +181,7 @@ paths:
       tags: [System]
       operationId: memoryBrowse
       summary: 「记忆」板块只读浏览（全目录 / 取整篇 / 全文检索）
-      description: 管理面版本，与工具面 /v1/memory 同一实现（memory.dispatch），只是按设备白名单放行局域网 App。只读：写入、查重、校验仍只在工具面开放。kind=index 回全目录（含 README.md，App 侧过滤）；kind=doc 回整篇 content；kind=search 与工具面同一套确定性检索。路径越出记忆根一律 400。
+      description: 管理面版本，与工具面 /v1/memory 同一实现（memory.dispatch），只是按设备白名单放行局域网 App。只读：写入、查重、校验仍只在工具面开放。kind=index 回全目录（含 README.md，App 侧过滤；每条 docs[] 带 group＝README.md 的 ## 大分类，顶层 groups 给分组顺序）；kind=doc 回整篇 content；kind=search 与工具面同一套确定性检索。路径越出记忆根一律 400。
       parameters:
         - name: kind
           in: query
@@ -213,6 +213,9 @@ paths:
                   ok: { type: boolean }
                   operation: { type: string }
                   count: { type: integer }
+                  groups:
+                    type: array
+                    items: { type: string }
                   docs: { type: array, items: { type: object } }
                   content: { type: string }
         '400':

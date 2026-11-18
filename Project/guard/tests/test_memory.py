@@ -29,6 +29,19 @@ class MemoryTest(unittest.TestCase):
         self.assertIn('README.md', files)
         self.assertIn('eng-discipline.md', files)
 
+    def test_index_groups_follow_readme_sections(self):
+        # 大分类只认 README.md 的 ## 分组：登记簿是唯一真相源，未登记的文件归空分类
+        (self.root / 'README.md').write_text(
+            '# 记忆索引\n\n## 执行纪律\n\n- [工程纪律](eng-discipline.md) — 只改相关内容\n\n'
+            '## 投资决策\n\n- [股票方法论](liehuo-methodology.md) — 箱体低买高卖核心思路\n',
+            encoding='utf-8')
+        payload = memory.index_docs(self.root)
+        self.assertEqual(payload['groups'], ['执行纪律', '投资决策'])
+        by_file = {d['file']: d['group'] for d in payload['docs']}
+        self.assertEqual(by_file['eng-discipline.md'], '执行纪律')
+        self.assertEqual(by_file['liehuo-methodology.md'], '投资决策')
+        self.assertEqual(by_file['README.md'], '')
+
     def test_search_finds_methodology(self):
         payload = memory.search_docs('股票 核心思路', root=self.root)
         self.assertGreater(payload['count'], 0)

@@ -122,15 +122,7 @@
       "pendingCount": "number",
       "sessionId": "string",
       "status": "string",
-      "tools": [
-       {
-        "detail": "string",
-        "name": "string",
-        "raw": "string",
-        "state": "string",
-        "toolId": "string"
-       }
-      ],
+      "tools": [],
       "turnId": "string"
      }
     ]
@@ -147,15 +139,7 @@
      "pendingCount": "number",
      "sessionId": "string",
      "status": "string",
-     "tools": [
-      {
-       "detail": "string",
-       "name": "string",
-       "raw": "string",
-       "state": "string",
-       "toolId": "string"
-      }
-     ],
+     "tools": [],
      "turnId": "string"
     }
    ],
@@ -287,12 +271,16 @@
      "created": "string",
      "description": "string",
      "file": "string",
+     "group": "string",
      "lines": "number",
      "name": "string",
      "scope": "string",
      "type": "string",
      "updated": "string"
     }
+   ],
+   "groups": [
+    "string"
    ],
    "ok": "bool",
    "operation": "string",
@@ -1318,12 +1306,16 @@
       "created": "string",
       "description": "string",
       "file": "string",
+      "group": "string",
       "lines": "number",
       "name": "string",
       "scope": "string",
       "type": "string",
       "updated": "string"
      }
+    ],
+    "groups": [
+     "string"
     ],
     "root": "string"
    },
@@ -1332,6 +1324,7 @@
      "created": "string",
      "description": "string",
      "file": "string",
+     "group": "string",
      "lines": "number",
      "name": "string",
      "scope": "string",
@@ -1340,6 +1333,9 @@
     }
    ],
    "error": "null",
+   "groups": [
+    "string"
+   ],
    "ok": "bool",
    "operation": "string",
    "root": "string",

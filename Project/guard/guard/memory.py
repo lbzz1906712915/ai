@@ -162,7 +162,14 @@ def _meta(doc):
 def index_docs(root=None):
     root = pathlib.Path(root) if root else ROOT
     docs = _index(root)
-    return {'root': str(root), 'count': len(docs), 'docs': [_meta(d) for d in docs]}
+    groups, order = _readme_sections(root)
+    items = []
+    for doc in docs:
+        item = _meta(doc)
+        # 大分类取自 README.md 的 ## 分组（登记簿是唯一真相源），未登记的文件留空由调用方兜底
+        item['group'] = groups.get(doc['file'], '')
+        items.append(item)
+    return {'root': str(root), 'count': len(items), 'groups': order, 'docs': items}
 
 
 # ---- kind=search ----
@@ -546,6 +553,25 @@ def _README_TEXT(root):
         return (pathlib.Path(root) / 'README.md').read_text(encoding='utf-8', errors='replace')
     except OSError:
         return ''
+
+def _readme_sections(root):
+    """README.md 登记簿 → ({相对路径: ## 大分类}, [大分类顺序])。
+
+    大分类就是登记簿的六个 ##：用户与协作方式 / 执行纪律 / 工程项目 / 投资决策 / 备考 / 登记流水。
+    只认 `- [名字](file.md)` 这种登记行；没登记的文件不在映射里，调用方按空分类处理。
+    """
+    text = _README_TEXT(root)
+    groups, order, current = {}, [], None
+    for line in text.splitlines():
+        if line.startswith('## '):
+            current = line[3:].strip()
+            if current and current not in order:
+                order.append(current)
+        elif current and line.startswith('- ['):
+            found = re.search(r'\]\(([^)]+)\)', line)
+            if found:
+                groups[found.group(1).strip()] = current
+    return groups, order
 
 
 # ---- 路由 ----
