@@ -1,5 +1,5 @@
 ---
-name: persona-principles
+name: user-investment-principles
 description: 用户本人确认的投资原则；决策类请求必读，用于检查一致与冲突
 type: user
 scope: global

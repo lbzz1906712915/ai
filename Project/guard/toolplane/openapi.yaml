@@ -264,13 +264,13 @@ paths:
     get:
       tags: [Memory]
       operationId: queryMemory
-      summary: 长期记忆只读检索（kind=index/search/doc/persona）
+      summary: 长期记忆只读检索（kind=index/search/doc）
       description: >-
         真相源 ai/memory（engramory 管辖写入口径，本接口只读）。由 kind 区分：
         index（全目录清单，含 frontmatter 元数据）、search（确定性全文检索，q 必填，
         CJK 二元 + ASCII 词元，name/description 加权高于正文，limit 1..20 默认 5）、
-        doc（取单文件原文，file 为记忆根内相对 .md 路径，可用 tail 只取最后 N 行）、
-        persona（persona/ 区全文，内容有截断上限）。路径越出记忆根一律拒绝。
+        doc（取单文件原文，file 为记忆根内相对 .md 路径，可用 tail 只取最后 N 行）。
+        路径越出记忆根一律拒绝。
       parameters:
         - $ref: '#/components/parameters/MemoryKind'
         - $ref: '#/components/parameters/MemoryQuery'
@@ -308,7 +308,7 @@ paths:
       operationId: memoryVerify
       summary: 归档链路·写入后校验（机械规则）
       description: >-
-        body {files:[1..20 个 .md 文件，记忆根相对路径，子目录如 persona/决策日志.md]}。逐项检查：文件存在、
+        body {files:[1..20 个 .md 文件，记忆根相对路径]}。逐项检查：文件存在、
         frontmatter 必备字段（name/description/type）、type 在约定集合内、updated=今天、正文非空、
         记忆根 README.md 已登记（按相对路径匹配链接）。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
@@ -1121,8 +1121,8 @@ components:
     MemoryKind:
       name: kind
       in: query
-      schema: { type: string, enum: [index, search, doc, persona], default: index }
-      description: 检索模式：index 全目录 / search 全文检索 / doc 取原文 / persona 人设区全文。
+      schema: { type: string, enum: [index, search, doc], default: index }
+      description: 检索模式：index 全目录 / search 全文检索 / doc 取原文。
     MemoryQuery:
       name: q
       in: query

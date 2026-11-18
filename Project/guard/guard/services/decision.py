@@ -41,7 +41,7 @@ SOURCE = ('eastmoney/sina/tencent 日K与实时 + eastmoney 资金流/宽度/股
 SCOPE = ('单标的箱体审计（烈火眼镜口径） × 市场情绪面（韭菜指数口径）的规则触发清单；'
          '决策辅助，非投资建议')
 DISCLAIMER = ('映射自两家博主个人方法论，视频观点不是行情数据，更不是投资建议；'
-              '买卖决定权在你，请结合 ai/memory/persona/ 的个人原则自查')
+              '买卖决定权在你，请结合 ai/memory/user-investment-principles.md 的个人原则自查')
 USAGE = '用法: decision_audit.py <A股代码> [kline N] [--guba] [--boards=BK0433,BK0475]'
 
 

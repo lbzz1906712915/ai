@@ -9,8 +9,8 @@
 - [user-wenzhi-exam-identity](user-wenzhi-exam-identity.md) — 报考身份
 - [user-market-analysis-preferences](user-market-analysis-preferences.md) — 行情分析口径
 - [feedback-trade-review-direction-over-levels](feedback-trade-review-direction-over-levels.md) — 核实实盘看方向
-- [persona/原则](persona/原则.md) — 投资原则
-- [persona/决策日志](persona/决策日志.md) — 决策流水
+- [user-investment-principles](user-investment-principles.md) — 投资原则
+- [investment-decision-log](investment-decision-log.md) — 决策流水
 
 ## 通用执行纪律
 - [agent-execution-discipline](agent-execution-discipline.md) — 执行纪律汇总

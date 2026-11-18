@@ -1648,9 +1648,9 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/search/all', 'purpose': '统一检索（本地六源：文档/记忆/组件/技能/接口文档/工具清单）：q 必填、空白拆词每个词都要出现，source 逗号分隔收窄到指定类型（doc/memory/component/skill/api/tool，也认中文，未知值 400），tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在 assets/search-tags.json），perSource 1-10 默认 3；回 groups[] 每条带 tags、snippet、body（整节，超 2600 字截断并注明剩余字数，接口文档单条 4000 字）与 ref（全文去哪儿取），六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条），六源全查时总长度按 12000 字封顶（按源平分，每源至少 1 条，裁掉的条数写进 warnings），单字符英文/数字词忽略，接口命中另带 module/method/path，单源出错只记 warnings（MCP: guard_search_all）'},
             {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文（MCP: guard_search_fetch）'},
             {'method': 'GET', 'path': '/v1/search/status', 'purpose': '联网搜索服务自述：上游版本、能力清单、生效引擎与搜索模式、守护侧端口与允许引擎；用来区分"搜索没结果是站点问题还是服务没起"（MCP: guard_search_status）'},
-            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ persona 人设区（MCP: guard_memory_search）'},
+            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）（MCP: guard_memory_search）'},
             {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（MCP: guard_memory_dupcheck）'},
-            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md 文件，记忆根相对路径，子目录可如 persona/决策日志.md]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
+            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md 文件，记忆根相对路径]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
             {'method': 'POST', 'path': '/v1/memory/write', 'purpose': '记忆写入唯一入口：body {file, description, body, type?, name?, scope?, mode?, label?, section?}，接口自己拼 frontmatter（created 保留、updated 取今天）、补记忆根 README.md 登记行、写完立刻 verify，机械规则不过就回滚原文件；mode=append 追加流水条目（MCP: guard_memory_write）'},
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（MCP: guard_archive_digest）'},
             {'method': 'POST', 'path': '/v1/tts/synthesize', 'purpose': '整篇朗读合成（MCP: guard_tts_synthesize）：朗读稿→一条整轨，块间基频/响度对齐，后台跑回 jobId'},
@@ -1768,8 +1768,8 @@ def capabilities():
         'history': prop('boolean', 'chain：附各指标最近 120 日序列'),
     }
     memory_props = {
-        'kind': prop('string', '检索模式：index 全目录 / search 全文检索 / doc 取原文 / persona 人设区',
-                     enum=['index', 'search', 'doc', 'persona']),
+        'kind': prop('string', '检索模式：index 全目录 / search 全文检索 / doc 取原文',
+                     enum=['index', 'search', 'doc']),
         'q': prop('string', '检索词；kind=search 时必填（≤400 字符）'),
         'limit': prop('integer', 'kind=search：返回条数 1-20（默认 5）'),
         'file': prop('string', '记忆根内相对 .md 路径；kind=doc 时必填'),
@@ -1780,7 +1780,7 @@ def capabilities():
     }
     return [
         cap('market.query', 'GET', '/v1/market',
-            '行情查询：kind 决定口径；输出是状态描述非买卖指令，最终判断按 ai/memory/persona/ 原则。',
+            '行情查询：kind 决定口径；输出是状态描述非买卖指令，最终判断按 ai/memory/user-investment-principles.md 原则。',
             obj(market_props, required=['kind']), read_only=True),
         cap('system.help', 'GET', '/help',
             '守护接口全量清单（管理面 /api/v1/*、工具面 /v1/*）与参数约定；调守护接口前先查这里，不猜路径。',
@@ -1861,13 +1861,13 @@ def capabilities():
                 required=['facts']), read_only=True),
         cap('memory.verify', 'POST', '/v1/memory/verify',
             '归档·写入后机械校验：文件存在/frontmatter/type/updated/索引。',
-            obj({'files': prop('array', '1-20 个记忆 .md 文件（记忆根相对路径，子目录如 persona/决策日志.md）',
+            obj({'files': prop('array', '1-20 个记忆 .md 文件（记忆根相对路径）',
                                items={'type': 'string'}, minItems=1, maxItems=20)},
                 required=['files']), read_only=True),
         cap('memory.write', 'POST', '/v1/memory/write',
             '记忆写入唯一入口：按字段落 md（自动拼 frontmatter、补 README 登记、写完自校验，不过则回滚）。'
             'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目。',
-            obj({'file': prop('string', '记忆根相对 .md 路径，如 android-view-to-compose-migration.md 或 persona/决策日志.md'),
+            obj({'file': prop('string', '记忆根相对 .md 路径，如 android-view-to-compose-migration.md 或 user-investment-principles.md'),
                  'description': prop('string', '一句话摘要（必填；检索与 README 登记都靠它）'),
                  'body': prop('string', '正文 Markdown（必填）；type=feedback/project 需含 **Why:** 与 **How to apply:**'),
                  'type': prop('string', '记忆类型：feedback/project/reference/user/note，缺省 note',
@@ -2125,7 +2125,7 @@ def market_lowxi_analysis(query):
     horizon=long：月 K 合成 + 长均线（60/120/240 年线）+ 长期威克夫阶段 + PE_5y / PB_10y 历史分位
     均线体系=MA20/30/60/120/240（量化常用）：现价位置、多空排列与交叉动态作为短/中/长三档正式判据
 
-    输出永远只是状态描述，不是买卖指令；最终决策按 ai/memory/persona/ 原则。"""
+    输出永远只是状态描述，不是买卖指令；最终决策按 ai/memory/user-investment-principles.md 原则。"""
     symbol = query.get('symbol', query.get('code', [None]))[0]
     if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
         raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')

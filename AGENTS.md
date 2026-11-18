@@ -6,7 +6,7 @@
 - 记忆只读走 `guard_memory_search`，只写走 `guard_memory_write`（自动拼 frontmatter、登记 README、写完自校验）。不直接读写记忆文件；写入前先 `guard_memory_dupcheck` 查重。记忆只收已确认、可跨任务复用的事实，流程与实时状态不进记忆。
 - 查文档、记忆、组件、技能、接口、工具用法一律先走 `guard_search_all`：必带 `q`，能点名来源就带 `source`（doc/memory/component/skill/api/tool）、`perSource` ≤3——全源默认查询一次 6K+，点名来源约 1.8K；命中段够用就按 `ref` 取全文，不摊整篇。工具表里没有它＝serve 的 MCP 连接过期，重启 serve 而不绕路。
 - 任何非纯问答任务，动手前先检索记忆里的行为规范、用户偏好与项目约定（回复风格、文件落点、执行预算、安全口径），禁止凭猜测作答或动手。
-- 口令「记一下」：把用户原话按 persona 区格式落档，回一句确认；不代写判断、不改写、不追加建议。
+- 口令「记一下」：把用户原话按 `assets/memory/investment-decision-log.md` 的格式落档，回一句确认；不代写判断、不改写、不追加建议。
 
 ## 做事
 

@@ -7,9 +7,9 @@ description: "A股、全球指数、商品、板块情绪与 ETF 行情的统一
 
 统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。取数只走 MCP 工具 `guard_market_query` / `guard_bili_extract`；参数、响应字段与错误码查 `guard_system_help` 与 `Project/guard/toolplane/openapi.yaml`，本文只写用法、口径与陷阱，不重复接口字段，也不 curl 直连 HTTP 路由（仅供桥内部传输与本机运维）。
 
-## 决策辅助（persona 规则最高权重）
+## 决策辅助（用户投资原则最高权重）
 
-任何买卖/仓位/择时判断，按此顺序：① 实测行情（日K窗口按 P-09：10 年管估值参考、半年管操作决策）；② 比对 `memory/persona/原则.md`（用户原则，最高权重，引用编号作答）；③ `persona/决策日志.md` 为操作流水，用于一致性核对；④ 外部方法论（烈火／小鈺／韭菜指数等）只作参考不作决定（P-01），与 persona 冲突时如实点名冲突，不替用户取舍。用户说「记一下」→ 按决策日志格式落原话，不代写。
+任何买卖/仓位/择时判断，按此顺序：① 实测行情（日K窗口按 P-09：10 年管估值参考、半年管操作决策）；② 比对 `memory/user-investment-principles.md`（用户原则，最高权重，引用编号作答）；③ `memory/investment-decision-log.md` 为操作流水，用于一致性核对；④ 外部方法论（烈火／小鈺／韭菜指数等）只作参考不作决定（P-01），与用户原则冲突时如实点名冲突，不替用户取舍。用户说「记一下」→ 按决策日志格式落原话，不代写。
 
 ## quote / announcement
 
@@ -53,7 +53,7 @@ guard_market_query {kind: "decision", symbol: "600519", kline: 750, guba: true}
 
 把两套方法论一次跑完，输出「哪些规则被触发」的清单：`liehuo.checks`（箱体位置、量能分位、出货警戒）与 `leek.checks`（全市场宽度、两市量能分位、板块三维交叉），`stance` 给共振标签。阈值与判读口径在 `memory/liehuo-yanjing-methodology.md` 与 `memory/leek-index-methodology.md`，每个 check 的 `basis` 标注来源；声噪约 10-20 秒，只读样本库。
 
-边界：这是**规则触发器，不是买卖建议**——逐条转述触发情况，`stance` 只描述共振，不替用户下结论；用户问「要不要买卖」时先读 `memory/persona/`（原则、决策日志、模式），点名哪条一致、哪条冲突，persona 没记录就直说。
+边界：这是**规则触发器，不是买卖建议**——逐条转述触发情况，`stance` 只描述共振，不替用户下结论；用户问「要不要买卖」时先读 `memory/user-investment-principles.md` 与 `memory/investment-decision-log.md`，点名哪条一致、哪条冲突，没记录就直说。
 
 `warnings`：`liehuo-kline-short`（样本不足 250 交易日，箱体降级）、`sentiment-history-building`（情绪分位不可用）、`sentiment-failed`（韭菜层缺位）。
 

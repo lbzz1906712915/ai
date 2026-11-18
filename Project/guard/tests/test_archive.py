@@ -278,24 +278,24 @@ class MemoryVerifyTest(unittest.TestCase):
         self.assertEqual(by_file['ghost.md']['checks'][0]['rule'], 'exists')
 
     def test_subdir_file_passes(self):
-        sub = self.root / 'persona'
+        sub = self.root / 'sub'
         sub.mkdir()
         (sub / '日志.md').write_text(
             f'---\nname: 日志\ndescription: 测试记忆文件\n'
             f'type: user\nupdated: {self.today}\n---\n\n正文。\n', encoding='utf-8')
         (self.root / 'README.md').write_text(
-            '- [日志](persona/日志.md) — 测试\n', encoding='utf-8')
-        payload = memory.verify({'files': ['persona/日志.md']}, self.root)
+            '- [日志](sub/日志.md) — 测试\n', encoding='utf-8')
+        payload = memory.verify({'files': ['sub/日志.md']}, self.root)
         self.assertTrue(payload['ok'])
-        self.assertEqual(payload['items'][0]['file'], 'persona/日志.md')
+        self.assertEqual(payload['items'][0]['file'], 'sub/日志.md')
 
     def test_subdir_file_without_index_fails(self):
-        sub = self.root / 'persona'
+        sub = self.root / 'sub'
         sub.mkdir()
         (sub / '孤儿.md').write_text(
             f'---\nname: 孤儿\ndescription: 测试\ntype: user\n'
             f'updated: {self.today}\n---\n\n正文。\n', encoding='utf-8')
-        payload = memory.verify({'files': ['persona/孤儿.md']}, self.root)
+        payload = memory.verify({'files': ['sub/孤儿.md']}, self.root)
         self.assertFalse(payload['ok'])
         self.assertIn('indexed-in-memory',
                       {c['rule'] for c in payload['items'][0]['checks'] if not c['ok']})

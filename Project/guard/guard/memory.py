@@ -267,27 +267,6 @@ def read_doc(file, tail=None, root=None):
     return payload
 
 
-# ---- kind=persona ----
-
-def persona_docs(max_chars=6000, root=None):
-    root = pathlib.Path(root) if root else ROOT
-    pdir = root / 'persona'
-    out = []
-    if not pdir.is_dir():
-        return {'root': str(root), 'count': 0, 'files': out}
-    budget = int(max_chars)
-    for path in sorted(pdir.glob('*.md')):
-        doc = _load_doc(path, root)
-        content = doc.pop('body')
-        take = content[:max(0, budget)]
-        budget -= len(take)
-        entry = _meta(doc)
-        entry['truncated'] = len(content) > len(take)
-        entry['content'] = take
-        out.append(entry)
-    return {'root': str(root), 'count': len(out), 'files': out}
-
-
 # ---- 归档链路：写入前查重（dupcheck）/ 写入后校验（verify） ----
 
 
@@ -593,9 +572,7 @@ def dispatch(query, root=None):
         tail = query.get('tail', [None])[0]
         tail_n = _int({'tail': [tail]}, 'tail', None, 1, 2000) if tail else None
         return 'memory.doc', read_doc(file, tail_n, root), []
-    if kind == 'persona':
-        return 'memory.persona', persona_docs(root=root), []
-    raise ValueError('kind 必须是: doc / index / persona / search')
+    raise ValueError('kind 必须是: doc / index / search')
 
 
 def _int(query, name, fallback, low, high):

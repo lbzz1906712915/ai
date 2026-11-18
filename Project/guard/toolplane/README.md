@@ -234,7 +234,7 @@ curl -fsS "http://127.0.0.1:8888/v1/market?kind=chain&window=500&history=true"
    依赖本地 `data/etf.db`（定时任务每工作日 15:36 `--store` 积累）：上一快照缺席时返回 null
    并带 `etf-db-coldstart`，不冒充历史。净申购估算 = 份额变化 × 当日收盘（元/份近似净值）。
 2. 主力净额 = 东财超大单+大单口径，只作资金行为侧证，**不能唯一归属任何特定主体**（含"国家队"）。
-3. 输出是日级状态描述非买卖指令；判断按 `ai/memory/persona/` 原则。
+3. 输出是日级状态描述非买卖指令；判断按 `ai/memory/user-investment-principles.md` 原则。
 
 返回：`items`（每只：份额/份额变化/净申购估算/主力今日与近5近N日/成交额相对20日均值倍数/资金日K序列）、
 `baskets`（按指数篮聚合）、`summary`（一句话状态）。参数：`days`（资金日K根数 5-60，默认 20）。只读、无副作用（--store 仅定时任务用）。

@@ -1,5 +1,5 @@
 ---
-name: persona-decision-log
+name: investment-decision-log
 description: 用户自己的操作与理由流水（D-序号）；原话为准据，行情快照只留决策相关数字
 type: user
 scope: global

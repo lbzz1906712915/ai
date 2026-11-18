@@ -10,7 +10,7 @@
   档位层：确认 40% / 回踩加 30% / 收复下跌起点 30%，给 budget 时折算股数（向下取整到 100 股）
 
 算法从旧脚本整段搬来，阈值与公式一行未改；这些阈值是"规则触发状态"的判据，
-不是买卖指令，最终决策按 ai/memory/persona/ 原则。
+不是买卖指令，最终决策按 ai/memory/user-investment-principles.md 原则。
 
 渠道降级顺序照旧：实时 东财→新浪→腾讯，分时 腾讯→新浪，日K 东财→新浪。
 """
@@ -23,7 +23,7 @@ from guard.services.errors import ServiceError
 SOURCE = 'eastmoney/sina/tencent 公开行情接口（零搜索额度）'
 SCHEMA_VERSION = '1.0'
 DISCLAIMER = ('映射自用户三层结构与烈火量能思想；阈值样本仅 2026-09-09 单日回测，'
-              '信号是状态不是指令，买卖决定按 ai/memory/persona/ 原则自查')
+              '信号是状态不是指令，买卖决定按 ai/memory/user-investment-principles.md 原则自查')
 ZONE_MIN_GAP_PCT = 0.5  # 相邻档位最小间隔；差价小于此的参考位合并，避免 18.12/18.11 这类一分为二
 USAGE = '用法: intraday_bottom.py <A股代码> [--budget 元] [--kline N]'
 

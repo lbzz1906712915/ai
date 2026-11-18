@@ -18,20 +18,16 @@ class MemoryTest(unittest.TestCase):
             '# 箱体低买高卖\n\n只有约 30% 的区域值得做。箱体中下方买入、中上方卖出，股数只减不增。\n', encoding='utf-8')
         (self.root / 'eng-discipline.md').write_text(
             '---\nname: eng-discipline\ndescription: 工程纪律蒸馏\n---\n\n只改与当前任务直接相关的内容。\n', encoding='utf-8')
-        persona = self.root / 'persona'
-        persona.mkdir()
-        (persona / '原则.md').write_text(
-            '---\nname: 原则\n---\n\n决策先看记录：先容器后内容。\n', encoding='utf-8')
 
     def tearDown(self):
         self._tmp.cleanup()
 
     def test_index_lists_all_docs(self):
         payload = memory.index_docs(self.root)
-        self.assertEqual(payload['count'], 4)
+        self.assertEqual(payload['count'], 3)
         files = {d['file'] for d in payload['docs']}
         self.assertIn('README.md', files)
-        self.assertIn('persona/原则.md', files)
+        self.assertIn('eng-discipline.md', files)
 
     def test_search_finds_methodology(self):
         payload = memory.search_docs('股票 核心思路', root=self.root)
@@ -61,12 +57,6 @@ class MemoryTest(unittest.TestCase):
             with self.assertRaises((ValueError, FileNotFoundError)):
                 memory.read_doc(bad, root=self.root)
 
-    def test_persona_reads_all(self):
-        payload = memory.persona_docs(root=self.root)
-        self.assertEqual(payload['count'], 1)
-        self.assertEqual(payload['files'][0]['file'], 'persona/原则.md')
-        self.assertIn('先容器后内容', payload['files'][0]['content'])
-
     def test_dispatch_kinds(self):
         op, payload, _ = memory.dispatch({'kind': ['index']})
         self.assertEqual(op, 'memory.index')
@@ -81,6 +71,8 @@ class MemoryTest(unittest.TestCase):
             memory.dispatch({'kind': ['search']})
         with self.assertRaises(ValueError):
             memory.dispatch({'kind': ['bogus']})
+        with self.assertRaises(ValueError):
+            memory.dispatch({'kind': ['persona']})
 
 class DupcheckChannelTest(unittest.TestCase):
     """dupcheck 的 index-line 通道回归：指针行曾被按字符迭代成死代码（2026-09-14 审计）。"""
