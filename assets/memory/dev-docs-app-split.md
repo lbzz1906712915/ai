@@ -1,13 +1,13 @@
 ---
 name: dev-docs-app-split
-description: 开发文档 App 与内容检索的分工（含 docs.search 已下线、统一走 search.all）
+description: AI资产落地（原开发文档）App 与内容检索的分工（含 docs.search 已下线、统一走 search.all）
 type: project
 scope: global
 created: 2026-11-16
-updated: 2026-11-16
+updated: 2026-11-18
 ---
 
-**文档独立成 App（2026-11-16 用户定）**：接口文档与 `~/AI/assets/Document/*.md`（开发规范等）整体从方寸搬到「开发文档」APP——工程内 `Project/fangcun/android/gallery` 模块，包名仍是 `com.lbzz.componentlibrary`，桌面名与 android:label 改「开发文档」，versionCode 2 / 0.2.0。方寸里 `ui/feature/docs/`（`DocumentsScreen.kt`、`ApiDocsScreen.kt`）两个文件已删，`GuardNav` 的 `api_docs` / `documents` / `api_docs_module:` 路由已删，守护 `guard/tool_manifest.py` 的 `api_docs` 条目已删（核心坞回到 files / schedule / browser 三格），`guard/tools.py` 项目名改「开发文档」。
+**文档独立成 App（2026-11-16 用户定）**：接口文档与 `~/AI/assets/Document/*.md`（开发规范等）整体从方寸搬到「AI资产落地」APP——工程内 `Project/fangcun/android/gallery` 模块，包名仍是 `com.lbzz.componentlibrary`，桌面名与 android:label 改「开发文档」，versionCode 2 / 0.2.0。方寸里 `ui/feature/docs/`（`DocumentsScreen.kt`、`ApiDocsScreen.kt`）两个文件已删，`GuardNav` 的 `api_docs` / `documents` / `api_docs_module:` 路由已删，守护 `guard/tool_manifest.py` 的 `api_docs` 条目已删（核心坞回到 files / schedule / browser 三格），`guard/tools.py` 项目名改「开发文档」。
 
 **新 App 的结构**：根页面 `DevDocsApp.kt` 顶部一排「文档 / 组件库」胶囊切换；文档侧 `docs/DocsScreen.kt`（原 880 行文档站，页头只剩大类下拉＋手机目录开关，下拉刷新包整页）、`docs/DocsParts.kt`（接口模型/弹窗/徽章）、`docs/DocsApi.kt`（自带最小取数客户端，局域网 `http://192.168.1.65:8888` 优先、隧道 `http://8.137.213.214:16178` 兜底，带 `X-Android-ID`）；组件库侧仍是 `ComponentLibraryApp`（搜索 → 真样品），组件本体继续只有 `components` 一份。两个 App 都用默认 debug 签名（证书 SHA-256 相同 → 同机 ANDROID_ID 相同），设备白名单不用另加。
 
@@ -44,7 +44,7 @@ updated: 2026-11-16
 
 **How to apply:** 生成接口正文时不要在入参/出参段补解释性句子；新增段卡一律走 `DocSectionCard(expanded/onToggle)`，别绕过收起状态。
 
-**文档按「主题归属」分工（2026-11-16 用户定）**：`assets/Document/工程细则.md` 只放工程动作（装机、无线调试、依赖、WebView、迁移、发布、在线信号）；凡是描述组件、配色、字体、动效的口径一律归 `组件库.md`，工程细则对应小节只留一行「见开发文档『组件库』」加 App 侧落地动作。
+**文档按「主题归属」分工（2026-11-16 用户定）**：`assets/Document/工程细则.md` 只放工程动作（装机、无线调试、依赖、WebView、迁移、发布、在线信号）；凡是描述组件、配色、字体、动效的口径一律归 `组件库.md`，工程细则对应小节只留一行「见 AI资产落地『组件库』」加 App 侧落地动作。
 
 **Why:** 用户看到工程细则里塞着字体与配色细则，要求「字体放到字体库，跟组件相关的放到组件注意里」——同一事实写两处必然漂移（实测组件库还写着「四档 0.9/1.0/1.15/1.3」，代码早已是连续滑条 0.9–1.3）。
 
@@ -56,7 +56,7 @@ updated: 2026-11-16
 
 **How to apply:** 新写或搬动口径时先问「这属于组件/主题/字体/排布还是工程动作」；工程细则里不再写「见组件库·某个字面标题」，只写一句范围说明。
 
-**首页只有一个搜索框（2026-11-16 用户定）**：开发文档 APP 首页不摆热门、目录、说明文字，只一个搜索框；搜全部 `assets/Document/*.md`（工程细则、开发规范、组件库含字体），命中以结果列表呈现；点一条**只显示命中的那一段**（按段标题从全文切出，顶栏「全文」再摊开整份），不把整份文件摆出来。
+**首页只有一个搜索框（2026-11-16 用户定）**：AI资产落地 APP 首页不摆热门、目录、说明文字，只一个搜索框；搜全部 `assets/Document/*.md`（工程细则、开发规范、组件库含字体），命中以结果列表呈现；点一条**只显示命中的那一段**（按段标题从全文切出，顶栏「全文」再摊开整份），不把整份文件摆出来。
 
 **组件库不再自带搜索（2026-11-16 用户定）**：侧边栏第一项固定「搜索」回首页，组件库整页改成组件清单（`ComponentListScreen`），找组件统一回首页搜；一个 App 里只留一套搜索框（`DocsSearchField`）。
 
@@ -106,7 +106,7 @@ updated: 2026-11-16
 
 **How to apply:** 改搜索口径只改 `documents.search()`；页面命中组件一律按登记表转到组件页，不要把 md 段当组件详情展示。
 
-**文档清单不许藏文件（2026-11-16 用户定，已报过一次「幽灵文档」）**：\`assets/Document/*.md\` 里每一份都必须出现在开发文档 App 的侧边栏；界面要换入口就改 \`picked\` 决议（\`组件库.md\` 清单项 → 组件库页，搜索点名某一段才摊 md），不许在清单构造里 \`continue\` 掉某份文档。闸门 \`tools/check-design-rules.py\` 第五条盯着这条：清单块里出现 \`id == "…"\` 就报错。
+**文档清单不许藏文件（2026-11-16 用户定，已报过一次「幽灵文档」）**：\`assets/Document/*.md\` 里每一份都必须出现在AI资产落地 App 的侧边栏；界面要换入口就改 \`picked\` 决议（\`组件库.md\` 清单项 → 组件库页，搜索点名某一段才摊 md），不许在清单构造里 \`continue\` 掉某份文档。闸门 \`tools/check-design-rules.py\` 第五条盯着这条：清单块里出现 \`id == "…"\` 就报错。
 
 **文档正文不带界面标记（2026-11-16 用户定）**：\`组件库.md\` 里的 \`@@组件名\`（就地摆样品）与 \`@c(#RRGGBB)\`（画色块）已从生成器与前言里清掉——AI 通过 \`docs.get\`/\`docs.search\` 读到的是纯 Markdown。配套：\`MarkdownView\` 现在认裸写的 \`#RRGGBB\` 直接画色块；\`documents._plain()\` 出口再兜一层（整行 \`@@\` 删掉、\`@c(#…)\` 还原成 \`#…\`），旧文件也不会漏标记给 AI。
 
@@ -126,10 +126,12 @@ updated: 2026-11-16
 
 ## 2026-11-16 侧边栏与方寸同步
 
-**开发文档侧边栏直接沿用方寸 App 的 `FathomDrawer` 口径（2026-11-16 用户定）**：宽度只用 `FathomDrawerWidth.of(屏宽)`（手机 34%、平板固定 320dp），最下方整条脚栏（含上下内边距）都是「设置」的触发区，用 `onFooterClick` 承接；footer 里只摆 38dp 容器 + 18dp 图标，不要再把图标单独包一层 clickable。组件库样品表已补 `FathomDrawer` / `FathomDrawerItem`，可直接指按验证。
+**AI资产落地侧边栏直接沿用方寸 App 的 `FathomDrawer` 口径（2026-11-16 用户定）**：宽度只用 `FathomDrawerWidth.of(屏宽)`（手机 34%、平板固定 320dp），最下方整条脚栏（含上下内边距）都是「设置」的触发区，用 `onFooterClick` 承接；footer 里只摆 38dp 容器 + 18dp 图标，不要再把图标单独包一层 clickable。组件库样品表已补 `FathomDrawer` / `FathomDrawerItem`，可直接指按验证。
 
-**Why:** 用户看到开发文档 App 的脚栏只有齿轮图标能点，要求与方寸现状一致；同一个共享组件在两处两种手感，等于没同步。
+**Why:** 用户看到AI资产落地 App 的脚栏只有齿轮图标能点，要求与方寸现状一致；同一个共享组件在两处两种手感，等于没同步。
 
 **How to apply:** 新增侧边栏一律复用 `FathomDrawer`，宽度不许自己写比例；脚栏跳转传 `onFooterClick`，图标不自己加点击态。改样式先看组件页样品，再同步所有调用方。
 
 **检索口子归一到 search.all（2026-11-16 下半天）**：`GET /v1/docs/search`（MCP `guard_docs_search`）与 `GET /v1/components/search`（MCP `guard_components_search`）已删除，上文提到「只调 docs.search」的说法作废。原因：两者与统一检索的 doc/component 源同一实现（都调 `documents.search()` / `components.search()`），AI 侧今天 0 次调用，而且描述互相打架（docs 说「检索内容一律先用我」，search.all 说「先调我」）。现在按词找内容一律 `guard_search_all`，要某源就用 `source=doc|component`；`docs.get` / `components.get` 仍是取全文的第二步。工具数 46→44，检索类工具只剩 search_all / memory_search / search_web / search_fetch / search_status。**How to apply:** 别再新增「只查某一源」的 MCP 检索工具，搜就是 search_all 加 source。
+
+**更名（2026-11-18 用户定）**：App 名由「开发文档」改为「AI资产落地」——`android:label` 两处、守护构建项目名（`component-library` 键不变）同步改，包名 `com.lbzz.componentlibrary`、工程路径与接口都不动；桌面看到的新名字要重装 APK 才更新。

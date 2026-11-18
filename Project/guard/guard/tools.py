@@ -73,9 +73,9 @@ PROJECTS = {
               'apk': 'app/build/outputs/apk/debug/app-debug.apk',
               'build': [config.GRADLE_BIN, ':app:assembleDebug', '--console=plain'],
               'packageName': 'com.lbzz.music'},
-    # 开发文档是独立 App（原组件库）：接口文档＋Document 规范＋组件样品，
+    # AI资产落地是独立 App（原组件库/开发文档）：接口文档＋Document 规范＋组件样品，
     # 和主 App 同一个工程、同一个 :gallery:components，各装各的
-    'component-library': {'name': '开发文档',
+    'component-library': {'name': 'AI资产落地',
                           'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                           'apk': 'gallery/build/outputs/apk/debug/gallery-debug.apk',
                           # 走本工程自己的 wrapper：版本与主 App 构建保持一致，不用系统 gradle
