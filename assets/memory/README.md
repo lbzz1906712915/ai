@@ -5,28 +5,21 @@
 ## 用户与协作方式
 - [user-working-preferences](user-working-preferences.md) — 工作方式硬偏好
 - [user-knowledge-delivery-targets](user-knowledge-delivery-targets.md) — 知识产出落点
-- [user-exam-memory-narrative-order](user-exam-memory-narrative-order.md) — 朗读稿按时间线
-- [user-wenzhi-exam-identity](user-wenzhi-exam-identity.md) — 报考身份
-- [user-market-analysis-preferences](user-market-analysis-preferences.md) — 行情分析口径
-- [feedback-trade-review-direction-over-levels](feedback-trade-review-direction-over-levels.md) — 核实实盘看方向
-- [user-investment-principles](user-investment-principles.md) — 投资原则
-- [investment-decision-log](investment-decision-log.md) — 决策流水
+- [user-llm-channel-selection-policy](user-llm-channel-selection-policy.md) — 模型与通道选择口径
+- [feedback-no-narration-in-deliverables](feedback-no-narration-in-deliverables.md) — 交付物不写解释与铺垫
 
-## 通用执行纪律
+## 执行纪律
 - [agent-execution-discipline](agent-execution-discipline.md) — 执行纪律汇总
 - [agent-runaway-loop-fuses](agent-runaway-loop-fuses.md) — 跑飞熔断
 - [memory-recall-and-archive-discipline](memory-recall-and-archive-discipline.md) — 记忆结构与检索口径
-- [model-gateway-upstream-quirks](model-gateway-upstream-quirks.md) — 网关与上游规则
-- [ai-repo-layout-and-retired-entries](ai-repo-layout-and-retired-entries.md) — AI 仓库布局与退役项
 - [ai-behavior-rules-must-be-mechanically-decidable](ai-behavior-rules-must-be-mechanically-decidable.md) — AI 规则要写成可判阈值
+- [ai-repo-layout-and-retired-entries](ai-repo-layout-and-retired-entries.md) — AI 仓库布局与退役项
 - [opencode-harness-context-and-permissions](opencode-harness-context-and-permissions.md) — OpenCode 注入与权限
 - [skill-store-directory-must-stay](skill-store-directory-must-stay.md) — 技能存储源
 - [project-guard-mcp-hub-contract](project-guard-mcp-hub-contract.md) — MCP 桥契约
-- [feedback-no-narration-in-deliverables](feedback-no-narration-in-deliverables.md) — 交付物不写解释与铺垫，确需说明≤1 句 40 字
-- [fangcun-download-link-handoff](fangcun-download-link-handoff.md) — 方寸承接下载链接：底部「下载到电脑」
-- [feedback-ui-preview-before-component-library](feedback-ui-preview-before-component-library.md) — UI 先落效果再入组件库
+- [model-gateway-upstream-quirks](model-gateway-upstream-quirks.md) — 网关与上游规则
 
-## 守护 APP 与聊天层
+## 工程项目
 - [guard-app-interaction-contract](guard-app-interaction-contract.md) — 稳定交互契约（平板兼容硬约束、聊天 Markdown 表格真渲染）
 - [guard-app-sessions-and-tools-pages](guard-app-sessions-and-tools-pages.md) — 会话/工具/模型页
 - [service-manager-chat-bridge](service-manager-chat-bridge.md) — Bridge 架构与配置（发消息先落会话级模型再受理）
@@ -42,9 +35,15 @@
 - [guard-app-h5-fullscreen-and-sensors](guard-app-h5-fullscreen-and-sensors.md) — H5 容器全屏开关与原生倾斜桥（http 非安全上下文拿不到网页传感器）
 - [guard-app-gomoku-extension](guard-app-gomoku-extension.md) — 五子棋/象棋扩展（开源引擎打包、登记与测试断言、WebAudio 合成声、更新按钮指纹）
 - [guard-app-core-dock-and-stock-quotes](guard-app-core-dock-and-stock-quotes.md) — 核心坞一排四格（文件/定时任务/接口文档/股票）与平板三栏落位；两张首页独立卡已退役
-
-## 端上与本机运行时
 - [guard-status-device-discovery-cache](guard-status-device-discovery-cache.md) — /status 设备发现快慢路（缓存快路、busy 现贴）
+- [guard-backend-layering-and-parity](guard-backend-layering-and-parity.md) — 后端分层范式与重写不改口径
+- [guard-api-surface-audit](guard-api-surface-audit.md) — 接口面审计口径（两面分工/删前取证）
+- [unified-content-search](unified-content-search.md) — 统一检索六源（/v1/search/all）
+- [dev-docs-app-split](dev-docs-app-split.md) — 文档独立成开发文档 App
+- [fangcun-download-link-handoff](fangcun-download-link-handoff.md) — 方寸承接下载链接：底部「下载到电脑」
+- [fangcun-overflow-fade](fangcun-overflow-fade.md) — 方寸溢出提示统一走组件库 FathomOverflowFade（渐隐容器）
+- [fangcun-tablet-session-sidebar](fangcun-tablet-session-sidebar.md) — 方寸平板会话栏常驻、新建会话在聊天页右上角
+- [feedback-ui-preview-before-component-library](feedback-ui-preview-before-component-library.md) — UI 先落效果再入组件库
 - [macos-and-local-runtime-gotchas](macos-and-local-runtime-gotchas.md) — 本机静默失效坑
 - [tts-local-qwen3-and-lan-speaker](tts-local-qwen3-and-lan-speaker.md) — 语音与播放
 - [tts-ai-interface-whole-track](tts-ai-interface-whole-track.md) — 朗读合成走 AI 接口、整轨对齐
@@ -54,7 +53,23 @@
 - [project-music-app-player-and-ui-contracts](project-music-app-player-and-ui-contracts.md) — 播放页与界面口径（评论只读、通知栏三键、图标扁平实心、国旗本地资源）
 - [project-music-app-external-chart-sources](project-music-app-external-chart-sources.md) — 站外权威榜数据源与 id 映射
 
-## Practice 长期约束
+## 投资决策
+- [user-investment-principles](user-investment-principles.md) — 投资原则
+- [investment-decision-log](investment-decision-log.md) — 决策流水
+- [user-market-analysis-preferences](user-market-analysis-preferences.md) — 行情分析口径
+- [feedback-trade-review-direction-over-levels](feedback-trade-review-direction-over-levels.md) — 核实实盘看方向
+- [investment-methodology-distillations](investment-methodology-distillations.md) — 五套方法论蒸馏
+- [diantou-energy-aluminum-cyclical-not-defensive](diantou-energy-aluminum-cyclical-not-defensive.md) — 电投能源定位
+- [daqin-railway-volume-character](daqin-railway-volume-character.md) — 大秦量能特性（缩量失效／放量恐慌底）
+- [hengli-volume-character](hengli-volume-character.md) — 恒力量能特性（缩量谷底成立／放量区走开关）
+- [byd-volume-character](byd-volume-character.md) — 比亚迪箱体与量能（放量区无缩量底依据／破 78.49 作废吸筹假设）
+- [diantou-volume-character](diantou-volume-character.md) — 电投量能特性（双口径：放量衰竭日＋缩量极致）
+- [eastmoney-push2-path-blocked](eastmoney-push2-path-blocked.md) — 东财 push2 路径拦截，rc=52 先分路径对照
+
+## 备考
+- [user-wenzhi-exam-identity](user-wenzhi-exam-identity.md) — 报考身份
+- [user-exam-memory-narrative-order](user-exam-memory-narrative-order.md) — 朗读稿按时间线
+- [wenzhi-application-procedures](wenzhi-application-procedures.md) — 文职报名口径
 - [practice-question-authoring](practice-question-authoring.md) — 出题与导入
 - [practice-question-audit](practice-question-audit.md) — 核题方法
 - [practice-question-and-answer-ops](practice-question-and-answer-ops.md) — 改判与题号操作
@@ -63,18 +78,9 @@
 - [practice-wrong-book](practice-wrong-book.md) — 错题本
 - [practice-settle-mode](practice-settle-mode.md) — 两种结算模式
 
-## 报名与市场方法论
-- [wenzhi-application-procedures](wenzhi-application-procedures.md) — 文职报名口径
-- [investment-methodology-distillations](investment-methodology-distillations.md) — 五套方法论蒸馏
-- [diantou-energy-aluminum-cyclical-not-defensive](diantou-energy-aluminum-cyclical-not-defensive.md) — 电投能源定位
-- [daqin-railway-volume-character](daqin-railway-volume-character.md) — 大秦量能特性（缩量失效／放量恐慌底）
-- [hengli-volume-character](hengli-volume-character.md) — 恒力量能特性（缩量谷底成立／放量区走开关）
-- [byd-volume-character](byd-volume-character.md) — 比亚迪箱体与量能（放量区无缩量底依据／破 78.49 作废吸筹假设）
-- [diantou-volume-character](diantou-volume-character.md) — 电投量能特性（双口径：放量衰竭日＋缩量极致）
+## 登记流水
 
----
-
-登记：2026-11-07 记忆库整理，98 篇合并压缩为 37 篇正文（+persona 两篇）；删除与规则层 `~/AI/AGENTS.md` 重复的副本；全部新写/改写文件经 `guard_memory_verify` 通过。
+登记：2026-11-07 记忆库整理，98 篇合并压缩为 37 篇正文（原 persona 两篇已并入记忆根）；删除与规则层 `~/AI/AGENTS.md` 重复的副本；全部新写/改写文件经 `guard_memory_verify` 通过。
 
 登记：2026-11-08 更新 [agent-execution-discipline](agent-execution-discipline.md)——新增"派发提示词只带任务和边界、不内嵌正文"（源自会话 ses_e45b6d489ffe 精炼工单）；更新 [guard-runtime-scheduling-and-tunnel](guard-runtime-scheduling-and-tunnel.md)——长驻进程改码后直接重启的授权。dupcheck 无近重复、verify 全过。
 
@@ -108,15 +114,4 @@
 
 登记：2026-11-15 OpenCode 历史会话蒸馏（25 条，台账逐条落账）——新增 skill-authoring-project-agnostic（开发类技能不绑具体项目名/工具名/组件库名）、android-view-to-compose-migration（ComposeView 包旧页面不算迁移，入口/页面栈/页面都在 Compose 才算，切启动入口放最后一页迁完）；更新 [project-music-app-player-and-ui-contracts](project-music-app-player-and-ui-contracts.md)（媒体卡点击走 sessionActivity 复用界面否则串歌叠页、`START_STICKY` 空 intent 重建僵尸媒体卡、随机模式下卡片起播第一首也随机）、[guard-app-docs-and-component-library](guard-app-docs-and-component-library.md)（组件入库四步与 preBuild 机械闸门、登记零调用的库内垃圾要清）；其余 21 条为一次性修界面或迁移过程，已由存量记忆或代码/规则层覆盖，判 0。dupcheck 无近重复。
 
-- [guard-backend-layering-and-parity](guard-backend-layering-and-parity.md) — 后端分层范式与重写不改口径
-
-- [dev-docs-app-split](dev-docs-app-split.md) — 文档独立成开发文档 App
-
-- [unified-content-search](unified-content-search.md) — 统一检索六源（/v1/search/all）
-
-- [guard-api-surface-audit](guard-api-surface-audit.md) — 接口面审计口径（两面分工/删前取证）
-- [eastmoney-push2-path-blocked](eastmoney-push2-path-blocked.md) — 东财 push2 路径拦截，rc=52 先分路径对照
-
-- [fangcun-overflow-fade](fangcun-overflow-fade.md) — 方寸溢出提示统一走组件库 FathomOverflowFade（渐隐容器 + e
-
-- [fangcun-tablet-session-sidebar](fangcun-tablet-session-sidebar.md) — 方寸平板会话栏常驻、新建会话在聊天页右上角
+登记：2026-11-18 目录按主题重排为六组（用户与协作／执行纪律／工程项目／投资决策／备考／登记流水），只调 README 指针位置、不动正文；同时把 persona 两篇并入记忆根为 [user-investment-principles](user-investment-principles.md) 与 [investment-decision-log](investment-decision-log.md)，`kind=persona` 已下线。
