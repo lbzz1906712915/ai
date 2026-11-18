@@ -39,7 +39,7 @@
 - [guard-backend-layering-and-parity](guard-backend-layering-and-parity.md) — 后端分层范式与重写不改口径
 - [guard-api-surface-audit](guard-api-surface-audit.md) — 接口面审计口径（两面分工/删前取证）
 - [unified-content-search](unified-content-search.md) — 统一检索六源（/v1/search/all）
-- [dev-docs-app-split](dev-docs-app-split.md) — AI资产落地 App 与文档检索分工
+- [dev-docs-app-split](dev-docs-app-split.md) — AI资产 App 与文档检索分工
 - [fangcun-download-link-handoff](fangcun-download-link-handoff.md) — 方寸承接下载链接：底部「下载到电脑」
 - [fangcun-overflow-fade](fangcun-overflow-fade.md) — 方寸溢出提示统一走组件库 FathomOverflowFade（渐隐容器）
 - [fangcun-tablet-session-sidebar](fangcun-tablet-session-sidebar.md) — 方寸平板会话栏常驻、新建会话在聊天页右上角

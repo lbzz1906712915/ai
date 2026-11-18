@@ -48,7 +48,7 @@ class FilesApi:
             self.send_json(documents.sections())
             return True
         elif parsed.path == '/api/v1/search/all':
-            # AI资产落地 App 首页的统一检索：和工具面 /v1/search/all 同一实现，只是走设备白名单
+            # AI资产 App 首页的统一检索：和工具面 /v1/search/all 同一实现，只是走设备白名单
             params = urllib.parse.parse_qs(parsed.query)
             q = (params.get('q', [''])[0] or '').strip()
             if not q:

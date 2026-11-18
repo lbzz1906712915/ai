@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-18T12:04:14+0800",
+  "updated": "2026-11-18T12:43:37+0800",
   "items": [
     {
       "project": "browser",
@@ -15,14 +15,14 @@
     },
     {
       "project": "component-library",
-      "name": "开发文档",
+      "name": "AI资产",
       "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 28,
-      "versionName": "0.5.1",
+      "versionCode": 30,
+      "versionName": "0.5.3",
       "size": 9998462,
-      "sha256": "2ba3631a211812fd9b5494b4a0020e2eec5a40f9bf1f0fd24172c2be7912c61c",
+      "sha256": "319036463c6cc8488b63263cff8d69053b8104a461db7c05531da2e95a6a0ea8",
       "url": "/dl/component-library-latest.apk",
-      "publishedAt": "2026-11-18T12:04:14+0800"
+      "publishedAt": "2026-11-18T12:43:37+0800"
     },
     {
       "project": "music",

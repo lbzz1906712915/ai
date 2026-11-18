@@ -25,7 +25,7 @@ ROUTE_CLOSE = '<!-- /route -->'
 _ROUTE_KEY = re.compile(r'^<!-- route: ([A-Z]+) (\S+) -->$')
 
 # 接口地址不写死：App 端可以在设置里改基址，正文只放占位符，渲染时各自替换。
-# 这样守护换域名/端口不用重写 md，AI资产落地 App 也不用重装。
+# 这样守护换域名/端口不用重写 md，AI资产 App 也不用重装。
 BASE_TOKEN = '{{base}}'
 
 _PLANE_LABEL = {'mgmt': '管理面', 'tools': '工具面（同 8888 监听，给 AI / MCP 用）'}
