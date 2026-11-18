@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-18T11:57:05+0800",
+  "updated": "2026-11-18T12:04:14+0800",
   "items": [
     {
       "project": "browser",
@@ -20,9 +20,9 @@
       "versionCode": 28,
       "versionName": "0.5.1",
       "size": 9998462,
-      "sha256": "9bdc5265c0f1715cda835aec6dad9e8e189c90384c6f0e8fe99fc118dcea1162",
+      "sha256": "2ba3631a211812fd9b5494b4a0020e2eec5a40f9bf1f0fd24172c2be7912c61c",
       "url": "/dl/component-library-latest.apk",
-      "publishedAt": "2026-11-18T11:43:35+0800"
+      "publishedAt": "2026-11-18T12:04:14+0800"
     },
     {
       "project": "music",
