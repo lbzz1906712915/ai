@@ -10,6 +10,10 @@ __pycache__/
 .venv/
 venv/
 .venv-*/
+.venv314/
+
+# 环境运行时二进制（Python/Node/JDK 等大件，不入库；登记表 assets/runtime/runtime.json 入库）
+assets/runtime/*/
 
 # Runtime / cache
 .cache/
