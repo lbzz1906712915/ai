@@ -135,3 +135,11 @@ updated: 2026-11-18
 **检索口子归一到 search.all（2026-11-16 下半天）**：`GET /v1/docs/search`（MCP `guard_docs_search`）与 `GET /v1/components/search`（MCP `guard_components_search`）已删除，上文提到「只调 docs.search」的说法作废。原因：两者与统一检索的 doc/component 源同一实现（都调 `documents.search()` / `components.search()`），AI 侧今天 0 次调用，而且描述互相打架（docs 说「检索内容一律先用我」，search.all 说「先调我」）。现在按词找内容一律 `guard_search_all`，要某源就用 `source=doc|component`；`docs.get` / `components.get` 仍是取全文的第二步。工具数 46→44，检索类工具只剩 search_all / memory_search / search_web / search_fetch / search_status。**How to apply:** 别再新增「只查某一源」的 MCP 检索工具，搜就是 search_all 加 source。
 
 **更名（2026-11-18 用户定）**：App 名由「开发文档」改为「AI资产」（中间一版叫过 AI资产落地，同日收敛）——`android:label` 两处、守护构建项目名（`component-library` 键不变）同步改，包名 `com.lbzz.componentlibrary`、工程路径与接口都不动；桌面看到的新名字要重装 APK 才更新。
+
+## 2026-11-18 记忆板块（只读）
+
+**App 新增「记忆」板块（2026-11-18 用户定）**：侧边栏「功能模块」之后、「字体」之前加固定项「记忆」，列表按 type 分组（feedback 纪律与反馈 → project 项目 → reference 参考口径 → user 用户偏好 → note 笔记与流水），不摆 README.md 与 archive/；点一条进整篇，页头补一行「类型 · 作用域 · 更新时间」。只读，不做编辑、不放第二个搜索框。数据走管理面 `GET /api/v1/memory?kind=index|doc&file=`（与工具面 `/v1/memory` 同一实现，走设备白名单）；写入/查重/校验仍只在工具面。首页搜索命中记忆改为进整篇并停在命中段（顶栏「全文」摊开），为此 `/v1/search/all` 的记忆命中带 `file` 字段。
+
+**Why:** 记忆此前只在搜索命中时露一段，没有地方通读；用户要的是能把全部条目翻一遍。
+
+**How to apply:** 记忆页复用 `MdDocScreen`（`loader` 换取数、`meta` 补元信息），不要另造渲染；新增记忆入口只在侧边栏这一处，列表过滤口径与检索一致（不列 README 与 archive/）。

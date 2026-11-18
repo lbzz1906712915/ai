@@ -176,6 +176,47 @@ paths:
                   query: { type: string }
                   count: { type: integer }
                   groups: { type: array, items: { type: object } }
+  /api/v1/memory:
+    get:
+      tags: [System]
+      operationId: memoryBrowse
+      summary: 「记忆」板块只读浏览（全目录 / 取整篇 / 全文检索）
+      description: 管理面版本，与工具面 /v1/memory 同一实现（memory.dispatch），只是按设备白名单放行局域网 App。只读：写入、查重、校验仍只在工具面开放。kind=index 回全目录（含 README.md，App 侧过滤）；kind=doc 回整篇 content；kind=search 与工具面同一套确定性检索。路径越出记忆根一律 400。
+      parameters:
+        - name: kind
+          in: query
+          description: index 全目录（默认）/ doc 取原文 / search 全文检索
+          schema: { type: string, enum: [index, doc, search], default: index }
+        - name: file
+          in: query
+          description: kind=doc 必填，记忆根内相对 .md 路径
+          schema: { type: string }
+        - name: q
+          in: query
+          description: kind=search 必填，检索词（≤400 字符）
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+        - name: tail
+          in: query
+          description: kind=doc，只取最后 N 行
+          schema: { type: integer, minimum: 1, maximum: 2000 }
+      responses:
+        '200':
+          description: 目录或正文
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  operation: { type: string }
+                  count: { type: integer }
+                  docs: { type: array, items: { type: object } }
+                  content: { type: string }
+        '400':
+          description: kind/file/q 不合法
   /api/v1/documents:
     get:
       tags: [System]

@@ -277,6 +277,29 @@
   },
   "status": 200
  },
+ "mgmt /api/v1/memory": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "docs": [
+    {
+     "created": "string",
+     "description": "string",
+     "file": "string",
+     "lines": "number",
+     "name": "string",
+     "scope": "string",
+     "type": "string",
+     "updated": "string"
+    }
+   ],
+   "ok": "bool",
+   "operation": "string",
+   "root": "string"
+  },
+  "status": 200
+ },
  "mgmt /api/v1/models": {
   "intent": "success",
   "kind": "json",

@@ -4,7 +4,7 @@ import mimetypes
 import pathlib
 import urllib.parse
 
-from .. import archive, config, documents, files, h5_assets, search_all
+from .. import archive, config, documents, files, h5_assets, memory, search_all
 
 
 class _LimitedBody:
@@ -69,6 +69,19 @@ class FilesApi:
                 self.send_json({'ok': False, 'error': 'bad-tags', 'message': str(exc)}, 400)
                 return True
             self.send_json(payload)
+            return True
+        elif parsed.path == '/api/v1/memory':
+            # App「记忆」板块的只读浏览：与工具面 /v1/memory 同一实现，只是走设备白名单。
+            # 只读——写入、查重、校验仍只在工具面（AI 侧）开放，App 不提供编辑入口。
+            try:
+                operation, payload, warnings = memory.dispatch(urllib.parse.parse_qs(parsed.query))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': str(exc)}, 400)
+                return True
+            body = {'ok': True, 'operation': operation, **payload}
+            if warnings:
+                body['warnings'] = warnings
+            self.send_json(body)
             return True
         elif parsed.path.startswith('/api/v1/documents/'):
             doc_id = urllib.parse.unquote(parsed.path[len('/api/v1/documents/'):])

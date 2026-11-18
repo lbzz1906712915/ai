@@ -371,7 +371,7 @@ def _memory_hits(query, terms, limit, tag_map):
             'memory', item.get('name') or file, subtitle,
             item.get('snippet', ''), body,
             f"memory.search(kind='doc', file='{file}')", item.get('score', 0),
-            _tags_for('memory', file, tag_map), terms=terms)))
+            _tags_for('memory', file, tag_map), terms=terms, extra={'file': file})))
     out = _cut_weak(scored)
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
     return out[:limit]

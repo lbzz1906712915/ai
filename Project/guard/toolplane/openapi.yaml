@@ -1192,7 +1192,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        project: { type: string, enum: [practice, service-manager, music, component-library], default: service-manager, description: 省略时按 service-manager 构建。 }
+        project: { type: string, enum: [practice, service-manager, music, component-library, browser], default: service-manager, description: 省略时按 service-manager 构建。 }
         device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备。 }
         deviceSerial: { type: string, minLength: 1, description: 兼容旧参数名，与 device 同效。 }
     AndroidBusySetRequest:
