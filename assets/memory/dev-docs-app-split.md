@@ -145,3 +145,5 @@ updated: 2026-11-18
 **How to apply:** 记忆页复用 `MdDocScreen`（`loader` 换取数、`meta` 补元信息），不要另造渲染；新增记忆入口只在侧边栏这一处，列表过滤口径与检索一致（不列 README 与 archive/）。
 
 **大分类（2026-11-18 用户要）**：列表分组不用 `type`（feedback/project…），改用 README.md 的六个 `##`（用户与协作方式／执行纪律／工程项目／投资决策／备考／登记流水）；服务端 index 由 `_readme_sections()` 解析登记簿，每条 `docs[]` 带 `group`、顶层 `groups` 给顺序，App 原样分组，未登记归「未归类」。`type` 退成次行小标签。**How to apply:** 大分类只在 README.md 里改（挪一条 ＝ 改登记簿那一行），不要在 App 或 memory.py 里另立分类表。
+
+**分类导航（2026-11-18 用户要）**：记忆列表右上角加导航，条目就是六个大分类（名字 + 篇数）；手机点右上角列表图标出右侧抽屉，平板常驻右栏，与文档页目录同一套 `FathomDrawer` / `FathomSideNav`。点一下按表头下标 `animateScrollToItem` 滚到那一组。**How to apply:** 导航天生跟着 README 分组走，不另写分类；要新增页内导航就复用这套面板，别再引第三方目录组件。
