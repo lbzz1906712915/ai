@@ -772,13 +772,15 @@ def task(job_id):
         'defaultTime': '%02d:%02d' % parse_time(j['timeDefault'], j['timeDefault']),
         'weekdays': list(j['weekdays']),
         'scheduleLabel': schedule_label(job_id),
+        # 巡检类任务的周期（秒）；每日点分任务为 null，让客户端分得清「每天几点」和「每 N 小时」
+        'everySeconds': int(j['everySeconds']) if j.get('everySeconds') else None,
         'nextRunAt': int(nxt.timestamp() * 1000) if nxt else None,
         'lastRunAt': entry.get('lastRunAt'),
         'lastOk': entry.get('lastOk'),
         'lastResult': entry.get('lastResult'),
         'lastTrigger': entry.get('lastTrigger'),
         'runOnStart': bool(j['runOnStart']),
-        'timeEditable': bool(j['editable']),
+        'timeEditable': bool(j['editable']) and not j.get('everySeconds'),
         'removed': is_removed(job_id),
         # 常驻能力型（无线设备保活）不在定时任务清单展示，随行带标记让客户端也能自己过滤
         'hidden': bool(j.get('hidden')),

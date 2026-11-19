@@ -174,9 +174,19 @@ class RegistrationTest(ScheduleBase):
         self.assertTrue(payload['timeZone'])
         first = payload['tasks'][0]
         for key in ('id', 'name', 'tag', 'purpose', 'enabled', 'time', 'scheduleLabel',
-                    'nextRunAt', 'lastRunAt', 'lastOk', 'lastResult', 'runOnStart',
-                    'timeEditable', 'doneToday', 'removed'):
+                    'everySeconds', 'nextRunAt', 'lastRunAt', 'lastOk', 'lastResult',
+                    'runOnStart', 'timeEditable', 'doneToday', 'removed'):
             self.assertIn(key, first)
+
+    def test_interval_task_reports_period_and_no_time_editing(self):
+        """巡检任务是「每 N 小时」，不是每天点分：周期显式下发，改时刻入口不成立。"""
+        keep = schedule.task('android_keepalive')
+        self.assertGreater(keep['everySeconds'], 0)
+        self.assertIn('每', keep['scheduleLabel'])
+        self.assertFalse(keep['timeEditable'])
+        daily = schedule.task('cleanup')
+        self.assertIsNone(daily['everySeconds'])
+        self.assertTrue(daily['timeEditable'])
 
     def test_list_never_touches_upstream(self):
         """定时任务页必须秒开：列表接口只读本地状态，任何上游调用都不许发生。"""
