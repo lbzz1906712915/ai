@@ -27,13 +27,21 @@ sys.path.insert(0, str(ROOT))
 
 
 def import_everything():
-    """逐个 import guard 下的模块：任何 POSIX-only 顶层依赖都会在这里暴露。"""
+    """逐个 import guard 下能在这台机器上加载的模块：任何 POSIX-only 顶层依赖都会在这里暴露。"""
     import guard
+    from guard import platform as host
 
     failed = []
+    skipped = 0
     for mod in pkgutil.walk_packages(guard.__path__, prefix='guard.'):
         name = mod.name
-        if name.rsplit('.', 1)[-1].startswith('_'):  # 内部实现模块不需要单独导入
+        leaf = name.rsplit('.', 1)[-1]
+        if leaf.startswith('_'):
+            continue
+        # 平台实现模块只有当前平台那份会被真实加载：在 Windows 上导入 macos.py
+        # 必然因 fcntl/pty 失败，那是设计如此，不能算冒烟失败。
+        if name.startswith('guard.platform.') and leaf in ('macos', 'windows', 'linux') and leaf != host.IMPL_NAME:
+            skipped += 1
             continue
         try:
             __import__(name)
@@ -41,7 +49,7 @@ def import_everything():
             failed.append(f'{name}: {type(exc).__name__}: {exc}')
     if failed:
         raise SystemExit('导入失败：\n  ' + '\n  '.join(failed))
-    print(f'  {len(list(pkgutil.walk_packages(guard.__path__, prefix="guard.")))} 个模块全部可导入')
+    print(f'  模块导入全部通过（{host.IMPL_NAME} 实现，跳过其他平台实现 {skipped} 个）')
 
 
 def _get(url, timeout=5):
