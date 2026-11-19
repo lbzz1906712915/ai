@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-19T14:33:37+0800",
+  "updated": "2026-11-19T14:40:50+0800",
   "items": [
     {
       "project": "browser",
@@ -39,13 +39,13 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 24,
-      "versionName": "1.2.4",
+      "versionCode": 25,
+      "versionName": "1.2.5",
       "size": 14617304,
-      "sha256": "58ccbcdb021cde10ab782df0b7458d0abdeacf647884a433f46468d5680e27d0",
+      "sha256": "3c59352da2a006f3773ba329f9b5431ff46deab7a85172e9bbc1d8beba7036e7",
       "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 24,
-      "publishedAt": "2026-11-19T14:33:37+0800"
+      "minVersionCode": 25,
+      "publishedAt": "2026-11-19T14:40:50+0800"
     }
   ]
 }
