@@ -42,6 +42,10 @@ TOOLS = [
      'icon': 'model', 'client': 'quota', 'homeStrip': True},
     {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 执行记录',
      'icon': 'schedule', 'client': 'schedule', 'core': True},
+    # 环境管理（2026-11-19 用户定：放工具主页宫格，不进设置页）：运行时版本/通道/检查/回滚，
+    # 页面本体在 App（client=env），数据与动作全走资产面 /api/v1/units?kind=runtime。
+    {'id': 'env', 'name': '环境', 'description': '运行时版本 · 通道 · 回滚',
+     'icon': 'repair', 'client': 'env'},
     # 个股条目只给服务端取价与 AI 分析用（group=stocks 不进 App 任何列表）：
     # 2026-11-13 用户定股票不做界面入口，接口保留（/v1/market、/api/v1/stocks/quotes）。
     {'id': 'hengli', 'name': '恒力石化', 'description': '行情 · 链价差 · 综合结论',

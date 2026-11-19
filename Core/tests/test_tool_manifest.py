@@ -35,11 +35,12 @@ class ManifestShapeTest(unittest.TestCase):
         grid = [t for t in tool_manifest.tools()
                 if not t.get('group') and not t.get('homeStrip') and not t.get('core')
                 and not t.get('homeEntry')]
-        # 宫格里只剩扩展工具（h5 插件）：核心功能与首页卡片条目都不占宫格
-        # 2026-11-17 用户令移除「尸潮墨影」，扩展只剩四个
-        self.assertEqual([t['id'] for t in grid], ['finger', 'gaze', 'gomoku', 'chess'])
+        # 宫格：常驻原生页（环境）在前，之后是扩展工具（h5 插件）
+        # 2026-11-19 用户定：环境管理从设置页移到工具主页宫格
+        self.assertEqual([t['id'] for t in grid], ['env', 'finger', 'gaze', 'gomoku', 'chess'])
         for t in grid:
-            self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
+            self.assertTrue(t.get('h5') or t.get('client'),
+                            f'{t["id"]} 排在宫格但没有 h5/client 入口')
         # 2026-11-13：浏览器改名「书签」收进核心坞（core）；2026-11-17 浏览页整体搬到
         # 独立的「浏览器」APP，方寸坞里不再留 browser 条目
         self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('homeEntry')], [])
