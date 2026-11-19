@@ -228,6 +228,18 @@ python3 scripts/validate-contract.py
 为什么这么定：本仓库曾经把 `http_get` 写了 4 份、5 个脚本各自 `curl` 子进程、2 份各自的 `.cache` 目录；
 改一处限流要翻 4 个文件。这条规则的收益不在"代码短"，而在下次改动只改一个地方。
 
+### 运行时与命令执行（硬规则）
+
+**执行器路径只从 `guard/config.py` 取，脚本和命令不依赖 `PATH`。**
+
+- `NODE_BIN`、`ADB_BIN` 这类常量由 `_runtime_bin()` 统一解析，`GUARD_*_BIN` 可覆盖；
+  升级运行时只改默认串一处，别处不写版本号。
+- 守护内部起子进程用这些常量；手写脚本、一次性验证同样 `from guard import config`，
+  不裸调 `node` / `npx` / `python3` / `adb`。
+- 文档、技能、注释里提到执行器时也一样：说"用守护的运行时"，不抄具体路径。
+- 原因：本机 `PATH` 不含 node/npx，运行时全在 `~/AI/assets/runtime/`；
+  裸调或写死路径只在这一台、这一版上碰巧能跑。
+
 ## 打包（解压即用的 macOS 程序）
 
 ```bash

@@ -99,7 +99,9 @@ def _rollback_target(unit_id):
         return None
     if not prevs:
         return None
-    return prevs[0].name.split('.prev-')[0]
+    from . import env_providers  # 延迟导入，避免与 env_providers 里的 units 互相拉扯
+    raw = prevs[0].name.split('.prev-')[0]
+    return env_providers.version_from_dir(unit_id, raw)
 
 
 def _service_units(base=None):

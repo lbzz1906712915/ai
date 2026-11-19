@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import time
@@ -27,6 +28,7 @@ LOCK_PATH = pathlib.Path(config.STATE_DIR) / 'env.lock'
 RUNTIME_JSON = pathlib.Path(config.RUNTIME_ROOT) / 'runtime.json'
 STAGING_SUFFIX = '.staging'
 CHANNELS = ('stable', 'pinned', 'beta')
+_VERSION_DIGITS = re.compile(r'\d+')
 
 
 def _log():
@@ -156,28 +158,51 @@ def check(unit_id):
         target = latest.get('version')
         out.update(latest=target, latestDate=latest.get('date'))
         out['updateAvailable'] = bool(target and _newer(target, current))
-        if target and not out['updateAvailable'] and target != current:
-            out['note'] = '上游版本号与本地不同源（可能是内部构建或不同分支）'
+        if target and not current:
+            out['note'] = f'本机未安装，上游最新版 {target}'
+        elif target and not out['updateAvailable'] and target != current:
+            out['note'] = '上游最新版比本地旧（可能是内部构建或不同分支）'
         if not env_providers.supported(unit_id):
-            out['updateAvailable'] = False
-            out['note'] = f'{provider} 没有登记自动安装口径，只能按 pinned 手工安装'
+            if out.get('updateAvailable'):
+                out['note'] = f'可升级到 {target}，但 {provider} 未登记自动安装口径，需手工处理'
+            else:
+                out['updateAvailable'] = False
+                if not out.get('note') and target and current and target != current:
+                    out['note'] = f'{provider} 未登记自动安装口径，只能按 pinned 手工安装'
     except (ValueError, OSError, KeyError) as exc:
         out.update(latest=None, updateAvailable=False, note=str(exc)[:200])
     return out
 
 
 def _newer(latest, current):
-    """版本比较只做数字段；不同版本号体系（本地 2.x / 上游 1.x）返回 False。"""
-    def nums(value):
-        return tuple(int(x) for x in ''.join(
-            ch if ch.isdigit() else '.' for ch in str(value or '')).split('.') if x)
-    a, b = nums(latest), nums(current)
+    """上游 latest 是否比 current 新。
+
+    版本号不能只把数字拼成一条：Temurin 的 `17.0.21.1+2` 第四段是补丁、`+2` 是构建号，
+    拼平了会把构建号 9 当成比补丁 1 大，反而判定"上游更旧"。这里拆成
+    主版本数字段 / 正式版标记 / 预发布标记 / 构建号 四层比较。
+    """
+    a, b = _version_key(latest), _version_key(current)
     if not a or not b:
         return False
-    # 主版本号相差超过 1 视为不同来源，不提示升级，避免把内部构建降级成上游版
-    if abs(a[0] - b[0]) > 1:
-        return False
     return a > b
+
+
+def _version_key(text):
+    """可比较的版本键；解析不出数字就返回 None。"""
+    raw = str(text or '').strip().lstrip('vV')
+    if not raw:
+        return None
+    core, _, build = raw.partition('+')
+    main, _, pre = core.partition('-')
+    # 台账里的 ffmpeg 版本带平台后缀（9.0.1-arm64），它不是预发布标记，
+    # 不剥掉会把"本地等于上游"误判成"本地更旧"。
+    pre = re.sub(r'(?:^|[-.])(?:arm64|x64|x86_64|aarch64|amd64|universal|win64|darwin|linux|mac)$',
+                 '', pre, flags=re.I)
+    nums = tuple(int(x) for x in _VERSION_DIGITS.findall(main))
+    if not nums:
+        return None
+    builds = tuple(int(x) for x in _VERSION_DIGITS.findall(build))
+    return (nums, 0 if pre else 1, pre, builds)
 
 
 # ---------------------------------------------------------------- 下载
@@ -199,12 +224,44 @@ def _download(url, dest, progress=None, algo='sha256'):
     return digest.hexdigest(), total
 
 
+CACHE_DIR = pathlib.Path(config.STATE_DIR) / 'env-cache'
+
+
+def _digest_file(path, algo):
+    digest = hashlib.new(algo)
+    with path.open('rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _cached_archive(spec, expected, algo):
+    """校验过的安装包留一份：解包/冒烟失败重试时不必再下一次上百兆。"""
+    cache = CACHE_DIR / spec['filename']
+    if not cache.exists():
+        return None
+    try:
+        if _digest_file(cache, algo).lower() == expected.lower():
+            return cache
+    except OSError:
+        pass
+    cache.unlink(missing_ok=True)
+    return None
+
+
 def _unpack(archive, dest, fmt):
     dest.mkdir(parents=True, exist_ok=True)
     if fmt == 'zip':
         import zipfile
         with zipfile.ZipFile(archive) as zf:
             zf.extractall(dest)
+            # zip 不解出可执行位：gradle 的 bin/gradle 会变成不可执行，冒烟直接 Permission denied。
+            if os.name == 'posix':
+                for info in zf.infolist():
+                    mode = (info.external_attr >> 16) & 0o777
+                    path = dest / info.filename
+                    if mode & 0o111 and path.is_file():
+                        os.chmod(path, os.stat(path).st_mode | (mode & 0o111))
     else:
         import tarfile
         with tarfile.open(archive, 'r:gz') as tf:
@@ -235,6 +292,19 @@ def _normalize_bin(unit_id, root):
             return
 
 
+def _tool_env():
+    """冒烟要用的环境：gradle 脚本靠 JAVA_HOME 找 java，守护进程的 env 里没有。
+
+    自装 JDK 是唯一真相，注入 JAVA_HOME 并把它放到 PATH 前面；JDK 还没有时原样返回。
+    """
+    env = os.environ.copy()
+    jdk = str(config.JAVA_HOME_DEFAULT or '')
+    if jdk and (pathlib.Path(jdk) / 'bin').is_dir():
+        env['JAVA_HOME'] = jdk
+        env['PATH'] = str(pathlib.Path(jdk) / 'bin') + os.pathsep + env.get('PATH', '')
+    return env
+
+
 def _smoke(unit_id, root):
     rel = env_providers.bin_rel(unit_id)
     if not rel:
@@ -243,7 +313,7 @@ def _smoke(unit_id, root):
     if not exe.exists():
         raise ValueError(f'冒烟失败：找不到入口 {exe}')
     proc = subprocess.run([str(exe)] + env_providers.smoke_args(unit_id),
-                          capture_output=True, text=True, timeout=180)
+                          capture_output=True, text=True, timeout=180, env=_tool_env())
     if proc.returncode != 0:
         message = (proc.stderr or proc.stdout or '冒烟失败').strip()
         raise ValueError(message[-200:])
@@ -293,11 +363,14 @@ def _install(unit_id, entry, provider, version, progress=None, retire=True):
             raise ValueError(f'{target} 已存在，先确认是不是装了一半')
         shutil.rmtree(target)  # 引导场景：目录在但入口缺失，按坏包重装
     spec = env_providers.plan(provider, unit_id, version)
-    # npm 只给 sha512（dist.integrity），其它上游给 sha256；有哪个就按哪个校验。
+    # npm 只给 sha512（dist.integrity），Google 仓库只给 sha1；有哪个就按哪个校验。
     algo, expected = ('sha256', spec.get('sha256'))
     if not expected:
         algo, expected = ('sha512', spec.get('sha512'))
     if not expected:
+        algo, expected = ('sha1', spec.get('sha1'))
+    bin_expected = (spec.get('bin_sha256') or '').lower()
+    if not expected and not bin_expected:
         raise ValueError(f'{unit_id} 上游没提供校验和，拒绝安装（{spec.get("url")}）')
     root = target.parent
     root.mkdir(parents=True, exist_ok=True)
@@ -305,17 +378,39 @@ def _install(unit_id, entry, provider, version, progress=None, retire=True):
     if staging.exists():
         shutil.rmtree(staging)
     archive = root / spec['filename']
+    cached = _cached_archive(spec, expected, algo) if expected else None
+    if cached is not None:
+        archive = cached
     started = time.time()
     op = {'unit': unit_id, 'action': 'update', 'from': entry.get('version'), 'to': version,
           'at': int(started * 1000), 'ok': False}
     try:
-        _log().info(f'环境更新 {unit_id} {entry.get("version")} → {version}：{spec["url"]}')
-        got, size = _download(spec['url'], archive, progress, algo)
-        if got.lower() != expected.lower():
+        if cached is not None:
+            got, size = expected, archive.stat().st_size
+            _log().info(f'环境更新 {unit_id} {version}：复用已校验的安装包 {archive.name}')
+        else:
+            _log().info(f'环境更新 {unit_id} {entry.get("version")} → {version}：{spec["url"]}')
+            got, size = _download(spec['url'], archive, progress, algo)
+        if expected and got.lower() != expected.lower():
             raise ValueError(f'校验和不符（期望 {expected[:12]}…，实得 {got[:12]}…）')
+        if cached is None:
+            try:
+                CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(archive, CACHE_DIR / spec['filename'])
+            except OSError:
+                pass
         op.update({algo: got, 'bytes': size})
         _unpack(archive, staging, spec.get('archive') or 'tar.gz')
         _normalize_bin(unit_id, staging)
+        env_providers.post_install(provider, unit_id, staging,
+                                   root / env_providers.dir_name(unit_id, entry.get('version')))
+        # 有的发布页只给「解包后的二进制」校验值（osxexperts），压缩包本身没有摘要。
+        if bin_expected:
+            entry_rel = env_providers.bin_rel(unit_id)
+            got_bin = _digest_file(staging / entry_rel, 'sha256')
+            if got_bin.lower() != bin_expected:
+                raise ValueError(f'二进制校验不符（期望 {bin_expected[:12]}…，实得 {got_bin[:12]}…）')
+            op['bin_sha256'] = got_bin
         _smoke(unit_id, staging)
         previous = _retire_current(entry, root) if retire else None
         try:
@@ -337,7 +432,8 @@ def _install(unit_id, entry, provider, version, progress=None, retire=True):
         shutil.rmtree(staging, ignore_errors=True)
         raise
     finally:
-        archive.unlink(missing_ok=True)
+        if cached is None:
+            archive.unlink(missing_ok=True)
 
 
 def _retire_current(entry, root):

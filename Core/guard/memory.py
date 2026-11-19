@@ -13,6 +13,8 @@
 - 记忆根 README.md 是人工目录与登记簿，命中指针行视作文档元数据的一部分参与加权。
 - mtime 签名缓存：文件未变不重建索引，变了整表重建（文件量级几十个，重建毫秒级）。
 """
+import datetime
+import math
 import os
 import pathlib
 import re
@@ -121,6 +123,13 @@ def _load_doc(path, root):
         'aliases_text': alias_text(meta),
         'type': meta.get('type', 'note'),
         'scope': meta.get('scope', ''),
+        'status': meta.get('status', ''),
+        'confidence': meta.get('confidence', ''),
+        'hits': meta.get('hits', ''),
+        'last_hit': meta.get('last_hit', ''),
+        'superseded_by': meta.get('superseded_by', ''),
+        'related': parse_aliases(meta.get('related')),
+        'pinned': meta.get('pinned', '').lower() in ('1', 'true', 'yes'),
         'created': meta.get('created', ''),
         'updated': meta.get('updated', ''),
         'bytes': stat.st_size,
@@ -179,9 +188,15 @@ def _pointer_lines(root):
 
 def _meta(doc):
     out = {k: doc[k] for k in ('file', 'name', 'description', 'type', 'scope', 'created', 'updated', 'bytes', 'lines')}
+    # 生命周期字段只在有值时出现：老文件不补默认值，索引输出保持原样
+    for key in ('status', 'confidence', 'last_hit', 'superseded_by'):
+        if doc.get(key):
+            out[key] = doc[key]
     # aliases 给调用方看「这条能被哪些别名搜到」，空表就不占字段位
     if doc.get('aliases'):
         out['aliases'] = list(doc['aliases'])
+    if doc.get('related'):
+        out['related'] = list(doc['related'])
     return out
 
 
@@ -400,6 +415,230 @@ def dupcheck(payload, root=None):
 
 _REQUIRED_META = ('name', 'description', 'type')
 _KNOWN_TYPES = {'feedback', 'project', 'reference', 'user', 'note'}
+# 生命周期状态：active 现行 / provisional 待巩固 / disputed 有矛盾待裁决 /
+# superseded 已被新结论取代 / archived 已退役（archive/ 目录另有一条路径）
+_KNOWN_STATUS = {'active', 'provisional', 'disputed', 'superseded', 'archived'}
+
+
+# ---- 全库审计（只读）：巩固阶段的候选生成器 ----
+
+_AUDIT_DEFAULTS = {'staleDays': 90, 'overlap': 0.15, 'maxLines': 200, 'maxSectionChars': 1000}
+
+
+def _bound(value, fallback, low, high, cast):
+    try:
+        n = cast(value)
+    except (TypeError, ValueError):
+        return fallback
+    if isinstance(n, float) and (n != n):          # NaN
+        return fallback
+    return max(low, min(high, n))
+
+
+def _audit_text(doc):
+    """参与聚类的文本：正文 + 摘要（frontmatter 的 name/aliases 不进，避免把同一项目的兄弟文件硬凑一起）。"""
+    return doc['body'] + '\n' + doc['description']
+
+
+def _idf_vectors(docs):
+    """tf-idf 向量：高频词（每个文件都出现的「守护」「用户」）自动降权，聚类看的是同一条事实而不是同一主题。"""
+    df = {}
+    for doc in docs:
+        for tok in set(tokens_for(_audit_text(doc))):
+            df[tok] = df.get(tok, 0) + 1
+    total = max(1, len(docs))
+    vectors = {}
+    for doc in docs:
+        counts = {}
+        for tok in tokens_for(_audit_text(doc)):
+            counts[tok] = counts.get(tok, 0) + 1
+        vectors[doc['file']] = {
+            tok: (1 + math.log(count)) * math.log(1 + total / df[tok])
+            for tok, count in counts.items()
+        }
+    return vectors
+
+
+def _cosine(a, b):
+    if not a or not b:
+        return 0.0
+    if len(a) > len(b):
+        a, b = b, a
+    dot = sum(weight * b.get(tok, 0.0) for tok, weight in a.items())
+    na = math.sqrt(sum(w * w for w in a.values()))
+    nb = math.sqrt(sum(w * w for w in b.values()))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def _cluster_docs(docs, threshold):
+    """并查集聚类：相似度过线就连成一簇，返回按相似度倒序的候选簇。"""
+    files = [doc['file'] for doc in docs]
+    vectors = _idf_vectors(docs)
+    parent = {f: f for f in files}
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    pairs = []
+    for i, a in enumerate(files):
+        for b in files[i + 1:]:
+            sim = _cosine(vectors[a], vectors[b])
+            if sim >= threshold:
+                union(a, b)
+                pairs.append((sim, a, b))
+    groups = {}
+    for f in files:
+        groups.setdefault(find(f), []).append(f)
+    clusters = []
+    for root, members in groups.items():
+        if len(members) < 2:
+            continue
+        rel = [p for p in pairs if find(p[1]) == root]
+        best = max(p[0] for p in rel) if rel else 0.0
+        # 簇内共同词元按权重取前 6 个，报告里给人看「为什么归成一簇」
+        shared = set(vectors[members[0]])
+        for member in members[1:]:
+            shared &= set(vectors[member])
+        top = sorted(shared, key=lambda t: -sum(vectors[m].get(t, 0.0) for m in members))[:6]
+        clusters.append({
+            'files': sorted(members),
+            'maxSimilarity': round(best, 3),
+            # 高相似度才建议合并；只是同主题的簇只加 related 链接，保住检索定位精度
+            'action': 'merge' if best >= 0.25 else 'link',
+            'shared': top,
+        })
+    clusters.sort(key=lambda c: (-c['maxSimilarity'], c['files'][0]))
+    return clusters
+
+
+def _longest_section(body):
+    blocks = [b.strip() for b in re.split(r'\n\s*\n', body) if b.strip()]
+    return max((len(b) for b in blocks), default=0)
+
+
+def audit(payload=None, root=None):
+    """POST /v1/memory/audit：全库确定性审计，只读。
+
+    输出巩固阶段要用的候选：近重复簇、超长段、过期待复核、未登记、失效链、断链。
+    这里只做机械判断，不合并、不改文件、不裁决矛盾——合并与失效由巩固阶段按这些候选执行。
+    """
+    root = pathlib.Path(root or ROOT)
+    payload = payload if isinstance(payload, dict) else {}
+    stale_days = _bound(payload.get('staleDays'), _AUDIT_DEFAULTS['staleDays'], 1, 3650, int)
+    overlap = _bound(payload.get('overlap'), _AUDIT_DEFAULTS['overlap'], 0.01, 1.0, float)
+    max_lines = _bound(payload.get('maxLines'), _AUDIT_DEFAULTS['maxLines'], 20, 5000, int)
+    max_section = _bound(payload.get('maxSectionChars'), _AUDIT_DEFAULTS['maxSectionChars'],
+                         100, 100000, int)
+
+    all_docs = _index(root)
+    docs = [d for d in all_docs
+            if d['file'] != 'README.md' and not d['file'].startswith('archive/')]
+    pointers = _pointer_lines(root)
+    today = datetime.date.today()
+
+    by_status = {}
+    for doc in docs:
+        status = (doc.get('status') or 'active').strip().lower() or 'active'
+        by_status[status] = by_status.get(status, 0) + 1
+
+    oversized = []
+    for doc in docs:
+        longest = _longest_section(doc['body'])
+        if doc['lines'] > max_lines or longest > max_section:
+            oversized.append({'file': doc['file'], 'lines': doc['lines'],
+                              'longestSectionChars': longest})
+    oversized.sort(key=lambda d: (-d['longestSectionChars'], d['file']))
+
+    stale = []
+    for doc in docs:
+        if (doc.get('status') or '').lower() in ('superseded', 'archived'):
+            continue
+        # 用户偏好与红线不过期；显式 pinned 的条目也不进过期清单
+        if doc.get('type') == 'user' or doc.get('pinned'):
+            continue
+        raw = (doc.get('updated') or doc.get('created') or '')[:10]
+        try:
+            day = datetime.date.fromisoformat(raw)
+        except ValueError:
+            stale.append({'file': doc['file'], 'updated': raw, 'days': None,
+                          'reason': '没有可解析的 updated/created'})
+            continue
+        days = (today - day).days
+        if days > stale_days:
+            stale.append({'file': doc['file'], 'updated': raw, 'days': days,
+                          'reason': f'超过 {stale_days} 天未更新'})
+    stale.sort(key=lambda d: (-(d['days'] or 10 ** 6), d['file']))
+
+    unregistered = sorted(d['file'] for d in docs if d['file'] not in pointers)
+    missing_aliases = sorted(d['file'] for d in docs if not d.get('aliases'))
+
+    disputed = []
+    for doc in docs:
+        status = (doc.get('status') or '').lower()
+        target = doc.get('superseded_by') or ''
+        if status in ('disputed', 'superseded') or target:
+            disputed.append({'file': doc['file'], 'status': status or 'active',
+                             'superseded_by': target or None})
+
+    broken = []
+    existing = {d['file'] for d in all_docs}
+    for doc in docs:
+        targets = list(doc.get('related') or [])
+        if doc.get('superseded_by'):
+            targets.append(doc['superseded_by'])
+        for target in targets:
+            target = str(target).strip()
+            if target.endswith('.md') and target not in existing:
+                broken.append({'file': doc['file'], 'target': target})
+
+    clusters = _cluster_docs(docs, overlap)
+    clusters = clusters[:20]                     # 报告只带前 20 簇，全量看 index
+    counts = {
+        'docs': len(docs),
+        'archived': sum(1 for d in all_docs if d['file'].startswith('archive/')),
+        'bytes': sum(d['bytes'] for d in docs),
+        'unregistered': len(unregistered),
+        'missingAliases': len(missing_aliases),
+        'clusters': len(clusters),
+        'oversized': len(oversized),
+        'stale': len(stale),
+        'disputed': len(disputed),
+        'brokenLinks': len(broken),
+    }
+    # 健康分是给人看的粗略刻度，不参与任何自动动作；口径写在返回的 basis 里
+    score = 100
+    score -= min(30, len(clusters) * 4)
+    score -= min(20, len(oversized) * 3)
+    score -= min(20, len(stale) * 4)
+    score -= min(10, len(unregistered) * 2)
+    score -= min(20, len(disputed) * 5)
+    return {
+        'root': str(root),
+        'generatedAt': datetime.datetime.now().isoformat(timespec='seconds'),
+        'params': {'staleDays': stale_days, 'overlap': overlap,
+                   'maxLines': max_lines, 'maxSectionChars': max_section},
+        'counts': counts,
+        'byStatus': by_status,
+        'health': {'score': max(0, score),
+                   'basis': '100 起扣：簇×4（≤30）、超长×3（≤20）、过期×4（≤20）、未登记×2（≤10）、失效×5（≤20）'},
+        'clusters': clusters,
+        'oversized': oversized[:20],
+        'stale': stale[:20],
+        'unregistered': unregistered[:20],
+        'missingAliases': missing_aliases[:20],
+        'disputed': disputed[:20],
+        'brokenLinks': broken[:20],
+        'verdict': '只读审计：clusters 只是候选，合并/判失效由巩固阶段按证据决定；本次不改任何文件',
+    }
+
 
 
 # ---- 写入：唯一的记忆改写入径（AI 不再手改 md）----
@@ -430,7 +669,8 @@ def _safe_rel(name, root):
 
 def _frontmatter(meta):
     lines = ['---']
-    for key in ('name', 'description', 'aliases', 'type', 'scope', 'created', 'updated'):
+    for key in ('name', 'description', 'aliases', 'type', 'scope', 'status', 'confidence',
+                'hits', 'last_hit', 'superseded_by', 'related', 'pinned', 'created', 'updated'):
         value = str(meta.get(key) or '').replace('\n', ' ').strip()
         if value:
             lines.append(f'{key}: {value}')
@@ -502,8 +742,62 @@ def write(payload, root=None):
     too_long = [a for a in aliases if len(a) > 30]
     if too_long:
         raise ValueError('aliases 每条最多 30 字（过长会变成缩略段落，检索只会误命中）: ' + ','.join(too_long[:3]))
+
+    # 生命周期字段：老文件不写就没有，写才出现；供巩固阶段判失效、降权与断链
+    status = str(payload.get('status', old_meta.get('status')) or '').strip().lower()
+    if status and status not in _KNOWN_STATUS:
+        raise ValueError(f'status={status!r}，应在 {sorted(_KNOWN_STATUS)}')
+    confidence = payload.get('confidence', old_meta.get('confidence'))
+    if confidence not in (None, ''):
+        try:
+            confidence = float(confidence)
+        except (TypeError, ValueError):
+            raise ValueError('confidence 必须是 0..1 的数字') from None
+        if not 0 <= confidence <= 1:
+            raise ValueError('confidence 必须在 0..1 之间')
+        confidence = f'{confidence:g}'
+    else:
+        confidence = ''
+    hits = payload.get('hits', old_meta.get('hits'))
+    if hits not in (None, ''):
+        try:
+            hits = int(hits)
+        except (TypeError, ValueError):
+            raise ValueError('hits 必须是非负整数') from None
+        if hits < 0:
+            raise ValueError('hits 必须是非负整数')
+    else:
+        hits = ''
+    last_hit = str(payload.get('last_hit', old_meta.get('last_hit')) or '').strip()[:10]
+    if last_hit:
+        try:
+            datetime.date.fromisoformat(last_hit)
+        except ValueError:
+            raise ValueError('last_hit 必须是 YYYY-MM-DD') from None
+
+    def _md_ref(value, field):
+        ref = str(value or '').strip()
+        if not ref:
+            return ''
+        if (not ref.endswith('.md') or ref.startswith('/') or '\\' in ref
+                or '..' in ref.split('/')):
+            raise ValueError(f'{field} 必须是记忆根相对 .md 路径: {ref!r}')
+        return ref
+
+    superseded_by = _md_ref(payload.get('superseded_by', old_meta.get('superseded_by')),
+                            'superseded_by')
+    related = parse_aliases(payload.get('related') or old_meta.get('related'))
+    related = [_md_ref(item, 'related') for item in related]
+    if len(related) > 12:
+        raise ValueError('related 最多 12 条')
+    pinned = payload.get('pinned', old_meta.get('pinned'))
+    pinned = str(pinned).lower() in ('1', 'true', 'yes') if pinned is not None else False
+
     meta = {'name': name, 'description': description, 'aliases': ', '.join(aliases), 'type': kind,
             'scope': str(payload.get('scope') or '').strip() or old_meta.get('scope', '') or 'global',
+            'status': status, 'confidence': confidence, 'hits': hits, 'last_hit': last_hit,
+            'superseded_by': superseded_by, 'related': ', '.join(related),
+            'pinned': 'true' if pinned else '',
             'created': old_meta.get('created') or _today(), 'updated': _today()}
     text = _frontmatter(meta) + body + '\n'
     label = str(payload.get('label') or '').strip() or description[:40]

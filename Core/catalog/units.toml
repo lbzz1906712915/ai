@@ -76,7 +76,7 @@ id = "ffmpeg"
 kind = "runtime"
 version = "9.0.1-arm64"
 channel = "pinned"
-provider = "manual"
+provider = "ffmpeg-releases"
 smoke = ["-version"]
 
 [[unit]]
@@ -102,7 +102,7 @@ id = "zstd"
 kind = "runtime"
 version = "1.5.7"
 channel = "pinned"
-provider = "manual"
+provider = "zstd-github"
 smoke = ["--version"]
 
 # ---- 知识：可写真相源 ----

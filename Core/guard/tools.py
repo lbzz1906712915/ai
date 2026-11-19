@@ -23,7 +23,8 @@ import threading
 import time
 import urllib.parse
 
-from . import (api_doc_md, api_usage, archive, components, config, control, documents, exam_import, files,
+from . import (api_doc_md, api_usage, archive, components, config, control, diagrams, documents, dreams,
+               exam_import, files,
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
@@ -1629,10 +1630,13 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）（MCP: guard_memory_search）'},
             {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（MCP: guard_memory_dupcheck）'},
             {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md 文件，记忆根相对路径]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
+            {'method': 'POST', 'path': '/v1/memory/audit', 'purpose': '记忆健康审计（只读）：body {staleDays?, overlap?, maxLines?, maxSectionChars?}，回近重复簇（tf-idf 余弦）、超长段、过期未更新、未登记、失效链与断链；巩固阶段只按这份候选动手，接口本身不改文件（MCP: guard_memory_audit）'},
             {'method': 'POST', 'path': '/v1/memory/write', 'purpose': '记忆写入唯一入口：body {file, description, body, type?, name?, scope?, mode?, label?, section?}，接口自己拼 frontmatter（created 保留、updated 取今天）、补记忆根 README.md 登记行、写完立刻 verify，机械规则不过就回滚原文件；mode=append 追加流水条目（MCP: guard_memory_write）'},
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（MCP: guard_archive_digest）'},
             {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源（MCP: guard_archive_ledger_get）'},
             {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错（MCP: guard_archive_ledger_set）'},
+            {'method': 'GET', 'path': '/v1/dreams', 'purpose': '梦境报告·清单：每晚巩固班次写到 ~/AI/output/dreams/<日期>.md 的报告，按日期倒序回 date/summary/metrics（MCP: guard_dreams_list）'},
+            {'method': 'GET', 'path': '/v1/dreams/{date}', 'purpose': '梦境报告·单日全文：date=YYYY-MM-DD，回 frontmatter 指标与给人读的叙述正文；没有这一天的报告 404（MCP: guard_dreams_get）'},
             {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序（MCP: guard_opencode_sessions_list）'},
             {'method': 'GET', 'path': '/v1/opencode/session/digest', 'purpose': 'OpenCode 会话·读：某会话干净正文（分角色，剔注入段与重复），sessionId 必填，maxMessages 1..500 默认200（MCP: guard_opencode_session_digest）'},
             {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（MCP: guard_opencode_session_delete）'},
@@ -1654,6 +1658,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/skill/{name}', 'purpose': '技能库·读：某技能 SKILL.md 全文+附属文件相对清单（MCP: guard_skill_get）'},
             {'method': 'POST', 'path': '/v1/skill/{name}', 'purpose': '技能库·增/改：body {content} 整篇覆盖 SKILL.md，frontmatter 必备 name/description 且名实一致（MCP: guard_skill_set）'},
             {'method': 'POST', 'path': '/v1/skill/{name}/delete', 'purpose': '技能库·删：删除整个技能目录，body {confirm} 须逐字等于技能名（MCP: guard_skill_delete）'},
+            {'method': 'POST', 'path': '/v1/diagram/render', 'purpose': '图表·渲染：body {type, candidate, slug?, quality?}，用技能库 archify 把 candidate JSON 渲染成独立 HTML，落图表库（默认 ~/AI/output/diagrams）并返回 id/path/bytes/url（/api/v1/diagram/open 深链）与 open（插件页跳转）；布局与配色由渲染器决定（MCP: guard_diagram_render）'},
         ],
     }
 
@@ -1835,6 +1840,13 @@ def capabilities():
             obj({'files': prop('array', '1-20 个记忆 .md 文件（记忆根相对路径）',
                                items={'type': 'string'}, minItems=1, maxItems=20)},
                 required=['files']), read_only=True),
+        cap('memory.audit', 'POST', '/v1/memory/audit',
+            '记忆健康审计（只读）：近重复簇、超长段、过期未更新、未登记、失效链与断链，供巩固阶段挑候选。',
+            obj({'staleDays': prop('integer', '超过多少天未更新算过期（默认 90）'),
+                 'overlap': prop('number', '聚类相似度阈值 0.01-1（tf-idf 余弦，默认 0.15）'),
+                 'maxLines': prop('integer', '单文件行数上限（默认 200）'),
+                 'maxSectionChars': prop('integer', '单段字符上限（默认 1000）')}),
+            read_only=True),
         cap('memory.write', 'POST', '/v1/memory/write',
             '记忆写入唯一入口：按字段落 md（自动拼 frontmatter、补 README 登记、写完自校验，不过则回滚）。'
             'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases）。',
@@ -1867,6 +1879,12 @@ def capabilities():
                  'note': prop('string', '备注；memoryFiles 为空时必填判定依据'),
                  'remove': prop('boolean', '删除该 sessionId 条目（默认 false）')},
                 required=['sessionId']), side_effects=True, idempotent=True),
+        cap('dreams.list', 'GET', '/v1/dreams',
+            '读梦境报告清单（每晚巩固班次写到 ~/AI/output/dreams 的叙述与指标），按日期倒序。',
+            obj({'limit': prop('integer', '返回条数 1-400（默认 60）')}), read_only=True),
+        cap('dreams.get', 'GET', '/v1/dreams/{date}',
+            '读某一天的梦境报告全文：frontmatter 指标 + 给人读的叙述正文。',
+            obj({'date': prop('string', 'YYYY-MM-DD')}, required=['date']), read_only=True),
         cap('opencode.sessions.list', 'GET', '/v1/opencode/sessions',
             '列 OpenCode 全部会话：提炼前先看有哪些、各自多大。',
             obj({}), read_only=True),
@@ -1970,6 +1988,13 @@ def capabilities():
             obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
                  'confirm': prop('string', '确认词，逐字等于技能名')},
                 required=['name', 'confirm']), side_effects=True, idempotent=False),
+        cap('diagram.render', 'POST', '/v1/diagram/render',
+            '图表·渲染：把 archify 的 candidate JSON 渲染成独立 HTML，落到图表库（默认 ~/AI/output/diagrams），返回 id 与深链。质量门自动跑 validate/deliver/check，本机无 Chrome 时只跳浏览器复核。',
+            obj({'type': prop('string', '图类型：architecture/workflow/sequence/dataflow/lifecycle/erd/tree/class/timeline/waterfall/explainer'),
+                 'slug': prop('string', '文件名主干，建议 ASCII；省略或全非法字符时用时间戳命名'),
+                 'quality': prop('string', 'standard|showcase，默认 standard；showcase 边距更大、更细致'),
+                 'candidate': prop('object', 'archify candidate JSON 对象；布局与配色由渲染器决定，调用方只描述内容')},
+                required=['type', 'candidate']), side_effects=True, idempotent=False),
     ]
 
 
@@ -2344,6 +2369,17 @@ def dispatch(method, path, query, body):
             return 'archive.ledger', archive_call('ledger_get'), []
         if path == '/v1/opencode/sessions':
             return 'opencode.sessions.list', {'sessions': opencode_call('list_sessions')}, []
+        if path == '/v1/dreams':
+            limit = int_param(query, 'limit', 60, 1, 400)
+            return 'dreams.list', dreams.list_reports(limit), []
+        if path.startswith('/v1/dreams/'):
+            day = urllib.parse.unquote(path[len('/v1/dreams/'):])
+            try:
+                return 'dreams.get', dreams.read(day), []
+            except ValueError as exc:
+                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+            except FileNotFoundError as exc:
+                raise ToolError('NOT_FOUND', str(exc), 404) from None
         if path == '/v1/opencode/session/digest':
             max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
             sid = (query.get('sessionId', [''])[0] or '').strip()
@@ -2456,6 +2492,27 @@ def dispatch(method, path, query, body):
             return 'android.build-install', payload, warnings
         if path == '/v1/android/busy':
             return 'android.busy.set', set_busy(body), []
+        if path == '/v1/diagram/render':
+            quality = str(body.get('quality') or 'standard').strip().lower()
+            if quality not in ('standard', 'showcase'):
+                raise ToolError('INVALID_ARGUMENT', 'quality 只能是 standard 或 showcase')
+            try:
+                payload = diagrams.render(str(body.get('type') or ''), body.get('candidate'),
+                                          body.get('slug') or '', quality)
+            except diagrams.RenderError as exc:
+                # 逐码字面量重抛：契约扫描只认字面量码，动态转发会被判成未登记
+                if exc.code == 'DRAW_UNSUPPORTED_TYPE':
+                    raise ToolError('DRAW_UNSUPPORTED_TYPE', exc.message, exc.status) from None
+                if exc.code == 'DRAW_BAD_CANDIDATE':
+                    raise ToolError('DRAW_BAD_CANDIDATE', exc.message, exc.status) from None
+                if exc.code == 'DRAW_ENGINE_MISSING':
+                    raise ToolError('DRAW_ENGINE_MISSING', exc.message, exc.status) from None
+                if exc.code == 'DRAW_TIMEOUT':
+                    raise ToolError('DRAW_TIMEOUT', exc.message, exc.status) from None
+                raise ToolError('DRAW_FAILED', exc.message, exc.status) from None
+            payload['open'] = ('/h5/diagrams/index.html?open='
+                               + urllib.parse.quote(payload['id']))
+            return 'diagram.render', payload, []
         if path == '/v1/git/sync':
             return 'git.sync', git_sync(body), []
         if path.startswith('/v1/secret/'):
@@ -2470,6 +2527,8 @@ def dispatch(method, path, query, body):
             return 'memory.dupcheck', memory_call('dupcheck', body), []
         if path == '/v1/memory/verify':
             return 'memory.verify', memory_call('verify', body), []
+        if path == '/v1/memory/audit':
+            return 'memory.audit', memory_call('audit', body), []
         if path == '/v1/memory/write':
             return 'memory.write', memory_call('write', body), []
         if path == '/v1/archive/ledger':

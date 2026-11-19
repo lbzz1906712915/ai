@@ -58,6 +58,8 @@ TOOLS = [
      'icon': 'gomoku', 'h5': 'gomoku'},
     {'id': 'chess', 'name': '象棋', 'description': '人机对弈 · 本地 AI',
      'icon': 'chess', 'h5': 'chess'},
+    {'id': 'diagrams', 'name': '图表', 'description': '架构图 · 流程图 · 说明页',
+     'icon': 'folder', 'h5': 'diagrams'},
 ]
 
 

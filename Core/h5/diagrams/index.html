@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>图表</title>
+<style>
+  /* 配色跟方寸 App 的 FathomTheme 对齐，和 gomoku/finger 同一套变量口径。 */
+  :root {
+    color-scheme: dark;
+    --bg:#000; --panel:#1A1A1A; --card:#1E1E1E; --line:#333; --line-soft:rgba(51,51,51,.62);
+    --fg:#EAF0F6; --fg-soft:#C6D2DC; --muted:#91A2AF;
+    --accent:#83C9F4; --accent-ink:#04121D; --err:#F06A75;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg:#EDEBE6; --panel:#F7F5F1; --card:#F7F5F1; --line:#DAD6CE; --line-soft:rgba(218,214,206,.85);
+    --fg:#121719; --fg-soft:#3C4753; --muted:#5C6A77;
+    --accent:#18669A; --accent-ink:#FFFFFF; --err:#C2404C;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font:15px/1.55 -apple-system, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  header {
+    display:flex; align-items:center; gap:10px; padding:10px 12px;
+    padding-top:max(10px, env(safe-area-inset-top));
+    border-bottom:1px solid var(--line-soft); background:var(--panel); flex:none;
+  }
+  header h1 { font-size:15px; font-weight:700; letter-spacing:.02em; }
+  header .sub { font-size:11.5px; color:var(--muted); margin-left:2px; }
+  header .grow { flex:1; }
+  .btn {
+    border:1px solid var(--line-soft); background:var(--card); color:var(--fg-soft);
+    border-radius:99px; padding:7px 13px; font-size:12.5px; font-weight:600; line-height:1.2;
+  }
+  .btn:active { background:var(--line); }
+  .btn.primary { background:var(--accent); color:var(--accent-ink); border-color:transparent; }
+  main { flex:1; min-height:0; overflow:auto; padding:12px; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+  .list { display:grid; gap:8px; max-width:720px; margin:0 auto; }
+  .row {
+    display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+    background:var(--card); border:1px solid var(--line-soft); border-radius:14px;
+    padding:12px 14px; color:var(--fg);
+  }
+  .row:active { background:var(--line); }
+  .badge {
+    width:34px; height:34px; flex:none; border-radius:10px; background:var(--panel);
+    border:1px solid var(--line-soft); display:flex; align-items:center; justify-content:center;
+    font-size:11px; font-weight:700; color:var(--accent);
+  }
+  .meta { flex:1; min-width:0; }
+  .meta .name { font-weight:650; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .meta .dim { font-size:11.5px; color:var(--muted); margin-top:2px; }
+  .empty { text-align:center; color:var(--muted); font-size:13.5px; padding:48px 20px; line-height:1.7; }
+  .empty b { color:var(--fg-soft); }
+  #viewer { flex:1; min-height:0; display:none; flex-direction:column; }
+  #frame { flex:1; width:100%; border:0; background:var(--bg); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>图表</h1><span class="sub" id="count"></span>
+  <span class="grow"></span>
+  <button class="btn hidden" id="back">列表</button>
+  <button class="btn" id="reload">刷新</button>
+</header>
+<main id="home"><div class="list" id="list"></div></main>
+<section id="viewer"><iframe id="frame" title="图表预览"></iframe></section>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  // 设备标识：从应用页进来时带着，顺手存下来；以后直接点深链（不带参数）也能用。
+  var LS_DEVICE = 'guard.android_id';
+  var device = q.get('android_id') || '';
+  try {
+    if (device) localStorage.setItem(LS_DEVICE, device);
+    else device = localStorage.getItem(LS_DEVICE) || '';
+  } catch (e) { /* 隐私模式下 localStorage 不可用，退回仅本次有效 */ }
+  var theme = q.get('theme');
+  if (theme !== 'light' && theme !== 'dark') {
+    theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  document.documentElement.dataset.theme = theme;
+
+  var listEl = document.getElementById('list');
+  var homeEl = document.getElementById('home');
+  var viewerEl = document.getElementById('viewer');
+  var frameEl = document.getElementById('frame');
+  var backEl = document.getElementById('back');
+  var reloadEl = document.getElementById('reload');
+  var countEl = document.getElementById('count');
+
+  function api(path) {
+    var opt = { headers: {} };
+    if (device) opt.headers['X-Android-ID'] = device;
+    return fetch(path, opt).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok || j.ok === false) throw new Error(j.message || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+
+  function withDevice(url) {
+    if (!device) return url;
+    return url + (url.indexOf('?') < 0 ? '?' : '&') + 'android_id=' + encodeURIComponent(device);
+  }
+
+  function fmtSize(n) {
+    if (!n) return '0 B';
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+
+  function titleOf(name) {
+    return name.replace(/\.html?$/i, '').replace(/[-_]+/g, ' ');
+  }
+
+  function open(id, name) {
+    history.replaceState(null, '', '?open=' + encodeURIComponent(id));
+    frameEl.src = withDevice('/api/v1/diagram/view?id=' + encodeURIComponent(id));
+    homeEl.classList.add('hidden');
+    viewerEl.style.display = 'flex';
+    backEl.classList.remove('hidden');
+    countEl.textContent = name || '';
+  }
+
+  function close() {
+    history.replaceState(null, '', '?');
+    frameEl.removeAttribute('src');
+    viewerEl.style.display = 'none';
+    homeEl.classList.remove('hidden');
+    backEl.classList.add('hidden');
+    countEl.textContent = '';
+  }
+
+  function render(items) {
+    countEl.textContent = items.length ? items.length + ' 张' : '';
+    if (!items.length) {
+      listEl.innerHTML = '<div class="empty">还没有图表。<br>' +
+        '让 AI 用 <b>archify</b> 生成一张，<br>完成后会出现在这里。</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.className = 'row';
+      b.type = 'button';
+      b.innerHTML = '<span class="badge">图</span>' +
+        '<span class="meta"><span class="name"></span>' +
+        '<span class="dim"></span></span>';
+      b.querySelector('.name').textContent = titleOf(it.name);
+      b.querySelector('.dim').textContent = it.mtime + ' · ' + fmtSize(it.size);
+      b.addEventListener('click', function () { open(it.id, titleOf(it.name)); });
+      listEl.appendChild(b);
+    });
+  }
+
+  function load() {
+    listEl.innerHTML = '<div class="empty">正在读取图表…</div>';
+    api('/api/v1/diagram/list').then(function (j) {
+      render(j.items || []);
+      var want = q.get('open');
+      if (want) {
+        var hit = (j.items || []).filter(function (x) { return x.id === want || x.name === want; })[0];
+        if (hit) open(hit.id, titleOf(hit.name));
+      }
+    }).catch(function (e) {
+      listEl.innerHTML = '<div class="empty">读取失败：' + String(e.message || e) +
+        '<br>确认守护在跑，网络也通。</div>';
+    });
+  }
+
+  backEl.addEventListener('click', close);
+  reloadEl.addEventListener('click', function () {
+    if (viewerEl.style.display === 'flex') {
+      frameEl.src = frameEl.src;
+    } else {
+      load();
+    }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

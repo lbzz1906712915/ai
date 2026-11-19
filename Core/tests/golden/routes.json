@@ -119,23 +119,7 @@
     "contractVersion": "number",
     "pending": [],
     "seq": "number",
-    "sessions": [
-     {
-      "pendingCount": "number",
-      "sessionId": "string",
-      "status": "string",
-      "tools": [
-       {
-        "detail": "string",
-        "name": "string",
-        "raw": "string",
-        "state": "string",
-        "toolId": "string"
-       }
-      ],
-      "turnId": "string"
-     }
-    ]
+    "sessions": []
    },
    "error": "null",
    "ok": "bool",
@@ -144,25 +128,31 @@
    "schemaVersion": "string",
    "seq": "number",
    "service": "string",
-   "sessions": [
-    {
-     "pendingCount": "number",
-     "sessionId": "string",
-     "status": "string",
-     "tools": [
-      {
-       "detail": "string",
-       "name": "string",
-       "raw": "string",
-       "state": "string",
-       "toolId": "string"
-      }
-     ],
-     "turnId": "string"
-    }
-   ],
+   "sessions": [],
    "warnings": []
   },
+  "status": 200
+ },
+ "mgmt /api/v1/diagram/list": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "items": [
+    {
+     "id": "string",
+     "mtimeTs": "number",
+     "name": "string"
+    }
+   ],
+   "ok": "bool",
+   "root": "string"
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/diagram/open": {
+  "intent": "success",
+  "kind": "text",
+  "shape": "string",
   "status": 200
  },
  "mgmt /api/v1/discovery": {
@@ -187,6 +177,30 @@
      "title": "string"
     }
    ]
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/dreams": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "items": [
+    {
+     "date": "string",
+     "metrics": {
+      "archived": "number",
+      "disputed": "number",
+      "memoryFiles": "number",
+      "merged": "number",
+      "promoted": "number",
+      "sessions": "number"
+     },
+     "summary": "string"
+    }
+   ],
+   "ok": "bool",
+   "root": "string"
   },
   "status": 200
  },
@@ -453,6 +467,7 @@
     }
    ],
    "full_disk_access": {
+    "available": "bool",
     "interpreter": "string",
     "ok": "bool",
     "path": "string"
@@ -820,6 +835,9 @@
      "/api/v1/bridge/sessions": "string",
      "/api/v1/chat/events": "string",
      "/api/v1/chat/snapshot": "string",
+     "/api/v1/diagram/list": "string",
+     "/api/v1/diagram/open": "string",
+     "/api/v1/diagram/view": "string",
      "/api/v1/discovery": "string",
      "/api/v1/h5/pull": "string",
      "/api/v1/h5/tools": "string",
@@ -963,6 +981,9 @@
      "/api/v1/bridge/sessions": "string",
      "/api/v1/chat/events": "string",
      "/api/v1/chat/snapshot": "string",
+     "/api/v1/diagram/list": "string",
+     "/api/v1/diagram/open": "string",
+     "/api/v1/diagram/view": "string",
      "/api/v1/discovery": "string",
      "/api/v1/h5/pull": "string",
      "/api/v1/h5/tools": "string",
@@ -1204,6 +1225,54 @@
   },
   "status": 200
  },
+ "tools /v1/dreams": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "data": {
+    "count": "number",
+    "items": [
+     {
+      "date": "string",
+      "metrics": {
+       "archived": "number",
+       "disputed": "number",
+       "memoryFiles": "number",
+       "merged": "number",
+       "promoted": "number",
+       "sessions": "number"
+      },
+      "summary": "string"
+     }
+    ],
+    "ok": "bool",
+    "root": "string"
+   },
+   "error": "null",
+   "items": [
+    {
+     "date": "string",
+     "metrics": {
+      "archived": "number",
+      "disputed": "number",
+      "memoryFiles": "number",
+      "merged": "number",
+      "promoted": "number",
+      "sessions": "number"
+     },
+     "summary": "string"
+    }
+   ],
+   "ok": "bool",
+   "operation": "string",
+   "root": "string",
+   "schemaVersion": "string",
+   "service": "string",
+   "warnings": []
+  },
+  "status": 200
+ },
  "tools /v1/market": {
   "intent": "error",
   "kind": "json",
@@ -1342,6 +1411,7 @@
       "defaultTime": "string",
       "doneToday": "null",
       "enabled": "bool",
+      "everySeconds": "null",
       "hidden": "bool",
       "id": "string",
       "lastOk": "bool",
@@ -1376,6 +1446,7 @@
      "defaultTime": "string",
      "doneToday": "null",
      "enabled": "bool",
+     "everySeconds": "null",
      "hidden": "bool",
      "id": "string",
      "lastOk": "bool",

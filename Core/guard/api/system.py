@@ -1,10 +1,10 @@
-"""系统与状态域：自述、概况、模型库、修复与设备/进程。"""
+"""系统与状态域：自述、概况、模型库、修复、设备/进程与梦境报告。"""
 
 import os
 import urllib.parse
 
-from .. import (bai_quota, config, h5_assets, health, model_catalog, proc, repair, schedule,
-               snapshot, tool_manifest, util)
+from .. import (bai_quota, config, dreams, h5_assets, health, model_catalog, proc, repair,
+               schedule, snapshot, tool_manifest, util)
 
 
 def _core_count(tool_id):
@@ -79,6 +79,26 @@ class SystemApi:
         if parsed.path == '/api/v1/overview':
             # 首页收起态摘要：只报服务/设备存活计数，不跑健康探测、不读进程清单
             self.send_json(snapshot.overview())
+            return True
+        if parsed.path == '/api/v1/dreams':
+            # 「梦境」页：每晚巩固班次写给用户看的报告清单（按日期倒序，不带正文）
+            limit = urllib.parse.parse_qs(parsed.query).get('limit', ['60'])[0]
+            try:
+                limit = int(str(limit).strip() or '60')
+            except ValueError:
+                self.send_json({'ok': False, 'error': 'bad-limit',
+                                'message': 'limit 必须是 1..400 的整数'}, 400)
+                return True
+            self.send_json(dreams.list_reports(limit))
+            return True
+        if parsed.path.startswith('/api/v1/dreams/'):
+            day = urllib.parse.unquote(parsed.path[len('/api/v1/dreams/'):])
+            try:
+                self.send_json(dreams.read(day))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'bad-date', 'message': str(exc)}, 400)
+            except FileNotFoundError as exc:
+                self.send_json({'ok': False, 'error': 'not-found', 'message': str(exc)}, 404)
             return True
         elif parsed.path == '/api/v1/providers/credentials':
             # 额度页密钥仓库：App 首次进页面取一次，之后各家供应商接口由手机自己直连（守护不再代跑、不再缓存）

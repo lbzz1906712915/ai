@@ -15,7 +15,7 @@ info:
     GET /help→guard_system_help；GET /v1/catalog→guard_system_catalog；
     GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→guard_schedule_tasks_detail；
     GET /v1/market→guard_market_query；
-    GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/write→guard_memory_write；
+    GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→guard_memory_audit；POST /v1/memory/write→guard_memory_write；
     GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
     POST /v1/practice/exam/inspect→guard_practice_exam_inspect；POST /v1/practice/exam/page-images→guard_practice_exam_page_images；POST /v1/practice/exam/parse→guard_practice_exam_parse；
@@ -23,6 +23,7 @@ info:
     POST /v1/android/pair→guard_android_pair；POST /v1/android/reconnect→guard_android_reconnect；
     POST /v1/git/sync→guard_git_sync；GET /v1/secret→guard_secret_list；GET /v1/secret/{category}→guard_secret_get；POST /v1/secret/{category}→guard_secret_set；
     GET /v1/skill→guard_skill_list；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
+    POST /v1/diagram/render→guard_diagram_render；
     GET /health 无 MCP 工具（仅运维健康检查）。
 servers:
   - url: http://127.0.0.1:8888
@@ -59,6 +60,8 @@ tags:
     description: 内容库读取（文档板块与接口文档原文）
   - name: Skill
     description: 技能库 CRUD（按技能名寻址，不暴露存储位置）
+  - name: Diagram
+    description: 图表渲染（archify 产物落 ~/AI/output/diagrams，返回深链）
 paths:
   /help:
     get:
@@ -299,6 +302,26 @@ paths:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/memory/audit:
+    post:
+      tags: [Memory]
+      operationId: memoryAudit
+      summary: 记忆健康审计（只读，巩固候选生成）
+      description: >-
+        body {staleDays?, overlap?, maxLines?, maxSectionChars?}。确定性扫描记忆根：tf-idf 余弦聚类出
+        近重复/同主题簇（action=merge 表示相似度≥0.25 建议合并，link 表示只加 related）、超长文件与超长段、
+        超过 staleDays 未更新的条目、README.md 未登记文件、失效链（status/superseded_by）与 related 断链。
+        只读：不合并、不改文件、不裁决矛盾，合并与判失效由巩固阶段按证据执行。
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryAuditRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/memory/write:
     post:
       tags: [Memory]
@@ -365,6 +388,44 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/NotFoundError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
+  /v1/dreams:
+    get:
+      tags: [Dreams]
+      operationId: dreamsList
+      summary: 梦境报告清单（每晚巩固班次写给用户看的那一页）
+      description: >-
+        读 ~/AI/output/dreams 下的 <YYYY-MM-DD>.md：frontmatter 放当天指标
+        （sessions/memoryFiles/promoted/merged/superseded/archived/disputed/clusters/health），
+        正文是给人读的叙述。按日期倒序回 [{date,summary,metrics,bytes,updatedAt}]。
+        目录独立于记忆根：报告不是可复用事实，不进检索也不走记忆 verify。
+      parameters:
+        - name: limit
+          in: query
+          description: 返回条数 1..400，默认 60
+          schema: { type: integer, minimum: 1, maximum: 400, default: 60 }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+  /v1/dreams/{date}:
+    get:
+      tags: [Dreams]
+      operationId: dreamsGet
+      summary: 读某一天的梦境报告全文
+      description: >-
+        date=YYYY-MM-DD（别的形状一律 400，目录穿越在入口就拒）。回 summary/metrics/
+        markdown（含 frontmatter 的整篇）/body（正文）。没有这一天的报告 404。
+      parameters:
+        - name: date
+          in: path
+          required: true
+          description: 日期，YYYY-MM-DD
+          schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
   /v1/opencode/sessions:
     get:
       tags: [OpenCodeSession]
@@ -871,6 +932,37 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/ClientError' }
         '500': { $ref: '#/components/responses/ServerError' }
+  /v1/diagram/render:
+    post:
+      tags: [Diagram]
+      operationId: renderDiagram
+      summary: 图表·渲染：candidate JSON → 独立 HTML，落图表库并返回深链
+      description: >-
+        body {type, candidate, slug?, quality?}。type 必须是 archify 支持的类型
+        （architecture/workflow/sequence/dataflow/lifecycle/erd/tree/class/timeline/waterfall/explainer）；
+        candidate 是 archify 的 JSON IR，布局与配色由渲染器决定。产物落 DIAGRAM_ROOT
+        （默认 ~/AI/output/diagrams），id=文件主干；返回 path/bytes/url（/api/v1/diagram/open 深链）
+        与 open（插件页跳转）。渲染超时或引擎缺失回 5xx，参数问题回 400。
+      parameters:
+        - { $ref: '#/components/parameters/RequestId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { type: string }
+                slug: { type: string }
+                quality: { type: string, enum: [standard, showcase] }
+                candidate: { type: object }
+              required: [type, candidate]
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '502': { $ref: '#/components/responses/ServerError' }
+        '503': { $ref: '#/components/responses/ServerError' }
+        '504': { $ref: '#/components/responses/ServerError' }
 components:
   parameters:
     RequestId:
@@ -1149,6 +1241,14 @@ components:
           maxItems: 20
           items: { type: string, pattern: '^[^/].*\.md$', maxLength: 120 }
           description: 记忆根相对路径（子目录用 / 分隔；绝对路径与 .. 会被拒绝）。
+    MemoryAuditRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        staleDays: { type: integer, minimum: 1, maximum: 3650, default: 90, description: 超过多少天未更新算过期。 }
+        overlap: { type: number, minimum: 0.01, maximum: 1, default: 0.15, description: tf-idf 余弦相似度阈值；达到即归入同一候选簇。 }
+        maxLines: { type: integer, minimum: 20, maximum: 5000, default: 200, description: 单文件行数上限。 }
+        maxSectionChars: { type: integer, minimum: 100, maximum: 100000, default: 1000, description: 单段字符上限。 }
     MemoryWriteRequest:
       type: object
       required: [file, description, body]

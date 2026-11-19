@@ -253,5 +253,105 @@ class MemoryAliasSearchTest(unittest.TestCase):
         self.assertNotIn('hints', by_file['hengli-volume.md'])
 
 
+class MemoryAuditTest(unittest.TestCase):
+    """全库审计只读：聚类、超长、过期、未登记、断链，且不得改动任何文件。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        (self.root / 'README.md').write_text(
+            '# 记忆索引\n\n## 执行纪律\n- [alpha](alpha.md) — 甲\n- [beta](beta.md) — 乙\n',
+            encoding='utf-8')
+        shared = '守护定时任务每天凌晨把会话提炼成长期记忆写入记忆库并按台账删除会话，' \
+                 '这条链路只做机械动作判断题交给模型，出错时保留原文等下一班。'
+        (self.root / 'alpha.md').write_text(
+            '---\nname: alpha\ndescription: 提炼链路甲\ntype: reference\n'
+            f'updated: {memory._today()}\n---\n\n**链路**\n\n{shared}\n', encoding='utf-8')
+        (self.root / 'beta.md').write_text(
+            '---\nname: beta\ndescription: 提炼链路乙\ntype: reference\n'
+            f'updated: {memory._today()}\n---\n\n**链路**\n\n{shared}补充一句。\n', encoding='utf-8')
+        (self.root / 'gamma.md').write_text(
+            '---\nname: gamma\ndescription: 过期且超长\ntype: reference\nupdated: 2020-01-01\n---\n\n'
+            + '这是一段没有任何重复的长文。' * 120 + '\n', encoding='utf-8')
+        (self.root / 'old.md').write_text(
+            '---\nname: old\ndescription: 已失效\ntype: reference\nstatus: superseded\n'
+            'superseded_by: missing.md\nupdated: 2020-01-01\n---\n\n旧结论。\n', encoding='utf-8')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_clusters_near_duplicates(self):
+        payload = memory.audit(root=self.root)
+        clusters = {tuple(c['files']): c for c in payload['clusters']}
+        self.assertIn(('alpha.md', 'beta.md'), clusters)
+        self.assertEqual(clusters[('alpha.md', 'beta.md')]['action'], 'merge')
+        self.assertTrue(clusters[('alpha.md', 'beta.md')]['shared'])
+
+    def test_flags_oversized_stale_unregistered(self):
+        payload = memory.audit(root=self.root)
+        self.assertIn('gamma.md', [d['file'] for d in payload['oversized']])
+        self.assertIn('gamma.md', [d['file'] for d in payload['stale']])
+        self.assertIn('gamma.md', payload['unregistered'])
+        self.assertGreater(payload['counts']['stale'], 0)
+
+    def test_flags_superseded_and_broken_link(self):
+        payload = memory.audit(root=self.root)
+        self.assertIn('old.md', [d['file'] for d in payload['disputed']])
+        self.assertIn({'file': 'old.md', 'target': 'missing.md'}, payload['brokenLinks'])
+
+    def test_audit_is_read_only(self):
+        before = {p.name: (p.stat().st_mtime_ns, p.read_bytes())
+                  for p in self.root.glob('*.md')}
+        memory.audit(root=self.root)
+        after = {p.name: (p.stat().st_mtime_ns, p.read_bytes())
+                 for p in self.root.glob('*.md')}
+        self.assertEqual(before, after)
+
+    def test_health_score_in_range(self):
+        payload = memory.audit(root=self.root)
+        self.assertGreaterEqual(payload['health']['score'], 0)
+        self.assertLessEqual(payload['health']['score'], 100)
+
+
+class MemoryLifecycleFieldsTest(unittest.TestCase):
+    """生命周期字段：写入可带 status/confidence，老文件不补默认值，非法值拒绝。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        (self.root / 'README.md').write_text('# 记忆索引\n\n- [a](a.md) — 甲\n', encoding='utf-8')
+        (self.root / 'a.md').write_text(
+            '---\nname: a\ndescription: 甲\ntype: reference\ncreated: 2026-01-01\n'
+            'updated: 2026-01-01\n---\n\n正文。\n',
+            encoding='utf-8')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_write_persists_lifecycle_fields(self):
+        memory.write({'file': 'a.md', 'description': '甲', 'body': '正文。',
+                      'status': 'provisional', 'confidence': 0.6, 'superseded_by': 'b.md',
+                      'related': 'c.md'}, root=self.root)
+        meta, _ = memory._parse_frontmatter((self.root / 'a.md').read_text(encoding='utf-8'))
+        self.assertEqual(meta['status'], 'provisional')
+        self.assertEqual(meta['confidence'], '0.6')
+        self.assertEqual(meta['superseded_by'], 'b.md')
+        self.assertEqual(meta['related'], 'c.md')
+        self.assertEqual(meta['created'], '2026-01-01')
+
+    def test_plain_write_keeps_frontmatter_shape(self):
+        # 没给生命周期字段就不写：老文件的 frontmatter 形状不变
+        memory.write({'file': 'a.md', 'description': '甲改', 'body': '新正文。'}, root=self.root)
+        text = (self.root / 'a.md').read_text(encoding='utf-8')
+        for key in ('status:', 'confidence:', 'superseded_by:', 'related:', 'pinned:'):
+            self.assertNotIn(key, text)
+
+    def test_invalid_lifecycle_values_rejected(self):
+        for bad in ({'status': 'bogus'}, {'confidence': 1.5}, {'superseded_by': '../x.md'}):
+            with self.assertRaises(ValueError):
+                memory.write({'file': 'a.md', 'description': '甲', 'body': '正文。', **bad},
+                             root=self.root)
+
+
 if __name__ == '__main__':
     unittest.main()

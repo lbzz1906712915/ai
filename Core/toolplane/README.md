@@ -308,6 +308,12 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `OUT_OF_RANGE` | 400 | 否 | 数值参数越出允许区间 |
 | `NOT_FOUND` | 404 | 否 | 接口路径不存在 |
 | `PROJECT_NOT_FOUND` | 404 | 否 | project 不在可构建目录里 |
+| `PLATFORM_UNSUPPORTED` | 501 | 否 | 构建入口是 .sh 而当前平台没有 zsh（Windows）时如实拒绝，不假装构建过 |
+| `DRAW_UNSUPPORTED_TYPE` | 400 | 否 | 图类型不在 archify 支持清单（architecture/workflow/…） |
+| `DRAW_BAD_CANDIDATE` | 400 | 否 | candidate 不是非空 JSON 对象 |
+| `DRAW_ENGINE_MISSING` | 503 | 是 | 技能库 archify 渲染器或守护 Node 运行时不在位 |
+| `DRAW_FAILED` | 502 | 是 | 渲染器没产出 HTML（附尾部诊断，通常是 candidate 不合 schema） |
+| `DRAW_TIMEOUT` | 504 | 是 | 单张图渲染超过 180s，已放弃 |
 | `MEMORY_UNAVAILABLE` | 503 | 是 | 记忆目录不可读（/v1/memory） |
 | `DIGEST_UNAVAILABLE` | 503 | 是 | 会话正文解析失败（zstd 解压失败/正文不可读，非"文件不存在"） |
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |

@@ -56,6 +56,13 @@ API_LOGS.mkdir(parents=True, exist_ok=True)
 # 常驻功能（文件/额度/接口文档/定时任务）走 App 原生页；TTS/手指跟踪等扩展功能做成 H5，
 # 页面里的 JS 直接调用现有 /api/v1/* 接口，新增插件只放目录、不改 App。
 H5_ROOT = _env_dir('GUARD_H5_ROOT', str(pathlib.Path(__file__).resolve().parent.parent / 'h5'))
+# 图表产物目录：archify 生成的独立 HTML 落这里，管理面 /api/v1/diagram/* 只读这一层。
+# 插件与深链都按文件名寻址，不递归子目录。
+DIAGRAM_ROOT = _env_dir('GUARD_DIAGRAM_ROOT', str(AI_ROOT / 'output' / 'diagrams'))
+# 梦境报告目录：每晚巩固班次写的「今天做了什么」叙述 + 指标，独立于记忆根。
+# 放 output 下有两个理由：不进检索（报告不是可复用事实，进了会污染命中），
+# 也不被 verify 当成记忆正文校验；凌晨清理只碰 .tmp/，不动 output。
+DREAM_ROOT = _env_dir('GUARD_DREAM_ROOT', str(AI_ROOT / 'output' / 'dreams'))
 # 安装包公开下载目录：静态托管在 /dl/<文件名>，与 /h5/ 同构、同样免设备鉴权。
 # 两者语义分开——h5/ 只放网页插件资源，dl/ 只放构建产物（<project>-latest.apk + versions.json）。
 # 免鉴权意味着任何人拿到地址都能下，所以这里只留安装包，不放任何业务数据。

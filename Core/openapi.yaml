@@ -203,6 +203,76 @@ paths:
                   content: { type: string }
         '400':
           description: kind/file/q 不合法
+  /api/v1/dreams:
+    get:
+      tags: [System]
+      operationId: dreamReports
+      summary: 「梦境」页的报告清单（每晚巩固班次写给用户看的那一页）
+      description: >-
+        读 ~/AI/output/dreams 下的 <YYYY-MM-DD>.md（frontmatter 放指标、正文是叙述），
+        按日期倒序回 [{date,summary,metrics,bytes,updatedAt}]，不带正文。报告独立于记忆根：
+        不进记忆检索、不走记忆 verify；凌晨清理只碰 .tmp/，不动 output。
+      parameters:
+        - name: limit
+          in: query
+          description: 返回条数 1-400，默认 60
+          schema: { type: integer, minimum: 1, maximum: 400, default: 60 }
+      responses:
+        '200':
+          description: 报告清单
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  root: { type: string }
+                  count: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string }
+                        summary: { type: string }
+                        metrics: { type: object }
+                        bytes: { type: integer }
+                        updatedAt: { type: string }
+        '400':
+          description: limit 不是整数
+  /api/v1/dreams/{date}:
+    get:
+      tags: [System]
+      operationId: dreamReportRead
+      summary: 读某一天的梦境报告全文
+      description: >-
+        date=YYYY-MM-DD（别的形状 400，目录穿越在入口拒）。回 summary/metrics/
+        markdown（含 frontmatter 整篇）/body。没有这一天的报告 404。
+      parameters:
+        - name: date
+          in: path
+          required: true
+          description: 日期，YYYY-MM-DD
+          schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
+      responses:
+        '200':
+          description: 报告全文
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  date: { type: string }
+                  summary: { type: string }
+                  metrics: { type: object }
+                  markdown: { type: string }
+                  body: { type: string }
+                  bytes: { type: integer }
+        '400':
+          description: date 形状不对
+        '404':
+          description: 没有这一天的报告
   /api/v1/documents:
     get:
       tags: [System]
@@ -922,6 +992,56 @@ paths:
           description: 'Envelope 风格回包：{ok:true, tools:[...]}'
           content:
             application/json: { schema: { type: object } }
+  /api/v1/diagram/list:
+    get:
+      tags: [Tools]
+      operationId: diagramList
+      summary: 图表库清单（archify 生成的独立 HTML）
+      description: >-
+        只读 DIAGRAM_ROOT（默认 ~/AI/output/diagrams）这一层的 .html，按修改时间倒序；
+        id 是文件名主干，view/open 都按它寻址。不递归子目录，不读 .json 回执。
+      responses:
+        '200':
+          description: 'Envelope 风格回包：{ok:true, root, items:[{id,name,size,mtime,mtimeTs}]}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/diagram/view:
+    get:
+      tags: [Tools]
+      operationId: diagramView
+      summary: 内联打开一张图（text/html，不触发下载）
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+          description: 图 id（/api/v1/diagram/list 回的 items[].id，或带 .html 的文件名）
+      responses:
+        '200':
+          description: 'HTML 文件本体（Content-Type: text/html; charset=utf-8，inline）'
+        '404':
+          description: '没有这张图（id 越界或文件不存在）'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/diagram/open:
+    get:
+      tags: [Tools]
+      operationId: diagramOpen
+      summary: 深链：跳到图表插件并自动打开某张图
+      description: >-
+        302 到 /h5/diagrams/index.html?open=<id>（带 android_id 便于插件后续请求）；
+        插件目录不在位时回一段说明页，提示先去「应用」栏下载。
+      parameters:
+        - name: id
+          in: query
+          required: false
+          schema: { type: string }
+          description: 图 id；省略＝只打开图库列表
+      responses:
+        '302':
+          description: 'Location 指向插件页'
+        '200':
+          description: '插件未下载时的 HTML 说明页'
   /api/v1/h5/tools:
     get:
       tags: [Tools]
