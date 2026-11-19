@@ -59,6 +59,16 @@ class CatalogTest(unittest.TestCase):
         self.assertIn(item['status'], ('enabled', 'disabled'))
         self.assertIn('scheduleLabel', item['detail'])
 
+    def test_runtime_unit_carries_channel_and_rollback_point(self):
+        """环境管理页直接渲染这份口径：版本、通道、有无上一版。"""
+        item = units.unit('python')
+        self.assertEqual(item['kind'], 'runtime')
+        self.assertEqual(item['channel'], 'stable')
+        self.assertIn('update', item['actions'])
+        # 没留过回滚点时为 None（App 据此不画"回滚"按钮）
+        self.assertIn('rollbackTo', item)
+        self.assertTrue(item['rollbackTo'] is None or isinstance(item['rollbackTo'], str))
+
 
 class ProviderTest(unittest.TestCase):
     def test_dir_name_roundtrip(self):

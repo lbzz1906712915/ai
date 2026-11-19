@@ -86,6 +86,22 @@ def _runtime_registry():
     return {str(item.get('id')): item for item in data.get('runtimes') or [] if item.get('id')}
 
 
+def _rollback_target(unit_id):
+    """上一版目录（<version>.prev-<时间戳>）对应的版本号；没有回滚点回 None。
+
+    与 env_control.rollback 同一份目录口径：客户端据此决定"回滚"要不要露面，
+    不给一个点了必然失败的入口。
+    """
+    root = pathlib.Path(config.RUNTIME_ROOT) / str(unit_id)
+    try:
+        prevs = sorted(root.glob('*.prev-*'), key=lambda p: p.stat().st_mtime, reverse=True)
+    except OSError:
+        return None
+    if not prevs:
+        return None
+    return prevs[0].name.split('.prev-')[0]
+
+
 def _service_units(base=None):
     if base is None:
         from . import snapshot  # 延迟导入：snapshot 依赖 config/proc，避免循环
@@ -166,6 +182,8 @@ def _runtime_units(declared):
             'bin': meta.get('bin'),
             'actions': list(ACTIONS['runtime']),
             'dependsOn': list(extra.get('depends_on') or []),
+            # 有上一版才给回滚入口；没有就为 null，App 不画必然失败的按钮
+            'rollbackTo': _rollback_target(uid),
         })
     # 声明了但还没装（Windows 首次引导、或换机克隆）：仍然出现在台账里，状态为 missing
     for uid, extra in declared.items():
@@ -180,6 +198,7 @@ def _runtime_units(declared):
             'path': None, 'bin': None,
             'actions': list(ACTIONS['runtime']),
             'dependsOn': list(extra.get('depends_on') or []),
+            'rollbackTo': None,
         })
     return out
 
