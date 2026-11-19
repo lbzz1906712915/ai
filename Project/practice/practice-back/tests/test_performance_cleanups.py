@@ -3,7 +3,6 @@
 覆盖：
 - schema 会话标题单条 UPDATE 回填的四种拼接分支（items 5）
 - wenzhi 文件缓存的 LRU 上限与 mtime 失效（items 6）
-- plot 渲染结果缓存：命中不重画、调用方改动不污染缓存、参数差异分条目（items 7）
 - 归档题不被 _write_question 复活、POST /questions 对归档 id 返回 404（items 4）
 - llm provider/选择文件 5 秒 TTL 缓存：TTL 内不重读、mtime 变化立即重读、失败也缓存（items 10）
 """
@@ -18,7 +17,7 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
-from pycore import llm, plot, schema, wenzhi  # noqa: E402
+from pycore import llm, schema, wenzhi  # noqa: E402
 from pycore.mixins.questions import QuestionsMixin  # noqa: E402
 from pycore.util import fail  # noqa: E402
 
@@ -103,52 +102,6 @@ class WenzhiCacheTest(unittest.TestCase):
         self.assertEqual(wenzhi._read_cached(p), "第一版")
         os.utime(p, ns=(st.st_atime_ns + 10**9, st.st_mtime_ns + 10**9))
         self.assertEqual(wenzhi._read_cached(p), "第二版")
-
-
-# ---------------- items 7: plot 结果缓存 ----------------
-
-class PlotCacheTest(unittest.TestCase):
-    def setUp(self):
-        self.draws = []
-        self._real_draw = plot._draw
-        plot._draw = lambda plotted, x_min, x_max, window, options, colors: (
-            self.draws.append((x_min, x_max, options["width"], options["height"])) or b"PNG")
-        self.addCleanup(setattr, plot, "_draw", self._real_draw)
-        self._saved_cache = dict(plot._plot_cache)
-        self._saved_bytes = plot._plot_cache_bytes
-        plot._plot_cache.clear()
-        plot._plot_cache_bytes = 0
-
-        def restore():
-            plot._plot_cache.clear()
-            plot._plot_cache.update(self._saved_cache)
-            plot._plot_cache_bytes = self._saved_bytes
-        self.addCleanup(restore)
-
-    def render(self, formula="x^2", **kw):
-        params = {"formula": [formula]}
-        params.update({k: [str(v)] for k, v in kw.items()})
-        return plot.render(params)
-
-    def test_same_params_hit_without_redraw(self):
-        p1, w1 = self.render("sin(x)")
-        p2, w2 = self.render("sin(x)")
-        self.assertEqual(p1, p2)
-        self.assertEqual(w1, w2)
-        self.assertEqual(len(self.draws), 1)
-
-    def test_caller_mutation_does_not_poison_cache(self):
-        p1, _ = self.render("x^3")
-        p1["warnings"] = ["伪造"]          # PlotMixin 会把 warnings 写回 payload
-        p2, _ = self.render("x^3")
-        self.assertNotIn("warnings", p2)
-
-    def test_distinguishing_params(self):
-        self.render("x^2", theme="dark")
-        self.render("x^2", theme="light")
-        self.render("x^2", width=640)
-        self.render("x^2", samples=300)
-        self.assertEqual(len(self.draws), 4)
 
 
 # ---------------- items 4: 归档题保护 ----------------

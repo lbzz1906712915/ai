@@ -15,7 +15,7 @@ from pycore.handler import HELP_ROUTES  # noqa: E402
 DOC = pathlib.Path(__file__).resolve().parents[1] / "docs" / "AI_API.md"
 METHODS = {"GET", "POST", "PUT", "DELETE"}
 MUST_ADVERTISE = [
-    ("GET", "/help"), ("GET", "/health"), ("GET", "/plot/function"),
+    ("GET", "/help"), ("GET", "/health"),
     ("POST", "/ai/question-sets/validate"), ("POST", "/ai/question-sets/import"),
     ("POST", "/ai/question-plans/validate"),
 ]

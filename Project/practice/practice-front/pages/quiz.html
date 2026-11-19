@@ -29,7 +29,6 @@
   <!-- 默认就在草稿编辑态：进入答题页就把顶栏换成像草稿条（书写/橡皮/撤销/清空 + 复制/打印），
        所以顶栏不再保留打开草稿的开关，避免出现「再点一下才进草稿」的中间态。 -->
   <span class="tgroup" id="barTools">
-    <button type="button" class="tbtn is-hidden" id="plotEntryBtn" title="函数图预览" aria-label="打开函数图"><span class="tf">ƒ</span></button>
     <button type="button" class="tbtn" id="copyBarBtn" data-action="copy-stem" data-question-index="0" title="复制题干并问豆包" aria-label="复制题干并问豆包">
       <svg class="hdr-ic" aria-hidden="true"><use href="#doubao"/></svg>
     </button>
@@ -111,34 +110,6 @@
 </footer>
 <div class="qz-scrim" id="recScrim"></div>
 
-<!-- 函数图预览（后端 /plot/function 出图，输入变化实时重绘；不调用 AI） -->
-<div class="function-plot-modal" id="functionPlotModal" aria-hidden="true">
-  <div class="function-plot-modal-bg" data-action="close-function-plot"></div>
-  <section class="function-plot-modal-card" role="dialog" aria-modal="true" aria-labelledby="functionPlotTitle">
-    <header class="function-plot-modal-hd">
-      <div>
-        <h2 id="functionPlotTitle">函数图预览</h2>
-        <p id="functionPlotHint">从题干中识别到的函数可直接预览，也可手动修改。</p>
-      </div>
-      <button type="button" class="function-plot-close" data-action="close-function-plot" aria-label="关闭函数图预览">×</button>
-    </header>
-    <div class="function-plot-controls">
-      <div class="function-plot-list" id="quizFunctionList"></div>
-      <div class="function-plot-range">
-        <label class="function-plot-field">x 起<input class="function-plot-num" type="number" step="any" id="quizPlotXMin" placeholder="-5" aria-label="x 最小值"></label>
-        <label class="function-plot-field">x 止<input class="function-plot-num" type="number" step="any" id="quizPlotXMax" placeholder="5" aria-label="x 最大值"></label>
-        <label class="function-plot-check"><input type="checkbox" id="quizPlotLogY"><span>对数纵轴</span></label>
-      </div>
-      <div class="function-plot-actions">
-        <button type="button" class="btn btno btn-sm" data-action="add-plot-function">添加函数</button>
-        <button type="button" class="btn btnp btn-sm" data-action="draw-plot-function">绘制</button>
-        <button type="button" class="btn btno btn-sm" data-action="reset-plot-view">重置区间</button>
-      </div>
-    </div>
-    <div class="function-plot-error" id="quizFunctionError" role="status"></div>
-    <div class="function-plot-canvas" id="quizFunctionGraph"></div>
-  </section>
-</div>
 
 <!-- 单题草稿：一屏一题，可写区就是整个答题区域（题干选项之外到底栏上方的空白也算），笔迹按比例保存。 -->
 <div class="draft-overlay" id="draftOverlay" aria-hidden="true">
@@ -163,7 +134,6 @@
 <script src="../public/js/render-content.js"></script>
 <script src="../public/js/load-icons.js"></script>
 <script src="../public/js/shell.js"></script>
-<script src="../public/js/function-plot.js"></script>
 <script src="quiz.js"></script>
 </body>
 </html>

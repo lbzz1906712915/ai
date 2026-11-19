@@ -104,15 +104,5 @@
   API.updateWrongRecallState = function(data, extra){ return request('/wrong-book/recall/state', Object.assign(jsonOptions('PUT', data||{}), extra||{})); };
   // 删除错题本里的单道题：同时从错题本和进行中的错题练习会话删除
   API.deleteWrongBookItem = function(questionId){ return request('/wrong-book/'+encodeURIComponent(questionId), {method:'DELETE'}); };
-  API.plotFunction = function(params){
-    var body = params || {};
-    var query = new URLSearchParams();
-    var formulas = Array.isArray(body.formula) ? body.formula : [body.formula];
-    formulas.filter(Boolean).forEach(function(fn){ query.append('formula', fn); });
-    ['x_min','x_max','width','height','samples','grid','log_y','theme','title'].forEach(function(key){
-      if(body[key] != null && body[key] !== '') query.set(key, body[key]);
-    });
-    return request('/plot/function?'+query.toString());
-  };
   window.PracticeAPI=API;
 })();

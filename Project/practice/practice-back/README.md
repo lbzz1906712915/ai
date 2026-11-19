@@ -1,6 +1,6 @@
 # practice-back
 
-Practice 的后端：单进程 stdlib HTTP 服务（Python 3.9，`ThreadingHTTPServer`），同时提供 JSON 接口和 `practice-front/` 静态页，数据落在一个 SQLite 文件里。
+Practice 的后端：单进程 stdlib HTTP 服务（Python 3.14，`ThreadingHTTPServer`），同时提供 JSON 接口和 `practice-front/` 静态页，数据落在一个 SQLite 文件里。解释器在 `.venv`（由 `~/AI/assets/runtime/python/cpython-3.14.10` 创建），无第三方依赖。
 
 ## 运行
 

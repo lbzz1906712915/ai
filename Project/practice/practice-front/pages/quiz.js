@@ -125,8 +125,8 @@ var SM = {
 
 /* ---- DOM 引用 ---- */
 var $quizArea, $qContainer;
-var $numGrid, $prFill, $quizTitle, $plotEntryBtn;
-// 顶栏工具胶囊：默认就在草稿编辑态，整组直接被草稿条（#draftTools）顶掉，只在初始化前保留函数图/复制/打印作为兜底。
+var $numGrid, $prFill, $quizTitle;
+// 顶栏工具胶囊：默认就在草稿编辑态，整组直接被草稿条（#draftTools）顶掉，只在初始化前保留复制/打印作为兜底。
 // 复制、打印两组各一颗（同一时刻只有一组可见），草稿态才不会被整组换掉而消失。
 var $barTools, $copyBarBtns, $printBarBtns, $draftTools, $draftSubLabel;
 var $submitBtn, $pauseBtn, $quizTimer;
@@ -144,7 +144,6 @@ function initQuizRefs(){
   $numGrid = $('numGrid');
   $prFill = $('prFill');
   $quizTitle = $('quizTitle');
-  $plotEntryBtn = $('plotEntryBtn');
   $barTools = $('barTools');
   $copyBarBtns = [$('copyBarBtn'), $('copyDraftBtn')].filter(Boolean);
   $printBarBtns = [$('printBarBtn'), $('printDraftBtn')].filter(Boolean);
@@ -523,7 +522,6 @@ function mapPracticeItem(item){
     stemFormat: item.stem_format || 'plain',
     type: item.question_type,
     weight: item.weight || 1,
-    plotExpressions: Array.isArray(item.plot_expressions) ? item.plot_expressions : [],
     multiSelectCount: item.question_type === 'multiple_choice' ? Math.max(2, parseInt(item.multi_select_count || 0, 10) || 2) : 0,
     o: optionsToText(options),
     optionModels: options,
@@ -548,7 +546,6 @@ function mapRecordQuestion(question){
     stemFormat: question.stem_format || 'plain',
     type: question.question_type,
     weight: question.weight || 1,
-    plotExpressions: Array.isArray(question.plot_expressions) ? question.plot_expressions : [],
     multiSelectCount: question.question_type === 'multiple_choice' ? Math.max(2, parseInt(question.multi_select_count || 0, 10) || 2) : 0,
     o: optionsToText(optionModels),
     optionModels: optionModels,
@@ -573,7 +570,6 @@ function mapStudyQuestion(question){
     stemFormat: question.stem_format || 'plain',
     type: question.question_type,
     weight: question.weight || 1,
-    plotExpressions: Array.isArray(question.plot_expressions) ? question.plot_expressions : [],
     multiSelectCount: question.question_type === 'multiple_choice' ? Math.max(2, parseInt(question.multi_select_count || 0, 10) || 2) : 0,
     o: optionsToText(optionModels),
     optionModels: optionModels,
@@ -635,7 +631,6 @@ function loadFromURL(){
           stemFormat:item.stem_format||'plain',
           type:item.question_type,
           weight:item.weight||1,
-          plotExpressions:Array.isArray(item.plot_expressions)?item.plot_expressions:[],
           multiSelectCount:item.question_type==='multiple_choice'?Math.max(2,parseInt(item.multi_select_count||0,10)||2):0,
           o:optionsToText(optionModels),
           optionModels:optionModels,
@@ -1438,8 +1433,7 @@ function closeRecPanel(){
   $recPanel.classList.remove('open');
   $recPanel.setAttribute('aria-hidden','true');
   if($recScrim) $recScrim.classList.remove('on');
-  var overlayOpen = ($('resultOverlay') && $('resultOverlay').classList.contains('s'))
-    || ($('functionPlotModal') && $('functionPlotModal').classList.contains('open'));
+  var overlayOpen = ($('resultOverlay') && $('resultOverlay').classList.contains('s'));
   if(!overlayOpen) document.body.style.overflow = '';
 }
 
@@ -2164,11 +2158,6 @@ function updateProgress(){
   updateSubmitVisibility();
   if($prFill) $prFill.style.transform = 'scaleX('+(total?(i+1)/total:0)+')';
   updatePanelSummary();
-  if($plotEntryBtn){
-    var q = QuizState.questions[i];
-    var hasPlot = !!(q && Array.isArray(q.plotExpressions) && q.plotExpressions.some(function(v){ return typeof v==='string' && v.trim(); }));
-    $plotEntryBtn.classList.toggle('is-hidden', !hasPlot);
-  }
   updateBarTools();
 }
 /* ================================================================
@@ -2424,168 +2413,6 @@ function copyQuestionStem(index, button){
   });
 }
 
-/* ---- 题干函数图：仅规则提取，不使用 AI ---- */
-var activePlotQuestionIndex = -1;
-
-function normalizePlotExpression(raw){
-  var value = String(raw || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/[＝﹦]/g, '=')
-    .replace(/[×·]/g, '*').replace(/÷/g, '/')
-    .replace(/[（]/g, '(').replace(/[）]/g, ')')
-    .replace(/[，。；;、：:！？?]/g, ' ')
-    .replace(/[−–—]/g, '-')
-    .replace(/\$+/g, '')
-    .replace(/\\left|\\right|\\displaystyle|\\text\s*\{[^}]*\}/g, '')
-    .replace(/\\(sin|cos|tan|log|ln|exp)/gi, '$1')
-    .replace(/\\pi/gi, 'pi')
-    .replace(/√\s*\(?\s*([^\s)]+)\s*\)?/g, 'sqrt($1)')
-    .replace(/\\sqrt\s*\{([^{}]+)\}/g, 'sqrt($1)')
-    .replace(/\\d?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, '(($1)/($2))')
-    .replace(/\|\s*([^|]+?)\s*\|/g, 'abs($1)')
-    .replace(/\\ne\b/g, '!=')
-    .replace(/[²]/g, '^2').replace(/[³]/g, '^3')
-    .replace(/\^\s*\{([^{}]+)\}/g, '^($1)')
-    .replace(/[\s\u00a0]+/g, ' ').trim();
-  // 等式后紧跟中文题干时，中文字符开始即为表达式边界。
-  value = value.replace(/[\u4e00-\u9fff].*$/, '').replace(/[。；;，、：:！？?].*$/, '').trim();
-  // 绘图库要求三角函数使用括号；兼容题干常见的 sin x、\\sin{x}、sin²x 写法。
-  value = value
-    .replace(/\b(asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|sqrt|abs|log|ln|exp)\s*\{\s*([^{}]+?)\s*\}/gi, '$1($2)')
-    .replace(/\b(sin|cos|tan)\s*\^\s*(\d+)\s*\(?\s*([xX])\s*\)?/gi, '($1($3)^$2)')
-    .replace(/\b(asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|sqrt|abs|log|ln|exp)\s+([xX])\b/gi, '$1($2)');
-  // function-plot 使用 log，题干中的 ln 统一转为 log；补齐 2x、)x 等省略乘号。
-  value = value.replace(/\bln\s*\(/gi, 'log(');
-  return value.replace(/([0-9)])\s*([xX])\b/g, '$1*$2');
-}
-
-function isSafePlotExpression(expression){
-  if(!expression || expression.length > 180) return false;
-  if(!/[xX]/.test(expression)) return false;
-  // 白名单只允许数学表达式字符与常用函数名，避免把题干自然语言误送进绘图库。
-  if(!/^[0-9xX+\-*/^().,\s_a-zA-Z]+$/.test(expression)) return false;
-  var words = expression.match(/[a-zA-Z_]+/g) || [];
-  return words.every(function(word){
-    return /^(x|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|sqrt|abs|log|ln|exp|floor|ceil|pi|e)$/i.test(word);
-  });
-}
-
-function extractFunctionExpressions(stem){
-  var text = String(stem || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\$([^$]+)\$/g, '$1')
-    .replace(/\\\(([^]+?)\\\)/g, '$1');
-  // 只匹配明确的 y=、f(x)=、g(x)= 等写法；不会从描述文字推导函数。
-  // 先按等号切段，再由规范化与白名单决定是否可绘制，避免 LaTex 分式被正则提前截断。
-  var matcher = /\b(?:y|f|g|h)\s*(?:\(\s*x\s*\))?\s*[=＝﹦]\s*/gi;
-  var found = [], match;
-  while((match = matcher.exec(text))){
-    var tail = text.slice(matcher.lastIndex);
-    var next = tail.search(/(?:\s+(?:且|并且|其中|若|则|当|在|求|为|的|有|满足)\b|[。；;，、！？?]|[（(]\s*(?:\$?\s*x\s*\\ne|x\s*!=))/);
-    var expression = normalizePlotExpression(next >= 0 ? tail.slice(0, next) : tail);
-    if(isSafePlotExpression(expression) && found.indexOf(expression) < 0) found.push(expression);
-  }
-  return found.slice(0, 5);
-}
-
-function plotRow(value){
-  var item = document.createElement('div');
-  item.className = 'function-plot-row';
-  item.innerHTML = '<input class="function-plot-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" aria-label="函数表达式" placeholder="例如：x^2 - 2*x + 1">'+
-    '<button type="button" class="function-plot-remove" aria-label="删除此函数">×</button>';
-  var input = item.querySelector('input');
-  input.value = value || '';
-  // 实时渲染：输入停顿即出图；回车仍可立即强制绘制。
-  input.addEventListener('input', scheduleQuizFunctionPlot);
-  input.addEventListener('keydown', function(event){ if(event.key === 'Enter'){ event.preventDefault(); drawQuizFunctionPlot(); } });
-  item.querySelector('button').addEventListener('click', function(){
-    var list = $('quizFunctionList');
-    if(list.children.length > 1) item.remove(); else input.value = '';
-    scheduleQuizFunctionPlot();
-  });
-  return item;
-}
-
-function plotExpressions(){
-  var list = $('quizFunctionList');
-  if(!list) return [];
-  return Array.prototype.slice.call(list.querySelectorAll('input')).map(function(input){ return normalizePlotExpression(input.value); }).filter(Boolean);
-}
-
-/* 弹窗里的区间控件：留空即用服务端默认 -5..5。 */
-function plotDrawOptions(){
-  var xMin = $('quizPlotXMin'), xMax = $('quizPlotXMax'), logY = $('quizPlotLogY');
-  return {
-    xMin: xMin ? xMin.value.trim() : '',
-    xMax: xMax ? xMax.value.trim() : '',
-    logY: !!(logY && logY.checked),
-    heightMin: 280, heightMax: 460, heightWeight: 0.48
-  };
-}
-
-function drawQuizFunctionPlot(){
-  var graph = $('quizFunctionGraph'), error = $('quizFunctionError');
-  if(!graph || !error) return;
-  // 出图在后端（GET /plot/function），这里只负责把返回的图像放进弹窗。
-  if(window.QuizFunctionPlot){
-    QuizFunctionPlot.draw(graph, error, plotExpressions(), plotDrawOptions());
-  } else {
-    graph.innerHTML = '';
-    error.textContent = '函数绘图组件未加载。';
-  }
-}
-
-var quizPlotTimer = null;
-function scheduleQuizFunctionPlot(){
-  // 连续输入合并成一次请求，避免每个按键都打后端。
-  if(quizPlotTimer) window.clearTimeout(quizPlotTimer);
-  quizPlotTimer = window.setTimeout(function(){ quizPlotTimer = null; drawQuizFunctionPlot(); }, 400);
-}
-
-function resetQuizPlotRange(){
-  ['quizPlotXMin', 'quizPlotXMax'].forEach(function(id){
-    var el = $(id);
-    if(el) el.value = '';
-  });
-  var logY = $('quizPlotLogY');
-  if(logY) logY.checked = false;
-  drawQuizFunctionPlot();
-}
-
-function openFunctionPlot(index){
-  var modal = $('functionPlotModal'), list = $('quizFunctionList'), hint = $('functionPlotHint');
-  var question = QuizState.questions[index];
-  if(!modal || !list || !question) return;
-  // 记录栏可能盖在题面上，先收起再开浮层，避免两层叠加。
-  closeRecPanel();
-  activePlotQuestionIndex = index;
-  var storedExpressions = Array.isArray(question.plotExpressions) ? question.plotExpressions.filter(function(value){ return typeof value === 'string' && value.trim(); }) : [];
-  var expressions = storedExpressions.length ? storedExpressions : extractFunctionExpressions(question.q || '');
-  list.innerHTML = '';
-  if(expressions.length){
-    expressions.forEach(function(expression){ list.appendChild(plotRow(expression)); });
-    hint.textContent = storedExpressions.length
-      ? '已从题目专用字段导入函数；可修改后再绘制。'
-      : '旧题未配置函数字段，已按明确的函数等式从题干提取；可修改后再绘制。';
-  }else{
-    list.appendChild(plotRow(''));
-    hint.textContent = '该题未配置可绘制函数。请手动输入；不会从描述文字猜测。';
-  }
-  modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden';
-  window.setTimeout(function(){
-    var input = list.querySelector('input');
-    if(expressions.length) drawQuizFunctionPlot();
-    else if(input) input.focus();
-  }, 0);
-}
-
-function closeFunctionPlot(){
-  var modal = $('functionPlotModal');
-  if(!modal) return;
-  modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true');
-  if(!$('resultOverlay') || !$('resultOverlay').classList.contains('s')) document.body.style.overflow = '';
-}
-
 // 删除错题本里的当前题
 function handleDeleteWrongBookItem(){
   var q = QuizState.questions[QuizState.currentQuestionIndex];
@@ -2718,8 +2545,6 @@ function leaveQuizPageAfterDraftSave(){
 
 // 安卓壳的返回键通过 window.leaveQuizPage 交还给页面处理，删掉会让物理返回失效。
 window.leaveQuizPage = leaveQuizPage;
-window.addEventListener('keydown', function(event){ if(event.key === 'Escape') closeFunctionPlot(); });
-
 window.addEventListener('pagehide', function(){ flushAnswerSaves(); });
 window.addEventListener('beforeunload', function(){
   flushAnswerSaves();
@@ -2771,33 +2596,16 @@ document.addEventListener('click', function(event){
   if(copyStem){ copyQuestionStem(QuizState.currentQuestionIndex, copyStem); return; }
   var printRec = event.target.closest('[data-action="print-record"]');
   if(printRec){ printQuizRecord(); return; }
-  var openPlot = event.target.closest('[data-action="open-function-plot"]');
-  if(openPlot){ openFunctionPlot(Number(openPlot.dataset.questionIndex)); return; }
   if(event.target.closest('[data-action="draft-undo"]')){ DraftState.strokes.pop(); drawDraft(); return; }
   if(event.target.closest('[data-action="draft-clear"]')){ DraftState.strokes=[]; drawDraft(); return; }
   if(event.target.closest('[data-action="draft-pen"]')){ setDraftTool(false); return; }
   if(event.target.closest('[data-action="draft-eraser"]')){ setDraftTool(true); return; }
-  if(event.target.closest('[data-action="close-function-plot"]')){ event.preventDefault(); closeFunctionPlot(); return; }
-  if(event.target.closest('[data-action="add-plot-function"]')){
-    var plotList = $('quizFunctionList');
-    if(plotList){ plotList.appendChild(plotRow('')); plotList.lastElementChild.querySelector('input').focus(); }
-    return;
-  }
-  if(event.target.closest('[data-action="draw-plot-function"]')){ drawQuizFunctionPlot(); return; }
-  if(event.target.closest('[data-action="reset-plot-view"]')){ resetQuizPlotRange(); return; }
-  var plotEntry = event.target.closest('#plotEntryBtn');
-  if(plotEntry){ openFunctionPlot(QuizState.currentQuestionIndex); return; }
   var wrong = event.target.closest('[data-action="goto-wrong"]');
   if(wrong){ gotoWrong(); return; }
   var backBtn = event.target.closest('#quizBackBtn');
   if(backBtn){ leaveQuizPage(); }
   var deleteWrongBookBtn = event.target.closest('#deleteWrongBookBtn');
   if(deleteWrongBookBtn){ handleDeleteWrongBookItem(); return; }
-});
-
-// 区间与对数轴控件：改动即实时重绘。
-document.addEventListener('change', function(event){
-  if(event.target.closest('#quizPlotXMin, #quizPlotXMax, #quizPlotLogY')) drawQuizFunctionPlot();
 });
 
 })();

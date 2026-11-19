@@ -24,7 +24,6 @@ from .mixins.ai_question_sets import AIQuestionSetsMixin
 from .mixins.ai_generation import AIGenerationMixin
 from .mixins.ai_mindmaps import AIMindmapsMixin
 from .mixins.materials import MaterialsMixin
-from .mixins.plot import PlotMixin
 from .mixins.practice import PracticeMixin
 from .mixins.settings import SettingsMixin
 from .mixins.question_sets import QuestionSetsMixin
@@ -66,7 +65,6 @@ class UtilsMixin:
 HELP_ROUTES = [
     ("GET", "/help", "接口自述：本表 + 调用约定（调用前先查这里）"),
     ("GET", "/health", "健康检查"),
-    ("GET", "/plot/function", "函数图渲染：formula（可重复传或用 ; 分隔多条）+ x_min/x_max/width/height/samples/grid/log_y/theme/title，返回 image/png 的 base64 dataUrl"),
     ("GET", "/dashboard", "首页面板聚合"),
     ("GET", "/subjects", "科目列表"),
     ("POST", "/subjects", "新建科目 {name}"),
@@ -171,10 +169,6 @@ class DispatchMixin(UtilsMixin):
         # health
         if path == "/health" and method == "GET":
             return self._health()
-
-        # 函数绘图（服务端出图，前端只展示返回的图像）
-        if path == "/plot/function" and method == "GET":
-            return self._plot_function(query)
 
         # dashboard
         if path == "/dashboard" and method == "GET":
@@ -378,7 +372,6 @@ MIXINS = (
     SubjectsMixin,
     QuestionsMixin,
     MaterialsMixin,
-    PlotMixin,
     QuestionSetsMixin,
     PracticeMixin,
     SettingsMixin,
@@ -639,7 +632,7 @@ class PracticeHandler(*(MIXINS + (http.server.BaseHTTPRequestHandler,))):
         if path == "/health" or path == "/help" or path.startswith((
             "/dashboard", "/subjects", "/questions", "/materials",
             "/question-sets", "/ai", "/practice-sessions", "/answer-edits", "/records",
-            "/progress", "/weak-points", "/plot", "/wrong-book",
+            "/progress", "/weak-points", "/wrong-book",
         )):
             return path
         return None

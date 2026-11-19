@@ -15,7 +15,6 @@ import json
 import re
 import sys
 import urllib.error
-import urllib.parse
 import urllib.request
 
 DUMMY = "selfcheck-x"
@@ -45,7 +44,6 @@ def check_error_shape(base):
     探针全部只读或只校验，不写运行数据。
     """
     probes = [
-        ("绘图公式非法", "GET", "/plot/function?formula=" + urllib.parse.quote("x^"), 400, True),
         ("题集不存在", "GET", "/ai/question-sets/" + DUMMY + "/detail", 404, True),
         ("出题计划项数不符", "POST", "/ai/question-plans/validate", 400, True),
         ("练习记录不存在", "GET", "/records/" + DUMMY, 404, False),

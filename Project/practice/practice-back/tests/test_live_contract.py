@@ -64,18 +64,6 @@ class LiveContractTest(unittest.TestCase):
         self.assertEqual(payload["error"], payload["message"])
         self.assertEqual(payload["error_code"], "NO_ROUTE")
 
-    def test_plot_failure_carries_a_machine_code(self):
-        status, payload = self.get_json("/plot/function?formula=system(x)")
-        self.assertEqual(status, 400)
-        self.assertEqual(payload["error_code"], "UNKNOWN_SYMBOL")
-        self.assertEqual(payload["error"], payload["message"])
-
-    def test_plot_success_returns_png_data_url(self):
-        status, payload = self.get_json("/plot/function?formula=sin(x)")
-        self.assertEqual(status, 200)
-        self.assertTrue(payload["image"]["dataUrl"].startswith("data:image/png;base64,"))
-        self.assertEqual(payload["image"]["mediaType"], "image/png")
-
     def test_every_page_asset_resolves(self):
         """每个页面的 css/js 引用都必须 200：改文件名或漏 tag 都会在这里暴露。"""
         root = config.FRONT_ROOT

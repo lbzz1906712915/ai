@@ -19,8 +19,8 @@ body.quiz-page{
 
 /* 答题页不挂整站页头和底部标签，导航由题集条的返回键和记录栏承担。 */
 body.quiz-page .mobile-nav{display:none!important}
-/* 只屏蔽整站页头；题集条与画图弹窗自己的 header 必须留着。 */
-body.quiz-page header:not(.qz-bar):not(.function-plot-modal-hd){display:none!important}
+/* 只屏蔽整站页头；题集条自己的 header 必须留着。 */
+body.quiz-page header:not(.qz-bar){display:none!important}
 body.quiz-page .ly,
 body.quiz-page .ns ~ .ly,
 body.quiz-page .ns.cl ~ .ly{padding-top:0!important}
@@ -508,22 +508,6 @@ html.print-ready body.quiz-page .draft-write-area{width:auto;margin:0;padding:0}
 @media(max-width:760px){
   .question-stem-row{gap:8px;margin-bottom:14px}
 }
-
-/* ---- 题干函数图预览弹框 ---- */
-.function-plot-modal{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:18px;background:var(--overlay-bg)}
-.function-plot-modal.open{display:flex}
-.function-plot-modal-bg{position:absolute;inset:0;z-index:0}
-.function-plot-modal-card{position:relative;z-index:1;display:flex;flex-direction:column;width:min(760px,100%);max-height:min(90vh,760px);padding:16px;border-radius:16px;background:var(--surface);box-shadow:var(--shadow-lg);overflow:hidden}
-.function-plot-modal-hd{display:flex;align-items:flex-start;gap:14px;margin:0 0 12px;padding:0;background:transparent;border:0;height:auto;flex:none}
-.function-plot-modal-hd>div{min-width:0;flex:1}.function-plot-modal-hd h2{margin:0;color:var(--ink);font-size:18px;line-height:1.35}.function-plot-modal-hd p{margin:4px 0 0;color:var(--sub);font-size:12px;line-height:1.5}
-.function-plot-close{position:relative;z-index:2;width:36px;height:36px;border:0;border-radius:9px;background:var(--hover);color:var(--sub);font-size:26px;line-height:1;cursor:pointer;touch-action:manipulation;flex:none}
-.function-plot-controls{flex:none}.function-plot-list{display:flex;flex-direction:column;gap:7px}.function-plot-row{display:flex;gap:8px}.function-plot-input{min-width:0;flex:1;padding:9px 10px;border:1px solid var(--divider);border-radius:8px;background:var(--bg);color:var(--ink);font:500 14px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace}.function-plot-remove{width:36px;border:1px solid var(--divider);border-radius:8px;background:var(--surface);color:var(--sub);font-size:20px;cursor:pointer}
-/* 区间控件：留空走服务端默认范围，改动即重新出图 */
-.function-plot-range{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px}.function-plot-field{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;font-weight:600}.function-plot-num{width:76px;padding:7px 8px;border:1px solid var(--divider);border-radius:8px;background:var(--bg);color:var(--ink);font:500 13px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center}.function-plot-check{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:12px;font-weight:600;cursor:pointer}
-.function-plot-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.function-plot-error{min-height:19px;margin:8px 0 4px;color:var(--err);font-size:12px;line-height:1.45}
-/* 图像由后端渲染返回，容器只做承载与滚动 */
-.function-plot-canvas{min-height:300px;flex:1;display:flex;align-items:center;justify-content:center;border-radius:10px;background:var(--bg);overflow:auto}.function-plot-image{display:block;width:100%;height:auto;-webkit-user-select:none;user-select:none}.function-plot-loading{color:var(--faint);font-size:12px;font-weight:600}
-@media(max-width:760px){.function-plot-modal{align-items:flex-end;padding:0}.function-plot-modal-card{width:100%;max-height:92vh;padding:14px;border-radius:16px 16px 0 0;border-bottom:0}.function-plot-canvas{min-height:280px}.function-plot-modal-hd h2{font-size:17px}}
 
 /* ---- 解析/回顾页标签与解析区 ---- */
 body.quiz-page .qh{
@@ -1035,15 +1019,11 @@ body.quiz-page .katex .overline-line{border-bottom:.04em solid currentColor!impo
 body.quiz-page .katex .underline-line{border-bottom:.04em solid currentColor!important}
 body.quiz-page button,body.quiz-page .btn,body.quiz-page input,body.quiz-page select,body.quiz-page textarea,
 body.quiz-page .qz-panel,body.quiz-page .qz-panel-hd,body.quiz-page .qz-filters .f,
-body.quiz-page .dock-rec,body.quiz-page .dock-step,body.quiz-page .qz-clock,body.quiz-page .bar-btn,
-body.quiz-page .function-plot-modal-card,body.quiz-page .function-plot-input,body.quiz-page .function-plot-num,
-body.quiz-page .function-plot-remove{border:0!important;outline:0!important}
+body.quiz-page .dock-rec,body.quiz-page .dock-step,body.quiz-page .qz-clock,body.quiz-page .bar-btn{border:0!important;outline:0!important}
 body.quiz-page .bar-btn,body.quiz-page .qz-clock,body.quiz-page .dock-rec,body.quiz-page .dock-step,
-body.quiz-page .tbtn,body.quiz-page .qz-filters .f,body.quiz-page .function-plot-input,
-body.quiz-page .function-plot-num,body.quiz-page .function-plot-remove{background:var(--button-bg,#2a3038);color:var(--ink)}
+body.quiz-page .tbtn,body.quiz-page .qz-filters .f{background:var(--button-bg,#2a3038);color:var(--ink)}
 body.quiz-page .bar-btn:hover,body.quiz-page .qz-clock:hover,body.quiz-page .dock-rec:hover,
-body.quiz-page .dock-step:hover,body.quiz-page .tbtn:hover,body.quiz-page .qz-filters .f:hover,
-body.quiz-page .function-plot-remove:hover{background:var(--button-bg-hover,#343c46);color:var(--ink)}
+body.quiz-page .dock-step:hover,body.quiz-page .tbtn:hover,body.quiz-page .qz-filters .f:hover{background:var(--button-bg-hover,#343c46);color:var(--ink)}
 body.quiz-page .btnp{background:var(--accent);color:var(--btn-text);box-shadow:none}
 body.quiz-page .btnp:hover{background:var(--accent2);color:#fff;box-shadow:none}
 body.quiz-page .dock-submit{background:var(--err);color:#fff}
@@ -1102,7 +1082,6 @@ body.quiz-page .quiz-exit-hint{
 
 /* 网页弹窗必须盖在常驻草稿层之上：交卷确认、成绩、函数图和通用确认框统一高于 z-index 1200。 */
 body.quiz-page > .overlay,
-body.quiz-page > .function-plot-modal,
 body.quiz-page > .dlg,
 body.quiz-page > .toast{
   z-index:1300!important;
