@@ -5,7 +5,7 @@ description: "A股、全球指数、商品、板块情绪与 ETF 行情的统一
 
 # 行情与视频取数
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。取数只走 MCP 工具 `guard_market_query` / `guard_bili_extract`；参数、响应字段与错误码查 `guard_system_help` 与 `Project/guard/toolplane/openapi.yaml`，本文只写用法、口径与陷阱，不重复接口字段，也不 curl 直连 HTTP 路由（仅供桥内部传输与本机运维）。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。取数只走 MCP 工具 `guard_market_query` / `guard_bili_extract`；参数、响应字段与错误码查 `guard_system_help` 与 `Core/toolplane/openapi.yaml`，本文只写用法、口径与陷阱，不重复接口字段，也不 curl 直连 HTTP 路由（仅供桥内部传输与本机运维）。
 
 ## 决策辅助（用户投资原则最高权重）
 

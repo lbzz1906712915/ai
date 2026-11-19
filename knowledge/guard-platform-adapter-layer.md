@@ -1,0 +1,32 @@
+---
+name: 守护平台适配层（guard/platform）
+description: 守护系统命令收口到 guard/platform：门面+macos/windows 双实现、缺能力抛 Unsupported；列出已收口能力、Windows 四处无等价物与验证方式
+type: project
+scope: global
+created: 2026-11-19
+updated: 2026-11-19
+---
+
+# 守护平台适配层（guard/platform）
+
+## 结构
+- `guard/platform/__init__.py`：唯一门面，按 sys.platform 选 macos/windows，未知平台落 NullImpl（全部抛 Unsupported）；另提供 `exe()`（Windows 补 .exe）。
+- `macos.py`：现网实现，命令串与解析口径从原调用点原样搬来（电池温度仍取 AppleSmartBatteryPack 的 0.01°C、内存仍按 active+wired+compressor 页数、监听端口仍走 lsof、认领仍走 pgrep/lsof）。
+- `windows.py`：netstat/tasklist/Get-Process/Get-CimInstance/ffprobe/ffplay 的等价实现；未在真机 Windows 验证，迁移时先复核 processes/applications/metrics 三处字段。
+- `base.py`：run()（超时折成 CompletedProcess）、disk_percent()、Unsupported、NullImpl。
+
+## 已收口的能力
+listeners / lan_address / preferred_lan_address / processes / applications / boot_seconds / metrics / disk_percent / instance_id / current_user / pid_owner / pid_listening / pids_matching / kill_pids / audio_duration / play_audio / stop_audio / interface_address / mdns_browse / mdns_resolve / mdns_listen / run_script / script_shell / restart_daemon / try_lock / unlock。
+
+## Windows 四处没有等价物
+1. launchd 自启与守护自重启：需先注册 Windows 服务，restart_daemon 读 GUARD_SERVICE_NAME，否则回 False。
+2. dns-sd 浏览/常驻订阅：Windows 返回 None，设备上线事件通道关闭；无线调试仍走 `adb mdns` + 端口扫描。
+3. zsh 构建脚本：script_shell 抛 Unsupported，项目 .sh 要改写 PowerShell/.bat 后由 tools 显式调用。
+4. TCC 完整磁盘访问：Windows 没有这个概念，权限失败就是普通 ACL 错误，main 的磁盘自检语义需重写。
+
+## 验证方式
+`python -m unittest discover -s tests`（904 条全绿，含新增 tests/test_platform.py）、compileall，再 `launchctl kickstart -k gui/$(id -u)/com.guard.daemon` 后看 /status：8 个被管服务全部 running+healthy，/api/v1/mac/processes 返进程与程序清单，/api/v1/voice/stop 正常。
+
+**Why:** 原先 ps/lsof/launchctl/dns-sd/afplay 等散落在 9 个业务模块，迁 Windows 时一处都不可用，逐个改调用点等于把平台判断撒进业务层；收口后换平台只新增一个实现文件，macOS 行为可逐字保持等价。
+
+**How to apply:** 系统命令只写在 guard/platform/ 里，业务模块一律调门面函数；新增能力先加 __init__.py 门面，再在 macos.py 与 windows.py 各实现一份，缺等价物就抛 Unsupported 让调用方降级，不伪造结果；base 只依赖标准库，禁止 config/util 反向引用。

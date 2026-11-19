@@ -1,0 +1,100 @@
+"""每日进程换新（2026-11-16 用户定）：serve 换新之后逐个换掉跑着旧代码的常驻进程。
+
+守的三条口径，任何一条破了这里都要红：
+- 顺序固定：serve 先，bridge → practice → guard 依次；
+- 单步失败只回报，不抛异常、不拦后面的步骤；
+- 守护自换新必须过两道闸：编译自检不通过不换、别的任务在跑不换。
+"""
+import unittest
+from unittest import mock
+
+from guard import config, schedule
+
+
+class StackRestartTest(unittest.TestCase):
+    def setUp(self):
+        self.real_restart_managed = schedule._restart_managed
+        self.patches = [
+            mock.patch.object(schedule.opencode_bridge, 'restart_serve',
+                              lambda: {'ok': True, 'result': 'serve 已换新 pid=100'}),
+            mock.patch.object(schedule, '_restart_managed',
+                              lambda name, wait_sec=20: (True, f'{name} pid=200')),
+            mock.patch.object(schedule, '_guard_restart_deferred',
+                              lambda logger: (True, '守护 5s 后由 launchd 换新')),
+        ]
+        for p in self.patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_runs_serve_then_each_target_in_order(self):
+        calls = []
+        with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
+                               lambda: calls.append('serve') or {'ok': True, 'result': 'ok'}), \
+             mock.patch.object(schedule, '_restart_managed',
+                               lambda name, wait_sec=20: calls.append(name) or (True, name)), \
+             mock.patch.object(schedule, '_guard_restart_deferred',
+                               lambda logger: calls.append('guard') or (True, 'guard')), \
+             mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge', 'practice', 'guard')):
+            out = schedule._run_stack_restart(mock.Mock())
+        self.assertEqual(calls, ['serve', 'bridge', 'practice', 'guard'])
+        self.assertTrue(out['ok'])
+
+    def test_serve_failure_is_reported_and_rest_continue(self):
+        with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
+                               lambda: {'ok': False, 'result': '桥请求失败'}), \
+             mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge',)):
+            out = schedule._run_stack_restart(mock.Mock())
+        self.assertFalse(out['ok'])
+        self.assertIn('桥请求失败', out['result'])
+        self.assertIn('bridge pid=200', out['result'])
+
+    def test_managed_service_that_never_gets_healthy_is_failure(self):
+        with mock.patch.object(schedule.proc, 'stop_proc', lambda n: None), \
+             mock.patch.object(schedule.proc, 'spawn', lambda n: None), \
+             mock.patch.object(schedule.time, 'sleep', lambda s: None), \
+             mock.patch.object(schedule.snapshot, 'snapshot',
+                               lambda: {'services': {'bridge': {'running': False}}}):
+            ok, note = self.real_restart_managed('bridge', wait_sec=0)
+        self.assertFalse(ok)
+        self.assertIn('未就绪', note)
+
+
+class GuardSelfRestartTest(unittest.TestCase):
+    """守护自己换新是唯一有可能把守护换死的动作，闸门必须机械可判。"""
+
+    def test_compile_failure_skips_restart(self):
+        done = mock.Mock(returncode=1, stderr='SyntaxError: bad', stdout='')
+        with mock.patch.object(schedule.subprocess, 'run', return_value=done), \
+             mock.patch.object(schedule.subprocess, 'Popen') as popen:
+            ok, note = schedule._guard_restart_deferred(mock.Mock())
+        self.assertFalse(ok)
+        self.assertIn('编译不过', note)
+        popen.assert_not_called()
+
+    def test_busy_task_skips_restart(self):
+        ok_run = mock.Mock(returncode=0, stderr='', stdout='')
+        with mock.patch.object(schedule.subprocess, 'run', return_value=ok_run), \
+             mock.patch.object(schedule.subprocess, 'Popen') as popen:
+            schedule._register('_t_busy', '测试占位', '测试', '仅供测试',
+                               lambda logger: {'ok': True}, '03:30')
+            with schedule.JOBS['_t_busy']['lock']:
+                ok, note = schedule._guard_restart_deferred(mock.Mock())
+            schedule.JOBS.pop('_t_busy', None)
+            schedule._ORDER.remove('_t_busy')
+        self.assertFalse(ok)
+        self.assertIn('另有任务在跑', note)
+        popen.assert_not_called()
+
+    def test_schedules_detached_kickstart(self):
+        ok_run = mock.Mock(returncode=0, stderr='', stdout='')
+        with mock.patch.object(schedule.subprocess, 'run', return_value=ok_run), \
+             mock.patch.object(schedule.host, 'restart_daemon',
+                               return_value=(True, '守护 3s 后由 launchd 换新')) as restart:
+            ok, note = schedule._guard_restart_deferred(mock.Mock())
+        self.assertTrue(ok)
+        self.assertIn('launchd', note)
+        self.assertEqual(restart.call_args.args[0], int(config.STACK_RESTART_SELF_DELAY_SEC))
+
+
+if __name__ == '__main__':
+    unittest.main()

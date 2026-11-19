@@ -70,9 +70,12 @@
     "guard-hub": {
       "type": "local",
       "command": [
-        "/usr/bin/python3",
-        "/Users/mac/AI/Project/guard/scripts/mcp_hub.py"
-      ]
+        "/Users/mac/AI/assets/runtime/python/cpython-3.14.10/bin/python3.14",
+        "/Users/mac/AI/Core/scripts/mcp_hub.py"
+      ],
+      "environment": {
+        "PYTHONPATH": "/Users/mac/AI/Core/.venv314s/lib/python3.14/site-packages"
+      }
     },
     "servers": {
       "guard-hub": {

@@ -24,7 +24,6 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | --- | --- | --- |
 | GET | `/help` | 接口自述：全部路由、用途、调用约定（动态查询入口，优先使用） |
 | GET | `/health` | 健康检查 |
-| GET | `/plot/function` | 函数图渲染：传公式返回 PNG（base64 dataUrl），详见「函数图渲染」 |
 | GET | `/dashboard` | 首页面板聚合 |
 | GET/POST | `/subjects` | 科目列表 / 新建科目 |
 | PUT/DELETE | `/subjects/{id}` | 修改 / 删除科目 |
@@ -216,7 +215,7 @@ GET /ai/question-sets/{set_id}/detail
 
 出题模型配置由 Guard 工具服务（`GET 127.0.0.1:8888/v1/secret/llm`）统一下发：
 服务商名称、密钥、模型清单都从工具服务读，工具服务不可达时回退本地
-`~/AI/Project/guard/state/config-vault.json`；密钥不进题库接口响应与日志。当前出题模型持久化在
+`~/AI/Core/state/config-vault.json`；密钥不进题库接口响应与日志。当前出题模型持久化在
 `runtime/data/ai_llm.json`，具体服务商和模型以运行时配置为准；也可用
 `PRACTICE_LLM_PROVIDER` / `PRACTICE_LLM_MODEL` 环境变量临时覆盖。文档和调用方不得硬编码具体模型。提示词会自动注入
 wenzhi 蒸馏资料（按科目/考点命中章节）与命题技巧（必检项 + 时政命题纪律）。
@@ -457,35 +456,6 @@ Content-Type: application/json
  "expect": {"question_set_title": "公共基础知识·时事政治·第9套", "result": "wrong", "selected_answer": "A"}}
 ```
 
-## 函数图渲染
-
-`GET /plot/function` 接收函数公式，服务端用 matplotlib 出图，返回 JSON 内嵌 PNG（`image.dataUrl`）。图像不落盘、不返回二进制，任何 HTTP 客户端拿到就能直接显示。
-
-| 参数 | 说明 |
-| --- | --- |
-| `formula` | 必填，只写右端（如 `e^x`、`x^2 - 2*x + 1`）。可重复传或用 `;` 分隔多条，最多 6 条，单条最长 400 字 |
-| `x_min` / `x_max` | 横轴区间，默认 `-5` / `5` |
-| `width` / `height` | 像素尺寸，默认 `900x600`，上限 `2000x1400` |
-| `samples` | 采样点数，默认按宽度推导，上限 4000 |
-| `grid` / `log_y` | `true` 开启网格 / 对数纵轴（画指数函数很有用），默认关 |
-| `theme` | `dark`（与 Practice 界面一致）或 `light`，默认 `dark` |
-| `title` | 可选标题，最长 60 字 |
-
-支持 `+ - * / // % ^`（`^` 等价 `**`）、括号、隐式乘号（`2x`、`)x`）；常量 `pi`、`e`、`tau`；函数 `sin cos tan asin acos atan atan2 sinh cosh tanh sqrt cbrt abs sign floor ceil round exp log ln log10 lg log2 pow minimum maximum mod`（取最小/最大用 `minimum`/`maximum`，没有 `min`/`max`），别名 `arcsin/arccos/arctan`。求值使用受限命名空间：除变量 `x` 外的裸名字、赋值、下标、属性访问一律拒绝。
-
-成功响应：
-
-```json
-{"ok": true, "formulas": ["e^x"], "xRange": [-3.0, 3.0], "yRange": [-1.46, 20.42],
- "samples": 900, "curves": 1, "theme": "dark",
- "image": {"mediaType": "image/png", "width": 900, "height": 460, "bytes": 22100,
-           "dataUrl": "data:image/png;base64,..."}}
-```
-
-`yRange` 是按 1–99 分位收口后的实际显示区间（含留白），可直接用于判断曲线量级。失败响应为 400（公式或参数问题）或 503（渲染依赖缺失），同时带 `error_code`、`error`、`message`：`INVALID_FORMULA`、`EMPTY_FORMULA`、`FORMULA_TOO_LONG`、`NO_VARIABLE`、`UNKNOWN_SYMBOL`、`UNKNOWN_FUNCTION`、`WRONG_ARITY`、`INVALID_RANGE`、`INVALID_NUMBER`、`INVALID_BOOLEAN`、`TITLE_TOO_LONG`、`TOO_MANY_CURVES`、`EVALUATION_FAILED`、`NO_REAL_VALUES`、`DIV_BY_ZERO`、`PLOT_UNAVAILABLE`。
-
-前端答题页弹窗与 `pages/function-plotter.html` 都走这个接口：`public/js/function-plot.js` 只负责请求与把 `dataUrl` 放进 `<img>`，浏览器端不再内置绘图库，网页与接口出图完全一致。
-
 ## AI 调用方式与备用命令
 
 Practice 的专用 AI 工具（如 `practice_health`、`practice_api`）是推荐入口，**不要求调用方使用 `curl`**。工具内部负责 HTTP 请求和统一服务发现：
@@ -529,7 +499,7 @@ AI 只有在导入响应同时满足 `ok=true`、`verified=true` 后，才能报
 - **请求体上限 2MiB**：超限返回 413 `PAYLOAD_TOO_LARGE` 并断开连接；正文不是合法 JSON 对象返回 400 `INVALID_JSON`（旧行为是静默当成 `{}`，调用方只看到「字段缺失」）。
 - **HEAD**：与 GET 同一路由，只回头部不落正文。
 - **历史前缀**：`apps/exam/` 仍被剥掉（日志实测仍有请求），不要删。
-- **接口日志**：`~/AI/Project/guard/state/api-logs/<port>.log`，超过 8MiB 滚动只留一份，超 32MiB 的旧文件直接丢弃；响应正文 >24KiB 时只记体积，不再二次序列化。
+- **接口日志**：`~/AI/Core/state/api-logs/<port>.log`，超过 8MiB 滚动只留一份，超 32MiB 的旧文件直接丢弃；响应正文 >24KiB 时只记体积，不再二次序列化。
 
 ## 维护脚本与数据库边界
 
@@ -539,7 +509,7 @@ Practice 的所有业务写入，包括资料和思维导图批处理，都必�
 
 历史上的一次性迁移脚本（资料导入、思维导图重构与拆分、固定题集载荷生成）已完成使命并移出项目：资料导入脚本读取的前端资源文件本就不存在了，思维导图与题集改动也已落库。需要回看做法时从版本历史取，不要放回 `tools/`。
 
-改过实现层（响应形状、路由表、绘图守卫、配置解析）后，在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`：零依赖、可离线，后端没起时在线用例自动跳过。`tools/self_check.py` 是面向运维的在线自检，两者互补，不互相替代。
+改过实现层（响应形状、路由表、配置解析）后，在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`：零依赖、可离线，后端没起时在线用例自动跳过。`tools/self_check.py` 是面向运维的在线自检，两者互补，不互相替代。
 
 进程布局由 `practice-back/service.json` 单点声明（入口、解释器、运行时目录、日志目录、健康检查路径）；统一守护只登记项目根并按这份声明拉起进程，不再在自己代码里写死本项目内部路径。改入口文件名或日志位置时只改这份声明，守护侧无需跟改。
 

@@ -63,9 +63,9 @@ goose/
 GOOSE/
 
 # VOG local media, generated results, and downloaded model
-Project/guard/vog/vog-practice/clips/
+Core/vog/vog-practice/clips/
 
 # 守护运行时状态（含 config-vault/control-token/adb-keys 等密钥类文件，勿入库、勿误扫）
-Project/guard/state/
-Project/guard/vog/vog-practice/out/
-Project/guard/vog/vog-practice/models/hand_landmarker.task
+Core/state/
+Core/vog/vog-practice/out/
+Core/vog/vog-practice/models/hand_landmarker.task

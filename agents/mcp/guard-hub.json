@@ -1,17 +1,17 @@
 {
   "mcpServers": {
     "guard-hub": {
-      "command": "/usr/bin/python3",
-      "args": ["/Users/mac/AI/Project/guard/scripts/mcp_hub.py"]
+      "command": "/Users/mac/AI/assets/runtime/python/cpython-3.14.10/bin/python3.14",
+      "args": ["/Users/mac/AI/Core/scripts/mcp_hub.py"]
     }
   },
   "_说明": [
     "守护中枢 MCP 桥的标准写法：把守护 8888 的工具路由（/v1/*）桥成 MCP 工具（stdio）。",
-    "任何支持 MCP 的 AI 进程（TRAE、Claude Code、qwen、crush、opencode、gemini 等）把这段 servers/mcpServers 条目",
+    "任何支持 MCP 的 AI 进程（Claude Code、crush、opencode、gemini 等）把这段 servers/mcpServers 条目",
     "并入自己的 MCP 配置即可用上同一套能力：记忆检索/校验/去重、归档台账、行情、构建安装、密钥、Git 同步。",
     "工具清单由守护的 capabilities() 决定，桥自动跟随，接口增删不用改这里。",
     "桥是 Python（2026-11-15 起，原 Node 版 mcp-hub/server.mjs 已删除）：只依赖标准库，",
-    "守护不在线时会退回本地清单，不再以 0 个工具启动。",
+    "解释器统一用 assets/runtime 的 3.14（与守护同一真身），守护不在线时会退回本地清单，不再以 0 个工具启动。",
     "非 MCP 进程直接调 http://127.0.0.1:8888/v1/*（同机回环免校验）即可，效果等价。"
   ]
 }
