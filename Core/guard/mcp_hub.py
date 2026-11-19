@@ -197,7 +197,7 @@ class Manifest:
 # ---- 实参转发 ----
 
 def path_param_names(path):
-    """路径模板里的参数名（`/api/v1/schedule/tasks/{id}` -> id）。"""
+    """路径模板里的参数名（`/api/v1/units/{id}` -> id）。"""
     out, buf, inside = [], '', False
     for ch in str(path or ''):
         if ch == '{':

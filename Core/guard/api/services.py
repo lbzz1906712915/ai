@@ -6,7 +6,7 @@
 
 import urllib.parse
 
-from .. import bai_quota, config, frp88, log, proc, snapshot, tunnel
+from .. import config, frp88, log, proc, snapshot
 
 
 class ServicesApi:

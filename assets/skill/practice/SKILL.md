@@ -15,7 +15,7 @@ description: "Practice 全能力唯一入口：题库/题集/资料/导图/练�
 - **读操作**：一次请求完成，不做前置探活。
 - **写操作**：接口带 `expect` 守卫的（答案修正类），一次 POST 就完成核对+写入，不匹配返回 409 且完全不写入——这类**不要再先 GET 一遍**，两步都做等于把同一份核对付两次钱。没有守卫的写入才走"GET 核对 → POST 写入"。响应 `verified=true` 即写入成功（派生统计已由后端重建），不强制回读；用户要看到统计变化时才回读 records。
 - **写操作**：方向明确的写入直接执行，不逐项征求同意；有校验回读的以回读结果为准。
-- **运维**：后端代码更新后经统一守护重启单服务：`POST http://127.0.0.1:8888/api/v1/services/practice/restart`（守护程序控制面接口清单与约定动态查 `GET http://127.0.0.1:8888/help`；勿用 `/api/restart` 或重启整个守护进程，会中断全部服务）；改过后端先在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`（零依赖，后端没起时在线用例自动跳过），再跑一次 `tools/self_check.py` 确认 /help 路由表与实际一致。入口文件、运行时与日志目录变动只改 `practice-back/service.json`，统一守护按这份声明拉起进程。
+- **运维**：后端代码更新后经统一守护重启单服务：`POST http://127.0.0.1:8888/api/v1/units/practice/actions/restart`（守护程序控制面接口清单与约定动态查 `GET http://127.0.0.1:8888/help`；勿用 `/api/restart` 或重启整个守护进程，会中断全部服务）；改过后端先在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`（零依赖，后端没起时在线用例自动跳过），再跑一次 `tools/self_check.py` 确认 /help 路由表与实际一致。入口文件、运行时与日志目录变动只改 `practice-back/service.json`，统一守护按这份声明拉起进程。
 
 ## 清空作答
 
