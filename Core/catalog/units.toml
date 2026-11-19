@@ -12,12 +12,6 @@ root = "~/AI"
 
 # ---- 覆盖：代码里已登记，但对外归类不同 ----
 [[unit]]
-id = "android-keepalive"
-kind = "task"                 # /status 里仍是服务卡（旧客户端未切），资产面按任务展示
-trigger = "interval"
-owner = "system"
-
-[[unit]]
 id = "mcp-hub"
 kind = "api"                  # stdio 桥，无端口；按需进程由 MCP 客户端拉起
 owner = "system"
@@ -74,8 +68,7 @@ id = "opencode"
 kind = "runtime"
 version = "2.3.2"
 channel = "pinned"
-provider = "github-release"
-repo = "anomalyco/opencode"
+provider = "opencode-npm"
 smoke = ["--version"]
 
 [[unit]]

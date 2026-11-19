@@ -156,7 +156,8 @@ def _task_units():
             # 没必要让客户端为了这些再打一次详情接口。
             'detail': t,
             'removed': bool(t.get('removed')),
-            # 常驻能力型任务（无线设备保活）不在定时任务页展示，但仍按 id 可管。
+            # 常驻能力型任务（2026-11-19 起无线设备保活也归这里展示）：随行带 hidden 标记，
+            # 客户端可自行过滤
             'hidden': bool(t.get('hidden')),
         })
     return out
@@ -276,7 +277,7 @@ def units(base=None, include_removed=False):
     service_tasks = {u.get('taskId') for u in merged.values() if u.get('taskId')}
     for unit in _task_units():
         if unit['id'] in merged or unit['id'] in service_tasks:
-            # 已被服务槽位收走的任务（android_keepalive）：补运行细节，不重复出行
+            # 已被服务槽位收走的任务（FIXED_SERVICES 里带 schedule_task 的）：补运行细节，不重复出行
             row = merged.get(unit['id']) or next(
                 (u for u in merged.values() if u.get('taskId') == unit['id']), None)
             if row is not None:
@@ -374,8 +375,7 @@ def act(unit_id, verb, body=None):
     if item['kind'] == 'service':
         return _act_service(target, item, verb)
     if item['kind'] == 'task':
-        # 服务槽位型的任务（android-keepalive）id 与排班 id 不同（android_keepalive），
-        # 统一按单元上的 taskId 落到排班。
+        # 服务槽位型的任务 id 与排班 id 可能不同，统一按单元上的 taskId 落到排班。
         return _act_task(item.get('taskId') or target, verb, body)
     if item['kind'] == 'runtime':
         from . import env_control

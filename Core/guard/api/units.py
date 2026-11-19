@@ -30,8 +30,7 @@ class UnitsApi:
             if kind:
                 wanted = {k.strip() for k in kind.split(',') if k.strip()}
                 items = [u for u in items if u['kind'] in wanted]
-                # 常驻能力型任务（android-keepalive）随服务卡展示，不混进定时任务页；
-                # 按 id 仍可查、可按 id 管。
+                # 常驻能力型任务（hidden=True）不混进定时任务页；按 id 仍可查、可按 id 管。
                 items = [u for u in items if not u.get('hidden')]
             if owner:
                 items = [u for u in items if u.get('owner') == owner]

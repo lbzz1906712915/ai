@@ -516,11 +516,8 @@ FIXED_SERVICES = {
                'health_url': f'http://{FRP_SERVER_HOST}:{TUNNEL_LOG_PORT}/', 'listener_only': True},
     'bridge': {'name': 'Bridge 聊天桥', 'port': BRIDGE_PORT, 'process': 'python3', 'health_path': '/health'},
     'websearch': {'name': '联网搜索', 'port': WEBSEARCH_PORT, 'process': 'node', 'health_path': '/health'},
-    # 无线设备保活（2026-11-13 用户定）：「保活」是守护的常驻能力，不是内容型定时任务——
-    # 展示上归服务清单，启停落到排班任务 android_keepalive 的开关，点击看它的运行流水。
-    # 没有监听端口也没有独立进程（mDNS 监听是守护内的线程），状态由 schedule 任务推导。
-    'android-keepalive': {'name': '无线设备保活', 'port': 0, 'process': 'guard', 'health_path': '',
-                          'schedule_task': 'android_keepalive', 'tag': 'ADB'},
+    # 无线设备保活不再是服务（2026-11-19 用户定）：它本质是排班里的一个运维脚本，
+    # 没有监听端口也没有独立进程，展示与启停统一归定时任务页（schedule 任务 android_keepalive）。
     # OpenCode 引擎：桥的上游本体，独立进程、不属于守护托管（external=True，不 spawn、不 stop），
     # 守护只按 4096 端口认领并探活，死了在列表里就能看见（2026-11-13 用户定：该监控的都要监控上）。
     'opencode-serve': {'name': 'OpenCode 引擎', 'port': BRIDGE_SERVE_PORT, 'process': 'opencode',

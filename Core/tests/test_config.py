@@ -88,9 +88,9 @@ class ServiceDeclarationTest(unittest.TestCase):
         self.assertEqual(aliases, {'practice-front': 'practice'})
         order = [sid for sid, meta in config.FIXED_SERVICES.items() if not meta.get('alias_of')]
         self.assertNotIn('practice-front', order)
-        # 6 个托管/外部服务 + 无线设备保活（常驻能力型，2026-11-13 用户定从定时任务挪进服务）
+        # 6 个托管/外部服务（2026-11-19 用户定：无线设备保活回归定时任务，不再占服务槽位）
         self.assertEqual(order, ['practice', 'tunnel', 'bridge', 'websearch',
-                                 'android-keepalive', 'opencode-serve', 'mcp-hub'])
+                                 'opencode-serve', 'mcp-hub'])
         self.assertIn('practice-front', config.FIXED_SERVICES, '别名槽位仍保留给旧调用方')
 
     def test_practice_declaration_matches_reality(self):

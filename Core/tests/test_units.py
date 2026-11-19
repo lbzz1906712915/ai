@@ -46,6 +46,14 @@ class CatalogTest(unittest.TestCase):
         self.assertNotIn('sentiment', ids)
         self.assertIn('practice', ids)
 
+    def test_keepalive_is_a_task_unit(self):
+        """无线设备保活 2026-11-19 起是任务单元：没有服务槽位，也不再和服务 id 并存。"""
+        item = units.unit('android_keepalive')
+        self.assertEqual(item['kind'], 'task')
+        self.assertFalse(item.get('slot'))
+        self.assertFalse(item.get('hidden'))
+        self.assertNotIn('android-keepalive', {u['id'] for u in units.units()})
+
     def test_service_unit_detail_matches_status_row(self):
         """资产面单元要能独立撑起首页服务卡：pid/selfHeal/tag 都在 detail 里。"""
         item = units.unit('practice')

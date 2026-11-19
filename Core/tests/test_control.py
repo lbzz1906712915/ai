@@ -249,22 +249,15 @@ class DeviceBusyToggleTest(unittest.TestCase):
         self.assertTrue(cards['phone']['debuggable'])
         self.assertFalse(cards['tablet']['debuggable'])
 
-    def test_status_lists_keepalive_as_schedule_backed_service(self):
-        """无线设备保活是服务不是定时任务（2026-11-13 用户定）：/status 给 taskId + 巡检详情。"""
+    def test_keepalive_is_a_task_not_a_service(self):
+        """无线设备保活是挂在定时任务里的运维脚本（2026-11-19 用户定）：/status 不再有这一行服务。"""
         from guard import schedule, snapshot
         self._fake_discovery()
-        job = {'enabled': True, 'removed': False, 'lastRunAt': 1760000000000,
-               'lastOk': True, 'lastResult': '2 台全部在线', 'scheduleLabel': '每 1.5 小时巡检'}
-        with mock.patch.object(schedule, 'task', return_value=job):
-            state = snapshot.snapshot('')
-        svc = state['services']['android-keepalive']
-        self.assertEqual(svc['taskId'], 'android_keepalive')
-        self.assertEqual(svc['tag'], 'ADB')
-        self.assertTrue(svc['running'])
-        self.assertTrue(svc['healthy'])
-        self.assertIn('每 1.5 小时巡检', svc['detail'])
-        self.assertIn('2 台全部在线', svc['detail'])
-        self.assertIn('android-keepalive', state['servicesOrder'])
+        state = snapshot.snapshot('')
+        self.assertNotIn('android-keepalive', state['services'])
+        self.assertNotIn('android-keepalive', state['servicesOrder'])
+        self.assertIn('android_keepalive', [t['id'] for t in schedule.tasks()])
+        self.assertFalse(schedule.task('android_keepalive').get('hidden'))
 
 
 class AutoRelaunchToggleTest(unittest.TestCase):
@@ -452,9 +445,11 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         rows = cap['data']['units']
         self.assertEqual([u['id'] for u in rows],
                          ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
-                          'opencode_distill', 'frp88_checkin', 'morning_audio', 'bai_baseline'],
-                         '无线设备保活归服务卡，不在定时任务单元清单里')
-        self.assertNotIn('android-keepalive', [u['id'] for u in rows])
+                          'opencode_distill', 'frp88_checkin', 'android_keepalive',
+                          'morning_audio', 'bai_baseline'],
+                         '无线设备保活 2026-11-19 起回到定时任务页')
+        self.assertIn('android_keepalive', [u['id'] for u in rows])
+        self.assertNotIn('android-keepalive', [u['id'] for u in rows], '不再有服务槽位那份')
         by_id = {u['id']: u['detail'] for u in rows}
         # App 直接渲染这些字段，不需要内置字典
         self.assertTrue(by_id['cleanup']['name'].startswith('临时'))
@@ -498,11 +493,11 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         """设备 App 的自动上线信号（body.auto）过闸门：不需要跑时直接跳过、不写流水。"""
         with mock.patch.object(self.schedule, 'keepalive_gate',
                                return_value=(False, '设备都在线')):
-            cap = self._h('POST', '/api/v1/units/android-keepalive/actions/run', {'auto': True})
+            cap = self._h('POST', '/api/v1/units/android_keepalive/actions/run', {'auto': True})
         self.assertEqual(cap['code'], 200)
         self.assertIsNone(cap['data']['ran'])
         self.assertIn('都在线', cap['data']['skipped'])
-        self.assertEqual(self._h('GET', '/api/v1/records?unit=android-keepalive')
+        self.assertEqual(self._h('GET', '/api/v1/records?unit=android_keepalive')
                          ['data']['records'], [])   # 跳过不落运行记录
 
     def test_detail_route_shows_run_history(self):

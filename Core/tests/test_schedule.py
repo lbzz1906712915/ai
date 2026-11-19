@@ -93,10 +93,11 @@ class ScheduleLoopTest(ScheduleBase):
 
 class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
-        # 无线设备保活是常驻能力，展示在首页服务清单，不在定时任务页（2026-11-13 用户定）
+        # 无线设备保活是挂在定时任务里的运维脚本（2026-11-19 用户定），回到任务页展示
         self.assertEqual([t['id'] for t in schedule.tasks()],
                          ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
-                          'opencode_distill', 'frp88_checkin', 'morning_audio', 'bai_baseline'])
+                          'opencode_distill', 'frp88_checkin', 'android_keepalive',
+                          'morning_audio', 'bai_baseline'])
         self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
         self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
 

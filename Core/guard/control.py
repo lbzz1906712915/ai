@@ -18,8 +18,8 @@ def control_help():
         if not aliases and sid == 'practice-front': aliases = ['practice-front']
         entry = {'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases}
         if meta.get('schedule_task'):
-            # 常驻能力型服务没有独立 start/stop：启停落在排班单元 android-keepalive 的动作上
-            # （POST /api/v1/units/android-keepalive/actions/disable），端口为 0 不占监听。
+            # 带 schedule_task 的常驻能力型服务没有独立 start/stop：启停落在排班单元的动作上
+            # （POST /api/v1/units/{id}/actions/disable），端口为 0 不占监听。
             entry['schedule_task'] = meta['schedule_task']
         services.append(entry)
     return {

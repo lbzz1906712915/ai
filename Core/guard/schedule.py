@@ -160,8 +160,8 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
     every_seconds                             巡检类任务：不走每日点分，排班线程每轮跑一次
                                               后睡 N 秒（开关/删除/停机即时生效）
     ai                                        这一班要模型/语音合成参与：App 任务卡上打「AI」角标
-    hidden                                    不在定时任务清单里展示（常驻能力型，如无线设备保活：
-                                              它作为服务出现在首页服务清单，启停仍走这里的开关）
+    hidden                                    不在定时任务清单里展示（内部巡检类任务用：
+                                              显式 hidden=True 才隐藏）
     """
     JOBS[job_id] = {
         'id': job_id, 'name': name, 'tag': tag, 'purpose': purpose,
@@ -590,7 +590,7 @@ _register('android_keepalive', '无线设备保活', '运维',
           'mDNS 事件与设备 App 的上线信号先过闸门——设备都在线或还在冷却就直接跳过，不写运行记录。',
           lambda logger: _normalize('android_keepalive', _run_android_keepalive),
           config.CHECKIN_TIME, every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
-          max_retries=0, hidden=True)   # 展示在首页服务清单，不在定时任务页（2026-11-13 用户定）
+          max_retries=0)   # 2026-11-19 用户定：它是挂在定时任务里的运维脚本，回定时任务页展示
 _register('morning_audio', '时政早听', '学习',
           '每天早晨局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（~/AI/output/时政早听.mp3，'
           '输出目录不会被临时清理兜底清掉）；音箱不在网上或局域网不通时自动回退用本机扬声器播放，'
@@ -797,8 +797,7 @@ def tasks():
 
     已删除的不在这里出现——清单接口、守护 App 与状态文件三者口径一致（2026-09-27 用户要求
     "排班表要完全同步定时任务"）。要看某条已删除任务或恢复它，走详情/restore 路由按 id 点名。
-    hidden 的常驻能力（无线设备保活）同样不在这里：它属于首页服务清单，
-    但按 id 仍可查详情/改开关/手动跑（路由器不经过这里）。
+    hidden 的任务同样不在这里：显式 hidden=True 才隐藏。
     """
     gone = set(deleted_ids())
     return [task(jid) for jid in _ORDER
