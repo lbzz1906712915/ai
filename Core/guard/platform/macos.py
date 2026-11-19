@@ -10,6 +10,7 @@ import os
 import pty
 import re
 import select
+import signal
 import socket
 import subprocess
 import time
@@ -325,6 +326,36 @@ def restart_daemon(delay_seconds):
     except Exception as exc:  # noqa: BLE001
         return False, f'守护换新没能排上: {str(exc)[:80]}'
     return True, f'守护 {delay}s 后由 launchd 换新'
+
+
+def alive(pid):
+    """进程是否还活着；0 号信号只做存在性检查，不会真的发信号。"""
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def terminate(pid, force=False):
+    """先杀进程组（spawn 时 start_new_session 让子进程自成一组），失败退回单进程。"""
+    sig = signal.SIGKILL if force else signal.SIGTERM
+    try:
+        os.killpg(int(pid), sig)
+        return True
+    except (ProcessLookupError, PermissionError):
+        pass
+    except OSError:
+        pass
+    try:
+        os.kill(int(pid), sig)
+        return True
+    except OSError:
+        return False
 
 
 def try_lock(fileobj):

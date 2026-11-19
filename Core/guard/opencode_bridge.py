@@ -31,7 +31,6 @@ import base64
 import http.client
 import json
 import os
-import signal
 import subprocess
 import threading
 import time
@@ -41,6 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config
 from . import files
+from . import platform as host
 
 
 class BridgeError(Exception):
@@ -354,13 +354,7 @@ class _Existing:
         self.pid = int(pid)
 
     def poll(self):
-        try:
-            os.kill(self.pid, 0)
-        except ProcessLookupError:
-            return 1
-        except PermissionError:
-            return None
-        return None
+        return None if host.alive(self.pid) else 1
 
     def wait(self, timeout=None):
         """Popen 兼容：等进程真的消失。认领的实例没句柄，只能轮询。
@@ -456,11 +450,11 @@ class Supervisor:
         self._proc = None
         if old is not None and old.poll() is None:
             try:
-                os.killpg(old.pid, signal.SIGTERM)
+                host.terminate(old.pid)
                 old.wait(timeout=5)
             except Exception:  # noqa: BLE001
                 try:
-                    os.killpg(old.pid, signal.SIGKILL)
+                    host.terminate(old.pid, force=True)
                 except Exception:  # noqa: BLE001
                     pass
         # 端口被"不是本桥亲生的"残留 serve 占着（桥崩溃重启的常见现场）：
@@ -469,9 +463,9 @@ class Supervisor:
             if pid != os.getpid():
                 _log(f'清掉占用 {config.BRIDGE_SERVE_PORT} 端口的残留 serve pid={pid}')
                 try:
-                    os.kill(pid, signal.SIGTERM)
+                    host.terminate(pid)
                     time.sleep(1)
-                    os.kill(pid, signal.SIGKILL)
+                    host.terminate(pid, force=True)
                 except OSError:
                     pass
 

@@ -2,8 +2,27 @@
 
 这一层只允许依赖标准库：不许 import config/util，避免 config → platform → util → config 的环。
 """
+import locale
 import shutil
 import subprocess
+
+
+def _decode(raw):
+    """系统命令输出解码：先按 UTF-8，失败退回本机代码页。
+
+    Windows 上 tasklist/netstat/PowerShell 5.1 直接把控制台代码页（中文系统 is cp936）
+    写进管道；固定 utf-8 解码会得到乱码或让 JSON 解析失败，进程/程序清单直接空掉。
+    """
+    if not raw:
+        return ''
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode(locale.getpreferredencoding(False))
+    except (UnicodeDecodeError, LookupError):
+        return raw.decode('utf-8', 'replace')
 
 
 class Unsupported(RuntimeError):
@@ -15,8 +34,8 @@ def run(argv, timeout=3, stdin=None):
     try:
         proc = subprocess.run(argv, capture_output=True, timeout=timeout, check=False, stdin=stdin)
         return subprocess.CompletedProcess(list(argv), proc.returncode,
-                                          proc.stdout.decode('utf-8', 'replace'),
-                                          proc.stderr.decode('utf-8', 'replace'))
+                                          _decode(proc.stdout),
+                                          _decode(proc.stderr))
     except (subprocess.SubprocessError, OSError) as exc:
         return subprocess.CompletedProcess(list(argv), returncode=-1, stdout='', stderr=str(exc))
 

@@ -56,6 +56,9 @@ def _check_disk_access(logger):
     这里启动时显式探测并显著告警，避免授权缺失被静默吞掉。
     """
     state = snapshot.full_disk_access()
+    if not state.get('available', True):
+        logger.info(f'磁盘访问自检跳过：{state.get("note") or "当前平台无 TCC 授权"}')
+        return
     if state['ok']:
         logger.info(f'磁盘访问自检通过：可读取 {state["path"]}')
     else:
@@ -83,8 +86,14 @@ def _sync_api_docs():
 def main():
     logger = log.setup_logging()
     acquire_instance_lock()
-    signal.signal(signal.SIGTERM, shutdown)
-    signal.signal(signal.SIGINT, shutdown)
+    # SIGBREAK 是 Windows 独有的控制台事件（Ctrl+Break / 关闭控制台窗口）；没有就跳过。
+    for _sig in ('SIGTERM', 'SIGINT', 'SIGBREAK'):
+        _handler = getattr(signal, _sig, None)
+        if _handler is not None:
+            try:
+                signal.signal(_handler, shutdown)
+            except (OSError, ValueError):
+                pass
     _check_disk_access(logger)
     # 先恢复自动拉起总开关的持久值再启动服务；守护自身启动不算"掉线"，无条件补齐全家桶。
     # 单个服务起不来（二进制缺失、TCC 拦截）绝不能把整个守护拖进 launchd 崩溃循环：

@@ -83,12 +83,19 @@ def full_disk_access():
 
     这是守护能否读用户目录的硬指标：授权一旦失效会立刻报 EPERM（Operation not permitted），
     症状是全部接口 500/读取失败而非崩溃。把它放进 /status，授权健康对用户/客户端直接可见。
+
+    TCC 是 macOS 独有机制，Windows 没有等价授权；固定返回 ok 会变成永远绿的假信号，
+    所以显式标注 available=False，让客户端按平台隐藏这项。
     """
+    if host.SYSTEM != 'darwin':
+        return {'ok': True, 'available': False, 'path': str(config.BASE),
+                'interpreter': config.PYTHON_BIN, 'note': '当前平台没有 TCC 目录授权'}
     try:
         os.listdir(config.BASE)
-        return {'ok': True, 'path': str(config.BASE), 'interpreter': config.PYTHON_BIN}
+        return {'ok': True, 'available': True, 'path': str(config.BASE), 'interpreter': config.PYTHON_BIN}
     except OSError as exc:
-        return {'ok': False, 'path': str(config.BASE), 'error': str(exc), 'interpreter': config.PYTHON_BIN}
+        return {'ok': False, 'available': True, 'path': str(config.BASE), 'error': str(exc),
+                'interpreter': config.PYTHON_BIN}
 
 
 def mac_process_name(command, args):
@@ -421,7 +428,8 @@ def devices(android_id='', android=None):
             'debuggable': bool(card.get('debuggable')),
             'self': bool(token) and config.DEVICE_TOKENS.get(key, '').lower() == token,
         })
-    out.append({'key': 'mac', 'name': '我的 Mac', 'deviceId': 'mac', 'serial': '',
+    out.append({'key': 'mac', 'name': '我的 Mac' if host.SYSTEM == 'darwin' else '本机',
+                'deviceId': 'mac', 'serial': '',
                 'busy': False, 'self': False, 'metrics': mac_metrics()})
     return out
 

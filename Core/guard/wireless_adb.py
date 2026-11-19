@@ -28,7 +28,6 @@ import concurrent.futures
 import errno
 import pathlib
 import re
-import resource
 import socket
 import threading
 import time
@@ -70,12 +69,16 @@ def tcp_port_open(host, port, timeout=SCAN_PORT_TIMEOUT):
 
 
 def _raise_fd_limit(need=2048):
-    """扫描前尽力把 RLIMIT_NOFILE 软限抬到 need（不超过硬限）；失败静默，靠探测重试兜底。"""
+    """扫描前尽力把 RLIMIT_NOFILE 软限抬到 need（不超过硬限）；失败静默，靠探测重试兜底。
+
+    resource 是 POSIX 专用模块，Windows 上根本不存在——所以延迟导入，缺了就当没有限额。
+    """
     try:
+        import resource
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
         if soft < need:
             resource.setrlimit(resource.RLIMIT_NOFILE, (min(need, hard), hard))
-    except Exception:
+    except Exception:  # noqa: BLE001 — 平台没有该能力或权限不够，都不影响扫描
         pass
 
 

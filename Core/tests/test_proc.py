@@ -58,18 +58,19 @@ class ProcessLifecycleTests(unittest.TestCase):
         proc.runtime.LOG_HANDLES.update(self.handles)
 
     def test_stop_does_not_kill_unregistered_process(self):
-        with mock.patch.object(proc.os, 'killpg') as killpg:
+        # 未登记的实例绝不按端口/命令行误杀：平台层终止函数一次都不该被调用。
+        with mock.patch.object(proc.host, 'terminate') as terminate:
             self.assertFalse(proc.stop_proc('practice'))
-        killpg.assert_not_called()
+        terminate.assert_not_called()
 
     def test_stop_cleans_registered_process_and_log_handle(self):
         child = mock.Mock(pid=123, poll=mock.Mock(return_value=None))
         handle = mock.Mock()
         proc.runtime.PROCS['practice'] = child
         proc.runtime.LOG_HANDLES['practice'] = handle
-        with mock.patch.object(proc.os, 'killpg') as killpg:
+        with mock.patch.object(proc.host, 'terminate') as terminate:
             self.assertTrue(proc.stop_proc('practice'))
-        killpg.assert_called_once_with(123, proc.signal.SIGTERM)
+        terminate.assert_called_once_with(123)
         child.wait.assert_called_once_with(timeout=8)
         handle.close.assert_called_once_with()
         self.assertNotIn('practice', proc.runtime.PROCS)

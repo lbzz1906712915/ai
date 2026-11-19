@@ -3,7 +3,6 @@ import json
 import os
 import pathlib
 import re
-import signal
 import subprocess
 import tempfile
 import threading
@@ -69,13 +68,7 @@ class ExistingProcess:
         self.pid = int(pid)
 
     def poll(self):
-        try:
-            os.kill(self.pid, 0)
-        except ProcessLookupError:
-            return 1
-        except PermissionError:
-            return None
-        return None
+        return None if host.alive(self.pid) else 1
 
     def wait(self, timeout=None):
         deadline = time.time() + (timeout or 0)
@@ -190,7 +183,7 @@ def _spawn_unlocked(name):
             old = existing_pid(name)
             if old:
                 try:
-                    os.killpg(old, signal.SIGTERM)
+                    host.terminate(old)
                     time.sleep(1)
                 except OSError:
                     pass
@@ -286,11 +279,7 @@ def stop_external_pid(pid):
         return False, '进程不存在'
     if owner == '0' or owner != host.current_user():
         return False, '只能关闭当前用户拥有的进程'
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except ProcessLookupError:
-        return False, '进程已结束'
-    except PermissionError:
+    if not host.terminate(pid):
         return False, '没有权限关闭该进程'
     return True, '已发送关闭信号'
 
@@ -308,11 +297,11 @@ def stop_proc(name):
             _close_log(name)
             return False
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
+            host.terminate(proc.pid)
             proc.wait(timeout=8)
         except Exception:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                host.terminate(proc.pid, force=True)
             except Exception:
                 pass
         finally:
@@ -342,7 +331,7 @@ def stop_all(deadline_seconds=4):
                 _close_log(n)
                 continue
             try:
-                os.killpg(proc.pid, signal.SIGTERM)
+                host.terminate(proc.pid)
                 targets[n] = proc
             except OSError:
                 runtime.PROCS.pop(n, None)
@@ -360,7 +349,7 @@ def stop_all(deadline_seconds=4):
             log.get_logger().warning(f'批量停止超时，强杀剩余: {",".join(targets)}')
             for n, proc in targets.items():
                 try:
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    host.terminate(proc.pid, force=True)
                 except OSError:
                     pass
                 runtime.PROCS.pop(n, None)

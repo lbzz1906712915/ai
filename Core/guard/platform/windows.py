@@ -25,7 +25,8 @@ _PLAYER = {'proc': None}
 
 
 def _ps(script, timeout=8):
-    return _run(PS + [script], timeout=timeout)
+    # 先把管道输出钉成 UTF-8：中文 Windows 默认按 GBK 写管道，含中文路径的 JSON 会解码成乱码。
+    return _run(PS + ['[Console]::OutputEncoding=[Text.Encoding]::UTF8;' + script], timeout=timeout)
 
 
 def _json(res):
@@ -254,6 +255,33 @@ def kill_pids(pids):
         except (OSError, ValueError):
             pass
     return count
+
+
+def alive(pid):
+    """用 OpenProcess + GetExitCodeProcess 判断存活。
+
+    不能用 os.kill(pid, 0)：Windows 实现里它等价于 TerminateProcess(pid, 0)，
+    探活即杀进程。"""
+    import ctypes
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return False
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def terminate(pid, force=False):
+    """taskkill /T 带走整棵进程树；不加 /F 是温和结束，force 才强杀。"""
+    argv = ['taskkill', '/PID', str(int(pid)), '/T']
+    if force:
+        argv.append('/F')
+    return _run(argv, timeout=10).returncode == 0
 
 
 def audio_duration(path):

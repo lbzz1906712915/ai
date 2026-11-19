@@ -58,6 +58,13 @@ def _device_aliases():
 
 
 DEVICE_ALIASES = _device_aliases()
+
+
+def _gradle_wrapper(root):
+    """工程自带的 Gradle wrapper：Windows 是 gradlew.bat，POSIX 是 gradlew（同一份 wrapper）。"""
+    return str(pathlib.Path(root) / ('gradlew.bat' if os.name == 'nt' else 'gradlew'))
+
+
 PROJECTS = {
     'practice': {'name': 'Practice 壳',
                  'root': str(config.AI_ROOT / 'Project' / 'practice'),
@@ -79,14 +86,14 @@ PROJECTS = {
                           'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                           'apk': 'gallery/build/outputs/apk/debug/gallery-debug.apk',
                           # 走本工程自己的 wrapper：版本与主 App 构建保持一致，不用系统 gradle
-                          'build': [str(config.AI_ROOT / 'Project' / 'fangcun' / 'android' / 'gradlew'),
+                          'build': [_gradle_wrapper(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                                     ':gallery:assembleDebug', '--console=plain'],
                           'packageName': 'com.lbzz.componentlibrary'},
     # 浏览器也是独立 App（2026-11-17 用户定）：浏览页从方寸整体搬出，同一工程、同一个 :gallery:components
     'browser': {'name': '浏览器',
                 'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                 'apk': 'browser/build/outputs/apk/debug/browser-debug.apk',
-                'build': [str(config.AI_ROOT / 'Project' / 'fangcun' / 'android' / 'gradlew'),
+                'build': [_gradle_wrapper(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                           ':browser:assembleDebug', '--console=plain'],
                 'packageName': 'com.lbzz.browser'},
 }
@@ -1058,7 +1065,7 @@ def _kotlin_daemon_pids():
 def _stop_build_daemons(project):
     """构建收尾停掉常驻编译守护进程；只对 Gradle 项目做，失败只回报不影响构建结果。"""
     root = pathlib.Path(project['root'])
-    wrapper = root / 'gradlew'
+    wrapper = pathlib.Path(_gradle_wrapper(root))
     if not wrapper.exists():
         return {'stopped': False, 'reason': 'not-gradle'}
     out = {'stopped': False, 'gradle': 'skipped', 'kotlin': []}
@@ -1069,19 +1076,17 @@ def _stop_build_daemons(project):
         out['gradle'] = f'error:{str(exc)[:120]}'
     for pid in _kotlin_daemon_pids():
         try:
-            os.kill(pid, 15)
+            host.terminate(pid)
             out['kotlin'].append(pid)
         except OSError:
             pass
     if out['kotlin']:
         time.sleep(1)
         for pid in out['kotlin']:
-            try:
-                os.kill(pid, 0)
-            except OSError:
+            if not host.alive(pid):
                 continue
             try:
-                os.kill(pid, 9)
+                host.terminate(pid, force=True)
             except OSError:
                 pass
     out['stopped'] = out['gradle'] == 'stopped' or bool(out['kotlin'])
@@ -1114,6 +1119,12 @@ def build_project(args):
     if project.get('build'):
         result = run(project['build'][0], project['build'][1:], project['root'],
                      {'GUARD_BUILD_ALLOW': '1'}, 600000)
+    elif os.name == 'nt':
+        # Windows 没有 zsh，.sh 构建脚本无法执行；如实拒绝，不装作构建过。
+        raise ToolError('PLATFORM_UNSUPPORTED',
+                        f"{project['name']} 的构建入口是 {project['script']}（.sh 脚本），"
+                        'Windows 上没有 zsh；请在 mac 上构建，或把脚本改写为 PowerShell/.bat',
+                        501)
     else:
         env = {'GUARD_BUILD_ALLOW': '1'}
         if pid == 'practice':

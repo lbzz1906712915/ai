@@ -107,6 +107,21 @@ def kill_pids(pids):
     return _impl.kill_pids(pids)
 
 
+def alive(pid):
+    """进程是否还活着。Windows 上绝不能用 os.kill(pid, 0)——那边的 os.kill
+    除 CTRL_C/CTRL_BREAK 外一律走 TerminateProcess，探活会把进程直接杀掉。"""
+    return _impl.alive(pid)
+
+
+def terminate(pid, force=False):
+    """终止进程（连同子进程树，尽力而为）；返回是否发出成功。
+
+    pid 取 Popen.pid（macOS 上 start_new_session 使它同时是进程组号）。
+    Windows 走 taskkill /T，没有进程组也带得走子进程。
+    """
+    return _impl.terminate(pid, force=force)
+
+
 # ---- 音频 ----
 def audio_duration(path):
     """音频时长（秒）；读不到 0.0，不猜。"""
@@ -173,6 +188,7 @@ __all__ = ['IMPL_NAME', 'Unsupported', 'exe', 'listeners', 'lan_address', 'prefe
            'processes',
            'applications', 'boot_seconds', 'metrics', 'disk_percent', 'instance_id',
            'current_user', 'pid_owner', 'pid_listening', 'pids_matching', 'kill_pids',
+           'alive', 'terminate',
            'audio_duration', 'play_audio', 'stop_audio', 'interface_address',
            'mdns_browse', 'mdns_resolve', 'mdns_listen', 'run_script', 'script_shell',
            'restart_daemon',

@@ -280,8 +280,25 @@ SESSIONS_ROOT = _env_dir('GUARD_SESSIONS_DIR', str(STATE_DIR / 'sessions'))
 ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER', str(AI_ROOT / 'knowledge' / 'archive-ledger.json'))
 # OpenCode 会话库（季度升级后双布局并存：v1 session/message/part + v2 session_v2/*，同一库文件）。
 # 解析与删除在 guard/opencode_sessions.py；serve 监督与鉴权在 guard/opencode_bridge.py。
-OPENCODE_DB_FILE = os.environ.get('GUARD_OPENCODE_DB_FILE',
-                                  str(pathlib.Path.home() / '.local' / 'share' / 'opencode' / 'opencode.db'))
+def _opencode_db_file():
+    """会话库落点：POSIX 在 ~/.local/share/opencode，Windows 在 %LOCALAPPDATA%\\opencode。
+
+    两边都列出来，取第一个真实存在的库；都不存在时按当前平台给默认值——
+    这样同一份代码在哪台机器上都能读到本机 OpenCode 写的库，不用改环境变量。
+    """
+    home = pathlib.Path.home()
+    candidates = [home / '.local' / 'share' / 'opencode' / 'opencode.db']
+    if os.name == 'nt':
+        local = pathlib.Path(os.environ.get('LOCALAPPDATA') or home / 'AppData' / 'Local')
+        candidates += [local / 'opencode' / 'opencode.db',
+                       pathlib.Path(os.environ.get('APPDATA') or home / 'AppData' / 'Roaming') / 'opencode' / 'opencode.db']
+    for path in candidates:
+        if path.exists():
+            return str(path)
+    return str(candidates[1] if os.name == 'nt' else candidates[0])
+
+
+OPENCODE_DB_FILE = os.environ.get('GUARD_OPENCODE_DB_FILE', _opencode_db_file())
 # 自装运行时根目录（版本目录登记在 assets/runtime/runtime.json）：2026-11-19 起本机所有
 # 解释器与工具链都从这里取，不再依赖 Homebrew 路径（brew 升级会换 Cellar 目录）。
 RUNTIME_ROOT = _env_dir('GUARD_RUNTIME_ROOT', str(AI_ROOT / 'assets' / 'runtime'))
@@ -491,7 +508,8 @@ BRIDGE_PORT = int(os.environ.get('GUARD_BRIDGE_PORT', '8897'))
 COMMANDS = {
     'practice': [PRACTICE_DECL.get('interpreter', PYTHON_BIN),
                  str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
-    'practice-front': ['/bin/true'],
+    # 只是兼容旧调用方的别名槽位，永不 spawn：用解释器做个空转命令，跨平台（旧值是 /bin/true）
+    'practice-front': [PYTHON_BIN, '-c', 'pass'],
     'tunnel': [FRPC_BIN, '-c', str(FRPC_RUNTIME_CONFIG)],
     # Bridge 聊天桥：独立常驻 HTTP 服务，内部监督 opencode serve（守护重启不连坐）。
     'bridge': [PYTHON_BIN, '-m', 'guard.opencode_bridge'],

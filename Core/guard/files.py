@@ -225,8 +225,10 @@ def read_file(raw_path, limit=MAX_TEXT_BYTES):
             'shownBytes': len(chunk), 'limit': want}
 
 
-# 删除的落点：只搬进废纸篓，误删还能在电脑上捞回来；测试可改指到临时目录
-TRASH_DIR = pathlib.Path(os.path.expanduser('~/.Trash'))
+# 删除的落点：只搬进废纸篓，误删还能在电脑上捞回来；测试可改指到临时目录。
+# Windows 的系统回收站没有目录等价物（要 Shell API 才能放进去），这里退到用户主目录下的
+# .guard-trash：仍然是"可捞回"，只是不在资源管理器回收站里。
+TRASH_DIR = pathlib.Path(os.path.expanduser('~/.Trash' if os.name != 'nt' else '~/.guard-trash'))
 
 
 def _bad_name(name):
