@@ -6,22 +6,22 @@
     {
       "id": "android-sdk",
       "kind": "android-sdk",
-      "version": "15641748",
-      "path": "assets/runtime/android-sdk/15641748",
-      "bin": "assets/runtime/android-sdk/15641748/platform-tools/adb",
-      "source": "dl.google.com 官方：cmdline-tools 15641748 + platform-tools 37.0.1 + sdkmanager 装的 android-36 / 36.0.0",
+      "version": "16111833",
+      "path": "assets/runtime/android-sdk/16111833",
+      "bin": "assets/runtime/android-sdk/16111833/platform-tools/adb",
+      "source": "dl.google.com 官方：cmdline-tools 16111833（23.0）+ 克隆的 platform-tools 37.0.1 / android-36 / 36.0.0",
       "installedAt": "2026-11-19",
-      "sizeMB": 493,
+      "sizeMB": 1024,
       "selfContained": true,
       "sitePackages": [],
       "dependents": [
         "android build/install"
       ],
       "fdaGrantedAt": null,
-      "notes": "必须整体当作一个 SDK 根：sdkmanager 只有在 <sdk>/cmdline-tools/latest/ 布局下才认。licenses 已接受。已切换：config 走 runtime.json，config.ADB_BIN / ANDROID_HOME_DEFAULT 仍指 brew。",
-      "sdkManager": "assets/runtime/android-sdk/current/cmdline-tools/latest/bin/sdkmanager",
+      "notes": "必须整体当作一个 SDK 根：sdkmanager 只有在 <sdk>/cmdline-tools/latest/ 布局下才认。licenses 已接受。升级换 cmdline-tools 时把旧 SDK 的 platform-tools/build-tools/platforms 克隆进来。config.ADB_BIN / ANDROID_HOME_DEFAULT 都从本表 bin 推导。",
+      "sdkManager": "assets/runtime/android-sdk/16111833/cmdline-tools/latest/bin/sdkmanager",
       "components": {
-        "cmdlineTools": "15641748",
+        "cmdlineTools": "16111833",
         "platformTools": "37.0.1",
         "platforms": [
           "android-36"
@@ -34,19 +34,19 @@
     {
       "id": "ffmpeg",
       "kind": "ffmpeg",
-      "version": "9.0.1-arm64",
-      "path": "assets/runtime/ffmpeg/9.0.1-arm64",
-      "bin": "assets/runtime/ffmpeg/9.0.1-arm64/bin/ffmpeg",
-      "source": "brew ffmpeg 9.0.1 连全部依赖库一起搬成自包含（lib/ 14 个 dylib，install_name 改 @loader_path，已 ad-hoc 重签）",
+      "version": "9.0.2-arm64",
+      "path": "assets/runtime/ffmpeg/9.0.2-arm64",
+      "bin": "assets/runtime/ffmpeg/9.0.2-arm64/bin/ffmpeg",
+      "source": "osxexperts 静态构建 9.0.2（ffmpeg.org 官方只发源码，不发二进制）",
       "installedAt": "2026-11-19",
-      "sizeMB": 37,
+      "sizeMB": 61,
       "selfContained": true,
       "sitePackages": [],
       "dependents": [
         "vog 旧脚本兜底"
       ],
       "fdaGrantedAt": null,
-      "notes": "arm64 原生，实测转码通过，/opt/homebrew 残留引用 0。evermeet 只出 x86_64 静态包（ARM 上跑不了），所以走这条自包含路线。调用方用 PATH 找 ffmpeg，brew 版删掉后要把它加进 PATH。"
+      "notes": "arm64 原生单文件静态链接，无 dylib 依赖，/opt/homebrew 引用 0。安装时按发布页给出的二进制 sha256 校验。调用方用 PATH 找 ffmpeg。"
     },
     {
       "id": "frpc",
@@ -68,9 +68,9 @@
     {
       "id": "gradle",
       "kind": "gradle",
-      "version": "8.14.4",
-      "path": "assets/runtime/gradle/8.14.4",
-      "bin": "assets/runtime/gradle/8.14.4/bin/gradle",
+      "version": "9.9.1",
+      "path": "assets/runtime/gradle/9.9.1",
+      "bin": "assets/runtime/gradle/9.9.1/bin/gradle",
       "source": "services.gradle.org 官方 bin 发行版（与项目 wrapper 8.14.4 同版）",
       "installedAt": "2026-11-19",
       "sizeMB": 145,
@@ -85,9 +85,9 @@
     {
       "id": "jdk",
       "kind": "jdk",
-      "version": "17.0.21+9",
-      "path": "assets/runtime/jdk/temurin-17.0.21+9",
-      "bin": "assets/runtime/jdk/temurin-17.0.21+9/Contents/Home/bin/java",
+      "version": "17.0.21.1+2",
+      "path": "assets/runtime/jdk/temurin-17.0.21.1+2",
+      "bin": "assets/runtime/jdk/temurin-17.0.21.1+2/Contents/Home/bin/java",
       "source": "Adoptium Temurin 17 bundle（自包含 .jdk）",
       "installedAt": "2026-11-19",
       "sizeMB": 309,
