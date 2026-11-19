@@ -21,13 +21,23 @@ KINDS = ('service', 'task', 'runtime', 'knowledge', 'device', 'project', 'api')
 # 每类单元对外承诺的动词：不支持的一律显式拒绝，不静默成功。
 ACTIONS = {
     'service': ('start', 'stop', 'restart'),
-    'task': ('run', 'enable', 'disable'),
+    # set-time/remove/restore 原先挂在 /api/v1/schedule/tasks/{id}/… 上；旧路由已下线，
+    # 排班管理统一走资产面的同一个动作通道。
+    'task': ('run', 'enable', 'disable', 'set-time', 'remove', 'restore'),
     'runtime': ('check', 'update', 'rollback', 'channel'),
     'project': ('build',),
     'knowledge': (),
     'device': (),
     'api': (),
 }
+
+
+class Conflict(ValueError):
+    """请求本身合法、但当前状态不允许（如对已删除的排班改时刻）——路由层转 409。"""
+
+    def __init__(self, message, code='conflict'):
+        super().__init__(message)
+        self.code = code
 
 _catalog_cache = None
 _catalog_stamp = None
@@ -130,6 +140,8 @@ def _task_units():
             # 没必要让客户端为了这些再打一次详情接口。
             'detail': t,
             'removed': bool(t.get('removed')),
+            # 常驻能力型任务（无线设备保活）不在定时任务页展示，但仍按 id 可管。
+            'hidden': bool(t.get('hidden')),
         })
     return out
 
@@ -222,11 +234,12 @@ def _validate(units, aliases):
     return True
 
 
-def units(base=None):
+def units(base=None, include_removed=False):
     """全部受管单元（不含别名）；同一 id 只出现一次。
 
     base 是 snapshot.snapshot() 的结果，首页一次取全时传进来复用，
     避免 /api/v1/snapshot 为了同一份服务状态跑两遍健康探测。
+    include_removed=True 只有按 id 点名时用：已删除的排班不在清单里，但详情仍查得到。
     """
     declared, aliases = _declared()
     merged = {}
@@ -249,6 +262,10 @@ def units(base=None):
                 (u for u in merged.values() if u.get('taskId') == unit['id']), None)
             if row is not None:
                 row.setdefault('detail', {}).update(unit.get('detail') or {})
+                row['hidden'] = unit.get('hidden', False)
+                row['removed'] = unit.get('removed', False)
+            continue
+        if unit.get('removed') and not include_removed:
             continue
         merged[unit['id']] = unit
     for unit in _runtime_units(declared):
@@ -282,16 +299,27 @@ def canonical(unit_id):
 
 def unit(unit_id):
     target = canonical(str(unit_id or '').strip())
-    for item in units():
+    for item in units(include_removed=True):
         if item['id'] == target:
+            if item['kind'] == 'task' and not item.get('slot'):
+                # 单查任务时把运行流水一起带上：旧 /api/v1/schedule/tasks/{id} 的详情口径，
+                # 首页/定时任务页点进卡片就能直接渲染，不用再打第二趟。
+                history = schedule.runs(target)
+                item['runs'] = history[-20:]
+                ok_count = sum(1 for r in history if r.get('ok'))
+                item['runStats'] = {'kept': len(history), 'ok': ok_count,
+                                    'fail': len(history) - ok_count}
             return item
     return None
 
 
-def snapshot():
-    """首页一次取全：单元分组 + 设备 + 运行时版本；状态全部派生，不另存。"""
+def snapshot(android_id=''):
+    """首页一次取全：单元分组 + 设备 + 运行时版本；状态全部派生，不另存。
+
+    android_id 来自 X-Android-ID 请求头：手机/平板据此在设备卡上认出自己（self）。
+    """
     from . import snapshot as _snap
-    base = _snap.snapshot()
+    base = _snap.snapshot(android_id=android_id)
     items = units(base)
     groups = []
     for kind in ('service', 'task', 'runtime', 'knowledge', 'device', 'project', 'api'):
@@ -327,7 +355,9 @@ def act(unit_id, verb, body=None):
     if item['kind'] == 'service':
         return _act_service(target, item, verb)
     if item['kind'] == 'task':
-        return _act_task(target, verb, body)
+        # 服务槽位型的任务（android-keepalive）id 与排班 id 不同（android_keepalive），
+        # 统一按单元上的 taskId 落到排班。
+        return _act_task(item.get('taskId') or target, verb, body)
     if item['kind'] == 'runtime':
         from . import env_control
         return env_control.act(target, verb, body)
@@ -343,8 +373,8 @@ def _act_service(sid, item, verb):
     if item.get('external'):
         return {'ok': False, 'message': f'{sid} 是外部进程，守护只监督不拥有，不执行 {verb}'}
     if verb == 'stop' and runtime.AUTO_RELAUNCH:
-        return {'ok': False, 'error': 'auto-relaunch-enabled',
-                'message': '自动拉起开启中，先关首页「自动拉起」再手动停止'}
+        raise Conflict('自动拉起开启中，先关首页「自动拉起」再手动停止',
+                       code='auto-relaunch-enabled')
     if verb in ('stop', 'restart'):
         proc.stop_proc(sid)
     if verb == 'restart':
@@ -358,12 +388,41 @@ def _act_service(sid, item, verb):
 
 
 def _act_task(tid, verb, body):
+    """排班任务的动作：run / enable / disable / set-time / remove / restore。
+
+    已删除的排班不接受改开关、改时刻、运行（与旧路由的 409 口径一致），恢复除外。
+    """
+    def conflict_if_removed():
+        if schedule.is_removed(tid):
+            raise Conflict(f'「{tid}」已删除，恢复之后才能改配置或运行')
+
     if verb == 'run':
+        conflict_if_removed()
+        # 自动信号（设备 App 的上线提示，body 带 auto=true）先过闸门：设备都在线
+        # 或离线设备还在退避冷却时直接跳过，不跑任务、不写运行记录。
+        if tid == 'android_keepalive' and body.get('auto'):
+            need, why = schedule.keepalive_gate()
+            if not need:
+                return {'ok': True, 'ran': None, 'skipped': why, 'task': schedule.task(tid)}
         out = schedule.run_now(tid)
-        return {'ok': True, 'id': tid, 'ran': True, 'seconds': out.get('seconds'),
+        return {'ok': True, 'ran': tid, 'seconds': out.get('seconds'),
                 'task': schedule.task(tid)}
-    enabled = verb == 'enable'
-    return {'ok': True, 'id': tid, 'enabled': enabled, 'task': schedule.set_enabled(tid, enabled)}
+    if verb in ('enable', 'disable'):
+        conflict_if_removed()
+        enabled = verb == 'enable'
+        return {'ok': True, 'id': tid, 'enabled': enabled,
+                'task': schedule.set_enabled(tid, enabled)}
+    if verb == 'set-time':
+        conflict_if_removed()
+        value = body.get('time')
+        if not isinstance(value, str):
+            raise ValueError('请求体需为 {"time": "HH:MM"}，24 小时制')
+        return {'ok': True, 'id': tid, 'task': schedule.set_time(tid, value)}
+    if verb == 'remove':
+        return {'ok': True, 'id': tid, 'task': schedule.remove_task(tid)}
+    if verb == 'restore':
+        return {'ok': True, 'id': tid, 'task': schedule.restore_task(tid)}
+    raise PermissionError(f'{tid} 不支持 {verb}')
 
 
 def records(unit_id=None, limit=50):
@@ -372,7 +431,8 @@ def records(unit_id=None, limit=50):
     target = canonical(unit_id) if unit_id else None
     item = unit(target) if target else None
     if item and item['kind'] == 'task':
-        return {'ok': True, 'unit': target, 'kind': 'task', 'records': schedule.runs(target)[-limit:]}
+        job_id = item.get('taskId') or target
+        return {'ok': True, 'unit': target, 'kind': 'task', 'records': schedule.runs(job_id)[-limit:]}
     if item and item['kind'] == 'runtime':
         from . import env_control
         return {'ok': True, 'unit': target, 'kind': 'runtime',

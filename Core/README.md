@@ -112,20 +112,22 @@ curl http://127.0.0.1:8888/help
 
 | 操作 | 接口 |
 |---|---|
-| 全部服务状态 | `GET /status`（别名 `/`、`/health`、`/api/status`） |
-| 单服务启停/重启 | `POST /api/v1/services/{id}/{operation}`，operation ∈ start\|stop\|restart |
+| 首页快照（服务/任务/运行时/设备） | `GET /api/v1/snapshot`（旧 `/status` 已下线） |
+| 受管单元清单/详情 | `GET /api/v1/units?kind=service,task,...`、`GET /api/v1/units/{id}` |
+| 单元动作（唯一通道） | `POST /api/v1/units/{id}/actions/{verb}`，服务 start\|stop\|restart；任务 run\|enable\|disable\|set-time\|remove\|restore |
+| 守护级开关（自动拉起） | `GET/POST /api/v1/settings`，body `{"autoRelaunch": true\|false}` |
 | 服务日志 | `GET /api/v1/logs?port=19531&limit=20&before=N` |
 | 隧道额度 | `GET /api/v1/tunnel/quota` |
 | 额度页密钥（App 拿一次后自己直连四家供应商读余额；b.ai 直连不到，另带 Mac 侧借道出口（守护定向转发口优先，Clash 局域网端口兜底），两条路都不通那一行显示「未代理」） | `GET /api/v1/providers/credentials` |
 | 隧道签到 | `POST /api/v1/tunnel/checkin` |
-| 定时任务清单 | `GET /api/v1/schedule/tasks`（只读本地排班与运行记录，不碰上游，秒回） |
-| 单个任务执行情况 | `GET /api/v1/schedule/tasks/{id}`（`task` + `runs` 最近运行流水 + `runStats` 成败计数） |
-| 定时任务管理 | `POST /api/v1/schedule/tasks/{id}/{action}`，action ∈ enabled（开关）\| time（改时刻）\| run（立即运行）\| remove（删除排班）\| restore（恢复排班） |
+| 定时任务清单 | `GET /api/v1/units?kind=task`（只读本地排班与运行记录，不碰上游，秒回；`detail` 即任务行） |
+| 单个任务执行情况 | `GET /api/v1/units/{id}`（`detail` + `runs` 最近运行流水 + `runStats` 成败计数） |
+| 定时任务管理 | `POST /api/v1/units/{id}/actions/{action}`，action ∈ enable/disable（开关）\| set-time（改时刻）\| run（立即运行）\| remove（删除排班）\| restore（恢复排班） |
 
 ### 定时任务（guard/schedule.py）
 
 任务清单是**代码登记**的：`schedule.py` 里 `_register()` 注册的就是全部可排班项，接口不提供新建；
-具体有哪些以 `GET /api/v1/schedule/tasks` 回包为准，文档不维护第二份名单。排班状态落在
+具体有哪些以 `GET /api/v1/units?kind=task` 回包为准，文档不维护第二份名单。排班状态落在
 `~/.guard/schedule-state.json`（`GUARD_SCHEDULE_STATE_PATH`，version 2：`jobs` 只装还在排班的任务，
 `deleted` 记已删除的 id），优先级高于 `GUARD_*_TIME` 环境默认值，改完即时生效（调度线程被唤醒重算，不等守护重启）。
 
@@ -133,11 +135,11 @@ curl http://127.0.0.1:8888/help
   里拿掉（个性化 `time`/`enabled` 与 `runs` 流水一起抹掉），id 记进 `deleted`，停止排班与启动补跑、`nextRunAt` 变 null。
   **排班表与定时任务完全同步**：清单接口不再返回已删除的任务，App 也不再自己过滤——表里有的就是在排的；
   `restore` 只在接口上提供（按 id 点名），恢复后回到代码里的默认时刻重新开始排班。
-- 已删除的任务不在清单里，但 `GET /api/v1/schedule/tasks/{id}` 按 id 仍查得到（`task.removed=true`、流水为空），
-  对 `enabled`/`time`/`run` 一律回 **409 `conflict`**（中文原因），未知 id 回 404 `unknown-task`。
+- 已删除的任务不在清单里，但 `GET /api/v1/units/{id}` 按 id 仍查得到（`removed=true`、流水为空），
+  对 `enable`/`disable`/`set-time`/`run` 一律回 **409 `conflict`**（中文原因），未知 id 回 404 `unit-not-found`。
 - **运行流水**：每次跑完（定时、启动补跑、手动、失败重试）都往状态文件里追加一条 `runs`（新→旧，最多
   `schedule.RUN_HISTORY_KEEP=20` 条，结果摘要截到 200 字）。清单接口只给最后一次（`lastRunAt`/`lastOk`/
-  `lastResult`/`lastTrigger`），详情接口 `GET /api/v1/schedule/tasks/{id}` 才给整条流水；守护 App 点任务卡
+  `lastResult`/`lastTrigger`），详情接口 `GET /api/v1/units/{id}` 才给整条流水；守护 App 点任务卡
   看的就是这个。删除任务连流水一起清空，恢复后从空记录重新开始。
 - 手动运行与定时运行共用同一把任务锁，绝不双跑；回包 `seconds` 在顶层（不在 `task` 里），HTTP 200 只代表
   "跑完了"，成败看 `task.lastOk`。守护侧单次运行硬上限 300 秒，客户端读超时要给到 320 秒。
@@ -162,7 +164,7 @@ curl http://127.0.0.1:8888/help
 
 - **生命周期边界**：`POST /api/restart` 只重启守护托管的 practice/tunnel 等业务服务。
 - 守护程序代码更新后只能由 launchd 重启才会生效：
-  `launchctl kickstart -k gui/$(id -u)/com.guard.daemon`。重启后必须验证：8888 的守护 PID 已变化、`/status` 已出现新字段。日常只做单服务操作（`/api/v1/services/{id}/{operation}`）。
+  `launchctl kickstart -k gui/$(id -u)/com.guard.daemon`。重启后必须验证：8888 的守护 PID 已变化、`/api/v1/snapshot` 已出现新字段。日常只做单服务操作（`/api/v1/units/{id}/actions/start` 等）。
 - 受管服务：practice(19531)、tunnel(10585 frpc 日志键)、finger(18891)、gaze(18892)、bridge(8897 聊天桥)、
   websearch(18893 联网搜索上游)；tool-service(8888 工具路由) 内嵌于守护进程。
   `DETACHED_SERVICES`（bridge、websearch）在守护停机时不回收：守护升级不该砍掉在途对话轮次或在途搜索。
@@ -172,7 +174,7 @@ curl http://127.0.0.1:8888/help
   白名单与 Envelope 都在守护这一侧；**不得把它绑到 0.0.0.0 或加进 frpc 端口表**。
   引擎按本机网络实测锁在 `baidu,bing`（`GUARD_WEBSEARCH_ALLOWED_ENGINES` 可覆盖）；换网络面（如挂代理）时
   要重新实测再放开。上游升级：`cd Core/websearch && npm install open-websearch@<版本>` 后
-  重启该服务（`POST /api/v1/services/websearch/restart`），版本号钉在 `websearch/package.json`，
+  重启该服务（`POST /api/v1/units/websearch/actions/restart`），版本号钉在 `websearch/package.json`，
   不跟随 `@latest` 漂移。运行日志 `runtime/logs/unified-websearch.log`，接口日志按端口落
   `state/api-logs/18893.log`（守护 App 点"联网搜索"服务卡看的就是这条流）。
 - **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
@@ -242,7 +244,7 @@ python3 scripts/build_dist.py --verify   # 打包 + 解压到临时目录用备�
 - `Contents/Resources/install.command` 装成开机自启（LaunchAgent，标签沿用 `com.guard.daemon`，
   所以 App 里的启停按钮不用改）；`uninstall.command` 卸载并还原旧配置。
 - `--verify` 会用 `GUARD_SKIP_MANAGED_SERVICES=1`、临时状态目录与备用端口（18999 起）起一遍，
-  只验 `/status`、`/help`、定时任务清单与日志无 Traceback，跑完自己关掉——**不会**碰线上子服务。
+  只验 `/api/v1/snapshot`、`/help`、定时任务单元清单与日志无 Traceback，跑完自己关掉——**不会**碰线上子服务。
 - 首次安装要在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里给 `方寸.app` 授权一次
   （launchd 起的进程拿不到终端已有的授权）。
 

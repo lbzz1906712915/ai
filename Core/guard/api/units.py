@@ -16,6 +16,11 @@ class UnitsApi:
     """本域路由 mixin：只放本域方法，组合由 control.Handler 完成。"""
 
     def _get_units(self, parsed):
+        if parsed.path == '/api/v1/settings':
+            # 守护级开关（自动拉起）：首页保活开关的唯一入口，旧 /api/v1/services/auto-relaunch 已下线。
+            from .. import runtime
+            self.send_json({'ok': True, 'autoRelaunch': bool(runtime.AUTO_RELAUNCH)})
+            return True
         if parsed.path == '/api/v1/units':
             query = urllib.parse.parse_qs(parsed.query)
             kind = (query.get('kind', [''])[0] or '').strip()
@@ -25,6 +30,9 @@ class UnitsApi:
             if kind:
                 wanted = {k.strip() for k in kind.split(',') if k.strip()}
                 items = [u for u in items if u['kind'] in wanted]
+                # 常驻能力型任务（android-keepalive）随服务卡展示，不混进定时任务页；
+                # 按 id 仍可查、可按 id 管。
+                items = [u for u in items if not u.get('hidden')]
             if owner:
                 items = [u for u in items if u.get('owner') == owner]
             if status:
@@ -32,7 +40,7 @@ class UnitsApi:
             self.send_json({'ok': True, 'units': items, 'count': len(items)})
             return True
         if parsed.path == '/api/v1/snapshot':
-            self.send_json(registry.snapshot())
+            self.send_json(registry.snapshot(android_id=self.headers.get('X-Android-ID', '')))
             return True
         if parsed.path == '/api/v1/records':
             query = urllib.parse.parse_qs(parsed.query)
@@ -56,6 +64,16 @@ class UnitsApi:
         return False
 
     def _post_units(self, body):
+        if self.path.rstrip('/') == '/api/v1/settings':
+            from .. import proc, snapshot
+            if not isinstance(body, dict) or not isinstance(body.get('autoRelaunch'), bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体需为 {"autoRelaunch": true|false}'}, 400)
+                return True
+            value = proc.set_auto_relaunch(body['autoRelaunch'])
+            self.send_json({'ok': True, 'autoRelaunch': value,
+                            'services': snapshot.snapshot()}, 200)
+            return True
         match = _action_re.fullmatch(self.path.rstrip('/'))
         if not match:
             return False
@@ -65,6 +83,10 @@ class UnitsApi:
             result = registry.act(unit_id, verb, body)
         except KeyError:
             self.send_json({'ok': False, 'error': 'unit-not-found', 'id': unit_id}, 404)
+            return True
+        except registry.Conflict as exc:
+            self.send_json({'ok': False, 'error': getattr(exc, 'code', 'conflict'),
+                            'message': str(exc)}, 409)
             return True
         except PermissionError as exc:
             self.send_json({'ok': False, 'error': 'unsupported-action', 'message': str(exc)}, 400)

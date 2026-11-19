@@ -106,13 +106,6 @@ class SystemApi:
         elif parsed.path in ('/help', '/api/v1/help'):
             self.send_json(control_help())
             return True
-        elif parsed.path in ('/', '/status', '/api/status'):
-            # '/health' 别名已摘除：经 8888 网关时 /health 一律是工具面心跳（GatewayHandler
-            # 先截），管理面再保留同名分支只会造成"同一路径两种语义"的死码（2026-09-14 审计）。
-            # 设备卡数据随请求头走：X-Android-ID 命中已知令牌的设备标 self（本机），
-            # 并把收到的令牌原样回显（androidId），App 侧可核对实际在用的身份。
-            self.send_json(snapshot.snapshot(android_id=self.headers.get('X-Android-ID', '')))
-            return True
 
         return False
 

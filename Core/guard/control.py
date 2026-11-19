@@ -18,7 +18,8 @@ def control_help():
         if not aliases and sid == 'practice-front': aliases = ['practice-front']
         entry = {'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases}
         if meta.get('schedule_task'):
-            # 常驻能力型服务没有 start/stop 路由：启停落在排班开关上（/api/v1/schedule/tasks/{id}/enabled）
+            # 常驻能力型服务没有独立 start/stop：启停落在排班单元 android-keepalive 的动作上
+            # （POST /api/v1/units/android-keepalive/actions/disable），端口为 0 不占监听。
             entry['schedule_task'] = meta['schedule_task']
         services.append(entry)
     return {
@@ -37,7 +38,7 @@ def control_help():
              'purpose': '工具路由与管理路由同监听，但仅本机回环来源可调（403 LOOPBACK_ONLY）；自述见 GET /help 的 tools 键'},
         ],
         'conventions': {
-            '写操作': 'POST /api/v1/services/{id}/{operation} 只影响指定服务（自动拉起总开关开启时 stop 被 409 拒绝，先关开关才能手动停；start/restart 同时撤销该服务的自愈放弃标记）；POST /api/restart 只重启守护托管的业务服务',
+            '写操作': 'POST /api/v1/units/{id}/actions/{verb} 是唯一动作通道：服务 start/stop/restart、任务 run/enable/disable/set-time/remove/restore（自动拉起开启时服务 stop 被 409 拒绝，先关开关才能手动停；start/restart 同时撤销该服务的自愈放弃标记）；守护级开关走 POST /api/v1/settings；POST /api/restart 只重启守护托管的业务服务',
             '重启': f'守护程序代码更新后只能由 launchd 重启（launchctl kickstart -k gui/$(id -u)/com.guard.daemon）；不得用 POST /api/restart 代替。工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
             '文档': '接口清单见本表 routes；AI 工具接口清单见本表 tools 键；工具面契约见 toolplane/openapi.yaml',
@@ -46,7 +47,6 @@ def control_help():
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
-            {'method': 'GET', 'path': '/status', 'aliases': ['/', '/api/status'], 'purpose': '全部服务状态快照：pid、端口、健康状态（含常驻能力型服务「无线设备保活」：taskId 指向排班开关、detail 报巡检节奏与最后一轮结果）；services[] 每条带 selfHeal（自愈口径与结果：retrySec/backoffFactor/maxDelaySec/maxAttempts/stableSec 是策略值，attempt 是当前已连续重试次数，giveUp=true 表示按 5s→15s→45s… 递进重试 maxAttempts 次仍拉不起、已放弃自动拉起，reason 与 at 说明是哪次失败，恢复要显式 start/restart 或重开自动拉起）；devices[] 返回型号/身份令牌/serial/busy/debuggable/self，并实时标明 discovered、connection、statusText、hint，区分无线调试、USB 与未发现原因；顶层 debugTarget 是「设备侧调试该用哪台」的唯一判定（设备卡开关打开且可发现的唯一设备才 usable=true，多台或没有时 usable=false 并给 reason，不猜）（注意：/health 现为工具面心跳，快照用本接口）'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/guard.json', '/.well-known/dsh.json'], 'params': {'service': 'gateway|practice，默认 gateway'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态（gateway 指守护网关自身；旧别名 harness 与旧路径 dsh.json 仍兼容；practice 为业务服务）'},
             {'method': 'GET', 'path': '/h5/{plugin}/{file}', 'params': {'plugin': 'h5/ 目录下的插件文件夹名（chess/finger/gomoku 等，见 GET /api/v1/tools 的 h5 字段）', 'file': '插件目录内的相对路径（一般 index.html，也可 js/css/图片）'}, 'purpose': 'H5 扩展插件静态托管：返回插件目录内的页面/脚本/样式（壳内无数据，数据接口照旧走设备白名单；目录穿越拒绝）。App 用通用 WebView 容器打开 /h5/<插件>/index.html，页面 JS 直调本清单里的现有接口'},
             {'method': 'GET', 'path': '/dl/{file}', 'params': {'file': 'dl/ 目录下的文件名（<project>-latest.apk 或 versions.json）'}, 'purpose': '安装包公开下载：返回 dl/ 目录内的构建产物，按附件下发（手机点链接直接下载）。免设备鉴权——目录里只有安装包与版本清单，没有业务数据；构建成功后同批覆盖 `<project>-latest.apk` 并刷新 versions.json，链接保持不变。App「检查更新」读 versions.json 比 versionCode，发现新版就用系统浏览器打开对应 apk 链接。目录穿越拒绝'},
@@ -56,7 +56,7 @@ def control_help():
 
             {'method': 'GET', 'path': '/api/v1/memory', 'params': {'kind': 'index 全目录（默认）/ doc 取原文（file 必填，可 tail=N 只取末尾几行）/ search 全文检索（q 必填）', 'file': 'kind=doc：记忆根内相对 .md 路径，越根一律拒绝', 'q': 'kind=search：检索词（≤400 字符）', 'limit': 'kind=search：返回条数 1-20，默认 5', 'tail': 'kind=doc：只取最后 N 行，1-2000'}, 'purpose': 'AI资产 App「记忆」板块的只读浏览（管理面）：与工具面 /v1/memory 同一实现，走设备白名单；index 回 count、groups（README 六类顺序）与 docs[]（file/name/description/type/scope/created/updated/bytes/lines/group＝README 的 ## 大分类），doc 回整篇 content。只读——写入/查重/校验仍只在工具面开放'},
             {'method': 'GET', 'path': '/api/v1/api-docs/md', 'params': {'module': '模块名（可选，给了就返回整篇模块正文）', 'method': '大写方法名，与 path 同时给才按单条查', 'path': '接口路径模板（可选）'}, 'purpose': '接口文档的静态 Markdown 正文：守护把每条接口按 调用地址/入参/出参/调用示例/说明 渲染进 assets/api-docs/<模块>.md，App 只渲染；不带参数回模块清单，带 module 回整篇，带 method+path 回单条。改内容改规格或直接改 md，不用重装 App；调用热度与累计次数不写进文件，另取 /api/v1/api-docs 拼数据块'},
-            {'method': 'GET', 'path': '/api/v1/overview', 'purpose': '首页收起态摘要（守护 App 首页下拉框都收起时用的轻量接口）：只回服务总数/运行数与设备在线数/离线 key，外加 autoRelaunch；不跑健康探测、不读 Mac 进程清单、不下发设备详情，比 /status 轻一个量级。展开设备或服务卡时 App 再拉 /status'},
+            {'method': 'GET', 'path': '/api/v1/overview', 'purpose': '首页收起态摘要（守护 App 首页下拉框都收起时用的轻量接口）：只回服务总数/运行数与设备在线数/离线 key，外加 autoRelaunch；不跑健康探测、不读 Mac 进程清单、不下发设备详情，比 /api/v1/snapshot 轻一个量级。展开设备或服务卡时 App 再拉 /api/v1/snapshot'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs'], 'params': {'port': '必填；10585 读隧道 frpc 日志，8888 读守护自身接口日志，其余读对应服务接口日志', 'limit': '1-100，默认 20', 'before': '游标：从第 N 行往前取'}, 'purpose': '分页读取服务日志（健康检查轮询行已过滤；只读文件尾部约 4MB 窗口，大文件不整份读）；返回 lines 展示行 + details 摘要（方法/路径/状态/定位串 n，非接口行的 details 为 null；完整输入/输出不进列表报文）'},
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口或 8888', 'n': '必填，/api/v1/logs 返回的定位串（该行在日志文件中的字节偏移）'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
@@ -92,18 +92,11 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/files/delete', 'params': {'path': '要删除的文件/目录绝对路径'}, 'purpose': '移到 macOS 废纸篓，不做不可恢复抹除（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/write', 'params': {'path': '要保存的文本文件绝对路径', 'content': '整篇新正文（UTF-8 文本）'}, 'purpose': '把编辑后的正文整篇覆盖回原文件，只限已存在的文本类文件（需 X-Android-ID）'},
             {'method': 'POST', 'path': '/api/v1/files/compress', 'params': {'path': '要压缩的文件/目录绝对路径'}, 'purpose': '打包成 <原名>.zip 放在源的同一目录；同名 zip 已存在即拒绝不覆盖，源超过 512 MB 或 2 万个文件也拒绝（需 X-Android-ID）'},
-            {'method': 'POST', 'path': '/api/v1/services/{id}/{operation}', 'aliases': ['/api/v1/discovered/{id}/{operation}'], 'params': {'operation': 'start|stop|restart', 'id': '服务 id 或别名，见 services[].control_ids'}, 'purpose': '单服务启停控制（推荐：只影响该服务）；自动拉起开启时 stop 被 409 拒绝；start/restart 会撤销该服务的自愈放弃标记'},
-            {'method': 'POST', 'path': '/api/v1/services/auto-relaunch', 'params': {'body': '{"enabled": true|false}'}, 'purpose': '自动拉起总开关（守护 App 首页保活开关）：开=托管服务异常断开后第一次隔 5 秒拉起，仍失败则按 3 倍递增（5s→15s→45s→135s→300s）重试，最多 5 次；拉起来活不过 60 秒算失败继续下一档，5 次都拉不起才放弃；关=退出不拉起、启停按钮生效；当前值见 /status.autoRelaunch，放弃与否见 services[].selfHeal.giveUp，重开开关会撤销全部放弃标记'},
-            {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关在 /api/v1/schedule/tasks 管理）'},
+            {'method': 'POST', 'path': '/api/v1/settings', 'params': {'body': '{"autoRelaunch": true|false}'}, 'purpose': '守护级开关：自动拉起（首页保活开关）。开=托管服务异常断开后第一次隔 5 秒拉起，仍失败则按 3 倍递增（5s→15s→45s→135s→300s）重试，最多 5 次；拉起来活不过 60 秒算失败继续下一档，5 次都拉不起才放弃；关=退出不拉起、单服务 stop 按钮生效；当前值见 /api/v1/snapshot.autoRelaunch，放弃与否见单元 detail.selfHeal.giveUp，重开开关会撤销全部放弃标记'},
+            {'method': 'GET', 'path': '/api/v1/settings', 'purpose': '读守护级开关当前值：{"autoRelaunch": true|false}'},
+            {'method': 'POST', 'path': '/api/v1/tunnel/checkin', 'purpose': '88FRP 面板手动签到（自动那一路是定时任务 frp88_checkin，时刻与开关走 /api/v1/units/frp88_checkin/actions/{verb}）'},
             {'method': 'GET', 'path': '/api/v1/quota/baseline', 'params': {}, 'purpose': 'b.ai 今日消耗的差值基准：b.ai 上游只放行推理路径与 /v1/balance，回包里只有余额、没有"今日用量"（/v1/usage 等一律 403），所以"今天花了多少"只能拿当天最早一次余额减当前余额。守护每天 0 点（定时任务 bai_baseline）读一次余额记成当天基线，回包 date/at/source/credits/data，data 是上游原样回包、怎么折算 credits 由 App 决定（与读实时余额同一套派生）；今天还没有基线时 date/credits 为 null，App 那行就不显示今日消耗'},
             {'method': 'POST', 'path': '/api/v1/quota/baseline', 'params': {'body': '{"credits": 13979053}'}, 'purpose': '0 点那一班没跑成时（Mac 睡了、代理不通、任务被停用）由 App 补锚：App 读到余额顺手报一次，守护只在当天还没有基线时落笔，已有基线就原样回它——基线的定义是当天最早一次余额，晚到的值不许覆盖更早的，否则今日消耗会算少；补锚记 source=first-read，App 那行会标"自 HH:MM 起算"（自动那一路是定时任务 bai_baseline）'},
-            {'method': 'GET', 'path': '/api/v1/schedule/tasks', 'purpose': '定时任务清单（守护 App「定时任务」页）：tasks[] 逐个给 id、名称、用途、开关、触发时刻与计划描述、下次触发时刻、上次运行时间/结果；**这张表就是排班本身**——删除掉的任务不在这张表里（也不在状态文件的排班行里，只在 deleted 清单留一个 id），调用方不必再自己过滤 removed；常驻能力型任务（无线设备保活 android_keepalive）也不在表里，它在 /status.services 里当服务展示，但按 id 仍可查详情/改开关/手动跑；要看或恢复已删除的按 id 走下面两条；只读本地排班与运行记录，绝不打上游'},
-            {'method': 'GET', 'path': '/api/v1/schedule/tasks/{id}', 'params': {'id': '任务 id，见 tasks[].id；已删除的要按 id 点名'}, 'purpose': '单个定时任务的执行情况：task=排班状态（同清单），runs=最近最多 20 次运行流水（时间、触发方式、成败、耗时、结果摘要，新→旧），runStats=流水里成功/失败条数；已删除的任务也仍可按 id 查到（task.removed=true、流水已被清空），恢复靠这条认得它；只读本地记录，绝不打上游；未知 id 404'},
-            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/enabled', 'params': {'id': '任务 id，见 tasks[].id', 'body': '{"enabled": true|false}'}, 'purpose': '定时任务开关：停用=到点不再跑（已在跑的那一班不中断，手动运行也不受影响）；改完即时生效，调度线程被唤醒重算，不等守护重启；未知 id 404'},
-            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/time', 'params': {'id': '任务 id', 'body': '{"time": "HH:MM"}'}, 'purpose': '改定时任务的触发时刻（24 小时制，只到分钟）；持久化后立即按新时刻重排；格式不合法 400'},
-            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/run', 'params': {'id': '任务 id'}, 'purpose': '立刻手动跑一次（不受开关限制，与定时那一班共用同一把任务锁，绝不双跑）；同步等跑完再回包，情绪面抓取约 30-60 秒，客户端读超时要给足；回包 seconds=本次耗时、task=最新状态（成功与否看 task.lastOk）'},
-            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/remove', 'params': {'id': '任务 id'}, 'purpose': '删除定时任务：任务定义是代码登记的，删的是这台守护的这条排班——立即止住排班与启动补跑，并把它的行从排班表里整条拿掉（个性化时刻/开关与运行流水一起抹掉，状态文件只在 deleted 清单留一个 id 作凭据）；清单接口从此不再返回它，找回按 id 调 restore'},
-            {'method': 'POST', 'path': '/api/v1/schedule/tasks/{id}/restore', 'params': {'id': '任务 id（不在清单里，只能按 id 点名）'}, 'purpose': '恢复被删除的定时任务：把 id 从 deleted 清单摘掉，重新按代码默认时刻与默认开关排班并回到清单里（删除时清掉的状态不回流）；调度线程立刻被唤醒重算，不等守护重启；未删除时调用幂等'},
             {'method': 'GET', 'path': '/api/v1/websearch/status', 'purpose': '联网搜索服务自述：上游版本/能力/生效引擎与搜索模式 + 守护侧端口与允许引擎；用来区分"搜索没结果是站点问题"还是"服务没起"（上游没起回 503）。真正跑搜索走工具面 POST /v1/search（本机回环），管理面不再保留同功能转发'},
             {'method': 'GET', 'path': '/api/v1/bridge/sessions', 'params': {'limit': '1-200，默认 50'}, 'purpose': 'Bridge 最近会话列表（需 X-Android-ID）：经 Bridge 聊天桥读会话清单（serve 侧管理会话；OpenCode 会话按项目隔离，这里合并 serve 上所有项目目录的会话再按 id 去重）；排序：正常会话在前（按更新时间倒序），subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏；回包 Envelope（ok/requestId/data.sessions[]，每条 id/name/agent/updatedAt/messageCount、agent 是会话自己的 build/plan 模式、子会话另带 sub=true——只管名字、模式与时间，工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）；桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/abort', 'params': {'body': '{"sessionId": "会话 id"}'}, 'purpose': '打断某会话在跑的轮次（需 X-Android-ID）：经桥向 opencode serve 发 abort；轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失；幂等——没有在跑的轮次也回 200'},
@@ -123,8 +116,8 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/bridge/compact', 'params': {'body': '{"id": "要压缩的会话 id（见 GET /api/v1/bridge/sessions）"}'}, 'purpose': '主动压缩上下文（需 X-Android-ID）：经桥调 serve POST /session/:id/compact（OpenCode 原生端点，摘要由会话模型自写，旧对话换摘要、最近约 1.5 万 token 原样保留）；回包只代表已受理（data={sessionID, requested:true}），真正完成以事件流 session.compaction 为准——App 长按会话气泡、用量到阈值时展示「压缩上下文」调它；缺 id 400 INVALID_REQUEST；会话不存在/桥失败 502 BRIDGE_COMPACT_FAILED'},
             {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网让小爱音箱退出投播（Stop + 空 URI 顶掉挂着的当前项 + 再 Stop；只发 Stop 那台音箱只是暂停，文件和灯都还挂着），并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处'},
             {'method': 'GET', 'path': '/api/v1/units', 'params': {'kind': '可选，逗号分隔：service,task,runtime,knowledge,device,project,api', 'owner': '可选，如 system 或 project:fangcun', 'status': '可选，按状态精确过滤'}, 'purpose': '资产台账：把服务、定时任务、运行时、知识、设备、项目、进程内 API 收成同一套受管单元。每行给 id/kind/name/owner/status/healthy/actions/dependsOn；kind 只决定分组与可用动词，服务与任务共用同一套查询口径。别名（practice-front）不单独出行，按 id 请求时解析到真实单元'},
-            {'method': 'GET', 'path': '/api/v1/units/{id}', 'params': {'id': '单元 id；别名按 canonical 解析'}, 'purpose': '单个受管单元详情：状态、可用动作、依赖、路径/版本等；未知 id 404（error=unit-not-found）'},
-            {'method': 'POST', 'path': '/api/v1/units/{id}/actions/{verb}', 'params': {'id': '单元 id', 'verb': 'service: start|stop|restart；task: run|enable|disable；runtime: check|update|rollback|channel；project: build', 'body': 'runtime.update 需 {"confirm": true}；runtime.channel 需 {"channel": "stable|pinned|beta"}'}, 'purpose': '唯一动作通道：按 kind 分派到进程控制、排班或版本控制器；单元没承诺的动词直接 400（error=unsupported-action），不静默成功。runtime.update 走下载→校验→冒烟→原子改写 runtime.json，失败清理 staging 并记录'},
+            {'method': 'GET', 'path': '/api/v1/units/{id}', 'params': {'id': '单元 id；别名按 canonical 解析'}, 'purpose': '单个受管单元详情：状态、可用动作、依赖、路径/版本等；kind=task 另带 runs/runStats（最近 20 次运行流水与成败计数，已删除的排班也按 id 查得到、task.removed=true）；未知 id 404（error=unit-not-found）'},
+            {'method': 'POST', 'path': '/api/v1/units/{id}/actions/{verb}', 'params': {'id': '单元 id', 'verb': 'service: start|stop|restart；task: run|enable|disable|set-time|remove|restore；runtime: check|update|rollback|channel；project: build', 'body': 'runtime.update 需 {"confirm": true}；runtime.channel 需 {"channel": "stable|pinned|beta"}；task.set-time 需 {"time": "HH:MM"}；task.run 可带 {"auto": true} 走设备保活闸门'}, 'purpose': '唯一动作通道：按 kind 分派到进程控制、排班或版本控制器；单元没承诺的动词直接 400（error=unsupported-action），不静默成功。runtime.update 走下载→校验→冒烟→原子改写 runtime.json，失败清理 staging 并记录'},
             {'method': 'GET', 'path': '/api/v1/snapshot', 'purpose': '首页一次取全：按 kind 分组的单元 + 设备 + 调试目标 + 指标 + 完整磁盘访问；状态全部现算派生，不另存第二份真相'},
             {'method': 'GET', 'path': '/api/v1/records', 'params': {'unit': '可选，只看某个单元', 'limit': '1-200，默认 50'}, 'purpose': '运行记录：任务读排班流水，运行时读版本操作记录（含 from→to、耗时、失败原因）；服务类暂回空表，控制日志仍走 /api/v1/logs'},
             {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染（dockRow 字段决定坞内第几排，缺省第一排；当前是文件/定时任务/接口文档/书签四格）。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动；core 条目另带 count（文件=~/AI/.tmp 待处理条目数，定时任务=在排班任务数），是请求时现算的即时值，不写回登记表'},
@@ -134,8 +127,6 @@ def control_help():
         'dict': {
             # 接口翻译词典：客户端（守护 APP）从这里拉取，单一真相源，改词典不需要发版 APP
             'paths': {
-                '/': '首页',
-                '/status': '守护状态',
                 '/help': '接口自述',
                 '/api/v1/tunnel/overview': '隧道总览',
                 '/api/v1/tunnel/checkin': '隧道签到',
@@ -143,8 +134,7 @@ def control_help():
                 '/api/v1/providers/credentials': '额度密钥',
                 '/api/v1/quota/baseline': 'b.ai 基线',
                 '/api/v1/discovery': '路由探测',
-                '/api/v1/services/auto-relaunch': '自动拉起开关',
-                '/api/v1/schedule/tasks': '定时任务清单',
+                '/api/v1/settings': '守护开关',
                 '/api/v1/websearch/status': '联网搜索服务自述',
                 '/api/v1/bridge/sessions': 'Bridge 会话列表',
                 '/api/v1/bridge/session': 'Bridge 会话历史',
@@ -204,12 +194,12 @@ def control_help():
 # ---- 接口文档（GET /api/v1/api-docs）：功能模块归类 + 调用热度 ----
 # 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_help）。
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
-_API_MODULE_ORDER = ['状态', '日志', '服务控制', '隧道', '额度', '模型', '文件',
+_API_MODULE_ORDER = ['状态', '资产', '日志', '隧道', '额度', '模型', '文件',
                      '定时任务', '指尖跟踪', '早听', 'Bridge 聊天', '行情', '记忆', '组件', '安卓',
                      '真题转录', '联网搜索', 'Git', '密钥', '浏览器', '系统']
 _API_MODULES = {}
 for _m, _rs in {
-    '状态': [('mgmt', 'GET', '/status'), ('mgmt', 'GET', '/api/v1/discovery')],
+    '状态': [('mgmt', 'GET', '/api/v1/snapshot'), ('mgmt', 'GET', '/api/v1/discovery')],
     '概览': [('mgmt', 'GET', '/api/v1/overview')],
     '文档': [('mgmt', 'GET', '/api/v1/search/all'),
              ('mgmt', 'GET', '/api/v1/documents'),
@@ -221,8 +211,11 @@ for _m, _rs in {
     '组件': [('tools', 'GET', '/v1/components'), ('tools', 'GET', '/v1/components/{name}')],
     '日志': [('mgmt', 'GET', '/api/v1/logs'), ('mgmt', 'GET', '/api/v1/logs/detail'),
              ('mgmt', 'GET', '/api/v1/logs/stream')],
-    '服务控制': [('mgmt', 'POST', '/api/v1/services/{id}/{operation}'),
-                ('mgmt', 'POST', '/api/v1/services/auto-relaunch'), ('mgmt', 'POST', '/api/restart')],
+    '资产': [('mgmt', 'GET', '/api/v1/units'), ('mgmt', 'GET', '/api/v1/units/{id}'),
+             ('mgmt', 'POST', '/api/v1/units/{id}/actions/{verb}'),
+             ('mgmt', 'GET', '/api/v1/snapshot'), ('mgmt', 'GET', '/api/v1/records'),
+             ('mgmt', 'GET', '/api/v1/settings'), ('mgmt', 'POST', '/api/v1/settings'),
+             ('mgmt', 'POST', '/api/restart')],
     '隧道': [('mgmt', 'GET', '/api/v1/tunnel/quota'), ('mgmt', 'GET', '/api/v1/tunnel/overview'),
              ('mgmt', 'POST', '/api/v1/tunnel/checkin')],
     '额度': [('mgmt', 'GET', '/api/v1/providers/credentials'),
@@ -237,13 +230,7 @@ for _m, _rs in {
              ('mgmt', 'POST', '/api/v1/files/rename'), ('mgmt', 'POST', '/api/v1/files/delete'),
              ('mgmt', 'POST', '/api/v1/files/write'), ('mgmt', 'POST', '/api/v1/files/compress'),
              ('mgmt', 'POST', '/api/v1/files/upload')],
-    '定时任务': [('mgmt', 'GET', '/api/v1/schedule/tasks'), ('mgmt', 'GET', '/api/v1/schedule/tasks/{id}'),
-                ('tools', 'GET', '/v1/schedule/tasks'), ('tools', 'GET', '/v1/schedule/tasks/{id}'),
-                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/enabled'),
-                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/time'),
-                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/run'),
-                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/remove'),
-                ('mgmt', 'POST', '/api/v1/schedule/tasks/{id}/restore')],
+    '定时任务': [('tools', 'GET', '/v1/schedule/tasks'), ('tools', 'GET', '/v1/schedule/tasks/{id}')],
     '联网搜索': [('mgmt', 'GET', '/api/v1/websearch/status'),
                 ('tools', 'GET', '/v1/search'), ('tools', 'GET', '/v1/search/fetch'),
                 ('tools', 'GET', '/v1/search/status')],

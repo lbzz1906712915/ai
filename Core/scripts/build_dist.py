@@ -187,17 +187,17 @@ def verify(zip_path, ver):
             if proc.poll() is not None:
                 raise SystemExit('试跑进程提前退出，日志：\n' + log_path.read_text('utf-8', 'replace')[-2000:])
             try:
-                code, body = _get(f'http://127.0.0.1:{port}/status')
+                code, body = _get(f'http://127.0.0.1:{port}/api/v1/snapshot')
                 if code == 200 and body.get('ok'):
                     break
             except Exception as exc:  # noqa: BLE001 — 起服务期间连接失败是常态
                 last = str(exc)
             time.sleep(1)
         else:
-            raise SystemExit('90 秒内 /status 没应答：' + last)
+            raise SystemExit('90 秒内 /api/v1/snapshot 没应答：' + last)
 
         _, help_body = _get(f'http://127.0.0.1:{port}/help')
-        _, tasks = _get(f'http://127.0.0.1:{port}/api/v1/schedule/tasks')
+        _, units = _get(f'http://127.0.0.1:{port}/api/v1/units?kind=task')
         text = log_path.read_text('utf-8', 'replace')
         state_log = state / 'guard.log'
         if state_log.exists():
@@ -207,14 +207,14 @@ def verify(zip_path, ver):
             problems.append('/help 不回 ok')
         if 'Traceback' in text:
             problems.append('日志里有 Traceback')
-        if not tasks.get('ok'):
-            problems.append('定时任务清单不回 ok')
+        if not units.get('ok'):
+            problems.append('定时任务单元清单不回 ok')
         version_now = body.get('version')
-        print(f'  /status ok，版本 {version_now}；/help ok；任务 {len(tasks.get("tasks") or [])} 个（全关）')
+        print(f'  /api/v1/snapshot ok，版本 {version_now}；/help ok；任务 {len(units.get("units") or [])} 个（全关）')
         if version_now != ver:
-            problems.append(f'/status 版本 {version_now!r} 与包版本 {ver!r} 不一致')
-        if not (tasks.get('tasks') or []):
-            problems.append('定时任务清单是空的（登记表没加载到）')
+            problems.append(f'/api/v1/snapshot 版本 {version_now!r} 与包版本 {ver!r} 不一致')
+        if not (units.get('units') or []):
+            problems.append('定时任务单元清单是空的（登记表没加载到）')
         if problems:
             raise SystemExit('试跑有问题：' + '；'.join(problems))
     finally:

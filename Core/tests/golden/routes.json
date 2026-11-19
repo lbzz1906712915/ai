@@ -415,38 +415,12 @@
   },
   "status": 200
  },
- "mgmt /api/v1/schedule/tasks": {
+ "mgmt /api/v1/settings": {
   "intent": "success",
   "kind": "json",
   "shape": {
-   "ok": "bool",
-   "serverTime": "number",
-   "tasks": [
-    {
-     "ai": "bool",
-     "defaultTime": "string",
-     "doneToday": "null",
-     "enabled": "bool",
-     "id": "string",
-     "lastOk": "bool",
-     "lastResult": "string",
-     "lastRunAt": "number",
-     "lastTrigger": "string",
-     "name": "string",
-     "nextRunAt": "number",
-     "purpose": "string",
-     "removed": "bool",
-     "runOnStart": "bool",
-     "scheduleLabel": "string",
-     "tag": "string",
-     "time": "string",
-     "timeEditable": "bool",
-     "weekdays": [
-      "number"
-     ]
-    }
-   ],
-   "timeZone": "string"
+   "autoRelaunch": "bool",
+   "ok": "bool"
   },
   "status": 200
  },
@@ -454,6 +428,7 @@
   "intent": "success",
   "kind": "json",
   "shape": {
+   "autoRelaunch": "bool",
    "debugTarget": {
     "key": "string",
     "name": "string",
@@ -477,7 +452,7 @@
      "statusText": "string"
     }
    ],
-   "fullDiskAccess": {
+   "full_disk_access": {
     "interpreter": "string",
     "ok": "bool",
     "path": "string"
@@ -491,7 +466,29 @@
         "string"
        ],
        "dependsOn": [],
-       "detail": {},
+       "detail": {
+        "aliasOf": "string",
+        "category": "string",
+        "discovered": "bool",
+        "hasLogs": "bool",
+        "healthy": "bool",
+        "id": "string",
+        "lifecycle": "string",
+        "name": "string",
+        "port": "number",
+        "process": "string",
+        "running": "bool",
+        "selfHeal": {
+         "attempt": "number",
+         "backoffFactor": "number",
+         "giveUp": "bool",
+         "maxAttempts": "number",
+         "maxDelaySec": "number",
+         "reason": "null",
+         "retrySec": "number",
+         "stableSec": "number"
+        }
+       },
        "external": "bool",
        "healthy": "bool",
        "id": "string",
@@ -499,22 +496,48 @@
        "name": "string",
        "owner": "string",
        "port": "number",
+       "slot": "bool",
        "status": "string",
        "taskId": "null"
       }
      ]
     }
    ],
-   "metrics": "null",
    "ok": "bool",
    "serverTime": "null",
+   "service": "string",
+   "servicesOrder": [
+    "string"
+   ],
    "units": [
     {
      "actions": [
       "string"
      ],
      "dependsOn": [],
-     "detail": {},
+     "detail": {
+      "aliasOf": "string",
+      "category": "string",
+      "discovered": "bool",
+      "hasLogs": "bool",
+      "healthy": "bool",
+      "id": "string",
+      "lifecycle": "string",
+      "name": "string",
+      "port": "number",
+      "process": "string",
+      "running": "bool",
+      "selfHeal": {
+       "attempt": "number",
+       "backoffFactor": "number",
+       "giveUp": "bool",
+       "maxAttempts": "number",
+       "maxDelaySec": "number",
+       "reason": "null",
+       "retrySec": "number",
+       "stableSec": "number"
+      }
+     },
      "external": "bool",
      "healthy": "bool",
      "id": "string",
@@ -522,10 +545,12 @@
      "name": "string",
      "owner": "string",
      "port": "number",
+     "slot": "bool",
      "status": "string",
      "taskId": "null"
     }
-   ]
+   ],
+   "version": "string"
   },
   "status": 200
  },
@@ -670,7 +695,29 @@
       "string"
      ],
      "dependsOn": [],
-     "detail": {},
+     "detail": {
+      "aliasOf": "string",
+      "category": "string",
+      "discovered": "bool",
+      "hasLogs": "bool",
+      "healthy": "bool",
+      "id": "string",
+      "lifecycle": "string",
+      "name": "string",
+      "port": "number",
+      "process": "string",
+      "running": "bool",
+      "selfHeal": {
+       "attempt": "number",
+       "backoffFactor": "number",
+       "giveUp": "bool",
+       "maxAttempts": "number",
+       "maxDelaySec": "number",
+       "reason": "null",
+       "retrySec": "number",
+       "stableSec": "number"
+      }
+     },
      "external": "bool",
      "healthy": "bool",
      "id": "string",
@@ -678,6 +725,7 @@
      "name": "string",
      "owner": "string",
      "port": "number",
+     "slot": "bool",
      "status": "string",
      "taskId": "null"
     }
@@ -757,7 +805,6 @@
    },
    "dict": {
     "paths": {
-     "/": "string",
      "/api/v1/bridge/abort": "string",
      "/api/v1/bridge/compact": "string",
      "/api/v1/bridge/events": "string",
@@ -778,8 +825,7 @@
      "/api/v1/h5/tools": "string",
      "/api/v1/providers/credentials": "string",
      "/api/v1/quota/baseline": "string",
-     "/api/v1/schedule/tasks": "string",
-     "/api/v1/services/auto-relaunch": "string",
+     "/api/v1/settings": "string",
      "/api/v1/stocks/quotes": "string",
      "/api/v1/tools": "string",
      "/api/v1/tunnel/checkin": "string",
@@ -787,8 +833,7 @@
      "/api/v1/tunnel/quota": "string",
      "/api/v1/voice/stop": "string",
      "/api/v1/websearch/status": "string",
-     "/help": "string",
-     "/status": "string"
+     "/help": "string"
     },
     "segments": {
      "*": "string"
@@ -852,256 +897,6 @@
   },
   "status": 200
  },
- "mgmt /status": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "androidId": "string",
-   "autoRelaunch": "bool",
-   "control": {
-    "host": "string",
-    "port": "number"
-   },
-   "debugTarget": {
-    "key": "string",
-    "name": "string",
-    "reason": "string",
-    "serial": "string",
-    "transport": "string",
-    "usable": "bool"
-   },
-   "devices": [
-    {
-     "busy": "bool",
-     "connection": "string",
-     "debuggable": "bool",
-     "deviceId": "string",
-     "discovered": "bool",
-     "hint": "string",
-     "key": "string",
-     "name": "string",
-     "self": "bool",
-     "serial": "string",
-     "statusText": "string"
-    }
-   ],
-   "full_disk_access": {
-    "interpreter": "string",
-    "ok": "bool",
-    "path": "string"
-   },
-   "macProcesses": [
-    {
-     "closable": "bool",
-     "command": "string",
-     "cpuPercent": "number",
-     "memoryPercent": "number",
-     "name": "string",
-     "status": "string",
-     "usagePercent": "number"
-    }
-   ],
-   "ok": "bool",
-   "service": "string",
-   "services": {
-    "android-keepalive": {
-     "category": "string",
-     "detail": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lastOk": "bool",
-     "lastRunAt": "number",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "tag": "string",
-     "taskId": "string"
-    },
-    "bridge": {
-     "aliasOf": "string",
-     "category": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "selfHeal": {
-      "attempt": "number",
-      "backoffFactor": "number",
-      "giveUp": "bool",
-      "maxAttempts": "number",
-      "maxDelaySec": "number",
-      "reason": "null",
-      "retrySec": "number",
-      "stableSec": "number"
-     }
-    },
-    "mcp-hub": {
-     "aliasOf": "string",
-     "category": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "selfHeal": {
-      "attempt": "number",
-      "backoffFactor": "number",
-      "giveUp": "bool",
-      "maxAttempts": "number",
-      "maxDelaySec": "number",
-      "reason": "null",
-      "retrySec": "number",
-      "stableSec": "number"
-     }
-    },
-    "opencode-serve": {
-     "aliasOf": "string",
-     "category": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "selfHeal": {
-      "attempt": "number",
-      "backoffFactor": "number",
-      "giveUp": "bool",
-      "maxAttempts": "number",
-      "maxDelaySec": "number",
-      "reason": "null",
-      "retrySec": "number",
-      "stableSec": "number"
-     }
-    },
-    "practice": {
-     "aliasOf": "string",
-     "category": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "selfHeal": {
-      "attempt": "number",
-      "backoffFactor": "number",
-      "giveUp": "bool",
-      "maxAttempts": "number",
-      "maxDelaySec": "number",
-      "reason": "null",
-      "retrySec": "number",
-      "stableSec": "number"
-     }
-    },
-    "practice-front": {
-     "aliasOf": "string",
-     "category": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "selfHeal": {
-      "attempt": "number",
-      "backoffFactor": "number",
-      "giveUp": "bool",
-      "maxAttempts": "number",
-      "maxDelaySec": "number",
-      "reason": "null",
-      "retrySec": "number",
-      "stableSec": "number"
-     }
-    },
-    "tunnel": {
-     "aliasOf": "string",
-     "category": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "selfHeal": {
-      "attempt": "number",
-      "backoffFactor": "number",
-      "giveUp": "bool",
-      "maxAttempts": "number",
-      "maxDelaySec": "number",
-      "reason": "null",
-      "retrySec": "number",
-      "stableSec": "number"
-     }
-    },
-    "websearch": {
-     "aliasOf": "string",
-     "category": "string",
-     "discovered": "bool",
-     "hasLogs": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string",
-     "running": "bool",
-     "selfHeal": {
-      "attempt": "number",
-      "backoffFactor": "number",
-      "giveUp": "bool",
-      "maxAttempts": "number",
-      "maxDelaySec": "number",
-      "reason": "null",
-      "retrySec": "number",
-      "stableSec": "number"
-     }
-    }
-   },
-   "servicesOrder": [
-    "string"
-   ],
-   "temporary_services": {
-    "*": {
-     "category": "string",
-     "discovered": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "lifecycle": "string",
-     "name": "string",
-     "port": "number",
-     "process": "string"
-    }
-   },
-   "version": "string"
-  },
-  "status": 200
- },
  "tools /health": {
   "intent": "success",
   "kind": "json",
@@ -1153,7 +948,6 @@
    },
    "dict": {
     "paths": {
-     "/": "string",
      "/api/v1/bridge/abort": "string",
      "/api/v1/bridge/compact": "string",
      "/api/v1/bridge/events": "string",
@@ -1174,8 +968,7 @@
      "/api/v1/h5/tools": "string",
      "/api/v1/providers/credentials": "string",
      "/api/v1/quota/baseline": "string",
-     "/api/v1/schedule/tasks": "string",
-     "/api/v1/services/auto-relaunch": "string",
+     "/api/v1/settings": "string",
      "/api/v1/stocks/quotes": "string",
      "/api/v1/tools": "string",
      "/api/v1/tunnel/checkin": "string",
@@ -1183,8 +976,7 @@
      "/api/v1/tunnel/quota": "string",
      "/api/v1/voice/stop": "string",
      "/api/v1/websearch/status": "string",
-     "/help": "string",
-     "/status": "string"
+     "/help": "string"
     },
     "segments": {
      "*": "string"
@@ -1550,6 +1342,7 @@
       "defaultTime": "string",
       "doneToday": "null",
       "enabled": "bool",
+      "hidden": "bool",
       "id": "string",
       "lastOk": "bool",
       "lastResult": "string",
@@ -1583,6 +1376,7 @@
      "defaultTime": "string",
      "doneToday": "null",
      "enabled": "bool",
+     "hidden": "bool",
      "id": "string",
      "lastOk": "bool",
      "lastResult": "string",

@@ -780,6 +780,8 @@ def task(job_id):
         'runOnStart': bool(j['runOnStart']),
         'timeEditable': bool(j['editable']),
         'removed': is_removed(job_id),
+        # 常驻能力型（无线设备保活）不在定时任务清单展示，随行带标记让客户端也能自己过滤
+        'hidden': bool(j.get('hidden')),
         'doneToday': is_done_today(job_id) if (j['done'] and j['doneLocal']) else None,
     }
     if j['detail']:
