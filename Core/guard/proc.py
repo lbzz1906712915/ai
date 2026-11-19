@@ -242,7 +242,7 @@ def _spawn_unlocked(name):
         proc = subprocess.Popen(config.COMMANDS[name],
                                 cwd=str(config.PRACTICE_ROOT) if name == 'practice' else
                                     (str(config.WEBSEARCH_ROOT) if name == 'websearch' else
-                                        ('/private/tmp' if name == 'tunnel' else str(config.PROJECT_ROOT))),
+                                        (tempfile.gettempdir() if name == 'tunnel' else str(config.PROJECT_ROOT))),
                                 env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)
     except OSError as exc:

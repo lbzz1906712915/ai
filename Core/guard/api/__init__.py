@@ -10,6 +10,7 @@ from .files import FilesApi
 from .logs import LogsApi
 from .services import ServicesApi
 from .bridge import BridgeApi
+from .units import UnitsApi
 
 __all__ = [
     'SystemApi',
@@ -18,4 +19,5 @@ __all__ = [
     'LogsApi',
     'ServicesApi',
     'BridgeApi',
+    'UnitsApi',
 ]

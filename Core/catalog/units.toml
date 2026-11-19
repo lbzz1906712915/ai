@@ -1,0 +1,187 @@
+# 资产台账：受管单元的唯一声明式清单。
+#
+# 只登记「代码里没有第二份定义」的东西与跨切关系：
+#   - 服务来自 config.FIXED_SERVICES，定时任务来自 schedule.JOBS，运行时版本来自
+#     assets/runtime/runtime.json —— 这里不复制它们的状态数据，只补 kind 覆盖、通道、依赖与归属。
+#   - 新增资产：能落到上面三处的，去那三处登记；其余（知识/设备/项目/进程内 API）写在这里。
+#
+# 校验：guard/units.py 启动时检查 id 唯一、依赖存在、服务端口不冲突，失败即启动失败。
+
+schema = 1
+root = "~/AI"
+
+# ---- 覆盖：代码里已登记，但对外归类不同 ----
+[[unit]]
+id = "android-keepalive"
+kind = "task"                 # /status 里仍是服务卡（旧客户端未切），资产面按任务展示
+trigger = "interval"
+owner = "system"
+
+[[unit]]
+id = "mcp-hub"
+kind = "api"                  # stdio 桥，无端口；按需进程由 MCP 客户端拉起
+owner = "system"
+
+[[unit]]
+id = "practice-front"
+kind = "alias"
+alias_of = "practice"
+
+# ---- 运行时：版本控制器管理的环境 ----
+[[unit]]
+id = "python"
+kind = "runtime"
+version = "3.14.10"
+channel = "stable"
+provider = "python-build-standalone"
+smoke = ["-c", "import sys; print(sys.version)"]
+depends_on = []
+
+[[unit]]
+id = "node"
+kind = "runtime"
+version = "26.13.1"
+channel = "stable"
+provider = "nodejs-dist"
+smoke = ["-v"]
+
+[[unit]]
+id = "android-sdk"
+kind = "runtime"
+version = "15641748"
+channel = "stable"
+provider = "android-sdkmanager"
+smoke = ["version"]
+
+[[unit]]
+id = "gradle"
+kind = "runtime"
+version = "8.14.4"
+channel = "stable"
+provider = "gradle-services"
+smoke = ["--version"]
+
+[[unit]]
+id = "jdk"
+kind = "runtime"
+version = "17.0.21+9"
+channel = "stable"
+provider = "temurin"
+smoke = ["-version"]
+
+[[unit]]
+id = "opencode"
+kind = "runtime"
+version = "2.3.2"
+channel = "pinned"
+provider = "github-release"
+repo = "anomalyco/opencode"
+smoke = ["--version"]
+
+[[unit]]
+id = "ffmpeg"
+kind = "runtime"
+version = "9.0.1-arm64"
+channel = "pinned"
+provider = "manual"
+smoke = ["-version"]
+
+[[unit]]
+id = "frpc"
+kind = "runtime"
+version = "0.72.0"
+channel = "pinned"
+provider = "github-release"
+repo = "fatedier/frp"
+smoke = ["-v"]
+
+[[unit]]
+id = "uv"
+kind = "runtime"
+version = "0.13.9"
+channel = "stable"
+provider = "github-release"
+repo = "astral-sh/uv"
+smoke = ["--version"]
+
+[[unit]]
+id = "zstd"
+kind = "runtime"
+version = "1.5.7"
+channel = "pinned"
+provider = "manual"
+smoke = ["--version"]
+
+# ---- 知识：可写真相源 ----
+[[unit]]
+id = "memory"
+kind = "knowledge"
+owner = "system"
+entry = "~/AI/knowledge"
+note = "长期记忆；只经 /v1/memory/* 写入，写完自动 verify"
+
+[[unit]]
+id = "skill"
+kind = "knowledge"
+owner = "system"
+entry = "~/AI/assets/skill"
+note = "技能真相源；外部 harness 用目录级软链回指"
+
+[[unit]]
+id = "api-docs"
+kind = "knowledge"
+owner = "system"
+entry = "~/AI/assets/api-docs"
+note = "接口文档生成物，可再生"
+
+# ---- 设备 ----
+[[unit]]
+id = "devices"
+kind = "device"
+owner = "system"
+note = "adb/mDNS 发现；无线保活为 android_keepalive 任务"
+
+# ---- 产品源码 ----
+[[unit]]
+id = "fangcun"
+kind = "project"
+owner = "project:fangcun"
+entry = "~/AI/Project/fangcun"
+depends_on = ["android-sdk", "gradle", "jdk", "node"]
+actions = ["build"]
+
+[[unit]]
+id = "practice-project"
+kind = "project"
+name = "Practice 源码"
+owner = "project:practice"
+entry = "~/AI/Project/practice"
+depends_on = ["python"]
+
+[[unit]]
+id = "music"
+kind = "project"
+owner = "project:music"
+entry = "~/AI/Project/music"
+
+# ---- 进程内 API（随内核进程，无独立生命周期） ----
+[[unit]]
+id = "toolplane"
+kind = "api"
+owner = "system"
+note = "/v1/* 工具面；契约见 toolplane/openapi.yaml"
+
+[[unit]]
+id = "quota-relay"
+kind = "api"
+owner = "system"
+
+[[unit]]
+id = "bai-proxy"
+kind = "api"
+owner = "system"
+
+[[unit]]
+id = "opengo-proxy"
+kind = "api"
+owner = "system"

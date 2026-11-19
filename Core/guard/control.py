@@ -7,7 +7,7 @@
 import urllib.parse
 
 from . import api_usage, config
-from .api import BridgeApi, FilesApi, LogsApi, MediaApi, ServicesApi, SystemApi
+from .api import BridgeApi, FilesApi, LogsApi, MediaApi, ServicesApi, SystemApi, UnitsApi
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
 
@@ -122,6 +122,11 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/bridge/session/fork', 'params': {'body': '{"id": "要分叉的会话 id（见 GET /api/v1/bridge/sessions）"}'}, 'purpose': '会话分叉（需 X-Android-ID）：经桥调 serve POST /session/:id/fork——serve 原生分身，新会话携带与原会话到此刻为止的同一段上下文，之后两边各自对话互不影响；标题自动「原标题 (fork #N)」；手机端长按会话气泡点「分支」后调它，回包 data={sessionID, title}，端上刷新会话清单并切到分身；缺 id 400 INVALID_REQUEST；会话不存在/桥失败 502 BRIDGE_FORK_FAILED'},
             {'method': 'POST', 'path': '/api/v1/bridge/compact', 'params': {'body': '{"id": "要压缩的会话 id（见 GET /api/v1/bridge/sessions）"}'}, 'purpose': '主动压缩上下文（需 X-Android-ID）：经桥调 serve POST /session/:id/compact（OpenCode 原生端点，摘要由会话模型自写，旧对话换摘要、最近约 1.5 万 token 原样保留）；回包只代表已受理（data={sessionID, requested:true}），真正完成以事件流 session.compaction 为准——App 长按会话气泡、用量到阈值时展示「压缩上下文」调它；缺 id 400 INVALID_REQUEST；会话不存在/桥失败 502 BRIDGE_COMPACT_FAILED'},
             {'method': 'POST', 'path': '/api/v1/voice/stop', 'purpose': '停止播放：局域网让小爱音箱退出投播（Stop + 空 URI 顶掉挂着的当前项 + 再 Stop；只发 Stop 那台音箱只是暂停，文件和灯都还挂着），并终止本机 afplay 回退进程；幂等，没在播也回 ok，result 里如实说动了哪几处'},
+            {'method': 'GET', 'path': '/api/v1/units', 'params': {'kind': '可选，逗号分隔：service,task,runtime,knowledge,device,project,api', 'owner': '可选，如 system 或 project:fangcun', 'status': '可选，按状态精确过滤'}, 'purpose': '资产台账：把服务、定时任务、运行时、知识、设备、项目、进程内 API 收成同一套受管单元。每行给 id/kind/name/owner/status/healthy/actions/dependsOn；kind 只决定分组与可用动词，服务与任务共用同一套查询口径。别名（practice-front）不单独出行，按 id 请求时解析到真实单元'},
+            {'method': 'GET', 'path': '/api/v1/units/{id}', 'params': {'id': '单元 id；别名按 canonical 解析'}, 'purpose': '单个受管单元详情：状态、可用动作、依赖、路径/版本等；未知 id 404（error=unit-not-found）'},
+            {'method': 'POST', 'path': '/api/v1/units/{id}/actions/{verb}', 'params': {'id': '单元 id', 'verb': 'service: start|stop|restart；task: run|enable|disable；runtime: check|update|rollback|channel；project: build', 'body': 'runtime.update 需 {"confirm": true}；runtime.channel 需 {"channel": "stable|pinned|beta"}'}, 'purpose': '唯一动作通道：按 kind 分派到进程控制、排班或版本控制器；单元没承诺的动词直接 400（error=unsupported-action），不静默成功。runtime.update 走下载→校验→冒烟→原子改写 runtime.json，失败清理 staging 并记录'},
+            {'method': 'GET', 'path': '/api/v1/snapshot', 'purpose': '首页一次取全：按 kind 分组的单元 + 设备 + 调试目标 + 指标 + 完整磁盘访问；状态全部现算派生，不另存第二份真相'},
+            {'method': 'GET', 'path': '/api/v1/records', 'params': {'unit': '可选，只看某个单元', 'limit': '1-200，默认 50'}, 'purpose': '运行记录：任务读排班流水，运行时读版本操作记录（含 from→to、耗时、失败原因）；服务类暂回空表，控制日志仍走 /api/v1/logs'},
             {'method': 'GET', 'path': '/api/v1/tools', 'params': {}, 'purpose': '工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）：tools[] 每条含 id、name、description、icon；服务端工具带执行端点 endpoint{method,path} 与参数声明 params[]（每项 key/label/type select|slider|text|textarea、options 或 min/max/step、default、required），App 按声明自动生成表单、提交即调端点，无参数工具直接执行；App 页面入口带 client 路由 id；分组工具带 group 不进宫格；带 homeStrip 的入口（模型）固定在首页 Mac 指标下方；带 core=true 的条目是守护核心功能，App 从常用工具宫格提到首页顶部核心坞渲染（dockRow 字段决定坞内第几排，缺省第一排；当前是文件/定时任务/接口文档/书签四格）。清单有多少 App 就展示多少，新增服务端工具只加登记数据，App 零改动；core 条目另带 count（文件=~/AI/.tmp 待处理条目数，定时任务=在排班任务数），是请求时现算的即时值，不写回登记表'},
             {'method': 'GET', 'path': '/api/v1/api-docs', 'params': {'spec': '可选 1/true：额外带每条接口的规格（入参 params、请求体 body、出参 response、curl 示例、本机基址），默认不带——App 的接口页只读热度，正文走 /api/v1/api-docs/md'}, 'purpose': '接口文档清单（守护 App「接口文档」页数据源）：按功能模块聚合管理面+工具面全部接口，每条带调用热度（heat 0..1，蓝=冷清、红=红温）、累计次数、最近调用日与近 7 天次数；模块分组与顺序与静态 md 同一份实现（control.grouped_routes）'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart'], 'purpose': '重启全部服务（慎用：所有服务短暂中断）'},
@@ -353,7 +358,7 @@ def _api_docs_payload(with_spec=False):
     return {'ok': True, 'modules': modules}
 
 
-class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi):
+class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi, UnitsApi):
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
@@ -426,7 +431,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
             return
 
         for handle in (self._get_system, self._get_media, self._get_files,
-                       self._get_logs, self._get_services, self._get_bridge):
+                       self._get_logs, self._get_services, self._get_bridge, self._get_units):
             if handle(parsed):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)
@@ -468,7 +473,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
         if self._device_denied():
             return
         for handle in (self._post_system, self._post_media, self._post_files,
-                       self._post_services, self._post_bridge):
+                       self._post_services, self._post_bridge, self._post_units):
             if handle(body):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)

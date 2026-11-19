@@ -1025,6 +1025,9 @@ def publish_apk(pid, project):
             'size': target.stat().st_size,
             'sha256': _sha256(target),
             'url': f'/dl/{name}',
+            # 强制更新下限：这一版就是最低可用版本，旧版 App 启动时会被拦下。
+            # 与 versionCode 同源（从 APK 本体读），不手填——发布即生效。
+            'minVersionCode': ident.get('versionCode'),
             'publishedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
         }
         _write_versions(root, entry)

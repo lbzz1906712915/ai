@@ -9,9 +9,18 @@
 
 新增能力时先在这里定义函数，再在两个实现里各写一份；缺实现就抛 Unsupported。
 """
+import platform as _platform
 import sys
 
 from .base import Unsupported
+
+# 平台标识（业务层判断 Windows/macOS 用；不叫 sys.platform，避免与 stdlib 混淆）
+SYSTEM = 'darwin' if sys.platform == 'darwin' else ('windows' if sys.platform.startswith('win') else sys.platform)
+
+
+def machine():
+    """CPU 架构：arm64 / x86_64 / AMD64，下载时选包用。"""
+    return _platform.machine()
 
 if sys.platform == 'darwin':
     from . import macos as _impl

@@ -166,29 +166,14 @@
   "status": 200
  },
  "mgmt /api/v1/discovery": {
-  "intent": "success",
+  "intent": "error",
   "kind": "json",
   "shape": {
-   "generatedAt": "string",
-   "instanceId": "string",
-   "schema": "string",
-   "services": {
-    "daemon-gateway": {
-     "routes": [
-      {
-       "baseUrl": "string",
-       "healthy": "bool",
-       "name": "string",
-       "priority": "number",
-       "transport": "string"
-      }
-     ],
-     "state": "string"
-    }
-   },
-   "ttlSec": "number"
+   "error": "string",
+   "message": "string",
+   "ok": "bool"
   },
-  "status": 200
+  "status": 500
  },
  "mgmt /api/v1/documents": {
   "intent": "success",
@@ -348,9 +333,7 @@
   "shape": {
    "autoRelaunch": "bool",
    "devices": {
-    "offline": [
-     "string"
-    ],
+    "offline": [],
     "online": "number",
     "total": "number"
    },
@@ -415,6 +398,23 @@
   },
   "status": 200
  },
+ "mgmt /api/v1/records": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "ok": "bool",
+   "records": [
+    {
+     "ok": "bool",
+     "result": "string",
+     "seconds": "number",
+     "trigger": "string",
+     "unit": "string"
+    }
+   ]
+  },
+  "status": 200
+ },
  "mgmt /api/v1/schedule/tasks": {
   "intent": "success",
   "kind": "json",
@@ -447,6 +447,85 @@
     }
    ],
    "timeZone": "string"
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/snapshot": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "debugTarget": {
+    "key": "string",
+    "name": "string",
+    "reason": "string",
+    "serial": "string",
+    "transport": "string",
+    "usable": "bool"
+   },
+   "devices": [
+    {
+     "busy": "bool",
+     "connection": "string",
+     "debuggable": "bool",
+     "deviceId": "string",
+     "discovered": "bool",
+     "hint": "string",
+     "key": "string",
+     "name": "string",
+     "self": "bool",
+     "serial": "string",
+     "statusText": "string"
+    }
+   ],
+   "fullDiskAccess": {
+    "interpreter": "string",
+    "ok": "bool",
+    "path": "string"
+   },
+   "groups": [
+    {
+     "kind": "string",
+     "units": [
+      {
+       "actions": [
+        "string"
+       ],
+       "dependsOn": [],
+       "detail": {},
+       "external": "bool",
+       "healthy": "bool",
+       "id": "string",
+       "kind": "string",
+       "name": "string",
+       "owner": "string",
+       "port": "number",
+       "status": "string",
+       "taskId": "null"
+      }
+     ]
+    }
+   ],
+   "metrics": "null",
+   "ok": "bool",
+   "serverTime": "null",
+   "units": [
+    {
+     "actions": [
+      "string"
+     ],
+     "dependsOn": [],
+     "detail": {},
+     "external": "bool",
+     "healthy": "bool",
+     "id": "string",
+     "kind": "string",
+     "name": "string",
+     "owner": "string",
+     "port": "number",
+     "status": "string",
+     "taskId": "null"
+    }
+   ]
   },
   "status": 200
  },
@@ -576,6 +655,33 @@
     "user_name": "string"
    },
    "todayGiftGb": "number"
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/units": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "ok": "bool",
+   "units": [
+    {
+     "actions": [
+      "string"
+     ],
+     "dependsOn": [],
+     "detail": {},
+     "external": "bool",
+     "healthy": "bool",
+     "id": "string",
+     "kind": "string",
+     "name": "string",
+     "owner": "string",
+     "port": "number",
+     "status": "string",
+     "taskId": "null"
+    }
+   ]
   },
   "status": 200
  },

@@ -319,16 +319,24 @@ def script_shell():
 
 
 def restart_daemon(delay_seconds):
-    service = os.environ.get('GUARD_SERVICE_NAME', 'guard')
+    service = os.environ.get('GUARD_SERVICE_NAME', '')
+    task = os.environ.get('GUARD_TASK_NAME', 'FangcunGuard')
     delay = max(1, int(delay_seconds))
-    script = (f'Start-Sleep -Seconds {delay}; '
-              f'Restart-Service -Name \'{service}\' -Force')
+    if service:
+        action = (f"Restart-Service -Name '{service}' -Force")
+        how = f'Windows 服务 {service}'
+    else:
+        # 默认安装方式是当前用户级计划任务（不需要管理员）：先结束再启动。
+        action = (f"schtasks /End /TN '{task}' 2>$null; Start-Sleep -Seconds 2; "
+                  f"schtasks /Run /TN '{task}'")
+        how = f'计划任务 {task}'
+    script = f'Start-Sleep -Seconds {delay}; {action}'
     try:
         subprocess.Popen(PS + [script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=0x08000000)
     except OSError as exc:
-        return False, f'守护换新没排上（需先注册服务 {service}）：{exc}'
-    return True, f'守护 {delay}s 后由 Windows 服务 {service} 重启'
+        return False, f'守护换新没排上（需先注册 {how}）：{exc}'
+    return True, f'守护 {delay}s 后由 {how} 重启'
 
 
 def try_lock(fileobj):

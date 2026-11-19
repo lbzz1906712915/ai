@@ -1,15 +1,14 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "updatedAt": "2026-11-19",
-  "note": "环境运行时登记表。二进制落 assets/runtime/<kind>/<版本>/，同目录 current 软链指向同一版本；二进制不入库（见 .gitignore），只登记这张表。2026-11-18 起按用户定：只下官方新版，不搬 brew 现成二进制；fdaGrantedAt 为 null 表示还没授全盘访问、守护也还没切过去。",
+  "note": "环境运行时登记表。二进制落 assets/runtime/<id>/<版本目录>/，二进制不入库（见 .gitignore），只登记这张表。2026-11-19 起真相 = 本表：config 解析顺序 环境变量 > 本表 bin > 平台默认值，环境控制器（check/update/rollback）写入的就是这张表；不再使用 current 软链。",
   "runtimes": [
     {
       "id": "android-sdk",
       "kind": "android-sdk",
       "version": "15641748",
       "path": "assets/runtime/android-sdk/15641748",
-      "current": "assets/runtime/android-sdk/current",
-      "bin": "assets/runtime/android-sdk/current/platform-tools/adb",
+      "bin": "assets/runtime/android-sdk/15641748/platform-tools/adb",
       "source": "dl.google.com 官方：cmdline-tools 15641748 + platform-tools 37.0.1 + sdkmanager 装的 android-36 / 36.0.0",
       "installedAt": "2026-11-19",
       "sizeMB": 493,
@@ -19,7 +18,7 @@
         "android build/install"
       ],
       "fdaGrantedAt": null,
-      "notes": "必须整体当作一个 SDK 根：sdkmanager 只有在 <sdk>/cmdline-tools/latest/ 布局下才认。licenses 已接受。未切换，config.ADB_BIN / ANDROID_HOME_DEFAULT 仍指 brew。",
+      "notes": "必须整体当作一个 SDK 根：sdkmanager 只有在 <sdk>/cmdline-tools/latest/ 布局下才认。licenses 已接受。已切换：config 走 runtime.json，config.ADB_BIN / ANDROID_HOME_DEFAULT 仍指 brew。",
       "sdkManager": "assets/runtime/android-sdk/current/cmdline-tools/latest/bin/sdkmanager",
       "components": {
         "cmdlineTools": "15641748",
@@ -37,8 +36,7 @@
       "kind": "ffmpeg",
       "version": "9.0.1-arm64",
       "path": "assets/runtime/ffmpeg/9.0.1-arm64",
-      "current": "assets/runtime/ffmpeg/current",
-      "bin": "assets/runtime/ffmpeg/current/bin/ffmpeg",
+      "bin": "assets/runtime/ffmpeg/9.0.1-arm64/bin/ffmpeg",
       "source": "brew ffmpeg 9.0.1 连全部依赖库一起搬成自包含（lib/ 14 个 dylib，install_name 改 @loader_path，已 ad-hoc 重签）",
       "installedAt": "2026-11-19",
       "sizeMB": 37,
@@ -55,8 +53,7 @@
       "kind": "frpc",
       "version": "0.72.0",
       "path": "assets/runtime/frpc/0.72.0",
-      "current": "assets/runtime/frpc/current",
-      "bin": "assets/runtime/frpc/current/frpc",
+      "bin": "assets/runtime/frpc/0.72.0/frpc",
       "source": "github fatedier/frp darwin_arm64 官方包（Go 静态单文件）",
       "installedAt": "2026-11-19",
       "sizeMB": 33,
@@ -73,8 +70,7 @@
       "kind": "gradle",
       "version": "8.14.4",
       "path": "assets/runtime/gradle/8.14.4",
-      "current": "assets/runtime/gradle/current",
-      "bin": "assets/runtime/gradle/current/bin/gradle",
+      "bin": "assets/runtime/gradle/8.14.4/bin/gradle",
       "source": "services.gradle.org 官方 bin 发行版（与项目 wrapper 8.14.4 同版）",
       "installedAt": "2026-11-19",
       "sizeMB": 145,
@@ -91,8 +87,7 @@
       "kind": "jdk",
       "version": "17.0.21+9",
       "path": "assets/runtime/jdk/temurin-17.0.21+9",
-      "current": "assets/runtime/jdk/current",
-      "bin": "assets/runtime/jdk/current/Contents/Home/bin/java",
+      "bin": "assets/runtime/jdk/temurin-17.0.21+9/Contents/Home/bin/java",
       "source": "Adoptium Temurin 17 bundle（自包含 .jdk）",
       "installedAt": "2026-11-19",
       "sizeMB": 309,
@@ -103,15 +98,14 @@
         "android-sdk"
       ],
       "fdaGrantedAt": null,
-      "notes": "安卓构建用（fangcun/android：Java 17 / compileSdk 36）。未切换，config 仍指 brew temurin-17.jdk。"
+      "notes": "安卓构建用（fangcun/android：Java 17 / compileSdk 36）。已切换：config 走 runtime.json，config 仍指 brew temurin-17.jdk。"
     },
     {
       "id": "node",
       "kind": "node",
       "version": "26.13.1",
       "path": "assets/runtime/node/v26.13.1",
-      "current": "assets/runtime/node/current",
-      "bin": "assets/runtime/node/current/bin/node",
+      "bin": "assets/runtime/node/v26.13.1/bin/node",
       "source": "nodejs.org 官方 darwin-arm64 tarball（自带 dylib，无 brew 依赖）",
       "installedAt": "2026-11-19",
       "sizeMB": 211,
@@ -122,15 +116,14 @@
         "opencode"
       ],
       "fdaGrantedAt": null,
-      "notes": "npm 11.20.0 随包。未切换，守护仍用 /opt/homebrew/bin/node。"
+      "notes": "npm 11.20.0 随包。已切换：config 走 runtime.json，守护仍用 /opt/homebrew/bin/node。"
     },
     {
       "id": "opencode",
       "kind": "opencode",
       "version": "2.3.2",
       "path": "assets/runtime/opencode/2.3.2",
-      "current": "assets/runtime/opencode/current",
-      "bin": "assets/runtime/opencode/current/bin/opencode",
+      "bin": "assets/runtime/opencode/2.3.2/bin/opencode",
       "source": "npm @opencode/cli@2.3.2，用 assets/runtime/node 的 npm 装到独立 prefix",
       "installedAt": "2026-11-19",
       "sizeMB": 215,
@@ -140,15 +133,14 @@
         "bridge"
       ],
       "fdaGrantedAt": null,
-      "notes": "本体是 Bun 编译的 arm64 原生二进制，已带官方签名，实测在纯系统 PATH 下可直接跑，不依赖 node。bin/opencode.exe 与平台包二进制做成了硬链接（省 215MB）。未切换，config.BRIDGE_BIN 仍指 /opt/homebrew/bin/opencode（2.2.6）。"
+      "notes": "本体是 Bun 编译的 arm64 原生二进制，已带官方签名，实测在纯系统 PATH 下可直接跑，不依赖 node。bin/opencode.exe 与平台包二进制做成了硬链接（省 215MB）。已切换：config 走 runtime.json，config.BRIDGE_BIN 仍指 /opt/homebrew/bin/opencode（2.2.6）。"
     },
     {
       "id": "python",
       "kind": "python",
       "version": "3.14.10",
       "path": "assets/runtime/python/cpython-3.14.10",
-      "current": "assets/runtime/python/current",
-      "bin": "assets/runtime/python/current/bin/python3.14",
+      "bin": "assets/runtime/python/cpython-3.14.10/bin/python3.14",
       "source": "python-build-standalone cpython-3.14.10-macos-aarch64-none（uv 0.13.6 python install 下载）",
       "installedAt": "2026-11-18",
       "sizeMB": 69,
@@ -163,8 +155,7 @@
       "kind": "uv",
       "version": "0.13.9",
       "path": "assets/runtime/uv/0.13.9",
-      "current": "assets/runtime/uv/current",
-      "bin": "assets/runtime/uv/current/uv",
+      "bin": "assets/runtime/uv/0.13.9/uv",
       "source": "github astral-sh/uv 官方 aarch64-apple-darwin 单文件",
       "installedAt": "2026-11-19",
       "sizeMB": 27,
@@ -179,8 +170,7 @@
       "kind": "zstd",
       "version": "1.5.7",
       "path": "assets/runtime/zstd/1.5.7",
-      "current": "assets/runtime/zstd/current",
-      "bin": "assets/runtime/zstd/current/zstd",
+      "bin": "assets/runtime/zstd/1.5.7/zstd",
       "source": "官方源码 v1.5.7 本机 CLT 编译（只链 libSystem/libz）",
       "installedAt": "2026-11-19",
       "sizeMB": 1,
@@ -190,7 +180,7 @@
         "session archive"
       ],
       "fdaGrantedAt": null,
-      "notes": "会话归档压缩用；官方只出源码包，所以本地编译。未切换，config.ZSTD_BIN 仍指 brew 版。"
+      "notes": "会话归档压缩用；官方只出源码包，所以本地编译。已切换：config 走 runtime.json，config.ZSTD_BIN 仍指 brew 版。"
     }
   ]
 }

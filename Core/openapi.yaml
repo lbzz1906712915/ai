@@ -1978,6 +1978,105 @@ paths:
           description: 重启后的状态快照
           content:
             application/json: { schema: { $ref: '#/components/schemas/StatusResponse' } }
+  /api/v1/units:
+    get:
+      tags: [Assets]
+      operationId: listUnits
+      summary: 资产台账（全部受管单元）
+      description: >-
+        服务、定时任务、运行时、知识、设备、项目与进程内 API 统一为受管单元；
+        kind 只决定分组与可用动词。别名不单独出行。
+      parameters:
+        - name: kind
+          in: query
+          schema: { type: string }
+          description: 逗号分隔：service,task,runtime,knowledge,device,project,api
+        - name: owner
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 单元清单
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/units/{id}:
+    get:
+      tags: [Assets]
+      operationId: getUnit
+      summary: 单个受管单元
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          description: 单元 id；别名解析到真实单元
+      responses:
+        '200':
+          description: 单元详情
+          content:
+            application/json: { schema: { type: object } }
+        '404':
+          description: 没有这个单元（error=unit-not-found）
+  /api/v1/units/{id}/actions/{verb}:
+    post:
+      tags: [Assets]
+      operationId: actOnUnit
+      summary: 单元动作（唯一动作通道）
+      description: >-
+        按 kind 分派：service 走进程控制，task 走排班，runtime 走版本控制器。
+        未承诺的动词回 400 unsupported-action；runtime.update 需 confirm=true。
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: verb
+          in: path
+          required: true
+          schema: { type: string, enum: [start, stop, restart, run, enable, disable, check, update, rollback, channel, build] }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: 动作结果
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+  /api/v1/snapshot:
+    get:
+      tags: [Assets]
+      operationId: assetsSnapshot
+      summary: 首页快照（分组单元 + 设备 + 指标）
+      responses:
+        '200':
+          description: 派生快照
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/records:
+    get:
+      tags: [Assets]
+      operationId: unitRecords
+      summary: 运行记录
+      parameters:
+        - name: unit
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, minimum: 1, maximum: 200 }
+      responses:
+        '200':
+          description: 记录表
+          content:
+            application/json: { schema: { type: object } }
+
 components:
   schemas:
     ControlInfo:

@@ -8,6 +8,7 @@
 import json
 import os
 import pathlib
+import tempfile
 import time
 
 
@@ -284,8 +285,35 @@ OPENCODE_DB_FILE = os.environ.get('GUARD_OPENCODE_DB_FILE',
 # 自装运行时根目录（版本目录登记在 assets/runtime/runtime.json）：2026-11-19 起本机所有
 # 解释器与工具链都从这里取，不再依赖 Homebrew 路径（brew 升级会换 Cellar 目录）。
 RUNTIME_ROOT = _env_dir('GUARD_RUNTIME_ROOT', str(AI_ROOT / 'assets' / 'runtime'))
+_IS_WINDOWS = os.name == 'nt'
+
+
+def _runtime_table():
+    try:
+        data = json.loads((RUNTIME_ROOT / 'runtime.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return {str(item.get('id')): item for item in data.get('runtimes') or [] if item.get('id')}
+
+
+def _runtime_bin(unit_id, env_name, mac_rel, win_rel):
+    """环境变量 > runtime.json 登记 > 平台默认值。
+
+    runtime.json 是版本控制器的真相源；克隆到新机器（尤其 Windows）后由
+    `python -m guard.bootstrap` 装运行时并改写它，业务代码不用知道装在哪。
+    """
+    override = os.environ.get(env_name)
+    if override:
+        return override
+    entry = _runtime_table().get(unit_id) or {}
+    if entry.get('bin'):
+        return str(AI_ROOT / entry['bin'])
+    rel = win_rel if _IS_WINDOWS else mac_rel
+    return str(RUNTIME_ROOT / rel)
+
+
 # 会话正文是 zstd 压缩的 JSONL；解压工具走 assets 版真身（CommandLineTools 无 zstd）。
-ZSTD_BIN = os.environ.get('GUARD_ZSTD_BIN', str(RUNTIME_ROOT / 'zstd' / '1.5.7' / 'zstd'))
+ZSTD_BIN = _runtime_bin('zstd', 'GUARD_ZSTD_BIN', 'zstd/1.5.7/zstd', 'zstd/1.5.7/zstd.exe')
 
 # ---- 定时任务统一调度（schedule.py：任务清单、开关、触发时刻与运行记录的唯一真相源）----
 # 环境变量只给默认值；守护 App 改过的开关/点分落在 SCHEDULE_STATE_PATH，优先级高于环境变量，
@@ -354,14 +382,24 @@ TOOL_PORT = CONTROL_PORT
 LOOPBACK = os.environ.get('GUARD_LOOPBACK', '127.0.0.1')
 LOOPBACK_V4_PREFIX = '127.'                                 # IPv4 回环整段（127.0.0.0/8）
 
-# ---- 构建工具链（统一走 assets/runtime 的自装版本，换版本只改这几行） ----
-NODE_BIN = os.environ.get('GUARD_NODE_BIN', str(RUNTIME_ROOT / 'node' / 'v26.13.1' / 'bin' / 'node'))
-ADB_BIN = os.environ.get('GUARD_ADB_BIN', str(
-    RUNTIME_ROOT / 'android-sdk' / '15641748' / 'platform-tools' / 'adb'))
-GRADLE_BIN = os.environ.get('GUARD_GRADLE_BIN', str(RUNTIME_ROOT / 'gradle' / '8.14.4' / 'bin' / 'gradle'))
-JAVA_HOME_DEFAULT = os.environ.get(
-    'GUARD_JAVA_HOME', str(RUNTIME_ROOT / 'jdk' / 'temurin-17.0.21+9' / 'Contents' / 'Home'))
-ANDROID_HOME_DEFAULT = os.environ.get('GUARD_ANDROID_HOME', str(RUNTIME_ROOT / 'android-sdk' / '15641748'))
+# ---- 构建工具链（统一走 assets/runtime 的自装版本） ----
+# 路径真相 = assets/runtime/runtime.json 的 bin（版本控制器写的同一份）；
+# 没登记时才回落硬编码默认值。Windows 上可执行文件带 .exe、node/python 在包根目录，
+# 所以回落值按平台分开写——克隆到 Windows 后 bootstrap 装上运行时就改写 runtime.json。
+NODE_BIN = _runtime_bin('node', 'GUARD_NODE_BIN',
+                        'node/v26.13.1/bin/node', 'node/v26.13.1/node.exe')
+ADB_BIN = _runtime_bin('android-sdk', 'GUARD_ADB_BIN',
+                       'android-sdk/15641748/platform-tools/adb',
+                       'android-sdk/15641748/platform-tools/adb.exe')
+GRADLE_BIN = _runtime_bin('gradle', 'GUARD_GRADLE_BIN',
+                          'gradle/8.14.4/bin/gradle', 'gradle/8.14.4/bin/gradle.bat')
+JAVA_HOME_DEFAULT = os.environ.get('GUARD_JAVA_HOME',
+                                   str(pathlib.Path(_runtime_bin(
+                                       'jdk', 'GUARD_JAVA_BIN',
+                                       'jdk/temurin-17.0.21+9/Contents/Home/bin/java',
+                                       'jdk/temurin-17.0.21+9/bin/java.exe')).parent.parent))
+ANDROID_HOME_DEFAULT = os.environ.get('GUARD_ANDROID_HOME',
+                                      str(pathlib.Path(ADB_BIN).parent.parent))
 # 子进程 PATH 追加的工具目录（adb、node 的兄弟命令）：不再挂 Homebrew 前缀/bin。
 BIN_PATH_DIRS = [str(pathlib.Path(ADB_BIN).parent), str(pathlib.Path(NODE_BIN).parent)]
 
@@ -369,8 +407,9 @@ BIN_PATH_DIRS = [str(pathlib.Path(ADB_BIN).parent), str(pathlib.Path(NODE_BIN).p
 # macOS 自带的 /usr/bin/python3 是 xcode-select 壳，TCC 完整磁盘访问授权不稳定（曾导致守护读不了
 # ~/Documents）。launchd plist 用 GUARD_PYTHON_BIN 指向同一真身：授权目标 = 启动器 = 责任进程
 # 三者一致，一次授权覆盖整个守护进程树；换版本时改这一处（以及 plist 里的真身路径）。
-PYTHON_BIN = os.environ.get('GUARD_PYTHON_BIN',
-    str(RUNTIME_ROOT / 'python' / 'cpython-3.14.10' / 'bin' / 'python3.14'))
+PYTHON_BIN = _runtime_bin('python', 'GUARD_PYTHON_BIN',
+                          'python/cpython-3.14.10/bin/python3.14',
+                          'python/cpython-3.14.10/python.exe')
 
 # ---- 隧道 ----
 FRPC_CONFIG = pathlib.Path(os.environ.get(
@@ -380,14 +419,15 @@ FRPC_CONFIG = pathlib.Path(os.environ.get(
 # 源配置仍在项目 config/ 下，守护拉起隧道前渲染成本文件；frpc 只读这一份。
 FRPC_RUNTIME_CONFIG = pathlib.Path(os.environ.get(
     'GUARD_FRPC_RUNTIME_CONFIG', str(STATE_DIR / 'frpc' / 'frpc-mac.toml')))
-FRPC_BIN = os.environ.get('GUARD_FRPC_BIN', str(RUNTIME_ROOT / 'frpc' / '0.72.0' / 'frpc'))
+FRPC_BIN = _runtime_bin('frpc', 'GUARD_FRPC_BIN', 'frpc/0.72.0/frpc', 'frpc/0.72.0/frpc.exe')
 # frp 服务器公网地址：管理面跨站白名单、隧道健康探测与 frpc 日志判据共用。
 FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '8.137.213.214')
 # 隧道日志键：/api/v1/logs?port=10585 读 frpc 运行日志。10585 曾是已删除的 Harness 公网
 # 代理的 remotePort，现在只是守护 App 沿用的日志槽位标识，本机与 frps 都不再监听它。
 TUNNEL_LOG_PORT = int(os.environ.get('GUARD_TUNNEL_LOG_PORT', '10585'))
 # frpc 运行日志文件（路径唯一真相）：必须落在 TCC 同意墙之外，所以不在 STATE_DIR 下。
-TUNNEL_LOG_PATH = os.environ.get('GUARD_TUNNEL_LOG_PATH', '/private/tmp/unified-tunnel.log')
+TUNNEL_LOG_PATH = os.environ.get('GUARD_TUNNEL_LOG_PATH',
+                                 str(pathlib.Path(tempfile.gettempdir()) / 'unified-tunnel.log'))
 
 # ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
 PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
@@ -397,9 +437,8 @@ PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981')
 # 架构：guard/opencode_bridge.py 常驻 HTTP 服务（BRIDGE_HOST:BRIDGE_PORT），
 # 内部拉起并监督 `opencode serve`（只绑回环 BRIDGE_SERVE_PORT），对客户端透明代理。
 # 配置真相源：~/AI/agents/opencode/opencode.json（~/.config/opencode 是它的软链）。
-BRIDGE_BIN = os.environ.get(
-    'GUARD_BRIDGE_BIN',
-    str(AI_ROOT / 'assets' / 'runtime' / 'opencode' / '2.3.2' / 'bin' / 'opencode'))
+BRIDGE_BIN = _runtime_bin('opencode', 'GUARD_BRIDGE_BIN',
+                          'opencode/2.3.2/bin/opencode', 'opencode/2.3.2/bin/opencode.exe')
 BRIDGE_AGENT_DIR = pathlib.Path(os.environ.get(
     'GUARD_BRIDGE_AGENT_DIR', str(AI_ROOT / 'agents' / 'opencode')))
 BRIDGE_SERVE_PORT = int(os.environ.get('GUARD_BRIDGE_SERVE_PORT', '4096'))
