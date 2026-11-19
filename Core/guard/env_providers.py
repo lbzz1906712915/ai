@@ -6,9 +6,11 @@
 平台口径统一用 host.SYSTEM / host.machine()，不要在业务层判断 sys.platform。
 """
 
+import base64
 import json
 import os
 import re
+import subprocess
 import urllib.request
 
 from . import platform as host
@@ -171,6 +173,84 @@ def _temurin_plan(version):
             'sha256': pkg.get('checksum')}
 
 
+# ---------------------------------------------------------------- opencode（官方 npm）
+OPENCODE_META = 'https://opencode.ai/update/api/latest/cli/npm'
+OPENCODE_SCOPE = '@opencode'
+
+
+def _integrity_hex(integrity, algo):
+    """npm 的 dist.integrity 是 "sha512-<base64>"，换成十六进制给下载校验用。"""
+    text = str(integrity or '')
+    prefix = f'{algo}-'
+    if not text.startswith(prefix):
+        return None
+    try:
+        return base64.b64decode(text[len(prefix):]).hex()
+    except (ValueError, TypeError):
+        return None
+
+
+def _opencode_target():
+    """平台包名口径与官方安装脚本一致：os-arch[-baseline][-musl]。"""
+    arch = 'arm64' if host.machine() in ('arm64', 'aarch64') else 'x64'
+    os_name = {'darwin': 'darwin', 'windows': 'windows'}.get(host.SYSTEM, 'linux')
+    baseline = False
+    if arch == 'x64':
+        if os_name == 'darwin':
+            try:
+                out = subprocess.run(['sysctl', '-n', 'hw.optional.avx2_0'],
+                                     capture_output=True, text=True, timeout=5).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                out = '0'
+            baseline = out != '1'
+        elif os_name == 'linux':
+            try:
+                baseline = 'avx2' not in open('/proc/cpuinfo', encoding='utf-8', errors='replace').read().lower()
+            except OSError:
+                baseline = True
+        elif os_name == 'windows':
+            try:
+                import ctypes
+                baseline = not ctypes.windll.kernel32.IsProcessorFeaturePresent(40)
+            except (AttributeError, OSError):
+                baseline = False
+    musl = False
+    if os_name == 'linux':
+        musl = os.path.exists('/etc/alpine-release')
+        if not musl:
+            try:
+                musl = 'musl' in subprocess.run(['ldd', '--version'], capture_output=True,
+                                                text=True, timeout=5).stdout.lower()
+            except (OSError, subprocess.SubprocessError):
+                pass
+    target = f'{os_name}-{arch}'
+    if baseline:
+        target += '-baseline'
+    if musl:
+        target += '-musl'
+    return target
+
+
+def _opencode(unit_id, current=None):
+    meta = _json(OPENCODE_META)
+    version = str(meta.get('version') or '').lstrip('v')
+    if not version:
+        raise ValueError('官方更新接口没有返回版本号')
+    return {'version': version, 'date': meta.get('time_updated')}, version
+
+
+def _opencode_plan(version):
+    target = _opencode_target()
+    name = f'{OPENCODE_SCOPE}/cli-{target}'
+    data = _json(f'https://registry.npmjs.org/{name.replace("/", "%2f")}/{version}')
+    dist = data.get('dist') or {}
+    sha512 = _integrity_hex(dist.get('integrity'), 'sha512')
+    if not dist.get('tarball') or not sha512:
+        raise ValueError(f'官方 npm 没有 {name}@{version} 的包或校验和')
+    return {'url': dist['tarball'], 'filename': f'cli-{target}-{version}.tgz',
+            'archive': 'tar.gz', 'sha512': sha512}
+
+
 def _github(unit_id, current=None):
     from . import units as registry
     repo = (registry.unit(unit_id) or {}).get('repo')
@@ -232,6 +312,7 @@ LATEST = {
     'python-build-standalone': _python,
     'gradle-services': _gradle,
     'temurin': _temurin,
+    'opencode-npm': _opencode,
     'github-release': _github,
     'manual': _manual,
 }
@@ -241,6 +322,7 @@ PLAN = {
     'python-build-standalone': lambda unit, ver: _python_plan(ver),
     'gradle-services': lambda unit, ver: _gradle_plan(ver),
     'temurin': lambda unit, ver: _temurin_plan(ver),
+    'opencode-npm': lambda unit, ver: _opencode_plan(ver),
     'github-release': _github_plan,
 }
 

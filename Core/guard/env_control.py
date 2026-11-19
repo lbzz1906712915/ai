@@ -181,9 +181,9 @@ def _newer(latest, current):
 
 
 # ---------------------------------------------------------------- 下载
-def _download(url, dest, progress=None):
+def _download(url, dest, progress=None, algo='sha256'):
     req = urllib.request.Request(url, headers={'User-Agent': 'guard-env/1.0'})
-    digest = hashlib.sha256()
+    digest = hashlib.new(algo)
     total = 0
     with urllib.request.urlopen(req, timeout=60) as resp, dest.open('wb') as fh:
         expected = int(resp.headers.get('Content-Length') or 0)
@@ -293,7 +293,11 @@ def _install(unit_id, entry, provider, version, progress=None, retire=True):
             raise ValueError(f'{target} 已存在，先确认是不是装了一半')
         shutil.rmtree(target)  # 引导场景：目录在但入口缺失，按坏包重装
     spec = env_providers.plan(provider, unit_id, version)
-    if not spec.get('sha256'):
+    # npm 只给 sha512（dist.integrity），其它上游给 sha256；有哪个就按哪个校验。
+    algo, expected = ('sha256', spec.get('sha256'))
+    if not expected:
+        algo, expected = ('sha512', spec.get('sha512'))
+    if not expected:
         raise ValueError(f'{unit_id} 上游没提供校验和，拒绝安装（{spec.get("url")}）')
     root = target.parent
     root.mkdir(parents=True, exist_ok=True)
@@ -306,10 +310,10 @@ def _install(unit_id, entry, provider, version, progress=None, retire=True):
           'at': int(started * 1000), 'ok': False}
     try:
         _log().info(f'环境更新 {unit_id} {entry.get("version")} → {version}：{spec["url"]}')
-        got, size = _download(spec['url'], archive, progress)
-        if got.lower() != spec['sha256'].lower():
-            raise ValueError(f'校验和不符（期望 {spec["sha256"][:12]}…，实得 {got[:12]}…）')
-        op.update(sha256=got, bytes=size)
+        got, size = _download(spec['url'], archive, progress, algo)
+        if got.lower() != expected.lower():
+            raise ValueError(f'校验和不符（期望 {expected[:12]}…，实得 {got[:12]}…）')
+        op.update({algo: got, 'bytes': size})
         _unpack(archive, staging, spec.get('archive') or 'tar.gz')
         _normalize_bin(unit_id, staging)
         _smoke(unit_id, staging)
