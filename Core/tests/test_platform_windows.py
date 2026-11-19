@@ -77,6 +77,66 @@ class PlatformSurfaceTests(unittest.TestCase):
         self.assertTrue(callable(host.alive))
         self.assertTrue(callable(host.terminate))
 
+    def test_posix_only_process_apis_stay_in_macos_impl(self):
+        """killpg / SIGKILL / os.kill(pid, 0) 只能出现在平台实现里。
+
+        这就是 Windows 起不来的原始成因：业务模块自己调 POSIX 进程 API，
+        换平台时要么属性不存在（崩溃），要么行为不同（探活即杀进程）。
+        """
+        import ast
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parent.parent / 'guard'
+
+        def offender(path, line):
+            return f'{path.relative_to(root.parent)}:{line}'
+
+        found = []
+        for path in root.rglob('*.py'):
+            if path.parent.name == 'platform' and path.name == 'macos.py':
+                continue  # 平台实现自己的 POSIX 用法是正当的
+            tree = ast.parse(path.read_text('utf-8'))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                    if node.value.id == 'os' and node.attr == 'killpg':
+                        found.append(offender(path, node.lineno))
+                    elif node.value.id == 'signal' and node.attr == 'SIGKILL':
+                        found.append(offender(path, node.lineno))
+                elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                      and isinstance(node.func.value, ast.Name)
+                      and node.func.value.id == 'os' and node.func.attr == 'kill'
+                      and len(node.args) >= 2
+                      and isinstance(node.args[1], ast.Constant) and node.args[1].value == 0):
+                    # kill(pid, 0) 在 Windows 等于 TerminateProcess：探活就会杀进程
+                    found.append(offender(path, node.lineno))
+        self.assertEqual(found, [], 'POSIX-only 进程 API 漏在业务层：\n' + '\n'.join(found))
+
+    def test_no_module_level_posix_only_imports(self):
+        """模块顶层的 POSIX-only 导入，Windows 上会让整条导入链崩掉（resource 就是这么炸的）。
+
+        允许在 platform/macos.py 里导入：只有 darwin 分支会加载它。
+        """
+        import ast
+        import pathlib
+
+        posix_only = {'resource', 'fcntl', 'pty', 'termios', 'tty', 'pwd', 'grp', 'syslog', 'readline'}
+        root = pathlib.Path(__file__).resolve().parent.parent / 'guard'
+        found = []
+        for path in root.rglob('*.py'):
+            if path.parent.name == 'platform' and path.name == 'macos.py':
+                continue
+            tree = ast.parse(path.read_text('utf-8'))
+            for node in tree.body:  # 只看模块顶层，函数内延迟导入是允许的写法
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [alias.name.split('.')[0] for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                    names = [(node.module or '').split('.')[0]]
+                for name in names:
+                    if name in posix_only:
+                        found.append(f'{path.relative_to(root.parent)}:{node.lineno}: {name}')
+        self.assertEqual(found, [], '顶层 POSIX-only 导入（Windows 无此模块）：\n' + '\n'.join(found))
+
 
 if __name__ == '__main__':
     unittest.main()
