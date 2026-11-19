@@ -4,7 +4,7 @@ description: 守护系统命令收口到 guard/platform：门面+macos/windows �
 type: project
 scope: global
 created: 2026-11-19
-updated: 2026-11-19
+updated: 2026-11-20
 ---
 
 # 守护平台适配层（guard/platform）
@@ -30,3 +30,9 @@ listeners / lan_address / preferred_lan_address / processes / applications / boo
 **Why:** 原先 ps/lsof/launchctl/dns-sd/afplay 等散落在 9 个业务模块，迁 Windows 时一处都不可用，逐个改调用点等于把平台判断撒进业务层；收口后换平台只新增一个实现文件，macOS 行为可逐字保持等价。
 
 **How to apply:** 系统命令只写在 guard/platform/ 里，业务模块一律调门面函数；新增能力先加 __init__.py 门面，再在 macos.py 与 windows.py 各实现一份，缺等价物就抛 Unsupported 让调用方降级，不伪造结果；base 只依赖标准库，禁止 config/util 反向引用。
+
+**Windows 移植已放弃（2026-11-19 用户定）**：虚拟机路线验证后整体放弃——UTM、虚拟机与 Windows 分支全部删除，守护继续只在 macOS 上跑；`windows.py` 留在仓库但不作为维护目标，不再提 Windows 部署方案。GitHub Actions 的 `windows-latest` 只是临时无桌面执行机（跑完即销毁、连不到局域网），只能验证「守护能起来、接口正常」，不能当电脑用，也做不了 adb 真机验证。
+
+**Why:** 用户要的是能管本机服务与家里手机的守护，云机连不到局域网；本地虚拟机占 20 多 GB 且只验证移植，收益不抵成本。
+
+**修正（2026-11-19）：** 上条 How to apply 里「新增能力在 macos.py 与 windows.py 各实现一份」只保留 macOS 一侧；Windows 已放弃，新增能力不再补 windows.py。

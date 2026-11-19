@@ -2781,6 +2781,56 @@
    "memoryFiles": [],
    "note": "侧栏把手外框圆角半径与 pill 不一致导致内容溢出，单点修复，代码可反推",
    "at": "2026-11-18T19:05:33Z"
+  },
+  "opencode-ses-e0c38b4e6ffek6gWOt2Mx3ymRQ": {
+   "memoryFiles": [
+    "guard-backend-layering-and-parity.md"
+   ],
+   "note": "守护架构复盘：tools.py/schedule.py 耦合、能力层才是定义、首页坞位与分组应热更配置不走发布；已并入后端分层范式",
+   "at": "2026-11-19T19:10:08Z"
+  },
+  "opencode-ses-e0b25c7f5ffePCMpjNkU71c7kb": {
+   "memoryFiles": [
+    "memory-recall-and-archive-discipline.md"
+   ],
+   "note": "记忆精炼改造：分段夜班（审计→提炼→巩固→反思）、矛盾只标 disputed、梦境报告落 output/dreams 且不进检索，App 记忆页二级入口",
+   "at": "2026-11-19T19:10:16Z"
+  },
+  "opencode-ses-e0b84759fffezICnouh53Qjh4L": {
+   "memoryFiles": [
+    "guard-browser-state-sync.md"
+   ],
+   "note": "浏览器地址栏全选只在首次聚焦做一次，再次点击交给输入框取消全选并定位光标",
+   "at": "2026-11-19T19:10:16Z"
+  },
+  "opencode-ses-e0bd62dc0ffeSirFYZE1oSSbAh": {
+   "memoryFiles": [
+    "fangcun-chat-composer-and-reorder.md"
+   ],
+   "note": "聊天加号工具浮层改挂页面级、底边钉加号上沿，输入框长高不再带动圆钮",
+   "at": "2026-11-19T19:10:16Z"
+  },
+  "opencode-ses-e0e8f1741ffetLVD2UVmO7qcSk": {
+   "memoryFiles": [
+    "guard-platform-adapter-layer.md",
+    "runtime-assets-layout-and-switching.md"
+   ],
+   "note": "运行时全量迁 assets/runtime 后的授权与路径实测；Windows 移植与 UTM 虚拟机验证后放弃，清理分支与磁盘",
+   "at": "2026-11-19T19:10:16Z"
+  },
+  "opencode-ses-e0e491c01ffewaBrPnsy85BL96": {
+   "memoryFiles": [
+    "guard-env-check-and-upgrade-policy.md"
+   ],
+   "note": "环境页改为只读只留检查、升级由 AI 后台做；版本比较按主/预发布/构建号分层，上游源优先官方",
+   "at": "2026-11-19T19:10:16Z"
+  },
+  "opencode-ses-e0d71c0b0fferOpS0EZq5OdpJT": {
+   "memoryFiles": [
+    "user-investment-principles.md"
+   ],
+   "note": "熊市不套站上 MA20 的右侧确认（用户纠正），超跌反弹按赔率与止损做，与建仓分开",
+   "at": "2026-11-19T19:10:16Z"
   }
  }
 }

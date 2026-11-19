@@ -1,11 +1,11 @@
 ---
 name: guard-browser-state-sync
-description: 浏览器/端上侧边栏契约：图标归属、站点图标磁盘缓存、抽屉宽度分档、无痕标签只在内存、加载条改为悬浮不占位
+description: 浏览器/端上侧边栏契约：图标归属、站点图标磁盘缓存、抽屉宽度分档、无痕标签只在内存、加载条改为悬浮不占位；地址条下拉菜单增「全屏」
 aliases: 浏览器 App, 侧边栏, 站点图标, 抽屉宽度, 无痕标签, 加载条
 type: project
 scope: global
 created: 2026-11-13
-updated: 2026-11-18
+updated: 2026-11-20
 ---
 
 **跨设备登录态同步（2026-11-17 用户定：整套删除，不再做）**：cookie 与 localStorage 跨设备共用被判定"太不专业"——会干扰正常浏览，还可能让页面元数据失效。端上已删掉全部推送/注入/reload 逻辑与 `click.log` 诊断；服务端删掉 `/api/v1/browser/cookies`、`/api/v1/browser/storage` 的 GET/POST 四条路由、`browser.py` 的实现与 `state/browser-cookies.json`、`state/browser-storage.json` 快照，openapi、/help、api-docs、契约测试一并跟上。**不要再恢复**；要跨设备登录就各自重登。
@@ -63,3 +63,11 @@ updated: 2026-11-18
 **加载条不占位（2026-11-18 用户要求，覆盖上文「单独占一条放在页面区上方」）**：`BrowserScreen.kt` 里进度条从 Column 的一行改为与 `AddressStrip` 同 Box、`align(BottomCenter)` 的 3dp 悬浮细线，`trackColor = Color.Transparent`，加载开始/结束不再把页面区顶一下。WebView 是真子 View、会盖住伸进页面区的那部分，所以只能贴在地址栏自身区域内，别试图覆盖到网页上。
 
 **Why:** 用户明确要「不要占位、悬浮在地址栏下方」。**How to apply:** 以后改加载反馈仍用这条悬浮线，别再加回占位行。
+
+**地址条下拉菜单「全屏」（2026-11-19 用户定）**：手机档地址条最右下拉（书签/刷新那个）多一颗全屏钮（`ic_fullscreen`，Lucide maximize）。点下去同时做两件事：藏掉地址条整行、并用 `WindowCompat` 隐藏状态栏与导航栏（下滑可临时唤出）；退出走返回键或网页右上角那颗半透明浮钮（`ic_fullscreen_exit`）。进全屏时先收侧栏，手机上抽屉把手也一并隐藏；离开网页（`backToBookmarks`）或页面销毁时恢复系统栏。平板档没有下拉菜单，本轮未加平铺按钮。
+
+**地址栏全选只做第一次（2026-11-19 用户定）**：第一次点进输入框时全选；已经聚焦后再点不再拦点击，交给输入框按系统行为取消全选、把光标落到点中的位置。
+
+**Why:** 外层点击处理原来每次点击都重新全选，还吞掉输入框自己的光标定位，表现是「点哪儿都选不中」。
+
+**How to apply:** 只在未聚焦时补一次聚焦/全选，其余点击交给输入框；别再给地址栏加整段点击拦截。
