@@ -1,34 +1,42 @@
-dup-shape	同一结构复制 2 份（仅字面量/变量名不同）：guard/opencode_bridge.py:596 _json | guard/opengo_proxy.py:138 _json
-literal-ip	guard/api/system.py:39 硬编码地址 127.0.0.1，提到 config
+dup-shape	同一结构复制 2 份（仅字面量/变量名不同）：guard/opencode_bridge.py:608 _json | guard/opengo_proxy.py:138 _json
+literal-ip	guard/api/system.py:67 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:1 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:132 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:138 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:40 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_quota.py:45 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bridge.py:662 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/bridge.py:666 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/browser.py:10 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:108 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:29 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/morning_audio.py:138 硬编码地址 239.255.255.250，提到 config
-literal-ip	guard/morning_audio.py:147 硬编码地址 239.255.255.250，提到 config
-literal-ip	guard/morning_audio.py:343 硬编码地址 0.0.0.0，提到 config
+literal-ip	guard/control.py:31 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/env_control.py:180 硬编码地址 17.0.21.1，提到 config
+literal-ip	guard/morning_audio.py:120 硬编码地址 239.255.255.250，提到 config
+literal-ip	guard/morning_audio.py:129 硬编码地址 239.255.255.250，提到 config
+literal-ip	guard/morning_audio.py:321 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:11 硬编码地址 0.0.0.0，提到 config
-literal-ip	guard/opencode_bridge.py:16 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:322 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:461 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:508 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:648 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:682 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:756 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:874 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:17 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:340 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:473 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:520 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:660 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:694 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:768 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:886 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opengo_proxy.py:1 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opengo_proxy.py:164 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opengo_proxy.py:170 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/proc.py:221 硬编码地址 0.0.0.0，提到 config
+literal-ip	guard/platform/windows.py:86 硬编码地址 1.1.1.1，提到 config
+literal-ip	guard/proc.py:208 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/quota_relay.py:130 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:133 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:179 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/quota_relay.py:185 硬编码地址 0.0.0.0，提到 config
-literal-ip	guard/snapshot.py:568 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/snapshot.py:482 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/websearch.py:56 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/wireless_adb.py:615 硬编码地址 192.168.1.64，提到 config
+literal-ip	guard/wireless_adb.py:568 硬编码地址 192.168.1.64，提到 config
+print	guard/bootstrap.py:101 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:81 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:86 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:89 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:92 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:95 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:98 guard/ 内禁止 print，返回结构化结果由 api/ 层输出

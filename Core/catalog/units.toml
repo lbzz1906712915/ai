@@ -74,7 +74,7 @@ smoke = ["--version"]
 [[unit]]
 id = "ffmpeg"
 kind = "runtime"
-version = "9.0.1-arm64"
+version = "9.0.2-arm64"
 channel = "pinned"
 provider = "ffmpeg-releases"
 smoke = ["-version"]

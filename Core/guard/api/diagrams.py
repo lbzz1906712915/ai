@@ -24,21 +24,24 @@ class DiagramsApi:
                 self.send_json({'ok': False, 'error': 'not-found',
                                 'message': '没有这张图'}, 404)
                 return
-            # 内联打开：不传 attachment_name，浏览器按 text/html 直接渲染
-            self.send_file(str(target), content_type='text/html; charset=utf-8')
+            # 内联打开：图片按真实类型返回（SVG 为主），浏览器原生看图
+            self.send_file(str(target), content_type=diagrams.content_type(target))
             return True
 
         if parsed.path == '/api/v1/diagram/open':
             params = urllib.parse.parse_qs(parsed.query)
-            if not diagrams.plugin_page().is_file():
-                self.send_bytes(diagrams.missing_page().encode('utf-8'),
-                                'text/html; charset=utf-8')
-                return
             device = (self.headers.get('X-Android-ID', '')
                       or params.get('android_id', [''])[0])
+            # 有 id 就直接落那张图；没 id 或不合法＝打开图库列表
+            target = diagrams.open_location(params.get('id', [''])[0], device)
+            if not target:
+                if not diagrams.plugin_page().is_file():
+                    self.send_bytes(diagrams.missing_page().encode('utf-8'),
+                                    'text/html; charset=utf-8')
+                    return
+                target = diagrams.list_location(device)
             self.send_response(302)
-            self.send_header('Location', diagrams.open_location(
-                params.get('id', [''])[0], device))
+            self.send_header('Location', target)
             self.send_header('Content-Length', '0')
             self.end_headers()
             return True

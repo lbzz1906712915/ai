@@ -45,6 +45,8 @@ MAP_FIELDS = {'temporary_services'}
 SKIP_SUFFIX = ('/stream', '/events')
 SKIP_PATHS = {
     '/api/v1/files/raw', '/api/v1/files/content', '/api/v1/files/zip-entry',
+    # SVG 预览回的是 PNG 位图，没有可比的 JSON 形状
+    '/api/v1/files/preview',
     # 自述类接口的形状就是 openapi.yaml 本身，录一份等于把契约抄两遍，
     # 每加一条路由都要重录，噪音大而防线没变厚。这两条的契约由 validate-contract.py 守。
     '/api/v1/api-docs', '/api/v1/api-docs/md',

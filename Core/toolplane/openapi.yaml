@@ -15,6 +15,7 @@ info:
     GET /help→guard_system_help；GET /v1/catalog→guard_system_catalog；
     GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→guard_schedule_tasks_detail；
     GET /v1/market→guard_market_query；
+    GET /v1/bili→guard_bili_extract；
     GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→guard_memory_audit；POST /v1/memory/write→guard_memory_write；
     GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
@@ -40,6 +41,8 @@ tags:
     description: 能力目录（模型/供应商清单）
   - name: Market
     description: 行情查询
+  - name: Bili
+    description: B 站视频内容提取（字幕优先，没字幕走本机语音转写）
   - name: Search
     description: 联网搜索与网页正文抓取（守护托管的本机上游）
   - name: Memory
@@ -61,7 +64,7 @@ tags:
   - name: Skill
     description: 技能库 CRUD（按技能名寻址，不暴露存储位置）
   - name: Diagram
-    description: 图表渲染（archify 产物落 ~/AI/output/diagrams，返回深链）
+    description: 图表渲染（archify 产物落 ~/AI/output/diagrams，交付一张 SVG 图片，返回深链）
 paths:
   /help:
     get:
@@ -184,6 +187,30 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '502': { $ref: '#/components/responses/UpstreamError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/bili:
+    get:
+      tags: [Bili]
+      operationId: biliExtract
+      summary: B 站视频内容提取（元数据 + 字幕/语音转写正文）
+      description: >-
+        url 传 BV 号、视频页 URL 或 b23.tv 短链。优先取播放器 CC 字幕；没有字幕才下载
+        最高带宽音频并用本机 mlx-whisper 转写（先 1.5 倍速识别，时间轴再乘回）。
+        整段转写耗时可达十几分钟，调用方超时不得低于 900 秒。试看片段不做推测：
+        覆盖时长不足视频 90% 时在 warnings 标记 bili-audio-partial 并给出 coverage。
+        transcript 上限 12 万字，超出置 truncated 再截断。只读，不写库。
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema: { type: string, maxLength: 500 }
+          description: BV 号、视频页 URL 或 b23.tv 短链
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
+        '502': { $ref: '#/components/responses/UpstreamError' }
+        '504': { $ref: '#/components/responses/TimeoutError' }
   /v1/search:
     get:
       tags: [Search]
@@ -248,9 +275,11 @@ paths:
       summary: 长期记忆只读检索（kind=index/search/doc）
       description: >-
         真相源 ai/memory（engramory 管辖写入口径，本接口只读）。由 kind 区分：
-        index（全目录清单，含 frontmatter 元数据）、search（确定性全文检索，q 必填，
-        CJK 二元 + ASCII 词元，name/description 加权高于正文，limit 1..20 默认 5）、
-        doc（取单文件原文，file 为记忆根内相对 .md 路径，可用 tail 只取最后 N 行）。
+        index（全目录清单，含 frontmatter 元数据；工具面默认精简档：一篇一行路由句）、
+        search（确定性全文检索，q 必填，CJK 二元 + ASCII 词元，name/description 加权高于正文，
+        limit 1..20 默认 5；工具面只回摘要与 ref）、doc（取单文件原文，file 为记忆根内相对 .md 路径，
+        可 tail 只取最后 N 行；工具面默认回标题树+首段，可按 section=标题 或 lines=a-b 取一段，
+        full=true 才整篇）。不传 kind 时按 q 自动分流：有 q 走 search，没 q 走 index。
         路径越出记忆根一律拒绝。
       parameters:
         - $ref: '#/components/parameters/MemoryKind'
@@ -258,6 +287,11 @@ paths:
         - $ref: '#/components/parameters/MemoryFile'
         - $ref: '#/components/parameters/MemoryTail'
         - $ref: '#/components/parameters/MemoryLimit'
+        - $ref: '#/components/parameters/MemoryGroup'
+        - $ref: '#/components/parameters/MemorySection'
+        - $ref: '#/components/parameters/MemoryLines'
+        - $ref: '#/components/parameters/MemoryOutline'
+        - $ref: '#/components/parameters/MemoryWhole'
         - $ref: '#/components/parameters/RequestId'
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -746,14 +780,14 @@ paths:
       operationId: searchAll
       summary: 统一检索：一次查六源（文档/记忆/组件/技能/接口文档/工具清单）
       description: >-
-        本地内容检索，不是联网搜索。空白拆词后每个词都要出现；每个源至多 perSource 条，
-        每条带 title/subtitle/snippet/body（命中那一段，超 1200 字截断；接口文档单条放宽到
-        4000 字，参数表不截半截）与 ref（全文怎么取）；接口命中共带 module/method/path。
+        本地内容检索，不是联网搜索。空白拆词后每个词都要出现；每个源至多 perSource 条。
+        默认只回 title/subtitle/snippet 与 ref（全文怎么取），detail=true 才带命中的那一段 body
+        （超 2600 字截断；接口文档单条放宽到 4000 字，参数表不截半截）；接口命中共带 module/method/path。
         六源按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，
         搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。
         文档与记忆再按各自置信度砍弱命中：不到首条 40% 的不回（至少留 1 条）。
-        六源全查时总长度按 8000 字封顶（按源平分，每源至少留 1 条），单字符英文/数字词直接忽略。
-        单源出错只记 warnings，不影响其余源。
+        总长度精简档 4000 字、detail=true 12000 字封顶（按源平分，每源至少留 1 条），
+        单字符英文/数字词直接忽略。单源出错只记 warnings，不影响其余源。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: q
@@ -763,6 +797,10 @@ paths:
         - name: perSource
           in: query
           schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
+        - name: detail
+          in: query
+          description: true=附带命中的那一段正文；默认只回摘要与 ref。
+          schema: { type: boolean, default: false }
         - name: source
           in: query
           description: >-
@@ -792,10 +830,11 @@ paths:
     get:
       tags: [Docs]
       operationId: getDoc
-      summary: 内容库·读文档：某板块 Markdown 原文（分页）
+      summary: 内容库·读文档：某板块 Markdown（默认标题树+首段，可分段/分页）
       description: >-
         id 为文件名去 .md（见 /v1/docs），不接受路径；单份上限 512KB，越界 400、不存在 404。
-        按 maxChars（默认 8000）分页，回 offset/nextOffset/truncated/totalChars；
+        section=标题 只回那一段，outline=true 只回标题树；都不传时按 maxChars（默认 8000）
+        分页，回 offset/nextOffset/truncated/totalChars。
         检索内容一律先用 /v1/search/all?source=doc 拿命中的那一段，整篇只在确实需要时按页读。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
@@ -803,6 +842,14 @@ paths:
           in: path
           required: true
           schema: { type: string }
+        - name: section
+          in: query
+          schema: { type: string, maxLength: 120 }
+          description: 段标题（正文里的 # 标题），只回这一段。
+        - name: outline
+          in: query
+          schema: { type: boolean }
+          description: 只回标题树。
         - name: maxChars
           in: query
           schema: { type: integer, minimum: 500, maximum: 20000, default: 8000 }
@@ -868,13 +915,21 @@ paths:
     get:
       tags: [Skill]
       operationId: getSkill
-      summary: 技能库·读：某技能 SKILL.md 全文与附属文件相对清单
+      summary: 技能库·读：某技能 SKILL.md（默认全文，可只取标题树或某一段）
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: name
           in: path
           required: true
           schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
+        - name: section
+          in: query
+          schema: { type: string, maxLength: 120 }
+          description: 只回这一段（正文里的标题）。
+        - name: outline
+          in: query
+          schema: { type: boolean }
+          description: 只回标题树。
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '404': { $ref: '#/components/responses/ClientError' }
@@ -936,13 +991,15 @@ paths:
     post:
       tags: [Diagram]
       operationId: renderDiagram
-      summary: 图表·渲染：candidate JSON → 独立 HTML，落图表库并返回深链
+      summary: 图表·渲染：candidate JSON → 一张 SVG 图片，落图表库并返回深链
       description: >-
         body {type, candidate, slug?, quality?}。type 必须是 archify 支持的类型
         （architecture/workflow/sequence/dataflow/lifecycle/erd/tree/class/timeline/waterfall/explainer）；
-        candidate 是 archify 的 JSON IR，布局与配色由渲染器决定。产物落 DIAGRAM_ROOT
-        （默认 ~/AI/output/diagrams），id=文件主干；返回 path/bytes/url（/api/v1/diagram/open 深链）
-        与 open（插件页跳转）。渲染超时或引擎缺失回 5xx，参数问题回 400。
+        candidate 是 archify 的 JSON IR，布局与配色由渲染器决定。产物是**一张 SVG 图片**
+        落 DIAGRAM_ROOT（默认 ~/AI/output/diagrams），id=文件名主干；archify 的 HTML 只当
+        渲染源收在隐藏的 .src/ 里，不进清单。返回 path/bytes/url（/api/v1/diagram/open 深链，302 到 view）
+        与 open（/api/v1/diagram/view 直链）。SVG 无工具栏、无脚本，浏览器原生看图、手势放大。
+        渲染超时、引擎缺失或无头浏览器不可用回 5xx，参数问题回 400。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
       requestBody:
@@ -1123,13 +1180,38 @@ components:
     MemoryKind:
       name: kind
       in: query
-      schema: { type: string, enum: [index, search, doc], default: index }
-      description: 检索模式：index 全目录 / search 全文检索 / doc 取原文。
+      schema: { type: string, enum: [index, search, doc, claims], default: index }
+      description: 检索模式：index 全目录 / search 全文检索 / doc 取原文 / claims 主张级检索（先按篇路由，再回最匹配的一条主张＋出处＋失效状态）；省略时按 q 自动分流。
+    MemoryGroup:
+      name: group
+      in: query
+      schema: { type: string, maxLength: 40 }
+      description: kind=index 精简档：只看 README 里某一个 ## 大分类。
+    MemorySection:
+      name: section
+      in: query
+      schema: { type: string, maxLength: 120 }
+      description: kind=doc：段标题（正文里的 # 标题），只回这一段（精确 > 前缀 > 包含）。
+    MemoryLines:
+      name: lines
+      in: query
+      schema: { type: string, pattern: '^\d+\s*-\s*\d+$' }
+      description: kind=doc：行段，形如 12-40（从 1 起）。
+    MemoryOutline:
+      name: outline
+      in: query
+      schema: { type: boolean }
+      description: kind=doc：只回标题树，用来挑段。
+    MemoryWhole:
+      name: whole
+      in: query
+      schema: { type: boolean }
+      description: 整篇/全量（等同桥的 full=true），桥未升级时的逃生门。
     MemoryQuery:
       name: q
       in: query
       schema: { type: string, minLength: 1, maxLength: 400 }
-      description: 检索词；kind=search 时必填。
+      description: 检索词；kind=search 或 claims 时必填。
     MemoryFile:
       name: file
       in: query
@@ -1259,8 +1341,8 @@ components:
           pattern: '^[^/.].*\.md$'
           maxLength: 200
           description: 记忆根相对 .md 路径（子目录用 / 分隔；README.md 与 .. 拒绝）。
-        description: { type: string, minLength: 1, maxLength: 300, description: 一句话摘要（检索与 README 登记都靠它）。 }
-        body: { type: string, minLength: 1, maxLength: 200000, description: 正文 Markdown；type=feedback/project 需含 **Why:** 与 **How to apply:**。 }
+        description: { type: string, minLength: 1, maxLength: 80, description: 一句话摘要（检索与 README 登记都靠它）；只写「什么时候该看这条」，细节放正文。 }
+        body: { type: string, minLength: 1, maxLength: 200000, description: 正文 Markdown，一条主张最多 400 字（用户给几个关键字就写几句结论，别铺开）；type=feedback/project 需含 **Why:** 与 **How to apply:**。 }
         type:
           type: string
           enum: [feedback, project, reference, user, note]
@@ -1278,6 +1360,7 @@ components:
           default: upsert
           description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾 / meta 只改 frontmatter（正文原样保留，用于补 aliases）。
         label: { type: string, maxLength: 120, description: README 登记行的一句话标签，缺省取 description 前 40 字。 }
+        lenient: { type: boolean, default: false, description: true=跳过「一句话」字数闸（单条主张超过 400 字即拒），只给合并/迁移存量用，新记忆别开。 }
         section: { type: string, maxLength: 60, description: README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾。 }
     ArchiveLedgerRequest:
       type: object

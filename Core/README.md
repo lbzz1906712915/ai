@@ -44,6 +44,8 @@ guard/
     ├── api/                     # 管理面路由按域拆分（GET/POST 都在域内）：system/media/files/logs/services/bridge 各一个 mixin
     ├── model_store.py / model_catalog.py # 守护侧模型库与清单目录层
     ├── files.py / memory.py / archive.py # 文件、记忆与会话归档
+    ├── claims.py                # 主张层：记忆按主张切块，检索/查重/失效/验证落在条上（文件只是容器）
+    ├── dream.py / dreams.py     # 夜间巩固班次（审计→合并/补边→反思）与梦境报告读写
     ├── api_spec.py              # 接口文档的入参/出参/示例：解析两份 openapi.yaml
     ├── api_doc_md.py            # 接口文档静态正文：渲染成 assets/api-docs/<模块>.md（改内容不重装 App）
     ├── schedule.py              # 统一排班与运行记录
@@ -86,10 +88,15 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 | `GUARD_RUNTIME_ROOT` | `~/AI/assets/runtime` | 自装运行时根：python/node/jdk/gradle/android-sdk/frpc/zstd 全在这里，下面各 `GUARD_*_BIN` 默认值都从它派生 |
 | `GUARD_PYTHON_BIN` | `assets/runtime/python/cpython-3.14.10/bin/python3.14` | 守护与子服务统一解释器（plist 里也指这一条；换版本同时改 plist） |
 | `GUARD_NODE_BIN` / `GUARD_ADB_BIN` / `GUARD_GRADLE_BIN` / `GUARD_JAVA_HOME` / `GUARD_ANDROID_HOME` | 从 `GUARD_RUNTIME_ROOT` 派生 | 构建工具链真身，换机只改 `GUARD_RUNTIME_ROOT` 或单独覆盖 |
+| `GUARD_FFMPEG_BIN` / `GUARD_UV_BIN` | 从 `GUARD_RUNTIME_ROOT` 派生 | 音视频与包管理器真身：B 站转写抽音轨、mlx-whisper 临时环境都取这两条，不裸调 `ffmpeg`/`uv`（PATH 里没有） |
+| `GUARD_ASR_PYTHON` / `GUARD_ASR_MODEL` / `GUARD_ASR_HF_ENDPOINT` / `GUARD_ASR_TIMEOUT` | `3.12` / `mlx-community/whisper-large-v3-turbo` / hf-mirror 镜像 / `840` | 本机语音转写（B 站视频没字幕时）：`uv run --with mlx-whisper` 临时环境，模型走 HuggingFace 缓存；直连 huggingface.co 本机不通，默认走镜像 |
+| `GUARD_BILI_COOKIE` / `GUARD_BILI_ASR_SPEED` | 空 / `1.5` | B 站登录态（试看/区域限制视频需要）与转写前的变速倍率 |
 | `GUARD_PRACTICE_PORT` / `GUARD_PRACTICE_TUNNEL_PORT` | 19531 / 13981 | 被管服务端口（管理面自述与服务发现都从这里取） |
 | `GUARD_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
 | `GUARD_SCHEDULE_STATE_PATH` | `~/AI/Core/state/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
 | `GUARD_SENTIMENT_TIME` / `GUARD_CLEANUP_TIME` / `GUARD_CHECKIN_TIME` | 15:30 / 00:01 / 00:05 | 各任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
+| `GUARD_MEMORY_DREAM_TIME` / `GUARD_DREAM_REFLECT_DAYS` | 04:20 / 7 | 夜间巩固班次（审计→巩固→写梦境报告）的默认时刻与反思节拍天数；状态文件 `GUARD_DREAM_STATE_PATH` 记当日战果与上次反思日期 |
+| `GUARD_DREAM_ROOT` | `~/AI/output/dreams` | 梦境报告落盘目录（`YYYY-MM-DD.md`）；不进检索、凌晨清理不碰 |
 | `GUARD_FRP_SERVER_HOST` | `8.137.213.214` | frps 服务器地址（服务发现回包与隧道代理共用） |
 
 ## 控制面接口
@@ -233,9 +240,10 @@ python3 scripts/validate-contract.py
 **执行器路径只从 `guard/config.py` 取，脚本和命令不依赖 `PATH`。**
 
 - `NODE_BIN`、`ADB_BIN` 这类常量由 `_runtime_bin()` 统一解析，`GUARD_*_BIN` 可覆盖；
-  升级运行时只改默认串一处，别处不写版本号。
+  音视频/包管理器（`FFMPEG_BIN`、`UV_BIN`）同规则，升级运行时只改默认串一处，别处不写版本号。
 - 守护内部起子进程用这些常量；手写脚本、一次性验证同样 `from guard import config`，
-  不裸调 `node` / `npx` / `python3` / `adb`。
+  不裸调 `node` / `npx` / `python3` / `adb` / `ffmpeg` / `uv`。需要让第三方工具（mlx-whisper、
+  yt-dlp 这类内部直接 exec `ffmpeg` 的）找到它们时，用 `config.child_env()` 拿 PATH。
 - 文档、技能、注释里提到执行器时也一样：说"用守护的运行时"，不抄具体路径。
 - 原因：本机 `PATH` 不含 node/npx，运行时全在 `~/AI/assets/runtime/`；
   裸调或写死路径只在这一台、这一版上碰巧能跑。

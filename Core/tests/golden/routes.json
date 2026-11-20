@@ -110,6 +110,16 @@
   },
   "status": 200
  },
+ "mgmt /api/v1/browser/downloads": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "expiresDays": "number",
+   "items": [],
+   "ok": "bool"
+  },
+  "status": 200
+ },
  "mgmt /api/v1/chat/snapshot": {
   "intent": "success",
   "kind": "json",
@@ -119,7 +129,15 @@
     "contractVersion": "number",
     "pending": [],
     "seq": "number",
-    "sessions": []
+    "sessions": [
+     {
+      "pendingCount": "number",
+      "sessionId": "string",
+      "status": "string",
+      "tools": [],
+      "turnId": "string"
+     }
+    ]
    },
    "error": "null",
    "ok": "bool",
@@ -128,7 +146,15 @@
    "schemaVersion": "string",
    "seq": "number",
    "service": "string",
-   "sessions": [],
+   "sessions": [
+    {
+     "pendingCount": "number",
+     "sessionId": "string",
+     "status": "string",
+     "tools": [],
+     "turnId": "string"
+    }
+   ],
    "warnings": []
   },
   "status": 200
@@ -190,11 +216,15 @@
      "date": "string",
      "metrics": {
       "archived": "number",
+      "clusters": "number",
       "disputed": "number",
+      "elapsedSec": "number",
+      "health": "number",
       "memoryFiles": "number",
       "merged": "number",
       "promoted": "number",
-      "sessions": "number"
+      "sessions": "number",
+      "superseded": "number"
      },
      "summary": "string"
     }
@@ -283,6 +313,14 @@
   "kind": "json",
   "shape": {
    "count": "number",
+   "counts": {
+    "": "number",
+    "备考": "number",
+    "已退役（原文留档，不作现行口径）": "number",
+    "执行纪律": "number",
+    "投资决策": "number",
+    "用户与协作方式": "number"
+   },
    "docs": [
     {
      "created": "string",
@@ -301,7 +339,8 @@
    ],
    "ok": "bool",
    "operation": "string",
-   "root": "string"
+   "root": "string",
+   "total": "number"
   },
   "status": 200
  },
@@ -1237,11 +1276,15 @@
       "date": "string",
       "metrics": {
        "archived": "number",
+       "clusters": "number",
        "disputed": "number",
+       "elapsedSec": "number",
+       "health": "number",
        "memoryFiles": "number",
        "merged": "number",
        "promoted": "number",
-       "sessions": "number"
+       "sessions": "number",
+       "superseded": "number"
       },
       "summary": "string"
      }
@@ -1255,11 +1298,15 @@
      "date": "string",
      "metrics": {
       "archived": "number",
+      "clusters": "number",
       "disputed": "number",
+      "elapsedSec": "number",
+      "health": "number",
       "memoryFiles": "number",
       "merged": "number",
       "promoted": "number",
-      "sessions": "number"
+      "sessions": "number",
+      "superseded": "number"
      },
      "summary": "string"
     }
@@ -1296,48 +1343,54 @@
   "kind": "json",
   "shape": {
    "count": "number",
+   "counts": {
+    "": "number",
+    "备考": "number",
+    "执行纪律": "number",
+    "投资决策": "number",
+    "用户与协作方式": "number"
+   },
    "data": {
     "count": "number",
+    "counts": {
+     "": "number",
+     "备考": "number",
+     "执行纪律": "number",
+     "投资决策": "number",
+     "用户与协作方式": "number"
+    },
     "docs": [
      {
-      "created": "string",
-      "description": "string",
       "file": "string",
-      "group": "string",
-      "lines": "number",
-      "name": "string",
-      "scope": "string",
-      "type": "string",
-      "updated": "string"
+      "route": "string"
      }
     ],
     "groups": [
      "string"
     ],
-    "root": "string"
+    "hint": "string",
+    "omitted": "number",
+    "root": "string",
+    "total": "number"
    },
    "docs": [
     {
-     "created": "string",
-     "description": "string",
      "file": "string",
-     "group": "string",
-     "lines": "number",
-     "name": "string",
-     "scope": "string",
-     "type": "string",
-     "updated": "string"
+     "route": "string"
     }
    ],
    "error": "null",
    "groups": [
     "string"
    ],
+   "hint": "string",
    "ok": "bool",
+   "omitted": "number",
    "operation": "string",
    "root": "string",
    "schemaVersion": "string",
    "service": "string",
+   "total": "number",
    "warnings": []
   },
   "status": 200

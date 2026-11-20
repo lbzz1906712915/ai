@@ -14,6 +14,7 @@
 - mtime 签名缓存：文件未变不重建索引，变了整表重建（文件量级几十个，重建毫秒级）。
 """
 import datetime
+import json
 import math
 import os
 import pathlib
@@ -26,6 +27,20 @@ from . import config
 ROOT = config.MEMORY_ROOT
 MAX_FILE_BYTES = 512 * 1024          # 单文件参与索引的上限
 SNIPPET_CHARS = 160                  # 命中片段长度
+ROUTE_CHARS = 48                     # L1 每篇只回一句「什么时候该看这篇」
+INDEX_CHARS = 3200                   # L1 目录总预算，超出的条目记 omitted
+SECTION_LINES = 80                   # L3 默认一段最多这么多行
+OUTLINE_MAX = 60                     # 标题树最多这么多条
+COLD_DAYS = 365                      # 一年没碰过且非 core 的降到 cold
+CLAIM_CHARS = 400                    # 单条主张正文上限：一句话能说清的事不许扩成几段
+APPEND_CHARS = 1500                  # 追加到流水类记忆的单条上限（留用户原话，仍不许按关键字扩写）
+DESC_CHARS = 80                      # 摘要上限：L1 目录一句路由，长摘要既不进预算也不好扫
+HEADING_RE = re.compile(r'^(#{1,6})\s+(.+)$')
+_ROUTE_CUT = re.compile(r'——|--|：|:|。|；|;')
+_TAIL_SECTION = '登记流水'           # README 末尾两个非篇目分组，新登记行要插在它们之前
+_ARCHIVE_SECTION = '已退役（原文留档，不作现行口径）'
+_MISC_SECTION = '未分组'             # write 没给 section 时的落点：不猜分类，也不塞进最后一个分组
+LEAN_HINT = '按 section=标题 取一段；要全文传 full=true'
 HARD_STOP = set('的了是在我你他她这那和与有个一不吧吗呢就要会能就都也很被把让给用上下中前后里去来到还又再才没为以从而且或及等之其把什么怎样说啊嗯哦请帮忙')
 
 # 索引缓存按根分格并加锁（2026-09-14 审计）：ThreadingHTTPServer 并发下曾无锁读写
@@ -200,19 +215,84 @@ def _meta(doc):
     return out
 
 
+# ---- 分层取数（精简档） ----
+# 2026-11-20 用户定：AI 取数分三层——L1 目录只回一句路由、L2 命中只回摘要、L3 按段取正文。
+# 精简档只在工具面（MCP）默认开启（桥注入 lean=1），HTTP 管理面与 App 仍拿完整元数据。
+
+def route_line(doc):
+    """路由句：只回答「什么时候该看这篇」，取 description 的第一个分句。
+
+    所以写 description 时第一分句就要能独立回答「该不该读」——把「AI 干活算不算干完」
+    这类空话放前面，目录里这一行就白占了。
+    """
+    text = (doc.get('description') or '').strip()
+    if not text:
+        text = next((ln.strip().lstrip('#').strip() for ln in doc['body'].splitlines() if ln.strip()), '')
+    head = _ROUTE_CUT.split(text, 1)[0].strip()
+    head = re.sub(r'\s+', ' ', head)
+    if len(head) > ROUTE_CHARS:
+        head = head[:ROUTE_CHARS].rstrip('，、,;；—-') + '…'
+    return head
+
+
+def _tier(doc):
+    """冷热档：pinned=core，一年未命中且未更新的=cold，其余 normal。"""
+    if doc.get('pinned'):
+        return 'core'
+    stamp = (doc.get('last_hit') or doc.get('updated') or '')[:10]
+    try:
+        day = datetime.date.fromisoformat(stamp)
+    except ValueError:
+        return 'normal'
+    return 'cold' if (datetime.date.today() - day).days > COLD_DAYS else 'normal'
+
+
 # ---- kind=index ----
 
-def index_docs(root=None):
+def index_docs(root=None, group=None, lean=False):
     root = pathlib.Path(root) if root else ROOT
     docs = _index(root)
     groups, order = _readme_sections(root)
+    counts = {}
+    for doc in docs:
+        # 精简档不列归档件：它们已退役、不参与检索排名，逐条列进目录只会挤占预算
+        if lean and doc['file'].startswith('archive/'):
+            continue
+        key = groups.get(doc['file'], '')
+        counts[key] = counts.get(key, 0) + 1
+    live_total = sum(counts.values())
     items = []
     for doc in docs:
-        item = _meta(doc)
-        # 大分类取自 README.md 的 ## 分组（登记簿是唯一真相源），未登记的文件留空由调用方兜底
-        item['group'] = groups.get(doc['file'], '')
-        items.append(item)
-    return {'root': str(root), 'count': len(items), 'groups': order, 'docs': items}
+        if lean and doc['file'].startswith('archive/'):
+            continue
+        key = groups.get(doc['file'], '')
+        # group 收窄只作用于精简档：完整档是 App 的目录数据，保持全量不变
+        if group and lean and key != group:
+            continue
+        if lean:
+            # 只回 file + route：group/updated/tier 在整份目录里每条要花 40 多字，
+            # 32 篇就白占 1300 字；分组已由 counts 交代，冷热档对「要不要读」没帮助
+            items.append({'file': doc['file'], 'route': route_line(doc)})
+        else:
+            item = _meta(doc)
+            item['group'] = key
+            items.append(item)
+    if lean:
+        # 精简档的 total 与 groups 只算现行篇：归档件已退役，列进去只会让模型以为还要读
+        order = [g for g in order if counts.get(g)]
+        payload = {'root': str(root), 'count': len(items), 'total': live_total,
+                   'groups': order, 'counts': counts, 'docs': items}
+        payload['omitted'] = 0
+        payload['hint'] = '要正文按 file + section=标题 取一段；group= 收窄某一类，全目录传 full=true'
+        # 预算按整份回包算（含表头）：超了从尾部收，omitted 把差额交代清楚
+        while len(payload['docs']) > 1 and len(json.dumps(payload, ensure_ascii=False)) > INDEX_CHARS:
+            payload['docs'].pop()
+            payload['count'] -= 1
+            payload['omitted'] += 1
+        return payload
+    payload = {'root': str(root), 'count': len(items), 'total': live_total,
+               'groups': order, 'counts': counts, 'docs': items}
+    return payload
 
 
 # ---- kind=search ----
@@ -262,7 +342,7 @@ def _snippet(doc, toks):
     return ('…' if start > 0 else '') + frag + ('…' if start + SNIPPET_CHARS < len(body) else '')
 
 
-def search_docs(query, limit=5, root=None):
+def search_docs(query, limit=5, root=None, lean=False):
     root = pathlib.Path(root) if root else ROOT
     toks = tokens_for(query)
     if not toks:
@@ -286,6 +366,12 @@ def search_docs(query, limit=5, root=None):
     scored.sort(key=lambda row: (-row[0], row[1]))
     hits = []
     for score, _file, doc, matched in scored[:max(1, min(int(limit), 20))]:
+        if lean:
+            hits.append({'file': doc['file'], 'name': doc['name'], 'route': route_line(doc),
+                         'snippet': _snippet(doc, toks), 'score': round(score, 2),
+                         'updated': doc['updated'], 'tier': _tier(doc),
+                         'ref': f'memory.doc file={doc["file"]}'})
+            continue
         hit = _meta(doc)
         hit['score'] = round(score, 2)
         hit['matched'] = matched[:8]
@@ -296,7 +382,67 @@ def search_docs(query, limit=5, root=None):
 
 # ---- kind=doc ----
 
-def read_doc(file, tail=None, root=None):
+def _sections(text):
+    """按标题切段：返回 [{heading, level, line, end, body}]，line 是标题所在行（1 起）。"""
+    rows, cur, buf = [], None, []
+    no = 0
+    for no, line in enumerate(text.splitlines(), start=1):
+        match = HEADING_RE.match(line.strip())
+        if match:
+            if cur is not None:
+                cur['body'] = '\n'.join(buf).strip('\n')
+                cur['end'] = no - 1
+                rows.append(cur)
+            cur = {'heading': match.group(2).strip(), 'level': len(match.group(1)),
+                   'line': no, 'end': no, 'body': ''}
+            buf = []
+        elif cur is not None:
+            buf.append(line)
+    if cur is not None:
+        cur['body'] = '\n'.join(buf).strip('\n')
+        cur['end'] = no
+        rows.append(cur)
+    return rows
+
+
+def _outline(text):
+    rows = _sections(text)
+    heads = [{'level': seg['level'], 'heading': seg['heading'], 'line': seg['line']} for seg in rows]
+    return heads[:OUTLINE_MAX], len(heads)
+
+
+def _span_end(rows, start):
+    """段尾：同级或更高级的标题才算下一段（H1 要把下面的 H2/H3 一起带上）。"""
+    level = rows[start]['level']
+    for index in range(start + 1, len(rows)):
+        if rows[index]['level'] <= level:
+            return index
+    return len(rows)
+
+
+def _render_span(rows, start, end):
+    """把 [start, end) 的段拼回 Markdown：首段只留正文，子段带上标题。"""
+    parts = []
+    for index in range(start, end):
+        seg = rows[index]
+        body = seg['body'].strip()
+        parts.append(body if index == start else (f'{"#" * seg["level"]} {seg["heading"]}\n{body}').strip())
+    return '\n\n'.join(part for part in parts if part)
+
+
+def _pick_section(text, wanted):
+    rows = _sections(text)
+    low = wanted.strip().lower()
+    if low:
+        for match in (lambda h: h == low, lambda h: h.startswith(low), lambda h: low in h):
+            for index, seg in enumerate(rows):
+                if match(seg['heading'].lower()):
+                    return index, rows
+    names = '、'.join(seg['heading'] for seg in rows[:10]) or '（无标题）'
+    raise ValueError(f'没有这个段：{wanted}；可选：{names}')
+
+
+def read_doc(file, tail=None, root=None, section=None, lines=None, outline=False, lean=False):
     # 根也要 resolve：macOS 的 /var 是指向 /private/var 的软链，
     # 只解析子路径会让 relative_to 两边不一致，误判「越出记忆根」。
     root = pathlib.Path(root or ROOT).resolve()
@@ -314,11 +460,65 @@ def read_doc(file, tail=None, root=None):
     content = doc.pop('body')
     payload = _meta(doc)
     payload['path'] = str(path)
+    payload['totalLines'] = content.count('\n') + (1 if content and not content.endswith('\n') else 0)
+    if outline:
+        heads, head_total = _outline(content)
+        payload['outline'] = heads
+        payload['outlineTotal'] = head_total
+        payload['hint'] = LEAN_HINT
+        return payload
+    if section:
+        index, rows = _pick_section(content, section)
+        seg = rows[index]
+        end = _span_end(rows, index)
+        body = _render_span(rows, index, end)
+        payload['section'] = seg['heading']
+        payload['line'] = seg['line']
+        payload['content'] = body[:20000]
+        payload['truncated'] = len(body) > 20000
+        if end < len(rows):
+            payload['nextSection'] = rows[end]['heading']
+        return payload
+    if lines:
+        first, last = lines
+        rows = content.splitlines()
+        first = max(1, min(int(first), len(rows) or 1))
+        last = max(first, min(int(last), len(rows)))
+        payload['line'] = first
+        payload['content'] = '\n'.join(rows[first - 1:last])
+        payload['truncated'] = last < len(rows)
+        return payload
     if tail is not None:
-        lines = content.splitlines()
+        rows = content.splitlines()
         n = max(1, min(int(tail), 2000))
-        payload['truncated'] = len(lines) > n
-        content = '\n'.join(lines[-n:])
+        payload['truncated'] = len(rows) > n
+        payload['content'] = '\n'.join(rows[-n:])
+        return payload
+    if lean:
+        heads, head_total = _outline(content)
+        payload['outline'] = heads
+        payload['outlineTotal'] = head_total
+        payload['hint'] = LEAN_HINT
+        rows = _sections(content)
+        if rows:
+            # 首段（通常是 H1 标题）会把全篇都包进来：有子标题时从第一段子标题起给，
+            # 否则「取一段」就等于整篇，精简档就白改了
+            start = 1 if len(rows) > 1 else 0
+            body = _render_span(rows, start, _span_end(rows, start))
+            cut = body.splitlines()
+            if len(cut) > SECTION_LINES:
+                body = '\n'.join(cut[:SECTION_LINES]) + '\n…（还有更多，按 section=标题 或 lines= 取）'
+                payload['truncated'] = True
+            payload['section'] = rows[start]['heading']
+            payload['content'] = body
+            end = _span_end(rows, start)
+            if end < len(rows):
+                payload['nextSection'] = rows[end]['heading']
+        else:
+            cut = content.splitlines()
+            payload['truncated'] = len(cut) > SECTION_LINES
+            payload['content'] = '\n'.join(cut[:SECTION_LINES])
+        return payload
     payload['content'] = content[:200000]
     return payload
 
@@ -524,6 +724,25 @@ def _longest_section(body):
     return max((len(b) for b in blocks), default=0)
 
 
+def fat_claims(body, limit=CLAIM_CHARS):
+    """主张块里超过「一句话」上限的条目：[(标题, 字数)]。
+
+    这是记忆膨胀的主要形态：用户给几个关键字，落笔时按关键字铺开成解释、方案、
+    考据过程，几万字里真正可复用的判断只有一句。写入侧按这条拦，审计侧按它报账。
+    """
+    try:
+        from . import claims as _claims
+        blocks = _claims.parse_blocks(body or '')
+        if not blocks and (body or '').strip():
+            # 还没切块的正文（未迁移的存量）：按同一套切块规则临时量一遍，不改文件
+            blocks = [{'title': title, 'text': text}
+                      for title, text, _level in _claims.split_units(body)]
+    except Exception:                              # noqa: BLE001 — 审计不该因切块异常失败
+        return []
+    out = [(b['title'], len(b['text'].strip())) for b in blocks]
+    return [item for item in out if item[1] > limit]
+
+
 def audit(payload=None, root=None):
     """POST /v1/memory/audit：全库确定性审计，只读。
 
@@ -580,6 +799,13 @@ def audit(payload=None, root=None):
     unregistered = sorted(d['file'] for d in docs if d['file'] not in pointers)
     missing_aliases = sorted(d['file'] for d in docs if not d.get('aliases'))
 
+    # 一句话原则的存量盘点：把「几个关键字铺成几千字」的条目逐条列出来
+    fat = []
+    for doc in docs:
+        for title, size in fat_claims(doc['body']):
+            fat.append({'file': doc['file'], 'title': title[:60], 'chars': size})
+    fat.sort(key=lambda d: (-d['chars'], d['file']))
+
     disputed = []
     for doc in docs:
         status = (doc.get('status') or '').lower()
@@ -607,6 +833,7 @@ def audit(payload=None, root=None):
         'bytes': sum(d['bytes'] for d in docs),
         'unregistered': len(unregistered),
         'missingAliases': len(missing_aliases),
+        'fatClaims': len(fat),
         'clusters': len(clusters),
         'oversized': len(oversized),
         'stale': len(stale),
@@ -620,6 +847,20 @@ def audit(payload=None, root=None):
     score -= min(20, len(stale) * 4)
     score -= min(10, len(unregistered) * 2)
     score -= min(20, len(disputed) * 5)
+    # 主张层：切块进度与断链。迁移期两套口径并存，这里只报账，不参与健康分。
+    from . import claims as _claims
+    cov = _claims.coverage(root)
+    graph_info = _claims.graph(root)
+    claim_stats = {
+        'migratedFiles': cov['migratedFiles'],
+        'files': cov['files'],
+        'claims': cov['claims'],
+        'coveredParagraphs': cov['coveredParagraphs'],
+        'paragraphs': cov['paragraphs'],
+        'brokenLinks': len(graph_info['broken']),
+        'isolated': graph_info['isolatedCount'],
+        'edges': graph_info['edges'],
+    }
     return {
         'root': str(root),
         'generatedAt': datetime.datetime.now().isoformat(timespec='seconds'),
@@ -634,8 +875,10 @@ def audit(payload=None, root=None):
         'stale': stale[:20],
         'unregistered': unregistered[:20],
         'missingAliases': missing_aliases[:20],
+        'fatClaims': fat[:20],
         'disputed': disputed[:20],
         'brokenLinks': broken[:20],
+        'claims': claim_stats,
         'verdict': '只读审计：clusters 只是候选，合并/判失效由巩固阶段按证据决定；本次不改任何文件',
     }
 
@@ -679,7 +922,11 @@ def _frontmatter(meta):
 
 
 def _readme_register(text, rel, label, section=None):
-    """在 README.md 登记一行；已有该文件条目就原样返回。"""
+    """在 README.md 登记一行；已有该文件条目就原样返回。
+
+    没指定 section 时插在第一个「非篇目分组」之前（登记流水／已退役这两个尾巴），
+    不能直接追加到文件末尾——末尾是归档清单，新记忆混进去就再也分不清哪些是现行的。
+    """
     if re.search(r'\]\(%s\)' % re.escape(rel), text):
         return text, False
     line = f'- [{pathlib.PurePosixPath(rel).stem}]({rel}) — {label}'
@@ -696,7 +943,20 @@ def _readme_register(text, rel, label, section=None):
         else:
             lines.insert(last + 1, line)
         return '\n'.join(lines) + '\n', True
-    lines.extend(['', line])
+    tail = next((i for i, row in enumerate(lines)
+                 if row.strip() in (f'## {_TAIL_SECTION}', f'## {_ARCHIVE_SECTION}')), None)
+    if tail is None:
+        lines.extend(['', f'## {_MISC_SECTION}', '', line])
+        return '\n'.join(lines) + '\n', True
+    # 没指定分组就落「未分组」：硬塞进最后一个分组（备考／投资决策）等于给错分类
+    head = f'## {_MISC_SECTION}'
+    start = next((i for i, row in enumerate(lines) if row.strip() == head), None)
+    if start is None:
+        lines[tail:tail] = [f'{head}', '', line, '']
+    else:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith('## ')), len(lines))
+        last = max((i for i in range(start + 1, end) if lines[i].strip()), default=None)
+        lines.insert((last + 1) if last is not None else start + 1, line)
     return '\n'.join(lines) + '\n', True
 
 
@@ -713,11 +973,11 @@ def write(payload, root=None):
     mode = str(payload.get('mode') or 'upsert').strip().lower()
     if mode not in ('upsert', 'append', 'meta'):
         raise ValueError('mode 只能是 upsert / append / meta')
-    kind = str(payload.get('type') or '').strip() or 'note'
-    if kind not in _KNOWN_TYPES:
-        raise ValueError(f'type={kind!r}，应在 {sorted(_KNOWN_TYPES)}')
     before = path.read_text(encoding='utf-8', errors='replace') if path.is_file() else None
     old_meta, old_body = _parse_frontmatter(before) if before else ({}, '')
+    kind = str(payload.get('type') or '').strip() or str(old_meta.get('type') or '').strip() or 'note'
+    if kind not in _KNOWN_TYPES:
+        raise ValueError(f'type={kind!r}，应在 {sorted(_KNOWN_TYPES)}')
     body = str(payload.get('body') or '').strip()
     if mode == 'meta':
         # 只改 frontmatter（补 aliases、修摘要）：正文原样保留，避免为补一个别称把整篇重新粘一遍
@@ -730,8 +990,42 @@ def write(payload, root=None):
     description = str(payload.get('description') or '').strip() or old_meta.get('description', '')
     if not description:
         raise ValueError('description 必填：一句话摘要（检索与 README 都靠它）')
+    # 摘要就是 L1 目录那一句路由：超过上限说明还在按关键字铺开写，直接拦（存量长摘要不改不追罚）
+    given_desc = str(payload.get('description') or '').strip()
+    if given_desc and given_desc != str(old_meta.get('description') or '').strip() and len(description) > DESC_CHARS:
+        raise ValueError(f'description 最多 {DESC_CHARS} 字（现 {len(description)} 字）：'
+                         '摘要只写「什么时候该看这条」，细节放正文')
     if mode == 'append' and old_body.strip():
-        body = old_body.strip() + '\n\n' + body
+        incoming, body = body, old_body.strip() + '\n\n' + body
+    else:
+        incoming = body
+    # 主张层：新正文必须带机器头，否则新记忆永远进不了主张检索。
+    # 写入路径与迁移脚本共用同一套切块规则；已带机器头的正文只做 ID 去重。
+    new_part = body
+    if mode != 'meta' and body.strip():
+        from . import claims as _claims
+        used = {item['id'] for item in _claims.index(root)}
+        created_since = old_meta.get('created') or _today()
+        if mode == 'append' and old_body.strip():
+            old_part = old_body.strip()
+            if not _claims.MARK.search(old_part):
+                old_part = _claims.annotate(old_part, since=created_since, used=used)
+            new_part = _claims.annotate(incoming, since=_today(), used=used)
+            body = old_part.strip() + '\n\n' + new_part.strip()
+        else:
+            body = new_part = _claims.annotate(body, since=created_since, used=used)
+    # 一句话原则：一条主张超过 CLAIM_CHARS 就退回重写（归档件除外：归档要原样保全原文）
+    lenient = payload.get('lenient') in (True, 'true', '1', 1)
+    if (mode != 'meta' and not lenient
+            and str(payload.get('status', '') or '').strip().lower() not in ('archived', 'superseded')):
+        limit = APPEND_CHARS if mode == 'append' else CLAIM_CHARS
+        fat = fat_claims(new_part, limit)
+        if fat:
+            worst = '；'.join(f'{title[:24]}（{size} 字）' for title, size in fat[:3])
+            raise ValueError(
+                f'记忆要一句话：单条最多 {limit} 字，超了 {len(fat)} 条——{worst}。'
+                '用户给了几个关键字就写几句结论，别按关键字铺开成解释、方案或过程；'
+                '确需留长原文（用户原话、流水）先落 archive/ 或按条拆开')
     if kind in ('feedback', 'project') and not ('**Why:**' in body and '**How to apply:**' in body):
         raise ValueError('type=feedback/project 的正文需要 **Why:** 与 **How to apply:** 两段')
     aliases = parse_aliases(payload.get('aliases'))
@@ -904,8 +1198,9 @@ def _README_TEXT(root):
 def _readme_sections(root):
     """README.md 登记簿 → ({相对路径: ## 大分类}, [大分类顺序])。
 
-    大分类就是登记簿的六个 ##：用户与协作方式 / 执行纪律 / 工程项目 / 投资决策 / 备考 / 登记流水。
+    大分类就是登记簿的 ##：用户与协作方式 / 执行纪律 / 工程项目 / 投资决策 / 备考 / 登记流水。
     只认 `- [名字](file.md)` 这种登记行；没登记的文件不在映射里，调用方按空分类处理。
+    `## 登记流水` 现在只放一行指向 archive/registry-log.md 的说明，不含登记行，因此不产生分类。
     """
     text = _README_TEXT(root)
     groups, order, current = {}, [], None
@@ -926,26 +1221,53 @@ def _readme_sections(root):
 def dispatch(query, root=None):
     """GET /v1/memory 入口：返回 (operation, payload, warnings)。root 仅供测试注入。"""
     kind = (query.get('kind', [None])[0] or '').strip().lower()
+    q = (query.get('q', query.get('query', ['']))[0] or '').strip()
+    has_file = bool((query.get('file', [None])[0] or '').strip())
+    lean = _flag(query, 'lean')
+    # 不传 kind 时按自然写法分流：给了 file 取原文、给了 q 走检索，都没有才回全目录
     if not kind:
-        kind = 'index'
+        kind = 'doc' if has_file else ('search' if q else 'index')
     if kind == 'index':
-        return 'memory.index', index_docs(root), []
+        group = (query.get('group', [None])[0] or '').strip() or None
+        return 'memory.index', index_docs(root, group=group, lean=lean), []
     if kind == 'search':
-        q = (query.get('q', query.get('query', ['']))[0] or '').strip()
         limit = _int(query, 'limit', 5, 1, 20)
         if not q:
             raise ValueError('q 必填：检索词')
         if len(q) > 400:
             raise ValueError('q 过长（上限 400 字符）')
-        return 'memory.search', search_docs(q, limit, root), []
+        return 'memory.search', search_docs(q, limit, root, lean=lean), []
+    if kind == 'claims':
+        from . import claims as claim_layer
+        limit = _int(query, 'limit', 5, 1, 20)
+        if not q:
+            raise ValueError('q 必填：检索词')
+        if len(q) > 400:
+            raise ValueError('q 过长（上限 400 字符）')
+        return 'memory.claims', claim_layer.search(q, limit, root), []
     if kind == 'doc':
         file = (query.get('file', [None])[0] or '').strip()
         if not file:
             raise ValueError('file 必填：记忆根内相对路径')
         tail = query.get('tail', [None])[0]
         tail_n = _int({'tail': [tail]}, 'tail', None, 1, 2000) if tail else None
-        return 'memory.doc', read_doc(file, tail_n, root), []
-    raise ValueError('kind 必须是: doc / index / search')
+        section = (query.get('section', [None])[0] or '').strip() or None
+        line_range = None
+        raw_lines = (query.get('lines', [None])[0] or '').strip()
+        if raw_lines:
+            found = re.fullmatch(r'(\d+)\s*-\s*(\d+)', raw_lines)
+            if not found:
+                raise ValueError('lines 形如 12-40（起始-结束行，1 起）')
+            line_range = (int(found.group(1)), int(found.group(2)))
+        return 'memory.doc', read_doc(file, tail_n, root, section=section, lines=line_range,
+                                      outline=_flag(query, 'outline'),
+                                      lean=lean and not _flag(query, 'whole')), []
+    raise ValueError('kind 必须是: doc / index / search / claims')
+
+
+def _flag(query, name):
+    raw = str(query.get(name, [''])[0] or '').strip().lower()
+    return raw in ('1', 'true', 'yes', 'on')
 
 
 def _int(query, name, fallback, low, high):

@@ -56,9 +56,43 @@ API_LOGS.mkdir(parents=True, exist_ok=True)
 # 常驻功能（文件/额度/接口文档/定时任务）走 App 原生页；TTS/手指跟踪等扩展功能做成 H5，
 # 页面里的 JS 直接调用现有 /api/v1/* 接口，新增插件只放目录、不改 App。
 H5_ROOT = _env_dir('GUARD_H5_ROOT', str(pathlib.Path(__file__).resolve().parent.parent / 'h5'))
-# 图表产物目录：archify 生成的独立 HTML 落这里，管理面 /api/v1/diagram/* 只读这一层。
+# ---- 兜底临时目录（每天 0 点后清掉隔夜未动的条目；单位是自然日，1 = 只留当天） ----
+# 出网 HTTPS 的补充证书包（守护自带 Python 的默认校验路径是 macOS 那套 LibreSSL
+# 证书包，缺部分新根：Cloudflare→SSL.com 这类新链会报 unable to get local issuer
+# certificate，站点明明可达却下载/取数失败）。进程启动时就把 SSL_CERT_FILE 指到
+# 完整那份，所有 urllib/http.client 的默认上下文一起生效，不一处处改调用方。
+# GUARD_CA_BUNDLE 优先，其次 macOS 上 Homebrew 装的 CA 包。
+CA_BUNDLES = tuple(
+    pathlib.Path(p) for p in (
+        os.environ.get('GUARD_CA_BUNDLE') or '',
+        '/opt/homebrew/etc/ca-certificates/cert.pem',
+        '/opt/homebrew/etc/openssl@3/cert.pem',
+    ) if p
+)
+
+
+def _prefer_full_ca_bundle():
+    """把解释器默认的 CA 包换成本机完整那份（只加环境变量，不动解释器文件）。"""
+    if not os.environ.get('GUARD_CA_BUNDLE'):
+        for bundle in CA_BUNDLES:
+            if bundle.is_file():
+                os.environ.setdefault('SSL_CERT_FILE', str(bundle))
+                break
+
+
+_prefer_full_ca_bundle()
+
+TMP_DIR = _env_dir('GUARD_TMP_DIR', str(AI_ROOT / '.tmp'))
+TMP_MAX_AGE_DAYS = int(os.environ.get('GUARD_TMP_MAX_AGE_DAYS', '1'))
+
+# 图表产物目录：archify 渲染出的 SVG 图片落这里（HTML 源在 .src/ 里），管理面 /api/v1/diagram/* 只读根目录这一层。
 # 插件与深链都按文件名寻址，不递归子目录。
-DIAGRAM_ROOT = _env_dir('GUARD_DIAGRAM_ROOT', str(AI_ROOT / 'output' / 'diagrams'))
+# 2026-11-20 用户定：架构图是一次性的看图产物，不进 output/ 成品区，改落临时目录；
+# 代价是凌晨临时清理会把隔夜未动的图一起删掉（要长期留就搬出去或调 TMP_MAX_AGE_DAYS）。
+DIAGRAM_ROOT = _env_dir('GUARD_DIAGRAM_ROOT', str(TMP_DIR / 'diagrams'))
+# SVG 预览位图缓存（guard/imaging.py 用无头浏览器截出来的 PNG）：按源文件 mtime/大小/宽度做键，
+# 改图自动失效；纯缓存，删掉只会让下次重新渲一遍。
+SVG_PREVIEW_DIR = _env_dir('GUARD_SVG_PREVIEW_DIR', str(STATE_DIR / 'svg-preview'))
 # 梦境报告目录：每晚巩固班次写的「今天做了什么」叙述 + 指标，独立于记忆根。
 # 放 output 下有两个理由：不进检索（报告不是可复用事实，进了会污染命中），
 # 也不被 verify 当成记忆正文校验；凌晨清理只碰 .tmp/，不动 output。
@@ -258,10 +292,6 @@ TUNNEL_USED_ANCHOR_FILE = STATE_DIR / '88frp-used-anchor.json'
 BAI_BASELINE_FILE = _env_dir('GUARD_BAI_BASELINE_FILE', str(STATE_DIR / 'bai-quota-baseline.json'))
 BAI_BASELINE_TIME = os.environ.get('GUARD_BAI_BASELINE_TIME', '00:00')
 
-# ---- 兜底临时目录（每天 0 点后清掉隔夜未动的条目；单位是自然日，1 = 只留当天） ----
-TMP_DIR = _env_dir('GUARD_TMP_DIR', str(AI_ROOT / '.tmp'))
-TMP_MAX_AGE_DAYS = int(os.environ.get('GUARD_TMP_MAX_AGE_DAYS', '1'))
-
 # ---- 长期记忆真相源（engramory 管辖；工具面 /v1/memory 检索与归档校验） ----
 MEMORY_ROOT = _env_dir('GUARD_MEMORY_DIR', str(AI_ROOT / 'knowledge'))
 
@@ -339,6 +369,33 @@ def _runtime_bin(unit_id, env_name, mac_rel, win_rel):
 # 会话正文是 zstd 压缩的 JSONL；解压工具走 assets 版真身（CommandLineTools 无 zstd）。
 ZSTD_BIN = _runtime_bin('zstd', 'GUARD_ZSTD_BIN', 'zstd/1.5.7/zstd', 'zstd/1.5.7/zstd.exe')
 
+
+def _chrome_bin():
+    """无头浏览器：图表导出（SVG）与 SVG 预览（PNG）共用。
+
+    assets/runtime 里没登记浏览器（体积大、只在 Mac 上有意义），所以按「环境变量 →
+    Playwright 缓存 → 系统安装」找，找不到就回空串，由调用方报「渲染引擎不在位」。
+    """
+    override = os.environ.get('GUARD_CHROME_BIN') or os.environ.get('ARCHIFY_CHROME')
+    if override and pathlib.Path(override).is_file():
+        return override
+    cache = pathlib.Path.home() / 'Library' / 'Caches' / 'ms-playwright'
+    if cache.is_dir():
+        for name in sorted((p.name for p in cache.glob('chromium-*')), reverse=True):
+            for rel in ('chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-linux/chrome'):
+                cand = cache / name / rel
+                if cand.is_file():
+                    return str(cand)
+    for cand in ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+                 '/Applications/Chromium.app/Contents/MacOS/Chromium',
+                 '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'):
+        if pathlib.Path(cand).is_file():
+            return cand
+    return ''
+
+
+CHROME_BIN = _chrome_bin()
+
 # ---- 定时任务统一调度（schedule.py：任务清单、开关、触发时刻与运行记录的唯一真相源）----
 # 环境变量只给默认值；守护 App 改过的开关/点分落在 SCHEDULE_STATE_PATH，优先级高于环境变量，
 # 改完即时生效（调度线程被唤醒重算，不等守护重启）。测试用 GUARD_SCHEDULE_STATE_PATH 指到临时文件。
@@ -353,6 +410,13 @@ MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
                                        '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
 OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
+# 记忆巩固（03:00 提炼之后）：审计 → 巩固 → 反思（每 7 天一次）→ 写梦境报告。
+# 排在 04:00 进程换新之后、05:00 推送之前：巩固会合并/归档记忆文件，得让当天的推送一起带走；
+# 提炼还在跑时它靠任务锁让路（有别的任务在跑就顺延），不与写记忆的班次抢文件。
+MEMORY_DREAM_TIME = os.environ.get('GUARD_MEMORY_DREAM_TIME', '04:20')
+# 反思节拍：距上次反思满 7 天才再开一班（按自然日算，状态文件里记上次日期）。
+DREAM_REFLECT_DAYS = int(os.environ.get('GUARD_DREAM_REFLECT_DAYS', '7'))
+DREAM_STATE_PATH = _env_dir('GUARD_DREAM_STATE_PATH', str(STATE_DIR / 'dream-state.json'))
 # OpenCode 引擎每日换新（2026-11-15 用户定）：凌晨把 serve 停掉、等几秒再拉起。
 # 长跑实例的内存只涨不落，凌晨换新比白天手动重启安全；停与起之间留出的秒数
 # 让旧进程把日志和会话文件落完，不要压成 0 秒的硬替换。
@@ -424,8 +488,26 @@ JAVA_HOME_DEFAULT = os.environ.get('GUARD_JAVA_HOME',
                                        'jdk/temurin-17.0.21+9/bin/java.exe')).parent.parent))
 ANDROID_HOME_DEFAULT = os.environ.get('GUARD_ANDROID_HOME',
                                       str(pathlib.Path(ADB_BIN).parent.parent))
-# 子进程 PATH 追加的工具目录（adb、node 的兄弟命令）：不再挂 Homebrew 前缀/bin。
-BIN_PATH_DIRS = [str(pathlib.Path(ADB_BIN).parent), str(pathlib.Path(NODE_BIN).parent)]
+# 音视频与包管理器：ffmpeg 供抽音轨/转码，uv 供临时 venv 与 pip 安装，都走自装真身。
+# 调用方一律取这两个常量，不裸调 `ffmpeg`/`uv`（PATH 里没有它们，见 BIN_PATH_DIRS）。
+FFMPEG_BIN = _runtime_bin('ffmpeg', 'GUARD_FFMPEG_BIN',
+                          'ffmpeg/9.0.2-arm64/bin/ffmpeg',
+                          'ffmpeg/9.0.2-win64/bin/ffmpeg.exe')
+UV_BIN = _runtime_bin('uv', 'GUARD_UV_BIN', 'uv/0.13.9/uv', 'uv/0.13.9/uv.exe')
+# 子进程 PATH 追加的工具目录（adb、node、ffmpeg 的兄弟命令）：不再挂 Homebrew 前缀/bin。
+BIN_PATH_DIRS = [str(pathlib.Path(ADB_BIN).parent), str(pathlib.Path(NODE_BIN).parent),
+                 str(pathlib.Path(FFMPEG_BIN).parent)]
+
+
+def child_env(extra=None):
+    """子进程环境：PATH 末尾追加自装工具目录（ffmpeg 被 mlx/yt-dlp 内部直接 exec，必须可见）。
+
+    `extra` 里的键覆盖同名环境变量；不给就只补 PATH。
+    """
+    env = dict(os.environ)
+    env['PATH'] = os.pathsep.join([p for p in [env.get('PATH', ''), *BIN_PATH_DIRS] if p])
+    env.update(extra or {})
+    return env
 
 # ---- Python 解释器（统一走 assets/runtime 自装的 3.14 真身，不用 /usr/bin/python3 的 xcode 壳）----
 # macOS 自带的 /usr/bin/python3 是 xcode-select 壳，TCC 完整磁盘访问授权不稳定（曾导致守护读不了
@@ -434,6 +516,16 @@ BIN_PATH_DIRS = [str(pathlib.Path(ADB_BIN).parent), str(pathlib.Path(NODE_BIN).p
 PYTHON_BIN = _runtime_bin('python', 'GUARD_PYTHON_BIN',
                           'python/cpython-3.14.10/bin/python3.14',
                           'python/cpython-3.14.10/python.exe')
+
+# ---- 本机语音转写（B 站视频等长音频 → 文字稿）----
+# 解释器单独钉 3.12：mlx-whisper 依赖 torch，上游还没有 3.14 的轮子；这里给的是 `uv run --python`
+# 的版本号（uv 自己找/装对应解释器），不是 PYTHON_BIN 路径。
+ASR_PYTHON = os.environ.get('GUARD_ASR_PYTHON', '3.12')
+ASR_MODEL = os.environ.get('GUARD_ASR_MODEL', 'mlx-community/whisper-large-v3-turbo')
+# 直连 huggingface.co 本机不通（12 秒超时），镜像 0.8 秒；换网络时用环境变量覆盖。
+ASR_HF_ENDPOINT = os.environ.get('GUARD_ASR_HF_ENDPOINT', 'https://hf-mirror.com')
+# 整段转写上限：一小时视频实测约 8 分钟，840 秒留足余量（MCP 桥的调用超时同为 900 秒）。
+ASR_TIMEOUT = int(os.environ.get('GUARD_ASR_TIMEOUT', '840'))
 
 # ---- 隧道 ----
 FRPC_CONFIG = pathlib.Path(os.environ.get(

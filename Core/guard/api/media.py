@@ -14,6 +14,10 @@ class MediaApi:
             from .. import browser
             self.send_json(browser.bookmarks())
             return True
+        if parsed.path == '/api/v1/browser/downloads':
+            from .. import browser
+            self.send_json(browser.downloads())
+            return True
         if parsed.path == '/api/v1/vault/items':
             if self._vault_denied():
                 return
@@ -68,6 +72,14 @@ class MediaApi:
             from .. import browser
             try:
                 self.send_json(browser.download(body))
+            except browser.BrowserError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                **exc.extra}, exc.status)
+            return True
+        if _browser_path == '/api/v1/browser/downloads/delete':
+            from .. import browser
+            try:
+                self.send_json(browser.download_delete(body))
             except browser.BrowserError as exc:
                 self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
                                 **exc.extra}, exc.status)

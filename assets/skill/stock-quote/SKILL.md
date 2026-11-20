@@ -87,7 +87,7 @@ guard_market_query {kind: "etf", days: 40, symbols: "510300,510050"}
 guard_bili_extract {url: "BV18J8i6cEji"}
 ```
 
-接受纯 BV 号、视频页 URL 或 b23.tv 短链。返回元数据、`transcript` 全文、带真实时间轴的分段，以及 `transcriptSource.engine`（`cc` 官方字幕 / `whisper.cpp` 本机转写）。有 CC 秒级返回；无字幕时下载音频后 1.5 倍速转写，每 5 分钟视频约 0.5-1 分钟，长视频要给客户端 10 分钟以上超时，别提前判失败。
+接受纯 BV 号、视频页 URL 或 b23.tv 短链。返回元数据、`transcript` 全文、带真实时间轴的分段，以及 `transcriptSource.engine`（`cc` 官方字幕 / `mlx-whisper` 本机转写）。有 CC 秒级返回；无字幕时下载音频后 1.5 倍速转写（本机 Apple Silicon，`uv run --with mlx-whisper` 临时环境，首次要拉模型），实测约 6-7 倍实时，长视频要给客户端 10 分钟以上超时，别提前判失败。
 
 使用规则：
 

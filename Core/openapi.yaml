@@ -168,15 +168,15 @@ paths:
       parameters:
         - name: kind
           in: query
-          description: index 全目录（默认）/ doc 取原文 / search 全文检索
-          schema: { type: string, enum: [index, doc, search], default: index }
+          description: index 全目录（默认）/ doc 取原文 / search 全文检索 / claims 主张级检索（回主张＋出处＋失效状态）
+          schema: { type: string, enum: [index, doc, search, claims], default: index }
         - name: file
           in: query
           description: kind=doc 必填，记忆根内相对 .md 路径
           schema: { type: string }
         - name: q
           in: query
-          description: kind=search 必填，检索词（≤400 字符）
+          description: kind=search 或 claims 必填，检索词（≤400 字符）
           schema: { type: string }
         - name: limit
           in: query
@@ -523,6 +523,61 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
         '404':
           description: 文件不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/files/preview:
+    get:
+      tags: [Files]
+      operationId: readFilePreview
+      summary: SVG 的 PNG 预览位图
+      description: >-
+        要求允许清单内的设备标识。把一张 SVG 用无头浏览器截成位图下发（image/png），
+        让 App 的看图只有一条路：矢量图和位图都走同一个预览组件，缩小后居中、捏合放大、
+        放大后拖动全部一致。按（路径、mtime、大小、宽度）缓存，改图自动失效；
+        refresh=1 强制重渲。height 由 SVG 固有比例算出，只给宽度。
+      parameters:
+        - name: path
+          in: query
+          required: true
+          schema: { type: string }
+          description: SVG 文件绝对路径，支持 ~ 开头
+        - name: width
+          in: query
+          required: false
+          schema: { type: integer, minimum: 320, maximum: 2600, default: 2048 }
+          description: 目标位图宽度（像素），高按 SVG 宽高比算
+        - name: refresh
+          in: query
+          required: false
+          schema: { type: string, enum: ['0', '1'] }
+          description: 1=跳过缓存重新渲染
+      responses:
+        '200':
+          description: PNG 位图
+          content:
+            image/png: { schema: { type: string, format: binary } }
+        '400':
+          description: 不是 SVG，或路径不在允许范围
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '404':
+          description: 文件不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '502':
+          description: 渲染失败（无头浏览器报错）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '503':
+          description: 渲染引擎不在位（没有可用的浏览器）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '504':
+          description: 渲染超时
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/files/zip-list:
@@ -996,10 +1051,12 @@ paths:
     get:
       tags: [Tools]
       operationId: diagramList
-      summary: 图表库清单（archify 生成的独立 HTML）
+      summary: 图表库清单（一张张图片，SVG 为主）
       description: >-
-        只读 DIAGRAM_ROOT（默认 ~/AI/output/diagrams）这一层的 .html，按修改时间倒序；
-        id 是文件名主干，view/open 都按它寻址。不递归子目录，不读 .json 回执。
+        只读 DIAGRAM_ROOT（默认 ~/AI/output/diagrams）这一层的图片（.svg 为主，
+        兼容 .png/.jpg/.jpeg/.webp/.gif），按修改时间倒序；id 是文件名主干，
+        view/open 都按它寻址。不递归子目录；archify 的 HTML 渲染源在隐藏的 .src/ 里，
+        不进清单也不对外提供。
       responses:
         '200':
           description: 'Envelope 风格回包：{ok:true, root, items:[{id,name,size,mtime,mtimeTs}]}'
@@ -1009,16 +1066,16 @@ paths:
     get:
       tags: [Tools]
       operationId: diagramView
-      summary: 内联打开一张图（text/html，不触发下载）
+      summary: 内联打开一张图（图片按真实类型返回，不触发下载）
       parameters:
         - name: id
           in: query
           required: true
           schema: { type: string }
-          description: 图 id（/api/v1/diagram/list 回的 items[].id，或带 .html 的文件名）
+          description: 图 id（/api/v1/diagram/list 回的 items[].id，可带 .svg/.png 等后缀）
       responses:
         '200':
-          description: 'HTML 文件本体（Content-Type: text/html; charset=utf-8，inline）'
+          description: '图片本体（SVG 回 image/svg+xml，位图回对应 image/*，inline）；浏览器原生看图、手势放大'
         '404':
           description: '没有这张图（id 越界或文件不存在）'
           content:
@@ -1027,10 +1084,11 @@ paths:
     get:
       tags: [Tools]
       operationId: diagramOpen
-      summary: 深链：跳到图表插件并自动打开某张图
+      summary: 深链：直接打开某张图（302 到 /api/v1/diagram/view）
       description: >-
-        302 到 /h5/diagrams/index.html?open=<id>（带 android_id 便于插件后续请求）；
-        插件目录不在位时回一段说明页，提示先去「应用」栏下载。
+        有 id 就 302 到 /api/v1/diagram/view?id=<id>（带 android_id），浏览器原生看图、
+        手势放大，不经插件页、不套外壳；省略 id 时 302 到 /h5/diagrams/index.html 图库列表，
+        插件目录不在位才回一段说明页。
       parameters:
         - name: id
           in: query
@@ -1039,7 +1097,7 @@ paths:
           description: 图 id；省略＝只打开图库列表
       responses:
         '302':
-          description: 'Location 指向插件页'
+          description: 'Location 指向那张图的 view 地址，或图库列表'
         '200':
           description: '插件未下载时的 HTML 说明页'
   /api/v1/h5/tools:
@@ -1215,6 +1273,39 @@ paths:
         '200': { description: '{{ok: true, name, path, bytes, expiresDays}}' }
         '403': { description: 'download-blocked-host：目标不是公网地址' }
         '413': { description: 'download-too-large：超过 128 MB' }
+  /api/v1/browser/downloads:
+    get:
+      tags: [Browser]
+      operationId: browserDownloads
+      summary: 下载台账（App 下载管理页数据源）
+      description: >-
+        读 state/browser-downloads.json：items[] 新的在前，每条 id/url/name/path/bytes/createdAt；
+        文件已被每日清扫或手动删掉的条目标 missing=true。最多 500 条。
+      responses:
+        '200':
+          description: '{{ok: true, expiresDays, updatedAt, items: [...]}}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/browser/downloads/delete:
+    post:
+      tags: [Browser]
+      operationId: browserDownloadDelete
+      summary: 删一条下载记录
+      description: >-
+        台账条目拿掉，本机 ~/AI/.tmp/ 下的文件同时移进废纸篓（不做不可恢复抹除）；
+        只碰台账里落在临时目录的文件，别处路径一律不动。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: 下载记录 id }
+      responses:
+        '200': { description: '{{ok: true, removed: true, file?: {...}}}' }
+        '404': { description: 'download-not-found' }
   /api/v1/vault/items:
     get:
       tags: [Vault]

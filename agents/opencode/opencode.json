@@ -15,6 +15,9 @@
     "max_lines": 800,
     "max_bytes": 20480
   },
+  "plugins": [
+    "./plugins/loop-fuse"
+  ],
   "instructions": [
     "/Users/mac/AI/AGENTS.md",
     "/Users/mac/AI/agents/opencode/rules/execution-loop-fuses.md"

@@ -101,6 +101,9 @@ class ControlHelpTest(unittest.TestCase):
         # 内置浏览器的书签与代下、密钥平铺条目必须可被外部发现
         self.assertIn('/api/v1/browser/bookmarks', routes)
         self.assertIn('/api/v1/browser/download', routes)
+        # 下载台账与删除必须在自述里可见（浏览器 App「下载管理」页数据源）
+        self.assertIn('/api/v1/browser/downloads', routes)
+        self.assertIn('/api/v1/browser/downloads/delete', routes)
         self.assertIn('/api/v1/vault/items', routes)
         self.assertIn('/api/v1/vault/token', routes)
         # 守护级开关（自动拉起）必须可被外部发现（守护 App 首页保活开关数据源）
@@ -445,8 +448,8 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         rows = cap['data']['units']
         self.assertEqual([u['id'] for u in rows],
                          ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
-                          'opencode_distill', 'frp88_checkin', 'android_keepalive',
-                          'morning_audio', 'bai_baseline'],
+                          'opencode_distill', 'memory_dream', 'frp88_checkin',
+                          'android_keepalive', 'morning_audio', 'bai_baseline'],
                          '无线设备保活 2026-11-19 起回到定时任务页')
         self.assertIn('android_keepalive', [u['id'] for u in rows])
         self.assertNotIn('android-keepalive', [u['id'] for u in rows], '不再有服务槽位那份')

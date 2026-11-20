@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>图表</title>
 <style>
   /* 配色跟方寸 App 的 FathomTheme 对齐，和 gomoku/finger 同一套变量口径。 */
@@ -57,8 +57,6 @@
   .meta .dim { font-size:11.5px; color:var(--muted); margin-top:2px; }
   .empty { text-align:center; color:var(--muted); font-size:13.5px; padding:48px 20px; line-height:1.7; }
   .empty b { color:var(--fg-soft); }
-  #viewer { flex:1; min-height:0; display:none; flex-direction:column; }
-  #frame { flex:1; width:100%; border:0; background:var(--bg); }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -66,11 +64,9 @@
 <header>
   <h1>图表</h1><span class="sub" id="count"></span>
   <span class="grow"></span>
-  <button class="btn hidden" id="back">列表</button>
   <button class="btn" id="reload">刷新</button>
 </header>
 <main id="home"><div class="list" id="list"></div></main>
-<section id="viewer"><iframe id="frame" title="图表预览"></iframe></section>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
@@ -88,10 +84,6 @@
   document.documentElement.dataset.theme = theme;
 
   var listEl = document.getElementById('list');
-  var homeEl = document.getElementById('home');
-  var viewerEl = document.getElementById('viewer');
-  var frameEl = document.getElementById('frame');
-  var backEl = document.getElementById('back');
   var reloadEl = document.getElementById('reload');
   var countEl = document.getElementById('count');
 
@@ -119,25 +111,13 @@
   }
 
   function titleOf(name) {
-    return name.replace(/\.html?$/i, '').replace(/[-_]+/g, ' ');
+    return name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ');
   }
 
-  function open(id, name) {
-    history.replaceState(null, '', '?open=' + encodeURIComponent(id));
-    frameEl.src = withDevice('/api/v1/diagram/view?id=' + encodeURIComponent(id));
-    homeEl.classList.add('hidden');
-    viewerEl.style.display = 'flex';
-    backEl.classList.remove('hidden');
-    countEl.textContent = name || '';
-  }
-
-  function close() {
-    history.replaceState(null, '', '?');
-    frameEl.removeAttribute('src');
-    viewerEl.style.display = 'none';
-    homeEl.classList.remove('hidden');
-    backEl.classList.add('hidden');
-    countEl.textContent = '';
+  // 点开就跳图片本身（image/svg+xml）：浏览器原生看图、手势放大，
+  // 不再套 iframe 外壳——图表交付就是一张图，没有工具栏和底座。
+  function open(id) {
+    location.href = withDevice('/api/v1/diagram/view?id=' + encodeURIComponent(id));
   }
 
   function render(items) {
@@ -157,7 +137,7 @@
         '<span class="dim"></span></span>';
       b.querySelector('.name').textContent = titleOf(it.name);
       b.querySelector('.dim').textContent = it.mtime + ' · ' + fmtSize(it.size);
-      b.addEventListener('click', function () { open(it.id, titleOf(it.name)); });
+      b.addEventListener('click', function () { open(it.id); });
       listEl.appendChild(b);
     });
   }
@@ -167,24 +147,14 @@
     api('/api/v1/diagram/list').then(function (j) {
       render(j.items || []);
       var want = q.get('open');
-      if (want) {
-        var hit = (j.items || []).filter(function (x) { return x.id === want || x.name === want; })[0];
-        if (hit) open(hit.id, titleOf(hit.name));
-      }
+      if (want) open(want);
     }).catch(function (e) {
       listEl.innerHTML = '<div class="empty">读取失败：' + String(e.message || e) +
         '<br>确认守护在跑，网络也通。</div>';
     });
   }
 
-  backEl.addEventListener('click', close);
-  reloadEl.addEventListener('click', function () {
-    if (viewerEl.style.display === 'flex') {
-      frameEl.src = frameEl.src;
-    } else {
-      load();
-    }
-  });
+  reloadEl.addEventListener('click', load);
 
   load();
 })();

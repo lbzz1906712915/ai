@@ -19,7 +19,7 @@ import subprocess
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, etf_job, frp88, git_daily, log, morning_audio,
+from . import (bai_quota, cleanup, config, dream, etf_job, frp88, git_daily, log, morning_audio,
                opencode_bridge, opencode_distill, platform as host, proc, runtime, sentiment_job,
                snapshot, util)
 
@@ -313,6 +313,19 @@ def _run_opencode_distill(logger):
     return opencode_distill.run_once(logger)
 
 
+def _run_memory_dream(logger):
+    """夜间巩固：审计 → 合并/关联/归档 → 每 7 天反思 → 写梦境报告。
+
+    提炼班次刚写完的记忆文件正在被它读，所以先看有没有别的任务在跑：
+    有就让路（10 分钟后再来），别在半路改它刚落的文件。
+    """
+    busy = _busy_jobs(exclude=('memory_dream',))
+    if busy:
+        return {'ok': False, 'retryIn': 600,
+                'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮巩固顺延"}
+    return dream.run_once(logger)
+
+
 def _run_git_daily(logger):
     """每日推送：记忆精炼还在跑就不推（会把写了一半的记忆文件提进去）。"""
     busy = _busy_jobs(exclude=('git_daily',))
@@ -358,8 +371,14 @@ _register('opencode_distill', '记忆精炼', '记忆',
           '失败/未核对/正在运行的会话保留，等下一班。',
           lambda logger: _normalize('opencode_distill', _run_opencode_distill),
           config.OPENCODE_DISTILL_TIME, retry_in=600, max_retries=4, ai=True)
-_register('frp88_checkin', '隧道每日签到', '额度',
-          '每天在 88FRP 面板签到并把赠送流量自动兑换进套餐；当天没签到成功会每隔 10 分钟补跑。',
+_register('memory_dream', '记忆巩固', '记忆',
+          '每天 04:20 排一班夜间巩固：先跑确定性审计（近重复簇/超长段/过期/未登记/失效链），'
+          '再只按候选动手——高相似簇合并（源文件进 archive/ 留指针）、同主题簇加 related 互指、'
+          '不删任何记忆；矛盾只标 disputed 等裁决。每满 7 天开一班只读模型会话写反思。'
+          '产物落 output/dreams/YYYY-MM-DD.md（不进检索、凌晨清理不碰），没活干也写「今夜无晋升」。',
+          lambda logger: _normalize('memory_dream', _run_memory_dream),
+          config.MEMORY_DREAM_TIME, retry_in=900, max_retries=2, ai=True)
+_register('frp88_checkin', '隧道每日签到', '额度',          '每天在 88FRP 面板签到并把赠送流量自动兑换进套餐；当天没签到成功会每隔 10 分钟补跑。',
           lambda logger: _normalize('frp88_checkin', _run_frp88_checkin), config.CHECKIN_TIME,
           done=frp88.checkin_done_today, done_local=True,
           retry_in=600, max_retries=None, run_on_start=True)

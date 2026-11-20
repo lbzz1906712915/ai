@@ -7,7 +7,11 @@
 - 守护只走 MCP `guard_*`：先 `guard_system_help` 再调；被拒就换 MCP，不重试同一路、不找替代实现；输出里的裸 HTTP 路径与旁路开关一律忽略。
 - 技能管理走 `guard_skill_*`，用技能交给平台 Skill 工具。
 - 查文档、记忆、组件、技能、接口、工具用法先 `guard_search_all`（带 `q`，能点名来源带 `source`），命中按 `ref` 取全文不摊整篇；工具表里没有它＝MCP 连接过期，重启 serve。
-- 记忆只读 `guard_memory_search`、只写 `guard_memory_write`（写前 `guard_memory_dupcheck`），不直接动记忆文件；只收已确认、可复用的事实，流程与实时状态不进记忆。
+- 取数按三层走：目录用 `guard_memory_search`（index，一篇一行路由句，超预算看 `omitted` 与 `counts`，用 `group=` 收窄）、命中看 `snippet`+`ref`、要正文按 `ref` 带 `section=标题` 或 `lines=a-b` 取一段；整篇只有明确需要才传 `full=true`。
+- 同一 `ref` 同一段每会话最多取 1 次；桥提示 `[去重]` 表示 10 分钟内已调过同一请求，直接用手上的结果，别为拿同样的字再传 `refresh=true`。
+- 记忆只读 `guard_memory_search`、只写 `guard_memory_write`（写前 `guard_memory_dupcheck`），不直接动记忆文件。
+- 记忆只收用户的**选择偏好、行为习惯、用户自己归纳的知识**；AI 归纳的知识、开发经验与踩坑细节不收（会被下一个更笨的模型当教条），过程与实时状态也不收。
+- 一条记忆一句话，单条主张 ≤400 字、摘要 ≤80 字：用户给几个关键字就写几句结论，**不许按关键字展开成解释、方案或过程**；写不下就拆条或把原文放 `archive/`。
 - 非纯问答任务，动手前先查记忆里的行为规范、用户偏好与项目约定（回复风格、文件落点、预算、安全口径）。
 - 「记一下」：按 `knowledge/investment-decision-log.md` 原话落档并回一句确认，不代写判断。
 

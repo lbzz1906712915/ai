@@ -4,7 +4,7 @@ import mimetypes
 import pathlib
 import urllib.parse
 
-from .. import archive, config, documents, files, h5_assets, memory, search_all
+from .. import archive, config, documents, files, h5_assets, imaging, memory, search_all
 
 
 class _LimitedBody:
@@ -64,7 +64,7 @@ class FilesApi:
                 self.send_json({'ok': False, 'error': 'bad-source', 'message': str(exc)}, 400)
                 return True
             try:
-                payload = search_all.search(q, per_source, sources, params.get('tags'))
+                payload = search_all.search(q, per_source, sources, params.get('tags'), detail=True)
             except ValueError as exc:
                 self.send_json({'ok': False, 'error': 'bad-tags', 'message': str(exc)}, 400)
                 return True
@@ -105,6 +105,21 @@ class FilesApi:
                 return
             ctype = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
             self.send_file(str(target), content_type=ctype, attachment_name=target.name)
+            return True
+        elif parsed.path == '/api/v1/files/preview':
+            # SVG 的位图预览：App 看图只有一条路（PNG 预览组件），矢量图先由守护侧
+            # 无头浏览器截成 PNG 再下发，缩小居中/捏合/拖动全都跟位图一致。
+            params = urllib.parse.parse_qs(parsed.query)
+            target = files.resolve(params.get('path', [''])[0])
+            width = files.int_param(params, 'width', 2048, imaging.MIN_WIDTH, imaging.MAX_WIDTH)
+            refresh = (params.get('refresh', ['0'])[0] or '').lower() in ('1', 'true', 'yes')
+            try:
+                data = imaging.png_for(target, width, refresh=refresh)
+            except imaging.PreviewError as exc:
+                self.send_json({'ok': False, 'error': exc.code, 'message': exc.message,
+                                'path': str(target)}, exc.status)
+                return True
+            self.send_bytes(data, 'image/png')
             return True
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content',
                              '/api/v1/files/zip-list', '/api/v1/files/zip-entry'):

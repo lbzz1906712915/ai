@@ -103,6 +103,72 @@ def get_skill(name, root=None):
             'files': extras}
 
 
+_HEADING = re.compile(r'^(#{1,6})\s+(.+)$')
+
+
+def _body(name, root):
+    """SKILL.md 去掉 frontmatter 的正文 + 元数据。"""
+    name = _check_name(name)
+    entry = _skill_dir(name, root) / 'SKILL.md'
+    if not entry.is_file():
+        raise FileNotFoundError(name)
+    text = _read(entry)
+    body = text
+    if text.startswith('---'):
+        parts = text.split('\n---', 1)
+        body = parts[1] if len(parts) > 1 else ''
+    return name, _parse_frontmatter(text), body
+
+
+def _split(body):
+    rows, cur, buf, no = [], None, [], 0
+    for no, line in enumerate(body.splitlines(), start=1):
+        match = _HEADING.match(line.strip())
+        if match:
+            if cur is not None:
+                rows.append((cur[0], cur[1], cur[2], '\n'.join(buf).strip('\n')))
+            cur = (match.group(2).strip(), len(match.group(1)), no)
+            buf = []
+        elif cur is not None:
+            buf.append(line)
+    if cur is not None:
+        rows.append((cur[0], cur[1], cur[2], '\n'.join(buf).strip('\n')))
+    return rows
+
+
+def outline_skill(name, root=None):
+    """技能目录树：先看有哪几段，再决定取哪段（技能很长时省一次整篇往返）。"""
+    name, meta, body = _body(name, root)
+    rows = _split(body)
+    return {'exists': True, 'name': name, 'description': meta.get('description', ''),
+            'outline': [{'level': level, 'heading': head, 'line': no}
+                        for head, level, no, _text in rows[:60]],
+            'outlineTotal': len(rows), 'totalLines': body.count('\n') + 1}
+
+
+def section_skill(name, heading, root=None):
+    """取技能正文里标题对应的一段。"""
+    name, meta, body = _body(name, root)
+    rows = _split(body)
+    low = (heading or '').strip().lower()
+    picked = None
+    for match in (lambda h: h == low, lambda h: h.startswith(low), lambda h: low in h):
+        for index, row in enumerate(rows):
+            if low and match(row[0].lower()):
+                picked = (index, row)
+                break
+        if picked:
+            break
+    if not picked:
+        names = '、'.join(row[0] for row in rows[:10]) or '（无标题）'
+        raise ValueError('没有这个段：' + names)
+    index, (head, _level, no, text) = picked
+    nxt = rows[index + 1][0] if index + 1 < len(rows) else ''
+    return {'exists': True, 'name': name, 'heading': head, 'line': no,
+            'content': text[:20000], 'truncated': len(text) > 20000,
+            'nextHeading': nxt, 'description': meta.get('description', '')}
+
+
 def set_skill(name, content, root=None):
     """新建或整篇覆盖某技能的 SKILL.md。frontmatter 必备 name/description 且名实一致。"""
     name = _check_name(name)

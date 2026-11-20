@@ -1,9 +1,10 @@
 """memory 模块测试：临时目录做记忆根，验证索引/检索/取文/persona 与路径安全。"""
+import json
 import pathlib
 import tempfile
 import unittest
 
-from guard import memory
+from guard import claims, memory
 
 
 class MemoryTest(unittest.TestCase):
@@ -160,6 +161,17 @@ class MemoryWriteTest(unittest.TestCase):
         lines = (self.root / 'README.md').read_text(encoding='utf-8').splitlines()
         self.assertEqual(lines.index('- [gamma](gamma.md) — 丙'), lines.index('- [beta](beta.md) — 乙') + 1)
 
+    def test_unsectioned_write_lands_in_misc_group(self):
+        """没给 section 就落「未分组」：不能追加到文件末尾，也不能硬塞进最后一个分组。"""
+        (self.root / 'README.md').write_text(
+            '# 记忆索引\n\n## 通用执行纪律\n- [alpha](alpha.md) — 甲\n\n'
+            '## 已退役（原文留档，不作现行口径）\n- [old](archive/old.md) — 旧\n', encoding='utf-8')
+        memory.write({'file': 'gamma.md', 'description': '丙', 'body': '正文'}, root=self.root)
+        text = (self.root / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('## 未分组', text)
+        self.assertLess(text.index('## 未分组'), text.index('## 已退役'))
+        self.assertLess(text.index('- [gamma](gamma.md)'), text.index('## 已退役'))
+
     def test_why_how_required_for_feedback(self):
         with self.assertRaises(ValueError):
             memory.write({'file': 'fb.md', 'description': '反馈', 'body': '没有 Why。', 'type': 'feedback'},
@@ -208,6 +220,37 @@ class MemoryWriteTest(unittest.TestCase):
         meta, _ = memory._parse_frontmatter((self.root / 'alpha.md').read_text(encoding='utf-8'))
         self.assertEqual(meta['description'], '甲改（摘要更新）')
         self.assertEqual(memory.parse_aliases(meta['aliases']), ['甲别名'])
+
+    def test_fat_claim_rejected(self):
+        """用户只给几个关键字，落笔铺成几千字：一律退回，别让记忆长成检索墙。"""
+        long_body = '## 一个关键字\n' + '铺开的解释。' * 200
+        with self.assertRaises(ValueError) as ctx:
+            memory.write({'file': 'fat.md', 'description': '胖条目', 'body': long_body}, root=self.root)
+        self.assertIn('一句话', str(ctx.exception))
+        self.assertFalse((self.root / 'fat.md').exists())
+
+    def test_short_claims_pass(self):
+        body = '## 结论一\n用户要结论，不要过程。\n\n## 结论二\n开发经验不进记忆。'
+        self.assertTrue(memory.write({'file': 'thin.md', 'description': '两句结论', 'body': body},
+                                     root=self.root)['ok'])
+
+    def test_lenient_skips_claim_gate_for_merge(self):
+        """合并存量长条目时不能因为字数把整簇卡死：lenient 只给合并/迁移用。"""
+        body = '## 长原文\n' + '历史原文。' * 300
+        self.assertTrue(memory.write({'file': 'merged.md', 'description': '合并件', 'body': body,
+                                      'lenient': True}, root=self.root)['ok'])
+
+    def test_long_description_rejected(self):
+        with self.assertRaises(ValueError) as ctx:
+            memory.write({'file': 'verbose.md', 'description': '说' * 81, 'body': '正文'}, root=self.root)
+        self.assertIn('description', str(ctx.exception))
+
+    def test_fat_claims_lists_oversized(self):
+        body = '## 短\n一句。\n\n## 长\n' + '铺开。' * 300
+        fat = memory.fat_claims(body, limit=100)
+        self.assertEqual(len(fat), 1)
+        self.assertTrue(fat[0][0].startswith('长'))
+        self.assertGreater(fat[0][1], 100)
 
 
 class MemoryAliasSearchTest(unittest.TestCase):
@@ -339,6 +382,24 @@ class MemoryLifecycleFieldsTest(unittest.TestCase):
         self.assertEqual(meta['related'], 'c.md')
         self.assertEqual(meta['created'], '2026-01-01')
 
+    def test_write_adds_claim_headers(self):
+        """写入即切块：新记忆不能是「整篇搬运」，否则主张检索第二天就不准。"""
+        memory.write({'file': 'gamma.md', 'description': '丙',
+                      'body': '## 事实\n丙的第一条。\n\n## 判断\n- 丙的第二条。', 'type': 'note'},
+                     root=self.root)
+        _, body = memory._parse_frontmatter((self.root / 'gamma.md').read_text(encoding='utf-8'))
+        blocks = claims.parse_blocks(body)
+        self.assertEqual(len(blocks), 2)
+        self.assertTrue(all(b['kind'] in claims.KINDS for b in blocks))
+        self.assertEqual(claims.coverage(self.root)['claims'], 2)
+
+    def test_append_annotates_old_plain_body_and_keeps_type(self):
+        memory.write({'file': 'a.md', 'description': '甲', 'body': '追加一条。', 'mode': 'append'},
+                     root=self.root)
+        meta, body = memory._parse_frontmatter((self.root / 'a.md').read_text(encoding='utf-8'))
+        self.assertEqual(meta['type'], 'reference', 'append 不该把 type 冲回 note')
+        self.assertEqual(len(claims.parse_blocks(body)), 2, '旧正文与追加段都要有机器头')
+
     def test_plain_write_keeps_frontmatter_shape(self):
         # 没给生命周期字段就不写：老文件的 frontmatter 形状不变
         memory.write({'file': 'a.md', 'description': '甲改', 'body': '新正文。'}, root=self.root)
@@ -351,6 +412,94 @@ class MemoryLifecycleFieldsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.write({'file': 'a.md', 'description': '甲', 'body': '正文。', **bad},
                              root=self.root)
+
+
+class MemoryTierTest(unittest.TestCase):
+    """分层取数（2026-11-20 用户定）：L1 路由句 / L2 摘要 / L3 按段取。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        (self.root / 'README.md').write_text(
+            '# 记忆索引\n\n## 执行纪律\n- [工程纪律](eng-discipline.md)\n'
+            '\n## 投资决策\n- [股票方法论](liehuo-methodology.md)\n', encoding='utf-8')
+        (self.root / 'eng-discipline.md').write_text(
+            '---\nname: eng-discipline\ndescription: 工程纪律蒸馏——只改相关内容\n---\n\n'
+            '# 工程纪律\n\n## 改动范围\n\n只改与任务直接相关的代码。\n\n'
+            '## 提交流程\n\n先跑单测再提交。\n', encoding='utf-8')
+        (self.root / 'liehuo-methodology.md').write_text(
+            '---\nname: liehuo-methodology\ndescription: 股票操作核心思路与理念：箱体低买高卖\n---\n\n'
+            '# 箱体低买高卖\n\n只有约 30% 的区域值得做。\n', encoding='utf-8')
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_index_lean_只回路由句与分组计数(self):
+        payload = memory.index_docs(self.root, lean=True)
+        self.assertIn('counts', payload)
+        self.assertEqual(payload['counts'].get('执行纪律'), 1)
+        doc = next(d for d in payload['docs'] if d['file'] == 'eng-discipline.md')
+        self.assertEqual(doc['route'], '工程纪律蒸馏')
+        self.assertNotIn('description', doc)
+        self.assertNotIn('bytes', doc)
+        self.assertLess(len(json.dumps(payload, ensure_ascii=False)), 2048)
+
+    def test_index_lean_可按分组收窄(self):
+        payload = memory.index_docs(self.root, group='投资决策', lean=True)
+        self.assertEqual([d['file'] for d in payload['docs']], ['liehuo-methodology.md'])
+
+    def test_index_默认档仍是完整元数据(self):
+        payload = memory.index_docs(self.root)
+        doc = next(d for d in payload['docs'] if d['file'] == 'eng-discipline.md')
+        self.assertIn('description', doc)
+        self.assertIn('bytes', doc)
+
+    def test_index_lean_不列归档件(self):
+        """归档件已退役、不参与检索排名，列进精简目录只会挤占预算。"""
+        (self.root / 'archive').mkdir()
+        (self.root / 'archive' / 'old.md').write_text(
+            '---\nname: old\ndescription: 退役原文\ntype: note\n---\n\n原文。\n', encoding='utf-8')
+        (self.root / 'README.md').write_text(
+            '# 记忆索引\n\n## 执行纪律\n- [eng-discipline](eng-discipline.md)\n', encoding='utf-8')
+        lean = memory.index_docs(self.root, lean=True)
+        self.assertNotIn('archive/old.md', [d['file'] for d in lean['docs']])
+        self.assertEqual(lean['counts'].get('已退役', 0), 0)
+        full = memory.index_docs(self.root)
+        self.assertIn('archive/old.md', [d['file'] for d in full['docs']])
+
+    def test_search_lean_只回摘要与_ref(self):
+        payload = memory.search_docs('工程纪律', 1, self.root, lean=True)
+        hit = payload['hits'][0]
+        self.assertEqual(hit['file'], 'eng-discipline.md')
+        self.assertIn('snippet', hit)
+        self.assertIn('ref', hit)
+        self.assertNotIn('description', hit)
+
+    def test_doc_lean_默认首段加标题树(self):
+        payload = memory.read_doc('eng-discipline.md', root=self.root, lean=True)
+        # 第一条标题（H1 书名）会把全篇包进来：精简档从第一条子标题起给
+        self.assertEqual(payload['section'], '改动范围')
+        self.assertIn('outline', payload)
+        self.assertIn('只改与任务直接相关的代码', payload['content'])
+        self.assertNotIn('先跑单测', payload['content'])
+
+    def test_doc_按段或按行取(self):
+        seg = memory.read_doc('eng-discipline.md', root=self.root, section='提交流程')
+        self.assertIn('先跑单测', seg['content'])
+        self.assertEqual(seg['line'], 9)
+        rows = memory.read_doc('eng-discipline.md', root=self.root, lines=(5, 7))
+        self.assertIn('改动范围', rows['content'])
+        self.assertNotIn('先跑单测', rows['content'])
+
+    def test_doc_取不到段时列出可选(self):
+        with self.assertRaises(ValueError) as ctx:
+            memory.read_doc('eng-discipline.md', root=self.root, section='不存在')
+        self.assertIn('可选', str(ctx.exception))
+
+    def test_dispatch_只给_q_就走检索(self):
+        op, payload, _ = memory.dispatch({'q': ['箱体']}, self.root)
+        self.assertEqual(op, 'memory.search')
+        self.assertEqual(payload['hits'][0]['file'], 'liehuo-methodology.md')
 
 
 if __name__ == '__main__':

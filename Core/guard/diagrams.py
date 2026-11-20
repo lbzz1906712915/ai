@@ -1,7 +1,11 @@
-"""图表库：archify 产物的渲染、落点、清单与定位。
+"""图表库：archify 产物 → SVG 图片，落点、清单与定位。
 
-渲染要起 Node（config.NODE_BIN + 技能库 archify CLI），只在这里做；
-HTTP 形状一律由 api/diagrams.py（管理面）与 tools.py（工具面）负责。
+渲染要起 Node（config.NODE_BIN + 技能库 archify CLI + Core/scripts 的 SVG 导出器），
+只在这里做；HTTP 形状一律由 api/diagrams.py（管理面）与 tools.py（工具面）负责。
+
+2026-11-20 起交付物是**一张 SVG 图片**，不是带工具栏的 HTML 查看器：浏览器原生看图、
+手势放大，没有按钮。archify 产出的 HTML 只留在 `.src/` 里当渲染源与交付回执，
+不进清单、不对外提供。
 """
 import json
 import os
@@ -16,9 +20,28 @@ from . import config
 # 只认文件名主干：字母数字开头，允许 . _ -，长度封顶防超长路径
 ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
 
+# 可以对外当图看的后缀（svg 是主产物；位图与历史 HTML 保留兼容）
+VIEW_SUFFIXES = ('.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.html')
+CONTENT_TYPES = {
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.html': 'text/html; charset=utf-8',
+}
+
+# 渲染源（archify HTML + .delivery.json）放这里：隐藏目录既不进清单，也不会被当图打开
+SRC_DIRNAME = '.src'
+
 
 def root() -> pathlib.Path:
     return pathlib.Path(config.DIAGRAM_ROOT).resolve()
+
+
+def source_dir() -> pathlib.Path:
+    return root() / SRC_DIRNAME
 
 
 def plugin_page() -> pathlib.Path:
@@ -26,10 +49,11 @@ def plugin_page() -> pathlib.Path:
 
 
 def _safe_id(raw):
-    """id → 文件名主干；带分隔符、..、非法字符一律当没有。"""
+    """id → 文件名主干；带后缀就去掉，带分隔符、..、非法字符一律当没有。"""
     name = str(raw or '').strip()
-    if name.endswith('.html'):
-        name = name[:-5]
+    suffix = pathlib.PurePath(name).suffix.lower()
+    if suffix in VIEW_SUFFIXES:
+        name = name[:-len(suffix)]
     if not ID_RE.match(name) or '..' in name:
         return ''
     return name
@@ -41,22 +65,32 @@ def file_for(raw_id):
     if not name:
         return None
     base = root()
-    target = (base / (name + '.html')).resolve()
-    try:
-        target.relative_to(base)
-    except ValueError:
-        return None
-    return target if target.is_file() else None
+    for suffix in VIEW_SUFFIXES:
+        target = (base / (name + suffix)).resolve()
+        try:
+            target.relative_to(base)
+        except ValueError:
+            continue
+        if target.is_file():
+            return target
+    return None
+
+
+def content_type(target):
+    return CONTENT_TYPES.get(pathlib.PurePath(str(target)).suffix.lower(),
+                             'application/octet-stream')
 
 
 def items(limit=300):
-    """清单：图表根下的 .html，按修改时间倒序；不递归子目录。"""
+    """清单：图表根下的图片（.svg 及常见位图），按修改时间倒序；不递归子目录。"""
     base = root()
     if not base.is_dir():
         return []
     rows = []
-    for p in base.glob('*.html'):
+    for p in base.iterdir():
         if not p.is_file() or p.name.startswith('.'):
+            continue
+        if p.suffix.lower() not in VIEW_SUFFIXES:
             continue
         try:
             st = p.stat()
@@ -69,23 +103,34 @@ def items(limit=300):
     return rows[:limit]
 
 
-def open_location(raw_id, device=''):
-    """点链接后落到哪：插件页 + open 参数；device 有值就一起带上。
 
-    插件页自己认 ?open=<id>，不带就显示图库列表。返回相对路径，由调用方补 scheme/host。
+def list_location(device=''):
+    """图库列表页（App 的「图表」插件）；device 有值就带上。"""
+    page = '/h5/diagrams/index.html'
+    return page + ('?' + urllib.parse.urlencode({'android_id': device}) if device else '')
+
+
+def open_location(raw_id, device=''):
+    """点链接后落到哪：直接落那张图（/api/v1/diagram/view），由浏览器原生渲染。
+
+    以前是 302 进插件页再 iframe 套一层；2026-11-20 起图表就是一张 SVG 图片，
+    点开由浏览器原生看图、手势放大，没有按钮也没有查看器底座。id 不合法返回空串，
+    由调用方改开列表页。
     """
     name = _safe_id(raw_id)
-    query = {'open': name} if name else {}
+    if not name:
+        return ''
+    query = {'id': name}
     if device:
         query['android_id'] = device
-    page = '/h5/diagrams/index.html'
-    return page + ('?' + urllib.parse.urlencode(query) if query else '')
+    return '/api/v1/diagram/view?' + urllib.parse.urlencode(query)
 
 
 # 与 archify CLI 的 Types 同步：多一个少一个都在渲染前拒绝，不把 CLI 报错透给调用方
 TYPES = ('architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd',
          'tree', 'class', 'timeline', 'waterfall', 'explainer')
 RENDER_TIMEOUT = 180
+EXPORT_TIMEOUT = 120
 
 
 class RenderError(Exception):
@@ -110,141 +155,6 @@ def _clean_slug(raw):
     return s
 
 
-# 手机上是「应用外壳」布局：整页不滚动，顶栏/底栏钉在视口，只有图表区横向拖动。
-# archify 原生把 .diagram-nav 绝对定位在横向滚动容器里，并靠 translateX(scrollLeft)
-# 做补偿；一旦再叠加 fixed 就会反向漂移，所以这里把补偿关掉、直接固定。
-_CHROME_FIX = """<style id="guard-viewer-chrome-fix">
-/* 竖屏按宽度、横屏矮屏也走同一套外壳（手机横过来也是整屏看图） */
-@media (max-width: 720px), (max-height: 560px) {
-  /* 应用外壳：整页不滚，画布铺满屏幕，顶栏/底栏固定 */
-  html, body { height: 100% !important; overflow: hidden !important;
-               -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  body {
-    display: flex !important; flex-direction: column !important;
-    padding: 0 !important; margin: 0 !important;
-    overscroll-behavior: none;
-  }
-  /* 顶栏：固定高度、固定字号，放不下时自己横向滚 */
-  .toolbar {
-    position: fixed !important;
-    top: env(safe-area-inset-top) !important; left: 0 !important;
-    right: 0 !important; bottom: auto !important;
-    width: auto !important; max-width: none !important; height: 3rem;
-    margin: 0 !important; padding: 0 .5rem !important;
-    justify-content: flex-start !important; flex-wrap: nowrap !important;
-    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
-    background: var(--bg);
-    border-bottom: 1px solid var(--panel-border);
-    z-index: 300;
-  }
-  .toolbar::-webkit-scrollbar { display: none; }
-  .toolbar > *, .toolbar-group > * { flex: 0 0 auto; }
-  .toolbar-group button { padding-inline: .5rem; }
-  .toolbar #btn-theme { width: 3rem; }
-  .toolbar .preset-menu, .toolbar .export-menu {
-    max-height: calc(100dvh - 5rem); overflow-y: auto;
-  }
-
-  /* 画布：标题整块删掉，空间全部给图形 */
-  .container {
-    flex: 1 1 auto; min-height: 0; width: 100% !important; max-width: none !important;
-    display: flex !important; flex-direction: column !important;
-    gap: 0; margin: 0 !important;
-    padding: calc(3rem + env(safe-area-inset-top)) 0
-             calc(3rem + env(safe-area-inset-bottom)) !important;
-  }
-  .header { display: none !important; }
-  /* 画布铺满整屏：去掉卡片边框，图形按屏幕宽度等比缩放 */
-  .diagram-container,
-  .diagram-container[data-wide-diagram="true"] {
-    flex: 1 1 auto; min-height: 0; width: 100% !important; max-width: none !important;
-    display: flex; flex-direction: column; align-items: safe center;
-    margin: 0 !important; padding: 0 !important;
-    border: 0 !important; border-radius: 0 !important;
-    background: var(--bg);
-    overflow-x: auto !important; overflow-y: hidden !important;
-    -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
-    touch-action: pan-x;
-  }
-  /* 图形按可用高度等比铺满，宽度不够就横向拖 */
-  .diagram-container > svg,
-  .diagram-container[data-wide-diagram="true"] > svg {
-    flex: 0 0 auto; height: 100% !important; width: auto !important;
-    min-width: 0 !important; max-width: none !important;
-  }
-
-  /* 底栏：整条固定，高/字号不随缩放变，宽度自适应屏幕 */
-  .diagram-nav {
-    position: fixed !important;
-    left: 0 !important; right: 0 !important;
-    top: auto !important; bottom: 0 !important;
-    width: auto !important; max-width: none !important;
-    height: calc(3rem + env(safe-area-inset-bottom));
-    padding: .25rem .75rem env(safe-area-inset-bottom) !important;
-    display: flex; align-items: center; justify-content: flex-start;
-    gap: .25rem; overflow: hidden; scrollbar-width: none;
-    border: 0 !important; border-top: 1px solid var(--panel-border) !important;
-    border-radius: 0 !important; background: var(--panel);
-    transform: none !important; translate: none !important;
-    z-index: 250 !important;
-  }
-  /* 底栏分两段：左边功能钮一条可横拖的窄带，右边缩放组钉死。
-     这样“地图”钮缩放到可平移后才冒出来，也只会挤到左带里，
-     缩放组永远不挪位、不会被顶出屏幕。 */
-  .guard-nav-features {
-    flex: 1 1 auto; min-width: 0;
-    display: flex; align-items: center; gap: .25rem;
-    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
-    overscroll-behavior-x: contain;
-  }
-  .guard-nav-features::-webkit-scrollbar { display: none; }
-  .guard-nav-zoom {
-    flex: 0 0 auto; display: flex; align-items: center;
-    gap: .25rem; margin-left: .25rem;
-  }
-  .diagram-nav button {
-    flex: 0 0 auto; white-space: nowrap;
-    height: 2.5rem !important; min-width: 2.5rem !important; font-size: 12px !important;
-  }
-  .diagram-nav [data-view="reset"] { min-width: 3.2rem !important; }
-  .diagram-nav #btn-route-probe, .diagram-nav #btn-semantic-lens {
-    padding-inline: .35rem !important; gap: .25rem !important;
-  }
-}
-@media (max-width: 380px) {
-  /* 窄屏收紧间距，底栏一行放得下、自己不横向滚 */
-  .diagram-nav { padding-inline: .4rem !important; gap: .125rem !important; }
-  .diagram-nav button { min-width: 2.25rem !important; }
-  .diagram-nav [data-view="reset"] { min-width: 3rem !important; }
-}
-</style>
-<script>
-/* 底栏分段（幂等）：功能钮进左带，缩放组钉右端。DOM 结构变了也不影响按钮自己的监听。 */
-(function () {
-  function wrapNav() {
-    var nav = document.querySelector('.diagram-nav');
-    if (!nav || nav.querySelector('.guard-nav-features')) return;
-    var features = document.createElement('div');
-    features.className = 'guard-nav-features';
-    var zoom = document.createElement('div');
-    zoom.className = 'guard-nav-zoom';
-    Array.prototype.slice.call(nav.children).forEach(function (node) {
-      var isZoom = node.hasAttribute && node.hasAttribute('data-view');
-      (isZoom ? zoom : features).appendChild(node);
-    });
-    nav.appendChild(features);
-    nav.appendChild(zoom);
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', wrapNav);
-  } else {
-    wrapNav();
-  }
-})();
-</script>
-"""
-
-
 def _with_locale(candidate):
     """默认中文界面：只补 meta.locale，不动调用方传进来的对象。"""
     data = json.loads(json.dumps(candidate, ensure_ascii=False))
@@ -257,33 +167,96 @@ def _with_locale(candidate):
     return data
 
 
-_VIEWPORT = ('<meta name="viewport" content="width=device-width, initial-scale=1, '
-             'maximum-scale=1, user-scalable=no, viewport-fit=cover">')
-
-
-def _fix_chrome(target):
-    """给生成的 HTML 补一段样式；重复渲染幂等，不叠加多份。
-
-    手机上是整屏外壳，页面本身禁止捏合缩放，否则顶栏/底栏会跟着一起放大缩小；
-    要看细节用底栏的 +/- 缩放图表。
-    """
+def _export_svg(source, target):
+    """archify HTML → 独立 SVG：调 Core/scripts/diagram-svg-export.mjs（无头 Chromium 点它自己的导出）。"""
+    script = pathlib.Path(__file__).resolve().parent.parent / 'scripts' / 'diagram-svg-export.mjs'
+    if not script.is_file():
+        raise RenderError('DRAW_ENGINE_MISSING', 'SVG 导出器不在位', 503)
+    work = pathlib.Path(config.AI_ROOT) / '.tmp'
     try:
-        text = target.read_text(encoding='utf-8')
-    except OSError:
+        proc = subprocess.run(
+            [config.NODE_BIN, str(script), str(source), str(target), 'light'],
+            capture_output=True, text=True, timeout=EXPORT_TIMEOUT, cwd=str(work))
+    except subprocess.TimeoutExpired:
+        raise RenderError('DRAW_TIMEOUT', f'导出 SVG 超过 {EXPORT_TIMEOUT}s，已放弃', 504)
+    if not target.is_file() or not target.stat().st_size:
+        detail = ((proc.stdout or '') + (proc.stderr or '')).strip()[-400:]
+        raise RenderError('DRAW_FAILED', '导出 SVG 失败' + (f'：{detail}' if detail else ''), 502)
+
+
+_SVG_TAG = re.compile(r'<svg\b[^>]*>')
+_STYLE_ATTR = re.compile(r'\sstyle="([^"]*)"')
+_SIZE_PROPS = re.compile(r'(?:^|;)\s*(?:width|height|min-width|min-height)\s*:[^;]*')
+
+
+def _staticize_svg(target):
+    """把导出的 SVG 收成一张「图」：按屏宽铺开、保持比例、去掉入场动画。
+
+    archify 导出的是查看器里的最终态，但根上的 data-animation 会让支持的浏览器
+    再跑一遍描边动画；有些看图器不跑 CSS 动画，可能停在透明初态。这里删掉动画钩子，
+    只留静态结果。
+
+    尺寸用「固有宽高 + CSS width:100%;height:100%」：宽高属性给不看 CSS 的看图器
+    当内在尺寸，CSS 让根 svg 铺满视口，再由 preserveAspectRatio（默认 xMidYMid meet）
+    把图心居中；只写 width 会让根元素高度退回 100% 视口、图贴顶。
+    """
+    text = target.read_text(encoding='utf-8')
+    m = _SVG_TAG.search(text)
+    if not m:
         return
-    if 'guard-viewer-chrome-fix' in text or '</head>' not in text:
-        return
-    text = re.sub(r'<meta\s+name="viewport"[^>]*>', _VIEWPORT, text, count=1)
-    if 'user-scalable=no' not in text:
-        text = text.replace('</head>', _VIEWPORT + '</head>', 1)
-    target.write_text(text.replace('</head>', _CHROME_FIX + '</head>', 1), encoding='utf-8')
+    tag = m.group(0)
+
+    style_m = _STYLE_ATTR.search(tag)
+    css = style_m.group(1) if style_m else ''
+    intrinsic_w = _px(css, 'width') or _attr_px(tag, 'width') or _viewbox_side(tag, 0)
+    intrinsic_h = _px(css, 'height') or _attr_px(tag, 'height') or _viewbox_side(tag, 1)
+
+    base = _SIZE_PROPS.sub('', css).strip().strip(';').strip()
+    style = (base + '; ' if base else '') + 'width: 100%; height: 100%'
+    if intrinsic_w and intrinsic_h:
+        tag = re.sub(r'\swidth="[^"]*"', f' width="{intrinsic_w}"', tag, count=1)
+        tag = re.sub(r'\sheight="[^"]*"', f' height="{intrinsic_h}"', tag, count=1)
+        if ' height="' not in tag:
+            tag = tag.replace(' xmlns=', f' height="{intrinsic_h}" xmlns=', 1)
+        if ' width="' not in tag:
+            tag = tag.replace(' xmlns=', f' width="{intrinsic_w}" xmlns=', 1)
+    tag = _STYLE_ATTR.sub(lambda mm: '', tag, count=1)
+    tag = tag.replace(' xmlns=', f' style="{style}" xmlns=', 1)
+    tag = re.sub(r'\sdata-animation="[^"]*"', '', tag, count=1)
+
+    text = text.replace(m.group(0), tag, 1)
+    # 逐个节点上的入场动画标记也一起去掉（只影响动画，不影响静态几何）
+    text = re.sub(r'\sdata-animate="[^"]*"', '', text)
+    target.write_text(text, encoding='utf-8')
+
+
+def _px(css, prop):
+    m = re.search(r'(?:^|;)\s*' + prop + r'\s*:\s*([\d.]+)px', css or '')
+    return m.group(1) if m else ''
+
+
+def _attr_px(tag, prop):
+    m = re.search(r'\s' + prop + r'="([\d.]+)(?:px)?"', tag)
+    return m.group(1) if m else ''
+
+
+def _viewbox_side(tag, index):
+    m = re.search(r'\sviewBox="[^"]*"', tag)
+    if not m:
+        return ''
+    parts = re.findall(r'-?[\d.]+', m.group(0))
+    try:
+        return parts[index + 2]
+    except IndexError:
+        return ''
 
 
 def render(diagram_type, candidate, slug='', quality='standard'):
-    """candidate JSON → 独立 HTML，落 DIAGRAM_ROOT，返回 id 与深链。
+    """candidate JSON → 一张 SVG 图片，落 DIAGRAM_ROOT，返回 id 与深链。
 
-    只管渲染这一件事：校验类型、写临时 JSON、用守护的 Node 起 archify、
-    检查产物真的落盘。布局质量由 archify 自己的 validate/deliver/check 保证。
+    archify 先产出完整 HTML（留在隐藏的 `.src/` 里当源与交付回执），再让浏览器按
+    它自己的「导出 SVG」走一遍，落成 `<id>.svg`。对外只有这张图，没有工具栏、
+    没有查看器底座；浏览器打开就是原生看图，手势放大。
     """
     dtype = str(diagram_type or '').strip()
     if dtype not in TYPES:
@@ -300,14 +273,17 @@ def render(diagram_type, candidate, slug='', quality='standard'):
     ident = _clean_slug(slug)
     out_dir = root()
     out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f'{ident}.html'
+    src_dir = source_dir()
+    src_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / f'{ident}.svg'
+    html = src_dir / f'{ident}.html'
     tmp_dir = pathlib.Path(config.AI_ROOT) / '.tmp'
     tmp_dir.mkdir(parents=True, exist_ok=True)
     src = tmp_dir / f'.diagram-{os.getpid()}-{int(time.time() * 1000)}.json'
     src.write_text(json.dumps(_with_locale(candidate), ensure_ascii=False), encoding='utf-8')
     try:
         proc = subprocess.run(
-            [config.NODE_BIN, str(binary), 'finalize', dtype, str(src), str(target),
+            [config.NODE_BIN, str(binary), 'finalize', dtype, str(src), str(html),
              '--quality', quality, '--json'],
             capture_output=True, text=True, timeout=RENDER_TIMEOUT, cwd=str(tmp_dir))
     except subprocess.TimeoutExpired:
@@ -318,12 +294,14 @@ def render(diagram_type, candidate, slug='', quality='standard'):
         except OSError:
             pass
 
-    if not target.is_file():
+    if not html.is_file():
         detail = ((proc.stderr or '') + (proc.stdout or '')).strip()[-600:]
         raise RenderError('DRAW_FAILED', '渲染器没产出 HTML' + (f'：{detail}' if detail else ''), 502)
-    _fix_chrome(target)
+    _export_svg(html, target)
+    _staticize_svg(target)
     return {'id': ident, 'path': str(target), 'bytes': target.stat().st_size,
             'url': '/api/v1/diagram/open?id=' + urllib.parse.quote(ident)}
+
 
 
 def missing_page():

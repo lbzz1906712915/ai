@@ -13,7 +13,14 @@
 协议：stdio 上的换行分隔 JSON-RPC（MCP），只走 initialize / tools/list / tools/call / ping。
 每个请求一个线程处理（长任务如 B 站转写不阻塞 ping），写 stdout 串行加锁；
 日志一律走 stderr——stdout 只能是 JSON-RPC。
+
+回包口径（2026-11-20 用户定）：MCP 一侧只说重要的，不搬全文。默认压掉 600 字以上的字符串
+（正文类字段放宽到 4000 字，技能正文 16000 字）、列表只留前 20 项、去掉信封里的 `data` 副本，
+并在截断处写「要全文传 full=true」；调用方显式 full=true 才原样透出。读类工具默认让守护走
+精简档（lean=1：目录一篇一行路由句、命中只回摘要、取文只回首段），同一请求 10 分钟内重发
+只回上次结果的开头（refresh=true 可强制重发）。失败回执单独一档（6000 字），排障证据不能被摘要吃掉。
 """
+import hashlib
 import json
 import sys
 import threading
@@ -108,6 +115,56 @@ def schema_for(cap):
     return legacy_schema_from_params(cap.get('params'))
 
 
+# ---- 回包口径：MCP 只送重要信息，全文必须显式要 ----
+# 2026-11-20 用户定：默认截断长文本、长列表只列前若干项，并在截断处写明「要全文传 full=true」。
+# 理由是本会话实测 MCP 回包 24.6 万字符，大半是重复信封、整段主张正文与 60 行 UP-TO-DATE。
+TEXT_LIMIT = 600            # 单个字符串默认保留的字符数
+BODY_TEXT_LIMIT = 4000      # 正文类字段（content/markdown…）单独放宽：按段取数时会超过 600 字
+SKILL_BODY_LIMIT = 16000    # 技能正文就是执行说明，默认按全文给（也给到硬上限）
+LIST_LIMIT = 20             # 长列表默认保留的项数
+HARD_LIMIT = 16000          # 压缩后仍超过这个长度，再降一档（300 字 / 8 项）
+# 失败回执是排障的唯一证据，压到 600 字就没法用了：单独给一档更宽的额度（仍可 full=true 要全量）
+ERROR_TEXT_LIMIT = 6000
+ERROR_LIST_LIMIT = 50
+_TRANSPORT_KEYS = frozenset(('schemaVersion', 'requestId', 'fetchedAt', 'service', 'operation'))
+_BODY_KEYS = frozenset(('content', 'markdown', 'body', 'text', 'snippet'))
+_FULL_PROP = {
+    'type': 'boolean',
+    'description': '默认只回摘要（长文本截断、列表只列前 20 项）；true=回完整原文，只在确实需要全文时传',
+}
+_REFRESH_PROP = {
+    'type': 'boolean',
+    'description': '读类工具 10 分钟内重复同一请求时，桥回上次结果的开头；确实要重发传 true',
+}
+
+
+def _condense(value, text_limit=TEXT_LIMIT, list_limit=LIST_LIMIT, body_limit=BODY_TEXT_LIMIT):
+    """把回包压成「结论 + 定位信息」：长文本截断、长列表留头部、去掉纯传输字段。"""
+    if isinstance(value, dict):
+        return {key: _condense(item, body_limit if key in _BODY_KEYS else text_limit,
+                              list_limit, body_limit)
+                for key, item in value.items() if key not in _TRANSPORT_KEYS}
+    if isinstance(value, list):
+        out = [_condense(item, text_limit, list_limit, body_limit) for item in value[:list_limit]]
+        if len(value) > list_limit:
+            out.append(f'…（另有 {len(value) - list_limit} 项；要全文传 full=true）')
+        return out
+    if isinstance(value, str) and len(value) > text_limit:
+        return (value[:text_limit]
+                + f'…（已截断，共 {len(value)} 字符；要全文传 full=true）')
+    return value
+
+
+def _accepts_full(schema):
+    """所有工具都接受 full（默认精要）与 refresh（读类去重逃生门）。"""
+    props = dict(schema.get('properties') or {})
+    props.setdefault('full', dict(_FULL_PROP))
+    props.setdefault('refresh', dict(_REFRESH_PROP))
+    schema = dict(schema)
+    schema['properties'] = props
+    return schema
+
+
 def describe(cap, schema):
     head = f"[{cap.get('method')} {cap.get('path')}] {cap.get('id')}" + (
         '（只读）' if cap.get('readOnly') else '（有副作用·调用前本会话须先执行 guard_memory_search）')
@@ -129,7 +186,7 @@ def describe(cap, schema):
 def build_tools(caps):
     out = []
     for cap in caps:
-        schema = schema_for(cap)
+        schema = _accepts_full(schema_for(cap))
         out.append({
             'name': tool_name(cap),
             'description': describe(cap, schema),
@@ -277,8 +334,26 @@ def _quote(text):
     return urllib.parse.quote(str(text), safe='')
 
 
+# 精简档：守护侧按 lean=1 只回路由句/标题树/首段；search.all 默认就不带正文，full 才 detail=1
+LEAN_IDS = frozenset(('memory.search', 'docs.get', 'skill.get'))
+
+
 def call_capability(meta, args):
     """把一次 MCP 调用翻成一次 HTTP 请求，返回 (is_error, payload)。"""
+    args = dict(args or {})
+    # full / refresh 是桥自己的开关：默认让守护走精简档，显式 full=true 才要整篇
+    full = bool(args.pop('full', False))
+    args.pop('refresh', None)
+    cap_id = meta.get('id')
+    if cap_id in LEAN_IDS:
+        if full:
+            args.pop('lean', None)
+            if cap_id == 'memory.search':
+                args['whole'] = True     # 记忆取整篇：lean 关掉后由 whole 决定是否给全文
+        else:
+            args.setdefault('lean', True)
+    elif cap_id == 'search.all' and full:
+        args['detail'] = True
     schema = meta.get('schema') or {'type': 'object', 'properties': {}}
     props = schema.get('properties') or {}
     in_path = path_param_names(meta.get('path'))
@@ -360,12 +435,56 @@ def _compact(payload):
     return {key: value for key, value in payload.items() if key != 'data'}
 
 
+# ---- 回包去重：同一只读请求 10 分钟内重发，回上次结果的开头（2026-11-20 用户定） ----
+DEDUPE_TTL = 600            # 秒；小于这个间隔的同一请求视为重复
+DEDUPE_KEEP = 200           # 缓存条数上限，超了先清最旧的一批
+DEDUPE_HEAD = 600           # 去重时仍然回上次结果的开头这么多字符（≤ 单串默认额度）
+
+
 class Bridge:
     def __init__(self, out, manifest=None):
         self.out = out
         self.manifest = manifest or Manifest()
         self.memory_searched = False
         self.write_lock = threading.Lock()
+        self.cache = {}
+        self.cache_lock = threading.Lock()
+
+    # ---- 去重缓存 ----
+
+    @staticmethod
+    def _cache_key(name, args):
+        try:
+            blob = json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
+        except (TypeError, ValueError):
+            return None
+        return name + '|' + hashlib.sha1(blob.encode('utf-8')).hexdigest()
+
+    def _cache_get(self, key):
+        with self.cache_lock:
+            hit = self.cache.get(key)
+            if not hit:
+                return None
+            stamp, text = hit
+            if time.monotonic() - stamp > DEDUPE_TTL:
+                self.cache.pop(key, None)
+                return None
+            return text
+
+    def _cache_put(self, key, text):
+        with self.cache_lock:
+            if len(self.cache) >= DEDUPE_KEEP:
+                for old in sorted(self.cache, key=lambda k: self.cache[k][0])[:DEDUPE_KEEP // 4]:
+                    self.cache.pop(old, None)
+            self.cache[key] = (time.monotonic(), text)
+
+    @staticmethod
+    def _cache_result(text):
+        head = text[:DEDUPE_HEAD]
+        tail = '' if len(text) <= DEDUPE_HEAD else '\n…（下面还有，已省）'
+        note = ('[去重] 同一请求 10 分钟内已调过，结果未变，这次只回上次的开头：\n'
+                + head + tail + '\n（要原样重发传 refresh=true；要全文传 full=true）')
+        return {'content': [{'type': 'text', 'text': note}], 'isError': False}
 
     def send(self, message):
         line = json.dumps(message, ensure_ascii=False) + '\n'
@@ -379,8 +498,21 @@ class Bridge:
     def reply_error(self, rid, code, message):
         self.send({'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}})
 
-    def _text_result(self, payload, is_error):
-        text = json.dumps(_compact(payload), ensure_ascii=False, indent=2)[:200000]
+    def _text_result(self, payload, is_error, full=False, body_limit=BODY_TEXT_LIMIT):
+        if full:
+            body = payload
+        elif is_error:
+            # 排障需要原始证据：只去掉信封副本，别把 stderr 掐到 600 字
+            body = _condense(_compact(payload), ERROR_TEXT_LIMIT, ERROR_LIST_LIMIT, ERROR_TEXT_LIMIT)
+        else:
+            body = _condense(_compact(payload), TEXT_LIMIT, LIST_LIMIT, body_limit)
+        text = json.dumps(body, ensure_ascii=False, indent=2)
+        if not full and not is_error and len(text) > HARD_LIMIT:
+            # 条目多到 600 字/20 项还压不住：再降一档，宁可少给也要保住「结论先到」
+            text = json.dumps(_condense(_compact(payload), 300, 8, body_limit),
+                              ensure_ascii=False, indent=2)
+        if len(text) > HARD_LIMIT:
+            text = text[:HARD_LIMIT] + '\n…（回包超过上限，已截断；要全文传 full=true）'
         return {'content': [{'type': 'text', 'text': text}], 'isError': bool(is_error)}
 
     def handle(self, req):
@@ -418,10 +550,26 @@ class Bridge:
                 self.reply(rid, self._text_result(_GATE_MSG, True))
                 return
             try:
-                is_error, payload = call_capability(meta, params.get('arguments') or {})
+                args = params.get('arguments') or {}
+                full = bool(args.get('full'))
+                refresh = bool(args.get('refresh'))
+                key = None
+                if meta['readOnly'] and not full and not refresh:
+                    key = self._cache_key(name, args)
+                    cached = self._cache_get(key) if key else None
+                    if cached:
+                        self.reply(rid, self._cache_result(cached))
+                        return
+                is_error, payload = call_capability(meta, args)
             except Exception as exc:            # noqa: BLE001  调用失败也回一条可读结果
+                full = False
+                key = None
                 is_error, payload = True, {'ok': False, 'error': f'{type(exc).__name__}: {exc}'}
-            self.reply(rid, self._text_result(payload, is_error))
+            result = self._text_result(payload, is_error, full,
+                                       SKILL_BODY_LIMIT if meta['id'] == 'skill.get' else BODY_TEXT_LIMIT)
+            if key and not is_error:
+                self._cache_put(key, result['content'][0]['text'])
+            self.reply(rid, result)
             return
         if rid is not None:
             self.reply_error(rid, -32601, f'不支持的方法: {method}')

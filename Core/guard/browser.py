@@ -5,7 +5,8 @@
   多设备共用同一份，所以不做设备维度分区；条目只存 url/title/order，不存任何登录信息。
 - 代下：手机点下载时守护替它把文件抓下来落 `~/AI/.tmp/`。临时目录有每日清扫
   （`cleanup_tmp_once`，TMP_MAX_AGE_DAYS=1 隔夜即清），正合用户"下载的东西用完就没用"
-  的用法，端上不必再记着清理。
+  的用法，端上不必再记着清理。每次下载另落一条台账（state/browser-downloads.json），
+  供 App「下载管理」页列记录、删文件——台账与目录各有一份，文件被清扫后条目标 missing。
 
 安全：代下接口天然是 SSRF 面——网页可以诱导守护去请求 `127.0.0.1:8888` 管理面。
 因此只放行 http/https 的 80/443、域名解析后逐个地址校验必须是公网地址、重定向逐跳复检、
@@ -26,7 +27,9 @@ import urllib.request
 from . import config, log, util
 
 BOOKMARK_FILE = config.STATE_DIR / 'browser-bookmarks.json'
+DOWNLOAD_FILE = config.STATE_DIR / 'browser-downloads.json'
 BOOKMARK_MAX = 2000
+DOWNLOAD_LOG_MAX = 500
 URL_MAX = 4000
 TITLE_MAX = 200
 
@@ -151,6 +154,61 @@ def bookmark_delete(body):
     doc['updatedAt'] = _now()
     _write_doc(doc)
     return {'ok': True, 'removed': True}
+
+
+# ---- 下载台账 ----
+
+def _read_downloads():
+    data = util.read_json_file(DOWNLOAD_FILE)
+    if not isinstance(data, dict) or not isinstance(data.get('items'), list):
+        return {'version': 1, 'items': [], 'updatedAt': _now()}
+    return data
+
+
+def _record_download(url, target, written):
+    """落一条台账：文件名、落盘路径、体积、来源 URL 与时刻；超过上限丢最旧的。"""
+    doc = _read_downloads()
+    item = {'id': secrets.token_hex(6), 'url': url, 'name': target.name,
+            'path': str(target), 'bytes': written, 'createdAt': _now()}
+    doc['items'] = ([item] + doc['items'])[:DOWNLOAD_LOG_MAX]
+    doc['updatedAt'] = item['createdAt']
+    util.write_json_file(DOWNLOAD_FILE, doc)
+
+
+def downloads():
+    """下载台账：新的在前；文件已被每日清扫或手动删掉的条目带 missing=true。"""
+    doc = _read_downloads()
+    items = []
+    for raw in doc['items']:
+        if not isinstance(raw, dict) or not raw.get('path'):
+            continue
+        item = dict(raw)
+        item['missing'] = not pathlib.Path(item['path']).is_file()
+        items.append(item)
+    return {'ok': True, 'updatedAt': doc.get('updatedAt'), 'expiresDays': config.TMP_MAX_AGE_DAYS,
+            'items': items}
+
+
+def download_delete(body):
+    """删一条下载：文件移到废纸篓，台账条目同步拿掉；文件早已不在也照删条目。"""
+    if not isinstance(body, dict):
+        raise BrowserError('bad-request', '请求体要是一段 JSON')
+    did = body.get('id')
+    if not did:
+        raise BrowserError('bad-request', 'id 必填')
+    doc = _read_downloads()
+    hit = next((i for i in doc['items'] if isinstance(i, dict) and i.get('id') == did), None)
+    if hit is None:
+        raise BrowserError('download-not-found', '没有这条下载记录，可能已被别的设备删掉', 404)
+    doc['items'] = [i for i in doc['items'] if not (isinstance(i, dict) and i.get('id') == did)]
+    doc['updatedAt'] = _now()
+    util.write_json_file(DOWNLOAD_FILE, doc)
+    target = pathlib.Path(hit.get('path') or '')
+    result = {'ok': True, 'removed': True}
+    if target.is_file() and config.TMP_DIR in target.parents:
+        from . import files as _files
+        result['file'] = _files.delete_entry(str(target))
+    return result
 
 
 # ---- 代下 ----
@@ -317,5 +375,6 @@ def download(body):
             pass
 
     log.get_logger().info(f'浏览器下载：{url} → {target}（{written} 字节）')
+    _record_download(url, target, written)
     return {'ok': True, 'name': target.name, 'path': str(target), 'bytes': written,
             'expiresDays': config.TMP_MAX_AGE_DAYS}

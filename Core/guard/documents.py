@@ -70,23 +70,25 @@ _HEADING = re.compile(r'^(#{1,3})\s+(.+)$')
 
 
 def _split_sections(text):
-    """按 1–3 级标题切段：[(heading, line_no, body)]；首个标题前的内容 heading 为空。"""
+    """按 1–3 级标题切段：[(heading, line_no, body, level)]；首个标题前的内容 heading 为空。"""
     out = []
     heading = ''
+    level = 0
     start = 1
     buf = []
     for index, line in enumerate(text.splitlines(), start=1):
         match = _HEADING.match(line.strip())
         if match:
             if heading or any(part.strip() for part in buf):
-                out.append((heading, start, '\n'.join(buf)))
+                out.append((heading, start, '\n'.join(buf), level))
             heading = match.group(2).strip()
+            level = len(match.group(1))
             start = index
             buf = []
         else:
             buf.append(line)
     if heading or any(part.strip() for part in buf):
-        out.append((heading, start, '\n'.join(buf)))
+        out.append((heading, start, '\n'.join(buf), level))
     return out
 
 
@@ -144,7 +146,7 @@ def search(query, limit=60):
             continue
         title = _title(text, path.stem)
         seen = set()
-        for heading, line, body in _split_sections(text):
+        for heading, line, body, _level in _split_sections(text):
             haystack = f'{title}\n{heading}\n{body}'.lower()
             if not all(term in haystack for term in terms):
                 continue
@@ -175,6 +177,14 @@ def search(query, limit=60):
 def read(doc_id):
     """读一份文档板块的 Markdown 原文；id 只允许目录内文件名，拒绝任何路径穿越。"""
     doc_id = (doc_id or '').strip()
+    path = _path(doc_id)
+    text = _plain(path.read_text(encoding='utf-8', errors='replace'))
+    return {'ok': True, 'id': doc_id, 'title': _title(text, doc_id), 'markdown': text,
+            'bytes': len(text.encode('utf-8'))}
+
+
+def _path(doc_id):
+    doc_id = (doc_id or '').strip()
     if not doc_id or doc_id.startswith('_') or not _ID.match(doc_id):
         raise ValueError('bad-id')
     folder = root().resolve()
@@ -183,6 +193,54 @@ def read(doc_id):
         raise ValueError('not-found')
     if path.stat().st_size > MAX_BYTES:
         raise ValueError('too-large')
-    text = _plain(path.read_text(encoding='utf-8', errors='replace'))
-    return {'ok': True, 'id': doc_id, 'title': _title(text, doc_id), 'markdown': text,
-            'bytes': len(text.encode('utf-8'))}
+    return path
+
+
+def _text(doc_id):
+    return _plain(_path(doc_id).read_text(encoding='utf-8', errors='replace'))
+
+
+def outline(doc_id, limit=60):
+    """只回标题树：AI 先看目录再决定取哪一段，不必整篇拉。"""
+    text = _text(doc_id)
+    rows = [(h, no, body) for h, no, body, _level in _split_sections(text) if h]
+    return {'ok': True, 'id': doc_id, 'title': _title(text, doc_id),
+            'outline': [{'heading': h, 'line': no} for h, no, _body in rows[:limit]],
+            'outlineTotal': len(rows), 'totalChars': len(text)}
+
+
+def section(doc_id, heading, limit=20000):
+    """取标题对应的一段（1–3 级标题，含它下面的子标题）：整篇动辄上万字，只给要看的那一段。"""
+    text = _text(doc_id)
+    rows = _split_sections(text)
+    low = (heading or '').strip().lower()
+    picked = None
+    for match in (lambda h: h == low, lambda h: h.startswith(low), lambda h: low in h):
+        for index, (head, _no, _body, _level) in enumerate(rows):
+            if low and head and match(head.lower()):
+                picked = index
+                break
+        if picked is not None:
+            break
+    if picked is None:
+        names = '、'.join(head for head, _no, _body, _level in rows if head) or '（无标题）'
+        raise ValueError('bad-section:' + names)
+    head, no, _body, level = rows[picked]
+    # 同级或更高级的标题才收尾：H1 段把下面的 H2/H3 一起带上，否则「# 工程细则」只剩一行标题
+    end = len(rows)
+    for index in range(picked + 1, len(rows)):
+        if rows[index][3] <= level:
+            end = index
+            break
+    parts = []
+    for index in range(picked, end):
+        sub_head, _no, body, lv = rows[index]
+        body = body.strip()
+        # 首段只留正文（heading 单独给）；子段把标题一起带上，读起来才知道层级
+        parts.append(body if index == picked else (f'{"#" * lv} {sub_head}\n{body}'.strip()))
+    body = '\n\n'.join(part for part in parts if part)
+    nxt = rows[end][0] if end < len(rows) else ''
+    return {'ok': True, 'id': doc_id, 'title': _title(text, doc_id),
+            'heading': head, 'line': no, 'markdown': body[:limit],
+            'truncated': len(body) > limit, 'nextHeading': nxt,
+            'totalChars': len(text)}

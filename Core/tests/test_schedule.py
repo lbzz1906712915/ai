@@ -96,8 +96,8 @@ class RegistrationTest(ScheduleBase):
         # 无线设备保活是挂在定时任务里的运维脚本（2026-11-19 用户定），回到任务页展示
         self.assertEqual([t['id'] for t in schedule.tasks()],
                          ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
-                          'opencode_distill', 'frp88_checkin', 'android_keepalive',
-                          'morning_audio', 'bai_baseline'])
+                          'opencode_distill', 'memory_dream', 'frp88_checkin',
+                          'android_keepalive', 'morning_audio', 'bai_baseline'])
         self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
         self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
 
@@ -108,10 +108,13 @@ class RegistrationTest(ScheduleBase):
         才能把当晚落档的记忆文件一起带走。
         """
         order = {job: schedule.parse_time(schedule.JOBS[job]['timeDefault'])
-                 for job in ('opencode_distill', 'serve_restart', 'git_daily')}
+                 for job in ('opencode_distill', 'serve_restart', 'memory_dream', 'git_daily')}
         self.assertLess(order['opencode_distill'], order['serve_restart'])
-        self.assertLess(order['serve_restart'], order['git_daily'])
+        self.assertLess(order['serve_restart'], order['memory_dream'],
+                        '巩固会合并/归档记忆文件，必须在 serve 换新和推送之间跑完')
+        self.assertLess(order['memory_dream'], order['git_daily'])
         self.assertEqual(schedule.JOBS['serve_restart']['timeDefault'], '04:00')
+        self.assertEqual(schedule.JOBS['memory_dream']['timeDefault'], '04:20')
         self.assertEqual(schedule.JOBS['git_daily']['timeDefault'], '05:00')
 
     def test_stack_restart_skips_while_another_task_is_running(self):
@@ -151,6 +154,19 @@ class RegistrationTest(ScheduleBase):
         run.assert_not_called()
         self.assertFalse(out['ok'])
         self.assertEqual(out['retryIn'], 900)
+
+    def test_memory_dream_yields_while_another_task_is_running(self):
+        """巩固会改记忆文件：提炼还在跑就顺延，别在半路改它刚落的文件。"""
+        lock = schedule.JOBS['opencode_distill']['lock']
+        lock.acquire()
+        try:
+            with mock.patch('guard.schedule.dream.run_once') as run:
+                out = schedule._run_memory_dream(mock.Mock())
+        finally:
+            lock.release()
+        run.assert_not_called()
+        self.assertFalse(out['ok'])
+        self.assertEqual(out['retryIn'], 600)
 
     def test_pi_distill_is_not_scheduled_here(self):
         """PI 已退役（2026-11-05）：排班表里不许再出现 pi_distill。"""
@@ -634,9 +650,10 @@ class KeepaliveBackoffTest(ScheduleBase):
         self.assertTrue(need, '假在线要判成需要跑')
         self.assertEqual(why, '')
 
-    def test_ai_flag_exposed_for_distill_only(self):
+    def test_ai_flag_exposed_for_model_tasks(self):
+        """AI 角标只给真要模型参与的班次（App 据此画「AI」标）。"""
         ai_ids = [t['id'] for t in schedule.tasks() if t.get('ai')]
-        self.assertEqual(ai_ids, ['opencode_distill'])
+        self.assertEqual(ai_ids, ['opencode_distill', 'memory_dream'])
 
 
 if __name__ == '__main__':

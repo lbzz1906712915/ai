@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-20T02:06:15+0800",
+  "updated": "2026-11-20T21:46:43+0800",
   "items": [
     {
       "project": "browser",
@@ -8,11 +8,11 @@
       "packageName": "com.lbzz.browser",
       "versionCode": 1,
       "versionName": "1.0.0",
-      "size": 10772185,
-      "sha256": "ab898a4f368290ded4236c744ebd640c9b4b904ee92dfc7565062d74d4c4483f",
+      "size": 10822549,
+      "sha256": "4b27b9f0e0b6e676d8df4c918e43a36f183e73289124744d0db86c26c81ded99",
       "url": "/dl/browser-latest.apk",
       "minVersionCode": 1,
-      "publishedAt": "2026-11-19T23:47:43+0800"
+      "publishedAt": "2026-11-20T21:46:43+0800"
     },
     {
       "project": "component-library",
@@ -43,11 +43,11 @@
       "packageName": "com.lbzz.servicemanager",
       "versionCode": 28,
       "versionName": "1.2.8",
-      "size": 14600920,
-      "sha256": "ed74691389898c5c0afc0fdcb878a06c86237071c3eff7daf818ad39ded5fd8d",
+      "size": 14617304,
+      "sha256": "15177cc08d84c0de02fb6fa979a2568829dba6b53618330c1bd2fd5627f65063",
       "url": "/dl/service-manager-latest.apk",
       "minVersionCode": 28,
-      "publishedAt": "2026-11-19T22:24:24+0800"
+      "publishedAt": "2026-11-20T17:37:55+0800"
     }
   ]
 }

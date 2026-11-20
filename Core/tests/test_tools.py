@@ -674,6 +674,99 @@ class RotationGuardTest(unittest.TestCase):
         self.assertEqual(self.writes, [('accelerometer_rotation', '1')])
 
 
+class InstallRetryTest(unittest.TestCase):
+    """-r 报重复包时自动换 --no-streaming 重试一次（HyperOS 实测踩到，别让调用方手工补 adb）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(tools, 'BUSY_FILE', pathlib.Path(self.tmp.name) / 'device-busy.json')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        apk = pathlib.Path(self.tmp.name) / 'drill.apk'
+        apk.write_bytes(b'apk')
+        self.project = {'root': self.tmp.name, 'apk': str(apk), 'packageName': 'com.drill'}
+        self.calls = []
+
+    def _ok(self, stdout=''):
+        return {'ok': True, 'exitCode': 0, 'signal': None, 'stdout': stdout,
+                'stderr': '', 'timedOut': False}
+
+    def _adb(self, retry_ok=True):
+        def fake(command, args, cwd, env=None, timeout_ms=120000):
+            self.calls.append(list(args))
+            if 'install' in args:
+                if '--no-streaming' in args:
+                    return self._ok('Success') if retry_ok else {
+                        'ok': False, 'exitCode': 1, 'signal': None, 'stdout': '',
+                        'stderr': 'adb: failed to install: INSTALL_FAILED_DUPLICATE_PACKAGE',
+                        'timedOut': False}
+                return {'ok': False, 'exitCode': 1, 'signal': None, 'stdout': '',
+                        'stderr': 'adb: failed to install x.apk: Failure '
+                                  '[INSTALL_FAILED_DUPLICATE_PACKAGE: Scanning Failed]',
+                        'timedOut': False}
+            if 'get' in args:
+                return self._ok('null')
+            if 'pm' in args:
+                return self._ok('package:/data/app/com.drill/base.apk')
+            return self._ok()
+        return fake
+
+    def _install(self, retry_ok=True):
+        with mock.patch.object(tools, 'connected_devices', return_value=['t1']), \
+             mock.patch.object(tools, '_physical_serial', return_value='PHYS-1'), \
+             mock.patch.object(tools, 'run', side_effect=self._adb(retry_ok)):
+            return tools.install_apk(self.project, None)
+
+    def test_重复包自动换_no_streaming_重试(self):
+        payload = self._install()
+        self.assertEqual(payload['installedDeviceIds'], ['PHYS-1'])
+        self.assertTrue(any('--no-streaming' in call for call in self.calls),
+                        '第一次报了重复包，必须自动重试而不是直接抛错')
+
+    def test_重试仍失败才报错且摘要给_adb_行(self):
+        with self.assertRaises(tools.ToolError) as ctx:
+            self._install(retry_ok=False)
+        self.assertEqual(ctx.exception.code, 'INSTALL_FAILED')
+        summary = ctx.exception.details['summary']
+        self.assertIn('INSTALL_FAILED_DUPLICATE_PACKAGE', summary)
+        self.assertNotIn('Performing Streamed Install', summary)
+
+
+class FailureSummaryTest(unittest.TestCase):
+    """失败摘要必须给定位行，不能拿 Gradle 的任务统计冒充（2026-11-20 实测：14 次构建里 5 次看不清真错）。"""
+
+    def _summary(self, stdout='', stderr='', exit_code=1, timed_out=False):
+        return tools._failure_summary({'stdout': stdout, 'stderr': stderr,
+                                       'exitCode': exit_code, 'timedOut': timed_out})
+
+    def test_优先编译器定位行(self):
+        got = self._summary(
+            stdout='> Task :app:compileDebugKotlin FAILED\n59 actionable tasks: 2 executed\n',
+            stderr="e: file:///x/Foo.kt:12:5 Unresolved reference 'Bar'\n"
+                   'FAILURE: Build failed with an exception.\n')
+        self.assertTrue(got.startswith("e: file:///x/Foo.kt:12:5"), got)
+
+    def test_没有编译错误时给失败任务(self):
+        got = self._summary(stdout='> Task :app:packageDebug FAILED\n88 actionable tasks: 11 executed\n',
+                            stderr='FAILURE: Build failed with an exception.\n')
+        self.assertEqual(got, '> Task :app:packageDebug FAILED')
+
+    def test_都没有就说清楚并指路_full(self):
+        got = self._summary(stdout='> Task :app:packageDebug\n59 actionable tasks: 2 executed\n',
+                            stderr='FAILURE: Build failed with an exception.\n'
+                                   '> Run with --stacktrace option to get the stack trace.\n')
+        self.assertIn('full=true', got)
+        self.assertNotIn('actionable tasks', got)
+
+    def test_详情不再重复塞一份_output(self):
+        details = tools._process_failure_details(
+            {'stdout': 'o', 'stderr': 'adb: failed to install: boom', 'exitCode': 1,
+             'timedOut': False}, 'build', ['x'], '/tmp')
+        self.assertNotIn('output', details)
+        self.assertEqual(details['summary'], 'adb: failed to install: boom')
+
+
 class MarketSentimentTest(unittest.TestCase):
     """kind=sentiment：入参校验与服务层直调入参（不碰网络）。
 

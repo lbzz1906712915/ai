@@ -13,9 +13,11 @@
 
 口径：
 - 文档、组件沿用各自已有检索（都是空白拆词 AND）；记忆、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
-- 每条只回命中的**一段**（`body` 超 1200 字截断；接口文档单条放宽到 4000 字，参数表不截半截），
+- 每条默认只回命中的标题、副标题、片段与 `ref`（L2），`body` 留空并提示 `detail=true`；
+  传 `detail=true`（App/管理面）才带这一段正文（超 2600 字截断；接口文档单条放宽到 4000 字）。
   带 `ref` 告诉调用方要全文去哪儿取；六源各回至多 `perSource` 条，避免一次塞满上下文。
-- 一次检索的总长度按 8000 字封顶（按有命中的源平分，每源至少留 1 条），想看某源更多就 `source` 收窄。
+- 一次检索的总长度：精简档 4000 字、`detail=true` 12000 字封顶（按有命中的源平分，每源至少留 1 条），
+  想看某源更多就 `source` 收窄。
 - 单字符的英文/数字词直接忽略：拼音逐键输入（`hen l`）的 `l` 会命中所有英文标题，只会带来噪音。
 - 工具与接口文档是「怎么调用」，不是内容本体；按需在 `groups` 里取，不要当成答案。
 - `source` 可把范围收到某一源或多源（`source=memory`、`source=doc,skill`，也认中文标签），
@@ -70,6 +72,7 @@ BODY_HITS_MAX = 3
 # 裁掉的条数会写进 warnings（此前无声丢弃，AI 不知道还有结果被砍）。
 # 想看某源更多就 source 收窄或调大 perSource，不收窄必然被这条兜住。
 TOTAL_CHARS = 12000
+LIGHT_CHARS = 4000
 
 _ROUTE = re.compile(r'<!--\s*route:\s*([A-Z]+)\s+(\S+)\s*-->')
 _HEADING = re.compile(r'^#{1,3} ')
@@ -542,13 +545,15 @@ def _tool_hits(terms, limit, tag_map):
     return out[:max(1, limit)]
 
 
-def search(query, per_source=3, sources=None, tags=None):
+def search(query, per_source=3, sources=None, tags=None, detail=True):
     """六源一次检索：返回 `groups[]`（只含有命中的源）与 `searched[]`（这次覆盖了哪些源）。
 
     每个词都要出现；各源沿用或补齐同一口径。`per_source` 限制单源条数（1-10）；
     结果按统一关联度从高到低排（标题就是检索词的排最前），文档与记忆另按各自置信度砍弱命中。
     `sources` 收窄范围（见 `parse_sources`），为空即六源全查；未知类型抛 ValueError。
     `tags` 是 AND 收窄：命中项必须带齐所有标签（q 里 `#标签` 等价），只能配检索词使用。
+    `detail` 默认 True（库内语义：带命中的那一段）；工具面显式传 False 走精简档——
+    只回标题+摘要+片段+ref，正文留空并提示按 ref 取一段。
     """
     per_source = max(1, min(int(per_source or 3), 10))
     chosen = parse_sources(sources)
@@ -596,11 +601,18 @@ def search(query, per_source=3, sources=None, tags=None):
         if not hits:
             continue
         groups.append({'source': key, 'label': LABELS[key], 'count': len(hits), 'hits': hits})
-    groups, dropped = _fit_total(groups)
+    if not detail:
+        for group in groups:
+            for hit in group['hits']:
+                if hit.get('body'):
+                    hit['body'] = ''
+                    hit['hint'] = '要这一段正文传 detail=true，或按 ref 直接取该段'
+    groups, dropped = _fit_total(groups, TOTAL_CHARS if detail else LIGHT_CHARS)
     total = sum(group['count'] for group in groups)
+    budget = TOTAL_CHARS if detail else LIGHT_CHARS
     if dropped:
         warnings.append({'source': '总量',
-                         'reason': (f'按 12000 字预算裁掉 {dropped} 条低关联结果；'
+                         'reason': (f'按 {budget} 字预算裁掉 {dropped} 条低关联结果；'
                                     '要看全就带 source 收窄或调大 perSource')})
     if wanted:
         known = {tag for values in tag_map.values() for tag in values}

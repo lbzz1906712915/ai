@@ -28,7 +28,8 @@ from . import (api_doc_md, api_usage, archive, components, config, control, diag
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
-from .services import (announcements as announcement_service, chain as chain_service,
+from .services import (announcements as announcement_service, bili as bili_service,
+                       chain as chain_service,
                        decision as decision_service, etf_flows as etf_service,
                        financials as financial_service, index_quote as index_service,
                        intraday as intraday_service, lowxi as lowxi_service,
@@ -177,6 +178,14 @@ def bool_param(query, name, fallback=False):
     if raw not in ('true', 'false'):
         raise ToolError('INVALID_BOOLEAN', f'{name} 必须是 true 或 false')
     return raw == 'true'
+
+
+def flag_param(query, name, fallback=False):
+    """宽松布尔：桥注入精简档用 lean=1，模型手写 true/1/yes 都认。"""
+    raw = str((query.get(name) or [''])[0] or '').strip().lower()
+    if not raw:
+        return fallback
+    return raw in ('1', 'true', 'yes', 'on')
 
 
 def bool_body(body, name, fallback=False):
@@ -804,23 +813,64 @@ def debug_targets(discovery=None):
     return {'devices': cards, 'debugTarget': target}
 
 
+# Gradle 的尾巴里这些行没有任何诊断价值：任务统计、UP-TO-DATE 清单、失败横幅。
+# 以前取「最后一行」当摘要，结果每次都回 "59 actionable tasks: 2 executed, 57 up-to-date"，
+# 真正的编译错误在 stderr 第一行，得再翻一次 details 才看得见（2026-11-20 实测踩到）。
+_GRADLE_NOISE = re.compile(
+    r'^(?:\d+ actionable tasks:'
+    r'|BUILD (?:FAILED|SUCCESSFUL) in'
+    r'|\[Incubating\]|Deprecated Gradle features'
+    r'|You can use|See https://|Get more help|Run with --'
+    r'|>\s*(?:Run with|Get more help|Try:|See )'
+    r'|Starting a Gradle Daemon|Gradle build daemon|Daemon (?:will )?stop'
+    r'|Performing Streamed Install'
+    r'|w: |WARNING:'
+    r'|==> )')
+_COMPILER_LINE = re.compile(r'^(?:e:\s|error:|ERROR:|adb: |.*:\d+:\d+:\s+error:)')
+_TASK_FAILED = re.compile(r'^>\s*Task .*FAILED$')
+_TASK_LINE = re.compile(r'^>\s*Task ')
+
+
+def _failure_summary(result):
+    """从构建/安装输出里挑一行真正说明问题的，按诊断价值分档。"""
+    lines = [line.strip() for line in
+             (str(result.get('stderr') or '') + '\n' + str(result.get('stdout') or '')).splitlines()
+             if line.strip()]
+    for line in lines:                       # 1) 编译器定位行，最精确
+        if _COMPILER_LINE.match(line):
+            return line
+    for line in lines:                       # 2) 失败的 Gradle 任务
+        if _TASK_FAILED.match(line):
+            return line
+    for index, line in enumerate(lines):     # 3) what went wrong 的第一段正文
+        if line.startswith('* What went wrong:'):
+            rest = [x for x in lines[index + 1:index + 6]
+                    if not _GRADLE_NOISE.match(x) and not x.startswith('* ')
+                    and not _TASK_LINE.match(x)]
+            if rest:
+                return rest[0]
+    # 4) 都没有就照实说：输出里确实没有定位行，别再拿统计行冒充结论
+    if result.get('timedOut'):
+        return '进程超时（已等待上限）'
+    code = result.get('exitCode')
+    return (f'失败（退出码 {code}）：输出里没有可定位的错误行，'
+            '要原始 stdout/stderr 传 full=true')
+
+
 def _process_failure_details(result, phase, command, cwd):
     """保留失败原始证据，并给客户端一个可直接显示的诊断摘要。"""
     stdout = str(result.get('stdout') or '')
     stderr = str(result.get('stderr') or '')
-    combined = (stderr + '\n' + stdout).strip()
-    lines = [line.strip() for line in combined.splitlines() if line.strip()]
-    summary = lines[-1] if lines else ('进程超时' if result.get('timedOut') else '子进程未返回错误信息')
     return {
         'phase': phase,
         'command': [str(x) for x in command],
         'cwd': str(cwd),
         'exitCode': result.get('exitCode'),
         'timedOut': bool(result.get('timedOut')),
-        'summary': summary[:1000],
+        'summary': _failure_summary(result)[:1000],
+        # stdout/stderr 已经覆盖全部内容，不再额外拼一份 output（同内容第三遍，纯占体积）
         'stdout': stdout[-12000:],
         'stderr': stderr[-12000:],
-        'output': combined[-16000:],
     }
 
 
@@ -887,6 +937,16 @@ def install_apk(project, device_serial):
                 # 厂商 ROM（MIUI 等）会拦掉 adb install：弹确认框，超时即判定为用户取消。
                 # 改走 shell 身份安装：先推到 /data/local/tmp，再 pm install -r。
                 install = install_via_shell(project, serial, apk)
+                output += install['stdout']
+                error += install['stderr']
+            if not install['ok'] and any(code in (install['stderr'] or '') for code in
+                                         ('INSTALL_FAILED_DUPLICATE_PACKAGE',
+                                          'INSTALL_FAILED_ALREADY_EXISTS')):
+                # 本机 HyperOS/MIUI 上 -r 偶发报「重复包」；改成先推后装（--no-streaming）
+                # 能过去。已知坑，别让调用方再手工补一条 adb（2026-11-20 实测）。
+                install = run(config.ADB_BIN,
+                              ['-s', serial, 'install', '-r', '--no-streaming', str(apk)],
+                              project['root'], {}, 180000)
                 output += install['stdout']
                 error += install['stderr']
             if not install['ok']:
@@ -1164,8 +1224,7 @@ def build_project(args):
                 'project': pid, 'projectName': project['name'],
                 'device': device, 'requestedDevice': serial or 'all',
                 'debugTarget': debug_targets()['debugTarget'],
-                'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
-                'buildStderr': result['stderr']}
+                'buildExitCode': result['exitCode']}
     install = install_apk(project, serial)
     # 装完最自然的下一步是"到设备上核对"，但安装事实不等于调试授权：这里给的是按设备卡开关
     # 与实时发现算出的调试目标（与 /status 的 debugTarget 同一判定），不是"装过哪台"。
@@ -1176,9 +1235,25 @@ def build_project(args):
                     'published': published,
                     'buildDaemons': daemons,
                     'artifact': {'kind': 'apk', 'relativePath': project['apk'], 'exists': True},
-                    'buildExitCode': result['exitCode'], 'buildStdout': result['stdout'],
-                    'buildStderr': result['stderr']})
+                    'buildExitCode': result['exitCode']})
     return install
+
+
+# ---- B 站视频内容提取（字幕优先，没字幕走本机语音转写，实现见 guard/services/bili.py）----
+
+def bili_extract(query):
+    """GET /v1/bili：B 站视频元数据 + 字幕/音频转写。长任务：整段转写可到十几分钟。"""
+    target = (query.get('url', query.get('bv', [None]))[0] or '').strip()
+    if not target:
+        raise ToolError('INVALID_ARGUMENT', 'url 必填：BV 号、视频页 URL 或 b23.tv 短链')
+    if len(target) > 500:
+        raise ToolError('INVALID_ARGUMENT', 'url 超过 500 字符')
+    try:
+        payload, warnings = run_service('B 站视频提取', bili_service.extract, target,
+                                        timeout_ms=(config.ASR_TIMEOUT + 120) * 1000)
+    except bili_service.BiliError as exc:
+        raise ToolError(exc.code, exc.message, exc.status, exc.retryable) from None
+    return 'bili.extract', payload, [w for w in (warnings or []) if isinstance(w, str)]
 
 
 # ---- 联网搜索（上游 = 守护托管的 open-websearch daemon，实现见 guard/websearch.py） ----
@@ -1620,6 +1695,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游（MCP: guard_schedule_tasks_list）'},
             {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404（MCP: guard_schedule_tasks_detail）'},
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou（MCP: guard_market_query）'},
+            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B 站视频内容提取，url=BV 号/视频页 URL/短链；元数据+CC 字幕或本机语音转写，长视频耗时可达十几分钟（MCP: guard_bili_extract）'},
             {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}（MCP: guard_practice_exam_inspect）'},
             {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}（MCP: guard_practice_exam_page_images）'},
             {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}（MCP: guard_practice_exam_parse）'},
@@ -1627,7 +1703,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/search/all', 'purpose': '统一检索（本地六源：文档/记忆/组件/技能/接口文档/工具清单）：q 必填、空白拆词每个词都要出现，source 逗号分隔收窄到指定类型（doc/memory/component/skill/api/tool，也认中文，未知值 400），tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在 assets/search-tags.json），perSource 1-10 默认 3；回 groups[] 每条带 tags、snippet、body（整节，超 2600 字截断并注明剩余字数，接口文档单条 4000 字）与 ref（全文去哪儿取），六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条），六源全查时总长度按 12000 字封顶（按源平分，每源至少 1 条，裁掉的条数写进 warnings），单字符英文/数字词忽略，接口命中另带 module/method/path，单源出错只记 warnings（MCP: guard_search_all）'},
             {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文（MCP: guard_search_fetch）'},
             {'method': 'GET', 'path': '/v1/search/status', 'purpose': '联网搜索服务自述：上游版本、能力清单、生效引擎与搜索模式、守护侧端口与允许引擎；用来区分"搜索没结果是站点问题还是服务没起"（MCP: guard_search_status）'},
-            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）（MCP: guard_memory_search）'},
+            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ claims&q= 主张级检索（先按篇路由，再回最匹配的一条主张＋出处＋失效状态）（MCP: guard_memory_search）'},
             {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（MCP: guard_memory_dupcheck）'},
             {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md 文件，记忆根相对路径]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard_memory_verify）'},
             {'method': 'POST', 'path': '/v1/memory/audit', 'purpose': '记忆健康审计（只读）：body {staleDays?, overlap?, maxLines?, maxSectionChars?}，回近重复簇（tf-idf 余弦）、超长段、过期未更新、未登记、失效链与断链；巩固阶段只按这份候选动手，接口本身不改文件（MCP: guard_memory_audit）'},
@@ -1642,7 +1718,7 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（MCP: guard_opencode_session_delete）'},
             {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（MCP: guard_android_pair）'},
             {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（MCP: guard_android_reconnect）'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过；构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些，下次构建由工具自动重启（MCP: guard_android_build_install）'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过；构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些，下次构建由工具自动重启。回包只说结论：成功给版本/设备/APK 路径，不再附 Gradle 任务清单；失败时 error.details.summary 是编译器定位行（e: file:…）或失败任务行，要原始 stdout/stderr 用 MCP full=true；-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改 --no-streaming 重试一次（MCP: guard_android_build_install）'},
             {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行（MCP: guard_android_busy_list）'},
             {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定（MCP: guard_android_busy_set）'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard_git_sync）'},
@@ -1658,7 +1734,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/skill/{name}', 'purpose': '技能库·读：某技能 SKILL.md 全文+附属文件相对清单（MCP: guard_skill_get）'},
             {'method': 'POST', 'path': '/v1/skill/{name}', 'purpose': '技能库·增/改：body {content} 整篇覆盖 SKILL.md，frontmatter 必备 name/description 且名实一致（MCP: guard_skill_set）'},
             {'method': 'POST', 'path': '/v1/skill/{name}/delete', 'purpose': '技能库·删：删除整个技能目录，body {confirm} 须逐字等于技能名（MCP: guard_skill_delete）'},
-            {'method': 'POST', 'path': '/v1/diagram/render', 'purpose': '图表·渲染：body {type, candidate, slug?, quality?}，用技能库 archify 把 candidate JSON 渲染成独立 HTML，落图表库（默认 ~/AI/output/diagrams）并返回 id/path/bytes/url（/api/v1/diagram/open 深链）与 open（插件页跳转）；布局与配色由渲染器决定（MCP: guard_diagram_render）'},
+            {'method': 'POST', 'path': '/v1/diagram/render', 'purpose': '图表·渲染：body {type, candidate, slug?, quality?}，用技能库 archify 把 candidate JSON 渲染成**一张 SVG 图片**（archify 的 HTML 只是中间源，收在图表库的隐藏 .src/ 里），落图表库（默认 ~/AI/.tmp/diagrams）并返回 id/path/bytes/url（/api/v1/diagram/open 深链，302 到 view）与 open（/api/v1/diagram/view 直链）；SVG 无工具栏、无脚本，浏览器原生看图、手势放大；布局与配色由渲染器决定（MCP: guard_diagram_render）'},
         ],
     }
 
@@ -1748,12 +1824,17 @@ def capabilities():
         'history': prop('boolean', 'chain：附各指标最近 120 日序列'),
     }
     memory_props = {
-        'kind': prop('string', '检索模式：index 全目录 / search 全文检索 / doc 取原文',
-                     enum=['index', 'search', 'doc']),
-        'q': prop('string', '检索词；kind=search 时必填（≤400 字符）'),
+        'kind': prop('string', '默认按 q 判断：给了 q 走 search，没给走 index；doc/claims 要显式传',
+                     enum=['index', 'search', 'doc', 'claims']),
+        'q': prop('string', '检索词；kind=search 或 claims 时必填（≤400 字符）'),
         'limit': prop('integer', 'kind=search：返回条数 1-20（默认 5）'),
+        'group': prop('string', 'kind=index 精简档：只看某一个 ## 大分类（如 工程项目）'),
         'file': prop('string', '记忆根内相对 .md 路径；kind=doc 时必填'),
+        'section': prop('string', 'kind=doc：段标题（正文里的 # 标题），只回这一段'),
+        'lines': prop('string', 'kind=doc：行段，形如 12-40（从 1 起）'),
+        'outline': prop('boolean', 'kind=doc：只回标题树，用来挑段'),
         'tail': prop('integer', 'kind=doc：只取最后 N 行，1-2000'),
+        'whole': prop('boolean', '整篇/全量：等同桥的 full=true，桥未升级时用它取全文'),
     }
     secret_props = {
         'category': prop('string', '分类名：小写字母/数字/连字符，如 github、frp、llm'),
@@ -1762,6 +1843,11 @@ def capabilities():
         cap('market.query', 'GET', '/v1/market',
             '行情查询：kind 决定口径；输出是状态描述非买卖指令，最终判断按 ai/memory/user-investment-principles.md 原则。',
             obj(market_props, required=['kind']), read_only=True),
+        cap('bili.extract', 'GET', '/v1/bili',
+            'B 站视频内容提取：url 传 BV 号/视频页 URL/b23.tv 短链，回元数据 + 正文（优先 CC 字幕，'
+            '没有字幕才下音频做本机语音转写，长视频耗时可达十几分钟）。',
+            obj({'url': prop('string', 'BV 号、视频页 URL 或 b23.tv 短链（≤500 字符）')},
+                required=['url']), read_only=True),
         cap('system.help', 'GET', '/help',
             '守护接口全量清单（管理面 /api/v1/*、工具面 /v1/*）与参数约定；调守护接口前先查这里，不猜路径。',
             obj({}), read_only=True),
@@ -1792,17 +1878,19 @@ def capabilities():
                 required=['url']), read_only=True),
         cap('search.all', 'GET', '/v1/search/all',
             '统一检索（本地内容，不联网）：一次查六源——文档、记忆、组件、技能、接口文档、工具清单，'
-            '每个词都要出现；只回命中的那一节（body 超 2600 字截断并注明剩余字数，接口文档单条放宽到 4000 字，'
-            '参数表不截半截）并带 ref 说全文去哪儿取；接口命中还带 module/method/path。'
+            '每个词都要出现；默认只回标题+摘要+片段+ref（不带正文），detail=true 才带命中的那一节'
+            '（超 2600 字截断并注明剩余字数，接口文档单条放宽到 4000 字，参数表不截半截）。'
             '六源按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，'
             '文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回）；'
-            '六源全查时总长度按 12000 字封顶（按源平分，每源至少 1 条，裁掉的条数写进 warnings），单字符英文/数字词直接忽略；'
+            '总长度精简档 4000 字、detail=true 12000 字封顶（按源平分，每源至少 1 条，裁掉的条数写进 warnings），'
+            '单字符英文/数字词直接忽略；'
             'source 收到某一源或多源，tags 让多个标签同时命中（AND），精确查找时两样一起用。'
             '找「这个项目/我自己怎么规定的、有什么组件、工具怎么调」先调它，别一处处试。',
             obj({'q': prop('string', '检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤'),
                  'source': prop('string', '只查这几类，逗号分隔；可选 doc/memory/component/skill/api/tool，也认中文标签，省略＝六源全查'),
                  'tags': prop('string', '标签过滤，逗号分隔可多个且必须全部命中（AND）；标签见 assets/search-tags.json'),
-                 'perSource': prop('integer', '每个源最多回几条，1-10，默认 3')},
+                 'perSource': prop('integer', '每个源最多回几条，1-10，默认 3'),
+                 'detail': prop('boolean', 'true=附带命中的那一段正文（默认只回摘要与 ref）')},
                 required=['q']), read_only=True),
         cap('search.status', 'GET', '/v1/search/status',
             '联网搜索服务自述：上游版本/能力/生效引擎与模式，用来判断"搜索没结果"是站点问题还是服务没起。',
@@ -1828,7 +1916,9 @@ def capabilities():
                  'includePageImages': prop('boolean', '列出含图像页，默认 true')},
                 required=['path', 'answerPath', 'questionCount']), read_only=True),
         cap('memory.search', 'GET', '/v1/memory',
-            '长期记忆只读检索（真相源 ai/memory）；调一次 memory.search 或 search.all 即解锁本会话有副作用工具。',
+            '长期记忆只读检索（真相源 ai/memory）；调一次即解锁本会话有副作用工具。'
+            '默认精简三层：index 一篇一行路由句、search 只回摘要+片段+ref、doc 只回标题树+首段；'
+            '要正文按 section=标题 或 lines=a-b 取一段，整篇才传 full=true。',
             obj(memory_props), read_only=True),
         cap('memory.dupcheck', 'POST', '/v1/memory/dupcheck',
             '归档·写入前查重：候选事实 vs 现有记忆，逐条命中信号。',
@@ -1862,6 +1952,7 @@ def capabilities():
                  'mode': prop('string', 'upsert=覆盖正文（默认）/ append=追加到正文末尾 / meta=只改 frontmatter（正文原样保留）',
                               enum=['upsert', 'append', 'meta']),
                  'label': prop('string', 'README 登记行的一句话标签，缺省取 description 前 40 字'),
+                 'lenient': prop('boolean', 'true=跳过「一句话」字数闸（只给合并/迁移存量用，新记忆别开）'),
                  'section': prop('string', 'README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾')},
                 required=['file', 'description', 'body']), side_effects=True),
         cap('archive.digest', 'GET', '/v1/archive/digest',
@@ -1898,7 +1989,9 @@ def capabilities():
             obj({'sessionId': prop('string', '会话 ID（ses_…）')}, required=['sessionId']),
             side_effects=True, idempotent=True),
         cap('android.build-install', 'POST', '/v1/android/build',
-            '构建并安装 APK 到指定/全部设备；无设备连接时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath。',
+            '构建并安装 APK 到指定/全部设备；无设备连接时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath。'
+            '失败时 error.details.summary 是编译器定位行（e: file:…）或失败任务行，不再复述 Gradle 任务统计；'
+            '构建成功只回版本/设备/APK 路径，原始 stdout/stderr 仅失败时给、要全文用 MCP full=true。',
             obj({'project': prop('string', 'practice/service-manager/music/component-library/browser（缺省 service-manager）',
                                  enum=['practice', 'service-manager', 'music', 'component-library', 'browser']),
                  'device': prop('string', 'phone|tablet 单台，可选；不传装到所有已发现且开关打开的设备'),
@@ -1952,11 +2045,13 @@ def capabilities():
             '找内容先 search.all（source=doc 只回命中的那一段）；清单与整篇读是给「确实要知道有哪些」「确实要整篇」用的。',
             obj({}), read_only=True),
         cap('docs.get', 'GET', '/v1/docs/{id}',
-            '内容库·读文档：文档板块原文，分页回（默认每页 8000 字符，带 offset/nextOffset）。'
-            '找内容一律先调 search.all（source=doc）拿命中的那一段；只有确实要把整篇读下来才用它，并按页取，别一次塞满上下文。',
+            '内容库·读文档：默认精简——标题树 + 首段；section=标题 只取那一段；full=true 才整篇分页（每页 8000 字符）。'
+            '找内容先 search.all（source=doc）拿片段，别整篇拉。',
             obj({'id': prop('string', '文档板块 id（文件名去 .md），如 开发规范、组件库'),
-                 'maxChars': prop('integer', '本页最多多少字符，500-20000，默认 8000'),
-                 'offset': prop('integer', '从第几个字符开始，0 起，翻页看 nextOffset')},
+                 'section': prop('string', '段标题（# 标题），只回这一段'),
+                 'outline': prop('boolean', '只回标题树'),
+                 'maxChars': prop('integer', 'full=true 时每页最多多少字符，500-20000，默认 8000'),
+                 'offset': prop('integer', 'full=true 时从第几个字符开始，0 起，翻页看 nextOffset')},
                 required=['id']), read_only=True),
         cap('components.list', 'GET', '/v1/components',
             '组件库·清单：全部组件一行一个（英文名、中文名、用途、参数），组件本体在 App 组件页，不再有 md。'
@@ -1974,8 +2069,11 @@ def capabilities():
             '技能库·查：全部技能（名称/描述/大小/更新时间）。按技能名寻址，不含存储位置。',
             obj({}), read_only=True),
         cap('skill.get', 'GET', '/v1/skill/{name}',
-            '技能库·读：SKILL.md 全文与附属文件清单；不存在 404。',
-            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线')},
+            '技能库·读：默认 SKILL.md 全文与附属文件清单（技能就是执行说明，按段取反而多一次往返）；'
+            'outline=true 只回标题树、section=标题 只回那一段；不存在 404。',
+            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
+                 'section': prop('string', '只回这一段（正文里的标题）'),
+                 'outline': prop('boolean', '只回标题树')},
                 required=['name']), read_only=True),
         cap('skill.set', 'POST', '/v1/skill/{name}',
             '技能库·增/改：整篇覆盖 SKILL.md。content 须以 --- frontmatter 开头的完整文本，'
@@ -1989,7 +2087,7 @@ def capabilities():
                  'confirm': prop('string', '确认词，逐字等于技能名')},
                 required=['name', 'confirm']), side_effects=True, idempotent=False),
         cap('diagram.render', 'POST', '/v1/diagram/render',
-            '图表·渲染：把 archify 的 candidate JSON 渲染成独立 HTML，落到图表库（默认 ~/AI/output/diagrams），返回 id 与深链。质量门自动跑 validate/deliver/check，本机无 Chrome 时只跳浏览器复核。',
+            '图表·渲染：把 archify 的 candidate JSON 渲染成一张 SVG 图片，落到图表库（默认 ~/AI/.tmp/diagrams），返回 id 与深链。质量门自动跑 validate/deliver/check，再用无头 Chromium 走 archify 自己的「导出 SVG」得到独立图片；HTML 源留在隐藏的 .src/ 里。本机无 Chrome 时导出会失败（DRAW_ENGINE_MISSING）。',
             obj({'type': prop('string', '图类型：architecture/workflow/sequence/dataflow/lifecycle/erd/tree/class/timeline/waterfall/explainer'),
                  'slug': prop('string', '文件名主干，建议 ASCII；省略或全非法字符时用时间戳命名'),
                  'quality': prop('string', 'standard|showcase，默认 standard；showcase 边距更大、更细致'),
@@ -2244,7 +2342,13 @@ def dispatch_market(query):
 
 
 def dispatch_memory(query):
-    """长期记忆只读检索（真相源 ai/memory，engramory 管辖写入口径）。"""
+    """长期记忆只读检索（真相源 ai/memory，engramory 管辖写入口径）。
+
+    工具面默认走精简档（lean=1）：老桥没升级也能拿到一篇一行/一段的结果；
+    管理面（/api/v1/memory，App 用）不走这里，仍拿完整元数据。
+    """
+    if 'lean' not in query and 'whole' not in query:
+        query = dict(query, lean=['1'])
     try:
         return memory.dispatch(query)
     except ValueError as exc:
@@ -2333,6 +2437,8 @@ def dispatch(method, path, query, body):
             return 'android.busy.list', busy_devices(), []
         if path == '/v1/market':
             return dispatch_market(query)
+        if path == '/v1/bili':
+            return bili_extract(query)
         if path == '/v1/search':
             warn, payload = search_web(query)
             return 'search.web', payload, warn
@@ -2353,7 +2459,8 @@ def dispatch(method, path, query, body):
                 raise ToolError('INVALID_ARGUMENT', str(exc), 400) from exc
             try:
                 payload = search_all.search(q, int_param(query, 'perSource', 3, 1, 10),
-                                            sources, query.get('tags'))
+                                            sources, query.get('tags'),
+                                            detail=flag_param(query, 'detail'))
             except ValueError as exc:  # 例如只给了 #标签、没有检索词
                 raise ToolError('INVALID_ARGUMENT', str(exc), 400) from exc
             # warnings 是 Envelope 保留键，留在 payload 里会被平铺逻辑丢掉（MCP 还会剥掉 data），
@@ -2393,6 +2500,24 @@ def dispatch(method, path, query, body):
         if path.startswith('/v1/docs/'):
             doc_id = urllib.parse.unquote(path[len('/v1/docs/'):])
             try:
+                section = (query.get('section', [''])[0] or '').strip()
+                if section:
+                    return 'docs.get', documents.section(doc_id, section), []
+                if flag_param(query, 'outline'):
+                    return 'docs.get', documents.outline(doc_id), []
+                if flag_param(query, 'lean'):
+                    heads = documents.outline(doc_id)
+                    payload = {'ok': True, 'id': doc_id, 'title': heads['title'],
+                               'outline': heads['outline'], 'outlineTotal': heads['outlineTotal'],
+                               'hint': '按 section=标题 取一段；要整篇传 full=true'}
+                    # 第一条标题通常是 H1 书名，会把全篇包进来：从第二条起给第一段正文
+                    for head in heads['outline'][1:] or heads['outline']:
+                        seg = documents.section(doc_id, head['heading'], limit=3000)
+                        if seg['markdown'].strip():
+                            payload.update({'section': seg['heading'], 'markdown': seg['markdown'],
+                                            'nextHeading': seg['nextHeading']})
+                            break
+                    return 'docs.get', payload, []
                 doc = documents.read(doc_id)
                 # 分页：整篇动辄上万字，一次全塞进上下文只会把真正要看的那句冲掉
                 size = int_param(query, 'maxChars', 8000, 500, 20000)
@@ -2429,7 +2554,13 @@ def dispatch(method, path, query, body):
         if path == '/v1/skill':
             return 'skill.list', skill_call('list_skills'), []
         if path.startswith('/v1/skill/'):
-            return 'skill.get', skill_call('get_skill', urllib.parse.unquote(path[len('/v1/skill/'):])), []
+            name = urllib.parse.unquote(path[len('/v1/skill/'):])
+            section = (query.get('section', [''])[0] or '').strip()
+            if section:
+                return 'skill.get', skill_call('section_skill', name, section), []
+            if flag_param(query, 'outline'):
+                return 'skill.get', skill_call('outline_skill', name), []
+            return 'skill.get', skill_call('get_skill', name), []
     elif method == 'POST':
         if path == '/v1/practice/exam/inspect':
             source = str(body.get('path') or '').strip()
@@ -2510,8 +2641,7 @@ def dispatch(method, path, query, body):
                 if exc.code == 'DRAW_TIMEOUT':
                     raise ToolError('DRAW_TIMEOUT', exc.message, exc.status) from None
                 raise ToolError('DRAW_FAILED', exc.message, exc.status) from None
-            payload['open'] = ('/h5/diagrams/index.html?open='
-                               + urllib.parse.quote(payload['id']))
+            payload['open'] = diagrams.open_location(payload['id'])
             return 'diagram.render', payload, []
         if path == '/v1/git/sync':
             return 'git.sync', git_sync(body), []
