@@ -15,7 +15,7 @@ Practice 是独立的备考与练习系统。
 - 后端：`practice-back/`
 - 前端：`practice-front/` 是零构建静态站，由后端直接托管在 `/pages/<name>.html`。`pages/` 放各页自有件（同名 html/js/css），`public/` 放跨页共享件（js/css/vendor/img）；共享样式加载顺序固定 base → 页内 css → redesign，后者优先级最高。
 - Android 壳：`shell/`
-- APK 构建、打包、安装统一使用 Guard 工具 `guard_android_build_install`，项目 ID 为 `practice`；不再直接调用 `shell/tools/build-macos-install.sh`。
+- APK 构建、打包、安装统一走 Guard 的普通 HTTP 接口 `POST /v1/android/build`（不进 MCP），项目 ID 为 `practice`；不再直接调用 `shell/tools/build-macos-install.sh`。
 - 后端工具：`practice-back/tools/` 只保留薄客户端 `api_client.py` 和运维自检 `self_check.py`；一次性迁移脚本做完就移出项目，不留在树里。
 - 服务自述：`practice-back/service.json` 声明入口、解释器、日志目录和健康检查路径；统一守护按这份声明拉起进程，不在自己代码里写死本项目布局。
 - 测试：在 `practice-back/` 下执行 `python3 -m unittest discover -s tests -q`，零依赖可离线跑；后端未启动时在线用例自动跳过，不算失败。
