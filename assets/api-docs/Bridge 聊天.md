@@ -342,7 +342,7 @@ curl -X GET '{{base}}/api/v1/chat/events?since=1'
 
 所属面：管理面　分组：Bridge 聊天
 
-聊天域事件流（需 X-Android-ID，text/event-stream）：守护把 serve 原始事件归类成端无关契约，端上不必再自己解析引擎形状。事件名固定 chat，data 每条带 contractVersion/seq/at/sessionId/turnId/type；type=status（busy|idle|retry|error，轮次起止的唯一真相）、tool（toolId/name/raw/state=running|done|error/detail，已翻成中文动作名）、message（partId/part/delta，正文与思考的增量）、question（requestId/questions/state=asked|answered|rejected，reason=snapshot 表示由校准补发；questions[] 每题带 header=引擎小标题、question=问题正文、options、multiple，端上两行都要显示）、permission、session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。终态丢失由桥的 15 秒真忙闲快照校准（reason=snapshot）。连接每 15 秒写 : ping 心跳；GET /api/v1/bridge/events 原样转发照旧可用
+聊天域事件流（需 X-Android-ID，text/event-stream）：守护把 serve 原始事件归类成端无关契约，端上不必再自己解析引擎形状。事件名固定 chat，data 每条带 contractVersion/seq/at/sessionId/turnId/type；type=status（busy|idle|retry|error，轮次起止的唯一真相）、tool（toolId/name/raw/state=running|done|error/detail，已翻成中文动作名）、message（partId/part/delta，正文与思考的增量）、question（requestId/questions/state=asked|answered|rejected，reason=snapshot 表示由校准补发；questions[] 每题带 header=引擎小标题、question=问题正文、options、multiple，端上两行都要显示）、permission、session（action=deleted）、fuse（执行熔断提示+reason，轮次继续）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。终态丢失由桥的 15 秒真忙闲快照校准（reason=snapshot）。连接每 15 秒写 : ping 心跳；GET /api/v1/bridge/events 原样转发照旧可用
 
 <!-- /route -->
 
