@@ -34,7 +34,7 @@ Agent 侧当前主要工具（完整以后台清单为准）：
 
 - `guard_memory_search` / `guard_memory_dupcheck` / `guard_memory_verify`：长期记忆检索与归档机械步骤
 - `guard_market_query`：查询行情与公告
-- `guard_android_build_install`：构建并安装 Android APK
+- 安卓装机不占 MCP：走普通接口 `POST /v1/android/build` / `POST /v1/android/pair` / `POST /v1/android/reconnect`
 - `guard_git_sync`：盘点或推送 Git 仓库
 - `guard_system_help` / `guard_system_catalog`：守护接口自述与能力目录（调接口前先查，别猜路径）
 - `guard_schedule_tasks_list` / `guard_schedule_tasks_detail`：定时任务排班清单与单个任务的运行流水
@@ -320,12 +320,6 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源拒绝（例外：允许清单设备可读 GET /v1/market） |
 | `CROSS_ORIGIN_FORBIDDEN` | 403 | 否 | 浏览器带外部站点 Origin 的跨站请求被拒绝；原生 App/curl 无 Origin 不受影响 |
 | `DEVICE_NOT_FOUND` | 409 | 是 | 指定设备未连接或未授权 |
-| `DEVICE_BUSY` | 409 | 否 | 目标设备均已标记繁忙，构建安装整单止步（不跑构建）；解除见 POST /v1/android/busy |
-| `DEVICE_BUSY_STATE_UNREADABLE` | 500 | 否 | 繁忙状态文件损坏（~/.guard/device-busy.json），修复或删除后重试 |
-| `INVALID_SERIAL` | 400 | 否 | 繁忙标记 deviceSerial 缺失 / 非字符串 / 超 200 字符 |
-| `INVALID_BUSY` | 400 | 否 | 繁忙标记 busy 不是布尔值 |
-| `INVALID_NOTE` | 400 | 否 | 繁忙标记 note 不是字符串 |
-| `BUSY_LIST_FULL` | 500 | 否 | 繁忙清单达到上限（200 条），先解除不用的标记 |
 | `BODY_TOO_LARGE` | 413 | 否 | 请求体超过上限 |
 | `MESSAGE_TOO_LARGE` | 413 | 否 | 提交信息超过长度上限 |
 | `ARTIFACT_NOT_FOUND` | 500 | 否 | 构建成功但 APK 产物不存在 |
@@ -372,7 +366,6 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 
 | code | 出现接口 | 含义 |
 |---|---|---|
-| `DEVICE_BUSY_SKIPPED` | `POST /v1/android/build` | 部分目标设备被标记繁忙，本次安装逐台跳过（明细在 `skippedDevices`） |
 
 ## 接口校验
 

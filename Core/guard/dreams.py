@@ -22,7 +22,7 @@ from . import config
 _DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 # frontmatter 里这几个键是数字指标，读时转成 int；其余一律按字符串
 _METRIC_KEYS = ('sessions', 'memoryFiles', 'promoted', 'merged', 'superseded',
-                'archived', 'disputed', 'clusters', 'health', 'elapsedSec')
+                'disputed', 'clusters', 'health', 'elapsedSec')
 MAX_BYTES = 512 * 1024
 
 
@@ -77,7 +77,7 @@ def summary_of(meta, body=''):
         line = line.strip().lstrip('>').strip()
         if line and not line.startswith('#') and not line.startswith('---'):
             return line[:120]
-    parts = [f'{k}={v}' for k, v in _metrics(meta).items() if k in ('promoted', 'merged', 'archived')]
+    parts = [f'{k}={v}' for k, v in _metrics(meta).items() if k in ('promoted', 'merged')]
     return '，'.join(parts) or '无摘要'
 
 

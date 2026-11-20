@@ -109,7 +109,6 @@ def claims_of(doc):
         item['name'] = doc.get('name') or ''
         item['description'] = doc.get('description') or ''
         item['aliases'] = ' '.join(doc.get('aliases') or [])
-        item['archived'] = doc['file'].startswith('archive/')
         item['superseded_by'] = doc.get('superseded_by') or ''
         item['updated'] = doc.get('updated') or ''
         item['line'] = (doc.get('body') or '')[:block['start']].count('\n') + 1
@@ -132,7 +131,7 @@ def index(root=None):
 
 def coverage(root=None):
     """迁移进度：还有多少篇是「整篇搬运」而不是主张。巩固班次按这个数报账。"""
-    docs = [d for d in _docs(root) if not d['file'].startswith('archive/')]
+    docs = _docs(root)
     files = claims = paragraphs = covered = 0
     unmigrated = []
     for doc in docs:
@@ -176,7 +175,7 @@ def search(query, limit=5, root=None):
     toks = memory.tokens_for(query)
     if not toks:
         raise ValueError('q 不能为空（检索需给出词元）')
-    items = [c for c in index(root) if not c['archived']]
+    items = index(root)
     idf = _idf(items)
     hits = []
     for claim in items:

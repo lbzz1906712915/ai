@@ -373,7 +373,7 @@ _register('opencode_distill', '记忆精炼', '记忆',
           config.OPENCODE_DISTILL_TIME, retry_in=600, max_retries=4, ai=True)
 _register('memory_dream', '记忆巩固', '记忆',
           '每天 04:20 排一班夜间巩固：先跑确定性审计（近重复簇/超长段/过期/未登记/失效链），'
-          '再只按候选动手——高相似簇合并（源文件进 archive/ 留指针）、同主题簇加 related 互指、'
+          '再只按候选动手——高相似簇合并（正文并入目标后删源文件）、同主题簇加 related 互指、'
           '不删任何记忆；矛盾只标 disputed 等裁决。每满 7 天开一班只读模型会话写反思。'
           '产物落 output/dreams/YYYY-MM-DD.md（不进检索、凌晨清理不碰），没活干也写「今夜无晋升」。',
           lambda logger: _normalize('memory_dream', _run_memory_dream),

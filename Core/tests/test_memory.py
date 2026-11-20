@@ -162,15 +162,12 @@ class MemoryWriteTest(unittest.TestCase):
         self.assertEqual(lines.index('- [gamma](gamma.md) — 丙'), lines.index('- [beta](beta.md) — 乙') + 1)
 
     def test_unsectioned_write_lands_in_misc_group(self):
-        """没给 section 就落「未分组」：不能追加到文件末尾，也不能硬塞进最后一个分组。"""
-        (self.root / 'README.md').write_text(
-            '# 记忆索引\n\n## 通用执行纪律\n- [alpha](alpha.md) — 甲\n\n'
-            '## 已退役（原文留档，不作现行口径）\n- [old](archive/old.md) — 旧\n', encoding='utf-8')
+        """没给 section 就落文末「未分组」：不能硬塞进最后一个分组。"""
         memory.write({'file': 'gamma.md', 'description': '丙', 'body': '正文'}, root=self.root)
         text = (self.root / 'README.md').read_text(encoding='utf-8')
         self.assertIn('## 未分组', text)
-        self.assertLess(text.index('## 未分组'), text.index('## 已退役'))
-        self.assertLess(text.index('- [gamma](gamma.md)'), text.index('## 已退役'))
+        self.assertGreater(text.index('## 未分组'), text.index('## 其他'))
+        self.assertIn('- [gamma](gamma.md) — 丙', text)
 
     def test_why_how_required_for_feedback(self):
         with self.assertRaises(ValueError):
@@ -454,18 +451,10 @@ class MemoryTierTest(unittest.TestCase):
         self.assertIn('description', doc)
         self.assertIn('bytes', doc)
 
-    def test_index_lean_不列归档件(self):
-        """归档件已退役、不参与检索排名，列进精简目录只会挤占预算。"""
-        (self.root / 'archive').mkdir()
-        (self.root / 'archive' / 'old.md').write_text(
-            '---\nname: old\ndescription: 退役原文\ntype: note\n---\n\n原文。\n', encoding='utf-8')
-        (self.root / 'README.md').write_text(
-            '# 记忆索引\n\n## 执行纪律\n- [eng-discipline](eng-discipline.md)\n', encoding='utf-8')
-        lean = memory.index_docs(self.root, lean=True)
-        self.assertNotIn('archive/old.md', [d['file'] for d in lean['docs']])
-        self.assertEqual(lean['counts'].get('已退役', 0), 0)
-        full = memory.index_docs(self.root)
-        self.assertIn('archive/old.md', [d['file'] for d in full['docs']])
+    def test_index_lean_计数与目录一致(self):
+        payload = memory.index_docs(self.root, lean=True)
+        self.assertEqual(payload['total'], len(payload['docs']))
+        self.assertEqual(sum(payload['counts'].values()), payload['total'])
 
     def test_search_lean_只回摘要与_ref(self):
         payload = memory.search_docs('工程纪律', 1, self.root, lean=True)

@@ -136,21 +136,14 @@ class ControlHelpTest(unittest.TestCase):
 
 
 
-class DeviceBusyToggleTest(unittest.TestCase):
-    """设备繁忙开关路由与 /status 设备卡（守护 App 首页数据源）。"""
+class DeviceTargetTest(unittest.TestCase):
+    """设备判定与 /status 设备卡（守护 App 首页数据源）；繁忙开关已于 2026-11-21 下线。"""
 
     def setUp(self):
         import json
-        import tempfile
-        from guard import tools
-        self._tmp = pathlib.Path(tempfile.mkdtemp())
-        self._busy_file = self._tmp / 'device-busy.json'
-        self._busy_file.write_text('{}', encoding='utf-8')
-        self._patcher = mock.patch.object(tools, 'BUSY_FILE', self._busy_file)
-        self._patcher.start()
-        self.addCleanup(self._patcher.stop)
-        # 2026-11-15：snapshot.snapshot() 的设备判定走 device_discovery_cached()（模块级缓存，
-        # TTL 20s）。整个类连跑时，前一条用例已把真实发现结果（本机没插设备＝全部离线）缓存进去，
+        self._json = json
+        # snapshot.snapshot() 的设备判定走 device_discovery_cached()（模块级缓存，TTL 20s）。
+        # 整个类连跑时，前一条用例已把真实发现结果（本机没插设备＝全部离线）缓存进去，
         # 后面用 _fake_discovery() 打桩 connected_devices 就再也进不去发现路径，
         # debugTarget 只能给出"没有已连接"。每条用例清空缓存，让打桩生效；
         # 产品侧的缓存行为不动（它本来就是 /status 快路，见 snapshot.py）。
@@ -158,16 +151,14 @@ class DeviceBusyToggleTest(unittest.TestCase):
         cache = mock.patch.object(_snapshot, '_discovery_cache', {'cards': None, 'at': 0.0})
         cache.start()
         self.addCleanup(cache.stop)
-        self._json = json
 
-    def test_snapshot_devices_self_and_busy(self):
-        from guard import snapshot, tools
-        tools.set_busy({'deviceSerial': 'phone', 'busy': True})
+    def test_snapshot_devices_self_flag(self):
+        from guard import snapshot
         token = config.DEVICE_TOKENS['phone']
         cards = snapshot.devices(token)
         by_key = {c['key']: c for c in cards}
-        # self 按请求令牌比对（大小写不敏感），busy 按物理序列号比对
-        self.assertTrue(by_key['phone']['self'] and by_key['phone']['busy'])
+        # self 按请求令牌比对（大小写不敏感）
+        self.assertTrue(by_key['phone']['self'])
         self.assertFalse(by_key['tablet']['self'])
         self.assertEqual(by_key['tablet']['name'], 'Xiaomi Pad 7')
         self.assertEqual(by_key['phone']['deviceId'], token)
@@ -190,37 +181,25 @@ class DeviceBusyToggleTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def test_debug_target_is_the_unique_idle_online_device(self):
-        """平板开关关（繁忙）时，调试目标唯一落在空闲在线的手机上。"""
+    def test_debug_target_is_the_unique_online_device(self):
+        """只连一台时，调试目标就落在这台上。"""
         from guard import tools
-        tools.set_busy({'deviceSerial': 'tablet', 'busy': True})
-        self._fake_discovery()
+        self._fake_discovery(online=('phone',))
         got = tools.debug_targets()
         by_key = {c['key']: c for c in got['devices']}
-        self.assertTrue(by_key['tablet']['discovered'] and by_key['tablet']['busy'])
+        self.assertTrue(by_key['phone']['discovered'] and by_key['phone']['debuggable'])
         self.assertFalse(by_key['tablet']['debuggable'])
-        self.assertTrue(by_key['phone']['debuggable'])
         self.assertTrue(got['debugTarget']['usable'])
         self.assertEqual(got['debugTarget']['key'], 'phone')
         self.assertEqual(got['debugTarget']['serial'], tools.DEVICE_ALIASES['phone'])
 
-    def test_debug_target_withheld_when_ambiguous_or_busy_or_offline(self):
-        """给不出唯一目标时不许猜：两台都空闲 / 都繁忙 / 一台不在线，都要 usable=false 带原因。"""
+    def test_debug_target_withheld_when_ambiguous(self):
+        """给不出唯一目标时不许猜：两台都在线要 usable=false 带原因。"""
         from guard import tools
         self._fake_discovery()
         got = tools.debug_targets()
         self.assertFalse(got['debugTarget']['usable'])
         self.assertIn('多台', got['debugTarget']['reason'])
-
-    def test_debug_target_withheld_when_all_busy(self):
-        from guard import tools
-        tools.set_busy({'deviceSerial': 'tablet', 'busy': True})
-        tools.set_busy({'deviceSerial': 'phone', 'busy': True})
-        self._fake_discovery()
-        got = tools.debug_targets()
-        self.assertFalse(got['debugTarget']['usable'])
-        self.assertIn('繁忙', got['debugTarget']['reason'])
-        self.assertFalse(any(c['debuggable'] for c in got['devices']))
 
     def test_debug_target_withheld_when_no_device_online(self):
         from guard import tools
@@ -230,21 +209,10 @@ class DeviceBusyToggleTest(unittest.TestCase):
         self.assertIn('没有已连接', got['debugTarget']['reason'])
         self.assertFalse(any(c['debuggable'] for c in got['devices']))
 
-    def test_debug_target_fails_closed_when_busy_file_unreadable(self):
-        """繁忙清单读不了：展示面照旧出卡，调试判定一律不给目标（宁可不给，不放行）。"""
-        from guard import tools
-        self._busy_file.write_text('{ 坏档', encoding='utf-8')
-        self._fake_discovery()
-        got = tools.debug_targets()
-        self.assertFalse(got['debugTarget']['usable'])
-        self.assertIn('繁忙清单读不了', got['debugTarget']['reason'])
-        self.assertFalse(any(c['debuggable'] for c in got['devices']))
-
     def test_status_carries_debug_target(self):
         """快照顶层 debugTarget 与 devices[].debuggable 必须同源同结论。"""
-        from guard import snapshot, tools
-        tools.set_busy({'deviceSerial': 'tablet', 'busy': True})
-        self._fake_discovery()
+        from guard import snapshot
+        self._fake_discovery(online=('phone',))
         state = snapshot.snapshot(config.DEVICE_TOKENS['phone'])
         self.assertEqual(state['debugTarget']['key'], 'phone')
         self.assertTrue(state['debugTarget']['usable'])

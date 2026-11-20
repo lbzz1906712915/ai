@@ -196,6 +196,22 @@ class SessionHistoryTest(unittest.TestCase):
         self.assertIn('⚙ 列目录：/x · 完成', sess['messages'][2]['text'])
         self.assertIn('⚙ 执行命令：echo hi · 出错', sess['messages'][2]['text'])
 
+    def test_all_messages_ignores_limit_and_rounds(self):
+        """2026-11-20 用户定「APP 不再限制三轮，全部展示」：all_messages=True 时不分轮、不吃 limit。"""
+        msgs = []
+        for n in range(1, 4):
+            msgs.append({'info': {'role': 'user', 'time': {'created': n * 10}},
+                         'parts': [{'type': 'text', 'text': f'第{n}轮'}]})
+            msgs.append({'info': {'role': 'assistant', 'time': {'created': n * 10 + 1}},
+                         'parts': [{'type': 'text', 'text': f'答{n}'}]})
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            full = bridge.get_session('sid-1', limit=2, rounds=1, all_messages=True)
+            sliced = bridge.get_session('sid-1', rounds=1)
+        self.assertEqual([m['text'] for m in full['messages']], ['第1轮', '答1', '第2轮', '答2', '第3轮', '答3'])
+        self.assertNotIn('olderMessages', full)
+        self.assertEqual([m['text'] for m in sliced['messages']], ['第3轮', '答3'])
+        self.assertEqual(sliced['olderMessages'], 4)
+
     def test_aborted_round_replays_as_abort_mark(self):
         """被打断的轮次不回放"中断了什么"的说明（2026-11-11 用户定）：
         按 role:'note' 回"—— 已打断 ——"标记行，与"已结束"同款形态、端上红字。"""
@@ -545,6 +561,24 @@ class FormQuestionEventTest(unittest.TestCase):
         self.assertEqual(q['header'], '现象确认')
         self.assertEqual(q['question'], '具体是哪种异常？')
         self.assertEqual(q['options'], ['A', 'B'])
+
+
+class InterruptedEventTest(unittest.TestCase):
+    """用户按停止：interrupted 只翻成 status(idle)+idle，不掺任何熔断提示。
+
+    执行熔断不再打断整轮（拦的是单次调用），提示改由聊天域事件 type=fuse 下发，
+    到这里只剩"轮次正常收尾"这一条语义。
+    """
+
+    def test_interrupted_is_plain_idle(self):
+        line = b'data: ' + json.dumps({
+            'type': 'session.execution.interrupted',
+            'properties': {'sessionID': 'ses_stop-1'},
+        }).encode()
+        events = [json.loads(l[5:].decode('utf-8'))
+                  for l in opencode_bridge._sse_rekey_line(line)]
+        self.assertEqual([e['type'] for e in events], ['session.status', 'session.idle'])
+        self.assertNotIn('error', events[0]['properties'])
 
 
 if __name__ == '__main__':

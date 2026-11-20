@@ -5,7 +5,7 @@
 | 源 | 内容 | ref 怎么用 |
 | --- | --- | --- |
 | 文档 | `assets/Document/*.md`（开发规范、工程细则、设计规范） | `docs.get(id)` / App 段页 |
-| 记忆 | `knowledge/*.md`（长期记忆，不含 archive/ 与 README） | `memory.search(kind=doc, file)` |
+| 记忆 | `knowledge/*.md`（长期记忆，不含 README） | `memory.search(kind=doc, file)` |
 | 组件 | `assets/components.json`（登记表生成索引） | `components.get(name)` / App 组件页 |
 | 技能 | `assets/skill/<name>/SKILL.md` | `skill.get(name)` |
 | 接口文档 | `assets/api-docs/*.md`（按 `<!-- route: -->` 切块） | `api_doc.get(module)` |
@@ -398,7 +398,7 @@ def _memory_hits(query, terms, limit, tag_map):
     scored = []
     for item in found:
         file = item['file']
-        if file == 'README.md' or file.startswith('archive/'):
+        if file == 'README.md':
             continue
         try:
             text = memory.read_doc(file)['content']

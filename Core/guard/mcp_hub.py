@@ -130,11 +130,11 @@ _TRANSPORT_KEYS = frozenset(('schemaVersion', 'requestId', 'fetchedAt', 'service
 _BODY_KEYS = frozenset(('content', 'markdown', 'body', 'text', 'snippet'))
 _FULL_PROP = {
     'type': 'boolean',
-    'description': '默认只回摘要（长文本截断、列表只列前 20 项）；true=回完整原文，只在确实需要全文时传',
+    'description': 'true=回完整原文（默认截断摘要、列表前 20 项）',
 }
 _REFRESH_PROP = {
     'type': 'boolean',
-    'description': '读类工具 10 分钟内重复同一请求时，桥回上次结果的开头；确实要重发传 true',
+    'description': 'true=忽略 10 分钟去重，强制重发',
 }
 
 
@@ -186,6 +186,8 @@ def describe(cap, schema):
 def build_tools(caps):
     out = []
     for cap in caps:
+        if cap.get('mcp') is False:
+            continue  # 只走普通 HTTP 路由，不进 MCP（tools/list 不加载，省模型上下文）
         schema = _accepts_full(schema_for(cap))
         out.append({
             'name': tool_name(cap),

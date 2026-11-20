@@ -208,35 +208,33 @@ def _ledger_write(data):
         raise OSError(f'提炼台账写入失败: {exc}') from None
 
 
+def _entry_at(entry):
+    """条目只有一个事实：这个会话处理过、什么时候处理的。
+
+    旧版还存 memoryFiles/note，用户改记忆后立刻失准；读时一律收敛成时间。
+    """
+    return {'at': str((entry or {}).get('at') or '')}
+
+
 def ledger_get():
     data = _ledger_read()
-    entries = {sid: e for sid, e in data['entries'].items() if isinstance(e, dict)}
+    entries = {sid: _entry_at(e) for sid, e in data['entries'].items() if isinstance(e, dict)}
     return {'ledgerFile': str(config.ARCHIVE_LEDGER_FILE), 'count': len(entries),
             'entries': entries}
 
 
-def ledger_add(session_id, memory_files, note=''):
+def ledger_add(session_id):
+    """只落「这个会话处理过」：不记产出了哪些文件，也不写判定依据。
+
+    产出以记忆文件自身的 updated 为准；台账记映射，用户一改记忆就失准。
+    """
     session_id = str(session_id or '').strip()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{7,120}', session_id):
         raise ValueError('sessionId 格式非法')
-    if not isinstance(memory_files, list) or len(memory_files) > 20:
-        raise ValueError('memoryFiles 必须是 0..20 个记忆文件名的数组')
-    note = str(note or '').strip()
-    if not memory_files and not note:
-        # 0 条 = 判定"无长期价值"，必须留判定依据，否则台账无法区分"看过判定无用"与"漏做"
-        raise ValueError('memoryFiles 为空时必须用 note 写明"无长期价值"的判定依据')
-    files = []
-    for f in memory_files:
-        f = str(f).strip()
-        if (not f.endswith('.md') or f.startswith('/') or f.startswith('.')
-                or '..' in f.split('/') or '\\' in f):
-            raise ValueError(f'memoryFiles 条目必须是记忆根相对路径的 .md 文件: {f}')
-        files.append(f)
     with _LEDGER_LOCK:
         data = _ledger_read()
         data['version'] = LEDGER_VERSION
         data['entries'][session_id] = {
-            'memoryFiles': files, 'note': note[:200],
             'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
         _ledger_write(data)
     return {'sessionId': session_id, 'entry': data['entries'][session_id],
@@ -250,4 +248,5 @@ def ledger_remove(session_id):
         if removed is None:
             raise FileNotFoundError(f'台账中没有该会话: {session_id}')
         _ledger_write(data)
-    return {'sessionId': session_id, 'removed': removed, 'count': len(data['entries'])}
+    return {'sessionId': session_id, 'removed': _entry_at(removed),
+            'count': len(data['entries'])}

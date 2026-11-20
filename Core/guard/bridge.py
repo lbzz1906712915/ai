@@ -294,9 +294,12 @@ def list_sessions(limit=50):
     return out
 
 
-def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=False):
+def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=False,
+                all_messages=False):
     """单会话历史：{session, messages:[{role,text,createdAt}], totalMessages, pendingQuestions?}（正序，最近 limit 条）；
     rounds=N 时只回最近 N 轮（按用户提问切轮），配合 totalMessages 让端上知道还差多少。
+    all_messages=True 时回整段对话：不分轮、不吃 limit（2026-11-20 用户定"聊天页不再限制三轮，
+    全部展示"；端上只带 all=1，olderMessages/hasMore 恒为 0/false，「加载更早」自然收掉）。
     pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions:[{header,question,options,multiple}]}]（header 是小标题、question 是问题正文，两行都要给端上；空数组＝确认没有；
     serve 拉不到时整个字段缺省＝未知）——提问不在消息历史里，端上打开会话靠这份才不用等快照 ticker。
     round_page=k（k>=1，配 rounds=N 用）：回往前第 k 页的 N 轮切片（page 0=最近 N 轮），
@@ -401,12 +404,12 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
                     break
                 else:
                     break
-    msgs = messages[-max(1, int(limit)):]
+    msgs = messages if all_messages else messages[-max(1, int(limit)):]
     total = len(messages)
     user_idx = [i for i, m in enumerate(msgs) if m.get('role') == 'user']
     has_more = False
     older = 0
-    if rounds:
+    if rounds and not all_messages:
         # 只回最近 N 轮（2026-10-30 用户定："不需要把所有聊天记录全拉出来，只取最近三轮"）：
         # 轮＝一次用户提问及其后的话，按 user 消息切；回包带 totalMessages，端上据此说清还差多少。
         # round_page=k（k>=1，2026-11-08「加载更早」配套）：回往前第 k 页 N 轮切片——
@@ -450,7 +453,7 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
         pend = None
     if pend is not None:
         out['pendingQuestions'] = [x for x in pend if x.get('sessionID') == sid]
-    if rounds:
+    if rounds and not all_messages:
         # 翻页配套的剩余量说明：与切片一起回（olderMessages=切片之前还剩的条数）
         session['rounds'] = rounds
         out['olderMessages'] = older
@@ -848,8 +851,7 @@ _GUARD_TOOL_ZH = {'guard_memory_search': '检索记忆', 'guard_memory_dupcheck'
                   'guard_memory_verify': '核对记忆原文', 'guard_market_query': '查行情',
                   'guard_archive_digest': '归档摘要',
                   'guard_archive_ledger_get': '读提炼台账', 'guard_archive_ledger_set': '写提炼台账',
-                  'guard_android_build_install': '构建装机', 'guard_android_busy_list': '查设备占用',
-                  'guard_android_reconnect': '重连设备', 'guard_android_busy_set': '标记设备占用',
+                  'guard_android_build_install': '构建装机', 'guard_android_reconnect': '重连设备',
                   'guard_git_sync': '同步资产仓库', 'guard_secret_list': '列密钥名',
                   'guard_secret_get': '取密钥', 'guard_secret_set': '写密钥',
                   'guard_system_help': '查守护自述', 'guard_system_catalog': '查能力清单',

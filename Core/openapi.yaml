@@ -2064,10 +2064,10 @@ components:
       required: [usable, reason]
       description: >-
         设备侧调试（adb shell / am start / dumpsys / uiautomator / screencap 等一切直连设备的操作）
-        该用哪台的唯一判定：真相源只有设备卡开关（繁忙清单）与实时发现。usable=true 时 key/serial/transport
+        该用哪台的唯一判定：真相源只有实时发现。usable=true 时 key/serial/transport
         就是唯一可用设备；usable=false 时不许自行挑设备，按 reason 停下问用户。
       properties:
-        usable: { type: boolean, description: '是否有唯一确定的调试目标（开关打开且当前可发现的唯一设备）' }
+        usable: { type: boolean, description: '是否有唯一确定的调试目标（当前可发现的唯一设备）' }
         key: { type: string, description: 'usable=true 时为 tablet / phone，否则空串' }
         name: { type: string, description: '设备型号，usable=false 时为空串' }
         serial: { type: string, description: 'adb 物理序列号，usable=false 时为空串' }
@@ -2076,14 +2076,14 @@ components:
     DeviceCard:
       type: object
       required: [key, name, deviceId, serial, busy, self]
-      description: 守护 App 设备卡：已知设备的身份与繁忙态
+      description: 守护 App 设备卡：已知设备的身份与发现状态
       properties:
         key: { type: string, enum: [tablet, phone] }
         name: { type: string, description: '营销型号，如 Xiaomi Pad 7 / Redmi K80 Ultra' }
         deviceId: { type: string, description: '身份令牌（X-Android-ID / ANDROID_ID）' }
-        serial: { type: string, description: 'adb 物理序列号（繁忙清单键）' }
-        busy: { type: boolean, description: '是否已标记繁忙（构建安装止步）' }
-        debuggable: { type: boolean, description: '是否可作为设备侧调试目标（当前可发现且未标记繁忙）' }
+        serial: { type: string, description: 'adb 物理序列号' }
+        busy: { type: boolean, description: '已废弃，恒 false（保留字段供旧客户端反序列化）' }
+        debuggable: { type: boolean, description: '是否可作为设备侧调试目标（当前可发现）' }
         self: { type: boolean, description: '请求方是否就是这台设备（X-Android-ID 比对）' }
     ServiceInfo:
       type: object

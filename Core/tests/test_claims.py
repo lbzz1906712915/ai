@@ -133,11 +133,6 @@ class SearchTests(ClaimsBase):
             self.assertIn(key, hit)
         self.assertEqual(hit['status'], 'active')
 
-    def test_archived_doc_not_searched(self):
-        (self.root / 'archive').mkdir()
-        self.write('archive/old.md', block('旧主张', '旧内容'))
-        self.assertEqual(claims.search('旧主张', root=self.root)['hits'], [])
-
     def test_empty_query_rejected(self):
         with self.assertRaises(ValueError):
             claims.search('  ', root=self.root)

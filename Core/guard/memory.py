@@ -37,8 +37,6 @@ APPEND_CHARS = 1500                  # 追加到流水类记忆的单条上限�
 DESC_CHARS = 80                      # 摘要上限：L1 目录一句路由，长摘要既不进预算也不好扫
 HEADING_RE = re.compile(r'^(#{1,6})\s+(.+)$')
 _ROUTE_CUT = re.compile(r'——|--|：|:|。|；|;')
-_TAIL_SECTION = '登记流水'           # README 末尾两个非篇目分组，新登记行要插在它们之前
-_ARCHIVE_SECTION = '已退役（原文留档，不作现行口径）'
 _MISC_SECTION = '未分组'             # write 没给 section 时的落点：不猜分类，也不塞进最后一个分组
 LEAN_HINT = '按 section=标题 取一段；要全文传 full=true'
 HARD_STOP = set('的了是在我你他她这那和与有个一不吧吗呢就要会能就都也很被把让给用上下中前后里去来到还又再才没为以从而且或及等之其把什么怎样说啊嗯哦请帮忙')
@@ -255,16 +253,11 @@ def index_docs(root=None, group=None, lean=False):
     groups, order = _readme_sections(root)
     counts = {}
     for doc in docs:
-        # 精简档不列归档件：它们已退役、不参与检索排名，逐条列进目录只会挤占预算
-        if lean and doc['file'].startswith('archive/'):
-            continue
         key = groups.get(doc['file'], '')
         counts[key] = counts.get(key, 0) + 1
     live_total = sum(counts.values())
     items = []
     for doc in docs:
-        if lean and doc['file'].startswith('archive/'):
-            continue
         key = groups.get(doc['file'], '')
         # group 收窄只作用于精简档：完整档是 App 的目录数据，保持全量不变
         if group and lean and key != group:
@@ -278,7 +271,6 @@ def index_docs(root=None, group=None, lean=False):
             item['group'] = key
             items.append(item)
     if lean:
-        # 精简档的 total 与 groups 只算现行篇：归档件已退役，列进去只会让模型以为还要读
         order = [g for g in order if counts.get(g)]
         payload = {'root': str(root), 'count': len(items), 'total': live_total,
                    'groups': order, 'counts': counts, 'docs': items}
@@ -293,6 +285,13 @@ def index_docs(root=None, group=None, lean=False):
     payload = {'root': str(root), 'count': len(items), 'total': live_total,
                'groups': order, 'counts': counts, 'docs': items}
     return payload
+
+
+def updated_on(day=None, root=None):
+    """当天 `updated` 的记忆文件清单：台账不再记产出，本班落了哪几篇看文件自己。"""
+    day = str(day or _today())
+    return sorted(d['file'] for d in index_docs(root=root)['docs']
+                  if str(d.get('updated') or '') == day)
 
 
 # ---- kind=search ----
@@ -349,8 +348,7 @@ def search_docs(query, limit=5, root=None, lean=False):
         raise ValueError('q 不能为空（检索需给出词元）')
     docs = _index(root)
     pointers = _pointer_lines(root)
-    # 退役历史件（archive/）不参与检索排名，仍可 index 列出与 doc 取原文。
-    pool = [d for d in docs if not d['file'].startswith('archive/')]
+    pool = docs
     # IDF 折扣：越常见的词元权重越低（1/sqrt(df)），罕见词才能主导排序。
     weights = []
     for tok in toks:
@@ -610,14 +608,15 @@ def dupcheck(payload, root=None):
                       'duplicate': any(m['score'] >= 2 for m in matches),
                       'matches': matches[:3]})
     return {'count': len(items), 'items': items,
-            'verdict': '写入前请人工比对 matches 命中项；duplicate=true 只代表信号≥2，不是禁写'}
+            'verdict': ('duplicate=true 只代表信号≥2，不是禁写；命中项还要判重复／细化／冲突，'
+                        '冲突按技能里的裁决顺序处理')}
 
 
 _REQUIRED_META = ('name', 'description', 'type')
 _KNOWN_TYPES = {'feedback', 'project', 'reference', 'user', 'note'}
 # 生命周期状态：active 现行 / provisional 待巩固 / disputed 有矛盾待裁决 /
-# superseded 已被新结论取代 / archived 已退役（archive/ 目录另有一条路径）
-_KNOWN_STATUS = {'active', 'provisional', 'disputed', 'superseded', 'archived'}
+# superseded 已被新结论取代（只标状态，原文不另存）
+_KNOWN_STATUS = {'active', 'provisional', 'disputed', 'superseded'}
 
 
 # ---- 全库审计（只读）：巩固阶段的候选生成器 ----
@@ -758,8 +757,7 @@ def audit(payload=None, root=None):
                          100, 100000, int)
 
     all_docs = _index(root)
-    docs = [d for d in all_docs
-            if d['file'] != 'README.md' and not d['file'].startswith('archive/')]
+    docs = [d for d in all_docs if d['file'] != 'README.md']
     pointers = _pointer_lines(root)
     today = datetime.date.today()
 
@@ -778,7 +776,7 @@ def audit(payload=None, root=None):
 
     stale = []
     for doc in docs:
-        if (doc.get('status') or '').lower() in ('superseded', 'archived'):
+        if (doc.get('status') or '').lower() == 'superseded':
             continue
         # 用户偏好与红线不过期；显式 pinned 的条目也不进过期清单
         if doc.get('type') == 'user' or doc.get('pinned'):
@@ -829,7 +827,6 @@ def audit(payload=None, root=None):
     clusters = clusters[:20]                     # 报告只带前 20 簇，全量看 index
     counts = {
         'docs': len(docs),
-        'archived': sum(1 for d in all_docs if d['file'].startswith('archive/')),
         'bytes': sum(d['bytes'] for d in docs),
         'unregistered': len(unregistered),
         'missingAliases': len(missing_aliases),
@@ -924,8 +921,7 @@ def _frontmatter(meta):
 def _readme_register(text, rel, label, section=None):
     """在 README.md 登记一行；已有该文件条目就原样返回。
 
-    没指定 section 时插在第一个「非篇目分组」之前（登记流水／已退役这两个尾巴），
-    不能直接追加到文件末尾——末尾是归档清单，新记忆混进去就再也分不清哪些是现行的。
+    没指定 section 时落文末的「未分组」：不能塞进最后一个分组，那样等于给错分类。
     """
     if re.search(r'\]\(%s\)' % re.escape(rel), text):
         return text, False
@@ -943,16 +939,11 @@ def _readme_register(text, rel, label, section=None):
         else:
             lines.insert(last + 1, line)
         return '\n'.join(lines) + '\n', True
-    tail = next((i for i, row in enumerate(lines)
-                 if row.strip() in (f'## {_TAIL_SECTION}', f'## {_ARCHIVE_SECTION}')), None)
-    if tail is None:
-        lines.extend(['', f'## {_MISC_SECTION}', '', line])
-        return '\n'.join(lines) + '\n', True
-    # 没指定分组就落「未分组」：硬塞进最后一个分组（备考／投资决策）等于给错分类
+    # 没指定分组就落「未分组」：不能硬塞进最后一个分组（备考／投资决策）
     head = f'## {_MISC_SECTION}'
     start = next((i for i, row in enumerate(lines) if row.strip() == head), None)
     if start is None:
-        lines[tail:tail] = [f'{head}', '', line, '']
+        lines.extend(['', head, '', line])
     else:
         end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith('## ')), len(lines))
         last = max((i for i in range(start + 1, end) if lines[i].strip()), default=None)
@@ -1014,10 +1005,10 @@ def write(payload, root=None):
             body = old_part.strip() + '\n\n' + new_part.strip()
         else:
             body = new_part = _claims.annotate(body, since=created_since, used=used)
-    # 一句话原则：一条主张超过 CLAIM_CHARS 就退回重写（归档件除外：归档要原样保全原文）
+    # 一句话原则：一条主张超过 CLAIM_CHARS 就退回重写
     lenient = payload.get('lenient') in (True, 'true', '1', 1)
     if (mode != 'meta' and not lenient
-            and str(payload.get('status', '') or '').strip().lower() not in ('archived', 'superseded')):
+            and str(payload.get('status', '') or '').strip().lower() != 'superseded'):
         limit = APPEND_CHARS if mode == 'append' else CLAIM_CHARS
         fat = fat_claims(new_part, limit)
         if fat:
@@ -1025,7 +1016,7 @@ def write(payload, root=None):
             raise ValueError(
                 f'记忆要一句话：单条最多 {limit} 字，超了 {len(fat)} 条——{worst}。'
                 '用户给了几个关键字就写几句结论，别按关键字铺开成解释、方案或过程；'
-                '确需留长原文（用户原话、流水）先落 archive/ 或按条拆开')
+                '确需留长原文（用户原话、流水）按条拆开')
     if kind in ('feedback', 'project') and not ('**Why:**' in body and '**How to apply:**' in body):
         raise ValueError('type=feedback/project 的正文需要 **Why:** 与 **How to apply:** 两段')
     aliases = parse_aliases(payload.get('aliases'))
@@ -1198,9 +1189,8 @@ def _README_TEXT(root):
 def _readme_sections(root):
     """README.md 登记簿 → ({相对路径: ## 大分类}, [大分类顺序])。
 
-    大分类就是登记簿的 ##：用户与协作方式 / 执行纪律 / 工程项目 / 投资决策 / 备考 / 登记流水。
+    大分类就是登记簿的 ##：用户与协作方式 / 执行纪律 / 投资决策 / 备考。
     只认 `- [名字](file.md)` 这种登记行；没登记的文件不在映射里，调用方按空分类处理。
-    `## 登记流水` 现在只放一行指向 archive/registry-log.md 的说明，不含登记行，因此不产生分类。
     """
     text = _README_TEXT(root)
     groups, order, current = {}, [], None

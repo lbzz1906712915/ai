@@ -627,121 +627,9 @@ def connected_devices(device_serial):
     return [by_serial[serial] for serial in order]
 
 
-# ---- Android 繁忙设备 ----
-# 被标记繁忙的设备：构建安装入口一律止步（不装包、不跑任何落设备的测试），保护设备稳定；
-# 未标记的设备默认可安装调试；清单为空时所有设备放行。状态是普通 JSON 文件，不是内存态，
-# 守护重启不丢，也方便人工排障时直接看文件。
-
-BUSY_FILE = config.DEVICE_BUSY_PATH  # 测试/演练用 GUARD_DEVICE_BUSY_PATH 指到临时文件
-BUSY_MAX = 200  # 防呆上限：清单只增不减时会涨到不可读，超过即拒绝继续登记
-
-
-def _read_busy():
-    try:
-        raw = json.loads(BUSY_FILE.read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError):
-        raise ToolError('DEVICE_BUSY_STATE_UNREADABLE',
-                        f'繁忙状态文件无法解析，请修复或删除后重试: {BUSY_FILE}', 500)
-    return raw if isinstance(raw, dict) else {}
-
-
-# 状态文件唯一的"读-改-写"互斥锁：繁忙清单与密钥库都是整档覆盖落盘，
-# 两个并发请求各拿一份旧档、后写的会整档抹掉先写的改动（lost update）。
+# 整档读-改-写互斥锁：密钥库等整档覆盖落盘的存储共用。
+# Android 繁忙设备清单已于 2026-11-21 废弃（设备侧 UI 不再提供开关），实现一并删除。
 STATE_STORE_LOCK = threading.Lock()
-
-
-def _write_busy(state):
-    BUSY_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = BUSY_FILE.with_name(f'{BUSY_FILE.name}.tmp-{os.getpid()}-{int(time.time() * 1000)}')
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, BUSY_FILE)
-
-
-def busy_key_for_device(device_serial):
-    """登记/解除用的繁忙键：把友好名（tablet/phone）、mDNS 传输名统一折算成物理序列号，
-    同一台设备多套叫法落到同一个键。设备此刻离线时无法 getprop，退为别名展开值或字面值——
-    别名在表内仍能正确折算（tablet→c43806ba），纯字面值则要求之后按同样的叫法解除。"""
-    raw = str(device_serial or '').strip()
-    if not raw:
-        raise ToolError('INVALID_SERIAL', 'deviceSerial 必须是非空字符串', 400)
-    resolved = DEVICE_ALIASES.get(raw.lower(), raw)
-    try:
-        transports = connected_devices(resolved)
-    except ToolError:
-        return resolved  # 不在线：没有探测对象，按别名/字面值登记
-    if transports:
-        return _physical_serial(transports[0]) or resolved
-    return resolved
-
-
-def busy_devices():
-    state = _read_busy()
-    entries = []
-    for key, meta in state.items():
-        note = meta.get('note', '') if isinstance(meta, dict) else ''
-        set_at = meta.get('setAt') if isinstance(meta, dict) else None
-        entries.append({'deviceSerial': key, 'note': str(note)[:NOTE_MAX], 'setAt': set_at})
-    return {'busy': entries, 'busyCount': len(entries),
-            'policy': '繁忙设备：构建安装一律止步（不装包、不跑测试）；未标记的设备默认可安装调试；'
-                      '清单为空时所有设备放行'}
-
-
-def set_busy(args):
-    serial = args.get('deviceSerial')
-    if not isinstance(serial, str) or not serial.strip():
-        raise ToolError('INVALID_SERIAL', 'deviceSerial 必须是非空字符串', 400)
-    if len(serial) > 200:
-        raise ToolError('INVALID_SERIAL', 'deviceSerial 长度必须在 1..200', 400)
-    note = args.get('note')
-    if note is not None and not isinstance(note, str):
-        raise ToolError('INVALID_NOTE', 'note 必须是字符串', 400)
-    busy = args.get('busy')
-    if busy is None:
-        busy = True  # 缺省即标记；解除必须显式 busy=false
-    elif isinstance(busy, str) and busy.strip().lower() in ('true', 'false'):
-        busy = busy.strip().lower() == 'true'
-    if not isinstance(busy, bool):
-        raise ToolError('INVALID_BUSY', 'busy 必须是布尔值', 400)
-    key = busy_key_for_device(serial)
-    with STATE_STORE_LOCK:
-        state = _read_busy()
-        if busy:
-            if len(state) >= BUSY_MAX and key not in state:
-                raise ToolError('BUSY_LIST_FULL', f'繁忙清单已达上限 {BUSY_MAX} 条，请先解除不用的标记', 500)
-            state[key] = {'note': (note or '')[:NOTE_MAX], 'setAt': now_iso()}
-            _write_busy(state)
-        else:
-            state.pop(key, None)  # 未标记过的解除是幂等成功
-            _write_busy(state)
-    # applied=本次动作（true 标记/false 解除）；busy 键让给清单列表，避免同名字段互相覆盖
-    return dict(busy_devices(), deviceSerial=key, applied=busy)
-
-
-def _filter_busy_targets(devices):
-    """把目标传输列表按繁忙状态分组，返回 (可安装传输, 跳过明细)。
-    双通道匹配：物理序列号（登记时的主键）与传输名（历史字面值兜底）任一命中即视为繁忙。"""
-    busy = {str(k).strip().lower() for k in _read_busy()}
-    if not busy:
-        return list(devices), []
-    keep, skipped = [], []
-    for transport in devices:
-        phys = _physical_serial(transport)
-        if phys.strip().lower() in busy or transport.strip().lower() in busy:
-            skipped.append({'deviceSerial': phys, 'transport': transport})
-        else:
-            keep.append(transport)
-    return keep, skipped
-
-
-def _busy_rejection(skipped):
-    return ToolError('DEVICE_BUSY',
-                     '目标设备均已标记繁忙，已停止构建安装与测试: '
-                     + ', '.join(s['deviceSerial'] for s in skipped)
-                     + '（设备卡开关关闭即不安装；解除: POST /v1/android/busy {"deviceSerial":"…","busy":false}）',
-                     409, False, {'busyDevices': [s['deviceSerial'] for s in skipped]})
 
 
 def discover_cards():
@@ -750,11 +638,10 @@ def discover_cards():
     自动重连要按 mDNS 逐级试探（mdns check/connect、dns-sd 解析、直连），设备不在
     adb 列表时最坏 35 秒级（2026-11-11 /status 拖慢 App 工具页下拉的实测根因）。
     所以这是一条必须能被缓存包住的纯发现：只回 key/name/serial/transport/discovered
-    五个展示字段，不掺繁忙态——busy 只是一次快文件读，由 debug_targets 每次现贴，
-    设备卡开关始终即时生效。"""
+    五个展示字段。"""
     cards = []
     for key in ('tablet', 'phone'):
-        serial = str(DEVICE_ALIASES.get(key, ''))  # 离线时按别名展开，繁忙态仍可按序列号判
+        serial = str(DEVICE_ALIASES.get(key, ''))  # 离线时按别名展开
         transport, discovered = '', False
         try:
             transports = connected_devices(key)
@@ -771,44 +658,32 @@ def discover_cards():
 
 def debug_targets(discovery=None):
     """设备侧调试（adb shell / am start / dumpsys / uiautomator / screencap 等一切直连设备的操作）
-    该用哪台：唯一判定出口。真相源只有设备卡开关（繁忙清单）与实时发现——开关打开（未标记繁忙）
-    且当前可发现，才算可调试；唯一可用设备才给 debugTarget，多台可用或没有可用设备时 usable=false
-    并给出原因，由调用方停下问用户，不猜。禁止拿安装回执或本机 adb devices 反推调试目标：
-    安装事实不等于调试授权。繁忙清单读不了时调试目标按 fail-closed 处理（宁可不给，不放行）。
+    该用哪台：唯一判定出口。判定只看实时发现——当前可发现才算可调试；唯一可用设备才给
+    debugTarget，多台可用或没有可用设备时 usable=false 并给出原因，由调用方停下问用户，不猜。
+    禁止拿安装回执或本机 adb devices 反推调试目标：安装事实不等于调试授权。
+    busy 字段已废弃（2026-11-21 设备卡开关下线），保留恒 false 只为旧客户端反序列化兼容。
     discovery 传缓存好的发现卡（/status 快路，见 snapshot.device_discovery_cached）就不再现场
     探测；缺省现场发现，构建安装等决策路径行为不变。"""
-    busy, busy_known = set(), True
-    try:
-        busy = {str(k).strip().lower() for k in _read_busy()}
-    except ToolError:
-        busy_known = False  # 展示面照旧出卡，调试判定不给目标
     cards = []
     for base in (discovery if discovery is not None else discover_cards()):
         key = base['key']
         transport = base.get('transport', '')
         discovered = bool(base.get('discovered'))
         serial = base.get('serial') or str(DEVICE_ALIASES.get(key, ''))
-        hit_busy = bool(serial) and serial.strip().lower() in busy
-        if not hit_busy and transport:
-            hit_busy = transport.strip().lower() in busy  # 双通道匹配，与安装守卫同口径
         cards.append({'key': key, 'name': config.DEVICE_MODELS.get(key, key), 'serial': serial,
-                      'transport': transport, 'discovered': discovered, 'busy': hit_busy,
-                      'debuggable': discovered and not hit_busy and busy_known})
+                      'transport': transport, 'discovered': discovered, 'busy': False,
+                      'debuggable': discovered})
     usable = [c for c in cards if c['debuggable']]
     if len(usable) == 1:
         only = usable[0]
         target = {'usable': True, 'key': only['key'], 'name': only['name'], 'serial': only['serial'],
                   'transport': only['transport'],
-                  'reason': '唯一空闲在线设备（设备卡开关打开），设备侧调试就用它'}
+                  'reason': '唯一在线设备，设备侧调试就用它'}
     else:
-        if not busy_known:
-            reason = '繁忙清单读不了，无法判定调试目标（先修 ~/.guard/device-busy.json）'
-        elif not any(c['discovered'] for c in cards):
+        if not any(c['discovered'] for c in cards):
             reason = '没有已连接且已授权的 Android 设备，先连上再调试'
-        elif not usable:
-            reason = '在线设备都已标记繁忙（设备卡开关关闭），要调试先解除繁忙'
         else:
-            reason = '多台设备都空闲在线，需明确指定调试哪台（不猜）'
+            reason = '多台设备都在线，需明确指定调试哪台（不猜）'
         target = {'usable': False, 'key': '', 'name': '', 'serial': '', 'transport': '', 'reason': reason}
     return {'devices': cards, 'debugTarget': target}
 
@@ -918,9 +793,8 @@ def install_apk(project, device_serial):
     if not apk.exists():
         raise ToolError('ARTIFACT_NOT_FOUND', f"APK不存在: {project['apk']}", 500)
     devices = connected_devices(device_serial)
-    keep, skipped = _filter_busy_targets(devices)
-    if not keep:
-        raise _busy_rejection(skipped)
+    # 繁忙设备清单已废弃（2026-11-21）：已发现的设备一律可安装；skippedDevices 保留空表给旧客户端。
+    keep, skipped = list(devices), []
     installed, output, error, rotation = [], '', '', []
     grants, launches = [], []
     for serial in keep:
@@ -1159,11 +1033,10 @@ def build_project(args):
     project = PROJECTS.get(pid)
     if not project:
         raise ToolError('PROJECT_NOT_FOUND', f'不支持的项目: {pid}', 404)
-    # 未指定单台目标时，按设备卡开关安装到全部已发现且未繁忙设备；明确目标才锁定单台。
+    # 未指定单台目标时，安装到全部已发现设备；明确目标才锁定单台。
     device = args.get('device')
     serial = args.get('deviceSerial') or (None if not device or str(device).strip().lower() == 'all' else device)
-    # 繁忙守卫前置：目标全忙时连构建都不跑（构建含单元测试，落设备的动作全部止步），
-    # 免得白等几分钟构建才发现设备不能碰；部分繁忙时照常构建，安装阶段逐台跳过并上报。
+    # 繁忙设备清单已废弃（2026-11-21）：不再前置拦截，所有已发现设备都参与安装。
     # 一台都没连 ≠ 不能构建：照常构建，产物落临时目录供手动安装（2026-11-01 用户定）；
     # 但明确点名了某台设备却找不到仍要报错——那是目标错了，不是没设备。
     try:
@@ -1172,9 +1045,6 @@ def build_project(args):
         if err.code != 'DEVICE_NOT_FOUND' or serial:
             raise
         devices = []
-    targets, skipped = _filter_busy_targets(devices)
-    if not targets and devices:
-        raise _busy_rejection(skipped)
     offline = not devices
     # GUARD_BUILD_ALLOW：本地构建闸门的通行证，只有守护侧调用时才有（2026-10-29）
     if project.get('build'):
@@ -1226,7 +1096,7 @@ def build_project(args):
                 'debugTarget': debug_targets()['debugTarget'],
                 'buildExitCode': result['exitCode']}
     install = install_apk(project, serial)
-    # 装完最自然的下一步是"到设备上核对"，但安装事实不等于调试授权：这里给的是按设备卡开关
+    # 装完最自然的下一步是"到设备上核对"，但安装事实不等于调试授权：这里给的是按实时发现
     # 与实时发现算出的调试目标（与 /status 的 debugTarget 同一判定），不是"装过哪台"。
     judgment = debug_targets()
     install.update({'project': pid, 'projectName': project['name'],
@@ -1709,18 +1579,16 @@ def tool_help():
             {'method': 'POST', 'path': '/v1/memory/audit', 'purpose': '记忆健康审计（只读）：body {staleDays?, overlap?, maxLines?, maxSectionChars?}，回近重复簇（tf-idf 余弦）、超长段、过期未更新、未登记、失效链与断链；巩固阶段只按这份候选动手，接口本身不改文件（MCP: guard_memory_audit）'},
             {'method': 'POST', 'path': '/v1/memory/write', 'purpose': '记忆写入唯一入口：body {file, description, body, type?, name?, scope?, mode?, label?, section?}，接口自己拼 frontmatter（created 保留、updated 取今天）、补记忆根 README.md 登记行、写完立刻 verify，机械规则不过就回滚原文件；mode=append 追加流水条目（MCP: guard_memory_write）'},
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（MCP: guard_archive_digest）'},
-            {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→产出的记忆文件），跨轮去重的事实源（MCP: guard_archive_ledger_get）'},
-            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId, memoryFiles:[0..20个.md文件名], note?}；0 条=判定"无长期价值"，此时 note 必填写明依据；带 remove:true 时删除该会话条目。台账中已有该 id 时允许更新纠错（MCP: guard_archive_ledger_set）'},
+            {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→处理时间），跨轮去重的事实源（MCP: guard_archive_ledger_get）'},
+            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId}；只记「这个会话处理过」，产出以记忆文件 updated 为准；带 remove:true 时删除该会话条目（MCP: guard_archive_ledger_set）'},
             {'method': 'GET', 'path': '/v1/dreams', 'purpose': '梦境报告·清单：每晚巩固班次写到 ~/AI/output/dreams/<日期>.md 的报告，按日期倒序回 date/summary/metrics（MCP: guard_dreams_list）'},
             {'method': 'GET', 'path': '/v1/dreams/{date}', 'purpose': '梦境报告·单日全文：date=YYYY-MM-DD，回 frontmatter 指标与给人读的叙述正文；没有这一天的报告 404（MCP: guard_dreams_get）'},
             {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序（MCP: guard_opencode_sessions_list）'},
             {'method': 'GET', 'path': '/v1/opencode/session/digest', 'purpose': 'OpenCode 会话·读：某会话干净正文（分角色，剔注入段与重复），sessionId 必填，maxMessages 1..500 默认200（MCP: guard_opencode_session_digest）'},
             {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（MCP: guard_opencode_session_delete）'},
-            {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（MCP: guard_android_pair）'},
-            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（MCP: guard_android_reconnect）'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 device/deviceSerial 时仅安装该设备；未调试或关闭开关的设备跳过。一台设备都没连时照常构建：只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明有没有动过；构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些，下次构建由工具自动重启。回包只说结论：成功给版本/设备/APK 路径，不再附 Gradle 任务清单；失败时 error.details.summary 是编译器定位行（e: file:…）或失败任务行，要原始 stdout/stderr 用 MCP full=true；-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改 --no-streaming 重试一次（MCP: guard_android_build_install）'},
-            {'method': 'GET', 'path': '/v1/android/busy', 'purpose': '查询繁忙设备清单：安装与测试一律止步的设备（物理序列号），空清单=全部设备放行（MCP: guard_android_busy_list）'},
-            {'method': 'POST', 'path': '/v1/android/busy', 'purpose': '标记/解除设备繁忙：body {deviceSerial 必填, busy?: 默认 true, note?}；标记后该设备拒绝 APK 安装与测试，保护设备稳定（MCP: guard_android_busy_set）'},
+            {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（普通 HTTP 接口，不进 MCP）'},
+            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（普通 HTTP 接口，不进 MCP）'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK：body {project?, device?/deviceSerial?}；未指定单台时安装到所有已发现的设备，一台都没连则只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明。构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些。回包只说结论：成功给版本/设备/APK 路径；失败时 error.details.summary 是编译器定位行或失败任务行；-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改 --no-streaming 重试一次。普通 HTTP 接口：不进 MCP。'},
             {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard_git_sync）'},
             {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类（MCP: guard_secret_list）'},
             {'method': 'GET', 'path': '/v1/secret/{category}', 'purpose': '读某分类密钥/配置，如 github、frp、llm（MCP: guard_secret_get）'},
@@ -1787,13 +1655,17 @@ def capabilities():
             schema['required'] = list(required)
         return schema
 
-    def cap(cid, method, path, summary, schema, read_only=False, side_effects=False, idempotent=None):
+    def cap(cid, method, path, summary, schema, read_only=False, side_effects=False, idempotent=None,
+            mcp=True):
         # 与桥（guard/mcp_hub.py::tool_name）同规则：guard_ + id 中非字母数字归一为下划线、去尾部下划线
         item = {'id': cid, 'method': method, 'path': path,
                 'mcpTool': 'guard_' + re.sub(r'[^a-zA-Z0-9]+', '_', cid).strip('_'),
                 'readOnly': read_only, 'sideEffects': side_effects}
         if idempotent is not None:
             item['idempotent'] = idempotent
+        if not mcp:
+            # mcp=False：不加载进 MCP（不占模型上下文），只走普通 HTTP 路由
+            item['mcp'] = False
         item['summary'] = summary
         item['schema'] = schema
         return item
@@ -1961,13 +1833,10 @@ def capabilities():
                  'maxMessages': prop('integer', '正文消息上限 1-500（默认 200）')},
                 required=['sessionId']), read_only=True),
         cap('archive.ledger.get', 'GET', '/v1/archive/ledger',
-            '读归档台账：哪些会话沉淀了哪些记忆。', obj({}), read_only=True),
+            '读归档台账：哪些会话已经处理过（只看是否在册，不看产出）。', obj({}), read_only=True),
         cap('archive.ledger.set', 'POST', '/v1/archive/ledger',
-            '写归档台账：登记/纠错/删除某会话的长期价值产出。',
-            obj({'sessionId': prop('string', '会话 ID（session-…）；已在台账可更新纠错'),
-                 'memoryFiles': prop('array', '0-20 个 .md 文件名；0 条=无长期价值',
-                                     items={'type': 'string'}, minItems=0, maxItems=20),
-                 'note': prop('string', '备注；memoryFiles 为空时必填判定依据'),
+            '写归档台账：把会话标成已处理（只记时间），或删除该条目。',
+            obj({'sessionId': prop('string', '会话 ID（session-…）；已在台账则刷新时间'),
                  'remove': prop('boolean', '删除该 sessionId 条目（默认 false）')},
                 required=['sessionId']), side_effects=True, idempotent=True),
         cap('dreams.list', 'GET', '/v1/dreams',
@@ -1991,34 +1860,27 @@ def capabilities():
         cap('android.build-install', 'POST', '/v1/android/build',
             '构建并安装 APK 到指定/全部设备；无设备连接时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath。'
             '失败时 error.details.summary 是编译器定位行（e: file:…）或失败任务行，不再复述 Gradle 任务统计；'
-            '构建成功只回版本/设备/APK 路径，原始 stdout/stderr 仅失败时给、要全文用 MCP full=true。',
+            '构建成功只回版本/设备/APK 路径。普通 HTTP 接口：不进 MCP、不吃模型上下文。',
             obj({'project': prop('string', 'practice/service-manager/music/component-library/browser（缺省 service-manager）',
                                  enum=['practice', 'service-manager', 'music', 'component-library', 'browser']),
-                 'device': prop('string', 'phone|tablet 单台，可选；不传装到所有已发现且开关打开的设备'),
+                 'device': prop('string', 'phone|tablet 单台，可选；不传装到所有已发现设备'),
                  'deviceSerial': prop('string', '旧参数名，与 device 同效')}),
-            side_effects=True, idempotent='best-effort'),
-        cap('android.busy.list', 'GET', '/v1/android/busy',
-            '查繁忙设备：被标记设备的构建安装一律止步。', obj({}), read_only=True),
+            side_effects=True, idempotent='best-effort', mcp=False),
         cap('android.pair', 'POST', '/v1/android/pair',
             '无线调试配对：host/pairPort/connectPort/code 取自手机「使用配对码配对设备」弹窗'
-            '（配对与连接端口不是同一个，配对码一次性）；成功后 adb connect 回设备列表。',
+            '（配对与连接端口不是同一个，配对码一次性）；成功后 adb connect 回设备列表。'
+            '普通 HTTP 接口：不进 MCP。',
             obj({'host': prop('string', '手机 IP 或主机名'),
                  'pairPort': prop('integer', '配对端口'),
                  'connectPort': prop('integer', '连接端口'),
                  'code': prop('string', '6 位一次性配对码')},
                 required=['host', 'pairPort', 'connectPort', 'code']),
-            side_effects=True, idempotent=False),
+            side_effects=True, idempotent=False, mcp=False),
         cap('android.reconnect', 'POST', '/v1/android/reconnect',
-            '重连无线设备：mDNS→last-good→限时扫描三级，成功端口持久化。',
+            '重连无线设备：mDNS→last-good→限时扫描三级，成功端口持久化。普通 HTTP 接口：不进 MCP。',
             obj({'force': prop('boolean', '强制重扫并启用全端口扫描兜底（默认 true）；'
                                          'false 只试 mDNS 与 last-good 记忆端口')}),
-            side_effects=True, idempotent='best-effort'),
-        cap('android.busy.set', 'POST', '/v1/android/busy',
-            '标记/解除设备繁忙；解除未标记过的设备也算成功。',
-            obj({'deviceSerial': prop('string', '设备序列号/别名 tablet/phone'),
-                 'busy': prop('boolean', 'true 标记 / false 解除（默认 true）'),
-                 'note': prop('string', '备注，≤4000 字符')},
-                required=['deviceSerial']), side_effects=True, idempotent=True),
+            side_effects=True, idempotent='best-effort', mcp=False),
         cap('git.sync', 'POST', '/v1/git/sync',
             'Git 资产盘点/提交/推送：apply=false 只盘点；true 才提交并推送（须用户明确授权）。',
             obj({'repos': prop('array', '1-10 个仓库别名（当前只有 ai）或绝对路径',
@@ -2433,8 +2295,6 @@ def dispatch(method, path, query, body):
             if detail is None:
                 raise ToolError('NOT_FOUND', f'没有这个定时任务：{job_id}', 404)
             return 'schedule.tasks.detail', detail, []
-        if path == '/v1/android/busy':
-            return 'android.busy.list', busy_devices(), []
         if path == '/v1/market':
             return dispatch_market(query)
         if path == '/v1/bili':
@@ -2614,15 +2474,7 @@ def dispatch(method, path, query, body):
             return 'android.reconnect', reconnect_wireless_devices(
                 force=bool_body(body, 'force', True)), []
         if path == '/v1/android/build':
-            payload = build_project(body)
-            warnings = []
-            if payload.get('skippedDevices'):
-                warnings.append({'code': 'DEVICE_BUSY_SKIPPED',
-                                 'message': '繁忙设备已跳过安装: '
-                                            + ', '.join(s['deviceSerial'] for s in payload['skippedDevices'])})
-            return 'android.build-install', payload, warnings
-        if path == '/v1/android/busy':
-            return 'android.busy.set', set_busy(body), []
+            return 'android.build-install', build_project(body), []
         if path == '/v1/diagram/render':
             quality = str(body.get('quality') or 'standard').strip().lower()
             if quality not in ('standard', 'showcase'):
@@ -2666,12 +2518,8 @@ def dispatch(method, path, query, body):
             if bool_body(archive_body, 'remove', False):
                 return 'archive.ledger.remove', archive_call(
                     'ledger_remove', archive_body.get('sessionId')), []
-            note = archive_body.get('note')
-            if note is not None and not isinstance(note, str):
-                raise ToolError('INVALID_ARGUMENT', 'note 必须是字符串')
             return 'archive.ledger.add', archive_call(
-                'ledger_add', archive_body.get('sessionId'),
-                archive_body.get('memoryFiles'), note or ''), []
+                'ledger_add', archive_body.get('sessionId')), []
         if path == '/v1/opencode/session/delete':
             body = body if isinstance(body, dict) else {}
             sid = str(body.get('sessionId') or '').strip()

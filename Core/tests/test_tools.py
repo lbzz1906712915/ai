@@ -274,102 +274,12 @@ class SecretStoreTest(unittest.TestCase):
             self.assertEqual(tools.secret_get('llm')['source'], 'manual')
 
 
-class DeviceBusyTest(unittest.TestCase):
-    """繁忙设备：状态文件可沙箱化，登记/解除/守卫全程不碰真机。"""
+class AndroidBuildTest(unittest.TestCase):
+    """Android 构建安装：无设备只构建、点名缺失仍报错、回执带调试目标判定。"""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.busy_file = pathlib.Path(self.tmp.name) / 'device-busy.json'
-        patcher = mock.patch.object(tools, 'BUSY_FILE', self.busy_file)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    def test_empty_state_means_all_allowed(self):
-        payload = tools.busy_devices()
-        self.assertEqual(payload['busy'], [])
-        self.assertEqual(payload['busyCount'], 0)
-        self.assertIn('默认可安装调试', payload['policy'])
-
-    def test_set_and_unset_roundtrip(self):
-        out = tools.set_busy({'deviceSerial': 'drill-serial', 'note': '测试中'})
-        self.assertTrue(out['applied'])
-        self.assertTrue(out['busy'], 'busy 键保持清单列表，不被动作布尔覆盖')
-        self.assertEqual(out['deviceSerial'], 'drill-serial')
-        stored = tools.busy_devices()
-        self.assertEqual([e['deviceSerial'] for e in stored['busy']], ['drill-serial'])
-        self.assertEqual(stored['busy'][0]['note'], '测试中')
-        # 状态只落沙箱文件；线上文件即便存在也绝不混入演练序列号
-        self.assertTrue(self.busy_file.exists())
-        live = config.STATE_DIR / 'device-busy.json'
-        self.assertNotIn('drill-serial', live.read_text(encoding='utf-8') if live.exists() else '')
-        out = tools.set_busy({'deviceSerial': 'drill-serial', 'busy': False})
-        self.assertFalse(out['applied'])
-        self.assertEqual(tools.busy_devices()['busyCount'], 0)
-
-    def test_unset_missing_is_idempotent(self):
-        out = tools.set_busy({'deviceSerial': 'ghost', 'busy': False})
-        self.assertFalse(out['applied'])
-
-    def test_serial_validation(self):
-        cases = [{}, {'deviceSerial': '   '}, {'deviceSerial': 123},
-                 {'deviceSerial': 'x' * 201}, {'deviceSerial': 'x', 'busy': 'yes'},
-                 {'deviceSerial': 'x', 'note': 1}]
-        for args in cases:
-            with self.subTest(args=args), self.assertRaises(tools.ToolError):
-                tools.set_busy(args)
-
-    def test_key_folds_to_physical_serial(self):
-        with mock.patch.object(tools, 'connected_devices', return_value=['t1']), \
-             mock.patch.object(tools, '_physical_serial', return_value='PHYS-1'):
-            self.assertEqual(tools.busy_key_for_device('whatever-name'), 'PHYS-1')
-        # 离线：没有探测对象，别名仍要折算，字面值兜底
-        with mock.patch.object(tools, 'DEVICE_ALIASES', {'tab': 'drill-tab-serial'}), \
-             mock.patch.object(tools, 'connected_devices',
-                               side_effect=tools.ToolError('DEVICE_NOT_FOUND', 'x', 409, True)):
-            self.assertEqual(tools.busy_key_for_device('tab'), 'drill-tab-serial')
-            self.assertEqual(tools.busy_key_for_device('raw-serial'), 'raw-serial')
-
-    def test_install_skips_busy_device_and_rejects_when_all_busy(self):
-        apk = pathlib.Path(self.tmp.name) / 'drill.apk'
-        apk.write_bytes(b'apk')
-        project = {'root': self.tmp.name, 'apk': str(apk), 'packageName': 'com.drill'}
-        ok = {'ok': True, 'stdout': 'Success', 'stderr': '', 'exitCode': 0, 'timedOut': False}
-        verify = {'ok': True, 'stdout': 'package:/data/app/com.drill/base.apk',
-                  'stderr': '', 'exitCode': 0, 'timedOut': False}
-        run_stub = lambda *a, **k: (verify if 'pm' in a[1]
-                                    else ({**ok, 'stdout': ''} if 'settings' in a[1] else ok))
-        dev = mock.patch.object(tools, 'connected_devices', return_value=['t-busy', 't-free'])
-        phys = mock.patch.object(tools, '_physical_serial',
-                                 side_effect=lambda t: 'PHYS-BUSY' if t == 't-busy' else 'PHYS-FREE')
-        with dev, phys:
-            tools.set_busy({'deviceSerial': 'PHYS-BUSY', 'note': '占用中'})
-        with dev, phys, mock.patch.object(tools, 'run', side_effect=run_stub):
-            payload = tools.install_apk(project, None)
-        self.assertEqual(payload['installedDeviceIds'], ['PHYS-FREE'])
-        self.assertEqual(payload['skippedDevices'][0]['deviceSerial'], 'PHYS-BUSY')
-        # 两台全忙：不装任何一台，409 明示
-        with mock.patch.object(tools, 'connected_devices', return_value=['t-free']), \
-             mock.patch.object(tools, '_physical_serial', return_value='PHYS-FREE'):
-            tools.set_busy({'deviceSerial': 'PHYS-FREE'})
-        with dev, phys, mock.patch.object(tools, 'run', side_effect=run_stub) as run_mock:
-            with self.assertRaises(tools.ToolError) as ctx:
-                tools.install_apk(project, None)
-        self.assertEqual(ctx.exception.code, 'DEVICE_BUSY')
-        self.assertEqual(ctx.exception.status, 409)
-        self.assertEqual(ctx.exception.details['busyDevices'], ['PHYS-BUSY', 'PHYS-FREE'])
-        run_mock.assert_not_called()
-
-    def test_build_rejected_before_any_build_when_all_default_targets_busy(self):
-        ran = []
-        with mock.patch.object(tools, 'connected_devices', return_value=['t1']), \
-             mock.patch.object(tools, '_physical_serial', return_value='PHYS-1'), \
-             mock.patch.object(tools, 'run', side_effect=lambda *a, **k: ran.append(a)):
-            tools.set_busy({'deviceSerial': 'PHYS-1'})
-            with self.assertRaises(tools.ToolError) as ctx:
-                tools.build_project({'project': 'service-manager'})
-        self.assertEqual(ctx.exception.code, 'DEVICE_BUSY')
-        self.assertEqual(ran, [], '默认目标全部繁忙时连构建命令都不能起')
 
     def test_build_without_any_device_drops_artifact_to_tmp(self):
         """一台都没连：照常构建、不安装，产物落临时目录并回路径（2026-11-01 用户定）。"""
@@ -411,18 +321,12 @@ class DeviceBusyTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 'DEVICE_NOT_FOUND')
         run_mock.assert_not_called()
 
-    def test_corrupt_state_fails_closed(self):
-        self.busy_file.write_text('{oops', encoding='utf-8')
-        with self.assertRaises(tools.ToolError) as ctx:
-            tools.busy_devices()
-        self.assertEqual(ctx.exception.code, 'DEVICE_BUSY_STATE_UNREADABLE')
-
     def test_build_reply_carries_debug_target_judgment(self):
         """装完回执带的是开关判定出来的调试目标（可能不是装过的那台），不是"装过哪台"。"""
         ok = {'ok': True, 'stdout': '', 'stderr': '', 'exitCode': 0, 'timedOut': False}
         judged = {'devices': [], 'debugTarget': {
             'usable': True, 'key': 'phone', 'name': 'Redmi K80 Ultra', 'serial': 'PHYS-PHONE',
-            'transport': 't-phone', 'reason': '唯一空闲在线设备（设备卡开关打开），设备侧调试就用它'}}
+            'transport': 't-phone', 'reason': '唯一在线设备，设备侧调试就用它'}}
         with mock.patch.object(tools, 'connected_devices', return_value=['t-free']), \
              mock.patch.object(tools, '_physical_serial', return_value='PHYS-FREE'), \
              mock.patch.object(tools, 'run', return_value=ok), \
@@ -435,15 +339,7 @@ class DeviceBusyTest(unittest.TestCase):
 
 
 class DeviceDiscoveryCacheTest(unittest.TestCase):
-    """设备发现快慢路拆分（2026-11-11）：/status 快路吃缓存不碰 adb，繁忙态仍即时生效。"""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.busy_file = pathlib.Path(self.tmp.name) / 'device-busy.json'
-        patcher = mock.patch.object(tools, 'BUSY_FILE', self.busy_file)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+    """设备发现快慢路拆分（2026-11-11）：/status 快路吃缓存不碰 adb。"""
 
     def test_debug_targets_with_discovery_never_probes(self):
         """传缓存发现卡时不做任何实时探测；空闲在线的照旧给调试目标（口径不因缓存改变）。"""
@@ -458,31 +354,11 @@ class DeviceDiscoveryCacheTest(unittest.TestCase):
         serial.assert_not_called()
         by_key = {c['key']: c for c in out['devices']}
         self.assertTrue(by_key['phone']['discovered'])
-        self.assertFalse(by_key['phone']['busy'])
         self.assertTrue(by_key['phone']['debuggable'])
         self.assertFalse(by_key['tablet']['discovered'])
         self.assertTrue(out['debugTarget']['usable'])
         self.assertEqual(out['debugTarget']['key'], 'phone',
                          '唯一空闲在线设备的判定与现场发现同一口径')
-
-    def test_busy_toggle_applies_live_over_cached_discovery(self):
-        """缓存是发现快照，busy 是现贴文件读：开关状态不随缓存迟到。"""
-        cards = [{'key': 'phone', 'name': 'Drill Phone', 'serial': 'PHYS-PHONE',
-                  'transport': 't-phone', 'discovered': True},
-                 {'key': 'tablet', 'name': 'Drill Tab', 'serial': 'drill-tab-serial',
-                  'transport': '', 'discovered': False}]
-        # 先在不打桩发现的条件下登记（设备不在线时折算成字面键），再让判定吃缓存
-        with mock.patch.object(tools, 'connected_devices',
-                               side_effect=tools.ToolError('DEVICE_NOT_FOUND', 'x', 409, True)):
-            tools.set_busy({'deviceSerial': 'PHYS-PHONE', 'note': '占用中'})
-        with mock.patch.object(tools, 'connected_devices') as probe, \
-             mock.patch.object(tools, '_physical_serial') as serial:
-            out = tools.debug_targets(discovery=cards)
-        probe.assert_not_called()
-        serial.assert_not_called()
-        by_key = {c['key']: c for c in out['devices']}
-        self.assertTrue(by_key['phone']['busy'])
-        self.assertFalse(by_key['phone']['debuggable'], '繁忙中的设备不许给调试目标')
 
     def test_cache_serves_stale_without_blocking(self):
         """/status 快路：有缓存（哪怕过期）立刻回旧值，后台刷新只是被点起、不占请求线。"""
@@ -598,9 +474,6 @@ class RotationGuardTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        patcher = mock.patch.object(tools, 'BUSY_FILE', pathlib.Path(self.tmp.name) / 'device-busy.json')
-        patcher.start()
-        self.addCleanup(patcher.stop)
         apk = pathlib.Path(self.tmp.name) / 'drill.apk'
         apk.write_bytes(b'apk')
         self.project = {'root': self.tmp.name, 'apk': str(apk), 'packageName': 'com.drill'}
@@ -680,9 +553,6 @@ class InstallRetryTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        patcher = mock.patch.object(tools, 'BUSY_FILE', pathlib.Path(self.tmp.name) / 'device-busy.json')
-        patcher.start()
-        self.addCleanup(patcher.stop)
         apk = pathlib.Path(self.tmp.name) / 'drill.apk'
         apk.write_bytes(b'apk')
         self.project = {'root': self.tmp.name, 'apk': str(apk), 'packageName': 'com.drill'}

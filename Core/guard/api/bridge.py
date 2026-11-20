@@ -443,7 +443,8 @@ class BridgeApi:
             round_page = 0
         try:
             data = bridge.get_session(sid, limit=limit, rounds=rounds or None, round_page=round_page,
-                                      keep_running=params.get('keepRunning', [''])[0] in ('1', 'true'))
+                                      keep_running=params.get('keepRunning', [''])[0] in ('1', 'true'),
+                                      all_messages=params.get('all', [''])[0] in ('1', 'true'))
         except Exception as exc:
             self.send_json(toolplane.fail(
                 'GET /api/v1/bridge/session', rid,

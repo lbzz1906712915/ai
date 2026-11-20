@@ -33,44 +33,29 @@ class LedgerTest(unittest.TestCase):
     def test_add_get_roundtrip_and_overwrite(self):
         empty = archive.ledger_get()
         self.assertEqual(empty['count'], 0)
-        archive.ledger_add('session-aaaaaaaa-1', ['m-a.md'], '第一个')
-        archive.ledger_add('session-aaaaaaaa-1', ['m-a.md', 'm-b.md'], '覆盖')
-        archive.ledger_add('session-bbbbbbbb-2', ['m-c.md'])
+        archive.ledger_add('session-aaaaaaaa-1')
+        archive.ledger_add('session-bbbbbbbb-2')
         data = archive.ledger_get()
         self.assertEqual(data['count'], 2)
-        self.assertEqual(data['entries']['session-aaaaaaaa-1']['memoryFiles'], ['m-a.md', 'm-b.md'])
-        self.assertEqual(data['entries']['session-aaaaaaaa-1']['note'], '覆盖')
+        self.assertEqual(set(data['entries']['session-aaaaaaaa-1']), {'at'})
         removed = archive.ledger_remove('session-aaaaaaaa-1')
-        self.assertEqual(removed['removed']['memoryFiles'], ['m-a.md', 'm-b.md'])
+        self.assertEqual(set(removed['removed']), {'at'})
         self.assertEqual(archive.ledger_get()['count'], 1)
 
-    def test_add_records_no_value_verdict_with_empty_files(self):
-        """0 条记忆 = 判定"无长期价值"：必须带 note，才和"漏做"区分得开。"""
-        archive.ledger_add('session-novalue-1', [], '无长期价值：一次性调试过程，无复用面')
-        entry = archive.ledger_get()['entries']['session-novalue-1']
-        self.assertEqual(entry['memoryFiles'], [])
-        self.assertIn('无长期价值', entry['note'])
+    def test_old_entries_are_normalized_to_time_only(self):
+        """旧版条目带 memoryFiles/note：读出来只留时间，映射不再外泄。"""
+        self.ledger.write_text(json.dumps({'version': 1, 'entries': {
+            'session-old-1': {'at': '2026-09-09T18:12:45Z',
+                              'memoryFiles': ['a.md'], 'note': '旧口径'}}}),
+            encoding='utf-8')
+        entry = archive.ledger_get()['entries']['session-old-1']
+        self.assertEqual(entry, {'at': '2026-09-09T18:12:45Z'})
 
-    def test_add_validates_inputs(self):
+    def test_add_validates_session_id(self):
         with self.assertRaises(ValueError):
-            archive.ledger_add('bad id', ['a.md'])
+            archive.ledger_add('bad id')
         with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', [])  # 空列表必须给 note
-        with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', [], '   ')
-        with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', [f'm-{i}.md' for i in range(21)])
-        with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', ['../escape.md'])
-        with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', ['a.json'])
-        with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', ['/abs/path.md'])
-        with self.assertRaises(ValueError):
-            archive.ledger_add('session-aaaaaaaa-1', ['persona/../escape.md'])
-        # 子目录相对路径合法
-        entry = archive.ledger_add('session-aaaaaaaa-1', ['persona/决策日志.md'], 'note')
-        self.assertEqual(entry['entry']['memoryFiles'], ['persona/决策日志.md'])
+            archive.ledger_add('')
 
     def test_remove_missing_raises_not_found(self):
         with self.assertRaises(FileNotFoundError):

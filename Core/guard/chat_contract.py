@@ -14,6 +14,7 @@
     type=question  requestId、questions[]、state(asked|answered|rejected)、reason?
     type=permission requestId、title?、state(asked|answered)
     type=session   action(deleted)
+    type=fuse      执行熔断：reason（只提示，轮次继续）
     type=resync    客户端序号太旧/队列溢出，去 GET /api/v1/chat/snapshot 重建本地状态
 
 seq 在守护进程内全局单调递增，断线重连用 ?since=<最后一条 seq> 续传；缓冲区只保留最近
@@ -25,13 +26,42 @@ from __future__ import annotations
 
 import collections
 import datetime
+import json
 import queue
 import threading
 import time
 
+from . import config
+
 CONTRACT_VERSION = 1
 
-_TYPES = ('status', 'tool', 'message', 'question', 'permission', 'session', 'resync')
+_TYPES = ('status', 'tool', 'message', 'question', 'permission', 'session', 'fuse', 'resync')
+
+# 执行熔断标记：loop-fuse 插件拦下一次调用时写 <STATE_DIR>/loop-fuse/<sessionID>.json。
+# 守护在这里消费它，往当轮正文补一条 type=fuse（只提示，不结束轮次），
+# 让用户看得见"自动刹了哪一次、为什么"，模型那边看到的则是工具失败原因、接着干。
+# 标记读一次即删，超时不认——用户按停止不会有标记，永远只走 idle。
+FUSE_DIR = config.STATE_DIR / 'loop-fuse'
+FUSE_TTL = 60.0
+
+
+def _take_fuse_reason(sid):
+    """消费熔断标记：返回原因，没有/过期/读不动都回空串。"""
+    if not sid:
+        return ''
+    p = FUSE_DIR / f'{sid}.json'
+    try:
+        data = json.loads(p.read_text('utf-8'))
+        p.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        return ''
+    try:
+        at = float(data.get('at') or 0) / 1000.0
+    except (TypeError, ValueError):
+        return ''
+    if time.time() - at > FUSE_TTL:
+        return ''
+    return str(data.get('reason') or '').strip()
 
 
 def _now():
@@ -86,6 +116,27 @@ class ChatState:
         raw 可以是 {type, properties}，也可以是桥合成的 {type, data}；
         桥已经做过 v2→v1 语义翻译，这里只做"域归类"，不再碰引擎版本差异。
         """
+        out = self._normalize(raw)
+        # 熔断标记：插件拦下一次调用后落的 {at, reason}。消费在聊天域这一层，
+        # 只挂一条 type=fuse，不碰 status——端上插一行「已熔断」，轮次照常继续。
+        if not out or not isinstance(raw, dict):
+            return out
+        t = raw.get('type') or ''
+        if t in ('message.part.delta', 'session.deleted'):
+            return out           # 高频增量不查标记；已删会话不复活
+        props = raw.get('properties')
+        if not isinstance(props, dict):
+            props = raw.get('data') if isinstance(raw.get('data'), dict) else {}
+        sid = props.get('sessionID') or ''
+        if not sid or t == 'bridge.status.snapshot':
+            return out
+        why = _take_fuse_reason(sid)
+        if not why:
+            return out
+        out.insert(0, self._ev(sid, self._sess(sid), 'fuse', reason=why))
+        return out
+
+    def _normalize(self, raw):
         if not isinstance(raw, dict):
             return []
         t = raw.get('type') or ''

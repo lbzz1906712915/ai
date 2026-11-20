@@ -1100,27 +1100,6 @@
   },
   "status": 200
  },
- "tools /v1/android/busy": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "busy": [],
-   "busyCount": "number",
-   "data": {
-    "busy": [],
-    "busyCount": "number",
-    "policy": "string"
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "policy": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
- },
  "tools /v1/archive/digest": {
   "intent": "error",
   "kind": "json",

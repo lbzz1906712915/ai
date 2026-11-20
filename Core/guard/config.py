@@ -314,7 +314,7 @@ SEARCH_TAGS_FILE = _env_dir('GUARD_SEARCH_TAGS', str(AI_ROOT / 'assets' / 'searc
 # ---- 归档链路（/v1/archive：正文提炼 digest 与提炼台账；/v1/memory 的 verify/dupcheck 在 memory.py） ----
 # 会话正文与提炼台账的默认落点；台账是"哪些会话已提炼出哪些记忆文件"的唯一事实源。
 SESSIONS_ROOT = _env_dir('GUARD_SESSIONS_DIR', str(STATE_DIR / 'sessions'))
-ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER', str(AI_ROOT / 'knowledge' / 'archive-ledger.json'))
+ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER', str(AI_ROOT / 'state' / 'archive-ledger.json'))
 # OpenCode 会话库（季度升级后双布局并存：v1 session/message/part + v2 session_v2/*，同一库文件）。
 # 解析与删除在 guard/opencode_sessions.py；serve 监督与鉴权在 guard/opencode_bridge.py。
 def _opencode_db_file():
@@ -660,9 +660,6 @@ INSTANCE_LOCK_PATH = pathlib.Path(os.environ.get(
     'GUARD_INSTANCE_LOCK', str(STATE_DIR / 'guard.lock')))
 # 设备允许清单路径的唯一真相是 DEVICE_ALLOWLIST（支持 GUARD_DEVICE_ALLOWLIST 覆盖）；
 # 这里曾有第二份写死副本，谁接上谁绕过演练开关（2026-09-14 审计后删除）。
-# Android 繁忙设备清单：标记后构建安装入口对该设备一律止步（不装包、不跑测试），保护设备稳定。
-# 测试用 GUARD_DEVICE_BUSY_PATH 指到临时文件，产物不污染线上状态。
-DEVICE_BUSY_PATH = _env_dir('GUARD_DEVICE_BUSY_PATH', str(STATE_DIR / 'device-busy.json'))
 # 无线调试端口记忆：每台设备最近一次成功 adb connect 的 endpoint（键 = mDNS 实例名）。
 # Mac 的 Bonjour 缓存可能长期挂着死记录（设备换端口后广播不到 Mac），mDNS 被拒时先试这里。
 # 测试用 GUARD_ANDROID_ENDPOINTS_PATH 指到临时文件，产物不污染线上状态。
@@ -681,8 +678,8 @@ MODELS_DB_PATH = _env_dir('GUARD_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
 # Bridge 轮次状态台账（会话 chip 的 running/done/aborted/error 真相源）：
 # 曾有写死 ~/.guard 副本导致测试直写线上台账、冲掉真实轮次状态（2026-10-29 会话中断事故）。
 BRIDGE_TURNS_PATH = _env_dir('GUARD_BRIDGE_TURNS_PATH', str(STATE_DIR / 'bridge-turns.json'))
-# 已知设备身份（守护 App 首页设备卡 + 繁忙开关数据源）：
-# - DEVICE_ALIASES（上节）值 = adb 物理序列号，是繁忙清单的键；
+# 已知设备身份（守护 App 首页设备卡数据源）：
+# - DEVICE_ALIASES（上节）值 = adb 物理序列号；
 # - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个
 #   应用签名各自有独立 ANDROID_ID，`adb shell settings get secure android_id` 读到的是
 #   shell 值（38bbbe16b994c569 / b03a66d85b6472f0），与 App 实际发送的令牌不同——真相以

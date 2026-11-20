@@ -3,7 +3,11 @@
 这一层的价值是"端上不再解析引擎形状"，所以测试直接锁契约字段，
 而不是锁某段实现——字段改名就该红。
 """
+import json
+import pathlib
 import queue
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -116,6 +120,70 @@ class ChatStateTest(unittest.TestCase):
                                     'properties': {'active': ['s1']}})
         self.assertEqual(out, [])
         self.assertEqual(len(self.state.snapshot()['pending']), 1)
+
+
+class FuseMarkTest(unittest.TestCase):
+    """执行熔断只插一条 type=fuse，轮次照常继续（不再打断整轮）。
+
+    插件拦下一次调用时落标记；聊天域读到标记就补一条提示事件，然后把标记消费掉。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._dir = pathlib.Path(self._tmp.name)
+        patch = mock.patch.object(cc, 'FUSE_DIR', self._dir)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.addCleanup(self._tmp.cleanup)
+        self.state = cc.ChatState()
+        self.sid = 'ses_fuse-1'
+
+    def _mark(self, at_ms=None, reason='同一调用 120 秒内已重复 4 次：bash'):
+        (self._dir / f'{self.sid}.json').write_text(
+            json.dumps({'at': at_ms if at_ms is not None else int(time.time() * 1000),
+                        'reason': reason}), 'utf-8')
+
+    def test_mark_adds_fuse_event_without_ending_turn(self):
+        self.state.normalize(_status(self.sid, 'busy'))
+        self._mark()
+        out = self.state.normalize(_tool(self.sid, 'p1', 'bash', 'error'))
+        self.assertEqual([e['type'] for e in out], ['fuse', 'tool'])
+        self.assertEqual(out[0]['reason'], '同一调用 120 秒内已重复 4 次：bash')
+        self.assertEqual(out[0]['turnId'], f'{self.sid}#1')
+        # 轮次没结束：仍然是 busy，端上会继续收后续正文
+        self.assertEqual(self.state.snapshot()['sessions'][0]['status'], 'busy')
+        # 读一次即删，不会在同一条流里反复补
+        self.assertFalse((self._dir / f'{self.sid}.json').exists())
+        again = self.state.normalize(_tool(self.sid, 'p2', 'bash', 'running'))
+        self.assertEqual([e['type'] for e in again], ['tool'])
+
+    def test_no_mark_is_plain_tool_event(self):
+        out = self.state.normalize(_tool(self.sid, 'p1', 'bash', 'error'))
+        self.assertEqual([e['type'] for e in out], ['tool'])
+
+    def test_delta_does_not_consume_mark(self):
+        self._mark()
+        delta = {'type': 'message.part.delta',
+                 'properties': {'sessionID': self.sid, 'partID': 'm1:text', 'delta': '继续'}}
+        self.assertEqual([e['type'] for e in self.state.normalize(delta)], ['message'])
+        self.assertTrue((self._dir / f'{self.sid}.json').exists())
+        idle = self.state.normalize({'type': 'session.idle',
+                                     'properties': {'sessionID': self.sid}})
+        self.assertEqual([e['type'] for e in idle], ['fuse', 'status'])
+        self.assertFalse((self._dir / f'{self.sid}.json').exists())
+
+    def test_expired_mark_is_ignored_and_cleared(self):
+        self._mark(int((time.time() - cc.FUSE_TTL - 5) * 1000))
+        out = self.state.normalize(_tool(self.sid, 'p1', 'bash', 'error'))
+        self.assertEqual([e['type'] for e in out], ['tool'])
+        self.assertFalse((self._dir / f'{self.sid}.json').exists())
+
+    def test_deleted_session_does_not_revive_for_mark(self):
+        self._mark()
+        out = self.state.normalize({'type': 'session.deleted',
+                                    'properties': {'sessionID': self.sid}})
+        self.assertEqual([e['type'] for e in out], ['session'])
+        self.assertEqual(self.state.snapshot()['sessions'], [])
 
 
 class HubTest(unittest.TestCase):

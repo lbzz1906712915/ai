@@ -55,31 +55,25 @@ class DreamBase(unittest.TestCase):
 
 
 class MergeTest(DreamBase):
-    def test_merge_moves_source_into_archive_with_pointer(self):
+    def test_merge_deletes_source_after_merging(self):
         self._write('a.md', '甲口径', '**甲**：同一条事实的甲写法。' * 12, alias='甲, 甲口径')
         self._write('b.md', '乙口径', '**乙**：同一条事实的乙写法。' * 12, alias='乙, 乙口径')
         out = dream.run_once(mock.Mock())
         self.assertTrue(out['ok'], out)
-        # 源文件已经搬走，目标文件带上两份正文
+        # 源文件已删，目标文件带上两份正文；不建备份目录
         files = {p.name for p in self.root.glob('*.md')}
         self.assertEqual(len([f for f in files if f in ('a.md', 'b.md')]), 1, files)
         merged = next(self.root / f for f in ('a.md', 'b.md') if (self.root / f).exists())
         self.assertIn('合并自', merged.read_text(encoding='utf-8'))
-        # 归档件留指针、标 archived + superseded_by，登记行补进 README
-        archived = list((self.root / 'archive').glob('*.md'))
-        self.assertEqual(len(archived), 1)
-        text = archived[0].read_text(encoding='utf-8')
-        self.assertIn('已并入', text)
-        self.assertIn('status: archived', text)
-        self.assertIn(f'superseded_by: {merged.name}', text)
-        self.assertIn(f'archive/{archived[0].name}', self._readme())
-        # 源文件的旧登记行必须摘掉，否则 README 里留死链
+        self.assertFalse((self.root / 'archive').exists(), '不留备份')
         gone = 'b.md' if merged.name == 'a.md' else 'a.md'
+        self.assertFalse((self.root / gone).exists(), '源文件必须删掉')
+        # 源文件的旧登记行必须摘掉，否则 README 里留死链
         self.assertNotIn(f']({gone})', self._readme())
         # 报告落盘且指标对得上
         report = dreams.read(memory._today(), base=self.dreams)
         self.assertEqual(report['metrics']['merged'], 1)
-        self.assertEqual(report['metrics']['archived'], 1)
+        self.assertNotIn('archived', report['metrics'])
         self.assertIn('合并', report['summary'])
 
     def test_oversized_merge_is_skipped_not_truncated(self):
@@ -181,18 +175,20 @@ class ReportTest(DreamBase):
     def test_ledger_counts_todays_distilled_sessions(self):
         today = memory._today()
         self.ledger.write_text(json.dumps({'version': 1, 'entries': {
-            'opencode-ses-aaa': {'at': f'{today}T03:10:00Z', 'memoryFiles': ['a.md', 'b.md']},
-            'opencode-ses-bbb': {'at': f'{today}T03:12:00Z', 'memoryFiles': ['a.md']},
-            'opencode-ses-old': {'at': '2026-01-01T03:10:00Z', 'memoryFiles': ['old.md']},
+            'opencode-ses-aaa': {'at': f'{today}T03:10:00Z'},
+            'opencode-ses-bbb': {'at': f'{today}T03:12:00Z'},
+            'opencode-ses-old': {'at': '2026-01-01T03:10:00Z'},
         }}), encoding='utf-8')
-        sessions, files = dream._ledger_today()
-        self.assertEqual(sessions, 2)
-        self.assertEqual(sorted(files), ['a.md', 'b.md'])
+        self.assertEqual(dream._ledger_today(), 2)
 
-    def test_archive_name_never_overwrites_history(self):
-        (self.root / 'archive').mkdir()
-        (self.root / 'archive' / 'a.md').write_text('旧档', encoding='utf-8')
-        self.assertEqual(dream._archive_rel('a.md', self.root), 'archive/a-2.md')
+    def test_today_memory_files_come_from_updated_field(self):
+        """落档篇数以记忆文件的 updated 为准，不看台账（台账已不记产出）。"""
+        self._write('a.md', '甲口径', '**甲**：一条事实。')
+        self._write('b.md', '乙口径', '**乙**：另一条事实。')
+        (self.root / 'c.md').write_text(
+            FM.format(name='c', desc='丙', alias='丙', body='**丙**：旧事实。',
+                      updated='2026-01-01'), encoding='utf-8')
+        self.assertEqual(memory.updated_on(root=self.root), ['a.md', 'b.md'])
 
     def test_same_day_rerun_keeps_earlier_results_and_reflection(self):
         """同一天重跑是把当天报告补全，不是新的一天：战果累计、反思不能被冲掉。"""

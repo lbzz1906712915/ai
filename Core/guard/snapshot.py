@@ -333,7 +333,7 @@ def mac_metrics():
 # ---- 设备发现缓存（/status 快路，2026-11-11）----
 # 实时发现（adb devices ＋ 断线时的 mDNS 自动重连决策树）最坏 35 秒级，App 工具页下拉刷新
 # 就是被它拖住的。口径：/status 永不等发现——回上一次的发现卡立刻走人，超过 TTL 就后台重算，
-# 客户端下一拍拿到新值；繁忙态不走缓存（tools.debug_targets 每次现贴 busy），设备卡开关即时生效。
+# 客户端下一拍拿到新值；设备能否调试仍由 tools.debug_targets 按发现结果即时判定。
 DISCOVERY_TTL_SEC = 20.0
 _discovery_cache = {'cards': None, 'at': 0.0}
 _discovery_lock = threading.Lock()
@@ -390,9 +390,9 @@ def device_discovery_cached(warm=False):
 
 
 def devices(android_id='', android=None):
-    """守护 App 首页设备卡数据：两台已知设备与 Mac 的型号 / 身份令牌 / 繁忙态 / 本机标记。
+    """守护 App 首页设备卡数据：两台已知设备与 Mac 的型号 / 身份令牌 / 发现状态 / 本机标记。
     self 由请求头（X-Android-ID）与 config.DEVICE_TOKENS 比对得出——App 端不自行猜测本机；
-    busy / discovered / debuggable 一律复用 tools.debug_targets（设备卡开关 + 实时发现）这一套判定，
+    busy / discovered / debuggable 一律复用 tools.debug_targets（实时发现）这一套判定，
     展示面与"设备侧调试该用哪台"不再各算一遍；清单读不了时只降级展示，不放行调试。
     android 传入已算好的设备卡时直接复用，避免 /status 对同一批设备探测两遍。"""
     try:
@@ -400,7 +400,7 @@ def devices(android_id='', android=None):
         cards = toolplane.debug_targets()['devices'] if android is None else android
     except Exception:
         cards = []
-    if not cards:  # 判定整体不可用时的展示兜底：卡片照出，一律标未发现、不繁忙
+    if not cards:  # 判定整体不可用时的展示兜底：卡片照出，一律标未发现
         cards = [{'key': k, 'serial': '', 'transport': '', 'discovered': False,
                   'busy': False, 'debuggable': False} for k in ('tablet', 'phone')]
     token = (android_id or '').strip().lower()
@@ -436,7 +436,7 @@ def devices(android_id='', android=None):
 
 def snapshot(android_id=''):
     # 设备判定只算一次：devices[] 与顶层 debugTarget 共用；发现走缓存（/status 快路），
-    # 繁忙态由 debug_targets 每次现贴，设备卡开关不因缓存迟到。
+    # 可调试判定由 debug_targets 按发现结果给，不因缓存迟到。
     try:
         from . import tools as toolplane
         device_judgment = toolplane.debug_targets(discovery=device_discovery_cached())

@@ -14,7 +14,7 @@
    guard_archive_digest 按 sessionId 逐条读（2026-11-08 用户定案：不内嵌正文，
    上一班 8 条会话全文塞一条提示词把上下文撑爆、一条台账没落），模型逐条判断、
    写记忆（dupcheck → 写文件 → verify → README 登记）、逐条落台账
-   （guard_archive_ledger_set，无产出会话也要条目 + note 写依据）；
+   （guard_archive_ledger_set，无产出会话也要条目）；
    删除不做——删除由守护核对台账后统一执行，避免模型越权删错；
 4. 等专用会话收尾（serve 事件 session.idle / session.error，超时主动打断）；
 5. 对照台账：本轮有台账条目的会话 = 提炼成功 → 删；没有 = 失败/未核对 →
@@ -27,7 +27,7 @@ v2 会话走 serve 的 DELETE /api/session/:id；v1 会话 serve 看不见，直
 import queue
 import time
 
-from . import archive, bridge, opencode_sessions as osessions
+from . import archive, bridge, memory, opencode_sessions as osessions
 
 # 一次收尾允许的最长等待：一轮可能要提炼好几条会话、还要写记忆和台账，
 # 给 40 分钟；超时视为本轮失败（保留原文等下一班），并主动打断那轮。
@@ -45,18 +45,22 @@ _PROMPT_HEAD = (
 )
 
 _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，与技能等价）：
-- 每条会话先假定"没有长期价值"，主动找反证；一条都举不出复用场景就记 0 条。
+- 边界：准入只四类——用户的选择偏好、行为习惯、自己归纳的知识、拍板红线与禁令。
+  禁入九类，命中任一不写、判不准按禁入算：开发经验与踩坑；代码/文档/接口能查到的事实；
+  过程与状态；环境快照（端口/IP/令牌/密钥）；一次性结论（单次实验、当天行情）；AI 自己的推断与建议；
+  评价与情绪；命令脚本等可再生成内容；框架语言等公共常识。
+- 每条会话先假定"没有长期价值"，主动找反证；一条复用场景都举不出就记 0 条。
 - 事实限量：每条会话 0-3 条原子事实，默认 0 条，宁少勿凑，禁止为凑数改写。
-- 只写这几类：用户稳定偏好与红线、跨项目方法论、已确认且无法从代码/文档/接口反推的
-  项目边界、反复踩过的坑及规避动作。不写过程日志/任务进度/热线号/一次性结论。
-- 写前先在 ~/AI/knowledge 里按类别关键词找相近文件；有相近类别就更新原文件，
-  不新建近重复条目；拿不准的措辞再用 guard_memory_dupcheck 核对。
+- 写前 guard_memory_dupcheck + guard_memory_search 换两个口径查同类，读前 3 条命中；
+  对命中判：无关／重复／细化／冲突。重复就 upsert 原文件，不新建近重复。
+- 冲突不问用户：用户更晚的明确表态 > 有实测证据 > 条件更具体 > 新的；
+  胜者 upsert 原文件并在 Why 写「改判：原 X 被 Y 取代（依据）」，旧结论不另存；
+  判不出胜负（同源同精度或都只是推断）就两边标 status: disputed、related 互指、描述写明争议点。
 - 落笔的事实单独成文件放 ~/AI/knowledge/，frontmatter 齐备
   （name/description/type/scope/created/updated），正文含 **Why:** 与 **How to apply:**；
   写完在记忆根 README.md 登记一行。
 - 台账每条会话都要落一条（有产出和判 0 都要）：guard_archive_ledger_set，
-  sessionId 逐字用清单里的 ledgerKey，note 写明依据；
-  memoryFiles 为空时 note 必填（接口会拒空列表不带 note）。
+  sessionId 逐字用清单里的 ledgerKey；只记「处理过」，不写产出了哪些文件。
 - 删除不属于本轮：verify 全过也不删会话，台账落完就收班。
 - 禁止把密码、令牌、Cookie、私钥写进记忆。
 
@@ -221,10 +225,7 @@ def run_once(logger):
     ledger2 = _ledger_map()
     distilled = [s['id'] for s in todo if _distilled_from_ledger(ledger2, s['id']) is not None]
     # 卡片只报一个数：本班实际落档的记忆条数（同一记忆文件被多个会话更新只算一条）
-    memory_files = set()
-    for done_sid in distilled:
-        rec = _distilled_from_ledger(ledger2, done_sid) or {}
-        memory_files.update(f for f in (rec.get('memoryFiles') or []) if f)
+    memory_files = memory.updated_on()
     deleted, skipped = _delete_done(distilled)
     pending_keep = [s['id'] for s in todo if s['id'] not in distilled]
 

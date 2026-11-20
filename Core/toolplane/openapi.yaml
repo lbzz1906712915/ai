@@ -20,8 +20,7 @@ info:
     GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
     POST /v1/practice/exam/inspect→guard_practice_exam_inspect；POST /v1/practice/exam/page-images→guard_practice_exam_page_images；POST /v1/practice/exam/parse→guard_practice_exam_parse；
-    POST /v1/android/build→guard_android_build_install；GET /v1/android/busy→guard_android_busy_list；POST /v1/android/busy→guard_android_busy_set；
-    POST /v1/android/pair→guard_android_pair；POST /v1/android/reconnect→guard_android_reconnect；
+    POST /v1/android/build、POST /v1/android/pair、POST /v1/android/reconnect：普通 HTTP 接口，不进 MCP；
     POST /v1/git/sync→guard_git_sync；GET /v1/secret→guard_secret_list；GET /v1/secret/{category}→guard_secret_get；POST /v1/secret/{category}→guard_secret_set；
     GET /v1/skill→guard_skill_list；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
     POST /v1/diagram/render→guard_diagram_render；
@@ -398,8 +397,8 @@ paths:
     get:
       tags: [Archive]
       operationId: archiveLedgerGet
-      summary: 提炼台账（sessionId→产出的记忆文件）
-      description: 跨轮去重的唯一事实源：哪些归档会话已提炼、写出了哪些记忆文件。
+      summary: 提炼台账（sessionId→处理时间）
+      description: 跨轮去重的唯一事实源：哪些会话已经提炼过。只记时间，产出以记忆文件 updated 为准。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -409,8 +408,8 @@ paths:
       operationId: archiveLedgerSet
       summary: 写/删提炼台账条目
       description: >-
-        body {sessionId, memoryFiles:[1..20 个 .md 文件名], note?, remove?}。
-        默认写入（同 sessionId 覆盖）；remove:true 时删除该条目。原子写（tmp+replace）。
+        body {sessionId, remove?}。只记「这个会话处理过」；默认写入（同 sessionId 刷新时间），
+        remove:true 时删除该条目。原子写（tmp+replace）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -649,7 +648,7 @@ paths:
       tags: [Android]
       operationId: buildAndInstallAndroid
       summary: 构建并安装 Android APK
-      description: 不提供只构建模式；未指定单台目标时安装到所有已发现且设备卡开关打开的设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径。回包的 debugTarget 是按设备卡开关与实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同判定），不是「装过哪台」——安装事实不等于调试授权。厂商 ROM 拦截 adb install（INSTALL_FAILED_USER_RESTRICTED）时自动改走 shell 身份安装（推送到 /data/local/tmp 后 pm install -r）。项目在守护侧显式声明 permissions / launch 时，装完只做该应用自身的权限授予与组件启动，结果分别回在 permissionGrants / launches，不触碰系统设置。
+      description: 未指定单台目标时安装到所有已发现设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径；一台设备都没连时只构建不安装。回包的 debugTarget 是按实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同判定），不是「装过哪台」——安装事实不等于调试授权。厂商 ROM 拦截 adb install（INSTALL_FAILED_USER_RESTRICTED）时自动改走 shell 身份安装（推送到 /data/local/tmp 后 pm install -r）。项目在守护侧显式声明 permissions / launch 时，装完只做该应用自身的权限授予与组件启动，结果分别回在 permissionGrants / launches，不触碰系统设置。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -662,39 +661,6 @@ paths:
         '409': { $ref: '#/components/responses/ConflictError' }
         '500': { $ref: '#/components/responses/ServerError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
-  /v1/android/busy:
-    get:
-      tags: [Android]
-      operationId: listBusyAndroidDevices
-      summary: 查询繁忙设备清单
-      description: >-
-        返回当前标记为繁忙的设备（物理序列号、标记时间、备注）：构建安装入口对这些设备一律止步
-        （不装包、不跑测试）。未标记的设备默认可安装调试；清单为空时所有设备放行。
-        状态落盘 ~/.guard/device-busy.json（GUARD_DEVICE_BUSY_PATH 可覆盖），守护重启不丢。
-        设备侧调试该用哪台不在这里判：看管理面 /status 的 debugTarget（开关打开且可发现的唯一设备）。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-    post:
-      tags: [Android]
-      operationId: setBusyAndroidDevice
-      summary: 标记 / 解除设备繁忙
-      description: >-
-        body {deviceSerial 必填, busy?: 默认 true, note?}。标记后该设备的 APK 构建安装整单拒绝
-        （409 DEVICE_BUSY，构建也不跑）；device=all 部分繁忙时逐台跳过并上报 skippedDevices。
-        解除用 busy=false，未标记过的解除是幂等成功。友好名（tablet/phone）与 mDNS 传输名
-        登记时自动折算成物理序列号；设备离线时按别名展开值或字面值登记。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/AndroidBusySetRequest' }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '409': { $ref: '#/components/responses/ConflictError' }
-        '500': { $ref: '#/components/responses/ServerError' }
   /v1/git/sync:
     post:
       tags: [Git]
@@ -1277,16 +1243,8 @@ components:
       additionalProperties: false
       properties:
         project: { type: string, enum: [practice, service-manager, music, component-library, browser], default: service-manager, description: 省略时按 service-manager 构建。 }
-        device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时按设备卡开关安装到全部可用设备。 }
+        device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时安装到全部已连接设备。 }
         deviceSerial: { type: string, minLength: 1, description: 兼容旧参数名，与 device 同效。 }
-    AndroidBusySetRequest:
-      type: object
-      required: [deviceSerial]
-      additionalProperties: false
-      properties:
-        deviceSerial: { type: string, minLength: 1, maxLength: 200 }
-        busy: { type: boolean, default: true }
-        note: { type: string, maxLength: 4000 }
     GitSyncRequest:
       type: object
       required: [repos]
@@ -1368,13 +1326,6 @@ components:
       additionalProperties: false
       properties:
         sessionId: { type: string, minLength: 8, maxLength: 120, description: 会话 ID。 }
-        memoryFiles:
-          type: array
-          minItems: 0
-          maxItems: 20
-          items: { type: string, pattern: '^[^/].*\.md$', maxLength: 120 }
-          description: 该会话提炼产出的记忆文件（记忆根相对路径，子目录用 / 分隔，拒绝绝对路径与 ..）；0 条表示判定无长期价值，此时 note 必填。
-        note: { type: string, maxLength: 200 }
         remove: { type: boolean, default: false, description: true 时删除该 sessionId 的条目。 }
     OpenCodeSessionDeleteRequest:
       type: object

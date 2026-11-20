@@ -5,10 +5,9 @@
 - 审计：memory.audit 的确定性结果（近重复簇、超长段、过期、未登记、失效链、断链），
   不改任何文件；
 - 巩固：只按审计给出的簇动手，动作限三种——
-    合并（相似度过线的簇：正文并进目标文件，源文件搬进 archive/ 并在开头留指针）、
-    加关联（只是同主题的簇：两边 related 互指，不合并，保住检索定位精度）、
-    归档（合并后的源文件，status=archived、superseded_by 指向目标，从不删除）；
-  矛盾（status=disputed 或已带 superseded_by）只列进报告等人裁决，本班不裁决；
+    合并（相似度过线的簇：正文并进目标文件，写成功后再删源文件，不留备份）、
+    加关联（只是同主题的簇：两边 related 互指，不合并，保住检索定位精度）；
+  矛盾（status=disputed 或已带 superseded_by）不打断班次，只列进报告；
 - 反思：距上次满 7 天才开一班专用模型会话，只读观察（不给它任何写入口径），
   收尾取最后一段助手正文当报告里的「反思」一节；失败就跳过、不推进日期，下一班再试。
 
@@ -34,7 +33,6 @@ CLAIM_LINK_MAX_PAIRS = 12     # 每晚最多连 12 对：边要能逐条复核�
 CLAIM_MIN_CHARS = 60          # 太短的主张（一句话清单项）不参与补边，避免误连
 REFLECT_TIMEOUT = 600         # 反思班次的最长等待：判断题不该拖满一晚
 _WAIT_INTERVAL = 2.0
-_ARCHIVE_DIR = 'archive'
 
 _REFLECT_PROMPT = """只读治理任务：给一份「记忆库今夜体检」，写一段给人看的反思。
 
@@ -74,7 +72,7 @@ def _write_json(path, data):
 
 
 def _drop_readme_line(root, rel):
-    """把记忆根 README.md 里指向 rel 的登记行摘掉（源文件搬进 archive/ 后留旧行就是死链）。"""
+    """把记忆根 README.md 里指向 rel 的登记行摘掉（源文件删掉后留旧行就是死链）。"""
     readme = pathlib.Path(root) / 'README.md'
     try:
         text = readme.read_text(encoding='utf-8')
@@ -89,55 +87,15 @@ def _drop_readme_line(root, rel):
     return True
 
 
-def _archive_rel(rel, root):
-    """归档后的相对路径：archive/ 下同名；已被占用就加 -2、-3，绝不覆盖既有历史件。"""
-    stem = pathlib.PurePosixPath(rel).stem
-    candidate = f'{_ARCHIVE_DIR}/{stem}.md'
-    n = 1
-    while (pathlib.Path(root) / candidate).exists():
-        n += 1
-        candidate = f'{_ARCHIVE_DIR}/{stem}-{n}.md'
-    return candidate
-
-
 def _ledger_today():
-    """今天这一夜提炼班落下的量：会话数与被更新的记忆文件数（与 03:00 班次同源）。"""
+    """今天这一夜提炼班处理过的会话数（台账只记「处理过」，落在哪天另看记忆文件）。"""
     entries = (archive.ledger_get() or {}).get('entries') or {}
     day = _today()
-    sessions, files = 0, set()
-    for entry in entries.values():
-        if not isinstance(entry, dict):
-            continue
-        if not str(entry.get('at') or '').startswith(day):
-            continue
-        sessions += 1
-        files.update(f for f in (entry.get('memoryFiles') or []) if f)
-    return sessions, files
+    return sum(1 for entry in entries.values()
+               if isinstance(entry, dict) and str(entry.get('at') or '').startswith(day))
 
 
 # ---------------------------------------------------------------- 巩固动作
-def _archive_file(rel, target_rel, root, reason):
-    """源文件搬进 archive/：正文前缀留指针，frontmatter 标 archived + superseded_by。"""
-    doc = memory.read_doc(rel, root=root)
-    archived = _archive_rel(rel, root)
-    target_name = pathlib.PurePosixPath(target_rel).stem
-    pointer = (f'> 已并入 [{target_name}]({target_rel})（{_today()} 巩固·{reason}）；'
-               f'原文留档仅供取证，不作现行口径。\n\n')
-    payload = {
-        'file': archived,
-        'name': f"{doc.get('name') or pathlib.PurePosixPath(rel).stem}（已归档）",
-        'description': f"{doc.get('description') or ''}（已并入 {target_rel}）"[:200],
-        'body': pointer + doc.get('content', ''),
-        'type': doc.get('type') or 'note',
-        'aliases': doc.get('aliases') or [],
-        'related': [target_rel],
-        'status': 'archived',
-        'superseded_by': target_rel,
-    }
-    memory.write(payload, root=root)
-    return archived
-
-
 def _merge_cluster(cluster, root, logger):
     """合并一簇：先归档每个源文件（拷贝成功再动正文），再改写目标文件并摘掉源文件。"""
     files = [f for f in cluster['files'] if (pathlib.Path(root) / f).is_file()]
@@ -158,15 +116,6 @@ def _merge_cluster(cluster, root, logger):
     if len(body.encode('utf-8')) > MAX_MERGE_BYTES:
         return {'skipped': f'合并后超过 {MAX_MERGE_BYTES // 1000}KB', 'target': target}
 
-    archived, failed = [], []
-    for rel in sources:
-        try:
-            archived.append({'from': rel, 'to': _archive_file(rel, target, root, '合并')})
-        except (OSError, ValueError) as exc:  # noqa: BLE001 — 单条失败不拖累整簇
-            failed.append({'file': rel, 'error': str(exc)[:120]})
-    if len(failed) == len(sources):
-        return {'skipped': '源文件全部归档失败', 'target': target, 'failed': failed}
-
     aliases = []
     for rel in [target] + sources:
         for alias in (docs[rel].get('aliases') or []):
@@ -185,18 +134,20 @@ def _merge_cluster(cluster, root, logger):
                       'aliases': aliases[:12], 'related': related[:12],
                       'lenient': True}, root=root)
     except (OSError, ValueError) as exc:  # noqa: BLE001
-        # 目标没写成就一条源文件都不删：归档件已在，源文件还在，宁可重复也不丢
+        # 目标没写成就一条源文件都不删：正文还在源文件里，宁可重复也不丢
         logger.warning(f'dream 合并目标写入失败（{target}）：{exc}')
-        return {'skipped': f'目标写入失败: {str(exc)[:80]}', 'target': target,
-                'archived': archived}
+        return {'skipped': f'目标写入失败: {str(exc)[:80]}', 'target': target}
 
+    removed, failed = [], []
     for rel in sources:
         try:
             (pathlib.Path(root) / rel).unlink(missing_ok=True)
             _drop_readme_line(root, rel)
-        except OSError as exc:  # noqa: BLE001
+            removed.append(rel)
+        except OSError as exc:  # noqa: BLE001 — 删不掉就留着，如实报账
+            failed.append({'file': rel, 'error': str(exc)[:120]})
             logger.warning(f'dream 删除源文件 {rel} 失败：{exc}')
-    return {'target': target, 'archived': archived, 'failed': failed}
+    return {'target': target, 'removed': removed, 'failed': failed}
 
 
 def _link_cluster(cluster, root, logger):
@@ -239,7 +190,7 @@ def _link_claims(root, logger):
     """
     from . import claims as claim_layer
     items = [c for c in claim_layer.index(root)
-             if not c['archived'] and len(c['text']) >= CLAIM_MIN_CHARS]
+             if len(c['text']) >= CLAIM_MIN_CHARS]
     if len(items) < 2:
         return {'pairs': [], 'edges': 0, 'duplicates': []}
     df, counts, rare = {}, {}, {}
@@ -326,7 +277,7 @@ def _day_state(state, day):
     bucket = state.get('day') if isinstance(state.get('day'), dict) else {}
     if str(bucket.get('date') or '') != day:
         bucket = {'date': day, 'sessions': 0, 'memoryFiles': [], 'mergeItems': [],
-                  'linkItems': [], 'skippedItems': [], 'archived': 0,
+                  'linkItems': [], 'skippedItems': [],
                   'reflection': '', 'reflectNote': ''}
     state['day'] = bucket
     return bucket
@@ -413,7 +364,7 @@ def _run_reflection(audit_payload, logger):
 # ---------------------------------------------------------------- 报告
 def _consolidate(audit_payload, root, logger):
     """按审计候选动手：高相似合并、同主题加关联；其余只记录。"""
-    merged, linked, archived, skipped = [], [], [], []
+    merged, linked, removed, skipped = [], [], [], []
     for cluster in (audit_payload.get('clusters') or [])[:MAX_CLUSTERS]:
         try:
             if cluster.get('action') == 'merge':
@@ -423,9 +374,7 @@ def _consolidate(audit_payload, root, logger):
                 if out.get('skipped'):
                     skipped.append({'files': cluster['files'], 'reason': out['skipped']})
                     continue
-                merged.append({'target': out['target'],
-                               'from': [a['from'] for a in out.get('archived') or []]})
-                archived.extend(a['to'] for a in out.get('archived') or [])
+                merged.append({'target': out['target'], 'from': out.get('removed') or []})
             else:
                 out = _link_cluster(cluster, root, logger)
                 if out:
@@ -438,7 +387,7 @@ def _consolidate(audit_payload, root, logger):
     except Exception as exc:  # noqa: BLE001 — 补边失败只降级，不拖垮整班
         logger.warning(f'dream 主张补边失败: {str(exc)[:160]}')
         claim_links = {'pairs': [], 'edges': 0, 'duplicates': [], 'error': str(exc)[:120]}
-    return {'merged': merged, 'linked': linked, 'archived': archived, 'skipped': skipped,
+    return {'merged': merged, 'linked': linked, 'skipped': skipped,
             'claimLinks': claim_links}
 
 
@@ -456,7 +405,7 @@ def _render_body(day, audit_payload, cons, sessions, memory_files, reflection, r
     lines.append(f"- 审计：{counts.get('docs', 0)} 篇在库、{counts.get('clusters', 0)} 簇近重复、"
                  f"{counts.get('oversized', 0)} 篇超长、{counts.get('stale', 0)} 篇过期未更新、"
                  f"健康分 {health if health is not None else '—'}")
-    lines.append(f"- 提炼：新会话 {sessions} 条，落档记忆 {len(memory_files)} 篇")
+    lines.append(f"- 提炼：新会话 {sessions} 条，今日更新记忆 {len(memory_files)} 篇")
     if merge_items:
         for text in merge_items:
             lines.append(f'- 合并：{text}')
@@ -513,8 +462,10 @@ def run_once(logger=None):
     audit_payload = memory.audit({}, root=root)
     logger.info(f"dream 审计完成：{audit_payload['counts']}")
 
+    # 落档篇数要在巩固前取：合并会把目标文件的 updated 也刷成今天
+    memory_files = memory.updated_on(day, root=root)
     cons = _consolidate(audit_payload, root, logger)
-    sessions, memory_files = _ledger_today()
+    sessions = _ledger_today()
 
     state = _read_json(config.DREAM_STATE_PATH)
     bucket = _day_state(state, day)
@@ -533,7 +484,7 @@ def run_once(logger=None):
 
     merge_items = list(bucket.get('mergeItems') or [])
     for item in cons['merged']:
-        text = f"{', '.join(item['from'])} → {item['target']}（源文件已归档）"
+        text = f"{', '.join(item['from'])} → {item['target']}（源文件已删除）"
         if text not in merge_items:
             merge_items.append(text)
     link_items = list(bucket.get('linkItems') or [])
@@ -552,7 +503,6 @@ def run_once(logger=None):
         'mergeItems': merge_items,
         'linkItems': link_items,
         'skippedItems': skipped_items,
-        'archived': int(bucket.get('archived') or 0) + len(cons['archived']),
         'reflection': reflection,
         'reflectNote': reflect_note,
     })
@@ -564,7 +514,6 @@ def run_once(logger=None):
         'promoted': 0,
         'merged': len(merge_items),
         'superseded': 0,
-        'archived': bucket['archived'],
         'disputed': (audit_payload.get('counts') or {}).get('disputed', 0),
         'clusters': (audit_payload.get('counts') or {}).get('clusters', 0),
         'health': (audit_payload.get('health') or {}).get('score'),
