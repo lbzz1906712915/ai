@@ -5,7 +5,6 @@
   var allSets = [];
   var subjectList = [];
   var activeTopic = 'all'; // 'all' | 考点标签（只列题集里真的出现的考点）
-  var genPollTimer = null;
   /* 三个板块：公共科目 / 数学 / 时政。折叠状态记在本地，重进题库保持上次的样子。 */
   var BOARDS = [
     {key: 'public', name: '公共科目'},
@@ -27,7 +26,7 @@
   var DEL_SVG = PracticeShell.ico('trash');
   var STUDY_SVG = PracticeShell.ico('book');
 
-  PracticeShell.head('题库', '', '<a class="btn sm" href="generation.html">AI 出题</a>');
+  PracticeShell.head('题库', '');
 
   PracticeShell.swipe({
     actWidth: 88,
@@ -36,7 +35,7 @@
       var items = [];
       
       items.push({label:'复制ID', onClick:function(){ copySetId(w); }});
-       if(!w.dataset.generating) items.push({label:'重置作答', danger:true, onClick:function(){ askReset(w); }});
+      items.push({label:'重置作答', danger:true, onClick:function(){ askReset(w); }});
       items.push({label:'删除', danger:true, onClick:function(){ askDelete(w); }});
       return items;
     }
@@ -52,11 +51,6 @@
   function subjectById(id){
     for(var i=0;i<subjectList.length;i++){ if(subjectList[i].id === id) return subjectList[i]; }
     return null;
-  }
-
-  function modelName(set){
-    var gm = set.generation_model;
-    return (gm && gm.model) ? String(gm.model) : '';
   }
 
   function goPractice(w){
@@ -103,44 +97,34 @@
   }
 
   function setCard(set){
-    var generating = set.status === 'generating';
     var name = set.title || '未命名题集';
-    var model = modelName(set);
     var isMath = /^(高等数学|线性代数|概率论与数理统计)$/.test(subjectNameOf(set));
     // 有进行中会话（未交卷）就显示进度：包括已答够交卷门槛但没交卷的情况，
     // 否则答够后进度条消失，用户会以为作答丢了或整套题"不见了"；
     // 交卷后没有进行中会话，恢复成普通卡片。
     var answered = set.answered_count || 0;
     var total = set.question_count || 0;
-    var ing = !generating && !!set.has_active_session && answered > 0 && total > 0;
+    var ing = !!set.has_active_session && answered > 0 && total > 0;
     var pct = total ? Math.min(100, Math.round(answered * 100 / total)) : 0;
-    var foot;
-    if(generating){
-      foot = '<span class="m"><span class="spin" aria-hidden="true"></span>生成中</span>';
-    } else {
-      // 题数不占单独一行了（考点标签上已有汇总）；进行中的比例排最前，长尾被省略也先看到。
-      var meta = [];
-      if(ing){
-        meta.push('已答 '+answered+'/'+total+' · '+pct+'%');
-        // 答够 10 题就能交卷，不必等整份题集答完（与答题页交卷门槛一致）。
-        if(answered >= 10 || answered >= total) meta.push('待交卷');
-      }
-      meta.push(genTime(set) || (total+' 题'));
-      var difficulty = {low:'低', medium:'中', high:'高'}[set.difficulty];
-      if(difficulty) meta.push('难度 '+difficulty);
-      foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span>';
+    // 题数不占单独一行了（考点标签上已有汇总）；进行中的比例排最前，长尾被省略也先看到。
+    var meta = [];
+    if(ing){
+      meta.push('已答 '+answered+'/'+total+' · '+pct+'%');
+      // 答够 10 题就能交卷，不必等整份题集答完（与答题页交卷门槛一致）。
+      if(answered >= 10 || answered >= total) meta.push('待交卷');
     }
+    meta.push(genTime(set) || (total+' 题'));
+    var difficulty = {low:'低', medium:'中', high:'高'}[set.difficulty];
+    if(difficulty) meta.push('难度 '+difficulty);
+    var foot = '<span class="m">'+escapeHtml(meta.join(' · '))+'</span>';
     // 卡片左滑动作区「学习」（删除左侧）：跳答题页学习模式（只读看题，不进答题）。
     // 时政板块与导入的原卷题集（真题整卷/时政月度）都给学习入口；AI 生成套题仍以答题为主。
     var isImported = set.source === 'true_exam_import' || set.source === 'current_affairs_import' || set.source === 'ai_special_import';
-    var studyAct = (!generating && (boardOf(set) === 'shizheng' || isImported))
+    var studyAct = (boardOf(set) === 'shizheng' || isImported)
       ? '<button type="button" class="act study" tabindex="-1">'+STUDY_SVG+'学习</button>' : '';
-    var showModel = model;
-    return '<div class="swipe" data-id="'+escapeHtml(set.id)+'" data-name="'+escapeHtml(name)+'"'
-      + (generating ? ' data-generating="1"' : '') + '>'
+    return '<div class="swipe" data-id="'+escapeHtml(set.id)+'" data-name="'+escapeHtml(name)+'">'
       + '<div class="swipe-acts">'+studyAct+'<button type="button" class="act del" tabindex="-1">'+DEL_SVG+'删除</button></div>'
-      + '<div class="swipe-card qb-set-card'+(isMath ? ' is-math' : '')+(ing ? ' qb-ing' : '')+(generating ? ' busy' : '')+'">'
-      +   (showModel ? '<span class="qb-model" title="'+escapeHtml(model)+'">'+escapeHtml(model)+'</span>' : '')
+      + '<div class="swipe-card qb-set-card'+(isMath ? ' is-math' : '')+(ing ? ' qb-ing' : '')+'">'
       +   '<div class="t">'+escapeHtml(name)+'</div>'
       +   (ing ? '<span class="bar qb-bar" role="img" aria-label="已答 '+answered+' 题，共 '+total+' 题"><i style="width:'+pct+'%"></i></span>' : '')
       +   '<div class="f">'+foot+'</div>'
@@ -232,8 +216,7 @@
   function render(){
     var chips = $('qbChips');
     if(chips) chips.innerHTML = chipHtml();
-    PracticeShell.head('题库', allSets.length+' 套 · '+questionTotal(allSets)+' 题',
-      '<a class="btn sm" href="generation.html">AI 出题</a>');
+    PracticeShell.head('题库', allSets.length+' 套 · '+questionTotal(allSets)+' 题');
     var sets = visibleSets();
     var boards = boardsOf(sets);
     var html = '';
@@ -265,27 +248,12 @@
     section.innerHTML = html;
   }
 
-  function scheduleGeneratingPoll(){
-    if(genPollTimer){ clearInterval(genPollTimer); genPollTimer = null; }
-    var hasGenerating = allSets.some(function(set){ return set.status === 'generating'; });
-    if(!hasGenerating) return;
-    genPollTimer = setInterval(function(){
-      PracticeAPI.questionSets().then(function(r){
-        allSets = r.question_sets || [];
-        var done = allSets.every(function(set){ return set.status !== 'generating'; });
-        render();
-        if(done) clearInterval(genPollTimer);
-      }).catch(function(error){ console.warn(error); });
-    }, 4000);
-  }
-
   function load(){
     return Promise.all([PracticeAPI.questionSets(), PracticeAPI.subjects()]).then(function(results){
       allSets = results[0].question_sets || [];
       subjectList = results[1].subjects || [];
       if(activeTopic !== 'all' && !topicBuckets().some(function(b){ return b.name === activeTopic; })) activeTopic = 'all';
       render();
-      scheduleGeneratingPoll();
     }).catch(function(error){
       console.error(error);
       section.innerHTML = '<div class="error-state">加载失败：'+escapeHtml(error.message||'未知错误')
@@ -352,7 +320,6 @@
     if(!card) return;
     var wrap = card.closest('.swipe');
     if(!wrap || wrap.dataset.justDrag || wrap.classList.contains('open')) return; // 滑开状态由共享层收起
-    if(wrap.dataset.generating) return; // AI 生成中不可进入
     goPractice(wrap);
   });
 

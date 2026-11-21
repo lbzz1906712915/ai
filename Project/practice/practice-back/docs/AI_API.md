@@ -39,8 +39,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | PUT | `/question-sets/titles` | 批量改题集标题（只改显示名） |
 | DELETE | `/question-sets/{id}` | 删除题集（不删除题目本身） |
 | DELETE | `/question-sets/{id}/questions/{question_number}` | 从指定题集移除页面题号对应的一道题；不删除题库题目，清理进行中会话里的该题，保留历史已提交记录 |
-| POST | `/ai/question-sets/validate` | 题集只读校验 |
-| POST | `/ai/question-sets/import` | 题集原子导入 |
+| POST | `/question-sets/{id}/reset` | 清空题集的作答进度与练习记录，保留题目 |
 | GET | `/ai/question-sets/{id}/detail` | 题集详情 |
 | GET | `/ai/topics/{tid}/question-summary` | 专题题目摘要（含作答情况） |
 | GET | `/materials`、`/materials/{id}` | 资料列表 / 详情 |
@@ -60,9 +59,11 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | POST | `/practice-sessions/{id}/submit` | 提交练习：答够 10 题（或整套答完）即可交卷；**只结算已作答的题**，未答的题不写记录、不占会话行，记录里总题数=已答题数；原题集把已作答的题移出，剩余题留在题库下次接着做，整套做完才删题集。响应带 `question_set.id/remaining` |
 | POST | `/practice-sessions/{id}/restore-unanswered` | 还原为未作答（同名题集存在时按 `sort_order` 合并回去，不清空题集原有的题） |
 | GET | `/records`、`/records/{id}` | 练习记录列表（仅未归档记录；归档数据只进仪表盘统计；每条含 `kind`，`'wrong_book'` 为错题练习记录）/ 详情（含 `printed`、`printed_at`，按 id 可读到归档记录——数据不删） |
+| DELETE | `/records/{id}` | 删除练习记录及关联作答 |
 | POST | `/records/{id}/printed` | 标记该已提交记录已触发打印；幂等，首次时间保留 |
-| GET | `/wrong-book` | 错题本：未划掉的错题（按最近一次交卷时间倒序，题面为入本快照）+ 进行中错题练习状态；只统计真题 / 时政 / 模拟卷来源，AI 出题的题不入本 |
+| GET | `/wrong-book` | 错题本：未划掉的错题（按最近一次交卷时间倒序，题面为入本快照）+ 进行中错题练习状态；只统计真题 / 时政 / 模拟卷来源，其余来源不入本 |
 | POST | `/wrong-book/practice` | 开始或继续错题练习：错题本组成练习会话（不挂题集），作答 / 暂停 / 交卷走既有 `/practice-sessions/{id}` 流程；已答够 10 题即可提前交卷，只归档已作答的题（未答留在错题本）；交卷答对的题从错题本划掉，生成 `kind='wrong_book'` 练习记录 |
+| DELETE | `/wrong-book/{question_id}` | 从错题本和进行中的错题练习会话同步删除指定题目 |
 | GET | `/progress`、`/weak-points` | 进度 / 薄弱点 |
 | GET | `/ai/sessions/latest/detail` | AI：最近一次已提交练习详情 |
 | GET | `/ai/wrong-answers/latest?limit=` | AI：最近错题 |
@@ -72,7 +73,6 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | POST | `/answer-edits/latest/verify` | 只读核实第 N 题：比较题库正解、作答与复核答案，不写入 |
 | POST | `/answer-edits/latest/fix` | 统一改答案：先纠正题库正解（如错），再纠正本次作答（如错） |
 | POST | `/answer-edits/refresh-snapshots` | 把一套已提交练习的题面快照刷新为题库当前内容：只改题面呈现与标准答案，不动作答、判定与统计 |
-| POST | `/ai/question-plans/validate` | 出题计划只读校验（答案 A-D 各 5、权重 12/6/2，共 20 题） |
 
 ### 审计结论
 
@@ -125,7 +125,7 @@ Content-Type: application/json
 DELETE /questions/{question_id}
 ```
 
-删除后题目在题库、练习出题、专题摘要、统计等所有链路中不可见（实现为 `deleted_at` 标记，应用内等同删除）。id 不存在返回 404。
+删除后题目在题库、题集、专题摘要、统计等所有链路中不可见（实现为 `deleted_at` 标记，应用内等同删除）。id 不存在返回 404。
 
 ### 题集列表与删除
 
@@ -157,126 +157,15 @@ Content-Type: application/json
 
 响应 `{"ok": true, "operation": "question_set_rename", "written": true, "renamed": [{"id", "title", "old_title", "changed"}], "renamed_count": n}`。
 
-改名与重新导入的关系：题集 id、题目 id 原本由标题哈希派生，改名后 id 与新标题脱钩。导入侧按「同科目 + 同标题」认定同一份卷子，因此改名过的卷子再导一次照样被 `OVERWRITE_REQUIRED` 拦下；带 `allow_overwrite=true` 覆盖时落回原题集 id，题干没变的题沿用原题目 id，作答记录与统计不分裂。
+改名口径：题集 id、题目 id 原本由标题哈希派生，改名后 id 与新标题脱钩，历史记录与统计仍挂原 id，不会分裂。导入链路已下线，改名是题集标题的唯一变更入口。
 
-## 题集流程
-
-### 1. 只读校验
-
-```http
-POST /ai/question-sets/validate
-Content-Type: application/json
-```
-
-请求体与导入接口相同。接口永远返回 `written: false`。
-
-### 2. 原子导入
-
-```http
-POST /ai/question-sets/import
-Content-Type: application/json
-```
-
-导入接口会在请求内部再次完整校验，不能只依赖前一步结果。校验通过后才会备份、开启 `BEGIN IMMEDIATE` 事务并写入；写后会回读题集关联数量。
-
-默认不允许覆盖已有题集或题目。覆盖必须发送：
-
-```json
-{"allow_overwrite": true}
-```
-
-（不需要也不读取 `confirm` 字段。）
-
-覆盖导入按题目 `id` 命中已有行并整行改写，含清掉 `deleted_at`：导入文件即题集真相源，归档题会随重新导入回到题库。单题编辑走 `POST /questions` 时不在此列，已归档题目一律 404，不会被改回未归档。
-
-疑似重复题默认 warning；需要阻止时发送：
-
-```json
-{"duplicate_policy": "error"}
-```
-
-题量按 `source` 分档：不传或 AI 出题固定 20 题；`ai_special_import`（专项精编）固定 10 题（按用户指定考点收口，答案 A–D 每字母 2–3 题）；`true_exam_import`（真题整卷）50-120 题；`ai_generated_unified`（联合套题）20/50/100/110 题；`current_affairs_import`（时政月度题集）1-120 题，且每题必须带属于该科目的 `topic_id`（考点归类），否则校验失败。交卷后按考点统计的口径就来自逐题 `topic_id`。
-
-### 3. 题集详情
-
+## 题集详情
 
 ```http
 GET /ai/question-sets/{set_id}/detail
 ```
 
-返回完整题集、题干、选项、正确答案、解析、权重和易错标签，供 AI 复习、出题防撞车和生成讲解使用。
-
-## AI 出题任务（系统主导流水线）
-
-后端内建「生成 → 归一化 → 配平 → 闸门 → 导入」整链：LLM 只产出内容（每批 ≤5 题），
-答案 A–D 各 5、权重 12/6/2、题干禁尾、选项互异、查重全部由系统确定性保证；
-导入走题集原子导入同一核心（validate → 备份 → 事务 → 回读），`verified=true` 才算成功。
-任务台账存 `generation_tasks` 表。
-
-出题模型配置由 Guard 工具服务（`GET 127.0.0.1:8888/v1/secret/llm`）统一下发：
-服务商名称、密钥、模型清单都从工具服务读，工具服务不可达时回退本地
-`~/AI/Core/state/config-vault.json`；密钥不进题库接口响应与日志。当前出题模型持久化在
-`runtime/data/ai_llm.json`，具体服务商和模型以运行时配置为准；也可用
-`PRACTICE_LLM_PROVIDER` / `PRACTICE_LLM_MODEL` 环境变量临时覆盖。文档和调用方不得硬编码具体模型。提示词会自动注入
-wenzhi 蒸馏资料（按科目/考点命中章节）与命题技巧（必检项 + 时政命题纪律）。
-
-### 出题模型配置
-
-```http
-GET /ai/llm/config
-```
-
-返回 `providers`（`{id, name, models}`，不含密钥）、`current`（`{provider, model}`）、
-`source`（`tool-service` | `vault-file`）。
-
-```http
-POST /ai/llm/config
-Content-Type: application/json
-
-{"provider": "<provider>", "model": "<model>"}
-```
-
-校验通过后写盘，下一次出题即按新模型调用；provider 或 model 不在清单里返回
-`LLM_SELECT_FAILED`。
-
-### 启动任务
-
-```http
-POST /ai/generation/start
-Content-Type: application/json
-```
-
-```json
-{"subject_id": "…", "topic_id": "…", "context": "可补充命题要点", "set_count": 1}
-```
-
-- `title_prefix` 已废弃：题集标题由系统统一生成「科目类别·考点·第N套」（数学1专业科目含高等数学/线性代数/概率论与数理统计，类别统一为「数学1」；其余科目类别即科目名），不再用请求方传入的前缀。
-- `set_count` 1–5（默认 1，每套固定 20 题）；`context` ≤500 字，作为命题补充要点进入提示词。
-- `dry_run: true` 只生成并校验、不写题库；`allow_overwrite: true` 允许覆盖同名题集。
-- 同一考点已有进行中任务时返回 409 `GENERATION_IN_PROGRESS`。
-- 请求立即返回任务（状态 `pending`），后台线程执行，不阻塞连接。
-
-### 轮询状态
-
-```http
-GET /ai/generation/tasks/{task_id}
-```
-
-`task.status`：`pending → running → completed | failed | cancelled`；
-`task.result` 含 `sets`（题集 id、题数、warnings）、`batches`（每批生成/闸门剔除/查重剔除、token、耗时）、`logs`（追加式日志）。
-`progress` 为 0–100 的估算百分比。
-
-### 任务列表、取消与重试
-
-```http
-GET /ai/generation/tasks
-POST /ai/generation/cancel/{task_id}
-POST /ai/generation/tasks/{task_id}/retry
-```
-
-取消在批次之间生效，任务落为 `cancelled`；失败或取消任务可重试。
-
-重试**复用同一条任务记录**（返回体的 `task_id` 就是原 `task_id`）：状态退回 `pending` 重新排队、`error` 与 `finished_at` 清空，不新增台账行、不改 `created_at`。已成功导入的套保留在 `result.sets` 中不重做，只补剩下的套；上一轮的 `batches`/`fact_review`/`placeholder`/`tokens` 作废，历史日志保留并在末尾追加一条重跑说明，累计重跑次数记在 `result.retry.count`。全部套都已导入时返回 409 `GENERATION_ALREADY_COMPLETE`，同考点已有进行中任务时返回 409 `GENERATION_IN_PROGRESS`。
+返回完整题集、题干、选项、正确答案、解析、权重和易错标签，供 AI 复习与生成讲解使用；答题页的学习模式也走这一个接口。
 
 ## 学习资料与思维导图
 
@@ -398,15 +287,15 @@ GET  /wrong-book            # 错题回忆数据：{count, items[], open_session
 POST /wrong-book/practice   # 开始/继续错题练习：{practice:{session_id, kind, items}}
 ```
 
-- **入本口径**：只统计整卷导入来源的错题——题集 `source ∈ {true_exam_import, current_affairs_import}`（真题与模拟卷走 `true_exam_import`，时政月度走 `current_affairs_import`）；题集已被删除的历史会话按标题兜底（含「真题」/「模拟预测」/ 以「时政·」开头），AI 出题的题一律不入本。交卷时在同一事务里判定入库，历史错题由启动迁移一次性回填。
+- **入本口径**：只统计整卷导入来源的错题——题集 `source ∈ {true_exam_import, current_affairs_import}`（真题与模拟卷走 `true_exam_import`，时政月度走 `current_affairs_import`）；题集已被删除的历史会话按标题兜底（含「真题」/「模拟预测」/ 以「时政·」开头），其余来源一律不入本。交卷时在同一事务里判定入库，历史错题由启动迁移一次性回填。
 - **`items[]`**：按最近一次交卷时间倒序的未划掉错题，字段名与 `/records/{id}` 的逐题明细一致（`stem`、`options`、`explanation`、`selected_answer`、`correct_answer`、`question_set_title`、`submitted_at`），题面为入本时的快照。
 - **划掉**：`POST /practice-sessions/{id}/submit` 对 `kind='wrong_book'` 的会话按判定写 `wrong_book.resolved_at`——答对划掉、再答错重新入本；普通练习答对不改错题本。删除该记录会撤销它产生的划掉；历史答案修正（`/answer-edits`、题库正解重判）会按该题最近一次错题练习交卷结果对齐。
 - **练习会话**：`POST /wrong-book/practice` 幂等——已有进行中的错题练习会话就续用并按最新错题本补齐新题；会话 `question_set_id` 为空、`question_set_title='错题练习'`、`kind='wrong_book'`，交卷后与普通记录一样出现在 `/records`。错题本为空时返回 400 `WRONG_BOOK_EMPTY`。
 
-### 数据归档口径（生成题时代）
+### 数据归档口径
 
 - **保留 = 最近 5 套已提交练习**（迁移一次性划定：2015/2014 真题、模拟预测1、时政 3 月/1 月）+ 之后新交的真题/模拟/时政（按题集 source 或标题口径判定）与错题练习。
-- **归档 = 打标不删数**：`practice_sessions.archived_at` 非空的记录不出现在 `/records`、仪表盘记录列表与 `/ai/wrong-answers/latest`；对应生成题 `questions.deleted_at` 软删，题库/考点不可见——但记录、作答、题目、快照全部保留，`/records/{id}` 仍可按 id 读取。
+- **归档 = 打标不删数**：`practice_sessions.archived_at` 非空的记录不出现在 `/records`、仪表盘记录列表与 `/ai/wrong-answers/latest`；迁移时同批非导入来源的题一并 `questions.deleted_at` 软删，题库/考点不可见——但记录、作答、题目、快照全部保留，`/records/{id}` 仍可按 id 读取。
 - **统计分两套口径**：考点（`/progress`、`topic_metrics`、薄弱点）只算未归档会话；仪表盘（`/dashboard` 的 overview、今日、科目卡，`subject_metrics`、`daily_metrics`）永远全量，归档数据只在这里计数。
 - 交卷时判定：非保留来源的会话当场打 `archived_at` 并跳过考点统计（subject/daily 照常累计）；错题本只认未归档题。
 
@@ -475,19 +364,13 @@ Practice 的专用 AI 工具（如 `practice_health`、`practice_api`）是推�
 ```json
 {
   "ok": false,
-  "error": "题集校验未通过",
-  "message": "题集校验未通过",
-  "error_code": "VALIDATION_FAILED",
-  "operation": "question_set_validate",
-  "valid": false,
-  "written": false,
-  "errors": [],
-  "warnings": [],
-  "summary": {}
+  "error": "question_number 必须是正整数",
+  "message": "question_number 必须是正整数",
+  "error_code": "INVALID_QUESTION_NUMBER"
 }
 ```
 
-AI 只有在导入响应同时满足 `ok=true`、`verified=true` 后，才能报告题集导入完成。
+能机器分支时一律靠 `error_code` 判断，不要匹配中文字句。
 
 ## 传输与缓存约定
 
@@ -508,6 +391,8 @@ Practice 的所有业务写入，包括资料和思维导图批处理，都必�
 `tools/` 只保留两类东西：`api_client.py`（薄客户端基座，只做拼请求与调接口）和 `self_check.py`（路由与错误形状自检）。业务规则一律写在后端接口里，不写在脚本里。
 
 历史上的一次性迁移脚本（资料导入、思维导图重构与拆分、固定题集载荷生成）已完成使命并移出项目：资料导入脚本读取的前端资源文件本就不存在了，思维导图与题集改动也已落库。需要回看做法时从版本历史取，不要放回 `tools/`。
+
+出题模块（AI 出题、题集导入、LLM 配置、wenzhi 蒸馏库、生成任务表）已整体下线，相关路由、mixins、文档与测试一并移除；以后加题只走题库页手改单题 `POST /questions`（或 `PUT /questions/{id}`）。
 
 改过实现层（响应形状、路由表、配置解析）后，在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`：零依赖、可离线，后端没起时在线用例自动跳过。`tools/self_check.py` 是面向运维的在线自检，两者互补，不互相替代。
 

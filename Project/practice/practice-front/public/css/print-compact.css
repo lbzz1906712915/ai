@@ -110,13 +110,10 @@ html.print-ready .ns ~ .ly.md-page,
 html.print-ready .ns.cl ~ .ly.md-page,
 html.print-ready .ns.op ~ .ly.md-page,
 html.print-ready .page-hd,
-html.print-ready .hd-tool,
-html.print-ready .tool-sheet,
-html.print-ready .sheet-mask,
 html.print-ready .dlg,
 html.print-ready .toast{display:none!important}
 @media print{
-  .ly.md-page,.ns ~ .ly.md-page,.ns.cl ~ .ly.md-page,.page-hd,.hd-tool,.tool-sheet,.sheet-mask,.dlg,.toast{display:none}
+  .ly.md-page,.ns ~ .ly.md-page,.ns.cl ~ .ly.md-page,.page-hd,.dlg,.toast{display:none}
 }
 /* 下拉刷新容器：fixed、水平居中、带转圈，任何打印状态都不许上纸（旧版只在答题页关过）。 */
 html.print-ready .ptr-indicator,html.printing-paper .ptr-indicator{display:none!important}
@@ -136,15 +133,12 @@ html.printing-paper .ns.op ~ .ly,
 html.printing-paper .ly.md-page,
 html.printing-paper .mn,
 html.printing-paper .page-hd,
-html.printing-paper .hd-tool,
 html.printing-paper .pane-hd,
 html.printing-paper .list-pane,
 html.printing-paper .detail-pane,
 html.printing-paper #recFoot,
 html.printing-paper #recList,
 html.printing-paper #recDetail,
-html.printing-paper .tool-sheet,
-html.printing-paper .sheet-mask,
 html.printing-paper .dlg,
 html.printing-paper .toast,
 html.printing-paper .overlay,

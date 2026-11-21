@@ -16,8 +16,8 @@ DOC = pathlib.Path(__file__).resolve().parents[1] / "docs" / "AI_API.md"
 METHODS = {"GET", "POST", "PUT", "DELETE"}
 MUST_ADVERTISE = [
     ("GET", "/help"), ("GET", "/health"),
-    ("POST", "/ai/question-sets/validate"), ("POST", "/ai/question-sets/import"),
-    ("POST", "/ai/question-plans/validate"),
+    ("POST", "/questions"), ("GET", "/question-sets"),
+    ("POST", "/practice-sessions"), ("GET", "/progress"),
 ]
 
 

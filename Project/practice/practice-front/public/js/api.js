@@ -81,18 +81,6 @@
   API.markRecordPrinted = function(id){ return request('/records/'+encodeURIComponent(id)+'/printed',jsonOptions('POST',{})); };
   API.deleteRecord = function(id){ return request('/records/'+encodeURIComponent(id),{method:'DELETE'}); };
   API.progress = function(){ return request('/progress'); };
-  // AI 出题：启动用长超时（start 本身很快返回，超时兜底防网关挂起）；轮询/取消用普通请求。
-  API.generationStart = function(body){
-    var opts = jsonOptions('POST', body||{});
-    opts.timeout = 30000;
-    return request('/ai/generation/start', opts);
-  };
-  API.generationTasks = function(){ return request('/ai/generation/tasks'); };
-  API.generationCancel = function(taskId){ return request('/ai/generation/cancel/'+encodeURIComponent(taskId),{method:'POST'}); };
-  API.generationRetry = function(taskId){ return request('/ai/generation/tasks/'+encodeURIComponent(taskId)+'/retry',jsonOptions('POST',{})); };
-  API.generationDelete = function(taskId){ return request('/ai/generation/tasks/'+encodeURIComponent(taskId),{method:'DELETE'}); };
-  API.llmConfig = function(){ return request('/ai/llm/config'); };
-  API.llmSelect = function(provider, model){ return request('/ai/llm/config', jsonOptions('POST', {provider:provider, model:model})); };
   API.wrongAnswers = function(limit){ return request('/ai/wrong-answers/latest?limit=' + (limit || 40)); };
   // 错题本：答题记录页上方的「错题回忆 / 错题练习」两个模块共用这组接口。
   API.wrongBook = function(limit){ return request('/wrong-book?limit=' + (limit || 200)); };

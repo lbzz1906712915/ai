@@ -1,12 +1,7 @@
-/* 学习进度页自有零碎：左栏分组标签由共享层 .list-grp 提供，这里只补两处页面特例 */
-/* 出题条在详情里去掉左右内边距（.sect 已给出节奏） */
-#progDetail .gen-bar{padding:0 var(--pad) var(--s4)}
+/* 学习进度页自有零碎：左栏分组标签由共享层 .list-grp 提供，这里只补页面特例 */
 /* 考点多时左栏底部留白，避免最后一行贴边 */
 #progList{padding-bottom:var(--s6)}
-@media(max-width:599px){
-  #progDetail .gen-bar{padding:0 var(--pad) var(--s5)}
-}
-/* 考点详情只保留难度和估分两行，位于出题区上方 */
+/* 考点详情只保留难度和估分两行 */
 #progDetail .exam-facts{margin:var(--s4) 0 0;padding:10px 12px;background:var(--surface);border-radius:var(--r-row);display:grid;gap:6px}
 #progDetail .exam-facts .ef{display:flex;align-items:center;gap:8px;min-width:0}
 #progDetail .exam-facts .lb{font-size:var(--f-cap);color:var(--faint);flex:none;width:64px}

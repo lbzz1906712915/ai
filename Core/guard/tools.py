@@ -23,8 +23,8 @@ import threading
 import time
 import urllib.parse
 
-from . import (api_doc_md, api_usage, archive, components, config, control, diagrams, documents, dreams,
-               exam_import, files,
+from . import (api_doc_md, api_usage, archive, components, config, control, documents, dreams,
+               files,
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
@@ -1566,9 +1566,6 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404（MCP: guard_schedule_tasks_detail）'},
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou（MCP: guard_market_query）'},
             {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B 站视频内容提取，url=BV 号/视频页 URL/短链；元数据+CC 字幕或本机语音转写，长视频耗时可达十几分钟（MCP: guard_bili_extract）'},
-            {'method': 'POST', 'path': '/v1/practice/exam/inspect', 'purpose': '读取本地军队文职原卷 PDF 的页数、文本和图像线索；仅抽取资料，不生成题目、不写 Practice。body {path, includePages?, maxPageChars?}（MCP: guard_practice_exam_inspect）'},
-            {'method': 'POST', 'path': '/v1/practice/exam/page-images', 'purpose': '提取原卷指定页中内嵌图像，供真题题干/选项保真使用。body {path, page, maxImages?}（MCP: guard_practice_exam_page_images）'},
-            {'method': 'POST', 'path': '/v1/practice/exam/parse', 'purpose': '从排版可提取的原卷+答案解析 PDF 抽取题目草案（题干/选项/答案），并列出可能含图像的页。body {path, answerPath, questionCount, multiStart?}（MCP: guard_practice_exam_parse）'},
             {'method': 'GET', 'path': '/v1/search', 'purpose': '联网搜索：q 必填（≤400字），engines 逗号分隔（省略用默认 baidu），limit 1-50；守护把请求转给本机托管的 open-websearch daemon（只绑回环、免密钥爬公开结果页），回 data.results[]（title/url/description/engine）+count+seconds；0 条会给 SEARCH_EMPTY_RESULTS 警告而不是假装成功（MCP: guard_search_web）'},
             {'method': 'GET', 'path': '/v1/search/all', 'purpose': '统一检索（本地六源：文档/记忆/组件/技能/接口文档/工具清单）：q 必填、空白拆词每个词都要出现，source 逗号分隔收窄到指定类型（doc/memory/component/skill/api/tool，也认中文，未知值 400），tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在 assets/search-tags.json），perSource 1-10 默认 3；回 groups[] 每条带 tags、snippet、body（整节，超 2600 字截断并注明剩余字数，接口文档单条 4000 字）与 ref（全文去哪儿取），六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条），六源全查时总长度按 12000 字封顶（按源平分，每源至少 1 条，裁掉的条数写进 warnings），单字符英文/数字词忽略，接口命中另带 module/method/path，单源出错只记 warnings（MCP: guard_search_all）'},
             {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文（MCP: guard_search_fetch）'},
@@ -1602,7 +1599,6 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/skill/{name}', 'purpose': '技能库·读：某技能 SKILL.md 全文+附属文件相对清单（MCP: guard_skill_get）'},
             {'method': 'POST', 'path': '/v1/skill/{name}', 'purpose': '技能库·增/改：body {content} 整篇覆盖 SKILL.md，frontmatter 必备 name/description 且名实一致（MCP: guard_skill_set）'},
             {'method': 'POST', 'path': '/v1/skill/{name}/delete', 'purpose': '技能库·删：删除整个技能目录，body {confirm} 须逐字等于技能名（MCP: guard_skill_delete）'},
-            {'method': 'POST', 'path': '/v1/diagram/render', 'purpose': '图表·渲染：body {type, candidate, slug?, quality?}，用技能库 archify 把 candidate JSON 渲染成**一张 SVG 图片**（archify 的 HTML 只是中间源，收在图表库的隐藏 .src/ 里），落图表库（默认 ~/AI/.tmp/diagrams）并返回 id/path/bytes/url（/api/v1/diagram/open 深链，302 到 view）与 open（/api/v1/diagram/view 直链）；SVG 无工具栏、无脚本，浏览器原生看图、手势放大；布局与配色由渲染器决定（MCP: guard_diagram_render）'},
         ],
     }
 
@@ -1767,26 +1763,6 @@ def capabilities():
         cap('search.status', 'GET', '/v1/search/status',
             '联网搜索服务自述：上游版本/能力/生效引擎与模式，用来判断"搜索没结果"是站点问题还是服务没起。',
             obj({}), read_only=True),
-        cap('practice.exam.inspect', 'POST', '/v1/practice/exam/inspect',
-            '读军队文职原卷 PDF 的页数/文本/图像线索；只抽取，不生成题目、不写 Practice。',
-            obj({'path': prop('string', '原卷 PDF 绝对路径（须在文稿/军队文职目录内，否则 403）'),
-                 'includePages': prop('boolean', '附逐页文本'),
-                 'maxPageChars': prop('integer', '单页文本截断长度，默认 12000')},
-                required=['path']), read_only=True),
-        cap('practice.exam.page-images', 'POST', '/v1/practice/exam/page-images',
-            '提取原卷指定页内嵌图像（base64），供真题题干/选项保真。',
-            obj({'path': prop('string', '原卷 PDF 绝对路径（须在文稿/军队文职目录内，否则 403）'),
-                 'page': prop('integer', '页码，从 1 起'),
-                 'maxImages': prop('integer', '最多提取几张，默认 20')},
-                required=['path', 'page']), read_only=True),
-        cap('practice.exam.parse', 'POST', '/v1/practice/exam/parse',
-            '从排版可提取的原卷+答案解析 PDF 抽题目草案（题干/选项/答案），并列含图像页。',
-            obj({'path': prop('string', '原卷 PDF 绝对路径（须在文稿/军队文职目录内，否则 403）'),
-                 'answerPath': prop('string', '答案解析 PDF 绝对路径（同上目录约束）'),
-                 'questionCount': prop('integer', '题目总数'),
-                 'multiStart': prop('integer', '多选题起始编号，可选'),
-                 'includePageImages': prop('boolean', '列出含图像页，默认 true')},
-                required=['path', 'answerPath', 'questionCount']), read_only=True),
         cap('memory.search', 'GET', '/v1/memory',
             '长期记忆只读检索（真相源 ai/memory）；调一次即解锁本会话有副作用工具。'
             '默认精简三层：index 一篇一行路由句、search 只回摘要+片段+ref、doc 只回标题树+首段；'
@@ -1948,13 +1924,6 @@ def capabilities():
             obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
                  'confirm': prop('string', '确认词，逐字等于技能名')},
                 required=['name', 'confirm']), side_effects=True, idempotent=False),
-        cap('diagram.render', 'POST', '/v1/diagram/render',
-            '图表·渲染：把 archify 的 candidate JSON 渲染成一张 SVG 图片，落到图表库（默认 ~/AI/.tmp/diagrams），返回 id 与深链。质量门自动跑 validate/deliver/check，再用无头 Chromium 走 archify 自己的「导出 SVG」得到独立图片；HTML 源留在隐藏的 .src/ 里。本机无 Chrome 时导出会失败（DRAW_ENGINE_MISSING）。',
-            obj({'type': prop('string', '图类型：architecture/workflow/sequence/dataflow/lifecycle/erd/tree/class/timeline/waterfall/explainer'),
-                 'slug': prop('string', '文件名主干，建议 ASCII；省略或全非法字符时用时间戳命名'),
-                 'quality': prop('string', 'standard|showcase，默认 standard；showcase 边距更大、更细致'),
-                 'candidate': prop('object', 'archify candidate JSON 对象；布局与配色由渲染器决定，调用方只描述内容')},
-                required=['type', 'candidate']), side_effects=True, idempotent=False),
     ]
 
 
@@ -2422,52 +2391,6 @@ def dispatch(method, path, query, body):
                 return 'skill.get', skill_call('outline_skill', name), []
             return 'skill.get', skill_call('get_skill', name), []
     elif method == 'POST':
-        if path == '/v1/practice/exam/inspect':
-            source = str(body.get('path') or '').strip()
-            if not source:
-                raise ToolError('INVALID_ARGUMENT', 'path 必填')
-            # 真题导入工具只允许访问文稿目录内的军队文职资料，避免把任意本机文件暴露给工具面。
-            allowed_root = (pathlib.Path.home() / 'Documents' / '军队文职').resolve()
-            candidate = pathlib.Path(source).expanduser().resolve()
-            try:
-                candidate.relative_to(allowed_root)
-            except ValueError:
-                raise ToolError('FORBIDDEN', 'path 必须位于文稿/军队文职目录内') from None
-            try:
-                return 'practice.exam.inspect', exam_import.inspect(candidate, bool(body.get('includePages')), int(body.get('maxPageChars', 12000))), []
-            except (ValueError, RuntimeError) as exc:
-                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
-        if path == '/v1/practice/exam/parse':
-            source = str(body.get('path') or '').strip()
-            answer_source = str(body.get('answerPath') or '').strip()
-            count = body.get('questionCount')
-            if not source or not answer_source or not count:
-                raise ToolError('INVALID_ARGUMENT', 'path、answerPath、questionCount 必填')
-            allowed_root = (pathlib.Path.home() / 'Documents' / '军队文职').resolve()
-            candidates = [pathlib.Path(source).expanduser().resolve(), pathlib.Path(answer_source).expanduser().resolve()]
-            for candidate in candidates:
-                try:
-                    candidate.relative_to(allowed_root)
-                except ValueError:
-                    raise ToolError('FORBIDDEN', 'PDF 路径必须位于文稿/军队文职目录内') from None
-            try:
-                return 'practice.exam.parse', exam_import.parse_exam(candidates[0], candidates[1], int(count), body.get('multiStart'), bool(body.get('includePageImages', True))), []
-            except (ValueError, RuntimeError) as exc:
-                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
-        if path == '/v1/practice/exam/page-images':
-            source = str(body.get('path') or '').strip()
-            if not source:
-                raise ToolError('INVALID_ARGUMENT', 'path 必填')
-            allowed_root = (pathlib.Path.home() / 'Documents' / '军队文职').resolve()
-            candidate = pathlib.Path(source).expanduser().resolve()
-            try:
-                candidate.relative_to(allowed_root)
-            except ValueError:
-                raise ToolError('FORBIDDEN', 'path 必须位于文稿/军队文职目录内') from None
-            try:
-                return 'practice.exam.page_images', exam_import.extract_page_images(candidate, body.get('page'), int(body.get('maxImages', 20))), []
-            except (ValueError, RuntimeError, TypeError) as exc:
-                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
         if path == '/v1/android/pair':
             return 'android.pair', pair_android_device(body), []
         if path == '/v1/android/reconnect':
@@ -2475,26 +2398,6 @@ def dispatch(method, path, query, body):
                 force=bool_body(body, 'force', True)), []
         if path == '/v1/android/build':
             return 'android.build-install', build_project(body), []
-        if path == '/v1/diagram/render':
-            quality = str(body.get('quality') or 'standard').strip().lower()
-            if quality not in ('standard', 'showcase'):
-                raise ToolError('INVALID_ARGUMENT', 'quality 只能是 standard 或 showcase')
-            try:
-                payload = diagrams.render(str(body.get('type') or ''), body.get('candidate'),
-                                          body.get('slug') or '', quality)
-            except diagrams.RenderError as exc:
-                # 逐码字面量重抛：契约扫描只认字面量码，动态转发会被判成未登记
-                if exc.code == 'DRAW_UNSUPPORTED_TYPE':
-                    raise ToolError('DRAW_UNSUPPORTED_TYPE', exc.message, exc.status) from None
-                if exc.code == 'DRAW_BAD_CANDIDATE':
-                    raise ToolError('DRAW_BAD_CANDIDATE', exc.message, exc.status) from None
-                if exc.code == 'DRAW_ENGINE_MISSING':
-                    raise ToolError('DRAW_ENGINE_MISSING', exc.message, exc.status) from None
-                if exc.code == 'DRAW_TIMEOUT':
-                    raise ToolError('DRAW_TIMEOUT', exc.message, exc.status) from None
-                raise ToolError('DRAW_FAILED', exc.message, exc.status) from None
-            payload['open'] = diagrams.open_location(payload['id'])
-            return 'diagram.render', payload, []
         if path == '/v1/git/sync':
             return 'git.sync', git_sync(body), []
         if path.startswith('/v1/secret/'):

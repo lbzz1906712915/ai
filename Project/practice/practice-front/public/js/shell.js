@@ -42,8 +42,6 @@ var PracticeShell = (function(){
     el.innerHTML = '<h2>'+esc(title)+'</h2>'
       + (sub ? '<span class="hd-meta">'+esc(sub)+'</span>' : '')
       + '<div class="hd-right">'+(actions||'')+'</div>';
-    // 手机壳的「工具」入口挂在页头右侧，重绘后请它自己回来
-    if(window.__navToolMount) window.__navToolMount();
   }
 
   /* ---------- 轻提示（可带动作） ---------- */

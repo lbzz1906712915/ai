@@ -1,11 +1,11 @@
 /* ================================================================
-   nav.js — 左侧栏 / 手机底部标签 / 工具浮层注入
-   样式真相源：public/css/redesign.css（侧栏 .ns / 页头 .page-hd / 底栏 .mobile-nav / 工具浮层 .tool-sheet）。
+   nav.js — 左侧栏 / 手机底部标签
+   样式真相源：public/css/redesign.css（侧栏 .ns / 页头 .page-hd / 底栏 .mobile-nav）。
    ai/.tmp/practice-redesign 下的平板/手机草稿只是历史原型，类名已改（.rail→.ns，.tabs→.mobile-nav），不再对照。
    要点：
    · 折叠开关放在左栏「最底部一行」（折叠菜单，图标+文字）；折叠态只留图标，文字不显示。
    · 竖屏与小窗（<1120px）默认 72px 窄栏，展开态 232px 在横竖屏都成立。
-   · <600px 交给手机壳：底部 5 标签 + 页头右上角「工具」按钮（入口在页头，不悬浮），左栏整体隐藏。
+   · <600px 交给手机壳：底部 5 标签，左栏整体隐藏。
    · 图标全部内联，不依赖后面的 load-icons 雪碧图。
    用法：<script src="../public/js/nav.js" data-page="dashboard"></script>
    ================================================================ */
@@ -17,12 +17,6 @@
     progress:'M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z',
     materials:'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z'
   };
-  /* AI 出题用描边的双火花，不用实心五角星：实心星缩到 19px 就和记录、资料那几团黑块分不出来了，
-     而一长一短两颗四角火花斜着排，才读得出"生成"。 */
-  var STROKE = {
-    generation:'M9.5 3.7l1.9 3.9 3.9 1.9-3.9 1.9-1.9 3.9-1.9-3.9L3.7 9.5l3.9-1.9z'
-      + 'M17 13.2l1.1 2.3 2.3 1.1-2.3 1.1-1.1 2.3-1.1-2.3-2.3-1.1 2.3-1.1z'
-  };
   var MAIN = [
     {id:'dashboard',    label:'仪表盘'},
     {id:'questionbank', label:'题库'},
@@ -30,12 +24,8 @@
     {id:'progress',     label:'学习进度'},
     {id:'materials',    label:'资料'}
   ];
-  var FOOT = [{id:'generation', label:'AI 出题'}];
   function ico(id, cls){
-    var d=STROKE[id]||ICON[id];
-    var svg=STROKE[id]
-      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>'
-      : '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+d+'"/></svg>';
+    var svg = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="'+ICON[id]+'"/></svg>';
     return '<span class="'+(cls||'ns-ic')+'">'+svg+'</span>';
   }
   /* 草稿折叠图标：chevron + 左竖线（stroke 1.8 / round），折叠后旋转 180° */
@@ -55,9 +45,6 @@
         + ico(it.id) + '<span>'+it.label+'</span></a>';
     });
     h += '</div><div class="ns-foot">';
-    FOOT.forEach(function(it){
-      h += '<a href="'+it.id+'.html" class="ns-a'+(it.id===page?' act':'')+'">'+ico(it.id)+'<span>'+it.label+'</span></a>';
-    });
     h += '<button type="button" class="ns-collapse" id="nsCollapse" aria-expanded="true" aria-label="展开或折叠菜单">'
       + CL_SVG + '<span>折叠菜单</span></button></div>';
     nav.innerHTML = h;
@@ -85,7 +72,7 @@
     }
   }
 
-  /* ---------- 手机壳：底部标签 + 工具浮层 ---------- */
+  /* ---------- 手机壳：底部标签 ---------- */
   if(isQuiz) return;
   var tabs = document.createElement('nav');
   tabs.className = 'mobile-nav';
@@ -96,24 +83,4 @@
       + '<b class="mobile-nav-label">'+it.label+'</b></a>';
   }).join('');
   document.body.appendChild(tabs);
-
-  /* 学习进度页的手机页头只保留一个 AI 入口，不再显示「工具」或弹出浮层；
-     点击后直接进入 AI 出题记录页。 */
-  if(page !== 'progress') return;
-  var tool = document.createElement('a');
-  tool.className = 'btn sm hd-tool';
-  tool.href = 'generation.html';
-  tool.setAttribute('aria-label', 'AI');
-  tool.innerHTML = ico('generation','ti') + '<span>AI</span>';
-
-  /* 页头由 PracticeShell.head() 渲染，每次重绘都会换掉整段 innerHTML，
-     所以挂载点暴露给它，重绘后原样补回来。 */
-  function mountTool(){
-    var hd = document.querySelector('.page-hd .hd-right');
-    if(!hd || hd.firstElementChild === tool) return;
-    hd.insertBefore(tool, hd.firstChild);
-  }
-  window.__navToolMount = mountTool;
-  mountTool();
-
 })();

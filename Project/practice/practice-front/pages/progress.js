@@ -7,12 +7,7 @@
   var TOPICS = {};
   var SUBJECTS = [];
   var wrongByTopic = {};
-  var UNIFIED = {};          // {subject_id: {running, has_unified_topic, topic_count}}
   var sel = null;
-  var selKind = null;         // 'topic' | 'unified'
-  var genbar = null;
-  var running = {};
-  var pollTimer = null;
   var activeFilter = 'all';
 
   var skeleton = setUpSkeleton(list, 'list');
@@ -175,24 +170,6 @@
   function renderList(){
     var topicTotal = 0, html = '';
     TOPICS = {};
-    var unifiedGroups = [
-      { id: 'public', title: '公共科目', subjects: SUBJECTS.filter(function(s){ return s.subject_name === '公共基础知识'; }) },
-      { id: 'math', title: '数学1', subjects: SUBJECTS.filter(function(s){ return ['高等数学','线性代数','概率论与数理统计'].indexOf(s.subject_name) >= 0; }) }
-    ];
-    unifiedGroups.forEach(function(group){
-      var groupTopics = [];
-      group.subjects.forEach(function(s){ groupTopics = groupTopics.concat(s.topics || []); });
-      if(!groupTopics.length) return;
-      var uid = 'unified-' + group.id;
-      UNIFIED[group.id] = UNIFIED[group.id] || { running: false };
-      var unifiedRunning = UNIFIED[group.id].running;
-      html += '<button type="button" class="pick pick-unified' + (sel === uid && selKind === 'unified' ? ' on' : '') + '" data-id="' + esc(uid) + '" data-kind="unified" data-group="' + esc(group.id) + '">'
-        + '<div class="l1"><span class="nm">联合套题 · ' + esc(group.title) + '</span>'
-        + '<span class="pct" style="color:var(--accent)">覆盖 ' + groupTopics.length + ' 个考点</span></div>'
-        + '<div class="l2"><span style="color:var(--muted)">涵盖' + esc(group.title) + '全部考点</span>'
-        + (unifiedRunning ? '<span class="pill info" style="height:18px">生成中</span>' : '')
-        + '</div></button>';
-    });
     SUBJECTS.forEach(function(sub){
       var topics = (sub.topics || []).filter(function(t){
         var answered = Number(t.answered_count) || 0;
@@ -211,8 +188,7 @@
                              : '<span class="pct" style="color:var(--faint)">未练</span>';
         var pills = '';
         if(t.weak_count) pills += '<span class="pill bad" style="height:18px">' + t.weak_count + ' 弱</span>';
-        if(running[t.topic_id]) pills += '<span class="pill info" style="height:18px">生成中</span>';
-        html += '<button type="button" class="pick' + (t.topic_id === sel && selKind === 'topic' ? ' on' : '') + '" data-id="' + esc(t.topic_id) + '" data-topic="' + esc(t.topic_id) + '" data-kind="topic">'
+        html += '<button type="button" class="pick' + (t.topic_id === sel ? ' on' : '') + '" data-id="' + esc(t.topic_id) + '" data-topic="' + esc(t.topic_id) + '">'
           + '<div class="l1"><span class="nm">' + esc(t.topic_name) + '</span>' + right + '</div>'
           + '<div class="l2"><span class="bar" style="flex:1"><i class="' + tn + '" style="width:'
           + (answered ? Math.max(2, Math.min(100, n)).toFixed(0) : 0) + '%"></i></span>'
@@ -241,10 +217,6 @@
   }
 
   function renderDetail(){
-    if(selKind === 'unified'){
-      renderUnifiedDetail();
-      return;
-    }
     var t = TOPICS[sel];
     if(!t){ detail.innerHTML = '<div class="empty">选择左侧考点</div>'; return; }
     var n = pctNum(t), tn = PracticeShell.tone(n), answered = t.answered_count || 0;
@@ -263,59 +235,22 @@
       + '</div>'
       + examFactsHtml(t.subject_name, t.topic_name)
       + '</div>'
-      + '<div class="sect">就该考点出题</div>'
-      + '<div id="genBar"></div>'
       + '<div class="sect">最近错题</div>'
       + wrongRows(t.topic_id);
-    genbar = PracticeGenBar.create($('genBar'), {
-      topic: { subject_id: t.subject_id, topic_id: t.topic_id, running: !!running[t.topic_id] }
-    });
     detail.scrollTop = 0;
   }
 
-  function renderUnifiedDetail(){
-    var groupId = (sel || '').replace(/^unified-/, '');
-    var group = groupId === 'math'
-      ? { title:'数学1', subjects: SUBJECTS.filter(function(s){ return ['高等数学','线性代数','概率论与数理统计'].indexOf(s.subject_name) >= 0; }) }
-      : { title:'公共科目', subjects: SUBJECTS.filter(function(s){ return s.subject_name === '公共基础知识'; }) };
-    var topicCount = group.subjects.reduce(function(n,s){ return n + (s.topics || []).length; }, 0);
-    var subjectIds = group.subjects.map(function(s){ return s.subject_id; });
-    if(!subjectIds.length){ detail.innerHTML = '<div class="empty">科目数据缺失</div>'; return; }
-    var html =
-      '<div class="dt-hd"><button type="button" class="md-back" data-back>← 返回</button>'
-      + '<h3>联合套题 · ' + esc(group.title) + '</h3>'
-      + '<div class="meta"><span class="pill">' + esc(group.title) + '</span>'
-      + '<span>跨 ' + topicCount + ' 个考点</span>'
-      + '<span style="color:var(--muted)">20 题仅覆盖部分考点；50/100 题覆盖全部</span>'
-      + '</div></div>'
-      + '<div class="dt-stats"><div class="dt-stat"><div class="lb">出题模式</div><div class="v" style="font-size:14px">跨考点合并</div></div>'
-      + '<div class="dt-stat"><div class="lb">题数选项</div><div class="v" style="font-size:14px">20 / 50 / 100</div></div>'
-      + '<div class="dt-stat"><div class="lb">预估用时</div><div class="v" style="font-size:14px;color:var(--accent)">约 1 分钟/题</div></div>'
-      + '<div class="dt-stat"><div class="lb">题集标题</div><div class="v" style="font-size:14px">' + esc(group.title) + '·联合·第N套</div></div></div>'
-            + '<div class="sect">联合出题</div><div id="genBar"></div>';
-    detail.innerHTML = html;
-    genbar = PracticeGenBar.create($('genBar'), {
-      unified: true, subject: { subject_id: subjectIds[0], subject_ids: subjectIds, category: groupId, running: !!UNIFIED[groupId].running }
-    });
-    detail.scrollTop = 0;
-  }
-
-  function selectTopic(id, kind){
+  function selectTopic(id){
     sel = id;
-    selKind = kind || 'topic';
     renderList();
     PracticeShell.pick(list, id);
     renderDetail();
   }
 
   list.addEventListener('click', function(e){
-    var b = e.target.closest('button[data-kind]');
+    var b = e.target.closest('button[data-topic]');
     if(!b) return;
-    if(b.dataset.kind === 'unified'){
-      selectTopic(b.dataset.id, 'unified');
-    } else if(b.dataset.topic){
-      selectTopic(b.dataset.topic, 'topic');
-    }
+    selectTopic(b.dataset.topic);
   });
 
   var filterBar = document.querySelector('.progress-filters');
@@ -346,32 +281,12 @@
     }).catch(function(){ wrongByTopic = {}; });
   }
 
-  function readRunning(tasks){
-    var next = {};
-    (tasks || []).forEach(function(t){
-      if(t.status === 'pending' || t.status === 'running' || t.status === 'cancel_requested') next[t.topic_id] = true;
-    });
-    return next;
-  }
-
-  function pollRunning(){
-    clearTimeout(pollTimer);
-    PracticeAPI.generationTasks().then(function(res){
-      var next = readRunning((res && res.tasks) || []);
-      var changed = JSON.stringify(next) !== JSON.stringify(running);
-      running = next;
-      if(changed && sel){ renderList(); PracticeShell.pick(list, sel); renderDetail(); }
-    }).catch(function(){});
-    pollTimer = setTimeout(pollRunning, Object.keys(running).length ? 4000 : 15000);
-  }
-
   function loadAll(){
-    return Promise.all([PracticeAPI.progress(), loadWrong(), PracticeAPI.generationTasks()]).then(function(results){
+    return Promise.all([PracticeAPI.progress(), loadWrong()]).then(function(results){
       SUBJECTS = (results[0] && results[0].subjects) || [];
       SUBJECTS.forEach(function(s){
         (s.topics || []).forEach(function(t){ t.subject_name = t.subject_name || s.subject_name; t.subject_id = t.subject_id || s.subject_id; });
       });
-      running = readRunning((results[2] && results[2].tasks) || []);
       list.removeAttribute('aria-busy');
       renderList();
       /* 下拉刷新保住当前选中考点；只有首次（或该考点已不在）才回到默认落点：
@@ -384,7 +299,6 @@
       }
       if(sel){ PracticeShell.pick(list, sel); renderDetail(); }
       else detail.innerHTML = '<div class="empty">完成练习后这里会出现考点明细</div>';
-      pollRunning();
     }).catch(function(error){
       skeleton.ready();
       list.innerHTML = '<div class="empty">加载失败：' + esc((error && error.message) || '未知错误') + '</div>';

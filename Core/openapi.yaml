@@ -1047,59 +1047,6 @@ paths:
           description: 'Envelope 风格回包：{ok:true, tools:[...]}'
           content:
             application/json: { schema: { type: object } }
-  /api/v1/diagram/list:
-    get:
-      tags: [Tools]
-      operationId: diagramList
-      summary: 图表库清单（一张张图片，SVG 为主）
-      description: >-
-        只读 DIAGRAM_ROOT（默认 ~/AI/output/diagrams）这一层的图片（.svg 为主，
-        兼容 .png/.jpg/.jpeg/.webp/.gif），按修改时间倒序；id 是文件名主干，
-        view/open 都按它寻址。不递归子目录；archify 的 HTML 渲染源在隐藏的 .src/ 里，
-        不进清单也不对外提供。
-      responses:
-        '200':
-          description: 'Envelope 风格回包：{ok:true, root, items:[{id,name,size,mtime,mtimeTs}]}'
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/diagram/view:
-    get:
-      tags: [Tools]
-      operationId: diagramView
-      summary: 内联打开一张图（图片按真实类型返回，不触发下载）
-      parameters:
-        - name: id
-          in: query
-          required: true
-          schema: { type: string }
-          description: 图 id（/api/v1/diagram/list 回的 items[].id，可带 .svg/.png 等后缀）
-      responses:
-        '200':
-          description: '图片本体（SVG 回 image/svg+xml，位图回对应 image/*，inline）；浏览器原生看图、手势放大'
-        '404':
-          description: '没有这张图（id 越界或文件不存在）'
-          content:
-            application/json: { schema: { type: object } }
-  /api/v1/diagram/open:
-    get:
-      tags: [Tools]
-      operationId: diagramOpen
-      summary: 深链：直接打开某张图（302 到 /api/v1/diagram/view）
-      description: >-
-        有 id 就 302 到 /api/v1/diagram/view?id=<id>（带 android_id），浏览器原生看图、
-        手势放大，不经插件页、不套外壳；省略 id 时 302 到 /h5/diagrams/index.html 图库列表，
-        插件目录不在位才回一段说明页。
-      parameters:
-        - name: id
-          in: query
-          required: false
-          schema: { type: string }
-          description: 图 id；省略＝只打开图库列表
-      responses:
-        '302':
-          description: 'Location 指向那张图的 view 地址，或图库列表'
-        '200':
-          description: '插件未下载时的 HTML 说明页'
   /api/v1/h5/tools:
     get:
       tags: [Tools]

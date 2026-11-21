@@ -179,32 +179,6 @@ def ensure_schema():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_questions_active_lookup ON questions(subject_id,topic_id,updated_at DESC) WHERE deleted_at IS NULL")
         # 统计表是运行时缓存，只在明确的迁移阶段重建；服务每次启动不再扫描整库。
         # 正常交卷路径会增量维护 subject_metrics/daily_metrics/topic_metrics。
-        # AI 出题任务台账：任务状态与各套进度都在后端持久化，前端只轮询。
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS generation_tasks ("
-            "id TEXT PRIMARY KEY,"
-            "subject_id TEXT NOT NULL REFERENCES subjects(id),"
-            "topic_id TEXT NOT NULL REFERENCES topics(id),"
-            "title_prefix TEXT NOT NULL,"
-            "context TEXT NOT NULL DEFAULT '',"
-            "set_count INTEGER NOT NULL DEFAULT 1,"
-            "difficulty TEXT NOT NULL DEFAULT 'medium',"
-            "allow_overwrite INTEGER NOT NULL DEFAULT 0,"
-            "dry_run INTEGER NOT NULL DEFAULT 0,"
-            "status TEXT NOT NULL DEFAULT 'pending',"
-            "error TEXT,"
-            "result TEXT NOT NULL DEFAULT '{}',"
-            "created_at TEXT NOT NULL,"
-            "updated_at TEXT NOT NULL,"
-            "finished_at TEXT"
-            ")"
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_generation_tasks_created ON generation_tasks(created_at DESC)"
-        )
-        # Only one durable active generation task may exist per topic (按考点模式)。
-        # 联合模式（mode='unified'）走自己的并发控制：subject 维度而不是 topic 维度。
-        conn.execute("DROP INDEX IF EXISTS idx_generation_tasks_one_active_per_topic")
         row = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
         ver = row[0] if row and row[0] is not None else 0
         if ver < 9:
@@ -227,26 +201,6 @@ def ensure_schema():
                 "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(12,?,?)",
                 ("session_item_drafts_and_query_indexes", now_ts()),
             )
-        if ver < 13:
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) VALUES(13,?,?)",
-                ("ai_generation_tasks", now_ts()),
-            )
-        # 难度字段是向后兼容的小迁移：旧库不依赖 schema_migrations 版本号也能补齐。
-        columns = [r[1] for r in conn.execute("PRAGMA table_info(generation_tasks)").fetchall()]
-        if columns and "difficulty" not in columns:
-            conn.execute("ALTER TABLE generation_tasks ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'medium'")
-        # 「联合套题」模式：跨该科目下所有考点合并出题；topic_id 留空字符串占位
-        if columns and "mode" not in columns:
-            conn.execute("ALTER TABLE generation_tasks ADD COLUMN mode TEXT NOT NULL DEFAULT 'topic'")
-        if columns and "question_count" not in columns:
-            conn.execute("ALTER TABLE generation_tasks ADD COLUMN question_count INTEGER")
-        # 联合模式的并发控制只约束按考点任务，不影响 topic_id=" 的联合任务
-        conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_generation_tasks_one_active_per_topic "
-            "ON generation_tasks(topic_id) "
-            "WHERE status IN ('pending','running','cancel_requested') AND mode='topic'"
-        )
         if ver < 14:
             # 历史同步客户端遗留表：当前源码（含前端/工具）零引用、库内零行，建表语句也不在
             # 本仓库（无 DDL 可删，只清实体）。一次性迁移（version 记账）：万一哪天有旧客户端

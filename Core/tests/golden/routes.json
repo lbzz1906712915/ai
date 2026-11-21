@@ -159,28 +159,6 @@
   },
   "status": 200
  },
- "mgmt /api/v1/diagram/list": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "items": [
-    {
-     "id": "string",
-     "mtimeTs": "number",
-     "name": "string"
-    }
-   ],
-   "ok": "bool",
-   "root": "string"
-  },
-  "status": 200
- },
- "mgmt /api/v1/diagram/open": {
-  "intent": "success",
-  "kind": "text",
-  "shape": "string",
-  "status": 200
- },
  "mgmt /api/v1/discovery": {
   "intent": "error",
   "kind": "json",
@@ -874,9 +852,6 @@
      "/api/v1/bridge/sessions": "string",
      "/api/v1/chat/events": "string",
      "/api/v1/chat/snapshot": "string",
-     "/api/v1/diagram/list": "string",
-     "/api/v1/diagram/open": "string",
-     "/api/v1/diagram/view": "string",
      "/api/v1/discovery": "string",
      "/api/v1/h5/pull": "string",
      "/api/v1/h5/tools": "string",
@@ -1020,9 +995,6 @@
      "/api/v1/bridge/sessions": "string",
      "/api/v1/chat/events": "string",
      "/api/v1/chat/snapshot": "string",
-     "/api/v1/diagram/list": "string",
-     "/api/v1/diagram/open": "string",
-     "/api/v1/diagram/view": "string",
      "/api/v1/discovery": "string",
      "/api/v1/h5/pull": "string",
      "/api/v1/h5/tools": "string",

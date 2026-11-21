@@ -19,11 +19,9 @@ info:
     GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→guard_memory_audit；POST /v1/memory/write→guard_memory_write；
     GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
-    POST /v1/practice/exam/inspect→guard_practice_exam_inspect；POST /v1/practice/exam/page-images→guard_practice_exam_page_images；POST /v1/practice/exam/parse→guard_practice_exam_parse；
     POST /v1/android/build、POST /v1/android/pair、POST /v1/android/reconnect：普通 HTTP 接口，不进 MCP；
     POST /v1/git/sync→guard_git_sync；GET /v1/secret→guard_secret_list；GET /v1/secret/{category}→guard_secret_get；POST /v1/secret/{category}→guard_secret_set；
     GET /v1/skill→guard_skill_list；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
-    POST /v1/diagram/render→guard_diagram_render；
     GET /health 无 MCP 工具（仅运维健康检查）。
 servers:
   - url: http://127.0.0.1:8888
@@ -48,8 +46,6 @@ tags:
     description: 长期记忆检索与查重（MCP 供给的核心一类）
   - name: Archive
     description: 会话归档摘要与台账
-  - name: Practice
-    description: Practice 业务透传
   - name: Android
     description: 构建安装与设备调试
   - name: Git
@@ -62,8 +58,6 @@ tags:
     description: 内容库读取（文档板块与接口文档原文）
   - name: Skill
     description: 技能库 CRUD（按技能名寻址，不暴露存储位置）
-  - name: Diagram
-    description: 图表渲染（archify 产物落 ~/AI/output/diagrams，交付一张 SVG 图片，返回深链）
 paths:
   /help:
     get:
@@ -572,77 +566,6 @@ paths:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
         '409': { $ref: '#/components/responses/ConflictError' }
-  /v1/practice/exam/inspect:
-    post:
-      tags: [Practice]
-      operationId: examInspectSource
-      summary: 读取本地军队文职原卷 PDF 的页数、文本和图像线索
-      description: >-
-        仅抽取资料，不生成题目、不写 Practice。path 必须位于文稿/军队文职目录内，否则 403 FORBIDDEN；
-        PDF 解析失败回 400 INVALID_ARGUMENT。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [path]
-              properties:
-                path: { type: string, description: 原卷 PDF 绝对路径（文稿/军队文职内） }
-                includePages: { type: boolean, description: 是否附带逐页文本 }
-                maxPageChars: { type: integer, description: 单页文本截断长度，默认 12000 }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '403': { $ref: '#/components/responses/ForbiddenError' }
-  /v1/practice/exam/page-images:
-    post:
-      tags: [Practice]
-      operationId: examExtractPageImages
-      summary: 提取原卷指定页中内嵌图像，供真题题干/选项保真使用
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [path, page]
-              properties:
-                path: { type: string, description: 原卷 PDF 绝对路径（文稿/军队文职内） }
-                page: { type: integer, description: 页码（从 1 开始） }
-                maxImages: { type: integer, description: 最多提取几张，默认 20 }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '403': { $ref: '#/components/responses/ForbiddenError' }
-  /v1/practice/exam/parse:
-    post:
-      tags: [Practice]
-      operationId: examParseQuestions
-      summary: 从排版可提取的原卷+答案解析 PDF 抽取题目草案
-      description: >-
-        抽取题干/选项/答案，并列出可能含图像的页。path 与 answerPath 都必须位于文稿/军队文职目录内，
-        否则 403 FORBIDDEN；path、answerPath、questionCount 缺一回 400。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [path, answerPath, questionCount]
-              properties:
-                path: { type: string, description: 原卷 PDF 绝对路径 }
-                answerPath: { type: string, description: 答案解析 PDF 绝对路径 }
-                questionCount: { type: integer, description: 题目总数 }
-                multiStart: { type: integer, description: 多选题起始编号（可选） }
-                includePageImages: { type: boolean, description: 是否列出含图像页，默认 true }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '403': { $ref: '#/components/responses/ForbiddenError' }
   /v1/android/build:
     post:
       tags: [Android]
@@ -953,39 +876,6 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/ClientError' }
         '500': { $ref: '#/components/responses/ServerError' }
-  /v1/diagram/render:
-    post:
-      tags: [Diagram]
-      operationId: renderDiagram
-      summary: 图表·渲染：candidate JSON → 一张 SVG 图片，落图表库并返回深链
-      description: >-
-        body {type, candidate, slug?, quality?}。type 必须是 archify 支持的类型
-        （architecture/workflow/sequence/dataflow/lifecycle/erd/tree/class/timeline/waterfall/explainer）；
-        candidate 是 archify 的 JSON IR，布局与配色由渲染器决定。产物是**一张 SVG 图片**
-        落 DIAGRAM_ROOT（默认 ~/AI/output/diagrams），id=文件名主干；archify 的 HTML 只当
-        渲染源收在隐藏的 .src/ 里，不进清单。返回 path/bytes/url（/api/v1/diagram/open 深链，302 到 view）
-        与 open（/api/v1/diagram/view 直链）。SVG 无工具栏、无脚本，浏览器原生看图、手势放大。
-        渲染超时、引擎缺失或无头浏览器不可用回 5xx，参数问题回 400。
-      parameters:
-        - { $ref: '#/components/parameters/RequestId' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                type: { type: string }
-                slug: { type: string }
-                quality: { type: string, enum: [standard, showcase] }
-                candidate: { type: object }
-              required: [type, candidate]
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '502': { $ref: '#/components/responses/ServerError' }
-        '503': { $ref: '#/components/responses/ServerError' }
-        '504': { $ref: '#/components/responses/ServerError' }
 components:
   parameters:
     RequestId:

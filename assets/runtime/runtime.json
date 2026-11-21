@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "updatedAt": "2026-11-19",
+  "updatedAt": "2026-11-21",
   "note": "环境运行时登记表。二进制落 assets/runtime/<id>/<版本目录>/，二进制不入库（见 .gitignore），只登记这张表。2026-11-19 起真相 = 本表：config 解析顺序 环境变量 > 本表 bin > 平台默认值，环境控制器（check/update/rollback）写入的就是这张表；不再使用 current 软链。",
   "runtimes": [
     {
@@ -34,19 +34,19 @@
     {
       "id": "ffmpeg",
       "kind": "ffmpeg",
-      "version": "9.0.2-arm64",
-      "path": "assets/runtime/ffmpeg/9.0.2-arm64",
-      "bin": "assets/runtime/ffmpeg/9.0.2-arm64/bin/ffmpeg",
-      "source": "osxexperts 静态构建 9.0.2（ffmpeg.org 官方只发源码，不发二进制）",
-      "installedAt": "2026-11-19",
-      "sizeMB": 61,
+      "version": "9.1-arm64",
+      "path": "assets/runtime/ffmpeg/9.1-arm64",
+      "bin": "assets/runtime/ffmpeg/9.1-arm64/bin/ffmpeg",
+      "source": "martin-riedl 静态构建 9.1（ffmpeg.org 官方只发源码，不发二进制）",
+      "installedAt": "2026-11-21",
+      "sizeMB": 64,
       "selfContained": true,
       "sitePackages": [],
       "dependents": [
         "vog 旧脚本兜底"
       ],
       "fdaGrantedAt": null,
-      "notes": "arm64 原生单文件静态链接，无 dylib 依赖，/opt/homebrew 引用 0。安装时按发布页给出的二进制 sha256 校验。调用方用 PATH 找 ffmpeg。"
+      "notes": "arm64 原生单文件静态链接，无 dylib 依赖，/opt/homebrew 引用 0。安装时按发布页 zip 的 sha256 校验。调用方用 PATH 找 ffmpeg。"
     },
     {
       "id": "frpc",
@@ -68,11 +68,11 @@
     {
       "id": "gradle",
       "kind": "gradle",
-      "version": "9.9.1",
-      "path": "assets/runtime/gradle/9.9.1",
-      "bin": "assets/runtime/gradle/9.9.1/bin/gradle",
-      "source": "services.gradle.org 官方 bin 发行版（与项目 wrapper 8.14.4 同版）",
-      "installedAt": "2026-11-19",
+      "version": "9.9.2",
+      "path": "assets/runtime/gradle/9.9.2",
+      "bin": "assets/runtime/gradle/9.9.2/bin/gradle",
+      "source": "services.gradle.org 官方 bin 发行版",
+      "installedAt": "2026-11-21",
       "sizeMB": 145,
       "selfContained": true,
       "sitePackages": [],

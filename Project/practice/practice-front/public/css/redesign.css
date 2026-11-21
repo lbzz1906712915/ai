@@ -142,7 +142,7 @@
 .card-bd.tight{padding-top:0;padding-bottom:0}
 /* 卡片里展开的下拉：临时取消裁剪并抬到相邻卡片之上 */
 .card.menu-open{overflow:visible;z-index:30}
-/* 竖排卡片之间的节奏：此前 AI 出题页「出题模型」和「生成任务」两块完全贴死 */
+/* 竖排卡片之间的节奏：相邻两块卡片不能完全贴死 */
 .page-body>.card+.card{margin-top:var(--s4)}
 .page-body>[hidden]+.card{margin-top:0}
 .pill{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:var(--r-pill);
@@ -191,28 +191,6 @@
    那条残留底色比 15px 图标显眼，容易被误当成反馈本身。 */
 .q-copy.done,
 .q-copy.done:hover{color:var(--accent2);background:transparent;border-color:transparent}
-/* 出题模型：两个自绘下拉（分组 + 模型）。系统 select 在平板上会露原生样式，所以不用。 */
-.gb-models{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
-.gb-sel{position:relative}
-.gb-sel-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px;border-radius:8px;
-  border:1px solid var(--line);background:var(--surface-2);color:var(--ink);font-size:var(--f-sub);
-  font-family:inherit;cursor:pointer;max-width:240px}
-.gb-sel-btn:hover:not(:disabled){border-color:var(--line-2)}
-.gb-sel-btn:disabled{opacity:.5;cursor:default}
-.gb-sel-k{color:var(--faint);font-size:var(--f-cap)}
-.gb-sel-v{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-.gb-sel-c{width:14px;height:14px;flex:0 0 14px;fill:none;stroke:currentColor;stroke-width:1.8;
-  stroke-linecap:round;stroke-linejoin:round;transition:transform .18s var(--ease)}
-.gb-sel.open .gb-sel-c{transform:rotate(180deg)}
-.gb-sel-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:60;min-width:100%;max-height:264px;
-  overflow:auto;padding:4px;background:var(--surface-2);border-radius:10px;
-  box-shadow:0 10px 28px rgba(0,0,0,.5)}
-.gb-sel-menu button{display:block;width:100%;height:32px;padding:0 8px;border:0;border-radius:7px;
-  background:transparent;color:var(--ink);font-size:var(--f-sub);font-family:inherit;text-align:left;
-  cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gb-sel-menu button:hover{background:var(--surface-3)}
-.gb-sel-menu button.on{background:var(--accent-dim);color:var(--accent2);font-weight:600}
-.gb-sel-menu[hidden]{display:none}
 .btn[aria-pressed="true"]{background:var(--accent-dim);border-color:var(--accent);color:var(--accent2)}
 .btn[aria-pressed="true"]:hover{background:var(--accent-dim)}
 .field{display:flex;align-items:center;gap:var(--s2);height:32px;padding:0 10px;
@@ -236,15 +214,6 @@
 .seg{display:inline-flex;padding:2px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-pill)}
 .seg button{height:26px;padding:0 12px;border:0;border-radius:var(--r-pill);font-size:var(--f-label);color:var(--sub);background:none;cursor:pointer}
 .seg button.on{background:var(--surface-3);color:var(--ink);font-weight:600}
-/* 出题选择条：模型胶囊 + 套数分段；不用原生 select */
-.gb-grp{display:flex;gap:6px;flex-wrap:wrap}
-.gb-grp.seg{gap:2px;flex-wrap:nowrap;align-items:center}
-.gb-choice{display:flex;align-items:center;gap:var(--s2)}
-.gb-label{font-size:var(--f-label);color:var(--sub);white-space:nowrap}
-.gen-bar{display:flex;align-items:center;gap:var(--s3);padding:12px var(--pad) var(--s4);flex-wrap:wrap}
-.gb-sep{width:1px;height:22px;background:var(--line)}
-.gb-eta{font-size:11px;color:var(--accent);font-weight:600;margin-left:8px;font-variant-numeric:tabular-nums}
-.gb-go{margin-left:auto}
 .grp-hd{display:flex;align-items:center;gap:var(--s2);padding:0 2px var(--s2);margin-top:var(--s4)}
 .grp-hd:first-child{margin-top:0}
 .grp-hd h4{font-size:var(--f-sm);font-weight:650;margin:0;color:var(--ink)}
@@ -291,8 +260,6 @@
 .list-flat .swipe-acts{top:0;right:0;bottom:0}
 .list-flat .swipe-acts,.list-flat .swipe-acts .act:last-child{border-radius:0}
 .list-flat .swipe + .swipe .swipe-card{border-top:1px solid var(--line)}
-.list-flat .task{border-bottom:0}
-.list-flat .task .s{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (hover:hover){
   .list-flat .swipe-card:hover{background:var(--surface-2);cursor:pointer}
 }
@@ -348,12 +315,6 @@ body.quiz-page .reveal-ans b{color:var(--sub)}
 .q-expl .katex .frac-line{border-bottom:.04em solid currentColor!important}
 .q-expl .katex .sqrt-line{border-top:.04em solid currentColor!important}
 .q-expl .katex .overline-line,.q-expl .katex .underline-line{border-bottom:.04em solid currentColor!important}
-/* 任务行（AI 出题台账） */
-.task{display:flex;align-items:center;gap:var(--s3);min-height:54px;padding:10px var(--s4);border-bottom:1px solid var(--line)}
-.task:last-child{border-bottom:0}
-.task .bd{flex:1;min-width:0}
-.task .t{font-size:var(--f-sm);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.task .s{font-size:var(--f-cap);color:var(--faint);margin-top:2px}
 .rank{display:flex;align-items:center;gap:var(--s3);padding:10px 0;border-bottom:1px solid var(--line)}
 .rank:last-child{border-bottom:0}
 .rank .idx{width:20px;flex:0 0 20px;text-align:center;font-size:var(--f-label);color:var(--faint);font-weight:700}
@@ -459,11 +420,10 @@ body.dlg-open{overflow:hidden}
 .daily-task-done>div{display:flex;flex-direction:column;gap:4px}
 .daily-task-check{width:30px;height:30px;display:grid;place-items:center;flex:0 0 30px;border-radius:50%;background:var(--ok-dim);color:var(--ok);font-weight:700}
 
-/* ---------- 9. 手机壳（<600px）：底部标签 + AI 入口 + 推入详情 ---------- */
-.hd-tool,.tool-sheet,.sheet-mask,.mobile-nav{display:none}
+/* ---------- 9. 手机壳（<600px）：底部标签 + 推入详情 ---------- */
+.mobile-nav{display:none}
 @media(max-width:599px){
-  /* 底栏是盖在内容上的固定层：容器高度按底栏真实高度自适应，内容贴住它的上沿。
-     「工具」入口在页头右上角，跟着页头吸顶，不再悬浮在列表上。 */
+  /* 底栏是盖在内容上的固定层：容器高度按底栏真实高度自适应，内容贴住它的上沿。 */
   :root{--pad:16px;--hd-h:52px;--f-h1:20px;--f-kpi:24px;--f-h2:17px;
     --nav-h:calc(56px + env(safe-area-inset-bottom))}
   .ns{display:none}
@@ -471,7 +431,7 @@ body.dlg-open{overflow:hidden}
   .mn{padding:0 var(--pad) calc(var(--nav-h) + var(--s2))}
   .md-page .mn{padding:0}
   /* 手机主从页的 .mn 不留横向内边距（列表自己贴边），页头也就不能再靠负外边距出血，
-     否则整条页头比屏幕还宽 32px，标题贴左边缘、右上角的「工具」被切出屏幕。 */
+     否则整条页头比屏幕还宽 32px，标题贴左边缘被切。 */
   .md-page .page-hd{margin-left:0;margin-right:0}
   /* 主从两栏各自滚：整页高度扣掉底栏，两栏正好停在底栏上沿
      （min-height 必须一起清零，否则 base.css 的 .ly{min-height:100dvh} 会把它顶回整屏） */
@@ -515,29 +475,6 @@ body.dlg-open{overflow:hidden}
   .daily-task-card{order:-1}
   .mobile-nav-a.act{color:var(--accent2);background:none;box-shadow:none}
   .mobile-nav-a.act b{font-weight:600}
-  /* 页头右上角的「工具」：套共享 .btn.sm，这里只补图标与文字的排布 */
-  .hd-tool{display:inline-flex;gap:5px}
-  .hd-tool svg{width:15px;height:15px;flex:0 0 15px}
-  .sheet-mask{position:fixed;inset:0;z-index:calc(var(--z-nav) + 2);background:rgba(0,0,0,.55)}
-  .tool-sheet{position:fixed;left:0;right:0;bottom:0;z-index:calc(var(--z-nav) + 3);
-    display:block;max-height:70vh;overflow:auto;padding:8px 0 calc(16px + env(safe-area-inset-bottom));
-    background:var(--surface);border-radius:16px 16px 0 0;
-    transform:translateY(102%);transition:transform .28s var(--ease);visibility:hidden}
-  body.sheet-open .sheet-mask,body.sheet-open .tool-sheet{visibility:visible}
-  body.sheet-open .tool-sheet{transform:translateY(0)}
-  .sheet-hd{display:flex;align-items:center;height:40px;padding:0 var(--s4)}
-  .sheet-hd::before{content:"";position:absolute;left:50%;top:6px;width:36px;height:4px;margin-left:-18px;
-    border-radius:2px;background:var(--surface-3)}
-  .sheet-hd h3{margin:0;font-size:var(--f-body);font-weight:650;color:var(--ink)}
-  .srow{display:flex;align-items:center;gap:var(--s3);width:100%;min-height:52px;padding:10px var(--s4);
-    border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);text-align:left;cursor:pointer}
-  .srow:last-child{border-bottom:0}
-  .srow .sic{width:32px;height:32px;flex:0 0 32px;border-radius:9px;background:var(--surface-2);
-    display:flex;align-items:center;justify-content:center;color:var(--sub)}
-  .srow .sic svg{width:18px;height:18px}
-  .srow .stx{flex:1;min-width:0}
-  .srow .st{font-size:var(--f-sm);font-weight:600}
-  .srow .arr{color:var(--faint)}
   .toast{bottom:calc(68px + env(safe-area-inset-bottom))}
 }
 
@@ -611,18 +548,18 @@ body:not(.quiz-page) button,body:not(.quiz-page) .btn,body:not(.quiz-page) input
 body:not(.quiz-page) select,body:not(.quiz-page) textarea,
 body:not(.quiz-page) .card,body:not(.quiz-page) .pick,body:not(.quiz-page) .chip,
 body:not(.quiz-page) .seg,body:not(.quiz-page) .field,body:not(.quiz-page) .swipe,
-body:not(.quiz-page) .swipe-card,body:not(.quiz-page) .q-row,body:not(.quiz-page) .task,
-body:not(.quiz-page) .rank,body:not(.quiz-page) .row-line,body:not(.quiz-page) .srow,
+body:not(.quiz-page) .swipe-card,body:not(.quiz-page) .q-row,
+body:not(.quiz-page) .rank,body:not(.quiz-page) .row-line,
 body:not(.quiz-page) .kpi,body:not(.quiz-page) .set-card,body:not(.quiz-page) .topic-card{
   border:0!important;outline:0!important;
 }
 body:not(.quiz-page) .btn,body:not(.quiz-page) .btn.sm,body:not(.quiz-page) .btn.ico,
-body:not(.quiz-page) .gb-sel-btn,body:not(.quiz-page) .chip,
+body:not(.quiz-page) .chip,
 body:not(.quiz-page) .seg,body:not(.quiz-page) .field,body:not(.quiz-page) .info-x,
 body:not(.quiz-page) .mobile-nav-a{
   background:var(--button-bg);color:var(--ink);
 }
-body:not(.quiz-page) .btn:hover,body:not(.quiz-page) .gb-sel-btn:hover,
+body:not(.quiz-page) .btn:hover,
 body:not(.quiz-page) .chip:hover,body:not(.quiz-page) .field:focus-within,
 body:not(.quiz-page) .info-x:hover{background:var(--button-bg-hover);color:var(--ink)}
 body:not(.quiz-page) .btn.pri,body:not(.quiz-page) .btnp{
@@ -632,9 +569,9 @@ body:not(.quiz-page) .btn.pri:hover,body:not(.quiz-page) .btnp:hover{background:
 body:not(.quiz-page) .btn.danger{background:var(--err-dim);color:var(--err);border:0!important}
 body:not(.quiz-page) input,body:not(.quiz-page) select,body:not(.quiz-page) textarea{background:var(--input-bg);color:var(--ink)}
 body:not(.quiz-page) .list-flat .swipe + .swipe .swipe-card,
-body:not(.quiz-page) .task,body:not(.quiz-page) .rank,body:not(.quiz-page) .row-line,
-body:not(.quiz-page) .q-row,body:not(.quiz-page) .sk-row,body:not(.quiz-page) .srow{border:0!important}
-body:not(.quiz-page) .srow:hover,body:not(.quiz-page) .pick:hover,
-body:not(.quiz-page) .q-row:hover,body:not(.quiz-page) .task:hover,
+body:not(.quiz-page) .rank,body:not(.quiz-page) .row-line,
+body:not(.quiz-page) .q-row,body:not(.quiz-page) .sk-row{border:0!important}
+body:not(.quiz-page) .pick:hover,
+body:not(.quiz-page) .q-row:hover,
 body:not(.quiz-page) .rank:hover,body:not(.quiz-page) .row-line:hover{background:var(--surface-2)}
-body:not(.quiz-page) .seg button.on,body:not(.quiz-page) .gb-sel-menu button.on{background:var(--accent-dim);color:var(--accent2)}
+body:not(.quiz-page) .seg button.on{background:var(--accent-dim);color:var(--accent2)}

@@ -309,11 +309,6 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `NOT_FOUND` | 404 | 否 | 接口路径不存在 |
 | `PROJECT_NOT_FOUND` | 404 | 否 | project 不在可构建目录里 |
 | `PLATFORM_UNSUPPORTED` | 501 | 否 | 构建入口是 .sh 而当前平台没有 zsh（Windows）时如实拒绝，不假装构建过 |
-| `DRAW_UNSUPPORTED_TYPE` | 400 | 否 | 图类型不在 archify 支持清单（architecture/workflow/…） |
-| `DRAW_BAD_CANDIDATE` | 400 | 否 | candidate 不是非空 JSON 对象 |
-| `DRAW_ENGINE_MISSING` | 503 | 是 | 技能库 archify 渲染器或守护 Node 运行时不在位 |
-| `DRAW_FAILED` | 502 | 是 | 渲染器没产出 HTML（附尾部诊断，通常是 candidate 不合 schema） |
-| `DRAW_TIMEOUT` | 504 | 是 | 单张图渲染超过 180s，已放弃 |
 | `MEMORY_UNAVAILABLE` | 503 | 是 | 记忆目录不可读（/v1/memory） |
 | `DIGEST_UNAVAILABLE` | 503 | 是 | 会话正文解析失败（zstd 解压失败/正文不可读，非"文件不存在"） |
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
@@ -351,7 +346,6 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `DIANTOU_FAILED` | 502 | 是 | 电投能源综合分析脚本返回 ok=false 且未带具体错误码（兜底） |
 | `PAIR_FAILED` | 409 | 是 | 无线调试配对失败（手机端配对码过期或端口已变） |
 | `CONNECT_FAILED` | 409 | 是 | 无线调试连接失败（配对成功但 connect 不通） |
-| `FORBIDDEN` | 403 | 否 | 路径不在允许的文稿/军队文职目录内 |
 | `UPSTREAM_EMPTY` | 502 | 是 | 上游脚本未返回数据 |
 | `UPSTREAM_INVALID_JSON` | 502 | 是 | 上游脚本输出不是合法 JSON |
 | `ADB_UNAVAILABLE` | 503 | 是 | 读不到 adb devices 输出 |

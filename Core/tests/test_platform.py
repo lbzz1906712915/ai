@@ -19,6 +19,23 @@ class TestMacListeners(unittest.TestCase):
                                 {'command': 'node', 'pid': 77, 'port': 4096}])
 
 
+class TestMacProcesses(unittest.TestCase):
+    def test_memory_percent_uses_phys_footprint(self):
+        """ps 的 %mem 是 RSS，把共享只读页也算进每个进程，长跑进程会被放大；
+        有权限时统一改用 phys_footprint（活动监视器口径），读不到才退回 ps。"""
+        out = ('  40710   502   1.5   9.1  opencode /r/opencode serve\n'
+               '    900   502   0.0   0.4  mdworker /System/mdworker\n')
+        with mock.patch.object(macos, '_run',
+                               return_value=subprocess.CompletedProcess([], 0, out, '')), \
+                mock.patch.object(macos, '_physical_memory', return_value=8 * 2 ** 30), \
+                mock.patch.object(macos, '_proc_rusage',
+                                  side_effect=lambda pid: {40710: 234 * 2 ** 20}.get(pid)):
+            rows = macos.processes()
+        self.assertEqual(rows[0]['memoryPercent'], 2.9)  # 234MiB / 8GiB
+        self.assertEqual(rows[0]['cpuPercent'], 1.5)
+        self.assertEqual(rows[1]['memoryPercent'], 0.4)  # EPERM：保留 ps 的上界
+
+
 class TestMacRestartDaemon(unittest.TestCase):
     def test_detaches_kickstart_with_delay(self):
         with mock.patch.object(macos.subprocess, 'Popen') as popen:

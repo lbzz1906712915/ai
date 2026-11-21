@@ -2,9 +2,13 @@
 
 口径说明：
 - 电池温度取 AppleSmartBatteryPack 的 BatteryData.Temperature，单位 0.01°C；旧节点只剩历史均值。
-- 内存占用 = (active + wired + compressor) 页 × page size / hw.memsize。
+- 整机内存占用 = (active + wired + compressor) 页 × page size / hw.memsize。
+- 单进程内存占用 = phys_footprint / hw.memsize，与活动监视器、`footprint` 同口径。
+  ps 的 %mem 是 RSS，把共享的只读页（dyld 缓存、二进制只读段）算进每个进程，
+  长跑进程会被放大成好几倍（实测 opencode serve：ps 771MB / 实际 234MB）。
 - 监听端口用 lsof，进程认领用 pgrep/lsof，与改造前逐字一致。
 """
+import ctypes
 import fcntl
 import os
 import pty
@@ -74,8 +78,69 @@ def preferred_lan_address():
     return lan_address() or ''
 
 
+class _RusageInfoV4(ctypes.Structure):
+    """<sys/resource.h> 里 rusage_info_v4 的前 9 个字段：只读 resident_size 与 phys_footprint。
+
+    后面还有几十个字段，本模块不读，就不在 Python 侧展开（缓冲区由 libproc 整体写入）。
+    """
+    _fields_ = [
+        ('ri_uuid', ctypes.c_ubyte * 16),
+        ('ri_user_time', ctypes.c_uint64),
+        ('ri_system_time', ctypes.c_uint64),
+        ('ri_pkg_idle_wkups', ctypes.c_uint64),
+        ('ri_interrupt_wkups', ctypes.c_uint64),
+        ('ri_pageins', ctypes.c_uint64),
+        ('ri_wired_size', ctypes.c_uint64),
+        ('ri_resident_size', ctypes.c_uint64),
+        ('ri_phys_footprint', ctypes.c_uint64),
+    ]
+
+
+_RUSAGE_INFO_V4 = 4
+_LIBPROC = None
+_MEM_TOTAL = None
+
+
+def _libproc():
+    """libproc 句柄（懒加载）：取不到就返回 None，调用方退回 ps 的口径。"""
+    global _LIBPROC
+    if _LIBPROC is None:
+        try:
+            lib = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
+            lib.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+            lib.proc_pid_rusage.restype = ctypes.c_int
+            _LIBPROC = lib
+        except (OSError, AttributeError):
+            _LIBPROC = False
+    return _LIBPROC or None
+
+
+def _proc_rusage(pid):
+    """单进程物理占用（字节）：phys_footprint，与活动监视器同口径。
+
+    无权限（root 等他人进程会 EPERM）或进程刚退出时返回 None。
+    """
+    lib = _libproc()
+    if lib is None:
+        return None
+    buf = ctypes.create_string_buffer(4096)
+    if lib.proc_pid_rusage(pid, _RUSAGE_INFO_V4, buf) != 0:
+        return None
+    return ctypes.cast(buf, ctypes.POINTER(_RusageInfoV4)).contents.ri_phys_footprint
+
+
+def _physical_memory():
+    """整机物理内存（字节）；读不到返回 0（调用方退回 ps 百分比）。"""
+    global _MEM_TOTAL
+    if _MEM_TOTAL is None:
+        out = (_run([SYSCTL, '-n', 'hw.memsize'], timeout=2).stdout or '').strip()
+        _MEM_TOTAL = int(out) if out.isdigit() else 0
+    return _MEM_TOTAL
+
+
 def processes():
     rows = []
+    total = _physical_memory()
     result = _run([PS, '-axo', 'pid=,uid=,pcpu=,pmem=,comm=,args='], timeout=3)
     for line in (result.stdout or '').splitlines():
         parts = line.strip().split(None, 5)
@@ -86,6 +151,11 @@ def processes():
             cpu, mem = float(parts[2]), float(parts[3])
         except ValueError:
             continue
+        rusage = _proc_rusage(pid)
+        if rusage is not None and total:
+            # 有权限读 proc_pid_rusage 时用物理占用（活动监视器口径）；
+            # 非本用户进程（EPERM）退回 ps 的 %mem，至少给个上界。
+            mem = round(rusage / total * 100.0, 1)
         rows.append({'pid': pid, 'uid': uid, 'cpuPercent': cpu, 'memoryPercent': mem,
                      'command': parts[4].rsplit('/', 1)[-1],
                      'args': parts[5].strip() if len(parts) > 5 else parts[4]})

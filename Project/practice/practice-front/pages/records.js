@@ -170,7 +170,6 @@
     var meta='<span class="pill">'+esc(row.subject_name||'未分类')+'</span>'+
       '<span>'+esc(fmtStamp(row.submitted_at))+' 提交</span>';
     if(row.started_at) meta+='<span>'+esc(fmtStamp(row.started_at))+' 开始</span>';
-    if(row.generation_model) meta+='<span>'+esc(row.generation_model)+'</span>';
     var difficultyLabel={low:'低',medium:'中',high:'高'}[row.difficulty];
     var statCols=difficultyLabel ? 3 : 2;
     var detailData=cache[row.session_id];

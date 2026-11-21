@@ -3,9 +3,10 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 
 // 执行熔断：按"重复循环的客观特征"拦——短时间内重复同一调用、重复读写同一文件、
-// 同一工具短窗口内刷屏且没有任何写入进展。判定全部基于滑动时间窗＋内容指纹，
-// 不看单轮累计次数、也不设总量上限：任务再长，只要一直在推进就不拦。
+// 同一工具短窗口内刷屏且没有任何写入进展、同一份材料反复看却零写入。
+// 判定基于滑动时间窗＋内容指纹，不设任务总量上限：任务再长，只要一直在推进就不拦。
 // 轮次判定不依赖外部钩子：同一会话两次工具调用间隔超过 IDLE_GAP_MS 即视为新一轮。
+// 注意：按轮计数的判据会随轮次清零，所以"跨轮同方向打转"由 stuckOn 走会话级计数兜住。
 // 拦下的只是"这一次调用"：错误文案里写明原因，模型据此换方向继续干，不打断整轮。
 // 调阈值只改 TH；日志落 ~/AI/.tmp/loop-fuse.log。
 const LOG = process.env.LOOP_FUSE_LOG ?? "/Users/mac/AI/.tmp/loop-fuse.log"
@@ -28,6 +29,16 @@ const TH = {
   fileRead: { n: 4, windowMs: 90 * 1000 },
   // 同一工具（不论入参）窗口内刷屏，且这段时间一次写入都没有＝换参数空转
   toolBurst: { n: 45, windowMs: 2 * 60 * 1000 },
+  // 盯着一份东西反复看、却一个字节都没写：2026-11-21 实战教训——
+  // 排查二进制字符串时连续十几个工具往返都在翻同一个导出文件，每次片段都不同，
+  // 于是内容去重、blindRead、sameInput 全不触发；而 toolBurst 按"轮"计数，
+  // 间隔一超 IDLE_GAP_MS 就清零，跨轮同方向的打转永远累不到阈值。
+  // 所以这条按会话级窗口累加（不受轮次重置影响），只看"同一目标被看几次"＋"期间零写入"。
+  // n=12 给正经分页读留余量（一份大文件分十几段读完不拦）；窗口取 60 分钟，
+  // 因为判定要"看得够多"，若窗口太短，慢速打转（每几分钟一轮）永远凑不满次数。
+  // 注意：必须有 dry 同时成立才拦——真在推进时每次写入都把 dry 清零，读改写循环不会误伤。
+  // 只认"同一目标"：读一堆不同文件做调研不触发，只有反复翻同一份材料才算。
+  stuckOn: { n: 12, windowMs: 60 * 60 * 1000 },
 }
 
 // 会话级内容去重：同一份内容（按输出全文哈希）在一个会话里只注入一次。
@@ -85,6 +96,53 @@ type Turn = {
 }
 
 const turns = new Map<string, Turn>()
+
+// 会话级（不随轮次重置）打转计数：轮次按"两次调用间隔"切分，切分越细，
+// 跨轮的同方向打转就越难被累计到阈值。这两条只按会话窗口算。
+type Session = {
+  /** 连续未产生任何写入的工具调用次数；任何一次 write/edit 清零 */
+  dry: number
+  /** 关注点（文件路径／命令里的目标）→ 最近调用时刻 */
+  focusAt: Record<string, number[]>
+  /** 关注点 → 已经读到的最大 offset（分页读到新内容不算反复看同一份材料） */
+  progress: Record<string, number>
+}
+const sessions = new Map<string, Session>()
+
+function sessionOf(sessionID: string): Session {
+  let s = sessions.get(sessionID)
+  if (!s) {
+    s = { dry: 0, focusAt: {}, progress: {} }
+    sessions.set(sessionID, s)
+  }
+  return s
+}
+
+const WRITE_TOOLS = new Set(["edit", "write", "patch", "multiedit"])
+
+/**
+ * 这次调用"在看什么"。只认得出具体目标（文件路径／命令里的文件名）才算；
+ * 认不出来就返回 undefined、不参与 stuckOn 判定——避免把一堆无关的
+ * execute/shell 调用都归到工具名下，误判成打转。
+ * 作用是把"grep 同一个导出文件 15 次"归到同一个关注点上。
+ */
+function focusKey(tool: string, input: any): string | undefined {
+  const p = targetPath(input)
+  if (p) return p
+  let cmd = typeof input?.command === "string" ? input.command
+    : typeof input?.code === "string" ? input.code
+    : typeof input?.pattern === "string" ? input.pattern
+    : ""
+  // 去掉 "cd xxx &&" 前缀：否则一堆互不相干的命令都会被归到同一个目录，
+  // 反而凑出假的"同一目标反复看"。
+  cmd = cmd.replace(/^\s*cd\s+[^\s&;|]+\s*(?:&&|;|\|\|)\s*/, "")
+  // 先认带扩展名的文件（db/txt/json…），比裸目录更能代表"在看哪份材料"
+  const file = cmd.match(/\b[\w.-]+\.(?:txt|json|jsonl|ts|tsx|js|py|md|log|db|sqlite|plist|html|css|yaml|yml|toml|sh)\b/)
+  if (file) return file[0]
+  const path = cmd.match(/(?:~|\/)[\w./@-]{3,}/)
+  return path ? path[0] : undefined
+}
+
 
 function log(kind: string, data: unknown) {
   try {
@@ -220,6 +278,29 @@ export default Plugin.define({
       recent(called, TH.toolBurst.windowMs, now).push(now)
       const wroteRecently = recent(t.wroteAt, TH.toolBurst.windowMs, now).length > 0
 
+      // 会话级：连续多少次调用没产生写入 + 同一关注点被反复看（不受轮次重置影响）
+      const s = sessionOf(sessionID)
+      if (WRITE_TOOLS.has(tool)) {
+        s.dry = 0
+      } else {
+        s.dry += 1
+      }
+      const focus = focusKey(tool, input)
+      let nFocus = 0
+      if (focus) {
+        // 分页读在推进：offset 比之前读到的更深，就是在读新内容，不算"反复看同一份材料"
+        const offset = typeof input?.offset === "number" ? input.offset : undefined
+        const advanced = tool === "read" && offset !== undefined && offset > (s.progress[focus] ?? -1)
+        if (advanced) {
+          s.progress[focus] = offset
+          s.focusAt[focus] = []
+        } else {
+          const farr = (s.focusAt[focus] ??= [])
+          recent(farr, TH.stuckOn.windowMs, now).push(now)
+          nFocus = farr.length
+        }
+      }
+
       // 读同一文件但内容每次都变了（日志、生成物、刚被改过）不算白读：
       // 只有最近两次读到的内容一模一样，才把"同一调用重复"当循环。
       const isRead = tool === "read" && !!file
@@ -238,6 +319,10 @@ export default Plugin.define({
       } else if (nInput > TH.sameInput.n && !isRead) {
         reason = `同一调用 ${TH.sameInput.windowMs / 1000} 秒内已重复 ${nInput} 次：${tool} ${JSON.stringify(input).slice(0, 120)}`
         hint = "结果已在上下文里，不要重发同一请求；换参数、换方向，或直接用现有结果作答。"
+      } else if (nFocus > TH.stuckOn.n && s.dry >= TH.stuckOn.n) {
+        // 跨轮也累计：同一份东西看了 8 次以上、期间一个字节没写，就是原地打转
+        reason = `同一目标 ${TH.stuckOn.windowMs / 60000} 分钟内已看 ${nFocus} 次，期间连续 ${s.dry} 次调用没有任何写入：${focus}`
+        hint = "别再翻同一份材料了：把已确认的结论用正文写出来，告诉用户还缺什么，等指示。"
       } else if (called.length >= TH.toolBurst.n && !wroteRecently) {
         reason = `${tool} 在 ${TH.toolBurst.windowMs / 1000} 秒内已调用 ${called.length} 次，且没有任何写入`
         hint = "这像是在原地打转：先停下，把已确认的结论用正文交代清楚，再问下一步做什么。"

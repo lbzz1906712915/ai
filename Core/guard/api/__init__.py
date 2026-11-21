@@ -11,7 +11,6 @@ from .logs import LogsApi
 from .services import ServicesApi
 from .bridge import BridgeApi
 from .units import UnitsApi
-from .diagrams import DiagramsApi
 
 __all__ = [
     'SystemApi',
@@ -21,5 +20,4 @@ __all__ = [
     'ServicesApi',
     'BridgeApi',
     'UnitsApi',
-    'DiagramsApi',
 ]

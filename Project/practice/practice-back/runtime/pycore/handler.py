@@ -20,8 +20,7 @@ from . import config
 from .util import GZIP_MIN_BYTES, fail, json_body, send_json
 from .mixins.dashboard import DashboardMixin, HealthMixin, ProgressMixin, RecordsMixin, WeakPointsMixin
 from .mixins.answer_edits import AnswerEditsMixin
-from .mixins.ai_question_sets import AIQuestionSetsMixin
-from .mixins.ai_generation import AIGenerationMixin
+from .mixins.ai_stats import AIStatsMixin
 from .mixins.ai_mindmaps import AIMindmapsMixin
 from .mixins.materials import MaterialsMixin
 from .mixins.practice import PracticeMixin
@@ -85,8 +84,6 @@ HELP_ROUTES = [
     ("DELETE", "/question-sets/{id}", "删除题集本身，不删题目"),
     ("DELETE", "/question-sets/{id}/questions/{question_number}", "从指定题集移除页面题号对应的一道题；不删除题库题目，清理进行中会话里的该题，保留历史已提交记录"),
     ("POST", "/question-sets/{id}/reset", "清空题集的作答进度与练习记录，保留题目"),
-    ("POST", "/ai/question-sets/validate", "题集只读校验（导入前必须先过）"),
-    ("POST", "/ai/question-sets/import", "题集原子导入；题量按 source 分档（ai_special_import 专项精编固定10题；current_affairs_import 时政月度题集 1-120 题且逐题带考点 topic_id）；覆盖需 allow_overwrite=true"),
     ("GET", "/ai/question-sets/{id}/detail", "题集详情（题干/选项/正解/解析/权重）"),
     ("GET", "/ai/topics/{tid}/question-summary", "专题题目摘要（含作答情况）"),
     ("GET", "/materials", "资料列表"),
@@ -126,15 +123,6 @@ HELP_ROUTES = [
     ("POST", "/answer-edits/latest/verify", "只读核实已提交练习第 N 题（默认最近一套，可带 session_id）：可带 correct_answer 比较题库正解、作答与复核答案，不写入"),
     ("POST", "/answer-edits/latest/fix", "统一改答案 {question_number, correct_answer[,selected_answer][,expect][,session_id]}：correct_answer 是复核后的正解（必填），与题库不符就改题库并重算同题历史；本次作答默认对齐到正解，答对记对，selected_answer 只在想保持答错时传；session_id 指定目标会话（默认最近一套已提交）；expect 可选，不符则 409 不写入"),
     ("POST", "/answer-edits/refresh-snapshots", "把一套已提交练习的题面快照刷新为题库当前内容 {session_id?}：题库题干/解析/选项修正后，历史记录显示的还是做题当时的旧快照，本接口按题库现状重写快照并同步标准答案；只改题面呈现，不动作答、判定与统计；session_id 缺省取最近一套已提交练习"),
-    ("POST", "/ai/question-plans/validate", "出题计划只读校验 {plan:[20项 '字母:权重' 或 {key,weight[,point]}]}；答案 A-D 各5、权重 12/6/2，写正文前先过"),
-    ("GET", "/ai/llm/config", "出题模型配置：工具服务下发的服务商与模型清单（不含密钥）+ 当前出题模型"),
-    ("POST", "/ai/llm/config", "切换出题模型 {provider, model}，写盘后流水线按此调用"),
-    ("POST", "/ai/generation/start", "系统主导 AI 出题：{subject_id, topic_id[, context, set_count 1-5, difficulty low/medium/high, dry_run, allow_overwrite]}；多套按套串行、套内批串行（防模型限流）；后台生成→配平→闸门→导入，返回任务。传 mode='unified' + question_count=20/50/100 走联合套题：跨该科目所有考点一次性合并出题、落 1 套题集；20 题仅覆盖约 1/3 考点，50/100 题覆盖全部"),
-    ("GET", "/ai/generation/tasks", "出题任务列表（最近 20 条，倒序）"),
-    ("GET", "/ai/generation/tasks/{id}", "出题任务状态：status/progress/result（含日志、批次、token、题集 id）"),
-    ("POST", "/ai/generation/tasks/{id}/retry", "重试失败/已取消出题任务：同一条记录退回第一个流程重新排队（不新开台账），只补尚未导入的套数"),
-    ("DELETE", "/ai/generation/tasks/{id}", "删除失败或已取消的出题任务台账"),
-    ("POST", "/ai/generation/cancel/{id}", "取消进行中的出题任务；批次间生效"),
 ]
 
 
@@ -148,8 +136,6 @@ class DispatchMixin(UtilsMixin):
             "auth": "本机无需认证；公网模式按 X-Android-ID 白名单",
             "conventions": {
                 "写操作": "不需要 confirm 字段；失败响应恒含 error 与 message（同一句说明），可机器分支时另带 error_code，逐项校验明细在 errors",
-                "题集": "必须 validate → import 两步，只有 ok=true 且 verified=true 才算导入成功；覆盖已有需 allow_overwrite=true",
-                "出题计划": "写正文前先 POST /ai/question-plans/validate 卡布局：答案 A-D 各5、权重 12/6/2，共 20 题；通过后再写题干选项",
                 "改答案": "先 POST /answer-edits/latest/verify 只读核实，再 POST /answer-edits/latest/fix：传复核后的正确答案，接口先判断题库正解错没错（错则纠正并重算同题历史），再判断本次作答错没错（默认对齐到正解）；默认定位最近一套已提交练习，body 里带 session_id 可指定其他已提交会话；写前核对可直接在 body 里带 expect（题号定位到的题干/原作答/原正解任几项），不符会 409 且不写入，无需先 GET /answer-edits/latest",
                 "统计": "改答案接口已自动重建会话计数/每日统计/薄弱点；响应 verified=true 即写入成功，需核对统计时才回读 records",
                 "文档": "请求体与响应字段细节见 practice-back/docs/AI_API.md",
@@ -216,33 +202,9 @@ class DispatchMixin(UtilsMixin):
         if len(segments) == 2 and segments[0] == "materials" and method == "PUT":
             return self._save_material(segments[1])
 
-        # AI question-set workflow: validate internally, then import atomically
-        if path == "/ai/question-sets/validate" and method == "POST":
-            return self._ai_validate_question_set()
-        if path == "/ai/question-sets/import" and method == "POST":
-            return self._ai_import_question_set()
-        if path == "/ai/question-plans/validate" and method == "POST":
-            return self._ai_validate_question_plan()
+        # question-set detail + read-only statistics for AI callers
         if len(segments) == 4 and segments[:2] == ["ai", "topics"] and segments[3] == "question-summary" and method == "GET":
             return self._ai_topic_summary(segments[2])
-
-        # AI 出题：系统主导流水线（生成→归一→配平→闸门→导入），任务后台执行
-        if path == "/ai/llm/config" and method == "GET":
-            return self._ai_llm_config()
-        if path == "/ai/llm/config" and method == "POST":
-            return self._ai_llm_select()
-        if path == "/ai/generation/start" and method == "POST":
-            return self._ai_generation_start()
-        if len(segments) == 4 and segments[:3] == ["ai", "generation", "cancel"] and method == "POST":
-            return self._ai_generation_cancel(segments[3])
-        if len(segments) == 3 and segments[:2] == ["ai", "generation"] and segments[2] == "tasks" and method == "GET":
-            return self._ai_generation_tasks()
-        if len(segments) == 4 and segments[:2] == ["ai", "generation"] and segments[2] == "tasks" and method == "GET":
-            return self._ai_generation_status(segments[3])
-        if len(segments) == 5 and segments[:2] == ["ai", "generation"] and segments[2] == "tasks" and segments[4] == "retry" and method == "POST":
-            return self._ai_generation_retry(segments[3])
-        if len(segments) == 4 and segments[:3] == ["ai", "generation", "tasks"] and method == "DELETE":
-            return self._ai_generation_delete(segments[3])
         if len(segments) == 4 and segments[:2] == ["ai", "question-sets"] and segments[3] == "detail" and method == "GET":
             return self._ai_question_set_detail(segments[2])
         if path == "/ai/sessions/latest/detail" and method == "GET":
@@ -377,8 +339,7 @@ MIXINS = (
     SettingsMixin,
     WrongBookMixin,
     AnswerEditsMixin,
-    AIQuestionSetsMixin,
-    AIGenerationMixin,
+    AIStatsMixin,
     AIMindmapsMixin,
     DispatchMixin,
 )

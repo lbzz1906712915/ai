@@ -68,7 +68,7 @@ var PracticeUI = (function(){
       if(target && target.closest){
         if(target.closest('input, textarea, select, [contenteditable="true"]')) return false;
         /* 弹窗、右键菜单、底部工具面板展开时不刷整页 */
-        if(target.closest('.overlay.s, .img-lightbox, .dlg, .ctx, .tool-sheet, .sheet-mask')) return false;
+        if(target.closest('.overlay.s, .img-lightbox, .dlg, .ctx')) return false;
       }
       if(!atTop(target)) return false;
       if(typeof options.canStart === 'function' && !options.canStart(target)) return false;

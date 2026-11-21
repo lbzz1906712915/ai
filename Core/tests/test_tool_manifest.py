@@ -36,8 +36,8 @@ class ManifestShapeTest(unittest.TestCase):
                 if not t.get('group') and not t.get('homeStrip') and not t.get('core')
                 and not t.get('homeEntry')]
         # 宫格里只剩扩展工具（h5 插件）：核心功能与首页卡片条目都不占宫格
-        # 2026-11-19 加「图表」预览插件（archify 产物容器）
-        self.assertEqual([t['id'] for t in grid], ['finger', 'gaze', 'gomoku', 'chess', 'diagrams'])
+        # 2026-11-21 「图表」插件退役（架构图改由 AI 直接出图、App 预览图片，不经守护）
+        self.assertEqual([t['id'] for t in grid], ['finger', 'gaze', 'gomoku', 'chess'])
         for t in grid:
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
         # 2026-11-13：浏览器改名「书签」收进核心坞（core）；2026-11-17 浏览页整体搬到

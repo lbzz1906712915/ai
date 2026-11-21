@@ -1,5 +1,5 @@
 """Question-set handlers."""
-from ..util import fail, json_loads, now_ts, ok, with_db
+from ..util import fail, now_ts, ok, with_db
 
 # 题集「已答」的唯一取数口径：按题集 id 数这套题里已经答过的题（去重到题）。
 # 两条来源必须都在：
@@ -39,7 +39,7 @@ class QuestionSetsMixin:
         with with_db() as conn:
             rows = conn.execute(
                 "SELECT qs.id,qs.subject_id,qs.title,qs.source,qs.status,qs.created_at,qs.updated_at,"
-                "COUNT(q.id), MIN(q.topic_id), qs.difficulty "
+                "COUNT(q.id), qs.difficulty "
                 "FROM question_sets qs "
                 "LEFT JOIN question_set_items qsi ON qsi.question_set_id=qs.id "
                 # 归档题不计入题集统计：与 /ai/question-sets/{id}/detail 的
@@ -59,10 +59,6 @@ class QuestionSetsMixin:
                     "WHERE status IN ('in_progress','paused') AND question_set_id IS NOT NULL"
                 ).fetchall()
             }
-            active_models = {}
-            for topic_id, result_json in conn.execute("SELECT topic_id,result FROM generation_tasks WHERE status IN ('pending','running','cancel_requested')").fetchall():
-                model = (json_loads(result_json, {}) or {}).get("model") or {}
-                if model: active_models[topic_id] = model
             sets = []
             for r in rows:
                 sets.append({
@@ -72,9 +68,8 @@ class QuestionSetsMixin:
                     "title": r[2],
                     "source": r[3],
                     "status": r[4],
-                    "generation_model": active_models.get(r[8]) or {},
                     "question_count": r[7],
-                    "difficulty": r[9],
+                    "difficulty": r[8],
                     "created_at": r[5],
                     "updated_at": r[6],
                     "answered_count": progress.get(r[0], 0),

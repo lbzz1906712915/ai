@@ -2,22 +2,17 @@
 
 覆盖：
 - schema 会话标题单条 UPDATE 回填的四种拼接分支（items 5）
-- wenzhi 文件缓存的 LRU 上限与 mtime 失效（items 6）
 - 归档题不被 _write_question 复活、POST /questions 对归档 id 返回 404（items 4）
-- llm provider/选择文件 5 秒 TTL 缓存：TTL 内不重读、mtime 变化立即重读、失败也缓存（items 10）
 """
 import contextlib
-import os
 import pathlib
-import shutil
 import sqlite3
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
-from pycore import llm, schema, wenzhi  # noqa: E402
+from pycore import schema  # noqa: E402
 from pycore.mixins.questions import QuestionsMixin  # noqa: E402
 from pycore.util import fail  # noqa: E402
 
@@ -67,41 +62,6 @@ class SessionTitleBackfillTest(unittest.TestCase):
         self.seed("s-blank", "math", None, topics=["", None, "t2"])
         schema._backfill_session_titles(self.db)
         self.assertEqual(self.titles()["s-blank"], "数学·数列·练习")
-
-
-# ---------------- items 6: wenzhi LRU ----------------
-
-class WenzhiCacheTest(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="wenzhi-cache-")
-        self.addCleanup(shutil.rmtree, self.dir, True)
-        self._saved = dict(wenzhi._cache)
-        wenzhi._cache.clear()
-        self.addCleanup(lambda: (wenzhi._cache.clear(), wenzhi._cache.update(self._saved)))
-
-    def touch(self, name, text):
-        p = pathlib.Path(self.dir) / name
-        p.write_text(text, encoding="utf-8")
-        return p
-
-    def test_lru_evicts_oldest_beyond_cap(self):
-        paths = [self.touch(f"k{i}.md", f"t{i}") for i in range(wenzhi._CACHE_MAX + 3)]
-        for p in paths:
-            wenzhi._read_cached(p)
-        self.assertLessEqual(len(wenzhi._cache), wenzhi._CACHE_MAX)
-        # 最久未用的前 3 个被逐出，最近的还在
-        self.assertNotIn(str(paths[0]), wenzhi._cache)
-        self.assertIn(str(paths[-1]), wenzhi._cache)
-
-    def test_hit_then_mtime_invalidation(self):
-        p = self.touch("a.md", "第一版")
-        self.assertEqual(wenzhi._read_cached(p), "第一版")
-        st = p.stat()
-        p.write_text("第二版", encoding="utf-8")
-        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))  # 内容变了但 mtime 未动 → 命中旧缓存
-        self.assertEqual(wenzhi._read_cached(p), "第一版")
-        os.utime(p, ns=(st.st_atime_ns + 10**9, st.st_mtime_ns + 10**9))
-        self.assertEqual(wenzhi._read_cached(p), "第二版")
 
 
 # ---------------- items 4: 归档题保护 ----------------
@@ -169,102 +129,6 @@ class ArchivedQuestionTest(unittest.TestCase):
         payload = QuestionsMixin._save_question(h)   # 成功路径返回 ok() 裸 dict，不是 (code, body)
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["question"]["stem"], "新题")
-
-
-# ---------------- items 10: llm 配置缓存 ----------------
-
-_FAKE_PROVIDERS = [{"id": "x", "name": "X", "base_url": "http://u", "api_key": "k",
-                    "models": ["m1", "m2"]}]
-
-
-class LlmCacheTest(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="llm-cache-")
-        self.addCleanup(shutil.rmtree, self.dir, True)
-        self.vault = pathlib.Path(self.dir) / "vault.json"
-        self.vault.write_text("{}", encoding="utf-8")
-        self.selection = pathlib.Path(self.dir) / "sel.json"
-        saved = {k: getattr(llm, k) for k in
-                 ("VAULT_PATH", "SELECTION_PATH", "_providers_from_tool_service",
-                  "_providers_from_vault", "_read_selection_file")}
-        self.addCleanup(lambda: [setattr(llm, k, v) for k, v in saved.items()])
-        self._pv = dict(llm._providers_cache)
-        self._sl = dict(llm._selection_cache)
-
-        def restore_caches():
-            llm._providers_cache.clear(); llm._providers_cache.update(self._pv)
-            llm._selection_cache.clear(); llm._selection_cache.update(self._sl)
-        self.addCleanup(restore_caches)
-        llm._providers_cache.clear(); llm._selection_cache.clear()
-
-        for var in ("PRACTICE_LLM_PROVIDER", "PRACTICE_LLM_MODEL"):
-            old = os.environ.pop(var, None)
-            self.addCleanup(lambda v=var, o=old: os.environ.update({v: o}) if o is not None
-                            else os.environ.pop(v, None))
-        llm.VAULT_PATH = self.vault
-        llm.SELECTION_PATH = self.selection
-        self.tool_calls = 0
-
-        def fake_tool():
-            self.tool_calls += 1
-            return [dict(p, models=list(p["models"])) for p in _FAKE_PROVIDERS]
-        llm._providers_from_tool_service = fake_tool
-        llm._providers_from_vault = lambda: None
-        self.read_calls = 0
-        real_read = llm._read_selection_file
-
-        def counted_read():
-            self.read_calls += 1
-            return real_read()
-        llm._read_selection_file = counted_read
-
-    def test_providers_not_reread_within_ttl(self):
-        p1 = llm.load_provider()
-        p2 = llm.load_provider()
-        self.assertEqual(self.tool_calls, 1)      # TTL 内不重读
-        self.assertEqual(p1["api_key"], "k")
-        self.assertEqual(p1["model"], "m1")        # 形状与原实现一致
-
-    def test_vault_mtime_change_forces_reread(self):
-        llm.load_provider()
-        st = self.vault.stat()
-        os.utime(self.vault, ns=(st.st_atime_ns + 10**9, st.st_mtime_ns + 10**9))
-        llm.load_provider()
-        self.assertEqual(self.tool_calls, 2)      # mtime 一变立刻重读
-
-    def test_ttl_expiry_forces_reread(self):
-        llm.load_provider()
-        llm._providers_cache["at"] -= llm._CONFIG_TTL_SECONDS + 1
-        llm.load_provider()
-        self.assertEqual(self.tool_calls, 2)
-
-    def test_unresolved_failure_cached_within_ttl(self):
-        llm._providers_from_tool_service = lambda: None
-        with self.assertRaises(llm.LLMError):
-            llm.load_provider()
-        first = self.tool_calls
-        with self.assertRaises(llm.LLMError):
-            llm.load_provider()
-        self.assertEqual(self.tool_calls, first)  # 失败也只每 TTL 重试一次
-
-    def test_selection_file_cached_and_invalidated(self):
-        self.selection.write_text('{"provider":"x","model":"m2"}', encoding="utf-8")
-        self.assertEqual(llm.load_selection(), {"provider": "x", "model": "m2"})
-        llm.load_selection()
-        self.assertEqual(self.read_calls, 1)
-        # 外部改文件（mtime 变化）→ 立即读到新内容
-        self.selection.write_text('{"provider":"x","model":"m1"}', encoding="utf-8")
-        st = self.selection.stat()
-        os.utime(self.selection, ns=(st.st_atime_ns + 10**9, st.st_mtime_ns + 10**9))
-        self.assertEqual(llm.load_selection()["model"], "m1")
-
-    def test_save_selection_immediately_visible(self):
-        self.assertEqual(llm.save_selection("x", "m2"), {"provider": "x", "model": "m2"})
-        self.assertEqual(llm.load_selection(), {"provider": "x", "model": "m2"})
-        # 返回值不被后续调用方改动污染缓存
-        got = llm.load_selection()
-        got["provider"] = "篡改"
-        self.assertEqual(llm.load_selection()["provider"], "x")
 
 
 if __name__ == "__main__":

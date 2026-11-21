@@ -13,6 +13,8 @@ import pathlib
 import re
 import shutil
 import subprocess
+import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -22,16 +24,151 @@ TIMEOUT = 20
 UA = {'User-Agent': 'guard-env/1.0'}
 
 
+def _proxy_url():
+    """本机代理地址；没开代理（或端口没人听）返回 None。
+
+    实测口径（2026-11-21）：小请求直连更快（几 KB 的元数据直连 1~2s，过代理反而 5~11s，
+    代理每次新连接有固定握手开销）；但大文件直连会被限速到几十 KB/s，甚至 TLS 握手超时
+    （ffmpeg 9.1 直连 60 秒只下到 1.4MB，走代理 4MB/s 七秒下完）。
+    所以：查元数据直连优先、下载安装包代理优先，两边都保留回退。
+    """
+    from . import config
+    port = config.proxy_egress_port()
+    return f'http://127.0.0.1:{port}' if port else None
+
+
+class _ExplicitProxy(urllib.request.ProxyHandler):
+    """显式代理，跳过 proxy_bypass 判断。
+
+    守护进程入口设了 no_proxy='*'（其余出网一律直连的纪律），标准 ProxyHandler 会先问
+    proxy_bypass()，见到 '*' 就把代理丢掉静默直连（2026-11-21 实测：加 proxy 与不加
+    速度一样）。这里既然是自己点名要走代理，就不再让豁免变量否决。
+    """
+
+    def proxy_open(self, req, proxy, type):
+        proxy_type, user, password, hostport = urllib.request._parse_proxy(proxy)
+        if user and password:
+            import base64 as _b64
+            creds = _b64.b64encode(f'{urllib.parse.unquote(user)}:{urllib.parse.unquote(password)}'
+                                  .encode()).decode('ascii')
+            req.add_header('Proxy-authorization', 'Basic ' + creds)
+        req.set_proxy(urllib.parse.unquote(hostport), proxy_type or type)
+        return None
+
+
+def _open(req, proxy, timeout):
+    if proxy:
+        opener = urllib.request.build_opener(_ExplicitProxy({'http': proxy, 'https': proxy}))
+        return opener.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _hops(via_proxy):
+    proxy = _proxy_url()
+    return (proxy, None) if via_proxy else (None, proxy)
+
+
+# 直连被限速/被墙的域名（2026-11-21 实测：martin-riedl 直连读正文卡死、evermeet 走 CDN 直连反复断、
+# github 大文件直连接近 0 字节）：这些一律代理优先。其余小请求直连更快，走上面的默认顺序。
+PROXY_FIRST_HOSTS = (
+    'ffmpeg.martin-riedl.de', 'evermeet.cx', 'www.osxexperts.net', 'osxexperts.net',
+    'github.com', 'objects.githubusercontent.com', 'api.github.com', 'nodejs.org',
+)
+
+
+def _proxy_first(url):
+    host = urllib.parse.urlsplit(str(url)).hostname or ''
+    return any(host == item or host.endswith('.' + item) for item in PROXY_FIRST_HOSTS)
+
+
+def _hops_for(url, via_proxy):
+    return _hops(via_proxy != _proxy_first(url))
+
+
+# 国内镜像：只换通道不换字节，装完仍按上游 sha256 校验，镜像给错文件当场被拒。
+# 2026-11-21 实测：gradle 腾讯 26MB/s、华为 10MB/s，官方直连 148KB/s；
+# nodejs 清华 45MB/s、华为 10MB/s；github 走 ghfast 3.7MB/s、ghproxy.net 0.29MB/s。
+MIRRORS = (
+    ('https://services.gradle.org/distributions/',
+     ('https://mirrors.cloud.tencent.com/gradle/',
+      'https://mirrors.huaweicloud.com/gradle/')),
+    ('https://nodejs.org/dist/',
+     ('https://mirrors.tuna.tsinghua.edu.cn/nodejs-release/',
+      'https://mirrors.huaweicloud.com/nodejs/')),
+)
+GH_MIRRORS = ('https://ghfast.top/', 'https://ghproxy.net/')
+
+
+def _mirror_urls(url):
+    for prefix, group in MIRRORS:
+        if url.startswith(prefix):
+            tail = url[len(prefix):]
+            return [base + tail for base in group]
+    if url.startswith('https://github.com/'):
+        return [base + url for base in GH_MIRRORS]
+    return []
+
+
+def download_channels(url):
+    """一条下载地址展开成候选通道，顺序 = 镜像 → 实测更快的一条 → 另一条。
+
+    镜像排第一是因为它是原样字节（校验和不变）且国内直连快；代理/直连谁先谁后
+    取决于域名实测口径（见 PROXY_FIRST_HOSTS）。
+    """
+    proxy = _proxy_url()
+    order = [('代理', proxy), ('直连', None)] if _proxy_first(url) else [('直连', None), ('代理', proxy)]
+    out, seen = [], set()
+    candidates = [('镜像', m, None) for m in _mirror_urls(url)]
+    candidates += [(label, url, hop) for label, hop in order if hop or label == '直连']
+    for label, target, hop in candidates:
+        key = (target, hop)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({'label': label, 'url': target, 'proxy': hop})
+    return out
+
+
+def _fetch(url, via_proxy=False, timeout=TIMEOUT, headers=None):
+    """取整段响应：开连接和读完都算一次尝试，失败再换另一条路。
+
+    只回退"开连接"是不够的：martin-riedl 直连能握手、读正文时卡死（2026-11-21 实测），
+    所以整段读也必须在 try 里，超时后照常切代理。
+    """
+    last = None
+    for hop in _hops_for(url, via_proxy):
+        try:
+            req = urllib.request.Request(url, headers=headers or UA)
+            with _open(req, hop, timeout) as resp:
+                return resp.read()
+        except (urllib.error.URLError, OSError) as exc:
+            last = exc
+    raise last
+
+
+def open_url(url, timeout=TIMEOUT, headers=None):
+    """取元数据（直连优先，名单内域名代理优先）；要整段内容用 [_fetch]。"""
+    last = None
+    for hop in _hops_for(url, False):
+        try:
+            return _open(urllib.request.Request(url, headers=headers or UA), hop, timeout)
+        except (urllib.error.URLError, OSError) as exc:
+            last = exc
+    raise last
+
+
+def open_channel(channel, timeout=60):
+    """按通道开连接：channel 由 [download_channels] 给出（url + 可选代理）。"""
+    req = urllib.request.Request(channel['url'], headers={'User-Agent': 'guard-env/1.0'})
+    return _open(req, channel.get('proxy'), timeout)
+
+
 def _json(url):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        return json.loads(resp.read().decode('utf-8'))
+    return json.loads(_fetch(url).decode('utf-8'))
 
 
 def _text(url):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read().decode('utf-8', 'replace')
+    return _fetch(url).decode('utf-8', 'replace')
 
 
 def _triple():
@@ -432,37 +569,41 @@ def _ffmpeg(unit_id, current=None):
 
 
 def _ffmpeg_plan(version):
-    """官方只发源码：二进制取第三方静态构建，校验值来自发布页（二进制本身或 zip 的 sha256）。"""
+    """官方只发源码：二进制取第三方静态构建，校验值来自发布页（zip 的 sha256）。
+
+    macOS 主源用 martin-riedl（同一发布页提供 ffmpeg.zip + .sha256，且 macos/arm64 与
+    linux/windows 同口径）；osxexperts 只补到 9.0.2 且只给解包后二进制的校验值，
+    新版本它没有时按「没有登记来源」报错，不拿旧包冒充。
+    """
     arch = _ffmpeg_arch()
     base = re.sub(r'[-.](?:arm64|aarch64|x64|x86_64|amd64)$', '', str(version), flags=re.I)
     filename = f'ffmpeg-{base}-{arch}.zip'
-    if host.SYSTEM == 'darwin':
-        page = _text(FFMPEG_BUILDS)
-        url = f'https://www.osxexperts.net/ffmpeg{base.replace(".", "")}'
-        url += 'arm.zip' if arch == 'arm64' else 'intel.zip'
-        if url not in page:
-            raise ValueError(f'osxexperts 没有 ffmpeg {base} 的 {arch} 包')
-        # 发布页把「SHA256 checksum of FFmpeg file」放在对应下载按钮之后：校验的是解包后的二进制。
-        match = re.search(re.escape(url) + r'.{0,600}?checksum of FFmpeg file\s*:\s*([0-9a-fA-F]{64})',
-                          page, re.S | re.I)
-        if not match:
-            raise ValueError(f'osxexperts 页面没给出 ffmpeg {base} 的校验值')
-        return {'url': url, 'filename': filename, 'archive': 'zip',
-                'bin_sha256': match.group(1).lower()}
-
-    platform_name = {'linux': 'linux'}.get(host.SYSTEM)
+    platform_name = {'darwin': 'macos', 'linux': 'linux', 'windows': 'windows'}.get(host.SYSTEM)
     if not platform_name:
         raise ValueError(f'{host.SYSTEM} 没有登记 ffmpeg 二进制来源')
     html = _text(FFMPEG_LINUX_BUILDS)
     paths = sorted(set(re.findall(
         rf'/download/{platform_name}/{arch}/\d+_{re.escape(base)}/ffmpeg\.zip', html)))
-    if not paths:
+    if paths:
+        url = FFMPEG_LINUX_BUILDS.rstrip('/') + paths[-1]
+        digest = (_text(url + '.sha256') or '').split()
+        if not digest:
+            raise ValueError('ffmpeg 校验文件为空')
+        return {'url': url, 'filename': filename, 'sha256': digest[0], 'archive': 'zip'}
+    if host.SYSTEM != 'darwin':
         raise ValueError(f'martin-riedl 没有 {platform_name}/{arch} 的 ffmpeg {base}')
-    url = FFMPEG_LINUX_BUILDS.rstrip('/') + paths[-1]
-    digest = (_text(url + '.sha256') or '').split()
-    if not digest:
-        raise ValueError('ffmpeg 校验文件为空')
-    return {'url': url, 'filename': filename, 'sha256': digest[0], 'archive': 'zip'}
+    page = _text(FFMPEG_BUILDS)
+    url = f'https://www.osxexperts.net/ffmpeg{base.replace(".", "")}'
+    url += 'arm.zip' if arch == 'arm64' else 'intel.zip'
+    if url not in page:
+        raise ValueError(f'找不到 ffmpeg {base} 的 {arch} 静态构建（martin-riedl 与 osxexperts 都没有）')
+    # 发布页把「SHA256 checksum of FFmpeg file」放在对应下载按钮之后：校验的是解包后的二进制。
+    match = re.search(re.escape(url) + r'.{0,600}?checksum of FFmpeg file\s*:\s*([0-9a-fA-F]{64})',
+                      page, re.S | re.I)
+    if not match:
+        raise ValueError(f'osxexperts 页面没给出 ffmpeg {base} 的校验值')
+    return {'url': url, 'filename': filename, 'archive': 'zip',
+            'bin_sha256': match.group(1).lower()}
 
 
 def _ffmpeg_post(unit_id, staging, current_root):

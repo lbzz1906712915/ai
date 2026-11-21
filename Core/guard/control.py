@@ -7,7 +7,7 @@
 import urllib.parse
 
 from . import api_usage, config
-from .api import (BridgeApi, DiagramsApi, FilesApi, LogsApi, MediaApi,
+from .api import (BridgeApi, FilesApi, LogsApi, MediaApi,
                   ServicesApi, SystemApi, UnitsApi)
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
@@ -67,10 +67,7 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 DeepSeek / b.ai / OpenCode Go / Command Code 的 API Key 与基址（TokenHub 2026-11-14 按用户要求整组删除，不再下发），外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币）。App 首次进额度页取一次存内存，各家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；守护不再代跑签到。OpenCode Go 没有余额概念（订阅制），App 拿这份 key 直连 GET https://opencode.ai/inference/go/v1/usage 读 rolling/weekly/monthly 三个周期的已用百分比与重置时间，额度页那张卡显示周额度与月额度。Command Code 是 GOAT 订阅，App 直连 GET https://api.commandcode.ai/alpha/billing/credits（命令行 /usage 同一条）读 5 小时 / 每周两个窗口的 used·cap·resetAt 与剩余月度 credits，再用 GET /alpha/usage/summary 的已用月度 credits 凑出月度百分比；卡面三段都是已用百分比加重置时刻。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
                 {'method': 'GET', 'path': '/api/v1/h5/tools', 'params': {}, 'purpose': '扩展工具资源清点：items[] 每个 H5 插件一条（plugin/id/name/description/icon、files 文件数、bytes 插件本体字节、shared 依赖的共享算法库目录名、sharedBytes 与 totalBytes 含共享的合计、version 插件本体内容指纹）；shared[] 是 h5 根下以 _ 开头的共享库（_ort/_mp 这类，带 files/bytes/usedBy 被哪些插件用），多插件共用的库只算一份、不按插件复制。手机壳「扩展工具」列表页唯一数据源，插件名单跟着 /api/v1/tools 的 h5 字段走，新增插件不改本接口'},
             {'method': 'GET', 'path': '/api/v1/h5/pull', 'params': {'plugin': '插件目录名（见 /api/v1/h5/tools 的 items[].plugin）'}, 'purpose': '把一个扩展工具打离线包：内存里现打 zip 直接回（服务器侧不落中间文件），条目路径与 /h5/ 的 URL 路径一致（finger/index.html、_mp/wasm/…），手机端按路径原样落盘即可离线加载；包体含插件本体 + 它用到的共享算法库，响应头 X-Bundle-Files 报文件数，.DS_Store 一类噪声不入包；plugin 不在位回 404 plugin-not-found'},
-            {'method': 'GET', 'path': '/api/v1/diagram/list', 'params': {}, 'purpose': '图表库清单：只读 ~/AI/.tmp/diagrams 这一层的图片（.svg 为主，兼容 .png/.jpg/.jpeg/.webp/.gif），按修改时间倒序；items[] 每条带 id（文件名主干）、name、size、mtime、mtimeTs，插件页与深链都按 id 寻址，不递归子目录；archify 的 HTML 渲染源收在隐藏的 .src/ 里，不进清单也不对外提供'},
-            {'method': 'GET', 'path': '/api/v1/diagram/view', 'params': {'id': '图 id（list 回的 items[].id，可带 .svg/.png 等后缀）'}, 'purpose': '内联打开一张图：按图片真实类型返回（SVG 回 image/svg+xml），不设 Content-Disposition（不触发下载）；浏览器原生看图、手势放大，没有工具栏也没有查看器底座；id 越出图表根或文件不存在回 404 not-found'},
-            {'method': 'GET', 'path': '/api/v1/diagram/open', 'params': {'id': '图 id；省略＝打开图库列表'}, 'purpose': '深链：有 id 就 302 到 /api/v1/diagram/view?id=<id>（带 android_id），浏览器原生看图、手势放大，不经插件页也不套外壳；省略 id 时 302 到 /h5/diagrams/index.html 图库列表，插件目录不在位才回说明页'},
-                {'method': 'GET', 'path': '/api/v1/browser/bookmarks', 'params': {}, 'purpose': '内置浏览器书签清单（App 浏览器首页唯一数据源）：items[] 按 order/createdAt 排好，每条 id/url/title/order/createdAt/updatedAt；多设备共用同一份（落 state/browser-bookmarks.json，0600）'},
+            {'method': 'GET', 'path': '/api/v1/browser/bookmarks', 'params': {}, 'purpose': '内置浏览器书签清单（App 浏览器首页唯一数据源）：items[] 按 order/createdAt 排好，每条 id/url/title/order/createdAt/updatedAt；多设备共用同一份（落 state/browser-bookmarks.json，0600）'},
             {'method': 'POST', 'path': '/api/v1/browser/bookmarks/save', 'params': {'body': '{"url":"https://…","title":"可选","id":"可选，带 id 即改这条"}'}, 'purpose': '新增或修改一条书签；只收 http/https，title 缺省取域名；同名不合并，按 id 区分'},
             {'method': 'POST', 'path': '/api/v1/browser/bookmarks/delete', 'params': {'body': '{"id":"书签 id"}'}, 'purpose': '删一条书签；条目已被别的设备删掉时回 404 bookmark-not-found'},
             {'method': 'POST', 'path': '/api/v1/browser/download', 'params': {'body': '{"url":"https://…"}'}, 'purpose': '手机点下载时由守护代抓：落 ~/AI/.tmp/（每日清扫、隔夜即删，回包 expiresDays 说明保留天数），重名加时分秒后缀；只放行 http/https 的 80/443，域名解析后必须是公网地址、重定向逐跳复检，限 128 MB / 60 s——这条防的是网页借守护访问本机管理面（SSRF）'},
@@ -164,9 +161,6 @@ def control_help():
                 '/api/v1/tools': '工具清单',
                 '/api/v1/h5/tools': '扩展工具清点',
                 '/api/v1/h5/pull': '扩展工具离线包',
-                '/api/v1/diagram/list': '图表清单',
-                '/api/v1/diagram/view': '图表预览',
-                '/api/v1/diagram/open': '图表深链',
                 '/api/v1/stocks/quotes': '自选股实时行情',
             },
             'segments': {
@@ -208,7 +202,7 @@ def control_help():
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
 _API_MODULE_ORDER = ['状态', '资产', '日志', '隧道', '额度', '模型', '文件',
                      '定时任务', '指尖跟踪', '早听', 'Bridge 聊天', '行情', '记忆', '组件', '安卓',
-                     '真题转录', '联网搜索', 'Git', '密钥', '浏览器', '图表', '系统']
+                     '联网搜索', 'Git', '密钥', '浏览器', '系统']
 _API_MODULES = {}
 for _m, _rs in {
     '状态': [('mgmt', 'GET', '/api/v1/snapshot'), ('mgmt', 'GET', '/api/v1/discovery')],
@@ -276,9 +270,6 @@ for _m, _rs in {
              ('tools', 'POST', '/v1/opencode/session/delete')],
     '安卓': [('tools', 'POST', '/v1/android/pair'), ('tools', 'POST', '/v1/android/reconnect'),
              ('tools', 'POST', '/v1/android/build')],
-    '真题转录': [('tools', 'POST', '/v1/practice/exam/inspect'),
-                ('tools', 'POST', '/v1/practice/exam/page-images'),
-                ('tools', 'POST', '/v1/practice/exam/parse')],
     'Git': [('tools', 'POST', '/v1/git/sync')],
     '密钥': [('tools', 'GET', '/v1/secret'), ('tools', 'GET', '/v1/secret/{category}'),
              ('tools', 'POST', '/v1/secret/{category}'),
@@ -294,9 +285,6 @@ for _m, _rs in {
                ('mgmt', 'POST', '/api/v1/browser/download'),
                ('mgmt', 'GET', '/api/v1/browser/downloads'),
                ('mgmt', 'POST', '/api/v1/browser/downloads/delete')],
-    '图表': [('mgmt', 'GET', '/api/v1/diagram/list'),
-             ('mgmt', 'GET', '/api/v1/diagram/view'),
-             ('mgmt', 'GET', '/api/v1/diagram/open')],
     '技能': [('tools', 'GET', '/v1/skill'), ('tools', 'GET', '/v1/skill/{name}'),
              ('tools', 'POST', '/v1/skill/{name}'), ('tools', 'POST', '/v1/skill/{name}/delete')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
@@ -365,7 +353,7 @@ def _api_docs_payload(with_spec=False):
     return {'ok': True, 'modules': modules}
 
 
-class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi, UnitsApi, DiagramsApi):
+class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi, UnitsApi):
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
@@ -439,7 +427,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
 
         for handle in (self._get_system, self._get_media, self._get_files,
                        self._get_logs, self._get_services, self._get_bridge,
-                       self._get_units, self._get_diagrams):
+                       self._get_units):
             if handle(parsed):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)

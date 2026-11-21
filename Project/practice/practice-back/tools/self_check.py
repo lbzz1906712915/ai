@@ -45,14 +45,12 @@ def check_error_shape(base):
     """
     probes = [
         ("题集不存在", "GET", "/ai/question-sets/" + DUMMY + "/detail", 404, True),
-        ("出题计划项数不符", "POST", "/ai/question-plans/validate", 400, True),
         ("练习记录不存在", "GET", "/records/" + DUMMY, 404, False),
         ("未知路由", "GET", "/no-such-route-" + DUMMY, 404, True),
     ]
     bad = []
     for name, method, path, want_status, want_code in probes:
-        body = {"plan": ["A:1"]} if "question-plans" in path else None
-        code, text = request(method, base + path, body)
+        code, text = request(method, base + path)
         try:
             d = json.loads(text)
         except json.JSONDecodeError:

@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.request
 
 from . import config, env_providers, log, platform as host
@@ -206,22 +207,88 @@ def _version_key(text):
 
 
 # ---------------------------------------------------------------- 下载
+# 下载看门狗：20 秒窗口内平均速度低于 50KB/s 就换通道（镜像/代理/直连），
+# 全通道都过不去才报失败。零字节也在这个口径里——2026-11-21 ffmpeg 9.1 的更新就卡在
+# 读正文不返回（1MiB 后十分钟零增长），当时靠 urllib 的 60 秒 socket 超时根本等不到。
+MIN_BYTES_PER_SEC = 50 * 1024
+SPEED_WINDOW = 20.0
+DOWNLOAD_ROUNDS = 2
+MAX_DOWNLOAD_SECONDS = 1800
+
+
 def _download(url, dest, progress=None, algo='sha256'):
-    req = urllib.request.Request(url, headers={'User-Agent': 'guard-env/1.0'})
-    digest = hashlib.new(algo)
-    total = 0
-    with urllib.request.urlopen(req, timeout=60) as resp, dest.open('wb') as fh:
-        expected = int(resp.headers.get('Content-Length') or 0)
-        while True:
-            chunk = resp.read(1 << 20)
-            if not chunk:
-                break
-            digest.update(chunk)
-            total += len(chunk)
-            fh.write(chunk)
-            if progress and expected:
-                progress(total, expected)
-    return digest.hexdigest(), total
+    """按候选通道轮流下载，全部慢就再轮一圈；谁快谁用，都过不去才熔断。
+
+    单通道一次失败不代表通道不能用（2026-11-21 实测同一代理地址 6 次里 58KB/s~3.5MB/s
+    都有，还有一次 20 秒收不到字节），所以给每轮都留重试位。
+    """
+    from . import env_providers
+    channels = env_providers.download_channels(url)
+    attempts = []
+    for round_no in range(1, DOWNLOAD_ROUNDS + 1):
+        for channel in channels:
+            label = _channel_label(channel, url)
+            if round_no > 1:
+                label = f'{label}#{round_no}'
+            try:
+                got, size = _download_once(channel, dest, progress, algo)
+                if attempts:
+                    _log().info(f'下载改用{label}成功：{url}')
+                return got, size
+            except _ChannelTooSlow as exc:
+                attempts.append(f'{label}({exc})')
+                _log().info(f'下载通道{label}熔断：{exc}，换下一条')
+            except (urllib.error.URLError, OSError) as exc:
+                attempts.append(f'{label}({type(exc).__name__})')
+                _log().info(f'下载通道{label}失败：{type(exc).__name__}，换下一条')
+    tried = '、'.join(attempts) or '无可用通道'
+    raise ValueError(
+        f'下载过慢已熔断（阈值 {MIN_BYTES_PER_SEC // 1024}KB/s × {int(SPEED_WINDOW)}s，'
+        f'{len(channels)} 条通道各试 {DOWNLOAD_ROUNDS} 轮）：{tried}')
+
+
+def _channel_label(channel, url):
+    if channel['url'] == url:
+        return channel['label']
+    return f"{channel['label']}:{channel['url'].split('/')[2]}"
+
+
+class _ChannelTooSlow(Exception):
+    pass
+
+
+def _download_once(channel, dest, progress, algo):
+    """用系统 curl 下载一段：内置 `--speed-limit/--speed-time` 就是我们要的看门狗。
+
+    两个必须显式处理的点：
+    1. 守护进程入口设了 no_proxy='*'（其余出网一律直连的纪律），curl 也认这个变量，
+       不把它从子进程环境里摘掉，--proxy 会被直接忽略（2026-11-21 实测：加不加 --proxy
+       结果都是几十 KB/s 直连）。所以走代理时清掉 no_proxy/NO_PROXY 再 `--noproxy ''`。
+    2. 不用 urllib 读流：同一代理地址在守护进程里 urllib 会 20 秒收不到字节（read1 阻塞），
+       curl 同环境能跑到 3~4MB/s。阈值口径 20 秒平均低于 50KB/s 即中断。
+    """
+    cmd = ['/usr/bin/curl', '-L', '--fail', '--silent', '--show-error',
+           '--speed-limit', str(MIN_BYTES_PER_SEC), '--speed-time', str(int(SPEED_WINDOW)),
+           '--connect-timeout', '15', '--max-time', str(MAX_DOWNLOAD_SECONDS),
+           '-o', str(dest), '--user-agent', 'guard-env/1.0']
+    env = os.environ.copy()
+    if channel.get('proxy'):
+        cmd += ['--proxy', channel['proxy'], '--noproxy', '']
+        for key in ('no_proxy', 'NO_PROXY'):
+            env.pop(key, None)
+    else:
+        cmd += ['--noproxy', '*']
+    cmd.append(channel['url'])
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    if proc.returncode == 28:
+        reason = (proc.stderr or '').strip()[:160]
+        raise _ChannelTooSlow(f'20s 低于 {MIN_BYTES_PER_SEC // 1024}KB/s（{reason or "超时"}）')
+    if proc.returncode != 0:
+        raise OSError((proc.stderr or f'curl 退出码 {proc.returncode}').strip()[:200])
+    size = dest.stat().st_size
+    if progress:
+        progress(size, size)
+    return _digest_file(dest, algo), size
 
 
 CACHE_DIR = pathlib.Path(config.STATE_DIR) / 'env-cache'

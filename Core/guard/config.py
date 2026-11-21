@@ -85,11 +85,6 @@ _prefer_full_ca_bundle()
 TMP_DIR = _env_dir('GUARD_TMP_DIR', str(AI_ROOT / '.tmp'))
 TMP_MAX_AGE_DAYS = int(os.environ.get('GUARD_TMP_MAX_AGE_DAYS', '1'))
 
-# 图表产物目录：archify 渲染出的 SVG 图片落这里（HTML 源在 .src/ 里），管理面 /api/v1/diagram/* 只读根目录这一层。
-# 插件与深链都按文件名寻址，不递归子目录。
-# 2026-11-20 用户定：架构图是一次性的看图产物，不进 output/ 成品区，改落临时目录；
-# 代价是凌晨临时清理会把隔夜未动的图一起删掉（要长期留就搬出去或调 TMP_MAX_AGE_DAYS）。
-DIAGRAM_ROOT = _env_dir('GUARD_DIAGRAM_ROOT', str(TMP_DIR / 'diagrams'))
 # SVG 预览位图缓存（guard/imaging.py 用无头浏览器截出来的 PNG）：按源文件 mtime/大小/宽度做键，
 # 改图自动失效；纯缓存，删掉只会让下次重新渲一遍。
 SVG_PREVIEW_DIR = _env_dir('GUARD_SVG_PREVIEW_DIR', str(STATE_DIR / 'svg-preview'))

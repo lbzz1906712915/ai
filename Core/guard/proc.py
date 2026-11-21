@@ -218,8 +218,6 @@ def _spawn_unlocked(name):
         # 技能库直接指向 assets/skill（practice 侧只留同名兜底默认，不再自己猜路径）。
         env['PRACTICE_API_LOG_DIR'] = str(config.API_LOGS)
         env['GUARD_CONFIG_VAULT'] = str(config.VAULT_FILE)
-        env['WENZHI_DIR'] = str(config.SKILL_ROOT / 'wenzhi')
-        env['PRACTICE_SKILL_DIR'] = str(config.SKILL_ROOT / 'practice')
     if name == 'websearch':
         # 上游只认环境变量：默认引擎与可用引擎白名单由守护定死（本机网络面实测：
         # baidu 相关度最好、bing 可用、sogou 返 0 条、duckduckgo/brave 直连不通）。
