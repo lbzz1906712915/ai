@@ -1078,6 +1078,12 @@ def write(payload, root=None):
     pinned = payload.get('pinned', old_meta.get('pinned'))
     pinned = str(pinned).lower() in ('1', 'true', 'yes') if pinned is not None else False
 
+    # 查重并进写入（2026-11-22 用户定：同类接口的"前后步骤"合进主接口，不让调用方先调一次）。
+    # 只报不拦：命中说明可能该改原文件而不是新建，改不改由调用方判；自己这一篇不算命中。
+    duplicates = []
+    if mode != 'meta':
+        candidate = (incoming + '\n' + description).strip()
+        duplicates = [m for m in _dupcheck_signals(candidate, root) if m['file'] != rel][:3]
     meta = {'name': name, 'description': description, 'aliases': ', '.join(aliases), 'type': kind,
             'scope': str(payload.get('scope') or '').strip() or old_meta.get('scope', '') or 'global',
             'status': status, 'confidence': confidence, 'hits': hits, 'last_hit': last_hit,
@@ -1107,7 +1113,10 @@ def write(payload, root=None):
     return {'ok': True, 'file': rel, 'mode': mode, 'created': meta['created'],
             'updated': meta['updated'], 'bytes': len(text.encode('utf-8')),
             'readmeRegistered': registered, 'verify': result,
-            'verdict': 'ok=true 只代表机械规则全过；内容正确性仍由 AI 自查'}
+            'duplicates': duplicates,
+            'verdict': ('ok=true 只代表机械规则全过；内容正确性仍由 AI 自查。'
+                        + (' duplicates 非空＝现有记忆可能已写过同类，先看那几篇再决定是否改原文件。'
+                           if duplicates else ''))}
 
 
 def verify(payload, root=None):

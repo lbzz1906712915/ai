@@ -17,11 +17,11 @@ info:
     GET /help→guard_system_help；GET /v1/catalog→不进 MCP（能力清单见 guard_system_help）；
     GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→不进 MCP；
     GET /v1/market→guard_market_query；
-    GET /v1/bili→guard_bili_extract；
+    GET /v1/bili→不进常驻清单（慢活，按需 guard(op="bili.extract")）；
     GET /v1/memory→不进 MCP（记忆正文走 guard_search 的 file=/kind=index）；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→不进 MCP；POST /v1/memory/write→guard_memory_write；
-    GET /v1/search/all→guard_search（分类检索，source 必填；记忆正文也归它）；
+    GET /v1/search/all→guard_search（分类检索，source 必填；记忆正文也归它）；GET /v1/search→不进常驻清单（联网搜索插件直连，模型侧走 websearch 工具）；
     GET /v1/archive/digest→不进 MCP；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
-    GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
+    GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→不进常驻清单（删除由守护按台账统一执行）；
     POST /v1/android/build、POST /v1/android/pair、POST /v1/android/reconnect：普通 HTTP 接口，不进 MCP；
     POST /v1/git/sync→guard_git_sync；GET /v1/secret、GET /v1/secret/{category}、POST /v1/secret/{category}→不进 MCP；
     GET /v1/skill→不进 MCP；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
@@ -366,7 +366,8 @@ paths:
       description: >-
         body {file, description, body, aliases?, type?, name?, scope?, mode?, label?, section?}。AI 不再手改记忆 md：
         frontmatter 由字段拼（created 取原值或今天、updated 取今天），正文 body 写入（mode=append 追加），
-        记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。写完立刻跑 verify，
+        记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。写入时顺手查重，返回 duplicates
+        列出可能与新正文重复的现有文件（只报不拦，自己这一篇不算）；写完立刻跑 verify，
         机械规则不过则回滚原文件并返回 400 与失败项。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:

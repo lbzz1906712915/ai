@@ -22,6 +22,7 @@
 """
 import hashlib
 import json
+import re
 import sys
 import threading
 import time
@@ -282,21 +283,34 @@ GATEWAY_NAME = 'guard'
 HELP_OP = 'help'
 
 
-def _op_signature(cap):
-    """一行参数摘要：`symbol* kind` 这种，* 表示必填。只列名字不列说明，说明走 op=help。"""
+BRIEF_NAMES = {
+    'opencode.sessions.list': '列会话',
+    'opencode.session.digest': '读会话正文',
+    'opencode.session.delete': '删会话',
+}
+
+
+def _op_brief(cap):
+    """一行摘要：功能名（取 summary 头一截）+ 必带参数名。可选参数不在这里列，走 op=help。
+
+    2026-11-22 用户定：清单只留「id、几个字的功能、必带的参数」，
+    其余说明一律不进常驻上下文——每轮都要重发，写多了就是白烧。
+    """
+    cid = cap['id']
+    # summary 头一截够短就直接用；少数名字被前缀占满，给它一个准话
+    head = BRIEF_NAMES.get(cid) or re.split(
+        r'[：:（(，,。；;/]', str(cap.get('summary') or '').strip(), maxsplit=1)[0].strip()[:10]
     schema = schema_for(cap)
     props = schema.get('properties') or {}
-    required = set(schema.get('required') or [])
-    names = [k for k in props if k not in ('full', 'refresh')]
-    return ' '.join(k + ('*' if k in required else '') for k in names)
+    required = [k for k in (schema.get('required') or []) if k in props]
+    return f"{head} {' '.join(k + '*' for k in required)}".strip()
 
 
 def build_gateway(caps):
-    live = [cap for cap in caps if cap.get('mcp') is not False]
-    rows = [f"{cap['id']}: {_op_signature(cap)}" for cap in live]
-    desc = ('守护网关：一次调用取一项能力。op=能力 id（见下），args=该能力的参数对象。\n'
-            '参数名后带 * 为必填；要某项的参数说明与取值，op="help"、args={"op":"能力 id"}。\n'
-            '返回默认精简：截断处会提示续取方式；长正文追加 full=true 到 args。\n'
+    # 常驻清单只列 listed 的：慢活/低频活仍在 index 里可按 id 调，只是不占每轮上下文
+    live = [cap for cap in caps if cap.get('mcp') is not False and cap.get('listed') is not False]
+    rows = [f"{cap['id']}: {_op_brief(cap)}" for cap in live]
+    desc = ('op=能力 id，args=参数，*=必填；细节用 op="help"，长正文 full=true。\n'
             + '\n'.join(rows))
     return {
         'name': GATEWAY_NAME,

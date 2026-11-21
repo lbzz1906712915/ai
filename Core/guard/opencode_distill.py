@@ -13,7 +13,7 @@
 3. 没有台账条目的会话：清单（不含正文）交给专用会话，正文由模型自己用
    guard_archive_digest 按 sessionId 逐条读（2026-11-08 用户定案：不内嵌正文，
    上一班 8 条会话全文塞一条提示词把上下文撑爆、一条台账没落），模型逐条判断、
-   写记忆（dupcheck → 写文件 → verify → README 登记）、逐条落台账
+   写记忆（guard_memory_write 自带查重 → 写文件 → verify → README 登记）、逐条落台账
    （guard_archive_ledger_set，无产出会话也要条目）；
    删除不做——删除由守护核对台账后统一执行，避免模型越权删错；
 4. 等专用会话收尾（serve 事件 session.idle / session.error，超时主动打断）；
@@ -54,7 +54,8 @@ _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，�
   评价与情绪；命令脚本等可再生成内容；框架语言等公共常识。
 - 每条会话先假定"没有长期价值"，主动找反证；一条复用场景都举不出就记 0 条。
 - 事实限量：每条会话 0-3 条原子事实，默认 0 条，宁少勿凑，禁止为凑数改写。
-- 写前 guard_memory_dupcheck + guard_search（source=memory）换两个口径查同类，读前 3 条命中；
+- 写记忆用 guard_memory_write（自带查重，返回 duplicates 就是同类候选，自己这篇不算），
+  要另换口径再用 guard_search（source=memory）读前 3 条命中；
   对命中判：无关／重复／细化／冲突。重复就 upsert 原文件，不新建近重复。
 - 冲突不问用户：用户更晚的明确表态 > 有实测证据 > 条件更具体 > 新的；
   胜者 upsert 原文件并在 Why 写「改判：原 X 被 Y 取代（依据）」，旧结论不另存；

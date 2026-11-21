@@ -221,6 +221,19 @@ class CallCapabilityTest(unittest.TestCase):
 
 
 class ManifestTest(unittest.TestCase):
+    def test_慢活能力不进常驻清单但仍可按_id_调(self):
+        """listed=False：清单里不占每轮上下文，index 里仍在，按 id 照样能调。"""
+        caps = [_cap(id='bili.extract', mcpTool='guard_bili_extract', listed=False,
+                     schema={'type': 'object', 'properties': {'url': {'type': 'string'}},
+                             'required': ['url']}),
+                _cap(id='memory.write', method='POST', mcpTool='guard_memory_write')]
+        gateway = mcp_hub.build_gateway(caps)
+        self.assertNotIn('bili.extract', gateway['description'])
+        self.assertIn('memory.write', gateway['description'])
+        index, legacy = mcp_hub.build_capability_index(caps)
+        self.assertIn('bili.extract', index)
+        self.assertEqual(legacy['guard_bili_extract'], 'bili.extract')
+
     def test_守护不在线时退回本地清单(self):
         manifest = mcp_hub.Manifest()
         with mock.patch.object(mcp_hub.Manifest, '_fetch_http', side_effect=OSError('拒绝连接')), \

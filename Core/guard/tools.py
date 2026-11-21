@@ -1565,14 +1565,14 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游（MCP: guard(op="schedule.tasks.list")）'},
             {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404（普通 HTTP 接口，不进 MCP：需要时按 id 直连）'},
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou（MCP: guard(op="market.query")）'},
-            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B 站视频内容提取，url=BV 号/视频页 URL/短链；元数据+CC 字幕或本机语音转写，长视频耗时可达十几分钟（MCP: guard(op="bili.extract")）'},
-            {'method': 'GET', 'path': '/v1/search', 'purpose': '联网搜索：q 必填（≤400字），engines 逗号分隔（省略用默认 baidu），limit 1-50；守护把请求转给本机托管的 open-websearch daemon（只绑回环、免密钥爬公开结果页），回 data.results[]（title/url/description/engine）+count+seconds；0 条会给 SEARCH_EMPTY_RESULTS 警告而不是假装成功（MCP: guard(op="search.web")）'},
+            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B 站视频内容提取，url=BV 号/视频页 URL/短链；元数据+CC 字幕或本机语音转写，长视频耗时可达十几分钟（慢活：不进每轮清单，按需 guard(op="bili.extract")）'},
+            {'method': 'GET', 'path': '/v1/search', 'purpose': '联网搜索：q 必填（≤400字），engines 逗号分隔（省略用默认 baidu），limit 1-50；守护把请求转给本机托管的 open-websearch daemon（只绑回环、免密钥爬公开结果页），回 data.results[]（title/url/description/engine）+count+seconds；0 条会给 SEARCH_EMPTY_RESULTS 警告而不是假装成功（普通 HTTP 接口，不进每轮清单：联网搜索插件直连本路由，模型侧走 websearch 工具）'},
             {'method': 'GET', 'path': '/v1/search/all', 'purpose': '分类检索（本地内容）：source 必填、一次只查点名的一类（doc/memory/code/component/skill/api/tool，可逗号多选、也认中文，不给 400，未知值 400），q 必填、空白拆词每个词都要出现，tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在 assets/search-tags.json），perSource 1-10 默认 3；回 groups[] 每条带 tags、snippet、body（整节，超 2600 字截断并注明剩余字数，接口文档单条 4000 字）与 ref（全文去哪儿取），按统一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再砍弱命中（不到首条 40% 不回，至少留 1 条），总长度 12000 字封顶（裁掉的条数写进 warnings），单字符英文/数字词忽略，接口命中另带 module/method/path；code 源按关键词定位到文件与命中行号（扫 Core/agents/Project/assets/skill，禁扫区不进索引，按 mtime 复用）；记忆正文同走此入口：file=记忆相对路径取那一篇（配 section=/lines=a-b/tail=N/outline=true），kind=index 给全目录（配 group=）（MCP: guard(op="search")）'},
             {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文（普通 HTTP 接口，不进 MCP：联网取全文）'},
             {'method': 'GET', 'path': '/v1/search/status', 'purpose': '联网搜索服务自述：上游版本、能力清单、生效引擎与搜索模式、守护侧端口与允许引擎；用来区分"搜索没结果是站点问题还是服务没起"（普通 HTTP 接口，不进 MCP：联网服务自述）'},
             {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ claims&q= 主张级检索（先按篇路由，再回最匹配的一条主张＋出处＋失效状态）（普通 HTTP 接口，不进 MCP：记忆正文改走 guard(op="search", args={file:…/kind:"index"})）'},
-            {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·写入前查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（MCP: guard(op="memory.dupcheck")）'},
-            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·写入后校验：body {files:[.md 文件，记忆根相对路径]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（MCP: guard(op="memory.verify")）'},
+            {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·单独查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（memory.write 已内置查重，此路由用于先看再写或批量查）（MCP: guard(op="memory.dupcheck")）'},
+            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·单独校验：body {files:[.md 文件，记忆根相对路径]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（memory.write 写完自动跑一遍，此路由用于复核存量文件）（MCP: guard(op="memory.verify")）'},
             {'method': 'POST', 'path': '/v1/memory/audit', 'purpose': '记忆健康审计（只读）：body {staleDays?, overlap?, maxLines?, maxSectionChars?}，回近重复簇（tf-idf 余弦）、超长段、过期未更新、未登记、失效链与断链；巩固阶段只按这份候选动手，接口本身不改文件（普通 HTTP 接口，不进 MCP：夜间流程内部调用）'},
             {'method': 'POST', 'path': '/v1/memory/write', 'purpose': '记忆写入唯一入口：body {file, description, body, type?, name?, scope?, mode?, label?, section?}，接口自己拼 frontmatter（created 保留、updated 取今天）、补记忆根 README.md 登记行、写完立刻 verify，机械规则不过就回滚原文件；mode=append 追加流水条目（MCP: guard(op="memory.write")）'},
             {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（普通 HTTP 接口，不进 MCP：提炼流程内部调用）'},
@@ -1582,7 +1582,7 @@ def tool_help():
             {'method': 'GET', 'path': '/v1/dreams/{date}', 'purpose': '梦境报告·单日全文：date=YYYY-MM-DD，回 frontmatter 指标与给人读的叙述正文；没有这一天的报告 404（普通 HTTP 接口，不进 MCP：App 走 /api/v1/dreams）'},
             {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序（MCP: guard(op="opencode.sessions.list")）'},
             {'method': 'GET', 'path': '/v1/opencode/session/digest', 'purpose': 'OpenCode 会话·读：某会话干净正文（分角色，剔注入段与重复），sessionId 必填，maxMessages 1..500 默认200（MCP: guard(op="opencode.session.digest")）'},
-            {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（MCP: guard(op="opencode.session.delete")）'},
+            {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（低频：不进每轮清单，删除由守护核对台账后统一执行）'},
             {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（普通 HTTP 接口，不进 MCP）'},
             {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（普通 HTTP 接口，不进 MCP）'},
             {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK：body {project?, device?/deviceSerial?}；未指定单台时安装到所有已发现的设备，一台都没连则只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明。构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些。回包只说结论：成功给版本/设备/APK 路径；失败时 error.details.summary 是编译器定位行或失败任务行；-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改 --no-streaming 重试一次。普通 HTTP 接口：不进 MCP。'},
@@ -1642,6 +1642,12 @@ HIDDEN_FROM_MCP = frozenset((
     'schedule.tasks.detail', 'dreams.get', 'secret.list', 'secret.get', 'secret.set',
     'memory.audit', 'archive.digest', 'search.fetch', 'search.status', 'system.catalog',
 ))
+# 不进清单但仍可按 id 调的能力（2026-11-22）：常驻清单只放每轮都可能用到的；
+# 这些是慢活或低频活，id 写在技能正文里，需要时 guard(op="…") 照样能调，只是不占每轮上下文。
+# 与 HIDDEN_FROM_MCP 的区别：这里是「不列出来」，那里是「根本不给模型调」（密钥库）。
+UNLISTED_FROM_MCP = frozenset((
+    'bili.extract', 'opencode.session.delete', 'search.web',
+))
 # 保留在 MCP 的「取全文」入口：检索命中的 ref 直接指向它们（docs.get/components.get/
 # api_doc.get/skill.get），删了 ref 就成了死指针。
 
@@ -1671,7 +1677,7 @@ def capabilities():
         return schema
 
     def cap(cid, method, path, summary, schema, read_only=False, side_effects=False, idempotent=None,
-            mcp=True):
+            mcp=True, listed=True):
         # 与桥（guard/mcp_hub.py::tool_name）同规则：guard_ + id 中非字母数字归一为下划线、去尾部下划线
         item = {'id': cid, 'method': method, 'path': path,
                 'mcpTool': 'guard_' + re.sub(r'[^a-zA-Z0-9]+', '_', cid).strip('_'),
@@ -1681,6 +1687,9 @@ def capabilities():
         if not mcp or cid in HIDDEN_FROM_MCP:
             # mcp=False：不加载进 MCP（不占模型上下文），只走普通 HTTP 路由
             item['mcp'] = False
+        elif not listed or cid in UNLISTED_FROM_MCP:
+            # listed=False：还是 MCP 能力、按 id 照样能调，只是不进每轮常驻的网关清单
+            item['listed'] = False
         item['summary'] = summary
         item['schema'] = schema
         return item
@@ -1800,7 +1809,8 @@ def capabilities():
             '要正文按 section=标题 或 lines=a-b 取一段，整篇才传 full=true。',
             obj(memory_props), read_only=True),
         cap('memory.dupcheck', 'POST', '/v1/memory/dupcheck',
-            '归档·写入前查重：候选事实 vs 现有记忆，逐条命中信号。',
+            '归档·单独查重：候选事实 vs 现有记忆，逐条命中信号。write 已内置查重（看返回的 duplicates），'
+            '只有想先看再动手、或一次查多条候选时才需要单调这里。',
             obj({'facts': prop('array', '1-20 条候选事实（一句原文，不概括改写）',
                                items={'type': 'string'}, minItems=1, maxItems=20)},
                 required=['facts']), read_only=True),
@@ -1817,7 +1827,8 @@ def capabilities():
                  'maxSectionChars': prop('integer', '单段字符上限（默认 1000）')}),
             read_only=True),
         cap('memory.write', 'POST', '/v1/memory/write',
-            '记忆写入唯一入口：按字段落 md（自动拼 frontmatter、补 README 登记、写完自校验，不过则回滚）。'
+            '记忆写入唯一入口：按字段落 md（自动拼 frontmatter、补 README 登记、写入时顺手查重、'
+            '写完自校验，不过则回滚）。返回 duplicates 是可能与新正文重复的现有文件，非空就先看那几篇再决定。'
             'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases）。',
             obj({'file': prop('string', '记忆根相对 .md 路径，如 android-view-to-compose-migration.md 或 user-investment-principles.md'),
                  'description': prop('string', '一句话摘要（必填；检索与 README 登记都靠它）'),

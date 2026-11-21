@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-22T00:27:51+0800",
+  "updated": "2026-11-22T01:27:25+0800",
   "items": [
     {
       "project": "browser",
@@ -33,10 +33,10 @@
       "versionCode": 5,
       "versionName": "0.3.2",
       "size": 13370549,
-      "sha256": "cfb59aab7b6d7e6fe513fab558a8bc4b78e45a7b2f19f4fb83bd01a68e2310e4",
+      "sha256": "f5b8956a2196411f9f63ee3c95edc3347f56df4d25ce055acb6bed9d66eace97",
       "url": "/dl/music-latest.apk",
       "minVersionCode": 5,
-      "publishedAt": "2026-11-22T00:27:51+0800"
+      "publishedAt": "2026-11-22T01:06:27+0800"
     },
     {
       "project": "service-manager",
@@ -45,10 +45,10 @@
       "versionCode": 30,
       "versionName": "1.3.0",
       "size": 14633688,
-      "sha256": "e21fa3c42e5c058cb4e6c256d7a66b33c374168053ea9f1aa667fbf04fd10563",
+      "sha256": "eb98debd6a773631c0169308bbecfeae43db815ba2d1b190563282ca91046d96",
       "url": "/dl/service-manager-latest.apk",
       "minVersionCode": 30,
-      "publishedAt": "2026-11-21T21:56:46+0800"
+      "publishedAt": "2026-11-22T01:27:25+0800"
     }
   ]
 }

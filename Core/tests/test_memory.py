@@ -156,6 +156,17 @@ class MemoryWriteTest(unittest.TestCase):
         self.assertIn('追加一行', body)
         self.assertLess(body.index('旧正文'), body.index('追加一行'))
 
+    def test_write_reports_duplicates_of_existing_files(self):
+        """写入自带查重：库里已有同文就在 duplicates 里点名，自己不点自己；只报不拦。"""
+        body = '用户要求把长期记忆整理成一句话一条，别再按关键字铺开成解释或考据过程。'
+        memory.write({'file': 'first.md', 'description': '记忆一句话原则', 'body': body}, root=self.root)
+        payload = memory.write({'file': 'second.md', 'description': '记忆一句话原则', 'body': body},
+                               root=self.root)
+        self.assertTrue(payload['ok'], '查重只报不拦，写入照常成功')
+        files = [item['file'] for item in payload['duplicates']]
+        self.assertIn('first.md', files)
+        self.assertNotIn('second.md', files, '自己这一篇不该算重复')
+
     def test_section_inserted_into_group(self):
         memory.write({'file': 'gamma.md', 'description': '丙', 'body': '正文', 'section': '其他'}, root=self.root)
         lines = (self.root / 'README.md').read_text(encoding='utf-8').splitlines()
