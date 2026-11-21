@@ -22,8 +22,10 @@
 它优先问运行中的守护 `GET /v1/catalog?kind=capabilities` 拉接口清单，**守护不在线时退回
 直接 import `guard.tools.capabilities()` 读本地清单**——旧 Node 桥在守护断连时以 0 个工具
 启动、只能重启桥恢复，这条缺陷随实现一起消失。清单每 5 分钟刷一次，拉失败沿用上次。
-每个能力映射为一个 `guard_*` 工具（如 `guard_memory_search`）：GET 能力拼 query、
+每个能力映射为一个 `guard_*` 工具（如 `guard_search_all`）：GET 能力拼 query、
 POST 能力转 body，响应原样透出；工具名直接取清单里的 `mcpTool`，桥不重算规则。
+不进 MCP 的能力在目录里标 `mcp: false`（2026-11-21 起只留真有调用的接口，
+记忆检索并入 `guard_search_all`，密钥/清单/审计类退回普通 HTTP）。
 
 **接口管理只有一处真相源**：增删改 `guard/tools.py` 的 `capabilities()` 清单即可——
 重启守护生效服务端，重启宿主会话生效 Agent 侧工具列表，桥本身永远不用改。
@@ -32,12 +34,12 @@ Node 版 `mcp-hub/server.mjs` 已于 2026-11-15（P3.5）由 Python 实现取代
 
 Agent 侧当前主要工具（完整以后台清单为准）：
 
-- `guard_memory_search` / `guard_memory_dupcheck` / `guard_memory_verify`：长期记忆检索与归档机械步骤
+- `guard_search_all`（唯一检索入口，记忆正文也用 `file=` / `kind=index`）/ `guard_memory_dupcheck` / `guard_memory_verify`：检索与归档机械步骤
 - `guard_market_query`：查询行情与公告
 - 安卓装机不占 MCP：走普通接口 `POST /v1/android/build` / `POST /v1/android/pair` / `POST /v1/android/reconnect`
 - `guard_git_sync`：盘点或推送 Git 仓库
-- `guard_system_help` / `guard_system_catalog`：守护接口自述与能力目录（调接口前先查，别猜路径）
-- `guard_schedule_tasks_list` / `guard_schedule_tasks_detail`：定时任务排班清单与单个任务的运行流水
+- `guard_system_help`：守护接口自述（能力清单与路由都在这里，调接口前先查，别猜路径）
+- `guard_schedule_tasks_list`：定时任务排班清单
 
 ## 常用接口：定时任务排班（只读）
 

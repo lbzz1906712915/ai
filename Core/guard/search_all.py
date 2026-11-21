@@ -1,11 +1,13 @@
-"""统一检索（`GET /v1/search/all` 与 `GET /api/v1/search/all`）：一次把六类内容里命中的那几段摆出来。
+"""唯一检索入口（`GET /v1/search/all` 与 `GET /api/v1/search/all`）：一次把六类内容里命中的那几段摆出来。
+
+记忆正文也走这里（`file=` / `kind=index`），agent 侧不需要第二个检索工具。
 
 六源与取全文的方式：
 
 | 源 | 内容 | ref 怎么用 |
 | --- | --- | --- |
 | 文档 | `assets/Document/*.md`（开发规范、工程细则、设计规范） | `docs.get(id)` / App 段页 |
-| 记忆 | `knowledge/*.md`（长期记忆，不含 README） | `memory.search(kind=doc, file)` |
+| 记忆 | `knowledge/*.md`（长期记忆，不含 README） | 同一个工具：`search_all(file='x.md')` |
 | 组件 | `assets/components.json`（登记表生成索引） | `components.get(name)` / App 组件页 |
 | 技能 | `assets/skill/<name>/SKILL.md` | `skill.get(name)` |
 | 接口文档 | `assets/api-docs/*.md`（按 `<!-- route: -->` 切块） | `api_doc.get(module)` |
@@ -416,7 +418,7 @@ def _memory_hits(query, terms, limit, tag_map):
         scored.append((item.get('score', 0), _hit(
             'memory', item.get('name') or file, subtitle,
             item.get('snippet', ''), body,
-            f"memory.search(kind='doc', file='{file}')", item.get('score', 0),
+            f"search_all(file='{file}')", item.get('score', 0),
             _tags_for('memory', file, tag_map), terms=terms, extra={'file': file})))
     out = _cut_weak(scored)
     out.sort(key=lambda hit: (-hit['score'], hit['title']))

@@ -1,6 +1,6 @@
 # 记忆目录
 
-> 人工目录兼 verify 登记簿。检索走 `guard_memory_search`，不从这里进；每篇的一句话摘要以 frontmatter `description` 为准。
+> 人工目录兼 verify 登记簿。检索走 `guard_search_all`（`kind=index` 看目录、`file=` 取原文），不从这里进；每篇的一句话摘要以 frontmatter `description` 为准。
 
 ## 用户与协作方式
 - [user-working-preferences](user-working-preferences.md) — 工作方式硬偏好
@@ -19,6 +19,7 @@
 - [skill-store-directory-must-stay](skill-store-directory-must-stay.md) — 技能存储源
 - [feedback-memory-ingest-rules](feedback-memory-ingest-rules.md) — 记忆准入门槛与冲突裁决口径
 - [android-build-via-plain-http](android-build-via-plain-http.md) — 安卓构建安装/配对/重连只走普通 HTTP 接口，不进 MCP 工具上下文
+- [agent-context-budget](agent-context-budget.md) — 小任务也要少工具轮次：先看 MAP.md 定位文件，禁扫区不碰，一轮内超 30 
 
 ## 投资决策
 - [user-investment-principles](user-investment-principles.md) — 投资原则

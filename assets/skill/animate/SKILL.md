@@ -1,6 +1,6 @@
 ---
 name: animate
-description: "Make motion in a web UI feel right — the decisions in order (should it animate, purpose, tool, properties, easing/duration, springs, interruption, exit, reduced motion), then the implementation. Also covers gesture physics: 1:1 drag tracking, interruptible springs, velocity handoff, momentum projection, rubber-banding. Use when asked to animate something, add motion, build a transition, tune a drag/swipe/sheet, or review motion in a diff."
+description: "Use when adding, tuning, or reviewing motion in a web UI: whether it should animate, easing/duration/springs, interruption, exit, reduced motion, and gesture physics (drag tracking, momentum, rubber-banding) for transitions, drag/swipe and sheets."
 ---
 
 # Motion

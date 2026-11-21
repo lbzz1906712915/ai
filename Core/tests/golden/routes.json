@@ -134,7 +134,15 @@
       "pendingCount": "number",
       "sessionId": "string",
       "status": "string",
-      "tools": [],
+      "tools": [
+       {
+        "detail": "string",
+        "name": "string",
+        "raw": "string",
+        "state": "string",
+        "toolId": "string"
+       }
+      ],
       "turnId": "string"
      }
     ]
@@ -151,7 +159,15 @@
      "pendingCount": "number",
      "sessionId": "string",
      "status": "string",
-     "tools": [],
+     "tools": [
+      {
+       "detail": "string",
+       "name": "string",
+       "raw": "string",
+       "state": "string",
+       "toolId": "string"
+      }
+     ],
      "turnId": "string"
     }
    ],
@@ -193,7 +209,6 @@
     {
      "date": "string",
      "metrics": {
-      "archived": "number",
       "clusters": "number",
       "disputed": "number",
       "elapsedSec": "number",
@@ -293,8 +308,6 @@
    "count": "number",
    "counts": {
     "": "number",
-    "备考": "number",
-    "已退役（原文留档，不作现行口径）": "number",
     "执行纪律": "number",
     "投资决策": "number",
     "用户与协作方式": "number"
@@ -1098,22 +1111,12 @@
    "data": {
     "count": "number",
     "entries": {
-     "*": {
-      "memoryFiles": [
-       "string"
-      ],
-      "note": "string"
-     }
+     "*": {}
     },
     "ledgerFile": "string"
    },
    "entries": {
-    "*": {
-     "memoryFiles": [
-      "string"
-     ],
-     "note": "string"
-    }
+    "*": {}
    },
    "error": "null",
    "ledgerFile": "string",
@@ -1226,7 +1229,6 @@
      {
       "date": "string",
       "metrics": {
-       "archived": "number",
        "clusters": "number",
        "disputed": "number",
        "elapsedSec": "number",
@@ -1248,7 +1250,6 @@
     {
      "date": "string",
      "metrics": {
-      "archived": "number",
       "clusters": "number",
       "disputed": "number",
       "elapsedSec": "number",
@@ -1296,7 +1297,6 @@
    "count": "number",
    "counts": {
     "": "number",
-    "备考": "number",
     "执行纪律": "number",
     "投资决策": "number",
     "用户与协作方式": "number"
@@ -1305,7 +1305,6 @@
     "count": "number",
     "counts": {
      "": "number",
-     "备考": "number",
      "执行纪律": "number",
      "投资决策": "number",
      "用户与协作方式": "number"
@@ -1477,6 +1476,24 @@
   "status": 200
  },
  "tools /v1/search": {
+  "intent": "error",
+  "kind": "json",
+  "shape": {
+   "data": "null",
+   "error": {
+    "code": "string",
+    "message": "string",
+    "retryable": "bool"
+   },
+   "ok": "bool",
+   "operation": "string",
+   "schemaVersion": "string",
+   "service": "string",
+   "warnings": []
+  },
+  "status": 400
+ },
+ "tools /v1/search/all": {
   "intent": "error",
   "kind": "json",
   "shape": {

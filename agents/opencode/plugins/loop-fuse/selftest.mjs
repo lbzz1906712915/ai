@@ -92,11 +92,12 @@ const slow = []
 for (let i = 0; i < 20; i++) slow.push(await call("ses_slow", "shell", { command: `echo n-${i}` }, 20_000))
 check("慢速 20 条探查全放行", slow.every((v) => v === "pass"), true)
 
-// 4. 单工具短窗口刷屏且无写入：45 条塞进 2 分钟，第 45 条拦
+// 4. 单工具短窗口刷屏且无写入：先被"只查不写"的预算拦住（30 次），工具刷屏阈值是更宽的兜底
 const burst = []
 for (let i = 0; i < 45; i++) burst.push(await call("ses_burst", "shell", { command: `echo b-${i}` }, 1000))
-check("刷屏前 44 条放行", burst.slice(0, 44).every((v) => v === "pass"), true)
-check("无写入刷屏第 45 条拦", burst[44], "block")
+check("刷屏前 30 条放行", burst.slice(0, 30).every((v) => v === "pass"), true)
+check("无写入刷屏第 31 条拦", burst[30], "block")
+check("刷屏第 41 条再拦", burst[40], "block")
 
 // 4b. 同样的密集调用，但中间一直在写文件：有进展就不算空转
 const busy = []
@@ -212,6 +213,40 @@ const errEv = { sessionID: "ses_dedup", tool: "shell", status: "error", input: {
 let errThrew = false
 try { await after(errEv) } catch { errThrew = true }
 check("错误结果不处理", errThrew, false)
+
+// 12. 禁扫区：不该扫的东西在入口就拦，且只拦那一次
+const deny = (tool, input) => call("ses_deny", tool, input, 60000)
+check("读运行时二进制拦", await deny("read", { filePath: "/Users/mac/AI/assets/runtime/ffmpeg/9.1-arm64/bin/ffmpeg" }), "block")
+check("读版本真相源放行", await deny("read", { filePath: "/Users/mac/AI/assets/runtime/runtime.json" }), "pass")
+check("grep 容扫 Core/state 拦", await deny("grep", { pattern: "x", path: "/Users/mac/AI/Core/state" }), "block")
+check("grep 正常目录放行", await deny("grep", { pattern: "x", path: "/Users/mac/AI/Core/guard" }), "pass")
+check("cat 整份日志拦", await deny("shell", { command: "cat /Users/mac/AI/Core/state/guard.log" }), "block")
+check("tail 日志放行", await deny("shell", { command: "tail -n 100 /Users/mac/AI/Core/state/guard.log" }), "pass")
+check("扫其他会话库拦", await deny("shell", { command: "sqlite3 ~/.local/share/opencode/opencode.db .tables" }), "block")
+check("读 APK 拦", await deny("read", { filePath: "/Users/mac/AI/Core/dl/service-manager-latest.apk" }), "block")
+check("读源码放行", await deny("read", { filePath: "/Users/mac/AI/Core/guard/env_control.py" }), "pass")
+check("禁扫不花预算", await deny("read", { filePath: "/Users/mac/AI/Project/fangcun/desktop/node_modules/react/index.js" }), "block")
+check("写入类命令放行", await deny("shell", { command: "cp /tmp/a.zip /Users/mac/AI/Core/state/env-cache/a.zip" }), "pass")
+check("sqlite 查状态库拦", await deny("shell", { command: "sqlite3 /Users/mac/AI/Core/state/x.db 'select 1'" }), "block")
+check("状态库小 json 放行", await deny("read", { filePath: "/Users/mac/AI/Core/state/env-records.json" }), "pass")
+check("写临时脚本放行", await deny("write", { filePath: "/Users/mac/AI/.tmp/probe.py", content: "print(1)" }), "pass")
+check("读自己落的临时脚本放行", await deny("read", { filePath: "/Users/mac/AI/.tmp/probe.py" }), "pass")
+check("glob 扫 .tmp 拦", await deny("glob", { pattern: "**/*.py", path: "/Users/mac/AI/.tmp" }), "block")
+
+// 12b. 一轮里只查不写：超过 30 次工具调用且零写入就拦；每拦一次放宽 10 次再接续拦
+const dry = []
+for (let i = 0; i < 45; i++) dry.push(await call("ses_dry", "shell", { command: `echo d-${i}` }, 1000))
+check("只查不写前 30 次放行", dry.slice(0, 30).every((v) => v === "pass"), true)
+check("第 31 次拦", dry[30], "block")
+check("放宽后第 41 次再拦", dry[40], "block")
+
+// 12c. 同样密集但中间落了笔：不再算"只查不写"
+const dryWrite = []
+for (let i = 0; i < 40; i++) {
+  dryWrite.push(await call("ses_dry_write", "shell", { command: `echo e-${i}` }, 1000))
+  if (i === 15) await call("ses_dry_write", "write", { filePath: "/tmp/mark.txt", content: "x" }, 100)
+}
+check("中途落笔后不再拦", dryWrite.every((v) => v === "pass"), true)
 
 Date.now = realNow
 console.log(out.join("\n"))

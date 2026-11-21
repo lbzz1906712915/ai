@@ -73,7 +73,7 @@ class SchemaTest(unittest.TestCase):
 
     def test_有副作用工具的提示语(self):
         cap = _cap(id='skill.set', method='POST', path='/v1/skill', readOnly=False)
-        self.assertIn('有副作用·调用前本会话须先执行 guard_memory_search',
+        self.assertIn('有副作用·调用前本会话须先执行 guard_search_all',
                       mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
 
 
@@ -291,25 +291,24 @@ class BridgeTest(unittest.TestCase):
         self.assertIn('尚未检索', result['content'][0]['text'])
 
     def test_检索一次后解锁且只解锁本会话(self):
+        # 2026-11-21：memory.search 退出 MCP，唯一解锁口径是 guard_search_all
         bridge, out = self._bridge()
         with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
             bridge.handle({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
-                           'params': {'name': 'guard_memory_search', 'arguments': {'kind': 'search'}}})
+                           'params': {'name': 'guard_search_all', 'arguments': {'q': '按钮'}}})
             self.assertTrue(bridge.memory_searched)
             bridge.handle({'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call',
                            'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
         self.assertFalse(self._last(out)['result']['isError'])
         self.assertFalse(mcp_hub.Bridge(io.StringIO()).memory_searched, '门槛按桥进程（即会话）生效')
 
-    def test_统一检索也能解锁(self):
-        # 只认记忆检索时，AI 为了解锁会一直停在 memory.search，永远走不到六源检索
+    def test_记忆检索不再作为解锁口径(self):
+        # 记忆正文也走 search.all，桥若还认 memory.search，那两个入口又分叉了
         bridge, out = self._bridge()
         with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
             bridge.handle({'jsonrpc': '2.0', 'id': 30, 'method': 'tools/call',
-                           'params': {'name': 'guard_search_all', 'arguments': {'q': '按钮'}}})
-            bridge.handle({'jsonrpc': '2.0', 'id': 31, 'method': 'tools/call',
-                           'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
-        self.assertFalse(self._last(out)['result']['isError'])
+                           'params': {'name': 'guard_memory_search', 'arguments': {'q': '按钮'}}})
+        self.assertFalse(bridge.memory_searched)
 
     def test_同一读请求十秒内重发只回开头(self):
         # 多轮会话反复调同一个检索是实测最大的浪费：重复请求回上次结果的开头，并留 refresh 逃生门

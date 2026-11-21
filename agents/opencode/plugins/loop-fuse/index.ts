@@ -39,6 +39,10 @@ const TH = {
   // 注意：必须有 dry 同时成立才拦——真在推进时每次写入都把 dry 清零，读改写循环不会误伤。
   // 只认"同一目标"：读一堆不同文件做调研不触发，只有反复翻同一份材料才算。
   stuckOn: { n: 12, windowMs: 60 * 60 * 1000 },
+  // 单轮"只调研不落笔"的预算：2026-11-21 用户反馈——改一个小问题跑两百多轮，
+  // 到那时还没开始写代码。一轮里工具调用超过这个数、且整轮零写入，就先拦住让落笔
+  // （写一行当前结论也算，dry 立刻清零后继续）。这条只管"这一轮"，不设任务总量上限。
+  exploreOnly: { n: 30 },
 }
 
 // 会话级内容去重：同一份内容（按输出全文哈希）在一个会话里只注入一次。
@@ -79,6 +83,8 @@ type Turn = {
   lastAt: number
   /** 上一次给守护落熔断标记的时刻：同一轮里短时间连环拦截不刷屏，最多每 15 秒一条 */
   lastMarkAt: number
+  /** 本轮"只查不写"已被拦几次：每拦一次把预算放宽 10 次，避免彻底卡死 */
+  exploreBlocks: number
   /** 工具名 → 最近调用时刻（判"单工具短窗口刷屏"） */
   calledAt: Record<string, number[]>
   /** 调用指纹 → 最近调用时刻（判"同参数重复"） */
@@ -119,6 +125,94 @@ function sessionOf(sessionID: string): Session {
 }
 
 const WRITE_TOOLS = new Set(["edit", "write", "patch", "multiedit"])
+
+// ---------------------------------------------------------------- 禁扫区
+// 2026-11-21 用户反馈：小改动也跑两百多轮，大部分在盲扫不该扫的东西（运行时二进制、
+// 运行状态、编译产物、其他会话的会话库）。规则写在 README 的「动手前定位」里只能靠自觉，这里做成机械拦截：
+// 点名的目录不给 read/glob/grep，shell 里只许 tail/head/ls 这类不灌上下文的用法。
+// 要放行就给具体文件加上 ALLOW_FILES（如版本真相源 runtime.json）。
+const AI_ROOT = "/Users/mac/AI/"
+const DENY_DIRS: Array<[string, string]> = [
+  ["assets/runtime/", "3.8G 运行时二进制，版本看 assets/runtime/runtime.json"],
+  ["Core/state/", "734M 运行状态：日志/缓存/锁/密钥"],
+  ["Core/state/env-cache/", "安装包缓存"],
+  ["Core/state/api-logs/", "逐接口调用日志"],
+  ["Core/state/profiles/", "浏览器 profile"],
+  ["Core/state/storages/", "抓取原始数据"],
+  ["Core/dl/", "APK 安装包"],
+  ["node_modules/", "依赖"],
+  ["src-tauri/target/", "5.8G 编译产物"],
+  ["practice-back/runtime/", "服务运行日志"],
+  ["/.gradle/", "Gradle 缓存"],
+  ["/dist/", "构建输出"],
+  ["/.tmp/", "临时产物区"],
+]
+const DENY_ABS = ["/Users/mac/.local/share/opencode/"]
+const ALLOW_FILES = new Set([
+  "assets/runtime/runtime.json",
+  "Core/state/env-records.json",
+])
+// 二进制/归档/数据库：read 进去只有乱码，要信息就查对应索引或接口
+const DENY_EXT = /\.(apk|aab|zip|jar|aar|dylib|so|a|task|mmdb|dat|sqlite3|sqlite|db|db-wal|db-shm|log)$/i
+// shell 里允许碰禁扫区的用法：只看大小/时间/尾部，不往上下文灌正文；写入类命令也不灌正文
+const SAFE_VERB = /(^|[\s;&|(])(tail|head|wc|du|ls|stat|file|find|shasum|sha256sum|md5|md5sum)(\s|$)/
+const WRITE_VERB = /(^|[\s;&|(])(cp|mv|rm|mkdir|rmdir|chmod|chown|touch|tee|ln|install|rsync|git|launchctl|adb)(\s|$)/
+
+function underDeny(path: string): string | null {
+  let p = path.replace(/^~/, "/Users/mac")
+  if (!p.startsWith("/")) p = AI_ROOT + p.replace(/^\.\//, "")
+  const rel = p.startsWith(AI_ROOT) ? p.slice(AI_ROOT.length) : ""
+  // 用 "/段/段/" 形式判整段命中：避免 "build" 误伤 "buildx"、"state" 误伤 "stateful"
+  const seg = "/" + rel.replace(/\/+$/, "") + "/"
+  for (const [dir, why] of DENY_DIRS) {
+    const d = dir.replace(/^\/|\/+$/g, "")
+    if (!seg.includes("/" + d + "/")) continue
+    if (ALLOW_FILES.has(rel)) return null
+    if (rel.startsWith("Core/state/") && /\.json$/.test(rel)) return null
+    return why
+  }
+  for (const abs of DENY_ABS) if (p.startsWith(abs)) return "其他会话的会话库/缓存，整表扫会灌爆上下文"
+  if (DENY_EXT.test(p)) return "二进制或日志文件，用 tail / 对应索引代替"
+  return null
+}
+
+function denyReason(tool: string, input: any): string | null {
+  // 写入类工具永远放行：禁扫是不让"读"灌上下文，写是推进（临时脚本就落在 .tmp）
+  if (WRITE_TOOLS.has(tool)) return null
+  const target = targetPath(input)
+  if (target) {
+    const why = underDeny(target)
+    // .tmp 里是自己刚落的临时脚本：点名读单个文件放行，只禁整目录扫
+    if (why && !(tool === "read" && /(^|\/)\.tmp\//.test(target.replace(/^~/, "/Users/mac")))) {
+      return `${target} 在禁扫区（${why}）`
+    }
+  }
+  if (tool === "glob" || tool === "grep") {
+    const scope = typeof input?.path === "string" ? input.path : ""
+    if (scope) {
+      const why = underDeny(scope)
+      if (why) return `${scope} 在禁扫区（${why}）`
+    }
+  }
+  const cmd = typeof input?.command === "string" ? input.command : typeof input?.code === "string" ? "" : ""
+  if (cmd && !SAFE_VERB.test(cmd) && !WRITE_VERB.test(cmd)) {
+    const expanded = cmd.replace(/~(?=\/)/g, "/Users/mac")
+    for (const [dir, why] of DENY_DIRS) {
+      const hit = dir.startsWith("/") ? expanded.includes(dir) : expanded.includes("/" + dir)
+      if (hit) {
+        return `命令要碰禁扫区 ${dir}（${why}），只允许 tail/head/ls/du/find 这类只看不灌的用法`
+      }
+    }
+    for (const abs of DENY_ABS) {
+      if (expanded.includes(abs)) return "命令要碰其他会话的会话库，禁止整表读取"
+    }
+    if (/(^|\s)cat\s/.test(cmd)) {
+      const hit = cmd.match(/\b[\w./~-]+\.(log|db|sqlite3?|apk|zip)\b/)
+      if (hit) return `cat ${hit[0]} 会把整份日志/二进制灌进上下文，改用 tail -n 100`
+    }
+  }
+  return null
+}
 
 /**
  * 这次调用"在看什么"。只认得出具体目标（文件路径／命令里的文件名）才算；
@@ -169,6 +263,7 @@ function newTurn(): Turn {
     blocks: 0,
     lastAt: Date.now(),
     lastMarkAt: 0,
+    exploreBlocks: 0,
     calledAt: {},
     inputAt: {},
     writeAt: {},
@@ -236,6 +331,17 @@ export default Plugin.define({
 
       let reason: string | null = null
       let hint = STOP_HINT
+
+      // 禁扫区：先在入口挡住，别让大目录/二进制/其他会话的库进上下文
+      const denied = denyReason(tool, input)
+      if (denied) {
+        log("deny", { sessionID, tool, target: String(targetPath(input) ?? ""), reason: denied })
+        throw new Error(
+          `[禁扫区] ${denied}。先看 ~/AI/README.md 的「动手前定位」，按模块定位要改的文件；` +
+          `要看日志用 tail -n 100，要看版本读 assets/runtime/runtime.json，` +
+          `别为绕过这条限制去找别的路径。`,
+        )
+      }
 
       const fp = fingerprint(tool, input)
       const inputTimes = fp ? (t.inputAt[fp] ??= []) : null
@@ -326,6 +432,12 @@ export default Plugin.define({
       } else if (called.length >= TH.toolBurst.n && !wroteRecently) {
         reason = `${tool} 在 ${TH.toolBurst.windowMs / 1000} 秒内已调用 ${called.length} 次，且没有任何写入`
         hint = "这像是在原地打转：先停下，把已确认的结论用正文交代清楚，再问下一步做什么。"
+      } else if (t.tools > TH.exploreOnly.n + t.exploreBlocks * 10 && t.wroteAt.length === 0) {
+        // 一轮里只查不写：用户看到的"两百轮工具调用还没开始改代码"就是这条。
+        // 每拦一次放宽 10 次，防止确实需要连查很长的场景被彻底钉死。
+        reason = `本轮已调工具 ${t.tools} 次，一个字节都没写`
+        hint = "别再查了：现在就把要改的地方动手改掉；实在还不能改，用正文给出结论和还差什么，等用户裁决。"
+        t.exploreBlocks += 1
       }
 
       if (!reason) return

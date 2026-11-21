@@ -8,12 +8,13 @@
 - 技能管理走 `guard_skill_*`，用技能交给平台 Skill 工具。
 - 查内容先 `guard_search_all`（带 `q`，可带 `source`），命中按 `ref` 取那一段，不摊整篇：正文带 `section=` 或 `lines=a-b`，整篇才传 `full=true`。
 - 同一 `ref` 同一段每会话取 1 次；桥提示 `[去重]` 就是 10 分钟内已调过，直接用手上的结果，别为同样的字再传 `refresh=true`。
-- 记忆只读 `guard_memory_search`、只写 `guard_memory_write`（写前 `guard_memory_dupcheck`），不直接动记忆文件；只收用户的选择偏好、行为习惯与其归纳的知识，一条一句话（≤400 字，摘要 ≤80 字），不按关键字展开。
+- 记忆只读 `guard_search_all`（`file=` 取那一篇、`kind=index` 看目录）、只写 `guard_memory_write`（写前 `guard_memory_dupcheck`），不直接动记忆文件；只收用户的选择偏好、行为习惯与其归纳的知识，一条一句话（≤400 字，摘要 ≤80 字），不按关键字展开。
 - 记忆不留备份：退役、被取代、合并掉的内容直接删，不建 `archive/`，要追溯靠 git 历史。
 - 「记一下」：按 `knowledge/investment-decision-log.md` 原话落档并回一句确认，不代写判断。
 
 ## 做事
 
+- 动手前先看 `~/AI/README.md` 的「动手前定位」一节：按模块/逐文件索引定位文件再读，不全仓 glob/grep 盲扫；那节的「禁扫区」（`assets/runtime`、`Core/state`、`.tmp`、`build`、`node_modules`、`target`、其他会话的 `.db`）不读不扫，日志只 `tail`。
 - 先实测找根因再修，不在症状上叠补丁；服务、端口、数据、文件一律实测。
 - `~/AI` 是唯一真相源，其他工具配置软链回指；临时产物进 `~/AI/.tmp/`，成品落 `~/AI/output/`（当次指定路径除外）。
 - 目的明确直接做，只在重大决策点确认。Android 构建安装只走 `POST /v1/android/build`（普通接口、不进 MCP），装完交用户验收。

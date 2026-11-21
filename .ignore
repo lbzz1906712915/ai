@@ -1,0 +1,23 @@
+# 给 grep / ripgrep / fd 及遵循 .ignore 的工具用：这些目录不参与搜索。
+# 人类/AI 需要具体文件时直接读那个文件即可，这里是"别全仓扫"的机械兜底。
+# 与 README.md「动手前定位」里的禁扫区清单保持一致。
+
+# 运行时二进制与安装包
+assets/runtime/
+Core/dl/
+
+# 运行状态、日志、缓存、密钥
+Core/state/
+.tmp/
+output/
+
+# 编译产物与依赖
+node_modules/
+build/
+*/build/
+.gradle/
+dist/
+target/
+
+# 归档/备份
+*.prev-*

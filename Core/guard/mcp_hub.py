@@ -40,7 +40,7 @@ BASE = f'http://{config.LOOPBACK}:{config.TOOL_PORT}'
 _GATE_MSG = {
     'ok': False,
     'gated': '本会话尚未检索，有副作用的工具已被桥拦截',
-    'how': '先调 guard_search_all（六源一次查，默认含记忆）或 guard_memory_search（kind=search，q=本次任务关键词），成功后重试本工具',
+    'how': '先调 guard_search_all（六源一次查，默认含记忆），成功后重试本工具',
 }
 
 
@@ -167,7 +167,7 @@ def _accepts_full(schema):
 
 def describe(cap, schema):
     head = f"[{cap.get('method')} {cap.get('path')}] {cap.get('id')}" + (
-        '（只读）' if cap.get('readOnly') else '（有副作用·调用前本会话须先执行 guard_memory_search）')
+        '（只读）' if cap.get('readOnly') else '（有副作用·调用前本会话须先执行 guard_search_all）')
     lines = [head]
     if cap.get('summary'):
         lines.append(cap['summary'])
@@ -355,7 +355,11 @@ def call_capability(meta, args):
         else:
             args.setdefault('lean', True)
     elif cap_id == 'search.all' and full:
-        args['detail'] = True
+        # 记忆正文（file=）走 whole 取整篇；六源检索走 detail 带命中的那一节
+        if (args.get('file') or '').strip():
+            args['whole'] = True
+        else:
+            args['detail'] = True
     schema = meta.get('schema') or {'type': 'object', 'properties': {}}
     props = schema.get('properties') or {}
     in_path = path_param_names(meta.get('path'))
@@ -544,9 +548,9 @@ class Bridge:
                 self.reply_error(rid, -32602, f'未知工具: {name}')
                 return
             meta = tool['meta']
-            # 解锁口径：调过一次检索（记忆检索或六源统一检索）就放开有副作用工具。
-            # 只认记忆检索时，AI 为了解锁只调 memory.search，压根走不到统一检索。
-            if meta['id'] in ('memory.search', 'search.all'):
+            # 解锁口径：调过一次检索（六源统一检索，默认含记忆源）就放开有副作用工具。
+            # 2026-11-21：memory.search 退出 MCP，只剩 search_all 一个检索入口。
+            if meta['id'] == 'search.all':
                 self.memory_searched = True
             elif not meta['readOnly'] and not self.memory_searched:
                 self.reply(rid, self._text_result(_GATE_MSG, True))

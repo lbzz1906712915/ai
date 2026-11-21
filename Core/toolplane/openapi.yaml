@@ -11,17 +11,20 @@ info:
     本面所有接口（OPTIONS 除外）返回统一 Envelope。
     调用入口政策与 MCP 工具名映射：AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥
     （guard/mcp_hub.py，工具名取能力清单的 mcpTool 字段）内部传输与本机运维，
-    技能与 agent 不得 curl 直连。路由→MCP 工具：
-    GET /help→guard_system_help；GET /v1/catalog→guard_system_catalog；
-    GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→guard_schedule_tasks_detail；
+    技能与 agent 不得 curl 直连。路由→MCP 工具（标「不进 MCP」的只有 HTTP 路由，
+    留给 App、内部流程与本机运维）：
+    GET /help→guard_system_help；GET /v1/catalog→不进 MCP（能力清单见 guard_system_help）；
+    GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→不进 MCP；
     GET /v1/market→guard_market_query；
     GET /v1/bili→guard_bili_extract；
-    GET /v1/memory→guard_memory_search；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→guard_memory_audit；POST /v1/memory/write→guard_memory_write；
-    GET /v1/archive/digest→guard_archive_digest；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
+    GET /v1/memory→不进 MCP（记忆正文走 guard_search_all 的 file=/kind=index）；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→不进 MCP；POST /v1/memory/write→guard_memory_write；
+    GET /v1/search/all→guard_search_all（唯一检索入口，记忆正文也归它）；
+    GET /v1/archive/digest→不进 MCP；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
     POST /v1/android/build、POST /v1/android/pair、POST /v1/android/reconnect：普通 HTTP 接口，不进 MCP；
-    POST /v1/git/sync→guard_git_sync；GET /v1/secret→guard_secret_list；GET /v1/secret/{category}→guard_secret_get；POST /v1/secret/{category}→guard_secret_set；
-    GET /v1/skill→guard_skill_list；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
+    POST /v1/git/sync→guard_git_sync；GET /v1/secret、GET /v1/secret/{category}、POST /v1/secret/{category}→不进 MCP；
+    GET /v1/skill→不进 MCP；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
+    GET /v1/docs、GET /v1/components→不进 MCP；GET /v1/docs/{id}→guard_docs_get；GET /v1/components/{name}→guard_components_get；
     GET /health 无 MCP 工具（仅运维健康检查）。
 servers:
   - url: http://127.0.0.1:8888
@@ -667,7 +670,7 @@ paths:
     get:
       tags: [Docs]
       operationId: searchAll
-      summary: 统一检索：一次查六源（文档/记忆/组件/技能/接口文档/工具清单）
+      summary: 唯一检索入口：一次查六源（文档/记忆/组件/技能/接口文档/工具清单），记忆正文也从这里取
       description: >-
         本地内容检索，不是联网搜索。空白拆词后每个词都要出现；每个源至多 perSource 条。
         默认只回 title/subtitle/snippet 与 ref（全文怎么取），detail=true 才带命中的那一段 body
@@ -677,12 +680,27 @@ paths:
         文档与记忆再按各自置信度砍弱命中：不到首条 40% 的不回（至少留 1 条）。
         总长度精简档 4000 字、detail=true 12000 字封顶（按源平分，每源至少留 1 条），
         单字符英文/数字词直接忽略。单源出错只记 warnings，不影响其余源。
+
+        记忆正文也走这一个入口，不必换工具：给 `file` 就跳过六源检索直接取那一篇
+        （可配 section/lines/tail/outline/whole，口径与 /v1/memory?kind=doc 相同）；
+        给 `kind=index` 回记忆全目录（可配 group 收窄）。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: q
           in: query
-          required: true
+          description: 检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤。给了 file 或 kind=index 时可不填。
           schema: { type: string }
+        - { $ref: '#/components/parameters/MemoryFile' }
+        - name: kind
+          in: query
+          description: index=记忆全目录（一篇一行路由句），配 group 收窄某一类；其余情况走六源检索。
+          schema: { type: string, enum: [index] }
+        - { $ref: '#/components/parameters/MemoryGroup' }
+        - { $ref: '#/components/parameters/MemorySection' }
+        - { $ref: '#/components/parameters/MemoryLines' }
+        - { $ref: '#/components/parameters/MemoryTail' }
+        - { $ref: '#/components/parameters/MemoryOutline' }
+        - { $ref: '#/components/parameters/MemoryWhole' }
         - name: perSource
           in: query
           schema: { type: integer, minimum: 1, maximum: 10, default: 3 }

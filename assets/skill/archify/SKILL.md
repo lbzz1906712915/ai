@@ -1,6 +1,6 @@
 ---
 name: archify
-description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline, and waterfall diagrams as explorable standalone HTML with dark/light themes, motion and image/SVG/WebM export. Accept requirements or Mermaid; inspect repository evidence for code-backed diagrams. Use when visualizing systems, API calls, pipelines, schemas, histories, timings, or everyday steps, parts, relationships and states. Also turn an answer into a one-page explainer, with the conclusion first, structured panels, native diagrams and charts, when the user asks for a page, an explainer or an answer to share (做成一页, 用页面讲), or proactively when the user's rules opt in with an [archify explainer: ...] line. Not for dashboards."
+description: "Use when visualizing systems, flows, schemas or timelines as a standalone HTML diagram (architecture, workflow, sequence, data-flow, lifecycle, ERD, class, tree, timeline, waterfall; dark/light, export to image/SVG/WebM), or when the user wants an answer turned into a one-page explainer (做成一页, 用页面讲). Accepts requirements or Mermaid; inspect the repository for code-backed diagrams. Not for dashboards."
 license: Apache-2.0
 metadata:
   version: "3.2"

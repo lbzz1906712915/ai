@@ -846,17 +846,20 @@ _TOOL_ZH = {'bash': '执行命令', 'shell': '执行命令', 'execute': '调用�
             'skill': '加载技能', 'codemode': '调用守护工具'}
 
 # 守护中枢（mcp-hub）暴露的工具：展示用中文（前缀随引擎的 MCP 命名规则而变，
-# 按"已知接口名后缀"兜底匹配，见 _tool_title）。
-_GUARD_TOOL_ZH = {'guard_memory_search': '检索记忆', 'guard_memory_dupcheck': '记忆查重',
+# 按"已知接口名后缀"兜底匹配，见 _tool_title）。只留真进 MCP 的那些，
+# 退出 MCP 的能力（memory.search / secret.* / 清单类…）不再需要译名。
+_GUARD_TOOL_ZH = {'guard_search_all': '检索内容', 'guard_search_web': '联网搜索',
+                  'guard_memory_dupcheck': '记忆查重', 'guard_memory_write': '写记忆',
                   'guard_memory_verify': '核对记忆原文', 'guard_market_query': '查行情',
-                  'guard_archive_digest': '归档摘要',
+                  'guard_bili_extract': '提取视频文案',
                   'guard_archive_ledger_get': '读提炼台账', 'guard_archive_ledger_set': '写提炼台账',
-                  'guard_android_build_install': '构建装机', 'guard_android_reconnect': '重连设备',
-                  'guard_git_sync': '同步资产仓库', 'guard_secret_list': '列密钥名',
-                  'guard_secret_get': '取密钥', 'guard_secret_set': '写密钥',
-                  'guard_system_help': '查守护自述', 'guard_system_catalog': '查能力清单',
-                  'guard_schedule_tasks_list': '读定时任务', 'guard_schedule_tasks_detail': '查定时任务',
-                  'guard_skill_list': '列技能', 'guard_skill_get': '读技能',
+                  'guard_git_sync': '同步资产仓库',
+                  'guard_system_help': '查守护自述',
+                  'guard_schedule_tasks_list': '读定时任务',
+                  'guard_docs_get': '读文档', 'guard_components_get': '读组件',
+                  'guard_api_doc_get': '读接口文档',
+                  'guard_dreams_list': '读梦境报告',
+                  'guard_skill_get': '读技能',
                   'guard_skill_set': '写技能', 'guard_skill_delete': '删技能',
                   'guard_opencode_sessions_list': '列引擎会话',
                   'guard_opencode_session_digest': '读引擎会话摘要',
