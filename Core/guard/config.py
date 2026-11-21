@@ -303,7 +303,7 @@ API_DOC_ROOT = _env_dir('GUARD_API_DOC_DIR', str(AI_ROOT / 'assets' / 'api-docs'
 # 同一份数据、两个消费者，不会再出现「文档里一份、页面里一份」的重复。
 COMPONENT_INDEX = _env_dir('GUARD_COMPONENT_INDEX', str(AI_ROOT / 'assets' / 'components.json'))
 # 内容标签登记（2026-11-16 用户要求）：统一检索的精确收窄靠标签。
-# 一份文件登记「六源里的谁带哪些标签」，加标签改文件即可，不发版；缺文件＝没有标签。
+# 一份文件登记「全源里的谁带哪些标签」，加标签改文件即可，不发版；缺文件＝没有标签。
 SEARCH_TAGS_FILE = _env_dir('GUARD_SEARCH_TAGS', str(AI_ROOT / 'assets' / 'search-tags.json'))
 
 # ---- 归档链路（/v1/archive：正文提炼 digest 与提炼台账；/v1/memory 的 verify/dupcheck 在 memory.py） ----

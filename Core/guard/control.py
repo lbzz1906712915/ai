@@ -42,18 +42,18 @@ def control_help():
             '写操作': 'POST /api/v1/units/{id}/actions/{verb} 是唯一动作通道：服务 start/stop/restart、任务 run/enable/disable/set-time/remove/restore（自动拉起开启时服务 stop 被 409 拒绝，先关开关才能手动停；start/restart 同时撤销该服务的自愈放弃标记）；守护级开关走 POST /api/v1/settings；POST /api/restart 只重启守护托管的业务服务',
             '重启': f'守护程序代码更新后只能由 launchd 重启（launchctl kickstart -k gui/$(id -u)/com.guard.daemon）；不得用 POST /api/restart 代替。工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
-            '文档': '接口清单见本表 routes；AI 工具接口清单见本表 tools 键；工具面契约见 toolplane/openapi.yaml',
+            '文档': '本表默认只回一级菜单（按功能分组的菜单键），?module=某组 只回那一组的接口详情，?full=1 回全量；AI 工具接口清单在 tools 键；工具面契约见 toolplane/openapi.yaml',
             '边界': f'守护程序内部实现（guard/ 包）不对外暴露，外部唯一入口为本监听面（{config.CONTROL_PORT}）；AI 工具路由（/v1/*）仅本机回环来源可调',
             '文件': f'文件浏览（列目录/读文本）必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；改名与删除仅通过受保护的 POST 接口，删除只移入废纸篓',
         },
         'routes': [
-            {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'purpose': '接口自述：本表 + 调用约定（调用前先查这里）'},
+            {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help'], 'params': {'module': '可选，菜单里的一组（如 资产、日志、记忆、安卓、系统）；只回这一组的接口详情，省略只回一级菜单', 'full': '可选，1/true=回全量接口（运维与契约校验用）'}, 'purpose': '接口自述：一级菜单 + 调用约定（调用前先查这里，按需点名取组）'},
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/guard.json', '/.well-known/dsh.json'], 'params': {'service': 'gateway|practice，默认 gateway'}, 'purpose': '服务发现：返回该服务的局域网/公网路由与健康状态（gateway 指守护网关自身；旧别名 harness 与旧路径 dsh.json 仍兼容；practice 为业务服务）'},
             {'method': 'GET', 'path': '/h5/{plugin}/{file}', 'params': {'plugin': 'h5/ 目录下的插件文件夹名（chess/finger/gomoku 等，见 GET /api/v1/tools 的 h5 字段）', 'file': '插件目录内的相对路径（一般 index.html，也可 js/css/图片）'}, 'purpose': 'H5 扩展插件静态托管：返回插件目录内的页面/脚本/样式（壳内无数据，数据接口照旧走设备白名单；目录穿越拒绝）。App 用通用 WebView 容器打开 /h5/<插件>/index.html，页面 JS 直调本清单里的现有接口'},
             {'method': 'GET', 'path': '/dl/{file}', 'params': {'file': 'dl/ 目录下的文件名（<project>-latest.apk 或 versions.json）'}, 'purpose': '安装包公开下载：返回 dl/ 目录内的构建产物，按附件下发（手机点链接直接下载）。免设备鉴权——目录里只有安装包与版本清单，没有业务数据；构建成功后同批覆盖 `<project>-latest.apk` 并刷新 versions.json，链接保持不变。App「检查更新」读 versions.json 比 versionCode，发现新版就用系统浏览器打开对应 apk 链接。目录穿越拒绝'},
             {'method': 'GET', 'path': '/api/v1/documents', 'purpose': '「文档」页的文件板块清单：读取 AI 资产目录 Document/ 下的 *.md（`_` 开头的是草稿，不列出），回 sections[]（id、标题取首个 # 标题、bytes、updatedAt）。加板块只需丢一个 md 文件，不改 App、不重装'},
             {'method': 'GET', 'path': '/api/v1/documents/{id}', 'params': {'id': '板块 id（文件名去 .md，见清单；不接受路径）'}, 'purpose': '读一个文档板块的 Markdown 原文（title/markdown/bytes），由 App 自行渲染；单份上限 512 KB，越界 400、不存在 404'},
-            {'method': 'GET', 'path': '/api/v1/search/all', 'params': {'q': '检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤', 'source': '只要这几类，逗号分隔：doc/memory/component/skill/api/tool（也认中文标签）；省略＝六源全查，未知值回 400 bad-source', 'tags': '标签过滤，逗号分隔可多个且必须全部命中（AND），标签登记在 assets/search-tags.json；只给标签不给检索词回 400 bad-tags', 'perSource': '每个源最多回几条，1-10，默认 3'}, 'purpose': 'AI资产 App 首页的统一检索（管理面）：一次查六源——文档、记忆、组件、技能、接口文档、工具清单，与工具面 /v1/search/all 同一实现；回 groups[]（source/label/count/hits），每条带 title、subtitle、snippet、body（命中的那一段，超 1200 字截断；接口文档单条 4000 字）、tags 与 ref，六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回），六源全查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略，接口命中另带 module/method/path 供 App 跳到菜单同一页；单源坏了只记 warnings，不影响其余源'},
+            {'method': 'GET', 'path': '/api/v1/search/all', 'params': {'q': '检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤', 'source': '只要这几类，逗号分隔：doc/memory/code/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400 bad-source', 'tags': '标签过滤，逗号分隔可多个且必须全部命中（AND），标签登记在 assets/search-tags.json；只给标签不给检索词回 400 bad-tags', 'perSource': '每个源最多回几条，1-10，默认 3'}, 'purpose': 'AI资产 App 首页的统一检索（管理面）：一次查全源——文档、记忆、代码、组件、技能、接口文档、工具清单，与工具面 /v1/search/all 同一实现；回 groups[]（source/label/count/hits），每条带 title、subtitle、snippet、body（命中的那一段，超 1200 字截断；接口文档单条 4000 字）、tags 与 ref，全源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回），全源查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略，接口命中另带 module/method/path 供 App 跳到菜单同一页；单源坏了只记 warnings，不影响其余源'},
 
             {'method': 'GET', 'path': '/api/v1/memory', 'params': {'kind': 'index 全目录（默认）/ doc 取原文（file 必填，可 tail=N 只取末尾几行）/ search 全文检索（q 必填）/ claims 主张级检索（q 必填，回主张＋出处＋失效状态）', 'file': 'kind=doc：记忆根内相对 .md 路径，越根一律拒绝', 'q': 'kind=search 或 claims：检索词（≤400 字符）', 'limit': 'kind=search 或 claims：返回条数 1-20，默认 5', 'tail': 'kind=doc：只取最后 N 行，1-2000'}, 'purpose': 'AI资产 App「记忆」板块的只读浏览（管理面）：与工具面 /v1/memory 同一实现，走设备白名单；index 回 count、groups（README 六类顺序）与 docs[]（file/name/description/type/scope/created/updated/bytes/lines/group＝README 的 ## 大分类），doc 回整篇 content，claims 回单条主张（title/text/file/line/status/since/kind/score）。只读——写入/查重/校验仍只在工具面开放'},
             {'method': 'GET', 'path': '/api/v1/dreams', 'params': {'limit': '返回条数 1-400，默认 60'}, 'purpose': '「梦境」页的清单：每晚巩固班次写到 ~/AI/output/dreams/<日期>.md 的报告，按日期倒序回 date/summary/metrics/bytes/updatedAt（不带正文）。报告不是可复用事实，故独立于记忆根——不进检索、不走记忆 verify'},
@@ -64,7 +64,7 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/logs/detail', 'params': {'port': '必填，服务清单内的端口或 8888', 'n': '必填，/api/v1/logs 返回的定位串（该行在日志文件中的字节偏移）'}, 'purpose': '按需取单条接口日志的完整请求输入/输出；只有详情面板展开时才调用'},
             {'method': 'GET', 'path': '/api/v1/logs/stream', 'params': {'port': '必填；同 /api/v1/logs 的 port', 'tail': '0-100，先补发的最新行数，默认 20'}, 'purpose': 'SSE 实时日志流（text/event-stream）：连接后先补发 tail 行，之后新行亚秒级推送（data 行 JSON：line/detail）；每 15 秒一行 : ping 心跳；健康检查轮询行已过滤'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota', 'purpose': '88FRP 隧道流量额度查询'},
-            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 DeepSeek / b.ai / OpenCode Go / Command Code 的 API Key 与基址（TokenHub 2026-11-14 按用户要求整组删除，不再下发），外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币）。App 首次进额度页取一次存内存，各家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；守护不再代跑签到。OpenCode Go 没有余额概念（订阅制），App 拿这份 key 直连 GET https://opencode.ai/inference/go/v1/usage 读 rolling/weekly/monthly 三个周期的已用百分比与重置时间，额度页那张卡显示周额度与月额度。Command Code 是 GOAT 订阅，App 直连 GET https://api.commandcode.ai/alpha/billing/credits（命令行 /usage 同一条）读 5 小时 / 每周两个窗口的 used·cap·resetAt 与剩余月度 credits，再用 GET /alpha/usage/summary 的已用月度 credits 凑出月度百分比；卡面三段都是已用百分比加重置时刻。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
+            {'method': 'GET', 'path': '/api/v1/providers/credentials', 'params': {}, 'purpose': '额度页密钥仓库：一次下发 DeepSeek / b.ai / OpenCode Go / Command Code 的 API Key 与基址（TokenHub 2026-11-14 按用户要求整组删除，不再下发），外加换算口径（b.ai 1 USD = 1,500,000 Credits、按本次实付 ¥75.10 / $10 = 7.51 折人民币）。App 首次进额度页取一次存内存，各家余额由手机直连供应商读取——守护不再代跑额度，也没有缓存和定时预取；守护不再代跑签到。OpenCode Go 没有余额概念（订阅制），App 拿这份 key 直连 GET https://opencode.ai/inference/go/v1/usage 读 rolling/weekly/monthly 三个周期的已用百分比与重置时间，额度页那张卡显示周额度与月额度。Command Code 是 GOAT 订阅，App 直连 GET https://api.commandcode.ai/alpha/billing/credits（命令行 /usage 同一条）读 5 小时 / 每周两个窗口的 used·cap·resetAt 与剩余月度 credits，再用 GET /alpha/usage/summary 的已用月度 credits 凑出月度百分比，月度截止时刻取 GET /alpha/billing/subscriptions 的 currentPeriodEnd；卡面三段都是已用百分比加重置时刻。直连不到的家（b.ai）另带 proxy{host,port,open,via}=这台 Mac 上的借道出口：优先是守护常驻的定向转发口（quota_relay，只放行 api.b.ai:443、限流限时长，不是通用代理），探不到才退回 Clash 的局域网端口；open=false 说明两条路都没通，App 那一行显示「未代理」而不是「不可用」。回包与全管理面同闸门：回环免校验，局域网与公网必须带允许清单内 X-Android-ID'},
                 {'method': 'GET', 'path': '/api/v1/h5/tools', 'params': {}, 'purpose': '扩展工具资源清点：items[] 每个 H5 插件一条（plugin/id/name/description/icon、files 文件数、bytes 插件本体字节、shared 依赖的共享算法库目录名、sharedBytes 与 totalBytes 含共享的合计、version 插件本体内容指纹）；shared[] 是 h5 根下以 _ 开头的共享库（_ort/_mp 这类，带 files/bytes/usedBy 被哪些插件用），多插件共用的库只算一份、不按插件复制。手机壳「扩展工具」列表页唯一数据源，插件名单跟着 /api/v1/tools 的 h5 字段走，新增插件不改本接口'},
             {'method': 'GET', 'path': '/api/v1/h5/pull', 'params': {'plugin': '插件目录名（见 /api/v1/h5/tools 的 items[].plugin）'}, 'purpose': '把一个扩展工具打离线包：内存里现打 zip 直接回（服务器侧不落中间文件），条目路径与 /h5/ 的 URL 路径一致（finger/index.html、_mp/wasm/…），手机端按路径原样落盘即可离线加载；包体含插件本体 + 它用到的共享算法库，响应头 X-Bundle-Files 报文件数，.DS_Store 一类噪声不入包；plugin 不在位回 404 plugin-not-found'},
             {'method': 'GET', 'path': '/api/v1/browser/bookmarks', 'params': {}, 'purpose': '内置浏览器书签清单（App 浏览器首页唯一数据源）：items[] 按 order/createdAt 排好，每条 id/url/title/order/createdAt/updatedAt；多设备共用同一份（落 state/browser-bookmarks.json，0600）'},
@@ -303,6 +303,87 @@ for _m, _rs in {
 def api_module_for(plane, method, path):
     """某条接口归在哪个功能模块；归类表只在 _API_MODULES 一处，文档生成也读它。"""
     return _API_MODULES.get((plane, str(method or '').upper(), path), '其他')
+
+
+# 一级菜单的一句概括：模型只看菜单就能决定该点名哪一组，不必先把全量接口倒出来。
+_HELP_HINTS = {
+    '状态': '守护自身状态、服务发现与首页快照',
+    '概览': '首页收起态的轻量摘要',
+    '资产': '受管单元（服务/任务/运行时）、启停动作、运行记录、保活开关',
+    '日志': '控制操作日志与各服务日志、实时流',
+    '隧道': '内网穿透额度、总览与签到',
+    '额度': '供应商密钥读取与 b.ai 今日消耗基线',
+    '模型': '模型库开关与增删',
+    '文件': '目录浏览、文本读写、压缩与上传',
+    '定时任务': '排班清单与单个任务的运行流水',
+    '早听': '语音播放控制',
+    'Bridge 聊天': '会话、事件流、发消息、提问与权限应答',
+    '行情': 'A 股/全球/板块行情、买卖决策审计、B 站提取',
+    '记忆': '记忆检索与写入、归档台账、梦境报告、OpenCode 会话',
+    '组件': '组件库清单与单个组件说明',
+    '安卓': '无线调试配对与重连、构建安装 APK',
+    '联网搜索': '联网搜索、网页正文抓取、搜索服务自述',
+    'Git': '资产盘点、提交与推送',
+    '密钥': '密钥库分类与平铺条目',
+    '浏览器': '书签、代下载与下载台账',
+    '文档': '文档板块与接口文档正文',
+    '技能': '技能库增删改查',
+    '系统': '自述、进程管理、工具清单、接口文档索引、H5 扩展与安装包下载',
+    '其他': '未归类的少量接口',
+}
+_PLANE_NAMES = {'mgmt': '管理面', 'tools': '工具面'}
+
+
+def help_document(module=None, full=False):
+    """合并自述（管理面 + 工具面）的三种取法，默认只回一级菜单。
+
+    用户口径（2026-11-21）：调之前按需拿指定的那一组，不要一次把全部接口倒进上下文。
+    改前实测 /help 37 KB，其中 25 KB 是逐条接口说明，而一次任务通常只用到一两组。
+
+    - 默认：身份 + 约定 + 菜单（每组一句概括与条数）；
+    - module=某组：只回这一组的接口详情（带 plane，管理面 mgmt / 工具面 tools）；
+    - full=True：全量接口，运维与契约校验用（`control_help()` 保持全量不变）。
+
+    未知模块抛 ValueError，由 HTTP 端点转 400、MCP 桥转 INVALID_ARGUMENT。
+    """
+    from . import tools as _tools  # tools 依赖本模块，只能函数内延迟导入避免循环
+
+    mgmt = control_help()
+    tool = _tools.tool_help()
+    doc = {key: mgmt[key] for key in
+           ('ok', 'service', 'name', 'version', 'base_url', 'auth', 'faces', 'conventions',
+            'dict', 'services') if key in mgmt}
+    doc['tools'] = {key: value for key, value in tool.items() if key != 'routes'}
+
+    groups = grouped_routes(with_spec=False)
+    if module:
+        picked = [(name, routes) for name, routes in groups if name == module]
+        if not picked:
+            raise ValueError(f'没有这个模块：{module}；可选：{"、".join(n for n, _ in groups)}')
+        routes = []
+        for name, items in picked:
+            for item in items:
+                routes.append(dict(item, module=name))
+        doc['module'] = module
+        doc['hint'] = _HELP_HINTS.get(module, '')
+        doc['routes'] = routes
+        doc['howTo'] = ('全量接口传 full=true；换一组改 module。'
+                        'MCP: guard(op="system.help", args={module:"…"})')
+        return doc
+    if full:
+        doc['routes'] = [dict(item, plane='mgmt') for item in mgmt['routes']]
+        doc['tools']['routes'] = tool['routes']
+        return doc
+    doc['menu'] = {
+        name: {'routes': len(routes),
+               'plane': '/'.join(_PLANE_NAMES.get(p, p) for p in
+                                 sorted({r['plane'] for r in routes})),
+               'hint': _HELP_HINTS.get(name, '')}
+        for name, routes in groups
+    }
+    doc['howTo'] = ('先看菜单挑一组，再点名取那一组：GET /help?module=资产（MCP: '
+                    'guard(op="system.help", args={module:"资产"})）；全量接口传 full=true。')
+    return doc
 
 
 def grouped_routes(with_spec=True):

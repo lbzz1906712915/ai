@@ -44,10 +44,22 @@ paths:
     get:
       tags: [System]
       operationId: controlHelp
-      summary: 接口自述（别名 /api/v1/help）
+      summary: 接口自述（默认一级菜单，module 点名取一组，full=1 回全量；别名 /api/v1/help）
       description: >-
-        返回本控制面的全部接口清单、调用约定与服务列表，与实现同源生成，
-        调用前先查这里。
+        一次任务通常只用到一两组接口，所以默认只回一级菜单（menu：每组一句概括与条数），
+        要看某一组就传 module（取值为菜单键，省去把全部接口倒进上下文），
+        运维与契约校验传 full=1 拿全量 routes。与服务列表、调用约定同源生成，调用前先查这里。
+      parameters:
+        - name: module
+          in: query
+          required: false
+          schema: { type: string }
+          description: 菜单里的一组（如 资产、日志、记忆、安卓、系统）；只回这一组的接口详情，省略只回一级菜单
+        - name: full
+          in: query
+          required: false
+          schema: { type: string, enum: ['1', 'true'] }
+          description: 回全量接口（运维与契约校验用）
       responses:
         '200':
           description: 接口说明
@@ -129,8 +141,8 @@ paths:
     get:
       tags: [System]
       operationId: searchAll
-      summary: 统一检索：一次查六源（文档/记忆/组件/技能/接口文档/工具清单）
-      description: 空白拆词后每个词都要出现；只回命中的那一段（body 超 1200 字截断，接口文档单条放宽到 4000 字，参数表不截半截）并带 ref；六源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条）；六源全查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略；接口命中共带 module/method/path，App 据此跳到菜单里同一页接口文档。
+      summary: 统一检索（管理面）：省略 source 时一次查全源（App 首页按来源分组展示）
+      description: 管理面专用，工具面 `guard_search` 必须带 source、一次只查一类。空白拆词后每个词都要出现；只回命中的那一段（body 超 1200 字截断，接口文档单条放宽到 4000 字，参数表不截半截）并带 ref；全源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条）；全源查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略；接口命中共带 module/method/path，App 据此跳到菜单里同一页接口文档。代码源按关键词定位到文件与命中行号。
       parameters:
         - name: q
           in: query
@@ -141,7 +153,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
         - name: source
           in: query
-          description: 只要这几类，逗号分隔：doc/memory/component/skill/api/tool（也认中文标签）；省略＝六源全查，未知值回 400
+          description: 只要这几类，逗号分隔：doc/memory/code/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400
           schema: { type: string }
         - name: tags
           in: query
@@ -2051,7 +2063,10 @@ components:
         purpose: { type: string }
     HelpResponse:
       type: object
-      required: [ok, service, name, version, base_url, auth, faces, conventions, routes, services]
+      required: [ok, service, name, version, base_url, auth, faces, conventions, services]
+      description: >-
+        默认只回一级菜单（menu）；?module=某组 时回 routes（只有那一组的接口）与 module/hint；
+        ?full=1 回全量 routes（工具面清单整体在 tools 键）。full=1 与服务端默认两种形态都满足本 schema。
       properties:
         ok: { type: boolean, const: true }
         service: { type: string, const: guard }
@@ -2061,6 +2076,18 @@ components:
         auth: { type: string }
         faces: { type: array, items: { type: object, additionalProperties: true } }
         conventions: { type: object, additionalProperties: true }
+        menu:
+          type: object
+          description: 一级菜单：键为功能模块名，值为 {routes(条数), plane(管理面/工具面), hint(一句概括)}
+          additionalProperties:
+            type: object
+            properties:
+              routes: { type: integer }
+              plane: { type: string }
+              hint: { type: string }
+        module: { type: string, description: '本次只回了哪一组（带 module= 参数时才出现）' }
+        hint: { type: string, description: '该组的一句概括' }
+        howTo: { type: string, description: '下一步怎么点名取组/取全量' }
         routes: { type: array, items: { $ref: '#/components/schemas/RouteInfo' } }
         services: { type: array, items: { $ref: '#/components/schemas/ServiceInfo' } }
     RouteItem:

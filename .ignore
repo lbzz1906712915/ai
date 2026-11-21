@@ -1,10 +1,12 @@
 # 给 grep / ripgrep / fd 及遵循 .ignore 的工具用：这些目录不参与搜索。
 # 人类/AI 需要具体文件时直接读那个文件即可，这里是"别全仓扫"的机械兜底。
-# 与 README.md「动手前定位」里的禁扫区清单保持一致。
+# 规则真相源是 agents/opencode/gates.json（插件与 mcp_hub 都读它）；这份清单是它的镜像，
+# 因为 .ignore 只认通配符、不认带说明的数组。
 
 # 运行时二进制与安装包
 assets/runtime/
 Core/dl/
+Core/h5/_ort/
 
 # 运行状态、日志、缓存、密钥
 Core/state/
@@ -18,6 +20,14 @@ build/
 .gradle/
 dist/
 target/
+.venv/
+.venv314s/
+__pycache__/
+.pytest_cache/
+.dbg/
+
+# 训练/样例数据
+Core/vog/
 
 # 归档/备份
 *.prev-*

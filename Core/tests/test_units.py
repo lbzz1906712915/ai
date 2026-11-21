@@ -34,6 +34,35 @@ class CatalogTest(unittest.TestCase):
         with self.assertRaises(PermissionError):
             units.act('memory', 'restart')
 
+    def test_external_engine_only_offers_restart(self):
+        """外部进程（OpenCode 引擎）守护不拥有生死：只承诺 restart，启停一律拒绝。"""
+        serve = units.unit('opencode-serve')
+        self.assertTrue(serve['external'])
+        self.assertEqual(serve['actions'], ['restart'])
+        for verb in ('start', 'stop'):
+            with self.assertRaises(PermissionError):
+                units.act('opencode-serve', verb)
+
+    def test_external_engine_restart_routes_to_bridge(self):
+        """restart 不走 proc.stop/spawn，转给桥自己的换新入口。"""
+        with mock.patch('guard.opencode_bridge.restart_serve',
+                        return_value={'ok': True, 'servePid': 1234, 'waitSec': 5.0,
+                                      'result': '已换新'}) as restart, \
+                mock.patch('guard.proc.stop_proc') as stop, \
+                mock.patch('guard.proc.spawn') as spawn:
+            out = units.act('opencode-serve', 'restart')
+        restart.assert_called_once()
+        stop.assert_not_called()
+        spawn.assert_not_called()
+        self.assertTrue(out['ok'])
+        self.assertEqual(out['servePid'], 1234)
+
+    def test_external_engine_restart_failure_is_explicit(self):
+        with mock.patch('guard.opencode_bridge.restart_serve',
+                        return_value={'ok': False, 'result': '桥不在'}):
+            with self.assertRaises(units.Conflict):
+                units.act('opencode-serve', 'restart')
+
     def test_unknown_unit_raises(self):
         with self.assertRaises(KeyError):
             units.act('no-such-unit', 'start')

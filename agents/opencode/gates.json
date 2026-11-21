@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "_doc": "拦截规则的唯一真相源。两个执行器共同读这一份：plugins/loop-fuse（管 OpenCode 内置工具）与 Core/guard/mcp_hub.py（管 guard_* MCP 工具）。只放数据，不含代码；改规则只改这里。读不到此文件时两边各自回落到内置默认，拦截不会失效。",
+  "scan": {
+    "_doc": "零收益红线：命中即拒。根目录之外的绝对路径只按 denyAbs 与 denyExt 判。",
+    "root": "/Users/mac/AI/",
+    "denyDirs": [
+      [
+        "assets/runtime/",
+        "3.8G 运行时二进制，版本看 assets/runtime/runtime.json"
+      ],
+      [
+        "Core/state/",
+        "734M 运行状态：日志/缓存/锁/密钥"
+      ],
+      [
+        "Core/state/env-cache/",
+        "安装包缓存"
+      ],
+      [
+        "Core/state/api-logs/",
+        "逐接口调用日志"
+      ],
+      [
+        "Core/state/profiles/",
+        "浏览器 profile"
+      ],
+      [
+        "Core/state/storages/",
+        "抓取原始数据"
+      ],
+      [
+        "Core/dl/",
+        "APK 安装包"
+      ],
+      [
+        "node_modules/",
+        "依赖"
+      ],
+      [
+        "src-tauri/target/",
+        "5.8G 编译产物"
+      ],
+      [
+        "practice-back/runtime/",
+        "服务运行日志"
+      ],
+      [
+        "/.gradle/",
+        "Gradle 缓存"
+      ],
+      [
+        "/dist/",
+        "构建输出"
+      ],
+      [
+        "/build/",
+        "编译产物（gallery 69M、browser 73M、music 124M）"
+      ],
+      [
+        "/.venv/",
+        "Python 虚拟环境"
+      ],
+      [
+        "/.venv314s/",
+        "Python 虚拟环境"
+      ],
+      [
+        "/__pycache__/",
+        "字节码缓存"
+      ],
+      [
+        "/.pytest_cache/",
+        "测试缓存"
+      ],
+      [
+        "/.dbg/",
+        "调试产物"
+      ],
+      [
+        "Core/h5/_ort/",
+        "onnxruntime 二进制"
+      ],
+      [
+        "Core/vog/",
+        "OCR 训练/样例数据"
+      ],
+      [
+        "/.tmp/",
+        "临时产物区"
+      ]
+    ],
+    "denyAbs": [
+      "/Users/mac/.local/share/opencode/"
+    ],
+    "allowFiles": [
+      "assets/runtime/runtime.json",
+      "Core/state/env-records.json"
+    ],
+    "denyExt": "\\.(apk|aab|zip|jar|aar|dylib|so|a|task|mmdb|dat|sqlite3|sqlite|db|db-wal|db-shm|log)$",
+    "safeVerbs": [
+      "tail",
+      "head",
+      "wc",
+      "du",
+      "ls",
+      "stat",
+      "file",
+      "find",
+      "shasum",
+      "sha256sum",
+      "md5",
+      "md5sum"
+    ],
+    "writeVerbs": [
+      "cp",
+      "mv",
+      "rm",
+      "mkdir",
+      "rmdir",
+      "chmod",
+      "chown",
+      "touch",
+      "tee",
+      "ln",
+      "install",
+      "rsync",
+      "git",
+      "launchctl",
+      "adb"
+    ],
+    "sqliteDeny": {
+      "enabled": true,
+      "why": "直连 SQLite 拿不到接口已抽好的结论（干净正文、剔除注入段、历史分位），只会反复重学表结构"
+    }
+  },
+  "fuse": {
+    "_doc": "熔断阈值。窗口单位毫秒；n 是『超过才拦』的界限。硬拦只认重复与空转，不按总调用次数拦。2026-11-21 放宽一档：用户反馈定位阶段被拦得太早。",
+    "sameInput": {
+      "n": 4,
+      "windowMs": 120000
+    },
+    "fileWrite": {
+      "n": 24,
+      "windowMs": 600000
+    },
+    "sameEdit": {
+      "n": 3,
+      "windowMs": 180000
+    },
+    "contentRead": {
+      "n": 6,
+      "windowMs": 300000
+    },
+    "sameFocus": {
+      "n": 20,
+      "windowMs": 3600000
+    },
+    "scratchChurn": {
+      "n": 12,
+      "windowMs": 600000
+    },
+    "stall": {
+      "n": 40,
+      "windowMs": 3600000
+    },
+    "remindAfter": {
+      "n": 80,
+      "step": 80
+    },
+    "idleGapMs": 180000
+  },
+  "dedup": {
+    "_doc": "内容级去重：插件管内置工具输出，mcp_hub 管 MCP 回包，判据分开但阈值同源。",
+    "contentMinBytes": 1500,
+    "contentMaxKeys": 400,
+    "mcpTtlSec": 600,
+    "mcpKeep": 200,
+    "mcpHeadChars": 600
+  },
+  "gate": {
+    "_doc": "MCP 侧门槛：2026-11-21 用户定「MCP 非强制调用」，默认不再要求先检索。想恢复旧口径把 requireSearchBeforeWrite 改 true。",
+    "requireSearchBeforeWrite": false,
+    "unlockTool": "search",
+    "message": {
+      "ok": false,
+      "gated": "本会话尚未检索，有副作用的工具已被桥拦截",
+      "how": "先调 guard(op=\"search\", args={source:\"doc\", q:\"...\"})，成功后重试本工具"
+    }
+  }
+}

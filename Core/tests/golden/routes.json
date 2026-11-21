@@ -1,1661 +1,1643 @@
 {
- "mgmt /api/v1/bridge/model": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "data": {
-    "selection": [
-     "string"
-    ]
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "selection": [
-    "string"
-   ],
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "mgmt /api/v1/bridge/models": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "data": {
-    "models": [
-     {
-      "id": "string",
-      "name": "string",
-      "provider": "string"
-     }
-    ]
-   },
-   "error": "null",
-   "models": [
-    {
-     "id": "string",
-     "name": "string",
-     "provider": "string"
-    }
-   ],
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "mgmt /api/v1/bridge/sessions": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "compactThreshold": "number",
-   "data": {
-    "compactThreshold": "number",
-    "sessions": [
-     {
-      "agent": "string",
-      "context": {
-       "modelId": "string",
-       "providerId": "string",
-       "tokens": "number"
+  "mgmt /api/v1/bridge/model": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "data": {
+        "selection": [
+          "string"
+        ]
       },
-      "contextPct": "number",
-      "id": "string",
-      "messageCount": "number",
-      "name": "string"
-     }
-    ]
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "sessions": [
-    {
-     "agent": "string",
-     "context": {
-      "modelId": "string",
-      "providerId": "string",
-      "tokens": "number"
-     },
-     "contextPct": "number",
-     "id": "string",
-     "messageCount": "number",
-     "name": "string"
-    }
-   ],
-   "warnings": []
-  },
-  "status": 200
- },
- "mgmt /api/v1/browser/bookmarks": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "items": [
-    {
-     "id": "string",
-     "order": "number",
-     "title": "string",
-     "url": "string"
-    }
-   ],
-   "ok": "bool"
-  },
-  "status": 200
- },
- "mgmt /api/v1/browser/downloads": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "expiresDays": "number",
-   "items": [],
-   "ok": "bool"
-  },
-  "status": 200
- },
- "mgmt /api/v1/chat/snapshot": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "contractVersion": "number",
-   "data": {
-    "contractVersion": "number",
-    "pending": [],
-    "seq": "number",
-    "sessions": [
-     {
-      "pendingCount": "number",
-      "sessionId": "string",
-      "status": "string",
-      "tools": [
-       {
-        "detail": "string",
-        "name": "string",
-        "raw": "string",
-        "state": "string",
-        "toolId": "string"
-       }
-      ],
-      "turnId": "string"
-     }
-    ]
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "pending": [],
-   "schemaVersion": "string",
-   "seq": "number",
-   "service": "string",
-   "sessions": [
-    {
-     "pendingCount": "number",
-     "sessionId": "string",
-     "status": "string",
-     "tools": [
-      {
-       "detail": "string",
-       "name": "string",
-       "raw": "string",
-       "state": "string",
-       "toolId": "string"
-      }
-     ],
-     "turnId": "string"
-    }
-   ],
-   "warnings": []
-  },
-  "status": 200
- },
- "mgmt /api/v1/discovery": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "error": "string",
-   "message": "string",
-   "ok": "bool"
-  },
-  "status": 500
- },
- "mgmt /api/v1/documents": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "ok": "bool",
-   "root": "string",
-   "sections": [
-    {
-     "id": "string",
-     "title": "string"
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/dreams": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "items": [
-    {
-     "date": "string",
-     "metrics": {
-      "clusters": "number",
-      "disputed": "number",
-      "elapsedSec": "number",
-      "health": "number",
-      "memoryFiles": "number",
-      "merged": "number",
-      "promoted": "number",
-      "sessions": "number",
-      "superseded": "number"
-     },
-     "summary": "string"
-    }
-   ],
-   "ok": "bool",
-   "root": "string"
-  },
-  "status": 200
- },
- "mgmt /api/v1/files": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "error": "string",
-   "message": "string",
-   "ok": "bool"
-  },
-  "status": 401
- },
- "mgmt /api/v1/h5/tools": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "items": [
-    {
-     "description": "string",
-     "files": "number",
-     "icon": "string",
-     "id": "string",
-     "name": "string",
-     "plugin": "string",
-     "shared": [
-      "string"
-     ],
-     "sharedBytes": "number",
-     "totalBytes": "number",
-     "version": "string"
-    }
-   ],
-   "ok": "bool",
-   "shared": [
-    {
-     "files": "number",
-     "name": "string",
-     "usedBy": [
-      "string"
-     ]
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/mac/processes": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "apps": [
-    {
-     "background": "bool",
-     "bundleId": "string",
-     "closable": "bool",
-     "cpuPercent": "number",
-     "front": "bool",
-     "memoryPercent": "number",
-     "name": "string",
-     "processCount": "number"
-    }
-   ],
-   "ok": "bool",
-   "processes": [
-    {
-     "closable": "bool",
-     "command": "string",
-     "cpuPercent": "number",
-     "memoryPercent": "number",
-     "name": "string",
-     "status": "string",
-     "usagePercent": "number"
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/memory": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "counts": {
-    "": "number",
-    "执行纪律": "number",
-    "投资决策": "number",
-    "用户与协作方式": "number"
-   },
-   "docs": [
-    {
-     "created": "string",
-     "description": "string",
-     "file": "string",
-     "group": "string",
-     "lines": "number",
-     "name": "string",
-     "scope": "string",
-     "type": "string",
-     "updated": "string"
-    }
-   ],
-   "groups": [
-    "string"
-   ],
-   "ok": "bool",
-   "operation": "string",
-   "root": "string",
-   "total": "number"
-  },
-  "status": 200
- },
- "mgmt /api/v1/models": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "default": {
-    "model": "string",
-    "provider": "string"
-   },
-   "ok": "bool",
-   "providers": [
-    {
-     "bridgeProvider": "string",
-     "configured": "bool",
-     "group": "string",
-     "id": "string",
-     "models": [
-      {
-       "description": "string",
-       "enabled": "bool",
-       "id": "string",
-       "name": "string",
-       "pricing": {
-        "cacheReadPerMillion": "number",
-        "hasTimeMultipliers": "bool",
-        "inputPerMillion": "number",
-        "outputPerMillion": "number"
-       }
-      }
-     ],
-     "name": "string",
-     "source": "string"
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/overview": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "autoRelaunch": "bool",
-   "devices": {
-    "offline": [],
-    "online": "number",
-    "total": "number"
-   },
-   "ok": "bool",
-   "services": {
-    "running": "number",
-    "total": "number"
-   },
-   "version": "string"
-  },
-  "status": 200
- },
- "mgmt /api/v1/providers/credentials": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "ok": "bool",
-   "providers": {
-    "bai": {
-     "apiKey": "string",
-     "base": "string",
-     "configured": "bool",
-     "proxy": {
-      "host": "string",
-      "open": "bool",
-      "port": "number",
-      "via": "string"
-     }
-    },
-    "cmd": {
-     "apiKey": "string",
-     "base": "string",
-     "configured": "bool"
-    },
-    "deepseek": {
-     "apiKey": "string",
-     "base": "string",
-     "configured": "bool"
-    },
-    "opencode-go": {
-     "apiKey": "string",
-     "base": "string",
-     "configured": "bool"
-    }
-   },
-   "units": {
-    "baiCreditsPerUsd": "number",
-    "baiRmbPerUsd": "number"
-   }
-  },
-  "status": 200
- },
- "mgmt /api/v1/quota/baseline": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "credits": "null",
-   "data": "null",
-   "date": "null",
-   "ok": "bool",
-   "source": "null"
-  },
-  "status": 200
- },
- "mgmt /api/v1/records": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "ok": "bool",
-   "records": [
-    {
-     "ok": "bool",
-     "result": "string",
-     "seconds": "number",
-     "trigger": "string",
-     "unit": "string"
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/settings": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "autoRelaunch": "bool",
-   "ok": "bool"
-  },
-  "status": 200
- },
- "mgmt /api/v1/snapshot": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "autoRelaunch": "bool",
-   "debugTarget": {
-    "key": "string",
-    "name": "string",
-    "reason": "string",
-    "serial": "string",
-    "transport": "string",
-    "usable": "bool"
-   },
-   "devices": [
-    {
-     "busy": "bool",
-     "connection": "string",
-     "debuggable": "bool",
-     "deviceId": "string",
-     "discovered": "bool",
-     "hint": "string",
-     "key": "string",
-     "name": "string",
-     "self": "bool",
-     "serial": "string",
-     "statusText": "string"
-    }
-   ],
-   "full_disk_access": {
-    "available": "bool",
-    "interpreter": "string",
-    "ok": "bool",
-    "path": "string"
-   },
-   "groups": [
-    {
-     "kind": "string",
-     "units": [
-      {
-       "actions": [
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "selection": [
         "string"
-       ],
-       "dependsOn": [],
-       "detail": {
-        "aliasOf": "string",
-        "category": "string",
-        "discovered": "bool",
-        "hasLogs": "bool",
-        "healthy": "bool",
-        "id": "string",
-        "lifecycle": "string",
-        "name": "string",
-        "port": "number",
-        "process": "string",
-        "running": "bool",
-        "selfHeal": {
-         "attempt": "number",
-         "backoffFactor": "number",
-         "giveUp": "bool",
-         "maxAttempts": "number",
-         "maxDelaySec": "number",
-         "reason": "null",
-         "retrySec": "number",
-         "stableSec": "number"
-        }
-       },
-       "external": "bool",
-       "healthy": "bool",
-       "id": "string",
-       "kind": "string",
-       "name": "string",
-       "owner": "string",
-       "port": "number",
-       "slot": "bool",
-       "status": "string",
-       "taskId": "null"
-      }
-     ]
-    }
-   ],
-   "ok": "bool",
-   "serverTime": "null",
-   "service": "string",
-   "servicesOrder": [
-    "string"
-   ],
-   "units": [
-    {
-     "actions": [
-      "string"
-     ],
-     "dependsOn": [],
-     "detail": {
-      "aliasOf": "string",
-      "category": "string",
-      "discovered": "bool",
-      "hasLogs": "bool",
-      "healthy": "bool",
-      "id": "string",
-      "lifecycle": "string",
-      "name": "string",
-      "port": "number",
-      "process": "string",
-      "running": "bool",
-      "selfHeal": {
-       "attempt": "number",
-       "backoffFactor": "number",
-       "giveUp": "bool",
-       "maxAttempts": "number",
-       "maxDelaySec": "number",
-       "reason": "null",
-       "retrySec": "number",
-       "stableSec": "number"
-      }
-     },
-     "external": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "kind": "string",
-     "name": "string",
-     "owner": "string",
-     "port": "number",
-     "slot": "bool",
-     "status": "string",
-     "taskId": "null"
-    }
-   ],
-   "version": "string"
-  },
-  "status": 200
- },
- "mgmt /api/v1/stocks/quotes": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "items": [
-    {
-     "change": "number",
-     "channel": "string",
-     "id": "string",
-     "name": "string",
-     "pct": "number",
-     "preClose": "number",
-     "price": "number",
-     "quoteName": "string",
-     "reportKind": "string",
-     "symbol": "string",
-     "time": "string"
-    }
-   ],
-   "ok": "bool",
-   "session": "string"
-  },
-  "status": 200
- },
- "mgmt /api/v1/tools": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "ok": "bool",
-   "tools": [
-    {
-     "client": "string",
-     "core": "bool",
-     "count": "number",
-     "description": "string",
-     "icon": "string",
-     "id": "string",
-     "name": "string"
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/tunnel/overview": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "configured": "bool",
-   "giftTrafficGb": "number",
-   "limitGb": "number",
-   "ok": "bool",
-   "signedInToday": "bool",
-   "todayGiftGb": "number",
-   "traffic": {
-    "days": [
-     {
-      "date": "string"
-     }
-    ],
-    "sevenDays": "number",
-    "thirtyDays": "number",
-    "today": "number"
-   },
-   "tunnels": [
-    {
-     "active": "bool",
-     "localPort": "number",
-     "name": "string",
-     "protocol": "string",
-     "remotePort": "number",
-     "status": "string"
-    }
-   ],
-   "usedGb": "number",
-   "usedGbOfficial": "number"
-  },
-  "status": 200
- },
- "mgmt /api/v1/tunnel/quota": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "configured": "bool",
-   "giftTrafficGb": "number",
-   "ok": "bool",
-   "signedInToday": "bool",
-   "subscription": {
-    "bandwidth_limit_mb": "number",
-    "created_at": "string",
-    "end_date": "string",
-    "frpc_user": "string",
-    "id": "number",
-    "max_tunnels": "number",
-    "node_address": "string",
-    "node_id": "number",
-    "node_name": "string",
-    "node_port": "number",
-    "plan_id": "number",
-    "plan_limit_gb": "number",
-    "plan_name": "string",
-    "price": "string",
-    "start_date": "string",
-    "status": "string",
-    "subscription_nodes": [
-     {
-      "created_at": "string",
-      "frpc_user": "string",
-      "id": "number",
-      "node_address": "string",
-      "node_id": "number",
-      "node_name": "string",
-      "node_port": "number",
-      "status": "string",
-      "subscription_id": "number",
-      "tunnel_count": "number",
-      "updated_at": "string"
-     }
-    ],
-    "traffic_limit_gb": "number",
-    "traffic_price": "string",
-    "traffic_used_gb": "number",
-    "updated_at": "string",
-    "user_id": "number",
-    "user_name": "string"
-   },
-   "todayGiftGb": "number"
-  },
-  "status": 200
- },
- "mgmt /api/v1/units": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "ok": "bool",
-   "units": [
-    {
-     "actions": [
-      "string"
-     ],
-     "dependsOn": [],
-     "detail": {
-      "aliasOf": "string",
-      "category": "string",
-      "discovered": "bool",
-      "hasLogs": "bool",
-      "healthy": "bool",
-      "id": "string",
-      "lifecycle": "string",
-      "name": "string",
-      "port": "number",
-      "process": "string",
-      "running": "bool",
-      "selfHeal": {
-       "attempt": "number",
-       "backoffFactor": "number",
-       "giveUp": "bool",
-       "maxAttempts": "number",
-       "maxDelaySec": "number",
-       "reason": "null",
-       "retrySec": "number",
-       "stableSec": "number"
-      }
-     },
-     "external": "bool",
-     "healthy": "bool",
-     "id": "string",
-     "kind": "string",
-     "name": "string",
-     "owner": "string",
-     "port": "number",
-     "slot": "bool",
-     "status": "string",
-     "taskId": "null"
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/vault/items": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "items": [
-    {
-     "host": "string",
-     "id": "string",
-     "kind": "string",
-     "name": "string",
-     "note": "string"
-    }
-   ],
-   "ok": "bool"
-  },
-  "status": 200
- },
- "mgmt /api/v1/websearch/status": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "data": {
-    "activation": "string",
-    "baseUrl": "string",
-    "capabilities": [
-     "string"
-    ],
-    "configSummary": {
-     "allowedSearchEngines": [
-      "string"
-     ],
-     "defaultSearchEngine": "string",
-     "effectiveSearchMode": "string",
-     "fetchWebAllowInsecureTls": "bool",
-     "playwrightAvailable": "bool",
-     "playwrightUnavailableReason": "string",
-     "searchMode": "string",
-     "useProxy": "bool"
+      ],
+      "service": "string",
+      "warnings": []
     },
-    "daemon": "string",
-    "guard": {
-     "allowedEngines": [
-      "string"
-     ],
-     "defaultEngine": "string",
-     "entry": "string",
-     "port": "number"
-    },
-    "runtime": "string",
-    "version": "string"
-   },
-   "ok": "bool"
+    "status": 200
   },
-  "status": 200
- },
- "mgmt /help": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "auth": "string",
-   "base_url": "string",
-   "conventions": {
-    "写操作": "string",
-    "文件": "string",
-    "文档": "string",
-    "日志": "string",
-    "边界": "string",
-    "重启": "string"
-   },
-   "dict": {
-    "paths": {
-     "/api/v1/bridge/abort": "string",
-     "/api/v1/bridge/compact": "string",
-     "/api/v1/bridge/events": "string",
-     "/api/v1/bridge/model": "string",
-     "/api/v1/bridge/models": "string",
-     "/api/v1/bridge/permission/reply": "string",
-     "/api/v1/bridge/prompt": "string",
-     "/api/v1/bridge/question/reject": "string",
-     "/api/v1/bridge/question/reply": "string",
-     "/api/v1/bridge/session": "string",
-     "/api/v1/bridge/session/delete": "string",
-     "/api/v1/bridge/session/fork": "string",
-     "/api/v1/bridge/sessions": "string",
-     "/api/v1/chat/events": "string",
-     "/api/v1/chat/snapshot": "string",
-     "/api/v1/discovery": "string",
-     "/api/v1/h5/pull": "string",
-     "/api/v1/h5/tools": "string",
-     "/api/v1/providers/credentials": "string",
-     "/api/v1/quota/baseline": "string",
-     "/api/v1/settings": "string",
-     "/api/v1/stocks/quotes": "string",
-     "/api/v1/tools": "string",
-     "/api/v1/tunnel/checkin": "string",
-     "/api/v1/tunnel/overview": "string",
-     "/api/v1/tunnel/quota": "string",
-     "/api/v1/voice/stop": "string",
-     "/api/v1/websearch/status": "string",
-     "/help": "string"
-    },
-    "segments": {
-     "*": "string"
-    },
-    "skip": [
-     "string"
-    ]
-   },
-   "faces": [
-    {
-     "bind": "string",
-     "id": "string",
-     "port": "number",
-     "purpose": "string"
-    }
-   ],
-   "name": "string",
-   "ok": "bool",
-   "routes": [
-    {
-     "aliases": [
-      "string"
-     ],
-     "method": "string",
-     "path": "string",
-     "purpose": "string"
-    }
-   ],
-   "service": "string",
-   "services": [
-    {
-     "control_ids": [
-      "string"
-     ],
-     "id": "string",
-     "name": "string",
-     "port": "number"
-    }
-   ],
-   "tools": {
-    "base_url": "string",
-    "conventions": {
-     "envelope": "string",
-     "文档": "string",
-     "管理面": "string",
-     "调用入口": "string"
-    },
-    "name": "string",
-    "ok": "bool",
-    "routes": [
-     {
-      "method": "string",
-      "path": "string",
-      "purpose": "string"
-     }
-    ],
-    "service": "string",
-    "version": "string"
-   },
-   "version": "string"
-  },
-  "status": 200
- },
- "tools /health": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "daemonPid": "number",
-   "data": {
-    "daemonPid": "number",
-    "live": "bool",
-    "name": "string",
-    "ok": "bool",
-    "port": "number",
-    "projects": [
-     "string"
-    ],
-    "ready": "bool",
-    "service": "string",
-    "version": "string"
-   },
-   "error": "null",
-   "live": "bool",
-   "name": "string",
-   "ok": "bool",
-   "operation": "string",
-   "port": "number",
-   "projects": [
-    "string"
-   ],
-   "ready": "bool",
-   "schemaVersion": "string",
-   "service": "string",
-   "version": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "tools /help": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "auth": "string",
-   "base_url": "string",
-   "conventions": {
-    "写操作": "string",
-    "文件": "string",
-    "文档": "string",
-    "日志": "string",
-    "边界": "string",
-    "重启": "string"
-   },
-   "dict": {
-    "paths": {
-     "/api/v1/bridge/abort": "string",
-     "/api/v1/bridge/compact": "string",
-     "/api/v1/bridge/events": "string",
-     "/api/v1/bridge/model": "string",
-     "/api/v1/bridge/models": "string",
-     "/api/v1/bridge/permission/reply": "string",
-     "/api/v1/bridge/prompt": "string",
-     "/api/v1/bridge/question/reject": "string",
-     "/api/v1/bridge/question/reply": "string",
-     "/api/v1/bridge/session": "string",
-     "/api/v1/bridge/session/delete": "string",
-     "/api/v1/bridge/session/fork": "string",
-     "/api/v1/bridge/sessions": "string",
-     "/api/v1/chat/events": "string",
-     "/api/v1/chat/snapshot": "string",
-     "/api/v1/discovery": "string",
-     "/api/v1/h5/pull": "string",
-     "/api/v1/h5/tools": "string",
-     "/api/v1/providers/credentials": "string",
-     "/api/v1/quota/baseline": "string",
-     "/api/v1/settings": "string",
-     "/api/v1/stocks/quotes": "string",
-     "/api/v1/tools": "string",
-     "/api/v1/tunnel/checkin": "string",
-     "/api/v1/tunnel/overview": "string",
-     "/api/v1/tunnel/quota": "string",
-     "/api/v1/voice/stop": "string",
-     "/api/v1/websearch/status": "string",
-     "/help": "string"
-    },
-    "segments": {
-     "*": "string"
-    },
-    "skip": [
-     "string"
-    ]
-   },
-   "faces": [
-    {
-     "bind": "string",
-     "id": "string",
-     "port": "number",
-     "purpose": "string"
-    }
-   ],
-   "name": "string",
-   "ok": "bool",
-   "routes": [
-    {
-     "aliases": [
-      "string"
-     ],
-     "method": "string",
-     "path": "string",
-     "purpose": "string"
-    }
-   ],
-   "service": "string",
-   "services": [
-    {
-     "control_ids": [
-      "string"
-     ],
-     "id": "string",
-     "name": "string",
-     "port": "number"
-    }
-   ],
-   "tools": {
-    "base_url": "string",
-    "conventions": {
-     "envelope": "string",
-     "文档": "string",
-     "管理面": "string",
-     "调用入口": "string"
-    },
-    "name": "string",
-    "ok": "bool",
-    "routes": [
-     {
-      "method": "string",
-      "path": "string",
-      "purpose": "string"
-     }
-    ],
-    "service": "string",
-    "version": "string"
-   },
-   "version": "string"
-  },
-  "status": 200
- },
- "tools /v1/archive/digest": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
- },
- "tools /v1/archive/ledger": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "data": {
-    "count": "number",
-    "entries": {
-     "*": {}
-    },
-    "ledgerFile": "string"
-   },
-   "entries": {
-    "*": {}
-   },
-   "error": "null",
-   "ledgerFile": "string",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "tools /v1/catalog": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
- },
- "tools /v1/components": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "components": [
-    {
-     "name": "string",
-     "params": "string",
-     "purpose": "string",
-     "zh": "string"
-    }
-   ],
-   "count": "number",
-   "data": {
-    "components": [
-     {
-      "name": "string",
-      "params": "string",
-      "purpose": "string",
-      "zh": "string"
-     }
-    ],
-    "count": "number",
-    "ok": "bool"
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "tools /v1/docs": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "apiDocs": [
-    {
-     "module": "string"
-    }
-   ],
-   "data": {
-    "apiDocs": [
-     {
-      "module": "string"
-     }
-    ],
-    "docs": [
-     {
-      "id": "string",
-      "title": "string"
-     }
-    ],
-    "ok": "bool"
-   },
-   "docs": [
-    {
-     "id": "string",
-     "title": "string"
-    }
-   ],
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "tools /v1/dreams": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "data": {
-    "count": "number",
-    "items": [
-     {
-      "date": "string",
-      "metrics": {
-       "clusters": "number",
-       "disputed": "number",
-       "elapsedSec": "number",
-       "health": "number",
-       "memoryFiles": "number",
-       "merged": "number",
-       "promoted": "number",
-       "sessions": "number",
-       "superseded": "number"
+  "mgmt /api/v1/bridge/models": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "data": {
+        "models": [
+          {
+            "id": "string",
+            "name": "string",
+            "provider": "string"
+          }
+        ]
       },
-      "summary": "string"
-     }
-    ],
-    "ok": "bool",
-    "root": "string"
-   },
-   "error": "null",
-   "items": [
-    {
-     "date": "string",
-     "metrics": {
-      "clusters": "number",
-      "disputed": "number",
-      "elapsedSec": "number",
-      "health": "number",
-      "memoryFiles": "number",
-      "merged": "number",
-      "promoted": "number",
-      "sessions": "number",
-      "superseded": "number"
-     },
-     "summary": "string"
-    }
-   ],
-   "ok": "bool",
-   "operation": "string",
-   "root": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "tools /v1/market": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
- },
- "tools /v1/memory": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "counts": {
-    "": "number",
-    "执行纪律": "number",
-    "投资决策": "number",
-    "用户与协作方式": "number"
-   },
-   "data": {
-    "count": "number",
-    "counts": {
-     "": "number",
-     "执行纪律": "number",
-     "投资决策": "number",
-     "用户与协作方式": "number"
+      "error": "null",
+      "models": [
+        {
+          "id": "string",
+          "name": "string",
+          "provider": "string"
+        }
+      ],
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
     },
-    "docs": [
-     {
-      "file": "string",
-      "route": "string"
-     }
-    ],
-    "groups": [
-     "string"
-    ],
-    "hint": "string",
-    "omitted": "number",
-    "root": "string",
-    "total": "number"
-   },
-   "docs": [
-    {
-     "file": "string",
-     "route": "string"
-    }
-   ],
-   "error": "null",
-   "groups": [
-    "string"
-   ],
-   "hint": "string",
-   "ok": "bool",
-   "omitted": "number",
-   "operation": "string",
-   "root": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "total": "number",
-   "warnings": []
+    "status": 200
   },
-  "status": 200
- },
- "tools /v1/opencode/session/digest": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
+  "mgmt /api/v1/bridge/sessions": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "compactThreshold": "number",
+      "data": {
+        "compactThreshold": "number",
+        "sessions": [
+          {
+            "agent": "string",
+            "context": {
+              "modelId": "string",
+              "providerId": "string",
+              "tokens": "number"
+            },
+            "contextPct": "number",
+            "id": "string",
+            "messageCount": "number",
+            "name": "string"
+          }
+        ]
+      },
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "sessions": [
+        {
+          "agent": "string",
+          "context": {
+            "modelId": "string",
+            "providerId": "string",
+            "tokens": "number"
+          },
+          "contextPct": "number",
+          "id": "string",
+          "messageCount": "number",
+          "name": "string"
+        }
+      ],
+      "warnings": []
+    },
+    "status": 200
   },
-  "status": 400
- },
- "tools /v1/opencode/sessions": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "data": {
-    "sessions": [
-     {
-      "directory": "string",
-      "id": "string",
-      "layout": "string",
-      "messageCount": "number",
-      "timeCreated": "number",
-      "timeUpdated": "number",
-      "title": "string",
-      "version": "string"
-     }
-    ]
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "sessions": [
-    {
-     "directory": "string",
-     "id": "string",
-     "layout": "string",
-     "messageCount": "number",
-     "timeCreated": "number",
-     "timeUpdated": "number",
-     "title": "string",
-     "version": "string"
-    }
-   ],
-   "warnings": []
+  "mgmt /api/v1/browser/bookmarks": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "items": [
+        {
+          "id": "string",
+          "order": "number",
+          "title": "string",
+          "url": "string"
+        }
+      ],
+      "ok": "bool"
+    },
+    "status": 200
   },
-  "status": 200
- },
- "tools /v1/schedule/tasks": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "data": {
-    "serverTime": "number",
-    "tasks": [
-     {
-      "ai": "bool",
-      "defaultTime": "string",
-      "doneToday": "null",
-      "enabled": "bool",
-      "everySeconds": "null",
-      "hidden": "bool",
-      "id": "string",
-      "lastOk": "bool",
-      "lastResult": "string",
-      "lastRunAt": "number",
-      "lastTrigger": "string",
-      "name": "string",
-      "nextRunAt": "number",
-      "purpose": "string",
-      "removed": "bool",
-      "runOnStart": "bool",
-      "scheduleLabel": "string",
-      "tag": "string",
-      "time": "string",
-      "timeEditable": "bool",
-      "weekdays": [
-       "number"
+  "mgmt /api/v1/browser/downloads": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "expiresDays": "number",
+      "items": [],
+      "ok": "bool"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/chat/snapshot": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "contractVersion": "number",
+      "data": {
+        "contractVersion": "number",
+        "pending": [],
+        "seq": "number",
+        "sessions": [
+          {
+            "pendingCount": "number",
+            "sessionId": "string",
+            "status": "string",
+            "tools": [
+              {
+                "detail": "string",
+                "name": "string",
+                "raw": "string",
+                "state": "string",
+                "toolId": "string"
+              }
+            ],
+            "turnId": "string"
+          }
+        ]
+      },
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "pending": [],
+      "schemaVersion": "string",
+      "seq": "number",
+      "service": "string",
+      "sessions": [
+        {
+          "pendingCount": "number",
+          "sessionId": "string",
+          "status": "string",
+          "tools": [
+            {
+              "detail": "string",
+              "name": "string",
+              "raw": "string",
+              "state": "string",
+              "toolId": "string"
+            }
+          ],
+          "turnId": "string"
+        }
+      ],
+      "warnings": []
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/discovery": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "error": "string",
+      "message": "string",
+      "ok": "bool"
+    },
+    "status": 500
+  },
+  "mgmt /api/v1/documents": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "ok": "bool",
+      "root": "string",
+      "sections": [
+        {
+          "id": "string",
+          "title": "string"
+        }
       ]
-     }
-    ],
-    "timeZone": "string"
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "serverTime": "number",
-   "service": "string",
-   "tasks": [
-    {
-     "ai": "bool",
-     "defaultTime": "string",
-     "doneToday": "null",
-     "enabled": "bool",
-     "everySeconds": "null",
-     "hidden": "bool",
-     "id": "string",
-     "lastOk": "bool",
-     "lastResult": "string",
-     "lastRunAt": "number",
-     "lastTrigger": "string",
-     "name": "string",
-     "nextRunAt": "number",
-     "purpose": "string",
-     "removed": "bool",
-     "runOnStart": "bool",
-     "scheduleLabel": "string",
-     "tag": "string",
-     "time": "string",
-     "timeEditable": "bool",
-     "weekdays": [
-      "number"
-     ]
-    }
-   ],
-   "timeZone": "string",
-   "warnings": []
-  },
-  "status": 200
- },
- "tools /v1/search": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
- },
- "tools /v1/search/all": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
- },
- "tools /v1/search/fetch": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
- },
- "tools /v1/search/status": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "activation": "string",
-   "baseUrl": "string",
-   "capabilities": [
-    "string"
-   ],
-   "configSummary": {
-    "allowedSearchEngines": [
-     "string"
-    ],
-    "defaultSearchEngine": "string",
-    "effectiveSearchMode": "string",
-    "fetchWebAllowInsecureTls": "bool",
-    "playwrightAvailable": "bool",
-    "playwrightUnavailableReason": "string",
-    "searchMode": "string",
-    "useProxy": "bool"
-   },
-   "daemon": "string",
-   "data": {
-    "activation": "string",
-    "baseUrl": "string",
-    "capabilities": [
-     "string"
-    ],
-    "configSummary": {
-     "allowedSearchEngines": [
-      "string"
-     ],
-     "defaultSearchEngine": "string",
-     "effectiveSearchMode": "string",
-     "fetchWebAllowInsecureTls": "bool",
-     "playwrightAvailable": "bool",
-     "playwrightUnavailableReason": "string",
-     "searchMode": "string",
-     "useProxy": "bool"
     },
-    "daemon": "string",
-    "guard": {
-     "allowedEngines": [
-      "string"
-     ],
-     "defaultEngine": "string",
-     "entry": "string",
-     "port": "number"
+    "status": 200
+  },
+  "mgmt /api/v1/dreams": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "items": [
+        {
+          "date": "string",
+          "metrics": {
+            "clusters": "number",
+            "disputed": "number",
+            "elapsedSec": "number",
+            "health": "number",
+            "memoryFiles": "number",
+            "merged": "number",
+            "promoted": "number",
+            "sessions": "number",
+            "superseded": "number"
+          },
+          "summary": "string"
+        }
+      ],
+      "ok": "bool",
+      "root": "string"
     },
-    "runtime": "string",
-    "version": "string"
-   },
-   "error": "null",
-   "guard": {
-    "allowedEngines": [
-     "string"
-    ],
-    "defaultEngine": "string",
-    "entry": "string",
-    "port": "number"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "runtime": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "version": "string",
-   "warnings": []
+    "status": 200
   },
-  "status": 200
- },
- "tools /v1/secret": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "categories": [
-    {
-     "name": "string"
-    }
-   ],
-   "count": "number",
-   "data": {
-    "categories": [
-     {
-      "name": "string"
-     }
-    ],
-    "count": "number"
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
+  "mgmt /api/v1/files": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "error": "string",
+      "message": "string",
+      "ok": "bool"
+    },
+    "status": 401
   },
-  "status": 200
- },
- "tools /v1/skill": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "data": {
-    "count": "number",
-    "skills": [
-     {
-      "description": "string",
+  "mgmt /api/v1/h5/tools": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "items": [
+        {
+          "description": "string",
+          "files": "number",
+          "icon": "string",
+          "id": "string",
+          "name": "string",
+          "plugin": "string",
+          "shared": [
+            "string"
+          ],
+          "sharedBytes": "number",
+          "totalBytes": "number",
+          "version": "string"
+        }
+      ],
+      "ok": "bool",
+      "shared": [
+        {
+          "files": "number",
+          "name": "string",
+          "usedBy": [
+            "string"
+          ]
+        }
+      ]
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/mac/processes": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "apps": [
+        {
+          "background": "bool",
+          "bundleId": "string",
+          "closable": "bool",
+          "cpuPercent": "number",
+          "front": "bool",
+          "memoryPercent": "number",
+          "name": "string",
+          "processCount": "number"
+        }
+      ],
+      "ok": "bool",
+      "processes": [
+        {
+          "closable": "bool",
+          "command": "string",
+          "cpuPercent": "number",
+          "memoryPercent": "number",
+          "name": "string",
+          "status": "string",
+          "usagePercent": "number"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/memory": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "counts": {
+        "": "number",
+        "执行纪律": "number",
+        "投资决策": "number",
+        "用户与协作方式": "number"
+      },
+      "docs": [
+        {
+          "created": "string",
+          "description": "string",
+          "file": "string",
+          "group": "string",
+          "lines": "number",
+          "name": "string",
+          "scope": "string",
+          "type": "string",
+          "updated": "string"
+        }
+      ],
+      "groups": [
+        "string"
+      ],
+      "ok": "bool",
+      "operation": "string",
+      "root": "string",
+      "total": "number"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/models": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "default": {
+        "model": "string",
+        "provider": "string"
+      },
+      "ok": "bool",
+      "providers": [
+        {
+          "bridgeProvider": "string",
+          "configured": "bool",
+          "group": "string",
+          "id": "string",
+          "models": [
+            {
+              "description": "string",
+              "enabled": "bool",
+              "id": "string",
+              "name": "string",
+              "pricing": {
+                "cacheReadPerMillion": "number",
+                "hasTimeMultipliers": "bool",
+                "inputPerMillion": "number",
+                "outputPerMillion": "number"
+              }
+            }
+          ],
+          "name": "string",
+          "source": "string"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/overview": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "autoRelaunch": "bool",
+      "devices": {
+        "offline": [],
+        "online": "number",
+        "total": "number"
+      },
+      "ok": "bool",
+      "services": {
+        "running": "number",
+        "total": "number"
+      },
+      "version": "string"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/providers/credentials": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "ok": "bool",
+      "providers": {
+        "bai": {
+          "apiKey": "string",
+          "base": "string",
+          "configured": "bool",
+          "proxy": {
+            "host": "string",
+            "open": "bool",
+            "port": "number",
+            "via": "string"
+          }
+        },
+        "cmd": {
+          "apiKey": "string",
+          "base": "string",
+          "configured": "bool"
+        },
+        "deepseek": {
+          "apiKey": "string",
+          "base": "string",
+          "configured": "bool"
+        },
+        "opencode-go": {
+          "apiKey": "string",
+          "base": "string",
+          "configured": "bool"
+        }
+      },
+      "units": {
+        "baiCreditsPerUsd": "number",
+        "baiRmbPerUsd": "number"
+      }
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/quota/baseline": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "credits": "null",
+      "data": "null",
+      "date": "null",
+      "ok": "bool",
+      "source": "null"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/records": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "ok": "bool",
+      "records": [
+        {
+          "ok": "bool",
+          "result": "string",
+          "seconds": "number",
+          "trigger": "string",
+          "unit": "string"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/settings": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "autoRelaunch": "bool",
+      "ok": "bool"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/snapshot": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "autoRelaunch": "bool",
+      "debugTarget": {
+        "key": "string",
+        "name": "string",
+        "reason": "string",
+        "serial": "string",
+        "transport": "string",
+        "usable": "bool"
+      },
+      "devices": [
+        {
+          "busy": "bool",
+          "connection": "string",
+          "debuggable": "bool",
+          "deviceId": "string",
+          "discovered": "bool",
+          "hint": "string",
+          "key": "string",
+          "name": "string",
+          "self": "bool",
+          "serial": "string",
+          "statusText": "string"
+        }
+      ],
+      "full_disk_access": {
+        "available": "bool",
+        "interpreter": "string",
+        "ok": "bool",
+        "path": "string"
+      },
+      "groups": [
+        {
+          "kind": "string",
+          "units": [
+            {
+              "actions": [
+                "string"
+              ],
+              "dependsOn": [],
+              "detail": {
+                "aliasOf": "string",
+                "category": "string",
+                "discovered": "bool",
+                "hasLogs": "bool",
+                "healthy": "bool",
+                "id": "string",
+                "lifecycle": "string",
+                "name": "string",
+                "port": "number",
+                "process": "string",
+                "running": "bool",
+                "selfHeal": {
+                  "attempt": "number",
+                  "backoffFactor": "number",
+                  "giveUp": "bool",
+                  "maxAttempts": "number",
+                  "maxDelaySec": "number",
+                  "reason": "null",
+                  "retrySec": "number",
+                  "stableSec": "number"
+                }
+              },
+              "external": "bool",
+              "healthy": "bool",
+              "id": "string",
+              "kind": "string",
+              "name": "string",
+              "owner": "string",
+              "port": "number",
+              "slot": "bool",
+              "status": "string",
+              "taskId": "null"
+            }
+          ]
+        }
+      ],
+      "ok": "bool",
+      "serverTime": "null",
+      "service": "string",
+      "servicesOrder": [
+        "string"
+      ],
+      "units": [
+        {
+          "actions": [
+            "string"
+          ],
+          "dependsOn": [],
+          "detail": {
+            "aliasOf": "string",
+            "category": "string",
+            "discovered": "bool",
+            "hasLogs": "bool",
+            "healthy": "bool",
+            "id": "string",
+            "lifecycle": "string",
+            "name": "string",
+            "port": "number",
+            "process": "string",
+            "running": "bool",
+            "selfHeal": {
+              "attempt": "number",
+              "backoffFactor": "number",
+              "giveUp": "bool",
+              "maxAttempts": "number",
+              "maxDelaySec": "number",
+              "reason": "null",
+              "retrySec": "number",
+              "stableSec": "number"
+            }
+          },
+          "external": "bool",
+          "healthy": "bool",
+          "id": "string",
+          "kind": "string",
+          "name": "string",
+          "owner": "string",
+          "port": "number",
+          "slot": "bool",
+          "status": "string",
+          "taskId": "null"
+        }
+      ],
+      "version": "string"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/stocks/quotes": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "items": [
+        {
+          "change": "number",
+          "channel": "string",
+          "id": "string",
+          "name": "string",
+          "pct": "number",
+          "preClose": "number",
+          "price": "number",
+          "quoteName": "string",
+          "reportKind": "string",
+          "symbol": "string",
+          "time": "string"
+        }
+      ],
+      "ok": "bool",
+      "session": "string"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/tools": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "ok": "bool",
+      "tools": [
+        {
+          "client": "string",
+          "core": "bool",
+          "count": "number",
+          "description": "string",
+          "icon": "string",
+          "id": "string",
+          "name": "string"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/tunnel/overview": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "configured": "bool",
+      "giftTrafficGb": "number",
+      "limitGb": "number",
+      "ok": "bool",
+      "signedInToday": "bool",
+      "todayGiftGb": "number",
+      "traffic": {
+        "days": [
+          {
+            "date": "string"
+          }
+        ],
+        "sevenDays": "number",
+        "thirtyDays": "number",
+        "today": "number"
+      },
+      "tunnels": [
+        {
+          "active": "bool",
+          "localPort": "number",
+          "name": "string",
+          "protocol": "string",
+          "remotePort": "number",
+          "status": "string"
+        }
+      ],
+      "usedGb": "number",
+      "usedGbOfficial": "number"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/tunnel/quota": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "configured": "bool",
+      "giftTrafficGb": "number",
+      "ok": "bool",
+      "signedInToday": "bool",
+      "subscription": {
+        "bandwidth_limit_mb": "number",
+        "created_at": "string",
+        "end_date": "string",
+        "frpc_user": "string",
+        "id": "number",
+        "max_tunnels": "number",
+        "node_address": "string",
+        "node_id": "number",
+        "node_name": "string",
+        "node_port": "number",
+        "plan_id": "number",
+        "plan_limit_gb": "number",
+        "plan_name": "string",
+        "price": "string",
+        "start_date": "string",
+        "status": "string",
+        "subscription_nodes": [
+          {
+            "created_at": "string",
+            "frpc_user": "string",
+            "id": "number",
+            "node_address": "string",
+            "node_id": "number",
+            "node_name": "string",
+            "node_port": "number",
+            "status": "string",
+            "subscription_id": "number",
+            "tunnel_count": "number",
+            "updated_at": "string"
+          }
+        ],
+        "traffic_limit_gb": "number",
+        "traffic_price": "string",
+        "traffic_used_gb": "number",
+        "updated_at": "string",
+        "user_id": "number",
+        "user_name": "string"
+      },
+      "todayGiftGb": "number"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/units": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "ok": "bool",
+      "units": [
+        {
+          "actions": [
+            "string"
+          ],
+          "dependsOn": [],
+          "detail": {
+            "aliasOf": "string",
+            "category": "string",
+            "discovered": "bool",
+            "hasLogs": "bool",
+            "healthy": "bool",
+            "id": "string",
+            "lifecycle": "string",
+            "name": "string",
+            "port": "number",
+            "process": "string",
+            "running": "bool",
+            "selfHeal": {
+              "attempt": "number",
+              "backoffFactor": "number",
+              "giveUp": "bool",
+              "maxAttempts": "number",
+              "maxDelaySec": "number",
+              "reason": "null",
+              "retrySec": "number",
+              "stableSec": "number"
+            }
+          },
+          "external": "bool",
+          "healthy": "bool",
+          "id": "string",
+          "kind": "string",
+          "name": "string",
+          "owner": "string",
+          "port": "number",
+          "slot": "bool",
+          "status": "string",
+          "taskId": "null"
+        }
+      ]
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/vault/items": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "items": [
+        {
+          "host": "string",
+          "id": "string",
+          "kind": "string",
+          "name": "string",
+          "note": "string"
+        }
+      ],
+      "ok": "bool"
+    },
+    "status": 200
+  },
+  "mgmt /api/v1/websearch/status": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "data": {
+        "activation": "string",
+        "baseUrl": "string",
+        "capabilities": [
+          "string"
+        ],
+        "configSummary": {
+          "allowedSearchEngines": [
+            "string"
+          ],
+          "defaultSearchEngine": "string",
+          "effectiveSearchMode": "string",
+          "fetchWebAllowInsecureTls": "bool",
+          "playwrightAvailable": "bool",
+          "playwrightUnavailableReason": "string",
+          "searchMode": "string",
+          "useProxy": "bool"
+        },
+        "daemon": "string",
+        "guard": {
+          "allowedEngines": [
+            "string"
+          ],
+          "defaultEngine": "string",
+          "entry": "string",
+          "port": "number"
+        },
+        "runtime": "string",
+        "version": "string"
+      },
+      "ok": "bool"
+    },
+    "status": 200
+  },
+  "mgmt /help": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "auth": "string",
+      "base_url": "string",
+      "conventions": {
+        "写操作": "string",
+        "文件": "string",
+        "文档": "string",
+        "日志": "string",
+        "边界": "string",
+        "重启": "string"
+      },
+      "dict": {
+        "paths": {
+          "/api/v1/bridge/abort": "string",
+          "/api/v1/bridge/compact": "string",
+          "/api/v1/bridge/events": "string",
+          "/api/v1/bridge/model": "string",
+          "/api/v1/bridge/models": "string",
+          "/api/v1/bridge/permission/reply": "string",
+          "/api/v1/bridge/prompt": "string",
+          "/api/v1/bridge/question/reject": "string",
+          "/api/v1/bridge/question/reply": "string",
+          "/api/v1/bridge/session": "string",
+          "/api/v1/bridge/session/delete": "string",
+          "/api/v1/bridge/session/fork": "string",
+          "/api/v1/bridge/sessions": "string",
+          "/api/v1/chat/events": "string",
+          "/api/v1/chat/snapshot": "string",
+          "/api/v1/discovery": "string",
+          "/api/v1/h5/pull": "string",
+          "/api/v1/h5/tools": "string",
+          "/api/v1/providers/credentials": "string",
+          "/api/v1/quota/baseline": "string",
+          "/api/v1/settings": "string",
+          "/api/v1/stocks/quotes": "string",
+          "/api/v1/tools": "string",
+          "/api/v1/tunnel/checkin": "string",
+          "/api/v1/tunnel/overview": "string",
+          "/api/v1/tunnel/quota": "string",
+          "/api/v1/voice/stop": "string",
+          "/api/v1/websearch/status": "string",
+          "/help": "string"
+        },
+        "segments": {
+          "*": "string"
+        },
+        "skip": [
+          "string"
+        ]
+      },
+      "faces": [
+        {
+          "bind": "string",
+          "id": "string",
+          "port": "number",
+          "purpose": "string"
+        }
+      ],
       "name": "string",
-      "updated": "string"
-     }
-    ]
-   },
-   "error": "null",
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "skills": [
-    {
-     "description": "string",
-     "name": "string",
-     "updated": "string"
-    }
-   ],
-   "warnings": []
+      "ok": "bool",
+      "routes": [
+        {
+          "aliases": [
+            "string"
+          ],
+          "method": "string",
+          "path": "string",
+          "purpose": "string"
+        }
+      ],
+      "service": "string",
+      "services": [
+        {
+          "control_ids": [
+            "string"
+          ],
+          "id": "string",
+          "name": "string",
+          "port": "number"
+        }
+      ],
+      "tools": {
+        "base_url": "string",
+        "conventions": {
+          "envelope": "string",
+          "文档": "string",
+          "管理面": "string",
+          "调用入口": "string"
+        },
+        "name": "string",
+        "ok": "bool",
+        "routes": [
+          {
+            "method": "string",
+            "path": "string",
+            "purpose": "string"
+          }
+        ],
+        "service": "string",
+        "version": "string"
+      },
+      "version": "string"
+    },
+    "status": 200
   },
-  "status": 200
- }
+  "tools /health": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "daemonPid": "number",
+      "data": {
+        "daemonPid": "number",
+        "live": "bool",
+        "name": "string",
+        "ok": "bool",
+        "port": "number",
+        "projects": [
+          "string"
+        ],
+        "ready": "bool",
+        "service": "string",
+        "version": "string"
+      },
+      "error": "null",
+      "live": "bool",
+      "name": "string",
+      "ok": "bool",
+      "operation": "string",
+      "port": "number",
+      "projects": [
+        "string"
+      ],
+      "ready": "bool",
+      "schemaVersion": "string",
+      "service": "string",
+      "version": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /help": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "auth": "string",
+      "base_url": "string",
+      "conventions": {
+        "写操作": "string",
+        "文件": "string",
+        "文档": "string",
+        "日志": "string",
+        "边界": "string",
+        "重启": "string"
+      },
+      "dict": {
+        "paths": {
+          "/api/v1/bridge/abort": "string",
+          "/api/v1/bridge/compact": "string",
+          "/api/v1/bridge/events": "string",
+          "/api/v1/bridge/model": "string",
+          "/api/v1/bridge/models": "string",
+          "/api/v1/bridge/permission/reply": "string",
+          "/api/v1/bridge/prompt": "string",
+          "/api/v1/bridge/question/reject": "string",
+          "/api/v1/bridge/question/reply": "string",
+          "/api/v1/bridge/session": "string",
+          "/api/v1/bridge/session/delete": "string",
+          "/api/v1/bridge/session/fork": "string",
+          "/api/v1/bridge/sessions": "string",
+          "/api/v1/chat/events": "string",
+          "/api/v1/chat/snapshot": "string",
+          "/api/v1/discovery": "string",
+          "/api/v1/h5/pull": "string",
+          "/api/v1/h5/tools": "string",
+          "/api/v1/providers/credentials": "string",
+          "/api/v1/quota/baseline": "string",
+          "/api/v1/settings": "string",
+          "/api/v1/stocks/quotes": "string",
+          "/api/v1/tools": "string",
+          "/api/v1/tunnel/checkin": "string",
+          "/api/v1/tunnel/overview": "string",
+          "/api/v1/tunnel/quota": "string",
+          "/api/v1/voice/stop": "string",
+          "/api/v1/websearch/status": "string",
+          "/help": "string"
+        },
+        "segments": {
+          "*": "string"
+        },
+        "skip": [
+          "string"
+        ]
+      },
+      "faces": [
+        {
+          "bind": "string",
+          "id": "string",
+          "port": "number",
+          "purpose": "string"
+        }
+      ],
+      "name": "string",
+      "ok": "bool",
+      "routes": [
+        {
+          "aliases": [
+            "string"
+          ],
+          "method": "string",
+          "path": "string",
+          "purpose": "string"
+        }
+      ],
+      "service": "string",
+      "services": [
+        {
+          "control_ids": [
+            "string"
+          ],
+          "id": "string",
+          "name": "string",
+          "port": "number"
+        }
+      ],
+      "tools": {
+        "base_url": "string",
+        "conventions": {
+          "envelope": "string",
+          "文档": "string",
+          "管理面": "string",
+          "调用入口": "string"
+        },
+        "name": "string",
+        "ok": "bool",
+        "routes": [
+          {
+            "method": "string",
+            "path": "string",
+            "purpose": "string"
+          }
+        ],
+        "service": "string",
+        "version": "string"
+      },
+      "version": "string"
+    },
+    "status": 200
+  },
+  "tools /v1/archive/digest": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "data": "null",
+      "error": {
+        "code": "string",
+        "message": "string",
+        "retryable": "bool"
+      },
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 400
+  },
+  "tools /v1/archive/ledger": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "data": {
+        "count": "number",
+        "entries": {
+          "*": {}
+        },
+        "ledgerFile": "string"
+      },
+      "entries": {
+        "*": {}
+      },
+      "error": "null",
+      "ledgerFile": "string",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/catalog": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "data": "null",
+      "error": {
+        "code": "string",
+        "message": "string",
+        "retryable": "bool"
+      },
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 400
+  },
+  "tools /v1/components": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "components": [
+        {
+          "name": "string",
+          "params": "string",
+          "purpose": "string",
+          "zh": "string"
+        }
+      ],
+      "count": "number",
+      "data": {
+        "components": [
+          {
+            "name": "string",
+            "params": "string",
+            "purpose": "string",
+            "zh": "string"
+          }
+        ],
+        "count": "number",
+        "ok": "bool"
+      },
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/docs": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "apiDocs": [
+        {
+          "module": "string"
+        }
+      ],
+      "data": {
+        "apiDocs": [
+          {
+            "module": "string"
+          }
+        ],
+        "docs": [
+          {
+            "id": "string",
+            "title": "string"
+          }
+        ],
+        "ok": "bool"
+      },
+      "docs": [
+        {
+          "id": "string",
+          "title": "string"
+        }
+      ],
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/dreams": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "data": {
+        "count": "number",
+        "items": [
+          {
+            "date": "string",
+            "metrics": {
+              "clusters": "number",
+              "disputed": "number",
+              "elapsedSec": "number",
+              "health": "number",
+              "memoryFiles": "number",
+              "merged": "number",
+              "promoted": "number",
+              "sessions": "number",
+              "superseded": "number"
+            },
+            "summary": "string"
+          }
+        ],
+        "ok": "bool",
+        "root": "string"
+      },
+      "error": "null",
+      "items": [
+        {
+          "date": "string",
+          "metrics": {
+            "clusters": "number",
+            "disputed": "number",
+            "elapsedSec": "number",
+            "health": "number",
+            "memoryFiles": "number",
+            "merged": "number",
+            "promoted": "number",
+            "sessions": "number",
+            "superseded": "number"
+          },
+          "summary": "string"
+        }
+      ],
+      "ok": "bool",
+      "operation": "string",
+      "root": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/market": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "data": "null",
+      "error": {
+        "code": "string",
+        "message": "string",
+        "retryable": "bool"
+      },
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 400
+  },
+  "tools /v1/memory": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "counts": {
+        "": "number",
+        "执行纪律": "number",
+        "投资决策": "number",
+        "用户与协作方式": "number"
+      },
+      "data": {
+        "count": "number",
+        "counts": {
+          "": "number",
+          "执行纪律": "number",
+          "投资决策": "number",
+          "用户与协作方式": "number"
+        },
+        "docs": [
+          {
+            "file": "string",
+            "route": "string"
+          }
+        ],
+        "groups": [
+          "string"
+        ],
+        "hint": "string",
+        "omitted": "number",
+        "root": "string",
+        "total": "number"
+      },
+      "docs": [
+        {
+          "file": "string",
+          "route": "string"
+        }
+      ],
+      "error": "null",
+      "groups": [
+        "string"
+      ],
+      "hint": "string",
+      "ok": "bool",
+      "omitted": "number",
+      "operation": "string",
+      "root": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "total": "number",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/opencode/session/digest": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "data": "null",
+      "error": {
+        "code": "string",
+        "message": "string",
+        "retryable": "bool"
+      },
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 400
+  },
+  "tools /v1/opencode/sessions": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "data": {
+        "sessions": [
+          {
+            "directory": "string",
+            "id": "string",
+            "layout": "string",
+            "messageCount": "number",
+            "timeCreated": "number",
+            "timeUpdated": "number",
+            "title": "string",
+            "version": "string"
+          }
+        ]
+      },
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "sessions": [
+        {
+          "directory": "string",
+          "id": "string",
+          "layout": "string",
+          "messageCount": "number",
+          "timeCreated": "number",
+          "timeUpdated": "number",
+          "title": "string",
+          "version": "string"
+        }
+      ],
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/schedule/tasks": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "data": {
+        "serverTime": "number",
+        "tasks": [
+          {
+            "ai": "bool",
+            "defaultTime": "string",
+            "doneToday": "null",
+            "enabled": "bool",
+            "everySeconds": "null",
+            "hidden": "bool",
+            "id": "string",
+            "lastOk": "bool",
+            "lastResult": "string",
+            "lastRunAt": "number",
+            "lastTrigger": "string",
+            "name": "string",
+            "nextRunAt": "number",
+            "purpose": "string",
+            "removed": "bool",
+            "runOnStart": "bool",
+            "scheduleLabel": "string",
+            "tag": "string",
+            "time": "string",
+            "timeEditable": "bool",
+            "weekdays": [
+              "number"
+            ]
+          }
+        ],
+        "timeZone": "string"
+      },
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "serverTime": "number",
+      "service": "string",
+      "tasks": [
+        {
+          "ai": "bool",
+          "defaultTime": "string",
+          "doneToday": "null",
+          "enabled": "bool",
+          "everySeconds": "null",
+          "hidden": "bool",
+          "id": "string",
+          "lastOk": "bool",
+          "lastResult": "string",
+          "lastRunAt": "number",
+          "lastTrigger": "string",
+          "name": "string",
+          "nextRunAt": "number",
+          "purpose": "string",
+          "removed": "bool",
+          "runOnStart": "bool",
+          "scheduleLabel": "string",
+          "tag": "string",
+          "time": "string",
+          "timeEditable": "bool",
+          "weekdays": [
+            "number"
+          ]
+        }
+      ],
+      "timeZone": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/search": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "data": "null",
+      "error": {
+        "code": "string",
+        "message": "string",
+        "retryable": "bool"
+      },
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 400
+  },
+  "tools /v1/search/fetch": {
+    "intent": "error",
+    "kind": "json",
+    "shape": {
+      "data": "null",
+      "error": {
+        "code": "string",
+        "message": "string",
+        "retryable": "bool"
+      },
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 400
+  },
+  "tools /v1/search/status": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "activation": "string",
+      "baseUrl": "string",
+      "capabilities": [
+        "string"
+      ],
+      "configSummary": {
+        "allowedSearchEngines": [
+          "string"
+        ],
+        "defaultSearchEngine": "string",
+        "effectiveSearchMode": "string",
+        "fetchWebAllowInsecureTls": "bool",
+        "playwrightAvailable": "bool",
+        "playwrightUnavailableReason": "string",
+        "searchMode": "string",
+        "useProxy": "bool"
+      },
+      "daemon": "string",
+      "data": {
+        "activation": "string",
+        "baseUrl": "string",
+        "capabilities": [
+          "string"
+        ],
+        "configSummary": {
+          "allowedSearchEngines": [
+            "string"
+          ],
+          "defaultSearchEngine": "string",
+          "effectiveSearchMode": "string",
+          "fetchWebAllowInsecureTls": "bool",
+          "playwrightAvailable": "bool",
+          "playwrightUnavailableReason": "string",
+          "searchMode": "string",
+          "useProxy": "bool"
+        },
+        "daemon": "string",
+        "guard": {
+          "allowedEngines": [
+            "string"
+          ],
+          "defaultEngine": "string",
+          "entry": "string",
+          "port": "number"
+        },
+        "runtime": "string",
+        "version": "string"
+      },
+      "error": "null",
+      "guard": {
+        "allowedEngines": [
+          "string"
+        ],
+        "defaultEngine": "string",
+        "entry": "string",
+        "port": "number"
+      },
+      "ok": "bool",
+      "operation": "string",
+      "runtime": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "version": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/secret": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "categories": [
+        {
+          "name": "string"
+        }
+      ],
+      "count": "number",
+      "data": {
+        "categories": [
+          {
+            "name": "string"
+          }
+        ],
+        "count": "number"
+      },
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "warnings": []
+    },
+    "status": 200
+  },
+  "tools /v1/skill": {
+    "intent": "success",
+    "kind": "json",
+    "shape": {
+      "count": "number",
+      "data": {
+        "count": "number",
+        "skills": [
+          {
+            "description": "string",
+            "name": "string",
+            "updated": "string"
+          }
+        ]
+      },
+      "error": "null",
+      "ok": "bool",
+      "operation": "string",
+      "schemaVersion": "string",
+      "service": "string",
+      "skills": [
+        {
+          "description": "string",
+          "name": "string",
+          "updated": "string"
+        }
+      ],
+      "warnings": []
+    },
+    "status": 200
+  }
 }

@@ -87,6 +87,7 @@ class SearchAllTest(unittest.TestCase):
         }}, ensure_ascii=False), encoding='utf-8')
         search_all._TAG_CACHE.update(sig=None, map={})
         self.patches = [
+            mock.patch.object(config, 'AI_ROOT', base),
             mock.patch.object(config, 'DOCUMENT_ROOT', str(self.docs)),
             mock.patch.object(memory, 'ROOT', self.memory),
             mock.patch.object(config, 'SKILL_ROOT', str(self.skills)),
@@ -165,9 +166,17 @@ class SearchAllTest(unittest.TestCase):
         from guard import tools
         op, payload, warnings = tools.dispatch(
             'GET', '/v1/search/all', {'q': ['部署'], 'source': ['doc']}, None)
-        self.assertEqual(op, 'search.all')
+        self.assertEqual(op, 'search')
         self.assertNotIn('warnings', payload)
         self.assertIsInstance(warnings, list)
+
+    def test_tool_face_requires_source(self):
+        """工具面必须点名检索类型（2026-11-21 用户定）：不给 source 直接 400，不六源全查。"""
+        from guard import tools
+        with self.assertRaises(tools.ToolError) as ctx:
+            tools.dispatch('GET', '/v1/search/all', {'q': ['部署']}, None)
+        self.assertEqual(ctx.exception.code, 'INVALID_ARGUMENT')
+        self.assertIn('source', ctx.exception.message)
 
     def test_broken_source_only_warns(self):
         self.index.unlink()

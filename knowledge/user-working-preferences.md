@@ -26,7 +26,7 @@ updated: 2026-11-20
 
 <!-- claim: id=C-1dc476 kind=rule since=2026-08-25 links=- -->
 ### 推送默认全量。
-**推送默认全量。** 用户说「推送」即把指定仓库当前所有改动全量提交推送；正式运行库（`*.sqlite3`、`*.db`）不是备份、必须包含；只有明确标注备份的（`.bak`、`backup` 目录、`-backup`/`.backup` 后缀）才排除。除非发现凭据密钥隐私文件，不再追问范围。走 `guard_git_sync`（repos 指定、apply=true、message 必填），提交前用 apply=false 盘点一次。
+**推送默认全量。** 用户说「推送」即把指定仓库当前所有改动全量提交推送；正式运行库（`*.sqlite3`、`*.db`）不是备份、必须包含；只有明确标注备份的（`.bak`、`backup` 目录、`-backup`/`.backup` 后缀）才排除。除非发现凭据密钥隐私文件，不再追问范围。走 `guard(op="git.sync")`（repos 指定、apply=true、message 必填），提交前用 apply=false 盘点一次。
 
 <!-- claim: id=C-6d5b33 kind=judgment since=2026-08-25 links=- -->
 ### 前端排查自己取证。

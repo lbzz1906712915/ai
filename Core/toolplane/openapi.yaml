@@ -7,7 +7,8 @@ info:
     供模型调用，仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
     "服务供给"类——给守护 APP 等端上工具的管理路由契约在同项目 openapi.yaml。
     Guard（guard）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、能力发现、
-    Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help 的 tools 键。
+    Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help
+    （默认一级菜单，?module=某组 取一组，?full=1 全量，工具面详情在 tools 键）。
     本面所有接口（OPTIONS 除外）返回统一 Envelope。
     调用入口政策与 MCP 工具名映射：AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥
     （guard/mcp_hub.py，工具名取能力清单的 mcpTool 字段）内部传输与本机运维，
@@ -17,8 +18,8 @@ info:
     GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→不进 MCP；
     GET /v1/market→guard_market_query；
     GET /v1/bili→guard_bili_extract；
-    GET /v1/memory→不进 MCP（记忆正文走 guard_search_all 的 file=/kind=index）；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→不进 MCP；POST /v1/memory/write→guard_memory_write；
-    GET /v1/search/all→guard_search_all（唯一检索入口，记忆正文也归它）；
+    GET /v1/memory→不进 MCP（记忆正文走 guard_search 的 file=/kind=index）；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→不进 MCP；POST /v1/memory/write→guard_memory_write；
+    GET /v1/search/all→guard_search（分类检索，source 必填；记忆正文也归它）；
     GET /v1/archive/digest→不进 MCP；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
     GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→guard_opencode_session_delete；
     POST /v1/android/build、POST /v1/android/pair、POST /v1/android/reconnect：普通 HTTP 接口，不进 MCP；
@@ -66,7 +67,12 @@ paths:
     get:
       tags: [System]
       operationId: systemHelp
-      summary: 工具面接口自述（调用前先查这里）
+      summary: 守护接口自述（默认一级菜单，ModuleId 点名取一组，FullFlag 才回全量）
+      description: >-
+        一次会话通常只用到一两组接口，所以默认只回一级菜单（每组一句概括与条数），
+        要看某一组就传 module（取值见菜单键），全量（运维与契约校验）传 full=1。
+      parameters:
+        - $ref: '#/components/parameters/HelpQuery'
       responses: { '200': { $ref: '#/components/responses/Success' } }
   /health:
     get:
@@ -670,18 +676,20 @@ paths:
     get:
       tags: [Docs]
       operationId: searchAll
-      summary: 唯一检索入口：一次查六源（文档/记忆/组件/技能/接口文档/工具清单），记忆正文也从这里取
+      summary: 分类检索：一次只查点名的一类（文档/记忆/代码/组件/技能/接口文档/工具），记忆正文也从这里取
       description: >-
-        本地内容检索，不是联网搜索。空白拆词后每个词都要出现；每个源至多 perSource 条。
+        本地内容检索，不是联网搜索。source 必填：一次只查点名的那一类，不把全源全捞进上下文。
+        空白拆词后每个词都要出现；每类至多 perSource 条。
         默认只回 title/subtitle/snippet 与 ref（全文怎么取），detail=true 才带命中的那一段 body
         （超 2600 字截断；接口文档单条放宽到 4000 字，参数表不截半截）；接口命中共带 module/method/path。
-        六源按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，
+        代码源按关键词定位到文件与命中行号（扫 Core/agents/Project/assets/skill，禁扫区不进索引），
+        一个文件只回一条，直接读那几行即可，不必整仓 grep。
+        命中按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，
         搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。
         文档与记忆再按各自置信度砍弱命中：不到首条 40% 的不回（至少留 1 条）。
-        总长度精简档 4000 字、detail=true 12000 字封顶（按源平分，每源至少留 1 条），
-        单字符英文/数字词直接忽略。单源出错只记 warnings，不影响其余源。
+        总长度精简档 4000 字、detail=true 12000 字封顶，单字符英文/数字词直接忽略。
 
-        记忆正文也走这一个入口，不必换工具：给 `file` 就跳过六源检索直接取那一篇
+        记忆正文也走这一个入口，不必换工具：给 `file` 就跳过检索直接取那一篇
         （可配 section/lines/tail/outline/whole，口径与 /v1/memory?kind=doc 相同）；
         给 `kind=index` 回记忆全目录（可配 group 收窄）。
       parameters:
@@ -689,11 +697,11 @@ paths:
         - name: q
           in: query
           description: 检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤。给了 file 或 kind=index 时可不填。
-          schema: { type: string }
+          schema: { type: string, example: 按钮 }
         - { $ref: '#/components/parameters/MemoryFile' }
         - name: kind
           in: query
-          description: index=记忆全目录（一篇一行路由句），配 group 收窄某一类；其余情况走六源检索。
+          description: index=记忆全目录（一篇一行路由句），配 group 收窄某一类；其余情况按 source 检索。
           schema: { type: string, enum: [index] }
         - { $ref: '#/components/parameters/MemoryGroup' }
         - { $ref: '#/components/parameters/MemorySection' }
@@ -710,10 +718,12 @@ paths:
           schema: { type: boolean, default: false }
         - name: source
           in: query
+          required: true
           description: >-
-            只要这几类，逗号分隔（如 `memory`、`doc,skill`）；可选 doc/memory/component/skill/api/tool，
-            也认中文标签（文档/记忆/组件/技能/接口文档/工具）。省略即六源全查；写了不认识的值回 400。
-          schema: { type: string }
+            必填：一次只查点名的那一类，逗号分隔可多选（如 `memory`、`doc,code`）；
+            可选 doc/memory/code/component/skill/api/tool，也认中文标签（文档/记忆/代码/组件/技能/接口文档/工具）。
+            不给直接回 400——不允许一次把全源全捞进上下文；写了不认识的值回 400。
+          schema: { type: string, example: memory }
         - name: tags
           in: query
           description: >-
@@ -896,6 +906,12 @@ paths:
         '500': { $ref: '#/components/responses/ServerError' }
 components:
   parameters:
+    HelpQuery:
+      name: module
+      in: query
+      required: false
+      schema: { type: string }
+      description: 菜单里的一组（如 资产、日志、记忆、安卓、系统）；只回这一组的接口详情，省略则只回一级菜单。全量接口用 full=1。
     RequestId:
       name: X-Request-Id
       in: header

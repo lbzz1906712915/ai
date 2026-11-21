@@ -5,7 +5,8 @@
 - **管理路由** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：practice/tunnel 启停、
   状态快照、日志、隧道额度。接口自述 `curl http://127.0.0.1:8888/help`（自由 JSON，契约冻结）。
 - **工具路由** `http://127.0.0.1:8888/v1/*`（仅本机回环来源可调）：工具 API、行情、
-  Android 构建安装。合并自述 `curl http://127.0.0.1:8888/help`（tools 键），
+  Android 构建安装。合并自述 `curl http://127.0.0.1:8888/help`（默认只回一级菜单，
+  `?module=资产` 取那一组，`?full=1` 全量；工具面详情在 tools 键），
   机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=guard）。
 
 - 服务名/版本：`guard` / `2.0.0`（见 guard/config.py，两面共用）

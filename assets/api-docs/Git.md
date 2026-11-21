@@ -71,6 +71,6 @@ curl -X POST '{{base}}/v1/git/sync' \
 
 所属面：工具面（同 8888 监听，给 AI / MCP 用）　分组：Git
 
-Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard_git_sync）
+Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard(op="git.sync")）
 
 <!-- /route -->

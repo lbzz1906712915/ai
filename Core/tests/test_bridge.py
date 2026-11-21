@@ -249,6 +249,29 @@ class SessionHistoryTest(unittest.TestCase):
         tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
         self.assertIn('⚙ 调用守护工具：查行情 · 完成', tool_row['text'])
 
+    def test_gateway_tool_row_shows_which_capability(self):
+        """单一网关（2026-11-21）：工具名恒为 guard，点成中文要看 op 与首个目标参数，
+        否则抽屉里每条都是同一行「调用守护能力」。"""
+        msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
+                 'parts': [{'type': 'tool', 'tool': 'guard-hub_guard',
+                            'state': {'status': 'completed',
+                                      'input': {'op': 'market.query',
+                                                'args': {'kind': 'quote', 'symbol': '600519'}}}}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            sess = bridge.get_session('sid-1')
+        tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
+        self.assertIn('查行情：600519', tool_row['text'])
+
+    def test_codemode_gateway_call_shows_op_label(self):
+        msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
+                 'parts': [{'type': 'tool', 'tool': 'execute',
+                            'state': {'status': 'completed',
+                                      'input': {'code': 'await tools["guard-hub"].guard({op:"memory.write", args:{file:"a.md"}})'}}}]}]
+        with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
+            sess = bridge.get_session('sid-1')
+        tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
+        self.assertIn('写记忆', tool_row['text'])
+
     def test_skill_row_shows_which_skill(self):
         msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
                  'parts': [{'type': 'tool', 'tool': 'skill',

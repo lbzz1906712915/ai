@@ -104,6 +104,19 @@ def _rollback_target(unit_id):
     return env_providers.version_from_dir(unit_id, raw)
 
 
+def _service_actions(sid, meta):
+    """该服务单元对外承诺的动词。
+
+    外部进程（external，如 OpenCode 引擎）守护只监督不拥有生死：只有 restart，
+    且 restart 转给它自己的换新入口，不走 proc.stop/spawn。
+    """
+    if meta.get('schedule_task'):
+        return list(ACTIONS['task'])
+    if meta.get('external'):
+        return ['restart'] if sid == 'opencode-serve' else []
+    return list(ACTIONS['service'])
+
+
 def _service_units(base=None):
     if base is None:
         from . import snapshot  # 延迟导入：snapshot 依赖 config/proc，避免循环
@@ -127,7 +140,8 @@ def _service_units(base=None):
             'healthy': bool(live.get('healthy')),
             'port': meta.get('port') or 0,
             'external': bool(meta.get('external')),
-            'actions': list(ACTIONS['service']) if not meta.get('schedule_task') else list(ACTIONS['task']),
+            # 外部进程只能换新、不能启停（守护不拥有它的生死）；其余照常承诺三种动词。
+            'actions': _service_actions(sid, meta),
             'dependsOn': [],
             'detail': detail,
             'taskId': meta.get('schedule_task'),
@@ -392,6 +406,18 @@ def act(unit_id, verb, body=None):
 def _act_service(sid, item, verb):
     from . import proc, runtime, snapshot as _snap
     if item.get('external'):
+        # 外部进程守护只监督不拥有：start/stop 一律拒绝（杀一个守护看不见生死的进程
+        # 会留下"在跑但没人管"的残局）。restart 是例外——引擎（OpenCode serve）自己
+        # 有换新入口，转给它而不是自己动手，管理面/App/AI 三处仍认同一个动作通道。
+        if verb == 'restart' and sid == 'opencode-serve':
+            from . import opencode_bridge
+            res = opencode_bridge.restart_serve()
+            if not res.get('ok'):
+                raise Conflict(f'引擎换新失败：{res.get("result") or "未知原因"}',
+                               code='engine-restart-failed')
+            return {'ok': True, 'id': sid, 'operation': verb,
+                    'servePid': res.get('servePid'), 'waitSec': res.get('waitSec'),
+                    'message': res.get('result') or '引擎已换新'}
         return {'ok': False, 'message': f'{sid} 是外部进程，守护只监督不拥有，不执行 {verb}'}
     if verb == 'stop' and runtime.AUTO_RELAUNCH:
         raise Conflict('自动拉起开启中，先关首页「自动拉起」再手动停止',

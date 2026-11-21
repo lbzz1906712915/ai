@@ -1,33 +1,39 @@
-"""唯一检索入口（`GET /v1/search/all` 与 `GET /api/v1/search/all`）：一次把六类内容里命中的那几段摆出来。
+"""统一检索实现（`GET /v1/search/all` 与 `GET /api/v1/search/all`）：把点名的那一类内容里命中的几段摆出来。
+
+工具面（`guard_search` 与 `/v1/search/all`）必须给 `source`：一次只查一类，不把全源全捞进上下文。
+管理面 `/api/v1/search/all` 省略 `source` 时仍查全源（App 首页按来源分组展示，各自有折叠）。
 
 记忆正文也走这里（`file=` / `kind=index`），agent 侧不需要第二个检索工具。
 
-六源与取全文的方式：
+全源与取全文的方式：
 
 | 源 | 内容 | ref 怎么用 |
 | --- | --- | --- |
 | 文档 | `assets/Document/*.md`（开发规范、工程细则、设计规范） | `docs.get(id)` / App 段页 |
-| 记忆 | `knowledge/*.md`（长期记忆，不含 README） | 同一个工具：`search_all(file='x.md')` |
+| 记忆 | `knowledge/*.md`（长期记忆，不含 README） | 同一个工具：`guard_search(file='x.md')` |
+| 代码 | `Core/`、`agents/`、`Project/`、`assets/skill/` 的源码文件 | 按 ref 里的路径直接读那一份 |
 | 组件 | `assets/components.json`（登记表生成索引） | `components.get(name)` / App 组件页 |
 | 技能 | `assets/skill/<name>/SKILL.md` | `skill.get(name)` |
 | 接口文档 | `assets/api-docs/*.md`（按 `<!-- route: -->` 切块） | `api_doc.get(module)` |
-| 工具 | 工具面 45 条能力（名字、用途、参数） | `system.help` 的 routes |
+| 工具 | 工具面 45 条能力（名字、用途、参数） | `system.help` 的菜单（`module=` 点名取一组） |
 
 口径：
-- 文档、组件沿用各自已有检索（都是空白拆词 AND）；记忆、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
+- 文档、组件沿用各自已有检索（都是空白拆词 AND）；记忆、代码、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
+- 代码源由 `code_index` 现算（扫一遍约 10 MB，按 mtime 复用），禁扫区不进索引；一个文件只回一条，
+  带命中的行号与那几行正文，够判断是不是要找的地方，就不用整仓 grep。
 - 每条默认只回命中的标题、副标题、片段与 `ref`（L2），`body` 留空并提示 `detail=true`；
   传 `detail=true`（App/管理面）才带这一段正文（超 2600 字截断；接口文档单条放宽到 4000 字）。
-  带 `ref` 告诉调用方要全文去哪儿取；六源各回至多 `perSource` 条，避免一次塞满上下文。
+  带 `ref` 告诉调用方要全文去哪儿取；全源各回至多 `perSource` 条，避免一次塞满上下文。
 - 一次检索的总长度：精简档 4000 字、`detail=true` 12000 字封顶（按有命中的源平分，每源至少留 1 条），
-  想看某源更多就 `source` 收窄。
+  想看更多就调大 `perSource` 或收窄 `tags`。
 - 单字符的英文/数字词直接忽略：拼音逐键输入（`hen l`）的 `l` 会命中所有英文标题，只会带来噪音。
 - 工具与接口文档是「怎么调用」，不是内容本体；按需在 `groups` 里取，不要当成答案。
-- `source` 可把范围收到某一源或多源（`source=memory`、`source=doc,skill`，也认中文标签），
-  只回被点名的那几组；未知类型直接报错，不静默回空——精确查找要的是「查错了告诉我」。
+- `source` 收到某一源或多源（`source=memory`、`source=doc,skill`，也认中文标签）；
+  经 MCP 工具与 `/v1/search/all` 调用时必须给，未知类型直接报错，不静默回空——精确查找要的是「查错了告诉我」。
 - `tags` 按标签**同时**收窄（AND）：`tags=表单,交互` 或 q 里写 `#表单 #交互`，两者等价可混用；
   标签登记在 `assets/search-tags.json`（`<source>:<id>` → 标签数组），改文件即生效。
   标签只用于收窄，q 里至少要有一个检索词。
-- 六源共用一套关联度排序：标题就是检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文出现次数；
+- 全源共用一套关联度排序：标题就是检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文出现次数；
   搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次，正文顺带提一句的靠后。
 - 文档与记忆另外按各自置信度（段权重、记忆检索分）砍弱命中：不到首条 40% 的不回（至少留 1 条），
   免得「顺带提了一句」的内容挤占上下文；想看全的显式把 `perSource` 调大。
@@ -36,17 +42,19 @@ import json
 import pathlib
 import re
 
-from . import components, config, documents, memory
+from . import code_index, components, config, documents, memory
 
-# 固定顺序：先规范与记忆（讲「怎么做」），再组件/技能（能直接用），最后接口与工具（怎么调）。
-SOURCES = ('doc', 'memory', 'component', 'skill', 'api', 'tool')
-LABELS = {'doc': '文档', 'memory': '记忆', 'component': '组件',
+# 固定顺序：先规范与记忆（讲「怎么做」），再代码/组件/技能（能直接用），最后接口与工具（怎么调）。
+SOURCES = ('doc', 'memory', 'code', 'component', 'skill', 'api', 'tool')
+LABELS = {'doc': '文档', 'memory': '记忆', 'code': '代码', 'component': '组件',
           'skill': '技能', 'api': '接口文档', 'tool': '工具'}
 
 # source 参数认常见写法，省得调用方回头查枚举；最终一律落到 SOURCES 的键
 SOURCE_ALIASES = {
     'docs': 'doc', 'document': 'doc', 'documents': 'doc',
     'memories': 'memory', 'mem': 'memory', 'mems': 'memory',
+    'codes': 'code', 'source': 'code', 'src': 'code', 'file': 'code', 'files': 'code',
+    '源码': 'code', '代码': 'code',
     'components': 'component', 'comp': 'component',
     'skills': 'skill',
     'apis': 'api', 'api-doc': 'api', 'api_doc': 'api', 'apidoc': 'api',
@@ -64,13 +72,13 @@ SNIPPET_MAX = 160
 # 弱命中截断：低于首条 40% 的「顺带提过一句」不回，免得挤掉真正要看的那段。
 STRONG_RATIO = 0.4
 
-# 关联度（六源同一套）：标题就是检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文出现次数。
+# 关联度（全源同一套）：标题就是检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文出现次数。
 # 档差拉得开，搜「按钮」时标题叫「按钮」的永远排在只在用途里提一句的前面。
 FIELD_WEIGHTS = {'title_exact': 40, 'title': 20, 'subtitle': 10,
                  'tag': 6, 'snippet': 4, 'body': 1}
 BODY_HITS_MAX = 3
 
-# 单次检索的总字符预算：六源全查时总量压到 12000 字，按有命中的源平分，各组从尾部裁；
+# 单次检索的总字符预算：全源全查时总量压到 12000 字，按有命中的源平分，各组从尾部裁；
 # 裁掉的条数会写进 warnings（此前无声丢弃，AI 不知道还有结果被砍）。
 # 想看某源更多就 source 收窄或调大 perSource，不收窄必然被这条兜住。
 TOTAL_CHARS = 12000
@@ -82,7 +90,7 @@ _TITLE = re.compile(r'^# (.+)$', re.M)
 
 
 def parse_sources(raw):
-    """把 `source` 参数规整成 SOURCES 顺序的子集；空/未给回全部六源。
+    """把 `source` 参数规整成 SOURCES 顺序的子集；空/未给回全部全源。
 
     接受：`memory`、`doc,skill`、`["doc", "skill"]`、重复参数、中文标签（记忆/接口文档…）。
     未知类型抛 ValueError 并带上可选值——精确查找时静默回空比报错更难查。
@@ -278,7 +286,7 @@ def _best_section(text, terms):
 
 def _hit(source, title, subtitle, snippet, body, ref, score=0, tags=(), body_max=BODY_MAX,
          extra=None, terms=()):
-    # 六源统一按字段优先级重算分值，各源自带的权重只用来决定取哪几条，不再直接当关联度
+    # 全源统一按字段优先级重算分值，各源自带的权重只用来决定取哪几条，不再直接当关联度
     if terms:
         score = _relevance(terms, title, subtitle, tags, snippet, body)
     body_text = _clip(body, body_max)
@@ -418,7 +426,7 @@ def _memory_hits(query, terms, limit, tag_map):
         scored.append((item.get('score', 0), _hit(
             'memory', item.get('name') or file, subtitle,
             item.get('snippet', ''), body,
-            f"search_all(file='{file}')", item.get('score', 0),
+            f"guard_search(file='{file}')", item.get('score', 0),
             _tags_for('memory', file, tag_map), terms=terms, extra={'file': file})))
     out = _cut_weak(scored)
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
@@ -445,6 +453,21 @@ def _component_hits(query, terms, limit, tag_map):
                         f"components.get('{item.get('name', '')}')", 0,
                         _tags_for('component', item.get('name', ''), tag_map),
                         terms=terms))
+    out.sort(key=lambda hit: (-hit['score'], hit['title']))
+    return out[:limit]
+
+
+def _code_hits(terms, limit, tag_map):
+    """代码源：按词定位到文件与行号，调用方直接读那几行，不用整仓 grep。
+
+    分值与排序由 `code_index` 定（路径命中 > 定义行 > 正文提及，测试脚本降权），
+    这里不再交给通用关联度重算——那套看不懂「谁的定义」。
+    """
+    out = []
+    for item in code_index.search(terms, max(limit * 3, 20)):
+        out.append(_hit('code', item['path'], item['subtitle'], item['snippet'],
+                        item['body'], f"按路径读 {item['path']}", item['score'],
+                        _tags_for('code', item['path'], tag_map)))
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
     return out[:limit]
 
@@ -534,8 +557,10 @@ def _tool_hits(terms, limit, tag_map):
         if not all(term in haystack for term in terms):
             continue
         flags = '只读' if cap.get('readOnly') else '有副作用'
+        # 2026-11-21 起 MCP 只暴露一个网关 guard，能力 id 就是 op
         body = [cap.get('summary', ''),
-                f"**调用**：`{cap.get('method', '')} {cap.get('path', '')}`（MCP: `{cap.get('mcpTool', '')}`，{flags}）"]
+                f"**调用**：`{cap.get('method', '')} {cap.get('path', '')}`"
+                f"（MCP: `guard(op=\"{cap.get('id', '')}\")`，{flags}）"]
         if param_lines:
             body.append('**参数**：\n' + '\n'.join(param_lines))
         out.append(_hit('tool', cap.get('mcpTool') or cap.get('id', ''),
@@ -548,11 +573,11 @@ def _tool_hits(terms, limit, tag_map):
 
 
 def search(query, per_source=3, sources=None, tags=None, detail=True):
-    """六源一次检索：返回 `groups[]`（只含有命中的源）与 `searched[]`（这次覆盖了哪些源）。
+    """全源一次检索：返回 `groups[]`（只含有命中的源）与 `searched[]`（这次覆盖了哪些源）。
 
     每个词都要出现；各源沿用或补齐同一口径。`per_source` 限制单源条数（1-10）；
     结果按统一关联度从高到低排（标题就是检索词的排最前），文档与记忆另按各自置信度砍弱命中。
-    `sources` 收窄范围（见 `parse_sources`），为空即六源全查；未知类型抛 ValueError。
+    `sources` 收窄范围（见 `parse_sources`），为空即全源全查；未知类型抛 ValueError。
     `tags` 是 AND 收窄：命中项必须带齐所有标签（q 里 `#标签` 等价），只能配检索词使用。
     `detail` 默认 True（库内语义：带命中的那一段）；工具面显式传 False 走精简档——
     只回标题+摘要+片段+ref，正文留空并提示按 ref 取一段。
@@ -577,6 +602,7 @@ def search(query, per_source=3, sources=None, tags=None, detail=True):
     runners = (
         ('doc', lambda: _doc_hits(text_query, terms, fetch, tag_map)),
         ('memory', lambda: _memory_hits(text_query, terms, fetch, tag_map)),
+        ('code', lambda: _code_hits(terms, fetch, tag_map)),
         ('component', lambda: _component_hits(text_query, terms, fetch, tag_map)),
         ('skill', lambda: _skill_hits(terms, fetch, tag_map)),
         ('api', lambda: _api_hits(terms, fetch, tag_map)),

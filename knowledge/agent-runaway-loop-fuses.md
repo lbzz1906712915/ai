@@ -1,11 +1,11 @@
 ---
 name: agent-runaway-loop-fuses
-description: agent 跑飞与自指循环用三层通用熔断防护，不逐个加禁令；含指纹滑窗误熔断修复口径与 OpenCode turn 卡死三形态的恢复办法
-aliases: 跑飞, 死循环, 熔断, 指纹滑窗, turn 卡死, 自指循环
+description: 改自身工具钩子插件必须判据与配置一次改到位：阈值表整表合并且永不逐键取值，否则 execute.before 抛错会把全部工具锁死
+aliases: 自锁, 插件自锁, TH undefined, 工具全挂
 type: feedback
 scope: global
 created: 2026-11-03
-updated: 2026-11-18
+updated: 2026-11-21
 ---
 
 <!-- claim: id=C-c4b96c kind=judgment since=2026-11-03 links=- -->
@@ -23,3 +23,11 @@ updated: 2026-11-18
 **Why:** 实测有任务在被操作的守护进程上反复 kickstart 重启自身，验证状态每次被清空导致永不收敛；用户明确否决"出问题就补一条约束"的临时处理，要求成熟通用机制，三层保险丝已按此口径落地并端到端验证。指纹截断碰撞的误熔断为后续实测补充，同模板 fan-out 是合法批量形态，不该按循环处理。引擎三形态卡死是 2026-11-06 守护 App 聊天换代当天连续实测（同一提炼会话三种症状全部出现），与自指循环同根：轮次不收敛必须有外围自愈出口，不能指望引擎自查。
 
 **How to apply:** 自动化任何 agent/守护前先检查任务是否会操作自己的宿主进程，会则重启类操作走延迟队列；新增防跑飞能力就在预算熔断、指纹滑窗这两层上加阈值，不写针对具体坏行为的单独禁令，也不装审批型第三方插件。派发并行任务与止损线见 agent-execution-discipline。
+
+<!-- claim: id=C-9a7e12 kind=judgment since=2026-11-21 links=- -->
+### 改自身工具钩子插件时必须"判据与配置一次改到位"，中途自锁只能让用户手工解
+改自身工具钩子插件时必须"判据与配置一次改到位"，中途自锁只能让用户手工解：loop-fuse 的 `execute.before` 一抛异常，read/write/shell/edit 全部失效，AI 自己再没有任何工具能修回来。2026-11-21 同一天锁死两次，都是"先改阈值表键名、判据还引用旧键"（`TH.toolBurst` / `TH.fileRead` 为 undefined）。口径：① 阈值表整表合并默认值（`{...DEFAULT.fuse, ...g.fuse}`），永不逐键取值；② 删字段前先 grep 全部引用点；③ 改完立刻跑离线自测，再让热加载生效。
+
+**Why:** 自锁后唯一出路是让用户复制一段 python 补键回工作区，既打断任务也让改动半途而废；而这类错误在自测里一秒就能暴露。
+
+**How to apply:** 动 `plugins/loop-fuse`、桥、任何注入到工具链的插件前，先跑 `node selftest.mjs`；确认 PASS 再保存生效。

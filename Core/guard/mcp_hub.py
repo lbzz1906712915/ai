@@ -37,16 +37,83 @@ CALL_TIMEOUT = 900                      # 秒；最长的一类是 B 站整段�
 MANIFEST_TTL = 300                      # 清单保鲜：守护侧加了接口，5 分钟内自动跟随
 BASE = f'http://{config.LOOPBACK}:{config.TOOL_PORT}'
 
-_GATE_MSG = {
-    'ok': False,
-    'gated': '本会话尚未检索，有副作用的工具已被桥拦截',
-    'how': '先调 guard_search_all（六源一次查，默认含记忆），成功后重试本工具',
+
+# ---- 拦截规则：与 loop-fuse 插件共用 agents/opencode/gates.json ----
+# 两侧管的对象不同（这边管 guard_* MCP 工具，插件管 read/edit/glob/shell），
+# 但阈值和门槛是同一件事，所以规则数据只写一份（2026-11-21 用户定）。
+# 读不到文件就用内置默认：拦截不能因为缺文件而失效。
+# 热加载：改 gates.json 后不必换新 MCP 桥进程，下一次 tools/call 就按新规则判
+# （判据只看 mtime，变了才重读；读坏了保留上一份可用规则，不静默回落默认）。
+GATES_FILE = config.AI_ROOT / 'agents' / 'opencode' / 'gates.json'
+
+_DEFAULT_DEDUP = {'mcpTtlSec': 600, 'mcpKeep': 200, 'mcpHeadChars': 600}
+_DEFAULT_GATE = {
+    'requireSearchBeforeWrite': True,
+    'unlockTool': 'search',
+    'message': {
+        'ok': False,
+        'gated': '本会话尚未检索，有副作用的工具已被桥拦截',
+        'how': '先调 guard_search（必须带 source 指定检索类型：doc/memory/code/component/skill/api/tool），成功后重试本工具',
+    },
 }
 
 
 def _log(message):
     sys.stderr.write(f'guard-mcp-hub: {message}\n')
     sys.stderr.flush()
+
+
+def _load_gates():
+    """读规则文件；失败回默认，并只在 stderr 提醒一次（stdout 只能是 JSON-RPC）。"""
+    try:
+        with open(GATES_FILE, encoding='utf-8') as fh:
+            parsed = json.load(fh)
+        if not isinstance(parsed, dict):
+            raise ValueError('规则文件不是对象')
+        return parsed
+    except Exception as exc:              # noqa: BLE001 - 缺文件/坏 JSON 都走默认
+        _log(f'规则文件不可用({exc})，拦截回落到内置默认：{GATES_FILE}')
+        return {}
+
+
+def _gates_mtime():
+    try:
+        return GATES_FILE.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+_GATES = _load_gates()
+_GATES_MTIME = _gates_mtime()
+_GATES_LOCK = threading.Lock()
+_DEDUP_CFG = {**_DEFAULT_DEDUP, **(_GATES.get('dedup') or {})}
+_GATE_CFG = {**_DEFAULT_GATE, **(_GATES.get('gate') or {})}
+_GATE_MSG = _GATE_CFG.get('message') or _DEFAULT_GATE['message']
+
+
+def _refresh_gates():
+    """文件 mtime 变了就重读，把新值写回模块级配置（每次 tools/call 调一次）。
+
+    多线程下用锁；读坏了就保留上一份可用规则——静默换成默认值，等于改错一个逗号
+    就把拦截削弱一半，比不生效危险。
+    """
+    global _GATES, _GATES_MTIME, _DEDUP_CFG, _GATE_CFG, _GATE_MSG
+    stamp = _gates_mtime()
+    if not stamp or stamp == _GATES_MTIME:
+        return
+    with _GATES_LOCK:
+        if stamp == _GATES_MTIME:           # 等锁期间别的线程已经换过
+            return
+        fresh = _load_gates()
+        if not fresh:
+            _log(f'规则文件重读失败，继续沿用上一份：{GATES_FILE}')
+            return
+        _GATES = fresh
+        _GATES_MTIME = stamp
+        _DEDUP_CFG = {**_DEFAULT_DEDUP, **(_GATES.get('dedup') or {})}
+        _GATE_CFG = {**_DEFAULT_GATE, **(_GATES.get('gate') or {})}
+        _GATE_MSG = _GATE_CFG.get('message') or _DEFAULT_GATE['message']
+    _log(f'规则文件已热载：{GATES_FILE}')
 
 
 # ---- 清单 -> MCP 工具定义 ----
@@ -166,8 +233,10 @@ def _accepts_full(schema):
 
 
 def describe(cap, schema):
+    gate = '（有副作用·调用前本会话须先执行 guard(op="search")）' \
+        if _GATE_CFG.get('requireSearchBeforeWrite', False) else '（有副作用）'
     head = f"[{cap.get('method')} {cap.get('path')}] {cap.get('id')}" + (
-        '（只读）' if cap.get('readOnly') else '（有副作用·调用前本会话须先执行 guard_search_all）')
+        '（只读）' if cap.get('readOnly') else gate)
     lines = [head]
     if cap.get('summary'):
         lines.append(cap['summary'])
@@ -183,21 +252,77 @@ def describe(cap, schema):
     return '\n'.join(lines)
 
 
+def _meta_for(cap, schema):
+    return {'id': cap.get('id'), 'method': cap.get('method'), 'path': cap.get('path'),
+            'readOnly': bool(cap.get('readOnly')), 'schema': schema,
+            'typed': bool(cap.get('schema')), 'legacy': not cap.get('schema')}
+
+
 def build_tools(caps):
+    """逐能力一个工具（旧口径）。网关模式下只用作别名表与自测，不再进 tools/list。"""
     out = []
     for cap in caps:
         if cap.get('mcp') is False:
-            continue  # 只走普通 HTTP 路由，不进 MCP（tools/list 不加载，省模型上下文）
+            continue
         schema = _accepts_full(schema_for(cap))
         out.append({
             'name': tool_name(cap),
             'description': describe(cap, schema),
             'inputSchema': schema,
-            'meta': {'id': cap.get('id'), 'method': cap.get('method'), 'path': cap.get('path'),
-                     'readOnly': bool(cap.get('readOnly')), 'schema': schema,
-                     'typed': bool(cap.get('schema')), 'legacy': not cap.get('schema')},
+            'meta': _meta_for(cap, schema),
         })
     return out
+
+
+# ---- 单一网关（2026-11-21 用户定） ----
+# 22 个具名工具的定义共 21777 字符，每轮请求都要重发一遍，约 1 万 token 固定开销。
+# 现在只暴露 1 个工具 guard：op=能力 id、args=该能力的参数，清单降到约 1.5 千字符。
+# 旧工具名（guard_market_query 等）仍可在 tools/call 里直接调用——技能与文档里的写法不用改。
+GATEWAY_NAME = 'guard'
+HELP_OP = 'help'
+
+
+def _op_signature(cap):
+    """一行参数摘要：`symbol* kind` 这种，* 表示必填。只列名字不列说明，说明走 op=help。"""
+    schema = schema_for(cap)
+    props = schema.get('properties') or {}
+    required = set(schema.get('required') or [])
+    names = [k for k in props if k not in ('full', 'refresh')]
+    return ' '.join(k + ('*' if k in required else '') for k in names)
+
+
+def build_gateway(caps):
+    live = [cap for cap in caps if cap.get('mcp') is not False]
+    rows = [f"{cap['id']}: {_op_signature(cap)}" for cap in live]
+    desc = ('守护网关：一次调用取一项能力。op=能力 id（见下），args=该能力的参数对象。\n'
+            '参数名后带 * 为必填；要某项的参数说明与取值，op="help"、args={"op":"能力 id"}。\n'
+            '返回默认精简：截断处会提示续取方式；长正文追加 full=true 到 args。\n'
+            + '\n'.join(rows))
+    return {
+        'name': GATEWAY_NAME,
+        'description': desc,
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'op': {'type': 'string', 'description': '能力 id，或 help（查某项参数说明）'},
+                'args': {'type': 'object', 'description': '该能力的参数对象；可带 full=true 要完整回包'},
+            },
+            'required': ['op'],
+        },
+        'meta': {'gateway': True, 'ops': [cap['id'] for cap in live]},
+    }
+
+
+def build_capability_index(caps):
+    """网关的解析表：能力 id 与旧工具名都指向同一份 meta。"""
+    index, legacy = {}, {}
+    for cap in caps:
+        if cap.get('mcp') is False:
+            continue
+        schema = schema_for(cap)
+        index[cap['id']] = _meta_for(cap, schema)
+        legacy[tool_name(cap)] = cap['id']
+    return index, legacy
 
 
 class Manifest:
@@ -206,6 +331,8 @@ class Manifest:
     def __init__(self):
         self.tools = []
         self.by_name = {}
+        self.index = {}
+        self.legacy = {}
         self.fetched_at = 0.0
         self.lock = threading.Lock()
 
@@ -244,13 +371,24 @@ class Manifest:
             if not caps:
                 _log('守护与本地清单都为空，继续沿用上次清单')
                 return
-            built = build_tools(caps)
-            if not built:
+            gateway = build_gateway(caps)
+            index, legacy = build_capability_index(caps)
+            if not gateway or not index:
                 return
-            self.tools = built
-            self.by_name = {tool['name']: tool for tool in built}
+            self.tools = [gateway]
+            self.by_name = {gateway['name']: gateway}
+            self.index = index
+            self.legacy = legacy
             self.fetched_at = time.monotonic()
-            _log(f'清单已刷新 {len(built)} tools（来源 {source}）')
+            _log(f'网关已刷新 {len(index)} 项能力（来源 {source}）')
+
+    def resolve(self, name):
+        """工具名 → (meta, 网关参数否)。认网关名与旧具名工具两种写法。"""
+        if name in (GATEWAY_NAME, 'guard_hub'):
+            return None, True
+        cap_id = self.legacy.get(name, name)
+        meta = self.index.get(cap_id)
+        return (meta, False) if meta else (None, False)
 
 
 # ---- 实参转发 ----
@@ -336,7 +474,7 @@ def _quote(text):
     return urllib.parse.quote(str(text), safe='')
 
 
-# 精简档：守护侧按 lean=1 只回路由句/标题树/首段；search.all 默认就不带正文，full 才 detail=1
+# 精简档：守护侧按 lean=1 只回路由句/标题树/首段；search 默认就不带正文，full 才 detail=1
 LEAN_IDS = frozenset(('memory.search', 'docs.get', 'skill.get'))
 
 
@@ -354,12 +492,16 @@ def call_capability(meta, args):
                 args['whole'] = True     # 记忆取整篇：lean 关掉后由 whole 决定是否给全文
         else:
             args.setdefault('lean', True)
-    elif cap_id == 'search.all' and full:
-        # 记忆正文（file=）走 whole 取整篇；六源检索走 detail 带命中的那一节
+    elif cap_id == 'search' and full:
+        # 记忆正文（file=）走 whole 取整篇；全源检索走 detail 带命中的那一节
         if (args.get('file') or '').strip():
             args['whole'] = True
         else:
             args['detail'] = True
+    elif cap_id == 'system.help' and full:
+        # 桥的 full 是「回原文」的口径，而 /help 默认只回菜单：
+        # 要全量接口必须把 full 落到守护侧，否则 full=true 只解掉了截断、还是菜单。
+        args['full'] = True
     schema = meta.get('schema') or {'type': 'object', 'properties': {}}
     props = schema.get('properties') or {}
     in_path = path_param_names(meta.get('path'))
@@ -442,9 +584,20 @@ def _compact(payload):
 
 
 # ---- 回包去重：同一只读请求 10 分钟内重发，回上次结果的开头（2026-11-20 用户定） ----
-DEDUPE_TTL = 600            # 秒；小于这个间隔的同一请求视为重复
-DEDUPE_KEEP = 200           # 缓存条数上限，超了先清最旧的一批
-DEDUPE_HEAD = 600           # 去重时仍然回上次结果的开头这么多字符（≤ 单串默认额度）
+# 阈值来自 gates.json 的 dedup 节（与插件共用一份规则），缺文件时用 _DEFAULT_DEDUP。
+# 每次用时现读 _DEDUP_CFG（而不是 import 时算成常量），否则热加载改阈值对这个进程无效。
+
+
+def _dedupe_ttl():
+    return _DEDUP_CFG['mcpTtlSec']           # 秒；小于这个间隔的同一请求视为重复
+
+
+def _dedupe_keep():
+    return _DEDUP_CFG['mcpKeep']             # 缓存条数上限，超了先清最旧的一批
+
+
+def _dedupe_head():
+    return _DEDUP_CFG['mcpHeadChars']        # 去重时仍然回上次结果的开头这么多字符
 
 
 class Bridge:
@@ -472,23 +625,25 @@ class Bridge:
             if not hit:
                 return None
             stamp, text = hit
-            if time.monotonic() - stamp > DEDUPE_TTL:
+            if time.monotonic() - stamp > _dedupe_ttl():
                 self.cache.pop(key, None)
                 return None
             return text
 
     def _cache_put(self, key, text):
         with self.cache_lock:
-            if len(self.cache) >= DEDUPE_KEEP:
-                for old in sorted(self.cache, key=lambda k: self.cache[k][0])[:DEDUPE_KEEP // 4]:
+            keep = _dedupe_keep()
+            if len(self.cache) >= keep:
+                for old in sorted(self.cache, key=lambda k: self.cache[k][0])[:keep // 4]:
                     self.cache.pop(old, None)
             self.cache[key] = (time.monotonic(), text)
 
     @staticmethod
     def _cache_result(text):
-        head = text[:DEDUPE_HEAD]
-        tail = '' if len(text) <= DEDUPE_HEAD else '\n…（下面还有，已省）'
-        note = ('[去重] 同一请求 10 分钟内已调过，结果未变，这次只回上次的开头：\n'
+        head_chars = _dedupe_head()
+        head = text[:head_chars]
+        tail = '' if len(text) <= head_chars else '\n…（下面还有，已省）'
+        note = (f'[去重] 同一请求 {_dedupe_ttl() // 60} 分钟内已调过，结果未变，这次只回上次的开头：\n'
                 + head + tail + '\n（要原样重发传 refresh=true；要全文传 full=true）')
         return {'content': [{'type': 'text', 'text': note}], 'isError': False}
 
@@ -504,6 +659,20 @@ class Bridge:
     def reply_error(self, rid, code, message):
         self.send({'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}})
 
+    def _help_payload(self, wanted=''):
+        """op=help：列能力与参数。带 wanted 就只给那一项的完整参数说明。"""
+        if wanted:
+            meta = self.manifest.index.get(wanted, self.manifest.index.get(self.manifest.legacy.get(wanted, '')))
+            if meta is None:
+                return {'ok': False, 'error': f'未知能力: {wanted}', 'ops': sorted(self.manifest.index)}
+            cap = {'id': meta['id'], 'method': meta['method'], 'path': meta['path'],
+                   'readOnly': meta['readOnly'], 'schema': _accepts_full(meta['schema'])}
+            return {'ok': True, 'op': meta['id'], 'call': describe(cap, cap['schema']),
+                    'example': {'op': meta['id'], 'args': {}}}
+        return {'ok': True,
+                'how': 'guard(op="能力 id", args={...})；本接口 op="help" 且 args={"op":"能力 id"} 看单项参数',
+                'ops': sorted(self.manifest.index)}
+
     def _text_result(self, payload, is_error, full=False, body_limit=BODY_TEXT_LIMIT):
         if full:
             body = payload
@@ -517,7 +686,8 @@ class Bridge:
             # 条目多到 600 字/20 项还压不住：再降一档，宁可少给也要保住「结论先到」
             text = json.dumps(_condense(_compact(payload), 300, 8, body_limit),
                               ensure_ascii=False, indent=2)
-        if len(text) > HARD_LIMIT:
+        if not full and len(text) > HARD_LIMIT:
+            # full=true 是「回原文」的口径，再砍一刀等于没让步：显式要全量就整篇给
             text = text[:HARD_LIMIT] + '\n…（回包超过上限，已截断；要全文传 full=true）'
         return {'content': [{'type': 'text', 'text': text}], 'isError': bool(is_error)}
 
@@ -542,26 +712,59 @@ class Bridge:
             return
         if method == 'tools/call':
             name = params.get('name')
+            # 规则文件改过就重读（只看 mtime），改完不必重启 MCP 桥
+            _refresh_gates()
             self.manifest.refresh()
-            tool = self.manifest.by_name.get(name)
-            if tool is None:
+            arguments = dict(params.get('arguments') or {})
+            meta, is_gateway = self.manifest.resolve(name)
+            op = str(arguments.pop('op', '') or '').strip() if is_gateway else ''
+            if is_gateway:
+                if not op:
+                    self.reply_error(rid, -32602,
+                                     f'{GATEWAY_NAME} 需要 op（能力 id，取值为 '
+                                     f'{", ".join(sorted(self.manifest.index)[:8])} …）；'
+                                     f'op="help" 查某项参数说明')
+                    return
+                if op == HELP_OP:
+                    wanted = str((arguments.get('args') or {}).get('op') or '').strip() \
+                        if isinstance(arguments.get('args'), dict) else ''
+                    self.reply(rid, self._text_result(self._help_payload(wanted), False, True))
+                    return
+                meta = self.manifest.index.get(op, self.manifest.index.get(self.manifest.legacy.get(op, '')))
+                # args 支持两种写法：{"op":x,"args":{...}} 或 {"op":x, ...平铺参数}，两种都收
+                nested = arguments.pop('args', None)
+                if isinstance(nested, dict):
+                    arguments = {**nested, **arguments}
+                elif nested is not None:
+                    self.reply_error(rid, -32602, 'args 必须是对象（该能力的参数）')
+                    return
+                if meta is None:
+                    self.reply_error(rid, -32602,
+                                     f'未知能力: {op}（op="help" 不带 args 可列出全部能力与参数）')
+                    return
+            if meta is None:
                 self.reply_error(rid, -32602, f'未知工具: {name}')
                 return
-            meta = tool['meta']
-            # 解锁口径：调过一次检索（六源统一检索，默认含记忆源）就放开有副作用工具。
-            # 2026-11-21：memory.search 退出 MCP，只剩 search_all 一个检索入口。
-            if meta['id'] == 'search.all':
+            # 解锁口径（2026-11-21 用户定「MCP 非强制调用」）：规则文件的 gate 开关
+            # requireSearchBeforeWrite 置 false 后不再强制先检索，写类工具直接可用；
+            # 仍想保留旧口径就把该开关改回 true（与插件共用同一份 gates.json）。
+            if meta['id'] == _GATE_CFG.get('unlockTool'):
                 self.memory_searched = True
-            elif not meta['readOnly'] and not self.memory_searched:
+            elif (
+                _GATE_CFG.get('requireSearchBeforeWrite', False)
+                and not meta['readOnly']
+                and not self.memory_searched
+            ):
                 self.reply(rid, self._text_result(_GATE_MSG, True))
                 return
             try:
-                args = params.get('arguments') or {}
+                args = arguments
                 full = bool(args.get('full'))
                 refresh = bool(args.get('refresh'))
                 key = None
                 if meta['readOnly'] and not full and not refresh:
-                    key = self._cache_key(name, args)
+                    # 键要按能力 id 算：网关模式下工具名恒为 guard，只按名字算会把不同 op 混成同一条
+                    key = self._cache_key(meta['id'], args)
                     cached = self._cache_get(key) if key else None
                     if cached:
                         self.reply(rid, self._cache_result(cached))
@@ -616,8 +819,8 @@ def main():
             pass
     bridge = Bridge(sys.stdout)
     bridge.manifest.refresh(force=True)
-    if not bridge.manifest.tools:
-        _log('0 工具启动：守护与本地清单都不可用，恢复后 5 分钟内自动重试')
+    if not bridge.manifest.index:
+        _log('0 项能力启动：守护与本地清单都不可用，恢复后 5 分钟内自动重试')
     bridge.serve(sys.stdin)
 
 

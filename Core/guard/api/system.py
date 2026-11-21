@@ -124,7 +124,15 @@ class SystemApi:
             self.send_json({'ok': True, 'processes': snapshot.mac_processes(), 'apps': snapshot.mac_apps(), 'updatedAt': util.now_iso_utc()})
             return True
         elif parsed.path in ('/help', '/api/v1/help'):
-            self.send_json(control_help())
+            # 与 GatewayHandler._help_union 同一取法：默认一级菜单，?module= 点名取一组，?full=1 全量
+            from .. import control as _control  # 延迟导入：control 在模块顶层导入了本 mixin
+            query = urllib.parse.parse_qs(parsed.query)
+            module = (query.get('module', [''])[0] or '').strip()
+            full = (query.get('full', [''])[0] or '').strip().lower() in ('1', 'true', 'yes', 'on')
+            try:
+                self.send_json(_control.help_document(module or None, full=full))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'bad-module', 'message': str(exc)}, 400)
             return True
 
         return False

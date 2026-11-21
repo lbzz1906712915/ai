@@ -5,7 +5,7 @@ description: "按用户明确要求盘点、提交、推送、同步指定 Git �
 
 # Git 资产同步
 
-用 MCP 工具 `guard_git_sync`（body `{repos, apply, message, force}`），一次调用完成 add → 退回备份 → commit → push → 回读；每个仓库返回 `ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约见 `Core/toolplane/README.md`。
+用 MCP 工具 `guard(op="git.sync")`（body `{repos, apply, message, force}`），一次调用完成 add → 退回备份 → commit → push → 回读；每个仓库返回 `ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约见 `Core/toolplane/README.md`。
 
 ## 怎么用
 

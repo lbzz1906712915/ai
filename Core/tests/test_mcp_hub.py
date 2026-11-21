@@ -73,8 +73,13 @@ class SchemaTest(unittest.TestCase):
 
     def test_有副作用工具的提示语(self):
         cap = _cap(id='skill.set', method='POST', path='/v1/skill', readOnly=False)
-        self.assertIn('有副作用·调用前本会话须先执行 guard_search_all',
-                      mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
+        gate = dict(mcp_hub._GATE_CFG, requireSearchBeforeWrite=True)
+        with mock.patch.object(mcp_hub, '_GATE_CFG', gate):
+            self.assertIn('有副作用·调用前本会话须先执行 guard(op="search")',
+                          mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
+        # 2026-11-21「MCP 非强制」：门槛关掉时不再写"须先检索"
+        self.assertIn('（有副作用）', mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
+        self.assertNotIn('须先执行', mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
 
 
 class PathParamTest(unittest.TestCase):
@@ -209,7 +214,7 @@ class CallCapabilityTest(unittest.TestCase):
 
     def test_search_all_full_翻成_detail(self):
         meta = self._meta('GET', '/v1/search/all', {'q': {'type': 'string'}})
-        meta['id'] = 'search.all'
+        meta['id'] = 'search'
         _, seen = self._call(meta, {'q': '按钮', 'full': True})
         self.assertIn('detail=true', seen['url'])
         self.assertNotIn('full', seen['url'])
@@ -221,7 +226,8 @@ class ManifestTest(unittest.TestCase):
         with mock.patch.object(mcp_hub.Manifest, '_fetch_http', side_effect=OSError('拒绝连接')), \
                 mock.patch.object(mcp_hub.Manifest, '_local', return_value=[_cap()]):
             manifest.refresh(force=True)
-        self.assertEqual([t['name'] for t in manifest.tools], ['guard_memory_search'])
+        self.assertEqual([t['name'] for t in manifest.tools], [mcp_hub.GATEWAY_NAME])
+        self.assertIn('memory.search', manifest.index)
 
     def test_刷新失败沿用上次清单(self):
         manifest = mcp_hub.Manifest()
@@ -230,7 +236,8 @@ class ManifestTest(unittest.TestCase):
         with mock.patch.object(mcp_hub.Manifest, '_fetch_http', side_effect=OSError('超时')):
             manifest.refresh(force=True)
         self.assertEqual(len(manifest.tools), 1)
-        self.assertIn('guard_memory_search', manifest.by_name)
+        self.assertIn('memory.search', manifest.index)
+        self.assertIn('guard_memory_search', manifest.legacy)
 
     def test_两者都失败不抛也不清空(self):
         manifest = mcp_hub.Manifest()
@@ -238,6 +245,7 @@ class ManifestTest(unittest.TestCase):
                 mock.patch.object(mcp_hub.Manifest, '_local', side_effect=ImportError('y')):
             manifest.refresh(force=True)
         self.assertEqual(manifest.tools, [])
+        self.assertEqual(manifest.index, {})
 
     def test_空清单不覆盖已有工具(self):
         manifest = mcp_hub.Manifest()
@@ -246,26 +254,28 @@ class ManifestTest(unittest.TestCase):
         with mock.patch.object(mcp_hub.Manifest, '_fetch_http', return_value=[]):
             manifest.refresh(force=True)
         self.assertEqual(len(manifest.tools), 1)
+        self.assertIn('memory.search', manifest.index)
 
 
 class BridgeTest(unittest.TestCase):
+    CAPS = [
+        {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory',
+         'mcpTool': 'guard_memory_search', 'readOnly': True},
+        {'id': 'search', 'method': 'GET', 'path': '/v1/search/all',
+         'mcpTool': 'guard_search', 'readOnly': True},
+        {'id': 'archive.ledger.add', 'method': 'POST', 'path': '/v1/archive/ledger',
+         'mcpTool': 'guard_archive_ledger_add', 'readOnly': False},
+        {'id': 'skill.set', 'method': 'POST', 'path': '/v1/skill/{name}',
+         'mcpTool': 'guard_skill_set', 'readOnly': False},
+    ]
+
     def _bridge(self):
         out = io.StringIO()
         bridge = mcp_hub.Bridge(out)
-        bridge.manifest.tools = [{'name': 'guard_memory_search', 'description': 'd',
-                                  'inputSchema': {'type': 'object', 'properties': {}},
-                                  'meta': {'id': 'memory.search', 'method': 'GET', 'path': '/v1/memory',
-                                           'readOnly': True, 'schema': {}, 'typed': True, 'legacy': False}},
-                                 {'name': 'guard_search_all', 'description': 'd',
-                                  'inputSchema': {'type': 'object', 'properties': {}},
-                                  'meta': {'id': 'search.all', 'method': 'GET', 'path': '/v1/search/all',
-                                           'readOnly': True, 'schema': {}, 'typed': True, 'legacy': False}},
-                                 {'name': 'guard_archive_ledger_add', 'description': 'd',
-                                  'inputSchema': {'type': 'object', 'properties': {}},
-                                  'meta': {'id': 'archive.ledger.add', 'method': 'POST',
-                                           'path': '/v1/archive/ledger', 'readOnly': False,
-                                           'schema': {}, 'typed': True, 'legacy': False}}]
+        caps = [dict(c, schema={'type': 'object', 'properties': {}}) for c in self.CAPS]
+        bridge.manifest.tools = [mcp_hub.build_gateway(caps)]
         bridge.manifest.by_name = {t['name']: t for t in bridge.manifest.tools}
+        bridge.manifest.index, bridge.manifest.legacy = mcp_hub.build_capability_index(caps)
         # 清单已就绪：跳过 refresh 的网络/import 分支，测试只验协议与门槛
         bridge.manifest.fetched_at = mcp_hub.time.monotonic()
         return bridge, out
@@ -280,30 +290,62 @@ class BridgeTest(unittest.TestCase):
                        'params': {'protocolVersion': '2025-03-26'}})
         self.assertEqual(self._last(out)['result']['protocolVersion'], '2025-03-26')
 
-    def test_有副作用工具在检索记忆前被拦(self):
+    def test_默认不再强制先检索(self):
+        # 2026-11-21 用户定「MCP 非强制调用」：门槛开关默认 false，写类工具直接可用
         bridge, out = self._bridge()
-        with mock.patch.object(mcp_hub, 'call_capability') as call:
+        with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})) as call:
             bridge.handle({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
                            'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
+        call.assert_called_once()
+        self.assertFalse(self._last(out)['result']['isError'])
+
+    def test_开关打开时仍拦未检索的写工具(self):
+        bridge, out = self._bridge()
+        gate = dict(mcp_hub._GATE_CFG, requireSearchBeforeWrite=True)
+        with mock.patch.object(mcp_hub, '_GATE_CFG', gate), \
+                mock.patch.object(mcp_hub, 'call_capability') as call:
+            bridge.handle({'jsonrpc': '2.0', 'id': 20, 'method': 'tools/call',
+                           'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
         call.assert_not_called()
-        result = self._last(out)['result']
-        self.assertTrue(result['isError'])
-        self.assertIn('尚未检索', result['content'][0]['text'])
+        self.assertTrue(self._last(out)['result']['isError'])
 
     def test_检索一次后解锁且只解锁本会话(self):
-        # 2026-11-21：memory.search 退出 MCP，唯一解锁口径是 guard_search_all
         bridge, out = self._bridge()
-        with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
+        gate = dict(mcp_hub._GATE_CFG, requireSearchBeforeWrite=True)
+        with mock.patch.object(mcp_hub, '_GATE_CFG', gate), \
+                mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
             bridge.handle({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
-                           'params': {'name': 'guard_search_all', 'arguments': {'q': '按钮'}}})
+                           'params': {'name': 'guard_search', 'arguments': {'q': '按钮'}}})
             self.assertTrue(bridge.memory_searched)
             bridge.handle({'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call',
                            'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
         self.assertFalse(self._last(out)['result']['isError'])
         self.assertFalse(mcp_hub.Bridge(io.StringIO()).memory_searched, '门槛按桥进程（即会话）生效')
 
+    def test_网关_op_解析到同一能力(self):
+        bridge, out = self._bridge()
+        with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})) as call:
+            bridge.handle({'jsonrpc': '2.0', 'id': 60, 'method': 'tools/call',
+                           'params': {'name': 'guard', 'arguments': {'op': 'memory.search', 'args': {'kind': 'search'}}}})
+            self.assertFalse(self._last(out)['result']['isError'])
+            # args 平铺写法也收（换参数避开去重缓存）
+            bridge.handle({'jsonrpc': '2.0', 'id': 61, 'method': 'tools/call',
+                           'params': {'name': 'guard', 'arguments': {'op': 'memory.search', 'kind': 'index'}}})
+        self.assertEqual(call.call_args_list[0][0][1].get('kind'), 'search')
+        self.assertEqual(call.call_args_list[1][0][1].get('kind'), 'index')
+
+    def test_网关_help_与未知_op(self):
+        bridge, out = self._bridge()
+        bridge.handle({'jsonrpc': '2.0', 'id': 70, 'method': 'tools/call',
+                       'params': {'name': 'guard', 'arguments': {'op': 'help', 'args': {'op': 'memory.search'}}}})
+        self.assertIn('memory.search', self._last(out)['result']['content'][0]['text'])
+        bridge.handle({'jsonrpc': '2.0', 'id': 71, 'method': 'tools/call',
+                       'params': {'name': 'guard', 'arguments': {'op': 'nope'}}})
+        self.assertIn('未知能力', self._last(out)['error']['message']) if 'error' in self._last(out) else \
+            self.assertIn('未知能力', str(self._last(out)))
+
     def test_记忆检索不再作为解锁口径(self):
-        # 记忆正文也走 search.all，桥若还认 memory.search，那两个入口又分叉了
+        # 记忆正文也走 search，桥若还认 memory.search，那两个入口又分叉了
         bridge, out = self._bridge()
         with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
             bridge.handle({'jsonrpc': '2.0', 'id': 30, 'method': 'tools/call',
@@ -356,7 +398,7 @@ class BridgeTest(unittest.TestCase):
 
     def test_envelope_只回平铺副本不回双份(self):
         # 工具面把 payload 同时放 data 和顶层；MCP 只该送一份，否则 AI 白读一遍
-        payload = {'schemaVersion': '1.1', 'ok': True, 'requestId': 'r', 'operation': 'search.all',
+        payload = {'schemaVersion': '1.1', 'ok': True, 'requestId': 'r', 'operation': 'search',
                    'service': 'guard', 'fetchedAt': 't', 'warnings': [], 'error': None,
                    'data': {'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]},
                    'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]}

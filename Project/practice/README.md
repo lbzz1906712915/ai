@@ -31,5 +31,5 @@ Practice 是独立的备考与练习系统。
 
 ## 相关技能
 
-- Practice 全能力入口（接口操作、答案修正、出题导入）：`practice` 技能（经平台 Skill 工具装载，真相源走 `guard_skill_get`）
+- Practice 全能力入口（接口操作、答案修正、出题导入）：`practice` 技能（经平台 Skill 工具装载，真相源走 `guard(op="skill.get")`）
 - 项目开发与验证：开发文档「开发规范」（同上）

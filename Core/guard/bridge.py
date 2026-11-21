@@ -848,7 +848,8 @@ _TOOL_ZH = {'bash': '执行命令', 'shell': '执行命令', 'execute': '调用�
 # 守护中枢（mcp-hub）暴露的工具：展示用中文（前缀随引擎的 MCP 命名规则而变，
 # 按"已知接口名后缀"兜底匹配，见 _tool_title）。只留真进 MCP 的那些，
 # 退出 MCP 的能力（memory.search / secret.* / 清单类…）不再需要译名。
-_GUARD_TOOL_ZH = {'guard_search_all': '检索内容', 'guard_search_web': '联网搜索',
+_GUARD_TOOL_ZH = {'guard': '调用守护能力',
+                  'guard_search': '检索内容', 'guard_search_web': '联网搜索',
                   'guard_memory_dupcheck': '记忆查重', 'guard_memory_write': '写记忆',
                   'guard_memory_verify': '核对记忆原文', 'guard_market_query': '查行情',
                   'guard_bili_extract': '提取视频文案',
@@ -888,6 +889,8 @@ def _tool_title(name):
 _CALL_RE = re.compile(r'tools\.([A-Za-z0-9_]+)(?:\s*\.\s*([A-Za-z0-9_]+))?')
 _CALL_BRACKET_RE = re.compile(r'tools\[[\'"][^\'"]+[\'"]\]\.([A-Za-z0-9_]+)')
 _CALL_FETCH_RE = re.compile(r'fetch\([\'"](https?://[^\'"]+)[\'"]')
+# 网关调用的能力名：tools["guard-hub"].guard({op:"market.query"}) 里的 op
+_CALL_OP_RE = re.compile(r'\bop\s*:\s*[\'"]([A-Za-z0-9_.\-]+)[\'"]')
 
 
 def _fetch_label(url):
@@ -913,6 +916,16 @@ def _tool_detail(args, name=''):
     """
     if not isinstance(args, dict):
         return ''
+    op = args.get('op')
+    if isinstance(op, str) and op.strip():
+        # 单一网关（2026-11-21）：工具名恒为 guard，真正调了哪项能力只在 op 里。
+        # 展示成年中文 + 首个目标参数，抽屉里仍能一眼看出「查行情：600519」。
+        op = op.strip()
+        key = 'guard_' + re.sub(r'[^A-Za-z0-9]+', '_', op).strip('_')
+        label = _GUARD_TOOL_ZH.get(key, op)
+        nested = args.get('args')
+        inner = _tool_detail(nested) if isinstance(nested, dict) else ''
+        return label + (f'：{inner}' if inner else '')
     if name in ('execute', 'codemode'):
         code = args.get('code')
         if isinstance(code, str) and code.strip():
@@ -932,14 +945,20 @@ def _tool_detail(args, name=''):
                 ns, member = m.group(1), m.group(2)
                 _push(f'{ns}.{member}' if member else ns)
             if names:
+                # 单一网关：网关调用的能力名在实参 op 里，补上「查行情」这类中文
+                ops = [m.group(1) for m in _CALL_OP_RE.finditer(code)]
                 shown = [_GUARD_TOOL_ZH.get(n, n) for n in names[:3]]
-                return '、'.join(shown) + ('…' if len(names) > 3 else '')
+                if ops:
+                    shown += [_GUARD_TOOL_ZH.get(
+                        'guard_' + re.sub(r'[^A-Za-z0-9]+', '_', o).strip('_'), o)
+                        for o in ops[:2]]
+                return '、'.join(shown) + ('…' if len(names) + len(ops) > 3 else '')
             for m in _CALL_FETCH_RE.finditer(code):
                 return _fetch_label(m.group(1))
         return ''
     for key in ('command', 'filePath', 'pattern', 'q', 'query', 'url', 'path',
-                'kind', 'symbol', 'file', 'project', 'description', 'agent',
-                'name', 'id', 'title'):
+                'symbol', 'code', 'symbols', 'file', 'project', 'kind',
+                'description', 'agent', 'name', 'id', 'title'):
         val = args.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip().replace('\n', ' ')[:100]

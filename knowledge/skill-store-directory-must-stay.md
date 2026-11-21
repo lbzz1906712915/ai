@@ -1,6 +1,6 @@
 ---
 name: skill-store-directory-must-stay
-description: 技能增删改查走 guard_skill_*，但 assets/skill 目录必须留作唯一存储源
+description: 技能增删改查走 guard(op="skill.get"/"skill.set"/"skill.delete")，但 assets/skill 目录必须留作唯一存储源
 aliases: 技能目录, skill, 软链, 技能管理
 type: project
 scope: global
@@ -9,8 +9,8 @@ updated: 2026-11-20
 ---
 
 <!-- claim: id=C-511c1a kind=judgment since=2026-10-31 links=- -->
-### 技能的增删改查统一走 `guard_skill_*` 四件套、按技能名寻址（AG…
-技能的增删改查统一走 `guard_skill_*` 四件套、按技能名寻址（AGENTS.md 已定），接口只操作 `~/AI/assets/skill/<技能名>/` 原文件，不复制内容到别处，避免两份真相源漂移。管理范围是整个技能目录，不只是 `SKILL.md`。
+### 技能的增删改查统一走 `guard(op="skill.get"/"skill.set"/"skill.delete")` 四件套、按技能名寻址（AG…
+技能的增删改查统一走 `guard(op="skill.get"/"skill.set"/"skill.delete")` 四件套、按技能名寻址（AGENTS.md 已定），接口只操作 `~/AI/assets/skill/<技能名>/` 原文件，不复制内容到别处，避免两份真相源漂移。管理范围是整个技能目录，不只是 `SKILL.md`。
 
 <!-- claim: id=C-f354e3 kind=judgment since=2026-10-31 links=- -->
 ### `assets/skill/` 目录不能因为「已经做成接口」就删除
