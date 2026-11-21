@@ -35,3 +35,17 @@
 - [diantou-volume-character](diantou-volume-character.md) — 电投量能特性（双口径：放量衰竭日＋缩量极致）
 - [eastmoney-push2-path-blocked](eastmoney-push2-path-blocked.md) — 东财 push2 路径拦截，rc=52 先分路径对照
 - [investment-window-extension-relative-strength](investment-window-extension-relative-strength.md) — 到期未减的持仓窗口只按收盘相对强度延长，最多两次，盘中读数与资金承接叙事不算
+
+## 未分组
+
+- [agent-md-single-entry](agent-md-single-entry.md) — Agent MD 是唯一入口：不引用其他文件，其余信息一律按需检索
+- [mcp-single-gateway-non-mandatory](mcp-single-gateway-non-mandatory.md) — MCP 只保留单一网关且非强制调用
+- [ui-glass-drawer-spec](ui-glass-drawer-spec.md) — 抽屉统一走组件库液态玻璃：深色黑雾、浅色白雾，弃用自调透明度
+- [min-consumption-reuse-existing](min-consumption-reuse-existing.md) — 最小消耗达标：先用现成项目或组件二次开发，未经允许不从零搭建
+- [app-ui-component-library-only](app-ui-component-library-only.md) — App 界面一律用组件库现成组件，子页面不显示描述信息
+- [install-all-connected-devices](install-all-connected-devices.md) — 安装一律装到所有已连接设备，设备控制开关已弃用
+- [agent-scan-isolation-system-hook](agent-scan-isolation-system-hook.md) — 跨项目/跨系统乱读靠系统级集中拦截器拦，不靠 Agent MD
+- [fuse-repeated-reads-and-guard-merge-apis](fuse-repeated-reads-and-guard-merge-apis.md) — 熔断要覆盖同文件反复读；接口重复就合并、不用就删
+- [practice-exam-removed](practice-exam-removed.md) — Practice 只保留答题统计，出题与备考相关功能已删除
+- [guard-search-scoped-by-type](guard-search-scoped-by-type.md) — 检索一律带类型，不提供一次查全量的入口
+- [ui-parallel-not-serial](ui-parallel-not-serial.md) — 同类检查/批处理默认并行，不做串行
