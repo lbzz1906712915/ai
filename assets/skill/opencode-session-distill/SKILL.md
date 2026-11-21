@@ -14,10 +14,9 @@ description: "把 OpenCode 历史会话提炼为长期记忆：台账只记处�
 
 ## 写入链路（全部走守护 MCP，禁 curl 直连 HTTP）
 
-1. **查重**：`guard(op="memory.dupcheck")`（1-20 条一句原文）。命中就更新原文件，不新建近重复。
-2. **写入**：`guard(op="memory.write")`（file / description / body / type 等）。接口自动拼 frontmatter、补记忆根 README 登记、写完 verify，不过即回滚原文件。**不手改 md**：手改会破坏 frontmatter、登记与查重保障。
-3. **落账**：`guard(op="archive.ledger.set")`，每条会话都要有条目，判 0 条也要（只传 `sessionId`）。台账只记「这个会话处理过」，是跨轮去重的唯一事实源：没落账就永远等下一班。
-4. 2026-11-21 起 MCP 非强制：写类能力默认不再要求先检索，被拒（门槛开关打开时）才补一次 `guard(op="search")`（带 `source`）解锁本会话。
+1. **写入（自带查重）**：`guard(op="memory.write")`（file / description / body / type 等）。接口自动拼 frontmatter、补记忆根 README 登记、写入时顺手查重（返回 `duplicates` 列出现有同类文件）、写完 verify，不过即回滚原文件。`duplicates` 非空就先看那几篇：命中同类就改原文件，别新建近重复。要一次查多条候选、或想先看再动手，才单独调 `guard(op="memory.dupcheck")`。**不手改 md**：手改会破坏 frontmatter、登记与查重保障。
+2. **落账**：`guard(op="archive.ledger.set")`，每条会话都要有条目，判 0 条也要（只传 `sessionId`）。台账只记「这个会话处理过」，是跨轮去重的唯一事实源：没落账就永远等下一班。
+3. 2026-11-21 起 MCP 非强制：写类能力默认不再要求先检索，被拒（门槛开关打开时）才补一次 `guard(op="search")`（带 `source`）解锁本会话。
 
 ## 写入边界（先判能不能写）
 
@@ -46,7 +45,7 @@ description: "把 OpenCode 历史会话提炼为长期记忆：台账只记处�
 
 ## 查重与冲突裁决
 
-1. **一起查**：`guard(op="memory.dupcheck")` 送候选事实，再用 `guard(op="search")`（`source=memory`）换两个关键词口径搜同类，读前 3 条命中的摘要或正文段。
+1. **一起查**：先用 `guard(op="search")`（`source=memory`）换两个关键词口径搜同类，读前 3 条命中的摘要或正文段；落笔时 `guard(op="memory.write")` 返回的 `duplicates` 是同一套信号口径的机械查重，非空就回去对照——是同类就改原文件，别留两份。要一次查多条候选、又还不打算写，才单独用 `guard(op="memory.dupcheck")`。
 2. **判关系**：对每条命中判一种——无关／重复（等价或更窄）／细化（补充细节）／冲突（同一问题答案相反或互斥）。
 3. **重复**：不新建，mode=upsert 更新原文件；等价、措辞不同、范围更窄都算重复。
 4. **冲突**：不问用户，按顺序裁决——a. 用户更晚的明确表态优先；b. 有实测或数据支撑的优先于推断；
