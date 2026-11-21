@@ -479,8 +479,9 @@ export default Plugin.define({
         t.denied += 1
         log("deny", { sessionID, tool, target: String(targetPath(input) ?? ""), reason: denied })
         throw new Error(
-          `[禁扫区] ${denied}。先用 guard(op="search") 按关键词定位要改的文件；` +
-          `要看日志用 tail -n 100，要看版本读 assets/runtime/runtime.json，` +
+          `[禁扫区] ${denied}。换条路：要改的文件用 guard(op="search") 定位，` +
+          `日志用 tail -n 100，版本读 assets/runtime/runtime.json；` +
+          `清单与替代做法见 guard(op="search", args={source:"doc", q:"禁扫区"})。` +
           `别为绕过这条限制去找别的路径。`,
         )
       }
