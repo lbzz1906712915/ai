@@ -1,4 +1,4 @@
-"""统一检索：六源合并、全词命中、单源坏了不影响其余源（2026-11-16）。"""
+"""统一检索：全源合并、全词命中、单源坏了不影响其余源（2026-11-16）。"""
 import json
 import pathlib
 import tempfile
@@ -171,7 +171,7 @@ class SearchAllTest(unittest.TestCase):
         self.assertIsInstance(warnings, list)
 
     def test_tool_face_requires_source(self):
-        """工具面必须点名检索类型（2026-11-21 用户定）：不给 source 直接 400，不六源全查。"""
+        """工具面必须点名检索类型（2026-11-21 用户定）：不给 source 直接 400，不全源全查。"""
         from guard import tools
         with self.assertRaises(tools.ToolError) as ctx:
             tools.dispatch('GET', '/v1/search/all', {'q': ['部署']}, None)

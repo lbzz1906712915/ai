@@ -76,6 +76,19 @@ class CodeIndexTest(unittest.TestCase):
         hits = code_index.search(['market', 'query'])
         self.assertEqual(hits[0]['path'], 'Project/app/market_query.py')
 
+    def test_definition_beats_mention_and_tests_do_not_win(self):
+        """搜符号名时，实现里的 `def x` 要压过测试里引用它，但测试不能消失。"""
+        tests = self.base / 'Core' / 'tests'
+        tests.mkdir(parents=True)
+        (tests / 'test_hub.py').write_text(
+            'from guard.mcp_hub import build_gateway\n'
+            "build_gateway(caps)\n", encoding='utf-8')
+        (self.base / 'Core' / 'guard' / 'mcp_hub.py').write_text(
+            'import x\n\ndef build_gateway(caps):\n    return caps\n', encoding='utf-8')
+        hits = code_index.search(['build_gateway'])
+        self.assertEqual(hits[0]['path'], 'Core/guard/mcp_hub.py')
+        self.assertIn('Core/tests/test_hub.py', [h['path'] for h in hits])
+
 
 class SearchAllCodeSourceTest(unittest.TestCase):
     """统一检索里的 code 源：source 认得 code，命中带 ref 与行号。"""

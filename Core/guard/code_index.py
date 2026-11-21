@@ -133,7 +133,8 @@ def search(terms, limit=20):
         defined = sum(1 for _, line in found if _DEFINITION.match(line))
         score = 40 * path_hits + 12 * min(defined, 3) + min(len(found), 10)
         if _TEST_PATH.search(rel):
-            score -= 15
+            # 降权但不判死：要找的有时就是测试，只是不该压过实现
+            score = max(score - 15, 1)
         if not found and not path_hits:
             continue
         out.append({
