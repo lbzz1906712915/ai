@@ -157,7 +157,7 @@ curl http://127.0.0.1:8888/help
 
 五处一起改，漏一处 `validate-contract.py` 就报红：
 
-1. `guard/tools.py`：路由分发 + `tool_help()` 的 routes 条目（purpose 要写清参数与 body 形状）。
+1. `guard/tools.py`：路由分发 + `tool_routes()` 的 routes 条目（purpose 要写清参数与 body 形状）。
 2. `toolplane/openapi.yaml`：路径、参数、响应、operationId。兼容入口的 operationId 以 `Legacy` 结尾，
    这类路径允许不出现在 `/help`（校验器按此规则放行），其余路径必须与 `/help` 双向对齐。
 3. `toolplane/schemas/envelope.schema.json`：仅当 Envelope 结构或 `service` 身份变化时同步。
@@ -178,7 +178,7 @@ curl http://127.0.0.1:8888/help
   `DETACHED_SERVICES`（bridge、websearch）在守护停机时不回收：守护升级不该砍掉在途对话轮次或在途搜索。
 - **联网搜索（websearch）**：上游是固定版本装在 `Core/websearch/node_modules` 下的
   `open-websearch`（Node，免密钥爬公开结果页，**自身零鉴权**）。守护只让它绑 `127.0.0.1:18893`，
-  对外一律走管理面 `/api/v1/websearch/*` 与 MCP 能力 `guard_search_web|guard_search_fetch|guard_search_status`，
+  对外一律走管理面 `/api/v1/websearch/*` 与工具面普通 HTTP `GET /v1/search|/v1/search/fetch`，
   白名单与 Envelope 都在守护这一侧；**不得把它绑到 0.0.0.0 或加进 frpc 端口表**。
   引擎按本机网络实测锁在 `baidu,bing`（`GUARD_WEBSEARCH_ALLOWED_ENGINES` 可覆盖）；换网络面（如挂代理）时
   要重新实测再放开。上游升级：`cd Core/websearch && npm install open-websearch@<版本>` 后

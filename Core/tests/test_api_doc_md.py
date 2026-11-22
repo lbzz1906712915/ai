@@ -32,7 +32,7 @@ class ApiDocMarkdownTest(unittest.TestCase):
         self.assertEqual(missing, [], '文档生成漏了接口，App 里这些会是空白页')
 
     def test_sections_in_user_order(self):
-        block = api_doc_md.route_md('POST', '/v1/memory/verify')['markdown']
+        block = api_doc_md.route_md('POST', '/v1/memory/write')['markdown']
         marks = [block.index(s) for s in SECTIONS]
         self.assertEqual(marks, sorted(marks), '六段顺序是用户定的：地址/入参/出参/示例/说明')
         # 第六段「调用情况」不该在文件里：热度与累计次数由 App 取 /api/v1/api-docs 拼

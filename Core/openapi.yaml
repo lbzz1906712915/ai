@@ -142,7 +142,7 @@ paths:
       tags: [System]
       operationId: searchAll
       summary: 统一检索（管理面）：省略 source 时一次查全源（App 首页按来源分组展示）
-      description: 管理面专用，工具面 `guard_search` 必须带 source、一次只查一类。空白拆词后每个词都要出现；只回命中的那一段（body 超 1200 字截断，接口文档单条放宽到 4000 字，参数表不截半截）并带 ref；全源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条）；全源查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略；接口命中共带 module/method/path，App 据此跳到菜单里同一页接口文档。代码源按关键词定位到文件与命中行号。
+      description: 管理面专用；工具面 `/v1/search/all` 必须带 source、一次只查一类，且 2026-11-22 起不进 MCP（AI 定位内容用自带 grep）。空白拆词后每个词都要出现；命中的那一段正文原样给、不截断，并带 ref；全源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条）；单字符英文/数字词忽略；接口命中共带 module/method/path，App 据此跳到菜单里同一页接口文档。代码检索用 AI 自带的 grep/glob，这里不提供代码源。
       parameters:
         - name: q
           in: query
@@ -153,7 +153,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
         - name: source
           in: query
-          description: 只要这几类，逗号分隔：doc/memory/code/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400
+          description: 只要这几类，逗号分隔：doc/memory/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400
           schema: { type: string }
         - name: tags
           in: query

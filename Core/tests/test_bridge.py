@@ -243,11 +243,11 @@ class SessionHistoryTest(unittest.TestCase):
         msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
                  'parts': [{'type': 'tool', 'tool': 'execute',
                             'state': {'status': 'completed',
-                                      'input': {'code': 'await tools["guard-hub"].guard_market_query({kind:"quote", symbol:"600000"})'}}}]}]
+                                      'input': {'code': 'await tools["guard-hub"].guard_search({source:"doc", q:"按钮"})'}}}]}]
         with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
             sess = bridge.get_session('sid-1')
         tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
-        self.assertIn('⚙ 调用守护工具：查行情 · 完成', tool_row['text'])
+        self.assertIn('⚙ 调用守护工具：检索内容 · 完成', tool_row['text'])
 
     def test_gateway_tool_row_shows_which_capability(self):
         """单一网关（2026-11-21）：工具名恒为 guard，点成中文要看 op 与首个目标参数，
@@ -255,12 +255,12 @@ class SessionHistoryTest(unittest.TestCase):
         msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
                  'parts': [{'type': 'tool', 'tool': 'guard-hub_guard',
                             'state': {'status': 'completed',
-                                      'input': {'op': 'market.query',
-                                                'args': {'kind': 'quote', 'symbol': '600519'}}}}]}]
+                                      'input': {'op': 'search',
+                                                'args': {'source': 'doc', 'q': '按钮'}}}}]}]
         with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
             sess = bridge.get_session('sid-1')
         tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
-        self.assertIn('查行情：600519', tool_row['text'])
+        self.assertIn('检索内容：按钮', tool_row['text'])
 
     def test_codemode_gateway_call_shows_op_label(self):
         msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},

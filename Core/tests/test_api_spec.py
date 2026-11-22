@@ -10,10 +10,11 @@ from guard import api_spec, control
 
 class ApiSpecTest(unittest.TestCase):
     def test_tool_route_has_params_body_and_example(self):
-        spec = api_spec.spec_for('tools', 'POST', '/v1/memory/verify', 'http://127.0.0.1:8888')
+        spec = api_spec.spec_for('tools', 'POST', '/v1/memory/write', 'http://127.0.0.1:8888')
         self.assertIsNotNone(spec)
         names = [f['name'] for f in spec['body']['fields']]
-        self.assertIn('files', names)
+        self.assertIn('file', names)
+        self.assertIn('body', names)
         self.assertIn('curl -X POST', spec['example'])
         self.assertTrue(spec['response']['envelope'], '工具面响应是统一信封')
 

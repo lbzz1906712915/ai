@@ -2,7 +2,7 @@
 
 为什么单独一个模块：`openapi.yaml`（管理面）与 `toolplane/openapi.yaml`（工具面）已经是
 这两面接口的契约真相源，App 只该渲染、不该在端上另抄一份字段表；而 `control_help()` /
-`tool_help()` 里的 `routes[].params` 是给人看的一句话说明，字段类型、必填、默认值这类
+`tool_routes()` 里的 `routes[].purpose` 是给人看的一句话说明，字段类型、必填、默认值这类
 机械信息只有规格里有。两边都读，按 `(方法, 路径)` 对齐，规格里没有的接口返回 None，
 由调用方退回接口自述，不编造。
 

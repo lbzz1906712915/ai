@@ -6,27 +6,20 @@ info:
     本机接口分两类：本文件是"MCP 供给"类——工具路由（/v1/*），由 Bridge（OpenCode）、TRAE 等客户端经 MCP
     供模型调用，仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
     "服务供给"类——给守护 APP 等端上工具的管理路由契约在同项目 openapi.yaml。
-    Guard（guard）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、能力发现、
+    Guard（guard）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、内容检索、
     Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help
     （默认一级菜单，?module=某组 取一组，?full=1 全量，工具面详情在 tools 键）。
     本面所有接口（OPTIONS 除外）返回统一 Envelope。
-    调用入口政策与 MCP 工具名映射：AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥
-    （guard/mcp_hub.py，工具名取能力清单的 mcpTool 字段）内部传输与本机运维，
-    技能与 agent 不得 curl 直连。路由→MCP 工具（标「不进 MCP」的只有 HTTP 路由，
-    留给 App、内部流程与本机运维）：
-    GET /help→guard_system_help；GET /v1/catalog→不进 MCP（能力清单见 guard_system_help）；
-    GET /v1/schedule/tasks→guard_schedule_tasks_list；GET /v1/schedule/tasks/{id}→不进 MCP；
-    GET /v1/market→guard_market_query；
-    GET /v1/bili→不进常驻清单（慢活，按需 guard(op="bili.extract")）；
-    GET /v1/memory→不进 MCP（记忆正文走 guard_search 的 file=/kind=index）；POST /v1/memory/dupcheck→guard_memory_dupcheck；POST /v1/memory/verify→guard_memory_verify；POST /v1/memory/audit→不进 MCP；POST /v1/memory/write→guard_memory_write；
-    GET /v1/search/all→guard_search（分类检索，source 必填；记忆正文也归它）；GET /v1/search→不进常驻清单（联网搜索插件直连，模型侧走 websearch 工具）；
-    GET /v1/archive/digest→不进 MCP；GET /v1/archive/ledger→guard_archive_ledger_get；POST /v1/archive/ledger→guard_archive_ledger_set；
-    GET /v1/opencode/sessions→guard_opencode_sessions_list；GET /v1/opencode/session/digest→guard_opencode_session_digest；POST /v1/opencode/session/delete→不进常驻清单（删除由守护按台账统一执行）；
-    POST /v1/android/build、POST /v1/android/pair、POST /v1/android/reconnect：普通 HTTP 接口，不进 MCP；
-    POST /v1/git/sync→guard_git_sync；GET /v1/secret、GET /v1/secret/{category}、POST /v1/secret/{category}→不进 MCP；
-    GET /v1/skill→不进 MCP；GET /v1/skill/{name}→guard_skill_get；POST /v1/skill/{name}→guard_skill_set；POST /v1/skill/{name}/delete→guard_skill_delete；
-    GET /v1/docs、GET /v1/components→不进 MCP；GET /v1/docs/{id}→guard_docs_get；GET /v1/components/{name}→guard_components_get；
-    GET /health 无 MCP 工具（仅运维健康检查）。
+    调用入口政策与 MCP 工具名映射：常驻 MCP 只有一条（2026-11-22 用户定）——
+    POST /v1/memory/write→guard(op="memory.write")。
+    其余路由都是普通 HTTP 接口（含 GET /v1/search/all 分类检索、POST /v1/android/build 构建装机、
+    安卓配对/重连）：不进每轮清单，AI 需要时直接调本机回环（同一份 Envelope），路径与用途登记在
+    assets/Document/内容清单.md 第二节（守护启动按现场重写），参数细节见本文件。
+    检索接口摘出 MCP 的原因：本地内容只有 40 篇 16 万字，grep 一遍 10 毫秒，而该接口要求
+    每个词同篇共现（AND），口语问法命中率只有一半；AI 定位内容按关键词直达更强。
+    AI 查参数只读那一份，不走 op="help" 一问一答（该 op 已删；GET /help 只服务 App 与运维）。
+    判断标准只有一条：这条动作是不是每轮对话都可能用上；业务动作（装机、行情、B 站、
+    会话归档等）用到才调，不为它们每轮付上下文成本。
 servers:
   - url: http://127.0.0.1:8888
     description: 本机默认地址（工具路由仅回环来源可调）
@@ -71,6 +64,7 @@ paths:
       description: >-
         一次会话通常只用到一两组接口，所以默认只回一级菜单（每组一句概括与条数），
         要看某一组就传 module（取值见菜单键），全量（运维与契约校验）传 full=1。
+        AI 侧要调工具看 assets/Document/内容清单.md，不再走这里。
       parameters:
         - $ref: '#/components/parameters/HelpQuery'
       responses: { '200': { $ref: '#/components/responses/Success' } }
@@ -84,7 +78,10 @@ paths:
     get:
       tags: [Catalog]
       operationId: getCatalog
-      summary: 查询能力目录（kind=capabilities）或可构建项目目录（kind=projects）
+      summary: 内部传输口：MCP 桥拉能力目录（kind=capabilities）与安装包分发读项目目录（kind=projects）
+      description: >-
+        AI 侧不用调这一条：能力清单与参数见 assets/Document/内容清单.md（守护启动时按
+        guard/tools.py::capabilities 重写）。这里只给桥与安装包分发使用。
       parameters:
         - $ref: '#/components/parameters/CatalogKind'
         - $ref: '#/components/parameters/RequestId'
@@ -101,24 +98,6 @@ paths:
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
-  /v1/schedule/tasks/{id}:
-    get:
-      tags: [Schedule]
-      operationId: getScheduleTask
-      summary: 单个定时任务的执行情况
-      description: >-
-        task=排班状态（同清单），runs=最近最多 20 次运行流水（时间、触发方式、成败、耗时、
-        结果摘要，新→旧），runStats=流水里成功/失败条数。未知 id 返回 404。
-      parameters:
-        - { $ref: '#/components/parameters/RequestId' }
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-          description: 任务 id，见清单 tasks[].id。
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '404': { $ref: '#/components/responses/NotFoundError' }
   /v1/market:
     get:
       tags: [Market]
@@ -257,19 +236,6 @@ paths:
         '502': { $ref: '#/components/responses/ServiceUnavailableError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
         '504': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/search/status:
-    get:
-      tags: [Search]
-      operationId: webSearchStatus
-      summary: 联网搜索服务自述（版本/能力/生效引擎与模式）
-      description: >-
-        用来区分"搜索没结果是站点问题"还是"服务没起"：上游 /status 原文（version/capabilities/
-        configSummary）加守护侧口径（port/defaultEngine/allowedEngines/entry）。服务没起报
-        SEARCH_UNAVAILABLE（503）。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/memory:
     get:
       tags: [Memory]
@@ -277,11 +243,10 @@ paths:
       summary: 长期记忆只读检索（kind=index/search/doc）
       description: >-
         真相源 ai/memory（engramory 管辖写入口径，本接口只读）。由 kind 区分：
-        index（全目录清单，含 frontmatter 元数据；工具面默认精简档：一篇一行路由句）、
+        index（全目录清单，含 frontmatter 元数据；lean=true 才一篇一行路由句）、
         search（确定性全文检索，q 必填，CJK 二元 + ASCII 词元，name/description 加权高于正文，
-        limit 1..20 默认 5；工具面只回摘要与 ref）、doc（取单文件原文，file 为记忆根内相对 .md 路径，
-        可 tail 只取最后 N 行；工具面默认回标题树+首段，可按 section=标题 或 lines=a-b 取一段，
-        full=true 才整篇）。不传 kind 时按 q 自动分流：有 q 走 search，没 q 走 index。
+        limit 1..20 默认 5）、doc（取单文件原文，file 为记忆根内相对 .md 路径，
+        可 tail 只取最后 N 行；默认整篇，可按 section=标题 或 lines=a-b 取一段）。不传 kind 时按 q 自动分流：有 q 走 search，没 q 走 index。
         路径越出记忆根一律拒绝。
       parameters:
         - $ref: '#/components/parameters/MemoryKind'
@@ -300,75 +265,18 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/NotFoundError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/memory/dupcheck:
-    post:
-      tags: [Memory]
-      operationId: memoryDupcheck
-      summary: 归档链路·写入前查重（候选事实 vs 现有记忆）
-      description: >-
-        body {facts:[1..20 条候选事实文本]}。对每条做五通道比对：文件名精确、检索关键词、
-        正文逐字包含、CJK 连续短语、记忆根 README.md 登记行；返回逐条命中与信号。duplicate=true
-        仅代表信号≥2，不是禁写判令；内容判断仍由 AI 人工比对。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/MemoryDupcheckRequest' }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/memory/verify:
-    post:
-      tags: [Memory]
-      operationId: memoryVerify
-      summary: 归档链路·写入后校验（机械规则）
-      description: >-
-        body {files:[1..20 个 .md 文件，记忆根相对路径]}。逐项检查：文件存在、
-        frontmatter 必备字段（name/description/type）、type 在约定集合内、updated=今天、正文非空、
-        记忆根 README.md 已登记（按相对路径匹配链接）。ok=true 只代表机械规则全过；内容正确性由 AI 自查。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/MemoryVerifyRequest' }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/memory/audit:
-    post:
-      tags: [Memory]
-      operationId: memoryAudit
-      summary: 记忆健康审计（只读，巩固候选生成）
-      description: >-
-        body {staleDays?, overlap?, maxLines?, maxSectionChars?}。确定性扫描记忆根：tf-idf 余弦聚类出
-        近重复/同主题簇（action=merge 表示相似度≥0.25 建议合并，link 表示只加 related）、超长文件与超长段、
-        超过 staleDays 未更新的条目、README.md 未登记文件、失效链（status/superseded_by）与 related 断链。
-        只读：不合并、不改文件、不裁决矛盾，合并与判失效由巩固阶段按证据执行。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/MemoryAuditRequest' }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/memory/write:
     post:
       tags: [Memory]
       operationId: memoryWrite
-      summary: 记忆写入唯一入口（结构化字段落 md，写完自校验）
+      summary: 记忆写入唯一入口（查重与校验内置）
       description: >-
-        body {file, description, body, aliases?, type?, name?, scope?, mode?, label?, section?}。AI 不再手改记忆 md：
+        body {file, description, body, aliases?, type?, name?, scope?, mode?, label?, section?, allowDuplicate?}。AI 不再手改记忆 md：
         frontmatter 由字段拼（created 取原值或今天、updated 取今天），正文 body 写入（mode=append 追加），
-        记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。写入时顺手查重，返回 duplicates
-        列出可能与新正文重复的现有文件（只报不拦，自己这一篇不算）；写完立刻跑 verify，
-        机械规则不过则回滚原文件并返回 400 与失败项。
+        记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。写入前先查重：新正文与现有记忆
+        实质重复（整篇被包含、逐字同段、整段相同、n-gram 重合 ≥60%）就回 409 MEMORY_DUPLICATE，
+        error.details.duplicates 点出冲突文件与证据——那种情况该改原文件而不是新建第二份；确属不同主题
+        才传 allowDuplicate=true。写完整篇机械校验（存在/frontmatter/type/updated/索引），不过则回滚。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -378,6 +286,7 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
+        '409': { $ref: '#/components/responses/ConflictError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
   /v1/archive/digest:
     get:
@@ -402,7 +311,7 @@ paths:
       tags: [Archive]
       operationId: archiveLedgerGet
       summary: 提炼台账（sessionId→处理时间）
-      description: 跨轮去重的唯一事实源：哪些会话已经提炼过。只记时间，产出以记忆文件 updated 为准。
+      description: 临时台账：只用于「提炼过但还没删掉」的会话留到下一班补删，台账在 .tmp/ 下隔夜即清，不是跨轮去重的事实源；只记时间，产出以记忆文件 updated 为准。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -436,6 +345,10 @@ paths:
         正文是给人读的叙述。按日期倒序回 [{date,summary,metrics,bytes,updatedAt}]。
         目录独立于记忆根：报告不是可复用事实，不进检索也不走记忆 verify。
       parameters:
+        - name: date
+          in: query
+          description: YYYY-MM-DD；给了就回那一天全文（summary/metrics/markdown/body），不给只回清单
+          schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
         - name: limit
           in: query
           description: 返回条数 1..400，默认 60
@@ -444,25 +357,6 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
-  /v1/dreams/{date}:
-    get:
-      tags: [Dreams]
-      operationId: dreamsGet
-      summary: 读某一天的梦境报告全文
-      description: >-
-        date=YYYY-MM-DD（别的形状一律 400，目录穿越在入口就拒）。回 summary/metrics/
-        markdown（含 frontmatter 的整篇）/body（正文）。没有这一天的报告 404。
-      parameters:
-        - name: date
-          in: path
-          required: true
-          description: 日期，YYYY-MM-DD
-          schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
-        - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '404': { $ref: '#/components/responses/NotFoundError' }
   /v1/opencode/sessions:
     get:
       tags: [OpenCodeSession]
@@ -491,27 +385,6 @@ paths:
         - $ref: '#/components/parameters/OpenCodeSessionId'
         - $ref: '#/components/parameters/OpenCodeMaxMessages'
         - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
-        '404': { $ref: '#/components/responses/NotFoundError' }
-        '503': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/opencode/session/delete:
-    post:
-      tags: [OpenCodeSession]
-      operationId: opencodeSessionDelete
-      summary: 删 OpenCode 会话（幂等）
-      description: >-
-        body {sessionId}。layout=v2 先走 serve 的 DELETE /api/session/:id（经桥），
-        失败或属于 v1（serve 看不见）时直写 SQLite 逐表删除（foreign_keys pragma 默认关，
-        不依赖级联）；幂等——会话已不在返回 deleted=false。删除前请先确保
-        /v1/archive/ledger 里该会话已有条目（提炼类流程约定"先落台账再删"）。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/OpenCodeSessionDeleteRequest' }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
@@ -677,18 +550,17 @@ paths:
     get:
       tags: [Docs]
       operationId: searchAll
-      summary: 分类检索：一次只查点名的一类（文档/记忆/代码/组件/技能/接口文档/工具），记忆正文也从这里取
+      summary: 分类检索：一次只查点名的一类（文档/记忆/组件/技能/接口文档/工具），记忆正文也从这里取
       description: >-
         本地内容检索，不是联网搜索。source 必填：一次只查点名的那一类，不把全源全捞进上下文。
         空白拆词后每个词都要出现；每类至多 perSource 条。
-        默认只回 title/subtitle/snippet 与 ref（全文怎么取），detail=true 才带命中的那一段 body
-        （超 2600 字截断；接口文档单条放宽到 4000 字，参数表不截半截）；接口命中共带 module/method/path。
-        代码源按关键词定位到文件与命中行号（扫 Core/agents/Project/assets/skill，禁扫区不进索引），
-        一个文件只回一条，直接读那几行即可，不必整仓 grep。
+        默认带命中的那一段完整正文（原样给、不截断），另带 title/subtitle/snippet 与 ref（全文怎么取）；
+        detail=false 才只回摘要与 ref。接口命中共带 module/method/path。
+        要找代码直接按关键词定位文件，本接口不提供代码源。
         命中按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，
         搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。
         文档与记忆再按各自置信度砍弱命中：不到首条 40% 的不回（至少留 1 条）。
-        总长度精简档 4000 字、detail=true 12000 字封顶，单字符英文/数字词直接忽略。
+        总长度不封顶，收窄靠 perSource 与 tags；单字符英文/数字词直接忽略。
 
         记忆正文也走这一个入口，不必换工具：给 `file` 就跳过检索直接取那一篇
         （可配 section/lines/tail/outline/whole，口径与 /v1/memory?kind=doc 相同）；
@@ -715,14 +587,14 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
         - name: detail
           in: query
-          description: true=附带命中的那一段正文；默认只回摘要与 ref。
-          schema: { type: boolean, default: false }
+          description: 默认带命中的那一段完整正文（原样给、不截断）；false 才只回摘要与 ref。
+          schema: { type: boolean, default: true }
         - name: source
           in: query
           required: true
           description: >-
-            必填：一次只查点名的那一类，逗号分隔可多选（如 `memory`、`doc,code`）；
-            可选 doc/memory/code/component/skill/api/tool，也认中文标签（文档/记忆/代码/组件/技能/接口文档/工具）。
+            必填：一次只查点名的那一类，逗号分隔可多选（如 `memory`、`doc,skill`）；
+            可选 doc/memory/component/skill/api/tool，也认中文标签（文档/记忆/组件/技能/接口文档/工具）。
             不给直接回 400——不允许一次把全源全捞进上下文；写了不认识的值回 400。
           schema: { type: string, example: memory }
         - name: tags
@@ -734,26 +606,16 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
-  /v1/docs:
-    get:
-      tags: [Docs]
-      operationId: listDocs
-      summary: 内容库·清单：文档板块 + 接口文档模块
-      description: >-
-        一次给全两处内容：文档板块（id、标题、字节、更新时间）与接口文档的模块名。
-        读正文按 id 走 /v1/docs/{id}，读接口文档走 /v1/api-doc/{module}。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      responses: { '200': { $ref: '#/components/responses/Success' } }
   /v1/docs/{id}:
     get:
       tags: [Docs]
       operationId: getDoc
-      summary: 内容库·读文档：某板块 Markdown（默认标题树+首段，可分段/分页）
+      summary: 内容库·读文档：某板块 Markdown（不给参数回整篇，可分段/分页）
       description: >-
-        id 为文件名去 .md（见 /v1/docs），不接受路径；单份上限 512KB，越界 400、不存在 404。
-        section=标题 只回那一段，outline=true 只回标题树；都不传时按 maxChars（默认 8000）
-        分页，回 offset/nextOffset/truncated/totalChars。
-        检索内容一律先用 /v1/search/all?source=doc 拿命中的那一段，整篇只在确实需要时按页读。
+        id 为文件名去 .md（见内容清单的"文档板块"一节），不接受路径；单份上限 512KB，越界 400、不存在 404。
+        不给 section/outline/maxChars/offset 就回整篇原文；section=标题 只回那一段，
+        outline=true 只回标题树；传了 maxChars/offset 才按页切，回 offset/nextOffset/truncated/totalChars。
+        顺手看一段用 /v1/search/all?source=doc 拿命中的那一段更快。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: id
@@ -770,23 +632,15 @@ paths:
           description: 只回标题树。
         - name: maxChars
           in: query
-          schema: { type: integer, minimum: 500, maximum: 20000, default: 8000 }
+          schema: { type: integer, minimum: 500, maximum: 200000, default: 8000 }
+          description: 只在显式传了 maxChars/offset 时分页才用；不传就回整篇。
         - name: offset
           in: query
           schema: { type: integer, minimum: 0, default: 0 }
+          description: 只在显式传了 maxChars/offset 时分页才用。
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '404': { $ref: '#/components/responses/ClientError' }
-  /v1/components:
-    get:
-      tags: [Docs]
-      operationId: listComponents
-      summary: 组件库·清单：全部组件一行一个
-      description: >-
-        英文件名、中文名、一句话用途、关键参数。组件库不再有 md——组件本体看 App 组件页，
-        按词找组件走 /v1/search/all?source=component，取单个走 /v1/components/{name}。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      responses: { '200': { $ref: '#/components/responses/Success' } }
   /v1/components/{name}:
     get:
       tags: [Docs]
@@ -810,25 +664,17 @@ paths:
       summary: 内容库·读接口文档：某功能模块整篇 Markdown
       description: >-
         与 App 接口文档页同一份文件（assets/api-docs/<模块>.md），含调用地址、入参、出参、
-        调用示例与说明；模块名见 /v1/docs 的 apiDocs，不存在 404。
+        调用示例与说明；模块名见 assets/Document/内容清单.md 的“接口文档模块”一节，不存在 404。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: module
           in: path
           required: true
           schema: { type: string }
+          description: 模块名（见 assets/Document/内容清单.md 的“接口文档模块”一节），如 安卓、文档
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '404': { $ref: '#/components/responses/ClientError' }
-  /v1/skill:
-    get:
-      tags: [Skill]
-      operationId: listSkills
-      summary: 技能库·查：列出全部技能（名称/描述/大小/更新时间）
-      description: >-
-        按技能名寻址，返回不含存储位置与绝对路径。技能库为空时 ok=true 且 count=0。
-      parameters: [{ $ref: '#/components/parameters/RequestId' }]
-      responses: { '200': { $ref: '#/components/responses/Success' } }
   /v1/skill/{name}:
     get:
       tags: [Skill]
@@ -1043,7 +889,7 @@ components:
       in: query
       required: false
       schema: { type: string }
-      description: 逗号分隔引擎名；只接受守护允许清单内的引擎（见 /v1/search/status 的 allowedEngines），省略即用默认引擎。
+      description: 逗号分隔引擎名；只接受守护允许清单内的引擎（见 /api/v1/websearch/status 的 allowedEngines），省略即用默认引擎。
     SearchLimit:
       name: limit
       in: query
@@ -1077,7 +923,7 @@ components:
       name: group
       in: query
       schema: { type: string, maxLength: 40 }
-      description: kind=index 精简档：只看 README 里某一个 ## 大分类。
+      description: kind=index：只看 README 里某一个 ## 大分类。
     MemorySection:
       name: section
       in: query
@@ -1117,6 +963,7 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 20, default: 5 }
+      description: kind=search 时返回条数上限。
     ArchiveSessionId:
       name: sessionId
       in: query
@@ -1139,7 +986,6 @@ components:
       in: query
       schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
       description: 最多返回的正文消息条数。
-      description: kind=search 时返回条数上限。
   schemas:
     ProcessAction:
       type: object
@@ -1184,39 +1030,9 @@ components:
         apply: { type: boolean, default: false, description: false 只盘点；true 提交并推送。 }
         message: { type: string, maxLength: 4000, description: 提交信息；apply=true 时必填。 }
         force: { type: boolean, default: false, description: 越过新增文件的密钥特征拦截。 }
-    MemoryDupcheckRequest:
-      type: object
-      required: [facts]
-      additionalProperties: false
-      properties:
-        facts:
-          type: array
-          minItems: 1
-          maxItems: 20
-          items: { type: string, minLength: 8, maxLength: 2000 }
-          description: 候选事实文本（一句原文，不要概括改写）。
-    MemoryVerifyRequest:
-      type: object
-      required: [files]
-      additionalProperties: false
-      properties:
-        files:
-          type: array
-          minItems: 1
-          maxItems: 20
-          items: { type: string, pattern: '^[^/].*\.md$', maxLength: 120 }
-          description: 记忆根相对路径（子目录用 / 分隔；绝对路径与 .. 会被拒绝）。
-    MemoryAuditRequest:
-      type: object
-      additionalProperties: false
-      properties:
-        staleDays: { type: integer, minimum: 1, maximum: 3650, default: 90, description: 超过多少天未更新算过期。 }
-        overlap: { type: number, minimum: 0.01, maximum: 1, default: 0.15, description: tf-idf 余弦相似度阈值；达到即归入同一候选簇。 }
-        maxLines: { type: integer, minimum: 20, maximum: 5000, default: 200, description: 单文件行数上限。 }
-        maxSectionChars: { type: integer, minimum: 100, maximum: 100000, default: 1000, description: 单段字符上限。 }
     MemoryWriteRequest:
       type: object
-      required: [file, description, body]
+      required: [file]
       additionalProperties: false
       properties:
         file:
@@ -1224,8 +1040,8 @@ components:
           pattern: '^[^/.].*\.md$'
           maxLength: 200
           description: 记忆根相对 .md 路径（子目录用 / 分隔；README.md 与 .. 拒绝）。
-        description: { type: string, minLength: 1, maxLength: 80, description: 一句话摘要（检索与 README 登记都靠它）；只写「什么时候该看这条」，细节放正文。 }
-        body: { type: string, minLength: 1, maxLength: 200000, description: 正文 Markdown，一条主张最多 400 字（用户给几个关键字就写几句结论，别铺开）；type=feedback/project 需含 **Why:** 与 **How to apply:**。 }
+        description: { type: string, minLength: 1, maxLength: 80, description: 一句话摘要（新建必填；改已有文件可省，沿用原值；检索与 README 登记都靠它）；只写「什么时候该看这条」，细节放正文。 }
+        body: { type: string, minLength: 1, maxLength: 200000, description: 正文 Markdown（新建与 upsert/append 必填；mode=meta 不传）；一条主张最多 400 字（用户给几个关键字就写几句结论，别铺开）；type=feedback/project 需含 **Why:** 与 **How to apply:**。 }
         type:
           type: string
           enum: [feedback, project, reference, user, note]
@@ -1241,9 +1057,10 @@ components:
           type: string
           enum: [upsert, append, meta]
           default: upsert
-          description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾 / meta 只改 frontmatter（正文原样保留，用于补 aliases）。
+          description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾 / meta 只改 frontmatter（正文原样保留，用于补 aliases；此时不必传 body，description 可省）。
         label: { type: string, maxLength: 120, description: README 登记行的一句话标签，缺省取 description 前 40 字。 }
         lenient: { type: boolean, default: false, description: true=跳过「一句话」字数闸（单条主张超过 400 字即拒），只给合并/迁移存量用，新记忆别开。 }
+        allowDuplicate: { type: boolean, default: false, description: true=查重命中也不拦。只在「确属不同主题、只是措辞撞了」时用；默认实质重复回 409 MEMORY_DUPLICATE 并点出冲突文件。 }
         section: { type: string, maxLength: 60, description: README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾。 }
     ArchiveLedgerRequest:
       type: object
@@ -1252,7 +1069,6 @@ components:
       properties:
         sessionId: { type: string, minLength: 8, maxLength: 120, description: 会话 ID。 }
         remove: { type: boolean, default: false, description: true 时删除该 sessionId 的条目。 }
-    OpenCodeSessionDeleteRequest:
       type: object
       required: [sessionId]
       additionalProperties: false

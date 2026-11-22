@@ -21,7 +21,7 @@ openapi = ROOT / 'toolplane/openapi.yaml'
 text = openapi.read_text()
 check(text.startswith('openapi: 3.1.0'), 'OpenAPI 必须是3.1.0')
 paths = re.findall(r'^  (/[^:]+):$', text, re.M)
-expected = {'/health','/help','/v1/catalog','/v1/market','/v1/bili','/v1/memory','/v1/memory/dupcheck','/v1/memory/verify','/v1/archive/digest','/v1/archive/ledger','/v1/android/build','/v1/git/sync','/v1/secret','/v1/secret/{category}'}
+expected = {'/health','/help','/v1/catalog','/v1/market','/v1/bili','/v1/memory','/v1/archive/digest','/v1/archive/ledger','/v1/android/build','/v1/git/sync','/v1/secret','/v1/secret/{category}'}
 check(expected <= set(paths), f'OpenAPI 缺少路径: {sorted(expected-set(paths))}')
 check(len(re.findall(r'^      operationId:', text, re.M)) == len(re.findall(r'^    (get|post|put|delete|patch):', text, re.M)), '每个 HTTP 操作必须有 operationId')
 check('components:' in text and 'schemas:' in text, 'OpenAPI 缺少components/schemas')
@@ -81,7 +81,7 @@ def _check_help_sync(doc, doc_name, help_fn, impl_name):
 
 try:
     from guard import control as _control, tools as _tools
-    _check_help_sync(text, '工具面', _tools.tool_help, 'tools.py')
+    _check_help_sync(text, '工具面', _tools.tool_routes, 'tools.py')
     _check_help_sync((ROOT / 'openapi.yaml').read_text(), '管理面', _control.control_help, 'control.py')
 except Exception as exc:
     errors.append(f'导入实现模块做三方比对失败: {exc}')

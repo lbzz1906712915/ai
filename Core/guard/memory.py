@@ -1,10 +1,12 @@
-"""长期记忆（真相源 ai/memory）：只读检索 + 归档链路的写入/查重/校验。
+"""长期记忆（真相源 ai/memory）：只读检索 + 写入（自带查重与校验）。
 
 职责边界：
 - 检索只读：搜索、目录、取原文。
 - 写入单一入口 `write()`：AI 不再手改 md——frontmatter 由字段拼、README 登记行由接口补、
-  created 保留原值、updated 取当天，写完立刻 verify，机械规则不过就回滚原文件。
-- dupcheck/verify 是配套机械步骤：写入前查重信号、写入后格式校验（verify 也可单独调）。
+  created 保留原值、updated 取当天；写入前查重（实质重复直接报错，不再只报不拦），
+  写完整篇机械校验（verify），不过就回滚原文件。
+- 查重与校验不单独开接口（2026-11-22 用户定）：查重是写入的前置步骤、校验是后置步骤，
+  都并进 write；单独调等于把一次写入拆成三次往返。
 - 确定性：同一份记忆文件 + 同一查询 = 同一排序；无随机、无外部依赖、无网络。
 - 路径安全：kind=doc 的 file 只接受记忆根内的相对路径，穿越一律拒绝。
 
@@ -215,7 +217,8 @@ def _meta(doc):
 
 # ---- 分层取数（精简档） ----
 # 2026-11-20 用户定：AI 取数分三层——L1 目录只回一句路由、L2 命中只回摘要、L3 按段取正文。
-# 精简档只在工具面（MCP）默认开启（桥注入 lean=1），HTTP 管理面与 App 仍拿完整元数据。
+# 2026-11-22 修正：这三层是**可选参数**（lean=true 才走），守护不再默认注入——
+# 调用方没点名就别替他决定看多少，否则同一份内容两套口径、差好几倍。
 
 def route_line(doc):
     """路由句：只回答「什么时候该看这篇」，取 description 的第一个分句。
@@ -521,95 +524,96 @@ def read_doc(file, tail=None, root=None, section=None, lines=None, outline=False
     return payload
 
 
-# ---- 归档链路：写入前查重（dupcheck）/ 写入后校验（verify） ----
+# ---- 写入前查重：只拦「实质重复」，近似命中不拦（实测真库零误报） ----
+
+# 判重只看正文实体：归一化后一个实质内容行 >= 20 字（短行是标题/清单项，到处撞）；
+# 整段被包含 >= 40 字；n-gram 覆盖率 >= 0.6 且候选 >= 80 字。
+# 关键词重合、CJK 短语、文件名撞名这些弱信号一律不拦——2026-11-22 实测 39 篇里
+# 弱信号 score>=2 会误拦 10 篇（「大秦铁路」「决策」「执行」这类词全库共用），
+# 拿它当禁令等于逼调用方随身带逃生口，最后没人认真看。
+_DUP_MIN_LINE = 20
+_DUP_MIN_BLOCK = 40
+_DUP_MIN_BODY = 40
+_DUP_COVERAGE = 0.6
+_DUP_SHINGLE = 12
 
 
-def _dupcheck_signals(text, root):
-    """把候选事实折成（文件名, 触发信号）清单：三通道任一命中都算疑似重复。"""
-    root = pathlib.Path(root) if root else ROOT
-    text = str(text or '')
-    toks = tokens_for(text)
-    docs = _index(root)
-    pointers = _pointer_lines(root)
-    out = []
-    for doc in docs:
-        signals = []
-        name = doc['name'].strip().lower()
-        if name and (name == text.strip().lower() or name in text.lower()):
-            signals.append('filename-exact')
-        if toks:
-            tokens = {t for t in toks if t in name.lower() or t in doc['description'].lower()}
-            if len(tokens) >= 2:
-                signals.append('keyword:' + ','.join(sorted(tokens)[:5]))
-        norm = _norm_text(text)
-        if len(norm) >= 20:
-            for line in _norm_lines(doc['body']):
-                if len(line) >= 20 and (line in norm or norm in line):
-                    signals.append('verbatim:' + line[:24] + '…')
-                    break
-        for phrase in _cjk_phrases(text, 6):
-            if phrase in doc['body'] or phrase in doc['description'] or phrase in name:
-                signals.append('phrase:' + phrase[:24])
-                break
-        for file, lines in pointers.items():
-            if file == doc['file']:
-                continue
-            # lines 是 _pointer_lines 存的整行字符串：直接 for 会按字符迭代，
-            # 单字符永远过不了 len>=20 门槛——index-line 通道此前是死代码（2026-09-14 审计）。
-            for line in lines.splitlines():
-                nl = _norm_text(line)
-                if len(nl) >= 20 and (nl in norm or norm in nl):
-                    signals.append(f'index-line@{file}:' + line[:40])
-                    break
-        if signals:
-            out.append({'file': doc['file'], 'name': doc['name'],
-                        'description': doc['description'],
-                        'signals': signals[:4], 'score': len(signals)})
-    out.sort(key=lambda d: (-d['score'], d['file']))
-    return out
+class DuplicateMemory(ValueError):
+    """写入被查重拦下：新正文与现有记忆实质重复。由 tools 层翻成 MEMORY_DUPLICATE。"""
 
-
-def _cjk_phrases(text, min_len):
-    """连续汉字串切成 8 字滑窗短语：CJK 没有空格分词，长公共串是最硬的重复证据。"""
-    out = []
-    for run in re.findall(r'[\u4e00-\u9fff]{%d,}' % min_len, text):
-        size = min(8, len(run))
-        for i in range(0, max(1, len(run) - size + 1)):
-            out.append(run[i:i + size])
-    return out[:32]
+    def __init__(self, message, duplicates):
+        super().__init__(message)
+        self.duplicates = duplicates
 
 
 def _norm_text(text):
     return re.sub(r'[\s\u200b\u200c\u200d\ufeff]+', '', str(text or '')).lower()
 
 
-def _norm_lines(body):
+def _dup_units(body):
+    """正文折成可比单元：(长行集合, 长段落集合)：跳过标题与机器头。"""
+    lines, blocks = set(), set()
     for line in body.splitlines():
-        norm = _norm_text(line)
-        if len(norm) >= 20:
-            yield norm
+        s = line.strip()
+        if not s or s.startswith('#') or s.startswith('<!--'):
+            continue
+        norm = _norm_text(s)
+        if len(norm) >= _DUP_MIN_LINE:
+            lines.add(norm)
+    for block in re.split(r'\n\s*\n', body):
+        norm = _norm_text(block)
+        if len(norm) >= _DUP_MIN_BLOCK:
+            blocks.add(norm)
+    return lines, blocks
 
 
-def dupcheck(payload, root=None):
-    """POST /v1/memory/dupcheck：候选事实 vs 现有记忆，三通道（文件名/检索/逐字）查重。"""
-    facts = payload.get('facts') if isinstance(payload, dict) else None
-    if not isinstance(facts, list) or not (1 <= len(facts) <= 20):
-        raise ValueError('facts 必须是 1..20 条候选事实的数组')
-    items = []
-    for i, fact in enumerate(facts):
-        text = (fact.get('text') if isinstance(fact, dict) else fact) or ''
-        text = str(text).strip()
-        if len(text) < 8:
-            raise ValueError(f'facts[{i}].text 过短（至少 8 字符）')
-        if len(text) > 2000:
-            raise ValueError(f'facts[{i}].text 过长（上限 2000 字符）')
-        matches = _dupcheck_signals(text, root)
-        items.append({'index': i, 'text': text,
-                      'duplicate': any(m['score'] >= 2 for m in matches),
-                      'matches': matches[:3]})
-    return {'count': len(items), 'items': items,
-            'verdict': ('duplicate=true 只代表信号≥2，不是禁写；命中项还要判重复／细化／冲突，'
-                        '冲突按技能里的裁决顺序处理')}
+def _shingles(text):
+    norm = _norm_text(text)
+    if len(norm) < _DUP_SHINGLE:
+        return {norm} if norm else set()
+    return {norm[i:i + _DUP_SHINGLE] for i in range(len(norm) - _DUP_SHINGLE + 1)}
+
+
+def _hard_duplicates(body, description, root, exclude=None):
+    """新正文 vs 现有记忆：返回实质重复清单（每项带证据），近似命中不算。"""
+    root = pathlib.Path(root) if root else ROOT
+    body = str(body or '')
+    # 包含判定只看正文：描述会拼在候选尾部，混进去就永远不可能是「原样搬运」。
+    own = _norm_text(body)
+    candidate = _norm_text(body + '\n' + str(description or ''))
+    if len(own) < _DUP_MIN_LINE:
+        return []
+    cand_shingles = _shingles(candidate)
+    lines, blocks = _dup_units(body)
+    out = []
+    for doc in _index(root):
+        if exclude and doc['file'] == exclude:
+            continue
+        other = _norm_text(doc['body'])
+        if len(other) < _DUP_MIN_LINE:
+            continue
+        evidence = []
+        if len(own) >= _DUP_MIN_BODY and own in other:
+            evidence.append('整篇已在该文件里')
+        elif len(other) >= _DUP_MIN_BODY and other in own and doc['file'] != 'README.md':
+            evidence.append('该文件整篇已在新正文里')
+        shared_lines = sorted(lines & _dup_units(doc['body'])[0])
+        if shared_lines:
+            evidence.append('逐字同段：' + shared_lines[0][:28])
+        shared_blocks = sorted(blocks & _dup_units(doc['body'])[1])
+        if shared_blocks:
+            evidence.append('整段相同：' + shared_blocks[0][:28])
+        if not evidence and len(candidate) >= 80 and cand_shingles:
+            other_shingles = _shingles(doc['body'])
+            if other_shingles:
+                cover = len(cand_shingles & other_shingles) / len(cand_shingles)
+                if cover >= _DUP_COVERAGE:
+                    evidence.append(f'与新正文重合 {cover:.0%}')
+        if evidence:
+            out.append({'file': doc['file'], 'name': doc['name'],
+                        'description': doc['description'], 'evidence': evidence})
+    out.sort(key=lambda d: d['file'])
+    return out
 
 
 _REQUIRED_META = ('name', 'description', 'type')
@@ -1078,12 +1082,16 @@ def write(payload, root=None):
     pinned = payload.get('pinned', old_meta.get('pinned'))
     pinned = str(pinned).lower() in ('1', 'true', 'yes') if pinned is not None else False
 
-    # 查重并进写入（2026-11-22 用户定：同类接口的"前后步骤"合进主接口，不让调用方先调一次）。
-    # 只报不拦：命中说明可能该改原文件而不是新建，改不改由调用方判；自己这一篇不算命中。
-    duplicates = []
-    if mode != 'meta':
-        candidate = (incoming + '\n' + description).strip()
-        duplicates = [m for m in _dupcheck_signals(candidate, root) if m['file'] != rel][:3]
+    # 查重并进写入（2026-11-22 用户定：查重是写入的前置步骤，不单独开接口）。
+    # 实质重复直接报错（MEMORY_DUPLICATE）：这类是该改原文件而不是新建，写下去只会留两份。
+    # 近似命中不拦——实测弱信号全库误报 10/39，拿它当禁令等于逼调用方随身带逃生口。
+    if mode != 'meta' and not (payload.get('allowDuplicate') in (True, 'true', '1', 1)):
+        dup = _hard_duplicates(incoming, description, root, exclude=rel)
+        if dup:
+            detail = '；'.join(f"{d['file']}（{d['evidence'][0]}）" for d in dup[:3])
+            raise DuplicateMemory(
+                f'与现有记忆实质重复：{detail}。请改那一篇（mode=append 或 upsert），'
+                '别新建第二份；确属不同主题就换写法再提交', dup)
     meta = {'name': name, 'description': description, 'aliases': ', '.join(aliases), 'type': kind,
             'scope': str(payload.get('scope') or '').strip() or old_meta.get('scope', '') or 'global',
             'status': status, 'confidence': confidence, 'hits': hits, 'last_hit': last_hit,
@@ -1113,14 +1121,11 @@ def write(payload, root=None):
     return {'ok': True, 'file': rel, 'mode': mode, 'created': meta['created'],
             'updated': meta['updated'], 'bytes': len(text.encode('utf-8')),
             'readmeRegistered': registered, 'verify': result,
-            'duplicates': duplicates,
-            'verdict': ('ok=true 只代表机械规则全过；内容正确性仍由 AI 自查。'
-                        + (' duplicates 非空＝现有记忆可能已写过同类，先看那几篇再决定是否改原文件。'
-                           if duplicates else ''))}
+            'verdict': 'ok=true 只代表机械规则全过（含查重：实质重复已在写入前拦下）；内容正确性仍由 AI 自查。'}
 
 
 def verify(payload, root=None):
-    """POST /v1/memory/verify：机械规则校验刚写的记忆文件（不判断内容对错）。"""
+    """机械规则校验记忆文件（write() 写完自己就调，不单独开路由）；不判断内容对错。"""
     root = pathlib.Path(root) if root else ROOT
     files = payload.get('files') if isinstance(payload, dict) else None
     if not isinstance(files, list) or not (1 <= len(files) <= 20):

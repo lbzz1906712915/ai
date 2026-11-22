@@ -135,22 +135,23 @@ class CatalogContractTest(unittest.TestCase):
                                     f'{cid}.{name} 取值与契约不一致')
 
     def test_contract_paths_are_all_known(self):
-        """契约里的路径要么是能力目录里的能力，要么是显式登记的服务端点/HTTP-only 路由。
+        """契约里的路径要么是常驻能力，要么登记在 tool_routes（普通 HTTP 接口）。
 
         新增契约路径而没登记，测试即红——避免“契约有、桥上没入口”的静默漂移。
         """
         service_paths = {'/help', '/health', '/v1/catalog'}
         catalog_pairs = {(c['path'], c['method'].upper()) for c in self.caps.values()}
+        http_only = {(r['path'], str(r['method']).upper()) for r in tools.tool_routes()['routes']}
         known = service_paths
         for path, item in self.paths.items():
             for method in HTTP_METHODS:
                 if method not in item:
                     continue
                 pair = (path, method.upper())
-                if pair in catalog_pairs or path in known:
+                if pair in catalog_pairs or pair in http_only or path in known:
                     continue
-                self.fail(f'契约里的 {method.upper()} {path} 既不是能力目录里的能力，'
-                          f'也没登记为服务端点/HTTP-only 路由')
+                self.fail(f'契约里的 {method.upper()} {path} 既不是常驻能力，'
+                          f'也没登记为服务端点/普通 HTTP 路由')
 
 
 if __name__ == '__main__':

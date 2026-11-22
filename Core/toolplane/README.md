@@ -26,29 +26,37 @@
 `guard_*` 定义共 2.1 万字符、每轮请求都要重发，合并后约 1.3 千字符）：GET 能力拼 query、
 POST 能力转 body，响应原样透出。`op` 直接取清单里的 `id`，桥不重算规则；旧工具名
 （`guard_search` 等）仍能在 `tools/call` 里按名字调用，但不在清单里、模型看不见。
-参数说明走 `guard(op="help", args={"op":"能力 id"})`，别猜字段。
-不进 MCP 的能力在目录里标 `mcp: false`（2026-11-21 起只留真有调用的接口，
-记忆检索并入 `op="search"`，密钥/清单/审计类退回普通 HTTP）。
+参数说明看 `assets/Document/内容清单.md`（守护启动时按能力目录重写），别猜字段；
+`/help` 只服务 App 与运维，不必为查字段去调它。
+2026-11-22 用户定：常驻清单只放每轮都可能用上的通用能力，**其余接口不再进能力目录**——
+行情、B 站、构建装机、安卓配对/重连、梦境、OpenCode 会话、定时任务、Git、密钥、
+文档/组件/接口文档/技能读取都只是普通 HTTP 路由（同一份 Envelope、同一台守护），
+需要时直接调本机回环。桥与 `/v1/catalog` 仍然按 `capabilities()` 走，清单里只有两条，
+模型每轮固定开销压到最小。
 
 **接口管理只有一处真相源**：增删改 `guard/tools.py` 的 `capabilities()` 清单即可——
 重启守护生效服务端，重启宿主会话生效 Agent 侧工具列表，桥本身永远不用改。
 上一代 Node 手写转发桥已废弃删除（依赖包同步移除）；
 Node 版 `mcp-hub/server.mjs` 已于 2026-11-15（P3.5）由 Python 实现取代并删除。
 
-Agent 侧当前主要能力（完整清单以 `guard(op="help")` 返回为准）：
+Agent 侧常驻能力只有一条（完整清单与参数见 `assets/Document/内容清单.md`）：
 
-- `op="search"`（分类检索，`source` 必填：doc/memory/component/skill/api/tool；记忆正文也用 `file=` / `kind=index`）/ `op="memory.dupcheck"` / `op="memory.verify"`：检索与归档机械步骤
-- `op="market.query"`：查询行情与公告
-- 安卓装机不占 MCP：走普通接口 `POST /v1/android/build` / `POST /v1/android/pair` / `POST /v1/android/reconnect`
-- `op="git.sync"`：盘点或推送 Git 仓库
-- `op="system.help"`：守护接口自述（能力清单与路由都在这里，调接口前先查，别猜路径）
-- `op="schedule.tasks.list"`：定时任务排班清单
+- `op="memory.write"`：记忆写入唯一入口，查重与校验内置（实质重复回 409 `MEMORY_DUPLICATE`）
+
+判断标准只有一条：这条动作是不是每轮对话都可能用上、且没有平价替代。分类检索
+（`GET /v1/search/all`）2026-11-22 摘出 MCP——记忆库只有 40 篇 16 万字，按关键词定位一遍 10 毫秒，
+而检索要求每个词同篇共现（AND），口语问法命中率只有一半；
+路由保留给 App 搜索页与人工排查。构建装机（`POST /v1/android/build`）、
+安卓配对/重连、行情、B 站、梦境、OpenCode 会话、定时任务、Git、密钥、文档/技能读取
+都是业务动作——用到才调，不为它们每轮付上下文成本。
+
+其余业务接口都是普通 HTTP 路由，需要时直接 curl 本机回环，路径与用途登记在
+`assets/Document/内容清单.md` 第二节；AI 查参数也看那一份，不必调 `/help` 一问一答。
 
 ## 常用接口：定时任务排班（只读）
 
 ```bash
-curl "http://127.0.0.1:8888/v1/schedule/tasks"          # 排班清单：开关、时刻、下次触发、上次结果
-curl "http://127.0.0.1:8888/v1/schedule/tasks/cleanup"   # 单个任务：排班状态 + 最近 20 次运行流水
+curl "http://127.0.0.1:8888/v1/schedule/tasks"          # 排班清单：开关、时刻、下次触发、上次结果（含最近运行流水）
 ```
 
 与守护 App「定时任务」页同源，同一份本地排班与运行记录，只读、绝不打上游。
@@ -315,6 +323,7 @@ curl -fsS -X POST -H 'Content-Type: application/json' --data '{"force":true}' \
 | `PROJECT_NOT_FOUND` | 404 | 否 | project 不在可构建目录里 |
 | `PLATFORM_UNSUPPORTED` | 501 | 否 | 构建入口是 .sh 而当前平台没有 zsh（Windows）时如实拒绝，不假装构建过 |
 | `MEMORY_UNAVAILABLE` | 503 | 是 | 记忆目录不可读（/v1/memory） |
+| `MEMORY_DUPLICATE` | 409 | 否 | 写入的记忆与现有文件实质重复（error.details.duplicates 列出冲突文件与证据）：改原文件，别新建第二份 |
 | `DIGEST_UNAVAILABLE` | 503 | 是 | 会话正文解析失败（zstd 解压失败/正文不可读，非"文件不存在"） |
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
 | `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源拒绝（例外：允许清单设备可读 GET /v1/market） |

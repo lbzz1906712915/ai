@@ -3,7 +3,7 @@
 职责边界（AI 只做判断，机械动作全在这里）：
 - digest()：会话正文确定性解析（zstd → 过滤注入段 → 分角色消息），消灭手写解析脚本的
   "字段路径错/0 字符"类错误；
-- ledger：提炼台账（sessionId → 产出的记忆文件），跨轮去重的唯一事实源。
+- ledger：提炼台账（sessionId → 处理时间），只用于「提炼过但没删掉」的会话留到下一班补删。
 
 正文来源：`~/.guard/sessions/<workspace>/<sessionId>/session(.vN)?.jsonl(.zstd)`。
 归档清单与批量删除曾走已卸载 macOS Harness 应用的本地 RPC（browser-session 自签令牌），
@@ -250,3 +250,35 @@ def ledger_remove(session_id):
         _ledger_write(data)
     return {'sessionId': session_id, 'removed': _entry_at(removed),
             'count': len(data['entries'])}
+
+
+def ledger_prune(live_keys=None, max_age_days=None):
+    """淘汰「已经没用」的条目：会话删掉后条目就只是墓碑，没人再查、只让文件越长越大。
+
+    两种判据：
+    - live_keys 给了（会话库现有的台账键）：以会话还在不在为准——还在就一直留着（删除失败
+      的会话要靠它跨班不被重复提炼），不在了立刻删，这是绝大多数；
+    - 时间兜底（只在没给 live_keys 时用）：早于保留期的条目一律删，清掉旧流水线
+      （trae/session-）留下的、无法反查的键。
+    一条都删不掉时不落盘；文件本身在 .tmp/ 下，每日清理还会再兜一遍。
+    """
+    days = max(1, int(max_age_days if max_age_days is not None
+                       else getattr(config, 'TMP_MAX_AGE_DAYS', 1)))
+    cutoff = time.strftime('%Y-%m-%d', time.localtime(time.time() - (days - 1) * 86400))
+    live = None if live_keys is None else {str(k) for k in live_keys if k}
+    with _LEDGER_LOCK:
+        data = _ledger_read()
+        stale = []
+        for sid, entry in data['entries'].items():
+            if live is not None:
+                gone = sid not in live
+            else:
+                gone = not isinstance(entry, dict) or str(entry.get('at') or '')[:10] < cutoff
+            if gone:
+                stale.append(sid)
+        if not stale:
+            return {'pruned': 0, 'count': len(data['entries'])}
+        for sid in stale:
+            data['entries'].pop(sid, None)
+        _ledger_write(data)
+    return {'pruned': len(stale), 'count': len(data['entries'])}

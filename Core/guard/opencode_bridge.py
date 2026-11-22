@@ -72,8 +72,48 @@ def _serve_path(path):
                                      and path.split('?')[0].endswith('/message')) else path
 
 
-_FORM_FIELDS = {}                 # formID -> {'keys': [key…], 'sid': …}（question 答包与端点对位用）
+_FORM_FIELDS = {}                 # formID -> {'keys': [key…], 'fields': [{type, custom}…], 'sid': …}
 _FORM_FIELDS_LOCK = threading.Lock()
+
+
+def _field_type(f):
+    """v2 的 form 字段类型：question 表单里多选是 `type: "multiselect"`，单选是
+    `type: "string"` 带 options。没有 `multiple` 这个键，别按旧形状猜。"""
+    return (f.get('type') or '').strip() if isinstance(f, dict) else ''
+
+
+def _is_multi(f):
+    """这道题是否可多选：v2 的 multiselect，或（兼容旧形状）显式 multiple=true。"""
+    if not isinstance(f, dict):
+        return False
+    return _field_type(f) == 'multiselect' or bool(f.get('multiple'))
+
+
+def _field_meta(f):
+    """回传播报只需要"答什么形状"：多选交字符串数组，其余交单值字符串。"""
+    if not isinstance(f, dict):
+        return {'multi': False, 'custom': False}
+    return {'multi': _is_multi(f), 'custom': bool(f.get('custom'))}
+
+
+def _form_answer_payload(keys, metas, answers):
+    """旧契约按题序的 answers → v2 的 {fieldKey: 值}。
+
+    v2 校验器（lu）：type="multiselect" 必须交字符串数组，哪怕只选一项；
+    单选（type="string"）必须交字符串。压成单值/包成数组都会被
+    "Expected string array / Expected string for form field" 拒收。
+    """
+    payload = {}
+    for i, vals in enumerate((answers or [])[:len(keys)]):
+        k = keys[i]
+        if not k:
+            continue
+        meta = metas[i] if i < len(metas) and isinstance(metas[i], dict) else {}
+        vals = vals if isinstance(vals, list) else [vals]
+        vals = [v if isinstance(v, str) else str(v)
+                for v in vals if v is not None and str(v).strip()]
+        payload[k] = vals if meta.get('multi') else (vals[0] if vals else '')
+    return payload
 _TOOL_NAMES = {}                  # toolCallID -> 工具名（v2 的 called 事件不带名字，started 才带）
 _TOOL_NAMES_LOCK = threading.Lock()
 
@@ -252,7 +292,10 @@ def _sse_rekey_line(line):
             fields = form.get('fields') or []
             with _FORM_FIELDS_LOCK:
                 _FORM_FIELDS[form.get('id') or ''] = {
-                    'keys': [f.get('key') for f in fields], 'sid': fsid}
+                    'keys': [f.get('key') for f in fields],
+                    # 回包字段类型也记下来：多选在 v2 是 type="multiselect"，
+                    # 没有 multiple 这个键（2026-11-22 用户报"多选点了就跳下一题"）
+                    'fields': [_field_meta(f) for f in fields], 'sid': fsid}
             qs = []
             for f in fields:
                 # title 是那行小标题（header），description 才是完整问题正文：
@@ -261,7 +304,7 @@ def _sse_rekey_line(line):
                 qs.append({'header': (f.get('title') or '').strip(),
                            'question': (f.get('description') or f.get('title') or '').strip(),
                            'key': f.get('key'),
-                           'multiple': bool(f.get('multiple')),
+                           'multiple': _is_multi(f),
                            'custom': bool(f.get('custom')),
                            'options': [o.get('label') if isinstance(o, dict) else o
                                        for o in (f.get('options') or [])]})
@@ -684,6 +727,7 @@ class Handler(BaseHTTPRequestHandler):
         with _FORM_FIELDS_LOCK:
             entry = dict(_FORM_FIELDS.get(rid) or {})
         sid, keys = entry.get('sid') or '', entry.get('keys') or []
+        metas = entry.get('fields') or []
         if not sid:
             self._json(502, {'ok': False,
                              'error': f'question 请求 {rid} 不在桥的表单登记里（可能已过期，重试本轮）'})
@@ -693,18 +737,7 @@ class Handler(BaseHTTPRequestHandler):
             _SUPERVISOR.ensure()
             conn = http.client.HTTPConnection('127.0.0.1', config.BRIDGE_SERVE_PORT, timeout=30)
             if verb == 'reply':
-                answers = body.get('answers')
-                if not isinstance(answers, list):
-                    answers = []
-                payload = {}
-                for i, vals in enumerate(answers[:len(keys)]):
-                    k = keys[i]
-                    if not k:
-                        continue
-                    vals = vals if isinstance(vals, list) else [vals]
-                    field_val = vals[0] if len(vals) == 1 else vals
-                    payload[k] = field_val if isinstance(field_val, str) \
-                        else [v if isinstance(v, str) else str(v) for v in field_val]
+                payload = _form_answer_payload(keys, metas, body.get('answers'))
                 conn.request('POST', f'/api/session/{urllib.parse.quote(sid, safe="")}'
                                      f'/form/{urllib.parse.quote(rid, safe="")}/reply',
                              body=json.dumps({'answer': payload}, ensure_ascii=False).encode('utf-8'),

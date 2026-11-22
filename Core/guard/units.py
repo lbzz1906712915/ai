@@ -397,9 +397,13 @@ def act(unit_id, verb, body=None):
         from . import env_control
         return env_control.act(target, verb, body)
     if item['kind'] == 'project' and verb == 'build':
+        # 构建装机只有一条实现：tools.build_project（普通 HTTP POST /v1/android/build 同源），
+        # 这里只按项目单元转发，不再各自维护一份入口。
         from . import tools
-        result = tools.android_build_install() if target == 'fangcun' else None
-        return result or {'ok': False, 'message': f'{target} 没有登记构建入口'}
+        pid = {'fangcun': 'service-manager'}.get(target, target)
+        if pid not in tools.PROJECTS:
+            return {'ok': False, 'message': f'{target} 没有登记构建入口'}
+        return tools.build_project({'project': pid})
     raise PermissionError(f'{target} 不支持 {verb}')
 
 

@@ -70,10 +70,12 @@ def _check_disk_access(logger):
 
 
 def _sync_api_docs():
-    """接口文档静态正文：启动时与规格对齐一次（内容没变不落盘）。
+    """接口文档静态正文 + 内容清单：启动时与现场对齐一次（内容没变不落盘）。
 
     放后台线程：一份 200KB 的渲染不该挡在 8888 绑定前面；生成失败只记日志，
     文档页拿不到正文时如实回 404，不拖垮守护。
+    内容清单（assets/Document/内容清单.md）是 AI 侧查参数的唯一入口，排在接口文档之后：
+    它的第三节直接取刚渲染好的模块名，前后必须一致。
     """
     try:
         changed = api_doc_md.sync()
@@ -81,6 +83,11 @@ def _sync_api_docs():
             log.get_logger().info(f'api-docs 静态正文已更新: {", ".join(changed)}')
     except Exception as exc:  # noqa: BLE001 — 文档生成失败不能影响守护启动
         log.get_logger().warning(f'api-docs 静态正文生成失败: {exc}')
+    try:
+        if tools.sync_content_manifest():
+            log.get_logger().info(f'内容清单已更新: {tools.MANIFEST_DOC}')
+    except Exception as exc:  # noqa: BLE001 — 清单生成失败只影响查参数，不影响能力本身
+        log.get_logger().warning(f'内容清单生成失败: {exc}')
 
 
 def main():

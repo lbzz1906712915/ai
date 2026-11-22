@@ -1,31 +1,28 @@
 """统一检索实现（`GET /v1/search/all` 与 `GET /api/v1/search/all`）：把点名的那一类内容里命中的几段摆出来。
 
-工具面（`guard_search` 与 `/v1/search/all`）必须给 `source`：一次只查一类，不把全源全捞进上下文。
+工具面（`/v1/search/all`，2026-11-22 起不进 MCP）必须给 `source`：一次只查一类，不把全源全捞进上下文。
 管理面 `/api/v1/search/all` 省略 `source` 时仍查全源（App 首页按来源分组展示，各自有折叠）。
 
-记忆正文也走这里（`file=` / `kind=index`），agent 侧不需要第二个检索工具。
+记忆正文也走这里（`file=` / `kind=index`）。本库 40 篇 16 万字，按关键词直接定位一遍 10 毫秒，
+而这个接口要求每个词同篇共现（AND），口语问法容易整条落空。
 
 全源与取全文的方式：
 
 | 源 | 内容 | ref 怎么用 |
 | --- | --- | --- |
-| 文档 | `assets/Document/*.md`（开发规范、工程细则、设计规范） | `docs.get(id)` / App 段页 |
-| 记忆 | `knowledge/*.md`（长期记忆，不含 README） | 同一个工具：`guard_search(file='x.md')` |
-| 代码 | `Core/`、`agents/`、`Project/`、`assets/skill/` 的源码文件 | 按 ref 里的路径直接读那一份 |
-| 组件 | `assets/components.json`（登记表生成索引） | `components.get(name)` / App 组件页 |
-| 技能 | `assets/skill/<name>/SKILL.md` | `skill.get(name)` |
-| 接口文档 | `assets/api-docs/*.md`（按 `<!-- route: -->` 切块） | `api_doc.get(module)` |
-| 工具 | 工具面 45 条能力（名字、用途、参数） | `system.help` 的菜单（`module=` 点名取一组） |
+| 文档 | `assets/Document/*.md`（开发规范、工程细则、设计规范） | `GET /v1/docs/{id}` / App 段页 |
+| 记忆 | `knowledge/*.md`（长期记忆，不含 README） | `GET /v1/search/all?source=memory&file=x.md` |
+| 组件 | `assets/components.json`（登记表生成索引） | `GET /v1/components/{name}` / App 组件页 |
+| 技能 | `assets/skill/<name>/SKILL.md` | `GET /v1/skill/{name}` |
+| 接口文档 | `assets/api-docs/*.md`（按 `<!-- route: -->` 切块） | `GET /v1/api-doc/{module}` |
+| 工具 | 工具面路由（MCP 能力与普通 HTTP 接口） | `assets/Document/内容清单.md` |
 
 口径：
-- 文档、组件沿用各自已有检索（都是空白拆词 AND）；记忆、代码、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
-- 代码源由 `code_index` 现算（扫一遍约 10 MB，按 mtime 复用），禁扫区不进索引；一个文件只回一条，
-  带命中的行号与那几行正文，够判断是不是要找的地方，就不用整仓 grep。
-- 每条默认只回命中的标题、副标题、片段与 `ref`（L2），`body` 留空并提示 `detail=true`；
-  传 `detail=true`（App/管理面）才带这一段正文（超 2600 字截断；接口文档单条放宽到 4000 字）。
-  带 `ref` 告诉调用方要全文去哪儿取；全源各回至多 `perSource` 条，避免一次塞满上下文。
-- 一次检索的总长度：精简档 4000 字、`detail=true` 12000 字封顶（按有命中的源平分，每源至少留 1 条），
-  想看更多就调大 `perSource` 或收窄 `tags`。
+- 文档、组件沿用各自已有检索（都是空白拆词 AND）；记忆、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
+- 每条默认带命中的那一段正文（`detail=true` 是库内默认）；`detail=false` 只回标题/片段/`ref`，
+  `body` 留空并提示按 `ref` 取。正文原样给，不截断——截断只会逼 AI 再取一次，比省下的字更贵。
+- `ref` 告诉调用方要全文去哪儿取；全源各回至多 `perSource` 条，收窄靠 `perSource` 与 `tags`。
+- 一次检索的总长度：**不封顶**。要多少给多少，收窄靠 `perSource` 与 `tags`，不靠悄悄砍条数。
 - 单字符的英文/数字词直接忽略：拼音逐键输入（`hen l`）的 `l` 会命中所有英文标题，只会带来噪音。
 - 工具与接口文档是「怎么调用」，不是内容本体；按需在 `groups` 里取，不要当成答案。
 - `source` 收到某一源或多源（`source=memory`、`source=doc,skill`，也认中文标签）；
@@ -41,32 +38,26 @@
 import json
 import pathlib
 import re
+import urllib.parse
 
-from . import code_index, components, config, documents, memory
+from . import components, config, documents, memory
 
-# 固定顺序：先规范与记忆（讲「怎么做」），再代码/组件/技能（能直接用），最后接口与工具（怎么调）。
-SOURCES = ('doc', 'memory', 'code', 'component', 'skill', 'api', 'tool')
-LABELS = {'doc': '文档', 'memory': '记忆', 'code': '代码', 'component': '组件',
+# 固定顺序：先规范与记忆（讲「怎么做」），再组件/技能（能直接用），最后接口与工具（怎么调）。
+SOURCES = ('doc', 'memory', 'component', 'skill', 'api', 'tool')
+LABELS = {'doc': '文档', 'memory': '记忆', 'component': '组件',
           'skill': '技能', 'api': '接口文档', 'tool': '工具'}
 
 # source 参数认常见写法，省得调用方回头查枚举；最终一律落到 SOURCES 的键
 SOURCE_ALIASES = {
     'docs': 'doc', 'document': 'doc', 'documents': 'doc',
     'memories': 'memory', 'mem': 'memory', 'mems': 'memory',
-    'codes': 'code', 'source': 'code', 'src': 'code', 'file': 'code', 'files': 'code',
-    '源码': 'code', '代码': 'code',
     'components': 'component', 'comp': 'component',
     'skills': 'skill',
     'apis': 'api', 'api-doc': 'api', 'api_doc': 'api', 'apidoc': 'api',
     'tools': 'tool', 'tool-list': 'tool',
 }
 
-# 正文按节回整节：2026-11-16 实测 83 条命中里 68 条整节 ≤2600 字，卡 1200 会截掉
-# 8/46 条，逼 AI 再按 ref 取一次，而取一次整篇 7KB+ 远贵于当场给全。超 2600 的才截。
-BODY_MAX = 2600
-# 接口文档一条就是「怎么调」的全部：参数表 + 示例常超 2600 字，截断后 AI 拿到的是半截表。
-# 单独放宽到 4000（现有最长一条约 3100 字），仍按 perSource 限条数。
-API_BODY_MAX = 4000
+# 片段取命中的那一行；正文按节整节给，不设字符上限（2026-11-22 用户定）。
 SNIPPET_MAX = 160
 
 # 弱命中截断：低于首条 40% 的「顺带提过一句」不回，免得挤掉真正要看的那段。
@@ -77,12 +68,6 @@ STRONG_RATIO = 0.4
 FIELD_WEIGHTS = {'title_exact': 40, 'title': 20, 'subtitle': 10,
                  'tag': 6, 'snippet': 4, 'body': 1}
 BODY_HITS_MAX = 3
-
-# 单次检索的总字符预算：全源全查时总量压到 12000 字，按有命中的源平分，各组从尾部裁；
-# 裁掉的条数会写进 warnings（此前无声丢弃，AI 不知道还有结果被砍）。
-# 想看某源更多就 source 收窄或调大 perSource，不收窄必然被这条兜住。
-TOTAL_CHARS = 12000
-LIGHT_CHARS = 4000
 
 _ROUTE = re.compile(r'<!--\s*route:\s*([A-Z]+)\s+(\S+)\s*-->')
 _HEADING = re.compile(r'^#{1,3} ')
@@ -198,35 +183,9 @@ def _drop_noise_terms(terms):
     return [term for term in terms if len(term) > 1 or not term.isascii()]
 
 
-def _hit_chars(hit):
-    return len(json.dumps(hit, ensure_ascii=False))
-
-
-def _fit_total(groups, budget=TOTAL_CHARS):
-    """按源平分总字符预算，各组从尾裁（组内已按关联度降序），每组至少留 1 条。
-
-    返回 (groups, dropped)：dropped 记被预算挤掉的条数，调用方要写进 warnings，
-    否则 AI 只看得到留下的几条，不知道还有结果被砍。
-    """
-    if not groups or budget <= 0:
-        return groups, 0
-    share = max(budget // len(groups), 400)
-    out, dropped = [], 0
-    for group in groups:
-        hits = list(group['hits'])
-        size = sum(_hit_chars(hit) for hit in hits)
-        while len(hits) > 1 and size > share:
-            size -= _hit_chars(hits.pop())
-            dropped += 1
-        out.append(dict(group, count=len(hits), hits=hits))
-    return out, dropped
-
-
-def _clip(text, limit=BODY_MAX):
-    text = (text or '').strip()
-    if len(text) <= limit:
-        return text
-    return text[:limit].rstrip() + f'\n…（已截断，本节还有 {len(text) - limit} 字，全文按 ref 取）'
+def _clip(text, limit=None):
+    """命中正文原样给：截断只会逼 AI 再取一次，比省下的字更贵。"""
+    return (text or '').strip()
 
 
 def _snippet(text, terms):
@@ -284,7 +243,7 @@ def _best_section(text, terms):
     return '', text
 
 
-def _hit(source, title, subtitle, snippet, body, ref, score=0, tags=(), body_max=BODY_MAX,
+def _hit(source, title, subtitle, snippet, body, ref, score=0, tags=(), body_max=None,
          extra=None, terms=()):
     # 全源统一按字段优先级重算分值，各源自带的权重只用来决定取哪几条，不再直接当关联度
     if terms:
@@ -387,7 +346,7 @@ def _doc_hits(query, terms, limit, tag_map):
     kept = _cut_weak([(item.get('weight', 0), item) for item in items])
     out = [_hit('doc', item['title'], item['heading'],
                 item['snippet'], item['body'],
-                f"docs.get('{item['doc']}')", item.get('weight', 0),
+                f"GET /v1/docs/{urllib.parse.quote(item['doc'])}", item.get('weight', 0),
                 _tags_for('doc', item['doc'], tag_map), terms=terms)
            for item in kept]
     out.sort(key=lambda hit: (-hit['score'], hit['title'], hit['subtitle']))
@@ -426,7 +385,7 @@ def _memory_hits(query, terms, limit, tag_map):
         scored.append((item.get('score', 0), _hit(
             'memory', item.get('name') or file, subtitle,
             item.get('snippet', ''), body,
-            f"guard_search(file='{file}')", item.get('score', 0),
+            f'GET /v1/search/all?source=memory&file={file}', item.get('score', 0),
             _tags_for('memory', file, tag_map), terms=terms, extra={'file': file})))
     out = _cut_weak(scored)
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
@@ -450,24 +409,9 @@ def _component_hits(query, terms, limit, tag_map):
         out.append(_hit('component', item.get('zh') or item.get('name', ''),
                         f"组件 · {item.get('name', '')}",
                         item.get('purpose', ''), '\n\n'.join(body),
-                        f"components.get('{item.get('name', '')}')", 0,
+                        f"GET /v1/components/{urllib.parse.quote(item.get('name', ''))}", 0,
                         _tags_for('component', item.get('name', ''), tag_map),
                         terms=terms))
-    out.sort(key=lambda hit: (-hit['score'], hit['title']))
-    return out[:limit]
-
-
-def _code_hits(terms, limit, tag_map):
-    """代码源：按词定位到文件与行号，调用方直接读那几行，不用整仓 grep。
-
-    分值与排序由 `code_index` 定（路径命中 > 定义行 > 正文提及，测试脚本降权），
-    这里不再交给通用关联度重算——那套看不懂「谁的定义」。
-    """
-    out = []
-    for item in code_index.search(terms, max(limit * 3, 20)):
-        out.append(_hit('code', item['path'], item['subtitle'], item['snippet'],
-                        item['body'], f"按路径读 {item['path']}", item['score'],
-                        _tags_for('code', item['path'], tag_map)))
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
     return out[:limit]
 
@@ -495,7 +439,7 @@ def _skill_hits(terms, limit, tag_map):
         heading, body = _best_section(text, terms)
         out.append(_hit('skill', folder.name, heading or description[:80],
                         _snippet(body, terms), body,
-                        f"skill.get('{folder.name}')", 0,
+                        f"GET /v1/skill/{folder.name}", 0,
                         _tags_for('skill', folder.name, tag_map), terms=terms))
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
     return out[:max(1, limit)]
@@ -522,9 +466,8 @@ def _api_hits(terms, limit, tag_map):
                 continue
             out.append(_hit('api', f'{method} {route}', module,
                             _snippet(block, terms), block,
-                            f"api_doc.get('{module}')", 0,
+                            f"GET /v1/api-doc/{urllib.parse.quote(module)}", 0,
                             _tags_for('api', module, tag_map),
-                            body_max=API_BODY_MAX,
                             # App 要能直接跳到菜单里那页接口文档：给模块 + 方法 + 路径
                             extra={'module': module, 'method': method, 'path': route},
                             terms=terms))
@@ -532,42 +475,38 @@ def _api_hits(terms, limit, tag_map):
     return out[:max(1, limit)]
 
 
-def _capabilities():
+def _tools_module():
     # 延迟导入：tools 会 import 本模块，模块级互相 import 会成环
     from . import tools
-    return tools.capabilities()
+    return tools
 
 
 def _tool_hits(terms, limit, tag_map):
+    """工具源：工具面全部路由（常驻 MCP 一条 + 普通 HTTP 接口）。
+
+    2026-11-22 起能力目录只留写记忆一条，路由全貌在 tool_routes()：命中后 ref 给 HTTP 路径，
+    标签也一律按路径寻址（`tool:/v1/...`，与常驻与否无关），参数细节指向内容清单。
+    """
+    tools = _tools_module()
+    live = {cap['path']: cap for cap in tools.capabilities()}
     out = []
-    for cap in _capabilities():
-        schema = cap.get('schema') or {}
-        props = schema.get('properties') or {}
-        required = set(schema.get('required') or [])
-        param_lines = []
-        for name, spec in props.items():
-            desc = str((spec or {}).get('description', '')).strip()
-            kind = str((spec or {}).get('type', '')).strip()
-            flag = '必填' if name in required else '可选'
-            param_lines.append(f"- `{name}`（{kind}，{flag}）：{desc}")
-        haystack = '\n'.join([
-            str(cap.get('id', '')), str(cap.get('mcpTool', '')), str(cap.get('path', '')),
-            str(cap.get('summary', '')), '\n'.join(param_lines),
-        ]).lower()
+    for route in tools.tool_routes()['routes']:
+        if route['path'] in ('/help', '/health', '/v1/catalog'):
+            continue
+        cap = live.get(route['path'])
+        summary = route.get('purpose') or ''
+        haystack = f"{route['method']} {route['path']}\n{summary}".lower()
         if not all(term in haystack for term in terms):
             continue
-        flags = '只读' if cap.get('readOnly') else '有副作用'
-        # 2026-11-21 起 MCP 只暴露一个网关 guard，能力 id 就是 op
-        body = [cap.get('summary', ''),
-                f"**调用**：`{cap.get('method', '')} {cap.get('path', '')}`"
-                f"（MCP: `guard(op=\"{cap.get('id', '')}\")`，{flags}）"]
-        if param_lines:
-            body.append('**参数**：\n' + '\n'.join(param_lines))
-        out.append(_hit('tool', cap.get('mcpTool') or cap.get('id', ''),
-                        f"{cap.get('method', '')} {cap.get('path', '')}",
-                        cap.get('summary', ''), '\n\n'.join(body),
-                        f"system.help（{cap.get('id', '')}）", 0,
-                        _tags_for('tool', cap.get('id', ''), tag_map), terms=terms))
+        mcp = f'（MCP: `guard(op="{cap["id"]}")`）' if cap else ''
+        body = [summary,
+                f"**调用**：`{route['method']} {route['path']}`{mcp}",
+                f"**取全文/参数**：`assets/Document/内容清单.md`（或 `Core/toolplane/openapi.yaml`）"]
+        out.append(_hit('tool', route['path'], f"{route['method']} {route['path']}",
+                        summary, '\n\n'.join(body),
+                        f"{route['method']} {route['path']}", 0,
+                        _tags_for('tool', route['path'], tag_map),
+                        terms=terms))
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
     return out[:max(1, limit)]
 
@@ -579,8 +518,8 @@ def search(query, per_source=3, sources=None, tags=None, detail=True):
     结果按统一关联度从高到低排（标题就是检索词的排最前），文档与记忆另按各自置信度砍弱命中。
     `sources` 收窄范围（见 `parse_sources`），为空即全源全查；未知类型抛 ValueError。
     `tags` 是 AND 收窄：命中项必须带齐所有标签（q 里 `#标签` 等价），只能配检索词使用。
-    `detail` 默认 True（库内语义：带命中的那一段）；工具面显式传 False 走精简档——
-    只回标题+摘要+片段+ref，正文留空并提示按 ref 取一段。
+    `detail` 默认 True（带命中的那一段完整正文）；显式传 False 才只回标题+摘要+片段+ref，
+    正文留空并提示按 ref 取一段。
     """
     per_source = max(1, min(int(per_source or 3), 10))
     chosen = parse_sources(sources)
@@ -602,7 +541,6 @@ def search(query, per_source=3, sources=None, tags=None, detail=True):
     runners = (
         ('doc', lambda: _doc_hits(text_query, terms, fetch, tag_map)),
         ('memory', lambda: _memory_hits(text_query, terms, fetch, tag_map)),
-        ('code', lambda: _code_hits(terms, fetch, tag_map)),
         ('component', lambda: _component_hits(text_query, terms, fetch, tag_map)),
         ('skill', lambda: _skill_hits(terms, fetch, tag_map)),
         ('api', lambda: _api_hits(terms, fetch, tag_map)),
@@ -635,13 +573,7 @@ def search(query, per_source=3, sources=None, tags=None, detail=True):
                 if hit.get('body'):
                     hit['body'] = ''
                     hit['hint'] = '要这一段正文传 detail=true，或按 ref 直接取该段'
-    groups, dropped = _fit_total(groups, TOTAL_CHARS if detail else LIGHT_CHARS)
     total = sum(group['count'] for group in groups)
-    budget = TOTAL_CHARS if detail else LIGHT_CHARS
-    if dropped:
-        warnings.append({'source': '总量',
-                         'reason': (f'按 {budget} 字预算裁掉 {dropped} 条低关联结果；'
-                                    '要看全就带 source 收窄或调大 perSource')})
     if wanted:
         known = {tag for values in tag_map.values() for tag in values}
         missing = [tag for tag in wanted if tag not in known]

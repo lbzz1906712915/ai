@@ -121,7 +121,7 @@ class SearchAllTest(unittest.TestCase):
         hit = group['hits'][0]
         self.assertEqual(hit['title'], '按钮')
         self.assertIn('FathomButton(text', hit['body'])
-        self.assertIn('components.get', hit['ref'])
+        self.assertIn('/v1/components/', hit['ref'])
 
     def test_every_term_must_appear(self):
         self.assertEqual(search_all.search('部署 不存在的词')['count'], 0)
@@ -138,28 +138,21 @@ class SearchAllTest(unittest.TestCase):
         self.assertIn('回滚', hit['body'])
 
     def test_weak_hit_keeps_whole_section_and_empty_tags_omitted(self):
-        """弱命中（正文没有检索词）也回整节，不再只留开头的 300 字。"""
+        """弱命中（正文没有检索词）也回整节，且不再有「未出现检索词」的占位文案。"""
         got = search_all.search('部署')
         for group in got['groups']:
             for hit in group['hits']:
-                self.assertLessEqual(len(hit['body']), search_all.API_BODY_MAX + 40)
                 self.assertNotIn('未出现检索词', hit['body'])
+                self.assertNotIn('已截断', hit['body'])
                 if 'tags' in hit:
                     self.assertTrue(hit['tags'])
 
-    def test_clipped_body_says_how_much_is_left(self):
-        long_text = '回滚' + 'x' * (search_all.BODY_MAX + 500)
+    def test_long_body_is_returned_whole(self):
+        """正文原样给：截断只会逼 AI 再取一次，2026-11-22 起不设字符上限。"""
+        long_text = '回滚' + 'x' * 40000
         hit = search_all._hit('doc', 't', '', '', long_text, 'ref')
-        self.assertIn('已截断', hit['body'])
-        self.assertIn('全文按 ref 取', hit['body'])
-
-    def test_budget_drop_is_reported_in_warnings(self):
-        groups, dropped = search_all._fit_total(
-            [{'source': 'doc', 'label': '文档', 'count': 3,
-              'hits': [search_all._hit('doc', f't{i}', '', '', 'x' * 900, 'ref') for i in range(3)]}],
-            budget=1200)
-        self.assertEqual(dropped, 2)
-        self.assertEqual(groups[0]['count'], 1)
+        self.assertEqual(hit['body'], long_text)
+        self.assertNotIn('已截断', hit['body'])
 
     def test_dispatch_moves_warnings_into_envelope(self):
         """warnings 是信封保留键：留在 payload 里会被平铺丢掉，MCP 剥掉 data 后更看不到。"""
@@ -258,25 +251,16 @@ class SearchAllTest(unittest.TestCase):
         self.assertEqual(hit['method'], 'GET')
         self.assertEqual(hit['path'], '/api/v1/android/build')
 
-    def test_api_body_is_not_clipped_at_1200(self):
-        # 接口文档一条就是参数表全文：1200 字截断会把表截半截
+    def test_api_body_is_not_clipped(self):
+        # 接口文档一条就是参数表全文：任何截断都会把表截半截
         long_block = '### 入参\n\n' + '\n'.join(f'| `p{i}` | 查询串 | string | 否 | 第 {i} 个参数说明 |'
                                               for i in range(80))
         (self.api / '安卓.md').write_text(
             f'# 安卓\n\n<!-- route: GET /v1/long -->\n\n{long_block}\n', encoding='utf-8')
-        self.assertGreater(len(long_block), search_all.BODY_MAX)
         hit = search_all.search('第 79 个参数说明', sources='api')['groups'][0]['hits'][0]
         self.assertNotIn('截断', hit['body'])
         self.assertIn('p79', hit['body'])
-        self.assertGreater(len(hit['body']), search_all.BODY_MAX)
-
-    def test_api_body_still_clipped_at_api_max(self):
-        long_block = '### 入参\n\n' + '\n'.join(f'第 {i} 行参数说明，再补一些填充文字。' for i in range(300))
-        (self.api / '安卓.md').write_text(
-            f'# 安卓\n\n<!-- route: GET /v1/long -->\n\n{long_block}\n', encoding='utf-8')
-        hit = search_all.search('填充文字', sources='api')['groups'][0]['hits'][0]
-        self.assertIn('截断', hit['body'])
-        self.assertLessEqual(len(hit['body']), search_all.API_BODY_MAX + 40)
+        self.assertGreater(len(hit['body']), 2000)
 
     def test_title_only_hit_falls_back_to_section_with_content(self):
         # 词只出现在 H1（记忆文档常见：# 标题 + ## 事实），别回一个只有标题的空段
@@ -391,18 +375,20 @@ class SearchAllTest(unittest.TestCase):
         # 只剩噪音词时按空查询处理，回空而不是拿一个字母去匹配
         self.assertEqual(search_all.search('l')['count'], 0)
 
-    def test_total_chars_are_capped_per_source(self):
+    def test_every_group_keeps_all_hits(self):
+        """不再按字符预算砍组：每组命中原样回，不丢条、不改 count。"""
         groups = [
             {'source': source, 'label': search_all.LABELS[source], 'count': 3,
              'hits': [search_all._hit(source, f'{source}{i}', '', '', 'x' * 900, 'ref')
                       for i in range(3)]}
             for source in ('doc', 'memory')
         ]
-        fitted, dropped = search_all._fit_total(groups, budget=4000)
-        self.assertGreater(dropped, 0)
-        for group in fitted:
-            self.assertGreaterEqual(len(group['hits']), 1)
-            self.assertLessEqual(sum(search_all._hit_chars(hit) for hit in group['hits']), 2000)
+        got = search_all.search('部署')
+        self.assertGreater(len(got['groups']), 0)
+        for group in got['groups']:
+            self.assertEqual(group['count'], len(group['hits']))
+        for group in groups:
+            self.assertEqual(group['count'], len(group['hits']))
 
     def test_cut_weak_keeps_dense_and_single_hits(self):
         # 源分密集时不砍；只剩一条时也留（弱命中至少回一条，别把整组回空）

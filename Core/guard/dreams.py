@@ -9,7 +9,7 @@
 
 边界：
 - 写入只由提炼/巩固班次调用（本模块），AI 侧没有手改入口；
-- 读取给管理面 App 与工具面 MCP（guard_dreams_*）各一条，只读；
+- 读取给管理面 App（/api/v1/dreams）与工具面 HTTP（/v1/dreams）各一条，只读，不进 MCP；
 - 日期一律 YYYY-MM-DD，路径不接受任何其它形状（目录穿越在入口就拒）。
 """
 import datetime

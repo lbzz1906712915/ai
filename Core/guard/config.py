@@ -88,9 +88,8 @@ TMP_MAX_AGE_DAYS = int(os.environ.get('GUARD_TMP_MAX_AGE_DAYS', '1'))
 # SVG 预览位图缓存（guard/imaging.py 用无头浏览器截出来的 PNG）：按源文件 mtime/大小/宽度做键，
 # 改图自动失效；纯缓存，删掉只会让下次重新渲一遍。
 SVG_PREVIEW_DIR = _env_dir('GUARD_SVG_PREVIEW_DIR', str(STATE_DIR / 'svg-preview'))
-# 梦境报告目录：每晚巩固班次写的「今天做了什么」叙述 + 指标，独立于记忆根。
-# 放 output 下有两个理由：不进检索（报告不是可复用事实，进了会污染命中），
-# 也不被 verify 当成记忆正文校验；凌晨清理只碰 .tmp/，不动 output。
+# 梦境报告目录：只用于回看历史文件（夜间巩固班次已停止写报告，产物改走班次日志）。
+# 保留这个根是为了 /api/v1/dreams 与「梦境」页读旧文件时不报错；目录可以不存在。
 DREAM_ROOT = _env_dir('GUARD_DREAM_ROOT', str(AI_ROOT / 'output' / 'dreams'))
 # 安装包公开下载目录：静态托管在 /dl/<文件名>，与 /h5/ 同构、同样免设备鉴权。
 # 两者语义分开——h5/ 只放网页插件资源，dl/ 只放构建产物（<project>-latest.apk + versions.json）。
@@ -306,10 +305,14 @@ COMPONENT_INDEX = _env_dir('GUARD_COMPONENT_INDEX', str(AI_ROOT / 'assets' / 'co
 # 一份文件登记「全源里的谁带哪些标签」，加标签改文件即可，不发版；缺文件＝没有标签。
 SEARCH_TAGS_FILE = _env_dir('GUARD_SEARCH_TAGS', str(AI_ROOT / 'assets' / 'search-tags.json'))
 
-# ---- 归档链路（/v1/archive：正文提炼 digest 与提炼台账；/v1/memory 的 verify/dupcheck 在 memory.py） ----
-# 会话正文与提炼台账的默认落点；台账是"哪些会话已提炼出哪些记忆文件"的唯一事实源。
+# ---- 归档链路（/v1/archive：正文提炼 digest 与提炼台账；记忆写入 write 与校验 verify 在 memory.py） ----
+# 会话正文与提炼台账的默认落点；台账是"这个会话已被提炼过"的临时账本，不是长期事实源。
 SESSIONS_ROOT = _env_dir('GUARD_SESSIONS_DIR', str(STATE_DIR / 'sessions'))
-ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER', str(AI_ROOT / 'state' / 'archive-ledger.json'))
+# 台账只为一件事存在：提炼成功但没删掉的会话，留到下一班补删（不重复提炼）。
+# 会话删掉后台账条目就是墓碑、没人再查，所以放临时目录由每日清理自然淘汰——
+# 每班只写当天条目，隔夜即清，不再无限膨胀，也不进 Git。
+ARCHIVE_LEDGER_FILE = _env_dir('GUARD_ARCHIVE_LEDGER',
+                               str(TMP_DIR / 'archive-ledger.json'))
 # OpenCode 会话库（季度升级后双布局并存：v1 session/message/part + v2 session_v2/*，同一库文件）。
 # 解析与删除在 guard/opencode_sessions.py；serve 监督与鉴权在 guard/opencode_bridge.py。
 def _opencode_db_file():

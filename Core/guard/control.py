@@ -53,10 +53,10 @@ def control_help():
             {'method': 'GET', 'path': '/dl/{file}', 'params': {'file': 'dl/ 目录下的文件名（<project>-latest.apk 或 versions.json）'}, 'purpose': '安装包公开下载：返回 dl/ 目录内的构建产物，按附件下发（手机点链接直接下载）。免设备鉴权——目录里只有安装包与版本清单，没有业务数据；构建成功后同批覆盖 `<project>-latest.apk` 并刷新 versions.json，链接保持不变。App「检查更新」读 versions.json 比 versionCode，发现新版就用系统浏览器打开对应 apk 链接。目录穿越拒绝'},
             {'method': 'GET', 'path': '/api/v1/documents', 'purpose': '「文档」页的文件板块清单：读取 AI 资产目录 Document/ 下的 *.md（`_` 开头的是草稿，不列出），回 sections[]（id、标题取首个 # 标题、bytes、updatedAt）。加板块只需丢一个 md 文件，不改 App、不重装'},
             {'method': 'GET', 'path': '/api/v1/documents/{id}', 'params': {'id': '板块 id（文件名去 .md，见清单；不接受路径）'}, 'purpose': '读一个文档板块的 Markdown 原文（title/markdown/bytes），由 App 自行渲染；单份上限 512 KB，越界 400、不存在 404'},
-            {'method': 'GET', 'path': '/api/v1/search/all', 'params': {'q': '检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤', 'source': '只要这几类，逗号分隔：doc/memory/code/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400 bad-source', 'tags': '标签过滤，逗号分隔可多个且必须全部命中（AND），标签登记在 assets/search-tags.json；只给标签不给检索词回 400 bad-tags', 'perSource': '每个源最多回几条，1-10，默认 3'}, 'purpose': 'AI资产 App 首页的统一检索（管理面）：一次查全源——文档、记忆、代码、组件、技能、接口文档、工具清单，与工具面 /v1/search/all 同一实现；回 groups[]（source/label/count/hits），每条带 title、subtitle、snippet、body（命中的那一段，超 1200 字截断；接口文档单条 4000 字）、tags 与 ref，全源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回），全源查时总长度按 8000 字封顶（按源平分，每源至少 1 条），单字符英文/数字词忽略，接口命中另带 module/method/path 供 App 跳到菜单同一页；单源坏了只记 warnings，不影响其余源'},
+            {'method': 'GET', 'path': '/api/v1/search/all', 'params': {'q': '检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤', 'source': '只要这几类，逗号分隔：doc/memory/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400 bad-source', 'tags': '标签过滤，逗号分隔可多个且必须全部命中（AND），标签登记在 assets/search-tags.json；只给标签不给检索词回 400 bad-tags', 'perSource': '每个源最多回几条，1-10，默认 3'}, 'purpose': 'AI资产 App 首页的统一检索（管理面）：一次查全源——文档、记忆、组件、技能、接口文档、工具清单，与工具面 /v1/search/all 同一实现；回 groups[]（source/label/count/hits），每条带 title、subtitle、snippet、body（命中的那一段，原样给不截断）、tags 与 ref，全源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回），单字符英文/数字词忽略，接口命中另带 module/method/path 供 App 跳到菜单同一页；单源坏了只记 warnings，不影响其余源'},
 
             {'method': 'GET', 'path': '/api/v1/memory', 'params': {'kind': 'index 全目录（默认）/ doc 取原文（file 必填，可 tail=N 只取末尾几行）/ search 全文检索（q 必填）/ claims 主张级检索（q 必填，回主张＋出处＋失效状态）', 'file': 'kind=doc：记忆根内相对 .md 路径，越根一律拒绝', 'q': 'kind=search 或 claims：检索词（≤400 字符）', 'limit': 'kind=search 或 claims：返回条数 1-20，默认 5', 'tail': 'kind=doc：只取最后 N 行，1-2000'}, 'purpose': 'AI资产 App「记忆」板块的只读浏览（管理面）：与工具面 /v1/memory 同一实现，走设备白名单；index 回 count、groups（README 六类顺序）与 docs[]（file/name/description/type/scope/created/updated/bytes/lines/group＝README 的 ## 大分类），doc 回整篇 content，claims 回单条主张（title/text/file/line/status/since/kind/score）。只读——写入/查重/校验仍只在工具面开放'},
-            {'method': 'GET', 'path': '/api/v1/dreams', 'params': {'limit': '返回条数 1-400，默认 60'}, 'purpose': '「梦境」页的清单：每晚巩固班次写到 ~/AI/output/dreams/<日期>.md 的报告，按日期倒序回 date/summary/metrics/bytes/updatedAt（不带正文）。报告不是可复用事实，故独立于记忆根——不进检索、不走记忆 verify'},
+            {'method': 'GET', 'path': '/api/v1/dreams', 'params': {'limit': '返回条数 1-400，默认 60'}, 'purpose': '「梦境」页的清单：读 ~/AI/output/dreams/<日期>.md 的历史报告，按日期倒序回 date/summary/metrics/bytes/updatedAt（不带正文）。**夜间班次已停止生成报告**，这里只用于回看旧文件，通常为空'},
             {'method': 'GET', 'path': '/api/v1/dreams/{date}', 'params': {'date': 'YYYY-MM-DD'}, 'purpose': '「梦境」页的单日全文：回 summary/metrics/markdown（整篇含 frontmatter）/body；日期形状不对 400，没有这一天 404。只读，写入只由夜间班次调 dreams.write'},
             {'method': 'GET', 'path': '/api/v1/api-docs/md', 'params': {'module': '模块名（可选，给了就返回整篇模块正文）', 'method': '大写方法名，与 path 同时给才按单条查', 'path': '接口路径模板（可选）'}, 'purpose': '接口文档的静态 Markdown 正文：守护把每条接口按 调用地址/入参/出参/调用示例/说明 渲染进 assets/api-docs/<模块>.md，App 只渲染；不带参数回模块清单，带 module 回整篇，带 method+path 回单条。改内容改规格或直接改 md，不用重装 App；调用热度与累计次数不写进文件，另取 /api/v1/api-docs 拼数据块'},
             {'method': 'GET', 'path': '/api/v1/overview', 'purpose': '首页收起态摘要（守护 App 首页下拉框都收起时用的轻量接口）：只回服务总数/运行数与设备在线数/离线 key，外加 autoRelaunch；不跑健康探测、不读 Mac 进程清单、不下发设备详情，比 /api/v1/snapshot 轻一个量级。展开设备或服务卡时 App 再拉 /api/v1/snapshot'},
@@ -198,7 +198,7 @@ def control_help():
 
 
 # ---- 接口文档（GET /api/v1/api-docs）：功能模块归类 + 调用热度 ----
-# 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_help）。
+# 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_routes）。
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
 _API_MODULE_ORDER = ['状态', '资产', '日志', '隧道', '额度', '模型', '文件',
                      '定时任务', '指尖跟踪', '早听', 'Bridge 聊天', '行情', '记忆', '组件', '安卓',
@@ -211,10 +211,10 @@ for _m, _rs in {
              ('mgmt', 'GET', '/api/v1/documents'),
              ('mgmt', 'GET', '/api/v1/documents/{id}'),
              ('mgmt', 'GET', '/api/v1/api-docs/md'),
-             ('tools', 'GET', '/v1/docs'), ('tools', 'GET', '/v1/docs/{id}'),
+             ('tools', 'GET', '/v1/docs/{id}'),
              ('tools', 'GET', '/v1/api-doc/{module}')],
     # 组件库没有 md：这组路由读的是登记表生成的索引，和 App 组件页同一份数据
-    '组件': [('tools', 'GET', '/v1/components'), ('tools', 'GET', '/v1/components/{name}')],
+    '组件': [('tools', 'GET', '/v1/components/{name}')],
     '日志': [('mgmt', 'GET', '/api/v1/logs'), ('mgmt', 'GET', '/api/v1/logs/detail'),
              ('mgmt', 'GET', '/api/v1/logs/stream')],
     '资产': [('mgmt', 'GET', '/api/v1/units'), ('mgmt', 'GET', '/api/v1/units/{id}'),
@@ -237,10 +237,9 @@ for _m, _rs in {
              ('mgmt', 'POST', '/api/v1/files/rename'), ('mgmt', 'POST', '/api/v1/files/delete'),
              ('mgmt', 'POST', '/api/v1/files/write'), ('mgmt', 'POST', '/api/v1/files/compress'),
              ('mgmt', 'POST', '/api/v1/files/upload')],
-    '定时任务': [('tools', 'GET', '/v1/schedule/tasks'), ('tools', 'GET', '/v1/schedule/tasks/{id}')],
+    '定时任务': [('tools', 'GET', '/v1/schedule/tasks')],
     '联网搜索': [('mgmt', 'GET', '/api/v1/websearch/status'),
-                ('tools', 'GET', '/v1/search'), ('tools', 'GET', '/v1/search/fetch'),
-                ('tools', 'GET', '/v1/search/status')],
+                ('tools', 'GET', '/v1/search'), ('tools', 'GET', '/v1/search/fetch')],
     '早听': [('mgmt', 'POST', '/api/v1/voice/stop')],
     'Bridge 聊天': [('mgmt', 'GET', '/api/v1/bridge/sessions'), ('mgmt', 'GET', '/api/v1/bridge/session'),
                 ('mgmt', 'GET', '/api/v1/bridge/models'),
@@ -260,14 +259,12 @@ for _m, _rs in {
     '记忆': [('mgmt', 'GET', '/api/v1/memory'),
              ('mgmt', 'GET', '/api/v1/dreams'),
              ('mgmt', 'GET', '/api/v1/dreams/{date}'),
-             ('tools', 'GET', '/v1/dreams'), ('tools', 'GET', '/v1/dreams/{date}'),
-             ('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/dupcheck'),
-             ('tools', 'POST', '/v1/memory/verify'), ('tools', 'POST', '/v1/memory/write'),
+             ('tools', 'GET', '/v1/dreams'),
+             ('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/write'),
              ('tools', 'GET', '/v1/archive/digest'),
              ('tools', 'GET', '/v1/archive/ledger'), ('tools', 'POST', '/v1/archive/ledger'),
              ('tools', 'GET', '/v1/opencode/sessions'),
-             ('tools', 'GET', '/v1/opencode/session/digest'),
-             ('tools', 'POST', '/v1/opencode/session/delete')],
+             ('tools', 'GET', '/v1/opencode/session/digest')],
     '安卓': [('tools', 'POST', '/v1/android/pair'), ('tools', 'POST', '/v1/android/reconnect'),
              ('tools', 'POST', '/v1/android/build')],
     'Git': [('tools', 'POST', '/v1/git/sync')],
@@ -285,7 +282,7 @@ for _m, _rs in {
                ('mgmt', 'POST', '/api/v1/browser/download'),
                ('mgmt', 'GET', '/api/v1/browser/downloads'),
                ('mgmt', 'POST', '/api/v1/browser/downloads/delete')],
-    '技能': [('tools', 'GET', '/v1/skill'), ('tools', 'GET', '/v1/skill/{name}'),
+    '技能': [('tools', 'GET', '/v1/skill/{name}'),
              ('tools', 'POST', '/v1/skill/{name}'), ('tools', 'POST', '/v1/skill/{name}/delete')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
              ('mgmt', 'POST', '/api/v1/mac/processes/close'), ('mgmt', 'GET', '/api/v1/api-docs'),
@@ -315,14 +312,14 @@ _HELP_HINTS = {
     '额度': '供应商密钥读取与 b.ai 今日消耗基线',
     '模型': '模型库开关与增删',
     '文件': '目录浏览、文本读写、压缩与上传',
-    '定时任务': '排班清单与单个任务的运行流水',
+    '定时任务': '排班清单：开关、时刻、下次触发、上次结果',
     '早听': '语音播放控制',
     'Bridge 聊天': '会话、事件流、发消息、提问与权限应答',
     '行情': 'A 股/全球/板块行情、买卖决策审计、B 站提取',
     '记忆': '记忆检索与写入、归档台账、梦境报告、OpenCode 会话',
     '组件': '组件库清单与单个组件说明',
     '安卓': '无线调试配对与重连、构建安装 APK',
-    '联网搜索': '联网搜索、网页正文抓取、搜索服务自述',
+    '联网搜索': '联网搜索与网页正文抓取',
     'Git': '资产盘点、提交与推送',
     '密钥': '密钥库分类与平铺条目',
     '浏览器': '书签、代下载与下载台账',
@@ -349,7 +346,7 @@ def help_document(module=None, full=False):
     from . import tools as _tools  # tools 依赖本模块，只能函数内延迟导入避免循环
 
     mgmt = control_help()
-    tool = _tools.tool_help()
+    tool = _tools.tool_routes()
     doc = {key: mgmt[key] for key in
            ('ok', 'service', 'name', 'version', 'base_url', 'auth', 'faces', 'conventions',
             'dict', 'services') if key in mgmt}
@@ -368,7 +365,7 @@ def help_document(module=None, full=False):
         doc['hint'] = _HELP_HINTS.get(module, '')
         doc['routes'] = routes
         doc['howTo'] = ('全量接口传 full=true；换一组改 module。'
-                        'MCP: guard(op="system.help", args={module:"…"})')
+                        'AI 要调工具，能力清单与参数见 assets/Document/内容清单.md')
         return doc
     if full:
         doc['routes'] = [dict(item, plane='mgmt') for item in mgmt['routes']]
@@ -381,8 +378,8 @@ def help_document(module=None, full=False):
                'hint': _HELP_HINTS.get(name, '')}
         for name, routes in groups
     }
-    doc['howTo'] = ('先看菜单挑一组，再点名取那一组：GET /help?module=资产（MCP: '
-                    'guard(op="system.help", args={module:"资产"})）；全量接口传 full=true。')
+    doc['howTo'] = ('先看菜单挑一组，再点名取那一组：GET /help?module=资产；全量接口传 full=true。'
+                    'AI 要调工具，能力清单与参数见 assets/Document/内容清单.md')
     return doc
 
 
@@ -397,7 +394,7 @@ def grouped_routes(with_spec=True):
     from . import api_spec as _api_spec  # 延迟导入：PyYAML 只是文档页的增强，缺了不影响主体
     from . import tools as _tools  # tools 依赖 control，只能函数内延迟导入避免循环
     help_mgmt = control_help()
-    help_tools = _tools.tool_help()
+    help_tools = _tools.tool_routes()
     bases = {'mgmt': help_mgmt.get('base_url') or '', 'tools': help_tools.get('base_url') or ''}
     grouped = {}
     for plane, routes in (('mgmt', help_mgmt['routes']), ('tools', help_tools['routes'])):

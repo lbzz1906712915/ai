@@ -88,8 +88,8 @@ class MemoryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             memory.dispatch({'kind': ['persona']})
 
-class DupcheckChannelTest(unittest.TestCase):
-    """dupcheck 的 index-line 通道回归：指针行曾被按字符迭代成死代码（2026-09-14 审计）。"""
+class DupcheckTest(unittest.TestCase):
+    """写入前查重的硬判据：实质重复拦下，弱信号（撞词、撞名）不拦。"""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -99,20 +99,31 @@ class DupcheckChannelTest(unittest.TestCase):
             '- [Beta](beta.md) — 这条指针行足够长以便索引通道的规范化比对能够命中它\n',
             encoding='utf-8')
         (self.root / 'alpha.md').write_text(
-            '---\nname: alpha\ndescription: 甲\n---\n\n正文与查重候选无关。\n', encoding='utf-8')
+            '---\nname: alpha\ndescription: 甲\n---\n\n'
+            '守护重启后必须先等 serve 就绪再抓端口，实测 15 秒内没起来就标记失败。\n', encoding='utf-8')
         (self.root / 'beta.md').write_text(
             '---\nname: beta\ndescription: 乙\n---\n\n正文同样与候选无关。\n', encoding='utf-8')
 
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_index_line_channel_fires(self):
-        payload = memory.dupcheck(
-            {'facts': ['这条指针行足够长以便索引通道的规范化比对能够命中它']}, root=self.root)
-        items = payload['items'][0]
-        hits = [s for m in items['matches'] for s in m['signals']]
-        self.assertTrue(any(s.startswith('index-line@') for s in hits),
-                        f'index-line 通道未命中：{hits}')
+    def test_verbatim_line_is_caught(self):
+        body = '守护重启后必须先等 serve 就绪再抓端口，实测 15 秒内没起来就标记失败。'
+        hits = memory._hard_duplicates(body, '甲', self.root, exclude='beta.md')
+        self.assertEqual([h['file'] for h in hits], ['alpha.md'])
+        self.assertIn('逐字同段', hits[0]['evidence'][0])
+
+    def test_only_shared_keywords_are_not_duplicates(self):
+        """撞词不拦：『大秦铁路』『决策』这类词全库共用，拿它当禁令会让写入永远报错。"""
+        body = '决策日志要按日期分文件，一次只写一条结论，别铺开成过程。'
+        self.assertEqual(memory._hard_duplicates(body, '决策日志', self.root, exclude='beta.md'), [])
+
+    def test_name_collision_alone_is_not_duplicate(self):
+        self.assertEqual(memory._hard_duplicates('另一条完全不相干的事实描述。', 'alpha', self.root), [])
+
+    def test_self_is_excluded(self):
+        body = (self.root / 'alpha.md').read_text(encoding='utf-8').split('---\n\n', 1)[1]
+        self.assertEqual(memory._hard_duplicates(body, '甲', self.root, exclude='alpha.md'), [])
 
 
 class MemoryWriteTest(unittest.TestCase):
@@ -156,16 +167,26 @@ class MemoryWriteTest(unittest.TestCase):
         self.assertIn('追加一行', body)
         self.assertLess(body.index('旧正文'), body.index('追加一行'))
 
-    def test_write_reports_duplicates_of_existing_files(self):
-        """写入自带查重：库里已有同文就在 duplicates 里点名，自己不点自己；只报不拦。"""
+    def test_write_blocks_duplicates_of_existing_files(self):
+        """写入自带查重：库里已有同文就拦下（MEMORY_DUPLICATE），指出去改原文件。"""
         body = '用户要求把长期记忆整理成一句话一条，别再按关键字铺开成解释或考据过程。'
         memory.write({'file': 'first.md', 'description': '记忆一句话原则', 'body': body}, root=self.root)
-        payload = memory.write({'file': 'second.md', 'description': '记忆一句话原则', 'body': body},
-                               root=self.root)
-        self.assertTrue(payload['ok'], '查重只报不拦，写入照常成功')
-        files = [item['file'] for item in payload['duplicates']]
+        with self.assertRaises(memory.DuplicateMemory) as caught:
+            memory.write({'file': 'second.md', 'description': '记忆一句话原则', 'body': body},
+                         root=self.root)
+        files = [item['file'] for item in caught.exception.duplicates]
         self.assertIn('first.md', files)
         self.assertNotIn('second.md', files, '自己这一篇不该算重复')
+        self.assertFalse((self.root / 'second.md').exists(), '被拦下就不得落盘')
+
+    def test_allow_duplicate_escapes(self):
+        """确属不同主题却撞了措辞：显式 allowDuplicate=true 才放行，且指自己不算重复。"""
+        body = '用户要求把长期记忆整理成一句话一条，别再按关键字铺开成解释或考据过程。'
+        memory.write({'file': 'first.md', 'description': '记忆一句话原则', 'body': body}, root=self.root)
+        payload = memory.write({'file': 'second.md', 'description': '记忆一句话原则', 'body': body,
+                                'allowDuplicate': True}, root=self.root)
+        self.assertTrue(payload['ok'])
+        self.assertTrue((self.root / 'second.md').is_file())
 
     def test_section_inserted_into_group(self):
         memory.write({'file': 'gamma.md', 'description': '丙', 'body': '正文', 'section': '其他'}, root=self.root)

@@ -11,10 +11,10 @@
 2. 与台账对齐：已有台账条目的会话上一班就提炼完了，不再重复提炼——
    但按本轮约定要删（历史上提炼过没删掉的，在这里一起收尾）；
 3. 没有台账条目的会话：清单（不含正文）交给专用会话，正文由模型自己用
-   guard_archive_digest 按 sessionId 逐条读（2026-11-08 用户定案：不内嵌正文，
-   上一班 8 条会话全文塞一条提示词把上下文撑爆、一条台账没落），模型逐条判断、
-   写记忆（guard_memory_write 自带查重 → 写文件 → verify → README 登记）、逐条落台账
-   （guard_archive_ledger_set，无产出会话也要条目）；
+   `GET /v1/opencode/session/digest`（本机回环，sessionId 必填）按 sessionId 逐条读
+   （2026-11-08 用户定案：不内嵌正文，上一班 8 条会话全文塞一条提示词把上下文撑爆、一条台账没落），
+   模型逐条判断、写记忆（guard(op="memory.write") 自带查重 → 写文件 → verify → README 登记）、
+   逐条落台账（`POST /v1/archive/ledger`，无产出会话也要条目）；
    删除不做——删除由守护核对台账后统一执行，避免模型越权删错；
 4. 等专用会话收尾（serve 事件 session.idle / session.error，超时主动打断）；
 5. 对照台账：本轮有台账条目的会话 = 提炼成功 → 删；没有 = 失败/未核对 →
@@ -27,7 +27,7 @@ v2 会话走 serve 的 DELETE /api/session/:id；v1 会话 serve 看不见，直
 import queue
 import time
 
-from . import archive, bridge, memory, opencode_sessions as osessions
+from . import archive, bridge, config, memory, opencode_sessions as osessions
 
 # 一次收尾允许的最长等待：一轮可能要提炼好几条会话、还要写记忆和台账，
 # 给 40 分钟；超时视为本轮失败（保留原文等下一班），并主动打断那轮。
@@ -39,8 +39,8 @@ _PROMPT_HEAD = (
     '先调 skill 工具加载技能 opencode-session-distill 并严格照它执行；'
     '加载不到该技能时，按本条消息里给的流程做（两者等价）。\n\n'
     '本条消息只做提炼与落账，**不要自己删除任何会话**：删除由守护在台账核对后统一执行。\n\n'
-    '正文不在本条消息里：逐条调 guard_opencode_session_digest（参数 sessionId，maxMessages 取 500）'
-    '自己读；注意 guard_archive_digest 读的是另一套归档存储，对 OpenCode 会话一律 NOT_FOUND，不要用它；'
+    '正文不在本条消息里：逐条取 `curl "{base}/v1/opencode/session/digest?sessionId=<id>&maxMessages=500"`'
+    ' 自己读；注意 `/v1/archive/digest` 读的是另一套归档存储，对 OpenCode 会话一律 NOT_FOUND，不要用它；'
     '读不到正文的会话不落台账、不判 0，在收尾汇报里点名，等守护下一班重试。\n\n'
 )
 
@@ -54,8 +54,8 @@ _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，�
   评价与情绪；命令脚本等可再生成内容；框架语言等公共常识。
 - 每条会话先假定"没有长期价值"，主动找反证；一条复用场景都举不出就记 0 条。
 - 事实限量：每条会话 0-3 条原子事实，默认 0 条，宁少勿凑，禁止为凑数改写。
-- 写记忆用 guard_memory_write（自带查重，返回 duplicates 就是同类候选，自己这篇不算），
-  要另换口径再用 guard_search（source=memory）读前 3 条命中；
+- 写记忆用 guard(op="memory.write")（查重与校验都内置：与现有记忆实质重复会直接报错并点出那几篇，
+  自己这篇不算），要另换口径就 grep ~/AI/knowledge/ 找同类读一遍（检索接口已不进 MCP）；
   对命中判：无关／重复／细化／冲突。重复就 upsert 原文件，不新建近重复。
 - 冲突不问用户：用户更晚的明确表态 > 有实测证据 > 条件更具体 > 新的；
   胜者 upsert 原文件并在 Why 写「改判：原 X 被 Y 取代（依据）」，旧结论不另存；
@@ -63,13 +63,13 @@ _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，�
 - 落笔的事实单独成文件放 ~/AI/knowledge/，frontmatter 齐备
   （name/description/type/scope/created/updated），正文含 **Why:** 与 **How to apply:**；
   写完在记忆根 README.md 登记一行。
-- 台账每条会话都要落一条（有产出和判 0 都要）：guard_archive_ledger_set，
+- 台账每条会话都要落一条（有产出和判 0 都要）：`POST /v1/archive/ledger`（body {sessionId}），
   sessionId 逐字用清单里的 ledgerKey；只记「处理过」，不写产出了哪些文件。
 - 删除不属于本轮：verify 全过也不删会话，台账落完就收班。
 - 禁止把密码、令牌、Cookie、私钥写进记忆。
 
-待处理会话清单（{count} 条，每行一个台账键；正文用 guard_archive_digest 按
-台账键去掉 opencode- 前缀还原的会话 id 自行去读）如下。
+待处理会话清单（{count} 条，每行一个台账键；正文用
+`GET /v1/opencode/session/digest?sessionId=…` 按台账键去掉 opencode- 前缀还原的会话 id 自行去读）如下。
 """
 
 _FREE_PROMPT = (
@@ -115,9 +115,10 @@ def _session_line(item):
 
 
 def _build_prompt(pending):
-    """专用会话的提示词：只给会话清单，正文由模型用 guard_archive_digest 按 sessionId 自查。"""
+    """专用会话的提示词：只给会话清单，正文由模型调 /v1/opencode/session/digest 按 sessionId 自查。"""
     lines = [_session_line(item) for item in pending]
-    head = _PROMPT_HEAD.replace('{count}', str(len(pending)))
+    head = (_PROMPT_HEAD.replace('{count}', str(len(pending)))
+            .replace('{base}', f'http://{config.LOOPBACK}:{config.TOOL_PORT}'))
     body = _SKILL_FALLBACK.replace('{count}', str(len(pending)))
     return head + body + '\n' + '\n'.join(lines) + _FREE_PROMPT, len(pending)
 
@@ -196,6 +197,16 @@ def _delete_done(sids):
 def run_once(logger):
     """深夜任务本体：提炼 → 台账核对 → 删。"""
     sessions = osessions.list_sessions()
+    # 台账只活到下一班：已删会话的条目是墓碑，留着只会让文件越长越大。
+    # 判据优先看会话库还在不在（会话删掉就淘汰），再按日期兜底。
+    try:
+        live_keys = [osessions.ledger_key(s['id']) for s in sessions]
+        pruned = archive.ledger_prune(live_keys=live_keys)
+        if pruned.get('pruned'):
+            logger.info(f'opencode_distill 台账淘汰 {pruned["pruned"]} 条无效条目'
+                        f'（剩 {pruned["count"]}）')
+    except Exception as exc:  # noqa: BLE001 — 淘汰失败不影响本班结论
+        logger.warning(f'opencode_distill 台账淘汰失败: {exc}')
     ledger = _ledger_map()
     todo = [dict(s, ledgerKey=osessions.ledger_key(s['id']))
             for s in sessions if _distilled_from_ledger(ledger, s['id']) is None]
@@ -218,7 +229,7 @@ def run_once(logger):
         parts.append('落档 0 条记忆')
         return {'ok': ok and not already, 'result': '；'.join(parts)}
 
-    # 提炼：专用会话 + 会话清单（正文由专用会话自己 guard_archive_digest 读）
+    # 提炼：专用会话 + 会话清单（正文由专用会话自己按 HTTP 接口读）
     prompt, count = _build_prompt(todo)
     sid = _open_dedicated_session(prompt)
     logger.info(f'opencode_distill 开专用会话 {sid}：提炼 {count} 条')
@@ -243,6 +254,8 @@ def run_once(logger):
     except Exception as exc:  # noqa: BLE001
         logger.warning(f'opencode_distill 专用会话处理失败: {exc}')
 
+    # 台账只活到下一班：已删会话的条目是墓碑，留着只会让文件越长越大
+    # （淘汰统一在本班开头做，这里不再重复一遍）
     # 卡片上只写落档了几条记忆；删除条数进日志，不占卡片位置
     logger.info(f'opencode_distill 本班删除 {len(deleted)} 条、专用会话 {proc_deleted} 条')
     parts.append(f'落档 {len(memory_files)} 条记忆')

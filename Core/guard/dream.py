@@ -11,8 +11,8 @@
 - 反思：距上次满 7 天才开一班专用模型会话，只读观察（不给它任何写入口径），
   收尾取最后一段助手正文当报告里的「反思」一节；失败就跳过、不推进日期，下一班再试。
 
-产物只有一份：~/AI/output/dreams/<日期>.md（dreams.write 原子替换，同日期覆盖）。
-没活干的日子也要写「今夜无晋升」，时间线才连续。
+产物不落文件：小结与正文只写进班次日志（schedule 的任务状态里能看到小结那一行），
+不再往 output/dreams 写报告。没活干的日子小结是「今夜无晋升」。
 """
 import datetime
 import json
@@ -22,7 +22,7 @@ import queue
 import re
 import time
 
-from . import archive, bridge, config, dreams, log as _log, memory, opencode_sessions as osessions
+from . import archive, bridge, config, log as _log, memory, opencode_sessions as osessions
 
 MAX_CLUSTERS = 6              # 每晚最多处理 6 簇：一次动太多，人第二天没法逐条复核
 MAX_MERGE_BYTES = 48000       # 合并后正文上限，超过就不合（宁可加关联，不让单篇变成检索墙）
@@ -37,9 +37,9 @@ _WAIT_INTERVAL = 2.0
 _REFLECT_PROMPT = """只读治理任务：给一份「记忆库今夜体检」，写一段给人看的反思。
 
 规则（违反任何一条都算做错）：
-1. **只读**：不要写记忆、不要合并文件、不要改 README、不要调 guard_memory_write；
+1. **只读**：不要写记忆、不要合并文件、不要改 README、不要调 guard(op="memory.write")；
    你已经没有写入口径，判断只写进你的回复。
-2. 先用 guard_search（source=memory, kind=index）看清全库，再挑 2-4 篇最值得看的用 guard_search(file=...) 读原文。
+2. 先读 knowledge/README.md 索引看清全库，再挑 2-4 篇最值得看的直接读文件原文。
 3. 输出不超过 400 字，用「观察 / 风险 / 建议」三小段，每段不超过三句。
 4. 发现两条记忆互相矛盾时，只说"疑似矛盾：A ↔ B（分歧点）"，不要裁决谁对。
 5. 不要复述下面给你的数字，除非它能支撑你的观察。
@@ -127,12 +127,14 @@ def _merge_cluster(cluster, root, logger):
             if item not in related and item != target:
                 related.append(item)
     try:
+        # allowDuplicate：合并本来就是「把几篇正文搬进目标篇」，源文件写完后立刻删除。
+        # 不豁免的话查重必然命中源篇，整条巩固链会被自己拦死。
         memory.write({'file': target, 'body': body,
                       'description': docs[target].get('description') or '',
                       'type': docs[target].get('type') or 'note',
                       'name': docs[target].get('name') or '',
                       'aliases': aliases[:12], 'related': related[:12],
-                      'lenient': True}, root=root)
+                      'lenient': True, 'allowDuplicate': True}, root=root)
     except (OSError, ValueError) as exc:  # noqa: BLE001
         # 目标没写成就一条源文件都不删：正文还在源文件里，宁可重复也不丢
         logger.warning(f'dream 合并目标写入失败（{target}）：{exc}')
@@ -540,9 +542,10 @@ def run_once(logger=None):
         parts.append('已写反思')
     summary = '，'.join(parts)
     if skipped_items:
-        summary += f"；{len(skipped_items)} 簇暂缓（见报告）"
-    out = dreams.write(day, body, summary=summary, metrics=metrics)
-    logger.info(f'dream 报告已落 {out["file"]}（{out["bytes"]} 字节）')
+        summary += f"；{len(skipped_items)} 簇暂缓（见日志）"
+    # 不再落 output/dreams：小结进任务状态，正文进班次日志
+    logger.info(f'dream 班次小结：{summary}')
+    logger.info('dream 班次正文：\n' + body)
     ok = not cons['skipped']
-    return {'ok': ok, 'result': summary,
+    return {'ok': ok, 'result': summary, 'body': body, 'metrics': metrics,
             'retryIn': 900 if not ok else None}

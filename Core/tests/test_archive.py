@@ -51,6 +51,37 @@ class LedgerTest(unittest.TestCase):
         entry = archive.ledger_get()['entries']['session-old-1']
         self.assertEqual(entry, {'at': '2026-09-09T18:12:45Z'})
 
+    def test_prune_drops_entries_for_deleted_sessions(self):
+        """会话删掉后条目就是墓碑：按会话库现状淘汰，活着的条目一条不动。"""
+        archive.ledger_add('opencode-ses-aaaa1111')
+        archive.ledger_add('opencode-ses-bbbb2222')
+        out = archive.ledger_prune(live_keys=['opencode-ses-aaaa1111'])
+        self.assertEqual(out['pruned'], 1, out)
+        self.assertEqual(archive.ledger_get()['count'], 1)
+        self.assertIn('opencode-ses-aaaa1111', archive.ledger_get()['entries'])
+
+    def test_prune_keeps_fresh_entries_for_retry(self):
+        """提炼成功但没删掉的会话要留到下一班：刚落的条目不能按时间淘汰。"""
+        archive.ledger_add('opencode-ses-cccc3333')
+        out = archive.ledger_prune(live_keys=['opencode-ses-cccc3333'], max_age_days=1)
+        self.assertEqual(out['pruned'], 0, '当天的条目必须留着，下一班还要补删')
+
+    def test_prune_drops_stale_entries_by_date(self):
+        """旧流水线留下的键反查不了，没有会话清单时就按日期兜底清掉。"""
+        self.ledger.write_text(json.dumps({'version': 1, 'entries': {
+            'trae-old-1': {'at': '2026-01-01T00:00:00Z'},
+            'opencode-ses-live': {'at': '2026-01-01T00:00:00Z'}}}), encoding='utf-8')
+        out = archive.ledger_prune(max_age_days=2)
+        self.assertEqual(out['pruned'], 2, out)
+        self.assertEqual(archive.ledger_get()['count'], 0)
+
+    def test_prune_writes_nothing_when_all_entries_are_live(self):
+        archive.ledger_add('opencode-ses-dddd4444')
+        before = self.ledger.read_text(encoding='utf-8')
+        out = archive.ledger_prune(live_keys=['opencode-ses-dddd4444'], max_age_days=1)
+        self.assertEqual(out['pruned'], 0)
+        self.assertEqual(self.ledger.read_text(encoding='utf-8'), before, '没东西可删就别落盘')
+
     def test_add_validates_session_id(self):
         with self.assertRaises(ValueError):
             archive.ledger_add('bad id')
@@ -195,27 +226,15 @@ class MemoryDupcheckTest(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
 
     def test_new_fact_is_clean(self):
-        payload = memory.dupcheck({'facts': ['手机充电到百分之八十就自动断开的设置方法']}, self.root)
-        item = payload['items'][0]
-        self.assertFalse(item['duplicate'])
-        self.assertEqual(item['matches'], [])
+        hits = memory._hard_duplicates('手机充电到百分之八十就自动断开的设置方法', '充电保护', self.root)
+        self.assertEqual(hits, [])
 
-    def test_duplicate_fact_hits_multiple_channels(self):
-        text = ('批量核题的时候要分批次选入一次只看5道题，'
-                '大批量一次推进曾多次触发达到上限任务被强制中断。')
-        payload = memory.dupcheck({'facts': [text]}, self.root)
-        item = payload['items'][0]
-        self.assertTrue(item['duplicate'])
-        channels = {s.split(':', 1)[0] for m in item['matches'] for s in m['signals']}
-        self.assertTrue(channels & {'keyword', 'phrase', 'index-line'}, channels)
-
-    def test_fact_validation(self):
-        with self.assertRaises(ValueError):
-            memory.dupcheck({'facts': []}, self.root)
-        with self.assertRaises(ValueError):
-            memory.dupcheck({'facts': ['短']}, self.root)
-        with self.assertRaises(ValueError):
-            memory.dupcheck({}, self.root)
+    def test_verbatim_paragraph_is_blocked(self):
+        text = ('批量核题分批次选入一次只看5道题；大批量一次推进曾多次触发'
+                '达到上限任务被强制中断。')
+        hits = memory._hard_duplicates(text, '批量核题', self.root)
+        self.assertEqual([h['file'] for h in hits], ['feedback-batch-small-chunks.md'])
+        self.assertTrue(hits[0]['evidence'], '拦下必须带证据，否则调用方不知道该改哪一篇')
 
 
 class MemoryVerifyTest(unittest.TestCase):

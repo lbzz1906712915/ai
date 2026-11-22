@@ -314,7 +314,7 @@ def _run_opencode_distill(logger):
 
 
 def _run_memory_dream(logger):
-    """夜间巩固：审计 → 合并/关联/归档 → 每 7 天反思 → 写梦境报告。
+    """夜间巩固：审计 → 合并/关联/归档 → 每 7 天反思，产物只写日志（不再落报告文件）。
 
     提炼班次刚写完的记忆文件正在被它读，所以先看有没有别的任务在跑：
     有就让路（10 分钟后再来），别在半路改它刚落的文件。
@@ -366,7 +366,7 @@ _register('git_daily', '每日代码推送', '运维',
           retry_in=900, max_retries=3)
 _register('opencode_distill', '记忆精炼', '记忆',
           '每天 03:00 把现有 OpenCode 全部会话提炼成长期记忆：守护开一个专用会话投提示词、'
-          '判断交给模型（先假定无价值、0-3 条原子事实、先 dupcheck 后 verify 再落台账），'
+          '判断交给模型（先假定无价值、0-3 条原子事实、查重内置在写入里，写完即校验，再落台账），'
           '台账核对后再删除提炼完的会话（v2 走 serve，v1 直写 SQLite）；'
           '失败/未核对/正在运行的会话保留，等下一班。',
           lambda logger: _normalize('opencode_distill', _run_opencode_distill),
@@ -375,7 +375,7 @@ _register('memory_dream', '记忆巩固', '记忆',
           '每天 04:20 排一班夜间巩固：先跑确定性审计（近重复簇/超长段/过期/未登记/失效链），'
           '再只按候选动手——高相似簇合并（正文并入目标后删源文件）、同主题簇加 related 互指、'
           '不删任何记忆；矛盾只标 disputed 等裁决。每满 7 天开一班只读模型会话写反思。'
-          '产物落 output/dreams/YYYY-MM-DD.md（不进检索、凌晨清理不碰），没活干也写「今夜无晋升」。',
+          '产物只进班次日志（小结进任务状态），不落报告文件。',
           lambda logger: _normalize('memory_dream', _run_memory_dream),
           config.MEMORY_DREAM_TIME, retry_in=900, max_retries=2, ai=True)
 _register('frp88_checkin', '隧道每日签到', '额度',          '每天在 88FRP 面板签到并把赠送流量自动兑换进套餐；当天没签到成功会每隔 10 分钟补跑。',

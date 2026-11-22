@@ -101,23 +101,27 @@ class SkillStoreTest(unittest.TestCase):
 
     def test_dispatch_routes(self):
         q = {}
-        op, payload, _ = tools.dispatch('GET', '/v1/skill', q, {})
-        self.assertEqual(op, 'skill.list')
+        _skill_md(self.root, 'demo-skill')
         with self.assertRaises(tools.ToolError) as ctx:
             tools.dispatch('GET', '/v1/skill/missing-skill', q, {})
         self.assertEqual(ctx.exception.code, 'NOT_FOUND')
+        # 清单类路由已删：技能名清单写在 assets/Document/内容清单.md
+        with self.assertRaises(tools.ToolError) as ctx:
+            tools.dispatch('GET', '/v1/skill', q, {})
+        self.assertEqual(ctx.exception.code, 'NOT_FOUND')
 
     def test_capabilities_registered(self):
+        # 2026-11-22 用户定：常驻 MCP 只留写记忆一条；检索、技能与构建装机都降级为普通 HTTP 路由
         caps = {c['id']: c for c in tools.capabilities()}
-        self.assertEqual(set(k for k in caps if k.startswith('skill.')),
-                         {'skill.list', 'skill.get', 'skill.set', 'skill.delete'})
-        self.assertEqual([caps[k]['mcpTool'] for k in
-                          ('skill.list', 'skill.get', 'skill.set', 'skill.delete')],
-                         ['guard_skill_list', 'guard_skill_get', 'guard_skill_set', 'guard_skill_delete'])
-        self.assertTrue(caps['skill.list']['readOnly'] and caps['skill.get']['readOnly'])
-        self.assertTrue(caps['skill.set']['sideEffects'] and caps['skill.delete']['sideEffects'])
-        # 工具描述不得泄露存储位置
-        for cap in (c for c in caps.values() if c['id'].startswith('skill.')):
+        self.assertEqual(set(caps), {'memory.write'})
+        self.assertTrue(caps['memory.write']['sideEffects'])
+        # 检索仍在：App 搜索页与人工排查在用，只是不进 MCP
+        routes = {(r['method'], r['path']) for r in tools.tool_routes()['routes']}
+        self.assertIn(('GET', '/v1/search/all'), routes)
+        self.assertFalse([k for k in caps if k.startswith('skill.')])
+        self.assertIn(('GET', '/v1/skill/{name}'), routes)
+        self.assertIn(('POST', '/v1/android/build'), routes)
+        for cap in caps.values():
             text = cap['summary'] + json.dumps(cap['schema'], ensure_ascii=False)
             self.assertNotIn('AI/skill', text)
             self.assertNotIn('SKILL_DIR', text)

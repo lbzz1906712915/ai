@@ -846,25 +846,11 @@ _TOOL_ZH = {'bash': '执行命令', 'shell': '执行命令', 'execute': '调用�
             'skill': '加载技能', 'codemode': '调用守护工具'}
 
 # 守护中枢（mcp-hub）暴露的工具：展示用中文（前缀随引擎的 MCP 命名规则而变，
-# 按"已知接口名后缀"兜底匹配，见 _tool_title）。只留真进 MCP 的那些，
-# 退出 MCP 的能力（memory.search / secret.* / 清单类…）不再需要译名。
+# 按"已知接口名后缀"兜底匹配，见 _tool_title）。2026-11-22 起常驻 MCP 只有写记忆一条，
+# 检索与其余业务接口走普通 HTTP；表里保留 guard_search 是因为历史会话记录里还有它。
 _GUARD_TOOL_ZH = {'guard': '调用守护能力',
-                  'guard_search': '检索内容', 'guard_search_web': '联网搜索',
-                  'guard_memory_dupcheck': '记忆查重', 'guard_memory_write': '写记忆',
-                  'guard_memory_verify': '核对记忆原文', 'guard_market_query': '查行情',
-                  'guard_bili_extract': '提取视频文案',
-                  'guard_archive_ledger_get': '读提炼台账', 'guard_archive_ledger_set': '写提炼台账',
-                  'guard_git_sync': '同步资产仓库',
-                  'guard_system_help': '查守护自述',
-                  'guard_schedule_tasks_list': '读定时任务',
-                  'guard_docs_get': '读文档', 'guard_components_get': '读组件',
-                  'guard_api_doc_get': '读接口文档',
-                  'guard_dreams_list': '读梦境报告',
-                  'guard_skill_get': '读技能',
-                  'guard_skill_set': '写技能', 'guard_skill_delete': '删技能',
-                  'guard_opencode_sessions_list': '列引擎会话',
-                  'guard_opencode_session_digest': '读引擎会话摘要',
-                  'guard_opencode_session_delete': '删引擎会话'}
+                  'guard_search': '检索内容',
+                  'guard_memory_write': '写记忆'}
 _GUARD_TOOL_PREFIXES = ('mcp__guard_hub__', 'guard-hub_', 'guard_hub_')
 
 
@@ -889,7 +875,7 @@ def _tool_title(name):
 _CALL_RE = re.compile(r'tools\.([A-Za-z0-9_]+)(?:\s*\.\s*([A-Za-z0-9_]+))?')
 _CALL_BRACKET_RE = re.compile(r'tools\[[\'"][^\'"]+[\'"]\]\.([A-Za-z0-9_]+)')
 _CALL_FETCH_RE = re.compile(r'fetch\([\'"](https?://[^\'"]+)[\'"]')
-# 网关调用的能力名：tools["guard-hub"].guard({op:"market.query"}) 里的 op
+# 网关调用的能力名：tools["guard-hub"].guard({op:"search"}) 里的 op
 _CALL_OP_RE = re.compile(r'\bop\s*:\s*[\'"]([A-Za-z0-9_.\-]+)[\'"]')
 
 
@@ -909,7 +895,7 @@ def _tool_detail(args, name=''):
 
     codemode 例外：参数只有一段 JS 代码，真正调用的接口藏在 `tools.xxx(...)` 或
     `tools["ns"].xxx(...)` 里，提取接口名——点取式匹配不到括号取式（2026-11-08 实测
-    `tools["guard-hub"].guard_market_query` 一条接口名都提不到，抽屉只剩"调用守护工具 · 完成"），
+    `tools["guard-hub"].guard_search` 一条接口名都提不到，抽屉只剩"调用守护工具 · 完成"），
     两个正则都过一遍；已知守护接口翻中文，看一行就知道调了谁。
     OpenCode 的文件类工具参数键是 filePath（Pi 是 path），两边都收；
     grep 类搜索词（pattern/query）排在目录（path）前面——"搜索内容"显示的应该是搜什么。
@@ -919,7 +905,7 @@ def _tool_detail(args, name=''):
     op = args.get('op')
     if isinstance(op, str) and op.strip():
         # 单一网关（2026-11-21）：工具名恒为 guard，真正调了哪项能力只在 op 里。
-        # 展示成年中文 + 首个目标参数，抽屉里仍能一眼看出「查行情：600519」。
+        # 展示成年中文 + 首个目标参数，抽屉里仍能一眼看出「检索内容：按钮」。
         op = op.strip()
         key = 'guard_' + re.sub(r'[^A-Za-z0-9]+', '_', op).strip('_')
         label = _GUARD_TOOL_ZH.get(key, op)
@@ -1188,7 +1174,9 @@ def _pending_questions():
                 # 只取 title 会让待答卡片只显示标题（2026-11-16 用户报）
                 'header': (fi.get('title') or '').strip(),
                 'question': (fi.get('description') or fi.get('title') or '').strip(),
-                'multiple': bool(fi.get('multiple')),
+                'key': fi.get('key'),
+                # v2 的多选是 type="multiselect"，没有 multiple 键（2026-11-22 修）
+                'multiple': (fi.get('type') or '') == 'multiselect' or bool(fi.get('multiple')),
                 'custom': bool(fi.get('custom')),
                 'options': [o.get('label') if isinstance(o, dict) else o
                             for o in (fi.get('options') or [])],

@@ -181,7 +181,7 @@ def bool_param(query, name, fallback=False):
 
 
 def flag_param(query, name, fallback=False):
-    """宽松布尔：桥注入精简档用 lean=1，模型手写 true/1/yes 都认。"""
+    """宽松布尔：命令行/直连时手写 true/1/yes 都认。"""
     raw = str((query.get(name) or [''])[0] or '').strip().lower()
     if not raw:
         return fallback
@@ -593,14 +593,19 @@ def connected_devices(device_serial):
             run(config.ADB_BIN, ['disconnect', t], os.getcwd(), {}, 8000)
         transports = [t for t in transports if t not in stale]
     if not transports:
-        # 无线调试服务重启后端口会变，adb server 还守着旧端口；自动把 mDNS 上的服务连回来
-        try:
-            _wireless_autoconnect().autoconnect()
-        except Exception:
-            pass
-        retry = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
-        if retry['ok']:
-            transports = _parse_adb_transports(retry['stdout'])
+        # 无线调试服务重启后端口会变，adb server 还守着旧端口；自动把 mDNS 上的服务连回来。
+        # 先走冷却窗口内的普通重连（快），还是空就强扫一次（mDNS → last-good → 全端口扫描）：
+        # 装应用时发现没设备，就是这条路径把设备捞回来，不必让 AI 再单独调 reconnect。
+        for force in (False, True):
+            try:
+                _wireless_autoconnect().autoconnect(force=force)
+            except Exception:  # noqa: BLE001 — 重连失败不该把构建/安装判死
+                pass
+            retry = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
+            if retry['ok']:
+                transports = _parse_adb_transports(retry['stdout'])
+            if transports:
+                break
     by_serial, order = {}, []
     for transport in transports:
         serial = _physical_serial(transport)
@@ -1199,15 +1204,6 @@ def search_fetch(query):
     return [], data
 
 
-def search_status(query):
-    """GET /v1/search/status：上游自述版本/能力/生效引擎，供排查"搜索没结果"用。"""
-    try:
-        data = websearch.status()
-    except websearch.WebSearchError as exc:
-        raise _search_error(exc) from None
-    return [], data
-
-
 def git_sync(args):
     """Git 资产盘点/提交/推送：一次调用出结果，替代技能侧多轮手工 git 命令。
 
@@ -1543,121 +1539,192 @@ def vault_import(body):
 # ---- 目录 / 健康 ----
 
 
-def tool_help():
-    """工具面 /help：接口自述（AI 优先读这里）。"""
+def tool_routes():
+    """工具面路由清单：/help 的 tools 键与接口文档分组读它，不作为 AI 能力暴露。
+
+    AI 侧能调什么、每个参数怎么填，只看 `assets/Document/内容清单.md`（守护按能力目录生成）。
+    这里保留路由一句话说明，是给 App 接口文档页与本机运维看的。
+    """
     return {
-        'ok': True,
-        'name': config.GATEWAY_NAME,
-        'service': SERVICE_ID,
-        'version': config.GATEWAY_VERSION,
         'base_url': f'http://{config.LOOPBACK}:{config.TOOL_PORT}',
-        'conventions': {
-            'envelope': '所有响应为 Envelope（schemaVersion 1.1）：成功时 data 平铺进顶层，错误时看 error{code,message,retryable}',
-            'requestId': '可带 X-Request-Id 头（1..200 字符），响应原样回传',
-            '调用入口': 'AI 调用入口为 MCP 工具（guard_*），HTTP 路由仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连；各路由对应工具名见下方 routes 标注',
-            '文档': '机器可读契约见本项目 toolplane/openapi.yaml（Envelope schema：toolplane/schemas/envelope.schema.json）；POST 均有真实副作用',
-            '管理面': f'服务启停/日志走 8888 管理面：curl http://{config.LOOPBACK}:8888/help',
-        },
         'routes': [
+            {'method': 'GET', 'path': '/help', 'purpose': '守护接口自述（管理面 + 工具面合并，默认一级菜单，?module=某组、?full=1 全量）：App 与运维用；AI 查能力与参数看 assets/Document/内容清单.md，不必调这一条'},
+            {'method': 'GET', 'path': '/v1/catalog', 'purpose': '项目与能力目录：kind=projects 列全部项目（id/名称/包名/APK 相对路径），定位源码模块先查这里；kind=capabilities 是 MCP 桥拉能力清单的传输口（AI 侧能力正文见本文件第一节）'},
             {'method': 'GET', 'path': '/health', 'purpose': '综合健康检查（含 daemonPid 心跳；快照请用 /status）（无 MCP 工具，仅运维）'},
-            {'method': 'GET', 'path': '/help', 'purpose': '本自述（MCP: guard(op="system.help")）'},
-            {'method': 'GET', 'path': '/v1/catalog', 'purpose': '能力/项目目录，kind=capabilities 或 projects（普通 HTTP 接口，不进 MCP：能力清单见 guard(op="system.help")）'},
-            {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游（MCP: guard(op="schedule.tasks.list")）'},
-            {'method': 'GET', 'path': '/v1/schedule/tasks/{id}', 'purpose': '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间、触发方式、成败、耗时、结果摘要）；未知 id 404（普通 HTTP 接口，不进 MCP：需要时按 id 直连）'},
-            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou（MCP: guard(op="market.query")）'},
-            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B 站视频内容提取，url=BV 号/视频页 URL/短链；元数据+CC 字幕或本机语音转写，长视频耗时可达十几分钟（慢活：不进每轮清单，按需 guard(op="bili.extract")）'},
-            {'method': 'GET', 'path': '/v1/search', 'purpose': '联网搜索：q 必填（≤400字），engines 逗号分隔（省略用默认 baidu），limit 1-50；守护把请求转给本机托管的 open-websearch daemon（只绑回环、免密钥爬公开结果页），回 data.results[]（title/url/description/engine）+count+seconds；0 条会给 SEARCH_EMPTY_RESULTS 警告而不是假装成功（普通 HTTP 接口，不进每轮清单：联网搜索插件直连本路由，模型侧走 websearch 工具）'},
-            {'method': 'GET', 'path': '/v1/search/all', 'purpose': '分类检索（本地内容）：source 必填、一次只查点名的一类（doc/memory/code/component/skill/api/tool，可逗号多选、也认中文，不给 400，未知值 400），q 必填、空白拆词每个词都要出现，tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在 assets/search-tags.json），perSource 1-10 默认 3；回 groups[] 每条带 tags、snippet、body（整节，超 2600 字截断并注明剩余字数，接口文档单条 4000 字）与 ref（全文去哪儿取），按统一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），文档与记忆再砍弱命中（不到首条 40% 不回，至少留 1 条），总长度 12000 字封顶（裁掉的条数写进 warnings），单字符英文/数字词忽略，接口命中另带 module/method/path；code 源按关键词定位到文件与命中行号（扫 Core/agents/Project/assets/skill，禁扫区不进索引，按 mtime 复用）；记忆正文同走此入口：file=记忆相对路径取那一篇（配 section=/lines=a-b/tail=N/outline=true），kind=index 给全目录（配 group=）（MCP: guard(op="search")）'},
-            {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文（普通 HTTP 接口，不进 MCP：联网取全文）'},
-            {'method': 'GET', 'path': '/v1/search/status', 'purpose': '联网搜索服务自述：上游版本、能力清单、生效引擎与搜索模式、守护侧端口与允许引擎；用来区分"搜索没结果是站点问题还是服务没起"（普通 HTTP 接口，不进 MCP：联网服务自述）'},
-            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 ai/memory），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ claims&q= 主张级检索（先按篇路由，再回最匹配的一条主张＋出处＋失效状态）（普通 HTTP 接口，不进 MCP：记忆正文改走 guard(op="search", args={file:…/kind:"index"})）'},
-            {'method': 'POST', 'path': '/v1/memory/dupcheck', 'purpose': '归档链路·单独查重：body {facts:[候选事实文本]}，对现有记忆做文件名/关键词/逐字/CJK短语/索引行五通道比对，返回每条的命中与信号（memory.write 已内置查重，此路由用于先看再写或批量查）（MCP: guard(op="memory.dupcheck")）'},
-            {'method': 'POST', 'path': '/v1/memory/verify', 'purpose': '归档链路·单独校验：body {files:[.md 文件，记忆根相对路径]}，机械规则（存在/frontmatter必备字段/type/updated=今天/正文非空/记忆根README.md已登记）逐项检查（memory.write 写完自动跑一遍，此路由用于复核存量文件）（MCP: guard(op="memory.verify")）'},
-            {'method': 'POST', 'path': '/v1/memory/audit', 'purpose': '记忆健康审计（只读）：body {staleDays?, overlap?, maxLines?, maxSectionChars?}，回近重复簇（tf-idf 余弦）、超长段、过期未更新、未登记、失效链与断链；巩固阶段只按这份候选动手，接口本身不改文件（普通 HTTP 接口，不进 MCP：夜间流程内部调用）'},
-            {'method': 'POST', 'path': '/v1/memory/write', 'purpose': '记忆写入唯一入口：body {file, description, body, type?, name?, scope?, mode?, label?, section?}，接口自己拼 frontmatter（created 保留、updated 取今天）、补记忆根 README.md 登记行、写完立刻 verify，机械规则不过就回滚原文件；mode=append 追加流水条目（MCP: guard(op="memory.write")）'},
-            {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息（普通 HTTP 接口，不进 MCP：提炼流程内部调用）'},
-            {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账（sessionId→处理时间），跨轮去重的事实源（MCP: guard(op="archive.ledger.get")）'},
-            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：写台账，body {sessionId}；只记「这个会话处理过」，产出以记忆文件 updated 为准；带 remove:true 时删除该会话条目（MCP: guard(op="archive.ledger.set")）'},
-            {'method': 'GET', 'path': '/v1/dreams', 'purpose': '梦境报告·清单：每晚巩固班次写到 ~/AI/output/dreams/<日期>.md 的报告，按日期倒序回 date/summary/metrics（MCP: guard(op="dreams.list")）'},
-            {'method': 'GET', 'path': '/v1/dreams/{date}', 'purpose': '梦境报告·单日全文：date=YYYY-MM-DD，回 frontmatter 指标与给人读的叙述正文；没有这一天的报告 404（普通 HTTP 接口，不进 MCP：App 走 /api/v1/dreams）'},
-            {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序（MCP: guard(op="opencode.sessions.list")）'},
-            {'method': 'GET', 'path': '/v1/opencode/session/digest', 'purpose': 'OpenCode 会话·读：某会话干净正文（分角色，剔注入段与重复），sessionId 必填，maxMessages 1..500 默认200（MCP: guard(op="opencode.session.digest")）'},
-            {'method': 'POST', 'path': '/v1/opencode/session/delete', 'purpose': 'OpenCode 会话·删：body {sessionId}；v2 走 serve API，v1 serve 看不见则直写 SQLite；幂等——会话已不在返回 deleted=false。提炼类流程约定"先落台账再删"（低频：不进每轮清单，删除由守护核对台账后统一执行）'},
-            {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表（普通 HTTP 接口，不进 MCP）'},
-            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}（普通 HTTP 接口，不进 MCP）'},
-            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK：body {project?, device?/deviceSerial?}；未指定单台时安装到所有已发现的设备，一台都没连则只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明。构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些。回包只说结论：成功给版本/设备/APK 路径；失败时 error.details.summary 是编译器定位行或失败任务行；-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改 --no-streaming 重试一次。普通 HTTP 接口：不进 MCP。'},
-            {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}（MCP: guard(op="git.sync")）'},
-            {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类（普通 HTTP 接口，不进 MCP：密钥不走 MCP）'},
-            {'method': 'GET', 'path': '/v1/secret/{category}', 'purpose': '读某分类密钥/配置，如 github、frp、llm（普通 HTTP 接口，不进 MCP：密钥不走 MCP）'},
-            {'method': 'POST', 'path': '/v1/secret/{category}', 'purpose': '写某分类密钥/配置，body {data, note?, source?}，整分类覆盖（普通 HTTP 接口，不进 MCP：密钥不走 MCP）'},
-            {'method': 'GET', 'path': '/v1/docs', 'purpose': '内容库·清单：一次给全两大内容根——Document/ 下的文档板块（id/标题/字节/更新时间）与接口文档的模块名清单，AI 先取这一条就知道有哪些内容可读（普通 HTTP 接口，不进 MCP：清单类，先 guard(op="search")）'},
-            {'method': 'GET', 'path': '/v1/docs/{id}', 'purpose': '内容库·读文档：某文档板块的 Markdown 原文（title/markdown/bytes），单份上限 512KB（MCP: guard(op="docs.get")）'},
-            {'method': 'GET', 'path': '/v1/components', 'purpose': '组件库·清单：全部组件一行一个（英文名、中文名、用途、参数）；组件库没有 md，本体在 App 组件页（普通 HTTP 接口，不进 MCP：清单类，先 guard(op="search")）'},
-            {'method': 'GET', 'path': '/v1/components/{name}', 'purpose': '组件库·取一个组件：英文名或中文名均可，未登记 404（MCP: guard(op="components.get")）'},
-            {'method': 'GET', 'path': '/v1/api-doc/{module}', 'purpose': '内容库·读接口文档：某功能模块整篇 Markdown（调用地址/入参/出参/示例/说明），与 App 接口文档页同一份文件（MCP: guard(op="api_doc.get")）'},
-            {'method': 'GET', 'path': '/v1/skill', 'purpose': '技能库·查：列出全部技能（名称/描述/大小，按名寻址不暴露位置）（普通 HTTP 接口，不进 MCP：清单类，先 guard(op="search")）'},
-            {'method': 'GET', 'path': '/v1/skill/{name}', 'purpose': '技能库·读：某技能 SKILL.md 全文+附属文件相对清单（MCP: guard(op="skill.get")）'},
-            {'method': 'POST', 'path': '/v1/skill/{name}', 'purpose': '技能库·增/改：body {content} 整篇覆盖 SKILL.md，frontmatter 必备 name/description 且名实一致（MCP: guard(op="skill.set")）'},
-            {'method': 'POST', 'path': '/v1/skill/{name}/delete', 'purpose': '技能库·删：删除整个技能目录，body {confirm} 须逐字等于技能名（MCP: guard(op="skill.delete")）'},
+            {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游'},
+            {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou'},
+            {'method': 'GET', 'path': '/v1/bili', 'purpose': 'B 站视频内容提取，url=BV 号/视频页 URL/短链；元数据+CC 字幕或本机语音转写，长视频耗时可达十几分钟（慢活：不进 MCP，需要时按路径调）'},
+            {'method': 'GET', 'path': '/v1/search', 'purpose': '联网搜索：q 必填（≤400字），engines 逗号分隔（省略用默认 baidu），limit 1-50；守护把请求转给本机托管的 open-websearch daemon（只绑回环、免密钥爬公开结果页），回 data.results[]（title/url/description/engine）+count+seconds；0 条会给 SEARCH_EMPTY_RESULTS 警告而不是假装成功（联网搜索插件直连本路由；AI 侧有内置 websearch 时先用内置，要指定引擎、限条数或复现同一次搜索再来这里）'},
+            {'method': 'GET', 'path': '/v1/search/all', 'purpose': '分类检索（本地内容，不进 MCP）：三种用法——①分类查：source 必填、一次只查点名的一类（doc/memory/component/skill/api/tool，可逗号多选、也认中文，不给 400，未知值 400），q 必填、空白拆词每个词都要出现，tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在 assets/search-tags.json），perSource 1-10 默认 3，默认带命中的那一段/整篇正文（原样给不截断）、detail=false 才只回摘要与 ref；②记忆单篇：file=记忆相对路径取那一篇（配 section=/lines=a-b/tail=N/outline=true）；③记忆目录：kind=index 回全目录（配 group=）。②③ 不需要 source/q，先分流不会报缺参。回 groups[] 每条带 tags、snippet、body 与 ref（全文去哪儿取），按统一关联度排序。AI 侧定位本地内容用这条最快（一次拿正文+ref）'},
+            {'method': 'GET', 'path': '/v1/search/fetch', 'purpose': '网页正文抓取：url 必填 http(s)，maxChars 1000-200000 默认 30000，renderMode request/auto/browser（本机未装 Playwright 时 browser 明确报 SEARCH_UNAVAILABLE）；与 /v1/search 配套——先搜到链接再取全文'},
+            {'method': 'GET', 'path': '/v1/memory', 'purpose': '长期记忆只读检索（真相源 knowledge/），kind=index 全目录 / search&q= 检索 / doc&file= 取原文（可 tail=N）/ claims&q= 主张级检索（先按篇路由，再回最匹配的一条主张＋出处＋失效状态）；AI 读记忆既可用这条（要结构化结果），也可直接 grep/读 knowledge/README.md；App 记忆页走的是同实现的 /api/v1/memory，不是这条'},
+            {'method': 'POST', 'path': '/v1/memory/write', 'purpose': '记忆写入唯一入口（含查重与校验）：body {file, description, body, type?, name?, scope?, mode?, allowDuplicate?, label?, section?}，接口自己拼 frontmatter（created 保留、updated 取今天）、补记忆根 README.md 登记行、写入前查重（与现有记忆实质重复 → 409 MEMORY_DUPLICATE 并点出那几篇，确属不同主题才传 allowDuplicate=true）、写完整篇校验，机械规则不过就回滚原文件；mode=upsert 覆盖正文 / append 追加流水条目 / meta 只改 frontmatter（此时不必传 body，description 可省并沿用原值）（MCP: guard(op="memory.write")）'},
+            {'method': 'GET', 'path': '/v1/archive/digest', 'purpose': '归档链路：会话干净正文，sessionId 必填，maxMessages 1..500 默认200；自动剔除注入段（运行时上下文/压缩摘要/记忆召回）与重复消息'},
+            {'method': 'GET', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账读（sessionId→处理时间），只用于「提炼过但没删掉」的会话留到下一班补删；台账在 .tmp/ 下隔夜即清，不是长期事实源'},
+            {'method': 'POST', 'path': '/v1/archive/ledger', 'purpose': '归档链路：提炼台账写，body {sessionId}；只记「这个会话处理过」，产出以记忆文件 updated 为准；带 remove:true 时删除该会话条目。台账只是临时账本，会话删掉后条目会被下一班淘汰'},
+            {'method': 'GET', 'path': '/v1/dreams', 'purpose': '梦境报告：不带参数回清单（按日期倒序 date/summary/metrics），带 date=YYYY-MM-DD 回那一天的全文（frontmatter 指标与给人读的叙述正文）'},
+            {'method': 'GET', 'path': '/v1/opencode/sessions', 'purpose': 'OpenCode 会话·列：全部会话（v1/v2 双布局）id/标题/布局/消息数/时间，更新时间倒序'},
+            {'method': 'GET', 'path': '/v1/opencode/session/digest', 'purpose': 'OpenCode 会话·读：某会话干净正文（分角色，剔注入段与重复），sessionId 必填，maxMessages 1..500 默认200'},
+            {'method': 'POST', 'path': '/v1/android/pair', 'purpose': '无线调试配对并连接；body {host,pairPort,connectPort,code}，成功后返回实时设备列表'},
+            {'method': 'POST', 'path': '/v1/android/reconnect', 'purpose': '无线调试自动重连：每台设备按三级顺序 adb connect——①mDNS 广播的 _adb-tls-connect 端点 ②上次成功端口（last-good 记忆，存 android-endpoints.json，连上即持久化）③限时全端口扫描兜底（1024-65535 并发扫设备 IP，约 15 秒上限，仅 force=true 时启用；扫到 device 状态才算命中并保留，offline 立即断开清理）。手机端无线调试重启后端口会变，且 Mac 的 Bonjour 缓存可能是死记录（广播不到时 dns-sd 永远回旧端口），单靠 mDNS 不可信；失败 reason 逐级如实区分（mDNS 死记录已跳过/last-good 被拒/扫描无 adb 服务），扫描耗时如实回报 scanSeconds；未授权/未配对会如实回报 needsPairing；body {force?: true 默认强制并允许扫描，false 走冷却窗口且不扫描}'},
+            {'method': 'POST', 'path': '/v1/android/build', 'purpose': '构建并安装 APK：body {project?, device?/deviceSerial?}；未指定单台时安装到所有已发现的设备，一台都没连则只构建不安装，安装包复制到 ~/AI/.tmp/apk/ 并在回包 artifactPath 给出路径（noDevice:true）；明确点名设备却找不到仍报错。设备侧只做覆盖安装（install -r）与包校验（pm path），不唤醒、不解锁、不启动 APP；横竖屏锁定归用户：装前记基准、装后核对，被厂商安装器（HyperOS/MIUI 竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明。构建一结束就停掉常驻的 Gradle 与 Kotlin 编译守护进程（约 2G 内存），回包 buildDaemons 说明停了哪些。回包只说结论：成功给版本/设备/APK 路径；失败时 error.details.summary 是编译器定位行或失败任务行；-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改 --no-streaming 重试一次；装的时候发现没设备会自动重连无线调试（mDNS → 上次端口 → 全端口扫描）（普通 HTTP 接口，不进 MCP：业务动作，装机时才调）'},
+            {'method': 'POST', 'path': '/v1/git/sync', 'purpose': 'Git 资产盘点/提交/推送，body {repos:[别名或路径], apply:bool, message, force?}'},
+            {'method': 'GET', 'path': '/v1/secret', 'purpose': '列出密钥库全部已保存分类（密钥只走本机 HTTP，不发模型）'},
+            {'method': 'GET', 'path': '/v1/secret/{category}', 'purpose': '读某分类密钥/配置，如 github、frp、llm（密钥只走本机 HTTP，不发模型）'},
+            {'method': 'POST', 'path': '/v1/secret/{category}', 'purpose': '写某分类密钥/配置，body {data, note?, source?}，整分类覆盖（密钥只走本机 HTTP，不发模型）'},
+            {'method': 'GET', 'path': '/v1/docs/{id}', 'purpose': '内容库·读文档：某文档板块的 Markdown 原文（title/markdown/bytes），单份上限 512KB；不给参数回整篇，section=标题 取一段，outline=true 只回标题树'},
+            {'method': 'GET', 'path': '/v1/components/{name}', 'purpose': '组件库·取一个组件：英文名或中文名均可，未登记 404'},
+            {'method': 'GET', 'path': '/v1/api-doc/{module}', 'purpose': '内容库·读接口文档：某功能模块整篇 Markdown（调用地址/入参/出参/示例/说明），与 App 接口文档页同一份文件'},
+            {'method': 'GET', 'path': '/v1/skill/{name}', 'purpose': '技能库·读：某技能 SKILL.md 全文+附属文件相对清单'},
+            {'method': 'POST', 'path': '/v1/skill/{name}', 'purpose': '技能库·增/改：body {content} 整篇覆盖 SKILL.md，frontmatter 必备 name/description 且名实一致'},
+            {'method': 'POST', 'path': '/v1/skill/{name}/delete', 'purpose': '技能库·删：删除整个技能目录，body {confirm} 须逐字等于技能名'},
         ],
     }
 
 
 def project_catalog():
+    # 'action' 是单元动词而不是 MCP 能力 id：构建装机不是常驻能力了，走普通 HTTP
+    # POST /v1/android/build（与管理面 POST /api/v1/units/{id}/actions/build 同源）。
     return [{'id': pid, 'name': p['name'], 'packageName': p['packageName'],
              'artifact': {'kind': 'apk', 'relativePath': p['apk'],
                           'exists': pathlib.Path(p['root'], p['apk']).exists()},
-             'action': 'android.build-install'} for pid, p in PROJECTS.items()]
+             'action': 'build'} for pid, p in PROJECTS.items()]
 
 
-def docs_catalog():
-    """内容库清单：文档板块 + 接口文档模块一次给全，AI 不用猜有哪些内容、叫什么名。"""
-    docs = [{'id': sec['id'], 'title': sec['title'], 'bytes': sec['bytes'],
-             'updatedAt': sec['updatedAt']}
-            for sec in documents.sections().get('sections') or []]
-    api_docs = []
-    folder = api_doc_md.folder()
-    for name in api_doc_md.module_names():
-        try:
-            stat = (folder / f'{name}.md').stat()
-        except OSError:
+MANIFEST_DOC = config.AI_ROOT / 'assets' / 'Document' / '内容清单.md'
+
+
+def _prop_types(prop):
+    """JSON Schema 属性 -> 类型名（含 oneOf/anyOf 变体），清单里写参数类型用。"""
+    if not isinstance(prop, dict):
+        return []
+    variants = prop.get('oneOf') if isinstance(prop.get('oneOf'), list) else prop.get('anyOf')
+    if isinstance(variants, list):
+        out = []
+        for item in variants:
+            for kind in _prop_types(item):
+                if kind not in out:
+                    out.append(kind)
+        return out
+    declared = prop.get('type')
+    if isinstance(declared, list):
+        return [k for k in dict.fromkeys(declared) if isinstance(k, str)]
+    return [declared] if isinstance(declared, str) else []
+
+
+def _manifest_caps():
+    return [c for c in capabilities() if c.get('mcp') is not False]
+
+
+def content_manifest_text():
+    """`assets/Document/内容清单.md` 的正文：常驻能力 + 普通 HTTP 接口 + 可读内容。
+
+    2026-11-22 用户定：MCP 只留写记忆一条，检索与其余业务接口（含构建装机）降级成普通 HTTP；
+    AI 要参数或路径就打开这一份，不再用 op="help" 一问一答。内容是守护现场算出来的
+    （能力目录、路由清单、文档板块、接口模块、技能名），接口增删后重跑一次就同步。
+    """
+    caps = _manifest_caps()
+    live_paths = {c['path'] for c in caps}
+    base = f'http://{config.LOOPBACK}:{config.TOOL_PORT}'
+    lines = ['# 内容清单', '',
+             '> 本文件由守护启动时按现场重写（`guard/tools.py::sync_content_manifest`），手改会被覆盖。',
+             '> 第一节常驻 MCP：`guard(op="能力 id", args={...})`，`*` 表示必填。',
+             f'> 第二节是普通 HTTP 接口（本机回环 `{base}`，同一份 envelope）：AI 的业务动作都在这里，需要时直接 fetch/curl，',
+             '> 路径里的 `{…}` 换成实际值并做 URL 编码；每条末尾标了读/写（GET 只读，POST 会改本机）。',
+             '> 定位本地内容（记忆、文档、组件、技能、接口）按关键词直达更快；条目里提到的 App 页面走 /api/v1/… 管理面（同实现），不是 AI 要调的入口。',
+             '> 参数与路径先看这里，字段级 schema 见 Core/toolplane/openapi.yaml；不必调 `/help` 一问一答。',
+             '']
+    lines += ['## 一、常驻能力（MCP）', '']
+    for cap in caps:
+        schema = cap.get('schema') or {}
+        props = schema.get('properties') or {}
+        required = set(schema.get('required') or [])
+        flag = '只读' if cap.get('readOnly') else '有副作用'
+        lines.append(f"### {cap['id']}")
+        lines.append('')
+        lines.append(f"- {cap.get('summary', '')}")
+        lines.append(f"- 调用：`{cap.get('method')} {cap.get('path')}`（{flag}）")
+        if props:
+            lines.append('- 参数：')
+            for name, prop in props.items():
+                prop = prop if isinstance(prop, dict) else {}
+                kind = '|'.join(_prop_types(prop)) or 'string'
+                star = '*' if name in required else ''
+                desc = f"：{prop['description']}" if prop.get('description') else ''
+                lines.append(f"  - `{name}`{star}（{kind}）{desc}")
+        lines.append('')
+
+    # 业务接口按路径合并：同一路径的 GET 与 POST 写一行，用 method 区分读写
+    grouped = {}
+    for route in tool_routes()['routes']:
+        if route['path'] in live_paths or route['path'] in ('/help', '/health'):
             continue
-        api_docs.append({'module': name, 'bytes': stat.st_size,
-                         'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(stat.st_mtime))})
-    return {'ok': True, 'docs': docs, 'apiDocs': api_docs}
+        grouped.setdefault(route['path'], []).append((route['method'], route.get('purpose') or ''))
+    lines += ['## 二、业务接口（普通 HTTP，不进 MCP）', '']
+    for path, entries in grouped.items():
+        verbs = '|'.join(m for m, _ in entries)
+        purpose = '；'.join(f"{m}：{p}" if len(entries) > 1 else p for m, p in entries)
+        flag = '（只读）'
+        if any(m == 'POST' for m, _ in entries):
+            flag = '（GET 只读 / POST 有副作用）' if len(entries) > 1 else '（有副作用）'
+        lines.append(f'- `{verbs} {path}`{flag}：{purpose}')
+    lines.append('')
+
+    lines += ['## 三、文档板块（`GET /v1/docs/{id}`）', '']
+    for sec in documents.sections().get('sections') or []:
+        # 跳过本文件自身：写进自己的字节数会让每次生成长度都变，文件永远"没稳定过"
+        if sec['id'] == MANIFEST_DOC.stem:
+            continue
+        lines.append(f"- `{sec['id']}` {sec['title']}（{sec['bytes']} 字节）")
+    lines += ['', '## 四、接口文档模块（`GET /v1/api-doc/{module}`）', '']
+    for name in api_doc_md.module_names():
+        lines.append(f'- `{name}`')
+    lines += ['', '## 五、技能（`GET /v1/skill/{name}`）', '']
+    for item in skill_store.list_skills().get('skills') or []:
+        lines.append(f"- `{item['name']}`：{item.get('description', '')}")
+    lines.append('')
+    return '\n'.join(lines)
 
 
-# 不进 MCP 的能力（只保留普通 HTTP 路由）。
-# 判据是实测：全库 79 次 execute 内调用 + 技能/规则文档点名，两项都没有的一律退出去，
-# 让模型的工具目录只留真会被调用的那些。能力本身、契约、App 用的路由都不动。
-# - memory.search：已并入 search（agent 侧只留一个检索入口，避免两个工具挑来挑去）
-# - docs.list / components.list / skill.list：清单类，system.help 与 guard_search 已经覆盖
-# - schedule.tasks.detail、dreams.get：单条详情，需要时按 id 直连 HTTP
-# - secret.*：密钥库走本机运维，不该给模型发
-# - memory.audit / archive.digest：夜间流程内部直接调函数，不需要绕一圈
-# - search.fetch / search.status：联网取全文与自述，实测零调用
-# - system.catalog：能力清单，system.help 已给全量路由
-HIDDEN_FROM_MCP = frozenset((
-    'memory.search', 'docs.list', 'components.list', 'skill.list',
-    'schedule.tasks.detail', 'dreams.get', 'secret.list', 'secret.get', 'secret.set',
-    'memory.audit', 'archive.digest', 'search.fetch', 'search.status', 'system.catalog',
-))
-# 不进清单但仍可按 id 调的能力（2026-11-22）：常驻清单只放每轮都可能用到的；
-# 这些是慢活或低频活，id 写在技能正文里，需要时 guard(op="…") 照样能调，只是不占每轮上下文。
-# 与 HIDDEN_FROM_MCP 的区别：这里是「不列出来」，那里是「根本不给模型调」（密钥库）。
-UNLISTED_FROM_MCP = frozenset((
-    'bili.extract', 'opencode.session.delete', 'search.web',
-))
-# 保留在 MCP 的「取全文」入口：检索命中的 ref 直接指向它们（docs.get/components.get/
-# api_doc.get/skill.get），删了 ref 就成了死指针。
+def sync_content_manifest():
+    """把内容清单写到 `assets/Document/内容清单.md`；内容没变不落盘，返回是否写过。
+
+    守护启动时跑一次即可：生成失败只记日志，内容清单归守护自己维护。
+    """
+    text = content_manifest_text()
+    try:
+        if MANIFEST_DOC.is_file() and MANIFEST_DOC.read_text(encoding='utf-8') == text:
+            return False
+    except OSError:
+        pass
+    MANIFEST_DOC.parent.mkdir(parents=True, exist_ok=True)
+    MANIFEST_DOC.write_text(text, encoding='utf-8')
+    return True
+
+
+# 常驻 MCP 只留两条（2026-11-22 用户定）：search / memory.write。
+# MCP 清单每轮请求都要重发，只有「每条会话都必须用到的通用动作」值得占位——
+# 检索与写记忆是每轮都可能触发的，其余全是业务动作（行情、B 站、构建装机、配对重连、
+# 梦境、OpenCode 会话、定时任务、Git、密钥），一律走普通 HTTP 路由，用到才调。
+# 需要时按 assets/Document/内容清单.md 第二节的路径直接调（本机回环，同一份 envelope）。
 
 
 def capabilities():
-    """能力目录：MCP 桥的输入 schema 与 OpenAPI 契约同源（参数类型/必填/路径参数一致）。
+    """常驻 MCP 能力目录：只放一条（写记忆）。
+
+    判断标准只有一条：这条动作是不是每轮对话都可能用上、且没有别的平价替代。
+    写记忆符合——它要拼 frontmatter、补 README 登记行、写入前查重，手改 md 做不到这几件。
+
+    2026-11-22 用户定：检索摘掉。`knowledge/` 只有 40 篇 16 万字，grep 一遍 10 毫秒，
+    而 search 要求每个词同篇共现（AND），口语问法命中率只有一半——AI 直接 grep 更强，
+    留着反而要来回试口径。`GET /v1/search/all` 路由保留（App 搜索页在用），归普通 HTTP。
+
+    构建装机同理是业务动作，只在真装机时用一次，降级成普通 HTTP（POST /v1/android/build），
+    与安卓配对/重连同一档，不占每轮上下文。
 
     每个能力带 mcpTool 字段：AI 侧的正式调用名（`guard/mcp_hub.py` 的桥直接取这个字段，
-    不再自己按规则重算，名字只有一处真相）。AI 调用入口为 MCP 工具（guard_*），
-    HTTP 路由仅供桥内部传输与本机运维，技能与 agent 不得 curl 直连。
+    不再自己按规则重算，名字只有一处真相）。其余业务接口不在本目录里——它们是普通 HTTP
+    路由，登记在 tool_routes() 与本文件上方的 openapi，AI 需要时直接调，不进每轮清单。
 
     每个能力带一份 JSON Schema（draft-07 子集）：
     - properties.type 决定桥的转发方式：boolean 归一为真布尔，array/object 才解析 JSON，
@@ -1677,162 +1744,31 @@ def capabilities():
         return schema
 
     def cap(cid, method, path, summary, schema, read_only=False, side_effects=False, idempotent=None,
-            mcp=True, listed=True):
+            mcp=True):
         # 与桥（guard/mcp_hub.py::tool_name）同规则：guard_ + id 中非字母数字归一为下划线、去尾部下划线
         item = {'id': cid, 'method': method, 'path': path,
                 'mcpTool': 'guard_' + re.sub(r'[^a-zA-Z0-9]+', '_', cid).strip('_'),
                 'readOnly': read_only, 'sideEffects': side_effects}
         if idempotent is not None:
             item['idempotent'] = idempotent
-        if not mcp or cid in HIDDEN_FROM_MCP:
+        if not mcp:
             # mcp=False：不加载进 MCP（不占模型上下文），只走普通 HTTP 路由
             item['mcp'] = False
-        elif not listed or cid in UNLISTED_FROM_MCP:
-            # listed=False：还是 MCP 能力、按 id 照样能调，只是不进每轮常驻的网关清单
-            item['listed'] = False
         item['summary'] = summary
         item['schema'] = schema
         return item
 
-    market_props = {
-        'kind': prop('string', '行情种类：A股实时/全球指数/上海金/费城半导体/公告/财报三大报表/板块情绪/买卖决策审计/'
-                              '盘中低吸/低吸三档/石化链价差/ETF动向/个股综合(hengli、muyuan、diantou)；输出是状态描述非买卖指令',
-                     enum=['quote', 'global', 'gold', 'sox', 'announcement', 'financial',
-                           'sentiment', 'decision', 'bottom', 'lowxi-analysis', 'chain', 'etf',
-                           'hengli', 'muyuan', 'diantou']),
-        'symbol': prop('string', '6 位 A 股代码，可带 sh/sz/bj 前缀；quote/announcement/financial/decision/bottom/lowxi-analysis 必填'),
-        'code': prop('string', 'symbol 别名，两者都给时以 symbol 为准'),
-        'symbols': prop('string', '逗号分隔全球指数 key；global 用，省略即全部；etf 用：逗号分隔 6 位 ETF 代码，省略即宽基篮子'),
-        'all': prop('boolean', 'quote：全部标的快照'),
-        'intraday': prop('boolean', 'quote：分时数据'),
-        'analysis': prop('boolean', 'quote：附估值分析块'),
-        'kline': prop('integer', 'quote：0-120 根日K；decision/bottom：60-750（默认500）'),
-        'count': prop('integer', 'announcement：条数 1-50（默认20）'),
-        'since': prop('string', 'announcement：起始日 YYYY-MM-DD'),
-        'periods': prop('integer', 'financial：报表期数 1-12（默认8）'),
-        'tables': prop('string', 'financial：报表子集，逗号分隔 income/balance/cashflow（默认全三张）'),
-        'guba': prop('boolean', 'sentiment/decision：抓股吧讨论原料，更慢'),
-        'boards': prop('string', 'sentiment/decision：逗号分隔板块代码'),
-        'budget': prop('integer', 'bottom：总金额元，折算 40/30/30 档'),
-        'horizon': prop('string', 'lowxi-analysis：短/中/长', enum=['short', 'mid', 'long']),
-        'window': prop('integer', 'chain/hengli/muyuan/diantou：分位窗口交易日 60-750（默认250）'),
-        'days': prop('integer', 'etf：主力资金日K历史根数 5-60（默认20）'),
-        'history': prop('boolean', 'chain：附各指标最近 120 日序列'),
-    }
-    memory_props = {
-        'kind': prop('string', '默认按 q 判断：给了 q 走 search，没给走 index；doc/claims 要显式传',
-                     enum=['index', 'search', 'doc', 'claims']),
-        'q': prop('string', '检索词；kind=search 或 claims 时必填（≤400 字符）'),
-        'limit': prop('integer', 'kind=search：返回条数 1-20（默认 5）'),
-        'group': prop('string', 'kind=index 精简档：只看某一个 ## 大分类（如 工程项目）'),
-        'file': prop('string', '记忆根内相对 .md 路径；kind=doc 时必填'),
-        'section': prop('string', 'kind=doc：段标题（正文里的 # 标题），只回这一段'),
-        'lines': prop('string', 'kind=doc：行段，形如 12-40（从 1 起）'),
-        'outline': prop('boolean', 'kind=doc：只回标题树，用来挑段'),
-        'tail': prop('integer', 'kind=doc：只取最后 N 行，1-2000'),
-        'whole': prop('boolean', '整篇/全量：等同桥的 full=true，桥未升级时用它取全文'),
-    }
-    secret_props = {
-        'category': prop('string', '分类名：小写字母/数字/连字符，如 github、frp、llm'),
-    }
     return [
-        cap('market.query', 'GET', '/v1/market',
-            '行情查询：kind 决定口径；输出是状态描述非买卖指令，最终判断按 ai/memory/user-investment-principles.md 原则。',
-            obj(market_props, required=['kind']), read_only=True),
-        cap('bili.extract', 'GET', '/v1/bili',
-            'B 站视频内容提取：url 传 BV 号/视频页 URL/b23.tv 短链，回元数据 + 正文（优先 CC 字幕，'
-            '没有字幕才下音频做本机语音转写，长视频耗时可达十几分钟）。',
-            obj({'url': prop('string', 'BV 号、视频页 URL 或 b23.tv 短链（≤500 字符）')},
-                required=['url']), read_only=True),
-        cap('system.help', 'GET', '/help',
-            '守护接口自述：默认只回一级菜单（每组一句概括与条数），module=某组只回那一组的接口详情，'
-            'full=true 才回全量。调守护接口前先查菜单点名取组，不要一次把全部接口倒进上下文。',
-            obj({'module': prop('string', '菜单里的一组，如 资产/日志/记忆/安卓/系统；只回这一组的接口详情')}),
-            read_only=True),
-        cap('system.catalog', 'GET', '/v1/catalog',
-            '能力/项目目录：kind=capabilities 本机能力清单 / projects 可构建 Android 项目。'
-            '调守护接口前先查这里与 GET /help，不要凭印象猜路径。',
-            obj({'kind': prop('string', '目录种类：capabilities 能力清单 / projects 可构建项目',
-                              enum=['capabilities', 'projects'])},
-                required=['kind']), read_only=True),
-        cap('schedule.tasks.list', 'GET', '/v1/schedule/tasks',
-            '定时任务排班清单：id、名称、开关、触发时刻、下次触发与上次运行结果；只读本地排班，不打上游。',
-            obj({}), read_only=True),
-        cap('schedule.tasks.detail', 'GET', '/v1/schedule/tasks/{id}',
-            '单个定时任务详情：排班状态 + 最近 20 次运行流水（时间/成败/耗时/结果摘要）。',
-            obj({'id': prop('string', '任务 id，见清单 tasks[].id')}, required=['id']), read_only=True),
-        cap('search.web', 'GET', '/v1/search',
-            '联网搜索（多引擎，本机免密钥上游）：q 必填，回结构化结果（title/url/description/engine）。',
-            obj({'q': prop('string', '搜索词或完整问句，≤400 字符'),
-                 'engines': prop('string', '逗号分隔引擎名，省略即用默认引擎；允许清单见 search.status'),
-                 'limit': prop('integer', '返回条数 1-50（上游默认 10）')},
-                required=['q']), read_only=True),
-        cap('search.fetch', 'GET', '/v1/search/fetch',
-            '抓取指定 URL 的正文（先 search 拿到链接再取全文）；重 JS 页面可能取不出正文。',
-            obj({'url': prop('string', 'http(s) 完整地址，≤1000 字符'),
-                 'maxChars': prop('integer', '正文上限 1000-200000，默认 30000'),
-                 'renderMode': prop('string', 'request=纯HTTP，auto=HTTP失败再上浏览器，browser=强制浏览器；本机未装 Playwright 时 browser 会明确报错',
-                                    enum=['request', 'auto', 'browser'])},
-                required=['url']), read_only=True),
-        cap('search', 'GET', '/v1/search/all',
-            '本地内容检索（不联网）：source 必填，一次只查点名的那一类——doc 文档 / memory 记忆 / '
-            'code 代码（按关键词定位到文件与行号）/ component 组件 / skill 技能 / api 接口文档 / tool 工具清单；'
-            '不给 source 直接报错，'
-            '不允许把全源一股脑捞进上下文。每个词都要出现；默认只回标题+摘要+片段+ref（不带正文），'
-            'detail=true 才带命中的那一节（超 2600 字截断并注明剩余字数，接口文档单条放宽到 4000 字）。'
-            '按统一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文；'
-            '文档与记忆再砍弱命中（不到首条 40% 不回）；裁掉的条数写进 warnings。'
-            'tags 让多个标签同时命中（AND）。'
-            '要记忆正文就别再换工具：file=记忆相对路径取那一篇，kind=index 给全目录（配 group=）。',
-            obj({'source': prop('string', '必填：doc/memory/code/component/skill/api/tool，可逗号分隔多选（也认中文名）'),
-                 'q': prop('string', '检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤'),
-                 'tags': prop('string', '标签过滤，逗号分隔可多个且必须全部命中（AND）；标签见 assets/search-tags.json'),
-                 'perSource': prop('integer', '每个源最多回几条，1-10，默认 3'),
-                 'detail': prop('boolean', 'true=附带命中的那一段正文（默认只回摘要与 ref）'),
-                 'file': prop('string', '记忆正文：记忆根内相对 .md 路径；给了它就跳过检索，直接取这一篇'),
-                 'kind': prop('string', 'index=记忆全目录（一篇一行路由句），配 group= 收窄某一类',
-                              enum=['index']),
-                 'group': prop('string', 'kind=index：只看某个 ## 大分类（如 执行纪律）'),
-                 'section': prop('string', 'file 配用：段标题，只回这一段'),
-                 'lines': prop('string', 'file 配用：行段，形如 12-40（从 1 起）'),
-                 'tail': prop('integer', 'file 配用：只取最后 N 行，1-2000'),
-                 'outline': prop('boolean', 'file 配用：只回标题树，用来挑段'),
-                 'whole': prop('boolean', 'file 配用：整篇；桥的 full=true 也会翻成它')},
-                required=['source']), read_only=True),
-        cap('search.status', 'GET', '/v1/search/status',
-            '联网搜索服务自述：上游版本/能力/生效引擎与模式，用来判断"搜索没结果"是站点问题还是服务没起。',
-            obj({}), read_only=True),
-        cap('memory.search', 'GET', '/v1/memory',
-            '长期记忆只读检索（真相源 ai/memory）；agent 侧已并入 guard_search（file=/kind=index），'
-            '这里保留 HTTP 给管理面与内部调用，不经 MCP、也不解锁本会话。'
-            '默认精简三层：index 一篇一行路由句、search 只回摘要+片段+ref、doc 只回标题树+首段；'
-            '要正文按 section=标题 或 lines=a-b 取一段，整篇才传 full=true。',
-            obj(memory_props), read_only=True),
-        cap('memory.dupcheck', 'POST', '/v1/memory/dupcheck',
-            '归档·单独查重：候选事实 vs 现有记忆，逐条命中信号。write 已内置查重（看返回的 duplicates），'
-            '只有想先看再动手、或一次查多条候选时才需要单调这里。',
-            obj({'facts': prop('array', '1-20 条候选事实（一句原文，不概括改写）',
-                               items={'type': 'string'}, minItems=1, maxItems=20)},
-                required=['facts']), read_only=True),
-        cap('memory.verify', 'POST', '/v1/memory/verify',
-            '归档·写入后机械校验：文件存在/frontmatter/type/updated/索引。',
-            obj({'files': prop('array', '1-20 个记忆 .md 文件（记忆根相对路径）',
-                               items={'type': 'string'}, minItems=1, maxItems=20)},
-                required=['files']), read_only=True),
-        cap('memory.audit', 'POST', '/v1/memory/audit',
-            '记忆健康审计（只读）：近重复簇、超长段、过期未更新、未登记、失效链与断链，供巩固阶段挑候选。',
-            obj({'staleDays': prop('integer', '超过多少天未更新算过期（默认 90）'),
-                 'overlap': prop('number', '聚类相似度阈值 0.01-1（tf-idf 余弦，默认 0.15）'),
-                 'maxLines': prop('integer', '单文件行数上限（默认 200）'),
-                 'maxSectionChars': prop('integer', '单段字符上限（默认 1000）')}),
-            read_only=True),
         cap('memory.write', 'POST', '/v1/memory/write',
-            '记忆写入唯一入口：按字段落 md（自动拼 frontmatter、补 README 登记、写入时顺手查重、'
-            '写完自校验，不过则回滚）。返回 duplicates 是可能与新正文重复的现有文件，非空就先看那几篇再决定。'
-            'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases）。',
+            '记忆写入唯一入口（查重与校验都在里面）：按字段落 md（自动拼 frontmatter、补 README 登记）。'
+            '写入前查重——与现有记忆实质重复就直接报错 MEMORY_DUPLICATE 并点出那几篇，'
+            '该改原文件而不是新建第二份；确属不同主题（只是措辞撞了）才传 allowDuplicate=true。'
+            '写完整篇机械校验，不过则回滚。'
+            'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases；'
+            '此时不必传 body，description 可省）。',
             obj({'file': prop('string', '记忆根相对 .md 路径，如 android-view-to-compose-migration.md 或 user-investment-principles.md'),
-                 'description': prop('string', '一句话摘要（必填；检索与 README 登记都靠它）'),
-                 'body': prop('string', '正文 Markdown（必填）；type=feedback/project 需含 **Why:** 与 **How to apply:**'),
+                 'description': prop('string', '一句话摘要（新建必填；改已有文件可省，沿用原值；检索与 README 登记都靠它）'),
+                 'body': prop('string', '正文 Markdown（新建与 upsert/append 必填；mode=meta 不传，正文原样保留）；type=feedback/project 需含 **Why:** 与 **How to apply:**'),
                  'type': prop('string', '记忆类型：feedback/project/reference/user/note，缺省 note',
                               enum=['feedback', 'project', 'reference', 'user', 'note']),
                  'name': prop('string', '条目名，缺省取文件名'),
@@ -1843,129 +1779,10 @@ def capabilities():
                               enum=['upsert', 'append', 'meta']),
                  'label': prop('string', 'README 登记行的一句话标签，缺省取 description 前 40 字'),
                  'lenient': prop('boolean', 'true=跳过「一句话」字数闸（只给合并/迁移存量用，新记忆别开）'),
+                 'allowDuplicate': prop('boolean', 'true=查重命中也不拦（只在确属不同主题、只是措辞撞了时用；'
+                                                   '默认被 MEMORY_DUPLICATE 拦下）'),
                  'section': prop('string', 'README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾')},
-                required=['file', 'description', 'body']), side_effects=True),
-        cap('archive.digest', 'GET', '/v1/archive/digest',
-            '读会话归档摘要：提炼要点与关联记忆。',
-            obj({'sessionId': prop('string', '会话 ID（session-…）'),
-                 'maxMessages': prop('integer', '正文消息上限 1-500（默认 200）')},
-                required=['sessionId']), read_only=True),
-        cap('archive.ledger.get', 'GET', '/v1/archive/ledger',
-            '读归档台账：哪些会话已经处理过（只看是否在册，不看产出）。', obj({}), read_only=True),
-        cap('archive.ledger.set', 'POST', '/v1/archive/ledger',
-            '写归档台账：把会话标成已处理（只记时间），或删除该条目。',
-            obj({'sessionId': prop('string', '会话 ID（session-…）；已在台账则刷新时间'),
-                 'remove': prop('boolean', '删除该 sessionId 条目（默认 false）')},
-                required=['sessionId']), side_effects=True, idempotent=True),
-        cap('dreams.list', 'GET', '/v1/dreams',
-            '读梦境报告清单（每晚巩固班次写到 ~/AI/output/dreams 的叙述与指标），按日期倒序。',
-            obj({'limit': prop('integer', '返回条数 1-400（默认 60）')}), read_only=True),
-        cap('dreams.get', 'GET', '/v1/dreams/{date}',
-            '读某一天的梦境报告全文：frontmatter 指标 + 给人读的叙述正文。',
-            obj({'date': prop('string', 'YYYY-MM-DD')}, required=['date']), read_only=True),
-        cap('opencode.sessions.list', 'GET', '/v1/opencode/sessions',
-            '列 OpenCode 全部会话：提炼前先看有哪些、各自多大。',
-            obj({}), read_only=True),
-        cap('opencode.session.digest', 'GET', '/v1/opencode/session/digest',
-            '读 OpenCode 单会话干净正文：分角色、剔注入段与重复。',
-            obj({'sessionId': prop('string', '会话 ID（ses_…）'),
-                 'maxMessages': prop('integer', '正文消息上限 1-500（默认 200）')},
-                required=['sessionId']), read_only=True),
-        cap('opencode.session.delete', 'POST', '/v1/opencode/session/delete',
-            '删 OpenCode 会话：v2 走 serve API，v1 则直写 SQLite；幂等。',
-            obj({'sessionId': prop('string', '会话 ID（ses_…）')}, required=['sessionId']),
-            side_effects=True, idempotent=True),
-        cap('android.build-install', 'POST', '/v1/android/build',
-            '构建并安装 APK 到指定/全部设备；无设备连接时只构建，产物落 ~/AI/.tmp/apk/ 回 artifactPath。'
-            '失败时 error.details.summary 是编译器定位行（e: file:…）或失败任务行，不再复述 Gradle 任务统计；'
-            '构建成功只回版本/设备/APK 路径。普通 HTTP 接口：不进 MCP、不吃模型上下文。',
-            obj({'project': prop('string', 'practice/service-manager/music/component-library/browser（缺省 service-manager）',
-                                 enum=['practice', 'service-manager', 'music', 'component-library', 'browser']),
-                 'device': prop('string', 'phone|tablet 单台，可选；不传装到所有已发现设备'),
-                 'deviceSerial': prop('string', '旧参数名，与 device 同效')}),
-            side_effects=True, idempotent='best-effort', mcp=False),
-        cap('android.pair', 'POST', '/v1/android/pair',
-            '无线调试配对：host/pairPort/connectPort/code 取自手机「使用配对码配对设备」弹窗'
-            '（配对与连接端口不是同一个，配对码一次性）；成功后 adb connect 回设备列表。'
-            '普通 HTTP 接口：不进 MCP。',
-            obj({'host': prop('string', '手机 IP 或主机名'),
-                 'pairPort': prop('integer', '配对端口'),
-                 'connectPort': prop('integer', '连接端口'),
-                 'code': prop('string', '6 位一次性配对码')},
-                required=['host', 'pairPort', 'connectPort', 'code']),
-            side_effects=True, idempotent=False, mcp=False),
-        cap('android.reconnect', 'POST', '/v1/android/reconnect',
-            '重连无线设备：mDNS→last-good→限时扫描三级，成功端口持久化。普通 HTTP 接口：不进 MCP。',
-            obj({'force': prop('boolean', '强制重扫并启用全端口扫描兜底（默认 true）；'
-                                         'false 只试 mDNS 与 last-good 记忆端口')}),
-            side_effects=True, idempotent='best-effort', mcp=False),
-        cap('git.sync', 'POST', '/v1/git/sync',
-            'Git 资产盘点/提交/推送：apply=false 只盘点；true 才提交并推送（须用户明确授权）。',
-            obj({'repos': prop('array', '1-10 个仓库别名（当前只有 ai）或绝对路径',
-                               items={'type': 'string'}, minItems=1, maxItems=10),
-                 'apply': prop('boolean', 'false 只盘点；true 提交并推送'),
-                 'message': prop('string', '提交信息；apply=true 必填'),
-                 'force': prop('boolean', '越过新增文件的密钥特征拦截（默认 false）')},
-                required=['repos']), side_effects=True, idempotent='best-effort'),
-        cap('secret.list', 'GET', '/v1/secret',
-            '列出密钥库已保存的分类。', obj({}), read_only=True),
-        cap('secret.get', 'GET', '/v1/secret/{category}',
-            '读某一分类的密钥/配置；未保存过则 exists=false。',
-            obj(secret_props, required=['category']), read_only=True),
-        cap('secret.set', 'POST', '/v1/secret/{category}',
-            '保存某分类密钥/配置，整分类替换。',
-            obj({'category': prop('string', '分类名：小写字母/数字/连字符，如 github、frp、llm'),
-                 'data': {'description': '该分类的密钥/配置（对象或数组），明文',
-                          'oneOf': [{'type': 'object'}, {'type': 'array', 'items': {}}]},
-                 'note': prop('string', '任意备注（≤4000 字符）'),
-                 'source': prop('string', '写入来源标识（如 manual）')},
-                required=['category', 'data']), side_effects=True, idempotent=False),
-        cap('docs.list', 'GET', '/v1/docs',
-            '内容库·清单：Document/ 文档板块 + 接口文档模块名一次给全。'
-            '找内容先 search（source=doc 只回命中的那一段）；清单与整篇读是给「确实要知道有哪些」「确实要整篇」用的。',
-            obj({}), read_only=True),
-        cap('docs.get', 'GET', '/v1/docs/{id}',
-            '内容库·读文档：默认精简——标题树 + 首段；section=标题 只取那一段；full=true 才整篇分页（每页 8000 字符）。'
-            '找内容先 search（source=doc）拿片段，别整篇拉。',
-            obj({'id': prop('string', '文档板块 id（文件名去 .md），如 开发规范、组件库'),
-                 'section': prop('string', '段标题（# 标题），只回这一段'),
-                 'outline': prop('boolean', '只回标题树'),
-                 'maxChars': prop('integer', 'full=true 时每页最多多少字符，500-20000，默认 8000'),
-                 'offset': prop('integer', 'full=true 时从第几个字符开始，0 起，翻页看 nextOffset')},
-                required=['id']), read_only=True),
-        cap('components.list', 'GET', '/v1/components',
-            '组件库·清单：全部组件一行一个（英文名、中文名、用途、参数），组件本体在 App 组件页，不再有 md。'
-            '按词找组件用 search（source=component），这里只用来「确实要知道有哪些」。',
-            obj({}), read_only=True),
-        cap('components.get', 'GET', '/v1/components/{name}',
-            '组件库·取一个组件：英文名或中文名都行，回用途、参数表、现成用法、取值、注意事项。',
-            obj({'name': prop('string', '组件名：英文名如 FathomButton，或中文名如 按钮')},
-                required=['name']), read_only=True),
-        cap('api_doc.get', 'GET', '/v1/api-doc/{module}',
-            '内容库·读接口文档：某功能模块整篇 Markdown，与 App 接口文档页同一份文件。',
-            obj({'module': prop('string', '模块名，见 docs.list 的 apiDocs，如 安卓、文档')},
-                required=['module']), read_only=True),
-        cap('skill.list', 'GET', '/v1/skill',
-            '技能库·查：全部技能（名称/描述/大小/更新时间）。按技能名寻址，不含存储位置。',
-            obj({}), read_only=True),
-        cap('skill.get', 'GET', '/v1/skill/{name}',
-            '技能库·读：默认 SKILL.md 全文与附属文件清单（技能就是执行说明，按段取反而多一次往返）；'
-            'outline=true 只回标题树、section=标题 只回那一段；不存在 404。',
-            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
-                 'section': prop('string', '只回这一段（正文里的标题）'),
-                 'outline': prop('boolean', '只回标题树')},
-                required=['name']), read_only=True),
-        cap('skill.set', 'POST', '/v1/skill/{name}',
-            '技能库·增/改：整篇覆盖 SKILL.md。content 须以 --- frontmatter 开头的完整文本，'
-            '含 name 与 description，且 frontmatter name 与寻址技能名一致。',
-            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
-                 'content': prop('string', '完整 SKILL.md 文本（≤256KB），整篇覆盖')},
-                required=['name', 'content']), side_effects=True, idempotent=True),
-        cap('skill.delete', 'POST', '/v1/skill/{name}/delete',
-            '技能库·删：删整个技能（连同附属文件）；confirm 逐字等于技能名，防误删。',
-            obj({'name': prop('string', '技能名：小写字母开头的 1-64 位小写字母/数字/连字符/下划线'),
-                 'confirm': prop('string', '确认词，逐字等于技能名')},
-                required=['name', 'confirm']), side_effects=True, idempotent=False),
+                required=['file']), side_effects=True),
     ]
 
 
@@ -1998,6 +1815,7 @@ def _choice(query, name, allowed, default=None):
 
 
 def dispatch_catalog(query):
+    """内部传输口：桥用 kind=capabilities 拉能力清单（不给 AI 当能力，见内容清单.md）。"""
     kind = _choice(query, 'kind', {'capabilities', 'projects'})
     if kind == 'capabilities':
         return 'catalog.capabilities', {'capabilities': capabilities()}, []
@@ -2217,11 +2035,8 @@ def dispatch_market(query):
 def dispatch_memory(query):
     """长期记忆只读检索（真相源 ai/memory，engramory 管辖写入口径）。
 
-    工具面默认走精简档（lean=1）：老桥没升级也能拿到一篇一行/一段的结果；
-    管理面（/api/v1/memory，App 用）不走这里，仍拿完整元数据。
+    不替调用方决定看多少：查询怎么给就怎么查，全文与元数据都照原样回。
     """
-    if 'lean' not in query and 'whole' not in query:
-        query = dict(query, lean=['1'])
     try:
         return memory.dispatch(query)
     except ValueError as exc:
@@ -2233,11 +2048,14 @@ def dispatch_memory(query):
 
 
 def memory_call(op, body):
-    """归档链路的记忆机械步骤（dupcheck/verify）：body 是 JSON 对象，只读不改文件。"""
+    """记忆写入（write）：body 是 JSON 对象；实质重复翻成 MEMORY_DUPLICATE 并带命中文件清单。"""
     if not isinstance(body, dict):
         raise ToolError('INVALID_ARGUMENT', '请求体必须是 JSON 对象')
     try:
         return getattr(memory, op)(body)
+    except memory.DuplicateMemory as exc:
+        raise ToolError('MEMORY_DUPLICATE', str(exc), 409,
+                        details={'duplicates': exc.duplicates}) from None
     except ValueError as exc:
         raise ToolError('INVALID_ARGUMENT', str(exc)) from None
     except OSError as exc:
@@ -2286,8 +2104,6 @@ def skill_call(op, *args):
 def dispatch(method, path, query, body):
     """返回 (operation, payload, warnings)；未匹配路由抛 NOT_FOUND。"""
     if method == 'GET':
-        if path == '/help':
-            return 'system.help', tool_help(), []
         if path == '/health':
             return 'system.health', {'ok': True, 'live': True, 'ready': True, 'service': SERVICE_ID,
                                      'name': config.GATEWAY_NAME, 'version': SERVICE_VERSION,
@@ -2300,12 +2116,6 @@ def dispatch(method, path, query, body):
             return 'schedule.tasks.list', {'tasks': payload['tasks'],
                                            'serverTime': payload['serverTime'],
                                            'timeZone': payload['timeZone']}, []
-        if path.startswith('/v1/schedule/tasks/'):
-            job_id = path[len('/v1/schedule/tasks/'):]
-            detail = schedule.task_detail(job_id)
-            if detail is None:
-                raise ToolError('NOT_FOUND', f'没有这个定时任务：{job_id}', 404)
-            return 'schedule.tasks.detail', detail, []
         if path == '/v1/market':
             return dispatch_market(query)
         if path == '/v1/bili':
@@ -2316,16 +2126,11 @@ def dispatch(method, path, query, body):
         if path == '/v1/search/fetch':
             warn, payload = search_fetch(query)
             return 'search.fetch', payload, warn
-        if path == '/v1/search/status':
-            warn, payload = search_status(query)
-            return 'search.status', payload, warn
         if path == '/v1/search/all':
             # 统一检索：本地全源一次搜完（不是联网搜索，联网走 /v1/search）
             # 记忆正文也走这一个入口（file=/section=/lines=/tail=/outline= 与 memory.doc 同口径），
-            # 这样 agent 侧只需要一个检索工具，不必在 guard_search 与 memory_search 之间挑。
+            # 这样 agent 侧只需要一个检索入口，不必在 search 与 memory.search 之间挑。
             if (query.get('file', [''])[0] or '').strip():
-                if 'lean' not in query and 'whole' not in query:
-                    query = dict(query, lean=['1'])
                 try:
                     return memory.dispatch(dict(query, kind=['doc']))
                 except ValueError as exc:
@@ -2343,7 +2148,7 @@ def dispatch(method, path, query, body):
                 # 工具面强制点名检索类型：一次查全源会把几万字一股脑塞进上下文（2026-11-21 用户定）。
                 # 管理面 App 的 /api/v1/search/all 不受此限，它有自己的界面分组。
                 raise ToolError('INVALID_ARGUMENT',
-                                'source 必填：一次只查一类（doc/memory/code/component/skill/api/tool，可逗号多选）',
+                                'source 必填：一次只查一类（doc/memory/component/skill/api/tool，可逗号多选）',
                                 400)
             if not q:
                 raise ToolError('INVALID_ARGUMENT', 'q 不能为空：要给检索词（按空白拆词，每个词都要出现）', 400)
@@ -2354,7 +2159,7 @@ def dispatch(method, path, query, body):
             try:
                 payload = search_all.search(q, int_param(query, 'perSource', 3, 1, 10),
                                             sources, query.get('tags'),
-                                            detail=flag_param(query, 'detail'))
+                                            detail=flag_param(query, 'detail', fallback=True))
             except ValueError as exc:  # 例如只给了 #标签、没有检索词
                 raise ToolError('INVALID_ARGUMENT', str(exc), 400) from exc
             # warnings 是 Envelope 保留键，留在 payload 里会被平铺逻辑丢掉（MCP 还会剥掉 data），
@@ -2371,16 +2176,16 @@ def dispatch(method, path, query, body):
         if path == '/v1/opencode/sessions':
             return 'opencode.sessions.list', {'sessions': opencode_call('list_sessions')}, []
         if path == '/v1/dreams':
+            day = (query.get('date', [''])[0] or '').strip()
+            if day:
+                try:
+                    return 'dreams.list', dreams.read(day), []
+                except ValueError as exc:
+                    raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+                except FileNotFoundError as exc:
+                    raise ToolError('NOT_FOUND', str(exc), 404) from None
             limit = int_param(query, 'limit', 60, 1, 400)
             return 'dreams.list', dreams.list_reports(limit), []
-        if path.startswith('/v1/dreams/'):
-            day = urllib.parse.unquote(path[len('/v1/dreams/'):])
-            try:
-                return 'dreams.get', dreams.read(day), []
-            except ValueError as exc:
-                raise ToolError('INVALID_ARGUMENT', str(exc)) from None
-            except FileNotFoundError as exc:
-                raise ToolError('NOT_FOUND', str(exc), 404) from None
         if path == '/v1/opencode/session/digest':
             max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
             sid = (query.get('sessionId', [''])[0] or '').strip()
@@ -2389,8 +2194,6 @@ def dispatch(method, path, query, body):
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
             return 'secret.get', secret_get(path[len('/v1/secret/'):]), []
-        if path == '/v1/docs':
-            return 'docs.list', docs_catalog(), []
         if path.startswith('/v1/docs/'):
             doc_id = urllib.parse.unquote(path[len('/v1/docs/'):])
             try:
@@ -2399,36 +2202,20 @@ def dispatch(method, path, query, body):
                     return 'docs.get', documents.section(doc_id, section), []
                 if flag_param(query, 'outline'):
                     return 'docs.get', documents.outline(doc_id), []
-                if flag_param(query, 'lean'):
-                    heads = documents.outline(doc_id)
-                    payload = {'ok': True, 'id': doc_id, 'title': heads['title'],
-                               'outline': heads['outline'], 'outlineTotal': heads['outlineTotal'],
-                               'hint': '按 section=标题 取一段；要整篇传 full=true'}
-                    # 第一条标题通常是 H1 书名，会把全篇包进来：从第二条起给第一段正文
-                    for head in heads['outline'][1:] or heads['outline']:
-                        seg = documents.section(doc_id, head['heading'], limit=3000)
-                        if seg['markdown'].strip():
-                            payload.update({'section': seg['heading'], 'markdown': seg['markdown'],
-                                            'nextHeading': seg['nextHeading']})
-                            break
-                    return 'docs.get', payload, []
                 doc = documents.read(doc_id)
-                # 分页：整篇动辄上万字，一次全塞进上下文只会把真正要看的那句冲掉
-                size = int_param(query, 'maxChars', 8000, 500, 20000)
-                start = int_param(query, 'offset', 0, 0, 10 ** 7)
                 text = doc['markdown']
-                piece = text[start:start + size]
-                end = start + len(piece)
-                return 'docs.get', {
-                    'ok': True,
-                    'id': doc['id'],
-                    'title': doc['title'],
-                    'markdown': piece,
-                    'offset': start,
-                    'nextOffset': end if end < len(text) else None,
-                    'truncated': end < len(text),
-                    'totalChars': len(text),
-                }, []
+                payload = {'ok': True, 'id': doc['id'], 'title': doc['title'],
+                           'markdown': text, 'totalChars': len(text)}
+                # 分页是调用方自己要的：不给 maxChars/offset 就回整篇，不替人截。
+                if 'maxChars' in query or 'offset' in query:
+                    size = int_param(query, 'maxChars', 8000, 500, 200000)
+                    start = int_param(query, 'offset', 0, 0, 10 ** 7)
+                    piece = text[start:start + size]
+                    end = start + len(piece)
+                    payload.update({'markdown': piece, 'offset': start,
+                                    'nextOffset': end if end < len(text) else None,
+                                    'truncated': end < len(text)})
+                return 'docs.get', payload, []
             except ValueError as exc:
                 reason = str(exc)
                 raise ToolError('NOT_FOUND' if reason == 'not-found' else 'INVALID_ARGUMENT',
@@ -2440,13 +2227,9 @@ def dispatch(method, path, query, body):
                 raise ToolError('NOT_FOUND', '没有这个接口文档模块：' + module, 404)
             return 'api_doc.get', {'ok': True, 'module': module, 'markdown': text,
                                    'bytes': len(text.encode('utf-8'))}, []
-        if path == '/v1/components':
-            return 'components.list', _components_call(components.listing), []
         if path.startswith('/v1/components/'):
             name = urllib.parse.unquote(path[len('/v1/components/'):])
             return 'components.get', _components_call(lambda: components.get(name)), []
-        if path == '/v1/skill':
-            return 'skill.list', skill_call('list_skills'), []
         if path.startswith('/v1/skill/'):
             name = urllib.parse.unquote(path[len('/v1/skill/'):])
             section = (query.get('section', [''])[0] or '').strip()
@@ -2462,7 +2245,7 @@ def dispatch(method, path, query, body):
             return 'android.reconnect', reconnect_wireless_devices(
                 force=bool_body(body, 'force', True)), []
         if path == '/v1/android/build':
-            return 'android.build-install', build_project(body), []
+            return 'android.build', build_project(body), []
         if path == '/v1/git/sync':
             return 'git.sync', git_sync(body), []
         if path.startswith('/v1/secret/'):
@@ -2473,27 +2256,15 @@ def dispatch(method, path, query, body):
                 return 'skill.delete', skill_call('delete_skill', seg[:-len('/delete')],
                                                   body.get('confirm')), []
             return 'skill.set', skill_call('set_skill', seg, body.get('content')), []
-        if path == '/v1/memory/dupcheck':
-            return 'memory.dupcheck', memory_call('dupcheck', body), []
-        if path == '/v1/memory/verify':
-            return 'memory.verify', memory_call('verify', body), []
-        if path == '/v1/memory/audit':
-            return 'memory.audit', memory_call('audit', body), []
         if path == '/v1/memory/write':
             return 'memory.write', memory_call('write', body), []
         if path == '/v1/archive/ledger':
             archive_body = body if isinstance(body, dict) else {}
             if bool_body(archive_body, 'remove', False):
-                return 'archive.ledger.remove', archive_call(
+                return 'archive.ledger', archive_call(
                     'ledger_remove', archive_body.get('sessionId')), []
-            return 'archive.ledger.add', archive_call(
+            return 'archive.ledger', archive_call(
                 'ledger_add', archive_body.get('sessionId')), []
-        if path == '/v1/opencode/session/delete':
-            body = body if isinstance(body, dict) else {}
-            sid = str(body.get('sessionId') or '').strip()
-            if not sid:
-                raise ToolError('INVALID_ARGUMENT', 'sessionId 必填')
-            return 'opencode.session.delete', opencode_call('delete_session', sid), []
     raise ToolError('NOT_FOUND', '找不到接口', 404)
 
 

@@ -4,6 +4,10 @@
 工具清单来自守护 `guard/tools.py::capabilities()`（唯一真相源），调用只是把 MCP 实参
 翻成 GET query / POST body 再转发回环 HTTP，响应原样透出。
 
+2026-11-22 用户定：常驻只留 `memory.write` 一条。检索摘掉是因为记忆库只有 40 篇 16 万字，
+按关键词直接定位一遍 10 毫秒，而检索接口要求每个词同篇共现（AND），口语问法命中率只有一半——
+常驻名单少一条就少一份每轮固定开销。
+
 2026-11-15（P3.5）：从 Node 实现（原 `mcp-hub/server.mjs`）改为 Python，换来两件事：
 
 - 清单在守护没起来时也能拿到：先问运行中的守护（HTTP，最新），问不到就直接 import
@@ -14,13 +18,11 @@
 每个请求一个线程处理（长任务如 B 站转写不阻塞 ping），写 stdout 串行加锁；
 日志一律走 stderr——stdout 只能是 JSON-RPC。
 
-回包口径（2026-11-20 用户定）：MCP 一侧只说重要的，不搬全文。默认压掉 600 字以上的字符串
-（正文类字段放宽到 4000 字，技能正文 16000 字）、列表只留前 20 项、去掉信封里的 `data` 副本，
-并在截断处写「要全文传 full=true」；调用方显式 full=true 才原样透出。读类工具默认让守护走
-精简档（lean=1：目录一篇一行路由句、命中只回摘要、取文只回首段），同一请求 10 分钟内重发
-只回上次结果的开头（refresh=true 可强制重发）。失败回执单独一档（6000 字），排障证据不能被摘要吃掉。
+回包口径（2026-11-22 用户定）：守护回什么就原样给什么，桥不截断、不去重、不压列表、
+不替调用方判断「看够了没有」。检索与取数的自由度归调用方：要多要少由参数决定，
+桥只负责把 MCP 实参翻成 HTTP 请求。能力清单写进 `assets/Document/内容清单.md`，
+不再通过 op="help" 反复询问。
 """
-import hashlib
 import json
 import re
 import sys
@@ -39,82 +41,14 @@ MANIFEST_TTL = 300                      # 清单保鲜：守护侧加了接口�
 BASE = f'http://{config.LOOPBACK}:{config.TOOL_PORT}'
 
 
-# ---- 拦截规则：与 loop-fuse 插件共用 agents/opencode/gates.json ----
-# 两侧管的对象不同（这边管 guard_* MCP 工具，插件管 read/edit/glob/shell），
-# 但阈值和门槛是同一件事，所以规则数据只写一份（2026-11-21 用户定）。
-# 读不到文件就用内置默认：拦截不能因为缺文件而失效。
-# 热加载：改 gates.json 后不必换新 MCP 桥进程，下一次 tools/call 就按新规则判
-# （判据只看 mtime，变了才重读；读坏了保留上一份可用规则，不静默回落默认）。
-GATES_FILE = config.AI_ROOT / 'agents' / 'opencode' / 'gates.json'
-
-_DEFAULT_DEDUP = {'mcpTtlSec': 600, 'mcpKeep': 200, 'mcpHeadChars': 600}
-_DEFAULT_GATE = {
-    'requireSearchBeforeWrite': True,
-    'unlockTool': 'search',
-    'message': {
-        'ok': False,
-        'gated': '本会话尚未检索，有副作用的工具已被桥拦截',
-        'how': '先调 guard_search（必须带 source 指定检索类型：doc/memory/code/component/skill/api/tool），成功后重试本工具',
-    },
-}
+# ---- 拦截规则（已收窄到插件侧）----
+# 2026-11-22 用户定：桥这边不再做回包去重，也不再要求「写之前先检索」。
+# 扩展名闸与重复调用熔断都在 agents/opencode/plugins/loop-fuse 里，桥只做转发。
 
 
 def _log(message):
     sys.stderr.write(f'guard-mcp-hub: {message}\n')
     sys.stderr.flush()
-
-
-def _load_gates():
-    """读规则文件；失败回默认，并只在 stderr 提醒一次（stdout 只能是 JSON-RPC）。"""
-    try:
-        with open(GATES_FILE, encoding='utf-8') as fh:
-            parsed = json.load(fh)
-        if not isinstance(parsed, dict):
-            raise ValueError('规则文件不是对象')
-        return parsed
-    except Exception as exc:              # noqa: BLE001 - 缺文件/坏 JSON 都走默认
-        _log(f'规则文件不可用({exc})，拦截回落到内置默认：{GATES_FILE}')
-        return {}
-
-
-def _gates_mtime():
-    try:
-        return GATES_FILE.stat().st_mtime
-    except OSError:
-        return 0.0
-
-
-_GATES = _load_gates()
-_GATES_MTIME = _gates_mtime()
-_GATES_LOCK = threading.Lock()
-_DEDUP_CFG = {**_DEFAULT_DEDUP, **(_GATES.get('dedup') or {})}
-_GATE_CFG = {**_DEFAULT_GATE, **(_GATES.get('gate') or {})}
-_GATE_MSG = _GATE_CFG.get('message') or _DEFAULT_GATE['message']
-
-
-def _refresh_gates():
-    """文件 mtime 变了就重读，把新值写回模块级配置（每次 tools/call 调一次）。
-
-    多线程下用锁；读坏了就保留上一份可用规则——静默换成默认值，等于改错一个逗号
-    就把拦截削弱一半，比不生效危险。
-    """
-    global _GATES, _GATES_MTIME, _DEDUP_CFG, _GATE_CFG, _GATE_MSG
-    stamp = _gates_mtime()
-    if not stamp or stamp == _GATES_MTIME:
-        return
-    with _GATES_LOCK:
-        if stamp == _GATES_MTIME:           # 等锁期间别的线程已经换过
-            return
-        fresh = _load_gates()
-        if not fresh:
-            _log(f'规则文件重读失败，继续沿用上一份：{GATES_FILE}')
-            return
-        _GATES = fresh
-        _GATES_MTIME = stamp
-        _DEDUP_CFG = {**_DEFAULT_DEDUP, **(_GATES.get('dedup') or {})}
-        _GATE_CFG = {**_DEFAULT_GATE, **(_GATES.get('gate') or {})}
-        _GATE_MSG = _GATE_CFG.get('message') or _DEFAULT_GATE['message']
-    _log(f'规则文件已热载：{GATES_FILE}')
 
 
 # ---- 清单 -> MCP 工具定义 ----
@@ -183,61 +117,17 @@ def schema_for(cap):
     return legacy_schema_from_params(cap.get('params'))
 
 
-# ---- 回包口径：MCP 只送重要信息，全文必须显式要 ----
-# 2026-11-20 用户定：默认截断长文本、长列表只列前若干项，并在截断处写明「要全文传 full=true」。
-# 理由是本会话实测 MCP 回包 24.6 万字符，大半是重复信封、整段主张正文与 60 行 UP-TO-DATE。
-TEXT_LIMIT = 600            # 单个字符串默认保留的字符数
-BODY_TEXT_LIMIT = 4000      # 正文类字段（content/markdown…）单独放宽：按段取数时会超过 600 字
-SKILL_BODY_LIMIT = 16000    # 技能正文就是执行说明，默认按全文给（也给到硬上限）
-LIST_LIMIT = 20             # 长列表默认保留的项数
-HARD_LIMIT = 16000          # 压缩后仍超过这个长度，再降一档（300 字 / 8 项）
-# 失败回执是排障的唯一证据，压到 600 字就没法用了：单独给一档更宽的额度（仍可 full=true 要全量）
-ERROR_TEXT_LIMIT = 6000
-ERROR_LIST_LIMIT = 50
-_TRANSPORT_KEYS = frozenset(('schemaVersion', 'requestId', 'fetchedAt', 'service', 'operation'))
-_BODY_KEYS = frozenset(('content', 'markdown', 'body', 'text', 'snippet'))
-_FULL_PROP = {
-    'type': 'boolean',
-    'description': 'true=回完整原文（默认截断摘要、列表前 20 项）',
-}
-_REFRESH_PROP = {
-    'type': 'boolean',
-    'description': 'true=忽略 10 分钟去重，强制重发',
-}
-
-
-def _condense(value, text_limit=TEXT_LIMIT, list_limit=LIST_LIMIT, body_limit=BODY_TEXT_LIMIT):
-    """把回包压成「结论 + 定位信息」：长文本截断、长列表留头部、去掉纯传输字段。"""
-    if isinstance(value, dict):
-        return {key: _condense(item, body_limit if key in _BODY_KEYS else text_limit,
-                              list_limit, body_limit)
-                for key, item in value.items() if key not in _TRANSPORT_KEYS}
-    if isinstance(value, list):
-        out = [_condense(item, text_limit, list_limit, body_limit) for item in value[:list_limit]]
-        if len(value) > list_limit:
-            out.append(f'…（另有 {len(value) - list_limit} 项；要全文传 full=true）')
-        return out
-    if isinstance(value, str) and len(value) > text_limit:
-        return (value[:text_limit]
-                + f'…（已截断，共 {len(value)} 字符；要全文传 full=true）')
-    return value
-
-
-def _accepts_full(schema):
-    """所有工具都接受 full（默认精要）与 refresh（读类去重逃生门）。"""
-    props = dict(schema.get('properties') or {})
-    props.setdefault('full', dict(_FULL_PROP))
-    props.setdefault('refresh', dict(_REFRESH_PROP))
-    schema = dict(schema)
-    schema['properties'] = props
-    return schema
+# ---- 回包口径：守护给什么就转什么 ----
+# 2026-11-22 用户定：桥不再截断文本、不再砍列表、不再去掉 data 副本、不再做内容去重。
+# 那套「默认精简、要全文传 full=true」等于替调用方决定看多少，实测制造了三类硬伤：
+# 必回非法 JSON（长正文被硬切在字符串中间）、同一份内容默认档与 full 档差 7 倍、
+# 只读请求 10 分钟内重发只回上次结果的开头（3473 字砍成 684 字）。
+# full / refresh 也不再是桥的开关：真的想少要就给参数收窄，桥不做二次加工。
 
 
 def describe(cap, schema):
-    gate = '（有副作用·调用前本会话须先执行 guard(op="search")）' \
-        if _GATE_CFG.get('requireSearchBeforeWrite', False) else '（有副作用）'
     head = f"[{cap.get('method')} {cap.get('path')}] {cap.get('id')}" + (
-        '（只读）' if cap.get('readOnly') else gate)
+        '（只读）' if cap.get('readOnly') else '（有副作用）')
     lines = [head]
     if cap.get('summary'):
         lines.append(cap['summary'])
@@ -265,7 +155,7 @@ def build_tools(caps):
     for cap in caps:
         if cap.get('mcp') is False:
             continue
-        schema = _accepts_full(schema_for(cap))
+        schema = schema_for(cap)
         out.append({
             'name': tool_name(cap),
             'description': describe(cap, schema),
@@ -280,21 +170,21 @@ def build_tools(caps):
 # 现在只暴露 1 个工具 guard：op=能力 id、args=该能力的参数，清单降到约 1.5 千字符。
 # 旧工具名（guard_market_query 等）仍可在 tools/call 里直接调用——技能与文档里的写法不用改。
 GATEWAY_NAME = 'guard'
-HELP_OP = 'help'
+# 参数说明不在桥里按需生成：整份清单（能力 id、用途、参数）落在
+# assets/Document/内容清单.md，由守护启动时按 mtime 重写，AI 直接读那一份文件。
+MANIFEST_DOC = 'assets/Document/内容清单.md'
 
 
 BRIEF_NAMES = {
-    'opencode.sessions.list': '列会话',
-    'opencode.session.digest': '读会话正文',
-    'opencode.session.delete': '删会话',
+    'memory.write': '写记忆',
 }
 
 
 def _op_brief(cap):
-    """一行摘要：功能名（取 summary 头一截）+ 必带参数名。可选参数不在这里列，走 op=help。
+    """一行摘要：功能名（取 summary 头一截）+ 必带参数名。
 
-    2026-11-22 用户定：清单只留「id、几个字的功能、必带的参数」，
-    其余说明一律不进常驻上下文——每轮都要重发，写多了就是白烧。
+    2026-11-22 用户定：常驻清单只留「id、几个字的功能、必带的参数」，
+    完整参数说明不在这里重复——那份在 assets/Document/内容清单.md，按需读文件。
     """
     cid = cap['id']
     # summary 头一截够短就直接用；少数名字被前缀占满，给它一个准话
@@ -307,10 +197,10 @@ def _op_brief(cap):
 
 
 def build_gateway(caps):
-    # 常驻清单只列 listed 的：慢活/低频活仍在 index 里可按 id 调，只是不占每轮上下文
-    live = [cap for cap in caps if cap.get('mcp') is not False and cap.get('listed') is not False]
+    # 常驻清单只列 mcp 的：密钥库、内部流程、android 配对/重连都不占每轮上下文
+    live = [cap for cap in caps if cap.get('mcp') is not False]
     rows = [f"{cap['id']}: {_op_brief(cap)}" for cap in live]
-    desc = ('op=能力 id，args=参数，*=必填；细节用 op="help"，长正文 full=true。\n'
+    desc = ('op=能力 id，args=参数，*=必填；完整参数说明见 ' + MANIFEST_DOC + '。\n'
             + '\n'.join(rows))
     return {
         'name': GATEWAY_NAME,
@@ -318,8 +208,8 @@ def build_gateway(caps):
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'op': {'type': 'string', 'description': '能力 id，或 help（查某项参数说明）'},
-                'args': {'type': 'object', 'description': '该能力的参数对象；可带 full=true 要完整回包'},
+                'op': {'type': 'string', 'description': '能力 id（见清单）'},
+                'args': {'type': 'object', 'description': '该能力的参数对象'},
             },
             'required': ['op'],
         },
@@ -488,34 +378,10 @@ def _quote(text):
     return urllib.parse.quote(str(text), safe='')
 
 
-# 精简档：守护侧按 lean=1 只回路由句/标题树/首段；search 默认就不带正文，full 才 detail=1
-LEAN_IDS = frozenset(('memory.search', 'docs.get', 'skill.get'))
-
-
 def call_capability(meta, args):
     """把一次 MCP 调用翻成一次 HTTP 请求，返回 (is_error, payload)。"""
     args = dict(args or {})
-    # full / refresh 是桥自己的开关：默认让守护走精简档，显式 full=true 才要整篇
-    full = bool(args.pop('full', False))
-    args.pop('refresh', None)
     cap_id = meta.get('id')
-    if cap_id in LEAN_IDS:
-        if full:
-            args.pop('lean', None)
-            if cap_id == 'memory.search':
-                args['whole'] = True     # 记忆取整篇：lean 关掉后由 whole 决定是否给全文
-        else:
-            args.setdefault('lean', True)
-    elif cap_id == 'search' and full:
-        # 记忆正文（file=）走 whole 取整篇；全源检索走 detail 带命中的那一节
-        if (args.get('file') or '').strip():
-            args['whole'] = True
-        else:
-            args['detail'] = True
-    elif cap_id == 'system.help' and full:
-        # 桥的 full 是「回原文」的口径，而 /help 默认只回菜单：
-        # 要全量接口必须把 full 落到守护侧，否则 full=true 只解掉了截断、还是菜单。
-        args['full'] = True
     schema = meta.get('schema') or {'type': 'object', 'properties': {}}
     props = schema.get('properties') or {}
     in_path = path_param_names(meta.get('path'))
@@ -580,86 +446,12 @@ def call_capability(meta, args):
 
 # ---- JSON-RPC over stdio ----
 
-_ENVELOPE_KEYS = frozenset(('schemaVersion', 'ok', 'requestId', 'operation', 'service',
-                            'fetchedAt', 'warnings', 'error', 'data'))
-
-
-def _compact(payload):
-    """Envelope 的 `data` 与顶层平铺副本是同一份内容，MCP 只送平铺那份，体积直接减半。
-
-    工具面把 payload 同时放在 `data` 和顶层（方便取数），AI 侧两份都读等于白烧一半 token。
-    只在确有平铺副本时去掉 `data`；顶层没副本（如整个响应就是一个 list）时原样返回。
-    """
-    if not isinstance(payload, dict) or not isinstance(payload.get('data'), dict):
-        return payload
-    if not set(payload) - _ENVELOPE_KEYS:
-        return payload
-    return {key: value for key, value in payload.items() if key != 'data'}
-
-
-# ---- 回包去重：同一只读请求 10 分钟内重发，回上次结果的开头（2026-11-20 用户定） ----
-# 阈值来自 gates.json 的 dedup 节（与插件共用一份规则），缺文件时用 _DEFAULT_DEDUP。
-# 每次用时现读 _DEDUP_CFG（而不是 import 时算成常量），否则热加载改阈值对这个进程无效。
-
-
-def _dedupe_ttl():
-    return _DEDUP_CFG['mcpTtlSec']           # 秒；小于这个间隔的同一请求视为重复
-
-
-def _dedupe_keep():
-    return _DEDUP_CFG['mcpKeep']             # 缓存条数上限，超了先清最旧的一批
-
-
-def _dedupe_head():
-    return _DEDUP_CFG['mcpHeadChars']        # 去重时仍然回上次结果的开头这么多字符
-
 
 class Bridge:
     def __init__(self, out, manifest=None):
         self.out = out
         self.manifest = manifest or Manifest()
-        self.memory_searched = False
         self.write_lock = threading.Lock()
-        self.cache = {}
-        self.cache_lock = threading.Lock()
-
-    # ---- 去重缓存 ----
-
-    @staticmethod
-    def _cache_key(name, args):
-        try:
-            blob = json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
-        except (TypeError, ValueError):
-            return None
-        return name + '|' + hashlib.sha1(blob.encode('utf-8')).hexdigest()
-
-    def _cache_get(self, key):
-        with self.cache_lock:
-            hit = self.cache.get(key)
-            if not hit:
-                return None
-            stamp, text = hit
-            if time.monotonic() - stamp > _dedupe_ttl():
-                self.cache.pop(key, None)
-                return None
-            return text
-
-    def _cache_put(self, key, text):
-        with self.cache_lock:
-            keep = _dedupe_keep()
-            if len(self.cache) >= keep:
-                for old in sorted(self.cache, key=lambda k: self.cache[k][0])[:keep // 4]:
-                    self.cache.pop(old, None)
-            self.cache[key] = (time.monotonic(), text)
-
-    @staticmethod
-    def _cache_result(text):
-        head_chars = _dedupe_head()
-        head = text[:head_chars]
-        tail = '' if len(text) <= head_chars else '\n…（下面还有，已省）'
-        note = (f'[去重] 同一请求 {_dedupe_ttl() // 60} 分钟内已调过，结果未变，这次只回上次的开头：\n'
-                + head + tail + '\n（要原样重发传 refresh=true；要全文传 full=true）')
-        return {'content': [{'type': 'text', 'text': note}], 'isError': False}
 
     def send(self, message):
         line = json.dumps(message, ensure_ascii=False) + '\n'
@@ -673,36 +465,13 @@ class Bridge:
     def reply_error(self, rid, code, message):
         self.send({'jsonrpc': '2.0', 'id': rid, 'error': {'code': code, 'message': message}})
 
-    def _help_payload(self, wanted=''):
-        """op=help：列能力与参数。带 wanted 就只给那一项的完整参数说明。"""
-        if wanted:
-            meta = self.manifest.index.get(wanted, self.manifest.index.get(self.manifest.legacy.get(wanted, '')))
-            if meta is None:
-                return {'ok': False, 'error': f'未知能力: {wanted}', 'ops': sorted(self.manifest.index)}
-            cap = {'id': meta['id'], 'method': meta['method'], 'path': meta['path'],
-                   'readOnly': meta['readOnly'], 'schema': _accepts_full(meta['schema'])}
-            return {'ok': True, 'op': meta['id'], 'call': describe(cap, cap['schema']),
-                    'example': {'op': meta['id'], 'args': {}}}
-        return {'ok': True,
-                'how': 'guard(op="能力 id", args={...})；本接口 op="help" 且 args={"op":"能力 id"} 看单项参数',
-                'ops': sorted(self.manifest.index)}
+    def _text_result(self, payload, is_error):
+        """原样 JSON 回包：不截断、不压列表、不剥 data 副本。
 
-    def _text_result(self, payload, is_error, full=False, body_limit=BODY_TEXT_LIMIT):
-        if full:
-            body = payload
-        elif is_error:
-            # 排障需要原始证据：只去掉信封副本，别把 stderr 掐到 600 字
-            body = _condense(_compact(payload), ERROR_TEXT_LIMIT, ERROR_LIST_LIMIT, ERROR_TEXT_LIMIT)
-        else:
-            body = _condense(_compact(payload), TEXT_LIMIT, LIST_LIMIT, body_limit)
-        text = json.dumps(body, ensure_ascii=False, indent=2)
-        if not full and not is_error and len(text) > HARD_LIMIT:
-            # 条目多到 600 字/20 项还压不住：再降一档，宁可少给也要保住「结论先到」
-            text = json.dumps(_condense(_compact(payload), 300, 8, body_limit),
-                              ensure_ascii=False, indent=2)
-        if not full and len(text) > HARD_LIMIT:
-            # full=true 是「回原文」的口径，再砍一刀等于没让步：显式要全量就整篇给
-            text = text[:HARD_LIMIT] + '\n…（回包超过上限，已截断；要全文传 full=true）'
+        以前这里会硬切到 16000 字符，切在字符串中间就是非法 JSON，调用方解析直接失败；
+        默认档与 full 档又是两套压缩参数，同一份内容差 7 倍。2026-11-22 用户定：全删。
+        """
+        text = json.dumps(payload, ensure_ascii=False, indent=2)
         return {'content': [{'type': 'text', 'text': text}], 'isError': bool(is_error)}
 
     def handle(self, req):
@@ -726,8 +495,6 @@ class Bridge:
             return
         if method == 'tools/call':
             name = params.get('name')
-            # 规则文件改过就重读（只看 mtime），改完不必重启 MCP 桥
-            _refresh_gates()
             self.manifest.refresh()
             arguments = dict(params.get('arguments') or {})
             meta, is_gateway = self.manifest.resolve(name)
@@ -735,14 +502,7 @@ class Bridge:
             if is_gateway:
                 if not op:
                     self.reply_error(rid, -32602,
-                                     f'{GATEWAY_NAME} 需要 op（能力 id，取值为 '
-                                     f'{", ".join(sorted(self.manifest.index)[:8])} …）；'
-                                     f'op="help" 查某项参数说明')
-                    return
-                if op == HELP_OP:
-                    wanted = str((arguments.get('args') or {}).get('op') or '').strip() \
-                        if isinstance(arguments.get('args'), dict) else ''
-                    self.reply(rid, self._text_result(self._help_payload(wanted), False, True))
+                                     f'{GATEWAY_NAME} 需要 op（能力 id，清单见 {MANIFEST_DOC}）')
                     return
                 meta = self.manifest.index.get(op, self.manifest.index.get(self.manifest.legacy.get(op, '')))
                 # args 支持两种写法：{"op":x,"args":{...}} 或 {"op":x, ...平铺参数}，两种都收
@@ -754,45 +514,18 @@ class Bridge:
                     return
                 if meta is None:
                     self.reply_error(rid, -32602,
-                                     f'未知能力: {op}（op="help" 不带 args 可列出全部能力与参数）')
+                                     f'未知能力: {op}（当前可用 op 见 {MANIFEST_DOC}）：'
+                                     f'常驻只有写记忆，检索与业务接口是普通 HTTP，'
+                                     f'路径同样登记在那份清单第二节')
                     return
             if meta is None:
                 self.reply_error(rid, -32602, f'未知工具: {name}')
                 return
-            # 解锁口径（2026-11-21 用户定「MCP 非强制调用」）：规则文件的 gate 开关
-            # requireSearchBeforeWrite 置 false 后不再强制先检索，写类工具直接可用；
-            # 仍想保留旧口径就把该开关改回 true（与插件共用同一份 gates.json）。
-            if meta['id'] == _GATE_CFG.get('unlockTool'):
-                self.memory_searched = True
-            elif (
-                _GATE_CFG.get('requireSearchBeforeWrite', False)
-                and not meta['readOnly']
-                and not self.memory_searched
-            ):
-                self.reply(rid, self._text_result(_GATE_MSG, True))
-                return
             try:
-                args = arguments
-                full = bool(args.get('full'))
-                refresh = bool(args.get('refresh'))
-                key = None
-                if meta['readOnly'] and not full and not refresh:
-                    # 键要按能力 id 算：网关模式下工具名恒为 guard，只按名字算会把不同 op 混成同一条
-                    key = self._cache_key(meta['id'], args)
-                    cached = self._cache_get(key) if key else None
-                    if cached:
-                        self.reply(rid, self._cache_result(cached))
-                        return
-                is_error, payload = call_capability(meta, args)
+                is_error, payload = call_capability(meta, arguments)
             except Exception as exc:            # noqa: BLE001  调用失败也回一条可读结果
-                full = False
-                key = None
                 is_error, payload = True, {'ok': False, 'error': f'{type(exc).__name__}: {exc}'}
-            result = self._text_result(payload, is_error, full,
-                                       SKILL_BODY_LIMIT if meta['id'] == 'skill.get' else BODY_TEXT_LIMIT)
-            if key and not is_error:
-                self._cache_put(key, result['content'][0]['text'])
-            self.reply(rid, result)
+            self.reply(rid, self._text_result(payload, is_error))
             return
         if rid is not None:
             self.reply_error(rid, -32601, f'不支持的方法: {method}')

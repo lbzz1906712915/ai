@@ -1,11 +1,11 @@
-"""夜间巩固班次（guard/dream.py）：合并/归档/加关联、反思节拍与梦境报告落盘，全部离线。"""
+"""夜间巩固班次（guard/dream.py）：合并/归档/加关联、反思节拍与班次小结，全部离线。"""
 import json
 import pathlib
 import tempfile
 import unittest
 from unittest import mock
 
-from guard import config, dream, dreams, memory
+from guard import config, dream, memory
 
 FM = ('---\nname: {name}\ndescription: {desc}\ntype: reference\nscope: global\n'
       'aliases: {alias}\ncreated: 2026-11-01\nupdated: {updated}\n---\n\n{body}\n')
@@ -70,11 +70,11 @@ class MergeTest(DreamBase):
         self.assertFalse((self.root / gone).exists(), '源文件必须删掉')
         # 源文件的旧登记行必须摘掉，否则 README 里留死链
         self.assertNotIn(f']({gone})', self._readme())
-        # 报告落盘且指标对得上
-        report = dreams.read(memory._today(), base=self.dreams)
-        self.assertEqual(report['metrics']['merged'], 1)
-        self.assertNotIn('archived', report['metrics'])
-        self.assertIn('合并', report['summary'])
+        # 小结与指标照旧产出，只是不再落报告文件
+        self.assertEqual(out['metrics']['merged'], 1)
+        self.assertNotIn('archived', out['metrics'])
+        self.assertIn('合并', out['result'])
+        self.assertEqual(list(self.dreams.glob('*.md')), [], '不再往 output/dreams 写报告')
 
     def test_oversized_merge_is_skipped_not_truncated(self):
         big = '**甲**：很长的一条事实。' * 3000
@@ -162,15 +162,15 @@ class ClaimLinkTest(DreamBase):
 
 
 class ReportTest(DreamBase):
-    def test_quiet_night_still_writes_a_report(self):
+    def test_quiet_night_summary_without_report_file(self):
         self._write('a.md', '甲口径', '**甲**：一条独立事实。')
         out = dream.run_once(mock.Mock())
         self.assertTrue(out['ok'])
-        report = dreams.read(memory._today(), base=self.dreams)
-        self.assertIn('今夜无晋升', report['summary'])
-        self.assertIn('# 梦境', report['body'])
-        self.assertIn('没有反思', report['body'])
-        self.assertEqual(report['metrics']['merged'], 0)
+        self.assertIn('今夜无晋升', out['result'])
+        self.assertIn('# 梦境', out['body'])
+        self.assertIn('没有反思', out['body'])
+        self.assertEqual(out['metrics']['merged'], 0)
+        self.assertEqual(list(self.dreams.glob('*.md')), [], '不再落报告文件')
 
     def test_ledger_counts_todays_distilled_sessions(self):
         today = memory._today()
@@ -207,11 +207,10 @@ class ReportTest(DreamBase):
             # 第二班：簇已连好（link 幂等返回 None），反思节拍也没到 7 天
             out = dream.run_once(mock.Mock())
         self.assertTrue(out['ok'], out)
-        report = dreams.read(memory._today(), base=self.dreams)
-        self.assertIn('加关联 1 簇', report['summary'])
-        self.assertEqual(report['metrics']['merged'], 0, '链接不该被算成合并')
-        self.assertIn('观察：第一夜', report['body'])
-        self.assertIn('a.md ↔ b.md', report['body'])
+        self.assertIn('加关联 1 簇', out['result'])
+        self.assertEqual(out['metrics']['merged'], 0, '链接不该被算成合并')
+        self.assertIn('观察：第一夜', out['body'])
+        self.assertIn('a.md ↔ b.md', out['body'])
 
 
 class ReflectionTest(DreamBase):
@@ -221,7 +220,7 @@ class ReflectionTest(DreamBase):
         self.assertTrue(dream._reflection_due({'lastReflectDate': '2020-01-01'}))
         self.assertTrue(dream._reflection_due({'lastReflectDate': '不是日期'}))
 
-    def test_reflection_written_into_report_and_stamp_advanced(self):
+    def test_reflection_written_into_summary_and_stamp_advanced(self):
         self._write('a.md', '甲口径', '**甲**：一条独立事实。')
         with mock.patch('guard.dream.bridge.send_prompt',
                         return_value={'sessionId': 'ses_test_dream'}), \
@@ -232,9 +231,8 @@ class ReflectionTest(DreamBase):
                            return_value={'deleted': True}):
             out = dream.run_once(mock.Mock())
         self.assertTrue(out['ok'], out)
-        report = dreams.read(memory._today(), base=self.dreams)
-        self.assertIn('观察：库还很薄', report['body'])
-        self.assertIn('已写反思', report['summary'])
+        self.assertIn('观察：库还很薄', out['body'])
+        self.assertIn('已写反思', out['result'])
         state = json.loads(self.state.read_text(encoding='utf-8'))
         self.assertEqual(state['lastReflectDate'], memory._today())
 
@@ -247,9 +245,8 @@ class ReflectionTest(DreamBase):
                 mock.patch('guard.dream.osessions.delete_session',
                            return_value={'deleted': True}):
             out = dream.run_once(mock.Mock())
-        self.assertTrue(out['ok'], '反思失败不影响报告落盘')
-        report = dreams.read(memory._today(), base=self.dreams)
-        self.assertIn('等待超时', report['body'])
+        self.assertTrue(out['ok'], '反思失败不影响班次收尾')
+        self.assertIn('等待超时', out['body'])
         state = json.loads(self.state.read_text(encoding='utf-8'))
         self.assertEqual(state['lastReflectDate'], '2020-01-01', '失败不推进节拍')
 

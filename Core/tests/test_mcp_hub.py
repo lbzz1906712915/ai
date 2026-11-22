@@ -72,14 +72,10 @@ class SchemaTest(unittest.TestCase):
         self.assertIn('- kind（必填）: string', text)
 
     def test_有副作用工具的提示语(self):
-        cap = _cap(id='skill.set', method='POST', path='/v1/skill', readOnly=False)
-        gate = dict(mcp_hub._GATE_CFG, requireSearchBeforeWrite=True)
-        with mock.patch.object(mcp_hub, '_GATE_CFG', gate):
-            self.assertIn('有副作用·调用前本会话须先执行 guard(op="search")',
-                          mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
-        # 2026-11-21「MCP 非强制」：门槛关掉时不再写"须先检索"
-        self.assertIn('（有副作用）', mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
-        self.assertNotIn('须先执行', mcp_hub.describe(cap, mcp_hub.schema_for(cap)))
+        cap = _cap(id='skill.set', method='POST', path='/v1/skill/{name}', readOnly=False)
+        text = mcp_hub.describe(cap, mcp_hub.schema_for(cap))
+        self.assertIn('（有副作用）', text)
+        self.assertNotIn('须先执行', text)
 
 
 class PathParamTest(unittest.TestCase):
@@ -163,19 +159,20 @@ class CallCapabilityTest(unittest.TestCase):
         self.assertTrue(seen['url'].endswith('/v1/schedule/tasks/etf'), seen['url'])
 
     def test_POST_打_JSON_body(self):
-        meta = self._meta('POST', '/v1/memory/verify', {'files': {'type': 'array'}})
-        _, seen = self._call(meta, {'files': '["a.md"]'})
+        meta = self._meta('POST', '/v1/memory/write', {'file': {'type': 'string'},
+                                                      'body': {'type': 'string'}})
+        _, seen = self._call(meta, {'file': 'a.md', 'body': '正文'})
         self.assertEqual(seen['method'], 'POST')
-        self.assertEqual(json.loads(seen['data'].decode()), {'files': ['a.md']})
+        self.assertEqual(json.loads(seen['data'].decode()), {'file': 'a.md', 'body': '正文'})
 
     def test_旧目录保留摊平与解析约定(self):
         meta = self._meta('GET', '/v1/memory', {}, legacy=True)
         _, seen = self._call(meta, {'q': '{"kind": "search"}', 'limit': 3})
         self.assertIn('kind=search', seen['url'])
         self.assertIn('limit=3', seen['url'])
-        meta = self._meta('POST', '/v1/memory/verify', {}, legacy=True)
-        _, seen = self._call(meta, {'files': '["a.md"]'})
-        self.assertEqual(json.loads(seen['data'].decode()), {'files': ['a.md']})
+        meta = self._meta('POST', '/v1/memory/write', {}, legacy=True)
+        _, seen = self._call(meta, {'file': 'a.md'})
+        self.assertEqual(json.loads(seen['data'].decode()), {'file': 'a.md'})
 
     def test_上游错误码翻成_isError_但保留原文(self):
         body = json.dumps({'ok': False, 'error': {'code': 'NOT_FOUND'}})
@@ -188,51 +185,42 @@ class CallCapabilityTest(unittest.TestCase):
         self.assertFalse(is_error)
         self.assertEqual(payload, {'ok': True, 'raw': '<html>500</html>'})
 
-    def test_full_是桥的开关_不转发给守护(self):
+    def test_full_参数原样转发(self):
         meta = self._meta('GET', '/v1/market', {'symbol': {'type': 'string'}})
         _, seen = self._call(meta, {'symbol': '600519', 'full': True})
-        self.assertNotIn('full', seen['url'])
+        self.assertIn('full=true', seen['url'])
 
-    def test_读类工具默认注入精简档(self):
-        for cap_id, path in (('memory.search', '/v1/memory'), ('docs.get', '/v1/docs/abc'),
-                             ('skill.get', '/v1/skill/practice')):
+    def test_原样转发所有参数_不再注入精简档(self):
+        # 2026-11-22：桥不做二次加工，调用方给的参数一条不改地转发
+        for cap_id, path in (('memory.search', '/v1/memory'), ('docs.get', '/v1/docs/{id}'),
+                             ('skill.get', '/v1/skill/{name}')):
             meta = self._meta('GET', path, {})
             meta['id'] = cap_id
-            _, seen = self._call(meta, {})
-            self.assertIn('lean=true', seen['url'], cap_id)
+            _, seen = self._call(meta, {'q': '按钮'})
+            self.assertIn('q=%E6%8C%89%E9%92%AE', seen['url'], cap_id)
+            self.assertNotIn('lean=', seen['url'], cap_id)
+            self.assertNotIn('full=', seen['url'], cap_id)
 
-    def test_full_取整篇时关掉精简档(self):
-        meta = self._meta('GET', '/v1/memory', {})
-        meta['id'] = 'memory.search'
-        _, seen = self._call(meta, {'file': 'a.md', 'full': True})
-        self.assertNotIn('lean=', seen['url'])
-        self.assertIn('whole=true', seen['url'])
-        meta = self._meta('GET', '/v1/docs/abc', {})
-        meta['id'] = 'docs.get'
-        _, seen = self._call(meta, {'full': True})
-        self.assertNotIn('lean=', seen['url'])
-
-    def test_search_all_full_翻成_detail(self):
+    def test_search_all_full_原样转发(self):
         meta = self._meta('GET', '/v1/search/all', {'q': {'type': 'string'}})
         meta['id'] = 'search'
         _, seen = self._call(meta, {'q': '按钮', 'full': True})
-        self.assertIn('detail=true', seen['url'])
-        self.assertNotIn('full', seen['url'])
+        self.assertIn('full=true', seen['url'])
+        self.assertNotIn('detail=', seen['url'])
 
 
 class ManifestTest(unittest.TestCase):
-    def test_慢活能力不进常驻清单但仍可按_id_调(self):
-        """listed=False：清单里不占每轮上下文，index 里仍在，按 id 照样能调。"""
-        caps = [_cap(id='bili.extract', mcpTool='guard_bili_extract', listed=False,
-                     schema={'type': 'object', 'properties': {'url': {'type': 'string'}},
-                             'required': ['url']}),
+    def test_不进_MCP_的能力既不列举也不可调(self):
+        """mcp=False：密钥库、内部流程、android 配对/重连，既不进清单也不进解析表。"""
+        caps = [_cap(id='secret.set', method='POST', mcpTool='guard_secret_set', mcp=False),
                 _cap(id='memory.write', method='POST', mcpTool='guard_memory_write')]
         gateway = mcp_hub.build_gateway(caps)
-        self.assertNotIn('bili.extract', gateway['description'])
+        self.assertNotIn('secret.set', gateway['description'])
         self.assertIn('memory.write', gateway['description'])
         index, legacy = mcp_hub.build_capability_index(caps)
-        self.assertIn('bili.extract', index)
-        self.assertEqual(legacy['guard_bili_extract'], 'bili.extract')
+        self.assertNotIn('secret.set', index)
+        self.assertNotIn('guard_secret_set', legacy)
+        self.assertIn('memory.write', index)
 
     def test_守护不在线时退回本地清单(self):
         manifest = mcp_hub.Manifest()
@@ -303,8 +291,8 @@ class BridgeTest(unittest.TestCase):
                        'params': {'protocolVersion': '2025-03-26'}})
         self.assertEqual(self._last(out)['result']['protocolVersion'], '2025-03-26')
 
-    def test_默认不再强制先检索(self):
-        # 2026-11-21 用户定「MCP 非强制调用」：门槛开关默认 false，写类工具直接可用
+    def test_写类工具直接可用(self):
+        # 2026-11-22：桥不再设「先检索才准写」的门槛，write 调用直达守护
         bridge, out = self._bridge()
         with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})) as call:
             bridge.handle({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
@@ -312,61 +300,28 @@ class BridgeTest(unittest.TestCase):
         call.assert_called_once()
         self.assertFalse(self._last(out)['result']['isError'])
 
-    def test_开关打开时仍拦未检索的写工具(self):
-        bridge, out = self._bridge()
-        gate = dict(mcp_hub._GATE_CFG, requireSearchBeforeWrite=True)
-        with mock.patch.object(mcp_hub, '_GATE_CFG', gate), \
-                mock.patch.object(mcp_hub, 'call_capability') as call:
-            bridge.handle({'jsonrpc': '2.0', 'id': 20, 'method': 'tools/call',
-                           'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
-        call.assert_not_called()
-        self.assertTrue(self._last(out)['result']['isError'])
-
-    def test_检索一次后解锁且只解锁本会话(self):
-        bridge, out = self._bridge()
-        gate = dict(mcp_hub._GATE_CFG, requireSearchBeforeWrite=True)
-        with mock.patch.object(mcp_hub, '_GATE_CFG', gate), \
-                mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
-            bridge.handle({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
-                           'params': {'name': 'guard_search', 'arguments': {'q': '按钮'}}})
-            self.assertTrue(bridge.memory_searched)
-            bridge.handle({'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call',
-                           'params': {'name': 'guard_archive_ledger_add', 'arguments': {}}})
-        self.assertFalse(self._last(out)['result']['isError'])
-        self.assertFalse(mcp_hub.Bridge(io.StringIO()).memory_searched, '门槛按桥进程（即会话）生效')
-
     def test_网关_op_解析到同一能力(self):
         bridge, out = self._bridge()
         with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})) as call:
             bridge.handle({'jsonrpc': '2.0', 'id': 60, 'method': 'tools/call',
                            'params': {'name': 'guard', 'arguments': {'op': 'memory.search', 'args': {'kind': 'search'}}}})
             self.assertFalse(self._last(out)['result']['isError'])
-            # args 平铺写法也收（换参数避开去重缓存）
+            # args 平铺写法也收
             bridge.handle({'jsonrpc': '2.0', 'id': 61, 'method': 'tools/call',
                            'params': {'name': 'guard', 'arguments': {'op': 'memory.search', 'kind': 'index'}}})
         self.assertEqual(call.call_args_list[0][0][1].get('kind'), 'search')
         self.assertEqual(call.call_args_list[1][0][1].get('kind'), 'index')
 
-    def test_网关_help_与未知_op(self):
+    def test_网关_未知_op_指向清单文件(self):
         bridge, out = self._bridge()
-        bridge.handle({'jsonrpc': '2.0', 'id': 70, 'method': 'tools/call',
-                       'params': {'name': 'guard', 'arguments': {'op': 'help', 'args': {'op': 'memory.search'}}}})
-        self.assertIn('memory.search', self._last(out)['result']['content'][0]['text'])
         bridge.handle({'jsonrpc': '2.0', 'id': 71, 'method': 'tools/call',
                        'params': {'name': 'guard', 'arguments': {'op': 'nope'}}})
-        self.assertIn('未知能力', self._last(out)['error']['message']) if 'error' in self._last(out) else \
-            self.assertIn('未知能力', str(self._last(out)))
+        message = self._last(out)['error']['message']
+        self.assertIn('未知能力', message)
+        self.assertIn(mcp_hub.MANIFEST_DOC, message)
 
-    def test_记忆检索不再作为解锁口径(self):
-        # 记忆正文也走 search，桥若还认 memory.search，那两个入口又分叉了
-        bridge, out = self._bridge()
-        with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})):
-            bridge.handle({'jsonrpc': '2.0', 'id': 30, 'method': 'tools/call',
-                           'params': {'name': 'guard_memory_search', 'arguments': {'q': '按钮'}}})
-        self.assertFalse(bridge.memory_searched)
-
-    def test_同一读请求十秒内重发只回开头(self):
-        # 多轮会话反复调同一个检索是实测最大的浪费：重复请求回上次结果的开头，并留 refresh 逃生门
+    def test_同一读请求重发也原样回(self):
+        # 2026-11-22：桥不做内容去重，同一请求调两次就转发两次、回两份完整结果
         bridge, out = self._bridge()
         big = {'ok': True, 'hits': [{'file': 'a.md', 'snippet': '关键结论' * 200}]}
         with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, big)) as call:
@@ -375,22 +330,9 @@ class BridgeTest(unittest.TestCase):
             first = self._last(out)['result']['content'][0]['text']
             bridge.handle({'jsonrpc': '2.0', 'id': 41, 'method': 'tools/call', 'params': args})
             second = self._last(out)['result']['content'][0]['text']
-            bridge.handle({'jsonrpc': '2.0', 'id': 42, 'method': 'tools/call',
-                           'params': {'name': 'guard_memory_search',
-                                      'arguments': {'kind': 'search', 'q': '箱体', 'refresh': True}}})
-        self.assertEqual(call.call_count, 2, 'refresh=true 要绕过去重')
-        self.assertIn('[去重]', second)
-        self.assertIn('refresh=true', second)
-        self.assertLessEqual(len(second), len(first))
-
-    def test_full_请求不参与去重(self):
-        bridge, out = self._bridge()
-        with mock.patch.object(mcp_hub, 'call_capability', return_value=(False, {'ok': True})) as call:
-            for rid in (50, 51):
-                bridge.handle({'jsonrpc': '2.0', 'id': rid, 'method': 'tools/call',
-                               'params': {'name': 'guard_memory_search',
-                                          'arguments': {'kind': 'search', 'q': '箱体', 'full': True}}})
         self.assertEqual(call.call_count, 2)
+        self.assertEqual(first, second)
+        self.assertNotIn('[去重]', second)
 
     def test_未知工具与未知方法(self):
         bridge, out = self._bridge()
@@ -409,56 +351,25 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(result['isError'])
         self.assertIn('RuntimeError: 断了', result['content'][0]['text'])
 
-    def test_envelope_只回平铺副本不回双份(self):
-        # 工具面把 payload 同时放 data 和顶层；MCP 只该送一份，否则 AI 白读一遍
+    def test_envelope_原样回_不剥副本(self):
+        # 守护给什么转什么：桥不再挑字段，也不做摘要压缩
         payload = {'schemaVersion': '1.1', 'ok': True, 'requestId': 'r', 'operation': 'search',
                    'service': 'guard', 'fetchedAt': 't', 'warnings': [], 'error': None,
                    'data': {'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]},
                    'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]}
         text = mcp_hub.Bridge(io.StringIO())._text_result(payload, False)['content'][0]['text']
-        self.assertIn('"count": 1', text)
-        self.assertNotIn('"data"', text)
-        self.assertLess(len(text), len(json.dumps(payload, ensure_ascii=False)))
+        self.assertEqual(json.loads(text), payload)
 
-    def test_顶层没副本时原样返回(self):
-        payload = {'schemaVersion': '1.1', 'ok': True, 'data': {'a': 1}}
-        self.assertEqual(mcp_hub._compact(payload), payload)
-
-    def test_默认回摘要_长文本截断并提示传_full(self):
-        payload = {'ok': True, 'body': '主张正文' * 1200, 'items': list(range(35))}
+    def test_长正文原样不截断(self):
+        # 曾经这里硬切 16000 字符，切在字符串中间就是非法 JSON
+        payload = {'ok': True, 'body': '主张正文' * 12000, 'items': list(range(35))}
         text = mcp_hub.Bridge(io.StringIO())._text_result(payload, False)['content'][0]['text']
-        self.assertIn('已截断', text)
-        self.assertIn('full=true', text)
-        self.assertNotIn('主张正文' * 1200, text)
-        self.assertIn('另有 15 项', text)
-
-    def test_正文类字段放宽到_4000_字(self):
-        # 按段取数是精简档的核心：段正文不能被 600 字掐断
-        payload = {'ok': True, 'content': '段正文' * 800}
-        text = mcp_hub.Bridge(io.StringIO())._text_result(payload, False)['content'][0]['text']
+        self.assertEqual(json.loads(text), payload)
         self.assertNotIn('已截断', text)
-        self.assertIn('段正文' * 800, text)
 
-    def test_full_true_回全文(self):
-        long_text = '主张正文' * 500
-        payload = {'ok': True, 'body': long_text, 'items': list(range(35))}
-        text = mcp_hub.Bridge(io.StringIO())._text_result(payload, False, full=True)['content'][0]['text']
-        self.assertIn(long_text, text)
-        self.assertNotIn('已截断', text)
-        self.assertIn('34', text)
-
-    def test_失败回执不清洗到_600_字(self):
-        # 排障靠 stderr 里的定位行，错误回执给更宽的额度（仍可 full=true 要全量）
-        payload = {'ok': False, 'error': {'code': 'BUILD_FAILED',
-                                          'details': {'stderr': 'e: file:///x.kt:1:1 ' + 'y' * 3000}}}
-        text = mcp_hub.Bridge(io.StringIO())._text_result(payload, True)['content'][0]['text']
-        self.assertIn('e: file:///x.kt:1:1', text)
-        self.assertGreater(len(text), 2000)
-
-    def test_清单里每个工具都多一个_full_开关(self):
+    def test_清单不带_full_开关(self):
         tools = mcp_hub.build_tools([_cap()])
-        self.assertIn('full', tools[0]['inputSchema']['properties'])
-        self.assertNotIn('full', tools[0]['inputSchema'].get('required') or [])
+        self.assertNotIn('full', tools[0]['inputSchema']['properties'])
 
     def test_notification_不回包(self):
         bridge, out = self._bridge()

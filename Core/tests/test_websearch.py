@@ -230,27 +230,22 @@ class ToolSurfaceTest(WebsearchBase):
 
 
 class CapabilityCatalogTest(unittest.TestCase):
-    def test_catalog_entries_and_mcp_names(self):
+    def test_search_routes_are_http_only(self):
+        # 2026-11-22 用户定：联网搜索与取网页正文都是业务接口，降级为普通 HTTP，
+        # 不再进常驻 MCP（模型侧联网走内置搜索工具，这两条只是兜底）。
         caps = {c['id']: c for c in tools.capabilities()}
-        expected = {'search.web': ('/v1/search', 'guard_search_web'),
-                    'search.fetch': ('/v1/search/fetch', 'guard_search_fetch'),
-                    'search.status': ('/v1/search/status', 'guard_search_status')}
-        for cid, (path, tool_name) in expected.items():
-            self.assertIn(cid, caps, f'能力目录缺少 {cid}')
-            self.assertEqual(caps[cid]['path'], path)
-            self.assertEqual(caps[cid]['mcpTool'], tool_name)
-            self.assertTrue(caps[cid]['readOnly'], f'{cid} 应是只读能力')
-            self.assertFalse(caps[cid]['sideEffects'])
-        self.assertEqual(caps['search.web']['schema']['required'], ['q'])
-        self.assertEqual(caps['search.fetch']['schema']['required'], ['url'])
-        self.assertEqual(caps['search.status']['schema']['properties'], {})
-        modes = caps['search.fetch']['schema']['properties']['renderMode']['enum']
-        self.assertEqual(modes, ['request', 'auto', 'browser'])
+        for cid in ('search.web', 'search.fetch'):
+            self.assertNotIn(cid, caps, f'{cid} 不该再进常驻 MCP 清单')
+        routes = {(r['path'], r['method']) for r in tools.tool_routes()['routes']}
+        self.assertIn(('/v1/search', 'GET'), routes)
+        self.assertIn(('/v1/search/fetch', 'GET'), routes)
 
-    def test_help_lists_all_three(self):
-        routes = {(r['path'], r['method']) for r in tools.tool_help()['routes']}
-        for path in ('/v1/search', '/v1/search/fetch', '/v1/search/status'):
+    def test_help_lists_search_and_fetch(self):
+        routes = {(r['path'], r['method']) for r in tools.tool_routes()['routes']}
+        for path in ('/v1/search', '/v1/search/fetch'):
             self.assertIn((path, 'GET'), routes)
+        # 搜来自述并入管理面 /api/v1/websearch/status，工具面不再单设一条
+        self.assertNotIn(('/v1/search/status', 'GET'), routes)
 
     def test_service_slot_registered(self):
         # 守护 App 的服务卡与日志页都靠槽位登记：端口/进程名/健康路径必须齐
