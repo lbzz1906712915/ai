@@ -509,163 +509,88 @@
       "额度",
       "接口"
     ],
-    "tool:market.query": [
+    "tool:/v1/market": [
       "行情"
     ],
-    "tool:system.help": [
-      "系统",
-      "自述"
-    ],
-    "tool:system.catalog": [
-      "系统",
-      "自述"
-    ],
-    "tool:schedule.tasks.list": [
+    "tool:/v1/schedule/tasks": [
       "定时"
     ],
-    "tool:schedule.tasks.detail": [
-      "定时"
-    ],
-    "tool:bili.extract": [
+    "tool:/v1/bili": [
       "b站"
     ],
-    "tool:search.web": [
+    "tool:/v1/search": [
       "检索"
     ],
-    "tool:search.fetch": [
+    "tool:/v1/search/fetch": [
       "检索"
     ],
-    "tool:search.all": [
-      "检索",
-      "内容"
-    ],
-    "tool:search.status": [
-      "检索"
-    ],
-    "tool:practice.exam.inspect": [
-      "军队文职",
-      "真题"
-    ],
-    "tool:practice.exam.page-images": [
-      "军队文职",
-      "真题"
-    ],
-    "tool:practice.exam.parse": [
-      "军队文职",
-      "真题"
-    ],
-    "tool:memory.search": [
+    "tool:/v1/memory": [
       "记忆"
     ],
-    "tool:memory.dupcheck": [
+    "tool:/v1/memory/write": [
       "记忆"
     ],
-    "tool:memory.verify": [
-      "记忆"
-    ],
-    "tool:memory.write": [
-      "记忆"
-    ],
-    "tool:archive.digest": [
+    "tool:/v1/archive/digest": [
       "归档",
       "会话"
     ],
-    "tool:archive.ledger.get": [
+    "tool:/v1/archive/ledger": [
       "归档"
     ],
-    "tool:archive.ledger.set": [
-      "归档"
-    ],
-    "tool:opencode.sessions.list": [
+    "tool:/v1/opencode/sessions": [
       "opencode",
       "会话"
     ],
-    "tool:opencode.session.digest": [
+    "tool:/v1/opencode/session/digest": [
       "opencode",
       "会话"
     ],
-    "tool:tts.synthesize": [
-      "语音"
-    ],
-    "tool:tts.job": [
-      "语音"
-    ],
-    "tool:tts.analyze": [
-      "语音"
-    ],
-    "tool:opencode.session.delete": [
-      "opencode",
-      "会话"
-    ],
-    "tool:android.build-install": [
+    "tool:/v1/android/build": [
       "安卓",
       "构建",
       "部署"
     ],
-    "tool:android.busy.list": [
+    "tool:/v1/android/pair": [
       "安卓",
       "设备"
     ],
-    "tool:android.pair": [
+    "tool:/v1/android/reconnect": [
       "安卓",
       "设备"
     ],
-    "tool:android.reconnect": [
-      "安卓",
-      "设备"
-    ],
-    "tool:android.busy.set": [
-      "安卓",
-      "设备"
-    ],
-    "tool:git.sync": [
+    "tool:/v1/git/sync": [
       "git",
       "同步"
     ],
-    "tool:secret.list": [
+    "tool:/v1/secret": [
       "密钥"
     ],
-    "tool:secret.get": [
+    "tool:/v1/secret/{category}": [
       "密钥"
     ],
-    "tool:secret.set": [
-      "密钥"
-    ],
-    "tool:docs.list": [
+    "tool:/v1/docs/{id}": [
       "文档"
     ],
-    "tool:docs.get": [
-      "文档"
-    ],
-    "tool:docs.search": [
-      "文档",
-      "检索"
-    ],
-    "tool:components.list": [
+    "tool:/v1/components/{name}": [
       "组件"
     ],
-    "tool:components.search": [
-      "组件",
-      "检索"
-    ],
-    "tool:components.get": [
-      "组件"
-    ],
-    "tool:api_doc.get": [
+    "tool:/v1/api-doc/{module}": [
       "接口",
       "文档"
     ],
-    "tool:skill.list": [
+    "tool:/v1/skill/{name}": [
       "技能"
     ],
-    "tool:skill.get": [
+    "tool:/v1/skill/{name}/delete": [
       "技能"
     ],
-    "tool:skill.set": [
-      "技能"
+    "tool:/v1/search/all": [
+      "检索",
+      "内容"
     ],
-    "tool:skill.delete": [
-      "技能"
+    "tool:/v1/dreams": [
+      "记忆",
+      "梦境"
     ]
   }
 }

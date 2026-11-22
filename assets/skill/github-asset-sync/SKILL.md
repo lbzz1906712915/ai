@@ -1,11 +1,19 @@
 ---
 name: "github-asset-sync"
-description: "按用户明确要求盘点、提交、推送、同步指定 Git 仓库到 GitHub；一次 MCP 调用完成 add→commit→push→回读，默认全量推送普通改动，仅退回备份，不复制密钥。"
+description: "按用户明确要求盘点、提交、推送、同步指定 Git 仓库到 GitHub；一次 HTTP 调用完成 add→commit→push→回读，默认全量推送普通改动，仅退回备份，不复制密钥。"
 ---
 
 # Git 资产同步
 
-用 MCP 工具 `guard(op="git.sync")`（body `{repos, apply, message, force}`），一次调用完成 add → 退回备份 → commit → push → 回读；每个仓库返回 `ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约见 `Core/toolplane/README.md`。
+本机 HTTP 接口（不进 MCP 常驻清单，需要时直接调）：
+
+```bash
+curl -X POST "http://127.0.0.1:8888/v1/git/sync" \
+  -H "Content-Type: application/json" \
+  -d '{"repos": ["ai"], "apply": true, "message": "..."}'
+```
+
+body `{repos, apply, message, force}`，一次调用完成 add → 退回备份 → commit → push → 回读；每个仓库返回 `ready` / `clean` / `pushed` / `blocked` / `failed` / `skipped`。契约见 `Core/toolplane/README.md`。
 
 ## 怎么用
 

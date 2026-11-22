@@ -76,7 +76,7 @@
       "name": "FathomIconButton",
       "zh": "图标按钮",
       "purpose": "只有图标的按钮：小/中/大三档，胶囊/圆角方/正圆三种形态，按钮上不写字",
-      "params": "icon（painterResource 取矢量图）、active（展开态换底色）、enabled、size（三档）、shape（三档）",
+      "params": "icon（painterResource 取矢量图）、active（展开态换底色）、enabled、size（三档）、shape（三档）、glass（玻璃开关）",
       "usage": "FathomIconButton(\n    icon = painterResource(R.drawable.ic_search),\n    contentDescription = \"搜索\",\n    onClick = { openSearch() },\n    active = false,\n    size = FathomButtonSize.Medium,\n    shape = FathomButtonShape.Circle,\n)",
       "arguments": [
         {
@@ -122,6 +122,12 @@
           "note": ""
         },
         {
+          "name": "glass",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
           "name": "modifier",
           "type": "Modifier",
           "default": "",
@@ -137,7 +143,7 @@
       "name": "FathomIconButtonSlot",
       "zh": "图标按钮（自定义内容）",
       "purpose": "按钮外观照组件库、图标自己画的圆钮：旋转、两态变形、图标尺寸与按钮不同档时用它，替换各处手写的 clip+background+clickable 圆钮",
-      "params": "contentDescription、onClick、edge（直接给边长）、shape、background、tint、enabled、active、content 内容槽",
+      "params": "contentDescription、onClick、edge（直接给边长）、shape、background、tint、enabled、active、glass（玻璃开关）、content 内容槽",
       "usage": "FathomIconButtonSlot(\n    contentDescription = \"发送\",\n    onClick = { send() },\n    edge = 44.dp,\n    background = FathomColors.Panel,\n    tint = FathomColors.Accent,\n) { tint, _ ->\n    Icon(painterResource(R.drawable.ic_send_arrow), null, tint = tint, modifier = Modifier.size(20.dp))\n}",
       "arguments": [
         {
@@ -184,6 +190,12 @@
         },
         {
           "name": "active",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "glass",
           "type": "Boolean",
           "default": "",
           "note": ""
@@ -270,7 +282,7 @@
     {
       "name": "FathomCard",
       "zh": "卡片",
-      "purpose": "所有分组的容器：主题卡面色 + 18dp 圆角，无描边；点按自带按压缩放与触觉",
+      "purpose": "所有分组的容器：主题卡面色 + 18dp 圆角；透明主题或玻璃面板里自动切成真玻璃，点按自带按压缩放与触觉",
       "params": "onClick 可空（为空则纯展示，不可点）、content",
       "usage": "FathomCard {\n    Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {\n        内容()\n    }\n}\n\n// 整卡可点：\nFathomCard(onClick = { open() }) { 内容() }",
       "arguments": [
@@ -294,7 +306,8 @@
         }
       ],
       "notes": [
-        "卡内不再叠 Material 卡；需要内凹块用 `FathomColors.CardInner`。"
+        "卡内不再叠 Material 卡；需要内凹块用 `FathomColors.CardInner`。",
+        "画在玻璃面板里（`LocalFathomGlassPanel`：底部抽屉、侧栏）时自动切成玻璃面，雾跟主题走：浅色白雾、深色黑雾；面板里不要再铺实心卡面。"
       ],
       "tokens": [
         "FathomRadius.card = 18dp"
@@ -377,6 +390,81 @@
       ],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomListCard",
+      "zh": "列表项卡",
+      "purpose": "列表页的统一项形态：一项一张卡，标题与副标题左对齐、动作贴右端；卡面就是 FathomCard，透明主题或玻璃面板（底部抽屉）里自动是真玻璃",
+      "params": "title、subtitle、subtitleColor、leading、titleTrailing、trailing、onClick、modifier",
+      "usage": "items(services) { service ->\n    FathomListCard(\n        title = service.name,\n        subtitle = \"端口 8080\",\n        titleTrailing = { FathomChip(if (service.running) \"运行中\" else \"已停止\", tone = ...) },\n        onClick = { open(service) },\n        trailing = {\n            FathomToggleSwitch(checked = service.running, onCheckedChange = { toggle(service, it) })\n        },\n    )\n}",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "主标题：服务名、任务名、运行时名，一行，超出省略"
+        },
+        {
+          "name": "subtitle",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "subtitleColor",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "leading",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "titleTrailing",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "trailing",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "列表页一项一张卡：不再「一张大卡里塞多行 + 发丝线」，那是旧口径（2026-11-22 用户定）。",
+        "卡里主字用正文字号（bodyMedium）、下方说明用副文字号（bodySmall / caption），不要用段标题字号（2026-11-22 用户定）。",
+        "标题与副标题一律左对齐，动作一律贴右端；不要为了放下动作把标题改居中或换行。",
+        "条目自身的状态（运行中/已停止）用 `titleTrailing` 贴着标题，不要在最左端画色块竖条，也不要甩到 `trailing` 跟开关挤成一排（2026-11-22 用户定）。",
+        "页面里不要再手写 clip + background(Card) + padding 拼项卡，卡面、圆角、点按反馈都归它。",
+        "在底部抽屉里卡面自动切成玻璃，雾跟主题走（浅色白雾、深色黑雾），页面不要自己指定卡面材质。",
+        "右端放不下一行动作时先收胶囊字数、再砍到只留一个开关，不要缩字号。",
+        "动作是开关/按钮就不要再给 onClick：整卡可点会让人以为两个动作是同一件事。"
+      ],
+      "tokens": [
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.md = 8dp",
+        "FathomSpace.sm = 6dp",
+        "FathomSpace.xxs = 2dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomListCard.kt"
     },
     {
       "name": "FathomChip",
@@ -1055,7 +1143,7 @@
       "name": "FathomInput",
       "zh": "输入框",
       "purpose": "胶囊文本输入框：限行、框内滚动、上下边缘渐隐；聊天输入和页面内长文本共用这一个，不再各页自己拼",
-      "params": "state、placeholder、maxLines、fade（渐隐开关）、onImeSend",
+      "params": "state、placeholder、maxLines、fade（渐隐开关）、glass（玻璃开关）、onImeSend",
       "usage": "val input = rememberTextFieldState(\"\")\nFathomInput(\n    state = input,\n    placeholder = \"发消息…\",\n    onImeSend = { send() },\n)",
       "arguments": [
         {
@@ -1083,6 +1171,12 @@
           "note": ""
         },
         {
+          "name": "glass",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
           "name": "onImeSend",
           "type": "",
           "default": "",
@@ -1099,7 +1193,7 @@
       "tokens": [
         "FathomRadius.pill = 14dp",
         "FathomSpace.lg = 12dp",
-        "FathomSpace.md = 8dp",
+        "FathomSpace.xl = 16dp",
         "FathomSpace.xxs = 2dp"
       ],
       "summary": "",
@@ -1167,7 +1261,8 @@
         "滚到头（`canScrollBackward` 为 false）就不画，遮罩不许一直挂着。",
         "输入框用带 `scrollState` 的 `BasicTextField`（`TextFieldState` + `TextFieldLineLimits.MultiLine`），滚动位置直接读，不测量也不猜光标。",
         "输入框上/下边缘按它自己的 `ScrollState` 决定：`value > 0` 淡上沿、`value < maxValue` 淡下沿。",
-        "输入框用 `strength = 0.55f`，满浓度在胶囊里像一块脏斑。",
+        "输入框用 `strength = 0.9f`：底色是卡面灰，六成浓度肉眼几乎看不出边缘糊了。",
+        "渐隐带要比内边距长（输入框 16dp 对 12dp 内边距）：只铺在粉饰区等于卡面叠卡面，画的看不见。",
         "边缘渐隐只看“首/末一项真的越出视口”，不要用 `canScrollForward` 判：它把内边距和键盘动画余量也算进去，底边会一直糊着。"
       ],
       "tokens": [
@@ -1179,8 +1274,8 @@
     {
       "name": "FathomBackToBottom",
       "zh": "回到最新",
-      "purpose": "列表滑离底部时右下角浮出强调色圆钮，点一下回到底并恢复跟随；聊天消息流与日志页共用",
-      "params": "state（LazyListState）、onClick、modifier、contentDescription、slack",
+      "purpose": "列表滑离底部时右下角浮出一小块玻璃箭头（透出正下方消息），点一下回到底并恢复跟随；不传 backdrop 时退回透明圆 + 断光线；聊天消息流与日志页共用",
+      "params": "state（LazyListState）、onClick、modifier、contentDescription、slack、backdrop",
       "usage": "Box(Modifier.fillMaxSize()) {\n    LazyColumn(state = listState) { … }\n    FathomBackToBottom(\n        state = listState,\n        onClick = { scope.launch { scrollToBottom() } },\n        modifier = Modifier.align(Alignment.BottomEnd).padding(FathomSpace.lg),\n    )\n}",
       "arguments": [
         {
@@ -1210,6 +1305,12 @@
         {
           "name": "slack",
           "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "backdrop",
+          "type": "FathomBackdrop?",
           "default": "",
           "note": ""
         }
@@ -1608,7 +1709,7 @@
     {
       "name": "FathomDrawer",
       "zh": "侧边栏抽屉",
-      "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部动作行），页面里不要再自己拼 scrim 与位移动画；现行标准形态是「把手」——把手悬浮、不占列宽，平板 docked 常驻、默认展开，手机浮层、默认收起，开合都点面板外沿那块把手",
+      "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部动作行），页面里不要再自己拼 scrim 与位移动画；现行标准形态是「把手」——把手悬浮、不占列宽，平板 docked 常驻、默认展开，手机浮层、默认收起，开合都点面板外沿那块把手。面板与把手都是液态玻璃（系统原生 backdrop 模糊 + 白雾 + 断光边），不是实色板",
       "params": "visible、onDismiss、side、width、modifier、content、onSettings、footerActions、docked、toggle、onToggle",
       "usage": "FathomDrawer(\n    visible = drawer,\n    onDismiss = { drawer = false },\n    side = FathomDrawerSide.Start, // 页内目录这类右侧栏传 End\n    width = FathomDrawerWidth.of(LocalConfiguration.current.screenWidthDp.dp),\n    content = { 列表() },\n    onSettings = { 打开设置() },\n    footerActions = { 扩展动作() }, // 右端不需要动作就不传\n    toggle = FathomDrawerToggle.Handle, // 平板再传 docked = true\n    onToggle = { drawer = !drawer },\n)",
       "arguments": [
@@ -1688,19 +1789,74 @@
         "页头让位：把手展开收起都压在正文最左，所以两端页头都要让 FathomDrawerHandleWidth + FathomSpace.sm（40 + 8dp），标题落在把手右边；不要只给手机让",
         "结构：面板＝content（占满剩余高度，列表自己 fillMaxSize）+ 底部动作行；抽屉本体不带标题，要不要标题由 content 决定；顶部不显示 App 标题",
         "底部动作行只有一种形态：onSettings 钉在左下角，footerActions 在右侧同一行。图标 22dp（FathomDrawerActionIconSize）、点区 38dp（FathomDrawerActionSize）、整行左右各 16dp（FathomSpace.xl）；没有分隔线、没有别的底色、也不是整行可点，点击只落在各自图标区。onSettings 为 null 时整行不出现（页内目录这类侧栏就是这样）",
+        "动作行里的按钮走 FathomIconButtonSlot（默认玻璃档）：面板是玻璃，按钮也是同一块材质上的小块玻璃，不要再手写 clip + background + clickable 的平涂圆底（2026-11-22 用户定）",
         "内边距：面板底色铺满整屏，内容让开状态栏与手势条；手机档再让开底部手势条，平板任务栏是自动隐藏的、不让",
         "重排：平板开合会改右侧正文宽度，文字重新换行、每行高度都变，旧的像素偏移对不上，内容会往上跳一截。宿主必须锚定——跟随中重新落到底、翻历史时把贴顶那一项放回视口顶，宽度变化期间再轻微淡出当过渡；手机是浮层、正文宽度不变，没有这个问题",
         "归属：侧栏属于它所在那一侧模块。方寸里它属于聊天页，要挂在页内部，滑到工具页时跟着一起走；别挂到外壳上，否则别的页也会浮着它",
         "右侧页内目录：side = End + External（开关放页头右端），不传 onSettings，所以没有底部动作行",
         "把手画法：横向 40dp（FathomDrawerHandleWidth）、竖向 38dp；靠面板的那一侧不描线，外侧三条边从左端渐隐，和侧栏看起来是一整块，不要加整圈 border。描边弧线的半径必须跟 clip 的圆角（FathomRadius.pill）对齐、只内缩半个描边；按 min(宽,高)/2 算会把弧画大，右上右下两角就露出线外",
         "两种入口都保留，但新页面一律用 Handle；External（页面自己顶栏放按钮）只留给还没迁的老页面",
-        "页面里不要手写 scrim + slideInHorizontally，直接用这个组件"
+        "页面里不要手写 scrim + slideInHorizontally，直接用这个组件",
+        "外沿投影：不是一条窄影子，而是从面板外沿起向屏幕另一头渐深的一整片横向渐变（边缘浓度 0 → 中段 20% → 远端 38% 黑），接缝看不出来。位置与宽度固定，开合只改浓度——展开渐显、收起渐隐，不做「从屏幕边划入/划出」的位移。别在页面里再叠 scrim 或阴影，也不要改成随面板平移"
       ],
       "tokens": [
         "FathomBreakpoint.tablet = 600dp"
       ],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/DrawerComponents.kt"
+    },
+    {
+      "name": "FathomBottomDrawer",
+      "zh": "底部抽屉",
+      "purpose": "底部抽屉：从屏幕底边滑上来的一块玻璃面板，默认占屏高 70%，给「只有列表」的子页面用——点遮罩或系统返回整块退下去，不占正文宽度；抽屉自己不带页头（无标题、无返回）。与侧边栏 FathomDrawer 分工不同：侧栏是模块常驻导航，这里是一次性的内容层",
+      "params": "visible、onDismiss、heightFraction、modifier、content",
+      "usage": "FathomBottomDrawer(\n    visible = servicesOpen,\n    onDismiss = { servicesOpen = false },\n    content = { ServicesScreen(onBack = { servicesOpen = false }) },\n)",
+      "arguments": [
+        {
+          "name": "visible",
+          "type": "Boolean",
+          "default": "",
+          "note": "由宿主状态控制；遮罩、滑入滑出都在组件内部"
+        },
+        {
+          "name": "onDismiss",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "heightFraction",
+          "type": "Float",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "高度：统一 70%（`FathomBottomDrawerHeight.fraction`），页面不许自己传别的比例。",
+        "材质：面板是液态玻璃（原生 backdrop 模糊 + 断光边，顶部两角 `FathomRadius.sheet`），雾跟主题走：浅色白雾、深色黑雾，浓度走 `FathomGlass.panelMistAlpha`。",
+        "抽屉不画页头：没有标题、没有左上角返回（2026-11-22 用户定），页面内容从面板顶部开始；关闭靠点遮罩或系统返回。",
+        "面板里的 `FathomCard` / `FathomListCard` 会自动切成玻璃（`LocalFathomGlassPanel`），雾与面板同一套；`FathomButton` 的 Ghost 档与 `FathomIconButton` 也会切玻璃；不要在抽屉里再铺实心底。",
+        "上方阴影与侧栏外沿投影同一套：不压暗整屏，只从面板顶边往上铺一片由浅到深的竖向渐变（顶 38% → 中 20% → 面板边 0），位置固定、开合只改浓度；不要改成整屏 scrim，也不要跟着面板上下平移。",
+        "退场动画期间 `content` 还会再画一帧，宿主一直传同一个页面即可，不用在 `visible=false` 时清空数据。",
+        "文件页（FilesScreen）、日志页与设置页这类整页表单/双栏页不进抽屉，保持整页滑入。"
+      ],
+      "tokens": [
+        "FathomRadius.sheet = 24dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomBottomDrawer.kt"
     },
     {
       "name": "FathomDrawerItem",
@@ -1980,6 +2136,262 @@
       "tokens": [],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomMenu.kt"
+    },
+    {
+      "name": "FathomDialog",
+      "zh": "弹窗",
+      "purpose": "确认、删除、选一项这类必须挡在页面中间的浮层：一块实色面板（不套玻璃）+ 标题 + 正文 + 右下角动作按钮，替代 Material AlertDialog",
+      "params": "onDismiss、title、titleMono、message、confirm、cancel、content",
+      "usage": "// 要弹的时候才组合它，关掉就是离开组合，宿主不用另存开合状态\nif (target != null) {\n    FathomDialog(\n        onDismiss = { target = null },\n        title = \"删除这一项？\",\n        message = \"删除后不能从 App 里恢复。\",\n        confirm = FathomDialogAction(\"删除\", tone = FathomButtonTone.Danger) {\n            remove()\n        },\n        cancel = FathomDialogAction(\"取消\", tone = FathomButtonTone.Transparent) {\n            target = null\n        },\n    )\n}",
+      "arguments": [
+        {
+          "name": "onDismiss",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "标题一句话；文件名、接口 key 这类传 titleMono = true 走等宽"
+        },
+        {
+          "name": "titleMono",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "message",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "confirm",
+          "type": "FathomDialogAction?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "cancel",
+          "type": "FathomDialogAction?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "Material AlertDialog 一律不用：48dp 按钮、字号与配色各自一套，和整套口径不一致（2026-11-22 用户定）。",
+        "面板不套玻璃（2026-11-22 用户定）：Dialog 是独立窗口，取不到宿主画面，玻璃做出来只是一块半透明暗纱；直接给 Sheet 实底 + 1dp 边线 + 24dp 投影。",
+        "版式固定：标题 titleLarge 17sp、正文 bodyMedium 13.5sp、按钮走 FathomButton，不许在页面里另写字号或 TextButton 配色。",
+        "按钮只有右下角一行：取消在左（Transparent）、确认在右（Primary / 破坏性用 Danger）；不要摆成整宽两等分。",
+        "点遮罩与系统返回都走 onDismiss；遮罩是一层浅压暗，不压成黑屏。",
+        "一次只弹一个：需要第二层确认时先把前一个关掉，不要叠窗口。"
+      ],
+      "tokens": [
+        "FathomSpace.xxl = 20dp",
+        "FathomSpace.sm = 6dp",
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.md = 8dp",
+        "FathomRadius.card = 18dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomDialog.kt"
+    },
+    {
+      "name": "FathomGlassIconButton",
+      "zh": "玻璃图标按钮",
+      "purpose": "透出下层内容的圆形玻璃按钮：系统原生 backdrop 模糊 + 黑/白雾 + 断光边，压在列表/图片/视频上才看得出效果；设备不支持或低内存时自动退回半透明实底",
+      "params": "edge、tint、mist、mistAlpha、wash、enabled",
+      "usage": "// 不需要挂录区，挂在内容之上即可：模糊由系统取这个矩形后面的真实画面\nFathomGlassIconButton(\n    contentDescription = \"回到最新\",\n    onClick = { scrollToBottom() },\n    tint = FathomColors.Accent,\n) { tint, _ -> Icon(painterResource(R.drawable.ic_send_arrow), null, tint = tint) }",
+      "arguments": [
+        {
+          "name": "contentDescription",
+          "type": "String",
+          "default": "",
+          "note": "读屏与点击动作的描述，只写动作"
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "backdrop",
+          "type": "FathomBackdrop?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "edge",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "tint",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "mist",
+          "type": "FathomGlassMist",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "mistAlpha",
+          "type": "Float?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "wash",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomGlass.kt"
+    },
+    {
+      "name": "rememberFathomBackdrop",
+      "zh": "页面录区（兼容保留）",
+      "purpose": "原生 backdrop 生效后不再需要录制，这个入口只为旧调用点保留：记下内容层的位置尺寸，不产生每帧重录开销",
+      "params": "无参；配套 Modifier.fathomBackdropSource(backdrop)",
+      "usage": "val backdrop = rememberFathomBackdrop()\nCompositionLocalProvider(LocalFathomBackdrop provides backdrop) { App() }\n// 新代码不必再挂 fathomBackdropSource，玻璃照样生效",
+      "arguments": [
+        {
+          "name": "返回值",
+          "type": "FathomBackdrop",
+          "default": "",
+          "note": "传给 LocalFathomBackdrop 或玻璃组件"
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomRadius.card = 18dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomGlass.kt"
+    },
+    {
+      "name": "FathomGlassSurface",
+      "zh": "玻璃面板",
+      "purpose": "任意形状（卡片圆角、胶囊、抽屉顶弧）的液态玻璃面板：系统原生 backdrop 模糊 + 黑/白雾 + 断光边，透明主题下卡片/工具条/浮层都用它，让页面自己的背景透上来；雾默认跟主题（深色黑雾、浅色白雾），不跟主题走时用 mist 强制",
+      "params": "shape、blurBackground、blurRadius、mist、mistAlpha、tint、tintAlpha、wash、fallback",
+      "usage": "FathomGlassSurface(\n    shape = RoundedCornerShape(topStart = FathomRadius.sheet, topEnd = FathomRadius.sheet),\n    blurRadius = 40.dp,\n    // 雾默认跟主题：深色黑雾、浅色白雾，不用自己染色\n    // 黑底上想要磨砂白：mist = FathomGlassMist.White\n) { Text(\"面板内容\") }",
+      "arguments": [
+        {
+          "name": "backdrop",
+          "type": "FathomBackdrop?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "shape",
+          "type": "Shape",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "blurBackground",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "blurRadius",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "mist",
+          "type": "FathomGlassMist",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "mistAlpha",
+          "type": "Float?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "tint",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "tintAlpha",
+          "type": "Float",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "wash",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "fallback",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomRadius.card = 18dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomGlass.kt"
     }
   ]
 }

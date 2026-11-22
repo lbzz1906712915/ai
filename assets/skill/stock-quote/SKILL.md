@@ -5,7 +5,7 @@ description: "A股、全球指数、商品、板块情绪与 ETF 行情的统一
 
 # 行情与视频取数
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。取数只走 MCP 工具 `guard(op="market.query")` / `guard(op="bili.extract")`；参数、响应字段与错误码查 `guard(op="system.help")` 与 `Core/toolplane/openapi.yaml`，本文只写用法、口径与陷阱，不重复接口字段，也不 curl 直连 HTTP 路由（仅供桥内部传输与本机运维）。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。取数走本机 HTTP 接口（这两条不进 MCP 常驻清单，需要时直接调，同一份 Envelope）：行情 `GET http://127.0.0.1:8888/v1/market`（`kind` 必填），视频 `GET http://127.0.0.1:8888/v1/bili?url=`。参数、响应字段与错误码见 `assets/Document/内容清单.md` 与 `Core/toolplane/openapi.yaml`，本文只写用法、口径与陷阱，不重复接口字段。
 
 ## 决策辅助（用户投资原则最高权重）
 
@@ -14,8 +14,8 @@ description: "A股、全球指数、商品、板块情绪与 ETF 行情的统一
 ## quote / announcement
 
 ```text
-guard(op="market.query", args={kind: "quote", symbol: "600346", analysis: true})
-guard(op="market.query", args={kind: "announcement", symbol: "600346", count: 5})
+curl "http://127.0.0.1:8888/v1/market?kind=quote&symbol=600346&analysis=true"
+curl "http://127.0.0.1:8888/v1/market?kind=announcement&symbol=600346&count=5"
 ```
 
 - 渠道：A股行情东方财富 push2，失败降级新浪/腾讯；日线 push2his，失败降级新浪；公告走巨潮资讯网。
@@ -26,9 +26,9 @@ guard(op="market.query", args={kind: "announcement", symbol: "600346", count: 5}
 ## global / gold / sox
 
 ```text
-guard(op="market.query", args={kind: "global", symbols: "nasdaq,sp500,hang_seng,hang_seng_tech"})
-guard(op="market.query", args={kind: "gold"})
-guard(op="market.query", args={kind: "sox"})
+curl "http://127.0.0.1:8888/v1/market?kind=global&symbols=nasdaq,sp500,hang_seng,hang_seng_tech"
+curl "http://127.0.0.1:8888/v1/market?kind=gold"
+curl "http://127.0.0.1:8888/v1/market?kind=sox"
 ```
 
 - 已接入：纳斯达克、标普500、恒生、恒生科技、恒生国企、美元指数（东财公开行情）；上海金 Au99.99（上金所延时行情）；费城半导体（东财 `RPT_INDUSTRY_INDEX`，仅最近交易日收盘）。
@@ -38,7 +38,7 @@ guard(op="market.query", args={kind: "sox"})
 ## sentiment（板块情绪面 / 韭菜指数数据层）
 
 ```text
-guard(op="market.query", args={kind: "sentiment", guba: true, boards: "BK0433,BK0475"})
+curl "http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true&boards=BK0433,BK0475"
 ```
 
 - 返回板块（496 行业＋504 概念）、全市场涨跌与量能、各维滚动历史分位；`guba=true` 附板块吧原料。全量含 guba 约 30-60 秒。
@@ -48,7 +48,7 @@ guard(op="market.query", args={kind: "sentiment", guba: true, boards: "BK0433,BK
 ## decision（买卖决策审计）
 
 ```text
-guard(op="market.query", args={kind: "decision", symbol: "600519", kline: 750, guba: true})
+curl "http://127.0.0.1:8888/v1/market?kind=decision&symbol=600519&kline=750&guba=true"
 ```
 
 把两套方法论一次跑完，输出「哪些规则被触发」的清单：`liehuo.checks`（箱体位置、量能分位、出货警戒）与 `leek.checks`（全市场宽度、两市量能分位、板块三维交叉），`stance` 给共振标签。阈值与判读口径在 `memory/liehuo-yanjing-methodology.md` 与 `memory/leek-index-methodology.md`，每个 check 的 `basis` 标注来源；声噪约 10-20 秒，只读样本库。
@@ -60,7 +60,7 @@ guard(op="market.query", args={kind: "decision", symbol: "600519", kline: 750, g
 ## chain（石化链价差指数）
 
 ```text
-guard(op="market.query", args={kind: "chain", window: 500, history: true})
+curl "http://127.0.0.1:8888/v1/market?kind=chain&window=500&history=true"
 ```
 
 价差确定性计算（纯 Python，零 LLM），短纤、瓶片、PTA/原油比值、聚酯链综合四类指标，公式随响应回传（不在此重复）。口径硬规则：
@@ -74,7 +74,7 @@ guard(op="market.query", args={kind: "chain", window: 500, history: true})
 ## etf（宽基份额侧证）
 
 ```text
-guard(op="market.query", args={kind: "etf", days: 40, symbols: "510300,510050"})
+curl "http://127.0.0.1:8888/v1/market?kind=etf&days=40&symbols=510300,510050"
 ```
 
 12 只宽基篮子（沪深300/上证50/中证500/中证1000/科创50/创业板，可自定义），给出份额市值、主力资金日K（5-60 天）与成交额相对 20 日均值倍数，按指数篮聚合。净申购＝份额变化×当日收盘，依赖本地份额日序列（每工作日 15:36 积累）；交易所份额 T+1 披露，冷启动返回 null 并带 `etf-db-coldstart`，不得当成「无申购」。
@@ -84,7 +84,7 @@ guard(op="market.query", args={kind: "etf", days: 40, symbols: "510300,510050"})
 ## B 站财经视频提取
 
 ```text
-guard(op="bili.extract", args={url: "BV18J8i6cEji"})
+curl "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 ```
 
 接受纯 BV 号、视频页 URL 或 b23.tv 短链。返回元数据、`transcript` 全文、带真实时间轴的分段，以及 `transcriptSource.engine`（`cc` 官方字幕 / `mlx-whisper` 本机转写）。有 CC 秒级返回；无字幕时下载音频后 1.5 倍速转写（本机 Apple Silicon，`uv run --with mlx-whisper` 临时环境，首次要拉模型），实测约 6-7 倍实时，长视频要给客户端 10 分钟以上超时，别提前判失败。
