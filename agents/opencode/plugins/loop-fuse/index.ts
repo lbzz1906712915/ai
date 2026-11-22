@@ -1,21 +1,25 @@
 import { Plugin } from "@opencode/plugin"
-import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 
-// 执行熔断：只拦"重复循环的客观特征"，不按调用次数拦——
-//   同一个调用原样重发、同一处改动反复改、同一文件反复写、同一内容没变还反复读、
-//   同一目标看了十几遍仍没任何写入、连续多次既没碰新目标也没写入（stall）、
-//   只改临时脚本反复重跑而源文件零改动（scratchChurn）。
-// 判定基于滑动时间窗＋内容指纹，不设任务总量上限：任务再长，只要一直在拿到新信息就不拦。
-// 2026-11-21 改判据：原来看"本轮调了多少次、有没有写过文件"，长任务里定位阶段必然误伤
-// （真实会话 21 次拦截里 20 次是这一条连环触发，30 次就拦，随后每 10 次再拦一次）。
-// 现在删掉 toolBurst / stuckOn / exploreOnly 三条"按次数拦"的判据；
-// "还没落笔"降为隔 remindAfter.step 次提醒一次，硬拦只认上面那些客观特征。
+// 执行熔断：只拦"客观重复"，不按调用次数拦，也不替模型判断"看够了没有"。
+// 保留四类判据：
+//   同一个调用原样重发、同一处改动反复改、同一文件反复写、只改临时脚本而源文件零改动。
+// 2026-11-22 用户定：删掉按次数提醒（remindAfter）、按目标计次（sameFocus）、
+// 连续空转计数（stall）、内容去重（同一份内容第二次读就换成占位说明）——
+// 那些是在替 AI 判断"该不该再看一遍"，而 AI 自己知道要看什么。
+//
+// 2026-11-22 又加两条（用户拍板 A+B，针对"一个症状查了 200 轮还不收"）：
+//   A 只读长跑提醒：连续 N 次调用没有写入、也没有问用户，就在下一次模型请求里塞一句
+//     「你在区分哪两个假设、哪个实验能切开」。只加一行提示，不拦、不结束轮次。
+//   B 同一目标反复探：同一文件或同一台设备在窗口内被点名超过 N 次，拦这一次并清零。
+//     拦的是"同一份材料换着关键词再翻一遍"，不是"查得太多"——换目标照常放行。
+// 与已删的那批的区别：A 不判定"看够了没有"，只要求报判据；B 的判据是同一目标被重复点名，
+// 客观可数，且拦一次就清零，不会把任务卡死。
+// 判定基于滑动时间窗＋内容指纹，不设任务总量上限：任务再长，只要一直在推进就不拦。
 // 轮次判定不依赖外部钩子：同一会话两次工具调用间隔超过 IDLE_GAP_MS 即视为新一轮。
 // 拦下的只是"这一次调用"：错误文案里写明原因，模型据此换方向继续干，不打断整轮。
-// 阈值与禁扫清单不写在这里：2026-11-21 起统一从 agents/opencode/gates.json 读，
-// 与守护侧 mcp_hub.py 共用同一份规则（那边管 MCP 工具，这边管内置工具）。
-// 读不到该文件就用下面的内置默认表，拦截不会因为缺文件而失效。
+// 阈值从 agents/opencode/gates.json 读，读不到用下面的内置默认表。
 // 日志落 ~/AI/.tmp/loop-fuse.log。
 const LOG = process.env.LOOP_FUSE_LOG ?? "/Users/mac/AI/.tmp/loop-fuse.log"
 // 同一份规则文件的路径。自测用 LOOP_FUSE_GATES 指到临时文件。
@@ -30,52 +34,59 @@ const MARKER_DIR = process.env.LOOP_FUSE_STATE ?? "/Users/mac/AI/Core/state/loop
 // 改规则优先改 gates.json；这里只在"文件不存在/解析失败"时生效。
 const DEFAULT_GATES = {
   scan: {
-    root: "/Users/mac/AI/",
+    // 扩展名：二进制、归档、数据库、日志、压缩后的第三方产物，整份读进来只有乱码。
+    // 少了 o/onnx/wasm/mp4 这些的后果是"strings 一遍二进制"：实测单条 100s。
+    denyExt: "\\.(apk|aab|zip|jar|aar|dylib|so|a|o|obj|rlib|rmeta|class|dex|pyc|task|onnx|wasm|tflite|pt|pth|bin|mmdb|dat|sqlite3|sqlite|db|db-wal|db-shm|whl|tar|gz|tgz|xz|7z|iso|dmg|ipa|mp4|mp3|wav|m4a|log|min\\.js)$",
+    // 目录：判据是性质，不是体积。禁的是第三方依赖源码、运行时安装包、编译产物与缓存、运行状态；
+    // 自己的源码、配置、模型信息、技能、记忆都照常扫。只拦递归"扫"，点名读单个文件放行。
     denyDirs: [
-      ["assets/runtime/", "3.8G 运行时二进制，版本看 assets/runtime/runtime.json"],
-      ["Core/state/", "734M 运行状态：日志/缓存/锁/密钥"],
-      ["Core/state/env-cache/", "安装包缓存"],
-      ["Core/state/api-logs/", "逐接口调用日志"],
-      ["Core/state/profiles/", "浏览器 profile"],
-      ["Core/state/storages/", "抓取原始数据"],
-      ["Core/dl/", "APK 安装包"],
-      ["node_modules/", "依赖"],
-      ["src-tauri/target/", "5.8G 编译产物"],
-      ["practice-back/runtime/", "服务运行日志"],
-      ["/.gradle/", "Gradle 缓存"],
-      ["/dist/", "构建输出"],
-      ["/build/", "编译产物"],
-      ["/.venv/", "Python 虚拟环境"],
-      ["/.venv314s/", "Python 虚拟环境"],
-      ["/__pycache__/", "字节码缓存"],
-      ["/.pytest_cache/", "测试缓存"],
-      ["/.dbg/", "调试产物"],
+      ["node_modules/", "第三方依赖源码，会随上游更新；要它怎么用去看 package.json 的版本和官方文档"],
+      ["bower_components/", "第三方依赖源码"],
+      [".venv*/", "Python 虚拟环境里的第三方包源码"],
+      ["site-packages/", "Python 第三方包源码"],
+      [".cargo/", "Rust 依赖源码缓存"],
+      [".rustup/", "Rust 工具链安装包"],
+      [".npm/", "npm 缓存"],
+      [".pnpm-store/", "pnpm 全局缓存"],
+      [".yarn/", "Yarn 缓存"],
+      [".m2/", "Maven 依赖缓存"],
+      [".gradle/", "Gradle 缓存，含下载的 AAR 与编译中间件"],
+      [".cxx/", "NDK 中间产物"],
+      ["assets/runtime/", "运行时安装包，版本登记在 assets/runtime/runtime.json"],
+      ["Core/dl/", "APK 安装包，版本登记在 Core/dl/versions.json"],
       ["Core/h5/_ort/", "onnxruntime 二进制"],
-      ["Core/vog/", "OCR 训练/样例数据"],
-      ["/.tmp/", "临时产物区"],
+      ["Core/h5/_mp/", "小程序运行时的第三方产物"],
+      ["build/", "编译产物，重跑构建就有"],
+      ["dist/", "构建输出"],
+      ["out/", "构建输出"],
+      ["target/", "编译产物"],
+      ["DerivedData/", "Xcode 编译产物"],
+      [".cache/", "通用缓存"],
+      ["Caches/", "macOS ~/Library/Caches"],
+      ["__pycache__/", "字节码缓存"],
+      [".pytest_cache/", "测试缓存"],
+      [".dbg/", "调试产物"],
+      ["Core/state/", "运行状态：日志/缓存/锁/密钥"],
+      ["runtime/", "服务运行时数据与日志，看末尾用 tail -n 100"],
+      ["output/", "逐日重渲染的成品"],
+      [".tmp/", "临时产物区"],
+      [".git/", "仓库历史，用 git 命令查"],
     ],
-    denyAbs: ["/Users/mac/.local/share/opencode/"],
-    allowFiles: ["assets/runtime/runtime.json", "Core/state/env-records.json"],
-    denyExt: "\\.(apk|aab|zip|jar|aar|dylib|so|a|task|mmdb|dat|sqlite3|sqlite|db|db-wal|db-shm|log)$",
-    safeVerbs: ["tail", "head", "wc", "du", "ls", "stat", "file", "find", "shasum", "sha256sum", "md5", "md5sum"],
-    writeVerbs: ["cp", "mv", "rm", "mkdir", "rmdir", "chmod", "chown", "touch", "tee", "ln", "install", "rsync", "git", "launchctl", "adb"],
-    sqliteDeny: { enabled: true },
+    probeDepth: 5,
   },
   fuse: {
-    // 硬拦只认重复与空转：同一个调用原样重发、同一处反复改、同一文件反复写、
-    // 同一份内容没变还反复读、同一目标反复看仍零写入、只改临时脚本源文件零改动、
-    // 以及连续多次既没碰新目标也没写入。remindAfter 只做"提醒落笔"，不封顶。
-    sameInput: { n: 3, windowMs: 120000 },
-    sameEdit: { n: 2, windowMs: 180000 },
-    fileWrite: { n: 20, windowMs: 600000 },
-    contentRead: { n: 4, windowMs: 300000 },
-    sameFocus: { n: 14, windowMs: 3600000 },
-    scratchChurn: { n: 8, windowMs: 600000 },
-    stall: { n: 25, windowMs: 3600000 },
-    remindAfter: { n: 60, step: 60 },
+    // 硬拦只认客观重复：同一调用原样重发、同一处反复改、同一文件反复写、
+    // 只改临时脚本而产品源码零改动。
+    sameInput: { n: 4, windowMs: 120000 },
+    sameEdit: { n: 3, windowMs: 180000 },
+    fileWrite: { n: 24, windowMs: 600000 },
+    scratchChurn: { n: 12, windowMs: 600000 },
+    // A 只读长跑：连续这么多次调用没有写入、也没有问用户，就注入一句提醒（不拦）
+    readOnlyNudge: { n: 25 },
+    // B 同一目标反复探：同一文件或同一设备在窗口内被点名超过 n 次，拦这一次并清零
+    targetProbe: { n: 6, windowMs: 600000 },
     idleGapMs: 180000,
   },
-  dedup: { contentMinBytes: 1500, contentMaxKeys: 400 },
 }
 
 function loadGates(): any {
@@ -129,17 +140,11 @@ function applyGates(g: any): void {
   // 逐键取值的后果是判据读到 undefined → 每次工具调用都在入口抛类型错，
   // 把读/写/执行全锁死（2026-11-21 实测把自己锁住一次，只能让用户手工修）。
   TH = { ...(DEFAULT_GATES as any).fuse, ...(g.fuse ?? {}) }
-  DEDUP_MIN_BYTES = g.dedup.contentMinBytes
-  DEDUP_MAX_KEYS = g.dedup.contentMaxKeys
   IDLE_GAP_MS = g.fuse.idleGapMs
-  AI_ROOT = g.scan.root
-  DENY_DIRS = g.scan.denyDirs
-  DENY_ABS = g.scan.denyAbs
-  ALLOW_FILES = new Set<string>(g.scan.allowFiles)
-  DENY_EXT = new RegExp(g.scan.denyExt, "i")
-  SAFE_VERB = new RegExp("(^|[\\s;&|(])(" + g.scan.safeVerbs.join("|") + ")(\\s|$)")
-  WRITE_VERB = new RegExp("(^|[\\s;&|(])(" + g.scan.writeVerbs.join("|") + ")(\\s|$)")
-  SQLITE_DENY = g.scan.sqliteDeny?.enabled !== false
+  DENY_EXT = new RegExp(g.scan?.denyExt ?? DEFAULT_GATES.scan.denyExt, "i")
+  DENY_DIRS = g.scan?.denyDirs ?? DEFAULT_GATES.scan.denyDirs
+  PROBE_DEPTH = g.scan?.probeDepth ?? DEFAULT_GATES.scan.probeDepth
+  SCAN_ROOT = g.scan?.root ?? "/Users/mac/AI/"
 }
 
 /** 每次工具调用前调一次：文件改过就重读，没改就直接返回 */
@@ -154,59 +159,25 @@ function refreshGates(): void {
   }
   GATES_MTIME = m
   applyGates(next)
-  log("gates.reloaded", {
-    file: GATES_FILE,
-    denyDirs: next.scan.denyDirs.length,
-    sqlite: next.scan.sqliteDeny?.enabled !== false,
-  })
+  log("gates.reloaded", { file: GATES_FILE })
 }
 
 // 由 applyGates() 灌值；声明成 let 是为了热加载能原地更新
 let TH: any = {}
-
-// 会话级内容去重：同一份内容（按输出全文哈希）在一个会话里只注入一次。
-// 第二次读到完全相同的输出就换成占位说明，避免大文件（开发规范、记忆正文）被反复塞进上下文。
-// 只看内容不看工具：read、cat/sed、文档接口同一条判据；文件改过哈希就变，正常重读不受影响。
-// 判据是"内容已经出现过"而不是"这个文件读过"，所以分页读、带 offset 读的新内容照样放行。
-let DEDUP_MIN_BYTES = 0
-let DEDUP_MAX_KEYS = 0
-
-type Seen = { n: number; bytes: number; target: string; tool: string }
-const seen = new Map<string, Map<string, Seen>>()
-
-function seenOf(sessionID: string): Map<string, Seen> {
-  let m = seen.get(sessionID)
-  if (!m) {
-    m = new Map()
-    seen.set(sessionID, m)
-  }
-  return m
-}
-
-function stubOf(hash: string, s: Seen): string {
-  return (
-    `[已省略重复内容] 本次会话第 ${s.n} 次读到同样内容` +
-    `（${s.bytes}B，sha ${hash}，来自 ${s.tool} ${s.target}），` +
-    `已完整出现在上下文里，这里不再重复注入。\n` +
-    `确实要看局部，用 offset/limit 或 grep 取那一段（内容不同会照常返回）。`
-  )
-}
 
 // 同一会话两次工具调用间隔超过这个时长即视为新一轮（用户重新发话了）。
 // 不依赖 session 钩子或事件流：实测两者在这个版本上都不总会触发，靠不住。
 let IDLE_GAP_MS = 0
 
 type Turn = {
-  /** 本轮真正执行了的工具调用次数（被禁扫区拒掉的不算：没执行、没推进） */
+  /** 本轮真正执行了的工具调用次数（被扩展名闸拒掉的不算：没执行、没推进） */
   tools: number
-  /** 本轮被禁扫区拦下的次数（只做日志，不进 tools 预算） */
+  /** 本轮被扩展名闸拦下的次数（只做日志） */
   denied: number
   blocks: number
   lastAt: number
   /** 上一次给守护落熔断标记的时刻：同一轮里短时间连环拦截不刷屏，最多每 15 秒一条 */
   lastMarkAt: number
-  /** 下次才允许再提醒"还没落笔"的工具调用水位；0 表示用 remindAfter.n */
-  exploreLimit: number
   /** 调用指纹 → 最近调用时刻（判"同参数重复"） */
   inputAt: Record<string, number[]>
   /** 文件路径 → 最近 edit/write 时刻 */
@@ -215,12 +186,14 @@ type Turn = {
   editAt: Record<string, number[]>
   /** 全部写操作的时刻：有写入＝有进展，刷屏不判空转 */
   wroteAt: number[]
-  /** 文件路径 → 最近 read 时刻 */
-  readAt: Record<string, number[]>
-  /** 文件路径 → 最近几次读到的内容哈希（判"读了也白读"） */
-  readHash: Record<string, string[]>
   /** 临时脚本路径 → 最近改写时刻（与 Session 的拆开：这一轮用得上就直接记） */
   scratchAt: Record<string, number[]>
+  /** 连续"只读"调用数：没有写入、也没有问用户（A 用它判长跑，写入或提问就清零） */
+  drift: number
+  /** 上一次提醒时的 drift 值：只在又涨了一整档（n）时再提醒一次，不刷屏 */
+  lastNudgeDrift: number
+  /** 同一目标（文件路径 / 设备串）→ 最近被点名的时刻（B 用） */
+  targetAt: Record<string, number[]>
 }
 
 /** 临时脚本（AI/.tmp 下）：自己落的一次性验证脚本，不算"改了产品代码" */
@@ -230,19 +203,8 @@ function isScratch(path: string): boolean {
 
 const turns = new Map<string, Turn>()
 
-// 会话级（不随轮次重置）打转计数：轮次按"两次调用间隔"切分，切分越细，
-// 跨轮的同方向打转就越难被累计到阈值。这两条只按会话窗口算。
+// 会话级（不随轮次重置）：只留"只在 .tmp 里打转"需要的两份记录。
 type Session = {
-  /** 连续未产生任何写入的工具调用次数；任何一次 write/edit 清零 */
-  dry: number
-  /** 关注点（文件路径／命令里的目标）→ 最近调用时刻 */
-  focusAt: Record<string, number[]>
-  /** 关注点 → 已经读到的最大 offset（分页读到新内容不算反复看同一份材料） */
-  progress: Record<string, number>
-  /** 本会话已经碰过的关注点：碰到新的就是新信息 */
-  seen: Set<string>
-  /** 连续多少次调用既没碰到新关注点、也没写入、也没读到新内容 */
-  stall: number
   /** 真实源码（非临时脚本）写入的时刻，用来判"只在 .tmp 里来回改" */
   realWriteAt: number[]
   /** 临时脚本路径 → 最近改写时刻 */
@@ -253,7 +215,7 @@ const sessions = new Map<string, Session>()
 function sessionOf(sessionID: string): Session {
   let s = sessions.get(sessionID)
   if (!s) {
-    s = { dry: 0, focusAt: {}, progress: {}, seen: new Set(), stall: 0, realWriteAt: [], scratchAt: {} }
+    s = { realWriteAt: [], scratchAt: {} }
     sessions.set(sessionID, s)
   }
   return s
@@ -261,119 +223,353 @@ function sessionOf(sessionID: string): Session {
 
 const WRITE_TOOLS = new Set(["edit", "write", "patch", "multiedit"])
 
-// ---------------------------------------------------------------- 禁扫区
-// 2026-11-21 用户反馈：小改动也跑两百多轮，大部分在盲扫不该扫的东西（运行时二进制、
-// 运行状态、编译产物、其他会话的会话库）。规则写在文档库里只能靠自觉，这里做成机械拦截：
-// 点名的目录不给 read/glob/grep，shell 里只许 tail/head/ls 这类不灌上下文的用法。
-// 要放行就给具体文件加上 allowFiles（如版本真相源 runtime.json）。
-// 2026-11-21 起清单从 gates.json 读，与守护侧 mcp_hub.py 共用一份；DEFAULT_GATES 是缺文件时的兜底。
-// 这些变量由 applyGates() 灌值（首启与热加载同一条路），所以是 let 而非 const。
-let AI_ROOT = ""
+// 问用户的工具：出现一次就算"有交代"，A 的只读连击清零（没有它，长跑计数会把"问过用户"也算成漂移）
+const ASK_TOOLS = new Set(["question", "ask"])
+
+/** A 的提醒文案：不判定"看够了没有"，只要求报判据 */
+function nudgeText(n: number): string {
+  return (
+    `[只读长跑] 已连续 ${n} 次工具调用没有落盘、也没有问用户。` +
+    `继续之前先在回复里答两句：现在在区分哪两个假设？哪个实验能一次切开？` +
+    `同一份材料不要换关键词再翻一遍，一次把要的取全；答不出就停下来问用户。`
+  )
+}
+
+/** 待注入的提醒：sessionID → 当时的只读连击数。由 session 的 context 钩子塞进下一次模型请求后消费掉 */
+const nudges = new Map<string, number>()
+
+// B 的目标：文件路径与设备串。只认真实存在的文件（正则里的字符、URL 自然落空），
+// 设备串（ip:port）就是"同一台机器"，换成别的目标照常放行。
+const DEVICE_RE = /\b\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}\b/g
+const PATH_RE = /(?:^|[\s"'=(<>|;,])((?:~|\/)[\w.@+\-/]*)/g
+
+/** 这一次调用点名了哪些"同一份材料"；写操作不参与（写有自己的判据） */
+function targetsOf(input: any): string[] {
+  const out = new Set<string>()
+  const add = (p: string): void => {
+    const abs = absOf(p)
+    if (!abs) return
+    try {
+      if (!statSync(abs).isFile()) return
+    } catch {
+      return
+    }
+    out.add("file:" + abs)
+  }
+  const explicit = targetPath(input)
+  if (explicit) add(explicit)
+  const body = typeof input?.command === "string" ? input.command : ""
+  if (body) {
+    for (const m of body.matchAll(PATH_RE)) add(m[1])
+    for (const m of body.matchAll(DEVICE_RE)) out.add("dev:" + m[0])
+  }
+  return [...out]
+}
+
+// ---------------------------------------------------------------- 扩展名闸 + 目录闸
+// 扩展名（2026-11-22）：二进制/归档/数据库/日志整份读只有乱码，一律拒。
+// 这些文件里的信息都有对应接口：日志用 tail -n 100，版本读 assets/runtime/runtime.json，
+// 会话正文走 opencode.session.digest，行情走 market.query。
+let DENY_EXT = new RegExp(DEFAULT_GATES.scan.denyExt, "i")
+
+// 目录闸：判据是目录的性质，不是体积。
+// 禁扫的是"没价值"的四类：第三方依赖源码（随上游版本变，要信息看文档）、
+// 运行时安装包（二进制）、编译产物与缓存（重跑就有）、运行状态（日志/库/上传件）。
+// 自己的源码、配置、模型信息、技能、记忆都照常扫。
+// 只拦"递归扫"——glob、grep、以及命令里对整目录做 find/ls -R/rg 这类；点名读其中某个文件放行，
+// 因为"具体哪个文件"是已知的，不会灌上下文。清单在 gates.json 的 scan.denyDirs，.ignore 是它的镜像。
 let DENY_DIRS: Array<[string, string]> = []
-let DENY_ABS: string[] = []
-let ALLOW_FILES = new Set<string>()
-// 二进制/归档/数据库：read 进去只有乱码，要信息就查对应索引或接口
-let DENY_EXT = /$^/
-// shell 里允许碰禁扫区的用法：只看大小/时间/尾部，不往上下文灌正文；写入类命令也不灌正文
-let SAFE_VERB = /$^/
-let WRITE_VERB = /$^/
-// 直连数据库：sqlite3 命令与内联 sqlite3.connect 一律拒，python3 本身照常
-let SQLITE_DENY = true
-const SQLITE_CMD = /(^|[\s;&|(])(sqlite3|\.dump|\.schema)(\s|$)|sqlite3\.connect\s*\(/
+// 往下探几层找禁扫目录：Project/fangcun/desktop/src-tauri/target 在第 5 层
+let PROBE_DEPTH = 5
+let SCAN_ROOT = "/Users/mac/AI/"
+
+/** 各种写法归一成绝对路径；认不出（含变量）就返回 null */
+function absOf(path: string, cwd = SCAN_ROOT): string | null {
+  if (!path) return null
+  let p = path.trim().replace(/^["']|["']$/g, "")
+  if (/\$|\*|\?|\[/.test(p)) return null
+  if (p === "~") p = "/Users/mac"
+  else if (p.startsWith("~/")) p = "/Users/mac/" + p.slice(2)
+  if (!p.startsWith("/")) p = cwd.replace(/\/+$/, "") + "/" + p
+  p = p.replace(/\/{2,}/g, "/").replace(/(^|\/)\.\//g, "$1").replace(/\/\.$/, "")
+  return p.replace(/\/+$/, "") || "/"
+}
+
+/** path 落在 dir 之内或就是 dir */
+function inside(path: string, dir: string): boolean {
+  const d = dir.replace(/\/+$/, "")
+  return path === d || path.startsWith(d + "/")
+}
+
+/** 命中禁扫目录则返回原因。按段匹配，所以 `.gradle/` 也能拦住仓库外的 ~/.gradle */
+function underDenyDirs(path: string, cwd = SCAN_ROOT): string | null {
+  const abs = absOf(path, cwd)
+  if (!abs) return null
+  const seg = abs + "/"
+  for (const [dir, why] of DENY_DIRS) {
+    const d = dir.replace(/^\/|\/+$/g, "")
+    // 允许清单里写通配（`.venv*`）：venv 目录常带版本号，一个个列会漏
+    if (d.includes("*")) {
+      const re = new RegExp("/" + d.split("/").map((x) => x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")).join("/") + "/")
+      if (re.test(seg)) return why
+    } else if (seg.includes("/" + d + "/")) return why
+  }
+  return null
+}
+
+/** 小而常见的缓存目录不单独拦：它们就在源码目录里躺着，拦了会让正常位置也搜不了 */
+const LIGHT = new Set(["__pycache__", ".pytest_cache", ".dbg", ".idea", ".vscode"])
+
+/**
+ * 从 root 往下扫，会钻进哪些禁扫目录：返回真正命中的相对路径（如 `desktop/src-tauri/target`）。
+ * 判据是目录性质（DENY_DIRS），不是体积——所以 Project/ 里的 App 源码照常能扫，
+ * 只有它下面的 target / build / node_modules 这类才会被点名。
+ * 探测到命中即停，不会深入 target 里面，所以再大的树也只是一次浅层 readdir。
+ */
+function denyUnder(root: string, cwd = SCAN_ROOT): string[] {
+  const abs = absOf(root, cwd)
+  if (!abs) return []
+  const hits = new Set<string>()
+  const walk = (dir: string, depth: number): void => {
+    if (depth > PROBE_DEPTH) return
+    let children: string[] = []
+    try {
+      children = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name)
+    } catch {
+      return
+    }
+    for (const name of children) {
+      // 小缓存目录就在源码旁边躺着，扫一下也只看名字，不值得拦
+      if (LIGHT.has(name)) continue
+      const child = dir + "/" + name
+      // 命中禁扫目录：记下真实路径，不再往里走
+      if (underDenyDirs(child, dir)) {
+        hits.add(child.slice(abs.length + 1))
+        continue
+      }
+      walk(child, depth + 1)
+    }
+  }
+  walk(abs, 1)
+  return [...hits]
+}
+
+/** 根是不是宽到一次扫会钻进禁扫目录：宽就返回提示，是具体子目录则返回 null */
+function scanRootBlock(root: string, cwd = SCAN_ROOT): string | null {
+  return tooWide(root, cwd, "glob")
+}
+
+/** 放过某个直接子目录的写法：find 和 grep 的选项不同，给错了等于没给 */
+function excludeHint(verb: string, name: string): string {
+  return /^find$/.test(verb) ? `-not -path "*/${name}/*"` : `--exclude-dir=${name}`
+}
+
+/**
+ * root 是不是宽到一次扫会整棵走一遍。
+ * verb 只影响提示里给的排除写法（find 不吃 --exclude-dir）。
+ */
+function tooWide(root: string, cwd: string, verb: string, excluded?: Set<string>): string | null {
+  const abs = absOf(root, cwd) ?? root
+  const need = denyUnder(root, cwd)
+  if (!need.length) return null
+  // 命中路径的任意一段被排掉，就算这棵已经排干净了
+  const left = need.filter((p) => !(excluded && p.split("/").some((seg) => isExcluded(seg, excluded))))
+  if (!left.length) return null
+  if (abs === SCAN_ROOT.replace(/\/+$/, "")) {
+    return `没有给具体子目录，等于全仓盲扫（会扫进 .git、assets/runtime、**/target、**/build）。先定位到具体子目录再搜`
+  }
+  const names = [...new Set(left.map((p) => p.split("/").pop() ?? p))]
+  return `${root} 往下会扫进 ${left.join(" / ")}，都是禁扫的第三方源码/构建产物/运行时/运行状态。` +
+    `要么往下定位到具体子目录，要么加 ${names.map((n) => excludeHint(verb, n)).join(" ")} 排掉`
+}
+
+/** 按 && || ; | 切开命令，但不切引号里的（grep -E "a|b" 是一个 pattern，不是管道） */
+function splitCmds(cmd: string): Array<{ seg: string; sep: string }> {
+  const out: Array<{ seg: string; sep: string }> = []
+  let buf = ""
+  let quote = ""
+  let sep = ""
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]
+    if (quote) {
+      buf += c
+      if (c === quote && cmd[i - 1] !== "\\") quote = ""
+      continue
+    }
+    if (c === '"' || c === "'") {
+      quote = c
+      buf += c
+      continue
+    }
+    const two = cmd.slice(i, i + 2)
+    if (two === "&&" || two === "||") {
+      out.push({ seg: buf, sep })
+      buf = ""
+      sep = two
+      i++
+      continue
+    }
+    if (c === ";" || c === "|") {
+      out.push({ seg: buf, sep })
+      buf = ""
+      sep = c
+      continue
+    }
+    buf += c
+  }
+  out.push({ seg: buf, sep })
+  return out
+}
+
+/** 命令里显式排掉的目录名（--exclude-dir=X / -not -path "*X*" / -prune） */
+function excludedNames(cmd: string): Set<string> {
+  const out = new Set<string>()
+  for (const m of cmd.matchAll(/--exclude-dir[= ]\s*["']?([^"'\s]+)/g)) out.add(m[1].replace(/\/+$/, ""))
+  // find 的写法：-not -path "*/.venv*" / -not -path "*/node_modules/*"
+  for (const m of cmd.matchAll(/-not\s+-path\s+["']?([^"'\s]+)["']?/g)) {
+    const seg = m[1].split("/").filter((x) => x && x !== "*" && x !== "**")
+    for (const s of seg) out.add(s)
+  }
+  return out
+}
+
+/** 这个目录名是不是已经被命令里的排除条件排掉了（支持 .venv* 这种通配） */
+function isExcluded(name: string, excluded: Set<string>): boolean {
+  if (excluded.has(name)) return true
+  for (const e of excluded) {
+    if (!e.includes("*")) continue
+    const re = new RegExp("^" + e.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$")
+    if (re.test(name)) return true
+  }
+  return false
+}
+
+/** 单横线但吃值的 find 选项（-path 这种末位不是 efmABC，按名字判） */
+const VALUE_SHORT = new Set([
+  "-path", "-ipath", "-wholename", "-iwholename", "-lname", "-ilname",
+  "-maxdepth", "-mindepth", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin",
+  "-size", "-perm", "-regex", "-iregex", "-user", "-group", "-newer", "-inum",
+  "-printf", "-fls", "-fprint", "-fprintf", "-samefile", "-used", "-links",
+])
+
+/** 这个选项是否要吃下一个 token 当值。短选项按末位字母判，`-rn` 这种簇不需要值 */
+function needsValue(tok: string): boolean {
+  if (!tok.startsWith("-")) return false
+  if (tok.includes("=")) return false
+  if (tok.startsWith("--")) {
+    return /^--(exclude|exclude-dir|include|glob|iglob|type|name|path|-path|maxdepth|mindepth|regexp|file|after|before|size|mtime|perm)$/.test(tok)
+  }
+  if (VALUE_SHORT.has(tok)) return true
+  return /[efmABC]$/.test(tok) // grep -e/-f/-m/-A/-B/-C
+}
+
+/** 这个 token 指向的是已存在的普通文件：grep 它不算递归扫目录 */
+function isNamedFile(tok: string, cwd: string): boolean {
+  const abs = absOf(tok, cwd)
+  if (!abs) return false
+  try {
+    return statSync(abs).isFile()
+  } catch {
+    return false
+  }
+}
 
 // 首启灌值。放这里（而不是 loadGates 里），是因为上面那些变量此时才都声明完。
 applyGates(loadGates())
 
-function underDeny(path: string): string | null {
-  let p = path.replace(/^~/, "/Users/mac")
-  if (!p.startsWith("/")) p = AI_ROOT + p.replace(/^\.\//, "")
-  const rel = p.startsWith(AI_ROOT) ? p.slice(AI_ROOT.length) : ""
-  // 用 "/段/段/" 形式判整段命中：避免 "build" 误伤 "buildx"、"state" 误伤 "stateful"
-  const seg = "/" + rel.replace(/\/+$/, "") + "/"
-  for (const [dir, why] of DENY_DIRS) {
-    const d = dir.replace(/^\/|\/+$/g, "")
-    if (!seg.includes("/" + d + "/")) continue
-    if (ALLOW_FILES.has(rel)) return null
-    if (rel.startsWith("Core/state/") && /\.json$/.test(rel)) return null
-    return why
-  }
-  for (const abs of DENY_ABS) if (p.startsWith(abs)) return "其他会话的会话库/缓存，整表扫会灌爆上下文"
-  if (DENY_EXT.test(p)) return "二进制或日志文件，用 tail / 对应索引代替"
-  return null
-}
-
 function denyReason(tool: string, input: any): string | null {
-  // 写入类工具永远放行：禁扫是不让"读"灌上下文，写是推进（临时脚本就落在 .tmp）
+  // 写入类工具永远放行：写是推进，产物落哪儿由用户决定
   if (WRITE_TOOLS.has(tool)) return null
   const target = targetPath(input)
-  if (target) {
-    const why = underDeny(target)
-    // .tmp 里是自己刚落的临时脚本：点名读单个文件放行，只禁整目录扫
-    if (why && !(tool === "read" && /(^|\/)\.tmp\//.test(target.replace(/^~/, "/Users/mac")))) {
-      return `${target} 在禁扫区（${why}）`
-    }
+  if (target && DENY_EXT.test(target.replace(/^~/, "/Users/mac"))) {
+    return `${target} 是二进制/归档/数据库/日志，整份读进来只有乱码`
   }
+  // 目录闸只拦"扫"：glob/grep 的 path 是搜索根。
+  // read 点名某个文件放行——文件名是已知的，不会因为目录属性改变结果。
   if (tool === "glob" || tool === "grep") {
     const scope = typeof input?.path === "string" ? input.path : ""
-    if (scope) {
-      const why = underDeny(scope)
-      if (why) return `${scope} 在禁扫区（${why}）`
+    if (!scope) {
+      return `没有给搜索根目录，等于全仓盲扫（会扫进 node_modules、assets/runtime、.git）。先想清楚在哪个子目录，再带 path 搜`
     }
+    if (DENY_EXT.test(scope)) {
+      return `${scope} 按后缀就是二进制/归档/数据库/日志，搜进来只有乱码`
+    }
+    const dir = underDenyDirs(scope)
+    if (dir) return `${scope} 在禁扫目录（${dir}），别扫这里；要什么文件直接点名读`
+    const heavy = scanRootBlock(scope)
+    if (heavy) return heavy
   }
-  const cmd = typeof input?.command === "string" ? input.command : typeof input?.code === "string" ? "" : ""
-  // shell 里碰禁扫区：只拦"灌正文"的读法；.tmp 是 AGENTS.md 要求的脚本落点，
-  // 执行自己落的临时脚本不算扫禁扫区（否则"先落盘再跑"的规矩自相矛盾）。
-  const SHELL_EXEMPT = new Set(["/.tmp/"])
-  if (cmd && !SAFE_VERB.test(cmd) && !WRITE_VERB.test(cmd)) {
-    const expanded = cmd.replace(/~(?=\/)/g, "/Users/mac")
-    for (const [dir, why] of DENY_DIRS) {
-      if (SHELL_EXEMPT.has(dir)) continue
-      const hit = dir.startsWith("/") ? expanded.includes(dir) : expanded.includes("/" + dir)
-      if (hit) {
-        return `命令要碰禁扫区 ${dir}（${why}），只允许 tail/head/ls/du/find 这类只看不灌的用法`
+  // shell：命令里把禁扫目录当搜索根（rg/grep -r/find/tree/fd/ls -R）就拦；
+  // tail/head/stat/ls/du 这类只看大小与末尾的用法不拦，点名读其中某个已知文件也不算扫。
+  const cmd = typeof input?.command === "string" ? input.command : ""
+  if (cmd) {
+    // 整份 cat 二进制/日志
+    const hit = cmd.match(/\bcat\s+(?:"([^"]+)"|'([^']+)'|([^\s|;&<>]+))/)
+    const file = hit ? (hit[1] ?? hit[2] ?? hit[3] ?? "") : ""
+    if (file && DENY_EXT.test(file.replace(/^~/, "/Users/mac"))) {
+      return `cat ${file} 会把整份日志/二进制灌进上下文，改用 tail -n 100`
+    }
+    // 把二进制当文本挖：strings/xxd/hexdump/objdump 打运行时或模型文件，实测单条 100s
+    const dump = cmd.match(/\b(strings|xxd|hexdump|objdump|otool|nm|binwalk)\b\s+(?:"([^"]+)"|'([^']+)'|([^\s|;&<>]+))/)
+    if (dump) {
+      const f = dump[2] ?? dump[3] ?? dump[4] ?? ""
+      if (f && (DENY_EXT.test(f) || underDenyDirs(f))) {
+        return `${dump[1]} ${f} 是在二进制里挖字符串，既慢又只有乱码；要它的行为就去读源码或文档`
       }
     }
-    for (const abs of DENY_ABS) {
-      if (expanded.includes(abs)) return "命令要碰其他会话的会话库，禁止整表读取"
+    // 递归扫：先取命令的工作目录，再逐条看搜索根
+    let cwd = SCAN_ROOT
+    for (const m of cmd.matchAll(/(?:^|[;&|]\s*|\s)cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/g)) {
+      const next = absOf(m[1], cwd)
+      if (next) cwd = next
     }
-    if (/(^|\s)cat\s/.test(cmd)) {
-      const hit = cmd.match(/\b[\w./~-]+\.(log|db|sqlite3?|apk|zip)\b/)
-      if (hit) return `cat ${hit[0]} 会把整份日志/二进制灌进上下文，改用 tail -n 100`
+    const excluded = excludedNames(cmd)
+    // 按命令分隔切开，逐段判：一段里可以既 cd 又 grep。
+    // 分隔符要一起取出来：`… | grep -E x` 是读标准输入，不是扫目录。
+    const pieces = splitCmds(cmd)
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const seg = pieces[pi].seg.trim()
+      const fedByPipe = pieces[pi].sep === "|"
+      const scanAt = seg.search(/(^|\s)(rg|ag|ack|grep|find|tree|fd)\s|(^|\s)ls\s+-\w*R/)
+      if (scanAt < 0) continue
+      const sub = seg.slice(scanAt).trim()
+      const verb = sub.match(/^(\S+)/)?.[1] ?? ""
+      const toks = sub.split(/\s+/).slice(1).map((s) => s.replace(/^['"]|['"]$/g, ""))
+      // 该命令自己的 cd 已经算进 cwd 了；这里只看搜索根
+      const roots: string[] = []
+      let namedFiles = 0
+      for (let i = 0; i < toks.length; i++) {
+        const tok = toks[i]
+        if (!tok || tok.startsWith("-")) continue
+        // 上一个 token 是"要吃值"的选项：这是它的值（-name / -path / -e），不是搜索根
+        if (needsValue(toks[i - 1] ?? "")) continue
+        if (/[*?[{]/.test(tok)) continue // 通配式，不是根
+        // 点名的已存在文件：grep 它不算递归扫目录（禁扫目录里的已知文件也一样）
+        if (isNamedFile(tok, cwd)) {
+          namedFiles++
+          continue
+        }
+        roots.push(tok)
+      }
+      // grep/rg/ag/ack/fd 的第一个非选项是匹配式；find/tree/ls 的第一个才是根
+      if (/^(grep|rg|ag|ack|fd)$/.test(verb)) roots.shift()
+      // 没有搜索根：要么是管道读标准输入，要么点名的是具体文件——都不是递归扫
+      if (!roots.length && (namedFiles > 0 || fedByPipe) && /^(grep|rg|ag|ack)$/.test(verb)) continue
+      const realRoots = roots.length ? roots : ["."]
+      for (const r of realRoots) {
+        const why = underDenyDirs(r, cwd)
+        if (why) return `命令要递归扫禁扫目录 ${r}（${why}）；要已知文件直接点名读，别扫整棵`
+      }
+      // 一次命令多个根时取最宽的那个判「太宽」：有具体子目录在，就说明它知道该搜哪儿
+      const wide = realRoots.map((r) => ({ r, need: denyUnder(r, cwd) })).find((x) => x.need.length)
+      if (wide) {
+        const block = tooWide(wide.r, cwd, verb, excluded)
+        if (block) return block
+      }
     }
-  }
-  // 直连数据库：与守护侧同一条规则（gates.json 的 scan.sqliteDeny）。
-  // 会话库/序列库里的信息都有对应接口，直连只会反复重学表结构；python3 本身不禁。
-  if (SQLITE_DENY && cmd && SQLITE_CMD.test(cmd)) {
-    return "命令在直连 SQLite（sqlite3 / sqlite3.connect）。" +
-      "会话正文查 guard_opencode_sessions_list / session_digest，记忆查 guard_search（source=memory），" +
-      "行情与分位查对应 /v1/market 接口；确实要临时核对表结构，先问用户"
   }
   return null
 }
-
-/**
- * 这次调用"在看什么"。只认得出具体目标（文件路径／命令里的文件名）才算；
- * 认不出来就返回 undefined、不参与 sameFocus / stall 判定——避免把一堆无关的
- * execute/shell 调用都归到工具名下，误判成打转。
- * 作用是把"grep 同一个导出文件 15 次"归到同一个关注点上。
- */
-function focusKey(tool: string, input: any): string | undefined {
-  const p = targetPath(input)
-  if (p) return p
-  let cmd = typeof input?.command === "string" ? input.command
-    : typeof input?.code === "string" ? input.code
-    : typeof input?.pattern === "string" ? input.pattern
-    : ""
-  // 去掉 "cd xxx &&" 前缀：否则一堆互不相干的命令都会被归到同一个目录，
-  // 反而凑出假的"同一目标反复看"。
-  cmd = cmd.replace(/^\s*cd\s+[^\s&;|]+\s*(?:&&|;|\|\|)\s*/, "")
-  // 先认带扩展名的文件（db/txt/json…），比裸目录更能代表"在看哪份材料"
-  const file = cmd.match(/\b[\w.-]+\.(?:txt|json|jsonl|ts|tsx|js|py|md|log|db|sqlite|plist|html|css|yaml|yml|toml|sh)\b/)
-  if (file) return file[0]
-  const path = cmd.match(/(?:~|\/)[\w./@-]{3,}/)
-  return path ? path[0] : undefined
-}
-
 
 function log(kind: string, data: unknown) {
   try {
@@ -401,14 +597,14 @@ function newTurn(): Turn {
     blocks: 0,
     lastAt: Date.now(),
     lastMarkAt: 0,
-    exploreLimit: 0,
     inputAt: {},
     writeAt: {},
-    wroteAt: [],
     editAt: {},
-    readAt: {},
-    readHash: {},
+    wroteAt: [],
     scratchAt: {},
+    drift: 0,
+    lastNudgeDrift: -1_000_000,
+    targetAt: {},
   }
 }
 
@@ -471,28 +667,58 @@ export default Plugin.define({
       let reason: string | null = null
       let hint = STOP_HINT
 
-      // 禁扫区：先在入口挡住，别让大目录/二进制/其他会话的库进上下文
+      // 入口闸：扩展名（二进制/归档/日志）与禁扫目录，先在入口挡住，别让整棵灌进上下文
       const denied = denyReason(tool, input)
       if (denied) {
         // 被拒的调用不算"本轮调了工具"：它没执行、没进上下文、没推进任务。
-        // 计进去会让禁扫区越碰越早触发"只查不写"，等于同一件事被罚两遍。
         t.denied += 1
         log("deny", { sessionID, tool, target: String(targetPath(input) ?? ""), reason: denied })
         throw new Error(
-          `[禁扫区] ${denied}。换条路：要改的文件用 guard(op="search") 定位，` +
-          `日志用 tail -n 100，版本读 assets/runtime/runtime.json；` +
-          `清单与替代做法见 guard(op="search", args={source:"doc", q:"禁扫区"})。` +
-          `别为绕过这条限制去找别的路径。`,
+          `[入口闸] ${denied}。` +
+          `要找已知文件就点名读；要全仓搜按关键词定位到具体目录再搜。` +
+          `日志用 tail -n 100，版本读 assets/runtime/runtime.json，` +
+          `会话正文 curl 127.0.0.1:8888/v1/opencode/session/digest，行情 curl 127.0.0.1:8888/v1/market。`,
         )
       }
       t.tools += 1
+
+      // A/B 的共同底座：有写入或问过用户＝有交代，连击清零；否则累加
+      if (WRITE_TOOLS.has(tool) || ASK_TOOLS.has(tool)) t.drift = 0
+      else t.drift += 1
+
+      // B：这次调用点名了哪些同一目标、各被点名几次。
+      const thTarget = TH.targetProbe ?? { n: 6, windowMs: 600000 }
+      let probeKey: string | null = null
+      let nProbe = 0
+      // 写过的文件再读是核对改得对不对，不算「换关键词反复翻」：写一次就把该目标的计数清零，
+      // 所以「改 → 读 → 改 → 读」的编辑循环不会攒到上限；只有一直只读、不落盘才会被拦。
+      if (WRITE_TOOLS.has(tool)) {
+        const written = targetPath(input)
+        const abs = written ? absOf(written) : null
+        if (abs) {
+          const key = "file:" + abs
+          if (t.targetAt[key]?.length) {
+            t.targetAt[key] = []
+            log("probe.reset", { sessionID, tool, target: key })
+          }
+        }
+      } else {
+        for (const key of targetsOf(input)) {
+          const arr = (t.targetAt[key] ??= [])
+          recent(arr, thTarget.windowMs, now).push(now)
+          if (arr.length > nProbe) {
+            nProbe = arr.length
+            probeKey = key
+          }
+        }
+      }
 
       const fp = fingerprint(tool, input)
       const inputTimes = fp ? (t.inputAt[fp] ??= []) : null
       const nInput = inputTimes ? (recent(inputTimes, TH.sameInput.windowMs, now).push(now), inputTimes.length) : 0
 
       const file = targetPath(input)
-      const writable = !!file && ["edit", "write", "patch", "multiedit"].includes(tool)
+      const writable = !!file && WRITE_TOOLS.has(tool)
 
       // 写：同一文件短窗口内反复改
       let nWrite = 0
@@ -512,64 +738,16 @@ export default Plugin.define({
         }
       }
 
-      // 读：同一文件短窗口内反复读，且最近两次内容一样（文件没变还一直看）
-      let nRead = 0
-      let readSame = false
-      if (file && tool === "read") {
-        const arr = (t.readAt[file] ??= [])
-        recent(arr, TH.contentRead.windowMs, now).push(now)
-        nRead = arr.length
-        const hs = t.readHash[file] ?? []
-        readSame = hs.length >= 2 && hs[hs.length - 1] === hs[hs.length - 2]
-      }
-
-      // 会话级：这一次调用到底有没有"拿到新信息"
+      // 只在临时脚本里打转：同一份 .tmp 脚本反复改，期间产品源码一个字没动
       const s = sessionOf(sessionID)
-      const isRead = tool === "read" && !!file
-      const focus = focusKey(tool, input)
-      let nFocus = 0
-      let newInfo = false
-      if (focus) {
-        // 分页读在推进：offset 比之前读到的更深，就是在读新内容，不算"反复看同一份材料"
-        const offset = typeof input?.offset === "number" ? input.offset : undefined
-        const advanced = isRead && offset !== undefined && offset > (s.progress[focus] ?? -1)
-        if (!s.seen.has(focus)) {
-          s.seen.add(focus)
-          newInfo = true // 新文件／新目标就是新信息，定位阶段本来就该如此
-        }
-        if (advanced) {
-          s.progress[focus] = offset
-          s.focusAt[focus] = []
-          newInfo = true
-        } else {
-          const farr = (s.focusAt[focus] ??= [])
-          recent(farr, TH.sameFocus.windowMs, now).push(now)
-          nFocus = farr.length
-        }
-      }
-
-      // 进展只认"真实源码写入"；只改临时脚本不算——"改一版脚本、跑一次"正是最隐蔽的打转形态
-      const realWrite = writable && !isScratch(file!)
-      if (realWrite) {
-        s.dry = 0
-        s.stall = 0
-        s.realWriteAt.push(now)
-      } else {
-        s.dry += 1
-        // 只对"认得出在看什么"的调用累计空转：一堆互不相干的命令本来就不是打转
-        s.stall = newInfo || !focus ? 0 : s.stall + 1
-      }
       let nScratch = 0
       if (writable && isScratch(file!)) {
         const arr = (s.scratchAt[file!] ??= [])
         recent(arr, TH.scratchChurn.windowMs, now).push(now)
         nScratch = arr.length
       }
+      if (writable && !isScratch(file!)) s.realWriteAt.push(now)
       const realWroteRecently = recent(s.realWriteAt, TH.scratchChurn.windowMs, now).length > 0
-
-      // 读同一文件但内容每次都变了（日志、生成物、刚被改过）不算白读：
-      // 只有最近两次读到的内容一模一样，才把"同一调用重复"当循环。
-      const blindRead = isRead && readSame
 
       if (nSameEdit > TH.sameEdit.n) {
         // 最优先：同一段文字在几分钟里反复改来改去，是最典型的原地打转
@@ -582,26 +760,23 @@ export default Plugin.define({
       } else if (nWrite > TH.fileWrite.n) {
         reason = `同一文件 ${TH.fileWrite.windowMs / 60000} 分钟内已改 ${nWrite} 次：${file}`
         hint = "这个文件先别动了，用正文说明改到哪、还差什么、卡在哪，等用户裁决。"
-      } else if (nRead > TH.contentRead.n && blindRead) {
-        reason = `同一文件 ${TH.contentRead.windowMs / 1000} 秒内已读 ${nRead} 次，内容一直没变：${file}`
-        hint = "内容已在上下文里，不要重复读；用现有信息动手或说明卡点。"
-      } else if (nInput > TH.sameInput.n && !isRead) {
+      } else if (nInput > TH.sameInput.n) {
         reason = `同一调用 ${TH.sameInput.windowMs / 1000} 秒内已重复 ${nInput} 次：${tool} ${JSON.stringify(input).slice(0, 120)}`
         hint = "结果已在上下文里，不要重发同一请求；换参数、换方向，或直接用现有结果作答。"
-      } else if (nFocus > TH.sameFocus.n && s.dry >= TH.sameFocus.n) {
-        // 跨轮也累计：同一份东西看了十几次、期间一个字节没写，才是原地打转
-        reason = `同一目标 ${TH.sameFocus.windowMs / 60000} 分钟内已看 ${nFocus} 次，期间 ${s.dry} 次调用没有任何写入：${focus}`
-        hint = "别再翻同一份材料了：把已确认的结论用正文写出来，告诉用户还缺什么，等指示。"
-      } else if (s.stall > TH.stall.n) {
-        // 兜底：连续很多次既没碰新目标、也没写入，等于一直在同一小块里转圈
-        reason = `连续 ${s.stall} 次调用既没碰到新目标也没写入，一直在原地转圈`
-        hint = "换方向：要么动手改，要么用正文给出结论和还差什么，等用户裁决。"
-      } else if (t.tools > (t.exploreLimit || TH.remindAfter.n) && t.wroteAt.length === 0) {
-        // 只查不写：只做"提醒一次"，间隔按 step 递增。
-        // 原来每 10 次连环拦，长任务里必然误伤；判"真打转"交给上面几条客观特征。
-        reason = `本轮已调工具 ${t.tools} 次，还没落过一次笔`
-        hint = "先落一版改动或把结论写出来，再继续查；确实还动不了，就说明卡在哪。"
-        t.exploreLimit = t.tools + TH.remindAfter.step
+      } else if (nProbe > thTarget.n) {
+        // B：同一份材料换着关键词再翻一遍。拦一次就清零，同一个目标不会在窗口里被一直拦
+        reason = `同一目标 ${thTarget.windowMs / 60000} 分钟内已探测 ${nProbe} 次：${probeKey}`
+        hint = "这份材料别再换关键词翻了：把要的片段一次取全（先落个脚本再跑一段），或换成能一次切开假设的实验。"
+        if (probeKey) t.targetAt[probeKey] = []
+      }
+
+      // A：只读长跑不拦，只攒一句提示，由 session 的 context 钩子在下一次模型请求里注入。
+      // 每次涨满一整档才提醒一次（25、50、75…），不会每调一次工具就刷一行。
+      const nudgeAt = TH.readOnlyNudge?.n ?? 25
+      if (t.drift >= nudgeAt && t.drift - t.lastNudgeDrift >= nudgeAt) {
+        t.lastNudgeDrift = t.drift
+        nudges.set(sessionID, t.drift)
+        log("nudge", { sessionID, drift: t.drift, tools: t.tools, blocks: t.blocks })
       }
 
       if (!reason) return
@@ -619,52 +794,26 @@ export default Plugin.define({
       throw new Error(`[执行熔断] ${reason}。${hint}`)
     })
 
-    // 内容级去重：同样的输出第二次出现就换占位说明，别再占上下文
-    await ctx.tool.hook("execute.after", async (event) => {
-      const e = event as any
-      if (e.status !== "completed") return
-      const res = e.result ?? {}
-      const parts: any[] = Array.isArray(res.content) ? res.content : []
-      const text = parts
-        .filter((p) => p && p.type === "text")
-        .map((p) => String(p.text ?? ""))
-        .join("\n")
-      const raw = text || (typeof res.output === "string" ? res.output : "")
-      const sessionID = String(e.sessionID ?? "")
-      const tool = String(e.tool ?? "")
-      const args = e.input ?? {}
-      const hash = createHash("sha1").update(raw).digest("hex").slice(0, 16)
-
-      // 读的内容指纹：判"同一文件反复读但内容没变"用，大小不限（短文件也要认）
-      const file = targetPath(args)
-      if (file && tool === "read") {
-        const t = turnOf(sessionID)
-        const hs = (t.readHash[file] ??= [])
-        hs.push(hash)
-        if (hs.length > 4) hs.splice(0, hs.length - 4)
-      }
-
-      const bytes = Buffer.byteLength(raw)
-      if (bytes < DEDUP_MIN_BYTES) return
-
-      const target = String(
-        args.filePath ?? args.path ?? args.file ?? args.command ?? "",
-      ).slice(0, 160)
-      const m = seenOf(sessionID)
-      const prev = m.get(hash)
-      if (prev) {
-        prev.n += 1
-        const stub = stubOf(hash, prev)
-        if (typeof res.output === "string") res.output = stub
-        if (parts.length) res.content = [{ type: "text", text: stub }]
-        log("dedup", { sessionID, tool, target, bytes, hash, nth: prev.n })
-        return
-      }
-      if (m.size >= DEDUP_MAX_KEYS) {
-        const oldest = m.keys().next().value
-        if (oldest) m.delete(oldest)
-      }
-      m.set(hash, { n: 1, bytes, target, tool })
-    })
+    // A 的投递口：模型每次请求前，把攒下的那句提醒塞进 system，用一次就丢。
+    // 提醒只是提醒，注册失败不该影响熔断本身，所以单独兜住并记日志。
+    try {
+      await ctx.session.hook("context", (event: any) => {
+        const sid = String(event?.sessionID ?? "")
+        const n = nudges.get(sid)
+        if (!n) return
+        nudges.delete(sid)
+        const sys = event?.system
+        // 只要 system 不是数组就当作投递失败，并留着这条提醒下次再投（否则会静默丢一句话）
+        if (!Array.isArray(sys)) {
+          nudges.set(sid, n)
+          log("nudge.skipped", { sessionID: sid, drift: n, systemType: typeof sys })
+          return
+        }
+        sys.push({ type: "text", text: nudgeText(n) })
+        log("nudge.delivered", { sessionID: sid, drift: n, systemParts: sys.length })
+      })
+    } catch (err) {
+      log("nudge.hook.fail", { error: String(err) })
+    }
   },
 })

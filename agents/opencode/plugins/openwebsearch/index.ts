@@ -4,7 +4,7 @@ import { Plugin } from "@opencode/plugin"
 // 根因：OpenCode 内置 websearch 只认 exa/firecrawl/parallel/tavily/tinyfish 五家，
 // 未配置任何一家时报 "Web search cancelled"。此插件注册供应商
 // "openwebsearch"（走守护工具面 GET http://127.0.0.1:8888/v1/search，
-// 与 MCP guard_search_web 同一条路、同一份引擎允许清单）并设为默认。
+// 与本机工具面 GET /v1/search 同一条路、同一份引擎允许清单）并设为默认。
 interface SearchResponse {
   ok?: boolean
   error?: { code?: string; message?: string } | null

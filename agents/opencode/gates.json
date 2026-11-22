@@ -1,191 +1,168 @@
 {
-  "version": 1,
-  "_doc": "拦截规则的唯一真相源。两个执行器共同读这一份：plugins/loop-fuse（管 OpenCode 内置工具）与 Core/guard/mcp_hub.py（管 guard_* MCP 工具）。只放数据，不含代码；改规则只改这里。读不到此文件时两边各自回落到内置默认，拦截不会失效。",
+  "version": 5,
+  "_doc": "拦截规则的唯一真相源。执行器：plugins/loop-fuse（管 OpenCode 内置工具）。只放数据，不含代码；改规则只改这里。读不到此文件时回落到内置默认。.ignore 是 denyDirs 的镜像，给 rg/fd 这类自己读 ignore 文件的工具用。",
   "scan": {
-    "_doc": "零收益红线：命中即拒。根目录之外的绝对路径只按 denyAbs 与 denyExt 判。",
+    "_doc": "判据是目录的性质，不是体积。禁扫的四类：①第三方依赖源码（会随上游版本变，要它的信息去官网/文档，不分析源码）；②运行时安装包（二进制，版本登记在 runtime.json / versions.json）；③编译产物与缓存（重跑一次就有，内容不可读）；④运行状态（日志/数据库/上传件，要末尾用 tail）。其余一律允许：自己的源码（Project/**、Core/guard）、配置、模型信息、技能、记忆（knowledge/、agents/、assets/Document、assets/skill）都照常扫。",
     "root": "/Users/mac/AI/",
+    "denyExt": "\\.(apk|aab|zip|jar|aar|dylib|so|a|o|obj|rlib|rmeta|class|dex|pyc|task|onnx|wasm|tflite|pt|pth|bin|mmdb|dat|sqlite3|sqlite|db|db-wal|db-shm|whl|tar|gz|tgz|xz|7z|iso|dmg|ipa|mp4|mp3|wav|m4a|log|min\\.js)$",
+    "_extDoc": "后缀是硬特征：二进制、归档、数据库、日志，以及 min.js 这类压缩后的第三方产物。整份读只有乱码，要它的能力就查文档。",
     "denyDirs": [
       [
+        "node_modules/",
+        "第三方依赖源码，会随上游更新；要它怎么用去看 package.json 的版本和官方文档"
+      ],
+      [
+        "bower_components/",
+        "第三方依赖源码"
+      ],
+      [
+        ".venv*/",
+        "Python 虚拟环境里的第三方包源码（.venv/.venv314/.venv314s）"
+      ],
+      [
+        "site-packages/",
+        "Python 第三方包源码"
+      ],
+      [
+        ".cargo/",
+        "Rust 依赖源码缓存"
+      ],
+      [
+        ".rustup/",
+        "Rust 工具链安装包"
+      ],
+      [
+        ".npm/",
+        "npm 缓存"
+      ],
+      [
+        ".pnpm-store/",
+        "pnpm 全局缓存"
+      ],
+      [
+        ".yarn/",
+        "Yarn 缓存"
+      ],
+      [
+        ".m2/",
+        "Maven 依赖缓存"
+      ],
+      [
+        ".gradle/",
+        "Gradle 缓存，含下载的 AAR 与编译中间件"
+      ],
+      [
+        ".cxx/",
+        "NDK 中间产物"
+      ],
+      [
         "assets/runtime/",
-        "3.8G 运行时二进制，版本看 assets/runtime/runtime.json"
-      ],
-      [
-        "Core/state/",
-        "734M 运行状态：日志/缓存/锁/密钥"
-      ],
-      [
-        "Core/state/env-cache/",
-        "安装包缓存"
-      ],
-      [
-        "Core/state/api-logs/",
-        "逐接口调用日志"
-      ],
-      [
-        "Core/state/profiles/",
-        "浏览器 profile"
-      ],
-      [
-        "Core/state/storages/",
-        "抓取原始数据"
+        "运行时安装包（3.9G 二进制），版本登记在 assets/runtime/runtime.json"
       ],
       [
         "Core/dl/",
-        "APK 安装包"
-      ],
-      [
-        "node_modules/",
-        "依赖"
-      ],
-      [
-        "src-tauri/target/",
-        "5.8G 编译产物"
-      ],
-      [
-        "practice-back/runtime/",
-        "服务运行日志"
-      ],
-      [
-        "/.gradle/",
-        "Gradle 缓存"
-      ],
-      [
-        "/dist/",
-        "构建输出"
-      ],
-      [
-        "/build/",
-        "编译产物（gallery 69M、browser 73M、music 124M）"
-      ],
-      [
-        "/.venv/",
-        "Python 虚拟环境"
-      ],
-      [
-        "/.venv314s/",
-        "Python 虚拟环境"
-      ],
-      [
-        "/__pycache__/",
-        "字节码缓存"
-      ],
-      [
-        "/.pytest_cache/",
-        "测试缓存"
-      ],
-      [
-        "/.dbg/",
-        "调试产物"
+        "APK 安装包，版本登记在 Core/dl/versions.json"
       ],
       [
         "Core/h5/_ort/",
         "onnxruntime 二进制"
       ],
       [
-        "Core/vog/",
-        "OCR 训练/样例数据"
+        "Core/h5/_mp/",
+        "小程序运行时的第三方产物"
       ],
       [
-        "/.tmp/",
-        "临时产物区"
+        "build/",
+        "编译产物，重跑构建就有"
+      ],
+      [
+        "dist/",
+        "构建输出"
+      ],
+      [
+        "out/",
+        "构建输出"
+      ],
+      [
+        "target/",
+        "编译产物（src-tauri 数 G）"
+      ],
+      [
+        "DerivedData/",
+        "Xcode 编译产物"
+      ],
+      [
+        ".cache/",
+        "通用缓存"
+      ],
+      [
+        "Caches/",
+        "macOS ~/Library/Caches"
+      ],
+      [
+        "__pycache__/",
+        "字节码缓存"
+      ],
+      [
+        ".pytest_cache/",
+        "测试缓存"
+      ],
+      [
+        ".dbg/",
+        "调试产物"
+      ],
+      [
+        "Core/state/",
+        "运行状态：日志/缓存/锁/密钥"
+      ],
+      [
+        "runtime/",
+        "服务运行时数据与日志（sqlite、上传件），看末尾用 tail -n 100"
+      ],
+      [
+        "output/",
+        "逐日重渲染的成品"
+      ],
+      [
+        ".tmp/",
+        "临时产物区，自己落的脚本点名读即可"
+      ],
+      [
+        ".git/",
+        "仓库历史，用 git 命令查"
       ]
     ],
-    "denyAbs": [
-      "/Users/mac/.local/share/opencode/"
-    ],
-    "allowFiles": [
-      "assets/runtime/runtime.json",
-      "Core/state/env-records.json"
-    ],
-    "denyExt": "\\.(apk|aab|zip|jar|aar|dylib|so|a|task|mmdb|dat|sqlite3|sqlite|db|db-wal|db-shm|log)$",
-    "safeVerbs": [
-      "tail",
-      "head",
-      "wc",
-      "du",
-      "ls",
-      "stat",
-      "file",
-      "find",
-      "shasum",
-      "sha256sum",
-      "md5",
-      "md5sum"
-    ],
-    "writeVerbs": [
-      "cp",
-      "mv",
-      "rm",
-      "mkdir",
-      "rmdir",
-      "chmod",
-      "chown",
-      "touch",
-      "tee",
-      "ln",
-      "install",
-      "rsync",
-      "git",
-      "launchctl",
-      "adb"
-    ],
-    "sqliteDeny": {
-      "enabled": true,
-      "why": "直连 SQLite 拿不到接口已抽好的结论（干净正文、剔除注入段、历史分位），只会反复重学表结构"
-    }
+    "_scopeDoc": "只拦『扫』：根落进禁扫目录要拦；根是它的祖先、往下会钻进禁扫目录也要拦（grep -rn x . 会自己钻进 .git、assets/runtime、**/target，实测 6 次跑满 120s 超时）。拦住时给两条出路：往下定位到具体子目录，或用 --exclude-dir / -not -path 逐个排掉。点名读某个已知文件永远放行；管道喂给 grep 的（读标准输入）不算扫。",
+    "probeDepth": 5,
+    "_probeDoc": "判断『往下会不会钻进禁扫目录』时最多看几层。Project/fangcun/desktop/src-tauri/target 是第 5 层；命中即停，不再往 target 深处走，所以再深也不会慢。"
   },
   "fuse": {
-    "_doc": "熔断阈值。窗口单位毫秒；n 是『超过才拦』的界限。硬拦只认重复与空转，不按总调用次数拦。2026-11-21 放宽一档：用户反馈定位阶段被拦得太早。",
+    "_doc": "熔断阈值。窗口单位毫秒；n 是『超过才拦』的界限。硬拦只认客观重复：同一调用原样重发、同一处反复改、同一文件反复写、只改临时脚本而源文件零改动。不按总调用次数拦，也不替模型判断『看够了没有』。",
     "sameInput": {
       "n": 4,
       "windowMs": 120000
-    },
-    "fileWrite": {
-      "n": 24,
-      "windowMs": 600000
     },
     "sameEdit": {
       "n": 3,
       "windowMs": 180000
     },
-    "contentRead": {
-      "n": 6,
-      "windowMs": 300000
-    },
-    "sameFocus": {
-      "n": 20,
-      "windowMs": 3600000
+    "fileWrite": {
+      "n": 24,
+      "windowMs": 600000
     },
     "scratchChurn": {
       "n": 12,
       "windowMs": 600000
     },
-    "stall": {
-      "n": 40,
-      "windowMs": 3600000
+    "_readOnlyNudgeDoc": "A 只读长跑：连续这么多次工具调用没有写入、也没有问用户，就在下一次模型请求里注入一句『你在区分哪两个假设、哪个实验能切开』。只加一行提示，不拦、不结束轮次；每涨满一档才提醒一次。",
+    "readOnlyNudge": {
+      "n": 25
     },
-    "remindAfter": {
-      "n": 80,
-      "step": 80
+    "_targetProbeDoc": "B 同一目标反复探：同一文件路径或同一台设备（ip:port）在窗口内被点名超过 n 次，拦这一次并清零，防止同一份材料换着关键词反复翻。换目标照常放行；写操作不参与。",
+    "targetProbe": {
+      "n": 6,
+      "windowMs": 600000
     },
     "idleGapMs": 180000
-  },
-  "dedup": {
-    "_doc": "内容级去重：插件管内置工具输出，mcp_hub 管 MCP 回包，判据分开但阈值同源。",
-    "contentMinBytes": 1500,
-    "contentMaxKeys": 400,
-    "mcpTtlSec": 600,
-    "mcpKeep": 200,
-    "mcpHeadChars": 600
-  },
-  "gate": {
-    "_doc": "MCP 侧门槛：2026-11-21 用户定「MCP 非强制调用」，默认不再要求先检索。想恢复旧口径把 requireSearchBeforeWrite 改 true。",
-    "requireSearchBeforeWrite": false,
-    "unlockTool": "search",
-    "message": {
-      "ok": false,
-      "gated": "本会话尚未检索，有副作用的工具已被桥拦截",
-      "how": "先调 guard(op=\"search\", args={source:\"doc\", q:\"...\"})，成功后重试本工具"
-    }
   }
 }
