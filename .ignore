@@ -1,33 +1,44 @@
 # 给 grep / ripgrep / fd 及遵循 .ignore 的工具用：这些目录不参与搜索。
-# 人类/AI 需要具体文件时直接读那个文件即可，这里是"别全仓扫"的机械兜底。
-# 规则真相源是 agents/opencode/gates.json（插件与 mcp_hub 都读它）；这份清单是它的镜像，
-# 因为 .ignore 只认通配符、不认带说明的数组。
+# 人类/AI 需要具体文件时直接读那个文件即可，这里是「别全仓扫」的机械兜底。
+# 规则真相源是 agents/opencode/gates.json 的 scan.denyDirs（插件按住目录拦"扫"）；这份清单是它的镜像，
+# 因为 .ignore 只认通配符、不认带说明的数组。两边要一起改。
 
-# 运行时二进制与安装包
+# 第三方依赖源码（会随上游更新；要它怎么用去看 package.json 的版本与官方文档）
+node_modules/
+bower_components/
+.venv*/
+site-packages/
+.cargo/
+.rustup/
+.npm/
+.pnpm-store/
+.yarn/
+.m2/
+.gradle/
+.cxx/
+
+# 运行时安装包（版本登记在 assets/runtime/runtime.json、Core/dl/versions.json）
 assets/runtime/
 Core/dl/
 Core/h5/_ort/
+Core/h5/_mp/
 
-# 运行状态、日志、缓存、密钥
-Core/state/
-.tmp/
-output/
-
-# 编译产物与依赖
-node_modules/
+# 编译产物与缓存（重跑一次就有）
 build/
-*/build/
-.gradle/
 dist/
+out/
 target/
-.venv/
-.venv314s/
+DerivedData/
+.cache/
+Caches/
 __pycache__/
 .pytest_cache/
 .dbg/
 
-# 训练/样例数据
-Core/vog/
-
-# 归档/备份
-*.prev-*
+# 运行状态、日志、成品
+Core/state/
+state/
+runtime/
+output/
+.tmp/
+.git/

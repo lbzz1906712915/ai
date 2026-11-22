@@ -67,5 +67,7 @@ Core/vog/vog-practice/clips/
 
 # 守护运行时状态（含 config-vault/control-token/adb-keys 等密钥类文件，勿入库、勿误扫）
 Core/state/
+# 根目录 state/：旧版提炼台账的落点，已迁到 .tmp/（隔夜即清）。整个目录不入库。
+/state/
 Core/vog/vog-practice/out/
 Core/vog/vog-practice/models/hand_landmarker.task
