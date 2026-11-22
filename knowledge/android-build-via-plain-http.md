@@ -1,11 +1,11 @@
 ---
 name: android-build-via-plain-http
-description: 安卓构建安装/配对/重连只走普通 HTTP 接口，不进 MCP 工具上下文
+description: 安卓构建安装/配对/重连只走普通 HTTP，不进 MCP；op=help 已删，参数只查内容清单
 aliases: 安卓接口, android build, 安装包构建, adb 接口, MCP 精简
 type: note
 scope: global
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2026-11-22
 ---
 
 <!-- claim: id=C-62c00f kind=judgment since=2026-11-20 links=- -->
@@ -16,3 +16,6 @@ updated: 2026-11-21
 
 **How to apply:** 新增或整理工具面时，安卓能力只登记普通接口；MCP 只留每次会话都要用的写入与检索口，能收进普通接口的只读能力优先移出。
 
+<!-- claim: id=C-43cec9 kind=fact since=2026-11-22 links=C-0cb1ec -->
+### 2026-11-22 落地
+**2026-11-22 落地**：`android.build-install` 已从常驻 MCP 摘除，构建装机统一走 `POST /v1/android/build`。`op="help"` 一并删除，AI 侧查能力与参数只读 `assets/Document/内容清单.md`（守护启动按现场重写），不为查字段来回调接口。同日把检索也摘掉，常驻只剩 `memory.write` 一条（判据见另一条记忆）。

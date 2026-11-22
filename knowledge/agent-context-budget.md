@@ -4,17 +4,18 @@ description: 执行熔断按客观重复特征拦而非调用次数：同参数�
 aliases: 工具轮次, 盲扫, 禁扫区, 改小问题跑很多轮, 熔断误伤
 type: feedback
 scope: global
+related: agent-scan-isolation-system-hook.md
 created: 2026-11-21
-updated: 2026-11-21
+updated: 2026-11-23
 ---
 
 <!-- claim: id=C-bccf1f kind=judgment since=2026-11-21 links=- -->
-### 改代码前先用检索定位文件（不靠固定索引文件）
-改代码前先用 `guard(op="search")` 按关键词定位到具体文件，再读那一个文件，不用 glob/grep 全仓盲扫。
+### 改代码前先按关键词定位文件（不靠固定索引文件）
+改代码前先按关键词定位到具体文件，再读那一个文件，不用全仓盲扫。
 
-<!-- claim: id=C-4fbcc8 kind=judgment since=2026-11-21 links=- -->
-### 禁扫区（`assets/runtime`、`Core/state`、`.tmp`…
-禁扫区（`assets/runtime`、`Core/state`、`.tmp`、`build`、`node_modules`、`target`、其他会话的 `.db`）在 `agents/opencode/plugins/loop-fuse` 里机械拦截：read/glob/grep 直接被拒，shell 只放 tail/head/ls/du/find 这类不灌上下文的用法。
+<!-- claim: id=C-4fbcc8 kind=judgment since=2026-11-21 links=C-4bb1f1 -->
+### 禁扫区按目录性质判，不按体积
+禁扫区按“有没有价值”划：第三方依赖源码、运行时安装包、编译产物与缓存、运行状态拦；自己的源码、配置、模型信息、技能、记忆照常扫。`agents/opencode/plugins/loop-fuse` 在工具层机械拦截：**只拦"扫"，不拦点名读单个文件**——glob/grep 的根落进禁扫目录、pattern 里写了 `**/node_modules/**`、shell 里递归扫这些目录都会被拒；根太宽（往下会钻进禁扫目录）也拦。read 某个已知文件、`ls`、`tail`、`du` 放行。清单在 `agents/opencode/gates.json` 的 `scan.denyDirs`，`.ignore` 是给 rg/fd 的镜像。
 
 <!-- claim: id=C-d82f7f kind=judgment since=2026-11-21 links=- -->
 ### 执行熔断不按调用次数拦，只按客观重复特征拦（2026-11-21 改）
@@ -22,4 +23,20 @@ updated: 2026-11-21
 
 **Why:** 2026-11-21 用户反馈：一个只调界面模糊强度的小改动跑了 200 多轮工具调用、8 次上下文压缩、120 万输入 token，还没开始写代码。但反过来的误伤更贵：按次数拦会在读最后一段准备动笔时打断，越拦越连环。
 
-**How to apply:** 接到任务先想"这在哪个目录的哪个文件"，用 `guard(op="search")` 定位后直接读；被禁扫拦住就换定位路径，不要找绕法。判据阈值见 `agents/opencode/gates.json` 的 fuse 段。
+**How to apply:** 接到任务先想"这在哪个目录的哪个文件"，按关键词定位后直接读；被禁扫拦住就换定位路径，不要找绕法。判据阈值见 `agents/opencode/gates.json` 的 fuse 段。
+
+<!-- claim: id=C-7aeb07 kind=judgment since=2026-11-23 links=- -->
+### 熔断不放宽次数，而是把「编辑循环」摘出判据（2026-11-22 用户定）
+同一文件反复改是正常干活，不算打转：某文件被写过一次，它的探测计数立刻清零；只有一直只读不落盘、同一文件或同一设备 10 分钟内被点名超过 6–7 次才拦一次（拦完清零）。另配一条只读长跑提醒：连续 25 次调用没有写入也没提问，下一轮注入一句「你在区分哪两个假设」。
+
+**Why:** 用户原话「刚刚因为多次读同一个文件触发熔断了，但实际上是正常的，是因为多次修改都在同一个页面上，你看熔断规则需不需要改一下」「可以做 A 加 B」——方向是不放宽次数、只把编辑循环排除；此前按次数拦的规则误伤太大已被删过一次。
+
+<!-- claim: id=C-05ec34 kind=judgment since=2026-11-23 links=- -->
+### 禁扫要拦这些漏口：无后缀二进制与转储命令
+禁扫不能只按扩展名判：`opencode`、`ffmpeg`、`adb` 这类没有后缀的可执行文件一条都命中不了，`strings`、用 python 直读字节也要拦。用户原话「扫描了一大堆二进制文件……这种二进制里面的字符串应该是禁扫内容」。
+
+<!-- claim: id=C-290e9a kind=judgment since=2026-11-23 links=- -->
+### 有直查接口就先查，不靠猜路径试目录
+定位模块/项目时先查现成目录接口一次拿全清单，不要按名字猜目录试几次；猜错一次就是几次白扫。
+
+**Why:** 用户原话「怎么改个小问题还要调用 82 次工具」「现在是不是不能直接查到当前有哪些项目，所以定位的话你得靠猜」——真改动只有一行，其余全是找路线的开销。

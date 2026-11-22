@@ -1,6 +1,6 @@
 # 记忆目录
 
-> 人工目录兼 verify 登记簿。检索走 `guard(op="search")`（`source=memory` 配 `kind=index` 看目录、`file=` 取原文），不从这里进；每篇的一句话摘要以 frontmatter `description` 为准。
+> 人工目录兼 verify 登记簿。AI 侧定位记忆用 grep 本目录或读这份索引，正文各自读文件；`GET /v1/search/all?source=memory`（`kind=index` 全目录、`file=` 取原文）保留给 App 与人工排查。每篇的一句话摘要以 frontmatter `description` 为准。
 
 ## 用户与协作方式
 - [user-working-preferences](user-working-preferences.md) — 工作方式硬偏好
@@ -21,6 +21,7 @@
 - [android-build-via-plain-http](android-build-via-plain-http.md) — 安卓构建安装/配对/重连只走普通 HTTP 接口，不进 MCP 工具上下文
 - [agent-context-budget](agent-context-budget.md) — 执行熔断按客观重复特征拦而非调用次数；定位阶段连查几十次不拦
 - [feedback-test-requires-explicit-permission](feedback-test-requires-explicit-permission.md) — 无用户当次明确许可不做任何测试；构建安装不算测试，装完交验收
+- [search-not-in-mcp](search-not-in-mcp.md) — 检索接口不进 MCP：AI 定位内容用 grep 与 README 索引，/v1
 
 ## 投资决策
 - [user-investment-principles](user-investment-principles.md) — 投资原则
@@ -49,3 +50,8 @@
 - [practice-exam-removed](practice-exam-removed.md) — Practice 只保留答题统计，出题与备考相关功能已删除
 - [guard-search-scoped-by-type](guard-search-scoped-by-type.md) — 检索一律带类型，不提供一次查全量的入口
 - [ui-parallel-not-serial](ui-parallel-not-serial.md) — 同类检查/批处理默认并行，不做串行
+- [guard-tools-assist-not-replace](guard-tools-assist-not-replace.md) — 守护工具只辅助 AI 不替代其能力：去重/截断/精简/能力隐藏一律移除，清单只留
+- [memory-dream-no-report-on-disk](memory-dream-no-report-on-disk.md) — 夜间记忆整理照常跑，但不再产 Dreams 报告；台账等每日无用产物不落 Git
+- [ui-sidebar-fullbleed-rim](ui-sidebar-fullbleed-rim.md) — 侧栏通高贴边盖顶栏、只描朝向正文一侧边光；子页面不挂侧栏把手
+- [security-baseline-no-vpn](security-baseline-no-vpn.md) — 单用户后端只做基本安全：不装 VPN、不做指纹令牌，用局域网自动开关公网隧道
+- [desktop-app-must-repackage](desktop-app-must-repackage.md) — 桌面 App 改完必须重新打包并覆盖安装位置才算交付，前端 dist 不算
