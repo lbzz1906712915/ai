@@ -60,7 +60,7 @@ class SystemApi:
                 if host:
                     routes.append({'name': 'lan', 'baseUrl': f'http://{host}:{port}', 'transport': 'lan', 'priority': 10, 'healthy': False})
                 # 公网入口实际由 frpc 的 13981 → 19531 提供；健康状态不能复用本机健康结果。
-                tunnel_base = f'http://{config.FRP_SERVER_HOST}:{config.PRACTICE_TUNNEL_PORT}'
+                tunnel_base = f'http://{config.frp_server_host()}:{config.PRACTICE_TUNNEL_PORT}'
                 routes.append({'name': 'frp', 'baseUrl': tunnel_base, 'transport': 'frp', 'priority': 20, 'healthy': False})
                 # 两条路由并发探测：公网路由挂时要吃满 1.5s 超时，串行会把 /discovery 拖慢一倍。
                 probed = health.probe_all([

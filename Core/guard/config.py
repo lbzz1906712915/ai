@@ -8,6 +8,7 @@
 import json
 import os
 import pathlib
+import re
 import tempfile
 import time
 
@@ -278,6 +279,8 @@ PANEL_ACCOUNT_FILE = pathlib.Path(os.environ.get(
 # 面板 token 缓存已迁往 frp88.PANEL_AUTH：config 只放常量，运行态归属主模块（2026-09-14 审计）。
 # 面板没有"是否已签到"的查询接口（官方网页靠浏览器本地存储），把当天签到结果落盘记忆。
 CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
+# 隧道选路状态：上次自动换节点的时刻与已确认不可达的节点（换节点冷却、避免反复切）。
+TUNNEL_ROUTE_STATE_FILE = STATE_DIR / '88frp-route.json'
 # 官方总用量只有两位小数；锚定（官方值+当日字节增量）推算精确用量，锚点落盘跨重启。
 TUNNEL_USED_ANCHOR_FILE = STATE_DIR / '88frp-used-anchor.json'
 
@@ -402,6 +405,8 @@ SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
 ETF_TIME = os.environ.get('GUARD_ETF_TIME', '15:36')
 CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
 CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
+# 隧道每日巡检：探测两条公网通道，失联就按负载最低的在线节点自动切换。
+TUNNEL_CHECK_TIME = os.environ.get('GUARD_TUNNEL_CHECK_TIME', '04:10')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(AI_ROOT / 'output' / '时政早听.mp3'))
@@ -534,8 +539,20 @@ FRPC_CONFIG = pathlib.Path(os.environ.get(
 FRPC_RUNTIME_CONFIG = pathlib.Path(os.environ.get(
     'GUARD_FRPC_RUNTIME_CONFIG', str(STATE_DIR / 'frpc' / 'frpc-mac.toml')))
 FRPC_BIN = _runtime_bin('frpc', 'GUARD_FRPC_BIN', 'frpc/0.72.0/frpc', 'frpc/0.72.0/frpc.exe')
-# frp 服务器公网地址：管理面跨站白名单、隧道健康探测与 frpc 日志判据共用。
+# frp 服务器公网地址的兜底值：运行时以 frpc 配置里的 serverAddr 为准（见 frp_server_host）。
+# 面板换节点后 frpc 配置会被自动改写，跨站白名单、健康探测、发现接口都必须现读，
+# 否则仍会盯着旧节点探测（2026-11-23 成都节点整机失联后暴露）。
 FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '8.137.213.214')
+
+
+def frp_server_host():
+    """当前隧道服务器地址：运行时 frpc 配置里的 serverAddr，读不到才回落到 FRP_SERVER_HOST。"""
+    try:
+        text = FRPC_RUNTIME_CONFIG.read_text(encoding='utf-8')
+    except OSError:
+        text = ''
+    m = re.search(r'^serverAddr\s*=\s*"([^"]+)"', text, re.M)
+    return m.group(1) if m else FRP_SERVER_HOST
 # 隧道日志键：/api/v1/logs?port=10585 读 frpc 运行日志。10585 曾是已删除的 Harness 公网
 # 代理的 remotePort，现在只是守护 App 沿用的日志槽位标识，本机与 frps 都不再监听它。
 TUNNEL_LOG_PORT = int(os.environ.get('GUARD_TUNNEL_LOG_PORT', '10585'))

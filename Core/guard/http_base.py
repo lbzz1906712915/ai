@@ -20,9 +20,20 @@ from . import api_usage, config, files, util
 # 回环免鉴权是有意设计（原生 App/curl 都没有 Origin 头），但通配 CORS 会让用户浏览器里
 # 打开的任意网页跨站读写 8888。凡带 Origin 的请求，必须属于本机自有来源：
 # 回环、局域网地址、frp 隧道公网地址。
-_OWN_ORIGIN_RE = re.compile(
-    r'^https?://(?:127\.0\.0\.1|localhost|\[::1\]|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|'
-    + re.escape(config.FRP_SERVER_HOST) + r')(?::[0-9]{1,5})?$')
+_OWN_ORIGIN_RE = None
+_OWN_ORIGIN_HOST = None
+
+
+def _own_origin_re():
+    """跨站白名单正则：隧道公网地址会随节点自动变化，按需重建（只在 host 变时编译一次）。"""
+    global _OWN_ORIGIN_RE, _OWN_ORIGIN_HOST
+    host = config.frp_server_host()
+    if _OWN_ORIGIN_RE is None or _OWN_ORIGIN_HOST != host:
+        _OWN_ORIGIN_RE = re.compile(
+            r'^https?://(?:127\.0\.0\.1|localhost|\[::1\]|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|'
+            + re.escape(host) + r')(?::[0-9]{1,5})?$')
+        _OWN_ORIGIN_HOST = host
+    return _OWN_ORIGIN_RE
 
 
 def request_origin(headers):
@@ -30,7 +41,7 @@ def request_origin(headers):
     origin = (headers.get('Origin') or '').strip()
     if not origin:
         return None
-    return origin if _OWN_ORIGIN_RE.match(origin) else ''
+    return origin if _own_origin_re().match(origin) else ''
 
 
 class BaseHandler(http.server.BaseHTTPRequestHandler):

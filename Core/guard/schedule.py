@@ -206,6 +206,26 @@ def _run_frp88_checkin(logger):
     return r
 
 
+def _run_tunnel_check(logger):
+    """每日隧道巡检：探测两条通道；不通就由 frp88 选节点，这里负责重启 frpc 并复验。"""
+    result = frp88.tunnel_healthcheck()
+    note = str(result.get('detail') or '')
+    if not result.get('needRestart'):
+        return {'ok': bool(result.get('ok')), 'result': note or '隧道巡检完成',
+                'retryIn': None if result.get('ok') else 1800}
+    action = result.get('action')
+    restart_ok, restart_note = _restart_managed('tunnel')
+    note = f'{note}；{restart_note}'.strip('；')
+    if restart_ok:
+        time.sleep(3)  # 等 frpc 完成登录与代理注册，再复验公网通道
+        live = frp88.probe_tunnels()
+        healed = bool(live) and all(v == '运行中' for v in live.values())
+        note = f'{note}；切换后探测：{"通畅" if healed else "仍不通"}'
+        return {'ok': healed, 'result': note[:240],
+                'retryIn': None if healed else 1800}
+    return {'ok': False, 'result': f'{note}（action={action}）'[:240], 'retryIn': 1800}
+
+
 def _run_sentiment(logger):
     ok = sentiment_job.snapshot_once(logger)
     return {'ok': bool(ok), 'result': '样本已入库' if ok else '抓取失败（见守护日志）'}
@@ -382,6 +402,13 @@ _register('frp88_checkin', '隧道每日签到', '额度',          '每天在 8
           lambda logger: _normalize('frp88_checkin', _run_frp88_checkin), config.CHECKIN_TIME,
           done=frp88.checkin_done_today, done_local=True,
           retry_in=600, max_retries=None, run_on_start=True)
+_register('tunnel_check', '隧道每日巡检', '运维',
+          '每天真实探测两条公网通道各一次；不通就先对齐面板节点（你手动换过就自动跟随），'
+          '再从面板"可用"节点里按负载（client_counts 最低）逐个实测 1210，'
+          '切到第一个可达节点、重启 frpc 并复验。正常时只探测不切换；'
+          '换节点后 App 里的服务器地址若写的是 IP，需要手动改成新地址（域名才能免改）。',
+          lambda logger: _normalize('tunnel_check', _run_tunnel_check),
+          config.TUNNEL_CHECK_TIME, retry_in=1800, max_retries=2)
 def _adb_key_vault(logger):
     """adb 身份密钥托管：本机密钥完好就同步备份到守护状态目录；
     密钥文件丢失或被清空时从备份恢复并重启 adb server（手机存的公钥没变，免重新配对）。

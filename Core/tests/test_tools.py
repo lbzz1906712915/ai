@@ -467,6 +467,39 @@ class StaleWirelessTransportTest(unittest.TestCase):
             self.assertFalse(tools._wireless_transport_dead('7PZHLB6DQKXWYDJN'))
         client.assert_not_called()
 
+    def test_partial_stale_reconnects_missing_target(self):
+        """只掉一台（列表非空）也要重连：否则装机只装到还在线的那台（2026-11-23 用户报「手机没装」）。
+
+        判据不是「列表是否为空」，而是「点名清单里缺哪台」：平板在、手机掉时旧实现直接跳过重连，
+        构建安装就静默只装一台。"""
+        state = {'transports': ['192.168.1.64:33917'], 'connects': 0}
+
+        def fake_run(binary, args, cwd, env, timeout):
+            if args[:1] == ['devices']:
+                lines = ['List of devices attached'] + [f'{t}\tdevice' for t in state['transports']]
+                return {'ok': True, 'stdout': '\n'.join(lines) + '\n', 'stderr': ''}
+            return {'ok': True, 'stdout': '', 'stderr': ''}
+
+        serials = {'192.168.1.64:33917': 'TAB-SERIAL', '192.168.1.60:46435': 'PHONE-SERIAL'}
+
+        class FakeClient:
+            port_probe = staticmethod(lambda host, port, timeout=1: True)
+
+            def autoconnect(self, force=False):
+                state['connects'] += 1
+                state['transports'] = ['192.168.1.64:33917', '192.168.1.60:46435']
+                return {'connected': ['adb-PHONE-SERIAL-x']}
+
+        with mock.patch.object(tools, 'run', side_effect=fake_run), \
+             mock.patch.object(tools, '_physical_serial', side_effect=lambda t: serials.get(t, t)), \
+             mock.patch.object(tools, '_wireless_autoconnect', return_value=FakeClient()), \
+             mock.patch.object(tools.config, 'ANDROID_KEEPALIVE_DEVICES',
+                               (('平板', 'TAB-SERIAL', '192.168.1.64'),
+                                ('手机', 'PHONE-SERIAL', '192.168.1.60'))):
+            got = tools.connected_devices(None)
+        self.assertEqual(state['connects'], 1, '缺一台就要触发重连，不能因为列表非空就跳过')
+        self.assertEqual(sorted(got), ['192.168.1.60:46435', '192.168.1.64:33917'])
+
 
 class RotationGuardTest(unittest.TestCase):
     """横竖屏锁定复原：厂商安装器装机期间会改掉它，工具必须装后写回用户装前的值（全打桩，不碰真机）。"""

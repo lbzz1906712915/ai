@@ -53,9 +53,11 @@ def daemon_discovery():
     消费方（守护 App）按路由自行探测；healthy 只回答"网络通不通"。
     两条路由并发探测：公网路由不通时要吃满超时，串行会把 /discovery 拖到 3s+。
     """
-    host = lan_address()
-    lan_url = f'http://{host}:{config.CONTROL_PORT}/' if host else None
-    tunnel_url = f'http://{config.FRP_SERVER_HOST}:{DAEMON_FRP_REMOTE_PORT}/'
+    # 局部变量别叫 host：模块也以 host 别名导入（下面要用 host.instance_id()），
+    # 一旦被字符串覆盖，整个 /discovery 直接 500，App 也就永远拿不到公网地址。
+    lan_ip = lan_address()
+    lan_url = f'http://{lan_ip}:{config.CONTROL_PORT}/' if lan_ip else None
+    tunnel_url = f'http://{config.frp_server_host()}:{DAEMON_FRP_REMOTE_PORT}/'
     probes = health.probe_all([
         ('lan', (lambda u=lan_url: bool(u) and health.reachable(u)) if lan_url else None),
         ('tunnel', lambda: health.reachable(tunnel_url)),

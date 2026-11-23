@@ -4,6 +4,7 @@
 不对外提供任何直接调用入口。
 """
 import json
+import os
 import pathlib
 import re
 import socket
@@ -172,7 +173,7 @@ def _probe_tunnel(remote_port):
     这条链路当前真实可达；日志里旧的 "start proxy success" 证明不了这一点。
     """
     try:
-        with socket.create_connection((config.FRP_SERVER_HOST, remote_port), timeout=4) as s:
+        with socket.create_connection((config.frp_server_host(), remote_port), timeout=4) as s:
             s.settimeout(4)
             s.sendall(b'GET / HTTP/1.0\r\nHost: probe.invalid\r\n\r\n')
             data = s.recv(256)
@@ -218,6 +219,235 @@ def probe_tunnels():
     for th in threads:
         th.join(timeout=6)
     return results
+
+
+# ---- 节点自愈：跟随面板换节点 + 自动切到可用节点 ----
+# 2026-11-23：成都节点整机失联（22/80/443/1210 全超时），frpc 只会无限重连，
+# 面板换节点后本机配置也没人改。这里把"探测 → 对齐面板 → 换节点 → 写回配置"
+# 收成一条链，进程重启由调用方（proc 的隧道探测线程）负责，本模块不碰进程。
+
+def _tcp_reachable(host, port, timeout=4):
+    try:
+        with socket.create_connection((str(host), int(port)), timeout=timeout):
+            return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _subscription_info():
+    payload, err = panel_call('/subscriptions/mine')
+    if err:
+        return None, err
+    subs = (payload or {}).get('data')
+    if isinstance(subs, dict):
+        subs = [subs]
+    sub = (subs or [{}])[0]
+    if sub.get('id') is None:
+        return None, '未找到套餐订阅'
+    return sub, None
+
+
+def panel_tunnels(sub_id):
+    payload, err = panel_call(f'/tunnels/subscription/{sub_id}')
+    if err:
+        return None, err
+    return ((payload or {}).get('data') or []), None
+
+
+def available_nodes(sub_id):
+    payload, err = panel_call(f'/tunnels/subscription/{sub_id}/available-nodes')
+    if err:
+        return None, err
+    return (((payload or {}).get('data') or {}).get('nodes') or []), None
+
+
+def switch_node(sub_id, old_node_id, new_node_id):
+    body = json.dumps({'oldNodeId': old_node_id, 'newNodeId': new_node_id}).encode()
+    payload, err = panel_call(f'/subscriptions/switch-node/{sub_id}', method='POST', data=body)
+    if err:
+        return False, err
+    data = payload if isinstance(payload, dict) else {}
+    if data.get('success') is True:
+        return True, None
+    return False, str(data.get('message') or data.get('msg') or '切换节点失败')
+
+
+def _panel_node_of(tunnels, sub):
+    """隧道实际所在节点：以隧道记录为准，订阅上的 node_address 会滞后（换节点后仍是旧值）。"""
+    for t in tunnels or []:
+        if isinstance(t, dict) and t.get('node_address'):
+            return {'id': t.get('node_id'), 'address': t.get('node_address'),
+                    'port': int(t.get('node_port') or 1210), 'name': t.get('node_name') or ''}
+    if isinstance(sub, dict) and sub.get('node_address'):
+        return {'id': sub.get('node_id'), 'address': sub.get('node_address'),
+                'port': int(sub.get('node_port') or 1210), 'name': sub.get('node_name') or ''}
+    return None
+
+
+def sync_frpc_config(node, tunnels):
+    """把面板的节点地址与各通道公网端口写回源配置。
+
+    remotePort 也可能随换节点变（面板允许该端口范围时），所以按 proxies_name 逐块对齐，
+    不只改 serverAddr。返回 {'changed': bool, ...}；写盘用临时文件原子替换。
+    """
+    try:
+        text = config.FRPC_CONFIG.read_text(encoding='utf-8')
+    except OSError as exc:
+        return {'changed': False, 'error': f'读取 frpc 配置失败：{exc}'}
+    new = text
+    if node:
+        new = re.sub(r'^serverAddr\s*=\s*"[^"]*"',
+                     f'serverAddr = "{node["address"]}"', new, flags=re.M)
+        new = re.sub(r'^serverPort\s*=\s*\d+',
+                     f'serverPort = {int(node["port"])}', new, flags=re.M)
+    ports = {}
+    for t in tunnels or []:
+        if not isinstance(t, dict):
+            continue
+        name, port = str(t.get('proxies_name') or ''), t.get('remote_port')
+        if name and isinstance(port, int):
+            ports[name] = port
+    if ports:
+        parts = re.split(r'(?=^\[\[proxies\]\])', new, flags=re.M)
+        for i, part in enumerate(parts):
+            m = re.search(r'^name\s*=\s*"([^"]+)"', part, re.M)
+            if m and m.group(1) in ports:
+                parts[i] = re.sub(r'^remotePort\s*=\s*\d+',
+                                  f'remotePort = {ports[m.group(1)]}', part,
+                                  count=1, flags=re.M)
+        new = ''.join(parts)
+    changed = new != text
+    if changed:
+        try:
+            tmp = config.FRPC_CONFIG.with_name(config.FRPC_CONFIG.name + '.tmp')
+            tmp.write_text(new, encoding='utf-8')
+            os.replace(tmp, config.FRPC_CONFIG)
+        except OSError as exc:
+            return {'changed': False, 'error': f'写入 frpc 配置失败：{exc}'}
+    return {'changed': changed, 'node': node, 'remotePorts': ports}
+
+
+_ROUTE_LOCK = threading.Lock()
+_SWITCH_COOLDOWN = 600  # 秒：两次自动换节点之间的最短间隔，避免节点刚恢复又被频繁切走
+
+
+def _route_state():
+    state = util.read_json_file(config.TUNNEL_ROUTE_STATE_FILE)
+    return state if isinstance(state, dict) else {}
+
+
+def heal_route(force=False):
+    """隧道不通时的一条龙自愈（只改配置，不重启进程）。
+
+    调用方（proc 的隧道探测线程）发现所有通道探测失败后调用；返回的 action：
+    - 'config'：面板上的节点/端口已变（用户手动换节点），配置已同步，需重启 frpc；
+    - 'switch'：自动切到另一个在线且 TCP 可达的节点，配置已同步，需重启 frpc；
+    - 'none'：还没到换节点时机（冷却中）或无需动作；
+    - 'failed'：面板不可用 / 没有可切换的在线节点，detail 说明原因。
+    """
+    with _ROUTE_LOCK:
+        sub, err = _subscription_info()
+        if err:
+            return {'action': 'failed', 'detail': err}
+        tunnels, err = panel_tunnels(sub['id'])
+        if err:
+            return {'action': 'failed', 'detail': err}
+        node = _panel_node_of(tunnels, sub)
+        synced = sync_frpc_config(node, tunnels)
+        if synced.get('changed'):
+            return {'action': 'config', 'node': node,
+                    'detail': f'面板节点已变化，配置已同步到 {node and node.get("address")}'}
+
+        state = _route_state()
+        now = time.time()
+        try:
+            last_at = float(state.get('lastSwitchAt') or 0)
+        except (TypeError, ValueError):
+            last_at = 0.0
+        if not force and now - last_at < _SWITCH_COOLDOWN:
+            left = int(_SWITCH_COOLDOWN - (now - last_at))
+            return {'action': 'none', 'detail': f'换节点冷却中（还剩 {left} 秒）'}
+
+        nodes, err = available_nodes(sub['id'])
+        if err:
+            return {'action': 'failed', 'detail': err}
+        current_id = (node or {}).get('id')
+        tried = set(state.get('deadNodes') or [])
+
+        def _load(n):
+            try:
+                return int(n.get('client_counts') or 10 ** 9)
+            except (TypeError, ValueError):
+                return 10 ** 9
+
+        # 只从"可用"（在线）里挑：网页上的负载就是 client_counts（接入客户端数），取最低；
+        # 面板说在线但 TCP 实测不通的跳过（成都那次就是面板状态滞后于整机失联）。
+        candidates = [n for n in nodes if isinstance(n, dict)
+                      and n.get('id') != current_id
+                      and str(n.get('status')).lower() == 'online'
+                      and n.get('can_select') is not False
+                      and n.get('id') not in tried]
+        candidates.sort(key=lambda n: (_load(n), n.get('id') or 0))
+        for cand in candidates:
+            cid = cand.get('id')
+            if not _tcp_reachable(cand.get('address'), cand.get('port') or 1210):
+                tried.add(cid)   # 面板说在线但实测不通：记下来，本轮不再试
+                continue
+            ok, err = switch_node(sub['id'], current_id, cid)
+            if not ok:
+                return {'action': 'failed', 'detail': err}
+            util.write_json_file(config.TUNNEL_ROUTE_STATE_FILE,
+                                 {'lastSwitchAt': now, 'from': current_id, 'to': cid,
+                                  'address': cand.get('address'), 'load': _load(cand),
+                                  'deadNodes': []})
+            time.sleep(1)
+            tunnels, err = panel_tunnels(sub['id'])
+            node2 = _panel_node_of(tunnels or [], sub)
+            sync_frpc_config(node2, tunnels or [])
+            return {'action': 'switch', 'from': node, 'to': node2,
+                    'detail': (f'已换节点 {node and node.get("address")} → '
+                               f'{node2 and node2.get("address")}'
+                               f'（可用节点里负载最低，client_counts={_load(cand)}）')}
+        util.write_json_file(config.TUNNEL_ROUTE_STATE_FILE,
+                             {'deadNodes': sorted(x for x in tried if x is not None),
+                              'lastCheckAt': now})
+        return {'action': 'failed', 'detail': '没有可切换的在线节点'}
+
+
+def route_status():
+    """当前节点、最近一次切换记录（供隧道页/排查用，不打网络）。"""
+    state = _route_state()
+    return {'serverHost': config.frp_server_host(), 'lastSwitchAt': state.get('lastSwitchAt'),
+            'from': state.get('from'), 'to': state.get('to'), 'deadNodes': state.get('deadNodes') or []}
+
+
+def tunnel_healthcheck():
+    """每日巡检：真实探测两条公网通道；失联就对齐面板，再切到可用且负载最低的节点。
+
+    返回 needRestart=True 时由调用方（schedule 的 tunnel_check 任务）重启 frpc 使新配置生效；
+    本模块不碰进程。每天只跑一班是用户 2026-11-23 的定案，不做 60 秒轮询。
+    """
+    live = probe_tunnels()
+    if live and all(v == '运行中' for v in live.values()):
+        return {'ok': True, 'action': 'none',
+                'detail': f'两条通道均通畅（{config.frp_server_host()}）',
+                'live': live, 'needRestart': False}
+    # 守护刚启动/任务启动补跑时 frpc 可能还在登录，首次探测失败不代表节点挂了：
+    # 给它 10 秒再复测一次，仍不通才进入换节点（避免把正常节点误切走）。
+    time.sleep(10)
+    live = probe_tunnels()
+    if not live:
+        return {'ok': False, 'action': 'failed', 'detail': '读不到 frpc 通道配置',
+                'live': live, 'needRestart': False}
+    if all(v == '运行中' for v in live.values()):
+        return {'ok': True, 'action': 'none',
+                'detail': f'两条通道均通畅（{config.frp_server_host()}）',
+                'live': live, 'needRestart': False}
+    result = heal_route(force=True)
+    action = result.get('action')
+    return {'ok': action in ('config', 'switch'), 'action': action,
+            'detail': result.get('detail') or '',
+            'live': live, 'needRestart': action in ('config', 'switch'), 'heal': result}
 
 
 _OVERVIEW_CACHE = {'at': 0.0, 'data': None}
@@ -311,6 +541,8 @@ def _tunnel_overview_fetch():
     used_val = _refine_used(used_val, days)
     return {'ok': True, 'configured': True, 'signedInToday': _signed_today(right), 'giftTrafficGb': gift,
             'todayGiftGb': today_gift_gb(),
+            'serverHost': config.frp_server_host(),
+            'route': route_status(),
             'tunnels': items,
             'traffic': {'today': _sum(1), 'sevenDays': _sum(7), 'thirtyDays': _sum(30), 'days': days},
             'usedGb': used_val,

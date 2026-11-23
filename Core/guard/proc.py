@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 
-from . import config, log, platform as host, runtime, snapshot, util
+from . import config, frp88, log, platform as host, runtime, snapshot, util
 
 # 启停互斥统一由 runtime 持有，控制面、监督线程和启动流程共享同一把锁。
 START_LOCK = runtime.START_LOCK
@@ -564,6 +564,8 @@ def _tunnel_drift_probe():
 
     这不是内部可观测的状态，而是外部网络变化（DHCP 重分配/换网），本机没有可直接
     挂钩的进程事件；故保留一个低频探测，且仅在隧道进程确实存活时才唤醒，避免空转。
+    节点失联的检查与切换按"每天一班"挂在 schedule.py（见 tunnel_check 任务），不在
+    这里轮询——用户 2026-11-23 定：不要 60 秒一次的频繁探测。
     """
     while not runtime.STOPPING:
         time.sleep(60)

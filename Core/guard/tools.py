@@ -575,6 +575,17 @@ def _wireless_transport_dead(transport):
     return not ok
 
 
+def _index_transports(transports):
+    """传输列表 → (物理序列号→当前传输, 出现顺序)；同一台机器的多条传输只留第一条。"""
+    by_serial, order = {}, []
+    for transport in transports:
+        serial = _physical_serial(transport)
+        if serial not in by_serial:
+            by_serial[serial] = transport
+            order.append(serial)
+    return by_serial, order
+
+
 def connected_devices(device_serial):
     """列出已连接且授权的设备，每台物理机只返回一条当前传输。
     phone/tablet 先按当前机型动态解析；物理序列号其次；mDNS 别名只作兼容兜底。
@@ -592,26 +603,25 @@ def connected_devices(device_serial):
         for t in stale:
             run(config.ADB_BIN, ['disconnect', t], os.getcwd(), {}, 8000)
         transports = [t for t in transports if t not in stale]
-    if not transports:
-        # 无线调试服务重启后端口会变，adb server 还守着旧端口；自动把 mDNS 上的服务连回来。
-        # 先走冷却窗口内的普通重连（快），还是空就强扫一次（mDNS → last-good → 全端口扫描）：
-        # 装应用时发现没设备，就是这条路径把设备捞回来，不必让 AI 再单独调 reconnect。
-        for force in (False, True):
-            try:
-                _wireless_autoconnect().autoconnect(force=force)
-            except Exception:  # noqa: BLE001 — 重连失败不该把构建/安装判死
-                pass
-            retry = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
-            if retry['ok']:
-                transports = _parse_adb_transports(retry['stdout'])
-            if transports:
-                break
-    by_serial, order = {}, []
-    for transport in transports:
-        serial = _physical_serial(transport)
-        if serial not in by_serial:
-            by_serial[serial] = transport
-            order.append(serial)
+    by_serial, order = _index_transports(transports)
+    # 无线调试服务重启后端口会变，adb server 还守着旧端口；自动把 mDNS 上的服务连回来。
+    # 先走冷却窗口内的普通重连（快），还是空就强扫一次（mDNS → last-good → 全端口扫描）：
+    # 装应用时发现没设备，就是这条路径把设备捞回来，不必让 AI 再单独调 reconnect。
+    # 2026-11-23：判据从「列表为空」改成「点名清单里缺哪台」——只掉手机、平板还在时，
+    # 列表非空就跳过重连，装机只装到平板一台（用户报「手机没装」）。
+    targets = [] if requested else [s for _l, s, _ip in
+                                    getattr(config, 'ANDROID_KEEPALIVE_DEVICES', ()) if s]
+    for force in ((False, True) if not transports or any(t not in by_serial for t in targets) else ()):
+        try:
+            _wireless_autoconnect().autoconnect(force=force)
+        except Exception:  # noqa: BLE001 — 重连失败不该把构建/安装判死
+            pass
+        retry = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
+        if retry['ok']:
+            transports = _parse_adb_transports(retry['stdout'])
+            by_serial, order = _index_transports(transports)
+        if transports and all(t in by_serial for t in targets):
+            break
     if requested in ('phone', 'tablet'):
         dynamic = _dynamic_alias_transport(requested, transports, by_serial)
         if dynamic:
