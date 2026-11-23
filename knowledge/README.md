@@ -55,3 +55,15 @@
 - [ui-sidebar-fullbleed-rim](ui-sidebar-fullbleed-rim.md) — 侧栏通高贴边盖顶栏、只描朝向正文一侧边光；子页面不挂侧栏把手
 - [security-baseline-no-vpn](security-baseline-no-vpn.md) — 单用户后端只做基本安全：不装 VPN、不做指纹令牌，用局域网自动开关公网隧道
 - [desktop-app-must-repackage](desktop-app-must-repackage.md) — 桌面 App 改完必须重新打包并覆盖安装位置才算交付，前端 dist 不算
+- [guard-connected-devices-partial-stale](guard-connected-devices-partial-stale.md) — connected_devices 只在设备列表全空时才重连，掉一台会让装机静默
+- [music-source-engine-quickjs](music-source-engine-quickjs.md) — 聆音源引擎与换源口径
+- [frp-node-daily-patrol-policy](frp-node-daily-patrol-policy.md) — 隧道节点巡检与切换口径
+- [user-third-party-app-picks](user-third-party-app-picks.md) — 第三方客户端与搜索引擎取向
+- [ui-danger-hold-to-trigger](ui-danger-hold-to-trigger.md) — 危险按钮按住触发口径
+- [browser-icon-saturn-spec](browser-icon-saturn-spec.md) — 方寸浏览器图标定稿
+- [ui-panel-inner-elements-follow-glass](ui-panel-inner-elements-follow-glass.md) — 玻璃面板内元素的材质归属
+- [ui-light-theme-three-way-switch](ui-light-theme-three-way-switch.md) — 主题切换三档口径
+- [android-build-auto-install-after-change](android-build-auto-install-after-change.md) — 改完默认构建安装
+- [fangcun-model-picker-folding](fangcun-model-picker-folding.md) — 模型抽屉分组默认收起，点分组只展开、点模型才切换；额度只显示本周与本月
+- [music-desktop-shortcuts](music-desktop-shortcuts.md) — 聆的长按快捷方式：收藏音乐在上、每日推荐在下，点击都后台起播；列表统一叫收藏音乐
+- [ui-back-key-pops-inner-level](ui-back-key-pops-inner-level.md) — 系统返回在子页面里先退页内层级，到最上层才退出子页面
