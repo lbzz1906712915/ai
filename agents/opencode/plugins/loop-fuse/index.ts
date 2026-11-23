@@ -76,7 +76,8 @@ const DEFAULT_GATES = {
   },
   fuse: {
     // 硬拦只认客观重复：同一调用原样重发、同一处反复改、同一文件反复写、
-    // 只改临时脚本而产品源码零改动。
+    // 只改临时脚本而产品源码零改动。任何一条触发时只拦这一次，拦完把该条计数清零
+    //（2026-11-23 用户定）：模型已经拿到熔断原因，继续干时不该被同一条记录反复锁住。
     sameInput: { n: 4, windowMs: 120000 },
     sameEdit: { n: 3, windowMs: 180000 },
     fileWrite: { n: 24, windowMs: 600000 },
@@ -723,6 +724,7 @@ export default Plugin.define({
       // 写：同一文件短窗口内反复改
       let nWrite = 0
       let nSameEdit = 0
+      let editKey: string | null = null
       if (writable) {
         const arr = (t.writeAt[file!] ??= [])
         recent(arr, TH.fileWrite.windowMs, now).push(now)
@@ -732,6 +734,7 @@ export default Plugin.define({
         const oldText = typeof input?.oldString === "string" ? input.oldString : ""
         if (tool === "edit" && oldText) {
           const ek = file! + ":" + createHash("sha1").update(oldText).digest("hex").slice(0, 16)
+          editKey = ek
           const earr = (t.editAt[ek] ??= [])
           recent(earr, TH.sameEdit.windowMs, now).push(now)
           nSameEdit = earr.length
@@ -749,26 +752,41 @@ export default Plugin.define({
       if (writable && !isScratch(file!)) s.realWriteAt.push(now)
       const realWroteRecently = recent(s.realWriteAt, TH.scratchChurn.windowMs, now).length > 0
 
+      // 这一轮被哪条规则拦下：拦完把那条计数清零（模型已经拿到原因，不该被同一条记录反复锁住）
+      let tripped: "sameEdit" | "scratch" | "fileWrite" | "sameInput" | "probe" | null = null
+
       if (nSameEdit > TH.sameEdit.n) {
         // 最优先：同一段文字在几分钟里反复改来改去，是最典型的原地打转
+        tripped = "sameEdit"
         reason = `同一处改动（同文件同 oldString）${TH.sameEdit.windowMs / 60000} 分钟内已改 ${nSameEdit} 次：${file}`
         hint = "这段别再来回改了，用正文说明想改成什么、为什么改不动，等用户裁决。"
       } else if (nScratch > TH.scratchChurn.n && !realWroteRecently) {
         // 最容易漏掉的循环形态：一直改一次性脚本反复重跑，产品源码一个字没动
+        tripped = "scratch"
         reason = `临时脚本 ${TH.scratchChurn.windowMs / 60000} 分钟内已改 ${nScratch} 次，源文件零改动：${file}`
         hint = "别只在临时脚本里打转了：确定结论就直接改产品文件，或把结论交给用户裁决。"
       } else if (nWrite > TH.fileWrite.n) {
+        tripped = "fileWrite"
         reason = `同一文件 ${TH.fileWrite.windowMs / 60000} 分钟内已改 ${nWrite} 次：${file}`
         hint = "这个文件先别动了，用正文说明改到哪、还差什么、卡在哪，等用户裁决。"
       } else if (nInput > TH.sameInput.n) {
+        tripped = "sameInput"
         reason = `同一调用 ${TH.sameInput.windowMs / 1000} 秒内已重复 ${nInput} 次：${tool} ${JSON.stringify(input).slice(0, 120)}`
         hint = "结果已在上下文里，不要重发同一请求；换参数、换方向，或直接用现有结果作答。"
       } else if (nProbe > thTarget.n) {
-        // B：同一份材料换着关键词再翻一遍。拦一次就清零，同一个目标不会在窗口里被一直拦
+        // B：同一份材料换着关键词再翻一遍
+        tripped = "probe"
         reason = `同一目标 ${thTarget.windowMs / 60000} 分钟内已探测 ${nProbe} 次：${probeKey}`
         hint = "这份材料别再换关键词翻了：把要的片段一次取全（先落个脚本再跑一段），或换成能一次切开假设的实验。"
-        if (probeKey) t.targetAt[probeKey] = []
       }
+
+      // 拦一次就清零：熔断信息这一下已经交给模型，继续干时不该被同一条记录在窗口里一直锁着
+      //（用户 2026-11-23 定：触发熔断即续跑计数归零）
+      if (tripped === "sameEdit" && editKey) t.editAt[editKey] = []
+      if (tripped === "scratch" && file) s.scratchAt[file] = []
+      if (tripped === "fileWrite" && file) t.writeAt[file] = []
+      if (tripped === "sameInput" && fp) t.inputAt[fp] = []
+      if (tripped === "probe" && probeKey) t.targetAt[probeKey] = []
 
       // A：只读长跑不拦，只攒一句提示，由 session 的 context 钩子在下一次模型请求里注入。
       // 每次涨满一整档才提醒一次（25、50、75…），不会每调一次工具就刷一行。

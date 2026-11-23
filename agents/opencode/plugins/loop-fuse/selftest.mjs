@@ -84,8 +84,8 @@ const r1 = []
 for (let i = 0; i < SAME_INPUT_LIMIT + 2; i++) r1.push(await call("ses_same", "shell", { command: "echo X" }))
 check(`同一调用前 ${SAME_INPUT_LIMIT} 次`,
   r1.slice(0, SAME_INPUT_LIMIT).join(","), Array(SAME_INPUT_LIMIT).fill("pass").join(","))
-check(`同一调用第 ${SAME_INPUT_LIMIT + 1} 次起`,
-  r1.slice(SAME_INPUT_LIMIT).join(","), Array(2).fill("block").join(","))
+check(`同一调用第 ${SAME_INPUT_LIMIT + 1} 次拦、拦完清零`,
+  r1.slice(SAME_INPUT_LIMIT).join(","), "block,pass")
 
 // 2. 隔一轮（超过 idleGapMs）算新一轮，同样调用重新放行
 const IDLE = JSON.parse(readFileSync(GATES_SRC, "utf8")).fuse.idleGapMs
@@ -190,7 +190,8 @@ for (let i = 0; i < WRITE_N + 2; i++) {
     { filePath: "/tmp/w.txt", content: `v${i}`, oldString: `spot-${i}` }, 5000))
 }
 check(`同文件前 ${WRITE_N} 次写放行`, writes.slice(0, WRITE_N).every((v) => v === "pass"), true)
-check(`同文件第 ${WRITE_N + 1} 次起拦`, writes.slice(WRITE_N).join(","), "block,block")
+// 熔断只拦这一次，拦完当场清零：模型已经拿到原因，下一条不该被同一条记录继续锁着
+check(`同文件第 ${WRITE_N + 1} 次拦、拦完清零`, writes.slice(WRITE_N).join(","), "block,pass")
 
 // 5a. 同一文件慢慢改（每次隔 4 分钟，超出写入窗口）：不拦
 const slowWrite = []
@@ -208,7 +209,7 @@ for (let i = 0; i < SAME_EDIT_N + 2; i++) {
     { filePath: "/tmp/spot.txt", content: `v${i}`, oldString: "同一段原文" }, 5000))
 }
 check("同一处前 N 次改放行", sameSpot.slice(0, SAME_EDIT_N).every((v) => v === "pass"), true)
-check("同一处第 N+1 次起拦", sameSpot.slice(SAME_EDIT_N).every((v) => v === "block"), true)
+check("同一处第 N+1 次拦、拦完清零", sameSpot.slice(SAME_EDIT_N).join(","), "block,pass")
 
 // 6. 最容易漏掉的循环形态：一直改同一个临时脚本反复重跑，产品源码一个字没动
 const CHURN_N = FUSE.scratchChurn.n
@@ -217,7 +218,8 @@ for (let i = 0; i < CHURN_N + 4; i++) {
   churn.push(await call("ses_churn", "write", { filePath: "/Users/mac/AI/.tmp/probe.py", content: `v${i}` }, 40_000))
 }
 check(`临时脚本前 ${CHURN_N} 次改放行`, churn.slice(0, CHURN_N).every((v) => v === "pass"), true)
-check(`同一临时脚本第 ${CHURN_N + 1} 次改起拦`, churn.slice(CHURN_N).every((v) => v === "block"), true)
+check(`同一临时脚本第 ${CHURN_N + 1} 次拦、拦完清零`,
+  churn.slice(CHURN_N).join(","), "block,pass,pass,pass")
 
 // 6b. 改临时脚本期间真源码也动过：不算只在脚本里打转
 const churnReal = []
@@ -233,7 +235,7 @@ let blocks = 0
 for (let i = 0; i < SAME_INPUT_LIMIT + 4; i++) {
   if ((await call("ses_int", "shell", { command: "echo INT" })) === "block") blocks++
 }
-check("重复只拦后续调用且仍继续", blocks, 4)
+check("重复只拦一次且仍继续", blocks, 1)
 check("不打断整轮", interrupts.length - before, 0)
 
 // 7b. 熔断时落标记（守护靠它在正文补「已熔断」+ 原因），15 秒内不重写
