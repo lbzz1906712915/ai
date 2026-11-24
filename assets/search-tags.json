@@ -15,6 +15,11 @@
       "规范",
       "工程"
     ],
+    "skill:dev-docs": [
+      "文档",
+      "入口",
+      "规范"
+    ],
     "memory:agent-execution-discipline.md": [
       "执行纪律",
       "agent"

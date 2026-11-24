@@ -5,7 +5,7 @@ description: "A股、全球指数、商品、板块情绪与 ETF 行情的统一
 
 # 行情与视频取数
 
-统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。取数走本机 HTTP 接口（这两条不进 MCP 常驻清单，需要时直接调，同一份 Envelope）：行情 `GET http://127.0.0.1:8888/v1/market`（`kind` 必填），视频 `GET http://127.0.0.1:8888/v1/bili?url=`。参数、响应字段与错误码见 `assets/Document/内容清单.md` 与 `Core/toolplane/openapi.yaml`，本文只写用法、口径与陷阱，不重复接口字段。
+统一给晨报和网页提供数字；AI 只负责解释，不负责猜数字。取数走本机 HTTP 接口（这两条不进 MCP 常驻清单，需要时直接调，同一份 Envelope）：行情 `GET http://127.0.0.1:8888/v1/market`（`kind` 必填），视频 `GET http://127.0.0.1:8888/v1/bili?url=`。参数、响应字段与错误码见 `GET /help?module=行情` 与 `Core/toolplane/openapi.yaml`（正文同 App 功能模块），本文只写用法、口径与陷阱，不重复接口字段。
 
 ## 决策辅助（用户投资原则最高权重）
 

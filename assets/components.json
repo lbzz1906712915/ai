@@ -316,6 +316,39 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
+      "name": "FathomCardGroup",
+      "zh": "卡片组",
+      "purpose": "同一个分区里放两张以上卡片时套这一层：卡与卡之间由组件定死间距，不会两张贴在一起",
+      "params": "spacing",
+      "usage": "FathomCardGroup {\n    FathomCard { 第一张() }\n    FathomCard { 第二张() }\n}",
+      "arguments": [
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "spacing",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [],
+      "tokens": [
+        "FathomSpace.groupGap = 10dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
       "name": "SectionLabel",
       "zh": "分组小标题",
       "purpose": "卡片上方那行小标题，12sp 灰字",
@@ -795,7 +828,7 @@
       "zh": "进度条",
       "purpose": "细进度条（占比、额度），固定 6dp 高",
       "params": "progress 0f..1f",
-      "usage": "FathomBar(progress = used / total)\nText(\"已用 62%\", style = MaterialTheme.typography.bodySmall)",
+      "usage": "FathomBar(progress = used / total)\nFathomBar(progress = cpu / 100f, level = fathomLevelOf(cpu))\nText(\"已用 62%\", style = MaterialTheme.typography.bodySmall)",
       "arguments": [
         {
           "name": "progress",
@@ -806,6 +839,12 @@
         {
           "name": "modifier",
           "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "level",
+          "type": "FathomLevel",
           "default": "",
           "note": ""
         }
@@ -1143,7 +1182,7 @@
       "name": "FathomInput",
       "zh": "输入框",
       "purpose": "胶囊文本输入框：限行、框内滚动、上下边缘渐隐；聊天输入和页面内长文本共用这一个，不再各页自己拼",
-      "params": "state、placeholder、maxLines、fade（渐隐开关）、glass（玻璃开关）、onImeSend",
+      "params": "state、placeholder、maxLines、fade（渐隐开关）、glass（玻璃开关）、fill（不玻璃时的底色）、onImeSend",
       "usage": "val input = rememberTextFieldState(\"\")\nFathomInput(\n    state = input,\n    placeholder = \"发消息…\",\n    onImeSend = { send() },\n)",
       "arguments": [
         {
@@ -1173,6 +1212,12 @@
         {
           "name": "glass",
           "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "fill",
+          "type": "Color?",
           "default": "",
           "note": ""
         },
@@ -1709,7 +1754,7 @@
     {
       "name": "FathomDrawer",
       "zh": "侧边栏抽屉",
-      "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部动作行），页面里不要再自己拼 scrim 与位移动画；现行标准形态是「把手」——把手悬浮、不占列宽，平板 docked 常驻、默认展开，手机浮层、默认收起，开合都点面板外沿那块把手。面板与把手都是液态玻璃（系统原生 backdrop 模糊 + 白雾 + 断光边），不是实色板",
+      "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部动作行），页面里不要再自己拼 scrim 与位移动画；现行标准形态是「把手」——把手悬浮、不占列宽，平板 docked 常驻、默认展开，手机浮层、默认收起，开合都点面板外沿那块把手。面板与把手都是液态玻璃（系统原生 backdrop 模糊 + 雾 + 断光边），雾跟主题走（深色黑雾、浅色白雾），不是实色板",
       "params": "visible、onDismiss、side、width、modifier、content、onSettings、footerActions、docked、toggle、onToggle",
       "usage": "FathomDrawer(\n    visible = drawer,\n    onDismiss = { drawer = false },\n    side = FathomDrawerSide.Start, // 页内目录这类右侧栏传 End\n    width = FathomDrawerWidth.of(LocalConfiguration.current.screenWidthDp.dp),\n    content = { 列表() },\n    onSettings = { 打开设置() },\n    footerActions = { 扩展动作() }, // 右端不需要动作就不传\n    toggle = FathomDrawerToggle.Handle, // 平板再传 docked = true\n    onToggle = { drawer = !drawer },\n)",
       "arguments": [
@@ -2003,7 +2048,9 @@
         "组件不滚动：放进宿主的滚动容器里；编辑态宿主应关掉该容器的滚动，否则拖动会被当成滚动",
         "抖动以 State 下传、在 graphicsLayer 里读，不在组合期读值，避免整页跟着无限动画按帧重组"
       ],
-      "tokens": [],
+      "tokens": [
+        "FathomSpace.groupGap = 10dp"
+      ],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomReorderGrid.kt"
     },
@@ -2316,7 +2363,7 @@
       "name": "FathomGlassSurface",
       "zh": "玻璃面板",
       "purpose": "任意形状（卡片圆角、胶囊、抽屉顶弧）的液态玻璃面板：系统原生 backdrop 模糊 + 黑/白雾 + 断光边，透明主题下卡片/工具条/浮层都用它，让页面自己的背景透上来；雾默认跟主题（深色黑雾、浅色白雾），不跟主题走时用 mist 强制",
-      "params": "shape、blurBackground、blurRadius、mist、mistAlpha、tint、tintAlpha、wash、fallback",
+      "params": "shape、blurBackground、blurRadius、mist、mistAlpha、panel、tint、tintAlpha、wash、rim、fallback",
       "usage": "FathomGlassSurface(\n    shape = RoundedCornerShape(topStart = FathomRadius.sheet, topEnd = FathomRadius.sheet),\n    blurRadius = 40.dp,\n    // 雾默认跟主题：深色黑雾、浅色白雾，不用自己染色\n    // 黑底上想要磨砂白：mist = FathomGlassMist.White\n) { Text(\"面板内容\") }",
       "arguments": [
         {
@@ -2345,13 +2392,19 @@
         },
         {
           "name": "mist",
-          "type": "FathomGlassMist",
+          "type": "FathomGlassMist?",
           "default": "",
           "note": ""
         },
         {
           "name": "mistAlpha",
           "type": "Float?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "panel",
+          "type": "Boolean",
           "default": "",
           "note": ""
         },
@@ -2370,6 +2423,12 @@
         {
           "name": "wash",
           "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "rim",
+          "type": "FathomRim",
           "default": "",
           "note": ""
         },
