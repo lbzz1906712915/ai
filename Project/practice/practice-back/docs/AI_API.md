@@ -294,10 +294,10 @@ POST /wrong-book/practice   # 开始/继续错题练习：{practice:{session_id,
 
 ### 数据归档口径
 
-- **保留 = 最近 5 套已提交练习**（迁移一次性划定：2015/2014 真题、模拟预测1、时政 3 月/1 月）+ 之后新交的真题/模拟/时政（按题集 source 或标题口径判定）与错题练习。
-- **归档 = 打标不删数**：`practice_sessions.archived_at` 非空的记录不出现在 `/records`、仪表盘记录列表与 `/ai/wrong-answers/latest`；迁移时同批非导入来源的题一并 `questions.deleted_at` 软删，题库/考点不可见——但记录、作答、题目、快照全部保留，`/records/{id}` 仍可按 id 读取。
-- **统计分两套口径**：考点（`/progress`、`topic_metrics`、薄弱点）只算未归档会话；仪表盘（`/dashboard` 的 overview、今日、科目卡，`subject_metrics`、`daily_metrics`）永远全量，归档数据只在这里计数。
-- 交卷时判定：非保留来源的会话当场打 `archived_at` 并跳过考点统计（subject/daily 照常累计）；错题本只认未归档题。
+- **2026-11-24 起：交卷不再归档**。不论题集来源（真题/模拟/时政/专项精编/AI 出题/手工），提交的练习一律进 `/records` 与考点统计；历史遗留的 `archived_at` 已清空。
+- **归档 = 打标不删数**（历史机制保留）：`practice_sessions.archived_at` 非空的记录不出现在 `/records`、仪表盘记录列表与 `/ai/wrong-answers/latest`，`/records/{id}` 仍可按 id 读取；现有数据里不再产生新的归档行。
+- **统计分两套口径**：考点（`/progress`、`topic_metrics`、薄弱点）只算未归档会话；仪表盘（`/dashboard` 的 overview、今日、科目卡，`subject_metrics`、`daily_metrics`）永远全量。
+- **错题本仍按来源判定**：只收真题/时政/专项精编（题集 source ∈ true_exam_import / current_affairs_import / ai_special_import）；AI 出题来源的题集答错不进错题本（记录照常显示）。
 
 ## 改答案（历史记录修正）
 

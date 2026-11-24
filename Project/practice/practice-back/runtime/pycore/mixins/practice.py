@@ -3,7 +3,6 @@ from ..util import (
     answer_result, canon_answer, fail, json_encode, json_loads, new_id, now_ts,
     ok, today, with_db,
 )
-from .wrong_book import _session_eligible
 
 
 _INCOMPLETE_PRACTICE_SESSIONS_SQL = (
@@ -583,10 +582,9 @@ class PracticeMixin:
             sess_kind = sess[1] or ""
             sess_set_id = sess[2]
             sess_title = sess[3] or ""
-            # 归档口径：真题/模拟/时政（及错题练习）保留；生成题时代的练习只做
-            # 仪表盘统计——记录列表与考点统计都不算它。
-            sess_archived = None if _session_eligible(
-                conn, sess_kind, sess_set_id, sess_title) else submitted_at
+            # 记录可见口径（用户 2026-11-24 定）：任何来源交卷都进练习记录，
+            # 不再按题集来源/标题归档；archived_at 列保留给历史数据标记用。
+            sess_archived = None
 
             items = conn.execute(
                 "SELECT i.id,i.question_id,i.topic_id,i.question_revision,i.question_snapshot,"

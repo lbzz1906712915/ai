@@ -316,7 +316,7 @@ class SubmitHookTest(WrongBookBase):
         self.assertIsNone(arch[0])
         self.assertIsNotNone(self.conn.execute("SELECT 1 FROM topic_metrics WHERE topic_id='t1'").fetchone())
 
-    def test_ai_generated_submit_stays_out_of_book(self):
+    def test_ai_generated_submit_shows_in_records_but_stays_out_of_book(self):
         self.add_question("qai")
         self.conn.execute("INSERT INTO question_sets(id,source,title,difficulty) VALUES('setai','ai_generated','数学1·向量·第1套',NULL)")
         self._seed_session("a1", "", "setai", "数学1·向量·第1套", {"qai": (0, "B", "A")})
@@ -324,10 +324,10 @@ class SubmitHookTest(WrongBookBase):
         self.addCleanup(setattr, Composed, "test_body", {})
         self.api._submit_session("a1")
         self.assertIsNone(self.conn.execute("SELECT 1 FROM wrong_book WHERE question_id='qai'").fetchone())
-        # 生成题练习：会话打归档标、不进考点统计，但仪表盘统计（subject/daily）照常累计
+        # 2026-11-24 起：任何来源交卷都进练习记录（不归档），考点统计照常累计
         arch = self.conn.execute("SELECT archived_at FROM practice_sessions WHERE id='a1'").fetchone()
-        self.assertIsNotNone(arch[0])
-        self.assertIsNone(self.conn.execute("SELECT 1 FROM topic_metrics").fetchone())
+        self.assertIsNone(arch[0])
+        self.assertIsNotNone(self.conn.execute("SELECT 1 FROM topic_metrics").fetchone())
         self.assertIsNotNone(self.conn.execute(
             "SELECT 1 FROM subject_metrics WHERE subject_id='sub1'").fetchone())
         self.assertIsNotNone(self.conn.execute("SELECT 1 FROM daily_metrics").fetchone())
