@@ -43,6 +43,19 @@ class DocumentsTest(unittest.TestCase):
             documents.read('big')
         self.assertEqual(str(ctx.exception), 'too-large')
 
+    def test_subdir_is_its_own_group_and_readable(self):
+        (self.root / '开发规范.md').write_text('# 开发规范\n\n正文', encoding='utf-8')
+        (self.root / '资料').mkdir()
+        (self.root / '资料' / '出行.md').write_text('# 出行\n\n正文', encoding='utf-8')
+        (self.root / '资料' / '_草稿.md').write_text('# 草稿', encoding='utf-8')
+        got = {s['id']: s for s in documents.sections()['sections']}
+        self.assertEqual(got['开发规范']['group'], documents.GROUP_DEV)
+        # 没有「文档资料」模块后，子目录名就是分组名
+        self.assertEqual(got['出行']['group'], '资料')
+        self.assertNotIn('_草稿', got)
+        self.assertEqual(documents.read('出行')['title'], '出行')
+        self.assertEqual(len(documents.search('正文')['hits']), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

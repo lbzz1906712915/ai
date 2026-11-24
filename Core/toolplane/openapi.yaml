@@ -13,11 +13,11 @@ info:
     调用入口政策与 MCP 工具名映射：常驻 MCP 只有一条（2026-11-22 用户定）——
     POST /v1/memory/write→guard(op="memory.write")。
     其余路由都是普通 HTTP 接口（含 GET /v1/search/all 分类检索、POST /v1/android/build 构建装机、
-    安卓配对/重连）：不进每轮清单，AI 需要时直接调本机回环（同一份 Envelope），路径与用途登记在
-    assets/Document/内容清单.md 第二节（守护启动按现场重写），参数细节见本文件。
+    安卓配对/重连）：不进每轮清单，AI 需要时直接调本机回环（同一份 Envelope），
+    路径与用途用 GET /help?module=某组 查，正文见 assets/api-docs/，参数细节见本文件。
     检索接口摘出 MCP 的原因：本地内容只有 40 篇 16 万字，grep 一遍 10 毫秒，而该接口要求
     每个词同篇共现（AND），口语问法命中率只有一半；AI 定位内容按关键词直达更强。
-    AI 查参数只读那一份，不走 op="help" 一问一答（该 op 已删；GET /help 只服务 App 与运维）。
+    AI 查参数走 GET /help（一级菜单 → ?module=某组）与功能模块正文；op="help" 已删。
     判断标准只有一条：这条动作是不是每轮对话都可能用上；业务动作（装机、行情、B 站、
     会话归档等）用到才调，不为它们每轮付上下文成本。
 servers:
@@ -64,7 +64,7 @@ paths:
       description: >-
         一次会话通常只用到一两组接口，所以默认只回一级菜单（每组一句概括与条数），
         要看某一组就传 module（取值见菜单键），全量（运维与契约校验）传 full=1。
-        AI 侧要调工具看 assets/Document/内容清单.md，不再走这里。
+        AI 侧要调工具同样走这一条（菜单 → 组），不再一问一答。
       parameters:
         - $ref: '#/components/parameters/HelpQuery'
       responses: { '200': { $ref: '#/components/responses/Success' } }
@@ -80,8 +80,7 @@ paths:
       operationId: getCatalog
       summary: 内部传输口：MCP 桥拉能力目录（kind=capabilities）与安装包分发读项目目录（kind=projects）
       description: >-
-        AI 侧不用调这一条：能力清单与参数见 assets/Document/内容清单.md（守护启动时按
-        guard/tools.py::capabilities 重写）。这里只给桥与安装包分发使用。
+        AI 侧不用调这一条：能力与参数见 GET /help?module=记忆 与本文件。这里只给桥与安装包分发使用。
       parameters:
         - $ref: '#/components/parameters/CatalogKind'
         - $ref: '#/components/parameters/RequestId'
@@ -612,7 +611,7 @@ paths:
       operationId: getDoc
       summary: 内容库·读文档：某板块 Markdown（不给参数回整篇，可分段/分页）
       description: >-
-        id 为文件名去 .md（见内容清单的"文档板块"一节），不接受路径；单份上限 512KB，越界 400、不存在 404。
+        id 为文件名去 .md（见 App 的「开发文档」目录），不接受路径；单份上限 512KB，越界 400、不存在 404。
         不给 section/outline/maxChars/offset 就回整篇原文；section=标题 只回那一段，
         outline=true 只回标题树；传了 maxChars/offset 才按页切，回 offset/nextOffset/truncated/totalChars。
         顺手看一段用 /v1/search/all?source=doc 拿命中的那一段更快。
@@ -664,14 +663,14 @@ paths:
       summary: 内容库·读接口文档：某功能模块整篇 Markdown
       description: >-
         与 App 接口文档页同一份文件（assets/api-docs/<模块>.md），含调用地址、入参、出参、
-        调用示例与说明；模块名见 assets/Document/内容清单.md 的“接口文档模块”一节，不存在 404。
+        调用示例与说明；模块名见 GET /help 菜单的组名，不存在 404。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: module
           in: path
           required: true
           schema: { type: string }
-          description: 模块名（见 assets/Document/内容清单.md 的“接口文档模块”一节），如 安卓、文档
+          description: 模块名（见 GET /help 菜单的组名），如 安卓、文档
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '404': { $ref: '#/components/responses/ClientError' }

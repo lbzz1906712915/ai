@@ -365,7 +365,7 @@ def help_document(module=None, full=False):
         doc['hint'] = _HELP_HINTS.get(module, '')
         doc['routes'] = routes
         doc['howTo'] = ('全量接口传 full=true；换一组改 module。'
-                        'AI 要调工具，能力清单与参数见 assets/Document/内容清单.md')
+                        'AI 要调工具：这一组的路由与参数就在 routes 里，正文取 /v1/api-doc/{模块}')
         return doc
     if full:
         doc['routes'] = [dict(item, plane='mgmt') for item in mgmt['routes']]
@@ -379,7 +379,7 @@ def help_document(module=None, full=False):
         for name, routes in groups
     }
     doc['howTo'] = ('先看菜单挑一组，再点名取那一组：GET /help?module=资产；全量接口传 full=true。'
-                    'AI 要调工具，能力清单与参数见 assets/Document/内容清单.md')
+                    'AI 要调工具也走这一条：菜单 → 组（带参数）→ /v1/api-doc/{模块} 看正文')
     return doc
 
 

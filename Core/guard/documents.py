@@ -4,6 +4,10 @@
 接口清单不是文件板块，仍由 /api/v1/api-docs 提供；这里只负责"有哪些文件板块、各是什么"。
 新增板块只需往目录里丢一个 .md（第一行 `# 标题` 决定 App 显示的板块名），
 不需要改代码、也不需要重装 App。
+
+板块按目录分组（2026-11-24 用户定）：根目录的归「开发」，一级子目录名就是分组，
+App 统一放进「开发功能」再分一层，不再单设「文档资料」模块。
+id 仍是文件名去掉 .md，不搬历史文件。
 """
 import pathlib
 import re
@@ -13,6 +17,9 @@ from . import config
 
 MAX_BYTES = 512 * 1024   # 单份文档上限：手机上整篇塞进内存渲染，超了就是写错了
 _ID = re.compile(r'^[0-9A-Za-z\u4e00-\u9fa5][0-9A-Za-z\u4e00-\u9fa5 ._\-]*$')
+
+GROUP_DEV = '开发'
+# 一级子目录名就是分组（如 `规范/`），App 在「开发功能」里按它再分一层。
 
 
 def root() -> pathlib.Path:
@@ -31,23 +38,43 @@ def _iso(mtime: float) -> str:
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(mtime))
 
 
-def sections():
-    """目录里的文档板块清单（按文件名排序，`_` 开头视为草稿不列出）。"""
+def _entries():
+    """目录里的全部板块：根目录 + 一级子目录的 *.md，附分组（根目录「开发」/ 子目录名）。"""
     folder = root()
+    out = []
+    if not folder.is_dir():
+        return out
+    for path in sorted(folder.glob('*.md')):
+        if path.name.startswith(('_', '.')):
+            continue
+        out.append((path, GROUP_DEV))
+    for sub in sorted(folder.iterdir()):
+        if not sub.is_dir() or sub.name.startswith(('_', '.')):
+            continue
+        group = sub.name
+        for path in sorted(sub.glob('*.md')):
+            if path.name.startswith(('_', '.')):
+                continue
+            out.append((path, group))
+    return out
+
+
+def sections():
+    """目录里的文档板块清单（按文件名排序，`_` 开头视为草稿不列出；同名只留一份）。"""
     items = []
-    if folder.is_dir():
-        for path in sorted(folder.glob('*.md')):
-            name = path.name
-            if name.startswith('_') or name.startswith('.'):
-                continue
-            try:
-                text = path.read_text(encoding='utf-8', errors='replace')
-                stat = path.stat()
-            except OSError:
-                continue
-            items.append({'id': path.stem, 'title': _title(text, path.stem),
-                          'bytes': stat.st_size, 'updatedAt': _iso(stat.st_mtime)})
-    return {'ok': True, 'root': str(folder), 'sections': items}
+    seen = set()
+    for path, group in _entries():
+        if path.stem in seen:
+            continue
+        seen.add(path.stem)
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+            stat = path.stat()
+        except OSError:
+            continue
+        items.append({'id': path.stem, 'title': _title(text, path.stem), 'group': group,
+                      'bytes': stat.st_size, 'updatedAt': _iso(stat.st_mtime)})
+    return {'ok': True, 'root': str(root()), 'sections': items}
 
 
 _UI_MARKER = re.compile(r'^\s*@@')
@@ -134,12 +161,7 @@ def search(query, limit=60):
     if not terms:
         return {'ok': True, 'query': query or '', 'hits': []}
     hits = []
-    folder = root()
-    if not folder.is_dir():
-        return {'ok': True, 'query': query, 'hits': []}
-    for path in sorted(folder.glob('*.md')):
-        if path.name.startswith(('_', '.')):
-            continue
+    for path, _group in _entries():
         try:
             text = _plain(path.read_text(encoding='utf-8', errors='replace'))
         except OSError:
@@ -190,7 +212,13 @@ def _path(doc_id):
     folder = root().resolve()
     path = (folder / f'{doc_id}.md').resolve()
     if path.parent != folder or not path.is_file():
-        raise ValueError('not-found')
+        # 子目录里的板块按 id 找：id 仍是文件名，不接受带路径的写法
+        path = next((p for p, _group in _entries() if p.stem == doc_id), None)
+        if path is None:
+            raise ValueError('not-found')
+        path = path.resolve()
+        if not path.is_relative_to(folder):
+            raise ValueError('not-found')
     if path.stat().st_size > MAX_BYTES:
         raise ValueError('too-large')
     return path

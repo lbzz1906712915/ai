@@ -20,7 +20,7 @@
 
 回包口径（2026-11-22 用户定）：守护回什么就原样给什么，桥不截断、不去重、不压列表、
 不替调用方判断「看够了没有」。检索与取数的自由度归调用方：要多要少由参数决定，
-桥只负责把 MCP 实参翻成 HTTP 请求。能力清单写进 `assets/Document/内容清单.md`，
+桥只负责把 MCP 实参翻成 HTTP 请求。能力清单走 GET /help（一级菜单 → ?module=某组），
 不再通过 op="help" 反复询问。
 """
 import json
@@ -170,9 +170,8 @@ def build_tools(caps):
 # 现在只暴露 1 个工具 guard：op=能力 id、args=该能力的参数，清单降到约 1.5 千字符。
 # 旧工具名（guard_market_query 等）仍可在 tools/call 里直接调用——技能与文档里的写法不用改。
 GATEWAY_NAME = 'guard'
-# 参数说明不在桥里按需生成：整份清单（能力 id、用途、参数）落在
-# assets/Document/内容清单.md，由守护启动时按 mtime 重写，AI 直接读那一份文件。
-MANIFEST_DOC = 'assets/Document/内容清单.md'
+# 参数说明不在桥里按需生成：能力 id 与用途走 GET /help?module=某组，
+# 字段级 schema 见 Core/toolplane/openapi.yaml，AI 需要时自己点名取。
 
 
 BRIEF_NAMES = {
@@ -184,7 +183,7 @@ def _op_brief(cap):
     """一行摘要：功能名（取 summary 头一截）+ 必带参数名。
 
     2026-11-22 用户定：常驻清单只留「id、几个字的功能、必带的参数」，
-    完整参数说明不在这里重复——那份在 assets/Document/内容清单.md，按需读文件。
+    完整参数说明不在这里重复——GET /help?module=记忆 与 openapi.yaml 里有，按需取。
     """
     cid = cap['id']
     # summary 头一截够短就直接用；少数名字被前缀占满，给它一个准话
@@ -200,7 +199,7 @@ def build_gateway(caps):
     # 常驻清单只列 mcp 的：密钥库、内部流程、android 配对/重连都不占每轮上下文
     live = [cap for cap in caps if cap.get('mcp') is not False]
     rows = [f"{cap['id']}: {_op_brief(cap)}" for cap in live]
-    desc = ('op=能力 id，args=参数，*=必填；完整参数说明见 ' + MANIFEST_DOC + '。\n'
+    desc = ('op=能力 id，args=参数，*=必填；能力与参数见 GET /help?module=记忆。\n'
             + '\n'.join(rows))
     return {
         'name': GATEWAY_NAME,
@@ -208,7 +207,7 @@ def build_gateway(caps):
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'op': {'type': 'string', 'description': '能力 id（见清单）'},
+                'op': {'type': 'string', 'description': '能力 id（见 GET /help?module=记忆）'},
                 'args': {'type': 'object', 'description': '该能力的参数对象'},
             },
             'required': ['op'],
@@ -502,7 +501,7 @@ class Bridge:
             if is_gateway:
                 if not op:
                     self.reply_error(rid, -32602,
-                                     f'{GATEWAY_NAME} 需要 op（能力 id，清单见 {MANIFEST_DOC}）')
+                                     f'{GATEWAY_NAME} 需要 op（能力 id，清单见 GET /help?module=记忆）')
                     return
                 meta = self.manifest.index.get(op, self.manifest.index.get(self.manifest.legacy.get(op, '')))
                 # args 支持两种写法：{"op":x,"args":{...}} 或 {"op":x, ...平铺参数}，两种都收
@@ -514,9 +513,9 @@ class Bridge:
                     return
                 if meta is None:
                     self.reply_error(rid, -32602,
-                                     f'未知能力: {op}（当前可用 op 见 {MANIFEST_DOC}）：'
+                                     f'未知能力: {op}（当前可用 op 见 GET /help?module=记忆）：'
                                      f'常驻只有写记忆，检索与业务接口是普通 HTTP，'
-                                     f'路径同样登记在那份清单第二节')
+                                     f'路径用 GET /help?module=某组 取')
                     return
             if meta is None:
                 self.reply_error(rid, -32602, f'未知工具: {name}')

@@ -15,7 +15,7 @@
 | 组件 | `assets/components.json`（登记表生成索引） | `GET /v1/components/{name}` / App 组件页 |
 | 技能 | `assets/skill/<name>/SKILL.md` | `GET /v1/skill/{name}` |
 | 接口文档 | `assets/api-docs/*.md`（按 `<!-- route: -->` 切块） | `GET /v1/api-doc/{module}` |
-| 工具 | 工具面路由（MCP 能力与普通 HTTP 接口） | `assets/Document/内容清单.md` |
+| 工具 | 工具面路由（MCP 能力与普通 HTTP 接口） | `GET /help?module=某组` / `GET /v1/api-doc/{module}` |
 
 口径：
 - 文档、组件沿用各自已有检索（都是空白拆词 AND）；记忆、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
@@ -485,7 +485,7 @@ def _tool_hits(terms, limit, tag_map):
     """工具源：工具面全部路由（常驻 MCP 一条 + 普通 HTTP 接口）。
 
     2026-11-22 起能力目录只留写记忆一条，路由全貌在 tool_routes()：命中后 ref 给 HTTP 路径，
-    标签也一律按路径寻址（`tool:/v1/...`，与常驻与否无关），参数细节指向内容清单。
+    标签也一律按路径寻址（`tool:/v1/...`，与常驻与否无关），参数细节指向 /help?module=某组。
     """
     tools = _tools_module()
     live = {cap['path']: cap for cap in tools.capabilities()}
@@ -501,7 +501,7 @@ def _tool_hits(terms, limit, tag_map):
         mcp = f'（MCP: `guard(op="{cap["id"]}")`）' if cap else ''
         body = [summary,
                 f"**调用**：`{route['method']} {route['path']}`{mcp}",
-                f"**取全文/参数**：`assets/Document/内容清单.md`（或 `Core/toolplane/openapi.yaml`）"]
+                f"**取全文/参数**：`GET /help?module=某组` 或 `GET /v1/api-doc/{{module}}`（字段级见 `Core/toolplane/openapi.yaml`）"]
         out.append(_hit('tool', route['path'], f"{route['method']} {route['path']}",
                         summary, '\n\n'.join(body),
                         f"{route['method']} {route['path']}", 0,

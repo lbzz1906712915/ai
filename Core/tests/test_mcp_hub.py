@@ -312,13 +312,13 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(call.call_args_list[0][0][1].get('kind'), 'search')
         self.assertEqual(call.call_args_list[1][0][1].get('kind'), 'index')
 
-    def test_网关_未知_op_指向清单文件(self):
+    def test_网关_未知_op_指向能力目录(self):
         bridge, out = self._bridge()
         bridge.handle({'jsonrpc': '2.0', 'id': 71, 'method': 'tools/call',
                        'params': {'name': 'guard', 'arguments': {'op': 'nope'}}})
         message = self._last(out)['error']['message']
         self.assertIn('未知能力', message)
-        self.assertIn(mcp_hub.MANIFEST_DOC, message)
+        self.assertIn('/help', message)
 
     def test_同一读请求重发也原样回(self):
         # 2026-11-22：桥不做内容去重，同一请求调两次就转发两次、回两份完整结果

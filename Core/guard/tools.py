@@ -1552,14 +1552,15 @@ def vault_import(body):
 def tool_routes():
     """工具面路由清单：/help 的 tools 键与接口文档分组读它，不作为 AI 能力暴露。
 
-    AI 侧能调什么、每个参数怎么填，只看 `assets/Document/内容清单.md`（守护按能力目录生成）。
+    AI 侧能调什么、每个参数怎么填，先 GET /help 看一级菜单，再 ?module=某组 取那组详情；
+    正文（地址/入参/出参/示例）在 /v1/api-doc/{module}，与本表同源。
     这里保留路由一句话说明，是给 App 接口文档页与本机运维看的。
     """
     return {
         'base_url': f'http://{config.LOOPBACK}:{config.TOOL_PORT}',
         'routes': [
-            {'method': 'GET', 'path': '/help', 'purpose': '守护接口自述（管理面 + 工具面合并，默认一级菜单，?module=某组、?full=1 全量）：App 与运维用；AI 查能力与参数看 assets/Document/内容清单.md，不必调这一条'},
-            {'method': 'GET', 'path': '/v1/catalog', 'purpose': '项目与能力目录：kind=projects 列全部项目（id/名称/包名/APK 相对路径），定位源码模块先查这里；kind=capabilities 是 MCP 桥拉能力清单的传输口（AI 侧能力正文见本文件第一节）'},
+            {'method': 'GET', 'path': '/help', 'purpose': '守护接口自述（管理面 + 工具面合并，默认一级菜单，?module=某组、?full=1 全量）：App 与运维用；AI 查能力与参数也走这一条（菜单 → 组 → /v1/api-doc/{module}）'},
+            {'method': 'GET', 'path': '/v1/catalog', 'purpose': '项目与能力目录：kind=projects 列全部项目（id/名称/包名/APK 相对路径），定位源码模块先查这里；kind=capabilities 是 MCP 桥拉能力清单的传输口（AI 侧能力与参数看 GET /help?module=记忆）'},
             {'method': 'GET', 'path': '/health', 'purpose': '综合健康检查（含 daemonPid 心跳；快照请用 /status）（无 MCP 工具，仅运维）'},
             {'method': 'GET', 'path': '/v1/schedule/tasks', 'purpose': '定时任务排班清单（守护 App「定时任务」页同源）：id、名称、用途、开关、触发时刻、下次触发、上次运行结果；只读本地排班与运行记录，绝不打上游'},
             {'method': 'GET', 'path': '/v1/market', 'purpose': '行情，kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou'},
@@ -1601,122 +1602,11 @@ def project_catalog():
              'action': 'build'} for pid, p in PROJECTS.items()]
 
 
-MANIFEST_DOC = config.AI_ROOT / 'assets' / 'Document' / '内容清单.md'
-
-
-def _prop_types(prop):
-    """JSON Schema 属性 -> 类型名（含 oneOf/anyOf 变体），清单里写参数类型用。"""
-    if not isinstance(prop, dict):
-        return []
-    variants = prop.get('oneOf') if isinstance(prop.get('oneOf'), list) else prop.get('anyOf')
-    if isinstance(variants, list):
-        out = []
-        for item in variants:
-            for kind in _prop_types(item):
-                if kind not in out:
-                    out.append(kind)
-        return out
-    declared = prop.get('type')
-    if isinstance(declared, list):
-        return [k for k in dict.fromkeys(declared) if isinstance(k, str)]
-    return [declared] if isinstance(declared, str) else []
-
-
-def _manifest_caps():
-    return [c for c in capabilities() if c.get('mcp') is not False]
-
-
-def content_manifest_text():
-    """`assets/Document/内容清单.md` 的正文：常驻能力 + 普通 HTTP 接口 + 可读内容。
-
-    2026-11-22 用户定：MCP 只留写记忆一条，检索与其余业务接口（含构建装机）降级成普通 HTTP；
-    AI 要参数或路径就打开这一份，不再用 op="help" 一问一答。内容是守护现场算出来的
-    （能力目录、路由清单、文档板块、接口模块、技能名），接口增删后重跑一次就同步。
-    """
-    caps = _manifest_caps()
-    live_paths = {c['path'] for c in caps}
-    base = f'http://{config.LOOPBACK}:{config.TOOL_PORT}'
-    lines = ['# 内容清单', '',
-             '> 本文件由守护启动时按现场重写（`guard/tools.py::sync_content_manifest`），手改会被覆盖。',
-             '> 第一节常驻 MCP：`guard(op="能力 id", args={...})`，`*` 表示必填。',
-             f'> 第二节是普通 HTTP 接口（本机回环 `{base}`，同一份 envelope）：AI 的业务动作都在这里，需要时直接 fetch/curl，',
-             '> 路径里的 `{…}` 换成实际值并做 URL 编码；每条末尾标了读/写（GET 只读，POST 会改本机）。',
-             '> 定位本地内容（记忆、文档、组件、技能、接口）按关键词直达更快；条目里提到的 App 页面走 /api/v1/… 管理面（同实现），不是 AI 要调的入口。',
-             '> 参数与路径先看这里，字段级 schema 见 Core/toolplane/openapi.yaml；不必调 `/help` 一问一答。',
-             '']
-    lines += ['## 一、常驻能力（MCP）', '']
-    for cap in caps:
-        schema = cap.get('schema') or {}
-        props = schema.get('properties') or {}
-        required = set(schema.get('required') or [])
-        flag = '只读' if cap.get('readOnly') else '有副作用'
-        lines.append(f"### {cap['id']}")
-        lines.append('')
-        lines.append(f"- {cap.get('summary', '')}")
-        lines.append(f"- 调用：`{cap.get('method')} {cap.get('path')}`（{flag}）")
-        if props:
-            lines.append('- 参数：')
-            for name, prop in props.items():
-                prop = prop if isinstance(prop, dict) else {}
-                kind = '|'.join(_prop_types(prop)) or 'string'
-                star = '*' if name in required else ''
-                desc = f"：{prop['description']}" if prop.get('description') else ''
-                lines.append(f"  - `{name}`{star}（{kind}）{desc}")
-        lines.append('')
-
-    # 业务接口按路径合并：同一路径的 GET 与 POST 写一行，用 method 区分读写
-    grouped = {}
-    for route in tool_routes()['routes']:
-        if route['path'] in live_paths or route['path'] in ('/help', '/health'):
-            continue
-        grouped.setdefault(route['path'], []).append((route['method'], route.get('purpose') or ''))
-    lines += ['## 二、业务接口（普通 HTTP，不进 MCP）', '']
-    for path, entries in grouped.items():
-        verbs = '|'.join(m for m, _ in entries)
-        purpose = '；'.join(f"{m}：{p}" if len(entries) > 1 else p for m, p in entries)
-        flag = '（只读）'
-        if any(m == 'POST' for m, _ in entries):
-            flag = '（GET 只读 / POST 有副作用）' if len(entries) > 1 else '（有副作用）'
-        lines.append(f'- `{verbs} {path}`{flag}：{purpose}')
-    lines.append('')
-
-    lines += ['## 三、文档板块（`GET /v1/docs/{id}`）', '']
-    for sec in documents.sections().get('sections') or []:
-        # 跳过本文件自身：写进自己的字节数会让每次生成长度都变，文件永远"没稳定过"
-        if sec['id'] == MANIFEST_DOC.stem:
-            continue
-        lines.append(f"- `{sec['id']}` {sec['title']}（{sec['bytes']} 字节）")
-    lines += ['', '## 四、接口文档模块（`GET /v1/api-doc/{module}`）', '']
-    for name in api_doc_md.module_names():
-        lines.append(f'- `{name}`')
-    lines += ['', '## 五、技能（`GET /v1/skill/{name}`）', '']
-    for item in skill_store.list_skills().get('skills') or []:
-        lines.append(f"- `{item['name']}`：{item.get('description', '')}")
-    lines.append('')
-    return '\n'.join(lines)
-
-
-def sync_content_manifest():
-    """把内容清单写到 `assets/Document/内容清单.md`；内容没变不落盘，返回是否写过。
-
-    守护启动时跑一次即可：生成失败只记日志，内容清单归守护自己维护。
-    """
-    text = content_manifest_text()
-    try:
-        if MANIFEST_DOC.is_file() and MANIFEST_DOC.read_text(encoding='utf-8') == text:
-            return False
-    except OSError:
-        pass
-    MANIFEST_DOC.parent.mkdir(parents=True, exist_ok=True)
-    MANIFEST_DOC.write_text(text, encoding='utf-8')
-    return True
-
-
 # 常驻 MCP 只留两条（2026-11-22 用户定）：search / memory.write。
 # MCP 清单每轮请求都要重发，只有「每条会话都必须用到的通用动作」值得占位——
 # 检索与写记忆是每轮都可能触发的，其余全是业务动作（行情、B 站、构建装机、配对重连、
 # 梦境、OpenCode 会话、定时任务、Git、密钥），一律走普通 HTTP 路由，用到才调。
-# 需要时按 assets/Document/内容清单.md 第二节的路径直接调（本机回环，同一份 envelope）。
+# 要查有哪些接口、参数怎么填：GET /help（一级菜单）→ GET /help?module=某组 → GET /v1/api-doc/{module} 看正文（本机回环，同一份 envelope）。
 
 
 def capabilities():
@@ -1825,7 +1715,7 @@ def _choice(query, name, allowed, default=None):
 
 
 def dispatch_catalog(query):
-    """内部传输口：桥用 kind=capabilities 拉能力清单（不给 AI 当能力，见内容清单.md）。"""
+    """内部传输口：桥用 kind=capabilities 拉能力清单（不给 AI 当能力，看 GET /help?module=记忆）。"""
     kind = _choice(query, 'kind', {'capabilities', 'projects'})
     if kind == 'capabilities':
         return 'catalog.capabilities', {'capabilities': capabilities()}, []
