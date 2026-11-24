@@ -1,11 +1,11 @@
 ---
 name: android-build-via-plain-http
-description: 安卓构建安装/配对/重连只走普通 HTTP，不进 MCP；op=help 已删，参数只查内容清单
+description: 安卓构建安装/配对/重连只走普通 HTTP，不进 MCP；op=help 已删，参数查 /help 与功能模块
 aliases: 安卓接口, android build, 安装包构建, adb 接口, MCP 精简
 type: note
 scope: global
 created: 2026-11-21
-updated: 2026-11-22
+updated: 2026-11-24
 ---
 
 <!-- claim: id=C-62c00f kind=judgment since=2026-11-20 links=- -->
@@ -18,4 +18,4 @@ updated: 2026-11-22
 
 <!-- claim: id=C-43cec9 kind=fact since=2026-11-22 links=C-0cb1ec -->
 ### 2026-11-22 落地
-**2026-11-22 落地**：`android.build-install` 已从常驻 MCP 摘除，构建装机统一走 `POST /v1/android/build`。`op="help"` 一并删除，AI 侧查能力与参数只读 `assets/Document/内容清单.md`（守护启动按现场重写），不为查字段来回调接口。同日把检索也摘掉，常驻只剩 `memory.write` 一条（判据见另一条记忆）。
+**2026-11-22 落地**：`android.build-install` 已从常驻 MCP 摘除，构建装机统一走 `POST /v1/android/build`。`op="help"` 一并删除，AI 侧查能力与参数走 `GET /help?module=某组`，正文取 App「功能模块」（`GET /v1/api-doc/{module}`），不为查字段来回调接口。同日把检索也摘掉，常驻只剩 `memory.write` 一条（判据见另一条记忆）。

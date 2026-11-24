@@ -67,3 +67,9 @@
 - [fangcun-model-picker-folding](fangcun-model-picker-folding.md) — 模型抽屉分组默认收起，点分组只展开、点模型才切换；额度只显示本周与本月
 - [music-desktop-shortcuts](music-desktop-shortcuts.md) — 聆的长按快捷方式：收藏音乐在上、每日推荐在下，点击都后台起播；列表统一叫收藏音乐
 - [ui-back-key-pops-inner-level](ui-back-key-pops-inner-level.md) — 系统返回在子页面里先退页内层级，到最上层才退出子页面
+- [user-prefers-newest-tech](user-prefers-newest-tech.md) — 选技术不迁就老方案，有更新更好的直接用上
+- [ocr-scan-benchmark-camscanner](ocr-scan-benchmark-camscanner.md) — 文档扫描与 OCR 效果验收以扫描全能王同页输出为对照基准
+- [dev-docs-single-module](dev-docs-single-module.md) — 「文档资料」独立菜单已删，所有 md 统一进「开发功能」按目录分组
+- [doc-content-manifest-deleted](doc-content-manifest-deleted.md) — 接口内容清单与功能模块完全重复，已弃用删除；查接口改走 /help 逐级下钻
+- [scan-stack-self-built](scan-stack-self-built.md) — 扫描链路不买商业 SDK：DocAligner+MNN+手动旋转+原生 PDF，
+- [ocr-tuning-in-chat-before-app](ocr-tuning-in-chat-before-app.md) — 图像算法调参期在会话里直接出对比图，定稿后才改 App 装机
