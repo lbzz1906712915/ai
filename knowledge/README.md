@@ -64,7 +64,7 @@
 - [ui-panel-inner-elements-follow-glass](ui-panel-inner-elements-follow-glass.md) — 玻璃面板内元素的材质归属
 - [ui-light-theme-three-way-switch](ui-light-theme-three-way-switch.md) — 主题切换三档口径
 - [android-build-auto-install-after-change](android-build-auto-install-after-change.md) — 改完默认构建安装
-- [fangcun-model-picker-folding](fangcun-model-picker-folding.md) — 模型抽屉分组默认收起，点分组只展开、点模型才切换；额度只显示本周与本月
+- [fangcun-model-picker-folding](fangcun-model-picker-folding.md) — 模型选择改为悬浮面板平铺（折叠栏已弃用）；额度只显示本周与本月
 - [music-desktop-shortcuts](music-desktop-shortcuts.md) — 聆的长按快捷方式：收藏音乐在上、每日推荐在下，点击都后台起播；列表统一叫收藏音乐
 - [ui-back-key-pops-inner-level](ui-back-key-pops-inner-level.md) — 系统返回在子页面里先退页内层级，到最上层才退出子页面
 - [user-prefers-newest-tech](user-prefers-newest-tech.md) — 选技术不迁就老方案，有更新更好的直接用上
@@ -73,3 +73,5 @@
 - [doc-content-manifest-deleted](doc-content-manifest-deleted.md) — 接口内容清单与功能模块完全重复，已弃用删除；查接口改走 /help 逐级下钻
 - [scan-stack-self-built](scan-stack-self-built.md) — 扫描链路不买商业 SDK：DocAligner+MNN+手动旋转+原生 PDF，
 - [ocr-tuning-in-chat-before-app](ocr-tuning-in-chat-before-app.md) — 图像算法调参期在会话里直接出对比图，定稿后才改 App 装机
+- [fangcun-asset-app-division](fangcun-asset-app-division.md) — 方寸只留聊天与定时任务入口，文件/日志/指标归 AI资产仪表盘；方寸保留聊天内文
+- [memory-dream-view-removed](memory-dream-view-removed.md) — 梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
