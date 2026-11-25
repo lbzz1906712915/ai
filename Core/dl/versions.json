@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-25T10:49:52+0800",
+  "updated": "2026-11-25T20:59:31+0800",
   "items": [
     {
       "project": "browser",
@@ -8,23 +8,23 @@
       "packageName": "com.lbzz.browser",
       "versionCode": 1,
       "versionName": "1.0.0",
-      "size": 12093491,
-      "sha256": "577a7fee838eca4ea2bef2f8d9e7ff43020102e5caf8c2f8793fff85c175ef64",
+      "size": 12094047,
+      "sha256": "20b8f787fab864e541d716e16ad7a49467c92a2437187d901cd87bc0e71438a8",
       "url": "/dl/browser-latest.apk",
       "minVersionCode": 1,
-      "publishedAt": "2026-11-24T21:07:22+0800"
+      "publishedAt": "2026-11-25T20:59:31+0800"
     },
     {
       "project": "component-library",
       "name": "AI资产",
       "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 39,
-      "versionName": "0.6.8",
-      "size": 167366785,
-      "sha256": "24ec8deeaf58e607db0dde5b0092050d37074a236c17af826684a900074b4bc5",
+      "versionCode": 53,
+      "versionName": "0.7.12",
+      "size": 167630401,
+      "sha256": "956221ba3cd966ca760ae662c12fae9ce830e3bca3d975c8c014299803d49923",
       "url": "/dl/component-library-latest.apk",
-      "minVersionCode": 39,
-      "publishedAt": "2026-11-25T10:49:52+0800"
+      "minVersionCode": 53,
+      "publishedAt": "2026-11-25T20:53:47+0800"
     },
     {
       "project": "music",
@@ -42,13 +42,13 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 30,
-      "versionName": "1.3.0",
-      "size": 14551768,
-      "sha256": "a541ec1bd9901385c2f2c5ba2f2c2f4104fca5bcc49a9b3c75eddef33ef88284",
+      "versionCode": 43,
+      "versionName": "1.3.13",
+      "size": 14355164,
+      "sha256": "9d89f24a9e401584b279d5cf99969759f78e35ea240d99a9ac17cfc27380d6d2",
       "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 30,
-      "publishedAt": "2026-11-24T23:58:29+0800"
+      "minVersionCode": 43,
+      "publishedAt": "2026-11-25T20:42:48+0800"
     }
   ]
 }

@@ -31,7 +31,7 @@ ABORT_CMD_TIMEOUT = 3     # 打断命令（abort）的响应超时：serve 正�
                           # 等满普通超时会把接口拖过 App 的 15 秒 HTTP 读超时
 IDLE_PING = 5             # 事件流空闲期每 5 秒产出一条 ping，供 SSE 心跳穿透
 SSE_READ_TIMEOUT = 60     # /event 读超时：桥侧有数据间隔时靠它兜底触发静默重连
-TITLE_MAX = 40            # 新会话标题取首条用户消息的截断长度
+TITLE_MAX = 40            # 兜底标题：serve 还没生成标题时取首条用户消息的截断长度
 
 # 模型别名（2026-11-05 实测）：opencode 内置 deepseek 供应商的模型清单会覆盖自定义配置里的
 # 同名条目，实测其清单只有 deepseek-flash / deepseek-v4-pro，没有 deepseek-v4-flash。
@@ -50,28 +50,45 @@ class BridgeChatError(Exception):
 MODEL_SELECTION_PATH = config.STATE_DIR / 'bridge_model_selection.json'
 
 
-def set_model_selection(provider, model):
-    """记录用户当前选择；两者都非空才记，写失败不打扰聊天主流程。"""
+def set_model_selection(provider, model, variant=None, preserve=True):
+    """记录用户当前选择（含思考强度 variant）；provider/model 都非空才记。
+
+    variant 是 OpenCode 的模型档位（如 low/medium/high，见 GET /api/v1/models
+    每个模型的 variants）。preserve=True 且没带 variant 时保留上一次的档位
+    （聊天请求只带 provider/model 时不至于把强度悄悄抹回默认）；显式选了「默认」
+    则传 preserve=False，把档位清掉。换模型时没带 variant 也不保留，避免把 A 模型
+    的强度带到 B 模型。
+    """
     p, m = (provider or '').strip(), (model or '').strip()
     if not p or not m:
         return
+    v = (variant or '').strip() or None
+    if v is None and preserve:
+        prev = get_model_selection()
+        if prev and prev[0] == p and prev[1] == m and len(prev) > 2:
+            v = prev[2]
+    payload = {'provider': p, 'model': m}
+    if v:
+        payload['variant'] = v
     try:
         MODEL_SELECTION_PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = MODEL_SELECTION_PATH.with_name(MODEL_SELECTION_PATH.name + '.tmp')
-        tmp.write_text(json.dumps({'provider': p, 'model': m}), encoding='utf-8')
+        tmp.write_text(json.dumps(payload), encoding='utf-8')
         tmp.replace(MODEL_SELECTION_PATH)
     except OSError:
         pass
 
 
 def get_model_selection():
-    """(provider, model)；没有记录返回 None。"""
+    """(provider, model, variant)；variant 可能为 None，没有记录返回 None。"""
     try:
         o = json.loads(MODEL_SELECTION_PATH.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return None
     p, m = o.get('provider'), o.get('model')
-    return (p, m) if p and m else None
+    if not p or not m:
+        return None
+    return (p, m, (o.get('variant') or None))
 
 
 def _fmt_time(ms):
@@ -223,6 +240,26 @@ def _context_usage(items):
     return best
 
 
+def _first_user_text(items):
+    """消息列表里首条用户正文（serve 消息行 → 文本），没有就空串。
+
+    serve 的标题代理要等首轮跑完才写标题；建会话后到那一刻之间（以及标题生成失败
+    的会话）列表还得有名字，这里按首条用户消息兜底，与旧的「建题=首句前 40 字」
+    口径一致。子会话的首条用户消息是派发任务，也照此显示。
+    """
+    for m in items or []:
+        info = m.get('info') if isinstance(m, dict) else None
+        if not isinstance(info, dict) or info.get('role') != 'user':
+            continue
+        parts = m.get('parts') or []
+        text = ''.join(p.get('text', '') for p in parts
+                       if isinstance(p, dict) and p.get('type') == 'text' and p.get('text'))
+        text = ' '.join(text.split())
+        if text:
+            return text[:TITLE_MAX]
+    return ''
+
+
 def model_windows():
     """各模型的上下文窗口：{('providerID','modelID'): tokens}。
 
@@ -248,7 +285,8 @@ def model_windows():
 def list_sessions(limit=50):
     """会话列表：按更新时间倒序，[{id, name, agent, updatedAt, messageCount, context, contextPct, sub?}]。
 
-    标题用 serve 侧的显式命名（新会话建题=首句前 40 字）。opencode 的会话信息
+    标题由 serve 的标题代理在首轮结束后自动生成（建会话不带 title 才会生成）；
+    生成前那几秒、以及生成失败的会话用首条用户消息兜底。opencode 的会话信息
     不带消息数，messageCount 逐会话拉历史统计——只统计返回的 limit 条（App 上限
     200），本机回环 HTTP 每条毫秒级，与 Pi 时代全量扫 JSONL 文件的成本同量级。
     agent 是会话级模式（build/plan）：端上切换会话时按它刷按钮，缺省才沿用全局
@@ -277,7 +315,7 @@ def list_sessions(limit=50):
         except BridgeChatError:
             msgs, count = [], 0
         ctx = _context_usage(msgs)
-        row = {'id': sid, 'name': s.get('title') or '',
+        row = {'id': sid, 'name': s.get('title') or _first_user_text(msgs),
                # 会话级 agent：serve 每条会话都带，缺省按 OpenCode 默认 build 兜底
                'agent': s.get('agent') or 'build',
                'updatedAt': _fmt_time((s.get('time') or {}).get('updated')),
@@ -437,7 +475,7 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
             msgs = msgs[user_idx[-n_rounds]:]
             older = user_idx[-n_rounds]
             has_more = older > 0
-    session = {'id': sid, 'name': info.get('title') or '',
+    session = {'id': sid, 'name': info.get('title') or _first_user_text(raw),
                'updatedAt': _fmt_time((info.get('time') or {}).get('updated')),
                'messageCount': sum(1 for m in raw
                                    if (m.get('info') or {}).get('role') in ('user', 'assistant')),
@@ -601,7 +639,11 @@ def _provider_snapshot():
         row = merged.get(pid)
         if row is None:
             row = merged[pid] = {'id': pid, 'name': names.get(pid) or pid, 'models': {}}
-        row['models'][mid] = {'name': m.get('name') or mid}
+        # 思考强度档位（OpenCode 的 model variant）：App 顶栏那颗「思考」选择器
+        # 直接照这份清单摆，不在端上猜哪些模型支持哪几档。
+        variants = [str(v.get('id')) for v in (m.get('variants') or [])
+                    if isinstance(v, dict) and v.get('id')]
+        row['models'][mid] = {'name': m.get('name') or mid, 'variants': variants}
 
     for pid, row in merged.items():
         if row['models']:
@@ -627,7 +669,11 @@ def models():
         for mid, m in (p.get('models') or {}).items():
             if not mid:
                 continue
-            out.append({'provider': pid, 'id': mid, 'name': (m or {}).get('name') or mid})
+            row = {'provider': pid, 'id': mid, 'name': (m or {}).get('name') or mid}
+            variants = (m or {}).get('variants') or []
+            if variants:
+                row['variants'] = variants
+            out.append(row)
     return out
 
 
@@ -644,7 +690,8 @@ def provider_catalog():
         pid = p.get('id') or ''
         if not pid:
             continue
-        rows = [{'id': mid, 'name': (m or {}).get('name') or mid}
+        rows = [{'id': mid, 'name': (m or {}).get('name') or mid,
+                 **({'variants': m['variants']} if (m or {}).get('variants') else {})}
                 for mid, m in (p.get('models') or {}).items() if mid]
         if not rows:
             continue
@@ -985,14 +1032,22 @@ def _apply_model_alias(provider_id, model_id):
     return provider_id, model_id
 
 
-def _resolve_model(provider, model):
-    """(provider, model)（模型库/桥两侧 id 都可能）→ prompt 的 model 字段 dict；不给就 None。"""
+def _resolve_model(provider, model, variant=None):
+    """(provider, model)（模型库/桥两侧 id 都可能）→ prompt 的 model 字段 dict；不给就 None。
+
+    variant 是思考强度档位（OpenCode model variant，如 low/medium/high）；
+    空串/没给则不写这个字段，让引擎按自己的默认档起跑。
+    """
     p = config.bridge_provider_for(provider)
     m = (model or '').strip()
     if not p or not m:
         return None
     p, m = _apply_model_alias(p, m)
-    return {'providerID': p, 'modelID': m}
+    out = {'providerID': p, 'modelID': m}
+    v = (variant or '').strip()
+    if v:
+        out['variant'] = v
+    return out
 
 
 # ---- 发送与事件源（OpenCode 原生机制，守护不做二次流、不记账）----
@@ -1076,7 +1131,7 @@ def _validate_attach_files(files):
     return out
 
 
-def send_prompt(session_id, text, provider=None, model=None, files=None, agent=None):
+def send_prompt(session_id, text, provider=None, model=None, files=None, agent=None, variant=None):
     """发一条消息：建会话（或校验已有会话）→ 会话级模型/agent 端点先落地 → prompt_async 受理，
     立刻返回 sessionId。
 
@@ -1084,17 +1139,28 @@ def send_prompt(session_id, text, provider=None, model=None, files=None, agent=N
     事件流承载；同会话允许连发（OpenCode 自己按会话串行排队）。模型必须在 prompt 受理前
     设好（prompt 一受理就用会话当时的模型起跑），发送前做尾部悬空自愈：
     会话不在桥忙闲跟踪里但尾巴挂着悬空占位时，先 abort 清掉再发，避免新消息被静默吞掉。
+    variant 是思考强度档位（OpenCode model variant），随模型一起在受理前落到会话上；
+    没带但用户已存的档位属于同一个模型时沿用，避免每一发都掉回引擎默认。
     files 是聊天附件（ [{"uri": "file://…", "name": …}]，见 _validate_attach_files）：
     serve 收理后按文件字节读入并转给模型，图片要走支持视觉的模型才看得见内容。
     """
     attachment = _validate_attach_files(files)
     bridge = _bridge
     sid = (session_id or "").strip()
-    sel = _resolve_model(provider, model)
+    # variant=None 表示"没意见"（沿用已存档位）；空串是显式的"默认档"，
+    # 不能回落到存档，否则用户点「默认」会被上一档悄悄顶回来。
+    explicit_variant = variant is not None
+    v = (variant or '').strip() or None
+    if v is None and not explicit_variant:
+        cur = get_model_selection()
+        if cur and cur[0] == (provider or '').strip() and cur[1] == (model or '').strip() \
+                and len(cur) > 2:
+            v = cur[2]
+    sel = _resolve_model(provider, model, v)
     if sel is None:
         cur = get_model_selection()
         if cur:
-            sel = _resolve_model(*cur)
+            sel = _resolve_model(cur[0], cur[1], cur[2] if len(cur) > 2 else None)
     bridge.ensure()
     if sid:
         # 同会话允许连发：OpenCode 自己按会话串行排队，不需要守护在门口拦一道
@@ -1109,9 +1175,11 @@ def send_prompt(session_id, text, provider=None, model=None, files=None, agent=N
             if sid not in active:
                 bridge.abort(sid)
     else:
-        info = bridge._request("/session",
-                               payload={"title": (text or "").strip()[:TITLE_MAX] or "新对话"},
-                               timeout=CMD_TIMEOUT) or {}
+        # 标题交给 serve 的标题代理：建会话时不带 title（一旦带了标题，serve 就不生成），
+        # 首轮跑完后它按对话内容出一句短标题（2026-11-25 实测 2–6 秒落地）。
+        # 生成前的空窗、以及生成失败的会话，由 list_sessions / get_session
+        # 用首条用户消息兜底，端上不会看到空名或会话 id。
+        info = bridge._request("/session", payload={}, timeout=CMD_TIMEOUT) or {}
         sid = info.get("id") or ""
         if not sid:
             raise BridgeChatError("POST /session 未返回会话 id")
@@ -1120,9 +1188,12 @@ def send_prompt(session_id, text, provider=None, model=None, files=None, agent=N
         # 必须在 prompt 受理之前设好：prompt_async 一回收即用会话当时的模型起跑，
         # 先发后设只会让第二轮才换上模型（2026-11-09 用户实测翻车：第一发还走旧模型）。
         # 设模型失败显式报错，绝不降级成"悄悄用旧模型跑"。
+        model_ref = {'providerID': sel['providerID'], 'id': sel['modelID']}
+        if sel.get('variant'):
+            # 思考强度（low/medium/high…）随模型一起在受理前落到会话上
+            model_ref['variant'] = sel['variant']
         bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/model",
-                        payload={'model': {'providerID': sel['providerID'],
-                                           'id': sel['modelID']}}, timeout=CMD_TIMEOUT)
+                        payload={'model': model_ref}, timeout=CMD_TIMEOUT)
     if agent:
         # agent（build|plan）也是会话级状态：POST /session/:id/agent，字段 agent；
         # 同样必须在 prompt 受理之前切好，否则本轮还按旧 agent 起跑（与模型同一时序教训）。

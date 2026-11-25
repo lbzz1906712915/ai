@@ -166,19 +166,31 @@ class BridgeApi:
         if finger_path == '/api/v1/bridge/model':
             # 记录用户当前聊天模型选择：App 模型页换模型时推一次；
             # 提炼等定时任务按它执行（GET /api/v1/bridge/model 可读回）。
+            # variant（可选）是思考强度档位（low/medium/high…），跟模型一起记。
+            # 三种写法要分清：字段不出现=沿用已存档位；给了档位名=换成它；
+            # 给了空串=用户点的是「默认」，把档位清掉（不能当成"没意见"）。
+            has_variant = isinstance(body, dict) and 'variant' in body
+            variant = body.get('variant') if isinstance(body, dict) else None
+            if variant is not None and not isinstance(variant, str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'variant 必须是字符串（见 GET /api/v1/models 每个模型的 variants，空串=默认档）'}, 400)
+                return True
             if not isinstance(body, dict) or not isinstance(body.get('provider'), str) \
                     or not isinstance(body.get('model'), str) \
                     or not body['provider'].strip() or not body['model'].strip():
                 self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '请求体要是一段 JSON：{"provider": "供应商 id", "model": "模型 id"}'
-                                           '（两者非空，见 GET /api/v1/models）'}, 400)
+                                'message': '请求体要是一段 JSON：{"provider": "供应商 id", "model": "模型 id", '
+                                           '"variant": "可选思考强度"}（provider/model 非空，见 GET /api/v1/models）'}, 400)
                 return True
             from .. import bridge, tools as toolplane
             rid = self._bridge_rid()
-            bridge.set_model_selection(body['provider'].strip(), body['model'].strip())
-            self.send_json(toolplane.envelope(
-                'POST /api/v1/bridge/model', rid,
-                {'provider': body['provider'].strip(), 'model': body['model'].strip()}))
+            bridge.set_model_selection(body['provider'].strip(), body['model'].strip(),
+                                       (variant or '').strip() or None,
+                                       preserve=not has_variant)
+            out = {'provider': body['provider'].strip(), 'model': body['model'].strip()}
+            if (variant or '').strip():
+                out['variant'] = variant.strip()
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/model', rid, out))
             return True
         if finger_path == '/api/v1/bridge/abort':
             # 打断进行中的轮次：参数校验在管理面，真打断在 bridge（经桥向 opencode serve 发 abort）。
@@ -311,6 +323,11 @@ class BridgeApi:
                 self.send_json({'ok': False, 'error': 'bad-request',
                                 'message': 'model 必须是字符串（与 provider 成对，省略=沿用当前模型）'}, 400)
                 return True
+            variant = body.get('variant')
+            if variant is not None and not isinstance(variant, str):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'variant 必须是字符串（思考强度档位，空串=默认档，省略=沿用已存档位）'}, 400)
+                return True
             agent = body.get('agent')
             if agent is not None and agent not in ('build', 'plan'):
                 self.send_json({'ok': False, 'error': 'bad-request',
@@ -329,10 +346,12 @@ class BridgeApi:
                 if replay is not None:
                     self.send_json(toolplane.envelope('POST /api/v1/bridge/prompt', rid, replay))
                     return True
-            bridge.set_model_selection(provider, model)
+            bridge.set_model_selection(provider, model, variant,
+                                       preserve='variant' not in body)
             try:
                 payload = bridge.send_prompt(sid or '', body['text'], provider=provider,
-                                             model=model, files=attach_files, agent=agent)
+                                             model=model, files=attach_files, agent=agent,
+                                             variant=variant)
             except bridge.BridgeChatError as exc:
                 if ide_entry is not None:
                     _prompt_idem_fail(ide_key, ide_entry)

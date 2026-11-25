@@ -451,6 +451,54 @@ class SubSessionListTest(unittest.TestCase):
         self.assertTrue(out[1]['sub'])
 
 
+class SessionTitleFallbackTest(unittest.TestCase):
+    """标题由 serve 的标题代理在首轮结束后生成；生成前（或生成失败）用首条用户消息兜底。
+
+    2026-11-25 起因：建会话带了我们写的 title，serve 就不生成，列表里全是用户原话。
+    """
+
+    def test_first_user_text_collapses_and_truncates(self):
+        msgs = [{'info': {'role': 'assistant'},
+                 'parts': [{'type': 'text', 'text': '嗨'}]},
+                {'info': {'role': 'user'},
+                 'parts': [{'type': 'text', 'text': '  第一行\n第二行 '},
+                           {'type': 'tool'}]}]
+        self.assertEqual(bridge._first_user_text(msgs), '第一行 第二行')
+        self.assertEqual(bridge._first_user_text([]), '')
+        self.assertEqual(bridge._first_user_text(None), '')
+        long = [{'info': {'role': 'user'},
+                 'parts': [{'type': 'text', 'text': '啊' * 100}]}]
+        self.assertEqual(len(bridge._first_user_text(long)), bridge.TITLE_MAX)
+
+    class FakeBridge:
+        def __init__(self, sessions, messages):
+            self.sessions = sessions
+            self.messages = messages
+
+        def get(self, path, timeout=30, directory=None):
+            if path == '/session':
+                return self.sessions
+            return self.messages
+
+    def test_list_sessions_falls_back_to_first_user_text(self):
+        fake = self.FakeBridge(
+            [{'id': 's-1', 'time': {'updated': 5}}],   # serve 还没写标题
+            [{'info': {'role': 'user'},
+              'parts': [{'type': 'text', 'text': '给侧栏加宽到 70%'}]}])
+        with mock.patch.object(bridge, '_bridge', fake):
+            out = bridge.list_sessions()
+        self.assertEqual(out[0]['name'], '给侧栏加宽到 70%')
+
+    def test_list_sessions_prefers_generated_title(self):
+        fake = self.FakeBridge(
+            [{'id': 's-1', 'title': '侧栏加宽', 'time': {'updated': 5}}],
+            [{'info': {'role': 'user'},
+              'parts': [{'type': 'text', 'text': '给侧栏加宽到 70%'}]}])
+        with mock.patch.object(bridge, '_bridge', fake):
+            out = bridge.list_sessions()
+        self.assertEqual(out[0]['name'], '侧栏加宽', 'serve 有标题就用标题，不覆盖成首句')
+
+
 class QuestionApiTest(unittest.TestCase):
     """回答/拒绝请求：透传 serve 的 /question/{requestID}/reply|reject。"""
 

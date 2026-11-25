@@ -75,11 +75,14 @@ def _engine_providers():
     不再只认模型库）：OpenGo 走 opengo_catalog 的实时清单，免费目录走 bridge 的
     /provider。模型库四家仍按原口径跟在后面，库里的开关照旧生效。
 
-    返回 (providers, errors, notes)。任一来源失败只记错误不抛——模型页不能整页空白。
+    返回 (providers, errors, notes, variants)：variants 是 {(bridge provider, model id): [档位]}，
+    给模型库那几家复用（cmd/b.ai 等模型本身就在引擎清单里，只是分组由库决定）。
+    任一来源失败只记错误不抛——模型页不能整页空白。
     """
     providers, errors, notes = [], [], []
     connected = set()
     free_models = []
+    variant_map = {}
     try:
         from . import bridge
         # 只读已活的引擎：读清单不该顺手拉起 serve（/api/v1/models 要快），
@@ -88,7 +91,12 @@ def _engine_providers():
             snap = bridge.provider_catalog()
             connected = set(snap.get('connected') or [])
             for p in snap.get('providers') or []:
-                if p.get('id') == 'opencode':
+                pid = p.get('id') or ''
+                for m in p.get('models') or []:
+                    vs = m.get('variants') or []
+                    if pid and m.get('id') and vs:
+                        variant_map[(pid, m['id'])] = list(vs)
+                if pid == 'opencode':
                     free_models = p.get('models') or []
         else:
             notes.append('Bridge 未运行，暂不列 OpenCode 分组')
@@ -111,6 +119,8 @@ def _engine_providers():
             models = [{'id': m['id'], 'name': m['name'],
                        'description': m.get('description') or '',
                        **({'pricing': m['pricing']} if m.get('pricing') else {}),
+                       **({'variants': variant_map[('opencode-go', m['id'])]}
+                          if ('opencode-go', m['id']) in variant_map else {}),
                        'enabled': True}
                       for m in group['models']]
             if not models:
@@ -142,22 +152,31 @@ def _engine_providers():
             providers.append({
                 'id': 'opencode-free',
                 'name': 'Free',
-                'models': [{'id': m['id'], 'name': m['name'], 'description': '', 'enabled': True}
+                'models': [{'id': m['id'], 'name': m['name'], 'description': '', 'enabled': True,
+                            **({'variants': variant_map[('opencode', m['id'])]}
+                               if ('opencode', m['id']) in variant_map else {})}
                            for m in picked],
                 'configured': True,
                 'bridgeProvider': 'opencode',
                 'source': 'opencode',
                 'group': 'Free',
             })
-    return providers, errors, notes
+    return providers, errors, notes, variant_map
 
 
 def _payload():
     """对外清单：OpenCode 分组在前，模型库四家在后；关闭态模型也返回。"""
-    providers, errors, notes = _engine_providers()
+    providers, errors, notes, variant_map = _engine_providers()
     for provider in model_store.providers():
-        models = [{'id': m['id'], 'name': m['name'], 'enabled': m['enabled']}
-                  for m in model_store.list_models(provider)]
+        bridge_pid = config.bridge_provider_for(provider)
+        models = []
+        for m in model_store.list_models(provider):
+            row = {'id': m['id'], 'name': m['name'], 'enabled': m['enabled']}
+            vs = variant_map.get((bridge_pid, m['id']))
+            if vs:
+                # 思考强度档位（OpenCode model variant），端上「思考」弹窗直接照这份摆
+                row['variants'] = vs
+            models.append(row)
         providers.append({'id': provider, 'name': _display_name(provider),
                           'models': models, 'configured': True, 'source': 'library'})
     payload = {'ok': True, 'providers': providers}
