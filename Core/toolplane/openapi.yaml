@@ -453,7 +453,16 @@ paths:
       tags: [Android]
       operationId: buildAndInstallAndroid
       summary: 构建并安装 Android APK
-      description: 未指定单台目标时安装到所有已发现设备，明确 deviceSerial 时仅安装该设备，并逐台校验包路径；一台设备都没连时只构建不安装。回包的 debugTarget 是按实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同判定），不是「装过哪台」——安装事实不等于调试授权。厂商 ROM 拦截 adb install（INSTALL_FAILED_USER_RESTRICTED）时自动改走 shell 身份安装（推送到 /data/local/tmp 后 pm install -r）。项目在守护侧显式声明 permissions / launch 时，装完只做该应用自身的权限授予与组件启动，结果分别回在 permissionGrants / launches，不触碰系统设置。
+      description: >-
+        默认不留任何设备指定：body 只传 project，一次安装到所有已发现且在线的设备（用户常同时
+        持有手机和平板，点名一台等于另一台继续跑旧包——2026-11-25 用户定此规则）。只有用户明确
+        要求「只装某台」时才传 device / deviceSerial，此时仅安装该设备；点名了却找不到仍报错。
+        并逐台校验包路径；一台设备都没连时只构建不安装。回包 installedDeviceIds 列出每台装过的
+        设备。回包的 debugTarget 是按实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同
+        判定），不是「装过哪台」——安装事实不等于调试授权。厂商 ROM 拦截 adb install
+        （INSTALL_FAILED_USER_RESTRICTED）时自动改走 shell 身份安装（推送到 /data/local/tmp
+        后 pm install -r）。项目在守护侧显式声明 permissions / launch 时，装完只做该应用自身的
+        权限授予与组件启动，结果分别回在 permissionGrants / launches，不触碰系统设置。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -1013,8 +1022,8 @@ components:
       additionalProperties: false
       properties:
         project: { type: string, enum: [practice, service-manager, music, component-library, browser], default: service-manager, description: 省略时按 service-manager 构建。 }
-        device: { type: string, minLength: 1, description: 可选单台目标：phone、tablet 或物理序列号；省略时安装到全部已连接设备。 }
-        deviceSerial: { type: string, minLength: 1, description: 兼容旧参数名，与 device 同效。 }
+        device: { type: string, minLength: 1, description: '默认不要传。传了就只装这一台，其余在线设备会继续跑旧包——用户常同时有手机和平板。仅在用户明确要求「只装某台」时才指定：phone、tablet 或物理序列号。省略即安装到全部在线设备，这是默认正确用法。' }
+        deviceSerial: { type: string, minLength: 1, description: '兼容旧参数名，与 device 同效；同样默认不要传。' }
     GitSyncRequest:
       type: object
       required: [repos]

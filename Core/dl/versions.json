@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-25T02:16:53+0800",
+  "updated": "2026-11-25T10:49:52+0800",
   "items": [
     {
       "project": "browser",
@@ -20,11 +20,11 @@
       "packageName": "com.lbzz.componentlibrary",
       "versionCode": 39,
       "versionName": "0.6.8",
-      "size": 211241548,
-      "sha256": "527f7935c54cd99008474ee464daa568afeb6ddd70f04a42f4d9cbf2762ac571",
+      "size": 167366785,
+      "sha256": "24ec8deeaf58e607db0dde5b0092050d37074a236c17af826684a900074b4bc5",
       "url": "/dl/component-library-latest.apk",
       "minVersionCode": 39,
-      "publishedAt": "2026-11-25T02:16:53+0800"
+      "publishedAt": "2026-11-25T10:49:52+0800"
     },
     {
       "project": "music",
