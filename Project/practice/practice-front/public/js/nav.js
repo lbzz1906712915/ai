@@ -70,6 +70,65 @@
         collapsed = window.innerWidth < 1120; apply();
       }, {passive:true});
     }
+
+    /* ---------- 侧栏滑动开合（与 App 同一口径，2026-11-26 用户定） ----------
+       往右划展开左栏、往左划收起；只有一边栏，反方向就是收。
+       判据与组件库 FathomSwipe 同档：起判 20px、走过 64px 或甩速 600px/s 触发。
+       全部 passive：只观察、不拦，纵向滚动与卡片左滑删除都不受影响。
+       真要开合的那一下，顺带把这一下末尾的 click 掐掉，免得滑完又跳了一页。
+       <600px 左栏本来就不显示（走底部标签），不接这个手势。 */
+    var swipe = null;
+    var awn = 0;
+    function sideways(){ return window.innerWidth >= 600; }
+    /* 手指落点上游有没有可横滚的块（宽表、公式、筛选条）：那种横划是滚它自己，不是划侧栏 */
+    function scrollableUp(el){
+      while(el && el !== document.body && el !== document.documentElement){
+        var ox = getComputedStyle(el).overflowX;
+        if((ox === 'auto' || ox === 'scroll') && el.scrollWidth > el.clientWidth + 2) return true;
+        el = el.parentElement;
+      }
+      return false;
+    }
+    document.addEventListener('pointerdown', function(e){
+      swipe = null;
+      if(e.pointerType === 'mouse' && e.button !== 0) return;
+      if(!sideways() || e.target.closest('.swipe,.ctx,input,textarea,select,[data-no-sw]')) return;
+      if(scrollableUp(e.target)) return;
+      swipe = {id:e.pointerId, x:e.clientX, y:e.clientY, t:Date.now(), claimed:false, dead:false};
+    }, {passive:true});
+    document.addEventListener('pointermove', function(e){
+      if(!swipe || swipe.dead || e.pointerId !== swipe.id) return;
+      var dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+      if(!swipe.claimed){
+        if(Math.abs(dx) < 20) return;
+        // 纵向为主说明是在滚页面，不是划侧栏
+        if(Math.abs(dx) <= Math.abs(dy) * 1.5){ swipe.dead = true; return; }
+        swipe.claimed = true;
+      }
+      swipe.dx = dx;
+      swipe.vx = dx * 1000 / Math.max(1, Date.now() - swipe.t);   // px/s，与组件库 600dp/s 同档
+    }, {passive:true});
+    function endSwipe(e){
+      if(!swipe || e.pointerId !== swipe.id) return;
+      var s = swipe; swipe = null;
+      if(!s.claimed || s.dx == null) return;
+      // 划过了就算：距离不够、甩得够快也算；两者都不够就当普通点击
+      var fired = Math.abs(s.dx) >= 64 || Math.abs(s.vx || 0) >= 600;
+      if(!fired) return;
+      awn = Date.now();
+      var want = s.dx > 0 ? false : true;   // 右划＝展开，左划＝收起
+      if(want === collapsed){
+        collapsed = want;
+        localStorage.setItem(KEY, collapsed ? '1' : '0');
+        apply();
+      }
+    }
+    document.addEventListener('pointerup', endSwipe, {passive:true});
+    document.addEventListener('pointercancel', endSwipe, {passive:true});
+    /* 刚开合过就吃掉紧随其后的那次 click（手指从链接上滑开不该顺带跳页） */
+    document.addEventListener('click', function(e){
+      if(Date.now() - awn < 400){ e.preventDefault(); e.stopPropagation(); }
+    }, true);
   }
 
   /* ---------- 手机壳：底部标签 ---------- */
