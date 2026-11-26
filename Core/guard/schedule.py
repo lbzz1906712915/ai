@@ -363,8 +363,10 @@ def _run_git_daily(logger):
 
 
 NIGHTLY_STEPS = (
+    ('cleanup', '临时目录清理', _run_cleanup),
     ('serve_restart', '进程换新', lambda logger: _run_stack_restart(logger, include_guard=False)),
     ('tunnel_check', '隧道巡检', _run_tunnel_check),
+    ('frp88_checkin', '隧道签到', _run_frp88_checkin),
     ('memory_dream', '记忆巩固', _run_memory_dream),
     ('git_daily', '代码推送', _run_git_daily),
 )
@@ -397,12 +399,12 @@ def _run_guard_restart(logger):
 
 
 def _run_nightly(logger):
-    """04:00 一条夜间链：换新 → 隧道巡检 → 记忆巩固 → 代码推送 →（全成后）守护换新。
+    """04:00 一条夜间链：清理 → 换新 → 隧道巡检 → 隧道签到 → 记忆巩固 → 代码推送 →（全成后）守护换新。
 
-    合并前是四班独立任务，共用"谁也不许腰斩别人"的互斥。合并后守三条：
+    合并前是六班独立任务，共用"谁也不许腰斩别人"的互斥。合并后守三条：
     - 任何一步失败只记在这步，后面的步骤照跑（换新失败不该让当晚不推送）；
     - 重试只补没交差的步骤（步骤进度落状态文件，隔天自动作废）；
-    - 守护自己换新放最后且要求前四步全过——它在几秒后杀掉本进程，放中间会腰斩整条链。
+    - 守护自己换新放最后且要求前六步全过——它在几秒后杀掉本进程，放中间会腰斩整条链。
     """
     done = _nightly_done()
     parts, ok = [], True
@@ -431,40 +433,22 @@ def _run_nightly(logger):
 
 
 _register('sentiment', '板块情绪面样本', '行情',
-          '工作日收盘后抓一次全市场板块情绪面（含板块吧讨论）写进守护侧 SQLite，'
-          '攒日线样本供低吸决策使用；守护每次启动都会先补抓一次，失败再重试 2 次。',
+          '抓全市场板块情绪面样本，供低吸决策使用。',
           lambda logger: _normalize('sentiment', _run_sentiment), config.SENTIMENT_TIME,
           weekdays=WORKDAYS, retry_in=900, max_retries=2, run_on_start=True)
 _register('etf', 'ETF份额快照', '行情',
-          '工作日收盘后抓一次宽基指数 ETF 的最新披露份额/收盘/成交额写进守护侧 SQLite，'
-          '攒份额日序列供 /v1/market kind=etf 的净申购估算使用（T+1 披露口径，非买卖指令）；'
-          '守护每次启动都会先补抓一次，失败再重试 2 次。',
+          '抓宽基 ETF 份额快照，供净申购估算使用。',
           lambda logger: _normalize('etf', _run_etf), config.ETF_TIME,
           weekdays=WORKDAYS, retry_in=900, max_retries=2, run_on_start=True)
-_register('cleanup', '临时目录清理', '运维',
-          f'每天清理兜底临时目录 ai/.tmp 里隔夜未动的条目（保留 {config.TMP_MAX_AGE_DAYS} 个自然日）；'
-          '项目内的 tmp/ 不归守护管。',
-          lambda logger: _normalize('cleanup', _run_cleanup), config.CLEANUP_TIME,
-          run_on_start=True)
 _register('nightly', '夜间固定链', '运维',
-          '每天 04:00 按固定顺序跑完四班并收尾：进程换新（serve→bridge→practice）→ 隧道巡检 → '
-          '记忆巩固（每 7 天会开一次只读模型会话，其余夜里是确定性审计/合并）→ 代码推送；'
-          '四步全成后才由 launchd 换新守护自己（先过编译自检，有别的任务在跑就跳过）。'
-          '任何一步失败只记在这步、不拦后面的步骤；15 分钟后只补没交差的步骤，最多补 2 次。'
-          '记忆精炼还在跑时，换新/巩固/推送按原来的互斥让路，等下一班。',
+          '依次清理临时文件、换新进程、巡检隧道、签到、巩固记忆并推送代码；'
+          '任何一步失败都不拦后面的步骤。',
           lambda logger: _normalize('nightly', _run_nightly), config.NIGHTLY_TIME,
           retry_in=900, max_retries=2)
 _register('opencode_distill', '记忆精炼', '记忆',
-          '每天 03:00 把现有 OpenCode 全部会话提炼成长期记忆：守护开一个专用会话投提示词、'
-          '判断交给模型（先假定无价值、0-3 条原子事实、查重内置在写入里，写完即校验，再落台账），'
-          '台账核对后再删除提炼完的会话（v2 走 serve，v1 直写 SQLite）；'
-          '失败/未核对/正在运行的会话保留，等下一班。',
+          '把 OpenCode 会话提炼成长期记忆，核对后删除已提炼的会话。',
           lambda logger: _normalize('opencode_distill', _run_opencode_distill),
           config.OPENCODE_DISTILL_TIME, retry_in=600, max_retries=4, ai=True)
-_register('frp88_checkin', '隧道每日签到', '额度',          '每天在 88FRP 面板签到并把赠送流量自动兑换进套餐；当天没签到成功会每隔 10 分钟补跑。',
-          lambda logger: _normalize('frp88_checkin', _run_frp88_checkin), config.CHECKIN_TIME,
-          done=frp88.checkin_done_today, done_local=True,
-          retry_in=600, max_retries=None, run_on_start=True)
 def _adb_key_vault(logger):
     """adb 身份密钥托管：本机密钥完好就同步备份到守护状态目录；
     密钥文件丢失或被清空时从备份恢复并重启 adb server（手机存的公钥没变，免重新配对）。
@@ -646,16 +630,27 @@ def _run_android_keepalive(logger):
     for _label, _serial, ip in missing:
         scan_allowed[ip] = (now - _keepalive_state(ip).get('lastScanAt', 0)) >= KEEPALIVE_SCAN_INTERVAL
     pending = still_missing()
+    direct = {}
     for label, serial, ip in pending:
         if ip:
             logger.info('mDNS 无广告，按 IP 直连 %s：%s' % (label, ip))
-            client.connect_host(ip, allow_scan=False)
+            direct[ip] = client.connect_host(ip, allow_scan=False) or {}
     pending = still_missing()
-    skipped = [m for m in pending if m[2] and not scan_allowed.get(m[2], True)]
+    # 端口开着、adb 连不上 = 设备在线但拒了本机证书（2026-11-26 平板实录：报"仍离线"误导，
+    # 实际是平板把本机 key 从授权表里清掉了）。这类只能在那台设备上重新配对，扫描救不了，
+    # 也不该再把"设备不在网"当结论写进任务结果。
+    pairing = {ip for ip, r in direct.items() if r.get('needsPairing')}
+    cooling = [m for m in pending if m[2] in pairing]
+    if cooling:
+        logger.warning('端口可达但 adb 拒绝本机证书（需在设备上重新配对）：%s'
+                       % '、'.join(m[0] for m in cooling))
+    skipped = [m for m in pending if m[2] and m[2] not in pairing
+               and not scan_allowed.get(m[2], True)]
     if skipped:
         logger.info('扫描冷却中（%d 分钟内已扫过），本轮只走端口池：%s'
                     % (KEEPALIVE_SCAN_INTERVAL // 60, '、'.join(m[0] for m in skipped)))
-    pending = [m for m in pending if m[2] and scan_allowed.get(m[2], True)]
+    pending = [m for m in pending if m[2] and scan_allowed.get(m[2], True)
+               and m[2] not in pairing]
     if pending:
         logger.info('端口池未命中，升级扫描兜底：%s' % '、'.join(m[0] for m in pending))
         for label, serial, ip in pending:
@@ -668,45 +663,35 @@ def _run_android_keepalive(logger):
             _keepalive_note(ip, failStreak=0, nextRetryAt=0)
         logger.info('无线设备掉线后已自动重连：%s' % '、'.join(m[0] for m in missing))
         return {'ok': True, 'result': f"掉线已重连（{'、'.join(m[0] for m in missing)}）"}
-    if result.get('needsPairing'):
-        return {'ok': False, 'result': '设备未配对/未授权，需要一次性配对码'}
+    if result.get('needsPairing') and not pairing:
+        return {'ok': False,
+                'result': '设备未配对/未授权，需要在那台设备上重新配对'
+                          '（无线调试 → 使用配对码配对设备）'}
     # 失败退避：连续失败逐次翻倍冷却，自动信号在冷却期内不再触发（闸门看 nextRetryAt）
     detail_parts = []
-    for _label, _serial, ip in still:
+    for label, _serial, ip in still:
         streak = int(_keepalive_state(ip).get('failStreak', 0)) + 1
         wait = _keepalive_backoff_seconds(streak)
         _keepalive_note(ip, failStreak=streak, nextRetryAt=time.time() + wait)
-        detail_parts.append(f'已连续 {streak} 次，{wait // 60} 分钟后再试')
-    return {'ok': False,
-            'result': f"{'、'.join(m[0] for m in still)} 仍离线"
-                      f"（{'；'.join(detail_parts)}）"}
+        if ip in pairing:
+            detail_parts.append(f'{label} 需要重新配对（端口可达但 adb 拒绝本机证书；'
+                                f'已连续 {streak} 次，{wait // 60} 分钟后再试）')
+        else:
+            detail_parts.append(f'{label} 仍离线（已连续 {streak} 次，{wait // 60} 分钟后再试）')
+    return {'ok': False, 'result': '；'.join(detail_parts)}
 
 
 _register('android_keepalive', '无线设备保活', '运维',
-          '每 1.5 小时看一眼平板和手机是否都在 adb 设备列表：哪台掉线只补哪台'
-          '（先 mDNS→端口池，救不回来才限时全端口扫描兜底；巡检时对在线设备做端口探活，'
-          '端口漂移当场纠正，不等下次断网），'
-          '让守护 App 与构建安装随时可用；顺带把 adb 身份密钥备份进守护目录，'
-          '密钥文件丢失时自动恢复、免重新配对。'
-          '离线设备失败后按 15/30/60/120 分钟退避，同一台的全端口扫描 30 分钟最多一次；'
-          'mDNS 事件与设备 App 的上线信号先过闸门——设备都在线或还在冷却就直接跳过，不写运行记录。',
+          '检查平板和手机是否在线，掉线自动重连；证书被拒时提示重新配对。',
           lambda logger: _normalize('android_keepalive', _run_android_keepalive),
-          config.CHECKIN_TIME, every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
+          '00:05', every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
           max_retries=0)   # 2026-11-19 用户定：它是挂在定时任务里的运维脚本，回定时任务页展示
 _register('morning_audio', '时政早听', '学习',
-          '每天早晨局域网（DLNA）推小爱音箱播放已合成好的晨读整轨文件（~/AI/output/时政早听.mp3，'
-          '输出目录不会被临时清理兜底清掉）；音箱不在网上或局域网不通时自动回退用本机扬声器播放，'
-          '结果里会标出走的是哪条路。推完就结束任务，音箱自己拉流；播完约两分钟后（时长由 afinfo 读出）'
-          '后台补发一次"退出投播"（只发 DLNA Stop 那台音箱只是暂停，文件还挂在当前项上，'
-          '所以要再补一发空 URI 顶掉），本机不轮询；'
-          '这个补发时刻会落盘，守护中途重启也会被补上（过期超过一小时就不再补，免得掐掉别的播放）；'
-          '整轨是单遍朗读。本任务只播放现成文件，不做任何现场合成或合并。',
+          '用局域网 DLNA 把「时政早听」推到小爱音箱播放，不通时回退本机扬声器。',
           lambda logger: _normalize('morning_audio', morning_audio.play_once),
           config.MORNING_AUDIO_TIME, max_retries=0)
 _register('bai_baseline', 'b.ai 余额快照', '额度',
-          '每天 0 点读一次 b.ai 余额记成当天基线：上游只给余额、没有"今日用量"接口，'
-          'App 上那行"今日消耗"就是这个基线与当前余额的差值。当天没记上会每 10 分钟补跑（最多 6 次）；'
-          '补跑也没记上时，App 第一次进额度页会拿当时读到的余额补锚（那时起算，页面上会标出来）。',
+          '记录 b.ai 余额基线，用来算 App 上的今日消耗。',
           lambda logger: _normalize('bai_baseline', bai_quota.snapshot), config.BAI_BASELINE_TIME,
           done=bai_quota.anchored_today, done_local=True,
           retry_in=600, max_retries=6, run_on_start=True)

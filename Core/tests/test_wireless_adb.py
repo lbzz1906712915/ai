@@ -427,6 +427,24 @@ class TestConnectHost(unittest.TestCase):
         self.assertIn('10.0.0.7:38063', store.endpoints_for_host('10.0.0.7'))
         self.assertIn(38063, seen)
 
+    def test_port_open_but_cert_refused_asks_pairing_and_skips_scan(self):
+        """2026-11-26 平板实录：端口开着、adb connect 被拒（TLS 证书不在设备授权表里）。
+
+        这不是掉线也不是换端口，全端口扫描救不了（换哪个端口都握不上手）；
+        必须如实报"需要重新配对"，别把锅甩给"设备不在网"。"""
+        store = wireless_adb.EndpointStore(self.store_path)
+        store.remember_host('10.0.0.7', '10.0.0.7:38063')
+        runner = FakeRunner({})          # connect 没有任何成功输出
+        auto = _auto(runner, endpoint_path=self.store_path,
+                     port_probe=lambda host, port, timeout: port == 38063)
+        out = auto.connect_host('10.0.0.7', allow_scan=True)
+        self.assertFalse(out['connected'])
+        self.assertTrue(out.get('needsPairing'))
+        self.assertEqual(out['stage'], 'auth')
+        self.assertIn('端口可达', out['reason'])
+        self.assertIn('配对', out['reason'])
+        self.assertFalse(any('port scan' in c for c in runner.calls), '证书被拒时不该再扫端口')
+
 
 if __name__ == "__main__":
     unittest.main()

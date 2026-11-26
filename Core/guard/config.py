@@ -403,16 +403,15 @@ CHROME_BIN = _chrome_bin()
 SCHEDULE_STATE_PATH = _env_dir('GUARD_SCHEDULE_STATE_PATH', str(STATE_DIR / 'schedule-state.json'))
 SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
 ETF_TIME = os.environ.get('GUARD_ETF_TIME', '15:36')
-CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
-CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(AI_ROOT / 'output' / '时政早听.mp3'))
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
                                        '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
 OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
-# 夜间固定链（2026-11-26 用户定）：换新 → 隧道巡检 → 记忆巩固 → 代码推送合成一条，
-# 四步共用这一个排班点，顺序固定。巩固会合并/归档记忆文件，必须排在推送之前，
+# 夜间固定链（2026-11-26 用户定）：临时目录清理 → 换新 → 隧道巡检 → 隧道签到 → 记忆巩固 →
+# 代码推送合成一条，六步共用这一个排班点，顺序固定。清理放最前：先把隔夜临时文件丢掉再做别的。
+# 巩固会合并/归档记忆文件，必须排在推送之前，
 # 让当晚落档的记忆一起被带走；提炼（03:00，最长跑过 20 分钟）还在跑时，链里的
 # 换新/巩固/推送按既有互斥让路，15 分钟后只补没交差的步骤。守护自己换新放最后。
 NIGHTLY_TIME = os.environ.get('GUARD_NIGHTLY_TIME', '04:00')

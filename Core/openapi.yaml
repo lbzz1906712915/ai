@@ -479,10 +479,13 @@ paths:
     get:
       tags: [Files]
       operationId: readFileContent
-      summary: 读取文本文件内容（MD/代码/配置）
+      summary: 读取文件内容（文本 / 网页 / PDF / 表格）
       description: >-
         同样要求允许清单内的设备标识。文本类文件返回正文（kind 为 text 或 html，markdown 字段标记是否为 MD）；
-        非文本文件只返回类型与大小，不返回内容。单次最多 400000 字节，超出置 truncated。
+        表格文件（.csv/.tsv/.xlsx）返回 kind=table，附 header/rows/sheets/sheet/totalRows/totalCols，
+        行列有上限（300 行 × 40 列），超出时 truncated=true 并在 droppedRows/droppedCols 说明裁掉多少；
+        xlsx 只摊平存储值，日期/百分比按 Excel 序列号原样给，不还原显示格式。
+        其余非文本文件只返回类型与大小，不返回内容。单次最多 400000 字节，超出置 truncated。
       parameters:
         - name: path
           in: query
@@ -493,9 +496,14 @@ paths:
           in: query
           required: false
           schema: { type: integer, minimum: 1, maximum: 400000, default: 400000 }
+        - name: sheet
+          in: query
+          required: false
+          schema: { type: string }
+          description: 仅 xlsx 有效：要读的工作表名，不传读第一张；名字不存在回 no-such-sheet
       responses:
         '200':
-          description: 文件正文或类型说明
+          description: 文件正文、表格结构或类型说明
           content:
             application/json: { schema: { type: object } }
         '401':

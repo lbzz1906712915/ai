@@ -95,8 +95,8 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 | `GUARD_PRACTICE_PORT` / `GUARD_PRACTICE_TUNNEL_PORT` | 19531 / 13981 | 被管服务端口（管理面自述与服务发现都从这里取） |
 | `GUARD_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
 | `GUARD_SCHEDULE_STATE_PATH` | `~/AI/Core/state/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
-| `GUARD_SENTIMENT_TIME` / `GUARD_CLEANUP_TIME` / `GUARD_CHECKIN_TIME` | 15:30 / 00:01 / 00:05 | 各任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
-| `GUARD_NIGHTLY_TIME` / `GUARD_DREAM_REFLECT_DAYS` | 04:00 / 7 | 夜间固定链（换新→隧道巡检→记忆巩固→代码推送）的默认触发时刻与反思节拍天数；状态文件 `GUARD_DREAM_STATE_PATH` 记当日战果与上次反思日期 |
+| `GUARD_SENTIMENT_TIME` | 15:30 | 情绪面任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
+| `GUARD_NIGHTLY_TIME` / `GUARD_DREAM_REFLECT_DAYS` | 04:00 / 7 | 夜间固定链（清理→换新→隧道巡检→签到→记忆巩固→代码推送）的默认触发时刻与反思节拍天数；状态文件 `GUARD_DREAM_STATE_PATH` 记当日战果与上次反思日期 |
 | `GUARD_DREAM_ROOT` | `~/AI/output/dreams` | 梦境报告落盘目录（`YYYY-MM-DD.md`）；不进检索、凌晨清理不碰 |
 | `GUARD_FRP_SERVER_HOST` | `8.137.213.214` | frps 服务器地址（服务发现回包与隧道代理共用） |
 

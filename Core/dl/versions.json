@@ -1,30 +1,30 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-25T20:59:31+0800",
+  "updated": "2026-11-26T22:10:18+0800",
   "items": [
     {
       "project": "browser",
       "name": "浏览器",
       "packageName": "com.lbzz.browser",
-      "versionCode": 1,
-      "versionName": "1.0.0",
-      "size": 12094047,
-      "sha256": "20b8f787fab864e541d716e16ad7a49467c92a2437187d901cd87bc0e71438a8",
+      "versionCode": 3,
+      "versionName": "1.0.2",
+      "size": 12110435,
+      "sha256": "ac45552a9f482be0e1fc4ee4a0944d227ecf6bf39de1d660e5fc29489ab351c9",
       "url": "/dl/browser-latest.apk",
-      "minVersionCode": 1,
-      "publishedAt": "2026-11-25T20:59:31+0800"
+      "minVersionCode": 3,
+      "publishedAt": "2026-11-26T21:07:40+0800"
     },
     {
       "project": "component-library",
       "name": "AI资产",
       "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 53,
-      "versionName": "0.7.12",
-      "size": 167630401,
-      "sha256": "956221ba3cd966ca760ae662c12fae9ce830e3bca3d975c8c014299803d49923",
+      "versionCode": 61,
+      "versionName": "0.7.20",
+      "size": 10426646,
+      "sha256": "2791ab74cc931fd7c440dbbb5242d534d0e74a80508de0856120922f250ab983",
       "url": "/dl/component-library-latest.apk",
-      "minVersionCode": 53,
-      "publishedAt": "2026-11-25T20:53:47+0800"
+      "minVersionCode": 61,
+      "publishedAt": "2026-11-26T22:10:18+0800"
     },
     {
       "project": "music",
@@ -42,13 +42,13 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 43,
-      "versionName": "1.3.13",
-      "size": 14355164,
-      "sha256": "9d89f24a9e401584b279d5cf99969759f78e35ea240d99a9ac17cfc27380d6d2",
+      "versionCode": 48,
+      "versionName": "1.3.18",
+      "size": 14337844,
+      "sha256": "9f654b9301e84173d4bcb6e80c3c6a51c67bccff16b07dfeda2b88d53293cb47",
       "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 43,
-      "publishedAt": "2026-11-25T20:42:48+0800"
+      "minVersionCode": 48,
+      "publishedAt": "2026-11-26T21:06:27+0800"
     }
   ]
 }

@@ -285,6 +285,16 @@ class WirelessAutoconnect:
         attempts.append({'method': method, 'ok': ok, 'detail': detail[:300]})
         return ok, detail
 
+    def _probe_open(self, endpoint):
+        """端口是否还开着：开着 + adb 连不上 = 设备在线但拒了本机证书（不是掉线）。"""
+        host, _, port = (endpoint or '').partition(':')
+        if not host or not port.isdigit():
+            return False
+        try:
+            return bool(self.port_probe(host, int(port), self.scan_port_timeout))
+        except OSError:
+            return False   # 句柄耗尽等探测异常不下"端口关闭/被拒"的结论
+
     def _remember(self, service, endpoint):
         """成功连上即持久化端口（按服务名 + 按 IP 各记一笔）；写失败静默。"""
         if self.store and endpoint:
@@ -300,6 +310,7 @@ class WirelessAutoconnect:
         mDNS 记录可能是 Mac Bonjour 缓存里的死记录（设备换端口后广播不到这里），被拒不等于
         设备不可达，继续试上次成功连上的端口；仍失败且 allow_scan（force 路径）才做扫描兜底。"""
         attempts = []
+        refused = []   # 端口开着但 adb 握不上手：设备在线、本机证书被它拒绝
         # 1) adb mdns connect（adb 自带解析）
         res = self._run([self.adb_bin, 'mdns', 'connect', service], 20000)
         detail = ((res.get('stdout') or '') + (res.get('stderr') or '')).strip()
@@ -347,6 +358,15 @@ class WirelessAutoconnect:
                 if mismatch:
                     out['mdnsMismatch'] = mismatch
                 return out
+            if allow_scan and self._probe_open(candidate):
+                refused.append(candidate)   # 只在要扫端口时探活：端口开着就不用扫，直接报被拒证
+        if refused:
+            # 端口可达、adb 却连不上：设备在网，是证书不在它的授权表里（TLS alert）。
+            # 全端口扫描救不了授权问题——换哪个端口都握不上手，如实回报并省掉 1-2 分钟扫描。
+            return {'service': service, 'connected': False, 'stage': 'auth',
+                    'endpoint': refused[0], 'attempts': attempts, 'needsPairing': True,
+                    'reason': f'{refused[0]} 端口可达但 adb 拒绝本机证书：'
+                              '在这台设备上重新配对（无线调试 → 使用配对码配对设备）'}
         # 4) 限时全端口扫描兜底（仅 force；冷却窗口内的普通重连不扫）
         host = _host_of(mdns_endpoint) or _host_of(last_good)
         scan_info = None
@@ -383,6 +403,7 @@ class WirelessAutoconnect:
         attempts = []
         pool = self.store.endpoints_for_host(host) if self.store else []
         tried = set()
+        refused = []
         for endpoint in pool:
             port = _port_of(endpoint)
             ok, _ = self._try_connect(endpoint, f'adb connect {endpoint} (port-pool)',
@@ -393,6 +414,15 @@ class WirelessAutoconnect:
                 self._remember_host(host, endpoint)
                 return {'connected': True, 'stage': 'port-pool', 'endpoint': endpoint,
                         'attempts': attempts}
+            if port is not None and self._probe_open(endpoint):
+                refused.append(endpoint)
+        if refused:
+            # 端口开着、adb 连不上：设备在线但拒了本机证书（TLS 握手 alert），不是掉线也不是换端口。
+            # 扫描只会把同一台设备再试一遍，扫不出结果，直接如实回报。
+            return {'connected': False, 'stage': 'auth', 'endpoint': refused[0],
+                    'attempts': attempts, 'needsPairing': True,
+                    'reason': f'{refused[0]} 端口可达但 adb 拒绝本机证书：'
+                              '在这台设备上重新配对（无线调试 → 使用配对码配对设备）'}
         if allow_scan:
             hit, info = self.scan_adb_endpoint(host, exclude=tried)
             attempts.append({'method': f'port scan {host}:{SCAN_PORT_MIN}-{SCAN_PORT_MAX}',

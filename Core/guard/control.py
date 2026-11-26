@@ -88,7 +88,7 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/mac/processes', 'purpose': 'Mac 快照：processes=高占用进程（PID、CPU、内存、使用率），apps=运行程序清单（含后台挂起程序，程序粒度）'},
             {'method': 'POST', 'path': '/api/v1/mac/processes/close', 'params': {'body': '{"pid": 123}'}, 'purpose': '关闭当前用户拥有的 Mac 进程（需二次确认，禁止系统和守护进程）'},
             {'method': 'GET', 'path': '/api/v1/files', 'params': {'path': '目录绝对路径，留空=AI 目录（快捷入口见 roots：AI/下载/文稿/桌面）；支持 ~ 开头', 'hidden': '1=连隐藏项一起列', 'limit': '1-600，默认 600'}, 'purpose': '浏览本机文件：列出一个目录（只读，需 X-Android-ID）'},
-            {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000'}, 'purpose': '读取文本或网页文件内容（kind 标 text/html）；非文本只回类型（需 X-Android-ID）'},
+            {'method': 'GET', 'path': '/api/v1/files/content', 'params': {'path': '文件绝对路径', 'limit': '1-400000 字节，默认 400000', 'sheet': '仅 xlsx：要读的工作表名，不传读第一张'}, 'purpose': '读取文件内容：文本/网页回 kind=text|html 附正文；表格（.csv/.tsv/.xlsx）回 kind=table 附 header/rows/sheets/totalRows（300 行 × 40 列上限，超出 truncated）；其余非文本只回类型（需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/raw', 'params': {'path': '文件绝对路径'}, 'purpose': '流式回传文件原始字节（供 App 下载后走系统分享或点开 .apk 调起系统安装器，二进制不限文本；需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/preview', 'params': {'path': 'SVG 绝对路径', 'width': '320-2600，默认 2048（高按 SVG 宽高比算）', 'refresh': '1=跳过缓存重渲'}, 'purpose': '把一张 SVG 用无头浏览器截成 PNG 下发（image/png）：App 看图只有一条路，矢量图与位图共用同一个预览组件，缩小居中/捏合放大/放大拖动全都一致；按（路径、mtime、大小、宽度）缓存，改图自动失效；不是 SVG 回 400，渲染失败 502、没有可用浏览器 503（需 X-Android-ID）'},
             {'method': 'GET', 'path': '/api/v1/files/zip-list', 'params': {'path': 'zip 文件绝对路径'}, 'purpose': '预览 zip 内部：列出条目（名字/大小/目录标记），最多 2000 条，不落盘不解压（需 X-Android-ID）'},

@@ -95,23 +95,24 @@ class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
         # 无线设备保活是挂在定时任务里的运维脚本（2026-11-19 用户定），回到任务页展示
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'etf', 'cleanup', 'nightly',
-                          'opencode_distill', 'frp88_checkin',
+                         ['sentiment', 'etf', 'nightly',
+                          'opencode_distill',
                           'android_keepalive', 'morning_audio', 'bai_baseline'])
         self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
         self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
 
     def test_night_chain_runs_in_fixed_order(self):
-        """夜间一条链：精炼（03:00，可能跑到 04:00 后）之后才换新/巩固/推送；推送必须垫底。
+        """夜间一条链：精炼（03:00，可能跑到 04:00 后）之后才清理/换新/巩固/推送；推送必须垫底。
 
-        合并只是把四班串成一条，先后关系不能变：serve 换新会腰斩在跑的对话，
-        巩固会合并记忆文件，推送得在巩固之后才能把当晚落档的记忆一起带走。
+        合并只是把五班串成一条，先后关系不能变：清理放最前先把隔夜临时文件丢掉；
+        serve 换新会腰斩在跑的对话，巩固会合并记忆文件，推送得在巩固之后才能把当晚落档的记忆一起带走。
         """
         self.assertEqual(schedule.JOBS['nightly']['timeDefault'], '04:00')
         self.assertLess(schedule.parse_time(schedule.JOBS['opencode_distill']['timeDefault']),
                         schedule.parse_time(schedule.JOBS['nightly']['timeDefault']))
         self.assertEqual([step[0] for step in schedule.NIGHTLY_STEPS],
-                         ['serve_restart', 'tunnel_check', 'memory_dream', 'git_daily'])
+                         ['cleanup', 'serve_restart', 'tunnel_check', 'frp88_checkin',
+                          'memory_dream', 'git_daily'])
 
     def test_stack_restart_skips_while_another_task_is_running(self):
         """记忆精炼还在跑时不许换新：restart_serve 会直接把对话轮次中断。"""
@@ -196,7 +197,7 @@ class RegistrationTest(ScheduleBase):
         self.assertGreater(keep['everySeconds'], 0)
         self.assertIn('每', keep['scheduleLabel'])
         self.assertFalse(keep['timeEditable'])
-        daily = schedule.task('cleanup')
+        daily = schedule.task('nightly')
         self.assertIsNone(daily['everySeconds'])
         self.assertTrue(daily['timeEditable'])
 
@@ -210,20 +211,22 @@ class RegistrationTest(ScheduleBase):
             m.assert_not_called()
 
     def test_done_today_only_when_local(self):
-        # 隧道签到看本地文件；其它任务列表里必须是 null 而不是网络探测
+        # 看本地完成标记的任务（如签到）返回 true；其它任务列表里必须是 null 而不是网络探测
         config.CHECKIN_STATE_FILE.write_text(
             json.dumps({'date': time.strftime('%Y-%m-%d')}), encoding='utf-8')
+        self._add_job('_t_done', lambda logger: {'ok': True},
+                      done=schedule.frp88.checkin_done_today, done_local=True)
         tasks = {t['id']: t for t in schedule.tasks()}
-        self.assertTrue(tasks['frp88_checkin']['doneToday'])
-        self.assertIsNone(tasks['cleanup']['doneToday'])
+        self.assertTrue(tasks['_t_done']['doneToday'])
+        self.assertIsNone(tasks['nightly']['doneToday'])
 
     def test_schedule_labels(self):
-        self.assertTrue(schedule.schedule_label('cleanup').startswith('每天 '))
+        self.assertTrue(schedule.schedule_label('nightly').startswith('每天 '))
         self.assertTrue(schedule.schedule_label('sentiment').startswith('工作日 '))
 
 
 class NightlyChainTest(ScheduleBase):
-    """夜间固定链：四步串成一条，失败不拦后面、重试只补没交差的、守护换新垫底。"""
+    """夜间固定链：六步串成一条，失败不拦后面、重试只补没交差的、守护换新垫底。"""
 
     def _steps(self, results):
         calls = []
@@ -246,8 +249,8 @@ class NightlyChainTest(ScheduleBase):
                                or {'ok': True, 'result': '5s 后由 launchd 换新'}):
             out = schedule._run_nightly(mock.Mock())
         self.assertTrue(out['ok'])
-        self.assertEqual(calls, ['serve_restart', 'tunnel_check', 'memory_dream',
-                                 'git_daily', 'guard_restart'])
+        self.assertEqual(calls, ['cleanup', 'serve_restart', 'tunnel_check', 'frp88_checkin',
+                                 'memory_dream', 'git_daily', 'guard_restart'])
         self.assertIn('launchd 换新', out['result'])
 
     def test_failure_does_not_block_later_steps_or_start_guard_restart(self):
@@ -258,7 +261,8 @@ class NightlyChainTest(ScheduleBase):
              mock.patch.object(schedule, '_run_guard_restart') as guard:
             out = schedule._run_nightly(mock.Mock())
         self.assertFalse(out['ok'])
-        self.assertEqual(calls, ['serve_restart', 'tunnel_check', 'memory_dream', 'git_daily'])
+        self.assertEqual(calls, ['cleanup', 'serve_restart', 'tunnel_check', 'frp88_checkin',
+                                 'memory_dream', 'git_daily'])
         guard.assert_not_called()
         self.assertEqual(out['retryIn'], 900)
         self.assertIn('前序步骤未全成', out['result'])
@@ -280,16 +284,16 @@ class NightlyChainTest(ScheduleBase):
 
 class NextRunTest(ScheduleBase):
     def test_disabled_task_has_no_next_run(self):
-        schedule.set_enabled('cleanup', False)
-        self.assertIsNone(schedule.next_run_at('cleanup'))
-        self.assertIsNone(schedule.seconds_to_next('cleanup'))
-        schedule.set_enabled('cleanup', True)
-        self.assertIsNotNone(schedule.next_run_at('cleanup'))
+        schedule.set_enabled('nightly', False)
+        self.assertIsNone(schedule.next_run_at('nightly'))
+        self.assertIsNone(schedule.seconds_to_next('nightly'))
+        schedule.set_enabled('nightly', True)
+        self.assertIsNotNone(schedule.next_run_at('nightly'))
 
     def test_due_today_after_scheduled_time(self):
         now = datetime.datetime(2026, 9, 24, 8, 14)
-        self.assertTrue(schedule._due_today('frp88_checkin', now))
-        self.assertFalse(schedule._due_today('frp88_checkin', datetime.datetime(2026, 9, 24, 0, 4)))
+        self.assertTrue(schedule._due_today('nightly', now))
+        self.assertFalse(schedule._due_today('nightly', datetime.datetime(2026, 9, 24, 0, 4)))
 
     def test_workday_jobs_skip_weekend(self):
         # 2026-09-04 周五、09-05 周六；情绪面默认工作日 15:30（临时状态文件里没设过 → 用默认）
@@ -308,28 +312,28 @@ class NextRunTest(ScheduleBase):
 
     def test_daily_job_crosses_month(self):
         now = datetime.datetime(2026, 9, 30, 4, 0)
-        self.assertEqual(schedule.next_run_at('cleanup', now),
-                         datetime.datetime(2026, 10, 1, 0, 1))
+        self.assertEqual(schedule.next_run_at('nightly', now),
+                         datetime.datetime(2026, 10, 1, 4, 0))
 
 
 class WriteTest(ScheduleBase):
     def test_set_time_persists_and_reclaims_default(self):
-        self.assertEqual(schedule.set_time('cleanup', '04:05')['time'], '04:05')
-        self.assertEqual(self._stored('cleanup')['time'], '04:05')
-        self.assertEqual(schedule.schedule_time('cleanup'), '04:05')
-        self.assertIsNotNone(schedule.next_run_at('cleanup'))
+        self.assertEqual(schedule.set_time('nightly', '04:05')['time'], '04:05')
+        self.assertEqual(self._stored('nightly')['time'], '04:05')
+        self.assertEqual(schedule.schedule_time('nightly'), '04:05')
+        self.assertIsNotNone(schedule.next_run_at('nightly'))
         # 持久值优先于环境变量默认值：默认时刻只是"没改过时的回退"
-        self.assertNotEqual(schedule.schedule_time('cleanup'),
-                            '%02d:%02d' % schedule.parse_time(config.CLEANUP_TIME))
+        self.assertNotEqual(schedule.schedule_time('nightly'),
+                            '%02d:%02d' % schedule.parse_time(config.NIGHTLY_TIME))
 
     def test_set_time_accepts_loose_input_and_normalizes(self):
-        self.assertEqual(schedule.set_time('cleanup', '9:5')['time'], '09:05')
+        self.assertEqual(schedule.set_time('nightly', '9:5')['time'], '09:05')
 
     def test_bad_time_rejected_without_touching_state(self):
         for bad in ('', 'abc', '25:00', '03:70', '03', None, '03.30'):
             with self.assertRaises(ValueError, msg=f'{bad!r} 不该被收下'):
-                schedule.set_time('cleanup', bad)
-        self.assertEqual(self._stored('cleanup'), {})
+                schedule.set_time('nightly', bad)
+        self.assertEqual(self._stored('nightly'), {})
 
     def test_set_enabled_persists_bool(self):
         task = schedule.set_enabled('sentiment', False)
@@ -388,21 +392,21 @@ class RemoveTaskTest(ScheduleBase):
         """老状态文件把删除写成 jobs 里的 {'removed': true} 存根：读时要挪进 deleted，别继续在排班表占一行。"""
         self.state.write_text(json.dumps({'version': 1, 'jobs': {
             'sentiment': {'removed': True},
-            'cleanup': {'time': '02:20', 'enabled': True, 'removed': False},
+            'nightly': {'time': '02:20', 'enabled': True, 'removed': False},
         }}), encoding='utf-8')
         self.assertTrue(schedule.is_removed('sentiment'))
         self.assertIn('sentiment', schedule.deleted_ids())
         self.assertNotIn('sentiment', [t['id'] for t in schedule.tasks()])
-        self.assertFalse(schedule.is_removed('cleanup'))
-        self.assertEqual(schedule.schedule_time('cleanup'), '02:20')      # 活行的配置照常留着
-        self.assertNotIn('removed', schedule._load_doc()[0]['cleanup'])   # 活行里不留半截删除标记
+        self.assertFalse(schedule.is_removed('nightly'))
+        self.assertEqual(schedule.schedule_time('nightly'), '02:20')      # 活行的配置照常留着
+        self.assertNotIn('removed', schedule._load_doc()[0]['nightly'])   # 活行里不留半截删除标记
         # 下一次写盘就收敛：老存根消失、版本升到 2、deleted 落档
-        schedule.set_time('cleanup', '02:25')
+        schedule.set_time('nightly', '02:25')
         doc = json.loads(self.state.read_text(encoding='utf-8'))
         self.assertEqual(doc['version'], 2)
         self.assertEqual(doc['deleted'], ['sentiment'])
-        self.assertNotIn('removed', doc['jobs']['cleanup'])
-        self.assertEqual(doc['jobs']['cleanup']['time'], '02:25')
+        self.assertNotIn('removed', doc['jobs']['nightly'])
+        self.assertEqual(doc['jobs']['nightly']['time'], '02:25')
         self.assertNotIn('sentiment', doc['jobs'])
 
     def test_restore_returns_to_code_defaults(self):
@@ -415,8 +419,8 @@ class RemoveTaskTest(ScheduleBase):
         self.assertTrue(schedule.is_scheduled('sentiment'))
 
     def test_restore_is_idempotent_on_live_task(self):
-        before = schedule.task('cleanup')
-        after = schedule.restore_task('cleanup')
+        before = schedule.task('nightly')
+        after = schedule.restore_task('nightly')
         self.assertFalse(after['removed'])
         self.assertEqual(before['time'], after['time'])   # 没删过的任务恢复不该丢配置
 
@@ -441,9 +445,9 @@ class RemoveTaskTest(ScheduleBase):
         self.assertEqual(calls, [])
 
     def test_disabled_but_not_removed_is_still_unscheduled(self):
-        schedule.set_enabled('cleanup', False)
-        self.assertFalse(schedule.is_removed('cleanup'))
-        self.assertFalse(schedule.is_scheduled('cleanup'))   # 停用与删除都不排班，区别只在清单标记
+        schedule.set_enabled('nightly', False)
+        self.assertFalse(schedule.is_removed('nightly'))
+        self.assertFalse(schedule.is_scheduled('nightly'))   # 停用与删除都不排班，区别只在清单标记
 
 
 class RunNowTest(ScheduleBase):
@@ -519,9 +523,10 @@ class RunNowTest(ScheduleBase):
             schedule._run_occurrence(schedule.JOBS['_t_forever'], 'schedule')
         self.assertEqual(len(calls), 1)      # 停机信号一来就收手，不死循环
 
-    def test_checkin_jobs_retry_until_signed(self):
-        # 签到类要一直补到成功（旧循环就是这个口径），抓取类必须封顶，免得夜里没完没了打上游
-        self.assertIsNone(schedule.JOBS['frp88_checkin']['maxRetries'])
+    def test_daily_jobs_cap_retries(self):
+        # 签到已并入夜间链，跟链一起最多补 2 次；抓取类同样封顶，夜里不会没完没了打上游
+        self.assertNotIn('frp88_checkin', schedule.JOBS)
+        self.assertEqual(schedule.JOBS['nightly']['maxRetries'], 2)
         self.assertEqual(schedule.JOBS['sentiment']['maxRetries'], 2)
 
 
@@ -645,6 +650,49 @@ class KeepaliveFallbackTest(ScheduleBase):
         out = self._run(devices_start=[('192.168.1.64', 41467)], probe_ok=False)
         self.assertTrue(out['ok'])
         self.assertIn('平板', out['result'])
+
+
+class KeepalivePairingTest(ScheduleBase):
+    """设备在线但证书被拒（2026-11-26 平板实录）：报"需要重新配对"，不再报"仍离线"、也不再扫端口。"""
+
+    def tearDown(self):
+        schedule._KEEPALIVE.clear()
+        super().tearDown()
+
+    def test_cert_refused_reports_pairing_and_skips_scan(self):
+        scan_calls = []
+
+        class FakeClient:
+            port_probe = staticmethod(lambda host, port, timeout=1: True)
+
+            def autoconnect(self, force=False):
+                return {'connected': [], 'results': [], 'scanned': 0, 'needsPairing': False}
+
+            def connect_host(self, host, allow_scan=False):
+                if allow_scan:
+                    scan_calls.append(host)
+                return {'connected': False, 'stage': 'auth', 'needsPairing': True,
+                        'reason': f'{host}:38063 端口可达但 adb 拒绝本机证书'}
+
+        class FakeTools:
+            def run(self, binary, args, cwd, env, timeout):
+                return {'ok': True, 'stdout': 'List of devices attached\n'}
+
+            def _parse_adb_transports(self, stdout):
+                return []
+
+            def _wireless_autoconnect(self):
+                return FakeClient()
+
+        with mock.patch.object(config, 'ANDROID_KEEPALIVE_DEVICES',
+                               (('平板', 'c43806ba', '192.168.1.64'),)), \
+             mock.patch.object(schedule, '_lazy_tools', lambda: FakeTools()), \
+             mock.patch.object(schedule, '_adb_key_vault', lambda logger: ''):
+            out = schedule._run_android_keepalive(mock.Mock())
+        self.assertFalse(out['ok'])
+        self.assertIn('平板 需要重新配对', out['result'])
+        self.assertNotIn('仍离线', out['result'])
+        self.assertEqual(scan_calls, [], '端口可达被拒证时全端口扫描没有意义')
 
 
 class KeepaliveBackoffTest(ScheduleBase):

@@ -137,7 +137,9 @@ class FilesApi:
             elif parsed.path == '/api/v1/files/content':
                 payload = files.read_file(
                     params.get('path', [''])[0],
-                    limit=files.int_param(params, 'limit', files.MAX_TEXT_BYTES, 1, files.MAX_TEXT_BYTES))
+                    limit=files.int_param(params, 'limit', files.MAX_TEXT_BYTES, 1, files.MAX_TEXT_BYTES),
+                    # 多工作表的 xlsx 用 sheet 切：不传就读第一张
+                    sheet=params.get('sheet', [''])[0] or None)
             elif parsed.path == '/api/v1/files/zip-list':
                 payload = files.zip_list(params.get('path', [''])[0])
             else:

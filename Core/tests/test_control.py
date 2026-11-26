@@ -415,20 +415,20 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         rows = cap['data']['units']
         self.assertEqual([u['id'] for u in rows],
-                         ['sentiment', 'etf', 'cleanup', 'nightly',
-                          'opencode_distill', 'frp88_checkin',
+                         ['sentiment', 'etf', 'nightly',
+                          'opencode_distill',
                           'android_keepalive', 'morning_audio', 'bai_baseline'],
                          '无线设备保活 2026-11-19 起回到定时任务页')
         self.assertIn('android_keepalive', [u['id'] for u in rows])
         self.assertNotIn('android-keepalive', [u['id'] for u in rows], '不再有服务槽位那份')
         by_id = {u['id']: u['detail'] for u in rows}
         # App 直接渲染这些字段，不需要内置字典
-        self.assertTrue(by_id['cleanup']['name'].startswith('临时'))
+        self.assertTrue(by_id['nightly']['name'].startswith('夜间'))
         self.assertIn('工作日', by_id['sentiment']['scheduleLabel'])
-        self.assertIsInstance(by_id['cleanup']['nextRunAt'], int)
+        self.assertIsInstance(by_id['nightly']['nextRunAt'], int)
         # AI 角标：只有模型参与的班次为 true，App 据此画「AI」标
         self.assertTrue(by_id['opencode_distill']['ai'])
-        self.assertFalse(by_id['cleanup']['ai'])
+        self.assertFalse(by_id['nightly']['ai'])
 
     def test_enabled_toggle_persists(self):
         cap = self._h('POST', '/api/v1/units/sentiment/actions/disable', {})
@@ -442,20 +442,34 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
 
     def test_time_edit_and_validation(self):
-        cap = self._h('POST', '/api/v1/units/cleanup/actions/set-time', {'time': '05:10'})
+        cap = self._h('POST', '/api/v1/units/nightly/actions/set-time', {'time': '05:10'})
         self.assertEqual(cap['code'], 200)
         self.assertEqual(cap['data']['task']['time'], '05:10')
         self.assertIn('05:10', cap['data']['task']['scheduleLabel'])
         for bad in ({'time': '25:00'}, {'time': 'abc'}, {'time': 330}, None, {}):
-            cap = self._h('POST', '/api/v1/units/cleanup/actions/set-time', bad)
+            cap = self._h('POST', '/api/v1/units/nightly/actions/set-time', bad)
             self.assertEqual(cap['code'], 400, bad)
             self.assertEqual(cap['data']['error'], 'bad-request')
-        self.assertEqual(self.schedule._load_state()['cleanup']['time'], '05:10')  # 非法值不落盘
+        self.assertEqual(self.schedule._load_state()['nightly']['time'], '05:10')  # 非法值不落盘
+
+    def _add_run_job(self):
+        """登记一个便宜的临时任务：手动运行/流水路由测试不碰真实夜间链。"""
+        schedule = self.schedule
+        schedule._register('_t_run', '测试任务', '测试', '仅供测试',
+                           lambda logger: {'ok': True, 'result': '删除 1 项超期临时文件'},
+                           '03:30')
+
+        def _drop():
+            schedule.JOBS.pop('_t_run', None)
+            if '_t_run' in schedule._ORDER:
+                schedule._ORDER.remove('_t_run')
+        self.addCleanup(_drop)
 
     def test_run_now_reports_finished_state(self):
-        cap = self._h('POST', '/api/v1/units/cleanup/actions/run', {})
+        self._add_run_job()
+        cap = self._h('POST', '/api/v1/units/_t_run/actions/run', {})
         self.assertEqual(cap['code'], 200)
-        self.assertEqual(cap['data']['ran'], 'cleanup')
+        self.assertEqual(cap['data']['ran'], '_t_run')
         self.assertEqual(cap['data']['task']['lastTrigger'], 'manual')
         self.assertTrue(cap['data']['task']['lastOk'])
         self.assertIn('临时文件', cap['data']['task']['lastResult'])
@@ -473,11 +487,12 @@ class ScheduleTasksRouteTest(unittest.TestCase):
 
     def test_detail_route_shows_run_history(self):
         # 点进任务卡看执行情况：跑一次之后详情里要有这条流水
-        self._h('POST', '/api/v1/units/cleanup/actions/run', {})
-        cap = self._h('GET', '/api/v1/units/cleanup')
+        self._add_run_job()
+        self._h('POST', '/api/v1/units/_t_run/actions/run', {})
+        cap = self._h('GET', '/api/v1/units/_t_run')
         self.assertEqual(cap['code'], 200)
         unit = cap['data']['unit']
-        self.assertEqual(unit['detail']['id'], 'cleanup')
+        self.assertEqual(unit['detail']['id'], '_t_run')
         runs = unit['runs']
         self.assertEqual(len(runs), 1)                        # 只属于这个任务，不串台
         self.assertEqual(runs[0]['trigger'], 'manual')
@@ -486,7 +501,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(unit['runStats'], {'kept': 1, 'ok': 1, 'fail': 0})
         self.assertEqual(self.schedule.runs('sentiment'), [])   # 别的任务没被带上记录
         # 没跑过的任务：空流水，不是"看起来跑过"
-        unit = self._h('GET', '/api/v1/units/frp88_checkin')['data']['unit']
+        unit = self._h('GET', '/api/v1/units/android_keepalive')['data']['unit']
         self.assertEqual(unit['runs'], [])
         self.assertEqual(unit['runStats']['kept'], 0)
         cap = self._h('GET', '/api/v1/units/nope')
@@ -494,44 +509,44 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['data']['error'], 'unit-not-found')
 
     def test_remove_stops_scheduling_and_blocks_writes(self):
-        # 先给 cleanup 攒点个性化和一条运行流水，删除要把它们一起抹掉
-        self._h('POST', '/api/v1/units/cleanup/actions/set-time', {'time': '04:15'})
-        self.schedule._update_state('cleanup', {'runs': [{'at': 1, 'trigger': 'schedule',
+        # 先给 nightly 攒点个性化和一条运行流水，删除要把它们一起抹掉
+        self._h('POST', '/api/v1/units/nightly/actions/set-time', {'time': '04:15'})
+        self.schedule._update_state('nightly', {'runs': [{'at': 1, 'trigger': 'schedule',
                                                           'ok': True, 'seconds': 0.5,
                                                           'result': '签到成功'}]})
-        cap = self._h('POST', '/api/v1/units/cleanup/actions/remove', {})
+        cap = self._h('POST', '/api/v1/units/nightly/actions/remove', {})
         self.assertEqual(cap['code'], 200)
         self.assertTrue(cap['data']['task']['removed'])
         self.assertIsNone(cap['data']['task']['nextRunAt'])       # 不再排班
         # 排班表里不再留它的行：个性化与流水一起抹掉，只在状态文件的 deleted 清单里记一个 id
-        self.assertNotIn('cleanup', self.schedule._load_state())
-        self.assertIn('cleanup', self.schedule.deleted_ids())
+        self.assertNotIn('nightly', self.schedule._load_state())
+        self.assertIn('nightly', self.schedule.deleted_ids())
         # 单元清单与排班完全同步：已删除的任务不出现在 kind=task 里
         ids = [u['id'] for u in self._h('GET', '/api/v1/units?kind=task')['data']['units']]
-        self.assertNotIn('cleanup', ids)
+        self.assertNotIn('nightly', ids)
         # 但按 id 点名的详情仍查得到（恢复靠它，"消失"是可逆的而不是伪装删除）
-        unit = self._h('GET', '/api/v1/units/cleanup')['data']['unit']
+        unit = self._h('GET', '/api/v1/units/nightly')['data']['unit']
         self.assertTrue(unit['removed'])
         # 已删除的任务不接受改开关/改时刻/手动运行，一律 409
         for verb, body in (('disable', {}), ('set-time', {'time': '08:00'}), ('run', {})):
-            cap = self._h('POST', f'/api/v1/units/cleanup/actions/{verb}', body)
+            cap = self._h('POST', f'/api/v1/units/nightly/actions/{verb}', body)
             self.assertEqual(cap['code'], 409, verb)
             self.assertEqual(cap['data']['error'], 'conflict', verb)
             self.assertIn('已删除', cap['data']['message'], verb)
         # 删除幂等
-        self.assertEqual(self._h('POST', '/api/v1/units/cleanup/actions/remove', {})['code'], 200)
+        self.assertEqual(self._h('POST', '/api/v1/units/nightly/actions/remove', {})['code'], 200)
 
     def test_restore_back_to_code_defaults(self):
-        self._h('POST', '/api/v1/units/cleanup/actions/set-time', {'time': '04:15'})
-        self._h('POST', '/api/v1/units/cleanup/actions/remove', {})
-        cap = self._h('POST', '/api/v1/units/cleanup/actions/restore', {})
+        self._h('POST', '/api/v1/units/nightly/actions/set-time', {'time': '04:15'})
+        self._h('POST', '/api/v1/units/nightly/actions/remove', {})
+        cap = self._h('POST', '/api/v1/units/nightly/actions/restore', {})
         self.assertEqual(cap['code'], 200)
         self.assertFalse(cap['data']['task']['removed'])
-        self.assertEqual(cap['data']['task']['time'], '00:01')     # 删除抹掉的个性化不回流
+        self.assertEqual(cap['data']['task']['time'], '04:00')     # 删除抹掉的个性化不回流
         self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
         self.assertIsNone(cap['data']['task']['lastRunAt'])
         # 未删除的任务调用恢复：幂等，不动计划
-        cap = self._h('POST', '/api/v1/units/cleanup/actions/restore', {})
+        cap = self._h('POST', '/api/v1/units/nightly/actions/restore', {})
         self.assertEqual(cap['code'], 200)
         self.assertFalse(cap['data']['task']['removed'])
 

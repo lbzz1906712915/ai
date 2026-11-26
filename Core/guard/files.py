@@ -17,6 +17,7 @@ import urllib.parse
 import zipfile
 
 from . import config
+from . import tables
 
 # 快捷入口：手机页顶部一行按钮，避免从 / 一层层点
 QUICK_ROOTS = (
@@ -34,6 +35,9 @@ TEXT_SUFFIXES = frozenset({
     '.c', '.h', '.cpp', '.hpp', '.cs', '.swift', '.vue', '.svelte', '.properties',
 })
 HTML_SUFFIXES = frozenset({'.html', '.htm'})   # 文本，但客户端按网页渲染
+# 表格后缀：读的时候不当纯文本念，交给 tables 解析成表头+行。
+# 它们仍在 TEXT_SUFFIXES 里——写回（编辑器保存）、zip 内条目预览仍是文本口径，行为不变。
+SHEET_SUFFIXES = frozenset({'.csv', '.tsv', '.xlsx'})
 MAX_ENTRIES = 600          # 单次最多返回多少个条目，超出置 truncated
 MAX_TEXT_BYTES = 400_000   # 单次最多返回多少字节正文
 DEFAULT_LANDING = '~/AI'   # 手机文件页默认落点：AI 目录
@@ -170,7 +174,7 @@ def _looks_textual(head):
     return True
 
 
-def read_file(raw_path, limit=MAX_TEXT_BYTES):
+def read_file(raw_path, limit=MAX_TEXT_BYTES, sheet=None):
     target = resolve(raw_path)
     try:
         if not target.exists():
@@ -199,6 +203,20 @@ def read_file(raw_path, limit=MAX_TEXT_BYTES):
             fail = _classify_fs_error(exc, target, '读取文件')
             return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
     kind = 'html' if suffix in HTML_SUFFIXES else ('text' if suffix in TEXT_SUFFIXES else 'unknown')
+    if suffix in SHEET_SUFFIXES:
+        # 表格交给 tables 解析成表头+行：端上按真表格画，不再把 CSV 当等宽纯文本念、
+        # 把 xlsx 说成"不是文本"。解析失败也要如实回一句能看懂的原因。
+        try:
+            parsed = tables.read_table(target, sheet=sheet)
+        except tables.TableError as exc:
+            return _fail(exc.code, exc.message, path=str(target), size=size)
+        payload = {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'table',
+                   'size': size, 'sizeText': size_text(size), 'sheet': parsed['sheet'],
+                   'sheets': parsed['sheets']}
+        payload.update({k: parsed[k] for k in
+                        ('header', 'rows', 'totalRows', 'totalCols', 'droppedRows',
+                         'droppedCols', 'truncated')})
+        return payload
     try:
         with target.open('rb') as handle:
             head = handle.read(65536)
