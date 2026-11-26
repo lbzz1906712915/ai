@@ -71,7 +71,18 @@
 - [ocr-scan-benchmark-camscanner](ocr-scan-benchmark-camscanner.md) — 文档扫描与 OCR 效果验收以扫描全能王同页输出为对照基准
 - [dev-docs-single-module](dev-docs-single-module.md) — 「文档资料」独立菜单已删，所有 md 统一进「开发功能」按目录分组
 - [doc-content-manifest-deleted](doc-content-manifest-deleted.md) — 接口内容清单与功能模块完全重复，已弃用删除；查接口改走 /help 逐级下钻
-- [scan-stack-self-built](scan-stack-self-built.md) — 扫描链路不买商业 SDK：DocAligner+MNN+手动旋转+原生 PDF，
+- [scan-stack-self-built](scan-stack-self-built.md) — 扫描链路不买商业 SDK：DocAligner+手动旋转+原生 PDF；OCR 入口已从 AI资产 整体移除
 - [ocr-tuning-in-chat-before-app](ocr-tuning-in-chat-before-app.md) — 图像算法调参期在会话里直接出对比图，定稿后才改 App 装机
 - [fangcun-asset-app-division](fangcun-asset-app-division.md) — 方寸只留聊天与定时任务入口，文件/日志/指标归 AI资产仪表盘；方寸保留聊天内文
 - [memory-dream-view-removed](memory-dream-view-removed.md) — 梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
+- [camera-purchase-mature-parts-only](camera-purchase-mature-parts-only.md) — 硬件采购只提市售成熟方案、只用供应商原厂配套，不自购接圈组装
+- [vendor-spec-sheet-params-only](vendor-spec-sheet-params-only.md) — 给供应商的参数表只写硬件参数：不带实验对象、软件、机械与交付条款，表头直起不加标题
+- [no-reverse-engineering-commercial-apps](no-reverse-engineering-commercial-apps.md) — 不逆向破解商业 App 取算法与权重；能力不足走开源权重自训与管线修复
+- [fangcun-share-quote-to-chat](fangcun-share-quote-to-chat.md) — 方寸分享面板取消「传到电脑」，改为「引用到聊天」多选进待发送附件条
+- [ui-sidebar-swipe-direction](ui-sidebar-swipe-direction.md) — 侧栏手势统一：右划开左栏、左划开右栏，由组件库一个入口供给所有 App
+- [ui-popover-motion-fade-shift](ui-popover-motion-fade-shift.md) — 就地浮层用淡入淡出＋小位移，玻璃模糊随透明度收缩；弹簧改高度与缩放已弃用
+- [ui-file-batch-bar-single-row](ui-file-batch-bar-single-row.md) — 文件长按批量操作栏改一排：左侧「N 项」＋右侧六个小按钮，两排方案已弃用
+- [ai-asset-app-no-search-page](ai-asset-app-no-search-page.md) — AI资产 App 不做搜索页与命中段页，检索只留给 AI 侧接口
+- [fangcun-thinking-effort-labels](fangcun-thinking-effort-labels.md) — 思考强度档位直接照抄 OpenCode 官方 variant id，不翻成中文、不写死档数
+- [schedule-nightly-chain-grouping](schedule-nightly-chain-grouping.md) — 定时任务按「要模型的独立、纯脚本并进夜间固定链」合并，少开任务卡
+- [schedule-card-and-log-dialog](schedule-card-and-log-dialog.md) — 定时任务卡直接显示完整用途描述，点开的弹窗只留运行日志，不重复时间与标题
