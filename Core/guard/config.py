@@ -405,30 +405,24 @@ SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
 ETF_TIME = os.environ.get('GUARD_ETF_TIME', '15:36')
 CLEANUP_TIME = os.environ.get('GUARD_CLEANUP_TIME', '00:01')
 CHECKIN_TIME = os.environ.get('GUARD_CHECKIN_TIME', '00:05')
-# 隧道每日巡检：探测两条公网通道，失联就按负载最低的在线节点自动切换。
-TUNNEL_CHECK_TIME = os.environ.get('GUARD_TUNNEL_CHECK_TIME', '04:10')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(AI_ROOT / 'output' / '时政早听.mp3'))
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
                                        '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
 OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
-# 记忆巩固（03:00 提炼之后）：审计 → 巩固 → 反思（每 7 天一次）→ 写梦境报告。
-# 排在 04:00 进程换新之后、05:00 推送之前：巩固会合并/归档记忆文件，得让当天的推送一起带走；
-# 提炼还在跑时它靠任务锁让路（有别的任务在跑就顺延），不与写记忆的班次抢文件。
-MEMORY_DREAM_TIME = os.environ.get('GUARD_MEMORY_DREAM_TIME', '04:20')
+# 夜间固定链（2026-11-26 用户定）：换新 → 隧道巡检 → 记忆巩固 → 代码推送合成一条，
+# 四步共用这一个排班点，顺序固定。巩固会合并/归档记忆文件，必须排在推送之前，
+# 让当晚落档的记忆一起被带走；提炼（03:00，最长跑过 20 分钟）还在跑时，链里的
+# 换新/巩固/推送按既有互斥让路，15 分钟后只补没交差的步骤。守护自己换新放最后。
+NIGHTLY_TIME = os.environ.get('GUARD_NIGHTLY_TIME', '04:00')
 # 反思节拍：距上次反思满 7 天才再开一班（按自然日算，状态文件里记上次日期）。
 DREAM_REFLECT_DAYS = int(os.environ.get('GUARD_DREAM_REFLECT_DAYS', '7'))
 DREAM_STATE_PATH = _env_dir('GUARD_DREAM_STATE_PATH', str(STATE_DIR / 'dream-state.json'))
-# OpenCode 引擎每日换新（2026-11-15 用户定）：凌晨把 serve 停掉、等几秒再拉起。
+# OpenCode 引擎换新（2026-11-15 用户定）：把 serve 停掉、等几秒再拉起。
 # 长跑实例的内存只涨不落，凌晨换新比白天手动重启安全；停与起之间留出的秒数
 # 让旧进程把日志和会话文件落完，不要压成 0 秒的硬替换。
-# 03:00 的记忆精炼最长跑过 20 分钟、失败还会每 10 分钟重试，03:30 换新会腰斩它；
-# 换新挪到 04:00，每日推送 05:00 再排在换新之后（顺序：精炼 → 换新 → 推送）。
-SERVE_RESTART_TIME = os.environ.get('GUARD_SERVE_RESTART_TIME', '04:00')
 SERVE_RESTART_WAIT_SEC = float(os.environ.get('GUARD_SERVE_RESTART_WAIT_SEC', '5'))
-# 每日自动提交推送（2026-11-16 用户定）：本地非 AI 任务，按顶层目录分批提交后推一次。
-GIT_DAILY_TIME = os.environ.get('GUARD_GIT_DAILY_TIME', '05:00')
 # 凌晨进程换新的名单（2026-11-16 用户定）：serve 换新之后再逐个换掉"代码改了不重启就
 # 一直在跑旧版本"的常驻进程。bridge 最先——它是独立常驻进程，只重启守护主进程不会带上
 # 它的新代码（2026-11-16 提问卡片只显示标题就是这么漏的）；practice 同理；guard 放最后，

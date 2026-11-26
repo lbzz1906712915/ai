@@ -95,27 +95,23 @@ class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
         # 无线设备保活是挂在定时任务里的运维脚本（2026-11-19 用户定），回到任务页展示
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
-                          'opencode_distill', 'memory_dream', 'frp88_checkin',
+                         ['sentiment', 'etf', 'cleanup', 'nightly',
+                          'opencode_distill', 'frp88_checkin',
                           'android_keepalive', 'morning_audio', 'bai_baseline'])
         self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
         self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
 
-    def test_night_order_is_distill_then_restart_then_push(self):
-        """深夜三班必须按这个先后：精炼（可能写到 03:40 后）→ 换新 → 推送。
+    def test_night_chain_runs_in_fixed_order(self):
+        """夜间一条链：精炼（03:00，可能跑到 04:00 后）之后才换新/巩固/推送；推送必须垫底。
 
-        03:30 换新的第一步就是重启 serve，会腰斩还在跑的精炼；推送排在换新之后，
-        才能把当晚落档的记忆文件一起带走。
+        合并只是把四班串成一条，先后关系不能变：serve 换新会腰斩在跑的对话，
+        巩固会合并记忆文件，推送得在巩固之后才能把当晚落档的记忆一起带走。
         """
-        order = {job: schedule.parse_time(schedule.JOBS[job]['timeDefault'])
-                 for job in ('opencode_distill', 'serve_restart', 'memory_dream', 'git_daily')}
-        self.assertLess(order['opencode_distill'], order['serve_restart'])
-        self.assertLess(order['serve_restart'], order['memory_dream'],
-                        '巩固会合并/归档记忆文件，必须在 serve 换新和推送之间跑完')
-        self.assertLess(order['memory_dream'], order['git_daily'])
-        self.assertEqual(schedule.JOBS['serve_restart']['timeDefault'], '04:00')
-        self.assertEqual(schedule.JOBS['memory_dream']['timeDefault'], '04:20')
-        self.assertEqual(schedule.JOBS['git_daily']['timeDefault'], '05:00')
+        self.assertEqual(schedule.JOBS['nightly']['timeDefault'], '04:00')
+        self.assertLess(schedule.parse_time(schedule.JOBS['opencode_distill']['timeDefault']),
+                        schedule.parse_time(schedule.JOBS['nightly']['timeDefault']))
+        self.assertEqual([step[0] for step in schedule.NIGHTLY_STEPS],
+                         ['serve_restart', 'tunnel_check', 'memory_dream', 'git_daily'])
 
     def test_stack_restart_skips_while_another_task_is_running(self):
         """记忆精炼还在跑时不许换新：restart_serve 会直接把对话轮次中断。"""
@@ -224,6 +220,62 @@ class RegistrationTest(ScheduleBase):
     def test_schedule_labels(self):
         self.assertTrue(schedule.schedule_label('cleanup').startswith('每天 '))
         self.assertTrue(schedule.schedule_label('sentiment').startswith('工作日 '))
+
+
+class NightlyChainTest(ScheduleBase):
+    """夜间固定链：四步串成一条，失败不拦后面、重试只补没交差的、守护换新垫底。"""
+
+    def _steps(self, results):
+        calls = []
+
+        def runner(step_id):
+            def run(logger):
+                calls.append(step_id)
+                return results[step_id]
+            return run
+        return tuple((sid, label, runner(sid))
+                     for sid, label, _orig in schedule.NIGHTLY_STEPS), calls
+
+    def test_all_ok_runs_in_order_then_guard_restart(self):
+        results = {sid: {'ok': True, 'result': f'{sid} ok'}
+                   for sid, _label, _fn in schedule.NIGHTLY_STEPS}
+        steps, calls = self._steps(results)
+        with mock.patch.object(schedule, 'NIGHTLY_STEPS', steps), \
+             mock.patch.object(schedule, '_run_guard_restart',
+                               lambda logger: calls.append('guard_restart')
+                               or {'ok': True, 'result': '5s 后由 launchd 换新'}):
+            out = schedule._run_nightly(mock.Mock())
+        self.assertTrue(out['ok'])
+        self.assertEqual(calls, ['serve_restart', 'tunnel_check', 'memory_dream',
+                                 'git_daily', 'guard_restart'])
+        self.assertIn('launchd 换新', out['result'])
+
+    def test_failure_does_not_block_later_steps_or_start_guard_restart(self):
+        results = {sid: {'ok': True} for sid, _label, _fn in schedule.NIGHTLY_STEPS}
+        results['tunnel_check'] = {'ok': False, 'result': '通道不通'}
+        steps, calls = self._steps(results)
+        with mock.patch.object(schedule, 'NIGHTLY_STEPS', steps), \
+             mock.patch.object(schedule, '_run_guard_restart') as guard:
+            out = schedule._run_nightly(mock.Mock())
+        self.assertFalse(out['ok'])
+        self.assertEqual(calls, ['serve_restart', 'tunnel_check', 'memory_dream', 'git_daily'])
+        guard.assert_not_called()
+        self.assertEqual(out['retryIn'], 900)
+        self.assertIn('前序步骤未全成', out['result'])
+
+    def test_retry_only_runs_unfinished_steps(self):
+        results = {sid: {'ok': True} for sid, _label, _fn in schedule.NIGHTLY_STEPS}
+        results['tunnel_check'] = {'ok': False, 'result': '通道不通'}
+        steps, calls = self._steps(results)
+        with mock.patch.object(schedule, 'NIGHTLY_STEPS', steps), \
+             mock.patch.object(schedule, '_run_guard_restart',
+                               lambda logger: {'ok': True, 'result': '已排上'}):
+            schedule._run_nightly(mock.Mock())
+            calls.clear()
+            results['tunnel_check'] = {'ok': True, 'result': '通道恢复'}
+            out = schedule._run_nightly(mock.Mock())
+        self.assertTrue(out['ok'])
+        self.assertEqual(calls, ['tunnel_check'], '换新/巩固/推送上一轮已交差，不再重跑')
 
 
 class NextRunTest(ScheduleBase):
@@ -651,9 +703,13 @@ class KeepaliveBackoffTest(ScheduleBase):
         self.assertEqual(why, '')
 
     def test_ai_flag_exposed_for_model_tasks(self):
-        """AI 角标只给真要模型参与的班次（App 据此画「AI」标）。"""
+        """AI 角标只给真要模型参与的班次（App 据此画「AI」标）。
+
+        夜间链里只有记忆巩固每 7 天开一次只读会话，不天天用模型，所以整条链不打 AI 标
+        （口径写在任务说明里）。
+        """
         ai_ids = [t['id'] for t in schedule.tasks() if t.get('ai')]
-        self.assertEqual(ai_ids, ['opencode_distill', 'memory_dream'])
+        self.assertEqual(ai_ids, ['opencode_distill'])
 
 
 if __name__ == '__main__':

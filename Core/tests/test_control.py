@@ -415,8 +415,8 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         rows = cap['data']['units']
         self.assertEqual([u['id'] for u in rows],
-                         ['sentiment', 'etf', 'cleanup', 'serve_restart', 'git_daily',
-                          'opencode_distill', 'memory_dream', 'frp88_checkin',
+                         ['sentiment', 'etf', 'cleanup', 'nightly',
+                          'opencode_distill', 'frp88_checkin',
                           'android_keepalive', 'morning_audio', 'bai_baseline'],
                          '无线设备保活 2026-11-19 起回到定时任务页')
         self.assertIn('android_keepalive', [u['id'] for u in rows])

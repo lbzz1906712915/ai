@@ -39,6 +39,20 @@ class StackRestartTest(unittest.TestCase):
         self.assertEqual(calls, ['serve', 'bridge', 'practice', 'guard'])
         self.assertTrue(out['ok'])
 
+    def test_guard_can_be_left_to_chain_tail(self):
+        """夜间链里守护自己留到最后：include_guard=False 时只换 serve/bridge/practice。"""
+        calls = []
+        with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
+                               lambda: {'ok': True, 'result': 'ok'}), \
+             mock.patch.object(schedule, '_restart_managed',
+                               lambda name, wait_sec=20: calls.append(name) or (True, name)), \
+             mock.patch.object(schedule, '_guard_restart_deferred') as guard, \
+             mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge', 'practice', 'guard')):
+            out = schedule._run_stack_restart(mock.Mock(), include_guard=False)
+        self.assertEqual(calls, ['bridge', 'practice'])
+        guard.assert_not_called()
+        self.assertTrue(out['ok'])
+
     def test_serve_failure_is_reported_and_rest_continue(self):
         with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
                                lambda: {'ok': False, 'result': '桥请求失败'}), \

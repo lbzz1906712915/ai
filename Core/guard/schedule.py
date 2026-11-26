@@ -254,11 +254,15 @@ def _busy_jobs(exclude=()):
             if jid not in skip and job.get('lock') is not None and job['lock'].locked()]
 
 
-def _run_stack_restart(logger):
-    """凌晨进程换新：serve 换新之后，依次换掉"改完不重启就一直在跑旧代码"的常驻进程。"""
+def _run_stack_restart(logger, include_guard=True):
+    """凌晨进程换新：serve 换新之后，依次换掉"改完不重启就一直在跑旧代码"的常驻进程。
+
+    `include_guard=False` 只换 serve/bridge/practice，守护自己留给夜间链的最后一步：
+    launchd 换新会在几秒后杀掉本进程，放在链中间会把后面的巡检/巩固/推送一起腰斩。
+    """
     # 换新的第一步就是换 serve，正在跑的对话轮次会被直接中断：记忆精炼（03:00，最长跑过
     # 20 分钟、失败还会重试到 03:40 之后）还在跑时整轮跳过，宁可今晚不换也不腰斩一班。
-    busy = _busy_jobs(exclude=('serve_restart',))
+    busy = _busy_jobs(exclude=('nightly',))
     if busy:
         return {'ok': True, 'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮不换新"}
     notes, ok = [], True
@@ -269,9 +273,12 @@ def _run_stack_restart(logger):
 
     for name in config.STACK_RESTART_TARGETS:
         if name == 'guard':
-            step_ok, note = _guard_restart_deferred(logger)
-        else:
-            step_ok, note = _restart_managed(name)
+            if include_guard:
+                step_ok, note = _guard_restart_deferred(logger)
+                ok = ok and step_ok
+                notes.append(note)
+            continue
+        step_ok, note = _restart_managed(name)
         ok = ok and step_ok
         notes.append(note)
     return {'ok': ok, 'result': ' · '.join(n for n in notes if n)[:240]}
@@ -316,7 +323,7 @@ def _guard_restart_deferred(logger):
         return False, f'守护自检没跑成: {str(exc)[:80]}'
     if check.returncode != 0:
         return False, f"守护代码编译不过，不换新: {(check.stderr or check.stdout or '').strip()[:80]}"
-    busy = _busy_jobs(exclude=('serve_restart',))
+    busy = _busy_jobs(exclude=('nightly',))
     if busy:
         return False, f"另有任务在跑（{'/'.join(busy[:3])}），守护本轮不换新"
     delay = max(1, int(config.STACK_RESTART_SELF_DELAY_SEC))
@@ -339,7 +346,7 @@ def _run_memory_dream(logger):
     提炼班次刚写完的记忆文件正在被它读，所以先看有没有别的任务在跑：
     有就让路（10 分钟后再来），别在半路改它刚落的文件。
     """
-    busy = _busy_jobs(exclude=('memory_dream',))
+    busy = _busy_jobs(exclude=('nightly',))
     if busy:
         return {'ok': False, 'retryIn': 600,
                 'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮巩固顺延"}
@@ -348,11 +355,79 @@ def _run_memory_dream(logger):
 
 def _run_git_daily(logger):
     """每日推送：记忆精炼还在跑就不推（会把写了一半的记忆文件提进去）。"""
-    busy = _busy_jobs(exclude=('git_daily',))
+    busy = _busy_jobs(exclude=('nightly',))
     if busy:
         return {'ok': False, 'retryIn': 900,
                 'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮不推送"}
     return git_daily.run_once(logger)
+
+
+NIGHTLY_STEPS = (
+    ('serve_restart', '进程换新', lambda logger: _run_stack_restart(logger, include_guard=False)),
+    ('tunnel_check', '隧道巡检', _run_tunnel_check),
+    ('memory_dream', '记忆巩固', _run_memory_dream),
+    ('git_daily', '代码推送', _run_git_daily),
+)
+
+
+def _nightly_day():
+    return datetime.date.today().isoformat()
+
+
+def _nightly_done():
+    """夜间链今天已经交差的步骤；只认今天的记录，昨天的一律不算。"""
+    steps = _job_state('nightly').get('steps')
+    if not isinstance(steps, dict) or steps.get('day') != _nightly_day():
+        return set()
+    done = steps.get('done')
+    return set(done) if isinstance(done, list) else set()
+
+
+def _nightly_mark(step_id):
+    """记一步交差：失败重试只补没交差的步骤，不把已经换新/推送过的再跑一遍。"""
+    done = _nightly_done()
+    done.add(step_id)
+    _update_state('nightly', {'steps': {'day': _nightly_day(), 'done': sorted(done)}})
+
+
+def _run_guard_restart(logger):
+    """夜间链的最后一步：交给 launchd 换新守护自己（先编译自检，有别的任务在跑就跳过）。"""
+    ok, note = _guard_restart_deferred(logger)
+    return {'ok': ok, 'result': note}
+
+
+def _run_nightly(logger):
+    """04:00 一条夜间链：换新 → 隧道巡检 → 记忆巩固 → 代码推送 →（全成后）守护换新。
+
+    合并前是四班独立任务，共用"谁也不许腰斩别人"的互斥。合并后守三条：
+    - 任何一步失败只记在这步，后面的步骤照跑（换新失败不该让当晚不推送）；
+    - 重试只补没交差的步骤（步骤进度落状态文件，隔天自动作废）；
+    - 守护自己换新放最后且要求前四步全过——它在几秒后杀掉本进程，放中间会腰斩整条链。
+    """
+    done = _nightly_done()
+    parts, ok = [], True
+    for step_id, label, fn in NIGHTLY_STEPS:
+        if step_id in done:
+            parts.append(f'{label}已交差')
+            continue
+        out = _normalize(f'nightly:{step_id}', fn)
+        if out['ok']:
+            _nightly_mark(step_id)
+            parts.append(f"{label}：{out['result']}" if out.get('result') else f'{label}完成')
+        else:
+            ok = False
+            parts.append(f"{label}失败：{out.get('result') or '见守护日志'}")
+    if ok and 'guard_restart' not in done:
+        out = _normalize('nightly:guard_restart', _run_guard_restart)
+        if out['ok']:
+            _nightly_mark('guard_restart')
+            parts.append(f"守护换新：{out.get('result') or '已排上'}")
+        else:
+            ok = False
+            parts.append(f"守护换新失败：{out.get('result') or '见守护日志'}")
+    elif not ok and 'guard_restart' not in done:
+        parts.append('守护换新：前序步骤未全成，本轮不换')
+    return {'ok': ok, 'result': ' · '.join(parts)[:240], 'retryIn': None if ok else 900}
 
 
 _register('sentiment', '板块情绪面样本', '行情',
@@ -371,19 +446,14 @@ _register('cleanup', '临时目录清理', '运维',
           '项目内的 tmp/ 不归守护管。',
           lambda logger: _normalize('cleanup', _run_cleanup), config.CLEANUP_TIME,
           run_on_start=True)
-_register('serve_restart', '每日进程换新', '运维',
-          '每天凌晨把"改完不重启就一直在跑旧代码"的常驻进程排成一列逐个换新：OpenCode 引擎'
-          '（serve，长跑实例内存只涨不落，凌晨换比白天安全）→ Bridge 桥 → Practice 后端 → '
-          '守护自己（launchd 换新，先过编译自检，有别的任务在跑就跳过）。换新窗口内正在跑的'
-          '对话轮次会被中断，失败 10 分钟后重试，最多补 2 次。',
-          lambda logger: _normalize('serve_restart', _run_stack_restart),
-          config.SERVE_RESTART_TIME, retry_in=600, max_retries=2)
-_register('git_daily', '每日代码推送', '运维',
-          '每天 05:00 把工作区没提交的改动按顶层目录分几条提交（chore(auto)：目录 + 文件数 + '
-          '文件清单 + 改动统计，机械生成，不调模型），再推一次到 origin；新增文件先过密钥特征检查，'
-          '超过 100MB 的单文件先拦下，备份件不进提交；记忆精炼还在跑就跳过等下一班。',
-          lambda logger: _normalize('git_daily', _run_git_daily), config.GIT_DAILY_TIME,
-          retry_in=900, max_retries=3)
+_register('nightly', '夜间固定链', '运维',
+          '每天 04:00 按固定顺序跑完四班并收尾：进程换新（serve→bridge→practice）→ 隧道巡检 → '
+          '记忆巩固（每 7 天会开一次只读模型会话，其余夜里是确定性审计/合并）→ 代码推送；'
+          '四步全成后才由 launchd 换新守护自己（先过编译自检，有别的任务在跑就跳过）。'
+          '任何一步失败只记在这步、不拦后面的步骤；15 分钟后只补没交差的步骤，最多补 2 次。'
+          '记忆精炼还在跑时，换新/巩固/推送按原来的互斥让路，等下一班。',
+          lambda logger: _normalize('nightly', _run_nightly), config.NIGHTLY_TIME,
+          retry_in=900, max_retries=2)
 _register('opencode_distill', '记忆精炼', '记忆',
           '每天 03:00 把现有 OpenCode 全部会话提炼成长期记忆：守护开一个专用会话投提示词、'
           '判断交给模型（先假定无价值、0-3 条原子事实、查重内置在写入里，写完即校验，再落台账），'
@@ -391,24 +461,10 @@ _register('opencode_distill', '记忆精炼', '记忆',
           '失败/未核对/正在运行的会话保留，等下一班。',
           lambda logger: _normalize('opencode_distill', _run_opencode_distill),
           config.OPENCODE_DISTILL_TIME, retry_in=600, max_retries=4, ai=True)
-_register('memory_dream', '记忆巩固', '记忆',
-          '每天 04:20 排一班夜间巩固：先跑确定性审计（近重复簇/超长段/过期/未登记/失效链），'
-          '再只按候选动手——高相似簇合并（正文并入目标后删源文件）、同主题簇加 related 互指、'
-          '不删任何记忆；矛盾只标 disputed 等裁决。每满 7 天开一班只读模型会话写反思。'
-          '产物只进班次日志（小结进任务状态），不落报告文件。',
-          lambda logger: _normalize('memory_dream', _run_memory_dream),
-          config.MEMORY_DREAM_TIME, retry_in=900, max_retries=2, ai=True)
 _register('frp88_checkin', '隧道每日签到', '额度',          '每天在 88FRP 面板签到并把赠送流量自动兑换进套餐；当天没签到成功会每隔 10 分钟补跑。',
           lambda logger: _normalize('frp88_checkin', _run_frp88_checkin), config.CHECKIN_TIME,
           done=frp88.checkin_done_today, done_local=True,
           retry_in=600, max_retries=None, run_on_start=True)
-_register('tunnel_check', '隧道每日巡检', '运维',
-          '每天真实探测两条公网通道各一次；不通就先对齐面板节点（你手动换过就自动跟随），'
-          '再从面板"可用"节点里按负载（client_counts 最低）逐个实测 1210，'
-          '切到第一个可达节点、重启 frpc 并复验。正常时只探测不切换；'
-          '换节点后 App 里的服务器地址若写的是 IP，需要手动改成新地址（域名才能免改）。',
-          lambda logger: _normalize('tunnel_check', _run_tunnel_check),
-          config.TUNNEL_CHECK_TIME, retry_in=1800, max_retries=2)
 def _adb_key_vault(logger):
     """adb 身份密钥托管：本机密钥完好就同步备份到守护状态目录；
     密钥文件丢失或被清空时从备份恢复并重启 adb server（手机存的公钥没变，免重新配对）。
@@ -1061,13 +1117,16 @@ def _job_loop(job_id):
 
 
 def _migrate_state():
-    """守护启动时把状态文件收敛成新格式：老格式里 `{'removed': true}` 的存根换成 deleted 清单条目。
+    """守护启动时把状态文件收敛成新格式：老格式里 `{'removed': true}` 的存根换成 deleted 清单条目；
+    代码里已经摘掉的排班（合并成夜间链的旧 id 等）连行一起清掉。
 
     读侧本来就会归一化（`_load_doc`），这里落一次盘，避免线上一直挂着旧行、
     也让"排班表 = 还在排的任务"这条在文件里就成立。
     """
     with _STATE_LOCK:
         jobs, deleted = _load_doc()
+        for job_id in [jid for jid in jobs if jid not in JOBS]:
+            jobs.pop(job_id, None)   # 代码没登记的 id 不再留行；回滚重新登记时按默认值重来
         _write_doc(jobs, deleted)
 
 
