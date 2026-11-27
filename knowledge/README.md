@@ -46,7 +46,6 @@
 - [app-ui-component-library-only](app-ui-component-library-only.md) — App 界面一律用组件库现成组件，子页面不显示描述信息
 - [install-all-connected-devices](install-all-connected-devices.md) — 安装一律装到所有已连接设备，设备控制开关已弃用
 - [agent-scan-isolation-system-hook](agent-scan-isolation-system-hook.md) — 跨项目/跨系统乱读靠系统级集中拦截器拦，不靠 Agent MD
-- [fuse-repeated-reads-and-guard-merge-apis](fuse-repeated-reads-and-guard-merge-apis.md) — 熔断要覆盖同文件反复读；接口重复就合并、不用就删
 - [practice-exam-removed](practice-exam-removed.md) — Practice 只保留答题统计，出题与备考相关功能已删除
 - [guard-search-scoped-by-type](guard-search-scoped-by-type.md) — 检索一律带类型，不提供一次查全量的入口
 - [ui-parallel-not-serial](ui-parallel-not-serial.md) — 同类检查/批处理默认并行，不做串行
@@ -86,3 +85,6 @@
 - [fangcun-thinking-effort-labels](fangcun-thinking-effort-labels.md) — 思考强度档位直接照抄 OpenCode 官方 variant id，不翻成中文、不写死档数
 - [schedule-nightly-chain-grouping](schedule-nightly-chain-grouping.md) — 定时任务按「要模型的独立、纯脚本并进夜间固定链」合并，少开任务卡
 - [schedule-card-and-log-dialog](schedule-card-and-log-dialog.md) — 定时任务卡直接显示完整用途描述，点开的弹窗只留运行日志，不重复时间与标题
+- [api-semantics-single-source](api-semantics-single-source.md) — 一个功能点只许在一个文件描述、索引入口只准一个；接口语义唯一源为 OpenAPI
+- [ai-asset-graph-four-domains](ai-asset-graph-four-domains.md) — 资产全景图分知识/能力/接口/运行四域，数据由守护统一拼一次，入口在 AI资产侧
+- [practice-wrong-question-habit](practice-wrong-question-habit.md) — 用户练整套题时按指定正确率刻意答错难题，把错题喂进错题本，而不是追求满分

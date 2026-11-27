@@ -39,7 +39,7 @@ updated: 2026-11-23
 
 **Why:** 用户先要求「弹窗也支持玻璃面板并对齐组件库」，随后改为「取消方寸 APP 玻璃弹窗，就用普通面板」；Dialog 是独立窗口，取不到宿主画面，玻璃做出来只是一块半透明暗纱，字还得靠实色托。
 
-**How to apply:** 新弹窗先看 `FathomDialog` 是否够用；不够就改组件库并登记 `FathomCatalog.kt` 与 `tools/component_doc.py`，不要在页面里自拼 Dialog 或写字号/TextButton 配色。
+**How to apply:** 新弹窗先看 `FathomDialog` 是否够用；不够就改组件本体并登记进 `assets/components.json`（组件库索引，`GET /v1/components/{name}` 读它），不要在页面里自拼 Dialog 或写字号/TextButton 配色。
 
 <!-- claim: id=C-e3e326 kind=judgment since=2026-11-23 links=- -->
 ### 玻璃只用在浮层面板，输入框、气泡、新建按钮用实底
