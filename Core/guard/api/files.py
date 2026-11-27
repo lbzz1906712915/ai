@@ -121,6 +121,26 @@ class FilesApi:
                 return True
             self.send_bytes(data, 'image/png')
             return True
+        elif parsed.path == '/api/v1/scan/status':
+            # 扫描能力自述：端上据此决定「交给扫描王自身代码」还是「本机回退」。
+            # 回 available=false 时不要静默降级——那会让端上以为增强成功其实是原图。
+            # path=camscanner 时不需要手机上装扫描王：APK 与 so 推到 /data/local/tmp 就能跑。
+            try:
+                from ..ports import scan as _scan
+                engine = _scan.engine_status()
+                self.send_json({'ok': True,
+                                'available': bool(engine.get('available')) or _scan.RUNNER.is_file(),
+                                'modes': list(_scan.MODES),
+                                'modeLabels': dict(_scan.MODE_LABELS),
+                                'defaultMode': _scan.DEFAULT_MODE,
+                                'aliases': dict(_scan.ALIASES),
+                                'outputDir': str(config.SCAN_OUTPUT_DIR),
+                                'runner': str(_scan.RUNNER),
+                                'engine': engine,
+                                'path': 'camscanner' if engine.get('available') else 'local'})
+            except Exception as exc:  # pragma: no cover - 端口缺失时如实报不可用
+                self.send_json({'ok': True, 'available': False, 'reason': str(exc)})
+            return True
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content',
                              '/api/v1/files/zip-list', '/api/v1/files/zip-entry'):
             params = urllib.parse.parse_qs(parsed.query)
@@ -190,6 +210,74 @@ class FilesApi:
 
     def _post_files(self, body):
         """本域 POST 路由；返回 True 表示已处理（含错误响应）。"""
+        if self.path.rstrip('/') == '/api/v1/scan/pdf':
+            # 多张成品图 → 一个多页 PDF。入参给图（.tmp 里刚处理完的成品或任意本机图），
+            # 出参给 PDF 的绝对路径，端上再去 /api/v1/files/raw 取。
+            device = self.headers.get('X-Android-ID', '')
+            if not files.allowed_device(device):
+                self.send_json({'ok': False, 'error': 'device-not-allowed',
+                                'message': '这台设备不在允许清单内，PDF 导出已拒绝。本机标识 %s'
+                                           % (device or '未发送')}, 401)
+                return True
+            body = self.read_json_body()
+            if body is None:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，带上 images（图片路径数组）'}, 400)
+                return True
+            images = body.get('images')
+            if not isinstance(images, list) or not images:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'images 要给出至少一张图的路径'}, 400)
+                return True
+            from ..ports import scan as _scan
+            try:
+                info = _scan.to_pdf([str(x) for x in images],
+                                    name=body.get('name', ''),
+                                    keep_images=bool(body.get('keepImages', True)))
+            except _scan.ScanError as exc:
+                self.send_json({'ok': False, 'error': f'scan_{exc.kind}',
+                                'message': exc.detail,
+                                'retryable': exc.kind == 'timeout'},
+                               504 if exc.kind == 'timeout' else 500)
+                return True
+            info['ok'] = True
+            self._req_in = {'images': len(images), 'bytes': info.get('bytes')}
+            self.send_json(info)
+            return True
+        if self.path.rstrip('/') == '/api/v1/scan/enhance':
+            device = self.headers.get('X-Android-ID', '')
+            if not files.allowed_device(device):
+                self.send_json({'ok': False, 'error': 'device-not-allowed',
+                                'message': '这台设备不在允许清单内，扫描处理已拒绝。本机标识 %s'
+                                           % (device or '未发送')}, 401)
+                return True
+            body = self.read_json_body()
+            if body is None:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，带上 path（.tmp 里的图）'}, 400)
+                return True
+            from ..ports import scan as _scan
+            try:
+                info = _scan.process_upload(
+                    body.get('path', ''),
+                    mode=body.get('mode', _scan.DEFAULT_MODE),
+                    auto_crop=bool(body.get('autoCrop', True)),
+                    grow=body.get('grow', 0),
+                    keep_source=bool(body.get('keepSource', False)))
+            except _scan.ScanError as exc:
+                self.send_json({'ok': False, 'error': f'scan_{exc.kind}',
+                                'message': exc.detail,
+                                'retryable': exc.kind == 'timeout'},
+                               504 if exc.kind == 'timeout' else 500)
+                return True
+            if body.get('move'):
+                final = _scan.move(info['output'])
+                info['output'] = str(final)
+            info['ok'] = True
+            self._req_in = {'path': info.get('source'), 'mode': info['mode'],
+                            'bytes': info.get('bytes')}
+            self.send_json(info)
+            return True
         if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write',
                          '/api/v1/files/compress'):
             device = self.headers.get('X-Android-ID', '')
