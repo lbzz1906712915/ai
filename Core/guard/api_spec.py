@@ -1,10 +1,11 @@
 """接口文档的入参/出参/示例，直接从两份 OpenAPI 规格读（接口文档页唯一数据来源）。
 
 为什么单独一个模块：`openapi.yaml`（管理面）与 `toolplane/openapi.yaml`（工具面）已经是
-这两面接口的契约真相源，App 只该渲染、不该在端上另抄一份字段表；而 `control_help()` /
-`tool_routes()` 里的 `routes[].purpose` 是给人看的一句话说明，字段类型、必填、默认值这类
-机械信息只有规格里有。两边都读，按 `(方法, 路径)` 对齐，规格里没有的接口返回 None，
-由调用方退回接口自述，不编造。
+这两面接口的契约真相源。`summary` 是索引层的一句话（`/help` 的 `routes[].summary`、检索
+命中的摘要都读它），`description` 是正文（接口文档「说明」段），`parameters` /
+`requestBody` / `responses` 是字段级机械信息。路由表只留方法、路径与别名，
+其余（一句话说明、参数说明）一律现场从规格投影——同一句话不写第二份，改一处就全对。
+两边按 `(方法, 路径)` 对齐，规格里没有的接口返回 None，由调用方退回空串，不编造。
 
 只用标准库 + PyYAML（本机系统解释器自带；没装时整体降级成 None，不影响接口文档主体）。
 """
@@ -91,18 +92,30 @@ def _type_name(schema, doc):
     return str(kind)
 
 
-def _constraints(schema):
+def _constraints(schema, text=''):
+    """把 schema 里的机械约束拼成一句话；description 里已经写过的数字不再重复。"""
     bits = []
     if isinstance(schema.get('enum'), list) and schema['enum']:
-        bits.append('取值 ' + ' / '.join(str(v) for v in schema['enum'][:8]))
-    if schema.get('default') is not None:
-        bits.append('默认 ' + json.dumps(schema['default'], ensure_ascii=False))
-    if schema.get('pattern'):
+        vals = ' / '.join(str(v) for v in schema['enum'][:8])
+        if not all(str(v) in text for v in schema['enum'][:8]):
+            bits.append('取值 ' + vals)
+    if schema.get('default') is not None and str(schema['default']).lower() not in text.lower():
+        default = schema['default']
+        show = default if isinstance(default, str) else json.dumps(default, ensure_ascii=False)
+        bits.append('默认 ' + str(show))
+    if schema.get('pattern') and str(schema['pattern']) not in text:
         bits.append('格式 ' + str(schema['pattern']))
-    for key, label in (('minimum', '最小'), ('maximum', '最大'), ('minLength', '最短'),
-                       ('maxLength', '最长')):
-        if schema.get(key) is not None:
-            bits.append(f'{label} {schema[key]}')
+    low, high = schema.get('minimum'), schema.get('maximum')
+    if low is not None and high is not None:
+        if str(low) not in text or str(high) not in text:
+            bits.append('范围 %s-%s' % (low, high))
+    elif low is not None and str(low) not in text:
+        bits.append('最小 %s' % low)
+    elif high is not None and str(high) not in text:
+        bits.append('最大 %s' % high)
+    for key, label in (('minLength', '最短 '), ('maxLength', '最长 ')):
+        if schema.get(key) is not None and str(schema[key]) not in text:
+            bits.append('%s%s' % (label, schema[key]))
     return '；'.join(bits)
 
 
@@ -130,7 +143,7 @@ def _fields(doc, schema, prefix='', depth=0, required=(), nest=True):
         node = _resolve(doc, raw)
         kind = _type_name(node, doc)
         desc = (node.get('description') or '').strip().replace('\n', ' ')
-        limit = _constraints(node)
+        limit = _constraints(node, desc)
         if limit:
             desc = f'{desc}（{limit}）' if desc else limit
         rows.append({
@@ -208,12 +221,18 @@ def spec_for(plane, method, path, base_url=''):
     for raw in op.get('parameters') or []:
         p = _resolve(doc, raw)
         node = _resolve(doc, p.get('schema') or {})
+        desc = (p.get('description') or '').strip().replace('\n', ' ')
+        # 取值范围/默认值由 schema 机械带出，不要求 description 再抄一遍数字：
+        # 一处声明（schema），表格里自动显示，改动不会两个地方走岔。
+        limit = _constraints(node, desc)
+        if limit:
+            desc = f'{desc}（{limit}）' if desc else limit
         params.append({
             'name': p.get('name') or '',
             'in': p.get('in') or 'query',
             'type': _type_name(node, doc),
             'required': bool(p.get('required')),
-            'desc': (p.get('description') or '').strip().replace('\n', ' '),
+            'desc': desc,
         })
         if p.get('in') == 'query':
             query.append((p.get('name') or '', _sample(doc, node),
@@ -260,6 +279,9 @@ def spec_for(plane, method, path, base_url=''):
         example = head
     return {
         'summary': (op.get('summary') or '').strip(),
+        # 接口语义正文（口径、字段含义、边界）只写在规格的 description 里：散落到 README 或
+        # 技能里就等于同一件事写两遍，改一处漏一处。空行分段，渲染时按段输出。
+        'description': (op.get('description') or '').strip(),
         'tags': [str(t) for t in (op.get('tags') or [])],
         'params': params,
         'body': body,

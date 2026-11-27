@@ -114,6 +114,17 @@ class SystemApi:
             except Exception as exc:
                 self.send_json({'ok': False, 'error': 'repair-models-unavailable', 'message': str(exc)}, 502)
             return True
+        elif parsed.path == '/api/v1/asset-graph':
+            # 神经网络页（三维资产全景）的数据源：四域骨架 + 全部资产节点与真实关系边。
+            # 延迟导入：asset_graph 反过来读 control 的分组实现，顶层导入会绕成环。
+            from .. import asset_graph
+            query = urllib.parse.parse_qs(parsed.query)
+            force = (query.get('force', ['0'])[0] or '0').lower() in ('1', 'true', 'yes')
+            try:
+                self.send_json(asset_graph.graph(force=force))
+            except Exception as exc:
+                self.send_json({'ok': False, 'error': 'graph-unavailable', 'message': str(exc)}, 500)
+            return True
         elif parsed.path == '/api/v1/models':
             try:
                 self.send_json(model_catalog.list_models())

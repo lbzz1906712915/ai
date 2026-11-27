@@ -26,10 +26,8 @@
 # 余额入口（2026-11-05 曾拆成坞里一格）2026-11-06 退役：首页由原生余额卡承担（形态随正在使用分组），
 # 从「余额」页仍可看全部供应商——没有清单条目时 App 零兜底，页面入口只走首页那张卡。
 # 没有 core 字段的条目照旧进宫格（扩展工具区）。
-# 2026-11-12 用户定：TTS 从 App 整体摘掉（逐句页不再有入口），改成纯 AI 配给——
-# 工具面 POST /v1/tts/synthesize（整篇合成一条整轨，块间音高对齐）+ GET /v1/tts/job +
-# POST /v1/tts/analyze（语气波动检测），对应 MCP guard_tts_synthesize / guard_tts_job /
-# guard_tts_analyze；分层算法在 guard/tts.py，App 零改动、不留入口。
+# 2026-11-12 用户定：TTS 从 App 整体摘掉（逐句页不再有入口），改成纯 AI 配给。
+# 2026-11-27 核实：三条 TTS 路由（/v1/tts/*）与 guard/tts.py 均已不存在，配给能力已整体退役。
 # 2026-11-13 用户定：接口文档卡片收进工具坞；股票从坞里撤掉（接口保留，只给 AI 用），
 # App 侧股票页与个股综合分析页一并删除。
 # 2026-11-17 用户定：浏览页整体搬到独立的「浏览器」App（com.lbzz.browser），
@@ -58,6 +56,9 @@ TOOLS = [
      'icon': 'gomoku', 'h5': 'gomoku'},
     {'id': 'chess', 'name': '象棋', 'description': '人机对弈 · 本地 AI',
      'icon': 'chess', 'h5': 'chess'},
+    # 2026-11-27 用户定：资产全景做成三维图，域/枢纽/资产三层，节点 page 指向真实入口。
+    {'id': 'neural', 'name': '神经网络', 'description': '资产全景 · 三维连接',
+     'icon': 'neural', 'h5': 'neural'},
 ]
 
 

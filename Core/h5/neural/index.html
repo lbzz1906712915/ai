@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<title>神经网络</title>
+<style>
+  /* 配色与方寸 App 的 FathomTheme 同款：容器页写 ?theme=dark|light，单开网页跟系统。 */
+  :root {
+    color-scheme: dark;
+    --bg:#000; --panel:#1A1A1A; --card:#1E1E1E; --card-2:#151515;
+    --line:#333; --line-soft:rgba(51,51,51,.62);
+    --fg:#EAF0F6; --fg-soft:#C6D2DC; --muted:#91A2AF;
+    --accent:#83C9F4; --accent-hi:#A6DBF8; --accent-ink:#04121D;
+    --ok:#70DEA7; --err:#F06A75;
+    --glass:rgba(26,26,26,.78); --glass-line:rgba(255,255,255,.10);
+    --shadow:0 10px 26px rgba(0,0,0,.5);
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg:#EDEBE6; --panel:#F7F5F1; --card:#F7F5F1; --card-2:#E9E6E0;
+    --line:#DAD6CE; --line-soft:rgba(218,214,206,.85);
+    --fg:#121719; --fg-soft:#3C4753; --muted:#5C6A77;
+    --accent:#18669A; --accent-hi:#14567C; --accent-ink:#FFFFFF;
+    --ok:#1B8A5A; --err:#C2404C;
+    --glass:rgba(247,245,241,.86); --glass-line:rgba(24,28,33,.10);
+    --shadow:0 10px 24px rgba(24,28,33,.18);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; overflow:hidden; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font:14px/1.5 -apple-system, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-user-select:none; user-select:none; overscroll-behavior:none;
+  }
+  #stage { position:fixed; inset:0; touch-action:none; }
+
+  /* ---- 顶栏：搜索 / 域开关 / 自动环绕 ---- */
+  .top {
+    position:fixed; z-index:5; left:0; right:0; top:0;
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top));
+    background:linear-gradient(to bottom, var(--bg) 60%, transparent);
+  }
+  /* 左上角不再写「神经网络」这个标题（2026-11-27 用户定）：页面本身就在侧栏那一项里，
+     标题是重复的。标题位置留给搜索框，只在装了 App 时给悬浮把手让出 46px。 */
+  :root[data-chrome="app"] .top { padding-left:58px; }
+  /* 节点标题叠层：贴在球体正中的文字，坐标每帧按投影算（见 updateLabels）。
+     用 canvas 自绘，不用 DOM span：带 transform 的 span 会自成合成层，
+     WebView/软件光栅下偶发整层不画（实测 329 个 span 全是 opacity:1、位置也对，
+     截图上却一个像素都没有）。canvas 2D 一条路径画完，还能做描边提对比。 */
+  #labels { position:fixed; inset:0; z-index:3; pointer-events:none; }
+  .search {
+    flex:1 1 150px; min-width:110px; display:flex; align-items:center; gap:6px;
+    background:var(--card); border:1px solid var(--line-soft); border-radius:11px;
+    padding:0 9px; height:34px;
+  }
+  .search input {
+    width:100%; border:0; outline:0; background:transparent; color:var(--fg);
+    font:inherit; font-size:13px;
+  }
+  .search input::placeholder { color:var(--muted); }
+  /* 右上角两个小圆角方按钮：只放图标，不带文字（文字说明在 title/aria-label 里） */
+  .icon-btn {
+    flex:0 0 auto; width:34px; height:34px; padding:0;
+    display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid var(--line-soft); border-radius:11px; background:var(--card);
+    color:var(--fg-soft); cursor:pointer;
+    transition:background .15s, color .15s, border-color .15s;
+  }
+  .icon-btn svg { width:16px; height:16px; display:block; }
+  .icon-btn.on { border-color:var(--accent); color:var(--accent); }
+  .icon-btn:active { background:var(--card-2); }
+
+  /* ---- 详情面板：桌面右侧玻璃板，手机底部抽屉 ---- */
+  .panel {
+    position:fixed; z-index:6; right:12px; top:60px; width:320px; max-height:calc(100% - 96px);
+    overflow:auto; background:var(--glass); border:1px solid var(--glass-line);
+    border-radius:18px; box-shadow:var(--shadow); padding:14px 16px 16px;
+    backdrop-filter:blur(18px) saturate(1.1); -webkit-backdrop-filter:blur(18px) saturate(1.1);
+    transform:translateX(calc(100% + 24px)); opacity:0; pointer-events:none;
+    transition:transform .26s cubic-bezier(.22,.9,.3,1), opacity .2s ease;
+  }
+  .panel.show { transform:none; opacity:1; pointer-events:auto; }
+  .panel h2 { font-size:16px; font-weight:700; line-height:1.35; word-break:break-word; }
+  .panel .kicker { display:flex; align-items:center; gap:7px; margin-bottom:6px; }
+  .panel .kicker .dot { width:9px; height:9px; border-radius:50%; }
+  .panel .kicker .kind { font-size:11.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  .panel .desc { color:var(--fg-soft); font-size:13px; margin-top:8px; word-break:break-word; }
+  .panel .rows { display:grid; gap:6px; margin-top:12px; }
+  .row { display:flex; gap:8px; font-size:12.5px; line-height:1.5; }
+  .row .k { color:var(--muted); flex:0 0 68px; }
+  .row .v { color:var(--fg-soft); word-break:break-all; }
+  .panel .enter {
+    display:block; width:100%; margin-top:14px; min-height:38px; padding:9px 12px; border-radius:11px;
+    border:1px solid var(--line-soft); background:var(--card); color:var(--fg);
+    font:inherit; font-weight:600; font-size:13.5px; line-height:1.35;
+    /* 入口文案带路径（文件 · AI/assets/skill/xxx）会换行：写死高度会把它切掉。 */
+    white-space:normal; word-break:break-word;
+  }
+  .panel .enter[disabled] { color:var(--muted); }
+  .panel .links { margin-top:14px; }
+  .panel .links .cap { font-size:11px; letter-spacing:.1em; color:var(--muted); margin-bottom:6px; }
+  .panel .links button {
+    display:inline-flex; align-items:center; gap:6px; margin:0 6px 6px 0;
+    max-width:100%; border:1px solid var(--line-soft); background:var(--card-2);
+    color:var(--fg-soft); border-radius:9px; padding:5px 9px; font:inherit; font-size:12px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .panel .close {
+    position:absolute; top:9px; right:10px; width:28px; height:28px; border:0; border-radius:9px;
+    background:transparent; color:var(--muted); font-size:17px; line-height:1;
+  }
+
+  /* ---- 底部：域开关与规模，随图一起淡出 ----
+     域开关就是这几条描述本身：点一下把那个域从图里拿掉（不走额外一排 chip，
+     2026-11-27 用户定）。关掉的项色块转灰、文字压暗，点回来照旧。 */
+  .legend {
+    position:fixed; z-index:4; left:12px; right:12px;
+    bottom:max(10px, env(safe-area-inset-bottom));
+    display:flex; align-items:center; gap:2px; flex-wrap:wrap;
+    color:var(--muted); font-size:11.5px;
+  }
+  .legend .item {
+    display:inline-flex; align-items:center; gap:5px;
+    border:0; background:transparent; color:inherit; font:inherit;
+    padding:5px 7px; border-radius:8px; cursor:pointer;
+    transition:color .15s, opacity .15s;
+  }
+  .legend .item:active { background:var(--card-2); }
+  .legend .dot { width:8px; height:8px; border-radius:50%; }
+  /* 关掉的域：色块转灰（不再用域色），文字压暗 */
+  .legend .item.off { color:var(--line); }
+  .legend .item.off .dot { background:var(--line) !important; }
+  /* 规模与连线统计不是按钮 */
+  .legend .stat {
+    display:inline-flex; align-items:center; gap:5px;
+    padding:5px 7px; color:inherit;
+  }
+  .legend .spacer { flex:1; }
+
+  /* ---- 空态 / 加载 / 出错 ---- */
+  .veil {
+    position:fixed; inset:0; z-index:9; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:10px; padding:24px; text-align:center;
+    background:var(--bg); transition:opacity .35s ease;
+  }
+  .veil.gone { opacity:0; pointer-events:none; }
+  .veil .spin {
+    width:26px; height:26px; border-radius:50%; border:2px solid var(--line);
+    border-top-color:var(--accent); animation:spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .veil .msg { color:var(--fg-soft); font-size:13px; }
+  .veil .err { color:var(--err); font-size:13px; max-width:420px; }
+
+  #tray {
+    display:flex; gap:6px; align-items:center;
+    /* 托盘不可压：两个图标按钮必须是固定尺寸，宽度只从搜索框那里让出来 */
+    flex:0 0 auto; margin-left:auto;
+  }
+
+  @media (max-width:640px) {
+    /* 窄屏：搜索框能缩到 0，两个图标按钮贴在最右，只占一行。 */
+    .top { gap:6px; padding:8px 10px; padding-top:max(8px, env(safe-area-inset-top)); flex-wrap:nowrap; }
+    .search { flex:1 1 auto; min-width:0; height:32px; }
+    #tray { gap:6px; margin-left:0; }
+    .icon-btn { width:32px; height:32px; border-radius:10px; }
+    .panel {
+      right:0; left:0; top:auto; bottom:0; width:auto; max-height:62%;
+      border-radius:18px 18px 0 0; padding-bottom:max(16px, env(safe-area-inset-bottom));
+      transform:translateY(calc(100% + 24px));
+    }
+    /* 手机端 .panel.show 的 transform:none 会输给上面那条（同优先级、后写胜），
+       抽屉会卡在屏幕外。这里显式复位。 */
+    .panel.show { transform:none; }
+    .legend { font-size:11px; gap:0; }
+    /* 窄屏别用 spacer 撑：它把最后两项顶到右边缘、文字被切掉（实测竖屏）。 */
+    .legend .spacer { display:none; }
+    .legend .item, .legend .stat { flex:0 0 auto; padding:5px 5px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<canvas id="labels"></canvas>
+
+<div class="top">
+  <label class="search">
+    <span style="color:var(--muted)">⌕</span>
+    <input id="q" type="search" placeholder="搜资产名或说明…" autocomplete="off">
+  </label>
+  <div id="tray">
+    <!-- 右上角只剩两个小图标按钮：自动环绕（转圈箭头）与复位视角（准星）。
+         域开关已经搬到下面那排描述上，点描述即可隐藏该模块。 -->
+    <button class="icon-btn on" id="spin" aria-pressed="true" title="自动环绕" aria-label="自动环绕">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12a9 9 0 1 1-3.2-6.9"/>
+        <path d="M21 3.6V9h-5.4"/>
+      </svg>
+    </button>
+    <button class="icon-btn" id="fit" title="复位视角" aria-label="复位视角">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3.2"/>
+        <path d="M12 2v3.2M12 18.8V22M2 12h3.2M18.8 12H22"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<aside class="panel" id="panel" aria-hidden="true">
+  <button class="close" id="panelClose" aria-label="关闭">✕</button>
+  <div class="kicker"><span class="dot" id="pDot"></span><span class="kind" id="pKind"></span></div>
+  <h2 id="pName"></h2>
+  <div class="desc" id="pDesc"></div>
+  <div class="rows" id="pRows"></div>
+  <button class="enter" id="pEnter"></button>
+  <div class="links" id="pLinks"></div>
+</aside>
+
+<div class="legend" id="legend"></div>
+
+<div class="veil" id="veil">
+  <div class="spin"></div>
+  <div class="msg">正在拼装资产图…</div>
+</div>
+
+<script src="3d-force-graph.min.js"></script>
+<script>
+/* 资产全景（神经网络页）
+ *
+ * 数据只有一个来源：GET /api/v1/asset-graph。四域骨架、节点配色、枢纽归属都由守护下发，
+ * 页面不写字面量——否则守护加一类资产，这里就得跟着改一次。
+ *
+ * 口径（2026-11-27 用户定）：
+ * - 域是骨架：知识 / 能力 / 接口 / 运行，枢纽挂在域上，资产挂在枢纽上，边全是真实关系。
+ * - 节点 node.page 是 App 里真实能进的页面；为 null 的如实显示「暂无页面」，不假装能点。
+ * - 关掉一个域只隐藏它的节点与两端不可见的边，不重算布局。
+ * - 低端机降级：deviceMemory 小或掉帧就关粒子、缩短收敛，图形照旧。
+ */
+const q = new URLSearchParams(location.search);
+const androidId = q.get('android_id') || '';
+const themeParam = q.get('theme');
+/* 容器给的位置：AI资产 App 里是 app（侧栏把手浮在左上，顶栏让位），浏览器里没有这个参数。 */
+const chromeParam = q.get('chrome') || '';
+if (chromeParam) document.documentElement.dataset.chrome = chromeParam;
+/* 只有 App 容器里才把「打开」做成真跳转：浏览器单开时乱跳 scheme 会被拦成无响应。 */
+const inApp = chromeParam === 'app';
+const lightMQ = window.matchMedia('(prefers-color-scheme: light)');
+function applyTheme() {
+  document.documentElement.dataset.theme =
+    themeParam === 'light' || themeParam === 'dark' ? themeParam
+      : (lightMQ.matches ? 'light' : 'dark');
+}
+applyTheme();
+if (!themeParam) {
+  const onScheme = () => { applyTheme(); if (ready) { paint(data); refreshLabelColors(); labelDirty = true; } };
+  if (lightMQ.addEventListener) lightMQ.addEventListener('change', onScheme);
+  else if (lightMQ.addListener) lightMQ.addListener(onScheme);
+}
+const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* 域主色亮暗两套：深色底用守护给的亮色，浅色底压暗一档，否则纸上看着糊。 */
+const LIGHT_TUNE = { knowledge: -.28, capability: -.34, interface: -.3, runtime: -.3 };
+
+let data = null, ready = false, Graph = null, nodes = [], links = [];
+let adj = new Map();                  // id -> 邻居 id 集合（面板列邻居用）
+let byId = new Map();
+const disabled = new Set();           // 关掉的域
+let query = '';
+let lowEnd = false;
+
+const KIND_LABEL = {
+  ai: '中心', domain: '域', hub: '分组', memory: '记忆', doc: '文档', skill: '技能',
+  component: '组件', tool: '工具', module: '功能模块', route: '接口',
+  unit: '受管单元',
+};
+
+function hexToRgb(h) {
+  const s = h.replace('#', '');
+  const n = parseInt(s.length === 3 ? s.split('').map(c => c + c).join('') : s, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgbToHex(r, g, b) {
+  return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+}
+function mix(a, b, t) {
+  const A = hexToRgb(a), B = hexToRgb(b);
+  return rgbToHex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t);
+}
+/* 域色 → 该节点在该主题下的实际颜色：路由/单元这类叶子压暗，域核提亮。 */
+let DOMAIN_COLOR = {};
+function paint(payload) {
+  const light = document.documentElement.dataset.theme === 'light';
+  const bg = cssVar('--bg') || (light ? '#EDEBE6' : '#000');
+  DOMAIN_COLOR = {};
+  for (const d of payload.domains) {
+    let c = d.color;
+    if (light) c = mix(c, '#8A8F92', -LIGHT_TUNE[d.id] || 0.3);
+    DOMAIN_COLOR[d.id] = c;
+  }
+  return { light, bg };
+}
+function colorOf(n) {
+  /* 中心 AI 不属于任何域，用主题的强调色，这样它在四片域色里一眼能认出是"总入口"。 */
+  if (n.kind === 'ai') return cssVar('--accent') || '#83C9F4';
+  const base = DOMAIN_COLOR[n.domain] || '#9AA7B4';
+  /* 主次靠明度分层：域核最亮、枢纽次之、叶子压暗。别整片提白，否则看着像没上色。 */
+  if (n.kind === 'domain') return mix(base, '#FFFFFF', 0.30);
+  if (n.kind === 'hub') return mix(base, '#FFFFFF', 0.10);
+  if (n.kind === 'route') return mix(base, cssVar('--bg'), 0.45);
+  if (n.kind === 'unit' || n.kind === 'component') return mix(base, cssVar('--bg'), 0.22);
+  return base;
+}
+
+/* ---- 取数 ---- */
+async function load(force) {
+  const url = '/api/v1/asset-graph?android_id=' + encodeURIComponent(androidId) +
+              (force ? '&force=1' : '');
+  const res = await fetch(url, { headers: { 'X-Android-ID': androidId } });
+  const body = await res.json();
+  if (!res.ok || !body.ok) {
+    throw new Error(body.message || ('HTTP ' + res.status));
+  }
+  return body;
+}
+
+/* 底部那排既是图例也是域开关（2026-11-27 用户定：不要顶部那排 chip，点描述即可）。
+   关掉的域：色块转灰、文字压暗，图里这个模块整块隐藏（含悬空的两端连线）。 */
+function buildLegend(payload) {
+  const box = document.getElementById('legend');
+  const parts = payload.domains.map(d => {
+    const n = payload.stats.byDomain[d.id] || 0;
+    return `<button class="item" data-domain="${d.id}" aria-pressed="true"` +
+           ` title="点一下隐藏「${d.name}」这个模块">` +
+           `<span class="dot" style="background:${DOMAIN_COLOR[d.id]}"></span>` +
+           `${d.name} ${n}</button>`;
+  });
+  const lk = payload.stats.byLink || {};
+  parts.push('<span class="spacer"></span>');
+  parts.push(`<span class="stat">${payload.stats.nodes} 节点 · ${payload.stats.links} 连线</span>`);
+  parts.push(`<span class="stat" title="belongs/contains 挂载 · claim 主张互引 · depends 运行依赖">` +
+             `挂载 ${lk.contains || 0} · 互引 ${lk.claim || 0} · 依赖 ${lk.depends || 0}</span>`);
+  box.innerHTML = parts.join('');
+  box.querySelectorAll('.item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.domain;
+      if (disabled.has(id)) disabled.delete(id); else disabled.add(id);
+      const on = !disabled.has(id);
+      btn.classList.toggle('off', !on);
+      btn.setAttribute('aria-pressed', String(on));
+      btn.title = on ? `点一下隐藏「${btn.textContent.trim()}」这个模块` : '点一下恢复显示';
+      refreshVisibility();
+    });
+  });
+}
+
+/* ---- 可见性：域开关 + 搜索（命中项与它的直接邻居都留，其余变暗） ---- */
+let hitSet = null;
+const nodeOf = (x) => (x && typeof x === 'object' ? x : byId.get(x));
+function refreshVisibility() {
+  if (!Graph) return;
+  Graph.nodeVisibility(n => !disabled.has(n.domain) && (!hitSet || hitSet.has(n.id)))
+        .linkVisibility(l => {
+          const a = nodeOf(l.source), b = nodeOf(l.target);
+          if (!a || !b) return false;
+          /* 中心 AI 的连线跟着「域」那一头走：把某个域关掉，它连过去的线也一起消失，
+             否则会留下一条指向空气的线。 */
+          if (l.kind === 'core') {
+            const d = a.kind === 'ai' ? b : a;
+            return !disabled.has(d.domain) && (!hitSet || (hitSet.has(a.id) && hitSet.has(b.id)));
+          }
+          return !disabled.has(a.domain) && !disabled.has(b.domain) &&
+                 (!hitSet || (hitSet.has(a.id) && hitSet.has(b.id)));
+        });
+  /* 可见性变了，标签也得跟着变：不置位的话相机没动就一直沿用旧画布。 */
+  labelDirty = true;
+}
+function applySearch(text) {
+  query = (text || '').trim().toLowerCase();
+  if (!query) { hitSet = null; refreshVisibility(); return; }
+  hitSet = new Set();
+  for (const n of nodes) {
+    const hay = (n.name + ' ' + (n.desc || '') + ' ' + (n.ref || '')).toLowerCase();
+    if (hay.includes(query)) {
+      hitSet.add(n.id);
+      for (const nb of adj.get(n.id) || []) hitSet.add(nb);
+    }
+  }
+  refreshVisibility();
+}
+
+/* ---- 详情面板 ---- */
+const panel = document.getElementById('panel');
+function closePanel() {
+  panel.classList.remove('show');
+  panel.setAttribute('aria-hidden', 'true');
+  setSelection(null);
+}
+document.getElementById('panelClose').addEventListener('click', closePanel);
+/* 容器（AI资产 App 的 WebView）按返回键时先问这里：面板开着就只关面板，返回 true；
+   没开面板返回 false，由容器退出本页。浏览器里没人调它。 */
+window.neuralBack = () => {
+  if (!panel.classList.contains('show')) return false;
+  closePanel();
+  return true;
+};
+
+function focusNode(n) {
+  if (!Graph || !n) return;
+  Graph.cameraPosition({ x: n.x * 1.9 + 60, y: n.y * 1.9 + 40, z: n.z * 1.9 + 120 },
+                       { x: n.x, y: n.y, z: n.z }, 900);
+}
+
+function openPanel(n) {
+  if (!n) return;
+  setSelection(n);
+  const domain = data.domains.find(d => d.id === n.domain);
+  document.getElementById('pDot').style.background = colorOf(n);
+  document.getElementById('pKind').textContent =
+    (KIND_LABEL[n.kind] || n.kind) + (domain ? ' · ' + domain.name : '');
+  document.getElementById('pName').textContent = n.name;
+  const desc = document.getElementById('pDesc');
+  desc.textContent = n.desc || '';
+  desc.style.display = n.desc ? '' : 'none';
+
+  const rows = [];
+  if (n.hint) rows.push(['位置', n.hint]);
+  if (n.ref && n.ref !== n.name) rows.push(['标识', n.ref]);
+  if (n.status) rows.push(['状态', n.status]);
+  if (n.unit_kind) rows.push(['类别', n.unit_kind]);
+  if (n.group) rows.push(['分组', n.group]);
+  const kids = (links.filter(l => l.kind === 'contains' && l.target === n.id) || []).length;
+  if (kids) rows.push(['子项', kids + ' 个']);
+  if (n.method) rows.push(['方法', n.method]);
+  if (n.plugin) rows.push(['插件', n.plugin]);
+  document.getElementById('pRows').innerHTML = rows.map(([k, v]) =>
+    `<div class="row"><span class="k">${k}</span><span class="v">${escapeHtml(v)}</span></div>`).join('');
+
+  const enter = document.getElementById('pEnter');
+  if (n.page) {
+    enter.disabled = false;
+    if (inApp && n.target) {
+      /* 装在 AI资产 App 里：按 target 交给容器跳转（容器拦 aiasset://open 走原生路由）。
+         这页不知道该往哪跳，也不该知道——target 是守护给的稳定键，改文案不会断链。 */
+      enter.textContent = '打开：' + n.page;
+      enter.onclick = () => {
+        enter.textContent = '正在打开「' + n.page + '」…';
+        setTimeout(() => { enter.textContent = '打开：' + n.page; }, 1400);
+        location.href = 'aiasset://open?target=' + encodeURIComponent(n.target) +
+                        (n.ref ? '&ref=' + encodeURIComponent(n.ref) : '') +
+                        (n.plugin ? '&plugin=' + encodeURIComponent(n.plugin) : '');
+      };
+    } else {
+      /* 浏览器里单开没有容器接跳转：如实说去哪，不给点了没反应的按钮。 */
+      enter.textContent = '在 App 里打开：' + n.page;
+      enter.onclick = () => { enter.textContent = '在 AI资产 App 里打开「' + n.page + '」'; };
+    }
+  } else {
+    enter.disabled = true;
+    /* 域核是骨架、中心 AI 是总入口，本来就没有单独一页；枢纽和资产才有入口。
+       这里说清楚，别让人以为"图上有个圈却点不进"。 */
+    enter.textContent = n.kind === 'ai' ? '总入口 · 它管着下面四个域'
+                     : n.kind === 'domain' ? '骨架分组 · 展开看下辖入口'
+                     : '暂无页面入口';
+    enter.onclick = null;
+  }
+
+  const nbs = [...(adj.get(n.id) || [])].map(id => byId.get(id)).filter(Boolean).slice(0, 14);
+  const linksBox = document.getElementById('pLinks');
+  if (nbs.length) {
+    linksBox.innerHTML = '<div class="cap">直接相连</div>' + nbs.map(x =>
+      `<button data-id="${escapeHtml(x.id)}">` +
+      `<span class="dot" style="width:7px;height:7px;border-radius:50%;background:${colorOf(x)}"></span>` +
+      `${escapeHtml(x.name)}</button>`).join('');
+    linksBox.querySelectorAll('button').forEach(b => {
+      b.addEventListener('click', () => {
+        const target = byId.get(b.dataset.id);
+        if (target) { openPanel(target); focusNode(target); }
+      });
+    });
+  } else {
+    linksBox.innerHTML = '';
+  }
+
+  panel.classList.add('show');
+  panel.setAttribute('aria-hidden', 'false');
+  panel.scrollTop = 0;
+}
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---- 取景：按包围球算距离 ----
+   zoomToFit 按当前视角的轴对齐包围盒算，自动环绕转到别的角度就会切边（手机竖屏最明显）。
+   这里用节点包围球 + 相机最小视场角算距离：球里怎么转都装得下。 */
+function fitView(ms) {
+  if (!Graph || !nodes.length) return;
+  let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  for (const n of nodes) {
+    if (n.x == null) continue;
+    mn[0] = Math.min(mn[0], n.x); mx[0] = Math.max(mx[0], n.x);
+    mn[1] = Math.min(mn[1], n.y); mx[1] = Math.max(mx[1], n.y);
+    mn[2] = Math.min(mn[2], n.z); mx[2] = Math.max(mx[2], n.z);
+  }
+  if (!isFinite(mn[0])) return;
+  const c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+  let R = 1;
+  for (const n of nodes) {
+    if (n.x == null) continue;
+    /* 节点本身有体积：按球半径算，避免边缘的球被切一半。 */
+    R = Math.max(R, Math.hypot(n.x - c[0], n.y - c[1], n.z - c[2]) + 6);
+  }
+  const cam = Graph.camera();
+  const halfV = ((cam.fov || 50) * Math.PI / 180) / 2;
+  /* 宽高比取相机自己的：Graph.width() 在手机视口刚变化时可能是旧值，
+     拿旧比例算出来会偏近，两侧直接切边（实测竖屏）。 */
+  let aspect = cam.aspect;
+  if (!isFinite(aspect) || aspect <= 0) {
+    const w = Graph.width() || window.innerWidth, h = Graph.height() || window.innerHeight;
+    aspect = w / h;
+  }
+  const halfH = Math.atan(Math.tan(halfV) * aspect);
+  /* 顶栏与底栏盖在图上面：把可用高度按比例折进距离，图不往栏下钻。 */
+  const topH = (document.querySelector('.top') || {}).offsetHeight || 0;
+  const botH = (document.getElementById('legend') || {}).offsetHeight || 0;
+  const h = Graph.height() || window.innerHeight;
+  const usable = Math.max(0.35, (h - topH - botH - 16) / h);
+  const dist = R / Math.sin(Math.min(halfV, halfH)) * 1.12 / usable;
+  const dir = [0.32, 0.24, 1];
+  const len = Math.hypot(dir[0], dir[1], dir[2]);
+  Graph.cameraPosition(
+    { x: c[0] + dir[0] / len * dist, y: c[1] + dir[1] / len * dist, z: c[2] + dir[2] / len * dist },
+    { x: c[0], y: c[1], z: c[2] }, ms || 0);
+}
+
+/* ---- 节点标题：文字贴在球体正中 ----
+ * 为什么不用三维 sprite：这个库没把 THREE 挂到 window（实测 window.THREE 是 undefined，
+ * 只有节点上有 __threeObj），造 CanvasTexture 得自己再引一份 three。
+ * 为什么也不用 DOM span：329 个带 transform 的 span 各自成合成层，WebView 下整层不画
+ * （实测位置、opacity 全对，截图上却一个像素没有）。所以用一张 2D canvas 自绘。
+ *
+ * 性能口径（2026-11-27 用户报「每挪动一次就重算所有文字定位，不流畅」后重写）：
+ * 之前是 40ms 定时器无条件全量重排——相机静止时也在白跑，而且每个节点每帧要做
+ * strokeText + fillText 两次 CJK 字形整形（实测手机 186 个、平板 465 个/帧）。
+ * 现在两道闸：
+ *   1. 相机指纹：位置/朝向/缩放/视口都没变且没有脏标记，直接返回，一帧只比几个数；
+ *   2. 字形烘焙：每个 (名字, 字重, 字号档, 配色) 只用 strokeText/fillText 画一次到离屏
+ *      位图，之后每帧只做 drawImage。字号按 0.5px 归档，档位有限，缓存不会涨爆。
+ */
+const labelCanvas = document.getElementById('labels');
+const labelCtx = labelCanvas.getContext('2d');
+const measureCtx = document.createElement('canvas').getContext('2d');
+const LABEL_FONT = '-apple-system, system-ui, "PingFang SC", "Noto Sans SC", sans-serif';
+let labelDPR = 1;
+let labelTimer = 0;          // setTimeout 句柄，见 labelLoop
+let labelDirty = true;        // 内容/主题/可见性变了才置位
+let labelCamKey = '';         // 上一帧的相机指纹
+let labelBarTop = 0, labelBarBottom = 0;   // 顶底栏高度，只在 resize/数据加载时重算
+
+/* 位图缓存：key = 节点 + 字重 + 字号档 + 配色 */
+const labelTiles = new Map();
+const LABEL_TILE_LIMIT = 600;
+
+function sizeLabelCanvas() {
+  labelDPR = Math.min(2, window.devicePixelRatio || 1);
+  const W = window.innerWidth, H = window.innerHeight;
+  labelCanvas.width = Math.round(W * labelDPR);
+  labelCanvas.height = Math.round(H * labelDPR);
+  labelCanvas.style.width = W + 'px';
+  labelCanvas.style.height = H + 'px';
+  labelCtx.setTransform(labelDPR, 0, 0, labelDPR, 0, 0);
+  measureLabelBars();
+  labelTiles.clear();
+  labelDirty = true;
+}
+/* 顶栏与底栏盖在图上面：每帧读 offsetHeight 会强制布局，缓存到 resize 时再算。 */
+function measureLabelBars() {
+  labelBarTop = (document.querySelector('.top') || {}).offsetHeight || 0;
+  labelBarBottom = (document.getElementById('legend') || {}).offsetHeight || 0;
+}
+function buildLabels() {
+  sizeLabelCanvas();
+  /* 字宽用离屏 canvas 量一次（329 个名字），之后按字号等比缩放，不再每帧测量。 */
+  for (const n of nodes) {
+    measureCtx.font = '500 20px ' + LABEL_FONT;
+    const w = measureCtx.measureText(n.name).width || 20;
+    n.__labelW = Math.max(0.4, w / 20);
+  }
+  labelDirty = true;
+}
+/* 字色按主题走，不按球体明暗走（2026-11-27 实测改回来）：字比球宽是常态，
+ * 按球取反色会让字一半在白球上、一半在黑底上，两边都不好看；统一用主题前景色，
+ * 再配一圈背景色描边，字在任何底上都立得住。层级只决定字重与深浅：
+ * 骨架（域核/枢纽）纯白 700，单元/模块次之，叶子再淡一档。 */
+function labelStyle(n) {
+  const light = document.documentElement.dataset.theme === 'light';
+  const halo = cssVar('--bg') || (light ? '#EDEBE6' : '#000000');
+  /* 中心 AI：字直接打在自己的强调色球上，用 accent-ink（深底配亮球＝深字，
+     浅底配深球＝白字），比一圈背景色描边更干净。 */
+  if (n.kind === 'ai') {
+    /* 中心球是全图最大的一颗，但字不能跟着球一路放大：字宽铺满直径看着像一块方牌，
+       不像球上的名字。按半径的 1.05 倍封顶，两个字正好压在球面宽度里。 */
+    return { color: cssVar('--accent-ink') || '#04121D', weight: 700,
+             halo: cssVar('--accent') || '#83C9F4' };
+  }
+  if (n.kind === 'domain' || n.kind === 'hub') {
+    return { color: light ? '#0B0F14' : '#FFFFFF', weight: 700, halo };
+  }
+  if (n.kind === 'unit' || n.kind === 'module') {
+    return { color: light ? '#182028' : '#F0F5FA', weight: 600, halo };
+  }
+  return { color: light ? '#2A343E' : '#D8E2EC', weight: 500, halo };
+}
+/* 主题或域色变了就重算字色（颜色只在这两个时机变），位图丢掉重烘 */
+function refreshLabelColors() {
+  labelTiles.clear();
+  labelDirty = true;
+}
+/* 一个标签的位图：整条文字只整形这一次，之后每帧只拷像素。 */
+function labelTile(name, font, st) {
+  const fontPx = Math.round(font * 2) / 2;      // 0.5px 一档：档位有限，缓存不会爆
+  const key = name + '|' + st.weight + '|' + fontPx + '|' + st.color + '|' + st.halo;
+  const hit = labelTiles.get(key);
+  if (hit) return hit;
+  measureCtx.font = st.weight + ' ' + fontPx + 'px ' + LABEL_FONT;
+  const pad = Math.ceil(fontPx * 0.3);          // 给描边留出溢出空间，不然边缘被切
+  const w = Math.ceil(measureCtx.measureText(name).width) + pad * 2;
+  const h = Math.ceil(fontPx * 1.4) + pad * 2;
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(w * labelDPR));
+  c.height = Math.max(1, Math.ceil(h * labelDPR));
+  const g = c.getContext('2d');
+  g.scale(labelDPR, labelDPR);
+  g.font = st.weight + ' ' + fontPx + 'px ' + LABEL_FONT;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  /* 描边是背景色的"衬底"：太粗会把笔画吃了。实测 9px 的字配 1.8px 边，
+     笔画有一半被吃掉、整条字发灰（截图看着像糊了层雾）。按字号 0.12 倍、最小 0.9px，
+     只把轮廓垫实，不侵入字芯。 */
+  g.lineWidth = Math.max(0.9, fontPx * 0.12);
+  g.strokeStyle = st.halo;
+  g.strokeText(name, w / 2, h / 2);
+  g.fillStyle = st.color;
+  g.fillText(name, w / 2, h / 2);
+  const tile = { c, w, h };
+  if (labelTiles.size >= LABEL_TILE_LIMIT) labelTiles.clear();
+  labelTiles.set(key, tile);
+  return tile;
+}
+/* 投影不用 graph2ScreenCoords，也不用 cam.quaternion（2026-11-27 实测踩坑，别再走这两条路）：
+ *   ①graph2ScreenCoords 吃的是 `matrixWorldInverse`，相机被拖动/取景动画改位置后这个矩阵不跟。
+ *     实测同一时刻 cam.position.z=2601、矩阵还是 z=1000 的老值，标签整体错位。
+ *   ②cam.quaternion 在这个 WebGL 相机上不可信：实测自动环绕时位置一路在变，四元数始终是单位
+ *     四元数（0,0,0,1），照它投出来全偏。
+ * 正解：用相机位置 + OrbitControls 的 target 自己搭 lookAt 基向量再投影。实测与图库
+ * graph2ScreenCoords 逐点比对 330 个节点最大偏差 0px，而且不存在"矩阵晚一帧"的时序问题。
+ * 指纹同样用 position + target（投影的输入就是它们），变了才重画，静止时一帧只比几个数。 */
+function labelBasis() {
+  const cam = Graph.camera();
+  if (!cam) return null;
+  const ctl = Graph.controls && Graph.controls();
+  const t = (ctl && ctl.target) || { x: 0, y: 0, z: 0 };
+  const up = cam.up || { x: 0, y: 1, z: 0 };
+  const p = cam.position;
+  let fx = t.x - p.x, fy = t.y - p.y, fz = t.z - p.z;
+  const fl = Math.hypot(fx, fy, fz) || 1;
+  fx /= fl; fy /= fl; fz /= fl;
+  let rx = fy * up.z - fz * up.y, ry = fz * up.x - fx * up.z, rz = fx * up.y - fy * up.x;
+  const rl = Math.hypot(rx, ry, rz) || 1;
+  rx /= rl; ry /= rl; rz /= rl;
+  return {
+    px: p.x, py: p.y, pz: p.z, fx, fy, fz, rx, ry, rz,
+    ux: ry * fz - rz * fy, uy: rz * fx - rx * fz, uz: rx * fy - ry * fx,
+    fov: cam.fov || 50, aspect: cam.aspect || (window.innerWidth / window.innerHeight),
+    tx: t.x, ty: t.y, tz: t.z,
+  };
+}
+function labelCamKeyOf(b, W, H) {
+  return [b.px.toFixed(2), b.py.toFixed(2), b.pz.toFixed(2),
+          b.tx.toFixed(2), b.ty.toFixed(2), b.tz.toFixed(2),
+          b.fov.toFixed(2), b.aspect.toFixed(4), W, H].join(',');
+}
+function updateLabels() {
+  if (!ready || !Graph || !nodes.length) return;
+  const b = labelBasis();
+  if (!b) return;
+  const W = window.innerWidth, H = window.innerHeight;
+  const key = labelCamKeyOf(b, W, H);
+  if (!labelDirty && key === labelCamKey) return;
+  labelCamKey = key;
+  labelDirty = false;
+  const ctx = labelCtx;
+  ctx.clearRect(0, 0, W, H);
+  const halfTan = Math.tan(b.fov * Math.PI / 360);
+  const cx = b.px, cy = b.py, cz = b.pz;
+  /* 世界坐标 → 屏幕像素：先把点转到相机基向量上，再按透视除法缩到像素。 */
+  const sxBase = W / 2, syBase = H / 2;
+  const sxScale = W / 2 / (halfTan * b.aspect), syScale = H / 2 / halfTan;
+  const project = (vx, vy, vz) => {
+    const dx = vx - b.px, dy = vy - b.py, dz = vz - b.pz;
+    const zc = dx * b.fx + dy * b.fy + dz * b.fz;
+    if (zc <= 0.01) return null;
+    return [sxBase + (dx * b.rx + dy * b.ry + dz * b.rz) / zc * sxScale,
+            syBase - (dx * b.ux + dy * b.uy + dz * b.uz) / zc * syScale];
+  };
+  const minY = labelBarTop - 4, maxY = H - labelBarBottom + 4;
+  ctx.imageSmoothingQuality = 'high';
+  /* 先算出所有候选标签，再按层级从高到低画、占过的矩形不许再压。
+     不这么做的话，一个簇里的枢纽和它的叶子会叠成一坨（实测竖屏 412 宽时
+     「记忆/文档/知识」三个字互相压住，谁也读不出来）。骨架先占位，叶子后补。 */
+  const prio = (k) => (k === 'ai' ? -1 : k === 'domain' ? 0 : k === 'hub' ? 1
+                    : (k === 'unit' || k === 'module') ? 2 : 3);
+  const cand = [];
+  for (const n of nodes) {
+    if (n.x == null) continue;
+    if (disabled.has(n.domain)) continue;
+    if (hitSet && !hitSet.has(n.id)) continue;
+    const dist = Math.hypot(n.x - cx, n.y - cy, n.z - cz);
+    /* 球半径：图库算的是 cbrt(val) * nodeRelSize 个世界单位（nodeRelSize 见 start() 里 4.2）。 */
+    const pxR = Math.cbrt(Math.max(1, n.val)) * 4.2 * (H / 2) / (halfTan * Math.max(1, dist));
+    if (pxR < 3.2) continue;
+    const tier = n.kind === 'ai' ? 0.78 : n.kind === 'domain' ? 0.98 : n.kind === 'hub' ? 0.9
+               : (n.kind === 'unit' || n.kind === 'module') ? 0.84 : 0.8;
+    let font = Math.min(pxR * tier * 1.8, 40);
+    const skeleton = n.kind === 'ai' || n.kind === 'domain' || n.kind === 'hub';
+    /* 分级显示，跟着球在屏幕上的大小走（用户要求：字号与颜色随层级/大小变化）：
+     *   中心 AI —— 永远显示，整张图就它一个名字必须读得出来；
+     *   域核   —— 永远显示，它就是这张图的目录；下限 11px（9px 的中文在 1x 屏上
+     *             笔画糊在一起，"知识"看成两个灰块）；
+     *   枢纽   —— 球半径 ≥6px 才显示（竖屏 412 宽下实测只有 4~5px，20 个枢纽标签
+     *             挤在 780px 高的地方会叠成一坨）；
+     *   叶子   —— 球半径 ≥6.5px 才显示，再小就是一片噪点。
+     * 放大之后球变大，枢纽和叶子自然逐级出现，不需要额外的开关。 */
+    if (n.kind === 'hub' && pxR < 6) continue;
+    if (!skeleton && pxR < 6.5) continue;
+    const minFont = n.kind === 'ai' ? 15 : n.kind === 'domain' ? 11 : 9;
+    /* 字宽上限只用来防止长名字糊成一片：宽到球直径 2.6 倍（骨架）/ 1.6 倍（叶子）
+       就该缩。注意不能拿"塞进球里"当标准——域核的球只有 10px 直径，按球内宽度
+       算出来字只有 4px，那就等于不显示。 */
+    const avail = pxR * 2 * (n.kind === 'ai' ? 3.2 : skeleton ? 2.6 : 1.6);
+    if (n.__labelW * font > avail) font = avail / n.__labelW;
+    font = Math.max(font, minFont);
+    const p = project(n.x, n.y, n.z);
+    if (!p) continue;
+    if (p[0] < -40 || p[0] > W + 40 || p[1] < minY || p[1] > maxY) continue;
+    const st = n.__labelStyle || (n.__labelStyle = labelStyle(n));
+    const tile = labelTile(n.name, font, st);
+    cand.push({ n, x: p[0], y: p[1], tile, k: prio(n.kind), f: font });
+  }
+  cand.sort((a, b2) => a.k - b2.k || b2.f - a.f);
+  const placed = [];
+  const hit = (x, y, w, h) => {
+    for (const r of placed) {
+      if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y) return true;
+    }
+    return false;
+  };
+  const draws = [];
+  for (const c of cand) {
+    const w = c.tile.w, h = c.tile.h;
+    /* 骨架（域核/枢纽）是这张图的目录，撞了也不能不出：先试原位，再上下错开
+       半行、一行。实测竖屏 412 宽时「知识/记忆/文档」三个挨在 30px 内，
+       原位画会叠成一坨。全部位置都撞才放弃。 */
+    const offs = c.k > 1 ? [0] : [0, -h * 0.85, h * 0.85, -h * 1.7, h * 1.7];
+    let spot = null;
+    for (const dy of offs) {
+      const x = c.x - w / 2, y = c.y - h / 2 + dy;
+      if (c.k > 1) { if (!hit(x, y, w, h)) spot = [x, y]; break; }
+      if (!hit(x, y, w, h)) { spot = [x, y]; break; }
+    }
+    if (!spot) continue;
+    placed.push({ x: spot[0], y: spot[1], w, h });
+    draws.push({ c, x: spot[0], y: spot[1] });
+  }
+  /* 叶子先画、骨架后画：反过来的话叶子的球会把目录字压住（实测「能力」被球盖掉）。 */
+  draws.sort((a, b2) => b2.c.k - a.c.k);
+  for (const d of draws) {
+    ctx.drawImage(d.c.tile.c, d.x, d.y, d.c.tile.w, d.c.tile.h);
+  }
+}
+/* 布局在跑的时候节点自己在动，相机不动也要重画；停下后补一帧。 */
+function markLabelsDirty() { labelDirty = true; }
+function labelLoop() {
+  /* 一帧只在相机/内容真的变了时重画（见 updateLabels 的指纹判断），
+     静止时这一圈就是比对几个数，不排文字、不碰像素。 */
+  if (ready) { try { updateLabels(); } catch (e) { /* 画失败不该拖垮整页 */ } }
+  labelTimer = setTimeout(labelLoop, 16);
+}
+
+/* ---- 图 ---- */
+function linkColor(l) {
+  /* 中心连线以「域」那一头取色：source 是中心 AI（没有域），照它取会全变灰。 */
+  const base = DOMAIN_COLOR[(l.kind === 'core' ? l.target : l.source).domain] || '#8899A6';
+  if (l.kind === 'core') return mix(base, cssVar('--fg'), 0.5);
+  if (l.kind === 'claim') return mix(base, '#F0B45A', 0.5);
+  if (l.kind === 'depends') return cssVar('--ok');
+  if (l.kind === 'domain') return mix(base, cssVar('--fg'), 0.28);
+  return base;
+}
+
+/* ---- 选中节点的流光（2026-11-27 用户报：有些连线有粒子在跑，点了别的节点流光不跟过来）----
+   粒子原先只按边类型给（depends/claim），跟"哪颗被选中"完全无关，所以点谁都那样。
+   现在改成以选中节点为中心：它自己的连线跑粒子、跑得更亮更快，其余边全部关掉。
+   为什么不用 .linkDirectionalParticles(n)=>0 直接关：图库对已存在的粒子对象有缓存，
+   只是把数量改成 0 会留下最后一次的位置不刷新，看着像卡住的一颗。数量归零后还得让
+   图库重建一次（改 graphData 引用触发 linkDataMapper 重算）才干净。 */
+let selectedId = null;
+function touchesSelection(l) {
+  if (!selectedId) return false;
+  const a = nodeOf(l.source), b = nodeOf(l.target);
+  return !!a && !!b && (a.id === selectedId || b.id === selectedId);
+}
+function particleCount(l) {
+  if (lowEnd || !selectedId) return 0;
+  if (touchesSelection(l)) return 2;
+  return 0;
+}
+function particleColor(l) {
+  if (touchesSelection(l)) return cssVar('--accent') || '#83C9F4';
+  return l.kind === 'depends' ? cssVar('--ok') : '#F0B45A';
+}
+/* 换选中：粒子的「数量」是唯一会重建对象的参数，宽/速/色每帧现算不用管。
+   实测只改数量不够——图库按 linkDataMapper 缓存，已存在的粒子对象不会因为数量变 0
+   就消失，得让这次改动落到每一条边上（下面传的是同一个函数，图库内部会重算所有边）。 */
+function setSelection(n) {
+  selectedId = n ? n.id : null;
+  if (!Graph) return;
+  Graph.linkDirectionalParticles(particleCount)
+       .linkDirectionalParticleWidth(l => (touchesSelection(l) ? 2.6 : 1.7));
+}
+
+function start(payload) {
+  data = payload;
+  paint(payload);
+  nodes = payload.nodes.map(n => Object.assign({}, n));
+  links = payload.links.map(l => ({ ...l }));   // source/target 用 id，图库会自动解析成对象
+  byId = new Map(nodes.map(n => [n.id, n]));
+  adj = new Map(nodes.map(n => [n.id, new Set()]));
+  for (const l of links) {
+    adj.get(l.source)?.add(l.target);
+    adj.get(l.target)?.add(l.source);
+  }
+
+  buildLegend(payload);
+  buildLabels();
+
+  lowEnd = (navigator.deviceMemory || 8) <= 4;
+  const many = nodes.length > 260;
+
+  /* 这个库是构造函数（`new ForceGraph3D(el)`），不是工厂函数，漏了 new 会静默返回 undefined。 */
+  Graph = new ForceGraph3D(document.getElementById('stage'), { controlType: 'orbit' })
+    .backgroundColor(cssVar('--bg'))
+    .graphData({ nodes, links })
+    .nodeId('id')
+    .nodeLabel(n => `${n.name}${n.desc ? '<br><span style="opacity:.7">' + n.desc + '</span>' : ''}`)
+    .nodeRelSize(4.2)
+    .nodeVal(n => Math.max(1, n.val))
+    .nodeColor(colorOf)
+    .nodeOpacity(0.96)
+    .nodeResolution(10)
+    .linkSource('source')
+    .linkTarget('target')
+    .linkColor(linkColor)
+    .linkOpacity(lowEnd ? 0.22 : 0.3)
+    .linkWidth(l => (l.kind === 'core' ? 1.2 : l.kind === 'depends' ? 1.5
+                     : l.kind === 'claim' ? 0.9 : 0.35))
+    .linkCurvature(l => (l.kind === 'claim' ? 0.3 : l.kind === 'depends' ? 0.18 : 0))
+    .linkDirectionalParticles(particleCount)
+    .linkDirectionalParticleWidth(l => (touchesSelection(l) ? 2.4 : 1.7))
+    .linkDirectionalParticleSpeed(l => (touchesSelection(l) ? 0.009 : 0.006))
+    .linkDirectionalParticleColor(particleColor)
+    .enableNodeDrag(false)
+    .showNavInfo(false)
+    .d3AlphaDecay(many ? 0.026 : 0.02)
+    .d3VelocityDecay(lowEnd ? 0.36 : 0.3)
+    .cooldownTicks(lowEnd ? 90 : 300)
+    .onNodeClick(n => { openPanel(n); focusNode(n); })
+    .onBackgroundClick(closePanel);
+
+  /* 取景时机：布局跑完才准。
+     踩过的坑（2026-11-27 实测）：只挂 onEngineStop 不够——手机 WebView 帧率低，
+     300 tick 跑十几秒还没停，用户进来看到的是默认相机位（z=1000），图直接被切。
+     所以给三道：布局起步后、引擎停下后、兜底 7 秒。用户自己动过手就不再抢镜头。 */
+  let userMoved = false;
+  const fitIfIdle = (ms) => { if (!userMoved) fitView(ms); };
+  setTimeout(() => fitIfIdle(700), 2400);
+  Graph.onEngineStop(() => setTimeout(() => fitIfIdle(600), 120));
+  setTimeout(() => fitIfIdle(600), 7000);
+  if (Graph.controls && Graph.controls()) {
+    Graph.controls().addEventListener('start', () => {
+      userMoved = true;
+      if (Graph.controls()) Graph.controls().autoRotate = false;
+    });
+  }
+
+  /* 转动/缩放窗口后按新视口重新取景：竖屏切横屏时包围球变了，不重算就切边。 */
+  let rzTimer = 0;
+  window.addEventListener('resize', () => {
+    sizeLabelCanvas();
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(() => fitView(0), 220);
+  });
+
+  /* 布局：先按域分坑，再让力导向在坑内成型。
+     踩过的坑（2026-11-27 实测）：d3 默认把全部节点初始化在同一个球体里，
+     只靠"弱向心力"分不开——弹簧把整张图拉成一个团，域核孤零零飘在外圈、拉出长射线。
+     所以初始坐标就落到各自域的坑里，向心力只负责把簇箍住，形状仍由真实连线决定。 */
+  const anchors = { knowledge: [-1, 1, .12], capability: [1, 1, -.12],
+                    interface: [-1, -1, -.12], runtime: [1, -1, .12] };
+  /* 中心 AI 钉在原点：四个域围着它摆，它自己不动，力导向也别想把它拽走。
+     位置靠 `fx/fy/fz` 锁死（这库把 fx 当"固定"，不是"外力"）。 */
+  const centerNode = nodes.find(n => n.kind === 'ai');
+  const R = many ? 175 : 125;
+  const anchorOf = (id) => {
+    const a = anchors[id] || [0, 0, 0];
+    return [a[0] * R, a[1] * R, a[2] * R];
+  };
+  /* 黄金角螺旋撒点：同一个坑里的节点分布均匀，不会因随机聚成几个小疙瘩。 */
+  const spread = R * 0.46;
+  const perDomain = {};
+  for (const n of nodes) {
+    if (n.kind === 'ai') continue;          // 中心节点不撒点，单独钉在原点
+    perDomain[n.domain] = (perDomain[n.domain] || 0) + 1;
+  }
+  const seen = {};
+  for (const n of nodes) {
+    if (n.kind === 'ai') {
+      n.x = 0; n.y = 0; n.z = 0;
+      n.fx = 0; n.fy = 0; n.fz = 0;         // 锁死：力导向拽不动它
+      continue;
+    }
+    const [cx, cy, cz] = anchorOf(n.domain);
+    const i = (seen[n.domain] = (seen[n.domain] || 0) + 1);
+    const t = i / (perDomain[n.domain] || 1);
+    const ga = Math.PI * (3 - Math.sqrt(5));
+    const u = 1 - 2 * t, r = Math.sqrt(Math.max(0, 1 - u * u)), th = i * ga;
+    n.x = cx + Math.cos(th) * r * spread;
+    n.y = cy + Math.sin(th) * r * spread;
+    n.z = cz + u * spread * 0.55;
+    if (n.kind === 'domain') { n.x = cx; n.y = cy; n.z = cz; n.fx = cx; n.fy = cy; n.fz = cz; }
+  }
+
+  let simNodes = [];
+  const domainAnchor = (alpha) => {
+    for (const n of simNodes) {
+      if (!n || n.x == null || n.fx != null) continue;
+      const [tx, ty, tz] = anchorOf(n.domain);
+      /* 向心力只负责箍住簇，别把节点吸成一坨：初始分坑已定归属，这里取中等强度。 */
+      const k = (n.kind === 'hub' ? 0.26 : 0.09) * alpha;
+      n.vx += (tx - n.x) * k;
+      n.vy += (ty - n.y) * k;
+      n.vz += (tz - n.z) * k;
+    }
+  };
+  domainAnchor.initialize = (ns) => { simNodes = ns; };
+  Graph.d3Force('anchor', domainAnchor);
+
+  /* 斥力抬到中等：簇内靠斥力摊开才看得见连线，簇间靠分坑分开。 */
+  const charge = Graph.d3Force('charge');
+  if (charge && charge.strength) charge.strength(many ? -110 : -80);
+  const linkForce = Graph.d3Force('link');
+  if (linkForce && linkForce.distance) {
+    linkForce.distance(l => (l.kind === 'contains' ? 22 : l.kind === 'depends' ? 70 : 90));
+  }
+  /* 初始坐标是 graphData 之后才写的，重热一次让引擎从现在的位置开始算。 */
+  Graph.d3ReheatSimulation();
+
+  /* 视角交给 zoomToFit：它按屏幕平面算，比手摆相机稳。 */
+
+  if (Graph.controls && Graph.controls()) {
+    Graph.controls().autoRotate = true;
+    Graph.controls().autoRotateSpeed = 0.55;
+    Graph.controls().enableDamping = true;
+  }
+
+  ready = true;
+  document.getElementById('veil').classList.add('gone');
+
+  /* 进来默认选中中心 AI（2026-11-27 用户定）：它一进来就把"这一个口子能拿到四域全部"
+     这件事摆在面板上，人不用先猜图上那个大球是什么。不调 focusNode——镜头还要按
+     包围球取景，抢过去会把整张图切掉。 */
+  if (centerNode) openPanel(centerNode);
+
+  /* 掉帧就关粒子，不做假高帧 */
+  let frames = 0, last = performance.now();
+  Graph.onEngineTick(() => {
+    /* 布局期间节点每 tick 都在动，相机不动画布也得跟着重排（标签是贴着球心的）。 */
+    labelDirty = true;
+    frames++;
+    const now = performance.now();
+    if (now - last > 1500) {
+      const fps = frames * 1000 / (now - last);
+      if (fps < 26 && Graph.linkDirectionalParticles() && !lowEnd) {
+        lowEnd = true;
+        Graph.linkDirectionalParticles(0);
+      }
+      frames = 0; last = now;
+    }
+  });
+  /* 引擎停下、取景就位后再补一帧，保证最终画面上的标签和球体对齐。 */
+  Graph.onEngineStop(() => { labelDirty = true; });
+}
+
+/* ---- 顶栏交互 ---- */
+document.getElementById('q').addEventListener('input', (e) => applySearch(e.target.value));
+/* 自动环绕：图标按钮，亮起来＝正在转（按一下停、再按继续） */
+const spinBtn = document.getElementById('spin');
+spinBtn.addEventListener('click', () => {
+  const on = spinBtn.getAttribute('aria-pressed') !== 'true';
+  spinBtn.setAttribute('aria-pressed', String(on));
+  spinBtn.classList.toggle('on', on);
+  if (Graph && Graph.controls()) Graph.controls().autoRotate = on;
+});
+const fitBtn = document.getElementById('fit');
+fitBtn.addEventListener('click', () => { if (Graph) fitView(600); });
+/* 节点标题叠层：定时器自驱，只在 ready 之后投影，加载完成前不空转 */
+labelLoop();
+
+/* ---- 启动 ---- */(async () => {
+  const veil = document.getElementById('veil');
+  try {
+    const payload = await load(false);
+    if (!payload.nodes || !payload.nodes.length) throw new Error('图里没有节点');
+    start(payload);
+    if (payload.stats.warnings && payload.stats.warnings.length) {
+      console.warn('资产图部分数据源不可用：', payload.stats.warnings);
+    }
+  } catch (err) {
+    veil.innerHTML = '<div class="err">资产图打不开：' + escapeHtml(err.message || err) +
+      '<br><span style="color:var(--muted)">确认守护在线，再下拉重进本页。</span></div>';
+  }
+})();
+</script>
+</body>
+</html>

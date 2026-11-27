@@ -115,15 +115,19 @@ def _route_md(module, item):
     else:
         lines += ['规格未登记示例。', '']
 
-    # ⑤ 说明
+    # ⑤ 说明：规格的 description 是接口语义的唯一载体——口径、字段含义、边界、陷阱都写在这里。
+    # 索引层那句话（规格 summary）只在 /help 与检索里用，不在这份正文里再说一遍。
     lines += ['### 说明', '']
-    if spec.get('summary'):
+    desc = (spec.get('description') or '').strip()
+    if desc:
+        lines += [desc, '']
+    elif spec.get('summary'):
         lines += [f'**{_one_line(spec["summary"])}**', '']
+    meta = []
     if spec.get('tags'):
-        lines += [f'标签：{"、".join(_one_line(t) for t in spec["tags"])}', '']
-    lines += [f'所属面：{_PLANE_LABEL.get(plane, plane)}　分组：{module}', '']
-    if item.get('purpose'):
-        lines += [item['purpose'], '']
+        meta.append('标签：' + '、'.join(_one_line(t) for t in spec['tags']))
+    meta.append(f'所属面：{_PLANE_LABEL.get(plane, plane)}　分组：{module}')
+    lines += ['　'.join(meta), '']
     lines += [ROUTE_CLOSE, '']
     return lines
 

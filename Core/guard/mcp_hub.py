@@ -83,9 +83,14 @@ def prop_types(prop):
 
 
 def legacy_schema_from_params(params):
-    """旧目录（没有 schema）的兜底：由 params 描述拼一个粗略的 object schema。"""
+    """旧目录（没有 schema）的兜底：由 params 描述拼一个粗略的 object schema。
+
+    2026-11-27 起路由表不再带 params（参数说明只有规格一份），这条路径基本走不到；
+    保留是因为桥还能拉到旧守护的 /v1/catalog，那边可能仍在发 dict 形态的 params。
+    非 dict 一律当没有，不抛异常——桥不该因一个字段类型不对就整份清单不可用。
+    """
     props, required = {}, []
-    for key, value in (params or {}).items():
+    for key, value in (params if isinstance(params, dict) else {}).items():
         if isinstance(value, list):
             props[key] = {'type': 'string', 'enum': value}
             required.append(key)

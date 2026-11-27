@@ -14,9 +14,8 @@ class ControlHelpTest(unittest.TestCase):
         self.assertTrue(help_data['ok'])
         self.assertEqual(help_data['service'], config.GATEWAY_NAME)
         self.assertEqual(help_data['version'], config.GATEWAY_VERSION)
-        # 路由数量随契约新增同步维护（openapi.yaml 管理 path 当前 40 条、方法 41 个：
-        # /api/v1/quota/baseline 一 path 两方法；定时任务 2 条 GET + 5 条 POST），
-        # 具体路径一致性由下一条断言与 scripts/validate-contract.py 锁定。
+        # 路由数量的精确集合由 scripts/validate-contract.py 双向比对，文档与注释都不再抄数字；
+        # 下面这串历史只记「哪一轮为什么加减」，别在里面找当前条数。
         # 2026-09-21 模型管理改为库为真相源：2 条 → 4 条（去掉拉上游目录的 sync），34 → 36。
         # 2026-09-22 b.ai 今日消耗加基线两条（GET 读基线 + POST 补锚），36 → 38。
         # 2026-10-07 静默播放（创作者任务自循环）加 4 条（status/start/stop/login），38 → 42；
@@ -365,9 +364,11 @@ class ControlLogsAndOriginTest(unittest.TestCase):
         self.assertIsNone(control.request_origin({}))
         self.assertEqual(control.request_origin({'Origin': 'http://evil.example.com'}), '')
         self.assertEqual(control.request_origin({'Origin': 'null'}), '')
-        for own in ('http://127.0.0.1:3080', 'http://localhost:8888',
-                    'http://192.168.1.65:8888', 'http://8.137.213.214:16178'):
-            self.assertEqual(control.request_origin({'Origin': own}), own)
+        # 隧道公网地址随节点变化，不许在这里写死 IP：取运行时的 frpc serverAddr
+        own = ('http://127.0.0.1:3080', 'http://localhost:8888',
+               'http://192.168.1.65:8888', f'http://{config.frp_server_host()}:16178')
+        for origin in own:
+            self.assertEqual(control.request_origin({'Origin': origin}), origin)
 
 
 class ScheduleTasksRouteTest(unittest.TestCase):

@@ -523,6 +523,25 @@ ASR_HF_ENDPOINT = os.environ.get('GUARD_ASR_HF_ENDPOINT', 'https://hf-mirror.com
 # 整段转写上限：一小时视频实测约 8 分钟，840 秒留足余量（MCP 桥的调用超时同为 900 秒）。
 ASR_TIMEOUT = int(os.environ.get('GUARD_ASR_TIMEOUT', '840'))
 
+# ---- 扫描增强（guard/ports/scan.py + guard/scan_runner.py） ----
+# 增强算法的依赖（numpy/opencv）不进守护 venv：靠 uv 现拉，缓存命中后每次约 0.1 秒。
+# 一张 A4 拍照（4000x3000）实测 1~3 秒，超时按最坏情况留到 120 秒。
+SCAN_TIMEOUT = int(os.environ.get('GUARD_SCAN_TIMEOUT', '120'))
+# 成品落这里，与 .tmp 分开：.tmp 每天清，成品是要留的
+SCAN_OUTPUT_DIR = _env_dir('GUARD_SCAN_OUTPUT_DIR', str(AI_ROOT / 'output' / 'scan'))
+
+# ---- 扫描王原生引擎（guard/ports/scan_engine.py） ----
+# 主路径：把扫描全能王的 arm64 原生库 + harness.dex 推到手机上，走 app_process 加载，
+# 跑与它 `ImageProgressClient` 相同的顺序（EXIF 摆正 → 抠边 → 透视 → 增强 → 出图）。
+# Mac 上没有 bionic，dlopen 不了这些 so，只能借设备执行。关闭后退回本机 uv+opencv 算法。
+SCAN_ENGINE_ENABLED = os.environ.get('GUARD_SCAN_ENGINE', '1').strip().lower() not in (
+    '0', 'false', 'no', 'off')
+# 资产目录：8 个 so（30MB）+ harness.dex，已被 .gitignore 排除，不入库。
+SCAN_ENGINE_ASSETS = _env_dir('GUARD_SCAN_ENGINE_ASSETS',
+                              str(AI_ROOT / 'assets' / 'runtime' / 'camscanner'))
+# 指定设备（adb 传输名，如 192.168.1.64:33195）；留空就取 adb devices 的第一台。
+SCAN_ENGINE_SERIAL = os.environ.get('GUARD_SCAN_ENGINE_SERIAL', '')
+
 # ---- 隧道 ----
 FRPC_CONFIG = pathlib.Path(os.environ.get(
     'GUARD_FRPC_CONFIG', str(PROJECT_ROOT / 'config' / 'frpc-mac.toml')))

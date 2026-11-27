@@ -254,7 +254,10 @@ class StreamRouteTest(unittest.TestCase):
         routes = {r['path']: r for r in control.control_help()['routes']}
         self.assertIn('/api/v1/chat/events', routes)
         self.assertIn('/api/v1/chat/snapshot', routes)
-        self.assertIn('since', routes['/api/v1/chat/events']['params'])
+        # 参数说明唯一来源是规格，路由表只登记 method/path。
+        params = {r['path']: r['params']
+                  for _, items in control.grouped_routes(with_spec=False) for r in items}
+        self.assertIn('since', params['/api/v1/chat/events'])
 
 
 if __name__ == '__main__':

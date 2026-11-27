@@ -112,10 +112,11 @@ curl http://127.0.0.1:8888/help
 
 ### 接口契约（机器可读）
 
-`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，目前覆盖管理面的 41 条路径 / 42 个方法级接口
-（`/api/v1/quota/baseline` 一条路径两种方法），
-供客户端代码生成（如方寸 Android 端消费 8888 时）、契约校验与工具集成使用。
+`openapi.yaml`（OpenAPI 3.1）是同一份接口清单的机器可读形式，覆盖管理面全部 `/api/v1/*`、
+`/help` 与 `/h5`、`/dl` 静态分发，供客户端代码生成（如方寸 Android 端消费 8888 时）、契约校验与工具集成使用。
 `/help` 面向人工、openapi.yaml 面向机器，两者与实现保持一致，改动接口时需同步更新。
+**条数不写进文档**（改一次接口就漂一次）：要数字就看 `scripts/validate-contract.py` 输出的 `paths` / 方法数，
+或直接数 `GET /help?full=1` 的 routes。
 常用操作：
 
 | 操作 | 接口 |
@@ -157,9 +158,12 @@ curl http://127.0.0.1:8888/help
 
 五处一起改，漏一处 `validate-contract.py` 就报红：
 
-1. `guard/tools.py`：路由分发 + `tool_routes()` 的 routes 条目（purpose 要写清参数与 body 形状）。
-2. `toolplane/openapi.yaml`：路径、参数、响应、operationId。兼容入口的 operationId 以 `Legacy` 结尾，
-   这类路径允许不出现在 `/help`（校验器按此规则放行），其余路径必须与 `/help` 双向对齐。
+1. `guard/tools.py`：路由分发 + `tool_routes()` 的 routes 条目（只写 method / path / aliases；
+   一句话说明与参数说明一律写进规格的 summary / description / parameters，本表不存第二份）。
+2. `toolplane/openapi.yaml`：路径、参数、响应、operationId，以及每条操作的 `summary` + `description`
+   （接口语义只写这一处，`guard/api_doc_md.py` 原样渲染进 `assets/api-docs/*.md`，规矩见
+   `toolplane/README.md`「接口语义写在哪」）。兼容入口的 operationId 以 `Legacy` 结尾，这类路径允许不出现在 `/help`
+   （校验器按此规则放行），其余路径必须与 `/help` 双向对齐。
 3. `toolplane/schemas/envelope.schema.json`：仅当 Envelope 结构或 `service` 身份变化时同步。
    `warnings[]` 条目恒为 `{code, message}` 对象，禁止塞裸字符串（schema 已约束，测试已钉住）。
 4. 新增错误码/告警码：必须写进 `toolplane/README.md` 的错误码清单（含 HTTP 状态与是否可重试），

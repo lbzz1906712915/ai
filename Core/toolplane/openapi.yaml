@@ -62,9 +62,9 @@ paths:
       operationId: systemHelp
       summary: 守护接口自述（默认一级菜单，ModuleId 点名取一组，FullFlag 才回全量）
       description: >-
-        一次会话通常只用到一两组接口，所以默认只回一级菜单（每组一句概括与条数），
-        要看某一组就传 module（取值见菜单键），全量（运维与契约校验）传 full=1。
-        AI 侧要调工具同样走这一条（菜单 → 组），不再一问一答。
+        一次会话通常只用到一两组接口，所以默认只回一级菜单（每组一句概括与条数）， 要看某一组就传 module（取值见菜单键），
+        全量（运维与契约校验）传 full=1； AI 侧查能力、取参数、调工具都走这一条（菜单 → 组 →
+        /v1/api-doc/{module}），不再一问一答。
       parameters:
         - $ref: '#/components/parameters/HelpQuery'
       responses: { '200': { $ref: '#/components/responses/Success' } }
@@ -73,6 +73,8 @@ paths:
       tags: [System]
       operationId: systemHealth
       summary: 综合健康检查
+      description: >-
+        含 daemonPid 心跳；要快照请用 /status（无 MCP 工具，仅运维）。
       responses: { '200': { $ref: '#/components/responses/Success' } }
   /v1/catalog:
     get:
@@ -81,6 +83,7 @@ paths:
       summary: 内部传输口：MCP 桥拉能力目录（kind=capabilities）与安装包分发读项目目录（kind=projects）
       description: >-
         AI 侧不用调这一条：能力与参数见 GET /help?module=记忆 与本文件。这里只给桥与安装包分发使用。
+        kind=projects 列全部项目（id/名称/包名/APK 相对路径）。
       parameters:
         - $ref: '#/components/parameters/CatalogKind'
         - $ref: '#/components/parameters/RequestId'
@@ -91,9 +94,8 @@ paths:
       operationId: listScheduleTasks
       summary: 定时任务排班清单
       description: >-
-        与守护 App「定时任务」页同源：tasks[] 逐个给 id、名称、用途、开关、触发时刻、
-        计划描述、下次触发时刻、上次运行时间与结果。这张表就是排班本身，已删除的任务不在其中。
-        只读本地排班与持久运行记录，绝不打上游。
+        与守护 App「定时任务」页同源：tasks[] 逐个给 id、名称、用途、开关、触发时刻、 计划描述、下次触发时刻、
+        上次运行时间与结果。这张表就是排班本身，已删除的任务不在其中。 只读本地排班与持久运行记录，绝不打上游。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -103,44 +105,124 @@ paths:
       operationId: queryMarket
       summary: 查询行情（kind=quote/global/gold/sox/announcement/financial/sentiment/decision/bottom/lowxi-analysis/chain/etf/hengli/muyuan/diantou）
       description: >-
-        由 kind 区分：quote（A股实时，需 symbol）、global（全球指数，可用 symbols）、gold（上海金）、
-        sox（费城半导体）、announcement（A股公告，需 symbol，可用 count/since）、
-        financial（财报三大报表：东财 F10 利润表/资产负债表/现金流量表最近 N 期（periods 1-12 默认 8，
-        tables 可选子集）+ 最新报告期财务摘要 + 衍生比例（毛利率/资产负债率/经营现金流净利比，纯口径计算），
-        需 symbol）、
-        sentiment（板块情绪面快照，可用 guba/boards）、
-        decision（买卖决策审计：烈火眼镜箱体口径 × 韭菜指数情绪口径的规则触发清单，
-        需 symbol，可用 kline/guba/boards）、
-        bottom（盘中低吸辅助：位置层昨低/近5日低/MA20/半年箱位 + 确认信号
-        S1卖压枯竭/S2回踩不破 + VWAP追高过滤 + 40/30/30档位预案，
-        需 symbol，可用 budget/kline；输出为规则触发状态，非买卖指令）、
-        chain（石化链价差指数：PTA/短纤/瓶片/乙二醇/原油主连收盘价的确定性公式计算，
-        可用 window（分位窗口 60-750，默认250）/history（附最近120日序列）；
-        输出短纤加工价差、瓶片加工价差、PTA/原油比值、聚酯链综合价差及分位，
-        主连换月跳变由 rollGuard 标记并剔除，夜盘快照单列参考不混算；非买卖指令）、
-        hengli（恒力石化(600346)综合分析：石化链价差 + 短/中/长三档（含威克夫分时与多周期均线体系
-        MA20/30/60/120/240，均线状态为正式判据）加权合成，
-        按评分映射机构五档评级 conclusion.rating，状态非指令；可用 window）、
-        muyuan（牧原股份(002714)综合分析：生猪链猪粮比/猪料比分位 + 短/中/长三档（含均线体系判据）加权合成，
-        与恒力共用同一评级口径（stock_report_core）；另输出猪周期观察段 pigCycle（事实不进评分）：
-        生猪期货期限结构（在册月合约近月vs远月，远月升水=市场预期未来涨价）+ 生猪现货价
-        （外三元全国日均价，玄田数据/akshare 同源接口，日更；近20日变动+一年分位+现货期货基差）+
-        最近月度销售简报（销量/均价/能繁母猪存栏，公司公告口径）；评级仍是状态非指令；可用 window）、
-        diantou（电投能源(002128)综合分析：煤电铝链（动力煤+沪铝主连价格分位）+ 短/中/长三档（含均线体系判据）
-        + 最新财报业绩腿加权合成（个股两腿并进：链0.15+业绩0.20），叠加机构五档评级；
-        另输出抄底区间判定段（动力煤低位止跌×年线折价×量能衰竭，不参与评分）；可用 window）、
-        etf（ETF 动向：宽基篮子（沪深300/上证50/中证500/中证1000/科创50/创业板 共 12 只，symbols 可自定义），
-        输出交易所最新披露总份额（T+1 口径）、相对本地上一快照的份额变化与净申购估算、
-        主力/超大单资金日K历史（days 5-60，默认 20）与成交额相对 20 日均值倍数，按指数篮聚合；
-        份额日序列由定时任务每工作日收盘后积累，冷启动份额变化返回 null 并带 etf-db-coldstart；
-        主力净额是东财大单划分口径，只作资金行为侧证、归属不可唯一判定；日级状态描述非买卖指令）。
-        kind 不在此列返回
-        INVALID_ARGUMENT。quote 可用 all/intraday/kline/analysis；quote 响应含 valuation
-        估值块（peDynamic/peLy/peTtm、pb、psTtm、totalShares/floatShares、
-        totalMarketCapYuan/floatMarketCapYuan、bookValuePerShare、东财官方
-        peTtmPercentile5y/pbPercentile10y 历史分位；东财主渠道，腾讯降级仅 peTtm/pb/市值），
-        关键估值同步进 summary；估值分母来自最近报告期，非实时。
-        announcement 的 symbol 只接受纯 6 位数字（不带 sh/sz/bj 前缀）。
+        一条路由按 `kind` 取一种行情，业务内容都在 `data` 里；kind 不在此列返回
+        `INVALID_ARGUMENT`。 ### kind=quote（A股实时） 需 `symbol`（6 位，可带
+        sh/sz/bj）；可用 `all`/`intraday`/`kline`/`analysis`。
+        `data.valuation` 估值块：peDynamic/peLy/peTtm、pb、psTtm、
+        totalShares/floatShares（股）、 totalMarketCapYuan/floatMarketCapY
+        uan（元）、bookValuePerShare，以及东财官方历史分位
+        peTtmPercentile5y/pbPercentile10y（越大越接近历史高位）；关键字段同步进
+        `data.summary`。 单位见 `valuation.units`；估值分母来自最近报告期（财报口径），非实时。
+        东财 push2 主渠道（字段已与价格×股本=市值交叉验证），腾讯降级仅 peTtm/pb/市值。 ###
+        kind=global（全球指数）/ gold（上海金）/ sox（费城半导体） `symbols` 可指定标的清单，
+        省略取全部支持标的。 ### kind=announcement（A股公告） 需 `symbol`（**只接受纯 6
+        位数字**，不带 sh/sz/bj 前缀）；可用 `count`、`since`。 ###
+        kind=financial（财报三大报表） 需 `symbol`。东财 F10 利润表/资产负债表/现金流量表最近 N
+        期（`periods` 1-12，默认 8； `tables` 可选 income/balance/cashflow
+        子集）+ 最新报告期财务摘要 + 衍生比例 （`derived`：毛利率/资产负债率/经营现金流净利比，纯口径计算）。与
+        quote 同源 （东财 datacenter，零搜索额度），报表行字段中文化，缺列自动跳过。 ###
+        kind=sentiment（板块情绪面） A股情绪面/资金面快照，是「韭菜指数」反推公式的数据层（方法论与判读规则见
+        `knowledge/investment-methodology-distillations.md`）；可用
+        `guba`、`boards`。返回： - `boards`：1000 个板块（496 行业 + 504 概念），每个含
+        `pctChg`、`turnoverShare`（成交额占全市场比）、
+        `mainNet`/`mainNetShare`（主力净流入及强度）、
+        `retailNet`/`retailNetShare`（中单+小单净额，散户代理）； `guba=true`
+        时附板块吧讨论原料 `guba`（当日发帖数/评论数/浏览数/负向标题占比/评论占比/样本帖）；
+        `boards=BK0433,BK0475` 只抓指定板块吧（此时可含概念板块）。 - `market`：涨跌平家数、
+        两市成交额、涨停/跌停家数、上涨占比。 - `proxy`：各原料维度的滚动历史分位（0-100，即「韭菜指数」式打分）；
+        历史快照不足 5 个交易日时为 null， 顶层 `warnings` 出现
+        `sentiment-history-building`。 样本由工具服务进程内定时任务（`guard/sentiment_
+        job.py`，工作日 03:30 `--guba --store`，守护启动时补跑当日） 自动积累；样本库是
+        SQLite `data/sentiment.db`（`guard/ports/series.py` 的
+        `SentimentSamples`， `GUARD_SENTIMENT_DB` 可改位置），只存提炼字段（快照表 +
+        板块每日一行，同交易日覆盖）。 接口调用默认只读样本库、不写样本，脚本加 `--store` 才写入。资金类历史曾可用
+        `sentiment_fetch.py --backfill --days 30` 回填，但 fflow daykline
+        接口 **2026-09 实测退化**： push2his 被风控直接断连（curl 52），push2delay
+        只回最近 1 天，`--backfill` 实际只能拿到 1 天； 讨论类维度（发帖/浏览/焦虑）上游不给历史，
+        只能从启用之日起每日积累。 数据源：东方财富 push2/push2delay（板块资金流、涨跌家数）、
+        push2ex（涨跌停池）、股吧板块吧列表页。 上游风控时会直接断连（curl 52），脚本对 push2 有
+        push2delay 回退；全量 `guba=true` 约 30-60 秒。 ###
+        kind=decision（买卖决策审计） 需 `symbol`；可用 `kline`（箱体窗口 60-750 交易日，
+        默认 500）、`guba`、`boards`（BK 代码，限定自查范围）。 把两套方法论映射成规则触发清单，
+        单标的「箱体审计 × 市场情绪」一次拿全；方法论口径与边界见 `knowledge/investment-methodolo
+        gy-distillations.md`（烈火眼镜箱体低买高卖、韭菜指数判读规则）； 脚本
+        `scripts/market/decision_audit.py`。返回： -
+        `liehuo.checks`（烈火眼镜口径，对 symbol 逐条判定）： `liehuo-box`（区域选择：500
+        个交易日箱体位置——≤35% 低买观察区、>70% 卖点区、宽度>60% 判「箱体不成立」）、
+        `liehuo-distribution`（出货识别：放量 2 倍 + 涨 5% 两条件齐备才报警，绝不追；
+        缩量小碎步=可持有）、 `liehuo-volume`（量能水位：当日成交量在近 500 交易日的历史分位，替代 2023
+        时点的 5000 亿口径）。 - `leek.checks`（韭菜指数口径，对全市场）：
+        `leek-breadth`（宽度极端：上涨占比 ≤35% 或跌停 ≥40 为恐慌区；≥75% 且涨停 ≥80 为亢奋区）、
+         `leek-turnover`（两市量能历史分位：沪+深指日 K 成交量合计、股数口径，≥90 过热 / ≤15 冰点；
+        东财 fflow 历史接口 2026-09 起只回 1 天，分位改由指数日 K 现算、不依赖样本库）、
+        `leek-boards`（板块三维交叉：讨论/拥挤分位 ≥85 且上涨=接盘风险；回补 ≥80 且讨论 ≤50=闷声吸筹；
+         焦虑 ≥80 且回补 ≤30=出清中；默认取成交额占比前 8，`boards=BKxxxx` 指定自查）。 -
+        `stance`：两套口径的共振标签（低位共振 / 高位共振 / 信号冲突 / 中性 / 区域存疑），只描述规则共振，
+        不给买卖指令；`basis` 字段逐条标注来源记忆文件。 每次调用约 10-20 秒（拉 500 日 K + 情绪面）；加
+        `guba=true` 要再抓近千个板块吧，约多 30-60 秒。 只读样本库不写样本。 ###
+        kind=bottom（盘中低吸辅助） 需 `symbol`；可用 `budget`（总金额元，给则折算 40/30/30
+        档位股数，0 表示不折算）、`kline`（60-750 默认 500）。 位置层昨低/近5日低/MA20/半年箱位 +
+        确认信号 S1卖压枯竭/S2回踩不破 + VWAP 追高过滤 + 40/30/30 档位预案； 输出为规则触发状态，
+        非买卖指令。`data` 各字段（响应内另有 `dataGuide` 自述同一口径）： - `realtime`
+        `{name,price,pct}`：今日实时快照（`pctUnit='%'`）。 - `intraday`
+        `{price,time,vwap,sessionLow{price,time}}`：`t` 为 HHMM，`vwap`
+        为当日累计成交均价（分时均价线），`sessionLow` 为日内最低。 - `position`：`prevLow`
+        昨低、`low5` 近 5 日最低、`ma20` 20 日均线、 `halfYear{windowDays,boxLow,
+        boxHigh,positionPct,basis}` 半年箱位（P-09 半年管操作）、
+        `liehuo500{windowDays,boxLow,boxHigh,boxWidthPct,positionPct,
+        valid,basis}` 烈火 500 日箱—— `valid=false`（宽度 >60%）即「无箱体，转看趋势」。
+        MA/箱位只用已完成交易日，不含今日盘中半根 K 线； 箱位 `positionPct` =
+        (现价−箱底)/(箱顶−箱底)×100。 - `signals` `{s1,s2,vwapFilter,summary}`：
+        S1/S2 状态机 `waiting→fired / invalidated / stale`， **任一 fired
+        即「低点已现」的可执行状态**（S1/S2 是「或」不是「与」）；`summary` 可直接做单行大字。 -
+        `ladder` `{state,ladder[]{zone,role,pct,budget,shares}}`：档位预案，
+        `budget` 传入时按 40/30/30 折算股数、 向下取整到 100 股；`zone` 是参考价非挂单价，
+        `state='no-zone'` 表示现价低于全部参考位、不追高。 - `disclaimer`：非指令声明，
+        界面固定页脚。 边界：阈值样本是 2026-09-09 单日回测；盘前（无分时）回 `UPSTREAM_FAILED`，
+        调用方应降级为只显示位置层； S1/S2 状态与价位档独立——信号 fired ≠ 现价在档位区，两者都满足才算「可执行」。
+         `signals.note` 与响应内 `dataGuide` 自述同一口径，界面不必另维护一份字段说明。 ###
+        kind=lowxi-analysis（低吸三档分析） 纯 Python 公式、零 LLM；需 `symbol`，
+        `horizon` 选 short/mid/long。 ### kind=chain（石化链价差指数） 纯 Python
+        公式、零 LLM；脚本 `scripts/market/chain_spread.py`。数据源新浪财经期货： 主连日
+        K（`InnerFuturesNewService.getDailyKLine`）+
+        夜盘最新快照（`hq.sinajs.cn/list=nf_*`）。 口径写死在前端公式里，响应里逐指标回传
+        `formula`： - `polyester_filament_spread` 短纤加工价差 = 短纤主连收盘 −
+        0.855 × PTA 主连收盘（元/吨） - `bottle_chip_spread` 瓶片加工价差 = 瓶片主连收盘
+        − 0.855 × PTA 主连收盘 − 0.335 × 乙二醇主连收盘（元/吨） - `pta_crude_ratio`
+        PTA/原油比值 = PTA 主连收盘 ÷ (原油主连收盘 × 7.33)（吨/桶，无量纲、不含汇率） -
+        `polyester_chain_spread` 聚酯链综合价差 = (短纤价差 + 瓶片价差) ÷ 2（元/吨）
+        每个指标给出 `latest`（最新值、20/60 日变化、250 日分位、区间高低均值）、 `index100`（近
+        250 日均值=100 的归一化指数）、`rollSuspectDaysExcluded`（剔除的换月天数）。 硬规则：
+        1. 价差与分位只用主连日 K 收盘序列，同一口径可回溯；夜盘快照单列在 `nightSessionEstimate`，
+        只作参考，不与历史序列混算。 2. 主连换月会在换月当天产生跳变、跨品种价差失真：单腿当日涨跌幅超 8%
+        的日期标记为疑似换月， 从分位/均值统计中剔除，数量在 `rollGuard.suspectDays` 披露。 3.
+        价差是期货口径（含期现基差），不等于现金加工利润；PX—石脑油环节国内无对应期货品种，未计算。 参数：
+        `window`（分位窗口 60-750 交易日，默认 250）、`history=true`（附各指标最近 120
+        日序列）。只读、无副作用。 ### kind=etf（ETF 动向） 脚本
+        `scripts/market/etf_flows.py`，渠道全部免费公开（东财 push2 份额/市值快照 +
+        push2his 主力资金日K 与成交日K，无需登录）。默认篮子 12 只：
+        沪深300（510300/510310/510330/159919）、上证50（510050）、
+        中证500（510500/159922）、中证1000（512100）、科创50（588000/588080）、
+        创业板（159915/159948）； `symbols` 可自定义代码清单。返回 `items`（每只：
+        份额/份额变化/净申购估算/主力今日与近5近N日/ 成交额相对 20 日均值倍数/资金日K序列）、
+        `baskets`（按指数篮聚合）、`summary`（一句话状态）； 参数 `days`（资金日K根数 5-60，默认
+        20）。口径硬规则： 1. `sharesYi` 是交易所最新披露总份额（T+1 披露，不是盘中实时申赎）。
+        份额日变化与净申购估算依赖本地 `data/etf.db`（定时任务每工作日 15:36 `--store` 积累）：
+        上一快照缺席时返回 null 并带 `etf-db-coldstart`， 不冒充历史。净申购估算 = 份额变化 ×
+        当日收盘（元/份近似净值）。 2. 主力净额 = 东财超大单+大单口径，只作资金行为侧证，
+        **不能唯一归属任何特定主体**（含「国家队」）。 3. 输出是日级状态描述非买卖指令；
+        判断按用户投资原则（`knowledge/user-investment-principles.md`）。 ###
+        kind=hengli / muyuan / diantou（个股综合分析，纯 Python 公式、零 LLM）
+        三档（短/中/长）加权合成 + 机构五档评级 `conclusion.rating`，状态非指令；可用 `window`。
+        - `hengli`（恒力石化 600346）：石化链价差 + 短/中/长三档（含威克夫分时与多周期均线体系
+        MA20/30/60/120/240，**均线状态为正式判据**）加权合成。 - `muyuan`（牧原股份
+        002714）：生猪链猪粮比/猪料比分位 + 三档（含均线体系判据）加权合成，
+        与恒力共用同一评级口径（`stock_report_core`）；另输出猪周期观察段 `pigCycle`（事实不进评分）：
+         生猪期货期限结构（在册月合约近月 vs 远月，远月升水=市场预期未来涨价）+ 生猪现货价 （外三元全国日均价，
+        玄田数据/akshare 同源接口，日更；近20日变动+一年分位+现货期货基差）+
+        最近月度销售简报（销量/均价/能繁母猪存栏，公司公告口径）。 - `diantou`（电投能源 002128）：
+        煤电铝链（动力煤+沪铝主连价格分位）+ 三档（含均线体系判据） + 最新财报业绩腿加权合成（个股两腿并进：链 0.15 +
+        业绩 0.20），叠加机构五档评级； 另输出抄底区间判定段（动力煤低位止跌×年线折价×量能衰竭，不参与评分）。
       parameters:
         - $ref: '#/components/parameters/MarketKind'
         - $ref: '#/components/parameters/MarketHorizon'
@@ -174,10 +256,10 @@ paths:
       summary: B 站视频内容提取（元数据 + 字幕/语音转写正文）
       description: >-
         url 传 BV 号、视频页 URL 或 b23.tv 短链。优先取播放器 CC 字幕；没有字幕才下载
-        最高带宽音频并用本机 mlx-whisper 转写（先 1.5 倍速识别，时间轴再乘回）。
-        整段转写耗时可达十几分钟，调用方超时不得低于 900 秒。试看片段不做推测：
-        覆盖时长不足视频 90% 时在 warnings 标记 bili-audio-partial 并给出 coverage。
-        transcript 上限 12 万字，超出置 truncated 再截断。只读，不写库。
+        最高带宽音频并用本机 mlx-whisper 转写（先 1.5 倍速识别，时间轴再乘回）。 整段转写耗时可达十几分钟，
+        调用方超时不得低于 900 秒。试看片段不做推测： 覆盖时长不足视频 90% 时在 warnings 标记
+        bili-audio-partial 并给出 coverage。 transcript 上限 12 万字，超出置
+        truncated 再截断。只读，不写库。
       parameters:
         - name: url
           in: query
@@ -198,11 +280,13 @@ paths:
       summary: 联网搜索（多引擎，本机托管上游）
       description: >-
         q 必填（≤400 字），limit 1-50（上游默认 10），engines 逗号分隔（省略即用守护设定的默认引擎）。
-        上游是守护托管在 Core/websearch 的 open-websearch daemon，只绑 127.0.0.1、免密钥爬公开结果页；
-        引擎白名单由守护按本机网络实测锁死，传白名单外引擎报 INVALID_ARGUMENT（details.upstreamCode=engine_not_allowed）。
-        回包 data：query/engines/count/seconds/results[]（title/url/description/engine）与 partialFailures；
-        0 条时顶层 warnings 带 SEARCH_EMPTY_RESULTS，不把空结果伪装成成功。
-        上游没起或不可达报 SEARCH_UNAVAILABLE（503，可重试），超时 UPSTREAM_TIMEOUT（504）。
+        上游是守护托管在 Core/websearch 的 open-websearch daemon，只绑 127.0.0.1、
+        免密钥爬公开结果页； 引擎白名单由守护按本机网络实测锁死，传白名单外引擎报
+        INVALID_ARGUMENT（details.upstreamCode=engine_not_allowed）。 回包
+        data：query/engines/count/seconds/results[]（title/url/descripti
+        on/engine）与 partialFailures； 0 条时顶层 warnings 带
+        SEARCH_EMPTY_RESULTS，不把空结果伪装成成功。 上游没起或不可达报
+        SEARCH_UNAVAILABLE（503，可重试），超时 UPSTREAM_TIMEOUT（504）。
       parameters:
         - $ref: '#/components/parameters/SearchQuery'
         - $ref: '#/components/parameters/SearchEngines'
@@ -221,9 +305,9 @@ paths:
       summary: 抓取指定 URL 的正文（与 /v1/search 配套：先搜再取）
       description: >-
         url 必填（http/https，≤1000 字符），maxChars 1000-200000 默认 30000，
-        renderMode request/auto/browser（默认 auto）。本机未安装 Playwright，browser 与 auto 的浏览器兜底
-        都会明确报 SEARCH_UNAVAILABLE（upstreamCode=browser_unavailable），不静默降级。
-        重 JS 页面可能取不出正文，属上游能力边界，回包如实反映。
+        renderMode request/auto/browser（默认 auto）。本机未安装 Playwright，
+        browser 与 auto 的浏览器兜底 都会明确报 SEARCH_UNAVAILABLE（upstreamCode=br
+        owser_unavailable），不静默降级。 重 JS 页面可能取不出正文，属上游能力边界，回包如实反映。
       parameters:
         - $ref: '#/components/parameters/FetchUrl'
         - $ref: '#/components/parameters/FetchMaxChars'
@@ -241,12 +325,15 @@ paths:
       operationId: queryMemory
       summary: 长期记忆只读检索（kind=index/search/doc）
       description: >-
-        真相源 ai/memory（engramory 管辖写入口径，本接口只读）。由 kind 区分：
-        index（全目录清单，含 frontmatter 元数据；lean=true 才一篇一行路由句）、
-        search（确定性全文检索，q 必填，CJK 二元 + ASCII 词元，name/description 加权高于正文，
-        limit 1..20 默认 5）、doc（取单文件原文，file 为记忆根内相对 .md 路径，
-        可 tail 只取最后 N 行；默认整篇，可按 section=标题 或 lines=a-b 取一段）。不传 kind 时按 q 自动分流：有 q 走 search，没 q 走 index。
-        路径越出记忆根一律拒绝。
+        真相源 ai/memory（engramory 管辖写入口径，本接口只读）。由 kind 区分： index（全目录清单，
+        含 frontmatter 元数据；lean=true 才一篇一行路由句）、 search（确定性全文检索，q 必填，
+        CJK 二元 + ASCII 词元，name/description 加权高于正文， limit 1..20 默认 5）、
+        doc（取单文件原文，file 为记忆根内相对 .md 路径， 可 tail 只取最后 N 行；默认整篇，可按
+        section=标题 或 lines=a-b 取一段）。不传 kind 时按 q 自动分流：有 q 走 search，没
+        q 走 index。 路径越出记忆根一律拒绝。 kind=index 全目录 / search&q= 检索 /
+        doc&file= 取原文（可 tail=N）/ claims&q= 主张级检索（先按篇路由，
+        再回最匹配的一条主张＋出处＋失效状态），也可直接 grep/读 knowledge/README.md，App
+        记忆页走的是同实现的 /api/v1/memory。
       parameters:
         - $ref: '#/components/parameters/MemoryKind'
         - $ref: '#/components/parameters/MemoryQuery'
@@ -270,12 +357,16 @@ paths:
       operationId: memoryWrite
       summary: 记忆写入唯一入口（查重与校验内置）
       description: >-
-        body {file, description, body, aliases?, type?, name?, scope?, mode?, label?, section?, allowDuplicate?}。AI 不再手改记忆 md：
-        frontmatter 由字段拼（created 取原值或今天、updated 取今天），正文 body 写入（mode=append 追加），
-        记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。写入前先查重：新正文与现有记忆
-        实质重复（整篇被包含、逐字同段、整段相同、n-gram 重合 ≥60%）就回 409 MEMORY_DUPLICATE，
-        error.details.duplicates 点出冲突文件与证据——那种情况该改原文件而不是新建第二份；确属不同主题
-        才传 allowDuplicate=true。写完整篇机械校验（存在/frontmatter/type/updated/索引），不过则回滚。
+        body {file, description, body, aliases?, type?, name?, scope?,
+         mode?, label?, section?, allowDuplicate?}。AI 不再手改记忆 md：
+        frontmatter 由字段拼（created 取原值或今天、updated 取今天），正文 body
+        写入（mode=append 追加）， 记忆根 README.md 自动补登记行（section 指定分组，缺省追加末尾）。
+        写入前先查重：新正文与现有记忆 实质重复（整篇被包含、逐字同段、整段相同、n-gram 重合 ≥60%）就回 409
+        MEMORY_DUPLICATE， error.details.duplicates
+        点出冲突文件与证据——那种情况该改原文件而不是新建第二份；确属不同主题 才传 allowDuplicate=true。
+        写完整篇机械校验（存在/frontmatter/type/updated/索引），不过则回滚。 mode=upsert
+        覆盖正文 / append 追加流水条目 / meta 只改 frontmatter（此时不必传 body，
+        description 可省并沿用原值）（MCP: guard(op="memory.write")）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -294,8 +385,8 @@ paths:
       summary: 会话干净正文（过滤注入段，分角色）
       description: >-
         sessionId 必填。确定性解析会话正文（zstd JSONL）：只取 user/assistant 正文文本，
-        剔除运行时上下文/压缩摘要/长期记忆召回等注入段与重复消息，maxMessages 1..500
-        默认 200，总字符有上限并标记 truncated。AI 不再手写解析脚本。
+        剔除运行时上下文/压缩摘要/长期记忆召回等注入段与重复消息，maxMessages 1..500 默认 200，
+        总字符有上限并标记 truncated。AI 不再手写解析脚本。
       parameters:
         - $ref: '#/components/parameters/ArchiveSessionId'
         - $ref: '#/components/parameters/ArchiveMaxMessages'
@@ -310,7 +401,9 @@ paths:
       tags: [Archive]
       operationId: archiveLedgerGet
       summary: 提炼台账（sessionId→处理时间）
-      description: 临时台账：只用于「提炼过但还没删掉」的会话留到下一班补删，台账在 .tmp/ 下隔夜即清，不是跨轮去重的事实源；只记时间，产出以记忆文件 updated 为准。
+      description: >-
+        临时台账：只用于「提炼过但还没删掉」的会话留到下一班补删，台账在 .tmp/ 下隔夜即清，不是跨轮去重的事实源；只记时间，
+        产出以记忆文件 updated 为准。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -340,9 +433,10 @@ paths:
       summary: 梦境报告清单（每晚巩固班次写给用户看的那一页）
       description: >-
         读 ~/AI/output/dreams 下的 <YYYY-MM-DD>.md：frontmatter 放当天指标
-        （sessions/memoryFiles/promoted/merged/superseded/archived/disputed/clusters/health），
-        正文是给人读的叙述。按日期倒序回 [{date,summary,metrics,bytes,updatedAt}]。
-        目录独立于记忆根：报告不是可复用事实，不进检索也不走记忆 verify。
+        （sessions/memoryFiles/promoted/merged/superseded/archived/disp
+        uted/clusters/health）， 正文是给人读的叙述。按日期倒序回 [{date,summary,
+        metrics,bytes,updatedAt}]。 目录独立于记忆根：报告不是可复用事实，不进检索也不走记忆
+        verify。
       parameters:
         - name: date
           in: query
@@ -362,10 +456,10 @@ paths:
       operationId: opencodeSessionsList
       summary: 列 OpenCode 全部会话（v1/v2 双布局）
       description: >-
-        直接读 OpenCode 会话库（~/.local/share/opencode/opencode.db，v1 session/message/part
-        与 v2 session_v2/* 双布局并存），按更新时间倒序返回
-        [{id,title,layout,version,directory,messageCount,createdAt,updatedAt,…}]。
-        列会话是提炼前的清点依据；serve 看不见的 v1 旧会话也能列到。
+        直接读 OpenCode 会话库（~/.local/share/opencode/opencode.db，v1
+        session/message/part 与 v2 session_v2/* 双布局并存），按更新时间倒序返回 [{id,
+        title,layout,version,directory,messageCount,createdAt,
+        updatedAt,…}]。 列会话是提炼前的清点依据；serve 看不见的 v1 旧会话也能列到。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -377,9 +471,10 @@ paths:
       summary: 读 OpenCode 单会话干净正文
       description: >-
         sessionId 必填。确定性解析双布局正文：只取 user/assistant 正文文本（v1 走
-        part.type=='text'，v2 走 session_message 的 data.text / data.content[].text），
-        剔除注入段（运行时上下文/压缩摘要/记忆召回/system-reminder）与重复消息，
-        maxMessages 1..500 默认 200，总字符有上限并标记 truncated。与 /v1/archive/digest 同口径。
+        part.type=='text'，v2 走 session_message 的 data.text /
+        data.content[].text）， 剔除注入段（运行时上下文/压缩摘要/记忆召回/system-reminder）与
+        重复消息， maxMessages 1..500 默认 200，总字符有上限并标记 truncated。与
+        /v1/archive/digest 同口径。
       parameters:
         - $ref: '#/components/parameters/OpenCodeSessionId'
         - $ref: '#/components/parameters/OpenCodeMaxMessages'
@@ -396,20 +491,31 @@ paths:
       summary: 无线调试自动重连
       description: >-
         手机端 Android 11+ 的无线调试每次服务重启都会换一个随机监听端口，Mac 上常驻的 adb server
-        仍守着旧端口，设备就从 `adb devices` 里消失。mDNS 缓存不可单独信赖：Mac 本机 Bonjour
-        缓存可能长期挂着死记录（设备换端口后新广播到不了 Mac，dns-sd 永远回旧端口，
-        adb connect 永远 Connection refused）。本接口每台设备按三级顺序重新 adb connect：
-        1) mDNS 广播解析出的端点（先 adb 自带 mdns，失败再用 dns-sd 解析的 host:port 直连）；
-        2) 上次成功连上的持久化端口（last-good 记忆，`~/.guard/android-endpoints.json`，
-        键为 mDNS 实例名，连上即原子写入，守护重启不丢）；
-        3) 限时全端口扫描兜底（对设备 IP 扫 1024-65535，约 500 并发、整体约 15 秒上限，
-        跳过已知非 adb 端口；逐个 adb connect 验证，`adb devices` 状态为 device 才算命中并保留，
-        offline 立即 adb disconnect 清理不污染设备清单；命中后持久化新端口）。
-        只做 connect：不改设备设置、不装包、不启动 App。已配对过的设备直接连上；
-        未授权/未配对时回 needsPairing=true 并给出 adb 原始输出，不猜。
-        失败 reason 逐级如实区分（mDNS 死记录已跳过 / last-good 被拒 / 扫描无 adb 服务），
-        扫描耗时如实回报 scanSeconds。扫描兜底仅在 force=true 时启用；
-        设备列表读不到任何设备时守护端自动做的普通重连走冷却窗口，只试前两级、不扫描。
+        仍守着旧端口，设备就从 `adb devices` 里消失，守护端只报「未发现设备」。而且 mDNS 缓存不可单独信赖：
+        Mac 本机 Bonjour 缓存可能长期挂着死记录——设备换端口后新广播到不了 Mac（AP 疑似挡组播），
+        `dns-sd` 永远回旧端口，`adb connect` 永远 Connection refused（2026-10
+        平板实录）。 本接口每台设备按三级顺序重新 adb connect： 1、mDNS：优先 `adb mdns check`
+        发现服务（本机 adb 1.0.41 只支持 check，不支持 `mdns connect`）， 拿不到就退回
+        macOS 自带 `dns-sd` 浏览；`dns-sd` 常驻不退出，用伪终端按时间窗取输出
+        （管道缓冲会在进程被杀时整块丢失）。服务名解析成 `host:port` 后，主机名换成点分十进制 IP （adb
+        connect 解析不了 `.local`）再 `adb connect`。 2、last-good：mDNS
+        端点被拒不等于设备不可达，先试上次成功连上的持久化端口 （`~/.guard/android-endpoints.json`
+        ，键 = mDNS 实例名，连上即原子写入，守护重启不丢）。 3、扫描兜底（仅 `force=true`）：对设备 IP
+        限时扫 1024-65535（约 500 并发、整体约 15 秒上限、 跳过已知非 adb 端口如 7890），
+        开放端口逐个 `adb connect` 验证——10 秒内 `adb devices` 状态为 `device`
+        才算命中并保留（同时持久化新端口），`offline` 立即 `adb disconnect` 清掉，不污染设备清单。
+        只做 connect：不改设备设置、不装包、不启动 App。已配对过的设备直接连上；未授权/未配对时回
+        `needsPairing=true` 并给出 adb 原始输出，不猜。 - 成功判定只认输出里的 `connected
+        to`——`adb connect` 失败时退出码也是 0。 - 失败 reason 逐级如实区分（「mDNS
+        死记录已跳过」/「last-good 被拒」/「扫描无 adb 服务」）， 扫描耗时如实回报 `scanSeconds`，
+        不谎报成秒回。 - 失败像「网络不通」时（No route to host / connection
+        refused）会先重启一次 adb server 再重试 （只重走前两级，不再付第二遍扫描开销）；仍失败则回
+        `tcpProbe`（守护端自己做的纯 TCP 探活）与 `diagnosis`：网络可达但 TLS 握手被拒，
+        说明问题在手机端（弹着「允许调试」确认，或当前 Wi-Fi 未配对），需要一次性配对码。 - 设备列表读不到任何设备时，
+        守护端会自动做普通重连（冷却 45 秒；只试 mDNS 与 last-good 两级，不扫描）；显式调用本接口
+        `force=true` 跳过冷却并启用扫描兜底。 - 未配对时用一次性配对码：`POST
+        /v1/android/pair`，body `{host, pairPort, connectPort, code}`
+        （`pairPort` 是配对弹窗里的端口，与连接端口不是同一个；`code` 是 6 位一次性配对码）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: false
@@ -428,9 +534,10 @@ paths:
       operationId: pairWirelessAndroidDevice
       summary: 无线调试配对并连接
       description: >-
-        body {host,pairPort,connectPort,code}：host/pairPort/connectPort 来自手机
-        「无线调试 → 使用配对码配对设备」弹窗（配对端口与连接端口不是同一个），
-        code 是 6 位一次性配对码。配对成功后立即 adb connect 并返回实时设备列表。
+        body {host,pairPort,connectPort,code}：
+        host/pairPort/connectPort 来自手机 「无线调试 →
+        使用配对码配对设备」弹窗（配对端口与连接端口不是同一个）， code 是 6 位一次性配对码。配对成功后立即 adb
+        connect 并返回实时设备列表。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -454,15 +561,21 @@ paths:
       operationId: buildAndInstallAndroid
       summary: 构建并安装 Android APK
       description: >-
-        默认不留任何设备指定：body 只传 project，一次安装到所有已发现且在线的设备（用户常同时
-        持有手机和平板，点名一台等于另一台继续跑旧包——2026-11-25 用户定此规则）。只有用户明确
-        要求「只装某台」时才传 device / deviceSerial，此时仅安装该设备；点名了却找不到仍报错。
-        并逐台校验包路径；一台设备都没连时只构建不安装。回包 installedDeviceIds 列出每台装过的
-        设备。回包的 debugTarget 是按实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同
-        判定），不是「装过哪台」——安装事实不等于调试授权。厂商 ROM 拦截 adb install
-        （INSTALL_FAILED_USER_RESTRICTED）时自动改走 shell 身份安装（推送到 /data/local/tmp
-        后 pm install -r）。项目在守护侧显式声明 permissions / launch 时，装完只做该应用自身的
-        权限授予与组件启动，结果分别回在 permissionGrants / launches，不触碰系统设置。
+        默认不留任何设备指定：body 只传 project，一次安装到所有已发现且在线的设备（用户常同时 持有手机和平板，
+        点名一台等于另一台继续跑旧包——2026-11-25 用户定此规则）。只有用户明确 要求「只装某台」时才传 device
+        / deviceSerial，此时仅安装该设备；点名了却找不到仍报错。 并逐台校验包路径；一台设备都没连时只构建不安装。
+        回包 installedDeviceIds 列出每台装过的 设备。回包的 debugTarget
+        是按实时发现算出的「设备侧调试该用哪台」（与管理面 /status 同 判定），不是「装过哪台」——安装事实不等于调试授权。
+        厂商 ROM 拦截 adb install （INSTALL_FAILED_USER_RESTRICTED）时自动改走
+        shell 身份安装（推送到 /data/local/tmp 后 pm install -r）。项目在守护侧显式声明
+        permissions / launch 时，装完只做该应用自身的 权限授予与组件启动，结果分别回在
+        permissionGrants / launches，不触碰系统设置。 安装包复制到 ~/AI/.tmp/apk/
+        并在回包 artifactPath 给出路径（noDevice:true），被厂商安装器（HyperOS/MIUI
+        竖屏安装确认页）改掉的项一律写回用户原值，结果里的 rotationGuard 逐台说明，回包 buildDaemons
+        说明停了哪些，成功给版本/设备/APK 路径，失败时 error.details.summary
+        是编译器定位行或失败任务行，-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改
+        --no-streaming 重试一次，装的时候发现没设备会自动重连无线调试（mDNS → 上次端口 →
+        全端口扫描）（普通 HTTP 接口，不进 MCP：业务动作，装机时才调）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -481,15 +594,23 @@ paths:
       operationId: gitSync
       summary: Git 资产盘点 / 提交 / 推送
       description: >-
-        一次调用完成"看有哪些仓库要推、推没推上去"的全部机械步骤，调用方不必再逐条跑 git 命令。
-        默认 apply=false 只读盘点（返回分支、origin、改动清单、ahead/behind）；apply=true 才
-        add -A、commit、push origin HEAD 并回读核对。同仓库内全部未提交改动——含与本次任务
-        无关的遗留改动——随 add -A 一并收进同一个 commit 推送，不挑选、不拆分；仅备份类路径被退回。
-        安全判定全部本地完成、零网络探测：
-        origin 必须属于本机 GitHub 账号否则 blocked；只对**新增**文件做高置信密钥特征检查
-        （私钥头、GitHub/AWS/Slack token），命中即 blocked，force=true 可越过；
-        已跟踪文件的改动不触发密钥检查。仓库可用别名（当前只有 ai）
-        或绝对路径，最多 10 个。推送需要调用方已持有用户明确授权。
+        一次调用完成「看有哪些仓库要推、推没推上去」的全部机械步骤，调用方不必再逐条跑 git 命令。 默认
+        `apply=false` 只读盘点（返回分支、origin、改动清单、ahead/behind）；
+        `apply=true` 才 add -A → commit → `push -u origin HEAD` → 回读
+        `origin/<分支>..HEAD` 确认为 0。 调用方只看 `status` 和 `commit`，不必再自己跑
+        `git status`/`git log`/`git push` 逐条核对。 每个仓库返回一个 `status`：
+        `ready`（有改动待推）、`clean`（无改动）、`pushed`（已推且核对同步）、
+        `blocked`（安全判定拦下，附 `reason`）、`failed`（某步失败，附 `stage`）、
+        `skipped`（目录不存在）。 提交口径：同仓库内**全部**未提交改动——包括与本次任务无关的遗留改动——随
+        `add -A` 一并收进同一个 commit 推送，不挑选、不拆分；只退回备份类路径（`.bak` 等备份后缀、
+        `backup/` 目录、非源码文件名含 backup）。 安全判定全部本地完成、零网络探测，
+        因此**不需要**每次推送前校验仓库是不是私有： - `origin` 必须属于本机 GitHub 账号，否则
+        `blocked`（替代「探测仓库可见性」，只是本地字符串比较）； - 只对**新增**文件做高置信密钥特征检查（私钥头、
+        GitHub/AWS/Slack token），命中即 `blocked` 并列出 `secretPaths`；
+        已跟踪文件的日常改动不触发检查，凭据仓库（`Secrets`）不会被反复拦； - 确实要提交含密钥特征的新文件时传
+        `force=true`，判断责任在调用方。 仓库用别名（`ai`、`practice`、`crush`、
+        `MobileClaw`）或绝对路径，最多 10 个。 提交并推送需要调用方已持有用户明确授权（用户已明确说「推送」即视为授
+        权，不再追问）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -509,9 +630,11 @@ paths:
       operationId: listSecrets
       summary: 列出密钥库全部已保存分类
       description: >-
-        返回已保存的分类清单（键名 + updatedAt）。尚未存过任何分类时 ok=true 且 count=0，不算错误。
-        所有密钥/配置（GitHub、FRP 隧道、模型提供商、米家、夸克等）统一入本库，按分类读写。
-        约定名 `master-token` 存放「Master Token 主令牌」，见 /v1/secret/{category}。
+        返回已保存的分类清单（键名 + updatedAt）。尚未存过任何分类时 `ok=true` 且 `count=0`，
+        不算错误。 所有密钥/配置（GitHub、FRP 隧道、模型提供商、米家、夸克等）统一入本库，按分类读写， 再按 `GET
+        /v1/secret/{category}` 逐类取用： - 需要 GitHub 信息读 `github`；隧道读
+        `frp`（未存时 `ok=true` 且 `data.exists=false`）； - `master-token`
+        是约定分类名，存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       responses: { '200': { $ref: '#/components/responses/Success' } }
   /v1/secret/{category}:
@@ -520,12 +643,16 @@ paths:
       operationId: getSecret
       summary: 读取某一分类的密钥/配置
       description: >-
-        category 只能是小写字母/数字/连字符（如 github、frp、llm、xiaomi）。
-        约定名 `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯 token 明文。
-        该分类未保存过时 ok=true 且 data.exists=false（data 为 None），不算错误。
+        category 只能是小写字母/数字/连字符（如 github、frp、llm、xiaomi）。 约定名
+        `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯
+        token 明文。 该分类未保存过时 ok=true 且 data.exists=false（data 为 None），
+        不算错误。 密钥按用户要求明文存进统一文件（默认 `~/.guard/config-vault.json`，
+        `GUARD_VAULT_FILE` 可覆写， 0600 权限）；工具路由 /v1/* 仅本机回环来源可调（非回环一律
+        403），**不要把该文件录入任何会推送的仓库**。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: category
+          description: 分类名，只允许小写字母、数字与连字符
           in: path
           required: true
           schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
@@ -535,12 +662,18 @@ paths:
       operationId: setSecret
       summary: 保存/更新某一分类的密钥/配置
       description: >-
-        由调用方提交某分类的明文密钥/配置（整分类覆盖）；所有分类统一落在
-        默认 ~/.guard/config-vault.json（可用 GUARD_VAULT_FILE 覆写），文件按 0600 权限写入。
-        body 需带 data（对象或数组）；note/source 可选。
+        由调用方提交某分类的明文密钥/配置（整分类覆盖）；所有分类统一落在 默认
+        ~/.guard/config-vault.json（可用 GUARD_VAULT_FILE 覆写），文件按 0600
+        权限写入。 body 需带 data（对象或数组）；note/source 可选。 示例：写 github 分类
+        `{"data":{"token":"ghp_...","pubkey":"ssh-ed25519 AAAA..."},
+        "source":"manual"}`； 写隧道用 frp 分类
+        `{"data":{"server":{"host":"...","port":1210,"user":"..."},
+        "proxies":[{"remotePort":13981}]}}`； 写主令牌用 master-token 分类
+        `{"data":{"token":"ghp_..."},"source":"manual"}`。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: category
+          description: 分类名，只允许小写字母、数字与连字符；整分类覆盖写
           in: path
           required: true
           schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
@@ -560,24 +693,25 @@ paths:
       operationId: searchAll
       summary: 分类检索：一次只查点名的一类（文档/记忆/组件/技能/接口文档/工具），记忆正文也从这里取
       description: >-
-        本地内容检索，不是联网搜索。source 必填：一次只查点名的那一类，不把全源全捞进上下文。
-        空白拆词后每个词都要出现；每类至多 perSource 条。
-        默认带命中的那一段完整正文（原样给、不截断），另带 title/subtitle/snippet 与 ref（全文怎么取）；
-        detail=false 才只回摘要与 ref。接口命中共带 module/method/path。
-        要找代码直接按关键词定位文件，本接口不提供代码源。
+        本地内容检索，不是联网搜索。source 必填：一次只查点名的那一类，不把全源全捞进上下文。 空白拆词后每个词都要出现；
+        每类至多 perSource 条。 默认带命中的那一段完整正文（原样给、不截断），另带
+        title/subtitle/snippet 与 ref（全文怎么取）； detail=false 才只回摘要与 ref。
+        接口命中共带 module/method/path。 要找代码直接按关键词定位文件，本接口不提供代码源。
         命中按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，
-        搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。
-        文档与记忆再按各自置信度砍弱命中：不到首条 40% 的不回（至少留 1 条）。
-        总长度不封顶，收窄靠 perSource 与 tags；单字符英文/数字词直接忽略。
-
-        记忆正文也走这一个入口，不必换工具：给 `file` 就跳过检索直接取那一篇
-        （可配 section/lines/tail/outline/whole，口径与 /v1/memory?kind=doc 相同）；
-        给 `kind=index` 回记忆全目录（可配 group 收窄）。
+        搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。 文档与记忆再按各自置信度砍弱命中：不到首条 40%
+        的不回（至少留 1 条）。 总长度不封顶，收窄靠 perSource 与 tags；单字符英文/数字词直接忽略。
+        记忆正文也走这一个入口，不必换工具：给 `file` 就跳过检索直接取那一篇 （可配
+        section/lines/tail/outline/whole，口径与 /v1/memory?kind=doc 相同）；
+        给 `kind=index` 回记忆全目录（可配 group 收窄）。 source 必填、
+        一次只查点名的一类（doc/memory/component/skill/api/tool，可逗号多选、也认中文，不给
+        400，未知值 400），tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在
+        assets/search-tags.json），perSource 1-10 默认 3，②③ 不需要 source/q，
+        回 groups[] 每条带 tags、snippet、body 与 ref（全文去哪儿取）。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: q
           in: query
-          description: 检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤。给了 file 或 kind=index 时可不填。
+          description: "检索词，按空白拆成多个词（每个词都要出现）；也可写 #标签 当过滤。给了 file 或 kind=index 时可不填。"
           schema: { type: string, example: 按钮 }
         - { $ref: '#/components/parameters/MemoryFile' }
         - name: kind
@@ -591,6 +725,7 @@ paths:
         - { $ref: '#/components/parameters/MemoryOutline' }
         - { $ref: '#/components/parameters/MemoryWhole' }
         - name: perSource
+          description: 每类最多回几条（1-10，默认 3）
           in: query
           schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
         - name: detail
@@ -621,19 +756,22 @@ paths:
       summary: 内容库·读文档：某板块 Markdown（不给参数回整篇，可分段/分页）
       description: >-
         id 为文件名去 .md（见 App 的「开发文档」目录），不接受路径；单份上限 512KB，越界 400、不存在 404。
-        不给 section/outline/maxChars/offset 就回整篇原文；section=标题 只回那一段，
-        outline=true 只回标题树；传了 maxChars/offset 才按页切，回 offset/nextOffset/truncated/totalChars。
-        顺手看一段用 /v1/search/all?source=doc 拿命中的那一段更快。
+         不给 section/outline/maxChars/offset 就回整篇原文；section=标题 只回那一段，
+        outline=true 只回标题树；传了 maxChars/offset 才按页切，回
+        offset/nextOffset/truncated/totalChars。 顺手看一段用
+        /v1/search/all?source=doc 拿命中的那一段更快。 回 title/markdown/bytes，
+        某文档板块的 Markdown 原文（title/markdown/bytes）。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: id
+          description: 文档 id（文件名去 .md，见 GET /v1/docs 清单）
           in: path
           required: true
           schema: { type: string }
         - name: section
           in: query
           schema: { type: string, maxLength: 120 }
-          description: 段标题（正文里的 # 标题），只回这一段。
+          description: "段标题（正文里的 # 标题），只回这一段。"
         - name: outline
           in: query
           schema: { type: boolean }
@@ -659,6 +797,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: name
+          description: 组件名（见 GET /v1/components 清单）
           in: path
           required: true
           schema: { type: string }
@@ -688,9 +827,12 @@ paths:
       tags: [Skill]
       operationId: getSkill
       summary: 技能库·读：某技能 SKILL.md（默认全文，可只取标题树或某一段）
+      description: >-
+        回 SKILL.md 正文与附属文件的相对路径清单。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: name
+          description: 技能名（见 GET /v1/skill 清单）
           in: path
           required: true
           schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
@@ -715,6 +857,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: name
+          description: 技能名（见 GET /v1/skill 清单）
           in: path
           required: true
           schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
@@ -725,7 +868,7 @@ paths:
             schema:
               type: object
               properties:
-                content: { type: string }
+                content: { type: string, description: 完整 SKILL.md 文本（≤256KB，须以 --- frontmatter 开头） }
               required: [content]
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -742,6 +885,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: name
+          description: 技能名（见 GET /v1/skill 清单）
           in: path
           required: true
           schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' }
@@ -752,7 +896,7 @@ paths:
             schema:
               type: object
               properties:
-                confirm: { type: string }
+                confirm: { type: string, description: 确认词，必须逐字等于技能名 }
               required: [confirm]
       responses:
         '200': { $ref: '#/components/responses/Success' }
@@ -784,6 +928,7 @@ components:
       in: query
       required: true
       schema: { type: string, pattern: '^[0-9]{6}$' }
+      description: 6 位 A 股代码，仅 kind=announcement 与 financial 需要
     CodeAlias:
       name: code
       in: query
@@ -800,26 +945,32 @@ components:
       name: all
       in: query
       schema: { type: boolean, default: false }
+      description: true=按全量口径取（分时与 K 线一起带上），等价于同时打开 intraday 与 analysis
     BooleanIntraday:
       name: intraday
       in: query
       schema: { type: boolean, default: false }
+      description: true=附带当日分时序列
     BooleanAnalysis:
       name: analysis
       in: query
       schema: { type: boolean, default: false }
+      description: true=要分析视图（全量 + K 线，见 kind=quote）
     Kline:
       name: kline
       in: query
       schema: { type: integer, minimum: 0, maximum: 120, default: 0 }
+      description: 附带多少根 K 线，0 表示不带
     Count:
       name: count
       in: query
       schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      description: 公告条数（1-50，默认 20）
     Since:
       name: since
       in: query
       schema: { type: string, format: date }
+      description: 公告起始日期，YYYY-MM-DD
     SentimentGuba:
       name: guba
       in: query
@@ -931,12 +1082,12 @@ components:
       name: group
       in: query
       schema: { type: string, maxLength: 40 }
-      description: kind=index：只看 README 里某一个 ## 大分类。
+      description: "kind=index：只看 README 里某一个 ## 大分类。"
     MemorySection:
       name: section
       in: query
       schema: { type: string, maxLength: 120 }
-      description: kind=doc：段标题（正文里的 # 标题），只回这一段（精确 > 前缀 > 包含）。
+      description: "kind=doc：段标题（正文里的 # 标题），只回这一段（精确 > 前缀 > 包含）。"
     MemoryLines:
       name: lines
       in: query
@@ -1049,7 +1200,7 @@ components:
           maxLength: 200
           description: 记忆根相对 .md 路径（子目录用 / 分隔；README.md 与 .. 拒绝）。
         description: { type: string, minLength: 1, maxLength: 80, description: 一句话摘要（新建必填；改已有文件可省，沿用原值；检索与 README 登记都靠它）；只写「什么时候该看这条」，细节放正文。 }
-        body: { type: string, minLength: 1, maxLength: 200000, description: 正文 Markdown（新建与 upsert/append 必填；mode=meta 不传）；一条主张最多 400 字（用户给几个关键字就写几句结论，别铺开）；type=feedback/project 需含 **Why:** 与 **How to apply:**。 }
+        body: { type: string, minLength: 1, maxLength: 200000, description: '正文 Markdown（新建与 upsert/append 必填；mode=meta 不传）；一条主张最多 400 字（用户给几个关键字就写几句结论，别铺开）；type=feedback/project 需含 **Why:** 与 **How to apply:**。'}
         type:
           type: string
           enum: [feedback, project, reference, user, note]
@@ -1124,13 +1275,13 @@ components:
         error: { oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Error' }] }
       additionalProperties: true
   responses:
-    Success: { description: 请求成功, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    ClientError: { description: 参数错误（INVALID_JSON、INVALID_ARGUMENT 等）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    NotFoundError: { description: 路由、项目或预设不存在, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    ForbiddenError: { description: 资源不在允许范围内（FORBIDDEN，如路径越出文稿/军队文职目录）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    ConflictError: { description: 设备未连接、插件冲突或其他状态冲突, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    UpstreamError: { description: 上游数据不可用或格式错误, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    TimeoutError: { description: 上游、安装或构建执行超时, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    PayloadTooLargeError: { description: 请求体或插件源码超过限制, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    ServiceUnavailableError: { description: 依赖服务不可用（如 ADB）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
-    ServerError: { description: 服务内部、安装或构建失败, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } } }
+    Success: { description: 请求成功, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    ClientError: { description: 参数错误（INVALID_JSON、INVALID_ARGUMENT 等）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    NotFoundError: { description: 路由、项目或预设不存在, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    ForbiddenError: { description: 资源不在允许范围内（FORBIDDEN，如路径越出文稿/军队文职目录）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    ConflictError: { description: 设备未连接、插件冲突或其他状态冲突, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    UpstreamError: { description: 上游数据不可用或格式错误, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    TimeoutError: { description: 上游、安装或构建执行超时, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    PayloadTooLargeError: { description: 请求体或插件源码超过限制, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    ServiceUnavailableError: { description: 依赖服务不可用（如 ADB）, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}
+    ServerError: { description: 服务内部、安装或构建失败, content: { application/json: { schema: { $ref: '#/components/schemas/Envelope' } } }}

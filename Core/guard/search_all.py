@@ -489,12 +489,18 @@ def _tool_hits(terms, limit, tag_map):
     """
     tools = _tools_module()
     live = {cap['path']: cap for cap in tools.capabilities()}
+    # 一句话说明不在路由表里（路由表只登记 method/path），从规格投影：
+    # control.grouped_routes 已经把规格 summary 拼好，这里只取工具面那一半。
+    from . import control
+    summaries = {r['path']: r['summary']
+                 for _, items in control.grouped_routes(with_spec=False)
+                 for r in items if r['plane'] == 'tools'}
     out = []
     for route in tools.tool_routes()['routes']:
         if route['path'] in ('/help', '/health', '/v1/catalog'):
             continue
         cap = live.get(route['path'])
-        summary = route.get('purpose') or ''
+        summary = summaries.get(route['path']) or ''
         haystack = f"{route['method']} {route['path']}\n{summary}".lower()
         if not all(term in haystack for term in terms):
             continue
