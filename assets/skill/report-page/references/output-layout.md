@@ -26,6 +26,8 @@ For narrative, research, product, technical, or memo pages that do not need repe
 
 ## File Roles
 
+All paths below are relative to the delivered page folder (the `index.html` directory): copy the runtime files from the skill's own `assets/` folder, never reference them across the repo.
+
 - `index.html`: final editable static page opened by the user.
 - `assets/doc.css`: shared page styling.
 - `assets/doc.js`: shared TOC, lightweight interaction, Mermaid initialization, and optional chart initialization.

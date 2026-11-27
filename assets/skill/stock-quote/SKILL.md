@@ -9,7 +9,7 @@ description: "A股、全球指数、商品、板块情绪与 ETF 行情的统一
 
 ## 决策辅助（用户投资原则最高权重）
 
-任何买卖/仓位/择时判断，按此顺序：① 实测行情（日K窗口按 P-09：10 年管估值参考、半年管操作决策）；② 比对 `memory/user-investment-principles.md`（用户原则，最高权重，引用编号作答）；③ `memory/investment-decision-log.md` 为操作流水，用于一致性核对；④ 外部方法论（烈火／小鈺／韭菜指数等）只作参考不作决定（P-01），与用户原则冲突时如实点名冲突，不替用户取舍。用户说「记一下」→ 按决策日志格式落原话，不代写。
+任何买卖/仓位/择时判断，按此顺序：① 实测行情（日K窗口按 P-09：10 年管估值参考、半年管操作决策）；② 比对 `knowledge/user-investment-principles.md`（用户原则，最高权重，引用编号作答）；③ `knowledge/investment-decision-log.md` 为操作流水，用于一致性核对；④ 外部方法论（烈火／小鈺／韭菜指数等）只作参考不作决定（P-01），与用户原则冲突时如实点名冲突，不替用户取舍。用户说「记一下」→ 按决策日志格式落原话，不代写。
 
 ## quote / announcement
 
@@ -43,7 +43,7 @@ curl "http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true&boards=BK0433,BK0
 
 - 返回板块（496 行业＋504 概念）、全市场涨跌与量能、各维滚动历史分位；`guba=true` 附板块吧原料。全量含 guba 约 30-60 秒。
 - `warnings`：`sentiment-history-building` 表示历史快照不足 5 个交易日、分位不可用（样本由进程内定时任务每工作日 03:30 积累进 SQLite，调用不写样本）；`guba-partial` 表示部分板块吧抓取失败。
-- 指标口径与判读规则对照 `memory/leek-index-methodology.md`。
+- 指标口径与判读规则对照 `knowledge/investment-methodology-distillations.md`（韭菜指数一节）。
 
 ## decision（买卖决策审计）
 
@@ -51,9 +51,9 @@ curl "http://127.0.0.1:8888/v1/market?kind=sentiment&guba=true&boards=BK0433,BK0
 curl "http://127.0.0.1:8888/v1/market?kind=decision&symbol=600519&kline=750&guba=true"
 ```
 
-把两套方法论一次跑完，输出「哪些规则被触发」的清单：`liehuo.checks`（箱体位置、量能分位、出货警戒）与 `leek.checks`（全市场宽度、两市量能分位、板块三维交叉），`stance` 给共振标签。阈值与判读口径在 `memory/liehuo-yanjing-methodology.md` 与 `memory/leek-index-methodology.md`，每个 check 的 `basis` 标注来源；声噪约 10-20 秒，只读样本库。
+把两套方法论一次跑完，输出「哪些规则被触发」的清单：`liehuo.checks`（箱体位置、量能分位、出货警戒）与 `leek.checks`（全市场宽度、两市量能分位、板块三维交叉），`stance` 给共振标签。阈值与判读口径在 `knowledge/investment-methodology-distillations.md` 的「箱体与量价」「韭菜指数」两节，每个 check 的 `basis` 标注来源；声噪约 10-20 秒，只读样本库。
 
-边界：这是**规则触发器，不是买卖建议**——逐条转述触发情况，`stance` 只描述共振，不替用户下结论；用户问「要不要买卖」时先读 `memory/user-investment-principles.md` 与 `memory/investment-decision-log.md`，点名哪条一致、哪条冲突，没记录就直说。
+边界：这是**规则触发器，不是买卖建议**——逐条转述触发情况，`stance` 只描述共振，不替用户下结论；用户问「要不要买卖」时先读 `knowledge/user-investment-principles.md` 与 `knowledge/investment-decision-log.md`，点名哪条一致、哪条冲突，没记录就直说。
 
 `warnings`：`liehuo-kline-short`（样本不足 250 交易日，箱体降级）、`sentiment-history-building`（情绪分位不可用）、`sentiment-failed`（韭菜层缺位）。
 
@@ -95,9 +95,9 @@ curl "http://127.0.0.1:8888/v1/bili?url=BV18J8i6cEji"
 - 无字幕转写来自 ASR，专有名词可能错听（「老登股」→「老灯股」），涉及数字/个股的结论建议回看原视频核对。
 - 视频观点是内容素材不是行情数据，不得把视频里的数字当实时行情引用。
 - `warnings` 出现 `bili-audio-partial`（疑似 60 秒试看片段）时 transcript 不完整，不得当全文总结；配置 `GUARD_BILI_COOKIE`（SESSDATA）后重试可取全量。
-- 「土豆看财报」按 `memory/leek-index-methodology.md`、`csi-dividend-channel-rule.md` 对照（计算方法为口播证据蒸馏，权重未公开，转述须注明）。
-- 「烈火眼镜」按 `memory/liehuo-yanjing-methodology.md` 对照；「大棋局」叙事属个人推断，须标「个人观点、非行情数据」。
-- 「小鈺」卖出类内容按 `memory/xiaoyu-sell-framework.md` 对照（4 标准＋隔夜重置测试，未工具化、不进 decision 接口；学术数据标「视频转述、未独立核实」）。
+- 「土豆看财报」按 `knowledge/investment-methodology-distillations.md`（韭菜指数、中证红利通道两节）对照（计算方法为口播证据蒸馏，权重未公开，转述须注明）。
+- 「烈火眼镜」按 `knowledge/investment-methodology-distillations.md`（箱体与量价一节）对照；「大棋局」叙事属个人推断，须标「个人观点、非行情数据」。
+- 「小鈺」卖出类内容按 `knowledge/investment-methodology-distillations.md`（卖出框架一节）对照（4 标准＋隔夜重置测试，未工具化、不进 decision 接口；学术数据标「视频转述、未独立核实」）。
 
 ## 尚未接入
 
@@ -112,6 +112,6 @@ VIX、美元兑人民币、美债 10 年期收益率、铜、PX 与石脑油现�
 
 ## 维护边界
 
-- 本技能只维护使用规则、来源与数据口径，不在 `memory/` 重复接口字段。
+- 本技能只维护使用规则、来源与数据口径，不在技能里重复接口字段。
 - 不把 Token、Cookie、私钥、动态设备信息与运行缓存放进仓库。
 - 新闻、研报与非公告信息不能只依赖本技能，仍需单独查证。

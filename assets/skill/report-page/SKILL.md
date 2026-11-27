@@ -42,6 +42,8 @@ Read only the file the current step needs.
 
 ## Template architecture
 
+All paths below are relative to the delivered page folder: copy the runtime files from this skill's own `assets/` folder into the page, never link across the repo.
+
 - `index.html` — editable page body: prose, tables, sources, nearby chart JSON.
 - `assets/doc.css` — document typography, spacing, Notion-like block styling, chart frames, tables, notes, responsive behavior.
 - `assets/doc.js` — TOC behavior, Mermaid and ECharts initialization, hover chart menus, resize handling.

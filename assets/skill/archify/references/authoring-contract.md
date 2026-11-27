@@ -622,7 +622,7 @@ fail with a diagnostic rather than emitting a guessed link.
 
 ## Hand-placed fallback
 
-Use only when no renderer can run. Start from `assets/template.html`, keep semantic CSS classes, preserve the inline SVG/accessibility structure, and run the delivery visual checklist. Never introduce inline literal colors that break dark/light parity.
+Use only when no renderer can run. Start from `assets/template.html` in the skill's own `assets/` folder (copy it into the output folder, do not link across the repo), keep semantic CSS classes, preserve the inline SVG/accessibility structure, and run the delivery visual checklist. Never introduce inline literal colors that break dark/light parity.
 
 ## Node icons
 

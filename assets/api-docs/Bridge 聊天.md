@@ -12,7 +12,7 @@
 
 | 名称 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `limit` | 查询串 | integer | 否 | 最多返回的会话条数 |
+| `limit` | 查询串 | integer | 否 | 最多返回的会话条数（1-200，默认 50） |
 
 ### 出参
 
@@ -24,13 +24,9 @@ curl -X GET '{{base}}/api/v1/bridge/sessions?limit=50'
 
 ### 说明
 
-**Bridge 最近会话列表（经桥读会话清单）**
+经 Bridge 聊天桥（guard/opencode_bridge.py，常驻 HTTP 服务代理 opencode serve）读会话清单（serve 侧管理会话）： OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重。排序：正常会话在前（按更新时间倒序）， subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏。 最多 limit 条。回包为 Envelope （ok/requestId/data.sessions[]，每条 id/name/agent/updatedAt/messageCount，agent 是该会话自己的 build/plan 模式（端上切会话时按它刷按钮），子会话另带 sub=true——只管名字、模式与时间， 工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。 非回环来源必须携带允许清单内的 X-Android-ID。 桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-Bridge 最近会话列表（需 X-Android-ID）：经 Bridge 聊天桥读会话清单（serve 侧管理会话；OpenCode 会话按项目隔离，这里合并 serve 上所有项目目录的会话再按 id 去重）；排序：正常会话在前（按更新时间倒序），subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏；回包 Envelope（ok/requestId/data.sessions[]，每条 id/name/agent/updatedAt/messageCount、agent 是会话自己的 build/plan 模式、子会话另带 sub=true——只管名字、模式与时间，工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照的滞后与谎言）；桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -68,13 +64,9 @@ curl -X POST '{{base}}/api/v1/bridge/abort' \
 
 ### 说明
 
-**打断进行中的 Bridge 轮次**
+要求允许清单内的设备标识。经桥向 opencode serve 发 abort 打断本轮，轮次以 done/aborted 收尾， 轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失； 幂等——没有在跑的轮次也回 200。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-打断某会话在跑的轮次（需 X-Android-ID）：经桥向 opencode serve 发 abort；轮次随事件流的 session.idle 与会话历史如实收尾，「工作中」标记随之消失；幂等——没有在跑的轮次也回 200
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -91,25 +83,25 @@ curl -X POST '{{base}}/api/v1/bridge/abort' \
 | 名称 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | 查询串 | string | 是 | 会话 id（来自 GET /api/v1/bridge/sessions） |
-| `limit` | 查询串 | integer | 否 | 最多取多少条消息（取最近 limit 条后正序返回） |
+| `limit` | 查询串 | integer | 否 | 最多取多少条消息（取最近 limit 条后正序返回）（默认 200；范围 1-500） |
+| `rounds` | 查询串 | integer | 否 | 只回最近 N 轮（按用户提问切轮）；省略表示整段全取（最小 1） |
+| `roundPage` | 查询串 | integer | 否 | 往前翻的轮页序号（0=最近一页；1=再往前的 rounds 轮），配合 rounds 用 |
+| `all` | 查询串 | boolean | 否 | 1/true=整段全取（不分轮、不听 limit，olderMessages/hasMore 恒为 0/false；App 默认走这个） |
+| `keepRunning` | 查询串 | boolean | 否 | 1/true=允许守护把在跑轮次的未完成 assistant 正文裁掉、保留 thought/tool 过程（端上确信该会话在跑时才带，跑完的会话不带；守护按引擎完成标记兜底，已完成内容不裁）（默认 false） |
 
 ### 出参
 
 ### 调用示例
 
 ```bash
-curl -X GET '{{base}}/api/v1/bridge/session?id=&limit=200'
+curl -X GET '{{base}}/api/v1/bridge/session?id=&limit=200&roundPage=0&all=False'
 ```
 
 ### 说明
 
-**Bridge 单会话历史（正文与思考/工具记录，时间正序）**
+经桥读单会话历史（GET /session/:id/message）：user/assistant 正文外回放 thought/tool 记录； 取最近 limit 条后按时间正序。回包为 Envelope， data={session, messages:[{role,text,createdAt}]}。 非回环来源必须携带允许清单内的 X-Android-ID。 带 rounds=N 时只回最近 N 轮， totalMessages 是整段对话的消息总数（供端上说明「更早的记录未加载」），另带 pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID, questions:[{header,question,options,multiple}]}]（header=小标题、 question=问题正文，多题各占一条；空数组＝确认没有，字段缺省＝serve 拉不到＝未知）——提问是一次性事件不在历史里，缺 id 400 INVALID_REQUEST，会话不存在 404 NOT_FOUND，桥读取失败 502 BRIDGE_SESSION_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-Bridge 单会话历史（需 X-Android-ID）：经桥读会话历史；Envelope 回包 data={session, messages[], totalMessages}（role/text/createdAt，user/assistant 正文外还回放 thought 思考与 tool 动态，时间正序，取最近 limit 条；带 rounds=N 时只回最近 N 轮，totalMessages 是整段对话的消息总数，供端上说明"更早的记录未加载"）；另带 pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID,questions:[{header,question,options,multiple}]}]（header=小标题、question=问题正文，多题各占一条；空数组＝确认没有，字段缺省＝serve 拉不到＝未知）——提问是一次性事件不在历史里，端上打开会话据此立刻补卡，不用等事件流快照 ticker（2026-11-08 用户报"点进等回答的会话弹窗过很久才出"）；缺 id 400 INVALID_REQUEST；会话不存在 404 NOT_FOUND；桥读取失败 502 BRIDGE_SESSION_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -131,13 +123,9 @@ curl -X GET '{{base}}/api/v1/bridge/models'
 
 ### 说明
 
-**Bridge 可用模型清单（App 聊天页模型选择器数据源）**
+经桥问 opencode serve 的已配置供应商（GET /provider connected）； 桥服务未就绪时经托管机制懒拉起。 回包为 Envelope，data.models=[{provider,id, name}]。 非回环来源必须携带允许清单内的 X-Android-ID。 失败 502 BRIDGE_MODELS_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-Bridge 可用模型清单（需 X-Android-ID）：Envelope 回包 data.models[]（每条 provider/id/name），数据源是经桥问 opencode serve 的已配置供应商（GET /provider 的 connected）；桥服务未就绪时经托管机制懒拉起，失败 502 BRIDGE_MODELS_FAILED；App 聊天页模型选择器的数据源
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -159,13 +147,9 @@ curl -X GET '{{base}}/api/v1/bridge/model'
 
 ### 说明
 
-**读取用户当前聊天模型选择**
+App 模型页推过、或聊天请求顺手记过的当前选择；提炼等定时任务按它执行。 回包为 Envelope， data.selection={provider,model} 或 null（没有记录）。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-读取用户当前聊天模型选择（App 模型页推的、聊天请求顺手记的）：回包 data.selection={provider,model} 或 null；提炼等定时任务按它执行
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -206,13 +190,9 @@ curl -X POST '{{base}}/api/v1/bridge/model' \
 
 ### 说明
 
-**记录用户当前聊天模型选择**
+App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记； 持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型。 非回环来源必须携带允许清单内的 X-Android-ID。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-记录用户当前聊天模型选择：App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记；持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -274,13 +254,9 @@ curl -X POST '{{base}}/api/v1/bridge/prompt' \
 
 ### 说明
 
-**Bridge 发消息（JSON，立即回 sessionId）**
+守护把消息转发 opencode serve 的 prompt_async（轮次本体在 OpenCode 里跑）， 立刻回 Envelope data={sessionId}。sessionId = 空：开新会话（标题取首条消息前 40 字）； 非空：直接在那个会话追问。给了 provider+model 由守护按 BRIDGE_PROVIDER_ALIAS 翻成 opencode 侧 id 随请求附上，并记为用户当前选择。files 是聊天附件 （2026-11-10 聊天加号上传）： 发的元素 {uri, name 可选}，uri 用 POST /api/v1/files/upload 回包里的电脑侧绝对路径（file://），serve 收理后按文件 字节读入并转给模型——图片要走支持视觉输入的模型； 一批最多 8 个，单个 20 MiB 内， 文件必须真实存在。同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY，不排队；不同会话并行。 输出与状态走 GET /api/v1/bridge/events（端上订阅一次，按 sessionID 过滤）。 非回环来源必须携带允许清单内的 X-Android-ID。 会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-Bridge 发消息（需 X-Android-ID）：守护把消息转发 serve 的 prompt_async（轮次本体在 OpenCode 里跑）立刻回 Envelope data={sessionId}；files 是聊天附件（2026-11-10 加号上传）：uri 用 POST /api/v1/files/upload 回包里的 path，serve 收理后按文件字节读入转给模型（图片要走支持视觉的模型；file:// 必须指向这台 Mac 上真实存在的文件，一批最多 8 个、单个 20 MiB 内）；输出与状态走 GET /api/v1/bridge/events（端上自己解析，无二次加工流）；同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY 一句话说明，不同会话并行互不阻塞；会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -302,13 +278,9 @@ curl -X GET '{{base}}/api/v1/bridge/events'
 
 ### 说明
 
-**OpenCode 原生事件流（SSE，text/event-stream）——端上状态与实时输出的唯一来源**
+opencode serve 的 /event 事件原样转发（守护零加工、零过滤）。event 名固定 raw， data 是 serve 事件原样 JSON {type, properties}。代表性 type： session.status（properties.status.type=busy|idle）、session.idle、 session.deleted、 message.part.updated（part{id,type,tool, state}）、message.part.delta（partID/field/delta）、 message.updated、question.asked / question.replied / question.rejected。 守护自己每 5 秒注入 : ping 心跳注释行；断开重连不重放，没收到的事件去 GET /api/v1/bridge/session 历史补。守护与 serve 都不因本连接断开受影响。 非回环来源必须携带允许清单内的 X-Android-ID。 守护在读 serve 事件流每次（重）连后先补一条合成事件 bridge.status.snapshot（properties.active=当前真忙的会话清单， properties.pending=serve 上此刻挂着的待答提问清单[{sessionID,requestID, questions}]，空数组＝确认没有、字段缺省＝未知，端上据此清或保持「等待」标记）用于端上自愈错过的终态与错过的 question.asked（提问无重放、漏了会话就永远等不到答案，2026-11-08 用户报），且每个有订阅者的时段每 15 秒再广播一次同款快照（终态在任何一跳静默丢失时最迟一个周期内校正）。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-OpenCode 原生事件流 SSE（需 X-Android-ID，text/event-stream）：serve 的 /event 事件原样转发（守护零加工、零过滤），端上状态与实时输出的唯一来源；event 名固定 raw，data 是 serve 事件原样 JSON {type, properties}，代表性 type：session.status（properties.status.type=busy|idle）、session.idle、session.deleted、合成快照 bridge.status.snapshot、message.part.updated（part{id,type,tool,state}）、message.part.delta（partID/field/delta）、message.updated、question.asked/replied/rejected；守护在读 serve 事件流每次（重）连后先补一条合成事件 bridge.status.snapshot（properties.active=当前真忙的会话清单，properties.pending=serve 上此刻挂着的待答提问清单[{sessionID,requestID,questions}]，空数组＝确认没有、字段缺省＝未知，端上据此清或保持「等待」标记）用于端上自愈错过的终态与错过的 question.asked（提问无重放、漏了会话就永远等不到答案，2026-11-08 用户报），且每个有订阅者的时段每 15 秒再广播一次同款快照（终态在任何一跳静默丢失时最迟一个周期内校正），之后每 5 秒注入 : ping 心跳；断开重连不重放（没收到的事件去 GET /api/v1/bridge/session 历史补）；守护进程与 serve 都不因本连接断开受影响
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -324,7 +296,7 @@ OpenCode 原生事件流 SSE（需 X-Android-ID，text/event-stream）：serve �
 
 | 名称 | 位置 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- | --- |
-| `since` | 查询串 | integer | 否 | 上一条收到事件的 seq；省略＝只看新事件 |
+| `since` | 查询串 | integer | 否 | 上一条收到事件的 seq；从环形缓冲（最近 500 条）续传，太旧则先回一条 type=resync；省略＝只看新事件 |
 
 ### 出参
 
@@ -336,13 +308,9 @@ curl -X GET '{{base}}/api/v1/chat/events?since=1'
 
 ### 说明
 
-**聊天域事件流（SSE，text/event-stream）——端无关契约，端上不再解析引擎形状**
+守护把 serve 原始事件归类成域事件：每条带 contractVersion/seq/at/sessionId/turn Id/type。 type=status（busy|idle|retry|error，轮次起止的唯一真相）、 tool（toolId/name/raw/state、 detail 为一句话目标，动作名已翻中文）、 message（partId/part/delta，正文与思考增量）、 question（requestId/questions/state，reason=snapshot 表示由校准补发）、 permission、 session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。 questions[] 每题给 {header(引擎小标题), question(问题正文), options[], multiple}： 两个字段都要显示——只取 title 会让卡片只剩标题（2026-11-16 修）。 seq 全局单调递增，?since=<seq> 从环形缓冲（最近 500 条）续传，太旧则先回 resync。 每 15 秒写 : ping 心跳。GET /api/v1/bridge/events 原样转发照旧可用。 非回环来源必须携带允许清单内的 X-Android-ID。 type=fuse 是执行熔断提示（带 reason），之后轮次继续，tool 的 state 取 running|done|error，question 的 state 取 asked|answered|rejected。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-聊天域事件流（需 X-Android-ID，text/event-stream）：守护把 serve 原始事件归类成端无关契约，端上不必再自己解析引擎形状。事件名固定 chat，data 每条带 contractVersion/seq/at/sessionId/turnId/type；type=status（busy|idle|retry|error，轮次起止的唯一真相）、tool（toolId/name/raw/state=running|done|error/detail，已翻成中文动作名）、message（partId/part/delta，正文与思考的增量）、question（requestId/questions/state=asked|answered|rejected，reason=snapshot 表示由校准补发；questions[] 每题带 header=引擎小标题、question=问题正文、options、multiple，端上两行都要显示）、permission、session（action=deleted）、fuse（执行熔断提示+reason，轮次继续）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。终态丢失由桥的 15 秒真忙闲快照校准（reason=snapshot）。连接每 15 秒写 : ping 心跳；GET /api/v1/bridge/events 原样转发照旧可用
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -364,13 +332,9 @@ curl -X GET '{{base}}/api/v1/chat/snapshot'
 
 ### 说明
 
-**聊天域状态快照（会话忙闲、轮次、进行中工具、待答提问）**
+Envelope：data={contractVersion, seq, sessions[{sessionId, turnId,status,tools[], pendingCount,updatedAt}], pending[{sessionId,requestId,questions}]}。seq 对齐事件流， 端上先取快照再带 ?since=<seq> 订阅；断线重连同理。只读，不触发 serve 写操作。 pending 里的 questions 与事件流同形（header/question/options/multiple 四件套）。 非回环来源必须携带允许清单内的 X-Android-ID。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-聊天域状态快照（需 X-Android-ID）：Envelope 回包 data={contractVersion, seq, sessions[{sessionId,turnId,status,tools[],pendingCount,updatedAt}], pending[{sessionId,requestId,questions}]}（questions 与事件流同形：header/question/options/multiple）；seq 对齐事件流，端上先取快照再带 ?since=<seq> 订阅，断线重连同理。只读、不触发 serve 写操作
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -419,13 +383,9 @@ curl -X POST '{{base}}/api/v1/bridge/question/reply' \
 
 ### 说明
 
-**回答模型的提问请求**
+经桥透传 opencode serve 的 POST /question/{requestID}/reply。 answers 与提问一一对应：外层每一项对应一道题（按 questions 顺序）， 每项是"已选项 label"的字符串数组；自定义输入的补充文本按条追加进该数组 （单选一题 ["选项A"]，多选 ["A","B"]， 带自定义输入再带补充文本）。 成功后该请求会以 question_closed{requestID,answers} 事件落到聊天流里，卡片随即落成已答终态。 非回环来源必须携带允许清单内的 X-Android-ID。 缺 requestID 400，问题不存在/已回答 502 BRIDGE_QUESTION_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-回答模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reply（请求体 {answers}，每题是"已选项 label"字符串数组，自定义输入的补充文本按条追加）；成功回 {requestID, replied:true}，问题随即被 question_closed 事件落成已答终态；缺 requestID 400；问题不存在/已回答 502 BRIDGE_QUESTION_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -463,13 +423,9 @@ curl -X POST '{{base}}/api/v1/bridge/question/reject' \
 
 ### 说明
 
-**拒绝（跳过）模型的提问请求**
+经桥透传 opencode serve 的 POST /question/{requestID}/reject。 成功后该请求会以 question_closed{requestID,rejected:true} 事件落到聊天流里， 卡片随即落成已拒绝终态。 非回环来源必须携带允许清单内的 X-Android-ID。 缺 requestID 400， 问题不存在/已处理 502 BRIDGE_QUESTION_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-拒绝（跳过）模型的提问请求（需 X-Android-ID）：经桥透传 serve POST /question/{requestID}/reject；成功回 {requestID, rejected:true}，问题随即被 question_closed{rejected:true} 事件落成已拒绝终态；缺 requestID 400；问题不存在/已处理 502 BRIDGE_QUESTION_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -487,7 +443,7 @@ curl -X POST '{{base}}/api/v1/bridge/question/reject' \
 | --- | --- | --- | --- |
 | `sessionId` | string | 是 | 权限框所属会话 id |
 | `permissionID` | string | 是 | permission.asked 事件里的 id（per…） |
-| `response` | string | 是 | once=允许一次，always=允许并记住，reject=拒绝（取值 once / always / reject） |
+| `response` | string | 是 | once=允许一次，always=允许并记住，reject=拒绝 |
 
 ```json
 {
@@ -513,13 +469,9 @@ curl -X POST '{{base}}/api/v1/bridge/permission/reply' \
 
 ### 说明
 
-**应答权限确认框**
+serve 在等人工放行时（permission.asked），App 封装此接口代答。 经桥透传 opencode serve 的 POST /session/{id}/permission/{permissionID}/reply（ser ve 侧单数 permission，它那侧请求体字段叫 decision=once|always|reject，serve 回 204 空体）； App 这侧字段名是 response（缺省 once）。 终态以 permission.replied 事件为准。 成功回 {sessionID, permissionID, replied:true}；缺 sessionId/permissionID 回 400； 框不存在或已处理回 502 BRIDGE_PERMISSION_FAILED。 非回环来源必须携带允许清单内的 X-Android-ID。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-应答权限确认框（需 X-Android-ID）：serve 在等人工放行时（permission.asked），App 封装此接口代答，透传 serve POST /session/{id}/permission/{permissionID}/reply（v2.2.6 契约：单数 permission、请求体 decision=once|always|reject，serve 回 204 空体）；成功回 {sessionID, permissionID, replied:true}，终态由 permission.replied 事件落；缺字段 400；框不存在/已处理 502 BRIDGE_PERMISSION_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -557,13 +509,9 @@ curl -X POST '{{base}}/api/v1/bridge/session/delete' \
 
 ### 说明
 
-**删除 Bridge 会话（经桥删会话，幂等，无需二次确认）**
+经桥 DELETE /session/:id，serve 侧清理；OpenCode 多会话并存，无「桥当前会话」顾虑。 手机端长按会话气泡点「删除」后调它即可，不再弹确认框。 幂等：会话已不存在（重复删除、别处已删）也返回 200， data.deleted=false； 真删掉时 data.deleted=true。 非回环来源必须携带允许清单内的 X-Android-ID。 缺 id 400 INVALID_REQUEST，删除失败 502 BRIDGE_DELETE_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-删除 Bridge 会话（需 X-Android-ID）：经桥删会话（DELETE /session/:id，serve 侧清理；OpenCode 多会话并存，无"桥当前会话"顾虑）；手机端长按会话气泡点“删除”后调它，无需二次确认；幂等——会话已不存在返回 deleted=false（200），真删掉返回 deleted=true；缺 id 400 INVALID_REQUEST；删除失败 502 BRIDGE_DELETE_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -601,13 +549,9 @@ curl -X POST '{{base}}/api/v1/bridge/session/fork' \
 
 ### 说明
 
-**会话分叉（serve 原生分身，新会话同上下文）**
+经桥调 serve POST /session/:id/fork：新会话携带与原会话到此刻为止的同一段 上下文（引擎按当前消息边界整段复制），之后两边各自对话互不影响； 标题自动「原标题 (fork #N)」。 手机端长按会话气泡点「分支」后调它， 端上刷新会话清单并切到分身。 非回环来源必须携带允许清单内的 X-Android-ID。 回包 data={sessionID, title}，缺 id 400 INVALID_REQUEST，会话不存在/桥失败 502 BRIDGE_FORK_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-会话分叉（需 X-Android-ID）：经桥调 serve POST /session/:id/fork——serve 原生分身，新会话携带与原会话到此刻为止的同一段上下文，之后两边各自对话互不影响；标题自动「原标题 (fork #N)」；手机端长按会话气泡点「分支」后调它，回包 data={sessionID, title}，端上刷新会话清单并切到分身；缺 id 400 INVALID_REQUEST；会话不存在/桥失败 502 BRIDGE_FORK_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
 
@@ -645,12 +589,8 @@ curl -X POST '{{base}}/api/v1/bridge/compact' \
 
 ### 说明
 
-**主动压缩上下文（serve 原生端点透传）**
+经桥调 serve POST /session/:id/compact：旧对话换成会话模型自写的结构化摘要， 最近约 1.5 万 token 原样保留。App 长按会话气泡、用量到阈值（85%，对齐 OpenCode 自动压缩默认触发点）时展示「压缩上下文」调它。 回包只代表已受理；真正完成以事件流 session.compaction 为准。 非回环来源必须携带允许清单内的 X-Android-ID。 回包只代表已受理（data={sessionID, requested:true}），缺 id 400 INVALID_REQUEST，会话不存在/桥失败 502 BRIDGE_COMPACT_FAILED。
 
-标签：Bridge
-
-所属面：管理面　分组：Bridge 聊天
-
-主动压缩上下文（需 X-Android-ID）：经桥调 serve POST /session/:id/compact（OpenCode 原生端点，摘要由会话模型自写，旧对话换摘要、最近约 1.5 万 token 原样保留）；回包只代表已受理（data={sessionID, requested:true}），真正完成以事件流 session.compaction 为准——App 长按会话气泡、用量到阈值时展示「压缩上下文」调它；缺 id 400 INVALID_REQUEST；会话不存在/桥失败 502 BRIDGE_COMPACT_FAILED
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
 <!-- /route -->
