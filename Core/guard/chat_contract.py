@@ -8,7 +8,7 @@
 契约（contractVersion=1）：
     每条事件 = {contractVersion, seq, at, sessionId, turnId, type, ...载荷}
 
-    type=status    status(busy|idle|retry|error)、error?
+    type=status    status(busy|idle|retry|error)、error?、reason?(snapshot|interrupted)
     type=tool      toolId、name(展示名)、raw(引擎原名)、state(running|done|error)、detail(一句话目标)
     type=message   partId、part(text|reasoning)、delta、state(start|delta)
     type=question  requestId、questions[]、state(asked|answered|rejected)、reason?
@@ -43,6 +43,15 @@ _TYPES = ('status', 'tool', 'message', 'question', 'permission', 'session', 'fus
 # 标记读一次即删，超时不认——用户按停止不会有标记，永远只走 idle。
 FUSE_DIR = config.STATE_DIR / 'loop-fuse'
 FUSE_TTL = 60.0
+
+
+def _chime(ev):
+    """提醒音旁路（turn_chime）。懒导入：这条路径与本模块契约无关，失败也不该影响事件流。"""
+    try:
+        from . import turn_chime
+        turn_chime.chime(ev)
+    except Exception:  # noqa: BLE001 — 提醒失败不上抛，事件流优先
+        pass
 
 
 def _take_fuse_reason(sid):
@@ -165,11 +174,15 @@ class ChatState:
                 return [self._ev(sid, st, 'status', status='retry')]
             if kind in ('idle', 'error'):
                 st['status'] = 'idle'
-                return [self._ev(sid, st, 'status', status='idle')]
+                return [self._ev(sid, st, 'status', status='idle',
+                                 **({'reason': props.get('reason')}
+                                    if props.get('reason') else {}))]
             return []
         if t == 'session.idle':
             st['status'] = 'idle'
-            return [self._ev(sid, st, 'status', status='idle')]
+            return [self._ev(sid, st, 'status', status='idle',
+                             **({'reason': props.get('reason')}
+                                if props.get('reason') else {}))]
         if t == 'session.error':
             err = props.get('error')
             return [self._ev(sid, st, 'status', status='error',
@@ -371,8 +384,21 @@ class Hub:
         self._state = ChatState()
         self._seq = 0
         self._thread = None
+        # 常驻标记：轮次提醒音要在"手机没开 App、没有任何端订阅"时也能响，
+        # 所以守护启动时把它置上，Hub 不再因为没人订阅就退出（见 always_on）。
+        self._keep_alive = False
 
     # -- 生命周期 --
+
+    def always_on(self):
+        """常驻模式：没有订阅者也不退出，守护启动时调一次。
+
+        懒启动原本是为了"没端连就不占连接"，但提醒音是守护自己的消费者，
+        永不退出才能保证每一轮收尾都被听到（2026-11-28 用户定：只要任务完成就响，
+        不猜人在不在看 App）。幂等，重复调用只是再起一次线程。
+        """
+        self._keep_alive = True
+        self.start()
 
     def start(self):
         with self._lock:
@@ -403,7 +429,8 @@ class Hub:
                         item = q.get(timeout=15)
                     except queue.Empty:
                         idle_ticks += 1
-                        if idle_ticks >= 4 and not self._has_subs():
+                        # 常驻模式下不因"没人订阅"退出（见 always_on）
+                        if idle_ticks >= 4 and not self._keep_alive and not self._has_subs():
                             return
                         continue
                     idle_ticks = 0
@@ -417,7 +444,7 @@ class Hub:
                     pass
             self._publish({'type': 'resync', 'reason': 'bridge-down',
                            'contractVersion': CONTRACT_VERSION})
-            if not self._has_subs():
+            if not self._keep_alive and not self._has_subs():
                 with self._lock:
                     self._thread = None
             time.sleep(2)
@@ -443,6 +470,10 @@ class Hub:
         for sub in subs:
             for ev in stamped:
                 sub.put(ev)
+        # 提醒音在这一层发：域事件已经归一好，判断口径与端上共用同一份契约，
+        # 不另写一套"什么算完成"的规则（见 turn_chime 模块注释）。
+        for ev in stamped:
+            _chime(ev)
 
     def _publish(self, ev):
         with self._lock:

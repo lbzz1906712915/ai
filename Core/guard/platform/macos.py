@@ -40,6 +40,7 @@ AFINFO = '/usr/bin/afinfo'
 PKILL = '/usr/bin/pkill'
 SHELL = '/bin/zsh'
 LAUNCHCTL = '/bin/launchctl'
+OSASCRIPT = '/usr/bin/osascript'
 
 
 def listeners():
@@ -301,6 +302,35 @@ def play_audio(path):
 def stop_audio():
     result = _run([PKILL, '-f', AFPLAY], timeout=5)
     return 1 if result.returncode == 0 else 0
+
+
+# 系统输出音量走 osascript 的 volume settings：读是两次输出（音量、静音），
+# 写是两条语句一次执行。实测单次 ~0.1s，端上拖动滑条按松手才提交。
+def audio_volume():
+    """系统输出音量：{'volume': 0-100, 'muted': bool}；读不到返回 None。"""
+    # osascript 只打印最后一条语句的结果，读数与静音必须在同一句里拼成 "音量,静音"
+    res = _run([OSASCRIPT, '-e',
+                'return ((output volume of (get volume settings)) as string) & "," &'
+                ' ((output muted of (get volume settings)) as string)'], timeout=3)
+    parts = [part.strip().lower() for part in (res.stdout or '').strip().split(',')]
+    if len(parts) < 2 or not parts[0].isdigit():
+        return None
+    return {'volume': int(parts[0]), 'muted': parts[1] == 'true'}
+
+
+def set_audio_volume(volume, muted=None):
+    """设置系统输出音量（0-100，越界夹紧）；muted 为 None 时不动静音开关。"""
+    try:
+        level = max(0, min(100, int(round(float(volume)))))
+    except (TypeError, ValueError):
+        raise Unsupported(f'音量必须是数字：{volume!r}')
+    args = [OSASCRIPT, '-e', f'set volume output volume {level}']
+    if muted is not None:
+        args += ['-e', f'set volume output muted {"true" if muted else "false"}']
+    res = _run(args, timeout=3)
+    if res.returncode != 0:
+        raise Unsupported(f'设置音量失败：{(res.stderr or "").strip()}')
+    return audio_volume() or {'volume': level, 'muted': bool(muted)}
 
 
 def interface_address(iface):

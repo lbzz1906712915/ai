@@ -117,6 +117,54 @@ def _form_answer_payload(keys, metas, answers):
 _TOOL_NAMES = {}                  # toolCallID -> 工具名（v2 的 called 事件不带名字，started 才带）
 _TOOL_NAMES_LOCK = threading.Lock()
 
+# 「用户按了停止」标记：sessionID -> 打标时刻。
+# 实测（2026-11-28）：打断时引擎发的是 session.step.failed{error.type:"aborted"}
+# 紧跟原生的 session.status idle + session.idle，**不发** session.execution.interrupted。
+# 所以要在收到 step.failed 时打标，让随后的收尾事件带上 reason=interrupted——
+# 否则提醒音会把"用户主动停掉的一轮"播成"任务完成"。
+# 标记只活到该会话下一次开始干活为止（新轮次/重试），窗口只是兜底清账。
+_ABORT_MARKS = {}
+_ABORT_LOCK = threading.Lock()
+ABORT_FRESH_SEC = 120.0
+
+
+def _is_abort_error(err):
+    """这个报错是不是"被打断"（用户按停止 / 引擎 abort）。
+
+    引擎 v2 给 {type: 'aborted' / 'messageAborted', message: 'Step interrupted'}；
+    不同版本措辞不一，按关键词认，别锁单一形状。
+    """
+    if isinstance(err, dict):
+        parts = [err.get('type'), err.get('name'), err.get('message')]
+    else:
+        parts = [err]
+    s = ' '.join(str(p) for p in parts if p).lower()
+    return 'aborted' in s or 'interrupt' in s
+
+
+def _mark_abort(sid):
+    if not sid:
+        return
+    now = time.time()
+    with _ABORT_LOCK:
+        _ABORT_MARKS[sid] = now
+        for k in [k for k, at in _ABORT_MARKS.items() if now - at > ABORT_FRESH_SEC]:
+            _ABORT_MARKS.pop(k, None)
+
+
+def _clear_abort(sid):
+    """该会话重新开始干活了：上一轮的打断标记作废（否则会把新一轮收尾也标成打断）。"""
+    with _ABORT_LOCK:
+        _ABORT_MARKS.pop(sid or '', None)
+
+
+def _abort_pending(sid):
+    """该会话上一轮是被打断的：不消费标记——打断会连着来 status idle 和 session.idle 两条，
+    两条都得标，否则后一条会被提醒音当成真收尾。清账交给下一次 busy。"""
+    with _ABORT_LOCK:
+        at = _ABORT_MARKS.get(sid or '')
+    return at is not None and time.time() - at <= ABORT_FRESH_SEC
+
 
 def _messages_v1(items):
     """会话历史 v2→v1 重排（2026-11-07 升级适配）：v2 事件式 [{type:'user'|'assistant',
@@ -220,15 +268,28 @@ def _sse_rekey_line(line):
     sid = props.get('sessionID') or ''
     out = []                               # 译出的 (type, properties) 列表
 
-    def status(st):
-        out.append(('session.status',
-                    {'sessionID': sid, 'status': {'type': st}}))
+    def status(st, reason=None):
+        body = {'sessionID': sid, 'status': {'type': st}}
+        if reason:
+            body['reason'] = reason
+        out.append(('session.status', body))
 
     if t in ('session.execution.started', 'session.step.started'):
+        _clear_abort(sid)
         status('busy')
-    elif t in ('session.execution.succeeded', 'session.execution.interrupted'):
+    elif t == 'session.execution.succeeded':
         status('idle')
         out.append(('session.idle', {'sessionID': sid}))
+    elif t == 'session.execution.interrupted':
+        _mark_abort(sid)
+        status('idle', 'interrupted')
+        out.append(('session.idle', {'sessionID': sid, 'reason': 'interrupted'}))
+    elif t == 'session.step.failed':
+        # 用户按停止时引擎只发这一条（error.type=aborted），紧接着才是原生 idle。
+        # 打标后由下面的原生收尾带上 reason，本条事件本身原样透传（端上靠它收掉"进行中"）。
+        if _is_abort_error(props.get('error')):
+            _mark_abort(sid)
+        return [line]
     elif t == 'session.execution.failed':
         err = props.get('error')
         if err:
@@ -334,6 +395,16 @@ def _sse_rekey_line(line):
             _FORM_FIELDS.pop(props.get('id') or '', None)
         out.append(('question.rejected',
                     {'sessionID': sid, 'requestID': props.get('id')}))
+    elif t in ('session.status', 'session.idle'):
+        # 原生收尾：用户刚按过停止就给这条带上 reason=interrupted，
+        # 端上语义不变（还是 idle），只是提醒音据此静默；其余情况原样透传。
+        idle = (t == 'session.idle'
+                or (props.get('status') or {}).get('type') == 'idle')
+        if idle and sid and _abort_pending(sid):
+            return [b'data: ' + json.dumps(
+                {'type': t, 'properties': {**props, 'reason': 'interrupted'}},
+                ensure_ascii=False).encode('utf-8')]
+        return [line]
     else:
         if 'data' in ev and 'properties' not in ev:
             rebuilt = {}

@@ -31,7 +31,7 @@ literal-ip	guard/quota_relay.py:130 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:133 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:179 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/quota_relay.py:185 硬编码地址 0.0.0.0，提到 config
-literal-ip	guard/snapshot.py:484 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/snapshot.py:497 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/websearch.py:56 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/wireless_adb.py:598 硬编码地址 192.168.1.64，提到 config
 print	guard/bootstrap.py:101 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
@@ -41,3 +41,4 @@ print	guard/bootstrap.py:89 guard/ 内禁止 print，返回结构化结果由 ap
 print	guard/bootstrap.py:92 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
 print	guard/bootstrap.py:95 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
 print	guard/bootstrap.py:98 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/scan_harness/update_manifest.py:73 guard/ 内禁止 print，返回结构化结果由 api/ 层输出

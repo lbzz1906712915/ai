@@ -9,9 +9,9 @@ import signal
 import threading
 import time
 
-from . import (android_mdns_listen, api_doc_md, api_usage, bai_proxy, config, control, log,
-               morning_audio, opengo_proxy, platform as host, proc, quota_relay, runtime,
-               schedule, snapshot, tools)
+from . import (android_mdns_listen, api_doc_md, api_usage, bai_proxy, chat_contract, config,
+               control, log, morning_audio, opengo_proxy, platform as host, proc, quota_relay,
+               runtime, schedule, snapshot, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -116,6 +116,12 @@ def main():
     # 上一次早听播完没发出去的补 Stop：后台线程被进程重启带走时，音箱会一直挂在
     # 暂停态闪灯（2026-11-08 早上就这样挂了一整天），启动时按 state 里的记录补上。
     morning_audio.resume_pending_stop()
+    # 聊天轮次提醒音：让聊天域事件中枢常驻（没人订阅也不退出），
+    # 这样手机没开 App 时"一轮任务结束"仍能立刻响一声（见 chat_contract.Hub.always_on）。
+    try:
+        chat_contract.hub().always_on()
+    except Exception as exc:  # noqa: BLE001 — 提醒旁路起不来不能拖垮守护
+        logger.warning(f'聊天提醒中枢启动失败（提醒音将不可用）：{exc}')
     android_mdns_listen.start()  # 设备上线 mDNS 事件 → 立即跑一轮保活（无轮询，见模块注释）
     # 设备发现预热：/status 快路的缓存先在后台算一版，守护重启后的第一个下拉不等冷缓存
     snapshot.device_discovery_cached(warm=True)

@@ -332,6 +332,19 @@ def mac_metrics():
     return host.metrics()
 
 
+def mac_volume():
+    """系统输出音量：平台没有该概念时返回 None（端上写 --）。"""
+    try:
+        return host.audio_volume()
+    except Exception:  # noqa: BLE001 —— 读不到只留空
+        return None
+
+
+def set_mac_volume(volume, muted=None):
+    """设置系统输出音量，回设置后的读数；平台不支持时抛 Unsupported。"""
+    return host.set_audio_volume(volume, muted=muted)
+
+
 # ---- 设备发现缓存（/status 快路，2026-11-11）----
 # 实时发现（adb devices ＋ 断线时的 mDNS 自动重连决策树）最坏 35 秒级，App 工具页下拉刷新
 # 就是被它拖住的。口径：/status 永不等发现——回上一次的发现卡立刻走人，超过 TTL 就后台重算，

@@ -134,6 +134,18 @@ class SystemApi:
         elif parsed.path == '/api/v1/mac/processes':
             self.send_json({'ok': True, 'processes': snapshot.mac_processes(), 'apps': snapshot.mac_apps(), 'updatedAt': util.now_iso_utc()})
             return True
+        elif parsed.path == '/api/v1/mac/volume':
+            try:
+                reading = snapshot.mac_volume()
+            except Exception as exc:  # noqa: BLE001 —— 明确报缺失，不拿 0 冒充
+                self.send_json({'ok': False, 'error': 'volume-unavailable', 'message': str(exc)}, 502)
+                return True
+            if reading is None:
+                self.send_json({'ok': False, 'error': 'volume-unavailable',
+                                'message': '本机读不到系统音量（当前平台没有等价能力）'}, 502)
+                return True
+            self.send_json({'ok': True, **reading})
+            return True
         elif parsed.path in ('/help', '/api/v1/help'):
             # 与 GatewayHandler._help_union 同一取法：默认一级菜单，?module= 点名取一组，?full=1 全量
             from .. import control as _control  # 延迟导入：control 在模块顶层导入了本 mixin
@@ -207,5 +219,27 @@ class SystemApi:
                 return True
             ok, message = proc.stop_external_pid(body['pid'])
             self.send_json({'ok': ok, 'message': message, 'pid': body['pid']}, 200 if ok else 400)
+            return True
+        if self.path == '/api/v1/mac/volume':
+            # 音量滑条只认一个数：volume 0-100（端上可再带 muted 一起设）。
+            value = body.get('volume') if isinstance(body, dict) else None
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体需为 {"volume": 0-100}'}, 400)
+                return True
+            muted = body.get('muted')
+            if muted is not None and not isinstance(muted, bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'muted 只能是 true/false'}, 400)
+                return True
+            try:
+                reading = snapshot.set_mac_volume(value, muted=muted)
+            except PermissionError as exc:
+                self.send_json({'ok': False, 'error': 'unsupported-action', 'message': str(exc)}, 400)
+                return True
+            except Exception as exc:  # noqa: BLE001 —— 上游失败如实回，不假装成功
+                self.send_json({'ok': False, 'error': 'volume-set-failed', 'message': str(exc)}, 502)
+                return True
+            self.send_json({'ok': True, **(reading or {})})
             return True
         return False

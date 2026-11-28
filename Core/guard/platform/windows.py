@@ -317,6 +317,15 @@ def stop_audio():
     return 0
 
 
+def audio_volume():
+    """系统输出音量：Windows 没有等价的静音/音量 CLI，读不到就返回 None（不伪造读数）。"""
+    return None
+
+
+def set_audio_volume(volume, muted=None):
+    raise Unsupported('Windows 暂无系统音量控制实现（等真机验证后再补）')
+
+
 def interface_address(iface):
     """iface 在 Windows 上是网卡别名（如 "Wi-Fi"）；取不到回退默认路由地址。"""
     res = _ps(f"(Get-NetIPAddress -InterfaceAlias '{iface}' -AddressFamily IPv4 "

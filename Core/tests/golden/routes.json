@@ -219,7 +219,15 @@
       "pendingCount": "number",
       "sessionId": "string",
       "status": "string",
-      "tools": [],
+      "tools": [
+       {
+        "detail": "string",
+        "name": "string",
+        "raw": "string",
+        "state": "string",
+        "toolId": "string"
+       }
+      ],
       "turnId": "string"
      }
     ]
@@ -236,7 +244,15 @@
      "pendingCount": "number",
      "sessionId": "string",
      "status": "string",
-     "tools": [],
+     "tools": [
+      {
+       "detail": "string",
+       "name": "string",
+       "raw": "string",
+       "state": "string",
+       "toolId": "string"
+      }
+     ],
      "turnId": "string"
     }
    ],
@@ -367,6 +383,16 @@
      "usagePercent": "number"
     }
    ]
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/mac/volume": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "muted": "bool",
+   "ok": "bool",
+   "volume": "number"
   },
   "status": 200
  },
@@ -536,12 +562,50 @@
   "intent": "success",
   "kind": "json",
   "shape": {
+   "aliases": {
+    "color": "string",
+    "linear": "string",
+    "magic": "string"
+   },
    "available": "bool",
+   "defaultMode": "string",
+   "engine": {
+    "adb": "string",
+    "assetDir": "string",
+    "available": "bool",
+    "devices": [
+     "string"
+    ],
+    "enabled": "bool",
+    "libs": "number",
+    "modeCodes": {
+     "blackwhite": "number",
+     "brighten": "number",
+     "enhance": "number",
+     "gray": "number",
+     "original": "number",
+     "saveink": "number"
+    },
+    "modes": [
+     "string"
+    ],
+    "requiresCamscannerApp": "bool",
+    "serial": "string"
+   },
+   "modeLabels": {
+    "blackwhite": "string",
+    "brighten": "string",
+    "enhance": "string",
+    "gray": "string",
+    "original": "string",
+    "saveink": "string"
+   },
    "modes": [
     "string"
    ],
    "ok": "bool",
    "outputDir": "string",
+   "path": "string",
    "runner": "string"
   },
   "status": 200
@@ -1388,30 +1452,26 @@
    "data": {
     "count": "number",
     "entries": {
-     "opencode-ses-de77c3619ffeNV51LJeqMggy1X": {},
-     "opencode-ses-de9517144ffeGiaau48Hsw2v2F": {},
-     "opencode-ses-de9544ef9ffevuEcR87s9UpNcR": {},
-     "opencode-ses-de957aa7affeCIU3S4gmaPR8oE": {},
-     "opencode-ses-de95fd972ffek1iBE0uhZIom1t": {},
-     "opencode-ses-de9d6a736ffeKMGXtRo6WA4frr": {},
-     "opencode-ses-dea5306c2ffeAVD44s9ikLk4wH": {},
-     "opencode-ses-dea714690ffeUJcKZCJOv0A4Hx": {},
-     "opencode-ses-dea738bd0ffetyNuEH1GG1Kvvq": {},
-     "opencode-ses-dea99a668ffeOskdMjQ4gJhDJA": {}
+     "opencode-ses-de36bea91ffe71aeiTCr7OdePb": {},
+     "opencode-ses-de3975399ffe31eXo25ovBFipT": {},
+     "opencode-ses-de3da4d29ffe3Z5i1cnLQBdzHr": {},
+     "opencode-ses-de405bfe5ffe3A9Qzlyn7pxLGi": {},
+     "opencode-ses-de4704c85ffeQCnMvSqE8mbWNo": {},
+     "opencode-ses-de4ef7a6affer3qfbQo8Eoyxr9": {},
+     "opencode-ses-de5041cdbffe3H4wsnZPUNsddw": {},
+     "opencode-ses-de5986ca4ffelB427czD8sMKR6": {}
     },
     "ledgerFile": "string"
    },
    "entries": {
-    "opencode-ses-de77c3619ffeNV51LJeqMggy1X": {},
-    "opencode-ses-de9517144ffeGiaau48Hsw2v2F": {},
-    "opencode-ses-de9544ef9ffevuEcR87s9UpNcR": {},
-    "opencode-ses-de957aa7affeCIU3S4gmaPR8oE": {},
-    "opencode-ses-de95fd972ffek1iBE0uhZIom1t": {},
-    "opencode-ses-de9d6a736ffeKMGXtRo6WA4frr": {},
-    "opencode-ses-dea5306c2ffeAVD44s9ikLk4wH": {},
-    "opencode-ses-dea714690ffeUJcKZCJOv0A4Hx": {},
-    "opencode-ses-dea738bd0ffetyNuEH1GG1Kvvq": {},
-    "opencode-ses-dea99a668ffeOskdMjQ4gJhDJA": {}
+    "opencode-ses-de36bea91ffe71aeiTCr7OdePb": {},
+    "opencode-ses-de3975399ffe31eXo25ovBFipT": {},
+    "opencode-ses-de3da4d29ffe3Z5i1cnLQBdzHr": {},
+    "opencode-ses-de405bfe5ffe3A9Qzlyn7pxLGi": {},
+    "opencode-ses-de4704c85ffeQCnMvSqE8mbWNo": {},
+    "opencode-ses-de4ef7a6affer3qfbQo8Eoyxr9": {},
+    "opencode-ses-de5041cdbffe3H4wsnZPUNsddw": {},
+    "opencode-ses-de5986ca4ffelB427czD8sMKR6": {}
    },
    "error": "null",
    "ledgerFile": "string",

@@ -1196,6 +1196,43 @@ paths:
             application/json: { schema: { type: object } }
         '400':
           $ref: '#/components/responses/ClientError'
+  /api/v1/mac/volume:
+    get:
+      tags: [System]
+      operationId: macVolume
+      summary: 读取 Mac 系统输出音量（0-100）与静音状态
+      description: >-
+        走 macOS `osascript` 的 volume settings，读的是系统输出音量（与菜单栏音量滑块同一个数），
+        不是某个播放器的私有音量。Windows 暂无等价能力，回 502 volume-unavailable，端上写 --。
+      responses:
+        '200':
+          description: '{ok, volume: 0-100, muted: bool}'
+          content:
+            application/json: { schema: { type: object } }
+    post:
+      tags: [System]
+      operationId: macVolumeSet
+      summary: 设置 Mac 系统输出音量
+      description: >-
+        volume 取 0-100（越界夹紧、四舍五入）；可选 muted 同时切换静音开关，
+        不给就保持原静音状态。回设置后的实际读数，与 GET 同一形状。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [volume]
+              properties:
+                volume: { type: number, description: 系统输出音量 0-100 }
+                muted: { type: boolean, description: 顺带切换静音；省略则不动 }
+      responses:
+        '200':
+          description: '{ok, volume, muted} 设置后的读数'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
   /api/v1/tunnel/checkin:
     post:
       tags: [Tunnel]

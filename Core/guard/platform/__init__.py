@@ -128,6 +128,16 @@ def audio_duration(path):
     return _impl.audio_duration(path)
 
 
+def audio_volume():
+    """系统输出音量：{'volume': 0-100, 'muted': bool}；平台没有该概念时返回 None。"""
+    return _impl.audio_volume()
+
+
+def set_audio_volume(volume, muted=None):
+    """设置系统输出音量；平台没有该概念时抛 Unsupported。"""
+    return _impl.set_audio_volume(volume, muted=muted)
+
+
 def play_audio(path):
     """本机扬声器播放，返回 Popen（放完自退）；平台没有播放器时抛 Unsupported。"""
     return _impl.play_audio(path)
@@ -189,7 +199,7 @@ __all__ = ['IMPL_NAME', 'Unsupported', 'exe', 'listeners', 'lan_address', 'prefe
            'applications', 'boot_seconds', 'metrics', 'disk_percent', 'instance_id',
            'current_user', 'pid_owner', 'pid_listening', 'pids_matching', 'kill_pids',
            'alive', 'terminate',
-           'audio_duration', 'play_audio', 'stop_audio', 'interface_address',
+           'audio_duration', 'audio_volume', 'set_audio_volume', 'play_audio', 'stop_audio', 'interface_address',
            'mdns_browse', 'mdns_resolve', 'mdns_listen', 'run_script', 'script_shell',
            'restart_daemon',
            'try_lock', 'unlock']
