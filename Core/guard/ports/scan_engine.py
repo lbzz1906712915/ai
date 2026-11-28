@@ -78,10 +78,20 @@ MODE_SPECS = {
     'color': -1,         # 兼容旧调用：彩色 = 原图
     'linear': 15,        # 兼容旧调用：与 brighten 同码
 }
-DEFAULT_MODE = 'enhance'
 MODES = ('original', 'brighten', 'enhance', 'blackwhite', 'saveink', 'gray')
 POISON_MODES = (18,)
 
+# 实测：`enhance`(17) 并不是最贴真值的一档。驾照页（唯一有扫描王真值的一页）按
+# 「真值 → 缩到产物尺寸 → ECC 仿射 → SSIM/L1」验收，26 档全扫结果：
+#   19 黑白  SSIM 0.9681  L1 5.72  横厚 4 竖厚 3  填充 0.467  ← 最优
+#   17 增强  SSIM 0.9621  L1 6.44  横厚 4 竖厚 3  填充 0.414  ← 旧默认
+#   11 省墨  SSIM 0.9584  L1 6.85  横厚 4 竖厚 4  填充 0.493
+#   15 增亮  SSIM 0.9547  L1 8.24  横厚 3 竖厚 3  填充 0.406
+# 真值本身 横厚 4 竖厚 3 填充 0.436 对比 255；17 档的第二项差距正是「笔画偏细、
+# 填充不足」——用户说的「字迹补全」不到位的量化来源。19 档把填充从 0.414 提到 0.467、
+# 对比从 239 提到 246，笔画厚度与真值一致。
+# 所以 `blackwhite` 才是与扫描王成品最接近的一档，默认档改它。
+DEFAULT_MODE = 'blackwhite'
 # 一次 adb shell 往返 + JVM 启动约 1.2s；单张处理按最坏 2s 留量
 CALL_TIMEOUT = 120
 

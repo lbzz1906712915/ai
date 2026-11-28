@@ -36,7 +36,9 @@ javac -encoding UTF-8 -nowarn -source 8 -target 8 -bootclasspath "$AJAR" \
 javac -encoding UTF-8 -nowarn -source 8 -target 8 -bootclasspath "$AJAR" -d "$B/helper" \
   "$SRC/boot/CsBoot.java" "$SRC/boot/NativeLibs.java" "$SRC/boot/CsRun.java" \
   "$SRC/boot/CsPipeline.java" "$SRC/boot/CsContext.java" "$SRC/boot/FsContext.java" \
-  "$SRC/boot/MemPrefs.java" "$SRC/com/m.java"
+  "$SRC/boot/MemPrefs.java" "$SRC/boot/QualityProbe.java" "$SRC/boot/MethodDump.java" "$SRC/boot/SetterDump.java" \
+  "$SRC/boot/SizeProbe.java" "$SRC/boot/PreferenceProbe.java" "$SRC/boot/PrefPairProbe.java" \
+  "$SRC/com/m.java"
 
 # d8 的输出目录必须预先存在
 "$BT/d8" --min-api 23 --lib "$AJAR" --output "$B/lout" $(find "$B/launcher" -name '*.class') >/dev/null

@@ -50,13 +50,66 @@ public final class CsRun {
             return;
         }
 
+        if ("1".equals(arg(args, "--probe-quality", ""))) {
+            QualityProbe.run(ld);
+            System.out.println("END");
+            System.out.flush();
+            Runtime.getRuntime().halt(0);
+        }
+
+        if ("1".equals(arg(args, "--dump-methods", ""))) {
+            MethodDump.run(ld);
+            System.out.println("END");
+            System.out.flush();
+            Runtime.getRuntime().halt(0);
+        }
+
+        if ("1".equals(arg(args, "--dump-setters", ""))) {
+            SetterDump.run(ld);
+            System.out.println("END");
+            System.out.flush();
+            Runtime.getRuntime().halt(0);
+        }
+
+        if (!arg(args, "--probe-pref", "").isEmpty()) {
+            PreferenceProbe.run(ld);
+            System.out.println("END");
+            System.out.flush();
+            Runtime.getRuntime().halt(0);
+        }
+
+        if (!arg(args, "--probe-pair", "").isEmpty()) {
+            PrefPairProbe.run(ld);
+            System.out.println("END");
+            System.out.flush();
+            Runtime.getRuntime().halt(0);
+        }
+
+        if (!arg(args, "--probe-size", "").isEmpty()) {
+            // --probe-size W,H,b0,b1,b2,b3,b4,b5,b6,b7
+            String s = arg(args, "--probe-size", "");
+            String[] q = s.split(",");
+            int[] border = new int[8];
+            for (int i = 0; i < 8; i++) {
+                border[i] = Integer.parseInt(q[i + 2].trim());
+            }
+            SizeProbe.run(ld, tctx, Integer.parseInt(q[0].trim()),
+                          Integer.parseInt(q[1].trim()), border);
+            System.out.println("END");
+            System.out.flush();
+            Runtime.getRuntime().halt(0);
+        }
+
         if (!single.isEmpty()) {
             String[] parts = single.split("\\|");
             String out = parts.length > 1 ? parts[1] : parts[0] + ".out.png";
             int mode = parts.length > 2 ? Integer.parseInt(parts[2]) : -1;
             boolean trim = parts.length <= 3 || !"0".equals(parts[3]);
             boolean appLike = parts.length <= 4 || !"0".equals(parts[4]);
-            System.out.println("RESULT " + safeScan(ld, tctx, parts[0], out, mode, trim, appLike));
+            int jpeg = parts.length > 5 ? Integer.parseInt(parts[5]) : 0;
+            boolean swap = parts.length > 6 && "1".equals(parts[6]);
+            System.out.println("RESULT " + safeScan(ld, tctx, parts[0], out, mode, trim, appLike,
+                                                   jpeg, swap));
         } else if (!jobfile.isEmpty()) {
             java.io.BufferedReader r = new java.io.BufferedReader(
                     new java.io.InputStreamReader(new java.io.FileInputStream(jobfile), "UTF-8"));
@@ -76,7 +129,31 @@ public final class CsRun {
                 int mode = p.length > 2 ? Integer.parseInt(p[2]) : -1;
                 boolean trim = p.length <= 3 || !"0".equals(p[3]);
                 boolean appLike = p.length <= 4 || !"0".equals(p[4]);
-                String res = safeScan(ld, tctx, p[0], p[1], mode, trim, appLike);
+                int jpeg = p.length > 5 ? Integer.parseInt(p[5]) : 0;
+                boolean swap = p.length > 6 && "1".equals(p[6]);
+                boolean twoPass = p.length > 7 && "1".equals(p[7]);
+                boolean dewrap = p.length <= 8 || !"0".equals(p[8]);
+                int borderApi = p.length > 9 ? Integer.parseInt(p[9]) : 0;
+                int flags = p.length > 10 ? Integer.parseInt(p[10]) : 0;
+                int aB = p.length > 11 ? Integer.parseInt(p[11]) : -1;
+                int aC = p.length > 12 ? Integer.parseInt(p[12]) : -1;
+                int aD = p.length > 13 ? Integer.parseInt(p[13]) : -1;
+                String res;
+                if (twoPass) {
+                    // 第一趟：让它自己检测边框，拿到 border 四点（产物丢弃）
+                    String probe = safeScan(ld, tctx, p[0], p[1] + ".pass1", mode, trim,
+                                            appLike, jpeg, swap, null, dewrap, 0, flags);
+                    int[] b = parseBorder(probe);
+                    // 第二趟：把边框显式回喂，setNeedDetectBorder(false)，这是 App 的做法
+                    res = safeScan(ld, tctx, p[0], p[1], mode, trim, appLike, jpeg, swap, b,
+                                   dewrap, borderApi, flags, aB, aC, aD);
+                    res = res.substring(0, res.length() - 1)
+                          + ",\"pass1\":" + (b == null ? "null" : java.util.Arrays.toString(b))
+                          + "}";
+                } else {
+                    res = safeScan(ld, tctx, p[0], p[1], mode, trim, appLike, jpeg, swap,
+                                   null, dewrap, borderApi, flags, aB, aC, aD);
+                }
                 System.out.println("RESULT " + res);
                 if (res.indexOf("\"ok\":true") >= 0) {
                     ok++;
@@ -110,11 +187,82 @@ public final class CsRun {
      * 直接冒到 main，进程没了，`--batch` 后面的图一张都不跑，端口层也拿不到原因。
      * 这里把整条 cause 链压进 JSON，设备上只跑一次就能看到真正卡在哪。
      */
+    /** 从结果 JSON 里取出 border 四点（`"border":[a,b,c,d,e,f,g,h]`）。 */
+    static int[] parseBorder(String res) {
+        int k = res.indexOf("\"border\":[");
+        if (k < 0) {
+            return null;
+        }
+        int e = res.indexOf(']', k);
+        if (e < 0) {
+            return null;
+        }
+        String[] parts = res.substring(k + 10, e).split(",");
+        if (parts.length < 8) {
+            return null;
+        }
+        int[] b = new int[8];
+        try {
+            for (int i = 0; i < 8; i++) {
+                b[i] = Integer.parseInt(parts[i].trim());
+            }
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        return b;
+    }
+
     static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
                            boolean trim, boolean appLike) {
+        return safeScan(ld, tctx, in, out, mode, trim, appLike, 0);
+    }
+
+    static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
+                           boolean trim, boolean appLike, int jpegFactor) {
+        return safeScan(ld, tctx, in, out, mode, trim, appLike, jpegFactor, false);
+    }
+
+    static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
+                           boolean trim, boolean appLike, int jpegFactor, boolean swapSize) {
+        return safeScan(ld, tctx, in, out, mode, trim, appLike, jpegFactor, swapSize, null);
+    }
+
+    static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
+                           boolean trim, boolean appLike, int jpegFactor, boolean swapSize,
+                           int[] border) {
+        return safeScan(ld, tctx, in, out, mode, trim, appLike, jpegFactor, swapSize, border, true);
+    }
+
+    static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
+                           boolean trim, boolean appLike, int jpegFactor, boolean swapSize,
+                           int[] border, boolean dewrap) {
+        return safeScan(ld, tctx, in, out, mode, trim, appLike, jpegFactor, swapSize, border,
+                        dewrap, 0);
+    }
+
+    static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
+                           boolean trim, boolean appLike, int jpegFactor, boolean swapSize,
+                           int[] border, boolean dewrap, int borderApi) {
+        return safeScan(ld, tctx, in, out, mode, trim, appLike, jpegFactor, swapSize, border,
+                        dewrap, borderApi, 0);
+    }
+
+    static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
+                           boolean trim, boolean appLike, int jpegFactor, boolean swapSize,
+                           int[] border, boolean dewrap, int borderApi, int flags) {
+        return safeScan(ld, tctx, in, out, mode, trim, appLike, jpegFactor, swapSize, border,
+                        dewrap, borderApi, flags, -1, -1, -1);
+    }
+
+    static String safeScan(DexClassLoader ld, int tctx, String in, String out, int mode,
+                           boolean trim, boolean appLike, int jpegFactor, boolean swapSize,
+                           int[] border, boolean dewrap, int borderApi, int flags,
+                           int argBright, int argContrast, int argDetail) {
         try {
             // scanOne 自己就返回带大括号的 JSON，这里不要再包一层
-            return CsPipeline.scanOne(ld, tctx, in, out, mode, trim, appLike);
+            return CsPipeline.scanOne(ld, tctx, in, out, mode, trim, appLike, jpegFactor,
+                                      swapSize, border, dewrap, borderApi, flags,
+                                      argBright, argContrast, argDetail);
         } catch (Throwable t) {
             StringBuilder sb = new StringBuilder("{\"ok\":false,\"error\":\"");
             sb.append(escape(t.getClass().getSimpleName())).append("\",\"input\":\"")

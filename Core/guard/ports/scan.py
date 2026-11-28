@@ -21,13 +21,18 @@
 `setNeedDetectCurveBorder`。我们早前"全开"等于多做三步 App 默认不做的处理，
 成品偏暗偏锐（白度实测低 7 个百分点）。现已按 App 组合为默认（`appLike=true`）。
 
-## 与扫描王成品的差距（真值口径，已收敛）
-用 `扫描王成品.png` 做真值、两边同尺寸 INTER_AREA 后比直方（避免插值把纯白吃掉）：
-  - `brighten` 直方 L1 15.6、白度 74.42%（真值 74.60%），是最贴的一档
-  - `blackwhite` 18.0 / `saveink` 20.3 / `enhance` 30.7
-  - 对照上界：把真值自己重压 JPEG q70 也有 L1 44.7 —— 引擎本身已到位，
-    剩余差异主要是「引擎只出 JPEG」这一条编码路径
-所以不要再往增强强度上调参数：差距已经是编码与裁边，不是增强。
+## 与扫描王成品的差距（真值口径，2026-11-28 定）
+唯一有真值的一页是驾照页（`扫描王成品.png` 1156x787）。**口径**：真值先缩到产物尺寸 →
+ECC 仿射对齐 → 比 SSIM / L1（不要直接比直方：不对齐 + 插值会把差距放大成假差距，
+早前「`brighten` 直方最贴」就是这么误判的）。
+
+26 档全扫结果（`blackwhite` 19 档最优，已设为默认档，详见 `scan_engine.py`）：
+  - 19 黑白  SSIM 0.9681  L1 5.72  横厚 4 竖厚 3  填充 0.467
+  - 17 增强  SSIM 0.9621  L1 6.44  横厚 4 竖厚 3  填充 0.414（旧默认）
+  - 11 省墨  SSIM 0.9584  L1 6.85  横厚 4 竖厚 4  填充 0.493
+  - 真值本身 横厚 4 竖厚 3 填充 0.436 对比 255
+差距不在颜色与拉伸（已证无各向异性：`sy/sx=1.0012`），在**笔画偏细、字块填充不足、行基线偏弯**
+——即「字迹补全」与「字体对齐」。19 档把这几项都拉近真值。
 
 回退是**显式**的：返回值里的 `engine` 字段说明这次是谁干的活，不静默当成扫描王效果。
 """
@@ -46,7 +51,12 @@ RUNNER = pathlib.Path(__file__).resolve().parent.parent / 'scan_runner.py'
 # 旧名 magic/color 保留为别名，避免已有调用方（端上、脚本）失效。
 MODES = ('original', 'brighten', 'enhance', 'blackwhite', 'saveink', 'gray')
 ALIASES = {'magic': 'enhance', 'linear': 'brighten', 'color': 'original'}
-DEFAULT_MODE = 'enhance'
+# 默认档 = 黑白(19)。判据不是「App 默认哪档」，而是「哪档最像扫描王成品」：
+# 驾照页（唯一有扫描王真值的一页）按「真值→缩到产物尺寸→ECC 仿射→SSIM/L1」
+# 验收，26 档全扫，19 档 SSIM 0.9681 / L1 5.72 全面优于 17 档的 0.9621 / 6.44，
+# 且笔画厚度（横4 竖3）与真值一致、字块填充率 0.467 vs 真值 0.436（17 档只有 0.414）。
+# 17 档「笔画偏细、填充不足」正是用户指出的「字迹补全」差距。详见 scan_engine.py。
+DEFAULT_MODE = 'blackwhite'
 # 显示名直接取扫描王 App 的文案（cs_542_renew_117~121 / cs_684_filter_grayscale），
 # 端上原样展示即可，不必自己维护中英对照。
 MODE_LABELS = {'original': '原图', 'brighten': '增亮', 'enhance': '增强锐化',
@@ -157,12 +167,15 @@ def normalize_mode(mode):
     return key if key in MODES else DEFAULT_MODE
 
 
-def enhance(src, dst, mode='enhance', auto_crop=True, grow=0, work=None, timeout=None):
+def enhance(src, dst, mode=None, auto_crop=True, grow=0, work=None, timeout=None):
     """处理一张图，返回处理信息字典。
 
     `src` / `dst` 都是绝对路径；`work` 是回退路径的 cwd（默认取 src 的目录）。
     `grow` 只有本机算法关心（补笔粗细），原生引擎不吃这个参数。
     失败抛 ScanError，由 api 层翻成 JSON。
+
+    `mode` 默认 None → 走 DEFAULT_MODE（黑白 19，与扫描王成品最接近的一档）。
+    不要在这里写死 'enhance'，否则上面的 DEFAULT_MODE 不生效（真踩过）。
 
     回退策略：没有可用设备时静默回退（只是环境问题，用户无从下手）；
     设备在但引擎跑挂了时也回退，但把原因写进 `engineError`——图要给出来，
