@@ -46,8 +46,18 @@ updated: 2026-11-27
 与装着 App 的设备出图**逐字节一致**（六档 md5 全同）。9 个 so + 205MB APK；
 单张 0.35~0.55s，JVM 启动约 1.2s，批量一次进多张摊薄。
 
-与 App 成品差距（真值口径已收敛）：`brighten` 直方 L1 15.7、白度 74.42%（真值 74.60%）；
-而把真值自己重压 JPEG q70 也有 L1 44.7 —— 引擎已到位，剩余差异是编码与裁边，不是增强强度。
+与 App 成品差距（真值口径已收敛）：`brighten` 直方 L1 7.50、白度 78.65%（真值 80.21%），
+六档 SSIM 0.91~0.96 —— 引擎已到位，剩余差异是编码与裁边，不是增强强度。
+
+**验收口径（别再用错的）**：真值比产物大 1.4%，必须先把真值缩到产物尺寸再 ECC 对齐，
+否则 1 像素位移就能把 SSIM 从 0.95 打到 0.47（那 0.46 是假差距，不是画质差距）。
+
+**`trim` 不是旋钮，别再找它**：`TRIM_PIXEL=5` 只在废弃的 `src/Main.java`（自串 JNI 的
+`harness.dex`）里；主路径 `CsPipeline` 只传布尔 `enableTrim`，像素阈值由扫描王自己的
+`AppConfigJson` 决定。早前「源码 5 / 实测 0 更好」的所谓矛盾，是在验证一个不参与执行的常量。
+
+**`original` 与 `gray` 产物字节相同不是 bug**：样本无彩度（`|R-B|` 均值 0.00）时灰度化
+不做功。彩色样张复验：`original` 彩度 48.69 / 93,989B，`gray` 彩度 0.00 / 77,844B，两档分得开。
 
 代码：`Core/guard/scan_harness/`（dex 源码 + build.sh + update_manifest.py）、
 `Core/guard/ports/scan_engine.py`、`Core/scripts/build_scan_harness.sh`。

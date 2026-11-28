@@ -15,3 +15,8 @@ updated: 2026-11-27
 
 **How to apply:** 扫描/OCR 需求先确认还要不要做成 App 入口，别默认往 AI资产 加 OCR 页；算法验证在会话里出对比图。
 
+**2026-11-27 已被取代（主路径换掉）**：不要再按「自研算法」推进扫描出图。现行主路径是直接跑
+扫描全能王 APK 自身的代码（`app_process` + `DexClassLoader` 反射调 `ImageProgressClient`），
+结论与验收口径见 `camscanner-scan-chain-adapted.md`。本文保留的只是「不买商业 SDK」这一条判断，
+以及本机算法作为无设备时的回退（回包 `engine=local` 如实标出）。
+
