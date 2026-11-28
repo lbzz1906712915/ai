@@ -4,10 +4,10 @@ description: 扫描链路不买商业 SDK：DocAligner+手动旋转+原生 PDF�
 type: project
 scope: global
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
-<!-- claim: id=C-560688 kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-560688 kind=judgment since=2026-11-27 links=C-7d20b4 -->
 ### OCR 扫描链路：不买商业 SDK，走开源自研
 扫描全能王官方 SDK 已弃用（商务授权、只回成品图）。链路：CameraX 拍照 → DocAligner 定四角 → 透视加内缩 → 手动旋转定方向 → 增强 → 原生 PdfDocument 导出；Canny+OpenCV 与 iText 同样弃用。
 
@@ -20,3 +20,6 @@ updated: 2026-11-27
 结论与验收口径见 `camscanner-scan-chain-adapted.md`。本文保留的只是「不买商业 SDK」这一条判断，
 以及本机算法作为无设备时的回退（回包 `engine=local` 如实标出）。
 
+<!-- claim: id=C-829a55 kind=judgment since=2026-11-28 links=- -->
+### 2026-11-28 再改判：扫描功能整体已删干净。
+**2026-11-28 再改判：扫描功能整体已删干净。** 跑扫描王 APK 这条主路径同样达不到效果（字迹补全与字体对齐补不上），用户拍板「达不到的话 就清理整掉个功能 删干净」。现行链路是扫描能力整体移除，本文的自研算法清单也不再是回退方案。

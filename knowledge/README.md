@@ -88,3 +88,11 @@
 - [api-semantics-single-source](api-semantics-single-source.md) — 一个功能点只许在一个文件描述、索引入口只准一个；接口语义唯一源为 OpenAPI
 - [ai-asset-graph-four-domains](ai-asset-graph-four-domains.md) — 资产全景图分知识/能力/接口/运行四域，数据由守护统一拼一次，入口在 AI资产侧
 - [practice-wrong-question-habit](practice-wrong-question-habit.md) — 用户练整套题时按指定正确率刻意答错难题，把错题喂进错题本，而不是追求满分
+- [chime-per-turn-once](chime-per-turn-once.md) — 任务完成提醒由守护侧发声，整轮任务只响一声，失败音优先，打断不响
+- [ui-motion-vibrate-at-effective-moment](ui-motion-vibrate-at-effective-moment.md) — 点击展开与悬浮弹窗触发都要带震动，震动对齐动作实际生效时刻；这类动效要写进组件库
+- [fangcun-build-thinking-icon-motion](fangcun-build-thinking-icon-motion.md) — 构建与思考按钮的动效形态：灯泡主题、点燃过程循环播放、老式灯丝居中闪烁，先出草稿
+- [fangcun-chat-stream-char-by-char](fangcun-chat-stream-char-by-char.md) — 聊天流式输出要逐字平滑写出，不能成块突兀出现；历史消息整段直接显示不重播
+- [ai-asset-mac-volume-slider-placement](ai-asset-mac-volume-slider-placement.md) — AI资产 Mac 指标卡卡面只放 CPU/内存/磁盘/电量，音量滑块放在点开后的
+- [browser-download-progress-notification-only](browser-download-progress-notification-only.md) — 浏览器触发下载后地址栏下方不留任何提示容器，进度与结果只在通知栏常驻通知里显示
+- [install-other-channel-apk-keep-data-if-possible](install-other-channel-apk-keep-data-if-possible.md) — 把另一渠道的同一 App 装到已有官方版的设备上，先试保数据覆盖安装，签名冲突就
+- [camscanner-scan-chain-adapted](camscanner-scan-chain-adapted.md) — 扫描王的效果直接跑它自己的代码（app_process 加载 APK）；增强权重
