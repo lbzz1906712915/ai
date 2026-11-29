@@ -24,7 +24,7 @@ import time
 import urllib.parse
 
 from . import (api_doc_md, api_usage, archive, components, config, control, documents, dreams,
-               files,
+               files, share,
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
@@ -1214,6 +1214,30 @@ def search_fetch(query):
     return [], data
 
 
+def share_create(args):
+    """开一条临时分享链接：把本机文件/目录经隧道挂出去给不在白名单的访客设备。
+
+    默认 24 小时过期，最长 7 天；只读；链接只覆盖给定的那个路径。
+    """
+    raw = args.get('path')
+    if not isinstance(raw, str) or not raw.strip():
+        raise ToolError('INVALID_ARGUMENT', 'path 必填：要分享的文件或目录（绝对路径或 ~/…）')
+    try:
+        entry = share.create(raw, args.get('ttlHours'), args.get('label') or '',
+                             args.get('maxDownloads') or 0)
+    except ValueError as exc:
+        raise ToolError('INVALID_ARGUMENT', str(exc)) from None
+    return entry
+
+
+def share_revoke(args):
+    """撤销一条分享链接；expiredOnly=true 时只清过期条目。"""
+    try:
+        return share.revoke(args.get('token'), bool_body(args, 'expiredOnly', False))
+    except ValueError as exc:
+        raise ToolError('NOT_FOUND', str(exc), 404) from None
+
+
 def git_sync(args):
     """Git 资产盘点/提交/推送：一次调用出结果，替代技能侧多轮手工 git 命令。
 
@@ -1581,6 +1605,9 @@ def tool_routes():
             {'method': 'POST', 'path': '/v1/android/reconnect'},
             {'method': 'POST', 'path': '/v1/android/build'},
             {'method': 'POST', 'path': '/v1/git/sync'},
+            {'method': 'GET', 'path': '/v1/share'},
+            {'method': 'POST', 'path': '/v1/share/create'},
+            {'method': 'POST', 'path': '/v1/share/revoke'},
             {'method': 'GET', 'path': '/v1/secret'},
             {'method': 'GET', 'path': '/v1/secret/{category}'},
             {'method': 'POST', 'path': '/v1/secret/{category}'},
@@ -2091,6 +2118,8 @@ def dispatch(method, path, query, body):
             max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
             sid = (query.get('sessionId', [''])[0] or '').strip()
             return 'opencode.session.digest', opencode_call('digest', sid, max_msgs), []
+        if path == '/v1/share':
+            return 'share.list', share.listing(), []
         if path == '/v1/secret':
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
@@ -2149,6 +2178,10 @@ def dispatch(method, path, query, body):
             return 'android.build', build_project(body), []
         if path == '/v1/git/sync':
             return 'git.sync', git_sync(body), []
+        if path == '/v1/share/create':
+            return 'share.create', share_create(body), []
+        if path == '/v1/share/revoke':
+            return 'share.revoke', share_revoke(body), []
         if path.startswith('/v1/secret/'):
             return 'secret.set', secret_store(path[len('/v1/secret/'):], body), []
         if path.startswith('/v1/skill/'):

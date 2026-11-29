@@ -123,8 +123,12 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
             pass
 
     def send_file(self, path, content_type='application/octet-stream', attachment_name=None,
-                  code=200, allow_range=True):
-        """流式发送本机文件（APK、安装包等）。走设备白名单（由调用方 _device_denied 前置）。"""
+                  code=200, allow_range=True, force_download=False):
+        """流式发送本机文件（APK、安装包等）。走设备白名单（由调用方 _device_denied 前置）。
+
+        force_download=True：即使内容是可预览类型（文本/图片/PDF）也按附件下发。
+        浏览器里点一条链接，多数情况只想把它存到本地，不想在页面里渲染（用户 2026-11-29 定）。
+        """
         p = pathlib.Path(path)
         if not p.is_file():
             self.send_json({'ok': False, 'error': 'not-found',
@@ -135,10 +139,28 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
         except OSError as exc:
             self.send_json({'ok': False, 'error': 'stat-failed', 'message': str(exc)}, 500)
             return
-        self._resp = {'status': code, 'file': str(p)}
+        attachment_name = attachment_name or (p.name if force_download else None)
+        # Range 断点续传：浏览器/下载器真正要的是 206 + Content-Range 分片，
+        # 以前只发了 Accept-Ranges 声明却没处理请求头，续传一律从头再来（2026-11-29 补）。
+        first, last = 0, size - 1
+        if allow_range and size:
+            rng = self.parse_range(size)
+            if rng == 'unsatisfiable':
+                self.send_response(416)
+                self.send_header('Content-Range', f'bytes */{size}')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            if rng:
+                first, last = rng
+                code = 206
+        length = (last - first + 1) if size else 0
+        self._resp = {'status': code, 'file': str(p), 'bytes': length}
         self.send_response(code)
         self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(size))
+        self.send_header('Content-Length', str(length))
+        if code == 206:
+            self.send_header('Content-Range', f'bytes {first}-{last}/{size}')
         if attachment_name:
             # 头必须 latin-1 可编码：中文名直接塞进去会在 send_header 抛 UnicodeEncodeError、
             # 响应体整个发不出来（2026-10-29 files/raw 中文 mp3 实测 0 字节）。
@@ -156,19 +178,50 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', _cors)
             self.send_header('Vary', 'Origin')
         self.end_headers()
+        sent = 0
         try:
             with p.open('rb') as fh:
-                while True:
-                    chunk = fh.read(64 * 1024)
+                if first:
+                    fh.seek(first)
+                left = length
+                while left > 0:
+                    chunk = fh.read(min(64 * 1024, left))
                     if not chunk:
                         break
                     self.wfile.write(chunk)
+                    left -= len(chunk)
+                    sent += len(chunk)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             self.close_connection = True
         try:
             self._flush_api_call()
         except Exception:
             pass
+        # 真实发出的字节数：分享链接按它记账（Range 分片只算一片，不能按整份算）。
+        return sent
+
+    def parse_range(self, size):
+        """解析 Range 头：返回 (first, last) / None（忽略范围，整份发） / 'unsatisfiable'。"""
+        raw = (self.headers.get('Range') or '').strip()
+        if not raw.lower().startswith('bytes=') or not size:
+            return None
+        spec = raw[6:].strip()
+        if ',' in spec:      # 多段范围不实现（播放器与浏览器下载器都只发单段）
+            return None
+        try:
+            start_s, _, end_s = spec.partition('-')
+            if not start_s:                     # bytes=-N：最后 N 字节
+                n = int(end_s)
+                if n <= 0:
+                    return 'unsatisfiable'
+                return max(0, size - n), size - 1
+            start = int(start_s)
+            end = int(end_s) if end_s.strip() else size - 1
+        except ValueError:
+            return None
+        if start >= size or start < 0:
+            return 'unsatisfiable'
+        return start, min(end, size - 1)
 
     def send_bytes(self, data, content_type='application/octet-stream', attachment_name=None,
                    code=200, extra_headers=None):

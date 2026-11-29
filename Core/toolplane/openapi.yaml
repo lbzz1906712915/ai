@@ -47,6 +47,8 @@ tags:
     description: 构建安装与设备调试
   - name: Git
     description: AI 资产仓库同步
+  - name: Share
+    description: 临时分享链接（把本机文件/目录挂给不在白名单的设备下载，默认一天过期，可撤销）
   - name: Schedule
     description: 定时任务排班与运行记录（只读）
   - name: Secret
@@ -588,6 +590,63 @@ paths:
         '409': { $ref: '#/components/responses/ConflictError' }
         '500': { $ref: '#/components/responses/ServerError' }
         '504': { $ref: '#/components/responses/TimeoutError' }
+  /v1/share:
+    get:
+      tags: [Share]
+      operationId: listShareLinks
+      summary: 临时分享链接清单（AI 侧）
+      description: >-
+        列出当前有效链接，每条带 `url`（隧道公网地址，直接发给别人）与 `lanUrl`（局域网地址，
+        同一 WiFi 下更快）。过期条目就地清掉。给访客设备传文件时先看这里有没有现成的，没有再造新链接。
+      responses: { '200': { $ref: '#/components/responses/Success' } }
+  /v1/share/create:
+    post:
+      tags: [Share]
+      operationId: createShareLink
+      summary: 开一条临时分享链接（默认一天过期，给不在白名单的设备下载）
+      description: >-
+        把本机一个文件或目录挂出去，返回一条可直接发给别人的地址。**用途**：用户要把安装包、
+        截图、压缩包之类发给平板/别人的手机/临时电脑，对方没有 X-Android-ID 白名单。
+        默认 24 小时过期，`ttlHours` 可改（1–168）；`maxDownloads` 限次数（0 不限）。
+        只读，且只覆盖被分享的那个路径：目录只能在内部向下导航，`..` 穿越当作不存在。
+        文件不复制不打包，链接直接指向原文件——过期只失效链接，不动用户的文件。
+        返回里的 `url` 是隧道公网地址（外面能访问），`lanUrl` 是局域网地址（同一 WiFi 更快）。
+        取用情况看 `hits` / `bytesSent` / `lastHitAt`；要提前失效用 POST /v1/share/revoke。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string, description: '要分享的文件或目录（绝对路径或 ~/…）' }
+                ttlHours: { type: integer, default: 24, minimum: 1, maximum: 168, description: '有效小时数，默认 24，最长 168（7 天）' }
+                maxDownloads: { type: integer, default: 0, minimum: 0, description: '最多取用次数，0 不限' }
+                label: { type: string, maxLength: 80, description: '给链接起个名字，清单里好认' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+  /v1/share/revoke:
+    post:
+      tags: [Share]
+      operationId: revokeShareLink
+      summary: 撤销临时分享链接
+      description: >-
+        `{"token": "…"}` 立即撤销一条（对方再打开就是 404）；`{"expiredOnly": true}` 只清过期条目。
+        不指定 token 时按 expiredOnly 处理。token 不存在回 NOT_FOUND。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: { type: string, description: '要撤销的 token' }
+                expiredOnly: { type: boolean, default: false, description: '只清过期条目' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '404': { $ref: '#/components/responses/NotFoundError' }
   /v1/git/sync:
     post:
       tags: [Git]

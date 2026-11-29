@@ -29,6 +29,8 @@ tags:
     description: 88FRP 隧道（签到/额度）
   - name: Files
     description: 本机文件浏览（只读，需允许清单内的设备标识）
+  - name: Share
+    description: 临时分享链接（凭 token 访问，有时效、可撤销，给不在白名单的访客设备用）
   - name: Schedule
     description: 定时任务（守护进程内到点自动跑的任务：清单、开关、触发时刻、手动运行）
   - name: Finger
@@ -555,6 +557,112 @@ paths:
           description: 文件不存在
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/share:
+    get:
+      tags: [Share]
+      operationId: listShareLinks
+      summary: 临时分享链接清单
+      description: >-
+        要求允许清单内的设备标识。列出当前有效的分享链接（新的在前），每条带 token、公网地址 url、
+        局域网地址 lanUrl、剩余小时数、已下载次数与字节数。过期条目在读取时就地清掉，不留半截记录。
+      responses:
+        '200':
+          description: 有效链接清单，含 publicBase / lanBase 基址
+          content:
+            application/json: { schema: { type: object } }
+        '403':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/share/create:
+    post:
+      tags: [Share]
+      operationId: createShareLink
+      summary: 创建临时分享链接（默认一天过期）
+      description: >-
+        要求允许清单内的设备标识。把一个本机文件或目录挂出去给**不在白名单**的设备下（访客手机/平板/临时电脑）：
+        返回一条 `http://<隧道地址>:<端口>/s/<token>` 地址，凭 token 访问，不走 X-Android-ID 白名单。
+        默认 24 小时过期，ttlHours 可改（1–168）；maxDownloads 限制下载次数（0 不限）。
+        只读、且只覆盖被分享的那个路径——目录只能在内部向下导航，`..` 穿越一律当作不存在。
+        文件不复制不打包，链接直接指向原文件，过期只失效链接。"已过期" 与 "被撤销" 对外都是 404。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string, description: '要分享的文件或目录（绝对路径或 ~/…）' }
+                ttlHours: { type: integer, default: 24, minimum: 1, maximum: 168, description: '有效小时数，默认 24，最长 168（7 天）' }
+                maxDownloads: { type: integer, default: 0, minimum: 0, description: '最多取用次数，0 表示不限' }
+                label: { type: string, maxLength: 80, description: '给这条链接起个名字，方便清单里辨认' }
+      responses:
+        '200':
+          description: 创建成功，返回分享记录（含 url / lanUrl / expiresAtIso / remainingHours）
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 路径不存在或参数不合法
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '403':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/share/revoke:
+    post:
+      tags: [Share]
+      operationId: revokeShareLink
+      summary: 撤销分享链接
+      description: >-
+        立即让一条链接失效（对方再打开就是 404）。body 给 `{"token": "…"}` 撤销指定一条；
+        给 `{"expiredOnly": true}` 则只清过期条目。token 不存在或已过期回 404。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: { type: string, description: 要撤销的链接 token（与 expiredOnly 二选一） }
+                expiredOnly: { type: boolean, default: false, description: '只清过期条目，不指定 token 时用' }
+      responses:
+        '200':
+          description: 撤销结果，返回被移除的 token 列表
+          content:
+            application/json: { schema: { type: object } }
+        '404':
+          description: 没有这条链接
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /s/{token}:
+    get:
+      tags: [Share]
+      operationId: openShareLink
+      summary: 打开分享链接（对外公开页，凭 token）
+      description: >-
+        访客设备直接打开的地址，**不需要**任何设备标识：token 本身就是凭证。
+        文件按附件下发（`?d=1` 强制附件，不论类型）；目录回一张可在手机浏览器里点的清单页，
+        子路径直接在地址后拼接。支持 Range 断点续传。失效/过期/取用次数用完一律 404 页面。
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+          description: 创建时返回的 token
+        - name: d
+          in: query
+          required: false
+          schema: { type: string, enum: ['1'] }
+          description: '传 1 强制按附件下载（不传时文件也默认按附件下发）'
+      responses:
+        '200':
+          description: 文件字节流或目录清单页
+        '206':
+          description: Range 分片
+        '404':
+          description: 链接已失效或路径不存在
   /api/v1/files/raw:
     get:
       tags: [Files]

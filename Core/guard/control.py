@@ -51,6 +51,10 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/discovery', 'aliases': ['/.well-known/guard.json', '/.well-known/dsh.json']},
             {'method': 'GET', 'path': '/h5/{plugin}/{file}'},
             {'method': 'GET', 'path': '/dl/{file}'},
+            {'method': 'GET', 'path': '/api/v1/share'},
+            {'method': 'POST', 'path': '/api/v1/share/create'},
+            {'method': 'POST', 'path': '/api/v1/share/revoke'},
+            {'method': 'GET', 'path': '/s/{token}'},
             {'method': 'GET', 'path': '/api/v1/documents'},
             {'method': 'GET', 'path': '/api/v1/documents/{id}'},
             {'method': 'GET', 'path': '/api/v1/search/all'},
@@ -243,7 +247,14 @@ for _m, _rs in {
              ('mgmt', 'GET', '/api/v1/files/zip-list'), ('mgmt', 'GET', '/api/v1/files/zip-entry'),
              ('mgmt', 'POST', '/api/v1/files/rename'), ('mgmt', 'POST', '/api/v1/files/delete'),
              ('mgmt', 'POST', '/api/v1/files/write'), ('mgmt', 'POST', '/api/v1/files/compress'),
-             ('mgmt', 'POST', '/api/v1/files/upload')],
+             ('mgmt', 'POST', '/api/v1/files/upload'),
+             ('mgmt', 'GET', '/api/v1/share'),
+             ('mgmt', 'POST', '/api/v1/share/create'),
+             ('mgmt', 'POST', '/api/v1/share/revoke'),
+             ('mgmt', 'GET', '/s/{token}'),
+             ('tools', 'GET', '/v1/share'),
+             ('tools', 'POST', '/v1/share/create'),
+             ('tools', 'POST', '/v1/share/revoke')],
     '定时任务': [('tools', 'GET', '/v1/schedule/tasks')],
     '联网搜索': [('mgmt', 'GET', '/api/v1/websearch/status'),
                 ('tools', 'GET', '/v1/search'), ('tools', 'GET', '/v1/search/fetch')],
@@ -320,7 +331,7 @@ _HELP_HINTS = {
     '隧道': '内网穿透额度、总览与签到',
     '额度': '供应商密钥读取与 b.ai 今日消耗基线',
     '模型': '模型库开关与增删',
-    '文件': '目录浏览、文本读写、压缩与上传',
+    '文件': '目录浏览、文本读写、压缩、上传与临时分享链接',
     '定时任务': '排班清单：开关、时刻、下次触发、上次结果',
     '早听': '语音播放控制',
     'Bridge 聊天': '会话、事件流、发消息、提问与权限应答',
@@ -523,6 +534,11 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
         if parsed.path.startswith('/dl/'):
             # 安装包下载同样先于设备校验：手机点链接就能下，没有业务数据可泄露。
             self._send_dl(parsed.path)
+            return
+        if parsed.path.startswith('/s/') or parsed.path == '/s':
+            # 临时分享链接：凭 token 访问，不走设备白名单（访客设备没有标识）。
+            # 只读、有时效、只覆盖被分享的那个路径；校验全在 share 模块里。
+            self._send_share(parsed.path, urllib.parse.parse_qs(parsed.query))
             return
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
             return

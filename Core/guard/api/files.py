@@ -1,10 +1,11 @@
-"""文件与静态资源域：文档板块、文件浏览与读写、安装包分发、H5 插件壳。"""
+"""文件与静态资源域：文档板块、文件浏览与读写、安装包分发、H5 插件壳、临时分享链接。"""
 
 import mimetypes
 import pathlib
 import urllib.parse
 
-from .. import archive, config, documents, files, h5_assets, imaging, memory, search_all
+from .. import (archive, config, documents, files, h5_assets, imaging, memory,
+                search_all, share)
 
 
 class _LimitedBody:
@@ -32,6 +33,11 @@ class FilesApi:
 
     def _get_files(self, parsed):
         """本域 GET 路由；返回 True 表示已处理（含错误响应）。"""
+        if parsed.path == '/api/v1/share':
+            if self._device_denied(urllib.parse.parse_qs(parsed.query)):
+                return True
+            self.send_json(share.listing())
+            return True
         if parsed.path == '/api/v1/h5/pull':
             plugin = urllib.parse.parse_qs(parsed.query).get('plugin', [''])[0]
             data, count = h5_assets.bundle(plugin)
@@ -210,6 +216,41 @@ class FilesApi:
 
     def _post_files(self, body):
         """本域 POST 路由；返回 True 表示已处理（含错误响应）。"""
+        if self.path.rstrip('/') == '/api/v1/share/create':
+            params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
+            if not files.allowed_device(device):
+                self.send_json({'ok': False, 'error': 'device-not-allowed',
+                                'message': '这台设备不在允许清单内，创建分享链接已拒绝'}, 401)
+                return True
+            body = self.read_json_body()
+            if body is None:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON，带上 path（要分享的文件或目录）'}, 400)
+                return True
+            try:
+                payload = share.create(body.get('path', ''), body.get('ttlHours'),
+                                       body.get('label', ''), body.get('maxDownloads', 0))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': str(exc)}, 400)
+                return True
+            self.send_json({'ok': True, 'share': payload})
+            return True
+        if self.path.rstrip('/') == '/api/v1/share/revoke':
+            if self._device_denied(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)):
+                return True
+            body = self.read_json_body()
+            if body is None:
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"token": "…"} 或 {"expiredOnly": true}'}, 400)
+                return True
+            try:
+                payload = share.revoke(body.get('token'), bool(body.get('expiredOnly')))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'not-found', 'message': str(exc)}, 404)
+                return True
+            self.send_json(payload)
+            return True
         if self.path.rstrip('/') == '/api/v1/scan/pdf':
             # 多张成品图 → 一个多页 PDF。入参给图（.tmp 里刚处理完的成品或任意本机图），
             # 出参给 PDF 的绝对路径，端上再去 /api/v1/files/raw 取。
@@ -350,6 +391,80 @@ class FilesApi:
         self.send_file(str(target), content_type=ctype,
                        attachment_name=target.name if as_attachment else None)
 
+
+    def _send_share(self, path, query):
+        """临时分享链接的对外页面：/s/<token>[/<子路径>]?d=1。
+
+        token 就是全部凭证（不过白名单）；文件直接按附件下发，目录给一张清单页。
+        ?d=1 强制按附件下载：浏览器里点一条链接多数只想把它存下来，不想在页面里渲染。
+        """
+        rest = path[len('/s/'):] if path not in ('/s', '/s/') else ''
+        sub = ''
+        token = rest
+        if rest and '/' in rest:
+            token, sub = rest.split('/', 1)
+        token = urllib.parse.unquote(token).strip('/')
+        entry = share.resolve(token)
+        if entry is None:
+            self._send_share_notice('链接已失效',
+                                    '这条分享链接已经过期、被撤销，或取用次数已用完。请向发链接的人重新要一条。',
+                                    404)
+            return
+        target = share.locate(entry, urllib.parse.unquote(sub))
+        if target is None or not target.exists():
+            self._send_share_notice('找不到这个位置', '分享的目录里没有这一项，可能已被移动或删除。', 404)
+            return
+        force = (query.get('d', ['0'])[0] or '').lower() in ('1', 'true', 'yes')
+        if target.is_dir():
+            try:
+                listing = files.list_dir(str(target), show_hidden=False, limit=2000)
+            except OSError as exc:
+                self._send_share_notice('读不了这个目录', f'目录读取失败：{exc}', 500)
+                return
+            if not listing.get('ok'):
+                self._send_share_notice('读不了这个目录',
+                                        listing.get('message') or '目录读取失败', 500)
+                return
+            html = share.dir_page(entry, urllib.parse.unquote(sub), listing['entries'])
+            share.record_hit(token)
+            self.send_html(html)
+            return
+        name = target.name
+        if target == pathlib.Path(entry['path']):
+            name = entry.get('name') or name
+        ctype = mimetypes.guess_type(name)[0] or 'application/octet-stream'
+        if ctype.startswith('text/'):
+            ctype += '; charset=utf-8'
+        before = target.stat().st_size
+        # 先记账再发：浏览器中途断开也要算这次取用（否则「限下载次数」形同虚设）。
+        # 字节数按 Range 请求要发的长度算，不能按整份大小算（分片下载不该记成整份流量）。
+        want = before
+        rng = self.parse_range(before)
+        if isinstance(rng, tuple):
+            want = rng[1] - rng[0] + 1
+        share.record_hit(token, want)
+        self.send_file(str(target), content_type=ctype, attachment_name=name,
+                       force_download=force or ctype.startswith('application/vnd.android'))
+
+    def _send_share_notice(self, title, message, code):
+        self._resp = {'status': code, 'share': title}
+        body = share.notice(title, message).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_html(self, html, code=200):
+        body = html.encode('utf-8')
+        self._resp = {'status': code, 'html': len(body)}
+        self.send_response(code)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
 
     def _handle_files_upload(self):
         """POST /api/v1/files/upload：手机分享来的文件按原始字节流落 ~/AI/.tmp/。
