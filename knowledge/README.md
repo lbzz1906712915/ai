@@ -10,6 +10,8 @@
 - [feedback-ui-preview-before-component-library](feedback-ui-preview-before-component-library.md) — UI 先落效果再入组件库
 - [user-prefers-rebuild-over-patching](user-prefers-rebuild-over-patching.md) — 结构性问题用户接受推倒重来，不认在旧结构上加边加字段的补丁
 - [diagram-base-deprecated](diagram-base-deprecated.md) — 方案取舍：图表底座做过又弃用
+- [ui-draft-no-build-until-user-approves](ui-draft-no-build-until-user-approves.md) — 用户只要草稿时只交草稿页与图，不说「落地」就不碰代码、不打包发版
+- [user-algorithm-learning-shape-over-code](user-algorithm-learning-shape-over-code.md) — 用户是软件工程出身，学算法只要认问题形状、挑算法族和验收，代码交给 AI 写
 
 ## 执行纪律
 - [agent-execution-discipline](agent-execution-discipline.md) — 执行纪律汇总
@@ -90,9 +92,12 @@
 - [practice-wrong-question-habit](practice-wrong-question-habit.md) — 用户练整套题时按指定正确率刻意答错难题，把错题喂进错题本，而不是追求满分
 - [chime-per-turn-once](chime-per-turn-once.md) — 任务完成提醒由守护侧发声，整轮任务只响一声，失败音优先，打断不响
 - [ui-motion-vibrate-at-effective-moment](ui-motion-vibrate-at-effective-moment.md) — 点击展开与悬浮弹窗触发都要带震动，震动对齐动作实际生效时刻；这类动效要写进组件库
-- [fangcun-build-thinking-icon-motion](fangcun-build-thinking-icon-motion.md) — 构建与思考按钮的动效形态：灯泡主题、点燃过程循环播放、老式灯丝居中闪烁，先出草稿
+- [fangcun-build-thinking-icon-motion](fangcun-build-thinking-icon-motion.md) — 思考图标定为天平并与齿轮同规格，灯丝灯泡、云气泡、无限符号已弃用
 - [fangcun-chat-stream-char-by-char](fangcun-chat-stream-char-by-char.md) — 聊天流式输出要逐字平滑写出，不能成块突兀出现；历史消息整段直接显示不重播
 - [ai-asset-mac-volume-slider-placement](ai-asset-mac-volume-slider-placement.md) — AI资产 Mac 指标卡卡面只放 CPU/内存/磁盘/电量，音量滑块放在点开后的
 - [browser-download-progress-notification-only](browser-download-progress-notification-only.md) — 浏览器触发下载后地址栏下方不留任何提示容器，进度与结果只在通知栏常驻通知里显示
 - [install-other-channel-apk-keep-data-if-possible](install-other-channel-apk-keep-data-if-possible.md) — 把另一渠道的同一 App 装到已有官方版的设备上，先试保数据覆盖安装，签名冲突就
 - [camscanner-scan-chain-adapted](camscanner-scan-chain-adapted.md) — 扫描王的效果直接跑它自己的代码（app_process 加载 APK）；增强权重
+- [guard-share-link-default-24h](guard-share-link-default-24h.md) — 用户要文件时直接生成守护的分享链接，默认 24 小时自然过期，不需要白名单设备
+- [fangcun-voice-call-pipeline-choice](fangcun-voice-call-pipeline-choice.md) — 语音通话方向仍未拍板：端到端只支持 OpenAI 且不能用工具，分段模式任意模型
+- [fangcun-voice-first-token-latency-budget](fangcun-voice-first-token-latency-budget.md) — 语音通话要求首字 300–500ms 才像对话，DeepSeek Flash 各
