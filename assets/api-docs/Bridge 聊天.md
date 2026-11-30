@@ -215,6 +215,7 @@ App 模型页换模型时推一次，聊天请求带 provider/model 时守护也
 | `files` | array<object> | 否 | 聊天附件；uri 用上传接口回包里的 path（file:// 绝对路径，文件须存在且 20 MiB 内） |
 | `files[].uri` | string | 是 | file:// 开头的电脑侧绝对路径 |
 | `files[].name` | string | 否 | 展示名（缺省由 serve 按路径取） |
+| `delivery` | string | 否 | 投递时机；省略=steer（本轮下一次模型调用前插进去）。queue=排在当前轮次之后， 轮次跑完再由 serve 一条条投递，未投递的停在收件箱（见 GET /api/v1/bridge/inbox）。 |
 
 ```json
 {
@@ -227,7 +228,8 @@ App 模型页换模型时推一次，聊天请求带 provider/model 时守护也
       "uri": "...",
       "name": "..."
     }
-  ]
+  ],
+  "delivery": "steer"
 }
 ```
 
@@ -248,13 +250,87 @@ curl -X POST '{{base}}/api/v1/bridge/prompt' \
       "uri": "...",
       "name": "..."
     }
-  ]
+  ],
+  "delivery": "steer"
 }'
 ```
 
 ### 说明
 
-守护把消息转发 opencode serve 的 prompt_async（轮次本体在 OpenCode 里跑）， 立刻回 Envelope data={sessionId}。sessionId = 空：开新会话（标题取首条消息前 40 字）； 非空：直接在那个会话追问。给了 provider+model 由守护按 BRIDGE_PROVIDER_ALIAS 翻成 opencode 侧 id 随请求附上，并记为用户当前选择。files 是聊天附件 （2026-11-10 聊天加号上传）： 发的元素 {uri, name 可选}，uri 用 POST /api/v1/files/upload 回包里的电脑侧绝对路径（file://），serve 收理后按文件 字节读入并转给模型——图片要走支持视觉输入的模型； 一批最多 8 个，单个 20 MiB 内， 文件必须真实存在。同会话已在跑（桥旁路 busy）直接 409 BRIDGE_SESSION_BUSY，不排队；不同会话并行。 输出与状态走 GET /api/v1/bridge/events（端上订阅一次，按 sessionID 过滤）。 非回环来源必须携带允许清单内的 X-Android-ID。 会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED。
+守护把消息转发 opencode serve 的 prompt_async（轮次本体在 OpenCode 里跑）， 立刻回 Envelope data={sessionId}。sessionId = 空：开新会话（标题取首条消息前 40 字）； 非空：直接在那个会话追问。给了 provider+model 由守护按 BRIDGE_PROVIDER_ALIAS 翻成 opencode 侧 id 随请求附上，并记为用户当前选择。files 是聊天附件 （2026-11-10 聊天加号上传）： 发的元素 {uri, name 可选}，uri 用 POST /api/v1/files/upload 回包里的电脑侧绝对路径（file://），serve 收理后按文件 字节读入并转给模型——图片要走支持视觉输入的模型； 一批最多 8 个，单个 20 MiB 内， 文件必须真实存在。delivery=queue 时不进正文、先进收件箱， 等当前轮次跑完再投递（端上「任务在跑又发一条」走这条）；不给 delivery 就按 steer 直接进本轮。 不同会话并行。 输出与状态走 GET /api/v1/bridge/events（端上订阅一次，按 sessionID 过滤）。 非回环来源必须携带允许清单内的 X-Android-ID。 会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED。
+
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
+
+<!-- /route -->
+
+<!-- route: GET /api/v1/bridge/inbox -->
+
+### 调用地址
+
+`GET {{base}}/api/v1/bridge/inbox`
+
+### 入参
+
+**路径与查询参数**
+
+| 名称 | 位置 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- | --- |
+| `id` | 查询串 | string | 是 | 会话 id |
+
+### 出参
+
+### 调用示例
+
+```bash
+curl -X GET '{{base}}/api/v1/bridge/inbox?id='
+```
+
+### 说明
+
+读 opencode serve 的 GET /session/:id/inbox：只有 delivery=queue 发进去的消息会停在这里， 当前轮次跑完后 serve 按序一条条投递，投出即从箱里消失（正文与状态照旧走事件流）。 端上据此在输入框上方列出「待发」并允许撤销。非回环来源必须携带允许清单内的 X-Android-ID。 缺 id 400 INVALID_REQUEST，桥读取失败 502 BRIDGE_INBOX_FAILED。
+
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
+
+<!-- /route -->
+
+<!-- route: POST /api/v1/bridge/inbox/remove -->
+
+### 调用地址
+
+`POST {{base}}/api/v1/bridge/inbox/remove`
+
+### 入参
+
+**请求体**（`application/json`，必填）
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `sessionId` | string | 是 | 会话 id |
+| `id` | string | 是 | 排队消息 id（见 GET /api/v1/bridge/inbox） |
+
+```json
+{
+  "sessionId": "...",
+  "id": "..."
+}
+```
+
+### 出参
+
+### 调用示例
+
+```bash
+curl -X POST '{{base}}/api/v1/bridge/inbox/remove' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "sessionId": "...",
+  "id": "..."
+}'
+```
+
+### 说明
+
+透传 serve 的 DELETE /session/:id/inbox/:itemId（成功回 204 空体）。只动收件箱： 已经在跑或已投递的消息撤不回来（那是打断的活）。非回环来源必须携带允许清单内的 X-Android-ID。 缺字段 400，桥失败 502 BRIDGE_INBOX_FAILED。
 
 标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
@@ -550,6 +626,49 @@ curl -X POST '{{base}}/api/v1/bridge/session/fork' \
 ### 说明
 
 经桥调 serve POST /session/:id/fork：新会话携带与原会话到此刻为止的同一段 上下文（引擎按当前消息边界整段复制），之后两边各自对话互不影响； 标题自动「原标题 (fork #N)」。 手机端长按会话气泡点「分支」后调它， 端上刷新会话清单并切到分身。 非回环来源必须携带允许清单内的 X-Android-ID。 回包 data={sessionID, title}，缺 id 400 INVALID_REQUEST，会话不存在/桥失败 502 BRIDGE_FORK_FAILED。
+
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
+
+<!-- /route -->
+
+<!-- route: POST /api/v1/bridge/session/lock -->
+
+### 调用地址
+
+`POST {{base}}/api/v1/bridge/session/lock`
+
+### 入参
+
+**请求体**（`application/json`，必填）
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | string | 是 | 会话 id（来自 GET /api/v1/bridge/sessions） |
+| `locked` | boolean | 是 | true 锁住（提炼不删）/ false 解锁 |
+
+```json
+{
+  "id": "...",
+  "locked": true
+}
+```
+
+### 出参
+
+### 调用示例
+
+```bash
+curl -X POST '{{base}}/api/v1/bridge/session/lock' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "id": "...",
+  "locked": true
+}'
+```
+
+### 说明
+
+锁定是用户的长期选择，存守护 state 目录（opencode-locks.json），与会话本身无关。 每日深夜的会话记忆提炼照旧读锁住的会话并归档，但删原文那一步跳过它们； 其余会话照原口径处理完就删。手机端在侧栏会话行右滑锁定、行首长按菜单也能锁， 回包里的 lockedSessions 是当前全部锁住的 id，端上据此画锁标。 非回环来源必须携带允许清单内的 X-Android-ID。 缺 id 或 locked 不是布尔值 400 INVALID_REQUEST， 写锁文件失败 502 BRIDGE_LOCK_FAILED。
 
 标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
