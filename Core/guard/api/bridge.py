@@ -93,6 +93,11 @@ class BridgeApi:
             # OpenCode 原生事件流（serve /event 原样转发）：端上状态与实时输出的唯一来源
             self._stream_bridge_events()
             return True
+        elif parsed.path == '/api/v1/bridge/inbox':
+            # 排队收件箱（2026-11-30）：任务在跑时又发的一条消息排在这里，
+            # 当前轮次跑完 serve 按序投递；端上据此在输入框上方列出「待发」并允许撤销。
+            self._bridge_inbox(urllib.parse.parse_qs(parsed.query))
+            return True
         elif parsed.path == '/api/v1/chat/events':
             # 聊天域事件流：守护侧把 serve 事件归类成端无关契约（带 seq，可续传）
             self._stream_chat_events(urllib.parse.parse_qs(parsed.query))
@@ -124,6 +129,25 @@ class BridgeApi:
                                         502)), 502)
                 return True
             self.send_json(toolplane.envelope('POST /api/v1/bridge/session/delete', rid, payload))
+            return True
+        if finger_path == '/api/v1/bridge/session/lock':
+            # 锁定会话：锁住的会话深夜记忆提炼后仍保留原文。只管持久标记，不动会话本身。
+            if not isinstance(body, dict) or not isinstance(body.get('id'), str) \
+                    or not body['id'].strip() or not isinstance(body.get('locked'), bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"id": "会话 id", "locked": true}'}, 400)
+                return True
+            from .. import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            try:
+                payload = bridge.lock_session(body['id'].strip(), body['locked'])
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/session/lock', rid,
+                    toolplane.ToolError('BRIDGE_LOCK_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return True
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/session/lock', rid, payload))
             return True
         if finger_path == '/api/v1/bridge/session/fork':
             # 会话分叉：管理面只做参数校验与错误映射，真分身在 bridge（serve 原生 /session/:id/fork）。
@@ -292,6 +316,27 @@ class BridgeApi:
                 return True
             self.send_json(toolplane.envelope('POST /api/v1/bridge/permission/reply', rid, payload))
             return True
+        if finger_path == '/api/v1/bridge/inbox/remove':
+            # 撤销一条还没投递的排队消息：只动收件箱，已在跑/已投递的撤不回来。
+            if not isinstance(body, dict) or not isinstance(body.get('sessionId'), str) \
+                    or not body['sessionId'].strip() \
+                    or not isinstance(body.get('id'), str) or not body['id'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"sessionId": "ses…", "id": "msg…"}'
+                                           '（id 见 GET /api/v1/bridge/inbox）'}, 400)
+                return True
+            from .. import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            try:
+                payload = bridge.session_inbox_remove(body['sessionId'].strip(), body['id'].strip())
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/inbox/remove', rid,
+                    toolplane.ToolError('BRIDGE_INBOX_FAILED', str(exc) or exc.__class__.__name__,
+                                        502)), 502)
+                return True
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/inbox/remove', rid, payload))
+            return True
         if finger_path == '/api/v1/bridge/prompt':
             # Bridge 发消息：守护只转发 serve 的 prompt_async，立刻回 sessionId。
             # 输出与状态全部走 GET /api/v1/bridge/events（端上自己解析，没有二次流）。
@@ -333,6 +378,13 @@ class BridgeApi:
                 self.send_json({'ok': False, 'error': 'bad-request',
                                 'message': 'agent 只认 build（直接执行）或 plan（只读规划），省略=沿用会话当前 agent'}, 400)
                 return True
+            # 投递时机（2026-11-30）：省略=steer（本轮下一次模型调用前插进去，旧行为）；
+            # queue=排在当前轮次之后。端上「任务在跑又发了一条」走 queue，先进收件箱。
+            delivery = body.get('delivery')
+            if delivery is not None and delivery not in ('steer', 'queue'):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': 'delivery 只认 steer（本轮中途插入）或 queue（排到本轮之后），省略=steer'}, 400)
+                return True
             # 聊天带模型就顺手记为"用户当前选择"：提炼等定时任务跟着它走
             from .. import bridge, tools as toolplane
             rid = self._bridge_rid()
@@ -351,7 +403,7 @@ class BridgeApi:
             try:
                 payload = bridge.send_prompt(sid or '', body['text'], provider=provider,
                                              model=model, files=attach_files, agent=agent,
-                                             variant=variant)
+                                             variant=variant, delivery=delivery)
             except bridge.BridgeChatError as exc:
                 if ide_entry is not None:
                     _prompt_idem_fail(ide_key, ide_entry)
@@ -428,9 +480,41 @@ class BridgeApi:
                 continue
             if window and ctx.get('tokens'):
                 s['contextPct'] = min(100, round(ctx['tokens'] * 100 / window))
+        # 锁住的会话：端上在行首挂锁标，深夜提炼也不删它们（与回包一起给，端上不用另取一次）
+        locks = set()
+        try:
+            from .. import opencode_sessions as osessions
+            locks = osessions.locked_sessions()
+        except Exception:  # noqa: BLE001 — 锁文件读不到只是没有锁标，列表照回
+            pass
+        for s in sessions:
+            if s.get('id') in locks:
+                s['locked'] = True
         self.send_json(toolplane.envelope('GET /api/v1/bridge/sessions', rid,
-                                          {'sessions': sessions, 'compactThreshold': 10}))
+                                          {'sessions': sessions, 'compactThreshold': 10,
+                                           'lockedSessions': sorted(locks)}))
 
+
+    def _bridge_inbox(self, params):
+        """排队收件箱：id 必填；缺 id 400、桥读取失败 502 BRIDGE_INBOX_FAILED。"""
+        from .. import bridge, tools as toolplane
+        rid = self._bridge_rid()
+        sid = (params.get('id', [''])[0] or '').strip()
+        if not sid:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/bridge/inbox', rid,
+                toolplane.ToolError('INVALID_REQUEST',
+                                    '缺少 id（会话 id 见 GET /api/v1/bridge/sessions）', 400)), 400)
+            return
+        try:
+            payload = bridge.session_inbox(sid)
+        except Exception as exc:
+            self.send_json(toolplane.fail(
+                'GET /api/v1/bridge/inbox', rid,
+                toolplane.ToolError('BRIDGE_INBOX_FAILED', str(exc) or exc.__class__.__name__,
+                                    502)), 502)
+            return
+        self.send_json(toolplane.envelope('GET /api/v1/bridge/inbox', rid, payload))
 
     def _bridge_session(self, params):
         """Bridge 单会话历史：id 必填；缺 id 400、会话不存在 404 NOT_FOUND、桥读取失败 502。"""

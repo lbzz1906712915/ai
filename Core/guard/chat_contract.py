@@ -99,6 +99,10 @@ class ChatState:
 
     def __init__(self):
         self._sessions = {}
+        # 会话 → 是不是 subagent 子会话。子会话只是父任务里的一步，它的收尾不是
+        # "这一轮任务结束"，提醒音据此静音；来源依次是 session.created(parentID)、
+        # 状态快照带的 subs、以及真到判定那一刻问一次 serve（见 _resolve_sub）。
+        self._sub_of = {}
 
     # -- 会话状态小工具 --
 
@@ -160,6 +164,12 @@ class ChatState:
             return []
         st = self._sess(sid)
         st['updated'] = time.time()
+
+        if t == 'session.created':
+            # subagent 子会话（引擎事件带 parentID，实测 2026-11-30）：记一笔，
+            # 后续该会话的事件都盖 sub 标。不产生展示事件——会话列表另有来源。
+            self._sub_of[sid] = bool(props.get('parentID'))
+            return []
 
         if t == 'session.status':
             kind = ((props.get('status') or {}).get('type') or '').strip()
@@ -263,6 +273,11 @@ class ChatState:
         只在校准出**变化**时发事件，周期快照不会把流刷满。
         """
         out = []
+        subs = props.get('subs')
+        if isinstance(subs, list):
+            for sid in subs:
+                if isinstance(sid, str) and sid:
+                    self._sub_of[sid] = True
         active = props.get('active')
         if isinstance(active, list):
             active = {x for x in active if isinstance(x, str)}
@@ -313,6 +328,9 @@ class ChatState:
         else:
             turn = self._open_turn(sid, st)
         ev = {'sessionId': sid, 'turnId': turn, 'type': kind}
+        if self._sub_of.get(sid):
+            # subagent 子会话：端上可据此挂标，提醒音据此静音（子任务收尾不是整轮结束）
+            ev['sub'] = True
         ev.update(payload)
         return ev
 

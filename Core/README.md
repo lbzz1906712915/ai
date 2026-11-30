@@ -98,7 +98,7 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 | `GUARD_SENTIMENT_TIME` | 15:30 | 情绪面任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
 | `GUARD_NIGHTLY_TIME` / `GUARD_DREAM_REFLECT_DAYS` | 04:00 / 7 | 夜间固定链（清理→换新→隧道巡检→签到→记忆巩固→代码推送）的默认触发时刻与反思节拍天数；状态文件 `GUARD_DREAM_STATE_PATH` 记当日战果与上次反思日期 |
 | `GUARD_DREAM_ROOT` | `~/AI/output/dreams` | 梦境报告落盘目录（`YYYY-MM-DD.md`）；不进检索、凌晨清理不碰 |
-| `GUARD_FRP_SERVER_HOST` | `8.137.213.214` | frps 服务器地址（服务发现回包与隧道代理共用） |
+| `GUARD_FRP_SERVER_HOST` | `39.104.66.49` | frps 服务器地址兜底值（发现回包与隧道健康探测共用；运行时以 frpc 配置的 serverAddr 为准） |
 
 ## 控制面接口
 

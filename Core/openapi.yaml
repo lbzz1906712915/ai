@@ -1985,6 +1985,41 @@ paths:
           description: 分叉失败：不会话不存在/serve 未返回分身 id（error.code=BRIDGE_FORK_FAILED）
           content:
             application/json: { schema: { type: object } }
+  /api/v1/bridge/session/lock:
+    post:
+      tags: [Bridge]
+      operationId: bridgeSessionLock
+      summary: 锁定/解锁会话（锁定后深夜记忆提炼不删原文）
+      description: >-
+        锁定是用户的长期选择，存守护 state 目录（opencode-locks.json），与会话本身无关。
+        每日深夜的会话记忆提炼照旧读锁住的会话并归档，但删原文那一步跳过它们；
+        其余会话照原口径处理完就删。手机端在侧栏会话行右滑锁定、行首长按菜单也能锁，
+        回包里的 lockedSessions 是当前全部锁住的 id，端上据此画锁标。 非回环来源必须携带允许清单内的
+        X-Android-ID。 缺 id 或 locked 不是布尔值 400 INVALID_REQUEST，
+        写锁文件失败 502 BRIDGE_LOCK_FAILED。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, locked]
+              properties:
+                id: { type: string, description: '会话 id（来自 GET /api/v1/bridge/sessions）' }
+                locked: { type: boolean, description: 'true 锁住（提炼不删）/ false 解锁' }
+      responses:
+        '200':
+          description: 'Envelope：data={id, locked, lockedSessions[]}'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 缺少 id 或 locked 非布尔（error.code=INVALID_REQUEST）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 写锁文件失败（error.code=BRIDGE_LOCK_FAILED）
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/bridge/compact:
     post:
       tags: [Bridge]
@@ -2031,8 +2066,9 @@ paths:
         opencode 侧 id 随请求附上，并记为用户当前选择。files 是聊天附件 （2026-11-10 聊天加号上传）：
         发的元素 {uri, name 可选}，uri 用 POST /api/v1/files/upload
         回包里的电脑侧绝对路径（file://），serve 收理后按文件 字节读入并转给模型——图片要走支持视觉输入的模型；
-        一批最多 8 个，单个 20 MiB 内， 文件必须真实存在。同会话已在跑（桥旁路 busy）直接 409
-        BRIDGE_SESSION_BUSY，不排队；不同会话并行。 输出与状态走 GET
+        一批最多 8 个，单个 20 MiB 内， 文件必须真实存在。delivery=queue 时不进正文、先进收件箱，
+        等当前轮次跑完再投递（端上「任务在跑又发一条」走这条）；不给 delivery 就按 steer 直接进本轮。
+        不同会话并行。 输出与状态走 GET
         /api/v1/bridge/events（端上订阅一次，按 sessionID 过滤）。 非回环来源必须携带允许清单内的
         X-Android-ID。 会话不存在/桥失败 502 BRIDGE_PROMPT_FAILED。
       requestBody:
@@ -2059,6 +2095,12 @@ paths:
                     properties:
                       uri: { type: string, description: file:// 开头的电脑侧绝对路径 }
                       name: { type: string, description: 展示名（缺省由 serve 按路径取） }
+                delivery:
+                  type: string
+                  enum: [steer, queue]
+                  description: >-
+                    投递时机；省略=steer（本轮下一次模型调用前插进去）。queue=排在当前轮次之后，
+                    轮次跑完再由 serve 一条条投递，未投递的停在收件箱（见 GET /api/v1/bridge/inbox）。
       responses:
         '200':
           description: 'Envelope：data={sessionId}'
@@ -2115,7 +2157,9 @@ paths:
         permission、 session（action=deleted）；type=resync 时去 GET
         /api/v1/chat/snapshot 重建本地状态。 questions[] 每题给 {header(引擎小标题),
         question(问题正文), options[], multiple}： 两个字段都要显示——只取 title
-        会让卡片只剩标题（2026-11-16 修）。 seq 全局单调递增，?since=<seq> 从环形缓冲（最近 500
+        会让卡片只剩标题（2026-11-16 修）。 sub=true 表示这是 subagent 子会话
+        （派出去的子任务）：它的收尾不是整轮任务结束，提醒音对它静音（2026-11-30）。
+        seq 全局单调递增，?since=<seq> 从环形缓冲（最近 500
         条）续传，太旧则先回 resync。 每 15 秒写 : ping 心跳。GET
         /api/v1/bridge/events 原样转发照旧可用。 非回环来源必须携带允许清单内的 X-Android-ID。
         type=fuse 是执行熔断提示（带 reason），之后轮次继续，tool 的 state 取
@@ -2173,6 +2217,63 @@ paths:
           description: 设备不在允许清单内
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/bridge/inbox:
+    get:
+      tags: [Bridge]
+      operationId: bridgeInbox
+      summary: 排队收件箱（任务在跑时发的后续消息）
+      description: >-
+        读 opencode serve 的 GET /session/:id/inbox：只有 delivery=queue 发进去的消息会停在这里，
+        当前轮次跑完后 serve 按序一条条投递，投出即从箱里消失（正文与状态照旧走事件流）。
+        端上据此在输入框上方列出「待发」并允许撤销。非回环来源必须携带允许清单内的 X-Android-ID。
+        缺 id 400 INVALID_REQUEST，桥读取失败 502 BRIDGE_INBOX_FAILED。
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+          description: 会话 id
+      responses:
+        '200':
+          description: 'Envelope：data={sessionId, items=[{id,sessionID,time,type,payload,delivery}]}'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '502':
+          description: 桥读取失败（error.code=BRIDGE_INBOX_FAILED）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/bridge/inbox/remove:
+    post:
+      tags: [Bridge]
+      operationId: bridgeInboxRemove
+      summary: 撤销一条还没投递的排队消息
+      description: >-
+        透传 serve 的 DELETE /session/:id/inbox/:itemId（成功回 204 空体）。只动收件箱：
+        已经在跑或已投递的消息撤不回来（那是打断的活）。非回环来源必须携带允许清单内的 X-Android-ID。
+        缺字段 400，桥失败 502 BRIDGE_INBOX_FAILED。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, id]
+              properties:
+                sessionId: { type: string, description: 会话 id }
+                id: { type: string, description: 排队消息 id（见 GET /api/v1/bridge/inbox） }
+      responses:
+        '200':
+          description: 'Envelope：data={removed, sessionId, id}'
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          $ref: '#/components/responses/ClientError'
+        '502':
+          description: 桥失败（error.code=BRIDGE_INBOX_FAILED）
+          content:
+            application/json: { schema: { type: object } }
   /api/v1/bridge/question/reply:
     post:
       tags: [Bridge]

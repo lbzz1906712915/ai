@@ -8,6 +8,8 @@ chat_contract.Hub，所以"任务完成"这一刻守护必然在线——声音�
 触发口径（用户定）：**只要一轮任务结束就响，不去猜人在不在看 App**。
 守护无法知道手机屏幕有没有亮着，任何"没人看才响"的推测都会误判，
 所以干脆每轮都响；宁可多一声，不漏一声。
+（2026-11-30 补充：只响**用户自己发起的会话**的收尾；subagent 子会话、
+执行熔断刹停的轮次不算"任务结束"，一律静音——见下文。）
 
 三类声音按事件分开，听音就知道要不要起身：
 - done      正常收尾        Glass
@@ -35,6 +37,12 @@ chat_contract.Hub，所以"任务完成"这一刻守护必然在线——声音�
 - `reason=interrupted` 的 idle 是用户自己按了停止，那一轮没完成（引擎实测：
   打断只发 `session.step.failed{error.type=aborted}` + 原生 idle，不发 execution.interrupted，
   标记由桥在翻译时打上）；
+- subagent **子会话**的收尾（2026-11-30 用户报"任务结束前就提醒"）：派出去的
+  子任务跑完只是父任务中间的一步，实测子会话 idle 会比父会话真收尾早十几秒，
+  每个子会话各响一声就是"任务没结束先响了"；
+- 被**执行熔断**刹停的轮次（2026-11-30 用户原话"熔断续跑不提醒"）：熔断只是拦下
+  一次工具调用、模型拿到原因接着干，响一声完成音会让人以为任务停了；真出错（status=error）
+  仍照响——那是异常，得第一时间知道；
 - 同一轮次已经响过；
 - question/permission 的 answered/rejected（用户自己动的手）。
 """
@@ -69,6 +77,7 @@ _DEBOUNCE_FILE = config.STATE_DIR / 'turn-chime-last.json'
 _lock = threading.Lock()
 _pending = {}       # {(sessionId, turnId): {'kind': ..., 'at': ...}} 收尾确认队列
 _rung = {}          # {(sessionId, turnId): 时间戳}  已经响过的轮次
+_fused = {}         # {(sessionId, turnId): 时间戳}  这一轮被熔断刹停过（收尾不响）
 _last = {}          # {(sessionId, kind): 时间戳}     提问类粗去抖
 _status = {}        # {sessionId: 'busy'|'idle'}  该会话最新的忙闲（确认期结束时再核一次）
 _loaded = False
@@ -116,7 +125,10 @@ def _classify(ev):
 
     口径与 chat_contract 的契约对齐：只认 type=status 的 idle/error 与
     question/permission 的 asked，其余（tool/message/fuse/resync/session）一律不响。
+    subagent 子会话（契约带 sub=true）整体静音：子任务收尾只是父任务中间的一步。
     """
+    if ev.get('sub'):
+        return None
     kind = ev.get('type')
     if kind == 'status':
         status = ev.get('status')
@@ -136,6 +148,25 @@ def _classify(ev):
             return 'attention'
         return None
     return None
+
+
+def _mark_fused(session_id, turn_id):
+    """这一轮被执行熔断刹停过：整轮收尾时静音（用户 2026-11-30 定「熔断续跑不提醒」）。
+
+    熔断只是拦下一次工具调用、模型拿到原因在同一轮里接着干；用户看到的却是
+    「已熔断，本轮没跑完」，这时再响一声完成音，等于把"停下来等裁决"报成"任务完成"。
+    """
+    now = time.time()
+    with _lock:
+        _fused[(session_id or '', turn_id or '')] = now
+        for k in [k for k, ts in _fused.items() if now - ts > _QUIET_RESET_SEC]:
+            _fused.pop(k, None)
+
+
+def _is_fused(session_id, turn_id):
+    with _lock:
+        ts = _fused.get((session_id or '', turn_id or ''))
+        return ts is not None and time.time() - ts <= _QUIET_RESET_SEC
 
 
 def _play(kind):
@@ -190,6 +221,11 @@ def _schedule(session_id, turn_id, kind):
         prev = _rung.get(key)
         if prev is not None and now - prev < _QUIET_RESET_SEC:
             return False          # 这一轮已经响过，后续收尾静默
+        fs = _fused.get(key)
+        if fs is not None and now - fs <= _QUIET_RESET_SEC and kind != 'error':
+            # 这一轮被熔断刹停过：完成音静音（用户 2026-11-30「熔断续跑不提醒」）。
+            # 但真出错仍要响——那是异常，用户第一时间得知道这一轮没跑成。
+            return False
         old = _pending.get(key)
         if old is not None and old.get('kind') == 'error' and kind != 'error':
             _pending[key] = {'kind': 'error', 'at': now}   # 保 error，只刷新窗口
@@ -229,6 +265,8 @@ def _watch_loop():
                 with _lock:
                     if _status.get(sid) == 'busy':
                         continue
+                if _is_fused(sid, turn_id) and kind != 'error':
+                    continue      # 确认期内被熔断刹停：完成音不响（真出错照响）
                 if not _mark_rung(sid, turn_id):
                     continue
                 _play(kind)
@@ -261,6 +299,10 @@ def chime(ev):
         sid = ev.get('sessionId') or ''
         turn_id = ev.get('turnId') or ''
         typ = ev.get('type')
+        if typ == 'fuse':
+            # 熔断刹停过这一轮：收尾静音（见 _mark_fused）。不响也不算"收尾"。
+            _mark_fused(sid, turn_id)
+            return False
         if typ == 'status':
             status = ev.get('status')
             with _lock:

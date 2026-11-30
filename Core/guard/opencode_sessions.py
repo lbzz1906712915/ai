@@ -25,6 +25,7 @@ import os
 import pathlib
 import re
 import sqlite3
+import threading
 import time
 
 from . import archive, config
@@ -358,3 +359,59 @@ def session_from_ledger_key(key):
     if tail.startswith('ses-'):
         return 'ses_' + tail[len('ses-'):]
     return tail.replace('-', '_')
+
+
+# ---- 锁定会话（用户长期选择，深夜提炼不删） ----
+
+# 整档读-改-写：并发上锁/解锁不排队会互相覆盖丢条目（与提炼台账同一个坑）。
+_LOCK_FILE_LOCK = threading.Lock()
+
+_SESSION_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{7,120}')
+
+
+def _locks_read():
+    path = pathlib.Path(config.OPENCODE_LOCK_FILE)
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        return []
+    items = data.get('sessions') if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return []
+    return [str(s) for s in items if str(s or '').strip()]
+
+
+def _locks_write(sessions):
+    path = pathlib.Path(config.OPENCODE_LOCK_FILE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f'.json.tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    tmp.write_text(json.dumps({'sessions': sorted(sessions)}, ensure_ascii=False, indent=1),
+                   encoding='utf-8')
+    tmp.replace(path)
+
+
+def locked_sessions():
+    """全部锁住的会话 id 集合：提炼删会话前按它过滤。"""
+    return set(_locks_read())
+
+
+def set_session_lock(session_id, locked):
+    """锁上/解锁一个会话，回 {id, locked, lockedSessions}。幂等。
+
+    这是用户的长期选择，只动这一个文件；会话本身被删掉后条目留着无害
+    （重新建同名 id 的概率为零），下次解锁顺手清。
+    """
+    sid = str(session_id or '').strip()
+    if not _SESSION_ID.fullmatch(sid):
+        raise ValueError('sessionId 格式非法')
+    with _LOCK_FILE_LOCK:
+        current = set(_locks_read())
+        if locked:
+            current.add(sid)
+        else:
+            current.discard(sid)
+        _locks_write(current)
+    return {'id': sid, 'locked': bool(locked), 'lockedSessions': sorted(current)}
+

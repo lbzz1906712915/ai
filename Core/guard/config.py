@@ -337,6 +337,10 @@ def _opencode_db_file():
 
 
 OPENCODE_DB_FILE = os.environ.get('GUARD_OPENCODE_DB_FILE', _opencode_db_file())
+# 用户锁住的会话 id（侧栏右键/右滑锁上）：每日深夜记忆提炼跑完照旧删其余会话，
+# 这些一律留着（2026-11-30 用户定）。是用户的长期选择，所以放 STATE_DIR 不进 .tmp。
+OPENCODE_LOCK_FILE = _env_dir('GUARD_OPENCODE_LOCK_FILE',
+                              str(STATE_DIR / 'opencode-locks.json'))
 # 自装运行时根目录（版本目录登记在 assets/runtime/runtime.json）：2026-11-19 起本机所有
 # 解释器与工具链都从这里取，不再依赖 Homebrew 路径（brew 升级会换 Cellar 目录）。
 RUNTIME_ROOT = _env_dir('GUARD_RUNTIME_ROOT', str(AI_ROOT / 'assets' / 'runtime'))
@@ -554,7 +558,7 @@ FRPC_BIN = _runtime_bin('frpc', 'GUARD_FRPC_BIN', 'frpc/0.72.0/frpc', 'frpc/0.72
 # frp 服务器公网地址的兜底值：运行时以 frpc 配置里的 serverAddr 为准（见 frp_server_host）。
 # 面板换节点后 frpc 配置会被自动改写，跨站白名单、健康探测、发现接口都必须现读，
 # 否则仍会盯着旧节点探测（2026-11-23 成都节点整机失联后暴露）。
-FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '8.137.213.214')
+FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '39.104.66.49')
 
 
 def frp_server_host():

@@ -39,6 +39,7 @@ class TurnChimeTest(unittest.TestCase):
         self.addCleanup(p.stop)
         turn_chime._pending.clear()
         turn_chime._rung.clear()
+        turn_chime._fused.clear()
         turn_chime._last.clear()
         turn_chime._status.clear()
         opencode_bridge._clear_abort('ses_t1')
@@ -73,14 +74,18 @@ class TurnChimeTest(unittest.TestCase):
         self.assertEqual(self.plays, ['Glass.aiff'])
 
     def test_retries_in_one_turn_ring_once(self):
-        """一轮里失败重试三次再成功：整轮只响一声（修复前是 7 声）。"""
-        self.feed(_engine('session.execution.started'), 0.05)
+        """一轮里失败重试三次再成功：整轮只响一声（修复前是 7 声）。
+
+        这一串事件必须连着投递、不在中间停：测试把确认期压到 0.15 秒，
+        中间每停 0.05 秒累计下来会超过窗口，错误音就先落地了（HEAD 版本跑十次
+        会偶发一次），那是测试自己造出来的假象，不是口径问题。
+        """
+        self.feed(_engine('session.execution.started'))
         for _ in range(3):
             self.feed(_engine('session.execution.failed',
-                              error={'name': 'ProviderError', 'message': 'rate limited'}),
-                      0.05)
-            self.feed(_engine('session.retry.scheduled'), 0.05)
-            self.feed(_engine('session.execution.started'), 0.05)
+                              error={'name': 'ProviderError', 'message': 'rate limited'}))
+            self.feed(_engine('session.retry.scheduled'))
+            self.feed(_engine('session.execution.started'))
         self.feed(_engine('session.execution.succeeded'))
         self.settle()
         self.assertEqual(self.plays, ['Glass.aiff'])
@@ -147,6 +152,71 @@ class TurnChimeTest(unittest.TestCase):
         self.feed({'type': 'session.idle', 'properties': {'sessionID': 'ses_t1'}})
         self.settle()
         self.assertEqual(self.plays, [])
+
+    def test_subagent_session_is_silent(self):
+        """subagent 子会话收尾不响（2026-11-30 用户报"任务结束前就提醒"）。
+
+        实测：父会话 27.2s 才真收尾，子会话 9.1s 先 idle——子会话那一收尾若出声，
+        就是"任务还没跑完先响了一声"。父子关系来自 session.created 的 parentID。
+        """
+        self.feed(_engine('session.created', sid='ses_kid',
+                          parentID='ses_t1'), 0.05)
+        self.feed(_engine('session.execution.started', sid='ses_kid'), 0.05)
+        self.feed(_engine('session.execution.succeeded', sid='ses_kid'))
+        self.settle()
+        self.assertEqual(self.plays, [])
+        # 父会话随后真收尾：这一声照响
+        self.feed(_engine('session.execution.started'), 0.05)
+        self.feed(_engine('session.execution.succeeded'))
+        self.settle()
+        self.assertEqual(self.plays, ['Glass.aiff'])
+
+    def test_subagent_question_is_silent(self):
+        """子会话把提问抛回父流程时也不响：那不是用户在等的那个问题。"""
+        self.feed(_engine('session.created', sid='ses_kid',
+                          parentID='ses_t1'), 0.05)
+        self.feed(_engine('form.created', sid='ses_kid', form={
+            'id': 'f9', 'sessionID': 'ses_kid', 'metadata': {'kind': 'question'},
+            'fields': [{'key': 'k', 'title': '子问题', 'description': '选哪个？'}]}))
+        self.settle()
+        self.assertEqual(self.plays, [])
+
+    def test_fused_turn_is_silent(self):
+        """撞过执行熔断的轮次收尾不响（用户 2026-11-30「熔断续跑不提醒」）。
+
+        实测：熔断只拦一次调用，引擎不发 execution.failed，模型在同一轮里接着干
+        （status 一路 busy），最后才 idle。这一轮里已经有"被刹停"的提示，
+        再响完成音等于把"停下来等裁决"报成"任务完成"。
+        """
+        self.feed(_engine('session.execution.started'), 0.05)
+        turn_chime.chime({'sessionId': 'ses_t1', 'turnId': 'ses_t1#1',
+                          'type': 'fuse', 'reason': '同一调用 120 秒内已重复 5 次'})
+        self.feed(_engine('session.execution.succeeded'))
+        self.settle()
+        self.assertEqual(self.plays, [])
+
+    def test_fuse_does_not_mute_next_turn(self):
+        """熔断只静音它自己那一轮；用户下一轮正常跑完照响。"""
+        self.feed(_engine('session.execution.started'), 0.05)
+        turn_chime.chime({'sessionId': 'ses_t1', 'turnId': 'ses_t1#1',
+                          'type': 'fuse', 'reason': '拦一次'})
+        self.feed(_engine('session.execution.succeeded'))
+        self.settle()
+        self.assertEqual(self.plays, [])
+        self.feed(_engine('session.execution.started'), 0.05)
+        self.feed(_engine('session.execution.succeeded'))
+        self.settle()
+        self.assertEqual(self.plays, ['Glass.aiff'])
+
+    def test_fused_turn_error_still_rings(self):
+        """熔断那轮真出错：仍响 Basso——异常必须报，静音的只是"完成"。"""
+        self.feed(_engine('session.execution.started'), 0.05)
+        turn_chime.chime({'sessionId': 'ses_t1', 'turnId': 'ses_t1#1',
+                          'type': 'fuse', 'reason': '拦一次'})
+        self.feed(_engine('session.execution.failed',
+                          error={'name': 'ProviderError', 'message': 'boom'}))
+        self.settle()
+        self.assertEqual(self.plays, ['Basso.aiff'])
 
     # -- 待答提醒 --
 

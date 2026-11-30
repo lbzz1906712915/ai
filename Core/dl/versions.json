@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-29T18:43:30+0800",
+  "updated": "2026-11-30T13:24:31+0800",
   "items": [
     {
       "project": "browser",
@@ -8,11 +8,11 @@
       "packageName": "com.lbzz.browser",
       "versionCode": 4,
       "versionName": "1.0.3",
-      "size": 12110435,
-      "sha256": "ad2eac873a546a8014467cc558e0eae94d8dba13adf69523f621aa958df2bf55",
+      "size": 11562602,
+      "sha256": "c4a3f332d9d476d98fa38efb396507f4a1326836cae0f4879a54ada8e70a38ed",
       "url": "/dl/browser-latest.apk",
       "minVersionCode": 4,
-      "publishedAt": "2026-11-28T18:26:45+0800"
+      "publishedAt": "2026-11-30T12:03:53+0800"
     },
     {
       "project": "component-library",
@@ -20,11 +20,11 @@
       "packageName": "com.lbzz.componentlibrary",
       "versionCode": 64,
       "versionName": "0.7.23",
-      "size": 10443646,
-      "sha256": "306fa068487f55f925d608c54b71e759f5848b3ac21ae81cc38674f38520dbeb",
+      "size": 9883533,
+      "sha256": "0d9ebc72e532238a8ab4c36a45379e7dad9e2004239f2547a2ba371c496f59c2",
       "url": "/dl/component-library-latest.apk",
       "minVersionCode": 64,
-      "publishedAt": "2026-11-28T22:28:59+0800"
+      "publishedAt": "2026-11-30T13:24:31+0800"
     },
     {
       "project": "music",
@@ -44,11 +44,11 @@
       "packageName": "com.lbzz.servicemanager",
       "versionCode": 59,
       "versionName": "1.3.18.202611291842",
-      "size": 10080718,
-      "sha256": "66d236bb5fa0473d9b784c973eeb3cbcc106b7d64fae91d2dfb2254ff949bd13",
+      "size": 10097690,
+      "sha256": "583044cc7a11604791cd8a1a9c3a54f458491a9762edc0959f67c9af2659d282",
       "url": "/dl/service-manager-latest.apk",
       "minVersionCode": 59,
-      "publishedAt": "2026-11-29T18:43:30+0800"
+      "publishedAt": "2026-11-30T11:56:26+0800"
     }
   ]
 }

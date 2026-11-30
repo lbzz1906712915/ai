@@ -86,6 +86,25 @@ class ChatStateTest(unittest.TestCase):
         self.assertEqual(answered['answers'], [['A']])
         self.assertEqual(self.state.snapshot()['pending'], [])
 
+    def test_sub_session_is_marked_from_created_and_snapshot(self):
+        """subagent 子会话：session.created 的 parentID 与快照 subs 两条路都要认出。
+
+        端上挂标、提醒音静音都读这个 sub 字段（2026-11-30：子会话收尾会提前响完成音）。
+        实测引擎 session.created 带 parentID；会话列表同行也是这个字段。
+        """
+        self.state.normalize({'type': 'session.created',
+                              'properties': {'sessionID': 'kid', 'parentID': 'dad'}})
+        self.state.normalize({'type': 'session.created',
+                              'properties': {'sessionID': 'dad'}})
+        self.state.normalize(_status('kid', 'busy'))
+        idle = self.state.normalize(_status('kid', 'idle'))
+        self.assertTrue(idle[0].get('sub'))
+        self.assertNotIn('sub', self.state.normalize(_status('dad', 'idle'))[0])
+        # 守护重启后没收到 created 的会话：靠快照的 subs 补齐
+        self.state.normalize({'type': 'bridge.status.snapshot',
+                              'properties': {'active': ['kid2'], 'subs': ['kid2']}})
+        self.assertTrue(self.state.normalize(_status('kid2', 'idle'))[0].get('sub'))
+
     def test_session_deleted_drops_state(self):
         self.state.normalize(_status('s1', 'busy'))
         out = self.state.normalize({'type': 'session.deleted', 'properties': {'sessionID': 's1'}})

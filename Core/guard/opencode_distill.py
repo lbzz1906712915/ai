@@ -177,10 +177,21 @@ def _wait_turn(sid):
 
 
 def _delete_done(sids):
-    """删会话：逐条删除（正在忙的跳过），返回 (deleted, skipped)。"""
-    deleted, skipped = [], []
+    """删会话：逐条删除（正在忙的跳过），返回 (deleted, skipped, locked)。
+
+    锁住的会话是用户的长期选择：夜里照旧提炼归档，但原文不删（2026-11-30 用户定），
+    单独回一份，不算「没删掉」的失败。
+    """
+    deleted, skipped, kept = [], [], []
+    try:
+        locked = osessions.locked_sessions()
+    except Exception:  # noqa: BLE001 — 锁文件读不到就当没锁，不挡本班
+        locked = set()
     for sid in sids:
         try:
+            if sid in locked:
+                kept.append(sid)
+                continue
             if sid in _busy_sessions():
                 skipped.append({'id': sid, 'reason': '正在运行'})
                 continue
@@ -191,7 +202,7 @@ def _delete_done(sids):
                 skipped.append({'id': sid, 'reason': '删除失败'})
         except Exception as exc:  # noqa: BLE001
             skipped.append({'id': sid, 'reason': str(exc)[:120]})
-    return deleted, skipped
+    return deleted, skipped, kept
 
 
 def run_once(logger):
@@ -217,17 +228,21 @@ def run_once(logger):
 
     ok = True
     parts = []
-    # 上一班提炼过还没删的，本轮一并收尾
+    skipped0 = []
+    # 上一班提炼过还没删的，本轮一并收尾（锁住的那几条不删，也不算遗留失败）
     if already:
-        deleted0, skipped0 = _delete_done(already)
+        deleted0, skipped0, kept0 = _delete_done(already)
         parts.append(f'上一班遗留的 {len(deleted0)} 条会话已删除')
+        if kept0:
+            parts.append(f'{len(kept0)} 条已锁定保留')
         if skipped0:
             ok = False
             parts.append(f'{len(skipped0)} 条遗留会话没删掉')
 
     if not todo:
         parts.append('落档 0 条记忆')
-        return {'ok': ok and not already, 'result': '；'.join(parts)}
+        # 锁住的遗留会话会让 already 永远非空，判据不能只看它：只认「真没删掉」
+        return {'ok': ok and not skipped0, 'result': '；'.join(parts)}
 
     # 提炼：专用会话 + 会话清单（正文由专用会话自己按 HTTP 接口读）
     prompt, count = _build_prompt(todo)
@@ -241,7 +256,7 @@ def run_once(logger):
     distilled = [s['id'] for s in todo if _distilled_from_ledger(ledger2, s['id']) is not None]
     # 卡片只报一个数：本班实际落档的记忆条数（同一记忆文件被多个会话更新只算一条）
     memory_files = memory.updated_on()
-    deleted, skipped = _delete_done(distilled)
+    deleted, skipped, kept_locked = _delete_done(distilled)
     pending_keep = [s['id'] for s in todo if s['id'] not in distilled]
 
     # 收尾就删专用会话；收班不稳时先打断再删（打断幂等，删不掉也只影响下一班）
@@ -259,6 +274,9 @@ def run_once(logger):
     # 卡片上只写落档了几条记忆；删除条数进日志，不占卡片位置
     logger.info(f'opencode_distill 本班删除 {len(deleted)} 条、专用会话 {proc_deleted} 条')
     parts.append(f'落档 {len(memory_files)} 条记忆')
+    # 锁住的会话是本班有意保留的，不是失败：单独报一句，也不挡 ok
+    if kept_locked:
+        parts.append(f'{len(kept_locked)} 条已锁定保留')
     if skipped:
         parts.append(f'{len(skipped)} 条会话没删掉')
     if skipped or pending_keep or not turn_ok:

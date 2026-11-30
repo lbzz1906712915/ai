@@ -503,6 +503,7 @@ def delete_session(session_id):
     """删除会话：DELETE /session/:id。幂等——会话不在（重复删、别处已删）返回 deleted=false。
 
     OpenCode 是多会话并存模型，没有"桥当前会话"的顾虑，删除无需先切换。
+    用户手删时顺手把锁定标记摘掉：锁只管"深夜提炼别删"，不是禁止本人删。
     """
     sid = (session_id or '').strip()
     if not sid:
@@ -510,7 +511,25 @@ def delete_session(session_id):
     if not any((s.get('id') or '') == sid for s in _session_infos()):
         return {'id': sid, 'deleted': False}
     _bridge.delete(f'/session/{urllib.parse.quote(sid, safe="")}')
+    try:
+        from .opencode_sessions import set_session_lock
+        set_session_lock(sid, False)
+    except Exception:  # noqa: BLE001 — 锁文件没清掉不影响这次删除
+        pass
     return {'id': sid, 'deleted': True}
+
+
+def lock_session(session_id, locked):
+    """锁上/解锁一个会话：锁住的会话深夜记忆提炼后仍保留原文（2026-11-30 用户定）。
+
+    锁是用户的长期选择，存在 STATE_DIR（config.OPENCODE_LOCK_FILE），与提炼台账无关；
+    会话本身不受影响，端上只是按回包的 locked 集合在行首挂锁标。
+    """
+    from . import opencode_sessions as osessions
+    try:
+        return osessions.set_session_lock(session_id, locked)
+    except ValueError as exc:
+        raise BridgeChatError(str(exc)) from None
 
 
 def fork_session(session_id):
@@ -853,9 +872,15 @@ class _BridgeClient:
                         if not line.startswith('data:'):
                             continue  # SSE 注释心跳与块间空行
                         try:
-                            self._broadcast(json.loads(line[5:].strip()))
+                            item = json.loads(line[5:].strip())
                         except ValueError:
-                            pass
+                            continue
+                        # 会话 created 顺手记父子关系（subagent 子会话判定用），再原样分发
+                        if isinstance(item, dict) and item.get('type') == 'session.created':
+                            props = item.get('properties') or item.get('data') or {}
+                            if isinstance(props, dict):
+                                _note_session_created(props)
+                        self._broadcast(item)
             except Exception as exc:
                 # 瞬断先静默重连：旧版一断就广播 None 哨兵，把还在正常跑的轮次误判成
                 # "引擎已退出"当场杀掉——聊天"断联"的守护侧根因（2026-10-30 修复）。
@@ -1131,7 +1156,8 @@ def _validate_attach_files(files):
     return out
 
 
-def send_prompt(session_id, text, provider=None, model=None, files=None, agent=None, variant=None):
+def send_prompt(session_id, text, provider=None, model=None, files=None, agent=None, variant=None,
+                delivery=None):
     """发一条消息：建会话（或校验已有会话）→ 会话级模型/agent 端点先落地 → prompt_async 受理，
     立刻返回 sessionId。
 
@@ -1143,6 +1169,9 @@ def send_prompt(session_id, text, provider=None, model=None, files=None, agent=N
     没带但用户已存的档位属于同一个模型时沿用，避免每一发都掉回引擎默认。
     files 是聊天附件（ [{"uri": "file://…", "name": …}]，见 _validate_attach_files）：
     serve 收理后按文件字节读入并转给模型，图片要走支持视觉的模型才看得见内容。
+    delivery 是投递时机（serve 的 Session.Inbox.Delivery，2026-11-30）：省略=steer
+    （本轮下一次模型调用前插进去）；"queue"=排在当前轮次之后、轮次跑完再一条条投递。
+    端上「任务在跑时再发一条」走 queue，不进会话正文、先进收件箱（见 session_inbox）。
     """
     attachment = _validate_attach_files(files)
     bridge = _bridge
@@ -1202,13 +1231,16 @@ def send_prompt(session_id, text, provider=None, model=None, files=None, agent=N
     payload = {"text": text}
     if attachment:
         payload["files"] = attachment
+    if delivery:
+        # 显式带上：不给时 serve 默认 steer，与旧行为一致
+        payload["delivery"] = delivery
     bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/prompt",
                     payload=payload, timeout=CMD_TIMEOUT)
     return {"sessionId": sid}
 
 
 def abort_session(session_id=None):
-    """打断某会话当前在跑的轮次（尽力而为）：给 serve 发 POST /session/:id/abort。
+    """打断某会话当前在跑的轮次（尽力而为）：给 serve 发 POST /session/:id/interrupt。
 
     没有在跑的轮次时 serve 也不受影响（幂等）；结果随事件流与会话历史如实呈现。
     """
@@ -1218,6 +1250,35 @@ def abort_session(session_id=None):
     bridge0 = _bridge
     _bridge.abort(sid)
     return {"aborted": True, "sessionId": sid}
+
+
+def session_inbox(session_id):
+    """会话收件箱：排队等当前轮次跑完的消息（serve GET /session/:id/inbox）。
+
+    只有 delivery=queue 发进去的消息会停留在这里；轮次结束时 serve 按序一条条投递，
+    投出去即从箱里消失（端上靠事件流把正文补进正文区）。
+    回 [{id, sessionID, time:{created}, type, payload:{text,files?}, delivery}]，
+    没排队的会话回空数组（不是 null）。
+    """
+    sid = (session_id or "").strip()
+    if not sid:
+        raise BridgeChatError("缺少会话 id")
+    rows = _bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/inbox') or []
+    return {"sessionId": sid, "items": rows if isinstance(rows, list) else []}
+
+
+def session_inbox_remove(session_id, item_id):
+    """撤销一条排队消息（serve DELETE /session/:id/inbox/:itemId，成功回 204 空体）。
+
+    只动收件箱：已经在跑或已投递的消息撤不回来（那是打断的活）。
+    """
+    sid = (session_id or "").strip()
+    iid = (item_id or "").strip()
+    if not sid or not iid:
+        raise BridgeChatError("缺少会话 id 或消息 id")
+    _bridge.delete(f'/session/{urllib.parse.quote(sid, safe="")}/inbox/'
+                   f'{urllib.parse.quote(iid, safe="")}')
+    return {"removed": True, "sessionId": sid, "id": iid}
 
 
 def _pending_questions():
@@ -1256,14 +1317,67 @@ def _pending_questions():
     return out
 
 
+# subagent 子会话：{sessionID: 是/否}。只用事件流里的 session.created（带 parentID）记，
+# 不额外发 HTTP——快照 ticker 15 秒一次，不能顺带查会话列表。作用：守护重启后聊天域
+# 仍能认出"这条收尾是子任务的一步"，提醒音才不会在父任务还没跑完时先响一声。
+_SUBS = {}
+_SUBS_LOCK = threading.Lock()
+_SUBS_PRIMED = False
+
+
+def _note_session_created(props):
+    sid = (props.get('sessionID') or '').strip()
+    if not sid:
+        return
+    with _SUBS_LOCK:
+        _SUBS[sid] = bool(props.get('parentID'))
+
+
+def _prime_subs_once():
+    """后台补齐一次父子关系（首次用到时触发，只跑一次）。
+
+    引擎不重放 session.created，守护/桥重启后"重启前就开着的子会话"只有会话列表
+    这一个是非源（serve 的会话行带 parentID，与 session.created 同一字段）。
+    放后台线程跑：会话列表要按项目逐个查，不能卡住事件读取线程。
+    """
+    global _SUBS_PRIMED
+    with _SUBS_LOCK:
+        if _SUBS_PRIMED:
+            return
+        _SUBS_PRIMED = True
+
+    def work():
+        global _SUBS_PRIMED
+        try:
+            infos = _session_infos()
+        except Exception:  # noqa: BLE001 — serve 不可达：保持空表，等下次重启再补
+            with _SUBS_LOCK:
+                _SUBS_PRIMED = False
+            return
+        with _SUBS_LOCK:
+            for s in infos or []:
+                sid = (s.get('id') or '').strip()
+                if sid:
+                    _SUBS.setdefault(sid, bool(s.get('parentID')))
+
+    threading.Thread(target=work, daemon=True, name='bridge-subs-prime').start()
+
+
+def _sub_sessions():
+    _prime_subs_once()
+    with _SUBS_LOCK:
+        return [sid for sid, is_sub in _SUBS.items() if is_sub]
+
+
 def _make_snapshot():
     """合成 bridge.status.snapshot：此刻各会话真忙闲（桥旁路跟踪，带 TTL）
-    ＋各会话待答提问清单 pending（错过 question.asked 后的自愈数据源，serve 拉不到时省略）。"""
+    ＋各会话待答提问清单 pending（错过 question.asked 后的自愈数据源，serve 拉不到时省略）
+    ＋subs 子会话清单（守护重启后靠它补齐父子关系，提醒音据此静音）。"""
     active = []
     h = _bridge.health(timeout=2)
     for sid in (h or {}).get('activeSessions') or []:
         active.append(sid)
-    props = {'active': active}
+    props = {'active': active, 'subs': _sub_sessions()}
     try:
         pending = _pending_questions()
     except Exception:  # noqa: BLE001 — serve 不可达不炸订阅，快照少带 pending（watch_events 无兜底）
