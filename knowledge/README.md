@@ -101,3 +101,4 @@
 - [guard-share-link-default-24h](guard-share-link-default-24h.md) — 用户要文件时直接生成守护的分享链接，默认 24 小时自然过期，不需要白名单设备
 - [fangcun-voice-call-pipeline-choice](fangcun-voice-call-pipeline-choice.md) — 语音通话方向仍未拍板：端到端只支持 OpenAI 且不能用工具，分段模式任意模型
 - [fangcun-voice-first-token-latency-budget](fangcun-voice-first-token-latency-budget.md) — 语音通话要求首字 300–500ms 才像对话，DeepSeek Flash 各
+- [dev-api-tunnel-access-default-deny](dev-api-tunnel-access-default-deny.md) — 中枢每条接口的隧道开关默认全关，只给 App 自己会用的接口放行；只给 AI/脚
