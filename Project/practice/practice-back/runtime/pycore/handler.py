@@ -110,6 +110,7 @@ HELP_ROUTES = [
     ("GET", "/records/{id}", "练习记录详情，含 printed 与 printed_at 状态"),
     ("POST", "/records/{id}/printed", "标记某条已提交练习已触发打印（幂等）"),
     ("DELETE", "/records/{id}", "删除练习记录及关联作答"),
+    ("DELETE", "/records/{id}/questions/{n}", "从一条已提交记录里删掉第 n 题：科目/每日/考点统计同步回扣、错题本按剩余历史重算；删到最后一题整条记录一起删除；题集不动"),
     ("GET", "/wrong-book", "错题本：未划掉的错题（按最近一次交卷时间倒序，含题干/选项/解析快照）+ 进行中错题练习状态；只统计真题/时政/模拟卷来源，AI 出题的题不入本"),
     ("POST", "/wrong-book/practice", "开始或继续错题练习：把当前错题本组成练习会话（不挂题集），作答/暂停/交卷走既有 /practice-sessions/{id} 流程；已答超过 20 题即可提前交卷，只归档已作答的题（未答留在错题本），交卷生成 kind='wrong_book' 的练习记录，答对的题从错题本划掉"),
     ("DELETE", "/wrong-book/{question_id}", "从错题本和进行中的错题练习会话同步删除指定题目"),
@@ -299,6 +300,9 @@ class DispatchMixin(UtilsMixin):
             return self._record_detail(segments[1])
         if len(segments) == 2 and segments[0] == "records" and method == "DELETE":
             return self._delete_record(segments[1])
+        if (len(segments) == 4 and segments[0] == "records"
+                and segments[2] == "questions" and method == "DELETE"):
+            return self._delete_record_question(segments[1], segments[3])
 
         # 错题本（真题/时政/模拟卷错题的回忆与练习）
         if path == "/wrong-book" and method == "GET":

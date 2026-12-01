@@ -476,6 +476,80 @@ class WrongBookMixin:
             )
 
     # ---- 记录删除：撤销由该记录产生的「划掉」 ---------------------------
+    def _wrong_book_revert_answer(self, conn, session_id, question_id):
+        """记录里删掉单题后，只按剩余作答重算这一道题的错题本状态。
+
+        与 :meth:`_wrong_book_revert_session` 的差别是作用面：整条记录删除时其余
+        题目的历史不受影响，所以这里不能一把清掉，得把这道题的成员资格、最近一次
+        错法、划掉状态按仍存在的历史答案重新推一遍（规则与 backfill 一致）。
+        已回顾标记（recall_reviewed_at）保留：题目还在本子里就还读过。
+        """
+        if not question_id:
+            return
+        rows = conn.execute(
+            "SELECT pa.selected_answer,si.correct_answer,pa.question_snapshot,si.sort_order,"
+            "ps.id,ps.question_set_title,ps.question_set_id,ps.kind,"
+            "COALESCE(ps.submitted_at,''),COALESCE(pa.answered_at,'') "
+            "FROM practice_answers pa "
+            "JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted' "
+            "JOIN practice_session_items si ON si.id=pa.session_item_id "
+            "WHERE pa.question_id=? AND pa.result='wrong' "
+            "ORDER BY 9,10,pa.id",
+            (question_id,),
+        ).fetchall()
+        eligible = [r for r in rows if _session_eligible(conn, r[7], r[6], r[5])]
+        current = conn.execute(
+            "SELECT resolved_at,resolved_session_id FROM wrong_book WHERE question_id=?",
+            (question_id,),
+        ).fetchone()
+        if not eligible:
+            # 这道题再没有任何一次合格错题：本子里的条目失去依据，整条移除。
+            conn.execute("DELETE FROM wrong_book WHERE question_id=?", (question_id,))
+            return
+        first = eligible[0]
+        last = eligible[-1]
+        # 最近一次有效错题决定「最近一次怎么错的」；错题练习不覆盖原始来源题集与题号。
+        is_wb = last[7] == "wrong_book"
+        title = "" if is_wb else (last[5] or "")
+        number = None if is_wb else ((last[3] + 1) if last[3] is not None else None)
+        if current:
+            conn.execute(
+                "UPDATE wrong_book SET last_wrong_at=?,last_session_id=?,"
+                "set_title=CASE WHEN ?='' THEN set_title ELSE ? END,"
+                "question_number=COALESCE(?,question_number),snapshot=?,selected_answer=?,"
+                "correct_answer=? WHERE question_id=?",
+                (last[8] or now_ts(), last[4], title, title, number,
+                 last[2], last[0], last[1], question_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO wrong_book(question_id,first_wrong_at,last_wrong_at,last_session_id,"
+                "set_title,question_number,snapshot,selected_answer,correct_answer) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (question_id, first[8] or now_ts(), last[8] or now_ts(), last[4],
+                 title, number, last[2], last[0], last[1]),
+            )
+        # 划掉状态看最近一次错题练习的判定（与 _wrong_book_reconcile 同一口径）；
+        # 一次错题练习都没做过时，若本条目的划掉记录正是刚被删掉的那次，就撤回划掉。
+        wb = conn.execute(
+            "SELECT pa.result,ps.submitted_at,ps.id FROM practice_answers pa "
+            "JOIN practice_sessions ps ON ps.id=pa.session_id AND ps.status='submitted' "
+            "AND ps.kind='wrong_book' WHERE pa.question_id=? "
+            "ORDER BY COALESCE(ps.submitted_at,'') DESC,COALESCE(pa.answered_at,'') DESC,pa.id DESC "
+            "LIMIT 1",
+            (question_id,),
+        ).fetchone()
+        if wb and wb[0] == "correct":
+            conn.execute(
+                "UPDATE wrong_book SET resolved_at=?,resolved_session_id=? WHERE question_id=?",
+                (wb[1] or now_ts(), wb[2], question_id),
+            )
+        elif wb or (current and current[1] == session_id):
+            conn.execute(
+                "UPDATE wrong_book SET resolved_at=NULL,resolved_session_id=NULL WHERE question_id=?",
+                (question_id,),
+            )
+
     def _wrong_book_revert_session(self, conn, session_id):
         """删记录只撤销划掉（resolved_* 清空），条目本身留在错题本里。"""
         conn.execute(

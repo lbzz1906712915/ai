@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-30T13:24:31+0800",
+  "updated": "2026-12-01T13:02:05+0800",
   "items": [
     {
       "project": "browser",
@@ -20,11 +20,11 @@
       "packageName": "com.lbzz.componentlibrary",
       "versionCode": 64,
       "versionName": "0.7.23",
-      "size": 9883533,
-      "sha256": "0d9ebc72e532238a8ab4c36a45379e7dad9e2004239f2547a2ba371c496f59c2",
+      "size": 9899917,
+      "sha256": "b51f9da284afc1c4a5a45472df2e0b8ba8d2836f725da86ebd13d9aa15409f9d",
       "url": "/dl/component-library-latest.apk",
       "minVersionCode": 64,
-      "publishedAt": "2026-11-30T13:24:31+0800"
+      "publishedAt": "2026-12-01T12:11:15+0800"
     },
     {
       "project": "music",
@@ -37,6 +37,18 @@
       "url": "/dl/music-latest.apk",
       "minVersionCode": 5,
       "publishedAt": "2026-11-23T23:41:39+0800"
+    },
+    {
+      "project": "practice",
+      "name": "Practice 壳",
+      "packageName": "com.practice.exam",
+      "versionCode": 13,
+      "versionName": "1.5.4-mac",
+      "size": 41441,
+      "sha256": "57fdc8335e37f39c30b38fdc3736ede3e38e16321aee90fc0c56367ac7d59cbe",
+      "url": "/dl/practice-latest.apk",
+      "minVersionCode": 13,
+      "publishedAt": "2026-12-01T13:02:05+0800"
     },
     {
       "project": "service-manager",

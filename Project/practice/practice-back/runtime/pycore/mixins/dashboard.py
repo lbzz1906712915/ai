@@ -266,7 +266,7 @@ class RecordsMixin:
                 snap = json.loads(a[3])
                 opts = snap.get("options", [])
                 assets = snap.get("assets", [])
-                tid = a[9] or snap.get("topic_id") or ""
+                tid = a[10] or snap.get("topic_id") or ""
                 tname = topic_names.get(tid) or snap.get("topic_name") or ""
                 questions.append({
                     # 历史草稿与本次会话中的同一题绑定，前端保存时必须用该 ID。

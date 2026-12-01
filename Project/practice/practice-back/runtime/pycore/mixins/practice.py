@@ -3,6 +3,7 @@ from ..util import (
     answer_result, canon_answer, fail, json_encode, json_loads, new_id, now_ts,
     ok, today, with_db,
 )
+from .dashboard import _record_select
 
 
 _INCOMPLETE_PRACTICE_SESSIONS_SQL = (
@@ -26,11 +27,13 @@ _INCOMPLETE_PRACTICE_SESSIONS_SQL = (
 )
 
 
-def _item_dto(item, snap, selected, draft, settled=None, correct_answer=None):
+def _item_dto(item, snap, selected, draft, settled=None, correct_answer=None, question_id=""):
     """Map a practice_session_items row + parsed snapshot to the API item DTO."""
     qt = snap.get("question_type", "")
     dto = {
         "session_item_id": item[0],
+        # 题目在题库里的身份：错题本删除等按 question_id 定位的接口要用。
+        "question_id": question_id or "",
         "stem": snap.get("stem", ""),
         "stem_format": snap.get("stem_format", "plain"),
         "question_type": qt,
@@ -49,10 +52,11 @@ def _item_dto(item, snap, selected, draft, settled=None, correct_answer=None):
         "draft": draft,
         # 已结算的对错（即时结算模式翻过这道题后的判定）；未结算为 null。
         "settled_result": settled,
+        # 正解常驻下发：答题页的「作答 / 错误作答」需要它来填空（题卡只在揭示/回顾态才画出来）。
+        "correct_answer": correct_answer or "",
     }
     if settled in ("wrong", "correct"):
-        # 已结算的题（不论对错）：正解与解析一并给出，刷新页面也不会丢。
-        dto["correct_answer"] = correct_answer or ""
+        # 已结算的题（不论对错）：解析一并给出，刷新页面也不会丢。
         dto["explanation"] = snap.get("explanation", "")
         dto["explanation_format"] = snap.get("explanation_format", "plain")
     return dto
@@ -62,7 +66,7 @@ class PracticeMixin:
     def _practice_items_for_session(self, conn, session_id):
         items = conn.execute(
             "SELECT i.id,i.question_snapshot,i.sort_order,d.selected_answer,sd.strokes_json,st.result,"
-            "i.correct_answer "
+            "i.correct_answer,i.question_id "
             "FROM practice_session_items i LEFT JOIN practice_answer_drafts d "
             "ON d.session_item_id=i.id LEFT JOIN practice_item_drafts sd "
             "ON sd.session_item_id=i.id LEFT JOIN practice_item_settlements st "
@@ -70,13 +74,28 @@ class PracticeMixin:
             (session_id,),
         ).fetchall()
         practice_items = []
+        # 题集题号：删除要按「页面上看到的题号」定位，而会话条目里还留着题集外的旧条目，
+        # 直接拿下标会错位，所以按题材集顺序现算一份身份→题号的映射。
+        set_numbers = {}
+        set_row = conn.execute(
+            "SELECT question_set_id FROM practice_sessions WHERE id=?", (session_id,)
+        ).fetchone()
+        if set_row and set_row[0]:
+            set_numbers = {
+                qid: order + 1 for order, (qid,) in enumerate(conn.execute(
+                    "SELECT question_id FROM question_set_items WHERE question_set_id=? "
+                    "ORDER BY sort_order,question_id", (set_row[0],)
+                ).fetchall())
+            }
         for item in items:
             snap = json_loads(item[1], {})
-            practice_items.append(_item_dto(
+            dto = _item_dto(
                 item, snap, item[3],
                 json_loads(item[4]) if item[4] else None,
-                item[5], item[6],
-            ))
+                item[5], item[6], item[7],
+            )
+            dto["question_set_number"] = set_numbers.get(item[7], 0)
+            practice_items.append(dto)
         return practice_items
 
     def _start_session(self):
@@ -157,6 +176,8 @@ class PracticeMixin:
                     return ok({
                         "practice": {
                             "session_id": session_id,
+                            # 会话所属题集：答题页的「删除这道题」按题集题号移除，靠它定位。
+                            "question_set_id": qs_id or "",
                             "elapsed_seconds": existing[1] or 0,
                             "settle_mode": settle_mode,
                             "items": self._practice_items_for_session(conn, session_id),
@@ -228,11 +249,17 @@ class PracticeMixin:
                                 "mime": a[3], "sort_order": a[4], "alt": a[5]} for a in assets],
                     "selected_answer": None,
                     "settled_result": None,
+                    # 与续用会话同一口径：题目身份与正解常驻下发，作答辅助键要用。
+                    "question_id": q_id,
+                    "correct_answer": correct,
+                    # 题集题号（1 起）：删除按它定位。
+                    "question_set_number": so + 1,
                 })
             conn.commit()
             return ok({
                 "practice": {
                     "session_id": session_id,
+                    "question_set_id": qs_id,
                     "elapsed_seconds": 0,
                     "settle_mode": settle_mode,
                     "items": items,
@@ -407,6 +434,8 @@ class PracticeMixin:
             return ok({
                 "practice": {
                     "session_id": session_id,
+                    # 会话所属题集：答题页的「删除这道题」要按题集题号移除，靠它定位。
+                    "question_set_id": sess[0] or "",
                     "elapsed_seconds": sess[4],
                     "kind": sess[5] or "",
                     "settle_mode": sess[6] or "deferred",
@@ -838,6 +867,123 @@ class PracticeMixin:
             conn.execute("DELETE FROM practice_sessions WHERE id=?", (session_id,))
             conn.commit()
             return ok({"deleted": True, "session_id": session_id})
+
+    def _delete_record_question(self, session_id, question_number):
+        """从一条已提交记录里删掉第 N 题（题号按记录详情里显示的 1 起顺序）。
+
+        题集不动：交卷时已作答的题就已从题集移出，记录里删题只影响这条历史记录。
+        口径与删除整条记录一致——科目/每日/考点统计同步回扣，错题本按剩余历史重算；
+        删到最后一题时整条记录一起删除，不留空壳。
+        """
+        try:
+            position = int(question_number)
+        except (TypeError, ValueError):
+            return fail(400, "question_number 必须是正整数", error_code="INVALID_QUESTION_NUMBER")
+        if position < 1:
+            return fail(400, "question_number 必须是正整数", error_code="INVALID_QUESTION_NUMBER")
+
+        with with_db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            sess = conn.execute(
+                "SELECT status,subject_id,submitted_at,archived_at FROM practice_sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if not sess:
+                conn.rollback()
+                return fail(404, "练习记录不存在")
+            status, subject_id, submitted_at, archived_at = sess
+            if status != "submitted":
+                conn.rollback()
+                return fail(400, "只有已提交的练习记录可以删除题目",
+                            error_code="RECORD_NOT_SUBMITTED")
+
+            items = conn.execute(
+                "SELECT i.id,i.question_id,i.topic_id,i.sort_order,i.correct_answer,"
+                "a.id,a.result,a.selected_answer "
+                "FROM practice_session_items i "
+                "JOIN practice_answers a ON a.session_item_id=i.id AND a.session_id=i.session_id "
+                "WHERE i.session_id=? ORDER BY i.sort_order,i.id",
+                (session_id,),
+            ).fetchall()
+            if position > len(items):
+                conn.rollback()
+                return fail(404, f"这条记录没有第 {position} 题", error_code="QUESTION_NOT_FOUND")
+            item_id, question_id, topic_id, sort_order, correct_answer, answer_id, result, selected = items[position - 1]
+
+            stamp = now_ts()
+            # 先删作答（answers.session_item_id 是 RESTRICT），再删会话明细（草稿与结算 CASCADE）。
+            conn.execute("DELETE FROM practice_answers WHERE id=?", (answer_id,))
+            conn.execute("DELETE FROM practice_session_items WHERE id=?", (item_id,))
+            conn.execute("DELETE FROM practice_answer_drafts WHERE session_item_id=?", (item_id,))
+            conn.execute("DELETE FROM practice_item_drafts WHERE session_item_id=?", (item_id,))
+            conn.execute("DELETE FROM practice_item_settlements WHERE session_item_id=?", (item_id,))
+
+            answered = 1 if result in ("correct", "wrong") else 0
+            correct = 1 if result == "correct" else 0
+            wrong = 1 if result == "wrong" else 0
+            if answered:
+                # 未归属科目的会话在 subject_metrics 里是 subject_id IS NULL 那一行，
+                # 用 IS 比较才能同时命中具体科目与空归属（与 _rebuild_answer_metrics 同口径）。
+                conn.execute(
+                    "UPDATE subject_metrics SET answered_count=MAX(answered_count-?,0),"
+                    "correct_count=MAX(correct_count-?,0),wrong_count=MAX(wrong_count-?,0),"
+                    "updated_at=? WHERE subject_id IS ?",
+                    (answered, correct, wrong, stamp, subject_id),
+                )
+                conn.execute(
+                    "UPDATE daily_metrics SET answered_count=MAX(answered_count-?,0),"
+                    "correct_count=MAX(correct_count-?,0),wrong_count=MAX(wrong_count-?,0),"
+                    "updated_at=? WHERE metric_date=substr(?,1,10)",
+                    (answered, correct, wrong, stamp, submitted_at or stamp),
+                )
+                # 考点口径只算保留会话，与 _rebuild_topic_metrics 的 WHERE 保持一致。
+                if topic_id and archived_at is None:
+                    conn.execute(
+                        "UPDATE topic_metrics SET answered_count=MAX(answered_count-?,0),"
+                        "correct_count=MAX(correct_count-?,0),wrong_count=MAX(wrong_count-?,0),"
+                        "updated_at=? WHERE topic_id=?",
+                        (answered, correct, wrong, stamp, topic_id),
+                    )
+                # 错题本：这道题若由本次记录进的错题本，按剩余历史重新推一遍。
+                self._wrong_book_revert_answer(conn, session_id, question_id)
+                # 薄弱点用整卷回放重算（与原库现值逐条一致，等于只摘掉这一题的影响）。
+                if topic_id:
+                    self._rebuild_weak_points(conn)
+            self._rebuild_session_counts(conn, session_id)
+
+            # 剩下的题按原顺序重排 sort_order：题号是「第 N 题」的唯一口径
+            # （记录详情的显示序号、打印纸面题号、/answer-edits 的 question_number 都按它），
+            # 留空洞会让删掉的题号被后续题目占着，改答案就指错题。
+            left_items = conn.execute(
+                "SELECT id FROM practice_session_items WHERE session_id=? ORDER BY sort_order,id",
+                (session_id,),
+            ).fetchall()
+            if left_items:
+                # 先整体抬到高位，避免 UNIQUE(session_id,sort_order) 中途撞号。
+                conn.execute(
+                    "UPDATE practice_session_items SET sort_order=sort_order+1000000 WHERE session_id=?",
+                    (session_id,),
+                )
+                for order, row_item in enumerate(left_items):
+                    conn.execute(
+                        "UPDATE practice_session_items SET sort_order=? WHERE id=?",
+                        (order, row_item[0]),
+                    )
+
+            left = conn.execute(
+                "SELECT COUNT(*) FROM practice_answers WHERE session_id=?", (session_id,)
+            ).fetchone()[0]
+            conn.commit()
+            if left:
+                row = conn.execute(
+                    _record_select(conn) + "WHERE s.id=? AND s.status='submitted'",
+                    (session_id,),
+                ).fetchone()
+                return ok({"deleted": True, "session_id": session_id,
+                           "question_number": position, "record_deleted": False,
+                           "remaining": left, "summary": self._record_dto(row)})
+            # 最后一题：记录没有内容了，整条删除（统计已按这一题回扣，剩下 0 不用再动）。
+            return self._delete_record(session_id)
 
     def _restore_session_to_unanswered(self, session_id):
         """把练习中的题目恢复到题库，并删除这次练习记录。

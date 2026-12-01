@@ -179,18 +179,15 @@
 /* 操作行里的按钮统一内容居中；带字的打印键（奇/偶）图标跟字同行，图标定尺14px */
 .dt-acts .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .dt-acts .btn svg{width:14px;height:14px;display:block;flex:0 0 14px}
-/* 展开题目右上角的复制：只点图标，不碰题面 */
+/* 展开题目右上角的删除：只点图标，不碰题面。删掉后这道题从记录与打印里一起消失，
+   所以用错误色（与 .btn.danger 同一颗），比复制键更明确「这是破坏性动作」。 */
 .q-exp{position:relative}
-.q-copy{position:absolute;top:2px;right:2px;width:26px;height:26px;display:inline-flex;align-items:center;
+.q-del{position:absolute;top:2px;right:2px;width:26px;height:26px;display:inline-flex;align-items:center;
   justify-content:center;padding:0;border:1px solid transparent;border-radius:7px;background:transparent;
   color:var(--faint);cursor:pointer;transition:color 140ms ease,background 140ms ease,border-color 140ms ease}
-.q-copy svg{width:15px;height:15px}
-.q-copy:hover{color:var(--accent2);background:var(--surface-3);border-color:var(--line)}
-/* 复制成功：只把图标转成蓝（和答题页顶栏那颗复制键同一口径），不画勾、不给底色。
-   画勾等于把图标整颗换掉，眼睛要先认出新形状才知道发生了什么；触屏点完 :hover 还会挂着，
-   那条残留底色比 15px 图标显眼，容易被误当成反馈本身。 */
-.q-copy.done,
-.q-copy.done:hover{color:var(--accent2);background:transparent;border-color:transparent}
+.q-del svg{width:15px;height:15px}
+.q-del:hover{color:var(--err);background:var(--surface-3);border-color:var(--line)}
+.q-del:disabled{opacity:.45;cursor:default}
 .btn[aria-pressed="true"]{background:var(--accent-dim);border-color:var(--accent);color:var(--accent2)}
 .btn[aria-pressed="true"]:hover{background:var(--accent-dim)}
 .field{display:flex;align-items:center;gap:var(--s2);height:32px;padding:0 10px;

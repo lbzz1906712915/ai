@@ -128,7 +128,7 @@ var $quizArea, $qContainer;
 var $numGrid, $prFill, $quizTitle;
 // 顶栏工具胶囊：默认就在草稿编辑态，整组直接被草稿条（#draftTools）顶掉，只在初始化前保留复制/打印作为兜底。
 // 复制、打印两组各一颗（同一时刻只有一组可见），草稿态才不会被整组换掉而消失。
-var $barTools, $copyBarBtns, $printBarBtns, $draftTools, $draftSubLabel;
+var $barTools, $copyBarBtns, $printBarBtns, $draftTools, $draftSubLabel, $devBtns = [];
 var $submitBtn, $pauseBtn, $quizTimer;
 var $prevBtn, $nextBtn;
 var $recPanel, $recScrim, $recBtn, $recLabel, $recClose, $recBadge, $recSum, $recStrip, $recFilters, $recRows, $panelMeta;
@@ -149,6 +149,9 @@ function initQuizRefs(){
   $printBarBtns = [$('printBarBtn'), $('printDraftBtn')].filter(Boolean);
   $draftTools = $('draftTools');
   $draftSubLabel = $('draftSubLabel');
+  // 作答辅助三键（删除 / 作答 / 错误作答）：与复制、打印同在草稿工具条里，
+  // 但只在动手作答时出现——两个 is-hidden 各自记，整组显隐交给 in-draft。
+  $devBtns = $draftTools ? Array.prototype.slice.call($draftTools.querySelectorAll('[data-action^="dev-"]')) : [];
   $submitBtn = $('submitBtn');
   $pauseBtn = $('pauseBtn');
   $quizTimer = $('quizTimer');
@@ -517,6 +520,11 @@ function mapPracticeItem(item){
   var options = normalizeOptions(item.options);
   return {
     id: item.session_item_id,
+    // 题库身份：从题集移除这道题时按它找到题集里的题号。
+    questionId: item.question_id || '',
+    // 题集题号（1 起），后端按题集顺序算好：会话里可能混着题集外的旧条目，
+    // 拿本地下标去删会删错题。
+    setNumber: item.question_set_number || 0,
     p: displayTopicName(item.topic_name || item.topic || item.topic_id),
     q: item.stem,
     stemFormat: item.stem_format || 'plain',
@@ -710,7 +718,7 @@ function loadFromURL(){
         questions: questions,
         sessionId: practice.session_id || sessionIdParam,
         startedAt: Date.now(),
-        setId: setId || '',
+        setId: practice.question_set_id || setId || '',
         elapsedSeconds: practice.elapsed_seconds || 0,
         settleMode: practice.settle_mode || 'deferred',
         sessionKind: practice.kind || '',
@@ -1902,11 +1910,8 @@ function closeDraft(){
   DraftState.active=null; DraftState.pointers=[]; DraftState.multitouch=false; DraftState.saving=false;
 }
 function setDraftTool(eraser){
+  // 顶栏已没有笔/橡皮切换键：画布固定按书写落笔。保留这个入口只为兼容 openDraft 的调用。
   DraftState.eraser=!!eraser;
-  var overlay=draftOverlay(); if(!overlay) return;
-  document.querySelectorAll('#draftTools [data-action="draft-pen"],#draftTools [data-action="draft-eraser"]').forEach(function(button){
-    button.classList.toggle('active', button.getAttribute('data-action') === (DraftState.eraser?'draft-eraser':'draft-pen'));
-  });
 }
 function pointFromEvent(e,rect){
   var r=rect||DraftState.canvas.getBoundingClientRect(), p=e.touches?e.touches[0]:e;
@@ -2152,6 +2157,10 @@ function updateBarTools(){
   // 打印键只给已成记录的套题（回顾态）：未作答交卷的套题不出现，也不占位。
   // 学习模式不是记录，不给打印键（打出的纸会带"未作答"字样，语义不对）。
   $printBarBtns.forEach(function(btn){ btn.classList.toggle('is-hidden', !has || !QuizState.isHistoryMode || QuizState.isStudy); });
+  // 作答辅助三键只在「动手作答」时出现：回顾态、学习态、错题回忆都没有可填的答案与可删的题集。
+  var devOn = has && !!QuizState.sessionId && !QuizState.isHistoryMode
+    && !QuizState.isStudy && !QuizState.isWrongRecall;
+  $devBtns.forEach(function(btn){ btn.classList.toggle('is-hidden', !devOn); });
 }
 function updateProgress(){
   var i = QuizState.currentQuestionIndex, total = QuizState.totalQuestions||0;
@@ -2413,7 +2422,200 @@ function copyQuestionStem(index, button){
   });
 }
 
-// 删除错题本里的当前题
+/* ---- 作答辅助三键：删除当前题 / 填入正解作答 / 填入错误答案 ----
+   这三个键只服务于「动手作答」的练习会话：回顾态、学习态、错题回忆里没有可填的答案，
+   也没有可删的题集，updateBarTools 会把它们收起来。 */
+function devToast(text){
+  if(window.PracticeShell && typeof PracticeShell.toast === 'function') PracticeShell.toast(text);
+}
+
+/* 把值里真正存在于题面上的选项勾上（只动屏上选中态，不重画整张卡）。 */
+function markSelectedOptions(index, value){
+  var card = $qContainer && $qContainer.querySelector('.qc[data-i="'+index+'"]');
+  if(!card) return;
+  var keys = String(value||'').split(',').map(function(v){ return v.trim(); }).filter(Boolean);
+  card.querySelectorAll('.opt').forEach(function(el){
+    el.classList.toggle('sl', keys.indexOf(el.dataset.v) >= 0);
+  });
+}
+
+/* 一道题该填什么：wantCorrect=true 取题库正解，false 取一个必然判错的组合。
+   多选要凑满「需选几项」，且错误组合里至少有一项不是正解才算真的错。
+   多选判定不能只看题型名：题库里既有 multiple_choice，也有正解两项的 multi_choice，
+   正解超过一项的一律按多选填，否则「作答」会把正确题填成漏选判错。 */
+function buildAnswerValue(q, wantCorrect){
+  var models = q.optionModels || normalizeOptions(q.o);
+  var allKeys = models.map(function(m){ return m.key; }).filter(Boolean);
+  if(!allKeys.length) return '';
+  var correctKeys = String(q.a||'').split(',').map(function(v){ return v.trim(); })
+    .filter(function(k){ return k && allKeys.indexOf(k) >= 0; });
+  var multi = q.type === 'multiple_choice' || correctKeys.length > 1;
+  if(wantCorrect){
+    // 正解就是题库那一整组：少一项都会被判漏选。
+    if(!correctKeys.length) return '';
+    return correctKeys.slice().sort().join(',');
+  }
+  var wrongKeys = allKeys.filter(function(k){ return correctKeys.indexOf(k) < 0; });
+  if(!wrongKeys.length) return '';
+  if(!multi) return wrongKeys[Math.floor(Math.random()*wrongKeys.length)];
+  // 错误作答也要勾满「需选几项」，否则算半截作答、不判分。
+  // 需选几项取题库口径与正解项数的较大值：题型名不可靠（multi_choice 也是多选）。
+  var need = Math.max(correctKeys.length, Math.max(2, parseInt(q.multiSelectCount||0, 10) || 2));
+  var picked = [];
+  if(wrongKeys.length >= need){
+    // 全部用错项凑满：必然判错。
+    var poolWrong = wrongKeys.slice();
+    while(picked.length < need){
+      picked.push(poolWrong.splice(Math.floor(Math.random()*poolWrong.length), 1)[0]);
+    }
+  } else {
+    // 错项不够凑满：补正解凑数，但至少留一项错项，同样必然判错。
+    var poolRight = correctKeys.slice();
+    while(picked.length < need-1 && poolRight.length) picked.push(poolRight.shift());
+    picked.push(wrongKeys[0]);
+    var restWrong = wrongKeys.slice(1);
+    while(picked.length < need && restWrong.length) picked.push(restWrong.shift());
+    while(picked.length < need && poolRight.length) picked.push(poolRight.shift());
+  }
+  if(picked.length < need) return '';
+  return picked.sort().join(',');
+}
+
+/* 作答 / 错误作答：填答案 → 落库 → 判分 → 翻到下一题。
+   命中最后一题时停住（没有下一题可进），把判定结果留在本题上。 */
+function answerAndAdvance(wantCorrect){
+  if(QuizState.isPaused || QuizState.isHistoryMode || QuizState.isStudy) return;
+  var index = QuizState.currentQuestionIndex, q = QuizState.questions[index];
+  if(!q || !q.id) return;
+  var value = buildAnswerValue(q, wantCorrect);
+  if(!value){
+    devToast('这道题取不到可填的答案');
+    return;
+  }
+  SM.ans(index, value);
+  markSelectedOptions(index, value);
+  // 作答顺序（记录栏里的 #n）与手动点选同一口径：第一次作答时记一次。
+  if(answerOrder.indexOf(index) < 0) answerOrder.push(index);
+  var saved = queueAnswerSave(q.id, value);
+  var ready = (saved && typeof saved.then === 'function') ? saved : Promise.resolve();
+  ready.then(function(){
+    return settleQuestionNow(index, value);
+  }).then(function(){
+    updateNumGrid();
+    buildRecRows();
+    updateProgress();
+    setTimeout(function(){
+      // 等接口这段时间用户可能自己翻走了：只在还停在这道题时才替他翻页。
+      if(QuizState.currentQuestionIndex !== index) return;
+      if(index >= QuizState.questions.length - 1){
+        devToast('已是最后一题');
+        return;
+      }
+      gotoQuestion(index + 1);
+    }, 260);
+  }, function(error){
+    // 没落库就不翻页：带着没存上的答案往下走，等于把这道题丢掉。
+    devToast('答案没存上：' + ((error && error.message) || '网络错误'));
+  });
+}
+
+/* 从题集移除一道题之后的收尾：本地列表抽掉这一条，后面题目的下标整体前移，
+   再按与翻题同一套链重画（题号导航按新题数重建）。错题本删除也走这里。 */
+function shiftIndexMap(map, index){
+  var next = {};
+  Object.keys(map).forEach(function(key){
+    var i = parseInt(key, 10);
+    if(isNaN(i) || i === index) return;
+    next[i > index ? i - 1 : i] = map[key];
+  });
+  return next;
+}
+
+function afterQuestionRemoved(index, removedSetNumber){
+  QuizState.questions.splice(index, 1);
+  QuizState.totalQuestions = QuizState.questions.length;
+  // 题集里少了一道题，后面题目的题号整体前移一位；本地留着的题集题号要跟着改，
+  // 否则连续删两次会按过期的题号删到隔壁那道题。
+  if(removedSetNumber){
+    QuizState.questions.forEach(function(item){
+      if(item && item.setNumber > removedSetNumber) item.setNumber -= 1;
+    });
+  }
+  QuizState.userAnswers = shiftIndexMap(QuizState.userAnswers, index);
+  // 判定、揭示、已结算记录都是按下标存的：少了一道题必须一起前移，否则题号格和
+  // 「已结算」标记会整体错位到相邻的题上。
+  QuizState.settled = shiftIndexMap(QuizState.settled, index);
+  QuizState.revealed = shiftIndexMap(QuizState.revealed, index);
+  settledAnswers = shiftIndexMap(settledAnswers, index);
+  settleInFlight = shiftIndexMap(settleInFlight, index);
+  settlePromise = shiftIndexMap(settlePromise, index);
+  answerOrder = answerOrder.filter(function(i){ return i !== index; })
+    .map(function(i){ return i > index ? i - 1 : i; });
+  // 删的是最后一题时回落到新的末题；否则原下标处的题就是原来的下一道。
+  if(index >= QuizState.questions.length){
+    QuizState.currentQuestionIndex = Math.max(0, QuizState.questions.length - 1);
+  }
+  closeDraft();
+  buildNumGrid();
+  if(!QuizState.questions.length){
+    QuizState.currentQuestionIndex = 0;
+    if($qContainer) $qContainer.innerHTML = '<div class="empty">这套题已经空了</div>';
+    updateNumGrid();
+    updateNavButtons();
+    updateProgress();
+    refreshRecPanel();
+    return;
+  }
+  renderQuestion(QuizState.currentQuestionIndex);
+  updateNumGrid();
+  updateNavButtons();
+  updateProgress();
+  refreshRecPanel();
+  ensureDraftForCurrent();
+}
+
+/* 删除当前题：题集练习按「页面题号」从题集移除（题库原题保留），错题练习从错题本移除。 */
+function handleRemoveCurrentQuestion(){
+  var index = QuizState.currentQuestionIndex, q = QuizState.questions[index];
+  if(!q){ return; }
+  var isWrongBook = QuizState.sessionKind === 'wrong_book';
+  var run = function(){
+    var request;
+    if(isWrongBook){
+      var qid = q.questionId || q.id;
+      if(!qid){ devToast('取不到这道题的题库身份'); return; }
+      request = PracticeAPI.deleteWrongBookItem(qid);
+    } else {
+      var setId = QuizState.setId;
+      if(!setId){ devToast('这套练习没有挂题集，无法从题集移除'); return; }
+      var number = q.setNumber;
+      if(!number){ devToast('这道题不在题集里了'); return; }
+      request = PracticeAPI.removeQuestionFromSet(setId, number);
+    }
+    request.then(function(result){
+      if(result && result.ok === false) throw new Error(result.error || '删除失败');
+      afterQuestionRemoved(index, result && result.question_number);
+      devToast(isWrongBook ? '已从错题本移除' : '已从题集移除');
+    }).catch(function(error){
+      devToast('删除失败：' + ((error && error.message) || '未知错误'));
+    });
+  };
+
+  /* 从题集移除是永久动作：先确认再删，避免误点。 */
+  if(window.PracticeShell && typeof PracticeShell.confirm === 'function'){
+    PracticeShell.confirm(
+      isWrongBook ? '删除这道错题？' : '从题集移除这道题？',
+      isWrongBook
+        ? '删除后将同时从错题练习中移除此题。'
+        : '题库原题保留，只从这套题集里移除；进行中的练习会同步移除这道题。',
+      {okText:'删除', danger:true}
+    ).then(function(ok){ if(ok) run(); });
+  } else if(confirm(isWrongBook ? '确定删除这道错题吗？' : '确定从题集移除这道题吗？')){
+    run();
+  }
+}
+
+/* 错题回忆的删除键（#deleteWrongBookBtn）：删除后留在错题回忆里直接落到下一题。 */
 function handleDeleteWrongBookItem(){
   var q = QuizState.questions[QuizState.currentQuestionIndex];
   if(!q || !q.id){
@@ -2435,52 +2637,12 @@ function handleDeleteWrongBookItem(){
     var qid = q.id;
     PracticeAPI.deleteWrongBookItem(qid).then(function(result){
       if(result && result.ok){
-        var idx = QuizState.currentQuestionIndex;
-        QuizState.questions.splice(idx, 1);
-        QuizState.totalQuestions = QuizState.questions.length;
-
-        // 删完没有题了：留在错题回忆里给空态，不弹提醒、不跳记录页。
-        if(QuizState.questions.length === 0){
-          QuizState.currentQuestionIndex = 0;
-          closeDraft();
-          buildNumGrid();
-          if($qContainer) $qContainer.innerHTML = '<div class="empty">错题本已清空</div>';
-          updateNumGrid();
-          updateNavButtons();
-          updateProgress();
-          refreshRecPanel();
-          return;
-        }
-
-        // 少了一道题，后面题目的下标整体前移：作答、作答顺序、已读标记跟着搬，
-        // 否则渲染下一道时会读到错位的答案。
-        var answers = {};
-        Object.keys(QuizState.userAnswers).forEach(function(key){
-          var i = parseInt(key, 10);
-          if(isNaN(i) || i === idx) return;
-          answers[i > idx ? i - 1 : i] = QuizState.userAnswers[key];
-        });
-        QuizState.userAnswers = answers;
-        answerOrder = answerOrder.filter(function(i){ return i !== idx; })
-          .map(function(i){ return i > idx ? i - 1 : i; });
         if(window.__wrReviewedIds) window.__wrReviewedIds.delete(qid);
-
-        // 删除位置上的新题就是原来的下一题；删的是最后一题时回落到新的末题。
-        if(idx >= QuizState.questions.length){
-          QuizState.currentQuestionIndex = QuizState.questions.length - 1;
+        // 空态文案由 afterQuestionRemoved 统一给；删完不弹提醒、不退出错题回忆。
+        afterQuestionRemoved(QuizState.currentQuestionIndex);
+        if(QuizState.questions.length === 0){
+          if($qContainer) $qContainer.innerHTML = '<div class="empty">错题本已清空</div>';
         }
-
-        // 与翻题同一套重渲染链：先收草稿层（画布还挂在被删的旧题卡上），
-        // 题号导航按新题数重建，再刷新底栏/进度/记录栏，最后重新开草稿。
-        // 删完不弹任何提醒、不退出错题回忆：直接落在被删题的下一题上。
-        closeDraft();
-        buildNumGrid();
-        renderQuestion(QuizState.currentQuestionIndex);
-        updateNumGrid();
-        updateNavButtons();
-        updateProgress();
-        refreshRecPanel();
-        ensureDraftForCurrent();
       } else {
         alert('删除失败：' + (result.error || '未知错误'));
       }
@@ -2596,10 +2758,9 @@ document.addEventListener('click', function(event){
   if(copyStem){ copyQuestionStem(QuizState.currentQuestionIndex, copyStem); return; }
   var printRec = event.target.closest('[data-action="print-record"]');
   if(printRec){ printQuizRecord(); return; }
-  if(event.target.closest('[data-action="draft-undo"]')){ DraftState.strokes.pop(); drawDraft(); return; }
-  if(event.target.closest('[data-action="draft-clear"]')){ DraftState.strokes=[]; drawDraft(); return; }
-  if(event.target.closest('[data-action="draft-pen"]')){ setDraftTool(false); return; }
-  if(event.target.closest('[data-action="draft-eraser"]')){ setDraftTool(true); return; }
+  if(event.target.closest('[data-action="dev-delete"]')){ handleRemoveCurrentQuestion(); return; }
+  if(event.target.closest('[data-action="dev-correct"]')){ answerAndAdvance(true); return; }
+  if(event.target.closest('[data-action="dev-wrong"]')){ answerAndAdvance(false); return; }
   var wrong = event.target.closest('[data-action="goto-wrong"]');
   if(wrong){ gotoWrong(); return; }
   var backBtn = event.target.closest('#quizBackBtn');

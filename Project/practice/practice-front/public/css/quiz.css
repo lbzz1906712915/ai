@@ -420,19 +420,13 @@ body.quiz-page.in-draft #barTools{display:none}
 body.quiz-page.quiz-study .draft-tools{display:none!important}
 body.quiz-page.quiz-study .draft-overlay{display:none!important}
 /* 草稿态标题格保持题号与题型（与手机同款），不再换成「草稿 · Q」文字。 */
+/* 草稿条里现在只有作答辅助三键 + 复制/打印：笔/橡皮/撤销/清空四个键已换掉，
+   画布仍按落笔默认书写（DraftState.eraser 恒为 false）。 */
 body.quiz-page .draft-tools .tbtn svg{width:15px;height:15px;display:block;fill:currentColor}
-/* 笔和橡皮切换时宽度要跟着变，给个短过渡，胶囊整排不会一跳一跳。 */
-body.quiz-page .draft-tools .tbtn{transition:width 120ms ease,background 120ms ease,color 120ms ease}
-/* 正选中的那颗加长 1.5 倍（28→42）：一眼看出现在落笔的是书写还是橡皮。 */
-body.quiz-page .draft-tools .tbtn.active{width:42px;background:var(--accent);color:#fff}
-/* 橡皮选中态换成白底：和书写的蓝底一眼分得开，橡皮本身也就是白的，语义对得上。 */
-body.quiz-page .draft-tools .tbtn[data-action="draft-eraser"].active{background:#fff;color:#1b1f24}
 body.quiz-page .draft-tools .tbtn.save{
   width:auto;flex:0 0 auto;padding:0 10px;
   background:var(--ok);color:#06210f;font-size:12px;font-weight:700;
 }
-/* 只读草稿（如已交卷回看）：只留查看与退出，编辑键收起。 */
-body.quiz-page .draft-tools.readonly [data-action="draft-undo"],body.quiz-page .draft-tools.readonly [data-action="draft-eraser"],body.quiz-page .draft-tools.readonly [data-action="draft-clear"]{display:none}
 /* 写入区（草稿画布 / 已存笔迹预览）在开草稿前后必须是同一块矩形，所以不能裁在题卡边界内。 */
 body.quiz-page .qc{position:relative;overflow:visible}
 /* 写入区铺满整个答题列：横向抵消 .quiz-area 两侧的 16px 内边距，纵向补到 .mn 顶边。
@@ -448,9 +442,9 @@ body.quiz-page .draft-write-area{
   body.quiz-page .draft-write-area{margin-top:-12px;padding-top:12px}
   /* 手机答题时左侧仍显示题号和题型；题干上方不重复留空。 */
   body.quiz-page.in-draft .bar-title{display:block;flex:0 1 auto;min-width:0}
-  /* 默认手写笔直接书写，不显示笔/橡皮切换按钮。 */
-  body.quiz-page.in-draft .draft-tools [data-action="draft-pen"],
-  body.quiz-page.in-draft .draft-tools [data-action="draft-eraser"]{display:none}
+  /* 手机顶栏窄：作答辅助三键（删除/作答/错误作答）压窄一号，四个键加复制不换行。 */
+  body.quiz-page .draft-tools{gap:1px;padding:1px}
+  body.quiz-page .draft-tools .tbtn{width:26px;height:26px}
   body.quiz-page.in-draft .qh{display:none}
   /* 操作按钮紧跟题号，倒计时固定在顶栏最右侧。 */
   body.quiz-page.in-draft .bar-title{flex:0 1 auto}
@@ -462,15 +456,11 @@ body.quiz-page .draft-write-area{
   body.quiz-page .qz-clock{order:3;margin-left:0}
 }
 
-/* 平板即使跑在手机宽度布局里（viewport 窄、但 device-width 仍是平板）：
-   草稿编辑态保留书写/橡皮两颗，并把工具按钮压窄一点，保证整排完整显示、不被顶栏裁掉。
-   手机（device-width 也窄）继续按原样只留撤销/清空/复制。 */
+/* 平板即使跑在手机宽度布局里（viewport 窄、但 device-width 仍是平板）：按钮再压窄一档，
+   保证三键加复制整排完整显示、不被顶栏裁掉。 */
 @media(max-width:760px) and (min-device-width:761px){
-  body.quiz-page.in-draft .draft-tools [data-action="draft-pen"],
-  body.quiz-page.in-draft .draft-tools [data-action="draft-eraser"]{display:inline-flex}
   body.quiz-page .draft-tools{gap:1px}
   body.quiz-page .draft-tools .tbtn{width:26px}
-  body.quiz-page .draft-tools .tbtn.active{width:38px}
   body.quiz-page .draft-tools .tbtn svg{width:14px;height:14px}
 }
 body.quiz-page .qc.drafting .draft-write-area{background:transparent!important;box-shadow:none!important}

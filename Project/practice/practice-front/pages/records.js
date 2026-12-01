@@ -221,34 +221,12 @@
       '<span class="c">'+imgHtml(q.assets,'option',key)+
       PracticeRender.renderContent(option.content,option.content_format)+'</span></div>';
   }
-  var DOUBAO_SVG = PracticeShell.ico('doubao');
-  /* 问豆包用的题面：题面原文（含 $...$ 公式源码）+ 我的选择 + 正确答案，选项只留字母。 */
-  function doubaoTextOf(q){
-    var lines=[String(q.stem==null?'':q.stem).trim()];
-    (Array.isArray(q.options)?q.options:[]).forEach(function(o){
-      var k=String(o.key==null?'':o.key).trim();
-      var c=String(o.content==null?'':o.content).trim();
-      if(c) lines.push((k?k+'. ':'')+c);
-    });
-    var mine=String(q.selected_answer==null?'':q.selected_answer).trim();
-    var right=String(q.correct_answer==null?'':q.correct_answer).trim();
-    if(mine) lines.push('我的选择：'+mine);
-    if(right) lines.push('正确答案：'+right);
-    return lines.filter(Boolean).join('\n');
-  }
-  function askDoubaoQuestion(btn,q){
-    if(!q){ PracticeShell.toast('题目还没加载完'); return; }
-    PracticeShell.copyText(doubaoTextOf(q)).then(function(ok){
-      if(!ok){ PracticeShell.toast('复制失败，长按题目文字手动复制'); return; }
-      btn.classList.add('done'); setTimeout(function(){ btn.classList.remove('done'); },1200);
-      if(window.PracticeShell && typeof PracticeShell.askDoubao === 'function') PracticeShell.askDoubao(doubaoTextOf(q));
-    });
-  }
+  /* 展开面板右上角只有一个动作：把这道题从这条记录里删掉（统计同步回扣，见后端接口）。 */
   function panelHtml(q){
     var correct=String(q.correct_answer==null?'':q.correct_answer).trim();
     var mine=String(q.selected_answer==null?'':q.selected_answer).trim();
     var opts=Array.isArray(q.options)?q.options:[];
-    var h='<button type="button" class="q-copy" data-copy aria-label="问豆包" title="问豆包">'+DOUBAO_SVG+'</button>';
+    var h='<button type="button" class="q-del" data-del aria-label="删除这道题" title="删除这道题">'+PracticeShell.ico('trash')+'</button>';
     h+='<div class="stem">'+imgHtml(q.assets,'stem')+
       PracticeRender.renderContent(q.stem,q.stem_format)+'</div>';
     if(opts.length) h+='<div class="q-opts">'+opts.map(function(o){return optionHtml(q,o,correct,mine);}).join('')+'</div>';
@@ -517,6 +495,55 @@
     paintQuestions(selId);
   }
 
+  /* 删掉记录里的第 N 题（N 就是面板上显示的题号）：后端会同步回扣统计、
+     重排剩余题的题号并重算错题本，所以前端只按返回结果把这条记录重画一遍。 */
+  function deleteQuestion(btn,q,index){
+    if(!q) return;
+    // 记下 belongsTo：确认框开着时用户可能已经切到别的记录，不能把 A 的题删到 B 上。
+    var belongsTo=selId;
+    var row=findRow(belongsTo);
+    if(!row) return;
+    var data0=cache[belongsTo];
+    if(!data0||!data0.qs) return;
+    var left=data0.qs.length;
+    var warn = left<=1
+      ? '这是这条记录的最后一道题，删掉后整条记录都会消失，统计同步回扣。'
+      : '删除后这道题不再出现在记录与打印里，科目/每日/考点统计与错题本按剩余题目重算。';
+    PracticeShell.confirm('删除第 '+(index+1)+' 题', warn+'此操作不可恢复。', {okText:'删除', danger:true})
+      .then(function(yes){
+        if(!yes) return;
+        btn.disabled=true;
+        return PracticeAPI.removeRecordQuestion(belongsTo, index+1).then(function(res){
+          var data=cache[belongsTo];
+          if(!data) return;
+          if(res && res.remaining){
+            data.qs.splice(index,1);
+            // 记录行的对/错/已答数以后端返回的汇总为准，避免本地算错。
+            if(res.summary) Object.keys(res.summary).forEach(function(k){ row[k]=res.summary[k]; });
+            var visible=list.querySelectorAll('.pick');
+            for(var i=0;i<visible.length;i++){
+              if(visible[i].dataset.id===String(belongsTo)){ visible[i].outerHTML=rowHtml(row); break; }
+            }
+            paintQuestions(belongsTo);
+            setTabCounts();
+            PracticeShell.toast('已删除第 '+(index+1)+' 题');
+            return;
+          }
+          // 最后一题：记录整条没了，和长按删除同一套收尾。
+          var wasWrong=wrongPool.some(function(r){ return String(r.session_id)===belongsTo; });
+          pool=pool.filter(function(r){return String(r.session_id)!==belongsTo;});
+          wrongPool=wrongPool.filter(function(r){return String(r.session_id)!==belongsTo;});
+          cache[belongsTo]=null; fetched=Math.max(0,fetched-1);
+          if(wasWrong===(tab==='wrong')) shown[tab]=Math.max(0,shown[tab]-1);
+          if(!pool.length && !wrongPool.length){ selId=''; list.innerHTML='<div class="empty">暂无练习记录</div>'; detail.innerHTML=''; setFoot(''); totalText='0'; setCount(); }
+          else if(!curPool().length){ setTabCounts(); switchTab(wasWrong?'normal':'wrong'); }
+          else { list.innerHTML=''; setFoot(''); setTabCounts(); appendChunk(); select(String(curPool()[0].session_id),false); }
+          PracticeShell.toast('记录已删除');
+        });
+      })
+      .catch(function(error){ btn.disabled=false; PracticeShell.toast('删除失败：'+String(error&&error.message||error)); });
+  }
+
   detail.addEventListener('click', function(event){
     if(event.target.closest('#recReview')){
       // 交卷记录的 session 就是回顾入口：答题页按 record 载入即进回顾模式
@@ -526,13 +553,14 @@
     if(event.target.closest('#recPrintOdd')){ printRecord('odd'); return; }
     if(event.target.closest('#recPrintEven')){ printRecord('even'); return; }
     if(event.target.closest('#recWrong')){ setWrongOnly(!wrongOnly); return; }
-    var copy=event.target.closest('[data-copy]');
-    if(copy){
-      var host=copy.closest('.q-exp');
+    var del=event.target.closest('[data-del]');
+    if(del){
+      var host=del.closest('.q-exp');
       var trigger=host&&host.previousElementSibling;
       var data=cache[selId];
-      var q=data&&data.qs?data.qs[Number(trigger&&trigger.dataset.i)]:null;
-      askDoubaoQuestion(copy,q);
+      var idx=trigger?Number(trigger.dataset.i):-1;
+      var q=data&&data.qs&&idx>=0?data.qs[idx]:null;
+      deleteQuestion(del,q,idx);
       return;
     }
     var row=event.target.closest('.q-row');

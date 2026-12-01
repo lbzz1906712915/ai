@@ -63,6 +63,11 @@
   // 题集详情（题干/选项/正解/解析）：题库「学习」视图用
   API.questionSetDetail = function(id){ return request('/ai/question-sets/'+encodeURIComponent(id)+'/detail'); };
   API.deleteQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id),{method:'DELETE'}); };
+  // 从题集移除单道题（题号是页面上看到的 1 起题号）：题库原题保留，只移出这套题集，
+  // 并清掉进行中会话里的该题；已提交的历史记录不动。
+  API.removeQuestionFromSet = function(setId, questionNumber){
+    return request('/question-sets/'+encodeURIComponent(setId)+'/questions/'+encodeURIComponent(questionNumber),{method:'DELETE'});
+  };
   API.resetQuestionSet = function(id){ return request('/question-sets/'+encodeURIComponent(id)+'/reset',jsonOptions('POST',{})); };
   API.startPractice = function(questionSetId, settleMode){
     return request('/practice-sessions',jsonOptions('POST',{question_set_id:questionSetId,settle_mode:settleMode||'deferred'}));
@@ -80,6 +85,11 @@
   API.record = function(id){ return request('/records/'+encodeURIComponent(id)); };
   API.markRecordPrinted = function(id){ return request('/records/'+encodeURIComponent(id)+'/printed',jsonOptions('POST',{})); };
   API.deleteRecord = function(id){ return request('/records/'+encodeURIComponent(id),{method:'DELETE'}); };
+  // 删除记录里的第 n 题（n 是页面上看到的 1 起题号）：后端同步回扣科目/每日/考点统计、
+  // 重算错题本与薄弱点，剩下 0 题时整条记录一起删除。题集不动。
+  API.removeRecordQuestion = function(id, questionNumber){
+    return request('/records/'+encodeURIComponent(id)+'/questions/'+encodeURIComponent(questionNumber),{method:'DELETE'});
+  };
   API.progress = function(){ return request('/progress'); };
   API.wrongAnswers = function(limit){ return request('/ai/wrong-answers/latest?limit=' + (limit || 40)); };
   // 错题本：答题记录页上方的「错题回忆 / 错题练习」两个模块共用这组接口。

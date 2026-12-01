@@ -50,7 +50,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | PUT | `/settings` | 保存用户设置 `{settle_mode}` |
 | POST | `/practice-sessions` | 开始练习（`settle_mode`：`immediate` 翻题即结算落库 / `deferred` 交卷时统一结算，默认 `deferred`） |
 | GET | `/practice-sessions/incomplete` | 动态查询已作答但未完成的题集会话，只返回会话摘要、不含题目内容 |
-| GET | `/practice-sessions/{id}` | 载入指定练习 |
+| GET | `/practice-sessions/{id}` | 载入指定练习（`practice.question_set_id` 为所属题集；每个 `items[]` 带 `session_item_id`、`question_id`、`correct_answer` 与 `question_set_number`=题集里的 1 起题号） |
 | PUT | `/practice-sessions/{id}/answers/{qid}` | 保存作答（`qid` 为本次会话的 `session_item_id`）|
 | DELETE | `/practice-sessions/{id}/answers/{qid}` | 清空一题作答（只限进行中/暂停会话；`qid` 为 `session_item_id`；保留题目与手写草稿）|
 | PUT | `/practice-sessions/{id}/drafts/{qid}` | 保存草稿 |
@@ -60,6 +60,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | POST | `/practice-sessions/{id}/restore-unanswered` | 还原为未作答（同名题集存在时按 `sort_order` 合并回去，不清空题集原有的题） |
 | GET | `/records`、`/records/{id}` | 练习记录列表（仅未归档记录；归档数据只进仪表盘统计；每条含 `kind`，`'wrong_book'` 为错题练习记录）/ 详情（含 `printed`、`printed_at`，按 id 可读到归档记录——数据不删） |
 | DELETE | `/records/{id}` | 删除练习记录及关联作答 |
+| DELETE | `/records/{id}/questions/{n}` | 删除该记录里的第 n 题（n 是记录详情里显示的 1 起题号）：作答、草稿、结算一并删除，科目/每日/考点统计同步回扣，错题本与薄弱点按剩余历史重算，剩余题号重排为 1..n；删到 0 题时整条记录一并删除（返回 `deleted`，无 `remaining`）；题集不动。响应 `{deleted, session_id, question_number, remaining, summary}` |
 | POST | `/records/{id}/printed` | 标记该已提交记录已触发打印；幂等，首次时间保留 |
 | GET | `/wrong-book` | 错题本：未划掉的错题（按最近一次交卷时间倒序，题面为入本快照）+ 进行中错题练习状态；只统计真题 / 时政 / 模拟卷来源，其余来源不入本 |
 | POST | `/wrong-book/practice` | 开始或继续错题练习：错题本组成练习会话（不挂题集），作答 / 暂停 / 交卷走既有 `/practice-sessions/{id}` 流程；已答够 10 题即可提前交卷，只归档已作答的题（未答留在错题本）；交卷答对的题从错题本划掉，生成 `kind='wrong_book'` 练习记录 |

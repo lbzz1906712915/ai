@@ -384,7 +384,7 @@ curl -X GET '{{base}}/api/v1/chat/events?since=1'
 
 ### 说明
 
-守护把 serve 原始事件归类成域事件：每条带 contractVersion/seq/at/sessionId/turn Id/type。 type=status（busy|idle|retry|error，轮次起止的唯一真相）、 tool（toolId/name/raw/state、 detail 为一句话目标，动作名已翻中文）、 message（partId/part/delta，正文与思考增量）、 question（requestId/questions/state，reason=snapshot 表示由校准补发）、 permission、 session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。 questions[] 每题给 {header(引擎小标题), question(问题正文), options[], multiple}： 两个字段都要显示——只取 title 会让卡片只剩标题（2026-11-16 修）。 seq 全局单调递增，?since=<seq> 从环形缓冲（最近 500 条）续传，太旧则先回 resync。 每 15 秒写 : ping 心跳。GET /api/v1/bridge/events 原样转发照旧可用。 非回环来源必须携带允许清单内的 X-Android-ID。 type=fuse 是执行熔断提示（带 reason），之后轮次继续，tool 的 state 取 running|done|error，question 的 state 取 asked|answered|rejected。
+守护把 serve 原始事件归类成域事件：每条带 contractVersion/seq/at/sessionId/turn Id/type。 type=status（busy|idle|retry|error，轮次起止的唯一真相）、 tool（toolId/name/raw/state、 detail 为一句话目标，动作名已翻中文）、 message（partId/part/delta，正文与思考增量）、 question（requestId/questions/state，reason=snapshot 表示由校准补发）、 permission、 session（action=deleted）；type=resync 时去 GET /api/v1/chat/snapshot 重建本地状态。 questions[] 每题给 {header(引擎小标题), question(问题正文), options[], multiple}： 两个字段都要显示——只取 title 会让卡片只剩标题（2026-11-16 修）。 sub=true 表示这是 subagent 子会话 （派出去的子任务）：它的收尾不是整轮任务结束，提醒音对它静音（2026-11-30）。 seq 全局单调递增，?since=<seq> 从环形缓冲（最近 500 条）续传，太旧则先回 resync。 每 15 秒写 : ping 心跳。GET /api/v1/bridge/events 原样转发照旧可用。 非回环来源必须携带允许清单内的 X-Android-ID。 type=fuse 是执行熔断提示（带 reason），之后轮次继续，tool 的 state 取 running|done|error，question 的 state 取 asked|answered|rejected。
 
 标签：Bridge　所属面：管理面　分组：Bridge 聊天
 

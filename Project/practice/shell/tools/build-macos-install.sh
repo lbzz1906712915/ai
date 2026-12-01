@@ -6,11 +6,25 @@ set -euo pipefail
 ROOT="${0:A:h:h}"
 APP_ROOT="$ROOT/app"
 BUILD_HOME="${BUILD_HOME:-/tmp/practice-shell-build-macos}"
-ANDROID_HOME="${ANDROID_HOME:-$HOME/AI/assets/runtime/android-sdk/15641748}"
+# SDK 版本目录由 assets/runtime/runtime.json 登记（升级换目录时脚本不用跟着改）。
+# 表里的 bin 是相对 AI 根目录的路径，这里补成绝对路径。
+AI_ROOT="${AI_ROOT:-$HOME/AI}"
+RUNTIME_JSON="$AI_ROOT/assets/runtime/runtime.json"
+SDK_ADB="$(python3 - "$RUNTIME_JSON" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding='utf-8'))
+for item in data.get('runtimes', []):
+    if item.get('kind') == 'android-sdk' and item.get('bin'):
+        print(item['bin'])
+        break
+PY
+)"
+[[ "$SDK_ADB" == /* ]] || SDK_ADB="$AI_ROOT/$SDK_ADB"
+ANDROID_HOME="${ANDROID_HOME:-${SDK_ADB:h:h}}"
 JAVA_HOME="${JAVA_HOME:-$HOME/AI/assets/runtime/jdk/temurin-17.0.21+9/Contents/Home}"
 BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
-ADB="${ADB:-$HOME/AI/assets/runtime/android-sdk/15641748/platform-tools/adb}"
+ADB="${ADB:-$SDK_ADB}"
 INSTALL_TARGET="${PRACTICE_INSTALL_TARGET:-tablet}"
 OUTPUT="$ROOT/PracticeShell.apk"
 
