@@ -65,6 +65,10 @@ GOOSE/
 # VOG local media, generated results, and downloaded model
 Core/vog/vog-practice/clips/
 
+# 语音模型分发目录（2026-12-01）：160MB 流式 + 239MB 整句校准，按需下发给 App，不入库；
+# 换机/清目录后跑一次 ~/AI/.tmp/fc-sherpa-install.sh（含 fc-asr-publish.sh）重新落地。
+Core/dl/asr/
+
 # 守护运行时状态（含 config-vault/control-token/adb-keys 等密钥类文件，勿入库、勿误扫）
 Core/state/
 # 根目录 state/：旧版提炼台账的落点，已迁到 .tmp/（隔夜即清）。整个目录不入库。

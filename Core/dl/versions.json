@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-01T13:02:05+0800",
+  "updated": "2026-12-02T00:49:14+0800",
   "items": [
     {
       "project": "browser",
@@ -9,10 +9,10 @@
       "versionCode": 4,
       "versionName": "1.0.3",
       "size": 11562602,
-      "sha256": "c4a3f332d9d476d98fa38efb396507f4a1326836cae0f4879a54ada8e70a38ed",
+      "sha256": "6c66087fc823f0e4cc695a8e36ee55e6775744423fa555d7ad1c13ad43b24297",
       "url": "/dl/browser-latest.apk",
       "minVersionCode": 4,
-      "publishedAt": "2026-11-30T12:03:53+0800"
+      "publishedAt": "2026-12-01T20:12:11+0800"
     },
     {
       "project": "component-library",
@@ -54,13 +54,13 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 59,
-      "versionName": "1.3.18.202611291842",
-      "size": 10097690,
-      "sha256": "583044cc7a11604791cd8a1a9c3a54f458491a9762edc0959f67c9af2659d282",
+      "versionCode": 73,
+      "versionName": "1.3.18.202612020310",
+      "size": 43180252,
+      "sha256": "58329c23882330a9c8b0e009f33c2fdd04ffcc54796981707a0bbbebfd08d17a",
       "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 59,
-      "publishedAt": "2026-11-30T11:56:26+0800"
+      "minVersionCode": 73,
+      "publishedAt": "2026-12-02T00:49:14+0800"
     }
   ]
 }

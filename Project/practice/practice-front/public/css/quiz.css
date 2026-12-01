@@ -53,25 +53,14 @@ body.quiz-page .qh .qs-type{
   background:var(--accent-soft, var(--tag-bg));color:var(--accent);font-size:12px;font-weight:650;
 }
 body.quiz-page .quiz-bar-no{font-variant-numeric:tabular-nums;}
-/* 计时与暂停合成一个控件：整颗药丸就是暂停/继续键，圆底图标提示可点，读数等宽不抖。 */
-body.quiz-page .qz-clock{
-  display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;
-  height:30px;padding:0 10px 0 6px;box-sizing:border-box;
-  border:1px solid var(--divider);border-radius:999px;
-  background:var(--surface);color:var(--ink);cursor:pointer;
+/* 正确率读数：只报一个数字，不加胶囊、不加底色、不点；等宽数字免得翻页时左右跳。
+   还没作答时读数留空（不报假数），min-width 先把位置占住，答第一题时不会左右跳。 */
+body.quiz-page .qz-rate{
+  display:inline-flex;align-items:center;justify-content:flex-end;flex:0 0 auto;
+  min-width:38px;padding:0 2px 0 4px;box-sizing:border-box;
+  color:var(--ink);font-size:15px;font-weight:700;
+  font-variant-numeric:tabular-nums;letter-spacing:.3px;
 }
-body.quiz-page .qz-clock:hover{background:var(--hover-2)}
-body.quiz-page .qz-clock .ck-ic{
-  display:grid;place-items:center;flex:0 0 auto;width:18px;height:18px;border-radius:50%;
-  background:var(--accent-dim);color:var(--accent2);
-}
-body.quiz-page .qz-clock .ck-ic svg{display:block;width:11px;height:11px}
-body.quiz-page .qz-clock .tm{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
-body.quiz-page .qz-clock .tm.warn{color:var(--gold)}
-body.quiz-page .qz-clock .tm.danger{color:var(--err)}
-/* 暂停态：描边转虚线、图标端收回中性色，读数不再抢视线。 */
-body.quiz-page .qz-clock.paused{border-style:dashed;background:var(--hover-2)}
-body.quiz-page .qz-clock.paused .ck-ic{background:var(--surface);color:var(--sub)}
 body.quiz-page .bar-prog{
   position:absolute;left:0;right:0;bottom:-1px;height:2px;
   background:var(--accent);transform:scaleX(0);transform-origin:0 50%;
@@ -168,7 +157,7 @@ body.quiz-page .ex{margin-top:14px}
 /* 交卷在两个主题里都是实心红，暗色压深一档免得在暗底上发荧。 */
 [data-theme="dark"] body.quiz-page .dock-submit{background:#b42318}
 [data-theme="dark"] body.quiz-page .dock-submit:hover{background:#c42d20;filter:none}
-[data-theme="dark"] body.quiz-page .qz-bar .qz-clock,[data-theme="dark"] body.quiz-page .qz-bar .bar-btn{
+[data-theme="dark"] body.quiz-page .qz-bar .bar-btn{
   background:rgba(255,255,255,.05);
 }
 /* 题号格子：已作答保留结果辨识（低饱和绿/红），当前题用描边而不是实底。 */
@@ -327,14 +316,6 @@ body.quiz-page .dock-submit:hover{background:#d92d2d;color:#fff;filter:brightnes
 /* 全部答完时「下一题」收起，交卷独占右半条；没答完就没有这一颗，位置由下一题占。 */
 body.quiz-page .dock-next.is-hidden + .dock-submit{flex:1;justify-content:center}
 
-/* 暂停时除"继续"外，答题页所有交互一律冻结。 */
-body.quiz-page.quiz-paused #qContainer,
-body.quiz-page.quiz-paused #draftOverlay,
-body.quiz-page.quiz-paused .draft-tools,
-body.quiz-page.quiz-paused .qz-dock{pointer-events:none;opacity:.52}
-body.quiz-page.quiz-paused #pauseBtn{pointer-events:auto;opacity:1}
-body.quiz-page.quiz-paused .qz-dock .dock-rec{pointer-events:auto;opacity:1}
-
 /* 题干/选项可读与可选中 */
 body.quiz-page .qst,
 body.quiz-page .ot,
@@ -357,7 +338,7 @@ body.quiz-page .draft-overlay canvas{transform:none!important;max-width:none!imp
 /* 回顾记录时草稿层直接覆盖题面，不参加文档排版，答案/解析保持原位。 */
 body.quiz-page.quiz-history .draft-overlay{z-index:1220!important}
 body.quiz-page.quiz-history .qc.drafting .draft-write-area{position:relative;z-index:1}
-/* 手机布局默认就处于草稿编辑态，与平板的唯一差别是工具只留「撤销 / 清空 / 复制」三颗
+/* 手机布局默认就处于草稿编辑态，与平板的唯一差别是工具条压窄一档
    （书写只认手写笔，笔/橡皮不用切换；打印仍按约定收起）。
    草稿层压在题面之上、顶栏/底栏/记录抽屉之下：笔迹滚到栏后被栏自然挡住，
    栏上的按钮永远点得到（画布铺到栏后也无所谓）。 */
@@ -381,7 +362,7 @@ body.quiz-page.quiz-history .qc.drafting .draft-write-area{position:relative;z-i
 }
 .draft-overlay.readonly canvas{pointer-events:none}
 
-/* 顶栏工具胶囊：✎ 草稿 / ƒ 函数图 / ⧉ 复制，三个动作同组同尺寸，整组可被搬进草稿条。 */
+/* 顶栏工具胶囊：打印与作答辅助键同组同尺寸，整组可被搬进草稿条。 */
 body.quiz-page .tgroup{
   display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;
   padding:2px;border:1px solid var(--divider);border-radius:10px;background:var(--surface);
@@ -400,14 +381,6 @@ body.quiz-page .tbtn{
 body.quiz-page .tbtn .hdr-ic{width:15px;height:15px}
 body.quiz-page .tbtn:hover{background:var(--hover);color:var(--ink)}
 body.quiz-page .tbtn.on{background:var(--accent-dim);color:var(--accent2)}
-/* 复制成功：只用图标变蓝表态，一点底色都不给。
-   触屏点完 :hover 会一直挂在按钮上（要到下一次点击才掉），那条灰底比 15px 图标
-   变色显眼得多，用户看到的就是"多了个背景"；所以 copied 期间连 :hover/:active
-   的底色一起压成透明，并给图标本身补一条 color，不靠继承。 */
-body.quiz-page .tbtn.copied,
-body.quiz-page .tbtn.copied:hover,
-body.quiz-page .tbtn.copied:active{background:transparent;color:var(--accent2)}
-body.quiz-page .tbtn.copied svg,body.quiz-page .tbtn.copied .hdr-ic{color:var(--accent2)}
 /* ƒ 用衬线斜体，和题面里的函数记号一致。 */
 body.quiz-page .tf{font-family:Georgia,serif;font-size:15px;font-style:italic;font-weight:700;line-height:1}
 /* 草稿态整组工具换成草稿动作，退出草稿交给左上返回键。 */
@@ -420,9 +393,17 @@ body.quiz-page.in-draft #barTools{display:none}
 body.quiz-page.quiz-study .draft-tools{display:none!important}
 body.quiz-page.quiz-study .draft-overlay{display:none!important}
 /* 草稿态标题格保持题号与题型（与手机同款），不再换成「草稿 · Q」文字。 */
-/* 草稿条里现在只有作答辅助三键 + 复制/打印：笔/橡皮/撤销/清空四个键已换掉，
+/* 草稿条里只剩作答辅助三键 + 打印：笔/橡皮/撤销/清空四个键已换掉，
    画布仍按落笔默认书写（DraftState.eraser 恒为 false）。 */
 body.quiz-page .draft-tools .tbtn svg{width:15px;height:15px;display:block;fill:currentColor}
+/* 「作答 / 错误作答」是这条工具条的主操作：比删除、打印大一号，并自带绿/红语义底色。
+   其余按键保持原尺寸，整排仍能挤进 44px 顶栏一行。 */
+body.quiz-page .draft-tools .tbtn.dev-key{width:38px;height:32px;border-radius:10px}
+body.quiz-page .draft-tools .tbtn.dev-key svg{width:20px;height:20px}
+body.quiz-page .draft-tools .tbtn.dev-yes{background:var(--ok-dim);color:var(--ok)}
+body.quiz-page .draft-tools .tbtn.dev-yes:hover{background:var(--ok);color:#06210f}
+body.quiz-page .draft-tools .tbtn.dev-no{background:var(--err-dim);color:var(--err)}
+body.quiz-page .draft-tools .tbtn.dev-no:hover{background:var(--err);color:#fff}
 body.quiz-page .draft-tools .tbtn.save{
   width:auto;flex:0 0 auto;padding:0 10px;
   background:var(--ok);color:#06210f;font-size:12px;font-weight:700;
@@ -442,7 +423,7 @@ body.quiz-page .draft-write-area{
   body.quiz-page .draft-write-area{margin-top:-12px;padding-top:12px}
   /* 手机答题时左侧仍显示题号和题型；题干上方不重复留空。 */
   body.quiz-page.in-draft .bar-title{display:block;flex:0 1 auto;min-width:0}
-  /* 手机顶栏窄：作答辅助三键（删除/作答/错误作答）压窄一号，四个键加复制不换行。 */
+  /* 手机顶栏窄：工具组压窄一号，作答/错误作答两键仍比其余按键大（.dev-key 优先级更高，不受这条影响）。 */
   body.quiz-page .draft-tools{gap:1px;padding:1px}
   body.quiz-page .draft-tools .tbtn{width:26px;height:26px}
   body.quiz-page.in-draft .qh{display:none}
@@ -453,11 +434,11 @@ body.quiz-page .draft-write-area{
   /* 删除胶囊跟着工具组同排同侧，但不抢 margin-left:auto——
      两个 auto 会把剩余空隙对半分，草稿条就不再贴右。 */
   body.quiz-page .qz-bar > .wb-tools{order:2;margin-left:0}
-  body.quiz-page .qz-clock{order:3;margin-left:0}
+  body.quiz-page .qz-rate{order:3;margin-left:0}
 }
 
 /* 平板即使跑在手机宽度布局里（viewport 窄、但 device-width 仍是平板）：按钮再压窄一档，
-   保证三键加复制整排完整显示、不被顶栏裁掉。 */
+   保证作答三键与打印整排完整显示、不被顶栏裁掉。 */
 @media(max-width:760px) and (min-device-width:761px){
   body.quiz-page .draft-tools{gap:1px}
   body.quiz-page .draft-tools .tbtn{width:26px}
@@ -487,7 +468,7 @@ html.print-ready body.quiz-page .draft-write-area{width:auto;margin:0;padding:0}
 
 
 
-/* 记录回顾：题干右侧复制 */
+/* 作答与回顾共用：题干占满整行，右侧不再挂复制键 */
 .question-stem-row{
   display:flex;
   align-items:flex-start;
@@ -1009,10 +990,10 @@ body.quiz-page .katex .overline-line{border-bottom:.04em solid currentColor!impo
 body.quiz-page .katex .underline-line{border-bottom:.04em solid currentColor!important}
 body.quiz-page button,body.quiz-page .btn,body.quiz-page input,body.quiz-page select,body.quiz-page textarea,
 body.quiz-page .qz-panel,body.quiz-page .qz-panel-hd,body.quiz-page .qz-filters .f,
-body.quiz-page .dock-rec,body.quiz-page .dock-step,body.quiz-page .qz-clock,body.quiz-page .bar-btn{border:0!important;outline:0!important}
-body.quiz-page .bar-btn,body.quiz-page .qz-clock,body.quiz-page .dock-rec,body.quiz-page .dock-step,
+body.quiz-page .dock-rec,body.quiz-page .dock-step,body.quiz-page .bar-btn{border:0!important;outline:0!important}
+body.quiz-page .bar-btn,body.quiz-page .dock-rec,body.quiz-page .dock-step,
 body.quiz-page .tbtn,body.quiz-page .qz-filters .f{background:var(--button-bg,#2a3038);color:var(--ink)}
-body.quiz-page .bar-btn:hover,body.quiz-page .qz-clock:hover,body.quiz-page .dock-rec:hover,
+body.quiz-page .bar-btn:hover,body.quiz-page .dock-rec:hover,
 body.quiz-page .dock-step:hover,body.quiz-page .tbtn:hover,body.quiz-page .qz-filters .f:hover{background:var(--button-bg-hover,#343c46);color:var(--ink)}
 body.quiz-page .btnp{background:var(--accent);color:var(--btn-text);box-shadow:none}
 body.quiz-page .btnp:hover{background:var(--accent2);color:#fff;box-shadow:none}
@@ -1038,12 +1019,10 @@ body.quiz-page .qz-panel .dt-stats.cols-2 .dt-stat{
 body.quiz-page .qz-panel .dt-stat .lb{font-size:11px;color:var(--sub);white-space:nowrap}
 body.quiz-page .qz-panel .dt-stat .v{font-size:14px;line-height:1.2;font-weight:700;color:var(--ink)}
 /* 深色主题中这些旧规则优先级较高，统一覆盖为更明显的按钮底色。 */
-[data-theme="dark"] body.quiz-page .qz-bar .qz-clock,
 [data-theme="dark"] body.quiz-page .qz-bar .bar-btn,
 [data-theme="dark"] body.quiz-page .dock-rec,
 [data-theme="dark"] body.quiz-page .dock-step,
 [data-theme="dark"] body.quiz-page .qz-filters .f{background:#2a3038!important;color:var(--ink)!important}
-[data-theme="dark"] body.quiz-page .qz-bar .qz-clock:hover,
 [data-theme="dark"] body.quiz-page .bar-btn:hover,
 [data-theme="dark"] body.quiz-page .dock-rec:hover,
 [data-theme="dark"] body.quiz-page .dock-step:hover,

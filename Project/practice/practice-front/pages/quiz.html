@@ -19,38 +19,32 @@
 
 <script src="../public/js/nav.js" data-page="quiz"></script>
 
-<!-- ① 题集条：退出 / 当前题号与题型 / 工具 / 计时暂停，整条 44px，底边 2px 就是进度。 -->
+<!-- ① 题集条：退出 / 当前题号与题型 / 工具 / 正确率，整条 44px，底边 2px 就是进度。 -->
 <header class="qz-bar" id="quizBar">
   <button type="button" class="bar-btn" id="quizBackBtn" aria-label="退出答题" title="退出答题">
     <svg class="hdr-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
   </button>
   <div class="bar-title" id="quizTitle">等待加载题目..</div>
   <!-- 平板与手机同款：返回键右侧始终是当前题号与题型，草稿态也不换文字。 -->
-  <!-- 默认就在草稿编辑态：进入答题页就把顶栏换成像草稿条（书写/橡皮/撤销/清空 + 复制/打印），
+  <!-- 默认就在草稿编辑态：进入答题页就把顶栏换成像草稿条（删除/作答/错误作答 + 打印），
        所以顶栏不再保留打开草稿的开关，避免出现「再点一下才进草稿」的中间态。 -->
   <span class="tgroup" id="barTools">
-    <button type="button" class="tbtn" id="copyBarBtn" data-action="copy-stem" data-question-index="0" title="复制题干并问豆包" aria-label="复制题干并问豆包">
-      <svg class="hdr-ic" aria-hidden="true"><use href="#doubao"/></svg>
-    </button>
     <!-- 打印只给已成记录的套题（回顾态），平时收起不占位。 -->
     <button type="button" class="tbtn is-hidden" id="printBarBtn" data-action="print-record" title="打印这套题" aria-label="打印这套题">
       <svg class="hdr-ic" aria-hidden="true"><use href="#printer"/></svg>
     </button>
   </span>
-  <!-- 草稿态就地换掉上面那组：删除当前题 / 作答 / 错误作答 + 复制/打印，仍在顶栏这一排里。
+  <!-- 草稿态就地换掉上面那组：删除当前题 / 作答 / 错误作答 + 打印，仍在顶栏这一排里。
        手写画布保留，只是原来的书写/橡皮/撤销/清空四个控制键不再出现。 -->
   <span class="tgroup draft-tools" id="draftTools" role="toolbar" aria-label="作答辅助">
     <button type="button" class="tbtn is-hidden" data-action="dev-delete" title="删除这道题（从题集移除）" aria-label="删除这道题">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-3 6h12v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9Zm3 3v6h2v-6H9Zm4 0v6h2v-6h2Z"/></svg>
     </button>
-    <button type="button" class="tbtn is-hidden" data-action="dev-correct" title="填入正确答案并进入下一题" aria-label="作答">
+    <button type="button" class="tbtn dev-key dev-yes is-hidden" data-action="dev-correct" title="填入正确答案并进入下一题" aria-label="作答">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="m9 17.2-4.2-4.2-1.6 1.6L9 20.4 21 8.4l-1.6-1.6L9 17.2Z"/></svg>
     </button>
-    <button type="button" class="tbtn is-hidden" data-action="dev-wrong" title="填入一个错误答案并进入下一题" aria-label="错误作答">
+    <button type="button" class="tbtn dev-key dev-no is-hidden" data-action="dev-wrong" title="填入一个错误答案并进入下一题" aria-label="错误作答">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7 4.3 4.3l6.3 6.3 6.3-6.3 1.4 1.4Z"/></svg>
-    </button>
-    <button type="button" class="tbtn" id="copyDraftBtn" data-action="copy-stem" data-question-index="0" title="复制题干并问豆包" aria-label="复制题干并问豆包">
-      <svg class="hdr-ic" aria-hidden="true"><use href="#doubao"/></svg>
     </button>
     <button type="button" class="tbtn is-hidden" id="printDraftBtn" data-action="print-record" title="打印这套题" aria-label="打印这套题">
       <svg class="hdr-ic" aria-hidden="true"><use href="#printer"/></svg>
@@ -63,13 +57,10 @@
       <svg class="hdr-ic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
     </button>
   </span>
-  <!-- 时间与暂停合成一颗：整颗药丸就是暂停/继续键，点开就停，再点就走。 -->
-  <button type="button" class="qz-clock" id="pauseBtn" title="暂停/继续" aria-label="暂停">
-    <span class="ck-ic" aria-hidden="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><use id="pauseIconUse" href="#pause"/></svg>
-    </span>
-    <span class="tm" id="quizTimer">--:--</span>
-  </button>
+  <!-- 正确率：只显示一个数字（百分数），随每次判定实时刷新；还没作答时留空。 -->
+  <span class="qz-rate is-hidden" id="rateChip" role="status" aria-live="polite" aria-label="正确率">
+    <span id="rateValue"></span>
+  </span>
   <i class="bar-prog" id="prFill"></i>
 </header>
 
