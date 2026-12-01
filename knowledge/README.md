@@ -102,3 +102,7 @@
 - [fangcun-voice-call-pipeline-choice](fangcun-voice-call-pipeline-choice.md) — 语音通话方向仍未拍板：端到端只支持 OpenAI 且不能用工具，分段模式任意模型
 - [fangcun-voice-first-token-latency-budget](fangcun-voice-first-token-latency-budget.md) — 语音通话要求首字 300–500ms 才像对话，DeepSeek Flash 各
 - [dev-api-tunnel-access-default-deny](dev-api-tunnel-access-default-deny.md) — 中枢每条接口的隧道开关默认全关，只给 App 自己会用的接口放行；只给 AI/脚
+- [fangcun-chat-composer-opencode-card](fangcun-chat-composer-opencode-card.md) — 方寸输入框按 OpenCode 移动版做成卡片（文字＋底部按钮条），默认按住说话
+- [fangcun-asr-ondevice-pipeline](fangcun-asr-ondevice-pipeline.md) — 方寸语音识别走端上离线模型（流式出字＋整句校准），云端接口与模型打进 APK 均
+- [fangcun-asr-midstream-words-only](fangcun-asr-midstream-words-only.md) — 语音识别进行中只做词语微调，不许把整句改写或加标点，整段润色在松手后统一做
+- [user-reply-under-200-chars](user-reply-under-200-chars.md) — 所有给用户的汇报、结论、解释一律压到 200 字以内，汇报也算，超了先砍再发
