@@ -318,6 +318,9 @@ def list_sessions(limit=50):
         row = {'id': sid, 'name': s.get('title') or _first_user_text(msgs),
                # 会话级 agent：serve 每条会话都带，缺省按 OpenCode 默认 build 兜底
                'agent': s.get('agent') or 'build',
+               # 会话自己的模型（引擎实况，2026-12-02 用户定：每个会话各用各的模型，
+               # 切会话要跟着换；端上拿它回填顶栏，不再一律显示全局选择）
+               'model': _session_model(s),
                'updatedAt': _fmt_time((s.get('time') or {}).get('updated')),
                'messageCount': count, 'context': ctx}
         # 压缩完成比最后一条带用量的 assistant 消息新：这段空窗没有真实用量可比，
@@ -476,6 +479,7 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
             older = user_idx[-n_rounds]
             has_more = older > 0
     session = {'id': sid, 'name': info.get('title') or _first_user_text(raw),
+               'model': _session_model(info),
                'updatedAt': _fmt_time((info.get('time') or {}).get('updated')),
                'messageCount': sum(1 for m in raw
                                    if (m.get('info') or {}).get('role') in ('user', 'assistant')),
@@ -1057,6 +1061,32 @@ def _apply_model_alias(provider_id, model_id):
     return provider_id, model_id
 
 
+def _session_model(s):
+    """会话自己的模型 → 端上口径 {'provider', 'model', 'variant'?}；没有则 None。
+
+    2026-12-02 用户定：每个会话各用各的模型，切会话要跟着换。引擎 `/session`
+    每条都带 model{providerID,id,variant}，这里原样回`providerID`（cmd/bai/opencode-go…），
+    由端上按 /api/v1/models 的 bridgeProvider 映射回分组 id——守护不猜分组，
+    免得两套映射表的真相源分叉。
+    variant 为 'default' 等于没选档位，不回字段。
+    """
+    m = (s or {}).get('model') or {}
+    pid = str(m.get('providerID') or '').strip()
+    mid = str(m.get('id') or m.get('modelID') or '').strip()
+    if not pid or not mid:
+        return None
+    for ref, alias in _MODEL_ALIAS.items():
+        ap, am = alias.split('/', 1)
+        if ap == pid and am == mid:
+            mid = ref.split('/', 1)[1]
+            break
+    out = {'provider': pid, 'model': mid}
+    v = str(m.get('variant') or '').strip()
+    if v and v != 'default':
+        out['variant'] = v
+    return out
+
+
 def _resolve_model(provider, model, variant=None):
     """(provider, model)（模型库/桥两侧 id 都可能）→ prompt 的 model 字段 dict；不给就 None。
 
@@ -1186,7 +1216,9 @@ def send_prompt(session_id, text, provider=None, model=None, files=None, agent=N
                 and len(cur) > 2:
             v = cur[2]
     sel = _resolve_model(provider, model, v)
-    if sel is None:
+    if sel is None and not sid:
+        # 新会话没指定模型才落到"用户当前选择"；已有会话的模型是会话自己的
+        # （2026-12-02 用户定：各会话各用各的），不带模型就沿用，不去覆盖。
         cur = get_model_selection()
         if cur:
             sel = _resolve_model(cur[0], cur[1], cur[2] if len(cur) > 2 else None)

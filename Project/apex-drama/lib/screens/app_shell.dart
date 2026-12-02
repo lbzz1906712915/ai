@@ -86,9 +86,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     });
   }
 
-  void _openCategory() {
-    setState(() => _index = 1);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -123,10 +120,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 onTabChanged: (FollowingTab tab) =>
                     setState(() => _followingTab = tab),
               ),
-              ProfileScreen(
-                onOpenFollowing: _openFollowing,
-                onOpenCategory: _openCategory,
-              ),
+              ProfileScreen(onOpenFollowing: _openFollowing),
             ],
           );
 

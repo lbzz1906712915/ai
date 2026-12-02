@@ -13,10 +13,8 @@ import '../widgets/ambient_glow.dart';
 import '../widgets/app_pill_button.dart';
 import '../widgets/page_layout.dart';
 import '../widgets/setting_tile.dart';
-import 'downloads_screen.dart';
 import 'following_screen.dart';
 import 'membership_screen.dart';
-import 'placeholder_screen.dart';
 import 'rank_screen.dart';
 import 'settings_screen.dart';
 
@@ -25,14 +23,9 @@ import 'settings_screen.dart';
 const bool _showMembershipEntry = false;
 
 class ProfileScreen extends ConsumerStatefulWidget {
-  const ProfileScreen({
-    super.key,
-    required this.onOpenFollowing,
-    required this.onOpenCategory,
-  });
+  const ProfileScreen({super.key, required this.onOpenFollowing});
 
   final ValueChanged<FollowingTab> onOpenFollowing;
-  final VoidCallback onOpenCategory;
 
   @override
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
@@ -224,10 +217,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       const SizedBox(height: 16),
                     ] else
                       const SizedBox(height: 20),
-                    _MenuPanel(
-                      onOpenFollowing: widget.onOpenFollowing,
-                      onOpenCategory: widget.onOpenCategory,
-                    ),
+                    _MenuPanel(onOpenFollowing: widget.onOpenFollowing),
                     const SizedBox(height: 24),
                     AppPillButton(
                       icon: Icons.system_update_rounded,
@@ -523,26 +513,9 @@ class _MembershipBanner extends StatelessWidget {
 }
 
 class _MenuPanel extends StatelessWidget {
-  const _MenuPanel({
-    required this.onOpenFollowing,
-    required this.onOpenCategory,
-  });
+  const _MenuPanel({required this.onOpenFollowing});
 
   final ValueChanged<FollowingTab> onOpenFollowing;
-  final VoidCallback onOpenCategory;
-
-  void _openDownloads(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext _) => DownloadsScreen(
-          onBrowse: () {
-            Navigator.of(context).maybePop();
-            onOpenCategory();
-          },
-        ),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -576,23 +549,6 @@ class _MenuPanel extends StatelessWidget {
               MaterialPageRoute<void>(
                 builder: (BuildContext _) => const RankScreen(),
               ),
-            ),
-          ),
-          SettingTile(
-            icon: Icons.download_for_offline_outlined,
-            title: '离线缓存',
-            iconSize: 21,
-            onTap: () => _openDownloads(context),
-          ),
-          SettingTile(
-            icon: Icons.chat_bubble_outline_rounded,
-            title: '意见反馈',
-            iconSize: 20,
-            onTap: () => openPlaceholder(
-              context,
-              title: '意见反馈',
-              icon: Icons.chat_bubble_outline_rounded,
-              message: '反馈入口将在后续版本开放',
             ),
           ),
           SettingTile(

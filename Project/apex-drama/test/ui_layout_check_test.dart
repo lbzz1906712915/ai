@@ -17,7 +17,6 @@ import 'package:apexduanju/models/series_detail.dart';
 import 'package:apexduanju/player/player_environment.dart';
 import 'package:apexduanju/providers/data_providers.dart';
 import 'package:apexduanju/screens/category_screen.dart';
-import 'package:apexduanju/screens/downloads_screen.dart';
 import 'package:apexduanju/screens/drama_detail_screen.dart';
 import 'package:apexduanju/screens/following_screen.dart';
 import 'package:apexduanju/screens/home_screen.dart';
@@ -101,7 +100,7 @@ void main() {
   }
 
   const Widget profile = Scaffold(
-    body: ProfileScreen(onOpenFollowing: _absorbTab, onOpenCategory: _noop),
+    body: ProfileScreen(onOpenFollowing: _absorbTab),
   );
 
   for (final Size size in sizes) {
@@ -129,7 +128,6 @@ void main() {
       await pumpScreen(tester, DramaDetailScreen(drama: mockHero), size: size);
       await pumpScreen(tester, PlayerScreen(drama: mockHero), size: size);
       await pumpScreen(tester, const MembershipScreen(), size: size);
-      await pumpScreen(tester, DownloadsScreen(onBrowse: _noop), size: size);
       await pumpScreen(tester, const RecentUpdatesScreen(), size: size);
       await pumpScreen(tester, const SettingsScreen(), size: size);
       await pumpScreen(tester, const PlaybackSettingsScreen(), size: size);
@@ -1590,7 +1588,7 @@ const WatchSnapshot _storeFavorite = WatchSnapshot(
   lastWatchAt: 500,
 );
 
-void _noop() {}
+void _absorbTab(FollowingTab _) {}
 
 class _MiniPlayerBackend extends media.PlatformPlayer {
   _MiniPlayerBackend() : super(configuration: const media.PlayerConfiguration());
@@ -1637,8 +1635,6 @@ class _MiniPlayerBackend extends media.PlatformPlayer {
   @override
   Future<void> stop() async {}
 }
-
-void _absorbTab(FollowingTab _) {}
 
 /// 固定返回多季聚合数据，验证详情页季 Tab 的交互数据流。
 class _RecommendCatalog extends MockCatalogRepository {

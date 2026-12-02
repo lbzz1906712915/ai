@@ -764,18 +764,23 @@ def _process_failure_details(result, phase, command, cwd):
     }
 
 
-# ---- 横竖屏锁定复原（厂商安装器会改，边界钉在自己这侧）----
-# HyperOS/MIUI 的系统安装器（adb install 会拉起竖屏的"安装确认"页）在安装期间改掉
-# Settings.System 的 accelerometer_rotation / user_rotation，装完不还原：用户 2026-09-10 与
-# 2026-09-26 两次点名"不要改变我手机的锁定状态，有可能是已锁定也可能是未锁定"。
-# 厂商的行为我们改不动，就把不变量做在自己身上：装前记基准、装后核对，
-# 只有被安装期改掉的那一项才写回用户自己的原值；没改掉就一个字节都不写；
-# 装前读不到基准（离线、无权限）一律不复原——没有基准的"复原"就是瞎猜，宁可不写。
-ROTATION_KEYS = ('accelerometer_rotation', 'user_rotation')
+# ---- 横竖屏锁定复原（边界钉在自己这侧）----
+# 系统（HyperOS/MIUI 安装确认页、以及个别进程启动时的方向初始化）会改掉
+# Settings.System 里的旋转开关，装完/启动后不还原：用户 2026-09-10、2026-09-26 两次点名
+# 「不要改变我手机的锁定状态，有可能是已锁定也可能是未锁定」，2026-12-02 再次报「每次装完
+# 自动旋转锁定就被关掉」。
+# 实测（2026-12-02，2410CRP4CC / HyperOS 4.0）：这台机有两套键，public 与 _inner 会同时被顶成 1，
+# 而 dumpsys 的 mUserRotationMode/mUserRotationModeInner 是各自独立生效的——只记 public 那两键
+# 等于漏看内屏：装完 public 没变、inner 被改成 1 时，用户看到的就是"锁定被关掉"。
+# 所以基准与核对都按四键走，且厂商的写入可能晚到，装后连续复核几次，任何一次偏离都写回。
+ROTATION_KEYS = ('accelerometer_rotation', 'accelerometer_rotation_inner',
+                 'user_rotation', 'user_rotation_inner')
+# 装后复核时点（毫秒）：厂商安装器/首次初始化经常在 pm 返回之后才写设置，只核一次会漏
+ROTATION_SETTLE_DELAYS_MS = (0, 1500, 3000)
 
 
 def read_rotation_lock(serial):
-    """读设备当前的横竖屏锁定两项设置；读不到的项直接不出现在结果里，不编值。"""
+    """读设备当前的横竖屏锁定四键；读不到的项直接不出现在结果里，不编值。"""
     values = {}
     for key in ROTATION_KEYS:
         got = run(config.ADB_BIN, ['-s', serial, 'shell', 'settings', 'get', 'system', key],
@@ -786,21 +791,45 @@ def read_rotation_lock(serial):
     return values
 
 
+def _reconcile_rotation(serial, before, after, restored):
+    """把当前读数里偏离基准的项写回；返回最新读数（写回成功才更新）。"""
+    for key, want in before.items():
+        now = after.get(key)
+        if now is None or now == want:
+            continue
+        back = run(config.ADB_BIN, ['-s', serial, 'shell', 'settings', 'put', 'system', key, want],
+                   config.PROJECT_ROOT, {}, 15000)
+        if back['ok']:
+            restored.append({'key': key, 'flippedTo': now, 'restoredTo': want})
+            after[key] = want
+    return after
+
+
 def restore_rotation_lock(serial, before):
-    """装后核对：被安装期改掉的写回用户原值，没改掉的零写入；结果原样回报供调用方核对。"""
+    """装后核对：在几个复核时点各核一次，被改掉的写回用户原值，全程没被改就零写入。
+
+    结果原样回报供调用方核对：before/afterInstall 是四次核对后的最终读数，
+    passes 记录每个时点看到的偏离，restored 是真正写回过的项（可能同一项被改多次）。
+    """
+    restored, passes = [], []
     after = read_rotation_lock(serial)
-    restored = []
-    if before:
-        for key, want in before.items():
-            now = after.get(key)
-            if now is None or now == want:
-                continue
-            back = run(config.ADB_BIN, ['-s', serial, 'shell', 'settings', 'put', 'system', key, want],
-                       config.PROJECT_ROOT, {}, 15000)
-            if back['ok']:
-                restored.append({'key': key, 'flippedTo': now, 'restoredTo': want})
-                after[key] = want
-    return {'baseline': bool(before), 'before': before, 'afterInstall': after, 'restored': restored}
+    if not before:
+        return {'baseline': False, 'before': before, 'afterInstall': after,
+                'restored': restored, 'passes': passes}
+    last = 0
+    for delay in ROTATION_SETTLE_DELAYS_MS:
+        if delay > last:
+            time.sleep((delay - last) / 1000)
+        last = delay
+        after = read_rotation_lock(serial)
+        drifted = {k: v for k, v in after.items()
+                   if k in before and before[k] != v}
+        if not drifted:
+            continue
+        passes.append({'atMs': delay, 'drifted': drifted})
+        after = _reconcile_rotation(serial, before, after, restored)
+    return {'baseline': True, 'before': before, 'afterInstall': after,
+            'restored': restored, 'passes': passes}
 
 
 def install_apk(project, device_serial):

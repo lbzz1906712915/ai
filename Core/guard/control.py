@@ -7,7 +7,7 @@
 import urllib.parse
 
 from . import api_usage, config
-from .api import (BridgeApi, FilesApi, LogsApi, MediaApi,
+from .api import (AsrApi, BridgeApi, FilesApi, LogsApi, MediaApi,
                   ServicesApi, SystemApi, UnitsApi)
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
@@ -292,7 +292,10 @@ for _m, _rs in {
              ('tools', 'GET', '/v1/opencode/sessions'),
              ('tools', 'GET', '/v1/opencode/session/digest')],
     '安卓': [('tools', 'POST', '/v1/android/pair'), ('tools', 'POST', '/v1/android/reconnect'),
-             ('tools', 'POST', '/v1/android/build')],
+             ('tools', 'POST', '/v1/android/build'),
+             ('mgmt', 'POST', '/api/v1/asr/warm'), ('mgmt', 'POST', '/api/v1/asr/dictate'),
+             ('mgmt', 'GET', '/api/v1/asr/hotwords'),
+             ('mgmt', 'POST', '/api/v1/asr/hotwords')],
     'Git': [('tools', 'POST', '/v1/git/sync')],
     '密钥': [('tools', 'GET', '/v1/secret'), ('tools', 'GET', '/v1/secret/{category}'),
              ('tools', 'POST', '/v1/secret/{category}'),
@@ -505,7 +508,8 @@ def _api_docs_payload(with_spec=False):
     return {'ok': True, 'modules': modules}
 
 
-class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi, UnitsApi):
+class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi,
+              UnitsApi, AsrApi):
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
@@ -584,7 +588,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
 
         for handle in (self._get_system, self._get_media, self._get_files,
                        self._get_logs, self._get_services, self._get_bridge,
-                       self._get_units):
+                       self._get_units, self._get_asr):
             if handle(parsed):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)
@@ -620,13 +624,18 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
         if urllib.parse.urlparse(self.path).path.rstrip('/') == '/api/v1/files/upload':
             self._handle_files_upload()
             return
+        # 语音输入同理：正文是裸 PCM，不是 JSON
+        if urllib.parse.urlparse(self.path).path.rstrip('/') == '/api/v1/asr/dictate':
+            self._handle_dictate()
+            return
         body = self.read_json_body(body_cap)
         self._req_in = {'body': body} if body is not None else {}
         self._target_port = None
         if self._device_denied():
             return
         for handle in (self._post_system, self._post_media, self._post_files,
-                       self._post_services, self._post_bridge, self._post_units):
+                       self._post_services, self._post_bridge, self._post_units,
+                       self._post_asr):
             if handle(body):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)

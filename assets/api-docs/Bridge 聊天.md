@@ -24,7 +24,7 @@ curl -X GET '{{base}}/api/v1/bridge/sessions?limit=50'
 
 ### 说明
 
-经 Bridge 聊天桥（guard/opencode_bridge.py，常驻 HTTP 服务代理 opencode serve）读会话清单（serve 侧管理会话）： OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重。排序：正常会话在前（按更新时间倒序）， subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏。 最多 limit 条。回包为 Envelope （ok/requestId/data.sessions[]，每条 id/name/agent/updatedAt/messageCount，agent 是该会话自己的 build/plan 模式（端上切会话时按它刷按钮），子会话另带 sub=true——只管名字、模式与时间， 工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。 非回环来源必须携带允许清单内的 X-Android-ID。 桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED。
+经 Bridge 聊天桥（guard/opencode_bridge.py，常驻 HTTP 服务代理 opencode serve）读会话清单（serve 侧管理会话）： OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重。排序：正常会话在前（按更新时间倒序）， subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏。 最多 limit 条。回包为 Envelope （ok/requestId/data.sessions[]，每条 id/name/agent/model/updatedAt/messageCount，agent 是该会话自己的 build/plan 模式（端上切会话时按它刷按钮），model 是该会话自己的模型 {provider,model,variant?}（provider 是引擎侧 id 如 cmd/opencode-go/bai， 不带 variant 字段=默认档；端上按 /api/v1/models 的 bridgeProvider 翻回分组 id）， 子会话另带 sub=true——只管名字、模式、模型与时间， 工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。 非回环来源必须携带允许清单内的 X-Android-ID。 桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED。
 
 标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
@@ -99,7 +99,7 @@ curl -X GET '{{base}}/api/v1/bridge/session?id=&limit=200&roundPage=0&all=False'
 
 ### 说明
 
-经桥读单会话历史（GET /session/:id/message）：user/assistant 正文外回放 thought/tool 记录； 取最近 limit 条后按时间正序。回包为 Envelope， data={session, messages:[{role,text,createdAt}]}。 非回环来源必须携带允许清单内的 X-Android-ID。 带 rounds=N 时只回最近 N 轮， totalMessages 是整段对话的消息总数（供端上说明「更早的记录未加载」），另带 pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID, questions:[{header,question,options,multiple}]}]（header=小标题、 question=问题正文，多题各占一条；空数组＝确认没有，字段缺省＝serve 拉不到＝未知）——提问是一次性事件不在历史里，缺 id 400 INVALID_REQUEST，会话不存在 404 NOT_FOUND，桥读取失败 502 BRIDGE_SESSION_FAILED。
+经桥读单会话历史（GET /session/:id/message）：user/assistant 正文外回放 thought/tool 记录； 取最近 limit 条后按时间正序。回包为 Envelope， data={session, messages:[{role,text,createdAt}]}； session 里带该会话自己的模型 model={provider,model,variant?}（引擎口径， 切会话时端上按它回填顶栏；不带 variant=默认档）。 非回环来源必须携带允许清单内的 X-Android-ID。 带 rounds=N 时只回最近 N 轮， totalMessages 是整段对话的消息总数（供端上说明「更早的记录未加载」），另带 pendingQuestions=该会话此刻挂着的待答提问[{sessionID,requestID, questions:[{header,question,options,multiple}]}]（header=小标题、 question=问题正文，多题各占一条；空数组＝确认没有，字段缺省＝serve 拉不到＝未知）——提问是一次性事件不在历史里，缺 id 400 INVALID_REQUEST，会话不存在 404 NOT_FOUND，桥读取失败 502 BRIDGE_SESSION_FAILED。
 
 标签：Bridge　所属面：管理面　分组：Bridge 聊天
 
@@ -190,7 +190,7 @@ curl -X POST '{{base}}/api/v1/bridge/model' \
 
 ### 说明
 
-App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记； 持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型。 非回环来源必须携带允许清单内的 X-Android-ID。
+App 模型页换模型时推一次，聊天请求带 provider/model 时守护也顺手记； 持久化到 ~/.guard/bridge_model_selection.json，提炼等无人值守任务跟着它选模型。 2026-12-02 起这份只是「新会话与无人值守任务的默认」：已有会话的模型是会话自己的， 聊天请求不带 provider/model 时守护不再拿它覆盖会话（会话各自的模型见 GET /api/v1/bridge/sessions 的 model 字段）。 非回环来源必须携带允许清单内的 X-Android-ID。
 
 标签：Bridge　所属面：管理面　分组：Bridge 聊天
 

@@ -4,6 +4,7 @@
 域间路径互不重叠，因此响应形状零变化（golden 42 条形状快照兜底）。
 """
 
+from .asr import AsrApi
 from .system import SystemApi
 from .media import MediaApi
 from .files import FilesApi
@@ -13,6 +14,7 @@ from .bridge import BridgeApi
 from .units import UnitsApi
 
 __all__ = [
+    'AsrApi',
     'SystemApi',
     'MediaApi',
     'FilesApi',

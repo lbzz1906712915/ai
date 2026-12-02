@@ -398,8 +398,12 @@ class BridgeApi:
                 if replay is not None:
                     self.send_json(toolplane.envelope('POST /api/v1/bridge/prompt', rid, replay))
                     return True
-            bridge.set_model_selection(provider, model, variant,
-                                       preserve='variant' not in body)
+            # 只有新会话才把这次的模型记为"用户当前选择"（新会话的默认）。
+            # 已有会话的模型是会话自己的（2026-12-02 用户定）：带着它发消息不能
+            # 悄悄改掉全局默认，否则换会话发一条就把新对话的默认模型带跑了。
+            if not sid:
+                bridge.set_model_selection(provider, model, variant,
+                                           preserve='variant' not in body)
             try:
                 payload = bridge.send_prompt(sid or '', body['text'], provider=provider,
                                              model=model, files=attach_files, agent=agent,

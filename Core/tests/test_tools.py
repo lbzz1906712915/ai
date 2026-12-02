@@ -579,6 +579,40 @@ class RotationGuardTest(unittest.TestCase):
                           install_ok=False)
         self.assertEqual(self.writes, [('accelerometer_rotation', '1')])
 
+    def test_inner_keys_are_guarded_too(self):
+        """只有内屏那套键被改（public 没动）也要复原：HyperOS 两套键独立生效，
+        只盯 public 会让用户看到"锁定被关掉"。（2026-12-02 真机验：两键会同时被顶。）"""
+        payload = self._install({'accelerometer_rotation': '0', 'accelerometer_rotation_inner': '0',
+                                 'user_rotation': '0', 'user_rotation_inner': '0'},
+                                flip={'accelerometer_rotation_inner': '1'})
+        self.assertEqual(self.writes, [('accelerometer_rotation_inner', '0')])
+        self.assertEqual(payload['rotationGuard'][0]['before'].get('accelerometer_rotation_inner'), '0')
+
+    def test_late_write_after_install_is_caught(self):
+        """设置写入常常晚于 pm 返回：第一次核对干净、第二次才漂，也必须抓回来。"""
+        states = {'accelerometer_rotation': '0', 'user_rotation': '0'}
+        self.states, self.writes = states, []
+        calls = {'settle': 0}
+        fake = self._adb(states, self.writes)
+
+        def delayer(command, args, cwd, env=None, timeout_ms=120000):
+            # 第一次「读四键」即首次核对时仍干净，之后才被改
+            if 'get' in args and args[-1] == 'accelerometer_rotation':
+                calls['settle'] += 1
+                if calls['settle'] == 2:
+                    states['accelerometer_rotation'] = '1'
+            return fake(command, args, cwd, env, timeout_ms)
+
+        with mock.patch.object(tools, 'connected_devices', return_value=['t1']), \
+             mock.patch.object(tools, '_physical_serial', return_value='PHYS-1'), \
+             mock.patch.object(tools, 'run', side_effect=delayer):
+            payload = tools.install_apk(self.project, None)
+        self.assertEqual(self.writes, [('accelerometer_rotation', '0')])
+        guard = payload['rotationGuard'][0]
+        self.assertEqual(guard['afterInstall']['accelerometer_rotation'], '0')
+        self.assertTrue(guard['passes'], '要留下在哪个复核时点抓到漂移')
+        self.assertEqual(guard['passes'][0]['drifted'], {'accelerometer_rotation': '1'})
+
 
 class InstallRetryTest(unittest.TestCase):
     """-r 报重复包时自动换 --no-streaming 重试一次（HyperOS 实测踩到，别让调用方手工补 adb）。"""
