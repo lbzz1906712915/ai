@@ -1,0 +1,269 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/catalog.dart';
+import '../models/drama.dart';
+import '../providers/data_providers.dart';
+import '../theme/app_colors.dart';
+import '../widgets/ambient_glow.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/page_header.dart';
+import '../widgets/page_layout.dart';
+import '../widgets/rank_entries_sliver.dart';
+import '../widgets/rank_menu.dart';
+import '../widgets/rank_skeletons.dart';
+import '../widgets/rank_tab_bar.dart';
+import 'drama_detail_screen.dart';
+
+class RankScreen extends ConsumerStatefulWidget {
+  const RankScreen({super.key});
+
+  @override
+  ConsumerState<RankScreen> createState() => _RankScreenState();
+}
+
+class _RankScreenState extends ConsumerState<RankScreen> {
+  /// 默认请求：[contentId, boardId] 均传空串，由服务端选默认分类与榜单。
+  static const List<String> _initialIds = <String>['', ''];
+
+  List<String> _ids = _initialIds;
+
+  /// 最近一次拿到的 Tab 菜单：切分类重新加载时保持 Tab 条不闪空。
+  List<RankTab> _tabs = const <RankTab>[];
+
+  /// contentId → 最近一次服务端返回的 boardId，切回看过的分类时先按它高亮。
+  final Map<String, String> _knownBoards = <String, String>{};
+
+  /// boardId → 该榜是否为演员榜，用于切换加载期间的骨架形状。
+  final Map<String, bool> _actorBoards = <String, bool>{};
+
+  AsyncValue<RankPage> get _pageAsync => ref.watch(rankPageProvider(_ids));
+
+  void _onContentSelected(String contentId, String visibleContentId) {
+    final bool sameDefaultRequest = _ids[0] == contentId && _ids[1].isEmpty;
+    if (sameDefaultRequest &&
+        (contentId == visibleContentId ||
+            ref.read(rankPageProvider(_ids)).isLoading)) {
+      return;
+    }
+    // boardId 留空：让服务端返回该分类的默认榜单。
+    setState(() => _ids = <String>[contentId, '']);
+  }
+
+  void _onBoardSelected(String contentId, String boardId) {
+    if (_ids[0] == contentId && _ids[1] == boardId) {
+      return;
+    }
+    setState(() => _ids = <String>[contentId, boardId]);
+  }
+
+  void _retry() {
+    ref.invalidate(rankPageProvider(_ids));
+  }
+
+  void _openDrama(RankEntry entry) {
+    final Drama? drama = entry.drama;
+    if (drama != null) {
+      openDramaDetail(context, drama);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = context.colors;
+    final double horizontal = horizontalPagePadding(context);
+    final AsyncValue<RankPage> pageAsync = _pageAsync;
+    final RankPage? page = pageAsync.value;
+    if (page != null) {
+      _remember(page);
+    }
+
+    final RankMenu menu = RankMenu.fromTabs(_tabs);
+    final int contentIndex = menu.contentIndex(
+      served: page?.contentId ?? '',
+      requested: _ids[0],
+    );
+    final RankContentGroup? group = menu.groupAt(contentIndex);
+    final List<RankTab> boards = group?.boards ?? const <RankTab>[];
+    final String visibleContentId = group?.contentId ?? '';
+    final int boardIndex = menu.boardIndex(
+      contentIndex,
+      served: page?.boardId ?? '',
+      requested: _ids[1],
+      known: _knownBoards,
+    );
+    final bool awaitingDefaultBoard =
+        pageAsync.isLoading && page == null && _ids[1].isEmpty;
+    final String pendingContent = visibleContentId;
+    final String pendingBoard = _ids[1].isNotEmpty || boards.isEmpty
+        ? _ids[1]
+        : boards[boardIndex].boardId;
+    // 加载期间沿用上次记住的榜类型；服务端不回 boardId 时按分类记。
+    final bool actorSkeleton =
+        _actorBoards[pendingBoard.isNotEmpty ? pendingBoard : pendingContent] ??
+        false;
+
+    return Scaffold(
+      backgroundColor: colors.page,
+      body: AmbientGlow(
+        child: Column(
+          children: <Widget>[
+            const PageHeader(title: '榜单'),
+            Expanded(
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: CustomScrollView(
+                  slivers: <Widget>[
+                    SliverToBoxAdapter(
+                      child: _pad(
+                        horizontal,
+                        8,
+                        Text(
+                          '全站榜单',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.3,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: _pad(
+                        horizontal,
+                        12,
+                        menu.isEmpty
+                            ? (pageAsync.isLoading
+                                  ? const RankSkeletonTabs()
+                                  : const SizedBox.shrink())
+                            : RankTabBar(
+                                contentLabels: menu.contentLabels,
+                                contentIds: menu.contentIds,
+                                selectedContentIndex: contentIndex,
+                                onContentSelected: (String id) =>
+                                    _onContentSelected(id, visibleContentId),
+                                boardLabels: <String>[
+                                  for (final RankTab board in boards)
+                                    board.label,
+                                ],
+                                boardIds: <String>[
+                                  for (final RankTab board in boards)
+                                    board.boardId,
+                                ],
+                                selectedBoardIndex:
+                                    awaitingDefaultBoard ? -1 : boardIndex,
+                                onBoardSelected: _onBoardSelected,
+                              ),
+                      ),
+                    ),
+                    ..._bodySlivers(pageAsync, horizontal, actorSkeleton),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 记下服务端返回的菜单、真实选中 ID 与该榜类型，供切分类时占位使用。
+  void _remember(RankPage page) {
+    if (page.tabs.isNotEmpty) {
+      _tabs = page.tabs;
+    }
+    final bool actor = page.entries.isNotEmpty &&
+        page.entries.every((RankEntry e) => e.isActor);
+    if (page.boardId.isNotEmpty) {
+      _knownBoards[page.contentId] = page.boardId;
+    }
+    // 服务端不回 boardId 时（Mock、默认榜）按分类记，骨架才能沿用上次形状。
+    final String key = page.boardId.isNotEmpty ? page.boardId : page.contentId;
+    if (key.isNotEmpty) {
+      _actorBoards[key] = actor;
+    }
+    if (_ids[1].isNotEmpty) {
+      _actorBoards[_ids[1]] = actor;
+    }
+  }
+
+  Widget _pad(double horizontal, double top, Widget child) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontal, top, horizontal, 0),
+      child: child,
+    );
+  }
+
+  /// 榜单主体：切分类/首载骨架，错误重试，空数据，正常列表。
+  List<Widget> _bodySlivers(
+    AsyncValue<RankPage> pageAsync,
+    double horizontal,
+    bool actorSkeleton,
+  ) {
+    // 切分类时 provider 换 key 重新加载：旧条目不再展示，只留 Tab 条。
+    if (pageAsync.isLoading && !pageAsync.hasValue) {
+      return <Widget>[
+        RankSkeletonSliver(
+          horizontalPadding: horizontal,
+          columns: rankColumns(MediaQuery.sizeOf(context).width),
+          isActor: actorSkeleton,
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+      ];
+    }
+
+    if (pageAsync.hasError && !pageAsync.isLoading) {
+      return <Widget>[
+        _messageSliver(
+          EmptyState(
+            icon: Icons.leaderboard_outlined,
+            title: '榜单加载失败',
+            message: '网络似乎开小差了，稍后再试试',
+            actionLabel: '重新加载',
+            onAction: _retry,
+          ),
+        ),
+      ];
+    }
+
+    // 缺剧集数据的短剧行打不开详情，直接隐藏；演员行按自身类型渲染。
+    final List<RankEntry> entries =
+        pageAsync.value?.entries ?? const <RankEntry>[];
+    final List<RankEntry> rows = entries
+        .where((RankEntry e) => e.isActor || e.drama != null)
+        .toList(growable: false);
+    if (rows.isEmpty) {
+      return <Widget>[
+        _messageSliver(
+          const EmptyState(
+            icon: Icons.leaderboard_outlined,
+            title: '榜单正在整理中',
+            message: '更多好剧正在集结，稍后再来看看',
+          ),
+        ),
+      ];
+    }
+
+    return <Widget>[
+      RankEntriesSliver(
+        entries: rows,
+        horizontalPadding: horizontal,
+        onOpen: _openDrama,
+      ),
+      const SliverToBoxAdapter(child: SizedBox(height: 24)),
+    ];
+  }
+
+  Widget _messageSliver(Widget child) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 36),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[child, const SizedBox(height: 24)],
+        ),
+      ),
+    );
+  }
+}
