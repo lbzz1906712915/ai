@@ -839,8 +839,7 @@ class SdkPlaybackRepository implements PlaybackRepository {
       try {
         final PlaybackBundle bundle = await _guard<PlaybackBundle>(
           (OpenhongguoClient client) async {
-            final PlaybackResult result =
-                await client.resolvePlayback(episodeId);
+            final PlaybackResult result = await client.resolvePlayback(episodeId);
             return bundleFrom(result);
           },
         );
@@ -865,11 +864,50 @@ class SdkPlaybackRepository implements PlaybackRepository {
           'fail episode=$episodeId attempt=$attempt error=$error',
         );
         if (!_retryableResolve(error.code) || attempt >= _backoff.length) {
+          // auto 回退链已经走完（V5 → video_tab → 旧接口）仍然失败。
+          // 服务端是按通道、按时间窗放行的（上游 68c87d6），这里再逐个通道
+          // 单独试一次，并把每条的成败写进日志：能分清「全关」还是「某条通」。
+          if (error.code == 'ANONYMOUS_LIMITED') {
+            final PlaybackBundle? probed = await _probeChannelsFor(
+              episodeId,
+              epoch,
+            );
+            if (probed != null) {
+              return probed;
+            }
+          }
           rethrow;
         }
         await Future<void>.delayed(_backoff[attempt]);
       }
     }
+  }
+
+  /// 逐条取址通道单独试一次，返回第一个可播放的；每条的结果都落日志。
+  static const List<String> _probeChannels = <String>['v5', 'video_tab'];
+
+  Future<PlaybackBundle?> _probeChannelsFor(String episodeId, int epoch) async {
+    for (final String channel in _probeChannels) {
+      try {
+        final PlaybackBundle bundle = await _guard<PlaybackBundle>(
+          (OpenhongguoClient client) async => bundleFrom(
+            await client.resolvePlayback(episodeId, channel: channel),
+          ),
+        );
+        if (bundle.hasPlayableStream) {
+          _logResolve('channel=$channel ok episode=$episodeId');
+          if (epoch == (_cacheEpoch[episodeId] ?? 0)) {
+            _rememberPlayback(episodeId, bundle);
+          }
+          return bundle;
+        }
+        _logResolve('channel=$channel empty episode=$episodeId');
+      } on ApiException catch (error) {
+        _logResolve('channel=$channel fail episode=$episodeId error=$error');
+      }
+    }
+    _logResolve('channel=all closed episode=$episodeId');
+    return null;
   }
 
   @override

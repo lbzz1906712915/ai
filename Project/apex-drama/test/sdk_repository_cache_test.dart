@@ -34,7 +34,7 @@ class _FakeClient implements OpenhongguoClient {
 
 
   @override
-  Future<PlaybackResult> resolvePlayback(String episodeId) {
+  Future<PlaybackResult> resolvePlayback(String episodeId, {String channel = ''}) {
     resolveCalls++;
     resolveIds.add(episodeId);
     final Future<PlaybackResult> Function() step =

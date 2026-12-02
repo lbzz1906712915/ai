@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import '../app_state/profile.dart';
 import '../app_state/sync_settings.dart';
-import '../app_state/project_info.dart';
 import '../providers/watch_providers.dart';
-import '../services/external_link.dart';
-import '../services/update_prompt.dart';
 import '../theme/app_colors.dart';
 import '../widgets/ambient_glow.dart';
 import '../widgets/app_pill_button.dart';
@@ -32,39 +28,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  String _version = '';
-  bool _checkingUpdate = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadVersion();
-  }
-
-  /// 「我的」页快捷检查更新（与设置页共用同一弹窗与提示逻辑）。
-  Future<void> _checkUpdate() async {
-    if (_checkingUpdate || _version.isEmpty) {
-      return;
-    }
-    setState(() => _checkingUpdate = true);
-    await UpdatePrompt.check(context, currentVersion: _version);
-    if (mounted) {
-      setState(() => _checkingUpdate = false);
-    }
-  }
-
-  /// 真实版本号；测试 / 插件未注册环境静默降级为空（不展示版本）。
-  Future<void> _loadVersion() async {
-    try {
-      final PackageInfo info = await PackageInfo.fromPlatform();
-      if (mounted) {
-        setState(() => _version = info.version);
-      }
-    } catch (_) {
-      // MissingPluginException：测试环境，保持空值。
-    }
-  }
-
   Future<void> _editProfile() async {
     final TextEditingController controller = TextEditingController(
       text: profileNotifier.value.nickname,
@@ -171,7 +134,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final AppColors colors = context.colors;
     final double horizontal = horizontalPagePadding(context);
     final UserProfile profile = profileNotifier.value;
 
@@ -218,32 +180,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ] else
                       const SizedBox(height: 20),
                     _MenuPanel(onOpenFollowing: widget.onOpenFollowing),
-                    const SizedBox(height: 24),
-                    AppPillButton(
-                      icon: Icons.system_update_rounded,
-                      label: _checkingUpdate ? '正在检查更新…' : '检查更新',
-                      expand: true,
-                      onPressed: _checkingUpdate ? null : _checkUpdate,
-                    ),
-                    const SizedBox(height: 10),
-                    AppPillButton(
-                      icon: Icons.star_rounded,
-                      label: '去 GitHub 给 $projectRepoName 点 Star',
-                      tone: AppButtonTone.gold,
-                      expand: true,
-                      onPressed: () => openInBrowser(context, projectRepoUrl),
-                    ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Text(
-                        _version.isEmpty ? 'ApexDrama' : 'ApexDrama v$_version',
-                        style: TextStyle(
-                          fontSize: 10,
-                          height: 1.2,
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
