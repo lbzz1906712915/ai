@@ -103,6 +103,9 @@
 - [fangcun-voice-first-token-latency-budget](fangcun-voice-first-token-latency-budget.md) — 语音通话要求首字 300–500ms 才像对话，DeepSeek Flash 各
 - [dev-api-tunnel-access-default-deny](dev-api-tunnel-access-default-deny.md) — 中枢每条接口的隧道开关默认全关，只给 App 自己会用的接口放行；只给 AI/脚
 - [fangcun-chat-composer-opencode-card](fangcun-chat-composer-opencode-card.md) — 方寸输入框按 OpenCode 移动版做成卡片（文字＋底部按钮条），默认按住说话
-- [fangcun-asr-ondevice-pipeline](fangcun-asr-ondevice-pipeline.md) — 方寸语音识别走端上离线模型（流式出字＋整句校准），云端接口与模型打进 APK 均
-- [fangcun-asr-midstream-words-only](fangcun-asr-midstream-words-only.md) — 语音识别进行中只做词语微调，不许把整句改写或加标点，整段润色在松手后统一做
+- [fangcun-asr-ondevice-pipeline](fangcun-asr-ondevice-pipeline.md) — 方寸语音识别整条链路在 Mac 端（Qwen3-ASR），手机只录音；端上离线模型与事后大模型纠错均已弃用
+- [fangcun-asr-midstream-words-only](fangcun-asr-midstream-words-only.md) — 方寸语音输入录音与转写都不显示文案，只用点阵；转写期间点阵区拦截触摸
 - [user-reply-under-200-chars](user-reply-under-200-chars.md) — 所有给用户的汇报、结论、解释一律压到 200 字以内，汇报也算，超了先砍再发
+- [android-predictive-back-effect](android-predictive-back-effect.md) — 自家 Android App 统一开启预测性返回特效：返回手势按住时整页缩成圆角
+- [fangcun-voice-dot-cancel-line](fangcun-voice-dot-cancel-line.md) — 方寸语音点阵铺满输入卡并跟随主题前景色，仅上滑过取消线时点阵与边框变红；取消按按
+- [drama-app-self-dev-abandoned](drama-app-self-dev-abandoned.md) — 自研短剧 App「果子」已整工程删除；红果接口与自实现签名随时被服务端换代封掉，
