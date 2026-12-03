@@ -15,9 +15,7 @@ class DreamBase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self._tmp.name) / 'knowledge'
-        self.dreams = pathlib.Path(self._tmp.name) / 'dreams'
         self.root.mkdir()
-        self.dreams.mkdir()
         self.state = pathlib.Path(self._tmp.name) / 'dream-state.json'
         self.ledger = pathlib.Path(self._tmp.name) / 'ledger.json'
         self.ledger.write_text(json.dumps({'version': 1, 'entries': {}}), encoding='utf-8')
@@ -26,7 +24,6 @@ class DreamBase(unittest.TestCase):
             encoding='utf-8')
         patchers = [
             mock.patch.object(memory, 'ROOT', self.root),
-            mock.patch.object(config, 'DREAM_ROOT', str(self.dreams)),
             mock.patch.object(config, 'DREAM_STATE_PATH', self.state),
             mock.patch.object(config, 'ARCHIVE_LEDGER_FILE', self.ledger),
             mock.patch('guard.dream.bridge.send_prompt', side_effect=AssertionError('不许起会话')),
@@ -47,11 +44,10 @@ class DreamBase(unittest.TestCase):
         return (self.root / 'README.md').read_text(encoding='utf-8')
 
     def _audit(self, clusters, **counts):
-        base = {'docs': 2, 'clusters': len(clusters), 'oversized': 0, 'stale': 0,
-                'disputed': 0}
+        base = {'docs': 2, 'clusters': len(clusters), 'oversized': 0, 'stale': 0}
         base.update(counts)
         return {'counts': base, 'health': {'score': 90}, 'clusters': clusters,
-                'oversized': [], 'stale': [], 'disputed': [], 'brokenLinks': []}
+                'oversized': [], 'stale': [], 'brokenLinks': []}
 
 
 class MergeTest(DreamBase):
@@ -74,7 +70,6 @@ class MergeTest(DreamBase):
         self.assertEqual(out['metrics']['merged'], 1)
         self.assertNotIn('archived', out['metrics'])
         self.assertIn('合并', out['result'])
-        self.assertEqual(list(self.dreams.glob('*.md')), [], '不再往 output/dreams 写报告')
 
     def test_oversized_merge_is_skipped_not_truncated(self):
         big = '**甲**：很长的一条事实。' * 3000
@@ -167,10 +162,9 @@ class ReportTest(DreamBase):
         out = dream.run_once(mock.Mock())
         self.assertTrue(out['ok'])
         self.assertIn('今夜无晋升', out['result'])
-        self.assertIn('# 梦境', out['body'])
+        self.assertIn('# 夜班小结', out['body'])
         self.assertIn('没有反思', out['body'])
         self.assertEqual(out['metrics']['merged'], 0)
-        self.assertEqual(list(self.dreams.glob('*.md')), [], '不再落报告文件')
 
     def test_ledger_counts_todays_distilled_sessions(self):
         today = memory._today()

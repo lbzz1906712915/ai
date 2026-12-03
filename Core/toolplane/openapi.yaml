@@ -1,25 +1,19 @@
 openapi: 3.1.0
 info:
-  title: Guard MCP 供给面 API（给模型调用）
-  version: 2.1.0
+  title: Guard 工具面 API（给模型调用）
+  version: 2.2.0
   description: >-
-    本机接口分两类：本文件是"MCP 供给"类——工具路由（/v1/*），由 Bridge（OpenCode）、TRAE 等客户端经 MCP
-    供模型调用，仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
+    本机接口分两类：本文件是工具面——普通 HTTP 路由（/v1/*），给模型直接调用，
+    仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
     "服务供给"类——给守护 APP 等端上工具的管理路由契约在同项目 openapi.yaml。
     Guard（guard）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、内容检索、
     Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help
     （默认一级菜单，?module=某组 取一组，?full=1 全量，工具面详情在 tools 键）。
     本面所有接口（OPTIONS 除外）返回统一 Envelope。
-    调用入口政策与 MCP 工具名映射：常驻 MCP 只有一条（2026-11-22 用户定）——
-    POST /v1/memory/write→guard(op="memory.write")。
-    其余路由都是普通 HTTP 接口（含 GET /v1/search/all 分类检索、POST /v1/android/build 构建装机、
-    安卓配对/重连）：不进每轮清单，AI 需要时直接调本机回环（同一份 Envelope），
+    调用入口：常驻 MCP 只有 memory.write 一条（POST /v1/memory/write → guard(op="memory.write")），
+    其余路由都是普通 HTTP 接口，AI 需要时直接调本机回环（同一份 Envelope）。
     路径与用途用 GET /help?module=某组 查，正文见 assets/api-docs/，参数细节见本文件。
-    检索接口摘出 MCP 的原因：本地内容只有 40 篇 16 万字，grep 一遍 10 毫秒，而该接口要求
-    每个词同篇共现（AND），口语问法命中率只有一半；AI 定位内容按关键词直达更强。
     AI 查参数走 GET /help（一级菜单 → ?module=某组）与功能模块正文；op="help" 已删。
-    判断标准只有一条：这条动作是不是每轮对话都可能用上；业务动作（装机、行情、B 站、
-    会话归档等）用到才调，不为它们每轮付上下文成本。
 servers:
   - url: http://127.0.0.1:8888
     description: 本机默认地址（工具路由仅回环来源可调）
@@ -40,7 +34,7 @@ tags:
   - name: Search
     description: 联网搜索与网页正文抓取（守护托管的本机上游）
   - name: Memory
-    description: 长期记忆检索与查重（MCP 供给的核心一类）
+    description: 长期记忆检索与查重
   - name: Archive
     description: 会话归档摘要与台账
   - name: Android
@@ -54,7 +48,7 @@ tags:
   - name: Secret
     description: 密钥读取（仅本机模型工具用）
   - name: Docs
-    description: 内容库读取（文档板块与接口文档原文）
+    description: 内容库读取（组件、技能、接口文档原文）
   - name: Skill
     description: 技能库 CRUD（按技能名寻址，不暴露存储位置）
 paths:
@@ -76,13 +70,13 @@ paths:
       operationId: systemHealth
       summary: 综合健康检查
       description: >-
-        含 daemonPid 心跳；要快照请用 /status（无 MCP 工具，仅运维）。
+        含 daemonPid 心跳；要快照请用 /status（仅运维）。
       responses: { '200': { $ref: '#/components/responses/Success' } }
   /v1/catalog:
     get:
       tags: [Catalog]
       operationId: getCatalog
-      summary: 内部传输口：MCP 桥拉能力目录（kind=capabilities）与安装包分发读项目目录（kind=projects）
+      summary: 内部传输口：桥拉能力目录（kind=capabilities）与安装包分发读项目目录（kind=projects）
       description: >-
         AI 侧不用调这一条：能力与参数见 GET /help?module=记忆 与本文件。这里只给桥与安装包分发使用。
         kind=projects 列全部项目（id/名称/包名/APK 相对路径）。
@@ -368,7 +362,9 @@ paths:
         点出冲突文件与证据——那种情况该改原文件而不是新建第二份；确属不同主题 才传 allowDuplicate=true。
         写完整篇机械校验（存在/frontmatter/type/updated/索引），不过则回滚。 mode=upsert
         覆盖正文 / append 追加流水条目 / meta 只改 frontmatter（此时不必传 body，
-        description 可省并沿用原值）（MCP: guard(op="memory.write")）。
+        description 可省并沿用原值）。
+        功能被用户弃用时用 mode=retire 当场删（正文删除、README「已退役」节留一行墓碑、摘检索标签；
+        正文在 git 历史里），AI 侧没有别的删记忆入口。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -428,30 +424,6 @@ paths:
         '400': { $ref: '#/components/responses/ClientError' }
         '404': { $ref: '#/components/responses/NotFoundError' }
         '503': { $ref: '#/components/responses/ServiceUnavailableError' }
-  /v1/dreams:
-    get:
-      tags: [Dreams]
-      operationId: dreamsList
-      summary: 梦境报告清单（每晚巩固班次写给用户看的那一页）
-      description: >-
-        读 ~/AI/output/dreams 下的 <YYYY-MM-DD>.md：frontmatter 放当天指标
-        （sessions/memoryFiles/promoted/merged/superseded/archived/disp
-        uted/clusters/health）， 正文是给人读的叙述。按日期倒序回 [{date,summary,
-        metrics,bytes,updatedAt}]。 目录独立于记忆根：报告不是可复用事实，不进检索也不走记忆
-        verify。
-      parameters:
-        - name: date
-          in: query
-          description: YYYY-MM-DD；给了就回那一天全文（summary/metrics/markdown/body），不给只回清单
-          schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
-        - name: limit
-          in: query
-          description: 返回条数 1..400，默认 60
-          schema: { type: integer, minimum: 1, maximum: 400, default: 60 }
-        - $ref: '#/components/parameters/RequestId'
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ClientError' }
   /v1/opencode/sessions:
     get:
       tags: [OpenCodeSession]
@@ -581,7 +553,7 @@ paths:
         说明停了哪些，成功给版本/设备/APK 路径，失败时 error.details.summary
         是编译器定位行或失败任务行，-r 遇 INSTALL_FAILED_DUPLICATE_PACKAGE 自动改
         --no-streaming 重试一次，装的时候发现没设备会自动重连无线调试（mDNS → 上次端口 →
-        全端口扫描）（普通 HTTP 接口，不进 MCP：业务动作，装机时才调）。
+        全端口扫描）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -754,19 +726,19 @@ paths:
     get:
       tags: [Docs]
       operationId: searchAll
-      summary: 分类检索：一次只查点名的一类（文档/记忆/组件/技能/接口文档/工具），记忆正文也从这里取
+      summary: 分类检索：一次只查点名的一类（记忆/组件/技能/接口文档/工具），记忆正文也从这里取
       description: >-
         本地内容检索，不是联网搜索。source 必填：一次只查点名的那一类，不把全源全捞进上下文。 空白拆词后每个词都要出现；
         每类至多 perSource 条。 默认带命中的那一段完整正文（原样给、不截断），另带
         title/subtitle/snippet 与 ref（全文怎么取）； detail=false 才只回摘要与 ref。
         接口命中共带 module/method/path。 要找代码直接按关键词定位文件，本接口不提供代码源。
         命中按同一关联度排序：标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文，
-        搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。 文档与记忆再按各自置信度砍弱命中：不到首条 40%
+        搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次。 记忆再按自己的检索分砍弱命中：不到首条 40%
         的不回（至少留 1 条）。 总长度不封顶，收窄靠 perSource 与 tags；单字符英文/数字词直接忽略。
         记忆正文也走这一个入口，不必换工具：给 `file` 就跳过检索直接取那一篇 （可配
         section/lines/tail/outline/whole，口径与 /v1/memory?kind=doc 相同）；
         给 `kind=index` 回记忆全目录（可配 group 收窄）。 source 必填、
-        一次只查点名的一类（doc/memory/component/skill/api/tool，可逗号多选、也认中文，不给
+        一次只查点名的一类（memory/component/skill/api/tool，可逗号多选、也认中文，不给
         400，未知值 400），tags 逗号分隔可多个且必须全部命中（q 里 #标签 等价，标签登记在
         assets/search-tags.json），perSource 1-10 默认 3，②③ 不需要 source/q，
         回 groups[] 每条带 tags、snippet、body 与 ref（全文去哪儿取）。
@@ -799,8 +771,8 @@ paths:
           in: query
           required: true
           description: >-
-            必填：一次只查点名的那一类，逗号分隔可多选（如 `memory`、`doc,skill`）；
-            可选 doc/memory/component/skill/api/tool，也认中文标签（文档/记忆/组件/技能/接口文档/工具）。
+            必填：一次只查点名的那一类，逗号分隔可多选（如 `memory`、`component,skill`）；
+            可选 memory/component/skill/api/tool，也认中文标签（记忆/组件/技能/接口文档/工具）。
             不给直接回 400——不允许一次把全源全捞进上下文；写了不认识的值回 400。
           schema: { type: string, example: memory }
         - name: tags
@@ -812,44 +784,6 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ClientError' }
-  /v1/docs/{id}:
-    get:
-      tags: [Docs]
-      operationId: getDoc
-      summary: 内容库·读文档：某板块 Markdown（不给参数回整篇，可分段/分页）
-      description: >-
-        id 为文件名去 .md（见 App 的「开发文档」目录），不接受路径；单份上限 512KB，越界 400、不存在 404。
-         不给 section/outline/maxChars/offset 就回整篇原文；section=标题 只回那一段，
-        outline=true 只回标题树；传了 maxChars/offset 才按页切，回
-        offset/nextOffset/truncated/totalChars。 顺手看一段用
-        /v1/search/all?source=doc 拿命中的那一段更快。 回 title/markdown/bytes，
-        某文档板块的 Markdown 原文（title/markdown/bytes）。
-      parameters:
-        - { $ref: '#/components/parameters/RequestId' }
-        - name: id
-          description: 文档 id（文件名去 .md，见 GET /v1/docs 清单）
-          in: path
-          required: true
-          schema: { type: string }
-        - name: section
-          in: query
-          schema: { type: string, maxLength: 120 }
-          description: "段标题（正文里的 # 标题），只回这一段。"
-        - name: outline
-          in: query
-          schema: { type: boolean }
-          description: 只回标题树。
-        - name: maxChars
-          in: query
-          schema: { type: integer, minimum: 500, maximum: 200000, default: 8000 }
-          description: 只在显式传了 maxChars/offset 时分页才用；不传就回整篇。
-        - name: offset
-          in: query
-          schema: { type: integer, minimum: 0, default: 0 }
-          description: 只在显式传了 maxChars/offset 时分页才用。
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '404': { $ref: '#/components/responses/ClientError' }
   /v1/components/{name}:
     get:
       tags: [Docs]
@@ -881,7 +815,7 @@ paths:
           in: path
           required: true
           schema: { type: string }
-          description: 模块名（见 GET /help 菜单的组名），如 安卓、文档
+          description: 模块名（见 GET /help 菜单的组名），如 安卓、系统
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '404': { $ref: '#/components/responses/ClientError' }
@@ -1277,10 +1211,10 @@ components:
           description: 别名/口语别称，逗号或顿号分隔，最多 12 条、每条 30 字内（如「恒力, 恒力石化, 600346」）。检索时别名权重压在正式标题之下、摘要之上，用户换种说法也能命中。
         mode:
           type: string
-          enum: [upsert, append, meta]
+          enum: [upsert, append, meta, retire]
           default: upsert
-          description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾 / meta 只改 frontmatter（正文原样保留，用于补 aliases；此时不必传 body，description 可省）。
-        label: { type: string, maxLength: 120, description: README 登记行的一句话标签，缺省取 description 前 40 字。 }
+          description: upsert 覆盖正文（created 保留原值）/ append 追加到正文末尾 / meta 只改 frontmatter（正文原样保留，用于补 aliases；此时不必传 body，description 可省）/ retire 弃用删除（只传 file 或再加 label：删正文、README 留一行墓碑、摘检索标签；正文在 git 历史里）。
+        label: { type: string, maxLength: 120, description: README 登记行的一句话标签，缺省取 description 前 40 字；mode=retire 时用作墓碑上的一句说明。 }
         lenient: { type: boolean, default: false, description: true=跳过「一句话」字数闸（单条主张超过 400 字即拒），只给合并/迁移存量用，新记忆别开。 }
         allowDuplicate: { type: boolean, default: false, description: true=查重命中也不拦。只在「确属不同主题、只是措辞撞了」时用；默认实质重复回 409 MEMORY_DUPLICATE 并点出冲突文件。 }
         section: { type: string, maxLength: 60, description: README 分组标题（如「通用执行纪律」）；缺省追加到文件末尾。 }

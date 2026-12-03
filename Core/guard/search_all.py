@@ -1,6 +1,6 @@
 """统一检索实现（`GET /v1/search/all` 与 `GET /api/v1/search/all`）：把点名的那一类内容里命中的几段摆出来。
 
-工具面（`/v1/search/all`，2026-11-22 起不进 MCP）必须给 `source`：一次只查一类，不把全源全捞进上下文。
+工具面（`/v1/search/all`）必须给 `source`：一次只查一类，不把全源全捞进上下文。
 管理面 `/api/v1/search/all` 省略 `source` 时仍查全源（App 首页按来源分组展示，各自有折叠）。
 
 记忆正文也走这里（`file=` / `kind=index`）。本库 40 篇 16 万字，按关键词直接定位一遍 10 毫秒，
@@ -10,29 +10,28 @@
 
 | 源 | 内容 | ref 怎么用 |
 | --- | --- | --- |
-| 文档 | `assets/Document/*.md`（开发规范、工程细则、设计规范） | `GET /v1/docs/{id}` / App 段页 |
 | 记忆 | `knowledge/*.md`（长期记忆，不含 README） | `GET /v1/search/all?source=memory&file=x.md` |
 | 组件 | `assets/components.json`（登记表生成索引） | `GET /v1/components/{name}` / App 组件页 |
 | 技能 | `assets/skill/<name>/SKILL.md` | `GET /v1/skill/{name}` |
 | 接口文档 | `assets/api-docs/*.md`（按 `<!-- route: -->` 切块） | `GET /v1/api-doc/{module}` |
-| 工具 | 工具面路由（MCP 能力与普通 HTTP 接口） | `GET /help?module=某组` / `GET /v1/api-doc/{module}` |
+| 工具 | 工具面路由（普通 HTTP 接口） | `GET /help?module=某组` / `GET /v1/api-doc/{module}` |
 
 口径：
-- 文档、组件沿用各自已有检索（都是空白拆词 AND）；记忆、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
+- 组件沿用自己已有检索（空白拆词 AND）；记忆、技能、接口文档、工具在这里统一按「每个词都要出现」筛。
 - 每条默认带命中的那一段正文（`detail=true` 是库内默认）；`detail=false` 只回标题/片段/`ref`，
   `body` 留空并提示按 `ref` 取。正文原样给，不截断——截断只会逼 AI 再取一次，比省下的字更贵。
 - `ref` 告诉调用方要全文去哪儿取；全源各回至多 `perSource` 条，收窄靠 `perSource` 与 `tags`。
 - 一次检索的总长度：**不封顶**。要多少给多少，收窄靠 `perSource` 与 `tags`，不靠悄悄砍条数。
 - 单字符的英文/数字词直接忽略：拼音逐键输入（`hen l`）的 `l` 会命中所有英文标题，只会带来噪音。
 - 工具与接口文档是「怎么调用」，不是内容本体；按需在 `groups` 里取，不要当成答案。
-- `source` 收到某一源或多源（`source=memory`、`source=doc,skill`，也认中文标签）；
-  经 MCP 工具与 `/v1/search/all` 调用时必须给，未知类型直接报错，不静默回空——精确查找要的是「查错了告诉我」。
+- `source` 收到某一源或多源（`source=memory`、`source=component,skill`，也认中文标签）；
+  调 `/v1/search/all` 时必须给，未知类型直接报错，不静默回空——精确查找要的是「查错了告诉我」。
 - `tags` 按标签**同时**收窄（AND）：`tags=表单,交互` 或 q 里写 `#表单 #交互`，两者等价可混用；
   标签登记在 `assets/search-tags.json`（`<source>:<id>` → 标签数组），改文件即生效。
   标签只用于收窄，q 里至少要有一个检索词。
 - 全源共用一套关联度排序：标题就是检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文出现次数；
   搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次，正文顺带提一句的靠后。
-- 文档与记忆另外按各自置信度（段权重、记忆检索分）砍弱命中：不到首条 40% 的不回（至少留 1 条），
+- 记忆另外按自己的检索分砍弱命中：不到首条 40% 的不回（至少留 1 条），
   免得「顺带提了一句」的内容挤占上下文；想看全的显式把 `perSource` 调大。
 """
 import json
@@ -40,16 +39,15 @@ import pathlib
 import re
 import urllib.parse
 
-from . import components, config, documents, memory
+from . import components, config, memory
 
 # 固定顺序：先规范与记忆（讲「怎么做」），再组件/技能（能直接用），最后接口与工具（怎么调）。
-SOURCES = ('doc', 'memory', 'component', 'skill', 'api', 'tool')
-LABELS = {'doc': '文档', 'memory': '记忆', 'component': '组件',
+SOURCES = ('memory', 'component', 'skill', 'api', 'tool')
+LABELS = {'memory': '记忆', 'component': '组件',
           'skill': '技能', 'api': '接口文档', 'tool': '工具'}
 
 # source 参数认常见写法，省得调用方回头查枚举；最终一律落到 SOURCES 的键
 SOURCE_ALIASES = {
-    'docs': 'doc', 'document': 'doc', 'documents': 'doc',
     'memories': 'memory', 'mem': 'memory', 'mems': 'memory',
     'components': 'component', 'comp': 'component',
     'skills': 'skill',
@@ -77,7 +75,7 @@ _TITLE = re.compile(r'^# (.+)$', re.M)
 def parse_sources(raw):
     """把 `source` 参数规整成 SOURCES 顺序的子集；空/未给回全部全源。
 
-    接受：`memory`、`doc,skill`、`["doc", "skill"]`、重复参数、中文标签（记忆/接口文档…）。
+    接受：`memory`、`component,skill`、`["component", "skill"]`、重复参数、中文标签（记忆/接口文档…）。
     未知类型抛 ValueError 并带上可选值——精确查找时静默回空比报错更难查。
     """
     if isinstance(raw, str):
@@ -109,7 +107,7 @@ _TAG_CACHE = {'sig': None, 'map': {}}
 
 
 def _tag_map():
-    """读标签登记：`{"tags": {"doc:设计规范": ["界面","规范"], ...}}`。
+    """读标签登记：`{"tags": {"skill:dev-docs": ["装机","界面"], ...}}`。
 
     按 mtime+size 缓存，改文件下一次检索即生效；文件缺失或坏了就当没有标签，不影响其余检索。
     """
@@ -326,7 +324,7 @@ def _relevance(terms, title, subtitle='', tags=(), snippet='', body=''):
 def _cut_weak(scored):
     """`scored` 是 `[(源分, 命中)]`：低于首条 40% 的整条丢弃，至少留 1 条。
 
-    源分是各源自己的置信度（文档段权重、记忆检索分），不是对外展示的关联度；
+    源分是记忆自己的检索分，不是对外展示的关联度；
     关联度另算、负责排序，这里只决定「值不值得回」。
     """
     if not scored:
@@ -339,19 +337,6 @@ def _cut_weak(scored):
 
 
 # ---- 六个源 ----
-
-def _doc_hits(query, terms, limit, tag_map):
-    # 多取几倍再按统一关联度重排：旧权重只决定先取哪几条，最终顺序看标题/副标题命中
-    items = documents.search(query, max(limit * 3, 20))['hits']
-    kept = _cut_weak([(item.get('weight', 0), item) for item in items])
-    out = [_hit('doc', item['title'], item['heading'],
-                item['snippet'], item['body'],
-                f"GET /v1/docs/{urllib.parse.quote(item['doc'])}", item.get('weight', 0),
-                _tags_for('doc', item['doc'], tag_map), terms=terms)
-           for item in kept]
-    out.sort(key=lambda hit: (-hit['score'], hit['title'], hit['subtitle']))
-    return out[:limit]
-
 
 def _memory_term_hit(term, low):
     """记忆源的逐词闸门：整词出现，或中文长词的二元组覆盖六成（口语说法也能进）。
@@ -521,7 +506,7 @@ def search(query, per_source=3, sources=None, tags=None, detail=True):
     """全源一次检索：返回 `groups[]`（只含有命中的源）与 `searched[]`（这次覆盖了哪些源）。
 
     每个词都要出现；各源沿用或补齐同一口径。`per_source` 限制单源条数（1-10）；
-    结果按统一关联度从高到低排（标题就是检索词的排最前），文档与记忆另按各自置信度砍弱命中。
+    结果按统一关联度从高到低排（标题就是检索词的排最前），记忆另按自己的检索分砍弱命中。
     `sources` 收窄范围（见 `parse_sources`），为空即全源全查；未知类型抛 ValueError。
     `tags` 是 AND 收窄：命中项必须带齐所有标签（q 里 `#标签` 等价），只能配检索词使用。
     `detail` 默认 True（带命中的那一段完整正文）；显式传 False 才只回标题+摘要+片段+ref，
@@ -545,7 +530,6 @@ def search(query, per_source=3, sources=None, tags=None, detail=True):
     fetch = per_source * 4 if wanted else per_source
     text_query = ' '.join(terms)  # 去掉 #标签 后的纯检索词，交给各源自带的检索
     runners = (
-        ('doc', lambda: _doc_hits(text_query, terms, fetch, tag_map)),
         ('memory', lambda: _memory_hits(text_query, terms, fetch, tag_map)),
         ('component', lambda: _component_hits(text_query, terms, fetch, tag_map)),
         ('skill', lambda: _skill_hits(terms, fetch, tag_map)),
@@ -566,8 +550,8 @@ def search(query, per_source=3, sources=None, tags=None, detail=True):
                     if all(tag in (hit.get('tags') or []) for tag in wanted)]
         # 关联度为 0 说明检索词只落在不可见的元数据里（如组件 summary），回给调用方等于空命中
         hits = [hit for hit in hits if (hit.get('score') or 0) > 0]
-        # 文档与记忆再看一层：按统一关联度再砍一次，避免源分密集但明显只沾边的一起回
-        if key in ('doc', 'memory'):
+        # 记忆再看一层：按统一关联度再砍一次，避免源分密集但明显只沾边的一起回
+        if key == 'memory':
             hits = _cut_weak([(hit.get('score') or 0, hit) for hit in hits])
         hits = hits[:per_source]
         if not hits:

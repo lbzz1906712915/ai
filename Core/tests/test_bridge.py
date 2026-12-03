@@ -6,6 +6,7 @@
 发送（建会话/忙拒绝/模型解析）与守护侧会话历史的回查格式。
 """
 import json
+import os
 import threading
 import tempfile
 import unittest
@@ -243,7 +244,7 @@ class SessionHistoryTest(unittest.TestCase):
         msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
                  'parts': [{'type': 'tool', 'tool': 'execute',
                             'state': {'status': 'completed',
-                                      'input': {'code': 'await tools["guard-hub"].guard_search({source:"doc", q:"按钮"})'}}}]}]
+                                      'input': {'code': 'await tools["guard-hub"].guard_search({source:"memory", q:"按钮"})'}}}]}]
         with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
             sess = bridge.get_session('sid-1')
         tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
@@ -256,7 +257,7 @@ class SessionHistoryTest(unittest.TestCase):
                  'parts': [{'type': 'tool', 'tool': 'guard-hub_guard',
                             'state': {'status': 'completed',
                                       'input': {'op': 'search',
-                                                'args': {'source': 'doc', 'q': '按钮'}}}}]}]
+                                                'args': {'source': 'memory', 'q': '按钮'}}}}]}]
         with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
             sess = bridge.get_session('sid-1')
         tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
@@ -650,6 +651,59 @@ class InterruptedEventTest(unittest.TestCase):
                   for l in opencode_bridge._sse_rekey_line(line)]
         self.assertEqual([e['type'] for e in events], ['session.status', 'session.idle'])
         self.assertNotIn('error', events[0]['properties'])
+
+
+class LongHistoryDbReplayTest(unittest.TestCase):
+    """serve 的 /message 只回 200 条：长会话必须从库里补齐全量（2026-12-03 用户报记录缺失）。"""
+
+    def _db(self):
+        import sqlite3
+        from guard import opencode_sessions as osessions
+        tmp = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
+        tmp.close()
+        conn = sqlite3.connect(tmp.name)
+        conn.execute('create table session_v2 (id text primary key, title text)')
+        conn.execute('create table session_message '
+                     '(id text, session_id text, type text, seq integer, data text)')
+        conn.execute("insert into session_v2 (id, title) values ('sid-1', '会话')")
+        for n in range(300):
+            conn.execute('insert into session_message values (?,?,?,?,?)',
+                         (f'msg_{n}u', 'sid-1', 'user', n * 10,
+                          json.dumps({'text': f'第{n}问', 'time': {'created': n * 10}})))
+            conn.execute('insert into session_message values (?,?,?,?,?)',
+                         (f'msg_{n}a', 'sid-1', 'assistant', n * 10 + 1,
+                          json.dumps({'content': [{'type': 'text', 'text': f'第{n}答'}],
+                                      'time': {'created': n * 10 + 1},
+                                      'finish': 'stop'})))
+        conn.commit()
+        conn.close()
+        self.addCleanup(os.remove, tmp.name)
+        return mock.patch.object(osessions, 'DB_FILE', tmp.name)
+
+    def test_full_history_when_serve_truncated(self):
+        # serve 只回最后两条（模拟 200 条上限造成的截断）
+        tail = [
+            {'info': {'id': 'msg_299u', 'role': 'user', 'time': {'created': 2990}},
+             'parts': [{'type': 'text', 'text': '第299问'}]},
+            {'info': {'id': 'msg_299a', 'role': 'assistant', 'time': {'created': 2991},
+                      'finish': 'stop'},
+             'parts': [{'type': 'text', 'text': '第299答'}]},
+        ]
+        fake = mock.Mock()
+        fake.get.side_effect = lambda path, timeout=15: (
+            [{'id': 'sid-1', 'title': '会话', 'time': {'updated': 1}}] if path == '/session'
+            else tail if path.endswith('/message') else None)
+        with self._db(), mock.patch.object(bridge, '_bridge', fake):
+            sess = bridge.get_session('sid-1', all_messages=True)
+        self.assertEqual(sess['totalMessages'], 600)
+        self.assertEqual(sess['messages'][0]['text'], '第0问')
+        self.assertEqual(sess['messages'][-1]['text'], '第299答')
+
+    def test_message_count_not_capped(self):
+        from guard import opencode_sessions as osessions
+        with self._db():
+            counts = osessions.message_counts()
+        self.assertEqual(counts['sid-1'], 600)
 
 
 if __name__ == '__main__':

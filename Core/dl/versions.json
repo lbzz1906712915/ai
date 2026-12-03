@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-02T23:17:31+0800",
+  "updated": "2026-12-03T22:57:51+0800",
   "items": [
     {
       "project": "browser",
@@ -18,13 +18,13 @@
       "project": "component-library",
       "name": "AI资产",
       "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 64,
+      "versionCode": 65,
       "versionName": "0.7.23",
-      "size": 9899953,
-      "sha256": "61a9832d884648413bfe9f6c80ba399f0b407f28ec76bddd9bf549d3757255f3",
+      "size": 9883569,
+      "sha256": "9ac857f51e67e7bedf8b4e99c2492691e24398464c19935c1c7db5a576080b1c",
       "url": "/dl/component-library-latest.apk",
-      "minVersionCode": 64,
-      "publishedAt": "2026-12-02T18:11:32+0800"
+      "minVersionCode": 65,
+      "publishedAt": "2026-12-03T20:32:15+0800"
     },
     {
       "project": "drama",
@@ -66,13 +66,13 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 77,
+      "versionCode": 79,
       "versionName": "1.3.18.202612020630",
-      "size": 10114798,
-      "sha256": "cd97b2f2363c1f85796e2219e67de3365f01098a5e846c73115c29138ade6025",
+      "size": 10165238,
+      "sha256": "9fbf2530e9435edb821c8b4af56af4b18729c5e8246ed45a4a40f833197747f8",
       "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 77,
-      "publishedAt": "2026-12-02T23:17:31+0800"
+      "minVersionCode": 79,
+      "publishedAt": "2026-12-03T22:57:51+0800"
     }
   ]
 }

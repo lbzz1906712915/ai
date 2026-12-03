@@ -8,7 +8,7 @@ import urllib.parse
 
 from . import api_usage, config
 from .api import (AsrApi, BridgeApi, FilesApi, LogsApi, MediaApi,
-                  ServicesApi, SystemApi, UnitsApi)
+                  RulesApi, ServicesApi, SkillsApi, SystemApi, UnitsApi)
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
 
@@ -55,13 +55,9 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/share/create'},
             {'method': 'POST', 'path': '/api/v1/share/revoke'},
             {'method': 'GET', 'path': '/s/{token}'},
-            {'method': 'GET', 'path': '/api/v1/documents'},
-            {'method': 'GET', 'path': '/api/v1/documents/{id}'},
             {'method': 'GET', 'path': '/api/v1/search/all'},
 
             {'method': 'GET', 'path': '/api/v1/memory'},
-            {'method': 'GET', 'path': '/api/v1/dreams'},
-            {'method': 'GET', 'path': '/api/v1/dreams/{date}'},
             {'method': 'GET', 'path': '/api/v1/api-docs/md'},
             {'method': 'GET', 'path': '/api/v1/overview'},
             {'method': 'GET', 'path': '/api/v1/logs', 'aliases': ['/logs']},
@@ -105,6 +101,11 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/files/delete'},
             {'method': 'POST', 'path': '/api/v1/files/write'},
             {'method': 'POST', 'path': '/api/v1/files/compress'},
+            {'method': 'GET', 'path': '/api/v1/rules'},
+            {'method': 'GET', 'path': '/api/v1/skills'},
+            {'method': 'GET', 'path': '/api/v1/skills/{name}'},
+            {'method': 'POST', 'path': '/api/v1/rules/edit'},
+            {'method': 'POST', 'path': '/api/v1/rules/delete'},
             {'method': 'GET', 'path': '/api/v1/scan/status'},
             {'method': 'POST', 'path': '/api/v1/scan/enhance'},
             {'method': 'POST', 'path': '/api/v1/scan/pdf'},
@@ -215,7 +216,7 @@ def control_help():
 # ---- 接口文档（GET /api/v1/api-docs）：功能模块归类 + 调用热度 ----
 # 键 (面, 方法, 路径模板)：mgmt=管理面（control_help），tools=工具面（tool_routes）。
 # 模块名按用户口径直白命名（记忆/安卓/密钥…），新接口漏归类会落进「其他」，补表即可。
-_API_MODULE_ORDER = ['状态', '资产', '日志', '隧道', '额度', '模型', '文件',
+_API_MODULE_ORDER = ['状态', '资产', '日志', '隧道', '额度', '模型', '文件', '规则', '技能',
                      '定时任务', '指尖跟踪', '早听', 'Bridge 聊天', '行情', '记忆', '组件', '安卓',
                      '联网搜索', 'Git', '密钥', '浏览器', '系统']
 _API_MODULES = {}
@@ -223,10 +224,7 @@ for _m, _rs in {
     '状态': [('mgmt', 'GET', '/api/v1/snapshot'), ('mgmt', 'GET', '/api/v1/discovery')],
     '概览': [('mgmt', 'GET', '/api/v1/overview')],
     '文档': [('mgmt', 'GET', '/api/v1/search/all'),
-             ('mgmt', 'GET', '/api/v1/documents'),
-             ('mgmt', 'GET', '/api/v1/documents/{id}'),
              ('mgmt', 'GET', '/api/v1/api-docs/md'),
-             ('tools', 'GET', '/v1/docs/{id}'),
              ('tools', 'GET', '/v1/api-doc/{module}')],
     # 组件库没有 md：这组路由读的是登记表生成的索引，和 App 组件页同一份数据
     '组件': [('tools', 'GET', '/v1/components/{name}')],
@@ -260,6 +258,13 @@ for _m, _rs in {
              ('tools', 'GET', '/v1/share'),
              ('tools', 'POST', '/v1/share/create'),
              ('tools', 'POST', '/v1/share/revoke')],
+    '技能': [('mgmt', 'GET', '/api/v1/skills'),
+             ('mgmt', 'GET', '/api/v1/skills/{name}'),
+             ('tools', 'GET', '/v1/skill/{name}'),
+             ('tools', 'POST', '/v1/skill/{name}'), ('tools', 'POST', '/v1/skill/{name}/delete')],
+    '规则': [('mgmt', 'GET', '/api/v1/rules'),
+             ('mgmt', 'POST', '/api/v1/rules/edit'),
+             ('mgmt', 'POST', '/api/v1/rules/delete')],
     '定时任务': [('tools', 'GET', '/v1/schedule/tasks')],
     '联网搜索': [('mgmt', 'GET', '/api/v1/websearch/status'),
                 ('tools', 'GET', '/v1/search'), ('tools', 'GET', '/v1/search/fetch')],
@@ -283,9 +288,6 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/bridge/permission/reply')],
     '行情': [('tools', 'GET', '/v1/market'), ('tools', 'GET', '/v1/bili')],
     '记忆': [('mgmt', 'GET', '/api/v1/memory'),
-             ('mgmt', 'GET', '/api/v1/dreams'),
-             ('mgmt', 'GET', '/api/v1/dreams/{date}'),
-             ('tools', 'GET', '/v1/dreams'),
              ('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/write'),
              ('tools', 'GET', '/v1/archive/digest'),
              ('tools', 'GET', '/v1/archive/ledger'), ('tools', 'POST', '/v1/archive/ledger'),
@@ -311,8 +313,6 @@ for _m, _rs in {
                ('mgmt', 'POST', '/api/v1/browser/download'),
                ('mgmt', 'GET', '/api/v1/browser/downloads'),
                ('mgmt', 'POST', '/api/v1/browser/downloads/delete')],
-    '技能': [('tools', 'GET', '/v1/skill/{name}'),
-             ('tools', 'POST', '/v1/skill/{name}'), ('tools', 'POST', '/v1/skill/{name}/delete')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
              ('mgmt', 'POST', '/api/v1/mac/processes/close'),
              ('mgmt', 'GET', '/api/v1/mac/volume'), ('mgmt', 'POST', '/api/v1/mac/volume'),
@@ -343,6 +343,7 @@ _HELP_HINTS = {
     '额度': '供应商密钥读取与 b.ai 今日消耗基线',
     '模型': '模型库开关与增删',
     '文件': '目录浏览、文本读写、压缩、上传与临时分享链接',
+    '规则': 'AGENTS.md 逐条规则：清单、编辑与删除（只改点中的那一块）',
     '定时任务': '排班清单：开关、时刻、下次触发、上次结果',
     '早听': '语音播放控制',
     'Bridge 聊天': '会话、事件流、发消息、提问与权限应答',
@@ -354,8 +355,8 @@ _HELP_HINTS = {
     'Git': '资产盘点、提交与推送',
     '密钥': '密钥库分类与平铺条目',
     '浏览器': '书签、代下载与下载台账',
-    '文档': '文档板块与接口文档正文',
-    '技能': '技能库增删改查',
+    '文档': '统一检索与接口文档正文',
+    '技能': 'OpenCode 自带技能与资产技能：清单（名字+描述）、单个技能正文与增删改',
     '系统': '自述、进程管理、工具清单、接口文档索引、H5 扩展与安装包下载',
     '其他': '未归类的少量接口',
 }
@@ -509,7 +510,7 @@ def _api_docs_payload(with_spec=False):
 
 
 class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi,
-              UnitsApi, AsrApi):
+              UnitsApi, AsrApi, RulesApi, SkillsApi):
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
@@ -588,7 +589,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
 
         for handle in (self._get_system, self._get_media, self._get_files,
                        self._get_logs, self._get_services, self._get_bridge,
-                       self._get_units, self._get_asr):
+                       self._get_units, self._get_asr, self._get_rules, self._get_skills):
             if handle(parsed):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)
@@ -635,7 +636,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
             return
         for handle in (self._post_system, self._post_media, self._post_files,
                        self._post_services, self._post_bridge, self._post_units,
-                       self._post_asr):
+                       self._post_asr, self._post_rules):
             if handle(body):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)

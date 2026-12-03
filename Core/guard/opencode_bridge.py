@@ -169,57 +169,10 @@ def _abort_pending(sid):
 def _messages_v1(items):
     """会话历史 v2→v1 重排（2026-11-07 升级适配）：v2 事件式 [{type:'user'|'assistant',
     text|content:[…]…}] → 旧版 [{info:{role,…}, parts:[…]}]。其余类型（idle 等）
-    不是对话内容，丢弃。"""
-    out = []
-    for m in items:
-        if not isinstance(m, dict):
-            continue
-        t = m.get('type')
-        if t not in ('user', 'assistant'):
-            continue
-        parts = []
-        if t == 'user':
-            parts.append({'type': 'text', 'text': m.get('text') or ''})
-            for f in (m.get('files') or []):
-                if isinstance(f, dict):
-                    name = (f.get('name') or '').strip()
-                    # 附件回放：一张图/一个文件的文件名当正文一并回填（不外泄 base64 data），
-                    # 端上有气泡看得见附件用过，别只回一条干巴巴的提问（2026-11-10 加号上传）。
-                    # 每个标记前带换行：bridge 侧 parts 是 ''.join 拼接，不另起行就黏在正文尾巴上
-                    # 2026-11-18 用户报"图片左侧显示文"：类型与电脑侧路径一并回填——
-                    # 图片写 `[图片 名字](绝对路径)`，文件写 `[附件 名字](绝对路径)`，
-                    # 端上据此出「图」标并按路径点开阅读页预览；没有 source 的老记录退回老标记。
-                    mime = (f.get('mime') or '').strip().lower()
-                    src = f.get('source')
-                    uri = (src.get('uri') or '') if isinstance(src, dict) else ''
-                    path = urllib.parse.unquote(uri[len('file://'):]) \
-                        if uri.startswith('file://') else ''
-                    label = name or (mime or '文件')
-                    if path:
-                        kind = '图片' if mime.startswith('image/') else '附件'
-                        parts.append({'type': 'text',
-                                      'text': '\n' + f'[{kind} {label}]({path})'})
-                    else:
-                        parts.append({'type': 'text', 'text': '\n' + f'[附件 {label}]'})
-        else:
-            for c in (m.get('content') or []):
-                if not isinstance(c, dict):
-                    continue
-                if c.get('type') == 'tool':
-                    parts.append({'id': c.get('id'), 'type': 'tool',
-                                  'tool': c.get('tool') or c.get('name'),
-                                  'state': c.get('state') or {}})
-                elif c.get('type') in ('text', 'reasoning'):
-                    parts.append({'type': c.get('type'), 'text': c.get('text') or ''})
-        out.append({'info': {'id': m.get('id'), 'role': t,
-                             'time': m.get('time') or {},
-                             'finish': m.get('finish'),
-                             'error': m.get('error'),
-                             # 用量与模型随行（2026-11-11）：会话水位折算靠它——
-                             # assistant 每条带 tokens{input,output,reasoning,cache} 与 model
-                             'tokens': m.get('tokens') or {},
-                             'model': m.get('model') or {}},
-                    'parts': parts})
+    不是对话内容，丢弃。转换形状与库内还原共用 opencode_sessions.message_v1。"""
+    from .opencode_sessions import message_v1
+    out = [message_v1(m) for m in items
+           if isinstance(m, dict) and m.get('type') in ('user', 'assistant')]
     out.reverse()   # v2.2.6 的 /message 回新→旧（2026-11-07 实测默认仅回最新 50 条），
     return out      # 旧契约是旧→新全量，不翻正历史的展示、轮次切分与尾判定全反着来
 

@@ -59,13 +59,25 @@ def tcp_port_open(host, port, timeout=SCAN_PORT_TIMEOUT):
     返回 True/False；进程文件句柄耗尽（EMFILE/ENFILE）时抛 OSError 子类给调用方
     单独记账——launchd 起的守护软限只有 256，把"开不出 socket"当"端口关闭"
     正是 2026-10-29 平板 45207 明明开放却扫出 0 的根因之一。"""
+    return tcp_port_state(host, port, timeout) == 'open'
+
+
+def tcp_port_state(host, port, timeout=SCAN_PORT_TIMEOUT):
+    """三态探活：'open' / 'refused'（对端明确拒绝，端口确实关了）/ 'timeout'（无回音）。
+
+    判"设备掉线"必须区分后两者（2026-12-03 实录）：扫描兜底开 250 路 SYN 时，
+    对已在线手机新开 TCP 有 55% 卡在 0.6s 超时，同时走 adb 会话探活 98 次全通。
+    把超时当端口关闭，就会把健康连接主动 disconnect 掉，装机报"没有已连接设备"。
+    超时只是"探不出来"，由调用方换 adb 会话确认；只有拒绝才能下"端口死了"的结论。"""
     try:
         with socket.create_connection((host, port), timeout=timeout):
-            return True
+            return 'open'
     except OSError as e:
         if e.errno in (errno.EMFILE, errno.ENFILE):
             raise
-        return False
+        if isinstance(e, (socket.timeout, TimeoutError)) or e.errno == errno.ETIMEDOUT:
+            return 'timeout'
+        return 'refused'
 
 
 def _raise_fd_limit(need=2048):
@@ -194,7 +206,7 @@ class WirelessAutoconnect:
 
     def __init__(self, runner, adb_bin, cooldown=DEFAULT_COOLDOWN, pty_run=None, ip_resolver=None,
                  endpoint_path=None, scan_budget=SCAN_BUDGET, scan_workers=SCAN_WORKERS,
-                 scan_port_timeout=SCAN_PORT_TIMEOUT, port_probe=None):
+                 scan_port_timeout=SCAN_PORT_TIMEOUT, port_probe=None, port_state=None):
         self.runner = runner
         self.adb_bin = adb_bin
         self.cooldown = cooldown
@@ -205,6 +217,15 @@ class WirelessAutoconnect:
         self.scan_workers = scan_workers
         self.scan_port_timeout = scan_port_timeout
         self.port_probe = port_probe or tcp_port_open
+        # 三态探活：判"掉线"要能区分"对端拒绝"和"无回音"，见 tcp_port_state 注释。
+        # 注入了 port_probe 的单测只有二态，降级成"不通即拒绝"保持旧语义。
+        if port_state:
+            self.port_state = port_state
+        elif port_probe:
+            self.port_state = lambda host, port, timeout=SCAN_PORT_TIMEOUT: (
+                'open' if self.port_probe(host, port, timeout) else 'refused')
+        else:
+            self.port_state = tcp_port_state
         self._lock = threading.Lock()
         self._last_at = 0.0
         self._last_result = None
@@ -284,6 +305,36 @@ class WirelessAutoconnect:
         ok = bool(res.get('ok')) and _connect_succeeded(detail)
         attempts.append({'method': method, 'ok': ok, 'detail': detail[:300]})
         return ok, detail
+
+    def transport_alive(self, transport):
+        """adbd 现有的这条传输还能不能干活：判假在线的最终依据。
+
+        为什么不能只看 TCP 探活（2026-12-03 实录）：扫描兜底开 250 路 SYN 时，
+        对已在线手机新开 TCP 有 55% 卡在 0.6s 超时，而同期走 adb 会话探活 98 次全通。
+        按 TCP 结果摘连接会把自己刚连好的健康会话 disconnect 掉，装机随即报"没有已连接设备"。
+
+        口径：探活明确拒绝 → 死；无回音 → 由 adb 会话定夺；会话报 device not found 才判死。
+        会话本身超时/报错一律按在线处理——宁可漏报假在线，也不能误断健康连接。"""
+        host, _, port = (transport or '').partition(':')
+        if not port.isdigit():
+            return True
+        try:
+            state = self.port_state(host, int(port), self.scan_port_timeout)
+        except OSError:
+            state = 'open'      # 句柄耗尽等探测异常不下"端口关闭"的结论
+        if state == 'refused':
+            return False
+        if state == 'open':
+            return True
+        return self._session_alive(transport)
+
+    def _session_alive(self, transport):
+        """TCP 探不出结果时，用 adb 现有会话确认（毫秒级，不新开无线连接）。"""
+        res = self._run([self.adb_bin, '-s', transport, 'shell', 'true'], 8000)
+        detail = ((res.get('stdout') or '') + (res.get('stderr') or '')).strip().lower()
+        if 'not found' in detail or 'offline' in detail or 'no devices' in detail:
+            return False
+        return True
 
     def _probe_open(self, endpoint):
         """端口是否还开着：开着 + adb 连不上 = 设备在线但拒了本机证书（不是掉线）。"""

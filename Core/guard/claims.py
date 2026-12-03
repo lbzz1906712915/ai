@@ -109,7 +109,6 @@ def claims_of(doc):
         item['name'] = doc.get('name') or ''
         item['description'] = doc.get('description') or ''
         item['aliases'] = ' '.join(doc.get('aliases') or [])
-        item['superseded_by'] = doc.get('superseded_by') or ''
         item['updated'] = doc.get('updated') or ''
         item['line'] = (doc.get('body') or '')[:block['start']].count('\n') + 1
         out.append(item)
@@ -204,7 +203,6 @@ def search(query, limit=5, root=None):
         hits.append({
             'id': claim['id'], 'title': claim['title'], 'kind': claim['kind'],
             'file': claim['file'], 'line': claim['line'],
-            'status': claim['superseded_by'] or 'active',
             'since': claim['since'], 'links': claim['links'],
             'score': round(score, 2), 'matched': matched[:6],
             'text': claim['text'][:memory.SNIPPET_CHARS * 3],

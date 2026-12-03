@@ -4,7 +4,7 @@
 所以正文由守护从两份 OpenAPI 规格（经 [api_spec] 摊平）生成静态 md，App 只负责渲染；
 排版要改就改 App 里的通用文档组件，内容要改就改规格或直接改这些 md，两边互不牵连。
 
-为什么不在 `Document/` 里（2026-11-15 用户定）：`Document/` 是规范类静态资源，接口文档是
+为什么不和手写规范混在一起（2026-11-15 用户定）：手写内容是资产，接口文档是
 从规格生成的产物，混在一起会让"文档"既指规范又指生成物。所以本模块写 `assets/api-docs/`。
 
 边界：本模块只写 `assets/api-docs/` 这一个目录，别处不碰。会变的数据（热度、累计次数、
@@ -28,7 +28,7 @@ _ROUTE_KEY = re.compile(r'^<!-- route: ([A-Z]+) (\S+) -->$')
 # 这样守护换域名/端口不用重写 md，AI资产 App 也不用重装。
 BASE_TOKEN = '{{base}}'
 
-_PLANE_LABEL = {'mgmt': '管理面', 'tools': '工具面（同 8888 监听，给 AI / MCP 用）'}
+_PLANE_LABEL = {'mgmt': '管理面', 'tools': '工具面（同 8888 监听，给 AI 用）'}
 
 
 def folder() -> pathlib.Path:

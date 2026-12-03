@@ -33,13 +33,15 @@ VOLATILE = {
     'fetchedAt', 'requestId', 'at', 'ts', 'timestamp', 'now', 'pid', 'ppid',
     'uptime', 'uptimeSec', 'startedAt', 'updatedAt', 'createdAt', 'lastSeen',
     'checkedAt', 'mtime', 'elapsedMs', 'durationMs', 'bytes', 'size', 'score',
+    # 上游探测失败的临时说明：有它没它取决于本次网络，不是契约形状
+    'engineError',
 }
 
 # 字典超过这么多键就当「映射」处理，不逐键录（见 shape()）。
 MAP_KEYS = 40
 # 键名本身是活数据的字段（临时进程表的键是「名字-pid」）：一律按映射录，
 # 否则同一条 /status 每录一次键名都不一样，比对照样是掷骰子。
-MAP_FIELDS = {'temporary_services'}
+MAP_FIELDS = {'temporary_services', 'entries'}
 
 # 录时就会卡住或吐二进制的接口：流式日志永远不结束，文件下载是二进制。
 SKIP_SUFFIX = ('/stream', '/events')

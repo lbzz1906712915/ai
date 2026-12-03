@@ -1,18 +1,17 @@
-"""夜间巩固班次（每天 04:20）：审计 → 巩固 → 反思（每 7 天）→ 写梦境报告。
+"""夜间巩固班次（每天 04:20）：审计 → 巩固 → 反思（每 7 天）。
 
 分工沿用 opencode_distill 的口径：机械判断与文件动作留在守护里，判断题交给模型。
 
-- 审计：memory.audit 的确定性结果（近重复簇、超长段、过期、未登记、失效链、断链），
+- 审计：memory.audit 的确定性结果（近重复簇、超长段、过期、未登记、断链），
   不改任何文件；
-- 巩固：只按审计给出的簇动手，动作限三种——
+- 巩固：只按审计给出的簇动手，动作限两种——
     合并（相似度过线的簇：正文并进目标文件，写成功后再删源文件，不留备份）、
     加关联（只是同主题的簇：两边 related 互指，不合并，保住检索定位精度）；
-  矛盾（status=disputed 或已带 superseded_by）不打断班次，只列进报告；
 - 反思：距上次满 7 天才开一班专用模型会话，只读观察（不给它任何写入口径），
   收尾取最后一段助手正文当报告里的「反思」一节；失败就跳过、不推进日期，下一班再试。
 
-产物不落文件：小结与正文只写进班次日志（schedule 的任务状态里能看到小结那一行），
-不再往 output/dreams 写报告。没活干的日子小结是「今夜无晋升」。
+产物不落文件：小结与正文只写进班次日志（schedule 的任务状态里能看到小结那一行）。
+没活干的日子小结是「今夜无晋升」。
 """
 import datetime
 import json
@@ -335,7 +334,6 @@ def _run_reflection(audit_payload, logger):
         'clusters': audit_payload.get('clusters'),
         'oversized': (audit_payload.get('oversized') or [])[:6],
         'stale': (audit_payload.get('stale') or [])[:6],
-        'disputed': audit_payload.get('disputed'),
     }
     prompt = _REFLECT_PROMPT.replace(
         '{audit}', json.dumps(brief, ensure_ascii=False, indent=1)[:6000])
@@ -403,7 +401,7 @@ def _render_body(day, audit_payload, cons, sessions, memory_files, reflection, r
         for item in cons['merged']]
     link_items = list(bucket.get('linkItems') or []) or [
         ' ↔ '.join(item['files']) for item in cons['linked']]
-    lines = [f'# 梦境 · {day}', '', '## 这一夜做了什么', '']
+    lines = [f'# 夜班小结 · {day}', '', '## 这一夜做了什么', '']
     lines.append(f"- 审计：{counts.get('docs', 0)} 篇在库、{counts.get('clusters', 0)} 簇近重复、"
                  f"{counts.get('oversized', 0)} 篇超长、{counts.get('stale', 0)} 篇过期未更新、"
                  f"健康分 {health if health is not None else '—'}")
@@ -429,12 +427,6 @@ def _render_body(day, audit_payload, cons, sessions, memory_files, reflection, r
         lines.append('- 补边：0 条（没有跨篇的重复或强相关主张对）')
     if claim_links.get('duplicates'):
         lines.append(f"- 同篇疑似重复：{len(claim_links['duplicates'])} 处，只登记不合并")
-    conflicts = audit_payload.get('disputed') or []
-    if conflicts:
-        lines.append('- 矛盾待裁决：' + '；'.join(
-            f"{c['file']}（{c.get('status')}）" for c in conflicts[:6]))
-    else:
-        lines.append('- 矛盾待裁决：0（本班不裁决矛盾，只登记）')
     if bucket.get('skippedItems'):
         for text in bucket['skippedItems']:
             lines.append(f'- 暂缓：{text}')
@@ -515,8 +507,6 @@ def run_once(logger=None):
         'memoryFiles': len(bucket['memoryFiles']),
         'promoted': 0,
         'merged': len(merge_items),
-        'superseded': 0,
-        'disputed': (audit_payload.get('counts') or {}).get('disputed', 0),
         'clusters': (audit_payload.get('counts') or {}).get('clusters', 0),
         'health': (audit_payload.get('health') or {}).get('score'),
         'claimEdges': (cons.get('claimLinks') or {}).get('edges', 0),
@@ -543,7 +533,7 @@ def run_once(logger=None):
     summary = '，'.join(parts)
     if skipped_items:
         summary += f"；{len(skipped_items)} 簇暂缓（见日志）"
-    # 不再落 output/dreams：小结进任务状态，正文进班次日志
+    # 小结进任务状态，正文进班次日志
     logger.info(f'dream 班次小结：{summary}')
     logger.info('dream 班次正文：\n' + body)
     ok = not cons['skipped']

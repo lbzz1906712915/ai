@@ -165,6 +165,16 @@ def friendly_error(raw):
 
 # ---- 会话历史（HTTP 到桥，桥透明代理 serve） ----
 
+def skills():
+    """serve 的技能目录（GET /skill）：内置与资产技能一起回，调用方按 path 区分。
+
+    serve 只认它自己扫到的那些，所以这比在守护里另扫一遍目录更准：配置里
+    `skills` 数组加的目录、以及 `opencode/autoinvoke: false` 的隐藏口径都在它那边生效。
+    """
+    data = _bridge.get('/skill')
+    return data if isinstance(data, list) else []
+
+
 def _project_dirs():
     """serve 侧登记过的工作目录（GET /project 的 worktree，去重保序）。"""
     try:
@@ -306,6 +316,12 @@ def list_sessions(limit=50):
     except Exception:  # noqa: BLE001 — 读不到只影响压缩后那一小段的水位，列表照回
         compactions = {}
     out = []
+    # 条数按库算（serve 的 /message 上限 200 条，长会话的条数会被截断成 200 以下）
+    try:
+        from .opencode_sessions import message_counts
+        counts = message_counts()
+    except Exception:  # noqa: BLE001 — 读不到库只退回 serve 计数
+        counts = {}
     for s in infos[:max(1, int(limit))]:
         sid = s.get('id') or ''
         try:
@@ -314,6 +330,8 @@ def list_sessions(limit=50):
                         if (m.get('info') or {}).get('role') in ('user', 'assistant'))
         except BridgeChatError:
             msgs, count = [], 0
+        if sid in counts:
+            count = counts[sid]
         ctx = _context_usage(msgs)
         row = {'id': sid, 'name': s.get('title') or _first_user_text(msgs),
                # 会话级 agent：serve 每条会话都带，缺省按 OpenCode 默认 build 兜底
@@ -333,6 +351,27 @@ def list_sessions(limit=50):
             row['sub'] = True   # 子会话标志（字段缺省＝普通会话），端上挂 SUB 标
         out.append(row)
     return out
+
+
+def _history_raw(sid):
+    """会话消息行 [{info,parts}] 正序全量。
+
+    serve 的 /session/{id}/message 把 limit 卡死在 200（>200 直接 400，也没
+    before/offset 翻页），历史一长就只回最后 200 行系统记录、对话只剩尾巴
+    （2026-12-03 用户报聊天页「记录缺失，只剩一个工具面板」）。v2 库里有全量：
+    尾部与 serve 完全同序同 id 时用库内还原替换，否则退回 serve（防库里残留
+    serve 已不看的历史，如 revert）。"""
+    raw = _bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/message') or []
+    try:
+        from .opencode_sessions import messages_v1
+        full = messages_v1(sid)
+    except Exception:  # noqa: BLE001 — 读库失败只退化为 serve 的 200 条
+        full = None
+    if full and len(full) > len(raw):
+        ids = [(m.get('info') or {}).get('id') for m in raw]
+        if ids and [m['info']['id'] for m in full[-len(ids):]] == ids:
+            return full
+    return raw
 
 
 def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=False,
@@ -360,7 +399,7 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
     info = next((s for s in _session_infos() if (s.get('id') or '') == sid), None)
     if info is None:
         return None
-    raw = _bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/message') or []
+    raw = _history_raw(sid)
     messages = []
     pending_error = None   # 待回填的失败记录（位置要对：出错就在那一条之后）
     for m in raw:
@@ -922,8 +961,8 @@ _TOOL_ZH = {'bash': '执行命令', 'shell': '执行命令', 'execute': '调用�
             'skill': '加载技能', 'codemode': '调用守护工具'}
 
 # 守护中枢（mcp-hub）暴露的工具：展示用中文（前缀随引擎的 MCP 命名规则而变，
-# 按"已知接口名后缀"兜底匹配，见 _tool_title）。2026-11-22 起常驻 MCP 只有写记忆一条，
-# 检索与其余业务接口走普通 HTTP；表里保留 guard_search 是因为历史会话记录里还有它。
+# 按"已知接口名后缀"兜底匹配，见 _tool_title）。常驻 MCP 只有写记忆一条，
+# 其余都是普通 HTTP；表里保留 guard_search 是因为历史会话记录里还有它。
 _GUARD_TOOL_ZH = {'guard': '调用守护能力',
                   'guard_search': '检索内容',
                   'guard_memory_write': '写记忆'}
@@ -1289,6 +1328,9 @@ def session_inbox(session_id):
 
     只有 delivery=queue 发进去的消息会停留在这里；轮次结束时 serve 按序一条条投递，
     投出去即从箱里消失（端上靠事件流把正文补进正文区）。
+    注意这张表不只装排队消息：本轮 steer 的内联插话、以及 synthetic（shell 结果回灌
+    这类）也会在里面停一会儿，所以端上必须按 type/delivery 过滤（2026-12-03 实测
+    一条 synthetic 被当成排队消息挂在输入框上方）。
     回 [{id, sessionID, time:{created}, type, payload:{text,files?}, delivery}]，
     没排队的会话回空数组（不是 null）。
     """

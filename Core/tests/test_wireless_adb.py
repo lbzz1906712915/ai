@@ -34,7 +34,8 @@ class FakeRunner:
         return {'ok': True, 'stdout': '', 'stderr': '', 'exitCode': 0}
 
 
-def _auto(runner, cooldown=60, pty_responses=None, endpoint_path=None, port_probe=None):
+def _auto(runner, cooldown=60, pty_responses=None, endpoint_path=None, port_probe=None,
+          port_state=None):
     """带假 pty 运行的自动重连实例（单测里不碰真实 dns-sd/真实端口扫描）。"""
     pty_responses = pty_responses or {}
 
@@ -47,7 +48,8 @@ def _auto(runner, cooldown=60, pty_responses=None, endpoint_path=None, port_prob
 
     return wireless_adb.WirelessAutoconnect(runner, 'adb', cooldown=cooldown, pty_run=pty_run,
                                             ip_resolver=lambda host: '10.0.0.7',
-                                            endpoint_path=endpoint_path, port_probe=port_probe)
+                                            endpoint_path=endpoint_path, port_probe=port_probe,
+                                            port_state=port_state)
 
 
 def _ok(stdout=''):
@@ -444,6 +446,73 @@ class TestConnectHost(unittest.TestCase):
         self.assertIn('端口可达', out['reason'])
         self.assertIn('配对', out['reason'])
         self.assertFalse(any('port scan' in c for c in runner.calls), '证书被拒时不该再扫端口')
+
+
+class TransportAliveTest(unittest.TestCase):
+    """传输存活判定：TCP 超时 ≠ 掉线（2026-12-03 实录）。
+
+    扫描兜底开 250 路 SYN 时，对已在线手机新开 TCP 有 55% 卡在 0.6s 超时，
+    同期 adb 会话 98 次全通。只看 TCP 结果就 disconnect，会把健康连接断掉。"""
+
+    def _make(self, state, shell_reply=None):
+        replies = {'shell true': shell_reply or _ok('')}
+        return _auto(FakeRunner(replies), port_state=lambda host, port, timeout=1: state)
+
+    def test_refused_port_is_dead(self):
+        auto = self._make('refused', _ok(''))
+        self.assertFalse(auto.transport_alive('10.0.0.7:38063'))
+
+    def test_open_port_is_alive(self):
+        auto = self._make('open')
+        self.assertTrue(auto.transport_alive('10.0.0.7:38063'))
+
+    def test_timeout_defers_to_adb_session_alive(self):
+        """超时但 adb 会话通：判活。这正是装机时手机显示已连接却被断开的场景。"""
+        auto = self._make('timeout', _ok(''))
+        self.assertTrue(auto.transport_alive('10.0.0.7:38063'))
+
+    def test_timeout_with_dead_session_is_dead(self):
+        """超时且 adb 报 device not found：才能判掉线。"""
+        auto = self._make('timeout', _fail('', "adb: device '10.0.0.7:38063' not found"))
+        self.assertFalse(auto.transport_alive('10.0.0.7:38063'))
+
+    def test_usb_transport_never_probed(self):
+        auto = self._make('refused')
+        self.assertTrue(auto.transport_alive('7PZHLB6DQKXWYDJN'))
+
+    def test_probe_oserror_is_alive(self):
+        def boom(host, port, timeout=1):
+            raise OSError(24, 'Too many open files')
+
+        auto = _auto(FakeRunner({}), port_state=boom)
+        self.assertTrue(auto.transport_alive('10.0.0.7:38063'))
+
+
+class TcpPortStateTest(unittest.TestCase):
+    """三态探活：拒绝和超时必须分开，否则扫描期会把健康设备判死。"""
+
+    def test_connection_refused_maps_to_refused(self):
+        import socket
+        srv = socket.socket()
+        srv.bind(('127.0.0.1', 0))
+        port = srv.getsockname()[1]
+        srv.close()      # 端口关了：对端明确拒绝
+        self.assertEqual(wireless_adb.tcp_port_state('127.0.0.1', port, 0.6), 'refused')
+
+    def test_open_port_maps_to_open(self):
+        import socket
+        srv = socket.socket()
+        srv.bind(('127.0.0.1', 0))
+        srv.listen(1)
+        port = srv.getsockname()[1]
+        try:
+            self.assertEqual(wireless_adb.tcp_port_state('127.0.0.1', port, 0.6), 'open')
+        finally:
+            srv.close()
+
+    def test_unroutable_maps_to_timeout(self):
+        # 192.0.2.1 是 TEST-NET-1，保证不回音：必须是 'timeout' 而不是 'refused'
+        self.assertEqual(wireless_adb.tcp_port_state('192.0.2.1', 5555, 0.3), 'timeout')
 
 
 if __name__ == "__main__":

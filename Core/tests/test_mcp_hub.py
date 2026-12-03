@@ -192,7 +192,7 @@ class CallCapabilityTest(unittest.TestCase):
 
     def test_原样转发所有参数_不再注入精简档(self):
         # 2026-11-22：桥不做二次加工，调用方给的参数一条不改地转发
-        for cap_id, path in (('memory.search', '/v1/memory'), ('docs.get', '/v1/docs/{id}'),
+        for cap_id, path in (('memory.search', '/v1/memory'), ('memory.doc', '/v1/memory'),
                              ('skill.get', '/v1/skill/{name}')):
             meta = self._meta('GET', path, {})
             meta['id'] = cap_id
@@ -355,8 +355,8 @@ class BridgeTest(unittest.TestCase):
         # 守护给什么转什么：桥不再挑字段，也不做摘要压缩
         payload = {'schemaVersion': '1.1', 'ok': True, 'requestId': 'r', 'operation': 'search',
                    'service': 'guard', 'fetchedAt': 't', 'warnings': [], 'error': None,
-                   'data': {'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]},
-                   'count': 1, 'groups': [{'source': 'doc', 'hits': [{'title': '按钮' * 200}]}]}
+                   'data': {'count': 1, 'groups': [{'source': 'memory', 'hits': [{'title': '按钮' * 200}]}]},
+                   'count': 1, 'groups': [{'source': 'memory', 'hits': [{'title': '按钮' * 200}]}]}
         text = mcp_hub.Bridge(io.StringIO())._text_result(payload, False)['content'][0]['text']
         self.assertEqual(json.loads(text), payload)
 

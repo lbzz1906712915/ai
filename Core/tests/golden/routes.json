@@ -45,7 +45,6 @@
     "byKind": {
      "ai": "number",
      "component": "number",
-     "doc": "number",
      "domain": "number",
      "hub": "number",
      "memory": "number",
@@ -133,6 +132,7 @@
    "compactThreshold": "number",
    "data": {
     "compactThreshold": "number",
+    "lockedSessions": [],
     "sessions": [
      {
       "agent": "string",
@@ -144,11 +144,16 @@
       "contextPct": "number",
       "id": "string",
       "messageCount": "number",
+      "model": {
+       "model": "string",
+       "provider": "string"
+      },
       "name": "string"
      }
     ]
    },
    "error": "null",
+   "lockedSessions": [],
    "ok": "bool",
    "operation": "string",
    "schemaVersion": "string",
@@ -164,6 +169,10 @@
      "contextPct": "number",
      "id": "string",
      "messageCount": "number",
+     "model": {
+      "model": "string",
+      "provider": "string"
+     },
      "name": "string"
     }
    ],
@@ -282,33 +291,6 @@
     }
    },
    "ttlSec": "number"
-  },
-  "status": 200
- },
- "mgmt /api/v1/documents": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "ok": "bool",
-   "root": "string",
-   "sections": [
-    {
-     "group": "string",
-     "id": "string",
-     "title": "string"
-    }
-   ]
-  },
-  "status": 200
- },
- "mgmt /api/v1/dreams": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "items": [],
-   "ok": "bool",
-   "root": "string"
   },
   "status": 200
  },
@@ -558,6 +540,35 @@
   },
   "status": 200
  },
+ "mgmt /api/v1/rules": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "files": [
+    {
+     "count": "number",
+     "file": "string",
+     "fileLabel": "string",
+     "name": "string"
+    }
+   ],
+   "ok": "bool",
+   "rules": [
+    {
+     "endLine": "number",
+     "file": "string",
+     "fileLabel": "string",
+     "hash": "string",
+     "id": "string",
+     "line": "number",
+     "section": "string",
+     "text": "string"
+    }
+   ]
+  },
+  "status": 200
+ },
  "mgmt /api/v1/scan/status": {
   "intent": "success",
   "kind": "json",
@@ -616,6 +627,42 @@
   "shape": {
    "autoRelaunch": "bool",
    "ok": "bool"
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/share": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "items": [],
+   "lanBase": "string",
+   "ok": "bool",
+   "publicBase": "string"
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/skills": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "groups": [
+    {
+     "count": "number",
+     "label": "string",
+     "skills": [
+      {
+       "description": "string",
+       "name": "string",
+       "title": "string"
+      }
+     ],
+     "source": "string"
+    }
+   ],
+   "ok": "bool",
+   "warnings": []
   },
   "status": 200
  },
@@ -1012,6 +1059,8 @@
      "/api/v1/bridge/abort": "string",
      "/api/v1/bridge/compact": "string",
      "/api/v1/bridge/events": "string",
+     "/api/v1/bridge/inbox": "string",
+     "/api/v1/bridge/inbox/remove": "string",
      "/api/v1/bridge/model": "string",
      "/api/v1/bridge/models": "string",
      "/api/v1/bridge/permission/reply": "string",
@@ -1147,6 +1196,11 @@
      "routes": "number"
     },
     "行情": {
+     "hint": "string",
+     "plane": "string",
+     "routes": "number"
+    },
+    "规则": {
      "hint": "string",
      "plane": "string",
      "routes": "number"
@@ -1246,6 +1300,8 @@
      "/api/v1/bridge/abort": "string",
      "/api/v1/bridge/compact": "string",
      "/api/v1/bridge/events": "string",
+     "/api/v1/bridge/inbox": "string",
+     "/api/v1/bridge/inbox/remove": "string",
      "/api/v1/bridge/model": "string",
      "/api/v1/bridge/models": "string",
      "/api/v1/bridge/permission/reply": "string",
@@ -1385,6 +1441,11 @@
      "plane": "string",
      "routes": "number"
     },
+    "规则": {
+     "hint": "string",
+     "plane": "string",
+     "routes": "number"
+    },
     "记忆": {
      "hint": "string",
      "plane": "string",
@@ -1452,26 +1513,12 @@
    "data": {
     "count": "number",
     "entries": {
-     "opencode-ses-de36bea91ffe71aeiTCr7OdePb": {},
-     "opencode-ses-de3975399ffe31eXo25ovBFipT": {},
-     "opencode-ses-de3da4d29ffe3Z5i1cnLQBdzHr": {},
-     "opencode-ses-de405bfe5ffe3A9Qzlyn7pxLGi": {},
-     "opencode-ses-de4704c85ffeQCnMvSqE8mbWNo": {},
-     "opencode-ses-de4ef7a6affer3qfbQo8Eoyxr9": {},
-     "opencode-ses-de5041cdbffe3H4wsnZPUNsddw": {},
-     "opencode-ses-de5986ca4ffelB427czD8sMKR6": {}
+     "*": {}
     },
     "ledgerFile": "string"
    },
    "entries": {
-    "opencode-ses-de36bea91ffe71aeiTCr7OdePb": {},
-    "opencode-ses-de3975399ffe31eXo25ovBFipT": {},
-    "opencode-ses-de3da4d29ffe3Z5i1cnLQBdzHr": {},
-    "opencode-ses-de405bfe5ffe3A9Qzlyn7pxLGi": {},
-    "opencode-ses-de4704c85ffeQCnMvSqE8mbWNo": {},
-    "opencode-ses-de4ef7a6affer3qfbQo8Eoyxr9": {},
-    "opencode-ses-de5041cdbffe3H4wsnZPUNsddw": {},
-    "opencode-ses-de5986ca4ffelB427czD8sMKR6": {}
+    "*": {}
    },
    "error": "null",
    "ledgerFile": "string",
@@ -1500,28 +1547,6 @@
    "warnings": []
   },
   "status": 400
- },
- "tools /v1/dreams": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "count": "number",
-   "data": {
-    "count": "number",
-    "items": [],
-    "ok": "bool",
-    "root": "string"
-   },
-   "error": "null",
-   "items": [],
-   "ok": "bool",
-   "operation": "string",
-   "root": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 200
  },
  "tools /v1/market": {
   "intent": "error",
@@ -1795,6 +1820,30 @@
    "error": "null",
    "ok": "bool",
    "operation": "string",
+   "schemaVersion": "string",
+   "service": "string",
+   "warnings": []
+  },
+  "status": 200
+ },
+ "tools /v1/share": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "data": {
+    "count": "number",
+    "items": [],
+    "lanBase": "string",
+    "ok": "bool",
+    "publicBase": "string"
+   },
+   "error": "null",
+   "items": [],
+   "lanBase": "string",
+   "ok": "bool",
+   "operation": "string",
+   "publicBase": "string",
    "schemaVersion": "string",
    "service": "string",
    "warnings": []

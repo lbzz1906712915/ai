@@ -89,9 +89,6 @@ TMP_MAX_AGE_DAYS = int(os.environ.get('GUARD_TMP_MAX_AGE_DAYS', '1'))
 # SVG 预览位图缓存（guard/imaging.py 用无头浏览器截出来的 PNG）：按源文件 mtime/大小/宽度做键，
 # 改图自动失效；纯缓存，删掉只会让下次重新渲一遍。
 SVG_PREVIEW_DIR = _env_dir('GUARD_SVG_PREVIEW_DIR', str(STATE_DIR / 'svg-preview'))
-# 梦境报告目录：只用于回看历史文件（夜间巩固班次已停止写报告，产物改走班次日志）。
-# 保留这个根是为了 /api/v1/dreams 与「梦境」页读旧文件时不报错；目录可以不存在。
-DREAM_ROOT = _env_dir('GUARD_DREAM_ROOT', str(AI_ROOT / 'output' / 'dreams'))
 # 安装包公开下载目录：静态托管在 /dl/<文件名>，与 /h5/ 同构、同样免设备鉴权。
 # 两者语义分开——h5/ 只放网页插件资源，dl/ 只放构建产物（<project>-latest.apk + versions.json）。
 # 免鉴权意味着任何人拿到地址都能下，所以这里只留安装包，不放任何业务数据。
@@ -294,11 +291,8 @@ MEMORY_ROOT = _env_dir('GUARD_MEMORY_DIR', str(AI_ROOT / 'knowledge'))
 
 # ---- 技能库真相源（工具面 /v1/skill 按技能名 CRUD；测试用 GUARD_SKILL_DIR 覆写） ----
 SKILL_ROOT = _env_dir('GUARD_SKILL_DIR', str(AI_ROOT / 'assets' / 'skill'))
-# 「文档」页的板块来源（2026-11-13 用户定）：AI 资产目录下 Document/ 里的每个 .md 就是一个板块，
-# 加板块只需往这个文件夹丢文件，不改 App、不重装。接口清单仍是原生板块，不在这里。
-DOCUMENT_ROOT = _env_dir('GUARD_DOCUMENT_DIR', str(AI_ROOT / 'assets' / 'Document'))
-# 接口文档的静态正文（2026-11-15 用户定）：Document/ 只放规范类静态资源，
-# 接口文档是守护从 OpenAPI 生成的产物，单独放 assets/api-docs/，不和规范混在一个目录。
+# 接口文档的静态正文（2026-11-15 用户定）：守护从 OpenAPI 生成，放 assets/api-docs/，
+# 是生成物而不是手写规范。
 API_DOC_ROOT = _env_dir('GUARD_API_DOC_DIR', str(AI_ROOT / 'assets' / 'api-docs'))
 # 组件库索引（2026-11-16 用户定）：组件库不再写成 md，组件本体只在 FathomCatalog 与这份
 # 生成索引里各一份；工具面 /v1/components 读它，App 组件页读登记表：

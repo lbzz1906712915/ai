@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.parse
 
-from . import (api_doc_md, api_usage, archive, components, config, control, documents, dreams,
+from . import (api_doc_md, api_usage, archive, components, config, control,
                files, share,
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
@@ -552,7 +552,12 @@ _TRANSPORT_ALIVE_LOCK = threading.Lock()
 
 
 def _wireless_transport_dead(transport):
-    """列表里有、端口却已不通的无线传输：True。USB/序列号传输与探测异常一律不算死。"""
+    """列表里有、端口却确实关了的无线传输：True。
+
+    判据不能只看 TCP 探活结果（2026-12-03 实录）：扫描兜底开 250 路 SYN 时，对已在线
+    手机新开 TCP 有 55% 卡在 0.6s 超时，同时 adb 会话 98 次全通。超时只说明"探不出来"，
+    此时改用 adb 现有会话确认——真断了 adb shell 会立刻报 device not found。
+    只有对端明确拒绝、或会话确认不通，才算假在线；USB/序列号传输与探测异常一律不算死。"""
     head, _, port = (transport or '').partition(':')
     if not port.isdigit():
         return False
@@ -562,17 +567,22 @@ def _wireless_transport_dead(transport):
         if hit and now - hit[0] < _TRANSPORT_ALIVE_TTL:
             return not hit[1]
     try:
-        ok = bool(_wireless_autoconnect().port_probe(head, int(port)))
+        client = _wireless_autoconnect()
+        judge = getattr(client, 'transport_alive', None)
+        if judge is not None:
+            alive = bool(judge(transport))
+        else:      # 只给了二态探活的实现：退回旧口径
+            alive = bool(client.port_probe(head, int(port)))
     except OSError:
-        ok = True       # 句柄耗尽不等于端口关闭（与扫描侧同口径）
+        alive = True    # 句柄耗尽不等于端口关闭（与扫描侧同口径）
     except Exception:  # noqa: BLE001 — 探活出问题别把设备判死
-        ok = True
+        alive = True
     with _TRANSPORT_ALIVE_LOCK:
-        _TRANSPORT_ALIVE[transport] = (now, ok)
+        _TRANSPORT_ALIVE[transport] = (now, alive)
         if len(_TRANSPORT_ALIVE) > 32:      # 端口每轮都可能换，别把缓存养成无界表
             for key in [k for k, v in _TRANSPORT_ALIVE.items() if now - v[0] >= _TRANSPORT_ALIVE_TTL]:
                 _TRANSPORT_ALIVE.pop(key, None)
-    return not ok
+    return not alive
 
 
 def _index_transports(transports):
@@ -1627,7 +1637,6 @@ def tool_routes():
             {'method': 'GET', 'path': '/v1/archive/digest'},
             {'method': 'GET', 'path': '/v1/archive/ledger'},
             {'method': 'POST', 'path': '/v1/archive/ledger'},
-            {'method': 'GET', 'path': '/v1/dreams'},
             {'method': 'GET', 'path': '/v1/opencode/sessions'},
             {'method': 'GET', 'path': '/v1/opencode/session/digest'},
             {'method': 'POST', 'path': '/v1/android/pair'},
@@ -1640,7 +1649,6 @@ def tool_routes():
             {'method': 'GET', 'path': '/v1/secret'},
             {'method': 'GET', 'path': '/v1/secret/{category}'},
             {'method': 'POST', 'path': '/v1/secret/{category}'},
-            {'method': 'GET', 'path': '/v1/docs/{id}'},
             {'method': 'GET', 'path': '/v1/components/{name}'},
             {'method': 'GET', 'path': '/v1/api-doc/{module}'},
             {'method': 'GET', 'path': '/v1/skill/{name}'},
@@ -1659,10 +1667,11 @@ def project_catalog():
              'action': 'build'} for pid, p in PROJECTS.items()]
 
 
-# 常驻 MCP 只留两条（2026-11-22 用户定）：search / memory.write。
+# 常驻 MCP 只留一条（2026-12-03 用户定）：memory.write。
 # MCP 清单每轮请求都要重发，只有「每条会话都必须用到的通用动作」值得占位——
-# 检索与写记忆是每轮都可能触发的，其余全是业务动作（行情、B 站、构建装机、配对重连、
-# 梦境、OpenCode 会话、定时任务、Git、密钥），一律走普通 HTTP 路由，用到才调。
+# 写记忆是每轮都可能触发的，其余全是业务动作（检索、行情、B 站、构建装机、配对重连、
+# 梦境、OpenCode 会话、定时任务、Git、密钥、技能），一律走普通 HTTP 路由，用到才调。
+# 技能文档与说明里只写接口地址与用法，不再解释「这条不进 MCP」——默认就是普通接口，不必逐条交代。
 # 要查有哪些接口、参数怎么填：GET /help（一级菜单）→ GET /help?module=某组 → GET /v1/api-doc/{module} 看正文（本机回环，同一份 envelope）。
 
 
@@ -1680,8 +1689,8 @@ def capabilities():
     与安卓配对/重连同一档，不占每轮上下文。
 
     每个能力带 mcpTool 字段：AI 侧的正式调用名（`guard/mcp_hub.py` 的桥直接取这个字段，
-    不再自己按规则重算，名字只有一处真相）。其余业务接口不在本目录里——它们是普通 HTTP
-    路由，登记在 tool_routes() 与本文件上方的 openapi，AI 需要时直接调，不进每轮清单。
+    不再自己按规则重算，名字只有一处真相）。其余接口不在本目录里——它们就是普通 HTTP
+    路由，登记在 tool_routes() 与 openapi，AI 需要时直接调；除了 memory.write 没有别的 MCP 能力。
 
     每个能力带一份 JSON Schema（draft-07 子集）：
     - properties.type 决定桥的转发方式：boolean 归一为真布尔，array/object 才解析 JSON，
@@ -1722,7 +1731,8 @@ def capabilities():
             '该改原文件而不是新建第二份；确属不同主题（只是措辞撞了）才传 allowDuplicate=true。'
             '写完整篇机械校验，不过则回滚。'
             'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases；'
-            '此时不必传 body，description 可省）。',
+            '此时不必传 body，description 可省），mode=retire 弃用删除（用户说功能没了就当场删：'
+            '正文删除、README 留一行墓碑、摘检索标签；正文在 git 历史里）。',
             obj({'file': prop('string', '记忆根相对 .md 路径，如 android-view-to-compose-migration.md 或 user-investment-principles.md'),
                  'description': prop('string', '一句话摘要（新建必填；改已有文件可省，沿用原值；检索与 README 登记都靠它）'),
                  'body': prop('string', '正文 Markdown（新建与 upsert/append 必填；mode=meta 不传，正文原样保留）；type=feedback/project 需含 **Why:** 与 **How to apply:**'),
@@ -1732,9 +1742,11 @@ def capabilities():
                  'scope': prop('string', '作用域，缺省 global'),
                  'aliases': prop('string', '别名/口语别称，逗号分隔、最多 12 条每条 30 字内（如：恒力, 恒力石化, 600346）；'
                                           '用户换种说法能搜到靠它，写入时尽量给'),
-                 'mode': prop('string', 'upsert=覆盖正文（默认）/ append=追加到正文末尾 / meta=只改 frontmatter（正文原样保留）',
-                              enum=['upsert', 'append', 'meta']),
-                 'label': prop('string', 'README 登记行的一句话标签，缺省取 description 前 40 字'),
+                 'mode': prop('string', 'upsert=覆盖正文（默认）/ append=追加到正文末尾 / meta=只改 frontmatter（正文原样保留）/ '
+                                        'retire=弃用删除（用户说某功能没了就用它：删正文、README 留一行墓碑、摘检索标签）',
+                              enum=['upsert', 'append', 'meta', 'retire']),
+                 'label': prop('string', 'README 登记行的一句话标签，缺省取 description 前 40 字；'
+                                          'mode=retire 时用作墓碑上的一句说明'),
                  'lenient': prop('boolean', 'true=跳过「一句话」字数闸（只给合并/迁移存量用，新记忆别开）'),
                  'allowDuplicate': prop('boolean', 'true=查重命中也不拦（只在确属不同主题、只是措辞撞了时用；'
                                                    '默认被 MEMORY_DUPLICATE 拦下）'),
@@ -2132,17 +2144,6 @@ def dispatch(method, path, query, body):
             return 'archive.ledger', archive_call('ledger_get'), []
         if path == '/v1/opencode/sessions':
             return 'opencode.sessions.list', {'sessions': opencode_call('list_sessions')}, []
-        if path == '/v1/dreams':
-            day = (query.get('date', [''])[0] or '').strip()
-            if day:
-                try:
-                    return 'dreams.list', dreams.read(day), []
-                except ValueError as exc:
-                    raise ToolError('INVALID_ARGUMENT', str(exc)) from None
-                except FileNotFoundError as exc:
-                    raise ToolError('NOT_FOUND', str(exc), 404) from None
-            limit = int_param(query, 'limit', 60, 1, 400)
-            return 'dreams.list', dreams.list_reports(limit), []
         if path == '/v1/opencode/session/digest':
             max_msgs = int_param(query, 'maxMessages', 200, 1, 500)
             sid = (query.get('sessionId', [''])[0] or '').strip()
@@ -2153,32 +2154,6 @@ def dispatch(method, path, query, body):
             return 'secret.list', secret_list(), []
         if path.startswith('/v1/secret/'):
             return 'secret.get', secret_get(path[len('/v1/secret/'):]), []
-        if path.startswith('/v1/docs/'):
-            doc_id = urllib.parse.unquote(path[len('/v1/docs/'):])
-            try:
-                section = (query.get('section', [''])[0] or '').strip()
-                if section:
-                    return 'docs.get', documents.section(doc_id, section), []
-                if flag_param(query, 'outline'):
-                    return 'docs.get', documents.outline(doc_id), []
-                doc = documents.read(doc_id)
-                text = doc['markdown']
-                payload = {'ok': True, 'id': doc['id'], 'title': doc['title'],
-                           'markdown': text, 'totalChars': len(text)}
-                # 分页是调用方自己要的：不给 maxChars/offset 就回整篇，不替人截。
-                if 'maxChars' in query or 'offset' in query:
-                    size = int_param(query, 'maxChars', 8000, 500, 200000)
-                    start = int_param(query, 'offset', 0, 0, 10 ** 7)
-                    piece = text[start:start + size]
-                    end = start + len(piece)
-                    payload.update({'markdown': piece, 'offset': start,
-                                    'nextOffset': end if end < len(text) else None,
-                                    'truncated': end < len(text)})
-                return 'docs.get', payload, []
-            except ValueError as exc:
-                reason = str(exc)
-                raise ToolError('NOT_FOUND' if reason == 'not-found' else 'INVALID_ARGUMENT',
-                                '读不到这份文档：' + doc_id, 404 if reason == 'not-found' else 400) from None
         if path.startswith('/v1/api-doc/'):
             module = urllib.parse.unquote(path[len('/v1/api-doc/'):])
             text = api_doc_md.module_md(module)

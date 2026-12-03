@@ -1,10 +1,10 @@
-"""文件与静态资源域：文档板块、文件浏览与读写、安装包分发、H5 插件壳、临时分享链接。"""
+"""文件与静态资源域：文件浏览与读写、安装包分发、H5 插件壳、临时分享链接。"""
 
 import mimetypes
 import pathlib
 import urllib.parse
 
-from .. import (archive, config, documents, files, h5_assets, imaging, memory,
+from .. import (archive, config, files, h5_assets, imaging, memory,
                 search_all, share)
 
 
@@ -49,10 +49,6 @@ class FilesApi:
             self.send_bytes(data, 'application/zip', attachment_name=f'{plugin}.zip',
                             extra_headers={'X-Bundle-Files': str(count)})
             return True
-        if parsed.path == '/api/v1/documents':
-            # 「文档」页的文件板块清单（AI 资产目录 Document/*.md；接口板块不在这里）
-            self.send_json(documents.sections())
-            return True
         elif parsed.path == '/api/v1/search/all':
             # AI资产 App 首页的统一检索：和工具面 /v1/search/all 同一实现，只是走设备白名单
             params = urllib.parse.parse_qs(parsed.query)
@@ -88,18 +84,6 @@ class FilesApi:
             if warnings:
                 body['warnings'] = warnings
             self.send_json(body)
-            return True
-        elif parsed.path.startswith('/api/v1/documents/'):
-            doc_id = urllib.parse.unquote(parsed.path[len('/api/v1/documents/'):])
-            try:
-                self.send_json(documents.read(doc_id))
-            except ValueError as exc:
-                reason = str(exc)
-                code = 404 if reason == 'not-found' else 400
-                self.send_json({'ok': False, 'error': reason,
-                                'message': {'bad-id': '板块 id 不合法',
-                                            'not-found': '没有这个文档板块',
-                                            'too-large': '文档超过 512 KB'}.get(reason, reason)}, code)
             return True
         elif parsed.path == '/api/v1/files/raw':
             # 原样字节流（分享/下载用）：鉴权已在 _handle_get 顶部 _device_denied 统一做完

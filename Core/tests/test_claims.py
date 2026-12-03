@@ -126,12 +126,12 @@ class SearchTests(ClaimsBase):
         hits = claims.search('隧道断开', root=self.root)['hits']
         self.assertEqual([h['file'] for h in hits], ['a.md'])
 
-    def test_hit_carries_provenance_and_status(self):
+    def test_hit_carries_provenance(self):
         self.write('a.md', block('甲', '内容'))
         hit = claims.search('甲', root=self.root)['hits'][0]
-        for key in ('id', 'file', 'line', 'status', 'since', 'kind'):
+        for key in ('id', 'file', 'line', 'since', 'kind'):
             self.assertIn(key, hit)
-        self.assertEqual(hit['status'], 'active')
+        self.assertNotIn('status', hit, '生命周期状态已退役：不再回状态字段')
 
     def test_empty_query_rejected(self):
         with self.assertRaises(ValueError):

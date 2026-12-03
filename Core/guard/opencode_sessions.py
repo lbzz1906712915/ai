@@ -27,6 +27,7 @@ import re
 import sqlite3
 import threading
 import time
+import urllib.parse
 
 from . import archive, config
 
@@ -229,6 +230,109 @@ def _extract_v2(conn, session_id):
         for text in texts:
             if text.strip():
                 out.append((r['type'], text))
+    return out
+
+
+def message_v1(m):
+    """单条 v2 事件（session_message.data 的字段 + id/type）→ serve 旧契约行 {info, parts}。
+
+    桥的 /session/{id}/message 回包（opencode_bridge._messages_v1）与这里的库内还原
+    共用同一套形状，别再各写一份。附件回填口径见下方注释（2026-11-10/11-18 用户报）。
+    """
+    t = m.get('type')
+    parts = []
+    if t == 'user':
+        parts.append({'type': 'text', 'text': m.get('text') or ''})
+        for f in (m.get('files') or []):
+            if not isinstance(f, dict):
+                continue
+            name = (f.get('name') or '').strip()
+            # 附件回放：文件名当正文回填（不外泄 base64 data），端上气泡里看得见附件用过。
+            mime = (f.get('mime') or '').strip().lower()
+            src = f.get('source')
+            uri = (src.get('uri') or '') if isinstance(src, dict) else ''
+            path = urllib.parse.unquote(uri[len('file://'):]) \
+                if uri.startswith('file://') else ''
+            label = name or (mime or '文件')
+            if path:
+                kind = '图片' if mime.startswith('image/') else '附件'
+                parts.append({'type': 'text', 'text': '\n' + f'[{kind} {label}]({path})'})
+            else:
+                parts.append({'type': 'text', 'text': '\n' + f'[附件 {label}]'})
+    else:
+        for c in (m.get('content') or []):
+            if not isinstance(c, dict):
+                continue
+            if c.get('type') == 'tool':
+                parts.append({'id': c.get('id'), 'type': 'tool',
+                              'tool': c.get('tool') or c.get('name'),
+                              'state': c.get('state') or {}})
+            elif c.get('type') in ('text', 'reasoning'):
+                parts.append({'type': c.get('type'), 'text': c.get('text') or ''})
+    return {'info': {'id': m.get('id'), 'role': t,
+                     'time': m.get('time') or {},
+                     'finish': m.get('finish'),
+                     'error': m.get('error'),
+                     # 用量与模型随行（2026-11-11）：会话水位折算靠它
+                     'tokens': m.get('tokens') or {},
+                     'model': m.get('model') or {}},
+            'parts': parts}
+
+
+def messages_v1(session_id):
+    """全会话消息（不受 200 条上限），形状与 serve /session/{id}/message 一致。
+
+    serve 那个接口把 limit 卡死在 200（>200 直接 400，也没有 before/offset 翻页），
+    历史一长就只回最后 200 行系统记录、对话只剩尾巴——2026-12-03 用户报聊天页
+    「记录缺失、只剩一个工具面板」就是这个上限造成的。v2 布局的库里有全量，
+    直接按 seq 还原；v1 布局/读不到库返回 None，调用方退回 serve。
+    """
+    session_id = str(session_id or '').strip()
+    if not session_id:
+        return None
+    try:
+        conn = _connect()
+        try:
+            if layout_of(conn, session_id) != 'v2':
+                return None
+            rows = conn.execute(
+                "select id, type, data from session_message where session_id=? "
+                "and type in ('user','assistant') order by seq", (session_id,)).fetchall()
+        finally:
+            conn.close()
+    except (SessionUnavailable, sqlite3.Error):
+        return None
+    out = []
+    for r in rows:
+        try:
+            data = json.loads(r['data'] or '{}')
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        data['id'] = r['id']
+        data['type'] = r['type']
+        out.append(message_v1(data))
+    return out
+
+
+def message_counts():
+    """各会话 user/assistant 条数：{sid: n}。serve 的统计会被 200 条上限截断，
+    这里直接数库，列表页的条数才准。读不到库返回 {}。"""
+    out = {}
+    try:
+        conn = _connect()
+        try:
+            if not _table_exists(conn, 'session_message'):
+                return {}
+            for r in conn.execute(
+                    "select session_id sid, count(*) c from session_message "
+                    "where type in ('user','assistant') group by session_id"):
+                out[r['sid']] = r['c']
+        finally:
+            conn.close()
+    except (SessionUnavailable, sqlite3.Error):
+        return {}
     return out
 
 

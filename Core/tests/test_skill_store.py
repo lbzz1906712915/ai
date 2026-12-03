@@ -105,7 +105,7 @@ class SkillStoreTest(unittest.TestCase):
         with self.assertRaises(tools.ToolError) as ctx:
             tools.dispatch('GET', '/v1/skill/missing-skill', q, {})
         self.assertEqual(ctx.exception.code, 'NOT_FOUND')
-        # 清单类路由已删：技能名清单写在 assets/Document/内容清单.md
+        # 清单类路由已删：技能名清单走 GET /api/v1/skills（App 与 AI 共用一份）
         with self.assertRaises(tools.ToolError) as ctx:
             tools.dispatch('GET', '/v1/skill', q, {})
         self.assertEqual(ctx.exception.code, 'NOT_FOUND')

@@ -467,6 +467,19 @@ class StaleWirelessTransportTest(unittest.TestCase):
             self.assertFalse(tools._wireless_transport_dead('7PZHLB6DQKXWYDJN'))
         client.assert_not_called()
 
+    def test_probe_timeout_keeps_healthy_transport(self):
+        """TCP 探活超时不再直接判死：扫描兜底期新开 TCP 有 55% 超时，而 adb 会话全通
+        （2026-12-03 实录）。按超时摘连接会把健康会话断掉，装机报「没有已连接设备」。"""
+        class FakeClient:
+            def transport_alive(self, transport):
+                return True      # 三态判定内部已用 adb 会话复核过
+
+            def port_probe(self, host, port, timeout=1):
+                return False     # 二态探活会说"不通"
+
+        with mock.patch.object(tools, '_wireless_autoconnect', return_value=FakeClient()):
+            self.assertFalse(tools._wireless_transport_dead('192.168.1.60:42243'))
+
     def test_partial_stale_reconnects_missing_target(self):
         """只掉一台（列表非空）也要重连：否则装机只装到还在线的那台（2026-11-23 用户报「手机没装」）。
 

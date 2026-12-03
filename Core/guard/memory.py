@@ -138,11 +138,6 @@ def _load_doc(path, root):
         'aliases_text': alias_text(meta),
         'type': meta.get('type', 'note'),
         'scope': meta.get('scope', ''),
-        'status': meta.get('status', ''),
-        'confidence': meta.get('confidence', ''),
-        'hits': meta.get('hits', ''),
-        'last_hit': meta.get('last_hit', ''),
-        'superseded_by': meta.get('superseded_by', ''),
         'related': parse_aliases(meta.get('related')),
         'pinned': meta.get('pinned', '').lower() in ('1', 'true', 'yes'),
         'created': meta.get('created', ''),
@@ -203,10 +198,6 @@ def _pointer_lines(root):
 
 def _meta(doc):
     out = {k: doc[k] for k in ('file', 'name', 'description', 'type', 'scope', 'created', 'updated', 'bytes', 'lines')}
-    # 生命周期字段只在有值时出现：老文件不补默认值，索引输出保持原样
-    for key in ('status', 'confidence', 'last_hit', 'superseded_by'):
-        if doc.get(key):
-            out[key] = doc[key]
     # aliases 给调用方看「这条能被哪些别名搜到」，空表就不占字段位
     if doc.get('aliases'):
         out['aliases'] = list(doc['aliases'])
@@ -237,10 +228,10 @@ def route_line(doc):
 
 
 def _tier(doc):
-    """冷热档：pinned=core，一年未命中且未更新的=cold，其余 normal。"""
+    """冷热档：pinned=core，一年未更新的=cold，其余 normal。"""
     if doc.get('pinned'):
         return 'core'
-    stamp = (doc.get('last_hit') or doc.get('updated') or '')[:10]
+    stamp = (doc.get('updated') or '')[:10]
     try:
         day = datetime.date.fromisoformat(stamp)
     except ValueError:
@@ -618,9 +609,6 @@ def _hard_duplicates(body, description, root, exclude=None):
 
 _REQUIRED_META = ('name', 'description', 'type')
 _KNOWN_TYPES = {'feedback', 'project', 'reference', 'user', 'note'}
-# 生命周期状态：active 现行 / provisional 待巩固 / disputed 有矛盾待裁决 /
-# superseded 已被新结论取代（只标状态，原文不另存）
-_KNOWN_STATUS = {'active', 'provisional', 'disputed', 'superseded'}
 
 
 # ---- 全库审计（只读）：巩固阶段的候选生成器 ----
@@ -749,8 +737,8 @@ def fat_claims(body, limit=CLAIM_CHARS):
 def audit(payload=None, root=None):
     """POST /v1/memory/audit：全库确定性审计，只读。
 
-    输出巩固阶段要用的候选：近重复簇、超长段、过期待复核、未登记、失效链、断链。
-    这里只做机械判断，不合并、不改文件、不裁决矛盾——合并与失效由巩固阶段按这些候选执行。
+    输出巩固阶段要用的候选：近重复簇、超长段、过期待复核、未登记、断链。
+    这里只做机械判断，不合并、不改文件——合并由巩固阶段按这些候选执行。
     """
     root = pathlib.Path(root or ROOT)
     payload = payload if isinstance(payload, dict) else {}
@@ -765,11 +753,6 @@ def audit(payload=None, root=None):
     pointers = _pointer_lines(root)
     today = datetime.date.today()
 
-    by_status = {}
-    for doc in docs:
-        status = (doc.get('status') or 'active').strip().lower() or 'active'
-        by_status[status] = by_status.get(status, 0) + 1
-
     oversized = []
     for doc in docs:
         longest = _longest_section(doc['body'])
@@ -780,8 +763,6 @@ def audit(payload=None, root=None):
 
     stale = []
     for doc in docs:
-        if (doc.get('status') or '').lower() == 'superseded':
-            continue
         # 用户偏好与红线不过期；显式 pinned 的条目也不进过期清单
         if doc.get('type') == 'user' or doc.get('pinned'):
             continue
@@ -808,20 +789,10 @@ def audit(payload=None, root=None):
             fat.append({'file': doc['file'], 'title': title[:60], 'chars': size})
     fat.sort(key=lambda d: (-d['chars'], d['file']))
 
-    disputed = []
-    for doc in docs:
-        status = (doc.get('status') or '').lower()
-        target = doc.get('superseded_by') or ''
-        if status in ('disputed', 'superseded') or target:
-            disputed.append({'file': doc['file'], 'status': status or 'active',
-                             'superseded_by': target or None})
-
     broken = []
     existing = {d['file'] for d in all_docs}
     for doc in docs:
         targets = list(doc.get('related') or [])
-        if doc.get('superseded_by'):
-            targets.append(doc['superseded_by'])
         for target in targets:
             target = str(target).strip()
             if target.endswith('.md') and target not in existing:
@@ -838,7 +809,6 @@ def audit(payload=None, root=None):
         'clusters': len(clusters),
         'oversized': len(oversized),
         'stale': len(stale),
-        'disputed': len(disputed),
         'brokenLinks': len(broken),
     }
     # 健康分是给人看的粗略刻度，不参与任何自动动作；口径写在返回的 basis 里
@@ -847,7 +817,6 @@ def audit(payload=None, root=None):
     score -= min(20, len(oversized) * 3)
     score -= min(20, len(stale) * 4)
     score -= min(10, len(unregistered) * 2)
-    score -= min(20, len(disputed) * 5)
     # 主张层：切块进度与断链。迁移期两套口径并存，这里只报账，不参与健康分。
     from . import claims as _claims
     cov = _claims.coverage(root)
@@ -868,16 +837,14 @@ def audit(payload=None, root=None):
         'params': {'staleDays': stale_days, 'overlap': overlap,
                    'maxLines': max_lines, 'maxSectionChars': max_section},
         'counts': counts,
-        'byStatus': by_status,
         'health': {'score': max(0, score),
-                   'basis': '100 起扣：簇×4（≤30）、超长×3（≤20）、过期×4（≤20）、未登记×2（≤10）、失效×5（≤20）'},
+                   'basis': '100 起扣：簇×4（≤30）、超长×3（≤20）、过期×4（≤20）、未登记×2（≤10）'},
         'clusters': clusters,
         'oversized': oversized[:20],
         'stale': stale[:20],
         'unregistered': unregistered[:20],
         'missingAliases': missing_aliases[:20],
         'fatClaims': fat[:20],
-        'disputed': disputed[:20],
         'brokenLinks': broken[:20],
         'claims': claim_stats,
         'verdict': '只读审计：clusters 只是候选，合并/判失效由巩固阶段按证据决定；本次不改任何文件',
@@ -913,8 +880,8 @@ def _safe_rel(name, root):
 
 def _frontmatter(meta):
     lines = ['---']
-    for key in ('name', 'description', 'aliases', 'type', 'scope', 'status', 'confidence',
-                'hits', 'last_hit', 'superseded_by', 'related', 'pinned', 'created', 'updated'):
+    for key in ('name', 'description', 'aliases', 'type', 'scope',
+                'related', 'pinned', 'created', 'updated'):
         value = str(meta.get(key) or '').replace('\n', ' ').strip()
         if value:
             lines.append(f'{key}: {value}')
@@ -966,8 +933,13 @@ def write(payload, root=None):
         raise ValueError('请求体必须是 JSON 对象')
     rel, path = _safe_rel(payload.get('file'), root)
     mode = str(payload.get('mode') or 'upsert').strip().lower()
-    if mode not in ('upsert', 'append', 'meta'):
-        raise ValueError('mode 只能是 upsert / append / meta')
+    if mode not in ('upsert', 'append', 'meta', 'retire'):
+        raise ValueError('mode 只能是 upsert / append / meta / retire')
+    if mode == 'retire':
+        # 弃用当场删：用户说某功能没了就删这一篇，不留状态、不等班次。
+        # 墓碑留在 README，告诉下次改造「这东西存在过、别重建」；正文在 git 历史里。
+        out = retire({'files': [rel], 'label': payload.get('label')}, root=root)
+        return dict(out, mode='retire')
     before = path.read_text(encoding='utf-8', errors='replace') if path.is_file() else None
     old_meta, old_body = _parse_frontmatter(before) if before else ({}, '')
     kind = str(payload.get('type') or '').strip() or str(old_meta.get('type') or '').strip() or 'note'
@@ -1011,8 +983,7 @@ def write(payload, root=None):
             body = new_part = _claims.annotate(body, since=created_since, used=used)
     # 一句话原则：一条主张超过 CLAIM_CHARS 就退回重写
     lenient = payload.get('lenient') in (True, 'true', '1', 1)
-    if (mode != 'meta' and not lenient
-            and str(payload.get('status', '') or '').strip().lower() != 'superseded'):
+    if mode != 'meta' and not lenient:
         limit = APPEND_CHARS if mode == 'append' else CLAIM_CHARS
         fat = fat_claims(new_part, limit)
         if fat:
@@ -1032,38 +1003,6 @@ def write(payload, root=None):
     if too_long:
         raise ValueError('aliases 每条最多 30 字（过长会变成缩略段落，检索只会误命中）: ' + ','.join(too_long[:3]))
 
-    # 生命周期字段：老文件不写就没有，写才出现；供巩固阶段判失效、降权与断链
-    status = str(payload.get('status', old_meta.get('status')) or '').strip().lower()
-    if status and status not in _KNOWN_STATUS:
-        raise ValueError(f'status={status!r}，应在 {sorted(_KNOWN_STATUS)}')
-    confidence = payload.get('confidence', old_meta.get('confidence'))
-    if confidence not in (None, ''):
-        try:
-            confidence = float(confidence)
-        except (TypeError, ValueError):
-            raise ValueError('confidence 必须是 0..1 的数字') from None
-        if not 0 <= confidence <= 1:
-            raise ValueError('confidence 必须在 0..1 之间')
-        confidence = f'{confidence:g}'
-    else:
-        confidence = ''
-    hits = payload.get('hits', old_meta.get('hits'))
-    if hits not in (None, ''):
-        try:
-            hits = int(hits)
-        except (TypeError, ValueError):
-            raise ValueError('hits 必须是非负整数') from None
-        if hits < 0:
-            raise ValueError('hits 必须是非负整数')
-    else:
-        hits = ''
-    last_hit = str(payload.get('last_hit', old_meta.get('last_hit')) or '').strip()[:10]
-    if last_hit:
-        try:
-            datetime.date.fromisoformat(last_hit)
-        except ValueError:
-            raise ValueError('last_hit 必须是 YYYY-MM-DD') from None
-
     def _md_ref(value, field):
         ref = str(value or '').strip()
         if not ref:
@@ -1073,8 +1012,6 @@ def write(payload, root=None):
             raise ValueError(f'{field} 必须是记忆根相对 .md 路径: {ref!r}')
         return ref
 
-    superseded_by = _md_ref(payload.get('superseded_by', old_meta.get('superseded_by')),
-                            'superseded_by')
     related = parse_aliases(payload.get('related') or old_meta.get('related'))
     related = [_md_ref(item, 'related') for item in related]
     if len(related) > 12:
@@ -1094,8 +1031,7 @@ def write(payload, root=None):
                 '别新建第二份；确属不同主题就换写法再提交', dup)
     meta = {'name': name, 'description': description, 'aliases': ', '.join(aliases), 'type': kind,
             'scope': str(payload.get('scope') or '').strip() or old_meta.get('scope', '') or 'global',
-            'status': status, 'confidence': confidence, 'hits': hits, 'last_hit': last_hit,
-            'superseded_by': superseded_by, 'related': ', '.join(related),
+            'related': ', '.join(related),
             'pinned': 'true' if pinned else '',
             'created': old_meta.get('created') or _today(), 'updated': _today()}
     text = _frontmatter(meta) + body + '\n'
@@ -1122,6 +1058,83 @@ def write(payload, root=None):
             'updated': meta['updated'], 'bytes': len(text.encode('utf-8')),
             'readmeRegistered': registered, 'verify': result,
             'verdict': 'ok=true 只代表机械规则全过（含查重：实质重复已在写入前拦下）；内容正确性仍由 AI 自查。'}
+
+
+RETIRE_SECTION = '## 已退役（已删，勿重建）'
+RETIRE_MARK = '（已删，勿重建）'
+
+
+def retire(payload, root=None):
+    """弃用一篇记忆：删正文，README 只留一行墓碑。
+
+    判断题仍由模型做（用户明确说某功能删了），机械动作留在这里：摘登记行、写墓碑、
+    摘检索标签、删文件。墓碑是给下一次改造看的——不知道它存在过，就会当它从没发生过。
+    """
+    root = pathlib.Path(root or ROOT).resolve()
+    files = payload.get('files') if isinstance(payload, dict) else None
+    if not isinstance(files, list) or not (1 <= len(files) <= 20):
+        raise ValueError('files 必须是 1..20 个记忆文件名的数组')
+    retired = []
+    for name in files:
+        rel, path = _safe_rel(name, root)
+        if not path.is_file():
+            raise ValueError(f'记忆不存在: {rel}')
+        meta, _body = _parse_frontmatter(path.read_text(encoding='utf-8', errors='replace'))
+        # 墓碑只有一行，摘要就是全部价值：保留整句（含「现在改走哪条链路」），不只取首分句
+        given = str(payload.get('label') or '').strip() if len(files) == 1 else ''
+        label = (given or str(meta.get('description') or '')).strip().rstrip('。；;') or path.stem
+        tombstone = f'- {path.stem}{RETIRE_MARK}：{label}'
+        readme = root / 'README.md'
+        before = readme.read_text(encoding='utf-8', errors='replace') if readme.is_file() else ''
+        after = _readme_tombstone(before, rel, tombstone)
+        if after != before:
+            readme.write_text(after, encoding='utf-8')
+        try:
+            path.unlink()
+        except OSError:
+            if after != before:
+                readme.write_text(before, encoding='utf-8')
+            raise
+        _drop_memory_tags(rel)
+        retired.append({'file': rel, 'name': meta.get('name') or path.stem,
+                        'tombstone': tombstone})
+    return {'ok': True, 'retired': retired,
+            'notice': '正文已删；README 留了一行墓碑，台账与检索不再指向这个文件'}
+
+
+def _readme_tombstone(text, rel, tombstone):
+    """摘掉指向 rel 的登记行，把墓碑追加到「已退役」一节；重复跑不写第二行。"""
+    lines = text.rstrip('\n').split('\n') if text.strip() else ['# 记忆目录']
+    pointer = re.compile(r'^\s*-\s*\[[^\]]*\]\(%s\)' % re.escape(rel))
+    lines = [ln for ln in lines if not pointer.match(ln)]
+    if any(ln.strip() == tombstone for ln in lines):
+        return '\n'.join(lines) + '\n'
+    start = next((i for i, ln in enumerate(lines) if ln.strip().startswith('## 已退役')), None)
+    if start is None:
+        lines.extend(['', RETIRE_SECTION, '', tombstone])
+        return '\n'.join(lines) + '\n'
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith('## ')), len(lines))
+    last = max((i for i in range(start + 1, end) if lines[i].strip()), default=start)
+    lines.insert(last + 1, tombstone)
+    return '\n'.join(lines) + '\n'
+
+
+def _drop_memory_tags(rel):
+    """记忆退役时摘掉 search-tags 里的键：指向已删文件的标签只会污染检索。"""
+    path = pathlib.Path(config.SEARCH_TAGS_FILE)
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    tags = data.get('tags') if isinstance(data, dict) else None
+    key = f'memory:{rel}'
+    if not isinstance(tags, dict) or key not in tags:
+        return False
+    tags.pop(key, None)
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    tmp.replace(path)
+    return True
 
 
 def verify(payload, root=None):

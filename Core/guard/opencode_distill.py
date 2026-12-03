@@ -7,9 +7,9 @@
 免得专用会话拿不到技能时整轮空转。
 
 一轮的完整动作：
-1. 列会话（guard/opencode_sessions：v1+v2 双布局），排除正在运行的；
-2. 与台账对齐：已有台账条目的会话上一班就提炼完了，不再重复提炼——
-   但按本轮约定要删（历史上提炼过没删掉的，在这里一起收尾）；
+1. 列会话（guard/opencode_sessions：v1+v2 双布局），只取「最后更新在前一天及更早」的：
+   当天还在写的会话留到明晚（2026-12-03 用户定），免得把下午续写的后半段判丢；
+2. 与台账对齐：台账已覆盖（落账时间不早于会话最后更新）的会话上一班就提炼完了，不再重复提炼；
 3. 没有台账条目的会话：清单（不含正文）交给专用会话，正文由模型自己用
    `GET /v1/opencode/session/digest`（本机回环，sessionId 必填）按 sessionId 逐条读
    （2026-11-08 用户定案：不内嵌正文，上一班 8 条会话全文塞一条提示词把上下文撑爆、一条台账没落），
@@ -17,13 +17,14 @@
    逐条落台账（`POST /v1/archive/ledger`，无产出会话也要条目）；
    删除不做——删除由守护核对台账后统一执行，避免模型越权删错；
 4. 等专用会话收尾（serve 事件 session.idle / session.error，超时主动打断）；
-5. 对照台账：本轮有台账条目的会话 = 提炼成功 → 删；没有 = 失败/未核对 →
-   保留原文，等下一班（宁少勿删）；
+5. 对照台账：本轮有台账条目的会话 = 提炼成功 → 原文留进「归档」，超过两天那一班才删；
+   没有 = 失败/未核对 → 保留原文，等下一班（宁少勿删）。上一篇的漏删在本班开头一并收尾。
 6. 删掉专用会话本身（一次性工作台，不留）。
 
 删除分两条路（guard/opencode_sessions.delete_session）：
 v2 会话走 serve 的 DELETE /api/session/:id；v1 会话 serve 看不见，直写 SQLite。
 """
+import datetime
 import queue
 import time
 
@@ -32,6 +33,13 @@ from . import archive, bridge, config, memory, opencode_sessions as osessions
 # 一次收尾允许的最长等待：一轮可能要提炼好几条会话、还要写记忆和台账，
 # 给 40 分钟；超时视为本轮失败（保留原文等下一班），并主动打断那轮。
 TURN_TIMEOUT = 2400
+
+# 只提炼「前一天及更早」：今天还在动的会话留到明晚。当晚就提炼会把下午才继续的会话
+# 连同后半段一起判完，之后台账挡住重跑，续写的正文再没机会入记忆。
+DISTILL_AFTER_DAYS = 1
+# 原文留到「超过两天」才删：提炼完当夜就删，侧栏的「归档」永远空着，
+# 用户次日也没法对着原文核对记忆里写了什么（2026-12-03 用户定：超过两天直接删）。
+DELETE_AFTER_DAYS = 2
 _WAIT_INTERVAL = 2.0          # 等待事件之间的轮询间隔
 
 _PROMPT_HEAD = (
@@ -45,6 +53,8 @@ _PROMPT_HEAD = (
 )
 
 _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，与技能等价）：
+- 范围：只处理提示词清单里的会话（守护已按「最后更新在前一天及更早」筛过，今天的不提炼）；
+  落账的进「归档」，超过两天由守护删原文，本班不删任何会话。
 - 边界：准入五类——用户的选择偏好、行为习惯、自己归纳的知识、拍板红线与禁令、
   用户提出或拍板过的方案取舍（自己设计的底座/中间层/过渡方案、选过又弃用的方案、
   弃用理由、现在实际走哪条链路）。第五条只收用户的决定，AI 自己试出来又自己换掉的不写；
@@ -55,14 +65,17 @@ _SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，�
 - 每条会话先假定"没有长期价值"，主动找反证；一条复用场景都举不出就记 0 条。
 - 事实限量：每条会话 0-3 条原子事实，默认 0 条，宁少勿凑，禁止为凑数改写。
 - 写记忆用 guard(op="memory.write")（查重与校验都内置：与现有记忆实质重复会直接报错并点出那几篇，
-  自己这篇不算），要另换口径就 grep ~/AI/knowledge/ 找同类读一遍（检索接口已不进 MCP）；
+  自己这篇不算），要另换口径就 grep ~/AI/knowledge/ 找同类读一遍；
   对命中判：无关／重复／细化／冲突。重复就 upsert 原文件，不新建近重复。
 - 冲突不问用户：用户更晚的明确表态 > 有实测证据 > 条件更具体 > 新的；
   胜者 upsert 原文件并在 Why 写「改判：原 X 被 Y 取代（依据）」，旧结论不另存；
-  判不出胜负（同源同精度或都只是推断）就两边标 status: disputed、related 互指、描述写明争议点。
+  判不出胜负（同源同精度或都只是推断）就再按 a–d 过一遍，仍分不出就两边原文不动、related 互指、描述写明争议点。
 - 落笔的事实单独成文件放 ~/AI/knowledge/，frontmatter 齐备
   （name/description/type/scope/created/updated），正文含 **Why:** 与 **How to apply:**；
   写完在记忆根 README.md 登记一行。
+- 功能弃用：用户明确说某功能「删了/不用了/整个模块取消」时，把点名它的记忆逐篇用 memory.write 的
+  mode=retire 当场删（正文删除、README 留一行墓碑、摘检索标签；正文在 git 历史里）。
+  只删功能本体没了的记忆，判不准就不删。
 - 台账每条会话都要落一条（有产出和判 0 都要）：`POST /v1/archive/ledger`（body {sessionId}），
   sessionId 逐字用清单里的 ledgerKey；只记「处理过」，不写产出了哪些文件。
 - 删除不属于本轮：verify 全过也不删会话，台账落完就收班。
@@ -205,8 +218,51 @@ def _delete_done(sids):
     return deleted, skipped, kept
 
 
+def _session_day(item):
+    """会话归属的自然日（按最后更新时间，没有就按创建时间）；取不到回空串。"""
+    return str(item.get('updatedAt') or item.get('createdAt') or '')[:10]
+
+
+def _days_old(day, today=None):
+    """day 距今天多少个自然日；day 不是 YYYY-MM-DD 时当 0（拿不准就按最新算，不提前动）。"""
+    today = today or datetime.date.today()
+    try:
+        return (today - datetime.date.fromisoformat(day)).days
+    except (TypeError, ValueError):
+        return 0
+
+
+def _covered(session, ledger):
+    """台账条目是否覆盖当前正文：落账时间不早于会话最后更新时间才算提炼完。
+
+    只看「有没有这个键」会漏掉一种情况：昨天提炼完，用户白天又接着对话，正文变长了；
+    那时台账仍命中，会话再没机会重判，删掉就把后半段一起丢了。
+    """
+    entry = _distilled_from_ledger(ledger, session['id'])
+    if entry is None:
+        return False
+    at = str((entry or {}).get('at') or '')
+    updated = str(session.get('updatedAt') or '')
+    if not at or not updated:
+        return True                      # 缺时间戳就认台账，别为数据瑕疵反复重判
+    return at >= updated
+
+
+def _due_delete(sessions, ledger, today=None):
+    """该删的会话：台账已覆盖、且会话超过两天（提完那一班不删）。
+
+    侧栏的「归档」正是这一档：昨天的会话交给用户次日回查，超过两天才动。
+    今天与昨天的都不碰（2026-12-03 用户定：只保留前一天，超过两天直接删）。
+    """
+    today = today or datetime.date.today()
+    return [s['id'] for s in sessions
+            if _covered(s, ledger)
+            and _days_old(_session_day(s), today) >= DELETE_AFTER_DAYS]
+
+
 def run_once(logger):
-    """深夜任务本体：提炼 → 台账核对 → 删。"""
+    """深夜任务本体：提炼前一天及更早的会话 → 台账核对 → 超过两天的删掉。"""
+    today = datetime.date.today()
     sessions = osessions.list_sessions()
     # 台账只活到下一班：已删会话的条目是墓碑，留着只会让文件越长越大。
     # 判据优先看会话库还在不在（会话删掉就淘汰），再按日期兜底。
@@ -220,29 +276,33 @@ def run_once(logger):
         logger.warning(f'opencode_distill 台账淘汰失败: {exc}')
     ledger = _ledger_map()
     todo = [dict(s, ledgerKey=osessions.ledger_key(s['id']))
-            for s in sessions if _distilled_from_ledger(ledger, s['id']) is None]
+            for s in sessions if not _covered(s, ledger)]
     busy = _busy_sessions()
     todo = [s for s in todo if s['id'] not in busy]
-    already = [s['id'] for s in sessions
-               if _distilled_from_ledger(ledger, s['id']) is not None]
+    # 今天的会话不动：白天可能还在续写，当晚提炼会把后半段判丢
+    fresh = [s['id'] for s in todo if _days_old(_session_day(s), today) < DISTILL_AFTER_DAYS]
+    todo = [s for s in todo if s['id'] not in fresh]
+    # 上一班提炼过、当时没删掉的（忙/删失败），本班一并收尾
+    due = _due_delete(sessions, ledger, today)
 
     ok = True
     parts = []
     skipped0 = []
-    # 上一班提炼过还没删的，本轮一并收尾（锁住的那几条不删，也不算遗留失败）
-    if already:
-        deleted0, skipped0, kept0 = _delete_done(already)
-        parts.append(f'上一班遗留的 {len(deleted0)} 条会话已删除')
+    deleted0, skipped0, kept0 = _delete_done(due) if due else ([], [], [])
+    if deleted0 or kept0 or skipped0:
+        parts.append(f'已提炼的 {len(deleted0)} 条会话已删除')
         if kept0:
             parts.append(f'{len(kept0)} 条已锁定保留')
         if skipped0:
             ok = False
-            parts.append(f'{len(skipped0)} 条遗留会话没删掉')
+            parts.append(f'{len(skipped0)} 条待删会话没删掉')
+
+    if fresh:
+        parts.append(f'{len(fresh)} 条今天的会话留到明晚提炼')
 
     if not todo:
         parts.append('落档 0 条记忆')
-        # 锁住的遗留会话会让 already 永远非空，判据不能只看它：只认「真没删掉」
-        return {'ok': ok and not skipped0, 'result': '；'.join(parts)}
+        return {'ok': ok, 'result': '；'.join(parts)}
 
     # 提炼：专用会话 + 会话清单（正文由专用会话自己按 HTTP 接口读）
     prompt, count = _build_prompt(todo)
@@ -251,12 +311,11 @@ def run_once(logger):
     turn_ok, turn_detail = _wait_turn(sid)
     logger.info(f'opencode_distill 专用会话收尾: ok={turn_ok} detail={turn_detail}')
 
-    # 核对台账：本轮落账的删，没落账的留
+    # 核对台账：本轮落账的留原文，等超过两天那一班才删（归档窗口给用户回查）
     ledger2 = _ledger_map()
-    distilled = [s['id'] for s in todo if _distilled_from_ledger(ledger2, s['id']) is not None]
+    distilled = [s['id'] for s in todo if _covered(s, ledger2)]
     # 卡片只报一个数：本班实际落档的记忆条数（同一记忆文件被多个会话更新只算一条）
     memory_files = memory.updated_on()
-    deleted, skipped, kept_locked = _delete_done(distilled)
     pending_keep = [s['id'] for s in todo if s['id'] not in distilled]
 
     # 收尾就删专用会话；收班不稳时先打断再删（打断幂等，删不掉也只影响下一班）
@@ -271,15 +330,11 @@ def run_once(logger):
 
     # 台账只活到下一班：已删会话的条目是墓碑，留着只会让文件越长越大
     # （淘汰统一在本班开头做，这里不再重复一遍）
-    # 卡片上只写落档了几条记忆；删除条数进日志，不占卡片位置
-    logger.info(f'opencode_distill 本班删除 {len(deleted)} 条、专用会话 {proc_deleted} 条')
+    logger.info(f'opencode_distill 本班提炼 {len(distilled)} 条、专用会话 {proc_deleted} 条')
     parts.append(f'落档 {len(memory_files)} 条记忆')
-    # 锁住的会话是本班有意保留的，不是失败：单独报一句，也不挡 ok
-    if kept_locked:
-        parts.append(f'{len(kept_locked)} 条已锁定保留')
-    if skipped:
-        parts.append(f'{len(skipped)} 条会话没删掉')
-    if skipped or pending_keep or not turn_ok:
+    if distilled:
+        parts.append(f'{len(distilled)} 条原文明晚进归档')
+    if pending_keep or not turn_ok:
         ok = False
     if not turn_ok:
         parts.append(f'收尾异常({turn_detail})，{len(pending_keep)} 条原文保留')

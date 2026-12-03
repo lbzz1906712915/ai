@@ -18,6 +18,7 @@ import zipfile
 
 from . import config
 from . import tables
+from .util import fail_payload
 
 # 快捷入口：手机页顶部一行按钮，避免从 / 一层层点
 QUICK_ROOTS = (
@@ -44,10 +45,8 @@ DEFAULT_LANDING = '~/AI'   # 手机文件页默认落点：AI 目录
 
 
 def _fail(code, message, **extra):
-    """控制面统一的失败形状：error 是机器码，message 是给人看的一句话。"""
-    payload = {'ok': False, 'error': code, 'message': message}
-    payload.update(extra)
-    return payload
+    """控制面统一的失败形状（实现单点在 util.fail_payload）。"""
+    return fail_payload(code, message, **extra)
 
 
 def _classify_fs_error(exc, target, action):

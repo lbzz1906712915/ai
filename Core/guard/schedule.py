@@ -530,7 +530,9 @@ def keepalive_gate():
     try:
         tools = _lazy_tools()
         # 探活句柄来自自动重连客户端（与 _run_android_keepalive 同一个）；拿不到就退回"要跑"
-        probe = getattr(tools._wireless_autoconnect(), 'port_probe', None)
+        client = tools._wireless_autoconnect()
+        probe = getattr(client, 'port_probe', None)
+        alive_fn = getattr(client, 'transport_alive', None)
         listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 8000)
         transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
     except Exception:  # noqa: BLE001 — 读不到设备列表就按"需要跑"处理，宁可多跑一次
@@ -538,7 +540,7 @@ def keepalive_gate():
     now = time.time()
     offline, cooling = [], []
     for label, _serial, ip in config.ANDROID_KEEPALIVE_DEVICES:
-        if _wireless_online(transports, _serial, ip, probe):
+        if _wireless_online(transports, _serial, ip, probe, alive_fn):
             continue
         retry_at = _keepalive_state(ip).get('nextRetryAt', 0)
         if retry_at > now:
@@ -561,13 +563,24 @@ def _wireless_transport(transports, serial, ip):
     return None
 
 
-def _transport_alive(transport, probe):
-    """对无线传输做一次 TCP 探活；USB 传输、探不了或无 probe 时按在线处理。
+def _transport_alive(transport, probe, alive_fn=None):
+    """对无线传输做一次存活判定；USB 传输、探不了时按在线处理。
 
     只看 adb 列表不够（2026-11-13 实录）：平板换端口后旧传输还挂着 device，
-    巡检一直报"全部在线"，直到下一次断网才暴露。探活把这种假在线当场识别出来。"""
+    巡检一直报"全部在线"，直到下一次断网才暴露。探活把这种假在线当场识别出来。
+
+    但探活不能只看 TCP（2026-12-03 实录）：扫描兜底期新开 TCP 大量超时，同时 adb 会话
+    全通。alive_fn（客户端的三态判定，含会话复核）给了就优先用它，只有拒绝/会话确认
+    不通才算掉线；没给退回旧的二态探活。"""
     host, _, port = (transport or '').partition(':')
-    if not probe or not host or not port.isdigit():
+    if not host or not port.isdigit():
+        return True
+    if alive_fn is not None:
+        try:
+            return bool(alive_fn(transport))
+        except OSError:
+            return True      # 句柄耗尽等探测异常不作为掉线结论，宁可漏报不误报
+    if not probe:
         return True
     try:
         return bool(probe(host, int(port)))
@@ -575,10 +588,10 @@ def _transport_alive(transport, probe):
         return True      # 句柄耗尽等探测异常不作为掉线结论，宁可漏报不误报
 
 
-def _wireless_online(transports, serial, ip, probe=None):
-    """一台目标是否真的在线：adb 列表里有它，且（给了 probe 时）无线端口能握手。"""
+def _wireless_online(transports, serial, ip, probe=None, alive_fn=None):
+    """一台目标是否真的在线：adb 列表里有它，且（给了探活时）传输真的还活着。"""
     transport = _wireless_transport(transports, serial, ip)
-    return bool(transport) and _transport_alive(transport, probe)
+    return bool(transport) and _transport_alive(transport, probe, alive_fn)
 
 
 def _run_android_keepalive(logger):
@@ -587,6 +600,7 @@ def _run_android_keepalive(logger):
     key_note = _adb_key_vault(logger)
     client = tools._wireless_autoconnect()
     probe = getattr(client, 'port_probe', None)
+    alive_fn = getattr(client, 'transport_alive', None)
     listing = tools.run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
     transports = tools._parse_adb_transports(listing['stdout']) if listing['ok'] else []
     missing = []
@@ -595,7 +609,7 @@ def _run_android_keepalive(logger):
         transport = _wireless_transport(transports, serial, ip)
         if not transport:
             missing.append((label, serial, ip))
-        elif not _transport_alive(transport, probe):
+        elif not _transport_alive(transport, probe, alive_fn):
             stale.append(transport)   # 列表里有、端口已死：假在线，退掉重连
             missing.append((label, serial, ip))
     if not missing:
@@ -617,7 +631,7 @@ def _run_android_keepalive(logger):
     def still_missing():
         transports = snapshot()
         return [(label, serial, ip) for label, serial, ip in missing
-                if not _wireless_online(transports, serial, ip, probe)]
+                if not _wireless_online(transports, serial, ip, probe, alive_fn)]
 
     result = client.autoconnect(force=False)
     for item in result.get('results') or []:

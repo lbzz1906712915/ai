@@ -27,12 +27,12 @@
 import threading
 import time
 
-from . import (claims, components, control, documents, memory, skill_store,
+from . import (claims, components, control, memory, skill_store,
                tool_manifest, units)
 
 # 四域是图的骨架，也是配色与图例的唯一来源：页面只渲染 domains[]，不自己写字面量。
 DOMAINS = [
-    {'id': 'knowledge', 'name': '知识', 'caption': '记忆与文档',
+    {'id': 'knowledge', 'name': '知识', 'caption': '长期记忆',
      'color': '#5AD1C8'},
     {'id': 'capability', 'name': '能力', 'caption': '技能、组件与工具',
      'color': '#7FB4FF'},
@@ -53,8 +53,8 @@ PAGES = {
     'home': '仪表盘',
     'memory': '记忆',
     'files': '文件',
-    'dev': '开发功能 · 文档',
-    'library': '开发功能 · 组件库',
+    'dev': '组件库',
+    'library': '组件库',
     'api': '中枢',
     'browser': '浏览器 · 应用',
 }
@@ -64,13 +64,11 @@ PAGES = {
 HUBS = [
     {'id': 'hub:memory', 'domain': 'knowledge', 'name': '记忆', 'page': 'memory',
      'hint': '侧边栏「记忆」', 'val': 26},
-    {'id': 'hub:doc', 'domain': 'knowledge', 'name': '文档', 'page': 'dev',
-     'hint': '侧边栏「开发功能」里的文档清单', 'val': 14},
     # 技能没有专门页面，但就是 assets/skill 下的目录：文件页能直接翻到并读 SKILL.md
     {'id': 'hub:skill', 'domain': 'capability', 'name': '技能', 'page': 'files',
      'hint': '侧边栏「文件」→ AI → assets → skill', 'val': 18},
     {'id': 'hub:component', 'domain': 'capability', 'name': '组件', 'page': 'library',
-     'hint': '侧边栏「开发功能」→ 组件库', 'val': 22},
+     'hint': '侧边栏「组件库」', 'val': 22},
     {'id': 'hub:tool', 'domain': 'capability', 'name': '工具', 'page': 'browser',
      'hint': '浏览器 App 的「应用」栏（含 H5 插件）', 'val': 16},
     {'id': 'hub:api', 'domain': 'interface', 'name': '功能接口', 'page': 'api',
@@ -179,17 +177,6 @@ def _build():
             link(nid, 'hub:memory', 'contains')
     except Exception as exc:  # 单个源坏了不拖垮整张图
         warnings.append('记忆不可用：%s' % exc)
-
-    # 文档板块
-    try:
-        for sec in documents.sections().get('sections') or []:
-            nid = 'doc:' + sec['id']
-            node(nid, 'doc', sec.get('title') or sec['id'], 'hub:doc', val=8,
-                 desc='%s · %.1f KB' % (sec.get('group') or '', (sec.get('bytes') or 0) / 1024.0),
-                 page='dev', ref=sec['id'], group=sec.get('group') or '')
-            link(nid, 'hub:doc', 'contains')
-    except Exception as exc:
-        warnings.append('文档不可用：%s' % exc)
 
     # 技能（工具面技能库的同一个 list_skills，不另扫目录）
     try:

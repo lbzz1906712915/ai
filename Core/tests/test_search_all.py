@@ -8,17 +8,6 @@ from unittest import mock
 from guard import config, memory, search_all
 
 
-DOC = """# 部署手册
-
-## 装机
-
-真机装机先跑构建，装完交用户验界面。
-
-## 回滚
-
-出问题回滚到上一版。
-"""
-
 MEMORY = """---
 name: 部署教训
 description: 装机前先备份
@@ -60,13 +49,11 @@ class SearchAllTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = pathlib.Path(self.tmp.name)
-        self.docs = base / 'Document'
         self.memory = base / 'memory'
         self.skills = base / 'skill'
         self.api = base / 'api-docs'
-        for folder in (self.docs, self.memory, self.skills, self.api):
+        for folder in (self.memory, self.skills, self.api):
             folder.mkdir(parents=True)
-        (self.docs / '部署.md').write_text(DOC, encoding='utf-8')
         (self.memory / 'deploy.md').write_text(MEMORY, encoding='utf-8')
         (self.skills / 'deploy').mkdir()
         (self.skills / 'deploy' / 'SKILL.md').write_text(SKILL, encoding='utf-8')
@@ -80,15 +67,13 @@ class SearchAllTest(unittest.TestCase):
             ensure_ascii=False), encoding='utf-8')
         self.tags = base / 'search-tags.json'
         self.tags.write_text(json.dumps({'version': 1, 'tags': {
-            'doc:部署': ['部署', '装机'],
-            'memory:deploy.md': ['部署'],
+            'memory:deploy.md': ['部署', '装机'],
             'component:FathomButton': ['交互', '表单'],
             'skill:deploy': ['部署', '技能'],
         }}, ensure_ascii=False), encoding='utf-8')
         search_all._TAG_CACHE.update(sig=None, map={})
         self.patches = [
             mock.patch.object(config, 'AI_ROOT', base),
-            mock.patch.object(config, 'DOCUMENT_ROOT', str(self.docs)),
             mock.patch.object(memory, 'ROOT', self.memory),
             mock.patch.object(config, 'SKILL_ROOT', str(self.skills)),
             mock.patch.object(config, 'API_DOC_ROOT', str(self.api)),
@@ -104,14 +89,12 @@ class SearchAllTest(unittest.TestCase):
         search_all._TAG_CACHE.update(sig=None, map={})
         self.tmp.cleanup()
 
-    def test_six_sources_are_merged_in_fixed_order(self):
+    def test_all_sources_are_merged_in_fixed_order(self):
         got = search_all.search('部署')
         self.assertTrue(got['ok'])
-        self.assertEqual([g['source'] for g in got['groups']], ['doc', 'memory', 'skill', 'api'])
+        self.assertEqual([g['source'] for g in got['groups']], ['memory', 'skill', 'api'])
         self.assertEqual(got['searched'], list(search_all.SOURCES))
         titles = {g['source']: [h['title'] for h in g['hits']] for g in got['groups']}
-        # 文档按段出：同一份文档可能回多段，仍是同一标题
-        self.assertEqual(set(titles['doc']), {'部署手册'})
         self.assertEqual(titles['memory'], ['部署教训'])
         self.assertEqual(titles['skill'], ['deploy'])
 
@@ -128,14 +111,20 @@ class SearchAllTest(unittest.TestCase):
         self.assertGreater(search_all.search('部署 装机')['count'], 0)
 
     def test_hit_body_is_section_not_whole_file(self):
-        hit = search_all.search('回滚')['groups'][0]['hits'][0]
+        (self.memory / 'rollback.md').write_text(
+            '---\nname: 回滚手册\ndescription: 回滚口径\n---\n\n'
+            '# 回滚手册\n\n## 装机\n\n真机装机先跑构建。\n\n## 回滚\n\n出问题回滚到上一版。\n',
+            encoding='utf-8')
+        hit = search_all.search('回滚', sources='memory')['groups'][0]['hits'][0]
         self.assertIn('回滚', hit['body'])
         self.assertNotIn('真机装机先跑构建', hit['body'])
 
     def test_snippet_dropped_when_body_already_has_it(self):
-        hit = search_all.search('回滚')['groups'][0]['hits'][0]
+        # 片段本来就是正文第一行时不再回一份（各源共用 _hit 的这一条）
+        hit = search_all._hit('memory', 't', '', '部署前先备份', '部署前先备份配置。', 'ref')
         self.assertEqual(hit['snippet'], '')
-        self.assertIn('回滚', hit['body'])
+        hit = search_all._hit('memory', 't', '', '别处的话', '部署前先备份配置。', 'ref')
+        self.assertEqual(hit['snippet'], '别处的话')
 
     def test_weak_hit_keeps_whole_section_and_empty_tags_omitted(self):
         """弱命中（正文没有检索词）也回整节，且不再有「未出现检索词」的占位文案。"""
@@ -150,7 +139,7 @@ class SearchAllTest(unittest.TestCase):
     def test_long_body_is_returned_whole(self):
         """正文原样给：截断只会逼 AI 再取一次，2026-11-22 起不设字符上限。"""
         long_text = '回滚' + 'x' * 40000
-        hit = search_all._hit('doc', 't', '', '', long_text, 'ref')
+        hit = search_all._hit('memory', 't', '', '', long_text, 'ref')
         self.assertEqual(hit['body'], long_text)
         self.assertNotIn('已截断', hit['body'])
 
@@ -158,7 +147,7 @@ class SearchAllTest(unittest.TestCase):
         """warnings 是信封保留键：留在 payload 里会被平铺丢掉，MCP 剥掉 data 后更看不到。"""
         from guard import tools
         op, payload, warnings = tools.dispatch(
-            'GET', '/v1/search/all', {'q': ['部署'], 'source': ['doc']}, None)
+            'GET', '/v1/search/all', {'q': ['部署'], 'source': ['memory']}, None)
         self.assertEqual(op, 'search')
         self.assertNotIn('warnings', payload)
         self.assertIsInstance(warnings, list)
@@ -190,7 +179,7 @@ class SearchAllTest(unittest.TestCase):
 
     def test_source_filter_accepts_comma_alias_and_chinese_label(self):
         # 多个类型、常见复数、中文标签都认，输出一律按固定组序
-        self.assertEqual(search_all.parse_sources('docs, 技能'), ('doc', 'skill'))
+        self.assertEqual(search_all.parse_sources('components, 技能'), ('component', 'skill'))
         self.assertEqual(search_all.parse_sources(['api', 'memories']), ('memory', 'api'))
         self.assertEqual(search_all.parse_sources(''), search_all.SOURCES)
 
@@ -202,13 +191,13 @@ class SearchAllTest(unittest.TestCase):
         self.assertIn('memory', message)
 
     def test_tags_filter_and_all_must_match(self):
-        # 文档带「部署+装机」，记忆只带「部署」：两标签一起给只剩文档
+        # 记忆带「部署+装机」，技能只带「部署」：两标签一起给只剩记忆
         got = search_all.search('部署', tags='部署,装机')
-        self.assertEqual([g['source'] for g in got['groups']], ['doc'])
+        self.assertEqual([g['source'] for g in got['groups']], ['memory'])
         self.assertEqual(got['tags'], ['部署', '装机'])
         # 只给一个标签时两源都在，且每条命中都带标签数组
         got = search_all.search('部署', tags='部署')
-        self.assertEqual([g['source'] for g in got['groups']], ['doc', 'memory', 'skill'])
+        self.assertEqual([g['source'] for g in got['groups']], ['memory', 'skill'])
         for group in got['groups']:
             for hit in group['hits']:
                 self.assertIn('部署', hit['tags'])
@@ -223,7 +212,7 @@ class SearchAllTest(unittest.TestCase):
 
     def test_hash_tags_can_be_mixed_with_tags_param(self):
         got = search_all.search('部署 #装机', tags='部署')
-        self.assertEqual([g['source'] for g in got['groups']], ['doc'])
+        self.assertEqual([g['source'] for g in got['groups']], ['memory'])
 
     def test_unknown_tag_warns_instead_of_failing(self):
         got = search_all.search('部署', tags='存在但没有内容带')
@@ -324,13 +313,17 @@ class SearchAllTest(unittest.TestCase):
         self.assertEqual(hits[0]['title'], '按钮')
         self.assertGreater(hits[0]['score'], hits[1]['score'])
 
-    def test_doc_section_titled_with_query_ranks_first(self):
-        (self.docs / '界面指南.md').write_text(
-            '# 界面指南\n\n## 其他\n\n按钮要留足点击区域。按钮不能太小。\n\n'
-            '## 按钮\n\n按钮样式见设计规范。\n', encoding='utf-8')
-        hits = search_all.search('按钮', sources='doc')['groups'][0]['hits']
-        self.assertEqual(hits[0]['subtitle'], '按钮')
-        self.assertGreater(hits[0]['score'], hits[1]['score'])
+    def test_section_titled_with_query_ranks_first(self):
+        # 标题命中的段（## 分区）优先于只在正文提一句的段
+        data = json.loads(self.index.read_text(encoding='utf-8'))
+        data['components'].append({
+            'name': 'FathomChip', 'zh': '角标', 'purpose': '按钮旁的状态角标',
+            'params': '', 'usage': 'FathomChip(text = "运行中")', 'arguments': [],
+            'notes': [], 'tokens': [], 'source': 'x.kt'})
+        self.index.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        hits = search_all.search('按钮', sources='component')['groups'][0]['hits']
+        self.assertEqual(hits[0]['title'], '按钮')
+        self.assertGreater(hits[0]['score'], hits[-1]['score'])
 
     def test_component_hits_matching_only_summary_are_dropped(self):
         # 组件索引的 summary 也会参与匹配，但它不在回给调用方的字段里；
@@ -381,7 +374,7 @@ class SearchAllTest(unittest.TestCase):
             {'source': source, 'label': search_all.LABELS[source], 'count': 3,
              'hits': [search_all._hit(source, f'{source}{i}', '', '', 'x' * 900, 'ref')
                       for i in range(3)]}
-            for source in ('doc', 'memory')
+            for source in ('memory', 'skill')
         ]
         got = search_all.search('部署')
         self.assertGreater(len(got['groups']), 0)
@@ -392,10 +385,10 @@ class SearchAllTest(unittest.TestCase):
 
     def test_cut_weak_keeps_dense_and_single_hits(self):
         # 源分密集时不砍；只剩一条时也留（弱命中至少回一条，别把整组回空）
-        dense = [(score, search_all._hit('doc', str(i), '', '', 'x', 'r', score))
+        dense = [(score, search_all._hit('memory', str(i), '', '', 'x', 'r', score))
                  for i, score in enumerate((4.0, 3.0, 2.0))]
         self.assertEqual(len(search_all._cut_weak(dense)), 3)
-        only = [(0.1, search_all._hit('doc', '唯一', '', '', 'x', 'r', 0.1))]
+        only = [(0.1, search_all._hit('memory', '唯一', '', '', 'x', 'r', 0.1))]
         self.assertEqual(search_all._cut_weak(only), [only[0][1]])
         # 没有源分的源（组件/技能/接口/工具）不参与截断，整组原样返回
         unscored = [(0, search_all._hit('tool', 'a', '', '', 'x', 'r')),

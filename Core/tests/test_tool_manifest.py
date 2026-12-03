@@ -47,7 +47,7 @@ class ManifestShapeTest(unittest.TestCase):
         self.assertEqual([t['id'] for t in tool_manifest.tools() if t.get('homeEntry')], [])
 
     def test_core_dock_rows_and_home_cards(self):
-        # 2026-11-16 用户定：文档（接口文档＋开发规范）整体搬进独立「AI资产」APP；
+        # 2026-11-16 用户定：文档（接口文档＋开发文档）整体搬进独立「AI资产」APP；
         # 2026-11-17 浏览页搬进独立「浏览器」APP，坞里只剩文件/定时任务两格；股票从坞里撤掉（接口保留只给 AI 用）。
         core = [t for t in tool_manifest.tools() if t.get('core')]
         self.assertEqual([t['id'] for t in core], ['files', 'schedule'])

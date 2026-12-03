@@ -2,7 +2,7 @@
 
 上游是固定版本装在 `Core/websearch/node_modules` 下的 Node 进程，只监听
 回环 WEBSEARCH_PORT，本身**零鉴权**（上游 README 明写"无需 API 密钥或身份验证"）。
-所以对外一律走守护：AI 用 MCP 能力 `search.web` / `search.fetch`（工具面 /v1/search*），
+所以对外一律走守护：AI 调工具面 `/v1/search*`（`search.web` / `search.fetch`），
 App 与本机脚本用管理面 /api/v1/websearch/*。白名单、Envelope 都在守护这一侧。
 
 日志口径：每次经本模块的调用都往 `API_LOGS/{WEBSEARCH_PORT}.log` 落一行接口记录，

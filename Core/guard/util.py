@@ -80,6 +80,13 @@ def call_with_timeout(operation, fn, *args, seconds=30.0, **kwargs):
     return box.get('value')
 
 
+def fail_payload(code, message, **extra):
+    """控制面统一的失败形状：error 是机器码，message 是给人看的一句话。"""
+    payload = {'ok': False, 'error': code, 'message': message}
+    payload.update(extra)
+    return payload
+
+
 def read_json_file(path, default=None):
     """安全读 JSON 文件；文件不存在/损坏返回 default（默认 None）。"""
     try:

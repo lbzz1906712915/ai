@@ -70,6 +70,7 @@ class ControlHelpTest(unittest.TestCase):
         # 还可能让页面元数据失效）：4 条路由撤掉，89 → 85；
         # 2026-11-13 首页收起态轻量摘要加 1 条 GET /api/v1/overview，89 → 90；
         # 同日「文档」页文件板块加 2 条 GET /api/v1/documents[/{id}]，90 → 92；
+        # （2026-12-03 文档板块退役：规范搬进技能，这 2 条撤掉，回到 90）
         # 同日聊天域契约加 2 条 GET /api/v1/chat/events 与 /api/v1/chat/snapshot
         # （守护侧把 serve 事件归类成端无关事件流，带 seq 可续传），92 → 94。
         # 2026-11-14 安装包公开下载加 1 条 GET /dl/{file}

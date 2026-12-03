@@ -4,7 +4,7 @@ info:
   version: 2.1.0
   description: >-
     本机接口分两类：本文件是"服务供给"类——给守护 APP、Practice 壳等端上工具用的管理路由
-    （8888 局域网监听，非回环来源需设备白名单）；"MCP 供给"类——给模型调用的工具路由（/v1/*）
+    （8888 局域网监听，非回环来源需设备白名单）；工具面——给模型调用的普通 HTTP 路由（/v1/*）
     契约在同项目 toolplane/openapi.yaml，仅本机回环可调，端上来源一律 403。
     Guard（guard）是一个进程、一个监听面：本文件描述 8888 管理路由——服务状态、启停控制、日志、
     隧道签到与额度、服务发现；2026-09-06 起与工具路由共用 8888 单监听。
@@ -98,7 +98,7 @@ paths:
       summary: 接口文档的静态 Markdown 正文
       description: >-
         接口文档正文不再是 App 里拼的字段表：守护把每条接口渲染成 Markdown 落到
-        Document/api-docs/<模块>.md（六段顺序：调用地址/入参格式/出参格式/调用示例/接口基本说明），
+        assets/api-docs/<模块>.md（六段顺序：调用地址/入参格式/出参格式/调用示例/接口基本说明），
         App 只渲染。改内容改规格或直接改这些 md 即可，不需要重装 App； 调用热度与累计次数不写进文件，App 另取
         /api/v1/api-docs 的用量数据在文末拼数据块。 不带参数返回模块清单；带 module
         返回整篇模块正文（切接口不再请求）；带 method+path 返回单条。
@@ -153,10 +153,9 @@ paths:
       operationId: searchAll
       summary: 统一检索（管理面）：省略 source 时一次查全源（App 首页按来源分组展示）
       description: >-
-        管理面专用；工具面 `/v1/search/all` 必须带 source、一次只查一类，且 2026-11-22 起不进
-        MCP（AI 定位内容用自带 grep）。空白拆词后每个词都要出现；命中的那一段正文原样给、不截断，并带 ref；
+        管理面专用；工具面 `/v1/search/all` 必须带 source、一次只查一类（AI 定位内容用自带 grep）。空白拆词后每个词都要出现；命中的那一段正文原样给、不截断，并带 ref；
         全源按同一关联度排序（标题=检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文），
-        文档与记忆再按各自置信度砍弱命中（不到首条 40% 不回，至少留 1 条）；单字符英文/数字词忽略；接口命中共带
+        记忆再按自己的检索分砍弱命中（不到首条 40% 不回，至少留 1 条）；单字符英文/数字词忽略；接口命中共带
         module/method/path，App 据此跳到菜单里同一页接口文档。代码检索用 AI 自带的 grep/glob，
         这里不提供代码源。 回 groups[]（source/label/count/hits）。
       parameters:
@@ -171,7 +170,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 10, default: 3 }
         - name: source
           in: query
-          description: 只要这几类，逗号分隔：doc/memory/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400 bad-source
+          description: 只要这几类，逗号分隔：memory/component/skill/api/tool（也认中文标签）；省略＝全源查，未知值回 400 bad-source
           schema: { type: string }
         - name: tags
           in: query
@@ -241,134 +240,6 @@ paths:
                   content: { type: string }
         '400':
           description: kind/file/q 不合法
-  /api/v1/dreams:
-    get:
-      tags: [System]
-      operationId: dreamReports
-      summary: 「梦境」页的报告清单（每晚巩固班次写给用户看的那一页）
-      description: >-
-        读 ~/AI/output/dreams 下的 <YYYY-MM-DD>.md（frontmatter 放指标、
-        正文是叙述）， 按日期倒序回 [{date,summary,metrics,bytes,updatedAt}]，不带正文。
-        报告独立于记忆根： 不进记忆检索、不走记忆 verify；凌晨清理只碰 .tmp/，不动 output。
-      parameters:
-        - name: limit
-          in: query
-          description: 返回条数 1-400，默认 60
-          schema: { type: integer, minimum: 1, maximum: 400, default: 60 }
-      responses:
-        '200':
-          description: 报告清单
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  root: { type: string }
-                  count: { type: integer }
-                  items:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        date: { type: string }
-                        summary: { type: string }
-                        metrics: { type: object }
-                        bytes: { type: integer }
-                        updatedAt: { type: string }
-        '400':
-          description: limit 不是整数
-  /api/v1/dreams/{date}:
-    get:
-      tags: [System]
-      operationId: dreamReportRead
-      summary: 读某一天的梦境报告全文
-      description: >-
-        date=YYYY-MM-DD（别的形状 400，目录穿越在入口拒）。回 summary/metrics/
-        markdown（含 frontmatter 整篇）/body。没有这一天的报告 404。 写入只由夜间班次调
-        dreams.write。
-      parameters:
-        - name: date
-          in: path
-          required: true
-          description: 日期，YYYY-MM-DD
-          schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
-      responses:
-        '200':
-          description: 报告全文
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  date: { type: string }
-                  summary: { type: string }
-                  metrics: { type: object }
-                  markdown: { type: string }
-                  body: { type: string }
-                  bytes: { type: integer }
-        '400':
-          description: date 形状不对
-        '404':
-          description: 没有这一天的报告
-  /api/v1/documents:
-    get:
-      tags: [System]
-      operationId: documentSections
-      summary: 「文档」页的文件板块清单
-      description: >-
-        读取 AI 资产目录 Document/ 下的 Markdown（`_` 开头为草稿不列出）。新增板块只需丢一个 .md，
-        无需改 App。 回 sections[]（id、标题取首个 # 标题、bytes、updatedAt）。
-      responses:
-        '200':
-          description: 板块清单
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  root: { type: string }
-                  sections:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id: { type: string }
-                        title: { type: string }
-                        bytes: { type: integer }
-                        updatedAt: { type: string }
-  /api/v1/documents/{id}:
-    get:
-      tags: [System]
-      operationId: documentRead
-      summary: 读一个文档板块的 Markdown 原文
-      description: >-
-        由 App 自行渲染；单份上限 512 KB，越界 400、不存在 404。
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema: { type: string }
-          description: 板块 id（文件名去掉 .md，见 GET /api/v1/documents 的清单；不接受路径）
-      responses:
-        '200':
-          description: 文档原文
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  id: { type: string }
-                  title: { type: string }
-                  markdown: { type: string }
-                  bytes: { type: integer }
-        '400':
-          $ref: '#/components/responses/ClientError'
-        '404':
-          $ref: '#/components/responses/ClientError'
   /api/v1/overview:
     get:
       tags: [System]
@@ -1105,6 +976,137 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
         '409':
           description: 同目录已有同名 zip
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/skills:
+    get:
+      tags: [Files]
+      operationId: skillsListing
+      summary: 技能清单（OpenCode 自带 + 我的资产两组，各带名字与描述）
+      description: >-
+        只读一份汇总清单（2026-12-03 用户定，App「技能」页）。OpenCode 自带技能取自 serve 的
+        GET /skill（path 为 skill:// 前缀的那些），资产技能取自技能库 assets/skill；两边都不让端上
+        另扫目录。回 count、groups[]（source=builtin/asset、label、count、skills[]）与 warnings[]
+        （serve 不可达时只影响自带那一段）。skills[] 每条只带 name/title/description（资产组另带
+        bytes/updated），正文不在清单里——点开某个技能时按 GET /v1/skill/{name} 取全文。
+      responses:
+        '200':
+          description: 技能清单
+          content:
+            application/json:
+              schema: { type: object }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/skills/{name}:
+    get:
+      tags: [Files]
+      operationId: skillsContent
+      summary: 某个技能的 SKILL.md 全文（自带与资产都走这一条）
+      description: >-
+        按技能名取正文（2026-12-03 用户定）。先查资产技能库，找不到再问 serve 的自带技能目录；
+        source 如实标 asset/builtin，App 据此判断这份正文能不能改（自带那三个只在运行时里，
+        本地只读）。回 name/source/description/content/files[]；正文是 SKILL.md 原文（含
+        frontmatter），原样展示，不做改写。技能不存在回 404。
+      responses:
+        '200':
+          description: 技能正文
+          content:
+            application/json:
+              schema: { type: object }
+        '404':
+          description: 技能不存在
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/rules:
+    get:
+      tags: [Files]
+      operationId: rulesListing
+      summary: AGENTS.md 逐条规则清单（只读解析，不改文件）
+      description: >-
+        只读 AI 资产根目录那一份 AGENTS.md（2026-12-03 用户定，不下探子项目）。文件是纯文本、
+        空行分段，一段就是一条规则（段内换行与内嵌代码块属于同一条）。文件本体不做任何改写，
+        title 级别只当分组标签。回 count、files[]（file/fileLabel/name/count）与 rules[]
+        （id/file/fileLabel/section/line/endLine/text/hash）；hash 与 line 是后续编辑/删除的定位凭据。
+      responses:
+        '200':
+          description: 规则清单
+          content:
+            application/json:
+              schema: { type: object }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/rules/edit:
+    post:
+      tags: [Files]
+      operationId: rulesEdit
+      summary: 改一条规则（只替换命中的那一块，其余字节不动）
+      description: >-
+        要求允许清单内的设备标识。请求体 JSON：file 是已存在的 AGENTS.md 绝对路径（必须在 AI
+        资产根下），line 是该条规则的起始行号，hash 是清单里给的块哈希，text 是新正文（首行不用带
+        `- `，续行原样保留）。文件在编辑期间被别人改过就回 409 stale，拒绝写入撕裂的中间态。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file, line, hash, text]
+              properties:
+                file: { type: string, description: AGENTS.md 的绝对路径 }
+                line: { type: integer, description: 这条规则的起始行号（1 基） }
+                hash: { type: string, description: 清单里的块哈希，用于过期校验 }
+                text: { type: string, description: 新正文，首行不用带 `- ` }
+      responses:
+        '200':
+          description: 写入成功，返回文件、行号与新正文
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 参数缺失、内容为空或文件已被改动（stale）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/rules/delete:
+    post:
+      tags: [Files]
+      operationId: rulesDelete
+      summary: 删一条规则（整块移除，其余字节不动）
+      description: >-
+        要求允许清单内的设备标识。请求体 JSON：file、line、hash 与 edit 同一套定位凭据。
+        只删这一块（含缩进续行），前后内容原样保留；hash 对不上回 400 stale，不删已变动的条目。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [file, line, hash]
+              properties:
+                file: { type: string, description: AGENTS.md 的绝对路径 }
+                line: { type: integer, description: 这条规则的起始行号（1 基） }
+                hash: { type: string, description: 清单里的块哈希，用于过期校验 }
+      responses:
+        '200':
+          description: 删除成功，返回文件与删掉的正文
+          content:
+            application/json: { schema: { type: object } }
+        '400':
+          description: 参数缺失或文件已被改动（stale）
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+        '401':
+          description: 设备不在允许清单内
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/tunnel/quota:

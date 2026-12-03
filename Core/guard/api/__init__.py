@@ -12,6 +12,8 @@ from .logs import LogsApi
 from .services import ServicesApi
 from .bridge import BridgeApi
 from .units import UnitsApi
+from .rules import RulesApi
+from .skills import SkillsApi
 
 __all__ = [
     'AsrApi',
@@ -22,4 +24,6 @@ __all__ = [
     'ServicesApi',
     'BridgeApi',
     'UnitsApi',
+    'RulesApi',
+    'SkillsApi',
 ]
