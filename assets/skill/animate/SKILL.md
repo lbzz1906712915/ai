@@ -1,6 +1,6 @@
 ---
 name: animate
-description: "Use when adding, tuning, or reviewing motion in a web UI: whether it should animate, easing/duration/springs, interruption, exit, reduced motion, and gesture physics (drag tracking, momentum, rubber-banding) for transitions, drag/swipe and sheets."
+description: "给网页界面加、调、评审动效时用：该不该动、缓动与时长、弹簧、打断、退场、减少动效，以及拖拽与滑动的手势物理（跟手、惯性、橡皮筋回弹）；覆盖转场、拖拽滑动与弹出面板。"
 ---
 
 # Motion

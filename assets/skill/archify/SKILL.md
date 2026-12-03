@@ -1,6 +1,6 @@
 ---
 name: archify
-description: "Use when visualizing systems, flows, schemas or timelines as a standalone HTML diagram (architecture, workflow, sequence, data-flow, lifecycle, ERD, class, tree, timeline, waterfall; dark/light, export to image/SVG/WebM), or when the user wants an answer turned into a one-page explainer (做成一页, 用页面讲). Accepts requirements or Mermaid; inspect the repository for code-backed diagrams. Not for dashboards."
+description: "把系统、流程、数据结构或时间线画成单页 HTML 图（架构图、流程图、时序图、数据流、生命周期、ERD、类图、树图、时间线、瀑布图；支持深色与浅色、导出图片、SVG、WebM），或用户想把一段回答做成一页讲清楚（做成一页、用页面讲）。接受需求描述或 Mermaid；会先看仓库，让图有代码依据。不做仪表盘。"
 license: Apache-2.0
 metadata:
   version: "3.2"
