@@ -2,7 +2,7 @@
   "version": 5,
   "_doc": "拦截规则的唯一真相源。执行器：plugins/loop-fuse（管 OpenCode 内置工具）。只放数据，不含代码；改规则只改这里。读不到此文件时回落到内置默认。.ignore 是 denyDirs 的镜像，给 rg/fd 这类自己读 ignore 文件的工具用。",
   "scan": {
-    "_doc": "判据是目录的性质，不是体积。禁扫的四类：①第三方依赖源码（会随上游版本变，要它的信息去官网/文档，不分析源码）；②运行时安装包（二进制，版本登记在 runtime.json / versions.json）；③编译产物与缓存（重跑一次就有，内容不可读）；④运行状态（日志/数据库/上传件，要末尾用 tail）。其余一律允许：自己的源码（Project/**、Core/guard）、配置、模型信息、技能、记忆（knowledge/、agents/、assets/Document、assets/skill）都照常扫。",
+    "_doc": "判据是目录的性质，不是体积。禁扫的四类：①第三方依赖源码（会随上游版本变，要它的信息去官网/文档，不分析源码）；②运行时安装包（二进制，版本登记在 runtime.json / versions.json）；③编译产物与缓存（重跑一次就有，内容不可读）；④运行状态（日志/数据库/上传件，要末尾用 tail）。其余一律允许：自己的源码（Project/**、Core/guard）、配置、模型信息、技能、记忆（knowledge/、agents/、assets/skill）都照常扫。",
     "root": "/Users/mac/AI/",
     "denyExt": "\\.(apk|aab|zip|jar|aar|dylib|so|a|o|obj|rlib|rmeta|class|dex|pyc|task|onnx|wasm|tflite|pt|pth|bin|mmdb|dat|sqlite3|sqlite|db|db-wal|db-shm|whl|tar|gz|tgz|xz|7z|iso|dmg|ipa|mp4|mp3|wav|m4a|log|min\\.js)$",
     "_extDoc": "后缀是硬特征：二进制、归档、数据库、日志，以及 min.js 这类压缩后的第三方产物。整份读只有乱码，要它的能力就查文档。",
@@ -164,5 +164,19 @@
       "windowMs": 600000
     },
     "idleGapMs": 180000
+  },
+  "shell": {
+    "_doc": "命令入口闸：已经封装成接口的动作，不许再在 shell 里手敲，命中即拒绝这次调用。只放『接口能完整替代』的项；真机调试这类没有接口替代的不在此列。",
+    "requireApi": [
+      {
+        "re": "(^|[;&|(]\\s*)(\\./)?gradlew?\\s",
+        "unless": "-Pdebuggable=true",
+        "why": "构建装机走 POST /v1/android/build；确实要调试包时按工程细则临时传 -Pdebuggable=true"
+      },
+      {
+        "re": "(^|[;&|(]\\s*)git\\s+(add|commit|push)\\b",
+        "why": "提交推送走 POST /v1/git/sync，不手敲 git add/commit/push"
+      }
+    ]
   }
 }

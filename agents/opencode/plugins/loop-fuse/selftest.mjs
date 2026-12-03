@@ -299,6 +299,17 @@ check("glob 不给根目录拦（全仓盲扫）", await deny("glob", { pattern:
 check("glob 根目录给 ~/AI 拦", await deny("glob", { pattern: "**/*.py", path: "/Users/mac/AI" }), "block")
 check("glob 给具体子目录放行", await deny("glob", { pattern: "**/*.py", path: "/Users/mac/AI/Core/guard" }), "pass")
 
+// 8c. 命令入口闸：接口能完整替代的动作不许手敲（构建装机、提交推送）
+check("手敲 gradlew 拦", await deny("shell", { command: "cd /Users/mac/AI/Project/fangcun/android && ./gradlew assembleDebug" }), "block")
+check("手敲 gradle 拦", await deny("shell", { command: "gradle :app:build" }), "block")
+check("调试包例外放行（-Pdebuggable=true）", await deny("shell", { command: "./gradlew :app:assembleDebug -Pdebuggable=true" }), "pass")
+check("git push 拦", await deny("shell", { command: "git push origin main" }), "block")
+check("git add 拦", await deny("shell", { command: "git add -A" }), "block")
+check("git status 放行（只读查询）", await deny("shell", { command: "git status --short" }), "pass")
+check("git log 放行", await deny("shell", { command: "git log --oneline -5" }), "pass")
+check("子串不误伤（git additivity 这类词）", await deny("shell", { command: "echo git addition" }), "pass")
+check("只读 gradle 任务列表放行（不是构建装机）", await deny("shell", { command: "grep -n gradle /Users/mac/AI/Project/fangcun/android/README.md" }), "pass")
+
 // 8b. 被扩展名闸拒掉的调用不计入重复预算：连拒 8 次不影响后续真调用
 const mixed = []
 for (let i = 0; i < SAME_INPUT_LIMIT + 4; i++) {

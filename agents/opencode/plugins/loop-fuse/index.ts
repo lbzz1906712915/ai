@@ -88,6 +88,19 @@ const DEFAULT_GATES = {
     targetProbe: { n: 6, windowMs: 600000 },
     idleGapMs: 180000,
   },
+  shell: {
+    requireApi: [
+      {
+        re: "(^|[\\s;&|(])(\\./)?gradlew?\\s",
+        unless: "-Pdebuggable=true",
+        why: "构建装机走 POST /v1/android/build；确实要调试包时按工程细则临时传 -Pdebuggable=true",
+      },
+      {
+        re: "(^|[\\s;&|(])git\\s+(add|commit|push|tag)\\b",
+        why: "提交推送走 POST /v1/git/sync，不手敲 git add/commit/push/tag",
+      },
+    ],
+  },
 }
 
 function loadGates(): any {
@@ -146,6 +159,15 @@ function applyGates(g: any): void {
   DENY_DIRS = g.scan?.denyDirs ?? DEFAULT_GATES.scan.denyDirs
   PROBE_DEPTH = g.scan?.probeDepth ?? DEFAULT_GATES.scan.probeDepth
   SCAN_ROOT = g.scan?.root ?? "/Users/mac/AI/"
+  // 坏正则不能把插件带崩：单条编译失败就跳过这一条，其余照常生效
+  REQUIRE_API = []
+  for (const item of g.shell?.requireApi ?? DEFAULT_GATES.shell.requireApi) {
+    try {
+      REQUIRE_API.push({ re: new RegExp(item.re), unless: item.unless, why: item.why })
+    } catch (err) {
+      log("shell.rule.invalid", { re: item.re, error: String(err) })
+    }
+  }
 }
 
 /** 每次工具调用前调一次：文件改过就重读，没改就直接返回 */
@@ -283,6 +305,11 @@ let DENY_DIRS: Array<[string, string]> = []
 // 往下探几层找禁扫目录：Project/fangcun/desktop/src-tauri/target 在第 5 层
 let PROBE_DEPTH = 5
 let SCAN_ROOT = "/Users/mac/AI/"
+
+// 命令入口闸（2026-12-03）：接口已经能完整替代的动作，不许再在 shell 里手敲。
+// 只放"平台封装能完整替代"的两类（构建装机、提交推送）；真机调试这类没有接口替代的不拦。
+// 规则在 gates.json 的 shell.requireApi：re 命中即拒，unless 是允许的临时例外。
+let REQUIRE_API: Array<{ re: RegExp; unless?: string; why: string }> = []
 
 /** 各种写法归一成绝对路径；认不出（含变量）就返回 null */
 function absOf(path: string, cwd = SCAN_ROOT): string | null {
@@ -504,6 +531,11 @@ function denyReason(tool: string, input: any): string | null {
   // tail/head/stat/ls/du 这类只看大小与末尾的用法不拦，点名读其中某个已知文件也不算扫。
   const cmd = typeof input?.command === "string" ? input.command : ""
   if (cmd) {
+    // 接口能完整替代的动作不在 shell 里手敲（构建装机、提交推送）
+    for (const rule of REQUIRE_API) {
+      if (rule.unless && cmd.includes(rule.unless)) continue
+      if (rule.re.test(cmd)) return rule.why
+    }
     // 整份 cat 二进制/日志
     const hit = cmd.match(/\bcat\s+(?:"([^"]+)"|'([^']+)'|([^\s|;&<>]+))/)
     const file = hit ? (hit[1] ?? hit[2] ?? hit[3] ?? "") : ""
