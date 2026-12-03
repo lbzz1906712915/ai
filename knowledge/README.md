@@ -9,7 +9,6 @@
 - [feedback-no-narration-in-deliverables](feedback-no-narration-in-deliverables.md) — 交付物不写解释与铺垫
 - [feedback-ui-preview-before-component-library](feedback-ui-preview-before-component-library.md) — UI 先落效果再入组件库
 - [user-prefers-rebuild-over-patching](user-prefers-rebuild-over-patching.md) — 结构性问题用户接受推倒重来，不认在旧结构上加边加字段的补丁
-- [diagram-base-deprecated](diagram-base-deprecated.md) — 方案取舍：图表底座做过又弃用
 - [ui-draft-no-build-until-user-approves](ui-draft-no-build-until-user-approves.md) — 用户只要草稿时只交草稿页与图，不说「落地」就不碰代码、不打包发版
 - [user-algorithm-learning-shape-over-code](user-algorithm-learning-shape-over-code.md) — 用户是软件工程出身，学算法只要认问题形状、挑算法族和验收，代码交给 AI 写
 
@@ -48,7 +47,6 @@
 - [app-ui-component-library-only](app-ui-component-library-only.md) — App 界面一律用组件库现成组件，子页面不显示描述信息
 - [install-all-connected-devices](install-all-connected-devices.md) — 安装一律装到所有已连接设备，设备控制开关已弃用
 - [agent-scan-isolation-system-hook](agent-scan-isolation-system-hook.md) — 跨项目/跨系统乱读靠系统级集中拦截器拦，不靠 Agent MD
-- [practice-exam-removed](practice-exam-removed.md) — Practice 只保留答题统计，出题与备考相关功能已删除
 - [guard-search-scoped-by-type](guard-search-scoped-by-type.md) — 检索一律带类型，不提供一次查全量的入口
 - [ui-parallel-not-serial](ui-parallel-not-serial.md) — 同类检查/批处理默认并行，不做串行
 - [guard-tools-assist-not-replace](guard-tools-assist-not-replace.md) — 守护工具只辅助 AI 不替代其能力：去重/截断/精简/能力隐藏一律移除，清单只留
@@ -70,12 +68,9 @@
 - [ui-back-key-pops-inner-level](ui-back-key-pops-inner-level.md) — 系统返回在子页面里先退页内层级，到最上层才退出子页面
 - [user-prefers-newest-tech](user-prefers-newest-tech.md) — 选技术不迁就老方案，有更新更好的直接用上
 - [ocr-scan-benchmark-camscanner](ocr-scan-benchmark-camscanner.md) — 文档扫描与 OCR 效果验收以扫描全能王同页输出为对照基准
-- [dev-docs-single-module](dev-docs-single-module.md) — 「文档资料」独立菜单已删，所有 md 统一进「开发功能」按目录分组
-- [doc-content-manifest-deleted](doc-content-manifest-deleted.md) — 接口内容清单与功能模块完全重复，已弃用删除；查接口改走 /help 逐级下钻
 - [scan-stack-self-built](scan-stack-self-built.md) — 扫描链路不买商业 SDK：DocAligner+手动旋转+原生 PDF；OCR 入口已从 AI资产 整体移除
 - [ocr-tuning-in-chat-before-app](ocr-tuning-in-chat-before-app.md) — 图像算法调参期在会话里直接出对比图，定稿后才改 App 装机
 - [fangcun-asset-app-division](fangcun-asset-app-division.md) — 方寸只留聊天与定时任务入口，文件/日志/指标归 AI资产仪表盘；方寸保留聊天内文
-- [memory-dream-view-removed](memory-dream-view-removed.md) — 梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
 - [camera-purchase-mature-parts-only](camera-purchase-mature-parts-only.md) — 硬件采购只提市售成熟方案、只用供应商原厂配套，不自购接圈组装
 - [vendor-spec-sheet-params-only](vendor-spec-sheet-params-only.md) — 给供应商的参数表只写硬件参数：不带实验对象、软件、机械与交付条款，表头直起不加标题
 - [no-reverse-engineering-commercial-apps](no-reverse-engineering-commercial-apps.md) — 不逆向破解商业 App 取算法与权重；能力不足走开源权重自训与管线修复
@@ -108,4 +103,16 @@
 - [user-reply-under-200-chars](user-reply-under-200-chars.md) — 所有给用户的汇报、结论、解释一律压到 200 字以内，汇报也算，超了先砍再发
 - [android-predictive-back-effect](android-predictive-back-effect.md) — 自家 Android App 统一开启预测性返回特效：返回手势按住时整页缩成圆角
 - [fangcun-voice-dot-cancel-line](fangcun-voice-dot-cancel-line.md) — 方寸语音点阵铺满输入卡并跟随主题前景色，仅上滑过取消线时点阵与边框变红；取消按按
-- [drama-app-self-dev-abandoned](drama-app-self-dev-abandoned.md) — 自研短剧 App「果子」已整工程删除；红果接口与自实现签名随时被服务端换代封掉，
+- [fangcun-process-panel-expand-app-only](fangcun-process-panel-expand-app-only.md) — 方寸过程面板逐行展开全文只改 App 侧，历史回放思考仍按摘要显示
+- [agent-md-rules-page-root-only-plaintext](agent-md-rules-page-root-only-plaintext.md) — 规则页只读 AI 根目录的 AGENTS.md，且该文件用纯文本、一条规则一段、
+- [skill-descriptions-chinese-ids-english](skill-descriptions-chinese-ids-english.md) — 技能描述用中文、技能 id 保持英文；与内置重复或属通用常识的自建技能删掉
+- [manju-follow-openhongguo-thirdparty](manju-follow-openhongguo-thirdparty.md) — 红果漫剧追更走第三方 openhongguo，SDK 常驻守护、手机只放 H5，
+
+## 已退役（已删，勿重建）
+
+- dev-docs-single-module（已删，勿重建）：规范类 md 与 App 文档板块一起退役，做法写进 dev-docs 技能
+- diagram-base-deprecated（已删，勿重建）：架构图曾做图表底座（插件页+图库接口+渲染工具），用户嫌麻烦弃用，改直接出图、App 预览
+- doc-content-manifest-deleted（已删，勿重建）：接口内容清单与功能模块完全重复，已弃用删除；查接口改走 /help 逐级下钻
+- drama-app-self-dev-abandoned（已删，勿重建）：自研短剧 App「果子」已整工程删除；红果接口与自实现签名随时被服务端换代封掉，不自研播放链路
+- memory-dream-view-removed（已删，勿重建）：梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
+- practice-exam-removed（已删，勿重建）：Practice 只保留答题统计，出题与备考相关功能已删除
