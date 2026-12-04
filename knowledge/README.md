@@ -107,6 +107,8 @@
 - [agent-md-rules-page-root-only-plaintext](agent-md-rules-page-root-only-plaintext.md) — 规则页只读 AI 根目录的 AGENTS.md，且该文件用纯文本、一条规则一段、
 - [skill-descriptions-chinese-ids-english](skill-descriptions-chinese-ids-english.md) — 技能描述用中文、技能 id 保持英文；与内置重复或属通用常识的自建技能删掉
 - [manju-follow-openhongguo-thirdparty](manju-follow-openhongguo-thirdparty.md) — 红果漫剧追更走第三方 openhongguo，SDK 常驻守护、手机只放 H5，
+- [ui-pull-to-refresh-at-app-top](ui-pull-to-refresh-at-app-top.md) — 下拉刷新层要包住整页含页头，指示器从 App 最上方滑出；页面内层不再重复让状态
+- [fangcun-transcribe-dot-scan-stars](fangcun-transcribe-dot-scan-stars.md) — 转录中点阵保留音波扫描＋扫过区域小星星，弃用复用「在听」双迹线版；周期2秒/余辉
 
 ## 已退役（已删，勿重建）
 
