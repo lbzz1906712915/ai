@@ -184,7 +184,11 @@ async function api(path, options) {
   const text = await res.text();
   let data;
   try { data = JSON.parse(text); } catch (_) { throw new Error('守护返回的不是 JSON'); }
-  if (!res.ok || data.ok === false) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+  if (!res.ok || data.ok === false) {
+    const err = new Error(data.message || data.error || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -198,7 +202,7 @@ const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** 整张卡片就是入口：点了直接跳哔哩派，同时把这剧标成已看（红点当场消）。
- *  先改本地数据再跳——跳系统应用会打断后面这几行，等接口回来再刷就来不及了。 */
+ *  先改本地数据再跳——跳系统应用会打断请求，ack 走本地队列，落地了才算两边同步。 */
 function goBilipai(item) {
   if (!item) return;
   if (!item.viewed) {
@@ -209,12 +213,70 @@ function goBilipai(item) {
     follows.freshCount = (follows.items || []).filter((x) => x.hasNew).length;
     follows.unviewedCount = (follows.items || []).filter((x) => !x.viewed).length;
     renderFollows();
-    post('/api/v1/manju/ack', { id: item.id }).catch(() => {});
+    queueAck(item.id);
   }
   const kw = encodeURIComponent(item.keyword || item.title || '');
   toast('没跳过去？<a href="' + GO_FALLBACK + kw + '">用浏览器搜「' +
     esc(item.keyword || item.title || '') + '」</a>', false, true);
   location.href = GO_SCHEME + kw;
+}
+
+/** 「已看」记在守护台账里，手机和平板共用一份：ack 先落本地队列再发，
+ *  发不出去（跳应用把请求打断、当时没网）就等下次可见时补发，别让一边看了另一边还亮未看。 */
+const ACK_KEY = 'manju.pendingAck';
+let ackQueue = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(ACK_KEY) || '[]');
+  ackQueue = Array.isArray(saved) ? saved.filter((x) => typeof x === 'string' && x) : [];
+} catch (_) { ackQueue = []; }
+
+function saveAcks() {
+  try { localStorage.setItem(ACK_KEY, JSON.stringify(ackQueue)); } catch (_) {}
+}
+
+const dropAck = (id) => {
+  ackQueue = ackQueue.filter((x) => x !== id);
+  saveAcks();
+};
+
+let flushing = false;
+async function flushAcks() {
+  if (flushing || !ackQueue.length) return;
+  flushing = true;
+  try {
+    for (const id of ackQueue.slice()) {
+      try {
+        await post('/api/v1/manju/ack', { id });
+        dropAck(id);
+      } catch (e) {
+        // 这剧已经被取消追更了，这条 ack 没有意义；其余（断网、守护忙）留着下次再发
+        if (e.status === 404) dropAck(id); else break;
+      }
+    }
+  } finally { flushing = false; }
+}
+
+function queueAck(id) {
+  if (!id) return;
+  if (!ackQueue.includes(id)) { ackQueue = ackQueue.concat(id); saveAcks(); }
+  flushAcks();
+}
+
+/** 还没发出去的 ack 在本地也算已看：不能因为网络慢就把刚点过的剧又亮回未看。 */
+function applyPendingAcks() {
+  if (!ackQueue.length) return;
+  const set = new Set(ackQueue);
+  const items = follows.items || [];
+  for (const it of items) {
+    if (!set.has(it.id)) continue;
+    it.viewed = true;
+    it.hasNew = false;
+    it.change = '';
+    it.newEpisodes = 0;
+  }
+  items.sort((a, b) => (a.viewed ? 1 : 0) - (b.viewed ? 1 : 0));
+  follows.unviewedCount = items.filter((x) => !x.viewed).length;
+  follows.freshCount = items.filter((x) => x.hasNew).length;
 }
 
 /** 搜索结果不带封面，要单独回上游读一次。按可视区补：一屏一屏来，
@@ -331,12 +393,28 @@ function renderFollows() {
 
 async function loadFollows(silent) {
   try {
+    await flushAcks();
     follows = await api('/api/v1/manju/follows');
+    applyPendingAcks();
     renderFollows();
+    syncFollowFlags();
     if (!silent) hint('');
   } catch (e) {
     hint('读不到追更清单：' + e.message, true);
   }
+}
+
+/** 追更清单是手机和平板共用的，另一台设备刚追/刚取消的，搜索结果里的按钮也得跟着变。 */
+function syncFollowFlags() {
+  const box = lists.search;
+  if (!box.items.length) return;
+  const ids = new Set((follows.items || []).map((x) => x.id));
+  let changed = false;
+  for (const it of box.items) {
+    const on = ids.has(it.id);
+    if (it.followed !== on) { it.followed = on; changed = true; }
+  }
+  if (changed) renderSearch();
 }
 
 /** 只有下拉刷新（整页 reload）才补一次更新检查。
@@ -502,6 +580,17 @@ document.addEventListener('click', async (e) => {
   }
   if (act === 'followSearch') { toggleFollow('search', i, btn); return; }
 });
+
+// 从哔哩派切回来、或平板/手机轮流用：回到前台就重新拉一次清单，
+// 把另一台设备刚做的「已看」和刚追的剧同步过来，顺便把没发出去的 ack 补上。
+function onForeground() {
+  if (document.hidden) return;
+  if (!$('viewFollow').hidden) loadFollows(true);
+  else flushAcks();
+}
+document.addEventListener('visibilitychange', onForeground);
+window.addEventListener('focus', onForeground);
+window.addEventListener('pageshow', onForeground);
 
 loadFollows().then(checkOnOpen);
 </script>

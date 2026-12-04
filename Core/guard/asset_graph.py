@@ -44,11 +44,10 @@ DOMAINS = [
 
 _DOMAIN = {d['id']: d for d in DOMAINS}
 
-# 页面目标：`page` 是给用户看的入口名，`target` 是 App 里那一页的稳定标识。
+# 页面目标：`page` 是给用户看的入口名。
 #
-# 为什么要 target（2026-11-27 用户定）：神经网络页就跑在 AI资产 的 WebView 里，
-# 点一个节点就该跳进对应的原生页。页面若只按显示文案反查，改一个字就断一条路；
-# 所以显示名与目标在这里成对定义一次，页面只透传 target，App 只认 target。
+# 2026-12-04 用户定：这张图只从浏览器「应用」栏打开，App 内不再有容器接跳转，
+# 面板只如实写「在 AI资产 App 里打开：某页」，不再发 aiasset:// 深链。
 PAGES = {
     'home': '仪表盘',
     'memory': '记忆',
@@ -136,13 +135,12 @@ def _build():
             return
         seen.add(nid)
         domain = _HUB[hub]['domain'] if hub in _HUB else hub
-        # page 存的是 App 里的目标键（见 PAGES），同时把显示名发下去：
-        # 页面要能显示「去 App 里打开：中枢」，App 只按 target 认页，不按这段中文反查。
-        target = page if page in PAGES else None
+        # page 存的是入口键（见 PAGES），下发的就是给人看的入口名；
+        # 2026-12-04 起这张图只在浏览器里开，不再有 App 容器接深链，所以不再下发 target。
+        label = page if page in PAGES else None
         nodes.append({'id': nid, 'kind': kind, 'name': name, 'domain': domain,
                       'hub': hub if hub in _HUB else '', 'val': val,
-                      'desc': desc, 'page': PAGES[target] if target else None,
-                      'target': target, **extra})
+                      'desc': desc, 'page': PAGES[label] if label else None, **extra})
 
     def link(source, target, kind):
         if source in seen and target in seen:
@@ -157,7 +155,7 @@ def _build():
     # 页面按 kind==='ai' 认它，不靠顺序。
     nodes.append({'id': CORE['id'], 'kind': CORE['kind'], 'name': CORE['name'],
                   'domain': '', 'hub': '', 'val': CORE['val'],
-                  'desc': CORE['desc'], 'page': None, 'target': None,
+                  'desc': CORE['desc'], 'page': None,
                   'hint': CORE['hint'], 'center': True})
     seen.add(CORE['id'])
     for d in DOMAINS:

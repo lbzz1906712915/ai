@@ -446,18 +446,24 @@ def check(ids=None):
         got.update({str(x.get('id')): x for x in (data.get('items') or [])})
     fresh = 0
     with _lock:
+        # 取数要十几秒，期间用户可能刚点开过某一部（ack 推进了基线、标了已看）。
+        # 写回时必须以磁盘上的最新条目为底只合取到的数据，拿开头的快照整条盖回去
+        # 会把「已看」冲成「未看」，屏幕上就又亮回未看。
         doc = _load()
-        for sid, entry in snapshot.items():
+        for sid in snapshot:
             series = got.get(sid)
-            if not series:
+            live = doc['follows'].get(sid)
+            if not series or not isinstance(live, dict):
                 continue
-            _diff(entry, _pick_series(series))
-            if entry.get('hasNew'):
+            _diff(live, _pick_series(series))
+            if live.get('hasNew'):
                 fresh += 1
-            doc['follows'][sid] = entry
         _save(doc)
-    return {'ok': True, 'checked': len(snapshot), 'freshCount': fresh,
-            'items': [_decorate(v) for v in snapshot.values()]}
+    with _lock:
+        live_doc = _load()
+    items = [_decorate(v) for v in live_doc['follows'].values()
+             if isinstance(v, dict) and v.get('id') in set(snapshot)]
+    return {'ok': True, 'checked': len(snapshot), 'freshCount': fresh, 'items': items}
 
 
 def ack(body):

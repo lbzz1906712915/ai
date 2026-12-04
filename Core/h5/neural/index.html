@@ -42,9 +42,8 @@
     padding:10px 12px; padding-top:max(10px, env(safe-area-inset-top));
     background:linear-gradient(to bottom, var(--bg) 60%, transparent);
   }
-  /* 左上角不再写「神经网络」这个标题（2026-11-27 用户定）：页面本身就在侧栏那一项里，
-     标题是重复的。标题位置留给搜索框，只在装了 App 时给悬浮把手让出 46px。 */
-  :root[data-chrome="app"] .top { padding-left:58px; }
+  /* 左上角不再写「神经网络」这个标题（2026-11-27 用户定）：页面本身就在「应用」栏那一项里，
+     标题是重复的。标题位置留给搜索框。 */
   /* 节点标题叠层：贴在球体正中的文字，坐标每帧按投影算（见 updateLabels）。
      用 canvas 自绘，不用 DOM span：带 transform 的 span 会自成合成层，
      WebView/软件光栅下偶发整层不画（实测 329 个 span 全是 opacity:1、位置也对，
@@ -243,11 +242,6 @@
 const q = new URLSearchParams(location.search);
 const androidId = q.get('android_id') || '';
 const themeParam = q.get('theme');
-/* 容器给的位置：AI资产 App 里是 app（侧栏把手浮在左上，顶栏让位），浏览器里没有这个参数。 */
-const chromeParam = q.get('chrome') || '';
-if (chromeParam) document.documentElement.dataset.chrome = chromeParam;
-/* 只有 App 容器里才把「打开」做成真跳转：浏览器单开时乱跳 scheme 会被拦成无响应。 */
-const inApp = chromeParam === 'app';
 const lightMQ = window.matchMedia('(prefers-color-scheme: light)');
 function applyTheme() {
   document.documentElement.dataset.theme =
@@ -442,22 +436,11 @@ function openPanel(n) {
   const enter = document.getElementById('pEnter');
   if (n.page) {
     enter.disabled = false;
-    if (inApp && n.target) {
-      /* 装在 AI资产 App 里：按 target 交给容器跳转（容器拦 aiasset://open 走原生路由）。
-         这页不知道该往哪跳，也不该知道——target 是守护给的稳定键，改文案不会断链。 */
-      enter.textContent = '打开：' + n.page;
-      enter.onclick = () => {
-        enter.textContent = '正在打开「' + n.page + '」…';
-        setTimeout(() => { enter.textContent = '打开：' + n.page; }, 1400);
-        location.href = 'aiasset://open?target=' + encodeURIComponent(n.target) +
-                        (n.ref ? '&ref=' + encodeURIComponent(n.ref) : '') +
-                        (n.plugin ? '&plugin=' + encodeURIComponent(n.plugin) : '');
-      };
-    } else {
-      /* 浏览器里单开没有容器接跳转：如实说去哪，不给点了没反应的按钮。 */
-      enter.textContent = '在 App 里打开：' + n.page;
-      enter.onclick = () => { enter.textContent = '在 AI资产 App 里打开「' + n.page + '」'; };
-    }
+    /* 这页只装在浏览器「应用」栏里（2026-12-04：AI资产 不再内嵌这张图），
+       浏览器里没有容器接 aiasset:// 跳转，乱跳会被拦成无响应。
+       如实说这一页在 App 的哪个位置，不给点了没反应的按钮。 */
+    enter.textContent = '在 AI资产 App 里打开：' + n.page;
+    enter.onclick = () => { enter.textContent = '在 AI资产 App 里打开：' + n.page; };
   } else {
     enter.disabled = true;
     /* 域核是骨架、中心 AI 是总入口，本来就没有单独一页；枢纽和资产才有入口。
