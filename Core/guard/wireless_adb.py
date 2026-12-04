@@ -409,8 +409,12 @@ class WirelessAutoconnect:
                 if mismatch:
                     out['mdnsMismatch'] = mismatch
                 return out
-            if allow_scan and self._probe_open(candidate):
-                refused.append(candidate)   # 只在要扫端口时探活：端口开着就不用扫，直接报被拒证
+            refused.append(candidate)   # 只在要扫端口时探活：端口开着就不用扫，直接报被拒证
+        if mdns_endpoint and self._probe_open(mdns_endpoint):
+            # mDNS 广告的端口本身开着、adb 却握不上手：设备在线但拒了本机证书（TLS alert）。
+            # 标成 refused 以跳过下面的全端口扫描——扫同一台设备扫不出结果，
+            # 只会白等 90 秒（2026-12-04 平板实录：装机构建因此卡 8 分钟）。
+            refused.append(mdns_endpoint)
         if refused:
             # 端口可达、adb 却连不上：设备在网，是证书不在它的授权表里（TLS alert）。
             # 全端口扫描救不了授权问题——换哪个端口都握不上手，如实回报并省掉 1-2 分钟扫描。

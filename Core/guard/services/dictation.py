@@ -102,7 +102,14 @@ FRAME_MS = 30
 BASE_PROMPT = ('You are a speech recognition assistant. Transcribe the audio accurately. '
                'Output only the transcription, nothing else.')
 # Fun-ASR 官方热词模板（2026-12-04 实测）：只有这一段认，换成逗号串或纯列表都无效。
-HOTWORD_HEAD = '请结合上下文信息，更加准确地完成语音转写任务。如果没有相关信息，我们会留空。'
+#
+# 两个改动是准确率的全部来源（2026-12-05 三套 31 句实测，CER 6~9% → 2% 左右）：
+# 1. 删掉官方的「如果没有相关信息，我们会留空」——它让模型把不在热词里的内容也省掉，
+#    句尾整段丢失（「上证指数今天收盘涨了百分之零点八」只剩前半句）。换成束搜索也救不回来。
+# 2. 热词块放到 BASE_PROMPT 之后：热词在前时模型更容易顺着热词表编。
+# 顺带实测：8bit/fp16 与 4bit 输出逐字相同（只是慢一倍），Whisper-large-v3-turbo 中文
+# 差得多（CER 8.5%），GLM 6bit 不如 4bit。没有更准的档可换，就这么改。
+HOTWORD_HEAD = '请结合上下文信息，更加准确地完成语音转写任务。'
 
 
 def voiced_ms(wav):
@@ -143,9 +150,9 @@ def _funasr():
     def system(hotwords):
         if not hotwords:
             return BASE_PROMPT
-        block = ('%s\n\n\n**上下文信息：**\n\n\n热词列表：[%s]\n语音转写成zh：'
+        block = ('%s\n\n**上下文信息：**\n\n\n热词列表：[%s]\n语音转写成zh：'
                  % (HOTWORD_HEAD, ', '.join(hotwords)))
-        return block + '\n\n' + BASE_PROMPT
+        return BASE_PROMPT + '\n\n' + block
 
     def prompt_ids(hotwords):
         """按库自己的拼法出 prompt，并算出声学段的位置。

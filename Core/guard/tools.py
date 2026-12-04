@@ -622,8 +622,9 @@ def connected_devices(device_serial):
     targets = [] if requested else [s for _l, s, _ip in
                                     getattr(config, 'ANDROID_KEEPALIVE_DEVICES', ()) if s]
     for force in ((False, True) if not transports or any(t not in by_serial for t in targets) else ()):
+        result = {}
         try:
-            _wireless_autoconnect().autoconnect(force=force)
+            result = _wireless_autoconnect().autoconnect(force=force) or {}
         except Exception:  # noqa: BLE001 — 重连失败不该把构建/安装判死
             pass
         retry = run(config.ADB_BIN, ['devices'], os.getcwd(), {}, 15000)
@@ -631,6 +632,12 @@ def connected_devices(device_serial):
             transports = _parse_adb_transports(retry['stdout'])
             by_serial, order = _index_transports(transports)
         if transports and all(t in by_serial for t in targets):
+            break
+        if result.get('needsPairing'):
+            # 缺的那台是「端口开着但拒了本机证书」：要人去设备上重新配对。
+            # 再强扫一轮只会再花半分钟证明同一件事，装了也没用，直接到此为止。
+            log.get_logger().warning('设备端口可达但需重新配对，跳过强制扫描：%s'
+                                     % '、'.join(t for t in targets if t not in by_serial))
             break
     if requested in ('phone', 'tablet'):
         dynamic = _dynamic_alias_transport(requested, transports, by_serial)
@@ -850,72 +857,100 @@ def install_apk(project, device_serial):
     # 繁忙设备清单已废弃（2026-11-21）：已发现的设备一律可安装；skippedDevices 保留空表给旧客户端。
     keep, skipped = list(devices), []
     installed, output, error, rotation = [], '', '', []
-    grants, launches = [], []
+    grants, launches, failures = [], [], []
+    first_error = None
     for serial in keep:
-        # 安装只执行 APK 覆盖安装；严禁在工具服务里写入 Android 系统设置，
-        # 特别是 accelerometer_rotation / user_rotation 等屏幕旋转开关。
-        # 装前先记下用户的横竖屏锁定，装后只把"被安装期改掉的那一项"复原成他自己的原值。
-        before = read_rotation_lock(serial)
+        # 逐台隔离：一台装失败不能把其余设备一起带走（2026-12-04 用户报「二选一死」——
+        # 平板无线调试证书被拒，循环在它那里抛错，手机明明在线也没装上）。
         try:
-            install = run(config.ADB_BIN, ['-s', serial, 'install', '-r', str(apk)],
+            one = _install_one(project, apk, serial, installed, grants, launches, rotation)
+        except ToolError as exc:
+            first_error = first_error or exc
+            failures.append({'deviceSerial': _physical_serial(serial), 'code': exc.code,
+                             'message': exc.message, 'transport': serial})
+            continue
+        output += one['stdout']
+        error += one['stderr']
+    if not installed and first_error is not None:
+        # 一台都没装上才报错：保留首个失败的原始 details（调用方靠 summary 排查），
+        # 再补一份全量台账，省得逐台重试。
+        details = dict(first_error.details or {})
+        details['failures'] = failures
+        raise ToolError(first_error.code, first_error.message, first_error.status,
+                        first_error.retryable, details)
+    return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
+            'skippedDevices': skipped, 'failedDevices': failures,
+            'stdout': output, 'stderr': error,
+            'rotationGuard': rotation, 'permissionGrants': grants, 'launches': launches}
+
+
+def _install_one(project, apk, serial, installed, grants, launches, rotation):
+    """装一台并做安装后动作；失败抛 ToolError，由 install_apk 记进 failedDevices 后继续下一台。"""
+    output, error = '', ''
+    # 安装只执行 APK 覆盖安装；严禁在工具服务里写入 Android 系统设置，
+    # 特别是 accelerometer_rotation / user_rotation 等屏幕旋转开关。
+    # 装前先记下用户的横竖屏锁定，装后只把"被安装期改掉的那一项"复原成他自己的原值。
+    before = read_rotation_lock(serial)
+    try:
+        install = run(config.ADB_BIN, ['-s', serial, 'install', '-r', str(apk)],
+                      project['root'], {}, 180000)
+        output += install['stdout']
+        error += install['stderr']
+        if not install['ok'] and 'INSTALL_FAILED_USER_RESTRICTED' in (install['stderr'] or ''):
+            # 厂商 ROM（MIUI 等）会拦掉 adb install：弹确认框，超时即判定为用户取消。
+            # 改走 shell 身份安装：先推到 /data/local/tmp，再 pm install -r。
+            install = install_via_shell(project, serial, apk)
+            output += install['stdout']
+            error += install['stderr']
+        if not install['ok'] and any(code in (install['stderr'] or '') for code in
+                                     ('INSTALL_FAILED_DUPLICATE_PACKAGE',
+                                      'INSTALL_FAILED_ALREADY_EXISTS')):
+            # 本机 HyperOS/MIUI 上 -r 偶发报「重复包」；改成先推后装（--no-streaming）
+            # 能过去。已知坑，别让调用方再手工补一条 adb（2026-11-20 实测）。
+            install = run(config.ADB_BIN,
+                          ['-s', serial, 'install', '-r', '--no-streaming', str(apk)],
                           project['root'], {}, 180000)
             output += install['stdout']
             error += install['stderr']
-            if not install['ok'] and 'INSTALL_FAILED_USER_RESTRICTED' in (install['stderr'] or ''):
-                # 厂商 ROM（MIUI 等）会拦掉 adb install：弹确认框，超时即判定为用户取消。
-                # 改走 shell 身份安装：先推到 /data/local/tmp，再 pm install -r。
-                install = install_via_shell(project, serial, apk)
-                output += install['stdout']
-                error += install['stderr']
-            if not install['ok'] and any(code in (install['stderr'] or '') for code in
-                                         ('INSTALL_FAILED_DUPLICATE_PACKAGE',
-                                          'INSTALL_FAILED_ALREADY_EXISTS')):
-                # 本机 HyperOS/MIUI 上 -r 偶发报「重复包」；改成先推后装（--no-streaming）
-                # 能过去。已知坑，别让调用方再手工补一条 adb（2026-11-20 实测）。
-                install = run(config.ADB_BIN,
-                              ['-s', serial, 'install', '-r', '--no-streaming', str(apk)],
-                              project['root'], {}, 180000)
-                output += install['stdout']
-                error += install['stderr']
-            if not install['ok']:
-                raise ToolError('INSTALL_TIMEOUT' if install['timedOut'] else 'INSTALL_FAILED',
-                                f"APK安装超时: {serial}" if install['timedOut'] else f"APK安装失败: {serial}",
-                                504 if install['timedOut'] else 500, install['timedOut'],
-                                _process_failure_details(
-                                    install, 'install',
-                                    [config.ADB_BIN, '-s', serial, 'install', '-r', str(apk)],
-                                    project['root']) | {'deviceSerial': serial})
-            verify = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'path',
-                                                   project['packageName']], project['root'], {}, 15000)
-            if not verify['ok'] or 'package:' not in verify['stdout']:
-                raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
-                                _process_failure_details(
-                                    verify, 'verify',
-                                    [config.ADB_BIN, '-s', serial, 'shell', 'pm', 'path', project['packageName']],
-                                    project['root']) | {'deviceSerial': serial,
-                                                           'installOutput': error[-12000:]})
-            installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
-            # 项目显式声明的权限与启动动作：只对本项目生效，装完即做，不碰系统设置。
-            for perm in project.get('permissions', []):
-                grant = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'grant',
-                                             project['packageName'], perm],
-                            project['root'], {}, 20000)
-                grants.append({'permission': perm, 'ok': grant['ok'],
-                               'detail': (grant['stdout'] or grant['stderr']).strip()[:200],
-                               'deviceSerial': _physical_serial(serial)})
-            launch = project.get('launch')
-            if launch:
-                started = run(config.ADB_BIN, ['-s', serial, 'shell', 'am', 'start', '-n', launch],
-                              project['root'], {}, 30000)
-                launches.append({'component': launch, 'ok': started['ok'],
-                                 'detail': (started['stdout'] or started['stderr']).strip()[:300],
-                                 'deviceSerial': _physical_serial(serial)})
-        finally:
-            # 装失败时厂商安装器也可能已经改过开关，复原照做，不让用户回来发现"锁定被取消"
-            rotation.append(dict(restore_rotation_lock(serial, before), deviceSerial=_physical_serial(serial)))
-    return {'ok': True, 'installExitCode': 0, 'installedDeviceIds': installed,
-            'skippedDevices': skipped, 'stdout': output, 'stderr': error,
-            'rotationGuard': rotation, 'permissionGrants': grants, 'launches': launches}
+        if not install['ok']:
+            raise ToolError('INSTALL_TIMEOUT' if install['timedOut'] else 'INSTALL_FAILED',
+                            f"APK安装超时: {serial}" if install['timedOut'] else f"APK安装失败: {serial}",
+                            504 if install['timedOut'] else 500, install['timedOut'],
+                            _process_failure_details(
+                                install, 'install',
+                                [config.ADB_BIN, '-s', serial, 'install', '-r', str(apk)],
+                                project['root']) | {'deviceSerial': serial})
+        verify = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'path',
+                                      project['packageName']], project['root'], {}, 15000)
+        if not verify['ok'] or 'package:' not in verify['stdout']:
+            raise ToolError('INSTALL_VERIFY_FAILED', f'安装校验失败: {serial}', 500, False,
+                            _process_failure_details(
+                                verify, 'verify',
+                                [config.ADB_BIN, '-s', serial, 'shell', 'pm', 'path',
+                                 project['packageName']],
+                                project['root']) | {'deviceSerial': serial,
+                                                    'installOutput': error[-12000:]})
+        installed.append(_physical_serial(serial))  # 报物理序列号：一台手机一条记录，不再按传输重复计数
+        # 项目显式声明的权限与启动动作：只对本项目生效，装完即做，不碰系统设置。
+        for perm in project.get('permissions', []):
+            grant = run(config.ADB_BIN, ['-s', serial, 'shell', 'pm', 'grant',
+                                         project['packageName'], perm],
+                        project['root'], {}, 20000)
+            grants.append({'permission': perm, 'ok': grant['ok'],
+                           'detail': (grant['stdout'] or grant['stderr']).strip()[:200],
+                           'deviceSerial': _physical_serial(serial)})
+        launch = project.get('launch')
+        if launch:
+            started = run(config.ADB_BIN, ['-s', serial, 'shell', 'am', 'start', '-n', launch],
+                          project['root'], {}, 30000)
+            launches.append({'component': launch, 'ok': started['ok'],
+                             'detail': (started['stdout'] or started['stderr']).strip()[:300],
+                             'deviceSerial': _physical_serial(serial)})
+    finally:
+        # 装失败时厂商安装器也可能已经改过开关，复原照做，不让用户回来发现"锁定被取消"
+        rotation.append(dict(restore_rotation_lock(serial, before),
+                             deviceSerial=_physical_serial(serial)))
+    return {'stdout': output, 'stderr': error}
 
 
 def install_via_shell(project, serial, apk):

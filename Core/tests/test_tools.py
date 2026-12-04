@@ -683,6 +683,52 @@ class InstallRetryTest(unittest.TestCase):
         self.assertNotIn('Performing Streamed Install', summary)
 
 
+class MultiDeviceInstallTest(unittest.TestCase):
+    """逐台隔离：一台装失败不能把其余设备一起带走（2026-12-04「二选一死」）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        apk = pathlib.Path(self.tmp.name) / 'drill.apk'
+        apk.write_bytes(b'apk')
+        self.project = {'root': self.tmp.name, 'apk': str(apk), 'packageName': 'com.drill'}
+
+    def _ok(self, stdout=''):
+        return {'ok': True, 'exitCode': 0, 'signal': None, 'stdout': stdout,
+                'stderr': '', 'timedOut': False}
+
+    def _bad(self):
+        return {'ok': False, 'exitCode': 1, 'signal': None, 'stdout': '',
+                'stderr': 'adb: failed to install: INSTALL_FAILED_INTERNAL_ERROR',
+                'timedOut': False}
+
+    def _install(self, transports, bad_serials):
+        def fake(command, args, cwd, env=None, timeout_ms=120000):
+            serial = args[args.index('-s') + 1] if '-s' in args else ''
+            if 'install' in args:
+                return self._bad() if serial in bad_serials else self._ok('Success')
+            if 'get' in args:
+                return self._ok('null')
+            if 'pm' in args:
+                return self._ok('package:/data/app/com.drill/base.apk')
+            return self._ok()
+        with mock.patch.object(tools, 'connected_devices', return_value=list(transports)), \
+             mock.patch.object(tools, '_wireless_autoconnect'), \
+             mock.patch.object(tools, 'run', side_effect=fake):
+            return tools.install_apk(self.project, None)
+
+    def test_一台失败其余照装(self):
+        payload = self._install(['bad:1', 'good:2'], {'bad:1'})
+        self.assertEqual(len(payload['installedDeviceIds']), 1)
+        self.assertEqual(len(payload['failedDevices']), 1)
+        self.assertEqual(payload['failedDevices'][0]['transport'], 'bad:1')
+
+    def test_全失败才报错且留全量台账(self):
+        with self.assertRaises(tools.ToolError) as ctx:
+            self._install(['a:1', 'b:2'], {'a:1', 'b:2'})
+        self.assertEqual(len(ctx.exception.details['failures']), 2)
+
+
 class FailureSummaryTest(unittest.TestCase):
     """失败摘要必须给定位行，不能拿 Gradle 的任务统计冒充（2026-11-20 实测：14 次构建里 5 次看不清真错）。"""
 

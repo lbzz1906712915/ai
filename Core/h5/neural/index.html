@@ -394,8 +394,9 @@ function closePanel() {
   setSelection(null);
 }
 document.getElementById('panelClose').addEventListener('click', closePanel);
-/* 容器（AI资产 App 的 WebView）按返回键时先问这里：面板开着就只关面板，返回 true；
-   没开面板返回 false，由容器退出本页。浏览器里没人调它。 */
+/* 容器按返回键时先问这里（浏览器里没人调它）：面板开着就只关面板。
+   2026-12-04 起这张图只在浏览器「应用」栏里开，AI资产 的 WebView 容器已删，
+   这段留给将来可能再出现的容器调用，不改变页面自身行为。 */
 window.neuralBack = () => {
   if (!panel.classList.contains('show')) return false;
   closePanel();
@@ -435,12 +436,12 @@ function openPanel(n) {
 
   const enter = document.getElementById('pEnter');
   if (n.page) {
-    enter.disabled = false;
-    /* 这页只装在浏览器「应用」栏里（2026-12-04：AI资产 不再内嵌这张图），
+    /* 这页只装在浏览器「应用」栏里（2026-12-04：AI资产 里的第二份容器已删），
        浏览器里没有容器接 aiasset:// 跳转，乱跳会被拦成无响应。
-       如实说这一页在 App 的哪个位置，不给点了没反应的按钮。 */
+       所以这里只写明这一页在 AI资产 App 的哪个位置，不做成能按却没反应的按钮。 */
+    enter.disabled = true;
     enter.textContent = '在 AI资产 App 里打开：' + n.page;
-    enter.onclick = () => { enter.textContent = '在 AI资产 App 里打开：' + n.page; };
+    enter.onclick = null;
   } else {
     enter.disabled = true;
     /* 域核是骨架、中心 AI 是总入口，本来就没有单独一页；枢纽和资产才有入口。
