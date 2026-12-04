@@ -573,6 +573,17 @@ def search(q, cursor=''):
             'cursor': data.get('cursor') or '', 'hasMore': bool(data.get('hasMore'))}
 
 
+def covers(ids):
+    """补封面：搜索结果本身不带封面图，按 id 回上游批量取（一次最多 60 部）。"""
+    wanted = [str(i) for i in (ids or []) if i][:60]
+    if not wanted:
+        return {'items': []}
+    data = _call('covers', {'ids': wanted})
+    items = [{'id': s.get('id'), 'cover': _cover(s.get('cover'))}
+             for s in data.get('items') or [] if s.get('id')]
+    return {'items': items}
+
+
 def scan_once(logger=None):
     """定时任务入口：扫一轮追更，回排班里展示的一句话。"""
     log_ = logger or log.get_logger()

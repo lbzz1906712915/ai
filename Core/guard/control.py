@@ -150,6 +150,7 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/manju/ranking'},
             {'method': 'GET', 'path': '/api/v1/manju/releases'},
             {'method': 'GET', 'path': '/api/v1/manju/search'},
+            {'method': 'POST', 'path': '/api/v1/manju/covers'},
             {'method': 'GET', 'path': '/api/v1/tools'},
             {'method': 'GET', 'path': '/api/v1/api-docs'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart']},
@@ -191,6 +192,7 @@ def control_help():
                 '/api/v1/manju/follows': '漫剧追更清单',
                 '/api/v1/manju/discover': '漫剧发现（在更）',
                 '/api/v1/manju/check': '漫剧立即检查更新',
+                '/api/v1/manju/covers': '补漫剧封面',
             },
             'segments': {
                 'memory': '记忆', 'search': '检索', 'doc': '文档',

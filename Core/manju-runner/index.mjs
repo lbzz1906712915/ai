@@ -131,6 +131,23 @@ const ops = {
   },
 
   /**
+   * 补封面：搜索结果只带剧名和集数，封面要逐部回上游读一次（实测每部约 0.2 秒）。
+   * 页面按屏分块来取，先画文字，封面到了再贴上去。
+   */
+  async covers({ ids = [] } = {}) {
+    const c = await getClient();
+    const wanted = ids.filter(Boolean).slice(0, 60);
+    if (!wanted.length) return { items: [] };
+    const batch = await c.getSeriesBatch(wanted);
+    return {
+      items: batch.map((d) => ({
+        id: (d.series && d.series.id) || '',
+        cover: (d.series && d.series.cover_url) || '',
+      })).filter((x) => x.id),
+    };
+  },
+
+  /**
    * 追更检查：一次读多部剧的最新集数（10 部一批，实测 1.2 秒），
    * 需要季信息的（album 已知）再多打一次合集合集。
    */

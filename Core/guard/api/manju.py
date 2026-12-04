@@ -62,6 +62,10 @@ class ManjuApi:
             if path == '/api/v1/manju/ack-all':
                 self.send_json(manju.ack_all())
                 return True
+            if path == '/api/v1/manju/covers':
+                ids = body.get('ids') if isinstance(body.get('ids'), list) else []
+                self.send_json(manju.covers(ids))
+                return True
             if path == '/api/v1/manju/check':
                 self.send_json(manju.check())
                 return True

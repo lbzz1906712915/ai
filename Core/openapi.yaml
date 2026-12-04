@@ -1653,6 +1653,28 @@ paths:
           description: '{items:[...], count, cursor, hasMore}'
           content:
             application/json: { schema: { type: object } }
+  /api/v1/manju/covers:
+    post:
+      tags: [Tools]
+      operationId: manjuCovers
+      summary: 按 id 补漫剧封面
+      description: >-
+        搜索结果只有剧名和集数，封面要单独回上游读。上游按条线性变慢（1 部约 0.8 秒、
+        60 部约 10 秒），所以一次最多 60 部，页面按可视区分小批来取。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, items: { type: string }, maxItems: 60 }
+      responses:
+        '200':
+          description: '{items:[{id, cover}]}'
+          content:
+            application/json: { schema: { type: object } }
   /h5/{plugin}/{file}:
     get:
       tags: [Tools]
