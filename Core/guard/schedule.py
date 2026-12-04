@@ -19,9 +19,9 @@ import subprocess
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, dream, etf_job, frp88, git_daily, log, morning_audio,
-               opencode_bridge, opencode_distill, platform as host, proc, runtime, sentiment_job,
-               snapshot, util)
+from . import (bai_quota, cleanup, config, dream, etf_job, frp88, git_daily, log, manju,
+               morning_audio, opencode_bridge, opencode_distill, platform as host, proc,
+               runtime, sentiment_job, snapshot, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -709,6 +709,12 @@ _register('bai_baseline', 'b.ai 余额快照', '额度',
           lambda logger: _normalize('bai_baseline', bai_quota.snapshot), config.BAI_BASELINE_TIME,
           done=bai_quota.anchored_today, done_local=True,
           retry_in=600, max_retries=6, run_on_start=True)
+# 漫剧追更（2026-12-04 用户定）：每 3 小时扫一遍追更清单，新集/新季标红点。
+# 上游是社区逆向接口，抓取类任务失败给 2 次封顶，别在夜里没完没了地打。
+_register('manju', '漫剧追更检查', '内容',
+          '扫一遍红果漫剧追更清单，标出有新集或新一季的剧。',
+          lambda logger: _normalize('manju', manju.scan_once, ok_keys=('ok',)),
+          '00:00', every_seconds=3 * 3600, max_retries=2, run_on_start=True)
 
 
 # ---------------------------------------------------------------- 读：开关 / 点分 / 排班

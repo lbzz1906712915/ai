@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<title>漫剧追更</title>
+<style>
+  /* 配色与方寸/浏览器 App 同一套 token：容器页写 ?theme=dark|light，单开网页跟系统。 */
+  :root {
+    color-scheme: dark;
+    --bg:#000; --panel:#1A1A1A; --card:#1E1E1E; --card-2:#151515;
+    --line:#333; --line-soft:rgba(51,51,51,.62);
+    --fg:#EAF0F6; --fg-soft:#C6D2DC; --muted:#91A2AF;
+    --accent:#83C9F4; --accent-hi:#A6DBF8; --accent-ink:#04121D;
+    --ok:#70DEA7; --err:#F06A75; --warn:#F3C969;
+    --shadow:0 10px 26px rgba(0,0,0,.5);
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg:#EDEBE6; --panel:#F7F5F1; --card:#F7F5F1; --card-2:#E9E6E0;
+    --line:#DAD6CE; --line-soft:rgba(218,214,206,.85);
+    --fg:#121719; --fg-soft:#3C4753; --muted:#5C6A77;
+    --accent:#18669A; --accent-hi:#14567C; --accent-ink:#FFFFFF;
+    --ok:#1B8A5A; --err:#C2404C; --warn:#96690E;
+    --shadow:0 10px 24px rgba(24,28,33,.18);
+  }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font:15px/1.5 -apple-system, system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+    padding:10px; padding-top:max(8px, env(safe-area-inset-top));
+    padding-bottom:max(12px, env(safe-area-inset-bottom));
+    padding-left:max(10px, env(safe-area-inset-left));
+    padding-right:max(10px, env(safe-area-inset-right));
+    overscroll-behavior-y:contain; -webkit-user-select:none; user-select:none;
+  }
+  .wrap { max-width:640px; margin:0 auto; display:flex; flex-direction:column; gap:8px; }
+
+  /* 顶栏：两个页签（下拉整页刷新＝重读清单并补一次更新检查） */
+  .top { position:sticky; top:0; z-index:4; display:flex; align-items:center; gap:8px;
+         padding:4px 0 2px; background:var(--bg); }
+  .tabs { display:flex; gap:6px; background:var(--card-2); border:1px solid var(--line-soft);
+          border-radius:12px; padding:3px; flex:1 1 auto; }
+  .tab { flex:1 1 0; border:0; background:transparent; color:var(--muted);
+         font:inherit; font-size:13.5px; font-weight:600; padding:6px 6px; border-radius:9px;
+         min-height:34px; transition:background .16s, color .16s; }
+  .tab.on { background:var(--card); color:var(--fg); box-shadow:0 1px 3px rgba(0,0,0,.25); }
+  .tab .dot { display:inline-block; width:6px; height:6px; border-radius:50%;
+              background:var(--err); margin-left:5px; vertical-align:2px; }
+
+  /* 提示只做浮层，不占版面：出错、读盘中都在页脚下侧飘一下就收 */
+  .toast { position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom));
+           transform:translate(-50%,8px); max-width:calc(100% - 32px);
+           background:var(--panel); color:var(--fg-soft); border:1px solid var(--line);
+           border-radius:12px; padding:8px 14px; font-size:12.5px; line-height:1.45;
+           box-shadow:var(--shadow); opacity:0; pointer-events:none; z-index:9;
+           transition:opacity .16s, transform .16s; }
+  .toast.on { opacity:1; transform:translate(-50%,0); }
+  .toast.err { color:var(--err); border-color:var(--err); }
+  /* 带链接的浮层要能点：默认整层穿透，只有这种才接手势 */
+  .toast.tap { pointer-events:auto; }
+  .toast a { color:var(--accent); text-decoration:none; }
+
+  /* 一条追更：尺寸往紧凑收，一屏能多看两部 */
+  .row { display:flex; align-items:center; gap:9px; background:var(--card);
+         border:1px solid var(--line-soft); border-radius:12px; padding:8px 10px; margin-bottom:6px;
+         transition:border-color .16s, background .16s; }
+  .row:active { background:var(--card-2); }
+  .row.fresh { border-color:var(--err); }
+  .thumb { flex:0 0 auto; width:38px; height:50px; border-radius:8px; overflow:hidden;
+           background:var(--card-2); display:flex; align-items:center; justify-content:center;
+           color:var(--muted); font-size:15px; font-weight:700; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .info { flex:1 1 auto; min-width:0; }
+  .titlerow { display:flex; align-items:center; gap:6px; min-width:0; }
+  /* 名字不抢剩余宽度：抢了就会把标记顶到最右边，看着像右对齐 */
+  .name { flex:0 1 auto; min-width:0; font-size:14px; font-weight:600; white-space:nowrap;
+          overflow:hidden; text-overflow:ellipsis; }
+  .meta { font-size:11.5px; color:var(--muted); margin-top:2px; display:flex; flex-wrap:wrap;
+          align-items:center; gap:6px; }
+  /* 看没看过：紧跟剧名右侧，未看抢眼（红），已看退到背景里 */
+  .mark { flex:0 0 auto; font-size:10.5px; font-weight:700; padding:1px 6px; border-radius:5px;
+          letter-spacing:.02em; white-space:nowrap; }
+  .mark.new { background:var(--err); color:#fff; }
+  .mark.seen { color:var(--muted); border:1px solid var(--line-soft); font-weight:600; }
+  .delta { font-size:11px; font-weight:700; color:var(--err); }
+  .x { flex:0 0 auto; width:28px; height:28px; border:0; background:transparent;
+       color:var(--muted); border-radius:8px; font:inherit; font-size:13px; }
+  .x:active { background:var(--card-2); }
+
+  .empty { text-align:center; color:var(--muted); font-size:13px; padding:16px 10px;
+           line-height:1.7; }
+  .empty b { color:var(--fg-soft); font-weight:600; }
+
+  .sec { display:flex; align-items:center; gap:8px; padding:10px 2px 2px; }
+  .sec h3 { font-size:12px; font-weight:700; letter-spacing:.12em; color:var(--muted); }
+  .sec .line { flex:1 1 auto; height:1px; background:var(--line-soft); }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(104px,1fr)); gap:8px; }
+  .cell { background:var(--card); border:1px solid var(--line-soft); border-radius:12px;
+          padding:8px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .cell .t { font-size:12.5px; line-height:1.35; height:34px; overflow:hidden;
+             display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .cell .c { font-size:11px; color:var(--muted); }
+  .cell button { border:1px solid var(--line-soft); background:var(--card-2); color:var(--fg-soft);
+                 border-radius:8px; padding:5px 0; font:inherit; font-size:11.5px; font-weight:600;
+                 min-height:28px; }
+  .cell button.on { border-color:var(--ok); color:var(--ok); }
+
+  .searchbar { display:flex; gap:8px; }
+  .searchbar input { flex:1 1 auto; min-width:0; background:var(--card); color:var(--fg);
+                     border:1px solid var(--line-soft); border-radius:11px; padding:0 12px;
+                     min-height:40px; font:inherit; font-size:14px; outline:0; }
+  .searchbar button { flex:0 0 auto; border:0; background:var(--accent); color:var(--accent-ink);
+                      border-radius:11px; padding:0 16px; min-height:40px; font:inherit;
+                      font-size:14px; font-weight:700; }
+
+  @media (min-width:760px) {
+    .grid { grid-template-columns:repeat(auto-fill, minmax(132px,1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="tabs" role="tablist">
+      <button class="tab on" data-view="follow" role="tab">追更<i id="tabDot"></i></button>
+      <button class="tab" data-view="find" role="tab">搜索</button>
+    </div>
+  </div>
+
+  <section id="viewFollow">
+    <div id="followList"></div>
+  </section>
+  <section id="viewFind" hidden>
+    <div class="searchbar">
+      <input id="q" type="search" placeholder="搜漫剧名" enterkeyhint="search" autocomplete="off">
+      <button id="doSearch">搜索</button>
+    </div>
+    <div id="searchResult"></div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* 红果漫剧追更（守护 H5 2026-12-04）。
+   取数全部经守护 /api/v1/manju/*：openhongguo 的 wasm 与匿名设备都在 Mac 侧，页面只渲染。
+   追更清单每条只标「未看／已看」：点整张卡片跳 bilipai://search?keyword=剧名+第几季，
+   顺手把这剧标成已看；没装哔哩派时下方留一条网页搜索兜底。 */
+const q = new URLSearchParams(location.search);
+const androidId = q.get('android_id') || '';
+const themeParam = q.get('theme');
+document.documentElement.dataset.theme =
+  themeParam === 'light' || themeParam === 'dark' ? themeParam
+    : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+
+const $ = (id) => document.getElementById(id);
+const toastEl = $('toast');
+const followList = $('followList');
+const tabDot = $('tabDot');
+const GO_SCHEME = 'bilipai://search?keyword=';
+const GO_FALLBACK = 'https://search.bilibili.com/all?keyword=';
+
+let follows = { items: [], count: 0, freshCount: 0, unviewedCount: 0 };
+let searching = false;
+
+/** 搜索结果是唯一一块列表：模板只回传下标，不跨块共用。 */
+const lists = {
+  search: { el: 'searchResult', items: [], act: 'followSearch' },
+};
+
+/** 一句话提示走浮层：不占版面，也不把列表往下推。空文本＝立刻收掉。 */
+let toastTimer = 0;
+function toast(text, isErr, asHtml) {
+  clearTimeout(toastTimer);
+  if (!text) {
+    toastEl.classList.remove('on', 'err');
+    return;
+  }
+  if (asHtml) toastEl.innerHTML = text; else toastEl.textContent = text;
+  toastEl.className = 'toast on' + (isErr ? ' err' : '') + (asHtml ? ' tap' : '');
+  // 报错留久一点；过程提示（读盘中）自行让位给后面的结果
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), isErr ? 4000 : 1800);
+}
+const hint = (text, isErr) => toast(text, isErr, false);
+
+async function api(path, options) {
+  const res = await fetch(path, Object.assign({ headers: { 'X-Android-ID': androidId } }, options || {}));
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch (_) { throw new Error('守护返回的不是 JSON'); }
+  if (!res.ok || data.ok === false) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+const post = (path, body) => api(path, {
+  method: 'POST',
+  headers: { 'X-Android-ID': androidId, 'Content-Type': 'application/json' },
+  body: JSON.stringify(body || {}),
+});
+
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** 整张卡片就是入口：点了直接跳哔哩派，同时把这剧标成已看（红点当场消）。
+ *  先改本地数据再跳——跳系统应用会打断后面这几行，等接口回来再刷就来不及了。 */
+function goBilipai(item) {
+  if (!item) return;
+  if (!item.viewed) {
+    item.viewed = true;
+    item.hasNew = false;
+    item.change = '';
+    item.newEpisodes = 0;
+    follows.freshCount = (follows.items || []).filter((x) => x.hasNew).length;
+    follows.unviewedCount = (follows.items || []).filter((x) => !x.viewed).length;
+    renderFollows();
+    post('/api/v1/manju/ack', { id: item.id }).catch(() => {});
+  }
+  const kw = encodeURIComponent(item.keyword || item.title || '');
+  toast('没跳过去？<a href="' + GO_FALLBACK + kw + '">用浏览器搜「' +
+    esc(item.keyword || item.title || '') + '」</a>', false, true);
+  location.href = GO_SCHEME + kw;
+}
+
+function thumbHtml(item) {
+  const ch = esc((item.title || '?').slice(0, 1));
+  return item.cover
+    ? '<div class="thumb"><img src="' + esc(item.cover) + '" alt="" loading="lazy" ' +
+      'onerror="this.parentNode.textContent=\'' + ch + '\'"></div>'
+    : '<div class="thumb">' + ch + '</div>';
+}
+
+function metaOf(item) {
+  const parts = [];
+  if (item.hasNew && item.change === 'new-season') parts.push('<span class="delta">新一季</span>');
+  else if (item.hasNew && item.change === 'new-episodes' && item.newEpisodes > 0) {
+    parts.push('<span class="delta">+' + item.newEpisodes + ' 集</span>');
+  } else if (item.hasNew && item.change === 'ended') parts.push('<span class="delta">已完结</span>');
+  parts.push(esc(item.seasonLabel || '第1季'));
+  parts.push(esc(item.episodeCount ? item.episodeCount + ' 集' : '集数未知'));
+  if (item.seasonCount > 1) parts.push('共 ' + item.seasonCount + ' 季');
+  return parts.join(' · ');
+}
+
+function renderFollows() {
+  const items = follows.items || [];
+  tabDot.innerHTML = (follows.unviewedCount || 0) > 0 ? '<span class="dot"></span>' : '';
+  if (!items.length) {
+    followList.innerHTML = '<div class="empty">还没有追更的漫剧。<br>' +
+      '切到「搜索」页，给想看的剧点<b>追更</b>。</div>';
+    return;
+  }
+  followList.innerHTML = items.map((it, i) =>
+    '<div class="row' + (it.hasNew ? ' fresh' : '') + '" data-i="' + i + '">' +
+      thumbHtml(it) +
+      '<div class="info">' +
+        '<div class="titlerow"><span class="name">' + esc(it.title) + '</span>' +
+          '<span class="mark ' + (it.viewed ? 'seen">已看' : 'new">未看') + '</span></div>' +
+        '<div class="meta">' + metaOf(it) + '</div>' +
+      '</div>' +
+      '<button class="x" data-act="unfollow" data-i="' + i + '" ' +
+        'title="取消追更" aria-label="取消追更">✕</button>' +
+    '</div>').join('');
+}
+
+async function loadFollows(silent) {
+  try {
+    follows = await api('/api/v1/manju/follows');
+    renderFollows();
+    if (!silent) hint('');
+  } catch (e) {
+    hint('读不到追更清单：' + e.message, true);
+  }
+}
+
+/** 只有下拉刷新（整页 reload）才补一次更新检查。
+ *  普通打开不查：守护取数是单进程串行，一查就是十几秒，会把搜索页的取数全堵在后面。
+ *  红点由守护自己每 3 小时巡检维护，普通打开看的是台账，够用。 */
+async function checkOnOpen() {
+  if (!(follows.items || []).length) return;
+  let reloaded = false;
+  try {
+    const nav = performance.getEntriesByType('navigation')[0];
+    reloaded = !!nav && nav.type === 'reload';
+  } catch (_) { /* 老内核没有 performance：当普通打开，不查 */ }
+  if (!reloaded) return;
+  try {
+    await post('/api/v1/manju/check', {});
+    await loadFollows(true);
+  } catch (_) { /* 检查失败就维持现有清单，不额外弹提示 */ }
+}
+
+function cellHtml(item, i, act) {
+  return '<div class="cell">' +
+    '<div class="t">' + esc(item.title) + '</div>' +
+    '<div class="c">' + esc(item.rightText || (item.episodeCount ? item.episodeCount + ' 集' : '')) + '</div>' +
+    '<button data-act="' + act + '" data-i="' + i + '" class="' + (item.followed ? 'on' : '') + '">' +
+      (item.followed ? '已追更' : '追更') + '</button>' +
+  '</div>';
+}
+
+function renderSearch() {
+  const box = lists.search;
+  const el = $(box.el);
+  if (!box.items.length) {
+    el.innerHTML = '<div class="empty">没搜到漫剧，换个说法试试</div>';
+    return;
+  }
+  el.innerHTML = '<div class="sec"><h3>找到 ' + box.items.length + ' 部' +
+      (box.more ? '（还在翻）' : '') + '</h3><div class="line"></div></div>' +
+    '<div class="grid">' + box.items.map((x, i) => cellHtml(x, i, box.act)).join('') + '</div>';
+}
+
+/** 上游的召回比关键词松：真正带这个词的只有几十部，后面还拖着上百条同级漫剧。
+ *  有标题带词的，就只给这些（按原顺序）；一个都没有才退回上游给的整批。 */
+function filterByKeyword(kw) {
+  const box = lists.search;
+  const hit = box.items.filter((it) => (it.title || '').includes(kw));
+  if (hit.length) box.items = hit;
+}
+
+/** 搜一个词：拿到第一页就先画出来，再顺着游标往下追。
+ *  上游首页固定只回 6 条，第二页才是整页（一两百条），所以两页基本就到底；
+ *  长尾的词会多翻一两页，翻到「一整页没有新剧」为止。 */
+async function doSearch() {
+  const kw = $('q').value.trim();
+  if (!kw || searching) return;
+  searching = true;
+  const btn = $('doSearch');
+  btn.disabled = true;
+  btn.textContent = '搜索中';
+  $('searchResult').innerHTML = '<div class="empty">搜索中…</div>';
+  const box = lists.search;
+  box.items = [];
+  box.more = false;
+
+  const seen = new Set();
+  const push = (items) => {
+    let fresh = 0;
+    for (const it of items || []) {
+      if (!it.id || seen.has(it.id)) continue;
+      seen.add(it.id);
+      box.items.push(it);
+      fresh++;
+    }
+    return fresh;
+  };
+
+  try {
+    let cursor = '';
+    for (let page = 0; page < 4; page++) {
+      const r = await api('/api/v1/manju/search?q=' + encodeURIComponent(kw) +
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const fresh = push(r.items);
+      if (!fresh) break;
+      box.more = Boolean(r.hasMore && r.cursor);
+      renderSearch();
+      if (!box.more) break;
+      cursor = r.cursor;
+    }
+    box.more = false;
+    filterByKeyword(kw);
+    renderSearch();
+  } catch (e) {
+    if (box.items.length) { filterByKeyword(kw); renderSearch(); }
+    else $('searchResult').innerHTML = '<div class="empty">搜索失败</div>';
+    hint('搜索失败：' + e.message, true);
+  } finally {
+    searching = false;
+    btn.disabled = false;
+    btn.textContent = '搜索';
+  }
+}
+
+async function toggleFollow(name, i, btn) {
+  const item = lists[name].items[i];
+  if (!item) return;
+  btn.disabled = true;
+  try {
+    if (item.followed) {
+      await post('/api/v1/manju/unfollow', { id: item.id });
+      item.followed = false;
+    } else {
+      await post('/api/v1/manju/follow', { id: item.id });
+      item.followed = true;
+    }
+    btn.textContent = item.followed ? '已追更' : '追更';
+    btn.classList.toggle('on', item.followed);
+    await loadFollows(true);
+  } catch (e) {
+    hint((item.followed ? '取消失败：' : '关注失败：') + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---- 事件 ----
+document.querySelectorAll('.tab').forEach((t) => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((x) => x.classList.remove('on'));
+    t.classList.add('on');
+    const isFollow = t.dataset.view === 'follow';
+    $('viewFollow').hidden = !isFollow;
+    $('viewFind').hidden = isFollow;
+    if (isFollow) { hint(''); loadFollows(true); }
+    else { hint(''); $('q').focus(); }
+  });
+});
+
+$('doSearch').addEventListener('click', doSearch);
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
+
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  const row = e.target.closest('.row');
+  if (!btn) {
+    if (row) goBilipai(follows.items[+row.dataset.i]);
+    return;
+  }
+  const act = btn.dataset.act;
+  const i = +btn.dataset.i;
+  if (act === 'unfollow') {
+    btn.disabled = true;
+    try {
+      await post('/api/v1/manju/unfollow', { id: follows.items[i].id });
+      await loadFollows(true);
+      hint('已取消追更');
+    } catch (err) {
+      hint('取消失败：' + err.message, true);
+    } finally { btn.disabled = false; }
+    return;
+  }
+  if (act === 'followSearch') { toggleFollow('search', i, btn); return; }
+});
+
+loadFollows().then(checkOnOpen);
+</script>
+</body>
+</html>

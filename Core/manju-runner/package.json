@@ -1,0 +1,10 @@
+{
+  "name": "manju-runner",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "红果漫剧取数薄壳：openhongguo wasm 只在这里加载，守护经 stdin/stdout 驱动",
+  "dependencies": {
+    "openhongguo": "0.4.1"
+  }
+}

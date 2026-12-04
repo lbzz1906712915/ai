@@ -1498,6 +1498,161 @@ paths:
           description: 'Envelope 风格回包：{ok:true, items:[...], fetchedAt, session}'
           content:
             application/json: { schema: { type: object } }
+  /api/v1/manju/follows:
+    get:
+      tags: [Tools]
+      operationId: manjuFollows
+      summary: 红果漫剧追更清单
+      description: >-
+        追更台账落守护 STATE_DIR/manju-follows.json，多设备共用。每条给当前季（seasonIndex）、
+        集数（episodeCount）、上次看过的基线（lastSeasonIndex / lastEpisodeCount）与是否有更新
+        （hasNew，change=new-season|new-episodes|ended）。keyword 是交给哔哩派搜索的词（剧名 +
+        第几季），bilipai 为生成好的深链，fallback 是没装哔哩派时的网页搜索。只读本地文件，不打上游。
+      responses:
+        '200':
+          description: '{items, count, freshCount, updatedAt, serverTime}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/manju/follow:
+    post:
+      tags: [Tools]
+      operationId: manjuFollow
+      summary: 追更一部漫剧
+      description: >-
+        入参 {id}（红果剧 id）。首次追更以当前季/集数为基线，不立刻报有更新；已在清单里回
+        existed=true。需要读一次上游拿剧与合集合集（多季剧才有 seasons）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: '红果剧 id（discover/follows 里的 id）' }
+      responses:
+        '200':
+          description: '{ok:true, item, existed}'
+          content:
+            application/json: { schema: { type: object } }
+        '404': { description: not_found：上游查不到这部剧 }
+        '409': { description: too_many：追更清单达到上限 }
+  /api/v1/manju/unfollow:
+    post:
+      tags: [Tools]
+      operationId: manjuUnfollow
+      summary: 取消追更
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '200':
+          description: '{ok:true, removed}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/manju/ack:
+    post:
+      tags: [Tools]
+      operationId: manjuAck
+      summary: 标记一部已看过
+      description: 把基线推到当前季/集数，红点消失；不删除追更。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '200':
+          description: '{ok:true, item}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/manju/ack-all:
+    post:
+      tags: [Tools]
+      operationId: manjuAckAll
+      summary: 全部标为已看过
+      responses:
+        '200':
+          description: '{ok:true, acked}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/manju/check:
+    post:
+      tags: [Tools]
+      operationId: manjuCheck
+      summary: 立即扫一遍追更清单
+      description: >-
+        逐部读最新季/集数并标更新（新一季：季号变大；新一集：同季集数变大；完结：状态从
+        更新中变已完结）。返回本轮结果，不推进基线（基线只在 ack 时推进）。定时任务每 3 小时
+        也会跑同一条路径。
+      responses:
+        '200':
+          description: '{ok:true, checked, freshCount, items:[...]}'
+          content:
+            application/json: { schema: { type: object } }
+        '504': { description: timeout：上游没在时限内回话 }
+  /api/v1/manju/discover:
+    get:
+      tags: [Tools]
+      operationId: manjuDiscover
+      summary: 漫剧发现（在更）
+      description: >-
+        红果漫剧频道分页（upstream shortFilter，genre=comic_series）。status 缺省
+        creation_status_1（实测这一档才是「更新至 N 集」，_0 全是完结）；cursor 取上一页回包。
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 18, minimum: 1, maximum: 30 }, description: 每页条数 }
+        - { name: cursor, in: query, schema: { type: string }, description: 上一页的 cursor }
+        - { name: status, in: query, schema: { type: string, default: creation_status_1 }, description: creation_status_0=完结 / _1=在更 }
+      responses:
+        '200':
+          description: '{items:[{id,title,cover,episodeCount,seasonIndex,status,rightText,multiSeason,followed}], cursor, hasMore}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/manju/ranking:
+    get:
+      tags: [Tools]
+      operationId: manjuRanking
+      summary: 漫剧榜
+      responses:
+        '200':
+          description: '{items:[...]}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/manju/releases:
+    get:
+      tags: [Tools]
+      operationId: manjuReleases
+      summary: 漫剧上新日历
+      parameters:
+        - { name: date, in: query, schema: { type: string }, description: 'YYYYMMDD，缺省今天' }
+      responses:
+        '200':
+          description: '{date, dates[], items:[...]}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/manju/search:
+    get:
+      tags: [Tools]
+      operationId: manjuSearch
+      summary: 搜红果漫剧（按游标翻页：首页只回 6 条，后面每页最多两百条）
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string }, description: 剧名关键词 }
+        - { name: cursor, in: query, required: false, schema: { type: string }, description: 上一页回的 cursor，首页不传 }
+      responses:
+        '200':
+          description: '{items:[...], count, cursor, hasMore}'
+          content:
+            application/json: { schema: { type: object } }
   /h5/{plugin}/{file}:
     get:
       tags: [Tools]

@@ -7,7 +7,7 @@
 import urllib.parse
 
 from . import api_usage, config
-from .api import (AsrApi, BridgeApi, FilesApi, LogsApi, MediaApi,
+from .api import (AsrApi, BridgeApi, FilesApi, LogsApi, ManjuApi, MediaApi,
                   RulesApi, ServicesApi, SkillsApi, SystemApi, UnitsApi)
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
@@ -140,6 +140,16 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/units/{id}/actions/{verb}'},
             {'method': 'GET', 'path': '/api/v1/snapshot'},
             {'method': 'GET', 'path': '/api/v1/records'},
+            {'method': 'GET', 'path': '/api/v1/manju/follows'},
+            {'method': 'POST', 'path': '/api/v1/manju/follow'},
+            {'method': 'POST', 'path': '/api/v1/manju/unfollow'},
+            {'method': 'POST', 'path': '/api/v1/manju/ack'},
+            {'method': 'POST', 'path': '/api/v1/manju/ack-all'},
+            {'method': 'POST', 'path': '/api/v1/manju/check'},
+            {'method': 'GET', 'path': '/api/v1/manju/discover'},
+            {'method': 'GET', 'path': '/api/v1/manju/ranking'},
+            {'method': 'GET', 'path': '/api/v1/manju/releases'},
+            {'method': 'GET', 'path': '/api/v1/manju/search'},
             {'method': 'GET', 'path': '/api/v1/tools'},
             {'method': 'GET', 'path': '/api/v1/api-docs'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart']},
@@ -178,6 +188,9 @@ def control_help():
                 '/api/v1/h5/tools': '扩展工具清点',
                 '/api/v1/h5/pull': '扩展工具离线包',
                 '/api/v1/stocks/quotes': '自选股实时行情',
+                '/api/v1/manju/follows': '漫剧追更清单',
+                '/api/v1/manju/discover': '漫剧发现（在更）',
+                '/api/v1/manju/check': '漫剧立即检查更新',
             },
             'segments': {
                 'memory': '记忆', 'search': '检索', 'doc': '文档',
@@ -297,7 +310,9 @@ for _m, _rs in {
              ('tools', 'POST', '/v1/android/build'),
              ('mgmt', 'POST', '/api/v1/asr/warm'), ('mgmt', 'POST', '/api/v1/asr/dictate'),
              ('mgmt', 'GET', '/api/v1/asr/hotwords'),
-             ('mgmt', 'POST', '/api/v1/asr/hotwords')],
+             ('mgmt', 'POST', '/api/v1/asr/hotwords'),
+             ('mgmt', 'GET', '/api/v1/asr/engines'),
+             ('mgmt', 'POST', '/api/v1/asr/engine')],
     'Git': [('tools', 'POST', '/v1/git/sync')],
     '密钥': [('tools', 'GET', '/v1/secret'), ('tools', 'GET', '/v1/secret/{category}'),
              ('tools', 'POST', '/v1/secret/{category}'),
@@ -510,7 +525,7 @@ def _api_docs_payload(with_spec=False):
 
 
 class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi,
-              UnitsApi, AsrApi, RulesApi, SkillsApi):
+              UnitsApi, AsrApi, RulesApi, SkillsApi, ManjuApi):
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
@@ -589,7 +604,8 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
 
         for handle in (self._get_system, self._get_media, self._get_files,
                        self._get_logs, self._get_services, self._get_bridge,
-                       self._get_units, self._get_asr, self._get_rules, self._get_skills):
+                       self._get_units, self._get_asr, self._get_rules, self._get_skills,
+                       self._get_manju):
             if handle(parsed):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)
@@ -636,7 +652,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
             return
         for handle in (self._post_system, self._post_media, self._post_files,
                        self._post_services, self._post_bridge, self._post_units,
-                       self._post_asr, self._post_rules):
+                       self._post_asr, self._post_rules, self._post_manju):
             if handle(body):
                 return
         self.send_json({'ok': False, 'error': 'not-found'}, 404)

@@ -5,6 +5,7 @@
 """
 
 from .asr import AsrApi
+from .manju import ManjuApi
 from .system import SystemApi
 from .media import MediaApi
 from .files import FilesApi
@@ -17,6 +18,7 @@ from .skills import SkillsApi
 
 __all__ = [
     'AsrApi',
+    'ManjuApi',
     'SystemApi',
     'MediaApi',
     'FilesApi',
