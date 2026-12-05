@@ -67,7 +67,12 @@ const DEFAULT_GATES = {
       [".pytest_cache/", "测试缓存"],
       [".dbg/", "调试产物"],
       ["Core/state/", "运行状态：日志/缓存/锁/密钥"],
-      ["runtime/", "服务运行时数据与日志，看末尾用 tail -n 100"],
+      // 不按目录名一刀切：runtime/ 下混着真源码（practice-back 的 pycore 有 10+ 个 .py）。
+      // 判据换成实际内容——只禁其中的运行数据子目录（2026-12-05：35 次 runtime 拒绝里 17 次打的是源码）。
+      ["runtime/logs/", "服务运行日志，看末尾用 tail -n 100"],
+      ["runtime/data/", "服务运行时数据（sqlite、上传件）"],
+      ["runtime/uploads/", "上传件，二进制"],
+      ["runtime/cache/", "运行时缓存"],
       ["output/", "逐日重渲染的成品"],
       [".tmp/", "临时产物区"],
       [".git/", "仓库历史，用 git 命令查"],
@@ -83,9 +88,13 @@ const DEFAULT_GATES = {
     fileWrite: { n: 24, windowMs: 600000 },
     scratchChurn: { n: 12, windowMs: 600000 },
     // A 只读长跑：连续这么多次调用没有写入、也没有问用户，就注入一句提醒（不拦）
-    readOnlyNudge: { n: 25 },
-    // B 同一目标反复探：同一文件或同一设备在窗口内被点名超过 n 次，拦这一次并清零
-    targetProbe: { n: 6, windowMs: 600000 },
+    // 2026-12-05 25→50：实测 10 天注入 188 次，等于给每个长活插话
+    readOnlyNudge: { n: 50 },
+    // B 同一目标反复探：同一份材料（只算源码/配置/文档）在窗口内被点名超过 n 次，拦这一次并清零
+    // 2026-12-05 6→15：旧口径把解释器/工具二进制与本机回环端口都算目标，占全部熔断 67%
+    // skipBytes：超过单次读取上限的文件必须分几次读，读全它本身就会撞上限，所以不计次。
+    // 值与 opencode.json 的 tool_output.max_bytes 保持一致。
+    targetProbe: { n: 15, windowMs: 600000, skipBytes: 51200 },
     idleGapMs: 180000,
   },
   shell: {
@@ -232,13 +241,15 @@ type Session = {
   realWriteAt: number[]
   /** 临时脚本路径 → 最近改写时刻 */
   scratchAt: Record<string, number[]>
+  /** 已把完整拒绝理由给过的（工具 + 原因）指纹：同一会话同一原因只说一次 */
+  denySeen: Set<string>
 }
 const sessions = new Map<string, Session>()
 
 function sessionOf(sessionID: string): Session {
   let s = sessions.get(sessionID)
   if (!s) {
-    s = { realWriteAt: [], scratchAt: {} }
+    s = { realWriteAt: [], scratchAt: {}, denySeen: new Set() }
     sessions.set(sessionID, s)
   }
   return s
@@ -266,17 +277,35 @@ const nudges = new Map<string, number>()
 const DEVICE_RE = /\b\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}\b/g
 const PATH_RE = /(?:^|[\s"'=(<>|;,])((?:~|\/)[\w.@+\-/]*)/g
 
+// 只有源码/配置/文档算"同一份材料"。
+// 解释器与工具（python3.14、adb、node、uv）每次都被当成"同一个目标"，跑十个不同脚本就撞上限，
+// 实测这类误判占全部熔断的一半以上（2026-12-05 统计）。没有源码后缀的一律不计。
+const SOURCE_EXT = /\.(py|pyi|ts|tsx|js|jsx|mjs|cjs|kt|kts|java|swift|m|mm|h|c|cc|cpp|rs|go|rb|php|lua|sh|bash|zsh|html|htm|css|scss|less|vue|svelte|json|json5|toml|yaml|yml|ini|cfg|conf|md|mdx|txt|xml|gradle|properties)$/i
+
+/** 本机回环不是"另一台设备"：网关 127.0.0.1:8888 会被反复点名，计进目标只会误伤 */
+function isLoopback(ip: string): boolean {
+  return ip.startsWith("127.") || ip === "0.0.0.0" || ip === "::1" || ip === "[::1]"
+}
+
 /** 这一次调用点名了哪些"同一份材料"；写操作不参与（写有自己的判据） */
 function targetsOf(input: any): string[] {
   const out = new Set<string>()
+  // 超过单次读取上限的文件，读全它必须分几次点名同一个文件。这种"重复"是读取上限造成的，
+  // 不是换着关键词乱翻（10 天日志：253 次 probe 熔断里 131 次的目标就是这种大文件）。
+  const skipBytes = TH.targetProbe?.skipBytes ?? 51200
   const add = (p: string): void => {
     const abs = absOf(p)
     if (!abs) return
+    if (!SOURCE_EXT.test(abs)) return
+    if (underDenyDirs(abs)) return
+    let st
     try {
-      if (!statSync(abs).isFile()) return
+      st = statSync(abs)
     } catch {
       return
     }
+    if (!st.isFile()) return
+    if (st.size > skipBytes) return
     out.add("file:" + abs)
   }
   const explicit = targetPath(input)
@@ -284,7 +313,10 @@ function targetsOf(input: any): string[] {
   const body = typeof input?.command === "string" ? input.command : ""
   if (body) {
     for (const m of body.matchAll(PATH_RE)) add(m[1])
-    for (const m of body.matchAll(DEVICE_RE)) out.add("dev:" + m[0])
+    for (const m of body.matchAll(DEVICE_RE)) {
+      if (isLoopback(m[0].split(":")[0])) continue
+      out.add("dev:" + m[0])
+    }
   }
   return [...out]
 }
@@ -502,6 +534,17 @@ function isNamedFile(tok: string, cwd: string): boolean {
   }
 }
 
+/** 相对式 token 是否真是 cwd 下的目录（`grep foo answer_result` 里的 answer_result 未必是目录） */
+function isDirAt(tok: string, cwd: string): boolean {
+  const abs = absOf(tok, cwd)
+  if (!abs) return false
+  try {
+    return statSync(abs).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 // 首启灌值。放这里（而不是 loadGates 里），是因为上面那些变量此时才都声明完。
 applyGates(loadGates())
 
@@ -522,10 +565,13 @@ function denyReason(tool: string, input: any): string | null {
     if (DENY_EXT.test(scope)) {
       return `${scope} 按后缀就是二进制/归档/数据库/日志，搜进来只有乱码`
     }
-    const dir = underDenyDirs(scope)
-    if (dir) return `${scope} 在禁扫目录（${dir}），别扫这里；要什么文件直接点名读`
-    const heavy = scanRootBlock(scope)
-    if (heavy) return heavy
+    // 点名的是 .tmp 里自己刚落的那个文件：放行（规则要求脚本先落 .tmp 再跑）
+    if (!isNamedFile(scope, SCAN_ROOT)) {
+      const dir = underDenyDirs(scope)
+      if (dir) return `${scope} 在禁扫目录（${dir}），别扫这里；要什么文件直接点名读`
+      const heavy = scanRootBlock(scope)
+      if (heavy) return heavy
+    }
   }
   // shell：命令里把禁扫目录当搜索根（rg/grep -r/find/tree/fd/ls -R）就拦；
   // tail/head/stat/ls/du 这类只看大小与末尾的用法不拦，点名读其中某个已知文件也不算扫。
@@ -571,23 +617,51 @@ function denyReason(tool: string, input: any): string | null {
       // 该命令自己的 cd 已经算进 cwd 了；这里只看搜索根
       const roots: string[] = []
       let namedFiles = 0
+      // grep/rg/ag/ack/fd 的第一个非选项是匹配式，不是根。在这里点名跳过，
+      // 不能事后再 roots.shift()：前面的 token 已被过滤掉，shift 会把真根吃掉。
+      let patternSeen = false
+      const grepLike = /^(grep|rg|ag|ack|fd)$/.test(verb)
+      // 只看命令自身的参数：管道后半段的 `2>/dev/null`、`:`、正则里的 `Series\b` 都不是根。
+      // 之前把它们当路径，297 条拦截里 172 条是这么来的（2026-12-05 统计）。
       for (let i = 0; i < toks.length; i++) {
         const tok = toks[i]
         if (!tok || tok.startsWith("-")) continue
+        // 重定向（2>/dev/null、>out、&>x）与 shell 标点都不是路径。
+        // 注意别把 `.` 排除掉：`grep -rn x .` 就是要认出来的宽根
+        if (/^(?:\d*[<>]|&>|&>>)/.test(tok) || /^[:;|&()]+$/.test(tok)) continue
         // 上一个 token 是"要吃值"的选项：这是它的值（-name / -path / -e），不是搜索根
-        if (needsValue(toks[i - 1] ?? "")) continue
+        if (needsValue(toks[i - 1] ?? "")) {
+          // grep -e <pattern> / --regexp=<pattern>：匹配式已经给过了
+          if (/^--regexp/.test(toks[i - 1]) || toks[i - 1] === "-e") patternSeen = true
+          continue
+        }
+        if (grepLike && !patternSeen) {
+          patternSeen = true
+          continue
+        }
         if (/[*?[{]/.test(tok)) continue // 通配式，不是根
+        // 带正则元字符（\b \| ^ $ ( )）的是匹配式，不是路径
+        if (/[\\|^$()]/.test(tok)) continue
         // 点名的已存在文件：grep 它不算递归扫目录（禁扫目录里的已知文件也一样）
         if (isNamedFile(tok, cwd)) {
           namedFiles++
           continue
         }
+        // 不带路径分隔符、也不以 / ~ . 开头的词：只有当它确实是 cwd 下存在的目录时才算搜索根，
+        // 否则是匹配式/普通参数。之前 `grep -n foo answer_result` 会把参数当路径，
+        // 再拼到运行时目录下，于是判成"递归扫禁扫目录"（2026-12-05 统计 172 条）。
+        if (!/[/~]/.test(tok) && !/^\./.test(tok)) {
+          if (!isDirAt(tok, cwd)) continue
+        }
         roots.push(tok)
       }
-      // grep/rg/ag/ack/fd 的第一个非选项是匹配式；find/tree/ls 的第一个才是根
-      if (/^(grep|rg|ag|ack|fd)$/.test(verb)) roots.shift()
-      // 没有搜索根：要么是管道读标准输入，要么点名的是具体文件——都不是递归扫
-      if (!roots.length && (namedFiles > 0 || fedByPipe) && /^(grep|rg|ag|ack)$/.test(verb)) continue
+      // 没有搜索根：要么是管道读标准输入，要么点名的是具体文件——都不是递归扫。
+      // grep 不带 -r 且已经给过匹配式，就是读标准输入，不是扫目录。
+      const recursiveFlag = toks.some((t) => /^-[a-zA-Z]*[rR]/.test(t) || t === "--recursive" || t === "--dereference-recursive")
+      if (!roots.length && /^(grep|rg|ag|ack)$/.test(verb)) {
+        if (namedFiles > 0 || fedByPipe) continue
+        if (patternSeen && !recursiveFlag) continue
+      }
       const realRoots = roots.length ? roots : ["."]
       for (const r of realRoots) {
         const why = underDenyDirs(r, cwd)
@@ -706,12 +780,15 @@ export default Plugin.define({
         // 被拒的调用不算"本轮调了工具"：它没执行、没进上下文、没推进任务。
         t.denied += 1
         log("deny", { sessionID, tool, target: String(targetPath(input) ?? ""), reason: denied })
-        throw new Error(
-          `[入口闸] ${denied}。` +
-          `要找已知文件就点名读；要全仓搜按关键词定位到具体目录再搜。` +
-          `日志用 tail -n 100，版本读 assets/runtime/runtime.json，` +
-          `会话正文 curl 127.0.0.1:8888/v1/opencode/session/digest，行情 curl 127.0.0.1:8888/v1/market。`,
-        )
+        // 同一会话同一条拒绝只说一次完整版（10 天日志：39 万字符拒绝文案要随每次请求重发，
+        // 其中 45% 是每条都附的固定尾注；同一会话同一原因重复最多 328 次，说第二遍也是白说）
+        const key = tool + "|" + denied
+        const seen = sessionOf(sessionID).denySeen
+        if (seen.has(key)) {
+          throw new Error(`[入口闸] 同一个拦法又来了：${denied.slice(0, 60)}。理由见上一条，别再重试同一处。`)
+        }
+        seen.add(key)
+        throw new Error(`[入口闸] ${denied}。要点：点名读文件，搜索先定位子目录，日志用 tail -n 100。`)
       }
       t.tools += 1
 

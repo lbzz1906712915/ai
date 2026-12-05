@@ -7,7 +7,7 @@
 // 这里只测还保留的判据（删掉的判据不该再有用例，否则测试会把机制悄悄带回来）。
 // 2026-11-22 再加两条（用户拍板 A+B）：A 只读长跑提醒（注入一句，不拦）、
 // B 同一目标反复探（同一文件/同一设备被点名超限就拦一次并清零）。
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
 const ROOT = "/Users/mac/AI/.tmp/fuse-selftest"
@@ -113,11 +113,13 @@ for (const filePath of realFiles) {
 check(`新目标连着扫 ${realFiles.length} 个不拦`, explore.every((v) => v === "pass"), true)
 
 // 4c. 同一份材料换着关键词反复查：按"同一目标"拦，每超限一次拦一次、拦完清零
+// 用小文件：超过 probe.skipBytes 的大文件不计次（见 4f），那是另一条判据
+const PROBE_FILE = "/Users/mac/AI/Core/guard/runtime.py"
 const PROBE_N = FUSE.targetProbe.n
 const sameFile = []
 for (let i = 0; i < 3 * (PROBE_N + 1); i++) {
   sameFile.push(await call("ses_same_file", "shell",
-    { command: `grep -n "line ${i}" /Users/mac/AI/Core/guard/tools.py` }, 3000))
+    { command: `grep -n "line ${i}" ${PROBE_FILE}` }, 3000))
 }
 check(`同目标连查 ${3 * (PROBE_N + 1)} 次：每 ${PROBE_N + 1} 次拦一次`,
   sameFile.filter((v) => v === "block").length, 3)
@@ -128,17 +130,17 @@ check("拦完清零，紧接着同目标放行", sameFile[PROBE_N + 1], "pass")
 const editLoop = []
 for (let i = 0; i < 12; i++) {
   editLoop.push(await call("ses_edit_loop", "edit",
-    { filePath: "/Users/mac/AI/Core/guard/tools.py", oldString: `x${i}`, newString: `y${i}` }, 2000))
+    { filePath: PROBE_FILE, oldString: `x${i}`, newString: `y${i}` }, 2000))
   // 读带不同 offset：避开"同一调用原样重发"那条判据，单测 B 的清零
   editLoop.push(await call("ses_edit_loop", "read",
-    { filePath: "/Users/mac/AI/Core/guard/tools.py", offset: i + 1 }, 2000))
+    { filePath: PROBE_FILE, offset: i + 1 }, 2000))
 }
 check("改→读循环 12 轮不拦", editLoop.every((v) => v === "pass"), true)
 // 写完就不读了，又回到只读翻材料：照样按上限拦
 const readOnlyAfterEdit = []
 for (let i = 0; i < PROBE_N + 1; i++) {
   readOnlyAfterEdit.push(await call("ses_edit_loop", "read",
-    { filePath: "/Users/mac/AI/Core/guard/tools.py", offset: 100 + i }, 2000))
+    { filePath: PROBE_FILE, offset: 100 + i }, 2000))
 }
 check("停写后纯读照拦", readOnlyAfterEdit.filter((v) => v === "block").length, 1)
 
@@ -150,6 +152,35 @@ for (let i = 0; i < PROBE_N + 1; i++) {
 }
 check(`同一设备前 ${PROBE_N} 次放行`, dev.slice(0, PROBE_N).every((v) => v === "pass"), true)
 check("同一设备第 N+1 次拦", dev[PROBE_N], "block")
+
+// 4d-2. 解释器/工具二进制不算"材料"：跑十个不同脚本全放行
+const runtimeProbe = []
+for (let i = 0; i < PROBE_N + 5; i++) {
+  runtimeProbe.push(await call("ses_runtime_probe", "shell",
+    { command: `/Users/mac/AI/assets/runtime/python/cpython-3.14.10/bin/python3.14 /Users/mac/AI/.tmp/p${i}.py` }, 1000))
+}
+check(`解释器路径连着点名 ${PROBE_N + 5} 次不拦`, runtimeProbe.every((v) => v === "pass"), true)
+
+// 本机回环端口不算"另一台设备"：网关 127.0.0.1:8888 会被反复点名
+const loopProbe = []
+for (let i = 0; i < PROBE_N + 5; i++) {
+  loopProbe.push(await call("ses_loop_probe", "shell",
+    { command: `curl -s "http://127.0.0.1:8888/v1/health?n=${i}"` }, 1000))
+}
+check(`本机回环端口连着点名 ${PROBE_N + 5} 次不拦`, loopProbe.every((v) => v === "pass"), true)
+
+// 4f. 超过单次读取上限的文件：读全它必须分几次点名，这种重复是上限造成的，不计次
+const SKIP_BYTES = FUSE.targetProbe.skipBytes
+const bigFile = realFiles.find((f) => statSync(f).size > SKIP_BYTES)
+if (bigFile) {
+  const bigProbe = []
+  for (let i = 0; i < PROBE_N + 5; i++) {
+    bigProbe.push(await call("ses_big_probe", "read", { filePath: bigFile, offset: i + 1 }, 3000))
+  }
+  check(`超 ${SKIP_BYTES} 字节的文件连读 ${PROBE_N + 5} 次不拦`, bigProbe.every((v) => v === "pass"), true)
+} else {
+  check("找得到超过 skipBytes 的文件（这条必须有样本）", false, true)
+}
 
 // 4e. A 只读长跑：N 次只读后注入一句提醒（不拦），写入或问用户都清零
 const NUDGE_N = FUSE.readOnlyNudge.n
@@ -276,13 +307,21 @@ check("grep 扫 build 拦", await deny("grep", { pattern: "x", path: "/Users/mac
 check("glob 从仓库根扫依赖拦", await deny("glob", { pattern: "**/node_modules/**/*.json" }), "block")
 check("shell 递归扫 node_modules 拦", await deny("shell", { command: "grep -rn x /Users/mac/AI/agents/opencode/node_modules" }), "block")
 check("shell find 扫 assets/runtime 拦", await deny("shell", { command: "find /Users/mac/AI/assets/runtime -name '*.so'" }), "block")
+// runtime/ 不按名一刀切：里面的真源码照常能扫，运行数据子目录照拦
+const PRA = "/Users/mac/AI/Project/practice/practice-back/runtime"
+check("扫 runtime 下的源码子目录放行", await deny("grep", { pattern: "def ", path: `${PRA}/pycore` }), "pass")
+check("点名读 runtime 下的源码放行", await deny("read", { filePath: `${PRA}/pycore/util.py` }), "pass")
+check("扫 runtime/logs 拦", await deny("grep", { pattern: "error", path: `${PRA}/logs` }), "block")
+check("扫 runtime/data 拦", await deny("grep", { pattern: "x", path: `${PRA}/data` }), "block")
+check("扫整个 runtime 仍拦（往下有 logs/data/uploads）", await deny("grep", { pattern: "x", path: PRA }), "block")
 check("点名读 node_modules 里已知文件放行", await deny("read", { filePath: "/Users/mac/AI/agents/opencode/node_modules/uuid/package.json" }), "pass")
 check("shell 点名 grep 已知文件放行", await deny("shell", { command: "grep -n createHash /Users/mac/AI/agents/opencode/node_modules/uuid/package.json" }), "pass")
 check("ls 禁扫目录放行（只看名字不灌正文）", await deny("shell", { command: "ls /Users/mac/AI/agents/opencode/node_modules" }), "pass")
 check("非禁扫目录的递归扫放行", await deny("shell", { command: "grep -rn createHash /Users/mac/AI/agents/opencode/plugins" }), "pass")
 check("find 具体目录 + 排除条件放行", await deny("shell", { command: 'find /Users/mac/AI/Core/guard -name "*.py" -not -path "*/node_modules/*"' }), "pass")
 check("find 排除条件写对了也拦太宽的 Core", await deny("shell", { command: 'find /Users/mac/AI/Core -name "*.py" -not -path "*/node_modules/*"' }), "block")
-check("find 排掉全部禁扫子目录后放行", await deny("shell", { command: 'find /Users/mac/AI/Core -name "*.py" -not -path "*/.venv*" -not -path "*/dl/*" -not -path "*/h5/*" -not -path "*/vog/*" -not -path "*/state/*" -not -path "*/websearch/*"' }), "pass")
+// Core 下新增了 manju-runner/node_modules，排除清单要跟着加：排除条件写全了就放行
+check("find 排掉全部禁扫子目录后放行", await deny("shell", { command: 'find /Users/mac/AI/Core -name "*.py" -not -path "*/.venv*" -not -path "*/dl/*" -not -path "*/h5/*" -not -path "*/vog/*" -not -path "*/state/*" -not -path "*/websearch/*" -not -path "*/node_modules/*"' }), "pass")
 // 判据是目录性质：自己的源码/配置/技能/记忆照常能扫，只有真含依赖与产物的才拦
 check("扫自己的 App 源码放行", await deny("grep", { pattern: "onCreate", path: "/Users/mac/AI/Project/music/app/src" }), "pass")
 check("扫技能目录放行", await deny("grep", { pattern: "step", path: "/Users/mac/AI/assets/skill" }), "pass")
@@ -309,6 +348,19 @@ check("git status 放行（只读查询）", await deny("shell", { command: "git
 check("git log 放行", await deny("shell", { command: "git log --oneline -5" }), "pass")
 check("子串不误伤（git additivity 这类词）", await deny("shell", { command: "echo git addition" }), "pass")
 check("只读 gradle 任务列表放行（不是构建装机）", await deny("shell", { command: "grep -n gradle /Users/mac/AI/Project/fangcun/android/README.md" }), "pass")
+
+// 8d. 拒绝文案瘦身：同一会话同一原因只说一次完整版，第二次起只回一行
+const msgOf = async (sid, tool, input) => {
+  now += 60_000
+  try { await handler({ sessionID: sid, tool, input }); return "pass" } catch (err) { return String(err.message ?? err) }
+}
+const denyInput = { filePath: "/Users/mac/AI/Core/vog/x.apk" }
+const fullDeny = await msgOf("ses_deny_msg", "read", denyInput)
+const repeatDeny = await msgOf("ses_deny_msg", "read", denyInput)
+check("首次拒绝给完整理由", fullDeny.includes("整份读进来只有乱码") && fullDeny.length > 40, true)
+check("同一会话同一原因第二次只回一行", repeatDeny.length < fullDeny.length && repeatDeny.includes("同一个拦法又来了"), true)
+check("另一个会话仍给完整理由",
+  (await msgOf("ses_deny_msg2", "read", denyInput)).includes("整份读进来只有乱码"), true)
 
 // 8b. 被扩展名闸拒掉的调用不计入重复预算：连拒 8 次不影响后续真调用
 const mixed = []
