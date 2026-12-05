@@ -73,7 +73,7 @@
 - [fangcun-asset-app-division](fangcun-asset-app-division.md) — 方寸只留聊天与定时任务入口，文件/日志/指标归 AI资产仪表盘；方寸保留聊天内文
 - [camera-purchase-mature-parts-only](camera-purchase-mature-parts-only.md) — 硬件采购只提市售成熟方案、只用供应商原厂配套，不自购接圈组装
 - [vendor-spec-sheet-params-only](vendor-spec-sheet-params-only.md) — 给供应商的参数表只写硬件参数：不带实验对象、软件、机械与交付条款，表头直起不加标题
-- [no-reverse-engineering-commercial-apps](no-reverse-engineering-commercial-apps.md) — 不逆向破解商业 App 取算法与权重；能力不足走开源权重自训与管线修复
+- [no-reverse-engineering-commercial-apps](no-reverse-engineering-commercial-apps.md) — 不逆向破解商业 App 取算法与会员；给红果这类套壳改包去广告走不通，最终装回官方原版
 - [fangcun-share-quote-to-chat](fangcun-share-quote-to-chat.md) — 方寸分享面板取消「传到电脑」，改为「引用到聊天」多选进待发送附件条
 - [ui-sidebar-swipe-direction](ui-sidebar-swipe-direction.md) — 侧栏手势统一：右划开左栏、左划开右栏，由组件库一个入口供给所有 App
 - [ui-popover-motion-fade-shift](ui-popover-motion-fade-shift.md) — 就地浮层用淡入淡出＋小位移，玻璃模糊随透明度收缩；弹簧改高度与缩放已弃用
@@ -98,7 +98,7 @@
 - [fangcun-voice-first-token-latency-budget](fangcun-voice-first-token-latency-budget.md) — 语音通话要求首字 300–500ms 才像对话，DeepSeek Flash 各
 - [dev-api-tunnel-access-default-deny](dev-api-tunnel-access-default-deny.md) — 中枢每条接口的隧道开关默认全关，只给 App 自己会用的接口放行；只给 AI/脚
 - [fangcun-chat-composer-opencode-card](fangcun-chat-composer-opencode-card.md) — 方寸输入框按 OpenCode 移动版做成卡片（文字＋底部按钮条），默认按住说话
-- [fangcun-asr-ondevice-pipeline](fangcun-asr-ondevice-pipeline.md) — 方寸语音识别整条链路在 Mac 端（Fun-ASR / GLM-ASR 两档可切换），手机只录音；端上离线模型与事后大模型纠错均已弃用
+- [fangcun-asr-ondevice-pipeline](fangcun-asr-ondevice-pipeline.md) — 方寸语音链路在 Mac 端，用户维持 Qwen3-ASR-1.7B；热词靠 logits 偏置，准确率收益在提示词
 - [fangcun-asr-midstream-words-only](fangcun-asr-midstream-words-only.md) — 方寸语音输入录音与转写都不显示文案，只用点阵；转写期间点阵区拦截触摸
 - [user-reply-under-200-chars](user-reply-under-200-chars.md) — 所有给用户的汇报、结论、解释一律压到 200 字以内，汇报也算，超了先砍再发
 - [android-predictive-back-effect](android-predictive-back-effect.md) — 自家 Android App 统一开启预测性返回特效：返回手势按住时整页缩成圆角
@@ -106,9 +106,13 @@
 - [fangcun-process-panel-expand-app-only](fangcun-process-panel-expand-app-only.md) — 方寸过程面板逐行展开全文只改 App 侧，历史回放思考仍按摘要显示
 - [agent-md-rules-page-root-only-plaintext](agent-md-rules-page-root-only-plaintext.md) — 规则页只读 AI 根目录的 AGENTS.md，且该文件用纯文本、一条规则一段、
 - [skill-descriptions-chinese-ids-english](skill-descriptions-chinese-ids-english.md) — 技能描述用中文、技能 id 保持英文；与内置重复或属通用常识的自建技能删掉
-- [manju-follow-openhongguo-thirdparty](manju-follow-openhongguo-thirdparty.md) — 红果漫剧追更走第三方 openhongguo，SDK 常驻守护、手机只放 H5，
+- [manju-follow-openhongguo-thirdparty](manju-follow-openhongguo-thirdparty.md) — 红果漫剧追更走第三方 openhongguo，取数只在守护；卡片三列，删标记紧跟剧名、✕ 放季集右侧
 - [ui-pull-to-refresh-at-app-top](ui-pull-to-refresh-at-app-top.md) — 下拉刷新层要包住整页含页头，指示器从 App 最上方滑出；页面内层不再重复让状态
 - [fangcun-transcribe-dot-scan-stars](fangcun-transcribe-dot-scan-stars.md) — 转录中点阵保留音波扫描＋扫过区域小星星，弃用复用「在听」双迹线版；周期2秒/余辉
+- [fangcun-chat-switch-loading-orb](fangcun-chat-switch-loading-orb.md) — 方寸切会话加载态定为同心环点阵球（4 环），弃用文字球与骨架占位；动效草稿要可调
+- [fangcun-session-drawer-layout](fangcun-session-drawer-layout.md) — 方寸侧栏新建会话独占最上方、下方 2×2 紧凑宫格无卡片壳，归档压灰；平板点会话
+- [ai-asset-dashboard-card-layout](ai-asset-dashboard-card-layout.md) — AI资产首页卡统一「首排图标＋名、次排数字＋描述」，平板三列铺满；设置卡无描述、
+- [agent-tool-output-and-fuse-direction](agent-tool-output-and-fuse-direction.md) — 单次读取上限拍板 50KB/2000 行不取 64KB；熔断按改判据不按放宽次数
 
 ## 已退役（已删，勿重建）
 
