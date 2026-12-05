@@ -38,7 +38,10 @@ __pycache__/
 # 运行状态、日志、成品
 Core/state/
 state/
-runtime/
+runtime/logs/
+runtime/data/
+runtime/uploads/
+runtime/cache/
 output/
 .tmp/
 .git/
