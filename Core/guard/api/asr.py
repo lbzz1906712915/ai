@@ -3,7 +3,7 @@
 识别全在电脑上跑（2026-12-02 用户定）：手机只负责录音与上传，识别模型、标点、
 断句都跟着守护走，换模型不用再动手机。实现见 `guard/services/dictation.py`。
 
-引擎两档（2026-12-04 用户定）：Fun-ASR-Nano（默认）与 GLM-ASR-Nano，设置页可切；
+引擎一档（2026-12-05 用户定）：Fun-ASR-Nano；GLM-ASR 同批音频实测更差已移除。
 选择存在电脑上（`state/asr-engine.json`），切换后旧子进程收掉、按新模型重起。
 
 热词表也存在电脑上（`state/hotwords.json`）：手机设置页只是编辑器，识别时守护
@@ -43,7 +43,7 @@ class AsrApi:
         if path == '/api/v1/asr/engine':
             if not isinstance(body, dict) or not isinstance(body.get('engine'), str):
                 self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '正文要 {"engine": "funasr" | "glm"}'}, 400)
+                                'message': '正文要 {"engine": "funasr"}'}, 400)
                 return True
             try:
                 name = dictation.save_engine(body['engine'])

@@ -35,14 +35,15 @@ import wave
 
 from .. import config
 
-# 两个引擎同一批 6 个专名实测都全中，差别在取向（2026-12-04 实测后定）：
-# Fun-ASR 0.8B 更新快、中文指令通道最听话；GLM-ASR 1.5B 主打粤语等方言与极小声。
-# 默认仍用 Fun-ASR，GLM 作为设置页可切的第二档。
+# 两档（2026-12-05 用户定）：Fun-ASR 默认快；Qwen3-ASR 1.7B 更大、备选。
+# GLM-ASR 已移除（同批音频实测更差）。横比同批 18 句的结论见下方 HOTWORD_HEAD 注释。
 ENGINES = {
     'funasr': {'label': 'Fun-ASR', 'model': 'mlx-community/Fun-ASR-Nano-2512-4bit',
                'size': '0.8B', 'hint': '中文最快，热词最听话'},
-    'glm': {'label': 'GLM-ASR', 'model': 'mlx-community/GLM-ASR-Nano-2512-4bit',
-            'size': '1.5B', 'hint': '方言与极小声更稳，慢一点'},
+    # Qwen3-ASR 只在 mlx-audio 主线里有（plus 版没有 qwen3_asr 目录），所以单独带包名。
+    'qwen3': {'label': 'Qwen3-ASR', 'model': 'mlx-community/Qwen3-ASR-1.7B-8bit',
+              'size': '1.7B', 'hint': '更大更稳，慢约三成',
+              'package': 'mlx-audio==0.6.9'},
 }
 DEFAULT_ENGINE = 'funasr'
 ENGINE_FILE = pathlib.Path(config.STATE_DIR) / 'asr-engine.json'
@@ -107,8 +108,14 @@ BASE_PROMPT = ('You are a speech recognition assistant. Transcribe the audio acc
 # 1. 删掉官方的「如果没有相关信息，我们会留空」——它让模型把不在热词里的内容也省掉，
 #    句尾整段丢失（「上证指数今天收盘涨了百分之零点八」只剩前半句）。换成束搜索也救不回来。
 # 2. 热词块放到 BASE_PROMPT 之后：热词在前时模型更容易顺着热词表编。
-# 顺带实测：8bit/fp16 与 4bit 输出逐字相同（只是慢一倍），Whisper-large-v3-turbo 中文
-# 差得多（CER 8.5%），GLM 6bit 不如 4bit。没有更准的档可换，就这么改。
+# 3. 热词后补一句「发音相同也按这个写法」：同音字（会话/绘画）与英文专名（CommandCode
+#    被拆成 Command Code）都由这句兜住，hard 集 CER 2.3% → 1.9%、tail 集 2.4% → 0%。
+#
+# 同口径横比过更重的模型（2026-12-05，18 句含热词，CER 归一后）：
+# Whisper-large-v3-fp16 5.9/8.1/17.1%、Qwen3-ASR-1.7B 2.2/3.1/2.4%、
+# Mega-ASR-bf16 与 Qwen 逐字相同、FireRedASR2 2.2/8.5/2.4%。Fun-ASR-4bit 仍是 0.5/1.9/0.0%，
+# 所以默认留 Fun-ASR；Qwen3-ASR 作为「更大一档」放进设置页备选（用户 2026-12-05 要装）。
+# 8bit/fp16 版 Fun-ASR 与本 4bit 输出逐字相同，只是慢一倍，不设档。
 HOTWORD_HEAD = '请结合上下文信息，更加准确地完成语音转写任务。'
 
 
@@ -150,7 +157,10 @@ def _funasr():
     def system(hotwords):
         if not hotwords:
             return BASE_PROMPT
-        block = ('%s\n\n**上下文信息：**\n\n\n热词列表：[%s]\n语音转写成zh：'
+        block = ('%s\n\n**上下文信息：**\n\n\n'
+                 '热词列表：[%s]\n'
+                 '上面是常见专有名词的固定写法，发音相同也按这个写法。\n'
+                 '语音转写成zh：'
                  % (HOTWORD_HEAD, ', '.join(hotwords)))
         return BASE_PROMPT + '\n\n' + block
 
@@ -214,58 +224,115 @@ def _funasr():
     return transcribe, prefix_for
 
 
-def _glm():
-    from mlx_audio.stt.models.glmasr import Model
-    from mlx_lm.models.cache import make_prompt_cache
+def _qwen3():
+    """Qwen3-ASR（1.7B）：热词既折进 system_prompt，也给热词的 token 加 logits 偏置。
+
+    为什么两样都要（2026-12-06 实测定）：system_prompt 只是软提示，压不住同音字——
+    「会话」已经写在提示里，模型照样吐「绘画」（51 句合成语音，不加偏置 CER 0.59%，
+    两处错全是会话→绘画）。偏置必须按整词编出来的 token 加，只加首字无效。
+
+    三道闸门是 51 句全对（CER 0.00%）与防跑飞的来源，缺一则出已知反例：
+    - 偏置 +8：+5/+6 仍有 1 句「绘画」，+8 才清零；再大（+9 起）会零散地冒出
+      「方方型」「组件库库存」这类叠字。
+    - 更长 token 优先：要给「方」加偏置时，先看「方形/方案/方向」这些以「方」
+      开头的 token 是否本来就更高分，高就不加。否则「方形桌子」被压成「方型」。
+    - 每个词只加一次（提示词里那次不算）：坏音频（合成语音坏掉的样本）上持续
+      加偏置会一路复读「会话会话会话…」到 token 上限，实测 CER 直接冲出 800%。
+    """
+    import mlx.core as mx
+    from mlx_audio.lm.sample_utils import make_sampler
+    from mlx_audio.stt.utils import load_model
 
     with contextlib.redirect_stdout(sys.stderr):
-        model = Model.from_pretrained(_model)
+        model = load_model(_model)
     tokenizer = model._tokenizer
-    LM = model.language_model
-    STOP_IDS = set(model.config.lm_config.eos_token_id)
-    MAX_TOKENS = 256
-    PRE = tokenizer.encode('<|user|>\n<|begin_of_audio|>')
-    PRE_EMB = model.get_input_embeddings()(mx.array([PRE]))
+    sampler = make_sampler(0.0)
+    HOTWORD_BIAS = 8.0
 
-    def instruction(hotwords):
-        # GLM 没有热词字段，热词折进它自己的指令句里（2026-12-04 实测同 5 句 4/6 → 6/6）。
-        if not hotwords:
-            return BASE_PROMPT
-        return BASE_PROMPT + '\n热词（尽量按这些写法）：' + ', '.join(hotwords)
+    # 词表文本整份解一次（15 万条约 0.3 秒），取出「以热词 token 开头」的候选就扔，
+    # 不留常驻副本（全存要几十 MB，这台 8G 机器没必要）。
+    def _extensions(base_texts):
+        ids = sorted({int(i) for i in tokenizer.get_vocab().values()})
+        found = {i: [] for i in base_texts}
+        for j, text in zip(ids, tokenizer.decode([[i] for i in ids])):
+            if not text or len(text) > 6:
+                continue
+            for i, base in base_texts.items():
+                if j != i and text.startswith(base):
+                    found[i].append(j)
+        return found
 
-    def prefix_for(_hotwords):
-        # GLM 的缓存没法复用：KV 是原地追加的，要复用得先切片再回填。
-        # 前缀只有 3 个 token、热词又在音频之后的指令句里，省下的时间不值得出错。
-        return None
+    def _processor(words):
+        ids = sorted({int(i) for word in words for i in tokenizer.encode(word)})
+        base_texts = {i: tokenizer.decode([i]) for i in ids}
+        found = _extensions(base_texts)
+        rows = []
+        for i in ids:
+            # 没有更长的候选时补自己：自己的分数不会高于自己，等价于不设这道关。
+            rows.append(found[i] or [i])
+        width = max(len(row) for row in rows)
+        ext = mx.array([row + [row[-1]] * (width - len(row)) for row in rows],
+                       dtype=mx.int32)
+        want = mx.array(ids, dtype=mx.int32)
+        # 第一次调用看到的就是整段提示词（提示词里本来就有热词），拿它当基线扣掉。
+        baseline = {}
+
+        def apply(tokens, logits):
+            row = logits.reshape(-1, logits.shape[-1])[-1]
+            hist = {}
+            for token in tokens.tolist():
+                token = int(token)
+                hist[token] = hist.get(token, 0) + 1
+            if not baseline:
+                baseline.update({i: hist.get(i, 0) for i in ids})
+            scores = mx.stack([mx.take(row, want), mx.max(mx.take(row, ext), axis=1)],
+                              axis=1).tolist()
+            allowed = [i for k, i in enumerate(ids)
+                       if hist.get(i, 0) <= baseline[i] and not scores[k][1] > scores[k][0]]
+            if allowed:
+                logits[..., allowed] = logits[..., allowed] + HOTWORD_BIAS
+            return logits
+
+        return apply
+
+    # 只留当前这份热词的处理器：换词后首句重建（词表已缓存，剩几十毫秒）。
+    cached = {}
 
     def transcribe(wav, hotwords):
-        mel = model._preprocess_audio(str(wav))
-        embeds, length = model.audio_encoder(mel)
-        mx.eval(embeds)
-        tail_ids = tokenizer.encode(
-            f'<|end_of_audio|>\n{instruction(hotwords)}<|assistant|>\n')
-        tail = model.get_input_embeddings()(mx.array([tail_ids]))[0]
-        merged = mx.concatenate([PRE_EMB[0], embeds[0][:length], tail], axis=0)[None]
-        # 第一个位置参数是 token ids，嵌入必须走关键字（否则浮点被当索引 gather）
-        cache = make_prompt_cache(LM.model)
-        logits = LM(input_embeddings=merged, cache=cache)
+        prompt = None
+        processors = None
+        if hotwords:
+            prompt = ('请结合上下文信息，更加准确地完成语音转写任务。'
+                      '下面是常见专有名词的固定写法，发音相同也按这个写法：[%s]'
+                      % ', '.join(hotwords))
+            key = tuple(hotwords)
+            processor = cached.get(key)
+            if processor is None:
+                processor = cached[key] = _processor(hotwords)
+            processors = [processor]
         tokens = []
-        try:
-            for _ in range(MAX_TOKENS):
-                token = int(mx.argmax(logits[:, -1, :], axis=-1).item())
-                if token in STOP_IDS:
-                    break
-                tokens.append(token)
-                emb = model.get_input_embeddings()(mx.array([[token]]))
-                logits = LM(input_embeddings=emb, cache=cache)
-        finally:
-            mx.clear_cache()
-        return tokenizer.decode(tokens, skip_special_tokens=True).strip()
+        with contextlib.redirect_stdout(sys.stderr):
+            for token, _ in model.stream_generate(
+                    str(wav), sampler=sampler, logits_processors=processors,
+                    language='Chinese', system_prompt=prompt):
+                tokens.append(int(token))
+        _, text = model.extract_language(tokenizer.decode(tokens, skip_special_tokens=True))
+        return text.strip()
+
+    def prefix_for(hotwords):
+        if hotwords:
+            # 没有 KV 可建，但把处理器先建好：词表要解一遍 15 万条（约 0.5 秒），
+            # 放在预热里做，用户改完热词再说话就不用等这一步。
+            key = tuple(hotwords)
+            if cached.get(key) is None:
+                cached[key] = _processor(hotwords)
+        return None
 
     return transcribe, prefix_for
 
 
-transcribe, prefix_for = {'funasr': _funasr, 'glm': _glm}[_engine]()
+_FACTORIES = {'funasr': _funasr, 'qwen3': _qwen3}
+transcribe, prefix_for = _FACTORIES[_engine]()
 print(json.dumps({'ready': True}), flush=True)
 
 
@@ -335,7 +402,7 @@ def _spawn():
     env = config.child_env({'HF_ENDPOINT': config.ASR_HF_ENDPOINT})
     engine = load_engine()
     argv = [config.UV_BIN, 'run', '--no-project', '--quiet',
-            '--with', ASR_PACKAGE, '--python', config.ASR_PYTHON,
+            '--with', ENGINES[engine].get('package') or ASR_PACKAGE, '--python', config.ASR_PYTHON,
             str(runner), engine, ENGINES[engine]['model']]
     return subprocess.Popen(
         argv,
@@ -401,7 +468,7 @@ def _ensure_ready():
     """拉起模型；已经在起或已就绪就直接返回。"""
     global _proc, _ready, _starting, _error
     with _lock:
-        if _ready or _starting:
+        if _alive_locked() or _starting:
             return
         _starting = True
         _error = None
@@ -432,9 +499,22 @@ def warm():
     threading.Thread(target=_ensure_ready, name='dictation-warm', daemon=True).start()
 
 
+def _alive_locked():
+    """子进程还活着才算真就绪。调用方持有 [_lock]。
+
+    子进程自己退出时 _ready 不会被清，warm 会一直报 ready；按录音那一刻才发现没进程、
+    提示「正在准备」。集中在读状态时校正一次，避免两处各写一遍。
+    """
+    global _ready
+    if _ready and (_proc is None or _proc.poll() is not None):
+        _ready = False
+        _ready_event.clear()
+    return _ready
+
+
 def status():
     with _lock:
-        return {'ready': _ready, 'starting': _starting, 'error': _error,
+        return {'ready': _alive_locked(), 'starting': _starting, 'error': _error,
                 'engine': load_engine()}
 
 
@@ -443,7 +523,7 @@ def _await_ready(timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         with _lock:
-            if _ready:
+            if _alive_locked():
                 return True
             error = _error
         if error:
@@ -551,7 +631,7 @@ def transcribe(pcm, rate=SAMPLE_RATE, timeout=REQUEST_TIMEOUT, hotwords=None):
 
     with _lock:
         proc = _proc
-        ready = _ready
+        ready = _alive_locked()
     if not ready:
         warm()
         if not _await_ready(READY_WAIT):

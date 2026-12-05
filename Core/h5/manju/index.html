@@ -75,10 +75,14 @@
   .card .name { font-size:12.5px; font-weight:600; line-height:1.34; min-height:2.68em;
                 overflow:hidden; display:-webkit-box; -webkit-line-clamp:2;
                 -webkit-box-orient:vertical; }
-  .card .meta { font-size:11px; line-height:1.45; color:var(--muted); white-space:nowrap;
-                overflow:hidden; text-overflow:ellipsis; }
-  .card .foot { display:flex; align-items:center; justify-content:space-between; gap:6px;
-                min-height:24px; margin-top:auto; }
+  /* 已看／未看紧贴剧名：名字短就落在名字后面，名字占满两行就贴在第一行右缘 */
+  .title-row { display:flex; align-items:flex-start; gap:4px; }
+  .title-row .name { flex:0 1 auto; min-width:0; }
+  .title-row .mark { flex:0 0 auto; margin-top:2px; }
+  /* 集数一行只放季/集数与取消追更，叉跟着信息走 */
+  .meta-row { display:flex; align-items:center; gap:4px; min-height:24px; margin-top:auto; }
+  .card .meta { flex:1 1 auto; min-width:0; font-size:11px; line-height:1.45; color:var(--muted);
+                white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   /* 看没看过：未看抢眼（红），已看退到背景里 */
   .mark { font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:6px;
           letter-spacing:.02em; white-space:nowrap; }
@@ -383,9 +387,9 @@ function renderFollows() {
   followList.innerHTML = '<div class="grid">' + items.map((it, i) =>
     '<div class="card' + (it.hasNew ? ' fresh' : '') + '" data-i="' + i + '">' +
       thumbHtml(it) +
-      '<div class="name">' + esc(it.title) + '</div>' +
-      '<div class="meta">' + metaOf(it) + '</div>' +
-      '<div class="foot"><span class="mark ' + (it.viewed ? 'seen">已看' : 'new">未看') + '</span>' +
+      '<div class="title-row"><div class="name">' + esc(it.title) + '</div>' +
+        '<span class="mark ' + (it.viewed ? 'seen">已看' : 'new">未看') + '</span></div>' +
+      '<div class="meta-row"><div class="meta">' + metaOf(it) + '</div>' +
         '<button class="x" data-act="unfollow" data-i="' + i + '" ' +
           'title="取消追更" aria-label="取消追更">✕</button></div>' +
     '</div>').join('') + '</div>';
