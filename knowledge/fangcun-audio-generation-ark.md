@@ -16,7 +16,7 @@ Key `36e002ea-…` 只对火山方舟有效，存进配置库 `voice.ark`（`GET
 
 <!-- claim: id=C-ark2 kind=fact since=2026-12-06 links=- -->
 ### 接口与计费口径
-`POST https://ark.cn-beijing.volces.com/api/v3/contents/generations`，模型 `doubao-seed-audio-1-5-261128`；回包 `content.audios[0].url` 只活 24 小时、限 100 次下载，必须当场下载。`usage.duration_ms` 是计费依据，单次输出上限 360 秒，长稿分块拼且块间要拉齐基频，否则听感是每块换一个人。
+`POST https://ark.cn-beijing.volces.com/api/v3/contents/generations`，模型 `doubao-seed-audio-1-5-261128`；回包 `content.audios[0].url` 只活 24 小时、限 100 次下载，必须当场下载。`usage.duration_ms` 是计费依据，单次输出上限 360 秒；口播稿定在五分钟以内（2026-12-06 用户定），一片直接出，不拆块、不做块间基频对齐。
 
 **Why:** 语音是低频动作，为它常驻路由与模块不划算；URL 短时效决定了必须先下载再谈别的。
 
