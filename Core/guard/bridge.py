@@ -20,6 +20,7 @@ import queue
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -440,7 +441,8 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
                 txt = '\n\n'.join(thinking)
                 if len(txt) > 200:
                     txt = txt[:200].rstrip() + '…'
-                messages.append({'role': 'thought', 'text': txt, 'createdAt': created})
+                messages.append({'role': 'thought', 'text': txt, 'createdAt': created,
+                                 'id': mi.get('id')})
             calls = [p for p in parts if p.get('type') == 'tool']
             if calls:
                 lines = []
@@ -450,11 +452,14 @@ def get_session(session_id, limit=200, rounds=None, round_page=0, keep_running=F
                     detail = _tool_detail(st.get('input'), p.get('tool'))
                     mark = '出错' if st.get('status') == 'error' else '完成'
                     lines.append('⚙ ' + title + (f'：{detail}' if detail else '') + f' · {mark}')
-                messages.append({'role': 'tool', 'text': '\n'.join(lines), 'createdAt': created})
+                messages.append({'role': 'tool', 'text': '\n'.join(lines), 'createdAt': created,
+                                 'id': mi.get('id')})
         text = ''.join(p.get('text', '') for p in parts
                        if p.get('type') == 'text' and p.get('text')).strip()  # 首尾空行去掉，回放不再出现顶部几排空白
         if text:
-            messages.append({'role': role, 'text': text, 'createdAt': created})
+            # id 是撤回的目标（serve revert 按 messageID 定位），端上历史行要带着它
+            messages.append({'role': role, 'text': text, 'createdAt': created,
+                             'id': mi.get('id')})
     if pending_error:   # 失败发生在本轮最后：补上，别丢
         messages.append(pending_error)
     if keep_running:
@@ -791,6 +796,15 @@ class _BridgeClient:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 raw = r.read().decode('utf-8', 'replace')
+        except urllib.error.HTTPError as exc:
+            # 状态码带在身上：409 这类"不是坏了、是时机不对"的拒绝，上层要能分开说人话
+            try:
+                detail = exc.read().decode('utf-8', 'replace')[:200]
+            except Exception:  # noqa: BLE001
+                detail = ''
+            err = BridgeChatError(f'bridge 桥请求失败: {exc}' + (f'：{detail}' if detail else ''))
+            err.status = exc.code
+            raise err from None
         except Exception as exc:  # noqa: BLE001 — HTTPError/URLError 统一转桥层错误
             raise BridgeChatError(f'bridge 桥请求失败: {exc}')
         if not raw:
@@ -1321,6 +1335,30 @@ def abort_session(session_id=None):
     bridge0 = _bridge
     _bridge.abort(sid)
     return {"aborted": True, "sessionId": sid}
+
+
+def revert_session(session_id, message_id):
+    """把一条消息及其之后的整段对话撤回（serve v2 两段式 revert）。
+
+    撤回不是"删消息"：serve 先 stage（记下撤回点、算出要清掉的行），再 commit 落库。
+    两段中间没有别的写操作，所以这里连着发，成功即整段消失——该消息及之后的正文、
+    工具过程、用量记录一起从引擎上下文与库里清掉，下一轮 prompt 从干净上下文起跑。
+    （2026-12-06 实测：commit 后 session_message 里没有残留、新 prompt 不带旧内容。）
+
+    只在会话空闲时可用：还在跑时 serve 回 409（SessionBusyError），撤回目标和正在
+    生成的上下文打架，得等这一轮收尾。这类失败原样带状态码上抛，由管理面分开报。
+    """
+    sid = (session_id or '').strip()
+    mid = (message_id or '').strip()
+    if not sid:
+        raise BridgeChatError("缺少会话 id")
+    if not mid:
+        raise BridgeChatError("缺少消息 id")
+    base = f'/session/{urllib.parse.quote(sid, safe="")}'
+    _bridge._request(f'{base}/revert/stage',
+                     payload={'messageID': mid, 'files': False}, timeout=CMD_TIMEOUT)
+    _bridge._request(f'{base}/revert/commit', payload={}, timeout=CMD_TIMEOUT)
+    return {"reverted": True, "sessionId": sid, "messageId": mid}
 
 
 def session_inbox(session_id):

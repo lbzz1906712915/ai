@@ -1,0 +1,23 @@
+---
+name: 方寸语音生成（火山方舟 Seed-Audio）
+description: 生成音频直连火山方舟同步接口，不建模块；Key 存配置库 voice.ark，按分钟计费
+aliases: 语音生成, 音频生成, 火山方舟, ark, seed-audio, 豆包语音, 时政早听配音
+type: project
+scope: global
+created: 2026-12-06
+updated: 2026-12-06
+---
+
+# 方寸语音生成（火山方舟 Seed-Audio）
+
+<!-- claim: id=C-ark1 kind=judgment since=2026-12-06 links=- -->
+### 2026-12-06 用户定：直连接口，不建模块
+Key `36e002ea-…` 只对火山方舟有效，存进配置库 `voice.ark`（`GET /v1/secret/voice` 取），不落代码。
+
+<!-- claim: id=C-ark2 kind=fact since=2026-12-06 links=- -->
+### 接口与计费口径
+`POST https://ark.cn-beijing.volces.com/api/v3/contents/generations`，模型 `doubao-seed-audio-1-5-261128`；回包 `content.audios[0].url` 只活 24 小时、限 100 次下载，必须当场下载。`usage.duration_ms` 是计费依据，单次输出上限 360 秒，长稿分块拼且块间要拉齐基频，否则听感是每块换一个人。
+
+**Why:** 语音是低频动作，为它常驻路由与模块不划算；URL 短时效决定了必须先下载再谈别的。
+
+**How to apply:** 要出音频就一条 POST 拿 URL 立刻下载到 `/Users/mac/AI/output/`；平时不调，额度宝贵。

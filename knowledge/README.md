@@ -113,6 +113,7 @@
 - [fangcun-session-drawer-layout](fangcun-session-drawer-layout.md) — 方寸侧栏新建会话独占最上方、下方 2×2 紧凑宫格无卡片壳，归档压灰；平板点会话
 - [ai-asset-dashboard-card-layout](ai-asset-dashboard-card-layout.md) — AI资产首页卡统一「首排图标＋名、次排数字＋描述」，平板三列铺满；设置卡无描述、
 - [agent-tool-output-and-fuse-direction](agent-tool-output-and-fuse-direction.md) — 单次读取上限拍板 50KB/2000 行不取 64KB；熔断按改判据不按放宽次数
+- [fangcun-audio-generation-ark](fangcun-audio-generation-ark.md) — 生成音频直连火山方舟接口，Key 在配置库 voice.ark，按分钟计费
 
 ## 已退役（已删，勿重建）
 

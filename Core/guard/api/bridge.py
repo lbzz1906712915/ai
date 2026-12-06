@@ -216,6 +216,43 @@ class BridgeApi:
                 out['variant'] = variant.strip()
             self.send_json(toolplane.envelope('POST /api/v1/bridge/model', rid, out))
             return True
+        if finger_path == '/api/v1/bridge/revert':
+            # 撤回一条消息及之后的整段对话：真撤回在 bridge（serve 两段式 stage+commit）。
+            if not isinstance(body, dict) or not isinstance(body.get('sessionId'), str) \
+                    or not body['sessionId'].strip() \
+                    or not isinstance(body.get('messageId'), str) or not body['messageId'].strip():
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '请求体要是一段 JSON：{"sessionId": "会话 id", '
+                                           '"messageId": "从这条起撤回"}'}, 400)
+                return True
+            from .. import bridge, tools as toolplane
+            rid = self._bridge_rid()
+            try:
+                payload = bridge.revert_session(body['sessionId'].strip(), body['messageId'].strip())
+            except bridge.BridgeChatError as exc:
+                # 三种失败分开说：还在跑（409，等收尾再来）、会话/消息没了（404，撤回点已不存在）、
+                # 其余按桥故障报。别把 serve 的 JSON 原文甩给用户。
+                status = getattr(exc, 'status', None)
+                busy = status == 409
+                gone = status == 404
+                if busy:
+                    code, message, http = 'BRIDGE_SESSION_BUSY', '这一轮还在跑，等它收尾再撤回', 409
+                elif gone:
+                    code, message, http = 'BRIDGE_REVERT_GONE', '这条消息已经不在会话里了，刷新看看', 404
+                else:
+                    code, message, http = 'BRIDGE_REVERT_FAILED', (str(exc) or exc.__class__.__name__)[:300], 502
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/revert', rid,
+                    toolplane.ToolError(code, message, http)), http)
+                return True
+            except Exception as exc:
+                self.send_json(toolplane.fail(
+                    'POST /api/v1/bridge/revert', rid,
+                    toolplane.ToolError('BRIDGE_REVERT_FAILED',
+                                        str(exc) or exc.__class__.__name__, 502)), 502)
+                return True
+            self.send_json(toolplane.envelope('POST /api/v1/bridge/revert', rid, payload))
+            return True
         if finger_path == '/api/v1/bridge/abort':
             # 打断进行中的轮次：参数校验在管理面，真打断在 bridge（经桥向 opencode serve 发 abort）。
             # 幂等：没有进行中的轮次也回 200（aborted=false）。
