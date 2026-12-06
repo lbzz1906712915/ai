@@ -401,7 +401,9 @@ CHROME_BIN = _chrome_bin()
 SCHEDULE_STATE_PATH = _env_dir('GUARD_SCHEDULE_STATE_PATH', str(STATE_DIR / 'schedule-state.json'))
 SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
 ETF_TIME = os.environ.get('GUARD_ETF_TIME', '15:36')
-MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '08:30')
+MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '09:00')
+# 2026-12-06 用户定：早听只播到 12 号，那一班播完排班自毁（App 里仍可恢复）
+MORNING_AUDIO_RETIRES_ON = os.environ.get('GUARD_MORNING_AUDIO_RETIRES_ON', '2026-12-12')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(AI_ROOT / 'output' / '时政早听.mp3'))
 MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',

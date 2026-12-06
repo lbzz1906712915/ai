@@ -2985,6 +2985,7 @@ components:
         lastTrigger: { type: ['string', 'null'], description: '上次运行来源：schedule|startup|manual|retry' }
         runOnStart: { type: boolean, description: '守护启动时是否会先补一次' }
         timeEditable: { type: boolean, description: '是否允许改触发时刻' }
+        retireDate: { type: ['string', 'null'], description: '自毁日期 YYYY-MM-DD：那天这一班跑完排班自动摘掉（只播这一阵的任务用），平时为 null' }
         removed: { type: boolean, description: '是否已被删除（摘出排班）：true 时不再排班、不可改配置或运行；已删除的任务不在清单里，只能按 id 查详情或 restore' }
         doneToday: { type: ['boolean', 'null'], description: '今天这一班是否已交差；只有本地可判定（不打网络）的任务才给值，否则 null' }
         detail: { type: object, description: '任务自己的附加展示信息（如提炼专用会话 id）' }

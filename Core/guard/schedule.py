@@ -142,10 +142,18 @@ def task_detail(job_id):
 
 
 # ---------------------------------------------------------------- 任务定义
+def _on_date(text):
+    """'YYYY-MM-DD' → date；缺省或写错给 None（= 不设这一端）。"""
+    try:
+        return datetime.date.fromisoformat(str(text or ''))
+    except ValueError:
+        return None
+
+
 def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
               done=None, retry_in=None, max_retries=0, run_on_start=False,
               editable=True, detail=None, done_local=False, every_seconds=None, ai=False,
-              hidden=False):
+              hidden=False, retires_on=None, late_minutes=None):
     """登记一个定时任务。
 
     run(logger) → {'ok','result','retryIn'}   任务本体（必填）
@@ -162,6 +170,10 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
     ai                                        这一班要模型/语音合成参与：App 任务卡上打「AI」角标
     hidden                                    不在定时任务清单里展示（内部巡检类任务用：
                                               显式 hidden=True 才隐藏）
+    retires_on                                'YYYY-MM-DD'：最后一天；那天这一班跑完排班自毁，
+                                              过了这天还没跑也不再跑，直接摘掉（App 里可恢复）
+    late_minutes                              错过计划时刻后只在这个窗口内补跑；定点播报类配它，
+                                              免得上午十点才把「早上好」推出去
     """
     JOBS[job_id] = {
         'id': job_id, 'name': name, 'tag': tag, 'purpose': purpose,
@@ -170,6 +182,8 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
         'retryIn': retry_in, 'maxRetries': max_retries,
         'everySeconds': every_seconds, 'ai': bool(ai),
         'runOnStart': run_on_start, 'editable': editable, 'hidden': bool(hidden),
+        'retiresOn': _on_date(retires_on),
+        'lateMinutes': None if late_minutes is None else max(0, int(late_minutes)),
         'lock': threading.Lock(), 'startupPending': bool(run_on_start),
     }
     _ORDER.append(job_id)
@@ -701,9 +715,11 @@ _register('android_keepalive', '无线设备保活', '运维',
           '00:05', every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
           max_retries=0)   # 2026-11-19 用户定：它是挂在定时任务里的运维脚本，回定时任务页展示
 _register('morning_audio', '时政早听', '学习',
-          '用局域网 DLNA 把「时政早听」推到小爱音箱播放，不通时回退本机扬声器。',
+          '用局域网 DLNA 把「时政早听」推到小爱音箱播放，不通时回退本机扬声器。'
+          '只播到 12 月 12 日，那一班播完排班自毁。',
           lambda logger: _normalize('morning_audio', morning_audio.play_once),
-          config.MORNING_AUDIO_TIME, max_retries=0)
+          config.MORNING_AUDIO_TIME, max_retries=0,
+          retires_on=config.MORNING_AUDIO_RETIRES_ON, late_minutes=30)
 _register('bai_baseline', 'b.ai 余额快照', '额度',
           '记录 b.ai 余额基线，用来算 App 上的今日消耗。',
           lambda logger: _normalize('bai_baseline', bai_quota.snapshot), config.BAI_BASELINE_TIME,
@@ -770,8 +786,14 @@ def is_removed(job_id):
 
 
 def is_scheduled(job_id):
-    """是否参与排班：既要没被删除，也要开关开着。"""
-    return is_enabled(job_id) and not is_removed(job_id)
+    """是否参与排班：没被删除、开关开着、且还没过结束日。"""
+    return is_enabled(job_id) and not is_removed(job_id) and in_window(job_id)
+
+
+def in_window(job_id, day=None):
+    """今天是否还没过 retires_on（含当天）；没设结束日的不限制。"""
+    end = (JOBS.get(job_id) or {}).get('retiresOn')
+    return not end or (day or datetime.date.today()) <= end
 
 
 def schedule_time(job_id):
@@ -795,11 +817,16 @@ def schedule_label(job_id):
         head = '工作日'
     else:
         head = '周' + '、周'.join(WEEKDAY_NAMES[d] for d in sorted(days))
-    return f'{head} {schedule_time(job_id)}'
+    label = f'{head} {schedule_time(job_id)}'
+    if j.get('startsOn'):
+        label += f'（{j["startsOn"].month}月{j["startsOn"].day}日起）'
+    if j.get('retiresOn'):
+        label += f'（{j["retiresOn"].month}月{j["retiresOn"].day}日播完自毁）'
+    return label
 
 
 def next_run_at(job_id, now=None):
-    """下一个计划时刻（本地）；任务停用或已删除返回 None。只看计划，不看"今天是否已经跑过"。"""
+    """下一个计划时刻（本地）；任务停用、已删除或已过结束日返回 None。只看计划，不看"今天是否已经跑过"。"""
     j = JOBS.get(job_id)
     if not j or not is_scheduled(job_id):
         return None
@@ -812,7 +839,10 @@ def next_run_at(job_id, now=None):
     hour, minute = parse_time(schedule_time(job_id), j['timeDefault'])
     days = set(j['weekdays'])
     candidate = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    end = j.get('retiresOn')
     for _ in range(8):   # 8 天内必命中允许的工作日
+        if end and candidate.date() > end:
+            return None   # 过了结束日不再排下一班
         if candidate.weekday() in days and candidate > now:
             return candidate
         candidate = (candidate + datetime.timedelta(days=1)).replace(hour=hour, minute=minute)
@@ -828,7 +858,11 @@ def seconds_to_next(job_id, now=None):
 
 def _due_today(job_id, now=None):
     """今天的计划时刻已到（且今天排班）；跑没跑过不归这里管，由 is_done_today 判定。
-    没有专用 done 判定的任务（清理、抓取）也要能补跑，所以这里不再要求配了 done。"""
+    没有专用 done 判定的任务（清理、抓取）也要能补跑，所以这里不再要求配了 done。
+
+    late_minutes：只许迟到这么多分钟内补跑。定点播报（早听）没赶上就作废——
+    上午十点把「早上好」推给音箱没有意义；不配这个值就沿用"当天补跑"的老口径。
+    """
     j = JOBS.get(job_id)
     if not j or not is_scheduled(job_id):
         return False
@@ -836,7 +870,13 @@ def _due_today(job_id, now=None):
     if now.weekday() not in set(j['weekdays']):
         return False
     hour, minute = parse_time(schedule_time(job_id), j['timeDefault'])
-    return (now.hour, now.minute) >= (hour, minute)
+    if (now.hour, now.minute) < (hour, minute):
+        return False
+    late = j.get('lateMinutes')
+    if late is not None:
+        return (now - now.replace(hour=hour, minute=minute, second=0, microsecond=0)) \
+            <= datetime.timedelta(minutes=int(late))
+    return True
 
 
 def is_done_today(job_id):
@@ -884,6 +924,8 @@ def task(job_id):
         'lastTrigger': entry.get('lastTrigger'),
         'runOnStart': bool(j['runOnStart']),
         'timeEditable': bool(j['editable']) and not j.get('everySeconds'),
+        # 自毁型排班（只播到某天）：最后一天跑完排班自己摘掉，App 里可恢复
+        'retireDate': j['retiresOn'].isoformat() if j.get('retiresOn') else None,
         'removed': is_removed(job_id),
         # 常驻能力型（无线设备保活）不在定时任务清单展示，随行带标记让客户端也能自己过滤
         'hidden': bool(j.get('hidden')),
@@ -1056,6 +1098,34 @@ def _run_occurrence(j, trigger):
             return out
 
 
+def _retire_if_due(job_id, now=None):
+    """结束日到了就摘掉排班（自毁）：这一班跑过了立刻摘；没跑过就等有用窗口关闭再摘。
+
+    摘掉就是 remove_task：任务定义还在代码里，App 里能恢复，状态文件只留一个 deleted id。
+    """
+    j = JOBS.get(job_id) or {}
+    end = j.get('retiresOn')
+    if not end or is_removed(job_id):
+        return False
+    now = now or datetime.datetime.now()
+    if now.date() < end:
+        return False
+    if not is_done_today(job_id):
+        hour, minute = parse_time(schedule_time(job_id), j['timeDefault'])
+        close = datetime.datetime.combine(end, datetime.time(hour, minute))
+        late = j.get('lateMinutes')
+        close = (close + datetime.timedelta(minutes=int(late))) if late is not None \
+            else close + datetime.timedelta(days=1)   # 没设迟到窗口：当天整日都还能补跑
+        if now < close:
+            return False
+    try:
+        remove_task(job_id)
+    except Exception:  # noqa: BLE001 — 自毁失败不该打断排班；下一轮还会再试
+        return False
+    log.get_logger().info(f'定时任务 {job_id} 到 {end} 结束日，已自毁排班')
+    return True
+
+
 def _job_loop(job_id):
     j = JOBS[job_id]
     logger = log.get_logger()
@@ -1066,8 +1136,12 @@ def _job_loop(job_id):
                     + ('（启动补跑）' if j['runOnStart'] else ''))
     while not runtime.STOPPING:
         try:
+            if _retire_if_due(job_id):
+                if _wait(30):
+                    return
+                continue
             if not is_scheduled(job_id):
-                # 停用与删除都走这条：线程只待命。开关/删除标记一变，_wake 立刻把它叫醒。
+                # 停用、删除、还没到起始日都走这条：线程只待命。状态一变，_wake 立刻把它叫醒。
                 if _wait(30):
                     return
                 continue

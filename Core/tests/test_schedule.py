@@ -450,6 +450,51 @@ class RemoveTaskTest(ScheduleBase):
         self.assertFalse(schedule.is_scheduled('nightly'))   # 停用与删除都不排班，区别只在清单标记
 
 
+class RetireTest(ScheduleBase):
+    """自毁型排班（早听只播到 12 号）：最后一天这一个班次跑完就摘掉，不留到明天空转。"""
+
+    def test_retire_date_shows_in_task_and_label(self):
+        task = schedule.task('morning_audio')
+        self.assertEqual(task['retireDate'], config.MORNING_AUDIO_RETIRES_ON)
+        self.assertIn('播完自毁', task['scheduleLabel'])
+
+    def test_other_jobs_have_no_retire_date(self):
+        self.assertIsNone(schedule.task('nightly')['retireDate'])
+        self.assertNotIn('播完自毁', schedule.schedule_label('nightly'))
+
+    def test_before_retire_day_nothing_happens(self):
+        self._add_job('_t_retire', lambda logger: {'ok': True}, retires_on='2026-12-20')
+        self.assertFalse(schedule._retire_if_due(
+            '_t_retire', datetime.datetime(2026, 12, 11, 9, 30)))
+        self.assertTrue(schedule.is_scheduled('_t_retire'))
+
+    def test_retires_right_after_that_day_plays(self):
+        """最后一天那一班跑完 → 下一轮判定即摘掉排班（不等第二天）。"""
+        self._add_job('_t_retire2', lambda logger: {'ok': True}, retires_on='2026-12-12')
+        with mock.patch.object(schedule, 'is_done_today', return_value=True):
+            self.assertTrue(schedule._retire_if_due(
+                '_t_retire2', datetime.datetime(2026, 12, 12, 9, 5)))
+        self.assertTrue(schedule.is_removed('_t_retire2'))
+        self.assertIsNone(schedule.next_run_at('_t_retire2'))
+
+    def test_late_update_is_skipped_outside_window(self):
+        """定点播报错过就不再补：过了 30 分钟窗口，_due_today 不成立。"""
+        self._add_job('_t_late', lambda logger: {'ok': True}, retires_on='2099-01-01',
+                      late_minutes=30)
+        schedule.set_time('_t_late', '09:00')
+        self.assertFalse(schedule._due_today(
+            '_t_late', datetime.datetime(2026, 12, 6, 9, 40)))
+        self.assertTrue(schedule._due_today(
+            '_t_late', datetime.datetime(2026, 12, 6, 9, 20)))
+
+    def test_past_retire_day_is_removed_even_if_never_ran(self):
+        self._add_job('_t_retire3', lambda logger: {'ok': True}, retires_on='2026-12-05',
+                      late_minutes=30)
+        self.assertTrue(schedule._retire_if_due(
+            '_t_retire3', datetime.datetime(2026, 12, 6, 9, 0)))
+        self.assertTrue(schedule.is_removed('_t_retire3'))
+
+
 class RunNowTest(ScheduleBase):
     def test_records_result_and_seconds(self):
         self._add_job('_t_ok', lambda logger: {'ok': True, 'result': '干完了'})
