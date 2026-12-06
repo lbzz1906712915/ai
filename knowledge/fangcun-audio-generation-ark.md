@@ -21,3 +21,7 @@ Key `36e002ea-…` 只对火山方舟有效，存进配置库 `voice.ark`（`GET
 **Why:** 语音是低频动作，为它常驻路由与模块不划算；URL 短时效决定了必须先下载再谈别的。
 
 **How to apply:** 要出音频就一条 POST 拿 URL 立刻下载到 `/Users/mac/AI/output/`；平时不调，额度宝贵。
+
+<!-- claim: id=C-ark3 kind=judgment since=2026-12-06 links=- -->
+### 2026-12-06 用户定：固定音色 `zh_male_liufei_uranus_bigtts`
+早听与所有口播一律用这个音色（`voice/speech_rate` 不额外设，走默认）。听了 9 个试听件后拍板，不再逐个试。换音色要用户重新拍板，模型自己别换。
