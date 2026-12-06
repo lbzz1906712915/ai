@@ -70,6 +70,49 @@ curl -X POST '{{base}}/api/v1/bridge/abort' \
 
 <!-- /route -->
 
+<!-- route: POST /api/v1/bridge/revert -->
+
+### 调用地址
+
+`POST {{base}}/api/v1/bridge/revert`
+
+### 入参
+
+**请求体**（`application/json`，必填）
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `sessionId` | string | 是 | 会话 id |
+| `messageId` | string | 是 | 要撤回到的消息 id（该消息及其之后都撤掉） |
+
+```json
+{
+  "sessionId": "...",
+  "messageId": "..."
+}
+```
+
+### 出参
+
+### 调用示例
+
+```bash
+curl -X POST '{{base}}/api/v1/bridge/revert' \
+  -H 'Content-Type: application/json' \
+  -d '{
+  "sessionId": "...",
+  "messageId": "..."
+}'
+```
+
+### 说明
+
+要求允许清单内的设备标识。把会话退回到指定消息之前：撤回点之后的消息从会话里移除， 该消息本身按 serve 的两段式撤回处理。会话不存在 404，桥失败 502 BRIDGE_REVERT_FAILED。
+
+标签：Bridge　所属面：管理面　分组：Bridge 聊天
+
+<!-- /route -->
+
 <!-- route: GET /api/v1/bridge/session -->
 
 ### 调用地址

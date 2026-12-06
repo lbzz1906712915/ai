@@ -2404,6 +2404,33 @@ paths:
           description: 设备不在允许清单内
           content:
             application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
+  /api/v1/bridge/revert:
+    post:
+      tags: [Bridge]
+      operationId: revertBridgeMessage
+      summary: 撤回一条消息及其之后的对话
+      description: >-
+        要求允许清单内的设备标识。把会话退回到指定消息之前：撤回点之后的消息从会话里移除，
+        该消息本身按 serve 的两段式撤回处理。会话不存在 404，桥失败 502 BRIDGE_REVERT_FAILED。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, messageId]
+              properties:
+                sessionId: { type: string, description: 会话 id }
+                messageId: { type: string, description: 要撤回到的消息 id（该消息及其之后都撤掉） }
+      responses:
+        '200':
+          description: 撤回结果
+          content:
+            application/json: { schema: { type: object } }
+        '401':
+          description: 设备不在允许清单内
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } }
   /api/v1/bridge/inbox:
     get:
       tags: [Bridge]

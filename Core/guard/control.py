@@ -458,7 +458,10 @@ def _spec_params(spec):
 
     参数文案只有规格一份：查询/路径参数取 parameters[].description，请求体字段取
     requestBody 的 properties 说明。同名时查询参数为准（路径参数优先于 body）。
+    规格没登记的路由 spec_for 回 None，这里当作没有参数，不能让整份 /help 跟着 500。
     """
+    if not spec:
+        return {}
     out = {}
     for p in spec.get('params') or []:
         name = p.get('name')
