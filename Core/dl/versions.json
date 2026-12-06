@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-06T18:51:30+0800",
+  "updated": "2026-12-06T19:17:21+0800",
   "items": [
     {
       "project": "browser",
@@ -69,10 +69,10 @@
       "versionCode": 79,
       "versionName": "1.3.18.202612020630",
       "size": 10182798,
-      "sha256": "ba1e8040397c3d893037a7af552d5b31500230e43adfad760e58aaf4e2271615",
+      "sha256": "298c92845f36ee1c04b422385626a67c0b1197f89baf99979e8071ce598a400d",
       "url": "/dl/service-manager-latest.apk",
       "minVersionCode": 79,
-      "publishedAt": "2026-12-06T18:51:30+0800"
+      "publishedAt": "2026-12-06T19:17:21+0800"
     }
   ]
 }
