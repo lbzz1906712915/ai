@@ -421,21 +421,23 @@ function syncFollowFlags() {
   if (changed) renderSearch();
 }
 
-/** 只有下拉刷新（整页 reload）才补一次更新检查。
- *  普通打开不查：守护取数是单进程串行，一查就是十几秒，会把搜索页的取数全堵在后面。
- *  红点由守护自己每 3 小时巡检维护，普通打开看的是台账，够用。 */
+/** 每次进入页面或刷新都当场查一遍（2026-12-06 用户定：不要后台定时任务）。
+ *  守护取数是单进程串行，这一查要十几秒，先把清单渲染出来再查，别让页面空着等。
+ *  pageshow/focus/visibilitychange 会连着来，30 秒内不重复查。 */
+let checking = false;
+let checkedAt = 0;
 async function checkOnOpen() {
   if (!(follows.items || []).length) return;
-  let reloaded = false;
-  try {
-    const nav = performance.getEntriesByType('navigation')[0];
-    reloaded = !!nav && nav.type === 'reload';
-  } catch (_) { /* 老内核没有 performance：当普通打开，不查 */ }
-  if (!reloaded) return;
+  if (checking || Date.now() - checkedAt < 30000) return;
+  checking = true;
+  checkedAt = Date.now();
+  hint('正在检查更新…');
   try {
     await post('/api/v1/manju/check', {});
     await loadFollows(true);
-  } catch (_) { /* 检查失败就维持现有清单，不额外弹提示 */ }
+    hint('');
+  } catch (e) { hint('检查更新失败：' + e.message, true); }
+  finally { checking = false; }
 }
 
 function cellHtml(item, i, act) {
@@ -554,7 +556,7 @@ document.querySelectorAll('.tab').forEach((t) => {
     const isFollow = t.dataset.view === 'follow';
     $('viewFollow').hidden = !isFollow;
     $('viewFind').hidden = isFollow;
-    if (isFollow) { hint(''); loadFollows(true); }
+    if (isFollow) { hint(''); loadFollows(true); checkOnOpen(); }
     else { hint(''); $('q').focus(); }
   });
 });
@@ -589,7 +591,7 @@ document.addEventListener('click', async (e) => {
 // 把另一台设备刚做的「已看」和刚追的剧同步过来，顺便把没发出去的 ack 补上。
 function onForeground() {
   if (document.hidden) return;
-  if (!$('viewFollow').hidden) loadFollows(true);
+  if (!$('viewFollow').hidden) { loadFollows(true); checkOnOpen(); }
   else flushAcks();
 }
 document.addEventListener('visibilitychange', onForeground);

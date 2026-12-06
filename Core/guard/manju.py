@@ -591,7 +591,7 @@ def covers(ids):
 
 
 def scan_once(logger=None):
-    """定时任务入口：扫一轮追更，回排班里展示的一句话。"""
+    """手动/脚本入口：扫一轮追更，回一句话结果（页面进来时直接走 /api/v1/manju/check）。"""
     log_ = logger or log.get_logger()
     try:
         r = check()
