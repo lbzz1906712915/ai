@@ -114,6 +114,11 @@
 - [ai-asset-dashboard-card-layout](ai-asset-dashboard-card-layout.md) — AI资产首页卡统一「首排图标＋名、次排数字＋描述」，平板三列铺满；设置卡无描述、
 - [agent-tool-output-and-fuse-direction](agent-tool-output-and-fuse-direction.md) — 单次读取上限拍板 50KB/2000 行不取 64KB；熔断按改判据不按放宽次数
 - [fangcun-audio-generation-ark](fangcun-audio-generation-ark.md) — 生成音频直连火山方舟接口，Key 在配置库 voice.ark，按分钟计费
+- [fangcun-message-revert-quote](fangcun-message-revert-quote.md) — 长按自己气泡出横排「撤回/引用」：撤回真删引擎上下文，引用原文进待发送附件
+- [browser-bookmark-icon-card](browser-bookmark-icon-card.md) — 方寸浏览器书签改为图标为主的小卡网格，不再一条占一整行
+- [fangcun-wartime-anniversary-broadcast](fangcun-wartime-anniversary-broadcast.md) — 军队时政早听稿只讲整数周年考点：不念年份、不寒暄、不加衔接
+- [fangcun-popup-actions-no-glass](fangcun-popup-actions-no-glass.md) — 气泡长按弹层按钮背板只留淡色+边光，不铺白底白雾，也不改窗口模糊
+- [fangcun-process-ending-copy-button](fangcun-process-ending-copy-button.md) — 方寸撤掉「已结束」标记，改为每轮正常收尾在正文末尾放裸复制图标
 
 ## 已退役（已删，勿重建）
 
