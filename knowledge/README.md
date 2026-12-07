@@ -120,6 +120,9 @@
 - [fangcun-morning-audio-local-speaker](fangcun-morning-audio-local-speaker.md) — 早听走 Mac 本机扬声器；小爱音箱 DLNA 投播已弃用（回 200 不等于出声）
 - [fangcun-popup-actions-no-glass](fangcun-popup-actions-no-glass.md) — 气泡长按弹层按钮背板只留淡色+边光，不铺白底白雾，也不改窗口模糊
 - [fangcun-process-ending-copy-button](fangcun-process-ending-copy-button.md) — 方寸撤掉「已结束」标记，改为每轮正常收尾在正文末尾放裸复制图标
+- [fangcun-chat-list-spring-entrance](fangcun-chat-list-spring-entrance.md) — 方寸聊天新消息弹簧进场（自己右侧、AI 左侧），历史回填与整表替换不弹；文字露脸
+- [user-no-ops-alerts](user-no-ops-alerts.md) — 用户不要证书临期、出口不通这类运维告警，直接忽略；链路风险只记事实不加告警
+- [user-thirdparty-model-minimal-blast-radius](user-thirdparty-model-minimal-blast-radius.md) — 接第三方模型只改该 provider 一条链路，不动 hosts/默认模型等全局
 
 ## 已退役（已删，勿重建）
 
