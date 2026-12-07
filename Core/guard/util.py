@@ -318,3 +318,17 @@ def parse_api_record(line):
 def strip_ansi(text):
     """清理 ANSI 转义序列（终端着色等）。"""
     return re.sub(r'\x1b\[[0-9;]*m', '', text)
+
+
+def send_json_response(handler, code, payload):
+    """给 BaseHTTPRequestHandler 回一个 JSON（状态码 + 正文长度齐全）。
+
+    聊天桥与两个转发口原来各抄了一份同样的 _json；口径只留这一处，
+    各 Handler 用 `_json = util.send_json_response` 绑成方法即可。
+    """
+    body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+    handler.send_response(code)
+    handler.send_header('Content-Type', 'application/json; charset=utf-8')
+    handler.send_header('Content-Length', str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)

@@ -74,6 +74,53 @@ class StackRestartTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('未就绪', note)
 
+    def test_busy_sessions_defer_then_force_on_last_try(self):
+        """有会话在跑：不阻塞、返回未交差让夜间链稍后补跑；够三轮后照换。"""
+        calls = []
+
+        def restart(**kw):
+            calls.append(kw.get('skip_if_busy'))
+            if kw.get('skip_if_busy'):
+                return {'ok': True, 'skipped': True, 'result': '有会话在跑（1 个），本轮不换新'}
+            return {'ok': True, 'servePid': 100, 'result': 'serve 已换新 pid=100'}
+
+        tries = [0]
+        with mock.patch.object(schedule.opencode_bridge, 'restart_serve', restart), \
+             mock.patch.object(schedule, '_busy_jobs', lambda exclude=(): []), \
+             mock.patch.object(schedule, '_restart_tries', lambda: tries[0]), \
+             mock.patch.object(schedule, '_bump_restart_tries', lambda: tries.__setitem__(0, tries[0] + 1)), \
+             mock.patch.object(config, 'STACK_RESTART_TARGETS', ()):
+            outs = [schedule._run_stack_restart(mock.Mock()) for _ in range(3)]
+        # 前两轮避让，第三轮不再避让
+        self.assertEqual(calls, [True, True, False])
+        self.assertFalse(outs[0]['ok'])
+        self.assertIn('稍后重试', outs[0]['result'])
+        self.assertTrue(outs[2]['ok'])
+        self.assertIn('serve 已换新', outs[2]['result'])
+
+    def test_busy_jobs_never_force_a_restart(self):
+        """别的定时任务在跑：不换、也不阻塞，绝不腰斩一班任务。"""
+        served = []
+        with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
+                               lambda **kw: served.append(kw) or {'ok': True}), \
+             mock.patch.object(schedule, '_busy_jobs', lambda exclude=(): ['opencode_distill']), \
+             mock.patch.object(schedule.time, 'sleep', lambda s: self.fail('不许阻塞等待')):
+            out = schedule._run_stack_restart(mock.Mock())
+        self.assertEqual(served, [])
+        self.assertFalse(out['ok'])
+        self.assertIn('稍后重试', out['result'])
+
+    def test_busy_jobs_clearing_lets_the_restart_through(self):
+        """任务跑完就照常换新：延后不是取消。"""
+        served = []
+        with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
+                               lambda **kw: served.append(kw) or {'ok': True, 'servePid': 7}), \
+             mock.patch.object(schedule, '_busy_jobs', lambda exclude=(): []), \
+             mock.patch.object(config, 'STACK_RESTART_TARGETS', ()):
+            out = schedule._run_stack_restart(mock.Mock())
+        self.assertEqual(len(served), 1)
+        self.assertTrue(out['ok'])
+
 
 class GuardSelfRestartTest(unittest.TestCase):
     """守护自己换新是唯一有可能把守护换死的动作，闸门必须机械可判。"""

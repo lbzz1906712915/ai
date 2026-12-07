@@ -42,6 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import config
 from . import files
 from . import platform as host
+from . import util
 
 
 class BridgeError(Exception):
@@ -725,13 +726,8 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # 关掉默认 stderr 访问日志
         pass
 
-    def _json(self, code, payload):
-        body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
-        self.send_response(code)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+    # 回 JSON 的口径只有一份（util.send_json_response），这里只是绑成方法
+    _json = util.send_json_response
 
     def _device_denied(self):
         """设备白名单校验：本机回环免校验；局域网/公网来源必须带清单内 X-Android-ID。

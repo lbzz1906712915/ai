@@ -48,7 +48,8 @@ class FakeBridge:
             self.prompts.append(payload['text'])
             self.prompt_files.append(payload.get('files') or [])
             self.ops.append('prompt')
-            return None
+            # 引擎受理时回这条用户消息的 id（端上长按撤回按它定位）
+            return {'id': 'msg-1'}
         # v2.2.6：模型选择独立成会话级端点（POST /session/{sid}/model，字段 model{id,providerID}）
         if path.startswith('/session/') and path.endswith('/model'):
             self.models.append(payload['model'])
@@ -65,7 +66,7 @@ class SendPromptTest(unittest.TestCase):
         with mock.patch.object(bridge, '_bridge', fake), \
                 mock.patch.object(bridge, 'get_model_selection', lambda: None):
             out = bridge.send_prompt('', '第一条')
-        self.assertEqual(out, {'sessionId': 'sid-1'})
+        self.assertEqual(out, {'sessionId': 'sid-1', 'messageId': 'msg-1'})
         self.assertTrue(fake.created)
         self.assertEqual(fake.prompts, ['第一条'])
         self.assertEqual(fake.models, [], '未指定模型就不设会话级模型')
@@ -76,7 +77,7 @@ class SendPromptTest(unittest.TestCase):
                 mock.patch.object(bridge, 'get_model_selection', lambda: None), \
                 mock.patch.object(bridge, 'config', mock.Mock(bridge_provider_for=lambda p: 'bai')):
             out = bridge.send_prompt('sid-1', '追问', provider='bai', model='deepseek-v4.1-flash')
-        self.assertEqual(out, {'sessionId': 'sid-1'})
+        self.assertEqual(out, {'sessionId': 'sid-1', 'messageId': 'msg-1'})
         self.assertEqual(fake.prompts, ['追问'])
         self.assertEqual(fake.models,
                          [{'providerID': 'bai', 'id': 'deepseek-v4.1-flash'}])
@@ -109,7 +110,7 @@ class AttachFilesTest(unittest.TestCase):
                     mock.patch.object(bridge, 'get_model_selection', lambda: None):
                 out = bridge.send_prompt('sid-1', '看图',
                                          files=[{'uri': f'file://{pic}', 'name': 'shot.png'}])
-            self.assertEqual(out, {'sessionId': 'sid-1'})
+            self.assertEqual(out, {'sessionId': 'sid-1', 'messageId': 'msg-1'})
             self.assertEqual(fake.prompt_files,
                              [[{'uri': f'file://{pic}', 'name': 'shot.png'}]])
             self.assertEqual(fake.ops, ['prompt'])
@@ -121,7 +122,7 @@ class AttachFilesTest(unittest.TestCase):
             with mock.patch.object(bridge, '_bridge', fake), \
                     mock.patch.object(bridge, 'get_model_selection', lambda: None):
                 out = bridge.send_prompt('', ' ', files=[{'uri': f'file://{pic}'}])
-            self.assertEqual(out, {'sessionId': 'sid-1'})
+            self.assertEqual(out, {'sessionId': 'sid-1', 'messageId': 'msg-1'})
             self.assertEqual(fake.prompts, [' '])
 
     def test_missing_file_rejected_before_serve(self):

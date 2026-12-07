@@ -291,7 +291,8 @@ class TestScanFallback(unittest.TestCase):
         data = json.loads(self.store_path.read_text(encoding='utf-8'))
         self.assertEqual(data[SERVICE]['endpoint'], '10.0.0.7:37497')
         self.assertNotIn(7890, seen)  # 已知非 adb 端口跳过
-        self.assertNotIn(39809, seen)  # mDNS 刚被拒的端口不重复扫
+        # mDNS 刚被拒的端口只做一次可达性探活（判"证书被拒"还是"端口已关"），不参与扫描段
+        self.assertEqual(seen.count(39809), 1)
 
     def test_offline_residue_is_disconnected(self):
         runner = ScanRunner()
@@ -329,7 +330,9 @@ class TestScanFallback(unittest.TestCase):
         auto = _auto(runner, pty_responses=self.lookup, endpoint_path=self.store_path,
                      port_probe=lambda host, port, timeout: seen.append(port) or False)
         out = auto.autoconnect(force=False)
-        self.assertEqual(seen, [])
+        # 不触发扫描：探活只允许出现在已经点过名的两个端点上（判"证书被拒"还是"端口已关"），
+        # 扫描段的一个端口都不许碰
+        self.assertTrue(set(seen) <= {39809, 38000}, seen)
         self.assertEqual(out['connected'], [])
         reason = out['failed'][0]['reason']
         self.assertIn('mDNS 死记录已跳过', reason)

@@ -23,7 +23,7 @@ import ssl
 import threading
 import time
 
-from . import config, log, upstream
+from . import config, log, upstream, util
 
 _UPSTREAM_HOST = 'api.tokenhub.market'
 _UPSTREAM_PORT = 443
@@ -175,13 +175,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             else:
                 _POOL.drop(conn)
 
-    def _json(self, code, obj):
-        raw = json.dumps(obj, ensure_ascii=False).encode('utf-8')
-        self.send_response(code)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
+    # 回 JSON 的口径只有一份（util.send_json_response），这里只是绑成方法
+    _json = util.send_json_response
 
 
 class _Server(http.server.ThreadingHTTPServer):

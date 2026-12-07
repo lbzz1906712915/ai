@@ -19,7 +19,9 @@ step '语法与导入冒烟'
 "$PY" -c "import sys; sys.path.insert(0, '.'); from guard import control; assert control.control_help()['ok']" || fail=1
 
 step '单元测试'
-"$PY" -m unittest discover -s tests -q || fail=1
+# 必须带 -t .：这样 tests 作为包导入，tests/__init__.py 里"把状态目录整体指到临时目录"的闸才生效。
+# 少了它，测试模块按顶层名导入，那道闸不执行，单测就直接往线上状态目录写（日志、签到状态、排班状态）。
+"$PY" -m unittest discover -s tests -t . -q || fail=1
 
 step '契约自检'
 "$PY" scripts/validate-contract.py || fail=1

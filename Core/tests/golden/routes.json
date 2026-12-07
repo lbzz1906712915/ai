@@ -29,7 +29,6 @@
      "kind": "string",
      "name": "string",
      "page": "null",
-     "target": "null",
      "val": "number"
     }
    ],
@@ -378,6 +377,97 @@
   },
   "status": 200
  },
+ "mgmt /api/v1/manju/discover": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "cursor": "string",
+   "hasMore": "bool",
+   "items": [
+    {
+     "cover": "string",
+     "episodeCount": "number",
+     "followed": "bool",
+     "id": "string",
+     "multiSeason": "bool",
+     "rightText": "string",
+     "seasonIndex": "number",
+     "status": "number",
+     "title": "string"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/manju/follows": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "count": "number",
+   "freshCount": "number",
+   "items": [
+    {
+     "albumId": "string",
+     "bilipai": "string",
+     "change": "string",
+     "cover": "string",
+     "episodeCount": "number",
+     "fallback": "string",
+     "hasNew": "bool",
+     "id": "string",
+     "keyword": "string",
+     "lastEpisodeCount": "number",
+     "lastSeasonIndex": "number",
+     "newEpisodes": "number",
+     "seasonCount": "number",
+     "seasonIndex": "number",
+     "seasonLabel": "string",
+     "status": "number",
+     "title": "string",
+     "viewed": "bool"
+    }
+   ],
+   "serverTime": "number",
+   "unviewedCount": "number"
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/manju/ranking": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "items": [
+    {
+     "cover": "string",
+     "episodeCount": "number",
+     "followed": "bool",
+     "id": "string",
+     "title": "string"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/manju/releases": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "date": "string",
+   "dates": [
+    "string"
+   ],
+   "items": [
+    {
+     "cover": "string",
+     "episodeCount": "number",
+     "followed": "bool",
+     "id": "string",
+     "title": "string"
+    }
+   ]
+  },
+  "status": 200
+ },
  "mgmt /api/v1/memory": {
   "intent": "success",
   "kind": "json",
@@ -499,6 +589,11 @@
      "configured": "bool"
     },
     "opencode-go": {
+     "apiKey": "string",
+     "base": "string",
+     "configured": "bool"
+    },
+    "tokenhub": {
      "apiKey": "string",
      "base": "string",
      "configured": "bool"
@@ -1067,6 +1162,7 @@
      "/api/v1/bridge/prompt": "string",
      "/api/v1/bridge/question/reject": "string",
      "/api/v1/bridge/question/reply": "string",
+     "/api/v1/bridge/revert": "string",
      "/api/v1/bridge/session": "string",
      "/api/v1/bridge/session/delete": "string",
      "/api/v1/bridge/session/fork": "string",
@@ -1076,6 +1172,10 @@
      "/api/v1/discovery": "string",
      "/api/v1/h5/pull": "string",
      "/api/v1/h5/tools": "string",
+     "/api/v1/manju/check": "string",
+     "/api/v1/manju/covers": "string",
+     "/api/v1/manju/discover": "string",
+     "/api/v1/manju/follows": "string",
      "/api/v1/providers/credentials": "string",
      "/api/v1/quota/baseline": "string",
      "/api/v1/settings": "string",
@@ -1308,6 +1408,7 @@
      "/api/v1/bridge/prompt": "string",
      "/api/v1/bridge/question/reject": "string",
      "/api/v1/bridge/question/reply": "string",
+     "/api/v1/bridge/revert": "string",
      "/api/v1/bridge/session": "string",
      "/api/v1/bridge/session/delete": "string",
      "/api/v1/bridge/session/fork": "string",
@@ -1317,6 +1418,10 @@
      "/api/v1/discovery": "string",
      "/api/v1/h5/pull": "string",
      "/api/v1/h5/tools": "string",
+     "/api/v1/manju/check": "string",
+     "/api/v1/manju/covers": "string",
+     "/api/v1/manju/discover": "string",
+     "/api/v1/manju/follows": "string",
      "/api/v1/providers/credentials": "string",
      "/api/v1/quota/baseline": "string",
      "/api/v1/settings": "string",
@@ -1603,6 +1708,8 @@
     "groups": [
      "string"
     ],
+    "hint": "string",
+    "omitted": "number",
     "root": "string",
     "total": "number"
    },
@@ -1623,7 +1730,9 @@
    "groups": [
     "string"
    ],
+   "hint": "string",
    "ok": "bool",
+   "omitted": "number",
    "operation": "string",
    "root": "string",
    "schemaVersion": "string",
@@ -1713,6 +1822,7 @@
       "nextRunAt": "number",
       "purpose": "string",
       "removed": "bool",
+      "retireDate": "null",
       "runOnStart": "bool",
       "scheduleLabel": "string",
       "tag": "string",
@@ -1748,6 +1858,7 @@
      "nextRunAt": "number",
      "purpose": "string",
      "removed": "bool",
+     "retireDate": "null",
      "runOnStart": "bool",
      "scheduleLabel": "string",
      "tag": "string",

@@ -213,7 +213,8 @@ python3 -m py_compile guard.py guard/*.py
 python3 -c "import sys; sys.path.insert(0, '.'); from guard import control; print(control.control_help()['ok'])"
 
 # 单元测试（unittest，零依赖；tests/ 覆盖 util/cleanup/health/frp88/control/tools/config）
-python3 -m unittest discover -s tests -v
+# -t . 不能省：少了它 tests/__init__.py 的"状态目录指到临时目录"闸不执行，单测会写线上状态
+python3 -m unittest discover -s tests -t . -v
 
 # 契约自检：OpenAPI ↔ Envelope schema ↔ 实现路由不漂移
 python3 scripts/validate-contract.py

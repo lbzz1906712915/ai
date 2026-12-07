@@ -13,4 +13,5 @@ import pathlib
 import tempfile
 
 _SANDBOX = pathlib.Path(tempfile.mkdtemp(prefix='guard-tests-'))
-os.environ.setdefault('GUARD_STATE_DIR', str(_SANDBOX))
+# 硬指而不是 setdefault：环境里碰巧已经设了 GUARD_STATE_DIR 时，setdefault 会让单测照旧写线上状态目录。
+os.environ['GUARD_STATE_DIR'] = str(_SANDBOX)

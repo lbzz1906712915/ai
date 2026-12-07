@@ -30,6 +30,10 @@ cpSync(SRC, `${ROOT}/plugin.ts`)
 const logPath = `${ROOT}/selftest.log`
 process.env.LOOP_FUSE_LOG = logPath
 process.env.LOOP_FUSE_STATE = `${ROOT}/state`
+// 目录闸的「宽根」用例默认按 .ignore 兜不住来测（空清单），放行用例在 8e 里单独切到完整清单
+const EMPTY_IGNORE = `${ROOT}/empty.ignore`
+writeFileSync(EMPTY_IGNORE, "# 空清单：模拟 .ignore 没跟着 gates.json 同步\n")
+process.env.LOOP_FUSE_IGNORE = EMPTY_IGNORE
 
 // 伪造时钟：插件用 Date.now() 判窗口与轮次
 let now = 1_800_000_000_000
@@ -341,6 +345,29 @@ check("grep 不给根目录拦（全仓盲扫）", await deny("grep", { pattern:
 check("glob 不给根目录拦（全仓盲扫）", await deny("glob", { pattern: "**/*.py" }), "block")
 check("glob 根目录给 ~/AI 拦", await deny("glob", { pattern: "**/*.py", path: "/Users/mac/AI" }), "block")
 check("glob 给具体子目录放行", await deny("glob", { pattern: "**/*.py", path: "/Users/mac/AI/Core/guard" }), "pass")
+
+// 8e. .ignore 兜住全部禁扫目录时，认 .ignore 的工具（grep/glob/rg/fd）从宽根搜是安全的
+// （2026-12-07 实测：opencode 的 grep/glob 底层 ripgrep 认 .ignore，非禁扫树约 2000 文件/0.87GB，秒回）
+const DENY_DIRS = JSON.parse(readFileSync(GATES_SRC, "utf8")).scan.denyDirs.map(([d]) => d)
+const FULL_IGNORE = `${ROOT}/full.ignore`
+writeFileSync(FULL_IGNORE, DENY_DIRS.join("\n") + "\n")
+process.env.LOOP_FUSE_IGNORE = FULL_IGNORE
+check("完整 .ignore：grep 不给根放行", await deny("grep", { pattern: "createHash" }), "pass")
+check("完整 .ignore：glob 不给根放行", await deny("glob", { pattern: "**/*.py" }), "pass")
+check("完整 .ignore：glob 仓库根放行", await deny("glob", { pattern: "**/*.py", path: "/Users/mac/AI" }), "pass")
+check("完整 .ignore：shell rg 从仓库根放行", await deny("shell", { command: "cd /Users/mac/AI && rg 规则 ." }), "pass")
+check("完整 .ignore：shell fd 从仓库根放行", await deny("shell", { command: "fd -e py . /Users/mac/AI" }), "pass")
+check("完整 .ignore：普通 grep -r 仍拦（它不认 .ignore）", await deny("shell", { command: "cd /Users/mac/AI && grep -rn 规则 ." }), "block")
+check("完整 .ignore：find 仍拦（它不认 .ignore）", await deny("shell", { command: "find /Users/mac/AI -name '*.py'" }), "block")
+check("完整 .ignore：根落在禁扫目录里仍拦", await deny("grep", { pattern: "x", path: "/Users/mac/AI/agents/opencode/node_modules" }), "block")
+check("完整 .ignore：rg 根落在禁扫目录里仍拦", await deny("shell", { command: "rg x /Users/mac/AI/agents/opencode/node_modules" }), "block")
+// .ignore 少同步一条（改了 gates.json 忘了改 .ignore）就退回拦法，兜底不丢
+const HALF_IGNORE = `${ROOT}/half.ignore`
+writeFileSync(HALF_IGNORE, DENY_DIRS.slice(1).join("\n") + "\n")
+process.env.LOOP_FUSE_IGNORE = HALF_IGNORE
+check("漏同步一条：grep 不给根恢复拦", await deny("grep", { pattern: "createHash" }), "block")
+check("漏同步一条：shell rg 宽根恢复拦", await deny("shell", { command: "cd /Users/mac/AI && rg 规则 ." }), "block")
+process.env.LOOP_FUSE_IGNORE = EMPTY_IGNORE
 
 // 8c. 命令入口闸：接口能完整替代的动作不许手敲（构建装机、提交推送）
 check("手敲 gradlew 拦", await deny("shell", { command: "cd /Users/mac/AI/Project/fangcun/android && ./gradlew assembleDebug" }), "block")

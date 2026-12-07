@@ -1,31 +1,24 @@
-dup-shape	同一结构复制 2 份（仅字面量/变量名不同）：guard/opencode_bridge.py:675 _json | guard/opengo_proxy.py:138 _json
 layer	guard/services/dictation.py 引用了 subprocess —— services/ 只做业务：外部世界走 ports/
 literal-ip	guard/api/system.py:67 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:1 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bai_proxy.py:132 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bai_proxy.py:138 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/bai_proxy.py:141 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/bai_proxy.py:147 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:40 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_quota.py:45 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bridge.py:778 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/bridge.py:783 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/browser.py:11 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/control.py:31 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/env_control.py:181 硬编码地址 17.0.21.1，提到 config
 literal-ip	guard/env_providers.py:37 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/morning_audio.py:120 硬编码地址 239.255.255.250，提到 config
-literal-ip	guard/morning_audio.py:129 硬编码地址 239.255.255.250，提到 config
-literal-ip	guard/morning_audio.py:321 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:11 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:17 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:407 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:540 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:587 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:727 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:762 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:825 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:943 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opengo_proxy.py:1 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opengo_proxy.py:164 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opengo_proxy.py:170 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:454 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:594 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:641 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:776 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:816 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:879 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/opencode_bridge.py:993 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/platform/windows.py:86 硬编码地址 1.1.1.1，提到 config
 literal-ip	guard/proc.py:208 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/quota_relay.py:130 硬编码地址 127.0.0.1，提到 config
@@ -33,8 +26,15 @@ literal-ip	guard/quota_relay.py:133 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:179 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/quota_relay.py:185 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/snapshot.py:497 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/tokenhub_proxy.py:1 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/tokenhub_proxy.py:10 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/tokenhub_proxy.py:199 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/tokenhub_proxy.py:206 硬编码地址 127.0.0.1，提到 config
+literal-ip	guard/tokenhub_proxy.py:3 硬编码地址 159.75.184.200，提到 config
+literal-ip	guard/tokenhub_proxy.py:38 硬编码地址 82.157.103.235，提到 config
+literal-ip	guard/tokenhub_proxy.py:5 硬编码地址 82.157.103.235，提到 config
 literal-ip	guard/websearch.py:56 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/wireless_adb.py:598 硬编码地址 192.168.1.64，提到 config
+literal-ip	guard/wireless_adb.py:656 硬编码地址 192.168.1.64，提到 config
 print	guard/bootstrap.py:101 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
 print	guard/bootstrap.py:81 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
 print	guard/bootstrap.py:86 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
@@ -43,7 +43,7 @@ print	guard/bootstrap.py:92 guard/ 内禁止 print，返回结构化结果由 ap
 print	guard/bootstrap.py:95 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
 print	guard/bootstrap.py:98 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
 print	guard/scan_harness/update_manifest.py:73 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:190 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:195 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:197 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:89 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:336 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:357 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:362 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:364 guard/ 内禁止 print，返回结构化结果由 api/ 层输出

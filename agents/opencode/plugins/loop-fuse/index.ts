@@ -401,6 +401,47 @@ function inside(path: string, dir: string): boolean {
  */
 const EXEMPT_DIRS = new Set([".tmp"])
 
+/**
+ * .ignore 是不是把禁扫目录全兜住了（2026-12-07）。
+ *
+ * 为什么需要：opencode 的 grep/glob 底层是 ripgrep，默认认 .ignore；shell 里的 rg/fd 也一样。
+ * 实测（对照试验：同一棵树下 node_modules 里的文件搜不到、源码里的搜得到）它们确实跳过禁扫目录，
+ * 而非禁扫树只有约 2000 个文件、0.87GB——从仓库根搜是秒回，不是当初「6 次跑满 120s」那种情况。
+ * 所以只要 .ignore 完整覆盖 denyDirs，grep/glob/rg/fd 从宽根搜就是安全的，不该再拦。
+ * 覆盖不全（有人改了 gates.json 忘了同步 .ignore）时退回原来的拦法，兜底不丢。
+ *
+ * 自测用 LOOP_FUSE_IGNORE 指到临时文件。
+ */
+function ignoreFile(): string {
+  return process.env.LOOP_FUSE_IGNORE ?? SCAN_ROOT.replace(/\/+$/, "") + "/.ignore"
+}
+
+const IGNORE_TTL = 30_000
+let ignoreCache: { path: string; at: number; covers: boolean } | null = null
+
+function ignoreCoversDenyDirs(): boolean {
+  const path = ignoreFile()
+  const now = Date.now()
+  if (ignoreCache && ignoreCache.path === path && now - ignoreCache.at < IGNORE_TTL) return ignoreCache.covers
+  let covers = false
+  try {
+    const lines = new Set(
+      readFileSync(path, "utf8")
+        .split("\n")
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith("#")),
+    )
+    covers = DENY_DIRS.every(([dir]) => lines.has(dir.replace(/^\/+/, "")))
+  } catch {
+    covers = false
+  }
+  ignoreCache = { path, at: now, covers }
+  return covers
+}
+
+/** 这些命令自己认 .ignore：宽根对它们不是问题 */
+const IGNORE_AWARE = /^(rg|fd)$/
+
 /** path 落在豁免目录里（含它自己）：这类目录既不判禁扫，也不往下探 */
 function underExempt(path: string): boolean {
   const seg = path + "/"
@@ -706,6 +747,8 @@ function denyReason(tool: string, input: any): string | null {
   if (tool === "glob" || tool === "grep") {
     const scope = typeof input?.path === "string" ? input.path : ""
     if (!scope) {
+      // 不给根 = 从 cwd（仓库根）搜。认 .ignore 的工具这样做又快又安全，放行
+      if (ignoreCoversDenyDirs()) return null
       return `没有给搜索根目录，等于全仓盲扫（会扫进 node_modules、assets/runtime、.git）。先想清楚在哪个子目录，再带 path 搜`
     }
     if (DENY_EXT.test(scope)) {
@@ -715,8 +758,11 @@ function denyReason(tool: string, input: any): string | null {
     if (!isNamedFile(scope, SCAN_ROOT)) {
       const dir = underDenyDirs(scope)
       if (dir) return `${scope} 在禁扫目录（${dir}），别扫这里；要什么文件直接点名读`
-      const heavy = scanRootBlock(scope)
-      if (heavy) return heavy
+      // 宽根对认 .ignore 的工具不是问题（见 ignoreCoversDenyDirs），只拦 .ignore 兜不住的情况
+      if (!ignoreCoversDenyDirs()) {
+        const heavy = scanRootBlock(scope)
+        if (heavy) return heavy
+      }
     }
   }
   // shell：命令里把禁扫目录当搜索根（rg/grep -r/find/tree/fd/ls -R）就拦；
@@ -813,6 +859,8 @@ function denyReason(tool: string, input: any): string | null {
       }
       // 一次命令多个根时取最宽的那个判「太宽」：有具体子目录在，就说明它知道该搜哪儿。
       // 找到第一个就停：旧写法对所有根都算一遍再 find，同一棵大树被走两遍。
+      // rg/fd 自己认 .ignore：宽根对它们不是问题，跳过这层判（根落在禁扫目录里仍按上面拦）。
+      if (IGNORE_AWARE.test(verb) && ignoreCoversDenyDirs()) continue
       let wide: { r: string; need: string[] } | null = null
       for (const r of realRoots) {
         const need = denyUnder(r, cwd)

@@ -38,8 +38,9 @@ class ManifestShapeTest(unittest.TestCase):
         # 宫格里只剩扩展工具（h5 插件）：核心功能与首页卡片条目都不占宫格
         # 2026-11-21 「图表」插件退役（架构图改由 AI 直接出图、App 预览图片，不经守护）
         # 2026-11-27 资产全景以「神经网络」三维图重新进扩展区（域/枢纽/资产三层）
+        # 2026-12-07 「漫剧」H5 扩展进扩展区末尾
         self.assertEqual([t['id'] for t in grid],
-                         ['finger', 'gaze', 'gomoku', 'chess', 'neural'])
+                         ['finger', 'gaze', 'gomoku', 'chess', 'neural', 'manju'])
         for t in grid:
             self.assertTrue(t.get('h5'), f'{t["id"]} 排在扩展区但没有 h5 入口')
         # 2026-11-13：浏览器改名「书签」收进核心坞（core）；2026-11-17 浏览页整体搬到

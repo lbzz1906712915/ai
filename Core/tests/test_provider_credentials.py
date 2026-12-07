@@ -22,9 +22,10 @@ class ProviderCredentialsTest(unittest.TestCase):
         self.assertTrue(d['ok'])
         self.assertIn('updatedAt', d)
         providers = d['providers']
-        # 元衡（meta）2026-11-13、TokenHub 2026-11-14 已整体删除；Command Code（cmd）2026-11-15 加入。
-        self.assertEqual({'deepseek', 'bai', 'opencode-go', 'cmd'}, set(providers))
-        for pid in ('deepseek', 'bai', 'opencode-go', 'cmd'):
+        # 元衡（meta）2026-11-13 已整体删除；Command Code（cmd）2026-11-15 加入；
+        # TokenHub 2026-12-07 重新接回额度页（快照里带 base 与密钥，App 直连）。
+        self.assertEqual({'deepseek', 'bai', 'opencode-go', 'cmd', 'tokenhub'}, set(providers))
+        for pid in ('deepseek', 'bai', 'opencode-go', 'cmd', 'tokenhub'):
             self.assertTrue(providers[pid]['base'].startswith('https://'), pid)
             self.assertIn('apiKey', providers[pid])
             self.assertIsInstance(providers[pid]['configured'], bool)
@@ -36,7 +37,7 @@ class ProviderCredentialsTest(unittest.TestCase):
         self.assertNotIn('metaQuotaPerCny', d['units'])
         # 只有实测直连不到的家挂代理，其余家不给：全挂就会把内网可达的也绕一圈
         self.assertEqual(d['providers']['bai']['proxy'], _PROXY)
-        for pid in ('deepseek', 'opencode-go', 'cmd'):
+        for pid in ('deepseek', 'opencode-go', 'cmd', 'tokenhub'):
             self.assertNotIn('proxy', d['providers'][pid], pid)
 
     def test_unconfigured_key_is_reported_not_faked(self):

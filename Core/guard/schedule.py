@@ -268,20 +268,51 @@ def _busy_jobs(exclude=()):
             if jid not in skip and job.get('lock') is not None and job['lock'].locked()]
 
 
-def _run_stack_restart(logger, include_guard=True):
+# 换新撞上"别的任务在跑"或"有会话在跑"时不阻塞等待：本步返回未交差，夜间链自己会按
+# retry_in=900 / max_retries=2 稍后补跑这一步（约半小时窗口）。
+# 会话连着三轮都挂着就强换——挂着的多半已经僵住，serve 一直吃旧内存更糟；
+# 别的定时任务在跑则绝不强换，宁可明晚再说。
+STACK_RESTART_MAX_TRIES = 3
+
+
+def _restart_tries():
+    """今晚已经因为"有会话在跑"延后过几轮（按天作废）。"""
+    steps = _job_state('nightly').get('steps')
+    if not isinstance(steps, dict) or steps.get('day') != _nightly_day():
+        return 0
+    try:
+        return max(0, int(steps.get('restartTries') or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _bump_restart_tries():
+    _update_state('nightly', {'steps': {'day': _nightly_day(), 'done': sorted(_nightly_done()),
+                                        'restartTries': _restart_tries() + 1}})
+
+
+def _run_stack_restart(logger, include_guard=True, max_tries=STACK_RESTART_MAX_TRIES):
     """凌晨进程换新：serve 换新之后，依次换掉"改完不重启就一直在跑旧代码"的常驻进程。
 
     `include_guard=False` 只换 serve/bridge/practice，守护自己留给夜间链的最后一步：
     launchd 换新会在几秒后杀掉本进程，放在链中间会把后面的巡检/巩固/推送一起腰斩。
+
+    撞上别的任务或正在对话时不阻塞、不强换，返回未交差让夜间链稍后补跑这一步：
+    阻塞 sleep 会把整条夜间链（巡检/巩固/推送）一起拖后。
     """
-    # 换新的第一步就是换 serve，正在跑的对话轮次会被直接中断：记忆精炼（03:00，最长跑过
-    # 20 分钟、失败还会重试到 03:40 之后）还在跑时整轮跳过，宁可今晚不换也不腰斩一班。
     busy = _busy_jobs(exclude=('nightly',))
     if busy:
-        return {'ok': True, 'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮不换新"}
+        logger.info('进程换新延后：另有任务在跑（%s），交给夜间链稍后重试', '/'.join(busy[:3]))
+        return {'ok': False, 'result': f"另有任务在跑（{'/'.join(busy[:3])}），稍后重试"}
     notes, ok = [], True
 
-    r = opencode_bridge.restart_serve(skip_if_busy=True)
+    # serve：先避让活跃会话；被跳过就记一轮，够 max_tries 轮后照换
+    tries = _restart_tries()
+    r = opencode_bridge.restart_serve(skip_if_busy=tries < max_tries - 1)
+    if r.get('skipped'):
+        _bump_restart_tries()
+        logger.info('进程换新延后：有会话在跑（今晚第 %d 轮），交给夜间链稍后重试', tries + 1)
+        return {'ok': False, 'result': f'有会话在跑，serve 稍后重试（今晚第 {tries + 1} 轮）'}
     ok = ok and bool(r.get('ok'))
     notes.append(str(r.get('result') or 'serve 换新失败'))
 

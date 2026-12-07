@@ -703,9 +703,6 @@ ANDROID_KEEPALIVE_INTERVAL = 5400
 AUTO_RELAUNCH_PATH = _env_dir('GUARD_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-relaunch.json'))
 # 模型库（守护侧模型清单的唯一真相源，额度页数据源）：SQLite 单表，测试用 GUARD_MODELS_DB_PATH 覆写。
 MODELS_DB_PATH = _env_dir('GUARD_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
-# Bridge 轮次状态台账（会话 chip 的 running/done/aborted/error 真相源）：
-# 曾有写死 ~/.guard 副本导致测试直写线上台账、冲掉真实轮次状态（2026-10-29 会话中断事故）。
-BRIDGE_TURNS_PATH = _env_dir('GUARD_BRIDGE_TURNS_PATH', str(STATE_DIR / 'bridge-turns.json'))
 # 已知设备身份（守护 App 首页设备卡数据源）：
 # - DEVICE_ALIASES（上节）值 = adb 物理序列号；
 # - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个

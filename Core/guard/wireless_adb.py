@@ -409,7 +409,10 @@ class WirelessAutoconnect:
                 if mismatch:
                     out['mdnsMismatch'] = mismatch
                 return out
-            refused.append(candidate)   # 只在要扫端口时探活：端口开着就不用扫，直接报被拒证
+            # 端口开着却握不上手才算「设备在线但拒了本机证书」；端口已经关了（设备换了端口）
+            # 不能这么判——那会把「端口变了」误报成「要重新配对」，还顺手跳过下面的扫描兜底。
+            if self._probe_open(candidate):
+                refused.append(candidate)
         if mdns_endpoint and self._probe_open(mdns_endpoint):
             # mDNS 广告的端口本身开着、adb 却握不上手：设备在线但拒了本机证书（TLS alert）。
             # 标成 refused 以跳过下面的全端口扫描——扫同一台设备扫不出结果，

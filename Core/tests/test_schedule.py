@@ -115,7 +115,10 @@ class RegistrationTest(ScheduleBase):
                           'memory_dream', 'git_daily'])
 
     def test_stack_restart_skips_while_another_task_is_running(self):
-        """记忆精炼还在跑时不许换新：restart_serve 会直接把对话轮次中断。"""
+        """记忆精炼还在跑时不许换新：restart_serve 会直接把对话轮次中断。
+
+        不阻塞等待——本步返回未交差，夜间链按 retry_in 稍后补跑（阻塞会把整条链拖后）。
+        """
         lock = schedule.JOBS['opencode_distill']['lock']
         lock.acquire()
         try:
@@ -124,8 +127,8 @@ class RegistrationTest(ScheduleBase):
         finally:
             lock.release()
         restart.assert_not_called()
-        self.assertTrue(out['ok'])
-        self.assertIn('本轮不换新', out['result'])
+        self.assertFalse(out['ok'])
+        self.assertIn('稍后重试', out['result'])
 
     def test_keepalive_does_not_block_night_push(self):
         """保活是几秒级的隐藏任务，不该让 05:00 的推送白跳一轮。"""
