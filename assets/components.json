@@ -1139,6 +1139,95 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/WorkingOrb.kt"
     },
     {
+      "name": "VortexOrb",
+      "zh": "漩涡加载球",
+      "purpose": "切换会话这类整块加载的遮罩：加载中漩涡一直转，加载完成才收进中心淡掉",
+      "params": "loading、onCollapsed、onGone",
+      "usage": "VortexOrb(loading = landing, modifier = Modifier.size(96.dp))\nVortexOrb(loading = loading, onCollapsed = { blank = false }, onGone = { shown = false })",
+      "arguments": [
+        {
+          "name": "loading",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 从中心铺开并一直转；false 播一次退场（收进中心再淡掉）"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onCollapsed",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onGone",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "点钉在格点上只改亮度，点径只跟亮度走；不要给它再加缩放或位移动画，会乱",
+        "退场只播一次、不循环；加载完成由调用方把 loading 置 false 触发",
+        "loading 中途又变 true（连续切会话）会从中心重新铺开",
+        "退场全程约 1.1 秒：收拢 0.75 + 淡掉 0.35，中间不停顿；别再拉长，内容在收成一点时就能露脸",
+        "画在 SurfaceView 上、由自己的渲染线程出帧：主线程被整页历史排版卡住时照样在转",
+        "出场头几帧转得比常驻快（落回常速后不跳），一露面就在动",
+        "浅色模式整球单色墨，深色是冰蓝到薄荷"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/VortexOrb.kt"
+    },
+    {
+      "name": "RocketField",
+      "zh": "火箭升空整屏点阵",
+      "purpose": "切换会话这类整块加载的遮罩：铺满消息区，火箭一颗接一颗从下往上射，加载完成整屏淡掉",
+      "params": "loading、onFading、onGone",
+      "usage": "RocketField(loading = landing, modifier = Modifier.fillMaxSize())\nRocketField(loading = loading, onFading = { blank = false }, onGone = { shown = false })",
+      "arguments": [
+        {
+          "name": "loading",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 火箭一直升；false 停止发射并整屏淡掉"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onFading",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onGone",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "点钉在格点上只改亮度，点径只跟亮度走；格距 2.6dp，屏太大点太多时整体放大一档",
+        "火箭从下往上射，出发时刻、入射角、快慢、头尾大小、撒尘疏密每颗都不一样，场上数量不固定",
+        "扫过的地方留一层灰，浓淡不一、慢慢淡掉；淡入约 0.12 秒、淡出约 0.9 秒",
+        "退场只播一次、不循环；加载完成由调用方把 loading 置 false 触发",
+        "铺满整屏时它是一块 SurfaceView，会吃掉消息区的触摸；淡出那 0.45 秒里内容已经露脸，别把点阵留太久",
+        "画在 SurfaceView 上、由自己的渲染线程出帧：主线程被整页历史排版卡住时照样在动"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/RocketField.kt"
+    },
+    {
       "name": "MessageBubble",
       "zh": "消息气泡",
       "purpose": "一条对话内容：用户消息实底气泡靠右，AI 正文平铺靠左，都不加边框",
