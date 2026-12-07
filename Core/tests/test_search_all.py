@@ -12,6 +12,7 @@ MEMORY = """---
 name: 部署教训
 description: 装机前先备份
 type: feedback
+aliases: 部署, 装机
 ---
 
 ## 结论
@@ -66,8 +67,10 @@ class SearchAllTest(unittest.TestCase):
             'notes': ['危险动作配 tone = Danger'], 'tokens': [], 'source': 'x.kt'}]},
             ensure_ascii=False), encoding='utf-8')
         self.tags = base / 'search-tags.json'
+        # 记忆的标签不在登记簿里（2026-12-08 并进 frontmatter aliases）：这里故意留一个
+        # memory: 键，验证它不会被当标签用——两处登记迟早对不上，只认 frontmatter
         self.tags.write_text(json.dumps({'version': 1, 'tags': {
-            'memory:deploy.md': ['部署', '装机'],
+            'memory:deploy.md': ['登记簿里的旧标签'],
             'component:FathomButton': ['交互', '表单'],
             'skill:deploy': ['部署', '技能'],
         }}, ensure_ascii=False), encoding='utf-8')
@@ -191,7 +194,7 @@ class SearchAllTest(unittest.TestCase):
         self.assertIn('memory', message)
 
     def test_tags_filter_and_all_must_match(self):
-        # 记忆带「部署+装机」，技能只带「部署」：两标签一起给只剩记忆
+        # 记忆的标签来自 frontmatter aliases（部署+装机），技能只带「部署」：两标签一起给只剩记忆
         got = search_all.search('部署', tags='部署,装机')
         self.assertEqual([g['source'] for g in got['groups']], ['memory'])
         self.assertEqual(got['tags'], ['部署', '装机'])
@@ -201,6 +204,13 @@ class SearchAllTest(unittest.TestCase):
         for group in got['groups']:
             for hit in group['hits']:
                 self.assertIn('部署', hit['tags'])
+
+    def test_memory_tags_come_from_frontmatter_not_registry(self):
+        # 登记簿里的 memory: 键是历史残留，不该被当标签：搜不到，也不进「已知标签」
+        got = search_all.search('部署', tags='登记簿里的旧标签')
+        self.assertEqual(got['count'], 0)
+        hit = search_all.search('部署', sources='memory')['groups'][0]['hits'][0]
+        self.assertEqual(sorted(hit['tags']), ['装机', '部署'])
 
     def test_inline_hash_tag_equals_tags_param(self):
         inline = search_all.search('部署 #装机')

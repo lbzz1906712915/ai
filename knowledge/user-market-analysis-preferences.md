@@ -1,11 +1,13 @@
 ---
 name: user-market-analysis-preferences
 description: 用户的行情分析按真实口径和多层周期判断，不把单一指标当结论；给投资建议时要校验并反驳用户原话，不能只记录；组合层集中度要单看一层，算法只看单票
-aliases: 行情偏好, 多周期, 组合集中度, 反驳用户原话
+aliases: 行情偏好, 多周期, 组合集中度, 反驳用户原话, 行情, 偏好
 type: user
 scope: global
+pinned: true
+layer: core
 created: 2026-10-10
-updated: 2026-11-18
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-0c915c kind=judgment since=2026-10-10 links=- -->

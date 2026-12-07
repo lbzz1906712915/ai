@@ -382,6 +382,15 @@ def _guard_restart_deferred(logger):
 
 
 def _run_opencode_distill(logger):
+    """提炼班次：先把容量腾出来再提炼——容量闸满了，新记忆会被 MEMORY_FULL 直接拒掉。
+
+    腾容量只做可逆的一步（退役候选转 archive），合并与删除仍由人决定。
+    """
+    try:
+        room = dream.make_room(logger)
+        logger.info(f"提炼前腾容量：{room.get('result')}")
+    except Exception as exc:  # noqa: BLE001 — 腾不动不拦提炼，让它自己撞闸并如实报错
+        logger.warning(f'提炼前腾容量失败：{str(exc)[:160]}')
     return opencode_distill.run_once(logger)
 
 

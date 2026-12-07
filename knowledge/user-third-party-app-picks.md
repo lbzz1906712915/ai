@@ -4,8 +4,10 @@ description: 第三方客户端取向：Telegram 用 Cherrygram 不用官方，�
 aliases: Telegram, Cherrygram, Nekogram, 第三方客户端, 搜索引擎, 百度
 type: user
 scope: global
+pinned: true
+layer: core
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-b1b265 kind=judgment since=2026-11-24 links=- -->

@@ -1,11 +1,12 @@
 ---
 name: user-llm-channel-selection-policy
 description: 用户挑模型/通道/订阅套餐的稳定口径、特惠分组一票否决、实付按缓存读九成折算
-aliases: 选模型, 通道, 套餐, 比价, 订阅, 特惠分组
+aliases: 选模型, 通道, 套餐, 比价, 订阅, 特惠分组, 模型, 偏好
 type: feedback
 scope: global
+layer: active
 created: 2026-11-10
-updated: 2026-11-20
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-2b6bd7 kind=rule since=2026-11-10 links=- -->

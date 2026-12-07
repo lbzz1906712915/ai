@@ -27,7 +27,8 @@
 - `source` 收到某一源或多源（`source=memory`、`source=component,skill`，也认中文标签）；
   调 `/v1/search/all` 时必须给，未知类型直接报错，不静默回空——精确查找要的是「查错了告诉我」。
 - `tags` 按标签**同时**收窄（AND）：`tags=表单,交互` 或 q 里写 `#表单 #交互`，两者等价可混用；
-  标签登记在 `assets/search-tags.json`（`<source>:<id>` → 标签数组），改文件即生效。
+  标签登记在 `assets/search-tags.json`（`<source>:<id>` → 标签数组），改文件即生效；
+  记忆除外——记忆的标签就是 frontmatter 的 aliases，随文件走，不在登记簿里另记一份。
   标签只用于收窄，q 里至少要有一个检索词。
 - 全源共用一套关联度排序：标题就是检索词 > 标题包含 > 副标题 > 标签 > 片段 > 正文出现次数；
   搜「按钮」时标题是「按钮」的排第一，标题只含「按钮」的其次，正文顺带提一句的靠后。
@@ -125,7 +126,8 @@ def _tag_map():
         raw = data.get('tags') if isinstance(data, dict) else {}
         for key, values in (raw or {}).items():
             source, _, ident = str(key).partition(':')
-            if source not in SOURCES or not ident.strip() or not isinstance(values, list):
+            # 记忆的标签已并进 frontmatter aliases：登记簿里的 memory: 键是历史残留，不认
+            if source not in SOURCES or source == 'memory' or not ident.strip() or not isinstance(values, list):
                 continue
             tags = []
             for value in values:
@@ -363,18 +365,21 @@ def _memory_hits(query, terms, limit, tag_map):
                 continue
         # aliases（口语别称/项目代号）也算命中证据：memory.search 已按别名打分，
         # 这里的逐词闸门不能只看正式标题，否则别名搜到了却被过滤掉。
-        aliases = ' '.join(item.get('aliases') or [])
+        alias_list = [str(a).strip().lower() for a in (item.get('aliases') or []) if str(a).strip()]
+        aliases = ' '.join(alias_list)
         low = f"{item.get('name', '')}\n{item.get('description', '')}\n{aliases}\n{text}".lower()
         if not all(_memory_term_hit(term, low) for term in terms):
             continue
         heading, body = _best_section(text, terms)
         # 文档头部是一句话结论，正文按命中段给；标题取记忆名，段标题放副标题
         subtitle = heading or item.get('description', '')[:80]
+        # 记忆的标签只有 frontmatter 的 aliases 一个真相源（2026-12-08 并入，
+        # 不再在 search-tags.json 里另记一份 memory: 键——两处登记迟早对不上）
         scored.append((item.get('score', 0), _hit(
             'memory', item.get('name') or file, subtitle,
             item.get('snippet', ''), body,
             f'GET /v1/search/all?source=memory&file={file}', item.get('score', 0),
-            _tags_for('memory', file, tag_map), terms=terms, extra={'file': file})))
+            alias_list, terms=terms, extra={'file': file})))
     out = _cut_weak(scored)
     out.sort(key=lambda hit: (-hit['score'], hit['title']))
     return out[:limit]

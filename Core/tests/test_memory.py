@@ -403,23 +403,13 @@ class MemoryRetireTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_retire_deletes_body_keeps_one_tombstone(self):
-        tags = pathlib.Path(self._tmp.name) / 'search-tags.json'
-        tags.write_text(json.dumps({'version': 1, 'tags': {
-            'memory:a.md': ['甲'], 'memory:other.md': ['别条']}}, ensure_ascii=False),
-            encoding='utf-8')
-        from unittest import mock
-        from guard import config
-        with mock.patch.object(config, 'SEARCH_TAGS_FILE', str(tags)):
-            out = memory.write({'file': 'a.md', 'mode': 'retire'}, root=self.root)
+        out = memory.write({'file': 'a.md', 'mode': 'retire'}, root=self.root)
         self.assertTrue(out['ok'], out)
         self.assertFalse((self.root / 'a.md').exists(), '正文应删掉')
         readme = (self.root / 'README.md').read_text(encoding='utf-8')
         self.assertNotIn('(a.md)', readme, '登记行要摘掉')
         self.assertIn('a（已删，勿重建）', readme)
         self.assertIn('## 已退役', readme)
-        tags_now = json.loads(tags.read_text(encoding='utf-8'))['tags']
-        self.assertNotIn('memory:a.md', tags_now)
-        self.assertIn('memory:other.md', tags_now, '别条的标签不能跟着掉')
         # 已删的文件再审一次直接报「不存在」：弃用不留状态，重跑不产生第二行墓碑
         with self.assertRaises(ValueError):
             memory.write({'file': 'a.md', 'mode': 'retire'}, root=self.root)
@@ -598,6 +588,39 @@ class LayerAndCapacityTest(unittest.TestCase):
         self.assertEqual(report['capacity']['docs'], 1)
         self.assertEqual(report['capacity']['maxDocs'], memory.ACTIVE_MAX_DOCS)
         self.assertIn('a.md', [c['file'] for c in report['retireCandidates']])
+
+    def test_core_brief_lists_only_core_and_writes_file(self):
+        self._write('core.md', body='硬口径一句话。', layer='core')
+        self._write('live.md', body='现行口径一句话。')
+        brief = memory.core_brief(self.root)
+        self.assertEqual(brief['files'], ['core.md'])
+        self.assertIn('core.md', brief['text'])
+        self.assertNotIn('live.md', brief['text'])
+        self.assertIn('硬口径', pathlib.Path(brief['path']).read_text(encoding='utf-8'))
+        # 写入 core 篇后注入块跟着刷新：插件读的是这份文件
+        self._write('core2.md', body='第二条硬口径。', layer='core')
+        self.assertIn('core2.md', pathlib.Path(brief['path']).read_text(encoding='utf-8'))
+
+    def test_core_brief_drops_over_budget_rows_and_reports(self):
+        with mock.patch.object(memory, 'CORE_BRIEF_CHARS', 150):
+            for i in range(6):
+                self._write(f'c{i}.md', body=f'第 {i} 条硬口径。', layer='core')
+            brief = memory.core_brief(self.root)
+        self.assertGreater(brief['dropped'], 0)
+        self.assertIn('超预算', brief['text'])
+        self.assertLessEqual(brief['chars'], 150 + 60)
+
+    def test_dispatch_kind_core(self):
+        self._write('core.md', body='硬口径一句话。', layer='core')
+        op, payload, _ = memory.dispatch({'kind': ['core']}, self.root)
+        self.assertEqual(op, 'memory.core')
+        self.assertEqual(payload['files'], ['core.md'])
+
+    def test_hidden_files_are_not_memories(self):
+        (self.root / '.memory-core.md').write_text('# 注入块\n', encoding='utf-8')
+        self._write('a.md')
+        files = [d['file'] for d in memory._index(self.root)]
+        self.assertNotIn('.memory-core.md', files)
 
 
 if __name__ == '__main__':

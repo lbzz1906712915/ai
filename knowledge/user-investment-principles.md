@@ -4,8 +4,10 @@ description: 投资原则 P-01～P-11、P-20、决策与评级类请求必读、
 aliases: 投资原则, P-08, 不追高, 估值看十年, 买卖纪律, 收敛判定, 收敛区间, 变盘, P-20
 type: user
 scope: global
+pinned: true
+layer: core
 created: 2026-09-01
-updated: 2026-11-26
+updated: 2026-12-08
 ---
 
 # 原则

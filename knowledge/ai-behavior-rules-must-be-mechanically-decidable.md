@@ -1,11 +1,12 @@
 ---
 name: ai-behavior-rules-must-be-mechanically-decidable
 description: 给 AI 写行为规则只有机械可判定的数字阈值才生效；形容词式要求不改变行为；互相拉扯的多份注入规则要给反向那条设上限
-aliases: 行为规则, 机械可判定, 数字阈值, 写规则, 规则不生效
+aliases: 行为规则, 机械可判定, 数字阈值, 写规则, 规则不生效, 规范, ai
 type: feedback
 scope: global
+layer: active
 created: 2026-11-09
-updated: 2026-11-18
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-ea85ca kind=judgment since=2026-11-09 links=- -->

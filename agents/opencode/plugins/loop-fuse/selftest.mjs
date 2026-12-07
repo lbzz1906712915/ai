@@ -32,6 +32,10 @@ process.env.LOOP_FUSE_LOG = logPath
 process.env.LOOP_FUSE_STATE = `${ROOT}/state`
 // 记忆命中旁路落点（模块顶层读环境变量，必须在 import 之前设好）
 process.env.LOOP_FUSE_MEMORY_USAGE = `${ROOT}/memory-usage.jsonl`
+// 核心记忆注入块的落点：自测自己造一份，不读线上那份
+const CORE_BRIEF = `${ROOT}/memory-core.md`
+writeFileSync(CORE_BRIEF, "# 核心记忆（每会话固定注入，layer=core）\n测试注入块\n")
+process.env.LOOP_FUSE_CORE_BRIEF = CORE_BRIEF
 // 目录闸的「宽根」用例默认按 .ignore 兜不住来测（空清单），放行用例在 8e 里单独切到完整清单
 const EMPTY_IGNORE = `${ROOT}/empty.ignore`
 writeFileSync(EMPTY_IGNORE, "# 空清单：模拟 .ignore 没跟着 gates.json 同步\n")
@@ -60,6 +64,8 @@ const nudgesOf = (sid) => {
   contextHook({ sessionID: sid, system })
   return system.map((p) => p.text)
 }
+// 核心记忆每个会话只注入一次：先把这个会话的首次注入消耗掉，后面几条断言只看提醒
+const warm = (sid) => contextHook({ sessionID: sid, system: [] })
 // 投递失败（system 不是数组）时不能把提醒吞掉，得留着下次再投
 const badDelivery = (sid) => contextHook({ sessionID: sid, system: undefined })
 
@@ -70,6 +76,19 @@ const check = (name, got, want) => {
   out.push(`${ok ? "OK  " : "FAIL"} ${name}: ${got}（期望 ${want}）`)
   if (!ok) bad.push(name)
 }
+
+// 核心记忆注入：每个会话第一次请求带上一次，之后不再重复
+{
+  const first = []
+  contextHook({ sessionID: "ses_core", system: first })
+  check("核心记忆首次注入", first.length, 1)
+  check("注入的是守护写的注入块", first[0]?.text.includes("核心记忆") === true, true)
+  const second = []
+  contextHook({ sessionID: "ses_core", system: second })
+  check("核心记忆只注入一次", second.length, 0)
+}
+// 后面几条提醒断言只看提醒条数：先把各会话的首次注入消耗掉
+for (const sid of ["ses_drift", "ses_drift_bad", "ses_drift_ask"]) warm(sid)
 
 // 阈值从规则文件现读：调 gates.json 不必回头改自测
 const FUSE = JSON.parse(readFileSync(GATES_SRC, "utf8")).fuse

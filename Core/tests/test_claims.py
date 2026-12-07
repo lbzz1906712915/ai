@@ -193,5 +193,64 @@ class GraphTests(ClaimsBase):
         self.assertEqual(g['isolatedCount'], 0)
 
 
+class AdjacentLinkTests(ClaimsBase):
+    """同篇相邻主张互连（2026-12-08）：跨篇信号一晚只连十几对，同篇相邻是白送的边。"""
+
+    def _raw(self, name, body, layer=''):
+        head = ('---\nname: x\ndescription: 一句话摘要\ntype: note\nscope: global\n'
+                f'created: 2026-10-01\nupdated: 2026-11-20\nlayer: {layer}\n---\n\n')
+        (self.root / name).write_text(head + body, encoding='utf-8')
+
+    def test_adjacent_claims_linked_both_ways(self):
+        self._raw('a.md', block('甲', '内容一') + block('乙', '内容二') + block('丙', '内容三'))
+        out = claims.link_adjacent(self.root)
+        self.assertEqual(out['pairs'], 2)
+        blocks = claims.parse_blocks((self.root / 'a.md').read_text(encoding='utf-8').split('---', 2)[2])
+        self.assertIn(blocks[1]['id'], blocks[0]['links'])
+        self.assertIn(blocks[0]['id'], blocks[1]['links'])
+        # 再跑一次不重复加边
+        self.assertEqual(claims.link_adjacent(self.root)['pairs'], 0)
+
+    def test_archive_layer_is_skipped(self):
+        self._raw('a.md', block('甲', '内容一') + block('乙', '内容二'), layer='archive')
+        self.assertEqual(claims.link_adjacent(self.root)['pairs'], 0)
+
+
+class SplitFatTests(ClaimsBase):
+    """超长主张拆条：只拆多段落的，正文一字不改，第一条保住原 ID 与边。"""
+
+    def _raw(self, name, body):
+        head = ('---\nname: x\ndescription: 一句话摘要\ntype: note\nscope: global\n'
+                'created: 2026-10-01\nupdated: 2026-11-20\n---\n\n')
+        (self.root / name).write_text(head + body, encoding='utf-8')
+
+    def _fat(self):
+        para = '这是一段足够长的正文，用来把主张撑过四百字的上限。' * 6
+        return block('长主张', f'{para}\n\n{para}\n\n{para}', cid='C-fat1', kind='rule',
+                     since='2026-10-01', links='C-other')
+
+    def test_multi_paragraph_claim_is_split(self):
+        self._raw('a.md', self._fat())
+        report = claims.split_fat_claims(self.root)
+        self.assertEqual(len(report), 1, report)
+        self.assertEqual(report[0]['split'][0]['into'], 3)
+        blocks = claims.parse_blocks((self.root / 'a.md').read_text(encoding='utf-8').split('---', 2)[2])
+        self.assertEqual(len(blocks), 3)
+        self.assertEqual(blocks[0]['id'], 'C-fat1', '第一条沿用原 ID，指向它的边不断')
+        self.assertEqual(blocks[0]['links'], ['C-other'])
+        self.assertEqual(blocks[0]['kind'], 'rule')
+
+    def test_single_paragraph_and_fenced_claims_are_left_alone(self):
+        one = '这是一段没有空行的超长正文，机械拆不开，只能靠人重写。' * 20
+        self._raw('a.md', block('单段', one) + block('围栏', '前\n\n```\ncode\n```\n\n后' + one))
+        self.assertEqual(claims.split_fat_claims(self.root), [])
+
+    def test_short_claims_untouched(self):
+        self._raw('a.md', block('短', '一句话。'))
+        before = (self.root / 'a.md').read_text(encoding='utf-8')
+        self.assertEqual(claims.split_fat_claims(self.root), [])
+        self.assertEqual((self.root / 'a.md').read_text(encoding='utf-8'), before)
+
+
 if __name__ == '__main__':
     unittest.main()

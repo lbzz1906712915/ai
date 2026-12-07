@@ -4,8 +4,10 @@ description: 所有给用户的汇报、结论、解释一律压到 200 字以�
 aliases: 200字, 输出幅度, 简短回复, 汇报长度
 type: user
 scope: global
+pinned: true
+layer: core
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-bad11a kind=rule since=2026-12-02 links=- -->
@@ -15,4 +17,3 @@ updated: 2026-12-02
 **Why:** 用户原话「输出幅度控制在 200 字以内」，并要求整合进已有的表达约束，而不是新增一条。
 
 **How to apply:** 每次收尾先数字数，超 200 先删过程与考据，只留用户据此判断的结论；不在 AGENTS.md 之外再抄一份。
-

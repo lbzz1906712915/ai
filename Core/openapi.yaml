@@ -174,7 +174,7 @@ paths:
           schema: { type: string }
         - name: tags
           in: query
-          description: '标签过滤，逗号分隔可多个且必须全部命中（AND）；标签登记在 assets/search-tags.json，q 里写 #标签 等价；只给标签不给检索词回 400 bad-tags'
+          description: '标签过滤，逗号分隔可多个且必须全部命中（AND）；标签登记在 assets/search-tags.json（记忆除外：记忆的标签就是 frontmatter 的 aliases），q 里写 #标签 等价；只给标签不给检索词回 400 bad-tags'
           schema: { type: string }
       responses:
         '200':

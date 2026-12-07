@@ -968,6 +968,21 @@ function fingerprint(tool: string, input: any): string {
 
 const STOP_HINT = "停止调工具，改用正文向用户交代：已做了什么、结论是什么、卡在哪一步、下一步需要什么。"
 
+// ---- 核心记忆注入（2026-12-08）----
+// 守护把 layer=core 的记忆写成一份注入块（路由句 + 主张标题，不含正文）。
+// 每个会话第一次请求时带上一次，之后不再重复：漏读硬口径的事故靠这个堵，
+// 而不是指望模型每次都记得去检索。读不到就静默跳过，不影响会话。
+const CORE_BRIEF_FILE = process.env.LOOP_FUSE_CORE_BRIEF ?? "/Users/mac/AI/Core/state/memory-core.md"
+const coreInjected = new Set<string>()
+
+function coreBriefText(): string {
+  try {
+    return readFileSync(CORE_BRIEF_FILE, "utf8").trim()
+  } catch {
+    return ""
+  }
+}
+
 // ---- 记忆真实命中旁路（2026-12-08）----
 // 守护按「最近还有没有人真用到」点名退役候选，而 AI 主力是 grep/read 直读 knowledge/，
 // 不走守护的检索接口。这里把命中的篇名记成 jsonl 流水，守护 audit 时读走并折叠。
@@ -1172,10 +1187,19 @@ export default Plugin.define({
     try {
       await ctx.session.hook("context", (event: any) => {
         const sid = String(event?.sessionID ?? "")
+        const sys = event?.system
+        // 核心记忆：每个会话只注入一次。system 不是数组就下次再试（投递口没开）
+        if (!coreInjected.has(sid) && Array.isArray(sys)) {
+          coreInjected.add(sid)
+          const text = coreBriefText()
+          if (text) {
+            sys.push({ type: "text", text })
+            log("core.delivered", { sessionID: sid, chars: text.length, systemParts: sys.length })
+          }
+        }
         const n = nudges.get(sid)
         if (!n) return
         nudges.delete(sid)
-        const sys = event?.system
         // 只要 system 不是数组就当作投递失败，并留着这条提醒下次再投（否则会静默丢一句话）
         if (!Array.isArray(sys)) {
           nudges.set(sid, n)

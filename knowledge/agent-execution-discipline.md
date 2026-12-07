@@ -1,11 +1,12 @@
 ---
 name: agent-execution-discipline
 description: AI 干活算不算干完、时间盒收口、一条链路只验一次与证据标准
-aliases: 执行纪律, 最简路径, 时间盒, 只验证一次, 不要过度工程, 一次性数据操作
+aliases: 执行纪律, 最简路径, 时间盒, 只验证一次, 不要过度工程, 一次性数据操作, agent
 type: feedback
 scope: global
+layer: active
 created: 2026-09-12
-updated: 2026-11-23
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-8ca669 kind=judgment since=2026-11-07 links=- -->

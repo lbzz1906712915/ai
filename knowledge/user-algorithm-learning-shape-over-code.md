@@ -4,8 +4,10 @@ description: 用户是软件工程出身，学算法只要认问题形状、挑�
 aliases: 算法学习, 问题形状, 算法框架, 前庭眼震, 鲁棒回归
 type: user
 scope: global
+pinned: true
+layer: core
 created: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-a71c3e kind=judgment since=2026-11-29 links=- -->

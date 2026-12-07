@@ -1,11 +1,12 @@
 ---
 name: skill-store-directory-must-stay
 description: 技能增删改查走本机 HTTP `/v1/skill/*`，但 assets/skill 目录必须留作唯一存储源
-aliases: 技能目录, skill, 软链, 技能管理
+aliases: 技能目录, skill, 软链, 技能管理, 技能, 目录
 type: project
 scope: global
+layer: active
 created: 2026-10-31
-updated: 2026-11-22
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-511c1a kind=judgment since=2026-10-31 links=- -->

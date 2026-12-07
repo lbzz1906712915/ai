@@ -1,11 +1,12 @@
 ---
 name: 恒力石化（600346）量能特性
 description: 恒力石化量能特性、「缩量极致=谷底」原口径已被 120 日数据证伪、缩量只作旁证
-aliases: 恒力石化, 恒力, 600346, 箱体, 缩量, 量能
+aliases: 恒力石化, 恒力, 600346, 箱体, 缩量, 量能, 行情, 股票
 type: reference
 scope: global
+layer: active
 created: 2026-11-10
-updated: 2026-11-20
+updated: 2026-12-08
 ---
 
 # 恒力石化（600346）量能特性

@@ -1,11 +1,13 @@
 ---
 name: user-working-preferences
 description: 用户工作方式硬偏好、执行型任务不停下确认、状态走接口持久化、推送默认全量
-aliases: 工作偏好, 执行偏好, 推送全量, 先草稿后参数
+aliases: 工作偏好, 执行偏好, 推送全量, 先草稿后参数, 偏好, 用户
 type: user
 scope: global
+pinned: true
+layer: core
 created: 2026-08-25
-updated: 2026-11-20
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-2343be kind=judgment since=2026-08-25 links=- -->

@@ -255,6 +255,97 @@ def graph(root=None):
 
 # ---- 写边：只改 claim 头的 links 字段，正文一字不动 ----
 
+def link_adjacent(root=None, max_pairs=12, soft_cap=4):
+    """同篇相邻主张互连：同一篇里挨着的两条本来就是一条线索，这类边是白送的。
+
+    实测 2026-12-08：跨篇信号（余弦/稀有词）一晚只能连十几对，而同篇相邻有 173 对，
+    补边永远追不上写入。相邻边不靠相似度，机械可判。
+    soft_cap：某条已有这么多边就不再加，免得把位置占满、后面真正跨篇的边连不进去。
+    """
+    root = pathlib.Path(root) if root else memory.ROOT
+    pairs = 0
+    edges = 0
+    files = 0
+    for doc in _docs(root):
+        if doc.get('layer') == 'archive':
+            continue
+        blocks = parse_blocks(doc.get('body') or '')
+        mapping = {}
+        for left, right in zip(blocks, blocks[1:]):
+            if pairs >= max_pairs:
+                break
+            if right['id'] in left['links'] or left['id'] in right['links']:
+                continue
+            if len(left['links']) >= soft_cap or len(right['links']) >= soft_cap:
+                continue
+            mapping.setdefault(left['id'], []).append(right['id'])
+            mapping.setdefault(right['id'], []).append(left['id'])
+            pairs += 1
+        if not mapping:
+            continue
+        try:
+            edges += set_links(doc['file'], mapping, root=root)['added']
+            files += 1
+        except (OSError, ValueError):
+            continue
+        if pairs >= max_pairs:
+            break
+    return {'pairs': pairs, 'edges': edges, 'files': files}
+
+
+def split_fat_claims(root=None, limit=None, max_files=5):
+    """把超长且能按段落拆开的主张拆成多条：只加机器头与标题，正文一字不改。
+
+    只拆「多段落」的主张：单段长文（实测 61 条超长里 51 条）要拆只能重写，那是判断题，
+    交回给人；多段落的能机械拆，拆完检索粒度立刻变细。含代码块的不拆——按空行切会把围栏切开。
+    第一条沿用原标题与原 ID（保住指向它的边），其余各段按 title_of 取标题。
+    """
+    root = pathlib.Path(root) if root else memory.ROOT
+    limit = int(limit or memory.CLAIM_CHARS)
+    today = __import__('datetime').date.today().isoformat()
+    report = []
+    for doc in _docs(root):
+        if len(report) >= max_files:
+            break
+        body = doc.get('body') or ''
+        fat = [b for b in parse_blocks(body)
+               if len(b['text']) > limit and '```' not in b['text']]
+        if not fat:
+            continue
+        new_body, changed = body, []
+        for block in reversed(fat):          # 从后往前改，前面的偏移不受影响
+            units = _para_units(block['text'])
+            if len(units) < 2:
+                continue
+            others = {b['id'] for b in parse_blocks(new_body)} - {block['id']}
+            used = set(others)
+            fields = {'id': block['id'], 'kind': block['kind'], 'since': block['since'],
+                      'check': block['check'], 'links': ','.join(block['links']) or '-'}
+            pieces = [_header(fields) + '\n### ' + _clean(block['title']) + '\n'
+                      + units[0][1].rstrip() + '\n']
+            used.add(block['id'])
+            for title, text, _level in units[1:]:
+                pieces.append(render(title, text, kind_of(text),
+                                     since_of(text, block['since'] or today), '###', used))
+            rendered = '\n'.join(pieces)
+            # 内容守恒：拆条只该加机器头与标题，原正文的每一行都必须还在
+            if any(ln.strip() and ln.strip() not in rendered for ln in block['text'].splitlines()):
+                continue
+            new_body = new_body[:block['start']] + rendered + new_body[block['end']:]
+            changed.append({'title': block['title'][:24], 'chars': len(block['text']),
+                            'into': len(units)})
+        if not changed:
+            continue
+        try:
+            memory.write({'file': doc['file'], 'body': new_body, 'mode': 'upsert',
+                          'lenient': True, 'allowDuplicate': True}, root=root)
+        except (OSError, ValueError, memory.MemoryFull) as exc:  # noqa: PERF203 — 单篇失败不影响其余
+            report.append({'file': doc['file'], 'skipped': str(exc)[:100]})
+            continue
+        report.append({'file': doc['file'], 'split': changed})
+    return report
+
+
 def set_links(file, links_by_id, root=None, max_links=8):
     """给指定主张补 links（双向边由调用方成对给）。返回 {added, skipped, missing}。
 

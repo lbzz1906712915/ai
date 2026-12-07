@@ -1,11 +1,12 @@
 ---
 name: feedback-trade-review-direction-over-levels
 description: 核实实盘操作按思路和方向判定，预设价格档位不是纪律红线，不按"偏离档位X%"判违规；强弱/评级看多窗口综合，不看单日涨跌
-aliases: 实盘复盘, 价格档位, 方向判定, 偏离档位, 违规判定
+aliases: 实盘复盘, 价格档位, 方向判定, 偏离档位, 违规判定, 行情, 复盘
 type: feedback
 scope: global
+layer: active
 created: 2026-11-06
-updated: 2026-11-18
+updated: 2026-12-08
 ---
 
 # 实盘核实：看思路和方向，不被严格指标束缚

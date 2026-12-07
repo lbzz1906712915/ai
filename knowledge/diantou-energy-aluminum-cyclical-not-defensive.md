@@ -1,11 +1,12 @@
 ---
 name: diantou-energy-aluminum-cyclical-not-defensive
 description: 电投能源是铝煤周期股不是防御股：电解铝收入约53%、煤炭约32%，走势跟铝价与商品周期，曾出现30%+阶段跌幅
-aliases: 电投能源, 002128, 电解铝, 周期股, 防御股, 铝价
+aliases: 电投能源, 002128, 电解铝, 周期股, 防御股, 铝价, 行情, 股票
 type: reference
 scope: global
+layer: active
 created: 2026-11-05
-updated: 2026-11-18
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-c6e029 kind=judgment since=2026-11-05 links=C-06893b -->

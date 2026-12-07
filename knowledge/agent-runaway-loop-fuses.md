@@ -1,11 +1,12 @@
 ---
 name: agent-runaway-loop-fuses
 description: 改自身工具钩子插件必须判据与配置一次改到位：阈值表整表合并且永不逐键取值，否则 execute.before 抛错会把全部工具锁死
-aliases: 自锁, 插件自锁, TH undefined, 工具全挂
+aliases: 自锁, 插件自锁, TH undefined, 工具全挂, 执行纪律, agent
 type: feedback
 scope: global
+layer: active
 created: 2026-11-03
-updated: 2026-11-21
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-c4b96c kind=judgment since=2026-11-03 links=- -->

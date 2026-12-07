@@ -1,11 +1,12 @@
 ---
 name: byd-volume-character
 description: 比亚迪箱体与量能、60 日吸筹箱 78.49–93.23、放量破 78.49 作废吸筹假设
-aliases: 比亚迪, BYD, 002594, 箱体, 量能, 缩量
+aliases: 比亚迪, BYD, 002594, 箱体, 量能, 缩量, 行情, 股票
 type: reference
 scope: global
+layer: active
 created: 2026-11-13
-updated: 2026-11-20
+updated: 2026-12-08
 ---
 
 # 比亚迪（002594）量能与箱体特性

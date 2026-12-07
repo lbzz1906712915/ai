@@ -50,6 +50,8 @@ ACTIVE_MAX_DOCS = 120                # active+core 的篇数上限
 ACTIVE_MAX_CLAIMS = 400              # active+core 的主张数上限
 RETIRE_DAYS = 90                     # 这么久没被真正命中过、且不在 core 的，审计点名成退役候选
 USAGE_PATH = config.STATE_DIR / 'memory-usage.json'   # 真实命中时间（旁路，不写进记忆文件）
+CORE_BRIEF_PATH = config.STATE_DIR / 'memory-core.md'  # core 层注入块（插件每会话读它）
+CORE_BRIEF_CHARS = 2400             # 注入块预算：够放硬口径的标题与路由句，不够放正文
 HEADING_RE = re.compile(r'^(#{1,6})\s+(.+)$')
 _ROUTE_CUT = re.compile(r'——|--|：|:|。|；|;')
 _MISC_SECTION = '未分组'             # write 没给 section 时的落点：不猜分类，也不塞进最后一个分组
@@ -167,10 +169,17 @@ def _load_doc(path, root):
     }
 
 
+def _hidden(path, root):
+    """隐藏文件/目录不算记忆：写入接口本来就拒带点的路径，索引也不该把它们当篇。"""
+    return any(part.startswith('.') for part in path.relative_to(root).parts)
+
+
 def _collect(root):
     docs = []
     for path in sorted(root.rglob('*.md')):
         if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
+            continue
+        if _hidden(path, root):
             continue
         docs.append(_load_doc(path, root))
     return docs
@@ -180,7 +189,7 @@ def _signature(root):
     sig = []
     for path in sorted(root.rglob('*.md')):
         try:
-            if path.is_file():
+            if path.is_file() and not _hidden(path, root):
                 stat = path.stat()
                 sig.append((str(path), stat.st_mtime_ns, stat.st_size))
         except OSError:
@@ -280,6 +289,60 @@ def record_usage(files, root=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(used, ensure_ascii=False, sort_keys=True), encoding='utf-8')
     except OSError:
+        pass
+
+
+def _brief_file(root=None):
+    if root is None or pathlib.Path(root).resolve() == pathlib.Path(ROOT).resolve():
+        return CORE_BRIEF_PATH
+    return pathlib.Path(root) / '.memory-core.md'
+
+
+def core_brief(root=None, refresh=True):
+    """core 层注入块：每会话固定带上的硬口径，只给路由句与主张标题，不给正文。
+
+    为什么只给标题：注入块每轮都占上下文，正文该按需读；标题足够回答「有没有这条规矩、
+    在哪一篇」，细节去 read_doc。超预算就从尾部截断并报还剩多少条，不悄悄丢。
+    """
+    root = pathlib.Path(root) if root else ROOT
+    from . import claims as _claims
+    docs = sorted((d for d in _index(root)
+                   if d['file'] != 'README.md' and d.get('layer') == 'core'),
+                  key=lambda d: d['file'])
+    head = ('# 核心记忆（每会话固定注入，layer=core）\n'
+            '以下是硬口径与用户偏好，细节按文件名读；这里没有的再去检索。\n')
+    lines, used, dropped, claim_total = [head], len(head), 0, 0
+    for doc in docs:
+        titles = [c['title'] for c in _claims.claims_of(doc)]
+        claim_total += len(titles)
+        rows = [f"- {doc['file']}：{route_line(doc)}"]
+        rows += [f'  · {title}' for title in titles]
+        for row in rows:
+            if used + len(row) + 1 > CORE_BRIEF_CHARS:
+                dropped += 1
+                continue
+            lines.append(row)
+            used += len(row) + 1
+    if dropped:
+        tail = f'…（还有 {dropped} 行超预算没注入，按文件名读）'
+        lines.append(tail)
+    text = '\n'.join(lines).rstrip() + '\n'
+    path = _brief_file(root)
+    if refresh:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding='utf-8')
+        except OSError:
+            pass
+    return {'text': text, 'path': str(path), 'files': [d['file'] for d in docs],
+            'claims': claim_total, 'dropped': dropped, 'chars': len(text)}
+
+
+def _refresh_core_brief(root=None):
+    """core 变了就重写注入块；写不进去不影响写入本身。"""
+    try:
+        core_brief(root)
+    except Exception:  # noqa: BLE001 — 注入块是旁路产物，坏了不该拦下记忆写入
         pass
 
 
@@ -1258,11 +1321,11 @@ def write(payload, root=None):
         if registered:
             readme.write_text(readme_before, encoding='utf-8')
         raise ValueError('机械校验未过，已回滚: ' + '；'.join(failed))
+    _refresh_core_brief(root)
     return {'ok': True, 'file': rel, 'mode': mode, 'created': meta['created'],
             'updated': meta['updated'], 'bytes': len(text.encode('utf-8')),
             'readmeRegistered': registered, 'verify': result,
             'verdict': 'ok=true 只代表机械规则全过（含查重：实质重复已在写入前拦下）；内容正确性仍由 AI 自查。'}
-
 
 RETIRE_SECTION = '## 已退役（已删，勿重建）'
 RETIRE_MARK = '（已删，勿重建）'
@@ -1271,8 +1334,8 @@ RETIRE_MARK = '（已删，勿重建）'
 def retire(payload, root=None):
     """弃用一篇记忆：删正文，README 只留一行墓碑。
 
-    判断题仍由模型做（用户明确说某功能删了），机械动作留在这里：摘登记行、写墓碑、
-    摘检索标签、删文件。墓碑是给下一次改造看的——不知道它存在过，就会当它从没发生过。
+    判断题仍由模型做（用户明确说某功能删了），机械动作留在这里：摘登记行、写墓碑、删文件。
+    墓碑是给下一次改造看的——不知道它存在过，就会当它从没发生过。
     """
     root = pathlib.Path(root or ROOT).resolve()
     files = payload.get('files') if isinstance(payload, dict) else None
@@ -1299,9 +1362,9 @@ def retire(payload, root=None):
             if after != before:
                 readme.write_text(before, encoding='utf-8')
             raise
-        _drop_memory_tags(rel)
         retired.append({'file': rel, 'name': meta.get('name') or path.stem,
                         'tombstone': tombstone})
+    _refresh_core_brief(root)
     return {'ok': True, 'retired': retired,
             'notice': '正文已删；README 留了一行墓碑，台账与检索不再指向这个文件'}
 
@@ -1321,24 +1384,6 @@ def _readme_tombstone(text, rel, tombstone):
     last = max((i for i in range(start + 1, end) if lines[i].strip()), default=start)
     lines.insert(last + 1, tombstone)
     return '\n'.join(lines) + '\n'
-
-
-def _drop_memory_tags(rel):
-    """记忆退役时摘掉 search-tags 里的键：指向已删文件的标签只会污染检索。"""
-    path = pathlib.Path(config.SEARCH_TAGS_FILE)
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return False
-    tags = data.get('tags') if isinstance(data, dict) else None
-    key = f'memory:{rel}'
-    if not isinstance(tags, dict) or key not in tags:
-        return False
-    tags.pop(key, None)
-    tmp = path.with_suffix('.tmp')
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    tmp.replace(path)
-    return True
 
 
 def verify(payload, root=None):
@@ -1474,6 +1519,8 @@ def dispatch(query, root=None):
         if len(q) > 400:
             raise ValueError('q 过长（上限 400 字符）')
         return 'memory.claims', claim_layer.search(q, limit, root), []
+    if kind == 'core':
+        return 'memory.core', core_brief(root), []
     if kind == 'doc':
         file = (query.get('file', [None])[0] or '').strip()
         if not file:
@@ -1491,7 +1538,7 @@ def dispatch(query, root=None):
         return 'memory.doc', read_doc(file, tail_n, root, section=section, lines=line_range,
                                       outline=_flag(query, 'outline'),
                                       lean=lean and not _flag(query, 'whole')), []
-    raise ValueError('kind 必须是: doc / index / search / claims')
+    raise ValueError('kind 必须是: doc / index / search / claims / core')
 
 
 def _flag(query, name):

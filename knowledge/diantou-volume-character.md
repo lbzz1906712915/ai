@@ -1,11 +1,12 @@
 ---
 name: diantou-volume-character
 description: 电投能源量能特性、「缩量极致=谷底」半成立、底点半数伴随放量破位需对照识别
-aliases: 电投能源, 002128, 量能, 箱体, 缩量极致
+aliases: 电投能源, 002128, 量能, 箱体, 缩量极致, 行情, 股票
 type: reference
 scope: global
+layer: active
 created: 2026-11-10
-updated: 2026-11-20
+updated: 2026-12-08
 ---
 
 # 电投能源（002128）量能特性

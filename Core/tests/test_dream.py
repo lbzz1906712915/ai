@@ -68,7 +68,8 @@ class MergeTest(DreamBase):
         self.assertNotIn(f']({gone})', self._readme())
         # 小结与指标照旧产出，只是不再落报告文件
         self.assertEqual(out['metrics']['merged'], 1)
-        self.assertNotIn('archived', out['metrics'])
+        # 这一夜没有退役候选：转归档 0 篇（归档只动 layer，不删文件）
+        self.assertEqual(out['metrics']['archived'], 0)
         self.assertIn('合并', out['result'])
 
     def test_oversized_merge_is_skipped_not_truncated(self):
@@ -245,5 +246,43 @@ class ReflectionTest(DreamBase):
         self.assertEqual(state['lastReflectDate'], '2020-01-01', '失败不推进节拍')
 
 
-if __name__ == '__main__':
-    unittest.main()
+class RetireToArchiveTest(DreamBase):
+    """退役候选转归档（2026-12-08）：只改 layer，文件与正文一个字不删。"""
+
+    def setUp(self):
+        super().setUp()
+        # 同进程里前面的用例读过 a.md/b.md，命中记录会落在共享的 usage 文件里，
+        # 把「200 天没用过」冲成「今天刚用过」。这里给本类一份干净的。
+        usage = pathlib.Path(self._tmp.name) / 'usage.json'
+        patcher = mock.patch.object(memory, 'USAGE_PATH', usage)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _stale(self, name, desc='旧口径', days=200):
+        self._write(name, desc, '**旧**：一条很久没人用的口径。')
+        path = self.root / name
+        old = (__import__('datetime').date.today()
+               - __import__('datetime').timedelta(days=days)).isoformat()
+        path.write_text(path.read_text(encoding='utf-8')
+                        .replace(f'updated: {memory._today()}', f'updated: {old}'),
+                        encoding='utf-8')
+
+    def test_stale_doc_moves_to_archive_and_stays_readable(self):
+        self._stale('a.md')
+        self._write('b.md', '现行口径', '**新**：今天还在用的口径。')
+        out = dream.run_once(mock.Mock())
+        self.assertEqual(out['metrics']['archived'], 1, out['result'])
+        self.assertIn('转归档', out['result'])
+        self.assertTrue((self.root / 'a.md').exists(), '归档不删文件')
+        self.assertIn('layer: archive', (self.root / 'a.md').read_text(encoding='utf-8'))
+        # 归档后退出检索，但点名读得到
+        hits = [h['file'] for h in memory.search_docs('口径', root=self.root)['hits']]
+        self.assertNotIn('a.md', hits)
+        self.assertIn('很久没人用', memory.read_doc('a.md', root=self.root)['content'])
+
+    def test_make_room_reports_capacity_without_touching_when_roomy(self):
+        self._write('a.md', '甲口径', '**甲**：一条事实。')
+        out = dream.make_room(mock.Mock())
+        self.assertTrue(out['ok'])
+        self.assertEqual(out['archived'], [])
+        self.assertIn('余量够', out['result'])

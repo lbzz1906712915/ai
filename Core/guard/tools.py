@@ -1765,9 +1765,11 @@ def capabilities():
             '写入前查重——与现有记忆实质重复就直接报错 MEMORY_DUPLICATE 并点出那几篇，'
             '该改原文件而不是新建第二份；确属不同主题（只是措辞撞了）才传 allowDuplicate=true。'
             '写完整篇机械校验，不过则回滚。'
-            'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases；'
-            '此时不必传 body，description 可省），mode=retire 弃用删除（用户说功能没了就当场删：'
-            '正文删除、README 留一行墓碑、摘检索标签；正文在 git 历史里）。',
+            'mode=upsert 覆盖正文（created 保留），mode=append 追加流水条目，mode=meta 只改 frontmatter（补 aliases、'
+            '改 layer；此时不必传 body，description 可省），mode=retire 弃用删除（用户说功能没了就当场删：'
+            '正文删除、README 留一行墓碑；正文在 git 历史里）。'
+            'layer=core（每会话固定注入的硬口径）/ active（默认，现行口径）/ archive（退出检索、只按需点名读、不占额度）；'
+            '现行层到 120 篇或 400 条主张时写入会被 MEMORY_FULL 拒下并点名最久没被命中的几篇。',
             obj({'file': prop('string', '记忆根相对 .md 路径，如 android-view-to-compose-migration.md 或 user-investment-principles.md'),
                  'description': prop('string', '一句话摘要（新建必填；改已有文件可省，沿用原值；检索与 README 登记都靠它）'),
                  'body': prop('string', '正文 Markdown（新建与 upsert/append 必填；mode=meta 不传，正文原样保留）；type=feedback/project 需含 **Why:** 与 **How to apply:**'),
@@ -1778,8 +1780,11 @@ def capabilities():
                  'aliases': prop('string', '别名/口语别称，逗号分隔、最多 12 条每条 30 字内（如：恒力, 恒力石化, 600346）；'
                                           '用户换种说法能搜到靠它，写入时尽量给'),
                  'mode': prop('string', 'upsert=覆盖正文（默认）/ append=追加到正文末尾 / meta=只改 frontmatter（正文原样保留）/ '
-                                        'retire=弃用删除（用户说某功能没了就用它：删正文、README 留一行墓碑、摘检索标签）',
+                                        'retire=弃用删除（用户说某功能没了就用它：删正文、README 留一行墓碑）',
                               enum=['upsert', 'append', 'meta', 'retire']),
+                 'layer': prop('string', 'core=每会话固定注入的硬口径 / active=现行口径（默认）/ '
+                                         'archive=退出检索、只按需点名读、不占容量额度',
+                               enum=['core', 'active', 'archive']),
                  'label': prop('string', 'README 登记行的一句话标签，缺省取 description 前 40 字；'
                                           'mode=retire 时用作墓碑上的一句说明'),
                  'lenient': prop('boolean', 'true=跳过「一句话」字数闸（只给合并/迁移存量用，新记忆别开）'),

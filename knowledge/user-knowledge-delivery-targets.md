@@ -1,11 +1,13 @@
 ---
 name: user-knowledge-delivery-targets
 description: 用户知识产出的落点约定——备考资料进 Practice 资料库、笔记复盘投资读书进 Obsidian vault、终端操作主要在 Mac 端、已蒸馏资产优先复用
-aliases: 落点, Obsidian, 资料库, 知识产出放哪
+aliases: 落点, Obsidian, 资料库, 知识产出放哪, 偏好
 type: user
 scope: global
+pinned: true
+layer: core
 created: 2026-08-25
-updated: 2026-11-18
+updated: 2026-12-08
 ---
 
 <!-- claim: id=C-1c2486 kind=judgment since=2026-08-25 links=- -->
