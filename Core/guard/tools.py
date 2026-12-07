@@ -2040,7 +2040,11 @@ def dispatch_memory(query):
     """长期记忆只读检索（真相源 ai/memory，engramory 管辖写入口径）。
 
     不替调用方决定看多少：查询怎么给就怎么查，全文与元数据都照原样回。
+    例外只有一条：完整目录实测 9.3 万字节，超过工具输出上限 51200 会被硬截断，
+    所以调用方没给 lean/offset/limit/maxBytes 时注入字节预算，剩余部分记 omitted 并提示怎么翻。
     """
+    if not any(k in query for k in ('lean', 'offset', 'limit', 'maxBytes')):
+        query = dict(query, maxBytes=[str(memory.INDEX_AI_BYTES)])
     try:
         return memory.dispatch(query)
     except ValueError as exc:

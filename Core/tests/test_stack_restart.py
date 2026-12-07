@@ -16,7 +16,7 @@ class StackRestartTest(unittest.TestCase):
         self.real_restart_managed = schedule._restart_managed
         self.patches = [
             mock.patch.object(schedule.opencode_bridge, 'restart_serve',
-                              lambda: {'ok': True, 'result': 'serve 已换新 pid=100'}),
+                              lambda **kw: {'ok': True, 'result': 'serve 已换新 pid=100'}),
             mock.patch.object(schedule, '_restart_managed',
                               lambda name, wait_sec=20: (True, f'{name} pid=200')),
             mock.patch.object(schedule, '_guard_restart_deferred',
@@ -29,21 +29,23 @@ class StackRestartTest(unittest.TestCase):
     def test_runs_serve_then_each_target_in_order(self):
         calls = []
         with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
-                               lambda: calls.append('serve') or {'ok': True, 'result': 'ok'}), \
+                               lambda **kw: calls.append(('serve', kw)) or {'ok': True, 'result': 'ok'}), \
              mock.patch.object(schedule, '_restart_managed',
                                lambda name, wait_sec=20: calls.append(name) or (True, name)), \
              mock.patch.object(schedule, '_guard_restart_deferred',
                                lambda logger: calls.append('guard') or (True, 'guard')), \
              mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge', 'practice', 'guard')):
             out = schedule._run_stack_restart(mock.Mock())
-        self.assertEqual(calls, ['serve', 'bridge', 'practice', 'guard'])
+        # 定时换新必须带 skip_if_busy：有会话在跑就跳过这一晚，不腰斩对话
+        self.assertEqual(calls[0], ('serve', {'skip_if_busy': True}))
+        self.assertEqual([c for c in calls[1:]], ['bridge', 'practice', 'guard'])
         self.assertTrue(out['ok'])
 
     def test_guard_can_be_left_to_chain_tail(self):
         """夜间链里守护自己留到最后：include_guard=False 时只换 serve/bridge/practice。"""
         calls = []
         with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
-                               lambda: {'ok': True, 'result': 'ok'}), \
+                               lambda **kw: {'ok': True, 'result': 'ok'}), \
              mock.patch.object(schedule, '_restart_managed',
                                lambda name, wait_sec=20: calls.append(name) or (True, name)), \
              mock.patch.object(schedule, '_guard_restart_deferred') as guard, \
@@ -55,7 +57,7 @@ class StackRestartTest(unittest.TestCase):
 
     def test_serve_failure_is_reported_and_rest_continue(self):
         with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
-                               lambda: {'ok': False, 'result': '桥请求失败'}), \
+                               lambda **kw: {'ok': False, 'result': '桥请求失败'}), \
              mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge',)):
             out = schedule._run_stack_restart(mock.Mock())
         self.assertFalse(out['ok'])

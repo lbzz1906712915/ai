@@ -348,16 +348,19 @@ def _memory_term_hit(term, low):
 
 
 def _memory_hits(query, terms, limit, tag_map):
-    found = memory.search_docs(query, limit * 4)['hits']
+    # with_body：正文随命中一起回，逐词闸门不必再逐篇 read_doc（原来每篇都重读一次盘）
+    found = memory.search_docs(query, limit * 4, with_body=True)['hits']
     scored = []
     for item in found:
         file = item['file']
         if file == 'README.md':
             continue
-        try:
-            text = memory.read_doc(file)['content']
-        except (OSError, ValueError):
-            continue
+        text = item.get('body') or ''
+        if not text:
+            try:
+                text = memory.read_doc(file)['content']
+            except (OSError, ValueError):
+                continue
         # aliases（口语别称/项目代号）也算命中证据：memory.search 已按别名打分，
         # 这里的逐词闸门不能只看正式标题，否则别名搜到了却被过滤掉。
         aliases = ' '.join(item.get('aliases') or [])

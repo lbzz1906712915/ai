@@ -31,6 +31,7 @@ import base64
 import http.client
 import json
 import os
+import secrets
 import subprocess
 import threading
 import time
@@ -52,12 +53,57 @@ class BridgeError(Exception):
 # 会话回到可发问状态（宁可偶发两头并发写同一会话，也不把会话永久锁死）。
 EVENT_FRESH_TTL = 10 * 60
 
-# serve 的 Basic 密码（v2.2.6 起）：固定值经 OPENCODE_SERVER_PASSWORD 传给 serve，
-# 桥、serve 两边共用这一份；改这里就等于同时改 serve。用户名按 open code 约定是
-# opencode（文档 /docs/server/ 的 Basic 口径，实测通过）。
-SERVE_PASSWORD = 'g7Kq2vR9xNm4Tb8LsPd5WfHy1JceMu06Zi3XaOkE'
+# serve 的 Basic 密码（v2.2.6 起）：经 OPENCODE_SERVER_PASSWORD 传给 serve，桥、serve 两边共用
+# 这一份；改这里就等于同时改 serve。用户名按 open code 约定是 opencode（文档 /docs/server/
+# 的 Basic 口径，实测通过）。
+# 密码不写死在源码里：环境变量 → 状态目录里的 0600 文件 → 现生成一份写进去。
+# 桥重启后要认领"还活着的旧 serve"，两边必须读到同一个值，所以落盘而不是每次随机。
+_PASSWORD_FILE = config.STATE_DIR / 'serve-password'
+
+
+def _serve_password():
+    env = os.environ.get('OPENCODE_SERVER_PASSWORD')
+    if env:
+        return env
+    try:
+        value = _PASSWORD_FILE.read_text(encoding='utf-8').strip()
+        if value:
+            return value
+    except OSError:
+        pass
+    value = secrets.token_urlsafe(32)
+    try:
+        _PASSWORD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(_PASSWORD_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+            fh.write(value)
+    except OSError:
+        # 写不进去就用本次进程内的随机值：serve 由本进程拉起，仍然一致
+        pass
+    return value
+
+
+SERVE_PASSWORD = _serve_password()
 _AUTH = {'Authorization': 'Basic ' + base64.b64encode(
     f'opencode:{SERVE_PASSWORD}'.encode()).decode()}
+
+
+_SECRET_KEYS = ('apikey', 'key', 'token', 'secret', 'password', 'authorization', 'cookie')
+
+
+def _scrub_secrets(node):
+    """递归剥掉密钥类字段（原地改并返回）。只用于 /provider /model /config 三个端点，
+    不做全局过滤——会话正文里叫 key/token 的普通字段不能被误删。"""
+    if isinstance(node, dict):
+        for name in list(node):
+            if str(name).strip().lower().replace('-', '').replace('_', '') in _SECRET_KEYS:
+                node.pop(name, None)
+            else:
+                _scrub_secrets(node[name])
+    elif isinstance(node, list):
+        for item in node:
+            _scrub_secrets(item)
+    return node
 
 
 def _serve_path(path):
@@ -483,16 +529,23 @@ class Supervisor:
         if started:
             self._start_tracker()
 
-    def restart(self, wait_sec=None):
+    def restart(self, wait_sec=None, skip_if_busy=False):
         """主动换新：停旧进程 → 等 wait_sec（默认 config.SERVE_RESTART_WAIT_SEC）→ 拉起。
 
         与 ensure() 的分工：ensure 只在不可用时补拉，这里不论死活都换新。用于每天凌晨
         的排班重启——长跑 serve 的内存只涨不落，凌晨换一次比白天手动重启安全。
         停与起共用 _start_lock：窗口期内进来的代理请求会阻塞到重启结束，
-        随后 ensure() 看到端口已通就直接用，不会插队再拉第二个 serve。"""
+        随后 ensure() 看到端口已通就直接用，不会插队再拉第二个 serve。
+
+        skip_if_busy=True 是给定时任务用的：有人正在对话时宁可今晚不换，也不腰斩一轮
+        （手动换新不传这个参数，照旧立刻换）。"""
         wait = config.SERVE_RESTART_WAIT_SEC if wait_sec is None else max(0.0, float(wait_sec))
         busy = self.active_sessions()
         if busy:
+            if skip_if_busy:
+                _log(f'有会话在跑（{",".join(busy)}），本轮不换新')
+                return {'ok': True, 'skipped': True, 'busy': busy,
+                        'result': f'有会话在跑（{len(busy)} 个），本轮不换新'}
             _log(f'重启 serve 时仍有会话在跑：{",".join(busy)}（这些轮次会被中断）')
         with self._start_lock:
             try:
@@ -729,8 +782,13 @@ class Handler(BaseHTTPRequestHandler):
         if not (peer.startswith('127.') or peer in ('::1', '[::1]')):
             self._json(403, {'ok': False, 'error': 'loopback-only', 'result': '只允许本机调用'})
             return
-        result = _SUPERVISOR.restart()
+        result = _SUPERVISOR.restart(skip_if_busy=self._skip_if_busy())
         self._json(200 if result.get('ok') else 502, result)
+
+    def _skip_if_busy(self):
+        """?skipIfBusy=1：定时换新用，有会话在跑就不换（手动换新不带这个参数）。"""
+        query = urllib.parse.parse_qs(self.path.partition('?')[2])
+        return (query.get('skipIfBusy', [''])[0] or '').lower() in ('1', 'true', 'yes')
 
     def _question_legacy(self):
         """v1 契约保留（2026-11-07 升级事故适配）：守护/端上仍打 POST /question/{rid}/reply|reject
@@ -869,26 +927,21 @@ class Handler(BaseHTTPRequestHandler):
                 doc = None
             if isinstance(doc, dict) and 'data' in doc and not doc.get('error'):
                 payload = json.dumps(doc['data'], ensure_ascii=False).encode('utf-8')
-        # 脱敏：serve 的 /provider 与 /config/providers 把各家 apiKey 原文带回来。
-        # 桥对局域网设备透明代理，不能把密钥随响应漏出去——options 里的
-        # apiKey/key 一律剥掉；/config/providers 客户端没人用，直接封死。
+        # 脱敏：serve 的 /provider、/model、/config 把各家 apiKey 原文带回来（实测 4 把 key
+        # 明文可取，2026-12-07）。桥对局域网设备透明代理，不能把密钥随响应漏出去——
+        # 这三个端点整份递归剥掉密钥类字段；/config/providers 客户端没人用，直接封死。
         if not sse and resp.status == 200:
             path = self.path.split('?', 1)[0]
             if path == '/config/providers':
                 self._json(404, {'ok': False, 'error': '该端点不对桥外开放'})
                 return
-            if path == '/provider':
+            if path in ('/provider', '/model', '/config'):
                 try:
                     data = json.loads(payload.decode('utf-8'))
-                    for p in data.get('all') or []:
-                        opts = p.get('options')
-                        if isinstance(opts, dict):
-                            opts.pop('apiKey', None)
-                            opts.pop('key', None)
-                        p.pop('key', None)
-                    payload = json.dumps(data, ensure_ascii=False).encode('utf-8')
-                except (ValueError, AttributeError):
-                    pass
+                except ValueError:
+                    data = None
+                if data is not None:
+                    payload = json.dumps(_scrub_secrets(data), ensure_ascii=False).encode('utf-8')
             # 会话历史形状翻译（v2→v1，见 _messages_v1）：守护 get_session 不改
             if path.endswith('/message') and path.startswith('/session/'):
                 try:
@@ -935,12 +988,15 @@ def _log(msg):
     print(f'[{time.strftime("%Y-%m-%d %H:%M:%S")}] {msg}', flush=True)
 
 
-def restart_serve(timeout=60):
+def restart_serve(timeout=60, skip_if_busy=False):
     """守护侧入口：请持有 serve 的桥进程换新一次，返回 {ok, result, servePid, waitSec}。
 
     走本机回环 HTTP，不自建第二套进程控制——serve 的生死只在桥这一处管
-    （守护直接杀端口会碰上"残留在跑但没人监督"的老问题）。"""
+    （守护直接杀端口会碰上"残留在跑但没人监督"的老问题）。
+    skip_if_busy=True 交给定时换新：有会话在跑就跳过这一晚，不腰斩对话。"""
     url = f'http://127.0.0.1:{config.BRIDGE_PORT}/internal/serve/restart'
+    if skip_if_busy:
+        url += '?skipIfBusy=1'
     req = urllib.request.Request(url, data=b'', method='POST')
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -954,7 +1010,9 @@ def restart_serve(timeout=60):
     if not isinstance(data, dict):
         return {'ok': False, 'result': '桥回包格式异常'}
     data['ok'] = bool(data.get('ok'))
-    if data['ok']:
+    if data.get('skipped'):
+        data['result'] = str(data.get('result') or '有会话在跑，本轮不换新')
+    elif data['ok']:
         data['result'] = f"serve 已换新 pid={data.get('servePid')}"
     else:
         data['result'] = str(data.get('error') or data.get('result') or '重启失败')

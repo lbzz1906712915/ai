@@ -11,10 +11,14 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { pathToFileURL } from "node:url"
 
 const ROOT = "/Users/mac/AI/.tmp/fuse-selftest"
+// 写类用例的落点：不能放在 .tmp 里（isScratch 会把它们当临时脚本，scratchChurn 先触发）
+const FIX = "/Users/mac/AI/Core/state/fuse-selftest"
 const SRC = "/Users/mac/AI/agents/opencode/plugins/loop-fuse/index.ts"
 const GATES_SRC = "/Users/mac/AI/agents/opencode/gates.json"
 
 rmSync(ROOT, { recursive: true, force: true })
+rmSync(FIX, { recursive: true, force: true })
+mkdirSync(FIX, { recursive: true })
 mkdirSync(`${ROOT}/node_modules/@opencode/plugin`, { recursive: true })
 writeFileSync(
   `${ROOT}/node_modules/@opencode/plugin/package.json`,
@@ -199,7 +203,7 @@ badDelivery("ses_drift_bad")
 check("system 不是数组时没被吞掉", nudgesOf("ses_drift_bad").length, 1)
 for (let i = 0; i < NUDGE_N - 1; i++) await call("ses_drift", "shell", { command: `echo e-${i}` }, 1000)
 check("没涨满一档不再提醒", nudgesOf("ses_drift").length, 0)
-await call("ses_drift", "write", { filePath: "/tmp/drift.txt", content: "x" }, 1000)
+await call("ses_drift", "write", { filePath: `${FIX}/drift.txt`, content: "x" }, 1000)
 for (let i = 0; i < NUDGE_N - 1; i++) await call("ses_drift", "shell", { command: `echo f-${i}` }, 1000)
 check("写入后连击清零，不再提醒", nudgesOf("ses_drift").length, 0)
 
@@ -218,7 +222,7 @@ const WRITE_N = FUSE.fileWrite.n
 const writes = []
 for (let i = 0; i < WRITE_N + 2; i++) {
   writes.push(await call("ses_write", "edit",
-    { filePath: "/tmp/w.txt", content: `v${i}`, oldString: `spot-${i}` }, 5000))
+    { filePath: `${FIX}/w.txt`, content: `v${i}`, oldString: `spot-${i}` }, 5000))
 }
 check(`同文件前 ${WRITE_N} 次写放行`, writes.slice(0, WRITE_N).every((v) => v === "pass"), true)
 // 熔断只拦这一次，拦完当场清零：模型已经拿到原因，下一条不该被同一条记录继续锁着
@@ -228,7 +232,7 @@ check(`同文件第 ${WRITE_N + 1} 次拦、拦完清零`, writes.slice(WRITE_N)
 const slowWrite = []
 for (let i = 0; i < 4; i++) {
   slowWrite.push(await call("ses_write_slow", "edit",
-    { filePath: "/tmp/slow.txt", content: `v${i}`, oldString: `p-${i}` }, 4 * 60 * 1000))
+    { filePath: `${FIX}/slow.txt`, content: `v${i}`, oldString: `p-${i}` }, 4 * 60 * 1000))
 }
 check("慢速改同一文件不拦", slowWrite.every((v) => v === "pass"), true)
 
@@ -237,7 +241,7 @@ const SAME_EDIT_N = FUSE.sameEdit.n
 const sameSpot = []
 for (let i = 0; i < SAME_EDIT_N + 2; i++) {
   sameSpot.push(await call("ses_same_spot", "edit",
-    { filePath: "/tmp/spot.txt", content: `v${i}`, oldString: "同一段原文" }, 5000))
+    { filePath: `${FIX}/spot.txt`, content: `v${i}`, oldString: "同一段原文" }, 5000))
 }
 check("同一处前 N 次改放行", sameSpot.slice(0, SAME_EDIT_N).every((v) => v === "pass"), true)
 check("同一处第 N+1 次拦、拦完清零", sameSpot.slice(SAME_EDIT_N).join(","), "block,pass")
@@ -296,7 +300,7 @@ check("读源码放行", await deny("read", { filePath: "/Users/mac/AI/Core/guar
 check("读状态目录里的已知 json 放行", await deny("read", { filePath: "/Users/mac/AI/Core/state/env-records.json" }), "pass")
 check("grep 正常目录放行", await deny("grep", { pattern: "x", path: "/Users/mac/AI/Core/guard" }), "pass")
 check("写入类工具永远放行", await deny("write", { filePath: "/Users/mac/AI/.tmp/probe.py", content: "print(1)" }), "pass")
-check("cp 归档文件放行", await deny("shell", { command: "cp /tmp/a.zip /Users/mac/AI/Core/state/a.zip" }), "pass")
+check("cp 归档文件放行", await deny("shell", { command: "cp ${FIX}/a.zip /Users/mac/AI/Core/state/a.zip" }), "pass")
 
 // 8a. 目录闸：依赖/构建产物/运行时/运行状态只拦"扫"，点名读单文件放行
 check("glob 扫 node_modules 拦", await deny("glob", { pattern: "**/*.js", path: "/Users/mac/AI/agents/opencode/node_modules" }), "block")
@@ -371,6 +375,19 @@ for (let i = 0; i < 8; i++) mixed.push(await call("ses_denied", "read", { filePa
 check("被拒 8 次不占预算", mixed.slice(SAME_INPUT_LIMIT + 4).every((v) => v === "block"), true)
 check("真调用没到上限就放行", await call("ses_denied", "shell", { command: "echo m-last" }, 1000), "pass")
 
+// 8e. 2026-12-07 新增：.tmp 内递归扫放行、拒绝文案截断、整份读的新写法
+check("在 .tmp 里递归扫放行（脚本先落 .tmp 再跑）",
+  await deny("shell", { command: "cd /Users/mac/AI/.tmp && grep -rn x ." }), "pass")
+const wideMsg = await msgOf("ses_wide", "shell", { command: "cd /Users/mac/AI && grep -rn 闸 Project/" })
+check("整片扇出的拒绝文案有截断（不逐条列完）", wideMsg.includes("等另外") && wideMsg.length < 1500, true)
+check("tail 不给上限拦", await deny("shell", { command: "tail /Users/mac/AI/Core/state/guard.log" }), "block")
+check("tail -n 5000 超上限拦", await deny("shell", { command: "tail -n 5000 /Users/mac/AI/Core/state/guard.log" }), "block")
+check("head -c 100 放行", await deny("shell", { command: "head -c 100 /Users/mac/AI/Core/state/guard.log" }), "pass")
+check("sed 全量打印拦", await deny("shell", { command: "sed -n '1,$p' /Users/mac/AI/Core/state/guard.log" }), "block")
+check("python open 整份日志拦",
+  await deny("shell", { command: "python3 -c \"print(open('/Users/mac/AI/Core/state/guard.log').read())\"" }), "block")
+check("cp 归档文件仍放行", await deny("shell", { command: `cp ${FIX}/a.zip /Users/mac/AI/Core/state/a.zip` }), "pass")
+
 // 9. 规则文件缺失：回落到内置默认，拦截不失效，并留一条 gates.fallback 日志
 process.env.LOOP_FUSE_GATES = `${ROOT}/no-such-gates.json`
 cpSync(SRC, `${ROOT}/plugin2.ts`)
@@ -429,9 +446,33 @@ check("热载留 gates.reloaded 日志", hotLog.includes("gates.reloaded"), true
 check("坏文件留 gates.reload.failed 日志", hotLog.includes("gates.reload.failed"), true)
 delete process.env.LOOP_FUSE_GATES
 
+// 10b. 规则文件只写一半（fuse.sameInput 只给 n，不给 windowMs）：必须补回默认窗口。
+// 浅合并会丢 windowMs → recent() 的 cut 变 NaN → 计数永不裁剪，隔了 150 秒还算同一窗口。
+const HALF = `${ROOT}/gates-half.json`
+const half = JSON.parse(readFileSync(GATES_SRC, "utf8"))
+half.fuse.sameInput = { n: 1 }
+writeFileSync(HALF, JSON.stringify(half, null, 2))
+process.env.LOOP_FUSE_GATES = HALF
+cpSync(SRC, `${ROOT}/plugin4.ts`)
+const mod4 = await import(pathToFileURL(`${ROOT}/plugin4.ts`).href)
+const hooks4 = {}
+await mod4.default.setup({ tool: { hook: async (n, fn) => { hooks4[n] = fn } }, session: { interrupt: async () => {}, hook: async () => {} } })
+const before4 = hooks4["execute.before"]
+const try4 = async (sid, tool, input, step = 1000) => {
+  now += step
+  try { await before4({ sessionID: sid, tool, input }); return "pass" } catch { return "block" }
+}
+check("只写 n 的规则：第 2 次同调用即拦", await try4("ses_half", "shell", { command: "echo HALF" }), "pass")
+check("只写 n 的规则：第 2 次拦", await try4("ses_half", "shell", { command: "echo HALF" }), "block")
+// 150 秒：超出默认 sameInput 窗口（120 秒）、又没到换轮间隔（180 秒）
+check("只写 n 的规则：隔 150 秒窗口已过期（深合并补回 windowMs）",
+  await try4("ses_half", "shell", { command: "echo HALF" }, 150_000), "pass")
+delete process.env.LOOP_FUSE_GATES
+
 Date.now = realNow
 console.log(out.join("\n"))
 console.log(`\ninterrupt 触发 ${interrupts.length} 次（应为 0）`)
 console.log(bad.length ? `FAILED: ${bad.join(", ")}` : "SELFTEST PASS")
 rmSync(ROOT, { recursive: true, force: true })
+rmSync(FIX, { recursive: true, force: true })
 process.exit(bad.length ? 1 : 0)

@@ -100,6 +100,9 @@ BAI_API_BASE = os.environ.get('GUARD_BAI_API_BASE', 'https://api.b.ai')
 # Command Code（GOAT 订阅）：额度走同一 host 下的 /alpha/billing/credits（命令行客户端 /usage 用的就是这条），
 # 推理走 /provider/v1。两者同域，故只下发一个 base，App 自己拼路径。
 CMD_API_BASE = os.environ.get('GUARD_CMD_API_BASE', 'https://api.commandcode.ai')
+# TokenHub 套餐额度在控制台站（不是推理域名 api.tokenhub.market）：GET /api/me/packages 用同一把
+# master key 鉴权，回包第一张卡就是当前套餐（total_quota / remaining_quota）。
+TOKENHUB_API_BASE = os.environ.get('GUARD_TOKENHUB_API_BASE', 'https://tokenhub.cash')
 # 额度页里 api.b.ai 手机直连不到（2026-09-18 实测：DNS 被投毒成 Facebook/Twitter 段地址，三档 IP 全部 TLS 握手失败），
 # 必须借这台 Mac 上 Clash Verge 的混合端口。守护把代理地址随凭证一起下发，App 只对这几家走代理，其余仍直连。
 QUOTA_PROXY_PORT = int(os.environ.get('GUARD_QUOTA_PROXY_PORT', '7897'))
@@ -145,11 +148,6 @@ def proxy_egress_port():
 # 而 opencode 不读 macOS 系统代理（只有 Python 读），所以守护在自己回环上开一条窄转发口，
 # opencode.json 里 bai provider 的 baseUrl 指到这里。只绑 127.0.0.1。
 BAI_PROXY_PORT = int(os.environ.get('GUARD_BAI_PROXY_PORT', '8898'))
-
-# OpenCode Go 的补头转发口（见 opengo_proxy.py）：Go 网关强制 x-opencode-session，
-# 而 TRAE 自定义模型不支持自定义请求头（2026-11-06 确认），本地 8899 补头再直连上游。
-# 只绑 127.0.0.1——外部编辑器都跑在本机上，绝不裸奔到局域网。
-OPENGO_PROXY_PORT = int(os.environ.get('GUARD_OPENGO_PROXY_PORT', '8899'))
 
 # TokenHub 的定向转发口（见 tokenhub_proxy.py）：api.tokenhub.market 的权威 DNS 只回
 # 159.75.184.200，那台证书 2026-12-07 02:26 UTC 起过期；同域名 82.157.103.235 证书有效。

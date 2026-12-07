@@ -291,12 +291,32 @@ def store_upload(name, source):
             'mtimeText': mtime_text(st.st_mtime)}
 
 
+def _memory_blocked(target, action):
+    """记忆根里的文件不许从文件编辑器改：唯一写入口是 memory.write / memory.retire。
+
+    走编辑器整篇覆盖会跳过查重、frontmatter 校验与 README 登记，记忆索引随后就对不上
+    （2026-12-07 查出：7 条写入路径里只有 MCP/HTTP memory.write 有校验）。
+    """
+    try:
+        root = pathlib.Path(config.MEMORY_ROOT).resolve()
+        if target.resolve() == root or root in target.resolve().parents:
+            return _fail('memory-readonly',
+                         f'记忆文件不能从文件编辑器{action}：请走 memory.write（新增/追加）或 memory.retire（退役）',
+                         path=str(target))
+    except OSError:
+        return None
+    return None
+
+
 def rename_entry(raw_path, new_name):
     """改名：只替换路径最后一段，目标同名就拒绝，不覆盖任何东西。"""
     target = resolve(raw_path)
     name = (new_name or '').strip()
     if not target.exists():
         return _fail('path-not-found', '这个位置不存在或已被删除', path=str(target))
+    blocked = _memory_blocked(target, '改名')
+    if blocked:
+        return blocked
     if _bad_name(name):
         return _fail('bad-name', '新名字不能为空，也不能带路径')
     destination = target.parent / name
@@ -314,6 +334,9 @@ def delete_entry(raw_path):
     target = resolve(raw_path)
     if not target.exists():
         return _fail('path-not-found', '这个位置不存在或已被删除', path=str(target))
+    blocked = _memory_blocked(target, '删除')
+    if blocked:
+        return blocked
     if TRASH_DIR in target.parents:
         return _fail('already-in-trash', '这个文件已经在废纸篓里了', path=str(target))
     destination = TRASH_DIR / target.name
@@ -336,6 +359,9 @@ def write_file(raw_path, content):
     target = resolve(raw_path)
     if not target.exists() or target.is_dir():
         return _fail('path-not-found', '这个文件不存在或已被删除', path=str(target))
+    blocked = _memory_blocked(target, '保存')
+    if blocked:
+        return blocked
     suffix = os.path.splitext(target.name)[1].lower()
     if suffix not in TEXT_SUFFIXES and suffix not in HTML_SUFFIXES:
         return _fail('not-editable', '这个文件不是可编辑的文本类型')

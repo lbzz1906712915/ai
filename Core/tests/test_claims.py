@@ -193,32 +193,5 @@ class GraphTests(ClaimsBase):
         self.assertEqual(g['isolatedCount'], 0)
 
 
-class CheckTests(ClaimsBase):
-    def test_fact_check_pass_and_fail(self):
-        ok = claims.check_claim({'id': 'C-1', 'check': 'true'})
-        bad = claims.check_claim({'id': 'C-2', 'check': 'false'})
-        self.assertTrue(ok['ok'])
-        self.assertFalse(bad['ok'])
-        self.assertEqual(bad['reason'], 'exit=1')
-
-    def test_no_check_is_not_failure(self):
-        res = claims.check_claim({'id': 'C-3', 'check': ''})
-        self.assertIsNone(res['ok'])
-        self.assertEqual(res['reason'], 'no-check')
-
-    def test_missing_binary_is_failure(self):
-        res = claims.check_claim({'id': 'C-4', 'check': 'definitely-not-a-real-binary-xyz'})
-        self.assertFalse(res['ok'])
-        self.assertEqual(res['reason'], 'check-missing-binary')
-
-    def test_run_checks_only_runs_fact_with_check(self):
-        self.write('a.md',
-                   block('事实', '内容', cid='C-f1', kind='fact').replace('links=-', 'links=- check=true')
-                   + block('判断', '内容', cid='C-j1', kind='judgment'))
-        out = claims.run_checks(self.root)
-        self.assertEqual(out['ran'], 1)
-        self.assertEqual(out['failed'], [])
-
-
 if __name__ == '__main__':
     unittest.main()

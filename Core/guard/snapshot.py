@@ -260,7 +260,7 @@ def provider_credentials():
     providers = {}
     for pid, base in (('deepseek', 'https://api.deepseek.com'),
                       ('bai', config.BAI_API_BASE), ('opencode-go', 'https://opencode.ai'),
-                      ('cmd', config.CMD_API_BASE)):
+                      ('cmd', config.CMD_API_BASE), ('tokenhub', config.TOKENHUB_API_BASE)):
         key = config.provider_api_key(pid)
         providers[pid] = {'base': base, 'apiKey': key or '', 'configured': bool(key)}
         if pid in config.QUOTA_PROXY_PROVIDERS:

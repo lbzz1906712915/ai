@@ -7,17 +7,20 @@
   "compaction": {
     "auto": true,
     "keep": {
-      "tokens": 15000
+      "tokens": 30000
     },
-    "buffer": "45%"
+    "buffer": "20%"
+  },
+  "agents": {
+    "compaction": { "model": "bai/glm-5.3-flash" },
+    "title": { "model": "bai/glm-5.3-flash" },
+    "summary": { "model": "bai/glm-5.3-flash" }
   },
   "tool_output": {
     "max_lines": 2000,
     "max_bytes": 51200
   },
-  "plugins": [
-    "./plugins/loop-fuse"
-  ],
+  "plugins": [],
   "instructions": [
     "/Users/mac/AI/AGENTS.md",
     "/Users/mac/AI/agents/opencode/rules/execution-loop-fuses.md"

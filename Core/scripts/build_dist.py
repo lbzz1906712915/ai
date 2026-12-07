@@ -166,7 +166,6 @@ def verify(zip_path, ver):
            'GUARD_CONTROL_PORT': str(port),
            'GUARD_QUOTA_RELAY_PORT': '18896',
            'GUARD_BAI_PROXY_PORT': '18898',
-           'GUARD_OPENGO_PROXY_PORT': '18897',
            'GUARD_WEBSEARCH_PORT': '18895',
            'GUARD_STATE_DIR': str(state),
            'GUARD_INSTANCE_LOCK': str(state / 'guard.lock'),

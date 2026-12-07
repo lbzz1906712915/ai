@@ -2,9 +2,8 @@
 
 分工与已退役的 pi_distill 一致：守护只做机械动作，判断题交给模型——
 开一个专用 OpenCode 会话、把待提炼会话的正文随提示词交给它、等它收尾、
-核对台账，然后把"已经提炼完的会话"删掉。判断"哪些内容值得长期记忆"的规则
-固定在技能正文（opencode-session-distill），提示词里给一份等价兜底，
-免得专用会话拿不到技能时整轮空转。
+核对台账，然后把"已经提炼完的会话"删掉。判断"哪些内容值得长期记忆"的规则只在技能正文（opencode-session-distill）一处，
+提示词里内嵌的是运行时从 SKILL.md 读来的同一份，读不到就只报缺口，不留规则副本。
 
 一轮的完整动作：
 1. 列会话（guard/opencode_sessions：v1+v2 双布局），只取「最后更新在前一天及更早」的：
@@ -52,38 +51,28 @@ _PROMPT_HEAD = (
     '读不到正文的会话不落台账、不判 0，在收尾汇报里点名，等守护下一班重试。\n\n'
 )
 
-_SKILL_FALLBACK = """提炼口径（技能正文读不到时照这个执行，与技能等价）：
-- 范围：只处理提示词清单里的会话（守护已按「最后更新在前一天及更早」筛过，今天的不提炼）；
-  落账的进「归档」，超过两天由守护删原文，本班不删任何会话。
-- 边界：准入五类——用户的选择偏好、行为习惯、自己归纳的知识、拍板红线与禁令、
-  用户提出或拍板过的方案取舍（自己设计的底座/中间层/过渡方案、选过又弃用的方案、
-  弃用理由、现在实际走哪条链路）。第五条只收用户的决定，AI 自己试出来又自己换掉的不写；
-  弃掉的方案也要记，正文注明「已弃用 + 现在的链路」，别只记现行方案。
-  禁入九类，命中任一不写、判不准按禁入算：开发经验与踩坑；代码/文档/接口能查到的事实；
-  过程与状态；环境快照（端口/IP/令牌/密钥）；一次性结论（单次实验、当天行情）；AI 自己的推断与建议；
-  评价与情绪；命令脚本等可再生成内容；框架语言等公共常识。
-- 每条会话先假定"没有长期价值"，主动找反证；一条复用场景都举不出就记 0 条。
-- 事实限量：每条会话 0-3 条原子事实，默认 0 条，宁少勿凑，禁止为凑数改写。
-- 写记忆用 guard(op="memory.write")（查重与校验都内置：与现有记忆实质重复会直接报错并点出那几篇，
-  自己这篇不算），要另换口径就 grep ~/AI/knowledge/ 找同类读一遍；
-  对命中判：无关／重复／细化／冲突。重复就 upsert 原文件，不新建近重复。
-- 冲突不问用户：用户更晚的明确表态 > 有实测证据 > 条件更具体 > 新的；
-  胜者 upsert 原文件并在 Why 写「改判：原 X 被 Y 取代（依据）」，旧结论不另存；
-  判不出胜负（同源同精度或都只是推断）就再按 a–d 过一遍，仍分不出就两边原文不动、related 互指、描述写明争议点。
-- 落笔的事实单独成文件放 ~/AI/knowledge/，frontmatter 齐备
-  （name/description/type/scope/created/updated），正文含 **Why:** 与 **How to apply:**；
-  写完在记忆根 README.md 登记一行。
-- 功能弃用：用户明确说某功能「删了/不用了/整个模块取消」时，把点名它的记忆逐篇用 memory.write 的
-  mode=retire 当场删（正文删除、README 留一行墓碑、摘检索标签；正文在 git 历史里）。
-  只删功能本体没了的记忆，判不准就不删。
-- 台账每条会话都要落一条（有产出和判 0 都要）：`POST /v1/archive/ledger`（body {sessionId}），
-  sessionId 逐字用清单里的 ledgerKey；只记「处理过」，不写产出了哪些文件。
-- 删除不属于本轮：verify 全过也不删会话，台账落完就收班。
-- 禁止把密码、令牌、Cookie、私钥写进记忆。
+_SKILL_NAME = 'opencode-session-distill'
+# 技能正文读不到时的兜底：不再抄一份规则副本（规则改了这里就悄悄过期），
+# 直接让专用会话自己去读真相源；真读不到就只报缺口，不凭印象提炼。
+_SKILL_MISSING = (
+    '提炼口径以技能 opencode-session-distill 为准：本次没能读到技能正文，'
+    '请先 `GET /v1/skill/opencode-session-distill` 取全文照它执行；'
+    '仍取不到就只落台账并在汇报里点名缺口，不要凭印象写记忆。\n\n'
+)
 
-待处理会话清单（{count} 条，每行一个台账键；正文用
-`GET /v1/opencode/session/digest?sessionId=…` 按台账键去掉 opencode- 前缀还原的会话 id 自行去读）如下。
-"""
+
+def _skill_body():
+    """运行时读技能正文（去掉 frontmatter）。规则只在 SKILL.md 一处，改一处就全生效。"""
+    entry = config.SKILL_ROOT / _SKILL_NAME / 'SKILL.md'
+    try:
+        text = entry.read_text(encoding='utf-8')
+    except OSError:
+        return None
+    if text.startswith('---'):
+        parts = text.split('---', 2)
+        if len(parts) == 3:
+            text = parts[2]
+    return text.strip() or None
 
 _FREE_PROMPT = (
     '\n\n最后用一句话汇报：提炼了哪些、记 0 条的是哪些、verify 是否全过、台账是否落齐。'
@@ -132,8 +121,14 @@ def _build_prompt(pending):
     lines = [_session_line(item) for item in pending]
     head = (_PROMPT_HEAD.replace('{count}', str(len(pending)))
             .replace('{base}', f'http://{config.LOOPBACK}:{config.TOOL_PORT}'))
-    body = _SKILL_FALLBACK.replace('{count}', str(len(pending)))
-    return head + body + '\n' + '\n'.join(lines) + _FREE_PROMPT, len(pending)
+    skill = _skill_body()
+    if skill:
+        body = f'提炼口径（技能 {_SKILL_NAME} 正文，运行时从 SKILL.md 读，与技能工具加载的是同一份）：\n{skill}\n\n'
+    else:
+        body = _SKILL_MISSING
+    tail = (f'待处理会话清单（{len(pending)} 条，每行一个台账键；正文用 '
+            '`GET /v1/opencode/session/digest?sessionId=…` 按台账键去掉 opencode- 前缀还原的会话 id 自行去读）如下。\n')
+    return head + body + tail + '\n'.join(lines) + _FREE_PROMPT, len(pending)
 
 
 def _open_dedicated_session(prompt):

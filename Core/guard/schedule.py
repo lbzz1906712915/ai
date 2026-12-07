@@ -281,7 +281,7 @@ def _run_stack_restart(logger, include_guard=True):
         return {'ok': True, 'result': f"另有任务在跑（{'/'.join(busy[:3])}），本轮不换新"}
     notes, ok = [], True
 
-    r = opencode_bridge.restart_serve()
+    r = opencode_bridge.restart_serve(skip_if_busy=True)
     ok = ok and bool(r.get('ok'))
     notes.append(str(r.get('result') or 'serve 换新失败'))
 

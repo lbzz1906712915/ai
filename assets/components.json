@@ -1,9 +1,133 @@
 {
   "ok": true,
+  "groups": [
+    {
+      "key": "Action",
+      "zh": "按钮与操作",
+      "count": 11,
+      "names": [
+        "FathomButton",
+        "FathomIconButton",
+        "FathomIconButtonSlot",
+        "FathomIconToggleButton",
+        "FathomChip",
+        "FathomSegmented",
+        "FathomSwitchRow",
+        "FathomToggleSwitch",
+        "FathomBar",
+        "FathomSlider",
+        "FathomFontSizeRow"
+      ]
+    },
+    {
+      "key": "Container",
+      "zh": "容器与排版",
+      "count": 12,
+      "names": [
+        "FathomCard",
+        "FathomCardGroup",
+        "SectionLabel",
+        "FathomRow",
+        "FathomListCard",
+        "FathomDivider",
+        "FathomVerticalDivider",
+        "ExpandableCard",
+        "FathomPageLayer",
+        "AnimatedHeightLayout",
+        "FathomReorderGrid",
+        "SheetTable"
+      ]
+    },
+    {
+      "key": "Input",
+      "zh": "输入",
+      "count": 2,
+      "names": [
+        "Composer",
+        "FathomInput"
+      ]
+    },
+    {
+      "key": "Navigation",
+      "zh": "导航与抽屉",
+      "count": 8,
+      "names": [
+        "FathomBackToBottom",
+        "FathomResize",
+        "fathomHorizontalSwipe",
+        "fathomSidebarSwipe",
+        "FathomDrawer",
+        "FathomBottomDrawer",
+        "FathomDrawerItem",
+        "FathomSideNav"
+      ]
+    },
+    {
+      "key": "Overlay",
+      "zh": "浮层与菜单",
+      "count": 6,
+      "names": [
+        "FathomNoticeHost",
+        "rememberFathomNotice",
+        "FathomPopupActions",
+        "FathomMenu",
+        "FathomGlassPopover",
+        "FathomDialog"
+      ]
+    },
+    {
+      "key": "Glass",
+      "zh": "玻璃与背景",
+      "count": 3,
+      "names": [
+        "FathomGlassIconButton",
+        "rememberFathomBackdrop",
+        "FathomGlassSurface"
+      ]
+    },
+    {
+      "key": "Feedback",
+      "zh": "加载与状态",
+      "count": 7,
+      "names": [
+        "WorkingOrb",
+        "RocketField",
+        "EmptyHint",
+        "LoadingHint",
+        "LoadingBlock",
+        "FathomFullScreenLoading",
+        "FathomPullRefresh"
+      ]
+    },
+    {
+      "key": "Motion",
+      "zh": "动效与过渡",
+      "count": 3,
+      "names": [
+        "FathomFade",
+        "springIn",
+        "FathomOverflowFade"
+      ]
+    },
+    {
+      "key": "Content",
+      "zh": "内容展示",
+      "count": 5,
+      "names": [
+        "MessageBubble",
+        "ToolLine",
+        "MarkdownView",
+        "DocArticle",
+        "AnimatedNumber"
+      ]
+    }
+  ],
   "components": [
     {
       "name": "FathomButton",
       "zh": "按钮",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "按钮：主/次/危险/幽灵/描边/透明六种观感 × 小/中/大三档 × 胶囊/圆角方/正圆三种形态，触觉按危险性分档",
       "params": "text、onClick、tone、size、shape、enabled、leading 图标",
       "usage": "FathomButton(\n    text = \"保存\",\n    onClick = { save() },\n    tone = FathomButtonTone.Primary,\n    size = FathomButtonSize.Medium,\n    shape = FathomButtonShape.Pill,\n)",
@@ -82,6 +206,8 @@
     {
       "name": "FathomIconButton",
       "zh": "图标按钮",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "只有图标的按钮：小/中/大三档，胶囊/圆角方/正圆三种形态，按钮上不写字",
       "params": "icon（painterResource 取矢量图）、active（展开态换底色）、enabled、size（三档）、shape（三档）、glass（玻璃开关）",
       "usage": "FathomIconButton(\n    icon = painterResource(R.drawable.ic_search),\n    contentDescription = \"搜索\",\n    onClick = { openSearch() },\n    active = false,\n    size = FathomButtonSize.Medium,\n    shape = FathomButtonShape.Circle,\n)",
@@ -154,6 +280,8 @@
     {
       "name": "FathomIconButtonSlot",
       "zh": "图标按钮（自定义内容）",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "按钮外观照组件库、图标自己画的圆钮：旋转、两态变形、图标尺寸与按钮不同档时用它，替换各处手写的 clip+background+clickable 圆钮",
       "params": "contentDescription、onClick、onLongClick、tapHaptic、edge（直接给边长）、shape、background、tint、enabled、active、glass（玻璃开关）、content 内容槽",
       "usage": "FathomIconButtonSlot(\n    contentDescription = \"发送\",\n    onClick = { send() },\n    edge = 44.dp,\n    background = FathomColors.Panel,\n    tint = FathomColors.Accent,\n) { tint, _ ->\n    Icon(painterResource(R.drawable.ic_send_arrow), null, tint = tint, modifier = Modifier.size(20.dp))\n}",
@@ -252,6 +380,8 @@
     {
       "name": "FathomIconToggleButton",
       "zh": "两态图标按钮",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "同一个位置按状态换图标的按钮（编辑↔保存这类）：按钮与底色不动，只让两个图标一进一出",
       "params": "offIcon、onIcon、checked（两态）、contentDescription、onClick、enabled、size（三档）、shape（三档）",
       "usage": "FathomIconToggleButton(\n    offIcon = painterResource(R.drawable.ic_pencil),\n    onIcon = painterResource(R.drawable.ic_check),\n    checked = editing,\n    contentDescription = if (editing) \"保存\" else \"编辑\",\n    onClick = { editing = !editing },\n    size = FathomButtonSize.Small,\n)",
@@ -317,245 +447,10 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
-      "name": "FathomCard",
-      "zh": "卡片",
-      "purpose": "所有分组的容器：主题卡面色 + 18dp 圆角；透明主题或玻璃面板里自动切成真玻璃，点按自带按压缩放与触觉",
-      "params": "onClick 可空（为空则纯展示，不可点）、content",
-      "usage": "FathomCard {\n    Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {\n        内容()\n    }\n}\n\n// 整卡可点：\nFathomCard(onClick = { open() }) { 内容() }",
-      "arguments": [
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onClick",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "content",
-          "type": "",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "卡片自己不带内边距，内容里要自己补 padding，否则字会贴着圆角",
-        "纯展示不要传 onClick，传了就有点击涟漪和触觉，用户会以为能进",
-        "页面里不要再手写 Surface + 圆角 + 描边，直接用它",
-        "卡片不嵌套卡片；需要分区就用卡内分隔行或 SectionLabel",
-        "卡内不再叠 Material 卡；需要内凹块用 FathomColors.CardInner",
-        "画在玻璃面板里（LocalFathomGlassPanel：底部抽屉、侧栏）时自动切成玻璃面，雾跟主题走：浅色白雾、深色黑雾；面板里不要再铺实心卡面"
-      ],
-      "tokens": [
-        "FathomRadius.card = 18dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
-    },
-    {
-      "name": "FathomCardGroup",
-      "zh": "卡片组",
-      "purpose": "同一个分区里放两张以上卡片时套这一层：卡与卡之间由组件定死间距，不会两张贴在一起",
-      "params": "spacing",
-      "usage": "FathomCardGroup {\n    FathomCard { 第一张() }\n    FathomCard { 第二张() }\n}",
-      "arguments": [
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "spacing",
-          "type": "Dp",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "content",
-          "type": "",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "只有一张卡的分区不要套，单张卡就是 FathomCard 本体",
-        "组与组之间用 FathomSpace.sectionGap，比组内的 groupGap 宽一档",
-        "不要再在卡片之间手写 Spacer 或 padding，那正是两张卡贴在一起的原因"
-      ],
-      "tokens": [
-        "FathomSpace.groupGap = 10dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
-    },
-    {
-      "name": "SectionLabel",
-      "zh": "分组小标题",
-      "purpose": "卡片上方那行小标题，12sp 灰字",
-      "params": "text",
-      "usage": "SectionLabel(\"最近使用\")\nFathomCard { 列表() }",
-      "arguments": [
-        {
-          "name": "text",
-          "type": "String",
-          "default": "",
-          "note": "分组名，只写名字，不写数量或解释"
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "放在卡片外面、卡片上方，不放进卡里",
-        "文字只写分组名；数量、时间这类动态信息放行尾的状态位",
-        "同一屏的分组标题用同一层级，不要隔一段又改字号"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
-    },
-    {
-      "name": "FathomRow",
-      "zh": "列表行",
-      "purpose": "列表行：身份 + 次要说明 + 右侧状态，明细进详情不进行内",
-      "params": "subtitle、status、statusColor、onClick",
-      "usage": "FathomRow(\n    title = \"文件传输\",\n    subtitle = \"192.168.1.8 · 刚刚\",\n    status = \"已连接\",\n    statusColor = FathomColors.Green,\n    onClick = { open() },\n)",
-      "arguments": [
-        {
-          "name": "title",
-          "type": "String",
-          "default": "",
-          "note": "身份：文件名、服务名、设备名"
-        },
-        {
-          "name": "subtitle",
-          "type": "String?",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "status",
-          "type": "String?",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "statusColor",
-          "type": "Color",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onClick",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "一行只放身份、一句说明、一个状态；明细和操作进详情页",
-        "状态色只表达含义（正常/警示/失败），不要为了好看随手换色",
-        "列表页的一项要带动作（开关、胶囊、图标钮）时改用 FathomListCard，不要在一张 FathomCard 里堆多行再画发丝线",
-        "行内不要再塞按钮，需要操作就整行进详情"
-      ],
-      "tokens": [
-        "FathomRadius.row = 12dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
-    },
-    {
-      "name": "FathomListCard",
-      "zh": "列表项卡",
-      "purpose": "列表页的统一项形态：一项一张卡，标题与副标题左对齐、动作贴右端；卡面就是 FathomCard，透明主题或玻璃面板（底部抽屉）里自动是真玻璃",
-      "params": "title、subtitle、subtitleColor、leading、titleTrailing、trailing、onClick、modifier",
-      "usage": "items(services) { service ->\n    FathomListCard(\n        title = service.name,\n        subtitle = \"端口 8080\",\n        titleTrailing = { FathomChip(if (service.running) \"运行中\" else \"已停止\", tone = ...) },\n        onClick = { open(service) },\n        trailing = {\n            FathomToggleSwitch(checked = service.running, onCheckedChange = { toggle(service, it) })\n        },\n    )\n}",
-      "arguments": [
-        {
-          "name": "title",
-          "type": "String",
-          "default": "",
-          "note": "主标题：服务名、任务名、运行时名，一行，超出省略"
-        },
-        {
-          "name": "subtitle",
-          "type": "String?",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "subtitleColor",
-          "type": "Color",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "leading",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "titleTrailing",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "trailing",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onClick",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "列表页一项一张卡：不再「一张大卡里塞多行 + 发丝线」，那是旧口径（2026-11-22 用户定）",
-        "卡里主字用正文字号（bodyMedium）、下方说明用副文字号（bodySmall / caption），不要用段标题字号（2026-11-22 用户定）",
-        "标题与副标题一律左对齐，动作一律贴右端；不要为了放下动作把标题改居中或换行",
-        "条目自身的状态（运行中/已停止）用 titleTrailing 贴着标题，不要在最左端画色块竖条，也不要甩到 trailing 跟开关挤成一排（2026-11-22 用户定）",
-        "页面里不要再手写 clip + background(Card) + padding 拼项卡，卡面、圆角、点按反馈都归它",
-        "在底部抽屉里卡面自动切成玻璃，雾跟主题走（浅色白雾、深色黑雾），页面不要自己指定卡面材质",
-        "右端放不下一行动作时先收胶囊字数、再砍到只留一个开关，不要缩字号",
-        "动作是开关/按钮就不要再给 onClick：整卡可点会让人以为两个动作是同一件事"
-      ],
-      "tokens": [
-        "FathomSpace.lg = 12dp",
-        "FathomSpace.md = 8dp",
-        "FathomSpace.sm = 6dp",
-        "FathomSpace.xxs = 2dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomListCard.kt"
-    },
-    {
       "name": "FathomChip",
       "zh": "状态胶囊",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "标题后面的一段短状态（运行中 / 未连接 / 3 个），带软底与圆角；需要点按时给 onClick",
       "params": "text、tone（五档观感）、color / background（单项覆盖）、shape（三档圆角）、padding（三档内边距）+ padH / padV 覆盖、textStyle、maxLines、onClick / onClickLabel / role",
       "usage": "FathomChip(\"运行中\", tone = FathomChipTone.Green)\nFathomChip(\"AI\", tone = FathomChipTone.Accent, padding = FathomChipPadding.Normal)\nFathomChip(\"未连接\", tone = FathomChipTone.Amber, padding = FathomChipPadding.Normal)",
@@ -662,53 +557,10 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomChip.kt"
     },
     {
-      "name": "FathomDivider",
-      "zh": "分隔线",
-      "purpose": "卡内或列表项之间的 1dp 发丝线，颜色固定取 Border",
-      "params": "modifier",
-      "usage": "FathomDivider()\nFathomDivider(Modifier.padding(horizontal = FathomSpace.lg))",
-      "arguments": [
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "高度固定 1dp：半像素在不同密度下会被取整成 0 或 1，线时有时无",
-        "同卡片里的行与行之间不画线（FathomRow 的契约），只有「卡内分区」才画",
-        "颜色只有 Border 一档，不按场景换色；要更淡就整条不画"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomDivider.kt"
-    },
-    {
-      "name": "FathomVerticalDivider",
-      "zh": "竖分隔线",
-      "purpose": "一卡两区时，左右两栏之间那条 1dp 竖线，颜色固定取 Border",
-      "params": "modifier",
-      "usage": "Row(Modifier.height(IntrinsicSize.Min)) {\n    Left(Modifier.weight(1f))\n    FathomVerticalDivider()\n    Right(Modifier.weight(1f))\n)",
-      "arguments": [
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "外层 Row 必须 height(IntrinsicSize.Min)，否则线只有 1dp 高",
-        "左右两栏用 weight(1f) 等宽；栏内自己写内边距"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomDivider.kt"
-    },
-    {
       "name": "FathomSegmented",
       "zh": "分段选择",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "一排等宽小格的三选一（主题跟随/浅色/深色这类），选中项强调浅底",
       "params": "items、selected、onSelect、label（默认 toString）、modifier",
       "usage": "FathomSegmented(\n    items = ThemeMode.entries,\n    selected = mode,\n    onSelect = { onSelect(it) },\n    label = { it.label },\n)",
@@ -756,6 +608,8 @@
     {
       "name": "FathomSwitchRow",
       "zh": "开关行",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "带开关的整行设置项，点整行切态",
       "params": "title、checked、onCheckedChange、subtitle",
       "usage": "var dark by remember { mutableStateOf(true) }\nFathomSwitchRow(\n    title = \"深色主题\",\n    checked = dark,\n    onCheckedChange = { dark = it },\n    subtitle = \"切换后页面重建\",\n)",
@@ -812,6 +666,8 @@
     {
       "name": "FathomToggleSwitch",
       "zh": "开关",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "紧凑开关本体（38×22dp 基准），尺寸随字号档位同比缩放",
       "params": "checked、onCheckedChange（null 则只显示）、enabled",
       "usage": "var on by remember { mutableStateOf(false) }\nFathomToggleSwitch(checked = on, onCheckedChange = { on = it })",
@@ -852,57 +708,10 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
     },
     {
-      "name": "ExpandableCard",
-      "zh": "可展开卡片",
-      "purpose": "可展开卡片：收起态只留标题行，展开高度走同一组弹簧",
-      "params": "title、expanded、onToggle、body",
-      "usage": "var open by remember { mutableStateOf(false) }\nExpandableCard(\n    title = \"更多设置\",\n    expanded = open,\n    onToggle = { open = !open },\n) {\n    展开区内容()\n}",
-      "arguments": [
-        {
-          "name": "title",
-          "type": "String",
-          "default": "",
-          "note": "标头文字，同时也是展开按钮"
-        },
-        {
-          "name": "expanded",
-          "type": "Boolean",
-          "default": "",
-          "note": "由调用方持有，组件不自己管状态"
-        },
-        {
-          "name": "onToggle",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "body",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "展开区只写在 body 里，不要在外面再判断一次 expanded",
-        "标头右侧自带「展开 / 收起」提示，不要再加图标或副标题",
-        "同组多条时默认只开一条，开哪条由调用方决定",
-        "body 里放列表就用行组件，不要再套一层卡片",
-        "空段不摆空卡：没有入参／出参／示例就不出这一张"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
-    },
-    {
       "name": "FathomBar",
       "zh": "进度条",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "细进度条（占比、额度），固定 6dp 高",
       "params": "progress 0f..1f",
       "usage": "FathomBar(progress = used / total)\nFathomBar(progress = cpu / 100f, level = fathomLevelOf(cpu))\nText(\"已用 62%\", style = MaterialTheme.typography.bodySmall)",
@@ -940,6 +749,8 @@
     {
       "name": "FathomSlider",
       "zh": "滑条",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "连续滑条：字号这类要随手拖、没有整档边界的数值；需要松手才生效就走 onValueChangeFinished",
       "params": "value、onValueChange、valueRange、steps、onValueChangeFinished",
       "usage": "var scale by remember { mutableFloatStateOf(1f) }\nFathomSlider(\n    value = scale,\n    onValueChange = { scale = it },\n    valueRange = 0.85f..1.3f,\n    onValueChangeFinished = { applyScale(scale) },\n)",
@@ -994,6 +805,8 @@
     {
       "name": "FathomFontSizeRow",
       "zh": "字体大小",
+      "group": "Action",
+      "groupZh": "按钮与操作",
       "purpose": "设置页的字号一行：标题 + 当前百分比 + 四档刻度滑条（小 90% / 标准 100% / 大 115% / 特大 130%），松手才提交",
       "params": "value、onCommit、title",
       "usage": "FathomFontSizeRow(\n    value = settings.fontScale,\n    onCommit = { settings.updateFontScale(it); recreate() },\n)",
@@ -1037,8 +850,357 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomFontSize.kt"
     },
     {
+      "name": "FathomCard",
+      "zh": "卡片",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "所有分组的容器：主题卡面色 + 18dp 圆角；透明主题或玻璃面板里自动切成真玻璃，点按自带按压缩放与触觉",
+      "params": "onClick 可空（为空则纯展示，不可点）、content",
+      "usage": "FathomCard {\n    Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {\n        内容()\n    }\n}\n\n// 整卡可点：\nFathomCard(onClick = { open() }) { 内容() }",
+      "arguments": [
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "卡片自己不带内边距，内容里要自己补 padding，否则字会贴着圆角",
+        "纯展示不要传 onClick，传了就有点击涟漪和触觉，用户会以为能进",
+        "页面里不要再手写 Surface + 圆角 + 描边，直接用它",
+        "卡片不嵌套卡片；需要分区就用卡内分隔行或 SectionLabel",
+        "卡内不再叠 Material 卡；需要内凹块用 FathomColors.CardInner",
+        "画在玻璃面板里（LocalFathomGlassPanel：底部抽屉、侧栏）时自动切成玻璃面，雾跟主题走：浅色白雾、深色黑雾；面板里不要再铺实心卡面"
+      ],
+      "tokens": [
+        "FathomRadius.card = 18dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomCardGroup",
+      "zh": "卡片组",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "同一个分区里放两张以上卡片时套这一层：卡与卡之间由组件定死间距，不会两张贴在一起",
+      "params": "spacing",
+      "usage": "FathomCardGroup {\n    FathomCard { 第一张() }\n    FathomCard { 第二张() }\n}",
+      "arguments": [
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "spacing",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "只有一张卡的分区不要套，单张卡就是 FathomCard 本体",
+        "组与组之间用 FathomSpace.sectionGap，比组内的 groupGap 宽一档",
+        "不要再在卡片之间手写 Spacer 或 padding，那正是两张卡贴在一起的原因"
+      ],
+      "tokens": [
+        "FathomSpace.groupGap = 10dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "SectionLabel",
+      "zh": "分组小标题",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "卡片上方那行小标题，12sp 灰字",
+      "params": "text",
+      "usage": "SectionLabel(\"最近使用\")\nFathomCard { 列表() }",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "分组名，只写名字，不写数量或解释"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "放在卡片外面、卡片上方，不放进卡里",
+        "文字只写分组名；数量、时间这类动态信息放行尾的状态位",
+        "同一屏的分组标题用同一层级，不要隔一段又改字号"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomRow",
+      "zh": "列表行",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "列表行：身份 + 次要说明 + 右侧状态，明细进详情不进行内",
+      "params": "subtitle、status、statusColor、onClick",
+      "usage": "FathomRow(\n    title = \"文件传输\",\n    subtitle = \"192.168.1.8 · 刚刚\",\n    status = \"已连接\",\n    statusColor = FathomColors.Green,\n    onClick = { open() },\n)",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "身份：文件名、服务名、设备名"
+        },
+        {
+          "name": "subtitle",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "status",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "statusColor",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "一行只放身份、一句说明、一个状态；明细和操作进详情页",
+        "状态色只表达含义（正常/警示/失败），不要为了好看随手换色",
+        "列表页的一项要带动作（开关、胶囊、图标钮）时改用 FathomListCard，不要在一张 FathomCard 里堆多行再画发丝线",
+        "行内不要再塞按钮，需要操作就整行进详情"
+      ],
+      "tokens": [
+        "FathomRadius.row = 12dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
+      "name": "FathomListCard",
+      "zh": "列表项卡",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "列表页的统一项形态：一项一张卡，标题与副标题左对齐、动作贴右端；卡面就是 FathomCard，透明主题或玻璃面板（底部抽屉）里自动是真玻璃",
+      "params": "title、subtitle、subtitleColor、leading、titleTrailing、trailing、onClick、modifier",
+      "usage": "items(services) { service ->\n    FathomListCard(\n        title = service.name,\n        subtitle = \"端口 8080\",\n        titleTrailing = { FathomChip(if (service.running) \"运行中\" else \"已停止\", tone = ...) },\n        onClick = { open(service) },\n        trailing = {\n            FathomToggleSwitch(checked = service.running, onCheckedChange = { toggle(service, it) })\n        },\n    )\n}",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "主标题：服务名、任务名、运行时名，一行，超出省略"
+        },
+        {
+          "name": "subtitle",
+          "type": "String?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "subtitleColor",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "leading",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "titleTrailing",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "trailing",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "列表页一项一张卡：不再「一张大卡里塞多行 + 发丝线」，那是旧口径（2026-11-22 用户定）",
+        "卡里主字用正文字号（bodyMedium）、下方说明用副文字号（bodySmall / caption），不要用段标题字号（2026-11-22 用户定）",
+        "标题与副标题一律左对齐，动作一律贴右端；不要为了放下动作把标题改居中或换行",
+        "条目自身的状态（运行中/已停止）用 titleTrailing 贴着标题，不要在最左端画色块竖条，也不要甩到 trailing 跟开关挤成一排（2026-11-22 用户定）",
+        "页面里不要再手写 clip + background(Card) + padding 拼项卡，卡面、圆角、点按反馈都归它",
+        "在底部抽屉里卡面自动切成玻璃，雾跟主题走（浅色白雾、深色黑雾），页面不要自己指定卡面材质",
+        "右端放不下一行动作时先收胶囊字数、再砍到只留一个开关，不要缩字号",
+        "动作是开关/按钮就不要再给 onClick：整卡可点会让人以为两个动作是同一件事"
+      ],
+      "tokens": [
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.md = 8dp",
+        "FathomSpace.sm = 6dp",
+        "FathomSpace.xxs = 2dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomListCard.kt"
+    },
+    {
+      "name": "FathomDivider",
+      "zh": "分隔线",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "卡内或列表项之间的 1dp 发丝线，颜色固定取 Border",
+      "params": "modifier",
+      "usage": "FathomDivider()\nFathomDivider(Modifier.padding(horizontal = FathomSpace.lg))",
+      "arguments": [
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "高度固定 1dp：半像素在不同密度下会被取整成 0 或 1，线时有时无",
+        "同卡片里的行与行之间不画线（FathomRow 的契约），只有「卡内分区」才画",
+        "颜色只有 Border 一档，不按场景换色；要更淡就整条不画"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomDivider.kt"
+    },
+    {
+      "name": "FathomVerticalDivider",
+      "zh": "竖分隔线",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "一卡两区时，左右两栏之间那条 1dp 竖线，颜色固定取 Border",
+      "params": "modifier",
+      "usage": "Row(Modifier.height(IntrinsicSize.Min)) {\n    Left(Modifier.weight(1f))\n    FathomVerticalDivider()\n    Right(Modifier.weight(1f))\n)",
+      "arguments": [
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "外层 Row 必须 height(IntrinsicSize.Min)，否则线只有 1dp 高",
+        "左右两栏用 weight(1f) 等宽；栏内自己写内边距"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomDivider.kt"
+    },
+    {
+      "name": "ExpandableCard",
+      "zh": "可展开卡片",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "可展开卡片：收起态只留标题行，展开高度走同一组弹簧",
+      "params": "title、expanded、onToggle、body",
+      "usage": "var open by remember { mutableStateOf(false) }\nExpandableCard(\n    title = \"更多设置\",\n    expanded = open,\n    onToggle = { open = !open },\n) {\n    展开区内容()\n}",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "标头文字，同时也是展开按钮"
+        },
+        {
+          "name": "expanded",
+          "type": "Boolean",
+          "default": "",
+          "note": "由调用方持有，组件不自己管状态"
+        },
+        {
+          "name": "onToggle",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "body",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "展开区只写在 body 里，不要在外面再判断一次 expanded",
+        "标头右侧自带「展开 / 收起」提示，不要再加图标或副标题",
+        "同组多条时默认只开一条，开哪条由调用方决定",
+        "body 里放列表就用行组件，不要再套一层卡片",
+        "空段不摆空卡：没有入参／出参／示例就不出这一张"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomComponents.kt"
+    },
+    {
       "name": "FathomPageLayer",
       "zh": "页面转场",
+      "group": "Container",
+      "groupZh": "容器与排版",
       "purpose": "子页面进出场：从右侧滑入、返回向右滑出，底层页面原地不动；设置页这类覆盖层一律用它，不要各页自己写 slideIn",
       "params": "visible、content",
       "usage": "Box(Modifier.fillMaxSize()) {\n    主页()\n    FathomPageLayer(visible = settingsOpen) {\n        设置页()\n    }\n}",
@@ -1075,6 +1237,8 @@
     {
       "name": "AnimatedHeightLayout",
       "zh": "高度过渡容器",
+      "group": "Container",
+      "groupZh": "容器与排版",
       "purpose": "View 层竖直容器：内容换块（骨架→真值、某块显隐、折叠栏展开收起）时高度弹簧过渡，不再硬跳；Compose 侧对应 animateContentSize",
       "params": "animateContentChange { 换内容 }；animateFold(expanded) 折叠/展开；只用在 wrap_content 高度的位置",
       "usage": "// 换块：骨架 → 真值\nbody.animateContentChange {\n    skeleton.visibility = View.GONE\n    content.visibility = View.VISIBLE\n}\n\n// 折叠栏\npanel.animateFold(expanded = open) {\n    body.visibility = if (open) View.VISIBLE else View.GONE\n}",
@@ -1109,92 +1273,43 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/AnimatedHeightLayout.kt"
     },
     {
-      "name": "WorkingOrb",
-      "zh": "进行中点阵球",
-      "purpose": "进行中过程的点阵球；只给正在跑的过程用，完成态不摆图标",
-      "params": "running",
-      "usage": "WorkingOrb(Modifier.size(18.dp), running = true)\nText(\"正在读取文件\", style = MaterialTheme.typography.bodySmall)",
+      "name": "FathomReorderGrid",
+      "zh": "宫格拖动排序",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "宫格拖动排序：平板三列、手机单列同一套（长按进编辑态，拖动换位、跨列落点按列判定），顺序由宿主存偏好；工具页卡片编排就用它",
+      "params": "slots、editing、onEditingChange、onSlotsChange、columns、modifier、itemContent",
+      "usage": "FathomReorderGrid(\n    slots = order, // List<FathomGridSlot>，column 是列号（1 起）\n    editing = editing,\n    onEditingChange = { editing = it },\n    onSlotsChange = { next -> order = next; saveHomeOrder(next) },\n    columns = if (wide) 3 else 1, // 手机单列竖排\n) { id -> 卡片(id) }",
       "arguments": [
         {
-          "name": "modifier",
-          "type": "Modifier",
+          "name": "slots",
+          "type": "List<FathomGridSlot>",
           "default": "",
           "note": ""
         },
         {
-          "name": "running",
+          "name": "editing",
           "type": "Boolean",
           "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "只给正在跑的过程用；完成或失败换成一个小圆点，不要留着球继续转",
-        "列表滚动时球会自己停帧，页面要把滚动状态报给 ScrollPause，否则滚动时还在耗电",
-        "一个页面同时转的球越少越好，进行中的行才摆",
-        "浅色模式整球单色黑；停止钮保持语义红，不跟主题走"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/WorkingOrb.kt"
-    },
-    {
-      "name": "VortexOrb",
-      "zh": "漩涡加载球",
-      "purpose": "切换会话这类整块加载的遮罩：加载中漩涡一直转，加载完成才收进中心淡掉",
-      "params": "loading、onCollapsed、onGone",
-      "usage": "VortexOrb(loading = landing, modifier = Modifier.size(96.dp))\nVortexOrb(loading = loading, onCollapsed = { blank = false }, onGone = { shown = false })",
-      "arguments": [
-        {
-          "name": "loading",
-          "type": "Boolean",
-          "default": "",
-          "note": "true 从中心铺开并一直转；false 播一次退场（收进中心再淡掉）"
+          "note": "是否编辑态，由宿主持有（页头的「完成」要改它）"
         },
         {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onCollapsed",
+          "name": "onEditingChange",
           "type": "",
           "default": "",
           "note": ""
         },
         {
-          "name": "onGone",
+          "name": "onSlotsChange",
           "type": "",
           "default": "",
           "note": ""
-        }
-      ],
-      "notes": [
-        "点钉在格点上只改亮度，点径只跟亮度走；不要给它再加缩放或位移动画，会乱",
-        "退场只播一次、不循环；加载完成由调用方把 loading 置 false 触发",
-        "loading 中途又变 true（连续切会话）会从中心重新铺开",
-        "退场全程约 1.1 秒：收拢 0.75 + 淡掉 0.35，中间不停顿；别再拉长，内容在收成一点时就能露脸",
-        "画在 SurfaceView 上、由自己的渲染线程出帧：主线程被整页历史排版卡住时照样在转",
-        "出场头几帧转得比常驻快（落回常速后不跳），一露面就在动",
-        "浅色模式整球单色墨，深色是冰蓝到薄荷"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/VortexOrb.kt"
-    },
-    {
-      "name": "RocketField",
-      "zh": "火箭升空整屏点阵",
-      "purpose": "切换会话这类整块加载的遮罩：铺满消息区，火箭一颗接一颗从下往上射，加载完成整屏淡掉",
-      "params": "loading、onFading、onGone",
-      "usage": "RocketField(loading = landing, modifier = Modifier.fillMaxSize())\nRocketField(loading = loading, onFading = { blank = false }, onGone = { shown = false })",
-      "arguments": [
+        },
         {
-          "name": "loading",
-          "type": "Boolean",
+          "name": "columns",
+          "type": "Int",
           "default": "",
-          "note": "true 火箭一直升；false 停止发射并整屏淡掉"
+          "note": ""
         },
         {
           "name": "modifier",
@@ -1203,120 +1318,84 @@
           "note": ""
         },
         {
-          "name": "onFading",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onGone",
+          "name": "itemContent",
           "type": "",
           "default": "",
           "note": ""
         }
       ],
       "notes": [
-        "点钉在格点上只改亮度，点径只跟亮度走；格距 2.6dp，屏太大点太多时整体放大一档",
-        "火箭从下往上射，出发时刻、入射角、快慢、头尾大小、撒尘疏密每颗都不一样，场上数量不固定",
-        "扫过的地方留一层灰，浓淡不一、慢慢淡掉；淡入约 0.12 秒、淡出约 0.9 秒",
-        "退场只播一次、不循环；加载完成由调用方把 loading 置 false 触发",
-        "铺满整屏时它是一块 SurfaceView，会吃掉消息区的触摸；淡出那 0.45 秒里内容已经露脸，别把点阵留太久",
-        "画在 SurfaceView 上、由自己的渲染线程出帧：主线程被整页历史排版卡住时照样在动"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/RocketField.kt"
-    },
-    {
-      "name": "MessageBubble",
-      "zh": "消息气泡",
-      "purpose": "一条对话内容：用户消息实底气泡靠右，AI 正文平铺靠左，都不加边框",
-      "params": "text、mine",
-      "usage": "MessageBubble(text = \"帮我看下这台机器\", mine = true)\nMessageBubble(text = \"正在读取内存占用…\", mine = false)",
-      "arguments": [
-        {
-          "name": "text",
-          "type": "String",
-          "default": "",
-          "note": "这一条的内容原文"
-        },
-        {
-          "name": "mine",
-          "type": "Boolean",
-          "default": "",
-          "note": "true 是用户，false 是 AI/系统"
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "用户消息才走实底气泡，AI 正文平铺，不要反过来",
-        "AI 正文不要再套一层卡片或描边",
-        "气泡最宽 88%，长句自己换行，不需要页面裁宽度",
-        "气泡自己贴着内容宽度、不撑满整行；靠右由调用列的 Alignment.End 负责（长按菜单与涟漪都按这个框量，撑满会把整条横排点亮）"
+        "形态：宫格只排卡片，不带页头与工具区；「完成」这类退出入口放宿主顶栏，编辑态也由宿主持有",
+        "长按任意卡片进编辑态：整块轻微抖动、卡片内的控件暂时点不到；点任意卡片退出编辑",
+        "抖动频率与幅度取 Motion.SHAKE_MS / Motion.SHAKE_DEGREE（组件库统一口径），页面不另调时长",
+        "长按松手那一下卡片自己的点击仍会触发（Compose 的 tap 不认 up 被消费）：宿主必须让 editing 为 true 时卡片上的动作变成空操作，否则拖一次会顺手翻开折叠栏",
+        "平板传 columns = 3；手机传 1（单列竖排，column 只用来记原位置，不参与排布）",
+        "落点：先按横坐标判列（列容器自己登记 bounds，空列也算），列内挑“插槽”而不是挑卡——从列顶按卡高累加（含间距）算出每个插槽中心，取离落点最近的；高矮卡混排时不用把大卡拖过小卡腰线才换位",
+        "插槽位置只按原始排布算，不读让位动画目标：否则判定会跟着预览来回跳，阈值附近反复换位",
+        "顺序与列都由宿主持久化（id + column），组件不写偏好；跨列拖动时列跟随目标列",
+        "被拖的卡 zIndex 抬到最上层跟着手指走；其余卡片按拖动中的预览顺序让位（位移走空间弹簧，只在放置阶段读值）",
+        "拖动中只算预览，抬手才回调 onSlotsChange：宿主重排、清预览与让位位移归零落在同一帧，不会先弹一下再排",
+        "卡片按 id 取 key、手势回调始终读最新一次组合的闭包：宿主重排后不用重建组件，下一次拖动不会拿旧顺序判落点",
+        "组件不滚动：放进宿主的滚动容器里；编辑态宿主应关掉该容器的滚动，否则拖动会被当成滚动",
+        "抖动以 State 下传、在 graphicsLayer 里读，不在组合期读值，避免整页跟着无限动画按帧重组"
       ],
       "tokens": [
-        "FathomRadius.card = 18dp",
-        "FathomSpace.lg = 12dp",
-        "FathomSpace.md = 8dp"
+        "FathomSpace.groupGap = 10dp"
       ],
       "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomReorderGrid.kt"
     },
     {
-      "name": "ToolLine",
-      "zh": "工具步骤行",
-      "purpose": "工具过程一行：动作名 + 一句话目标，进行中摆点阵球，完成/出错只留一个点",
-      "params": "title、detail、state（running / done / error）",
-      "usage": "ToolLine(title = \"读取文件\", detail = \"build.gradle\", state = \"running\")\nToolLine(title = \"读取文件\", detail = \"build.gradle\", state = \"done\")\nToolLine(title = \"执行命令\", detail = \"权限不足\", state = \"error\")",
+      "name": "SheetTable",
+      "zh": "表格文件预览",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "把 CSV/TSV/XLSX 的表头与行铺成真表格：表头冻结、整块横滑、正文竖向滚；阅读页预览表格文件时用",
+      "params": "header、rows、modifier、emptyText",
+      "usage": "SheetTable(\n    header = table.header,\n    rows = table.rows,\n    modifier = Modifier.fillMaxSize(),\n)",
       "arguments": [
         {
-          "name": "title",
-          "type": "String",
+          "name": "header",
+          "type": "List<String>",
           "default": "",
-          "note": "动作名：读取 / 搜索 / 执行"
+          "note": "第一行表头；空列表且 rows 也为空时显示 emptyText"
         },
         {
-          "name": "detail",
-          "type": "String",
+          "name": "rows",
+          "type": "List<List<String>>",
           "default": "",
-          "note": "一句话目标（文件名、关键词），可空"
-        },
-        {
-          "name": "state",
-          "type": "String",
-          "default": "",
-          "note": "running 转球 / done 灰点 / error 红点"
+          "note": "正文行，列数不足的按空串补齐"
         },
         {
           "name": "modifier",
           "type": "Modifier",
           "default": "",
           "note": ""
+        },
+        {
+          "name": "emptyText",
+          "type": "String",
+          "default": "",
+          "note": ""
         }
       ],
       "notes": [
-        "不写「已完成」「失败」这类状态词，点的颜色和形状已经说明",
-        "detail 只写一句话目标，不要贴整段命令或输出",
-        "出错时文字同步转红，别只换点不换字"
+        "表格数据由守护（guard/tables.py）解析好再下发，端上不解析 csv/xlsx，只画",
+        "表头不跟着正文滚：列多时继续看得见列名，这是与 Markdown 表格唯一的观感差别",
+        "外层不要再包 horizontalScroll：横滑由组件自己吃，包两层会出现两段互抢的手势",
+        "行数上限 300、列数上限 40 由守护裁，页面照 truncated 如实写「仅显示前 N 行」"
       ],
       "tokens": [
-        "FathomSpace.xxs = 2dp",
-        "FathomSpace.xl = 16dp",
-        "FathomSpace.sm = 6dp",
-        "FathomRadius.full = 999dp",
-        "FathomSpace.md = 8dp"
+        "FathomRadius.row = 12dp"
       ],
       "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/SheetTable.kt"
     },
     {
       "name": "Composer",
       "zh": "输入栏",
+      "group": "Input",
+      "groupZh": "输入",
       "purpose": "聊天输入栏：胶囊输入 + 一个主按钮，忙碌时同一位置变「打断」",
       "params": "text、onText、busy、onSend、onStop、placeholder",
       "usage": "Composer(\n    text = input,\n    onText = { input = it },\n    busy = running,\n    onSend = { send(input) },\n    onStop = { stop() },\n)",
@@ -1382,6 +1461,8 @@
     {
       "name": "FathomInput",
       "zh": "输入框",
+      "group": "Input",
+      "groupZh": "输入",
       "purpose": "胶囊文本输入框：限行、框内滚动、上下边缘渐隐；聊天输入和页面内长文本共用这一个，不再各页自己拼",
       "params": "state、placeholder、maxLines、fade（渐隐开关）、glass（玻璃开关）、fill（不玻璃时的底色）、onImeSend",
       "usage": "val input = rememberTextFieldState(\"\")\nFathomInput(\n    state = input,\n    placeholder = \"发消息…\",\n    onImeSend = { send() },\n)",
@@ -1456,80 +1537,10 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomInput.kt"
     },
     {
-      "name": "FathomOverflowFade",
-      "zh": "溢出渐隐",
-      "purpose": "装不下内容的容器统一用它：上方或下方还有内容被挡住时压一道渐隐，提示那边还能继续看；正文滚动区是默认场景，上下两个边缘都要判",
-      "params": "moreAbove、moreBelow、enabled（总开关）、color（容器底色）、fadeHeight",
-      "usage": "FathomOverflowFade(\n    moreAbove = listState.canScrollBackward,\n    moreBelow = listState.canScrollForward,\n) {\n    LazyColumn(state = listState) { … }\n}\n\n// 已有 Box 时直接用修饰符：\nBox(Modifier.fathomOverflowFade(moreAbove = overflow, color = FathomColors.Card)) { … }",
-      "arguments": [
-        {
-          "name": "moreAbove",
-          "type": "Boolean",
-          "default": "",
-          "note": "上方还有内容被挡住：列表取 canScrollBackward，输入框自己量行数（TextMeasurer）后再判"
-        },
-        {
-          "name": "moreBelow",
-          "type": "Boolean",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "enabled",
-          "type": "Boolean",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "color",
-          "type": "Color",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "fadeHeight",
-          "type": "Dp",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "strength",
-          "type": "Float",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "content",
-          "type": "",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "正文、信息流、输入框、限高卡片统一用它（文档页与列表页的滚动区是默认场景，上下边缘都要判），页面里不要再自己拼 Brush.verticalGradient",
-        "容器是圆角时先 clip 再压渐隐，否则四个角会露出直角遮罩",
-        "走渐隐不走 RenderEffect 模糊：整层模糊会把正在看的字一起糊掉，Android 12 以下也不生效",
-        "滚到头（canScrollBackward 为 false）就不画，遮罩不许一直挂着",
-        "输入框用带 scrollState 的新 BasicTextField（TextFieldState + TextFieldLineLimits.MultiLine），滚动位置直接读，不用测量也不用猜光标",
-        "输入框上/下边缘由输入框自己的滚动位置决定：scrollState.value > 0 淡上沿，value < maxValue 淡下沿，两侧各归各的",
-        "输入框用 strength = 0.9f：卡面底色是深灰，六成那种浓度肉眼几乎看不出",
-        "边缘渐隐只看“首/末一项真的越出视口”，不要拿 canScrollForward 判：它把内边距和键盘动画的余量也算进去，底边会一直糊着"
-      ],
-      "tokens": [
-        "FathomSpace.xxxl = 24dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomOverflowFade.kt"
-    },
-    {
       "name": "FathomBackToBottom",
       "zh": "回到最新",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "列表滑离底部时右下角浮出一小块玻璃箭头（透出正下方消息），点一下回到底并恢复跟随；不传 backdrop 时退回透明圆 + 断光线；聊天消息流与日志页共用",
       "params": "state（LazyListState）、onClick、modifier、contentDescription、slack、backdrop",
       "usage": "Box(Modifier.fillMaxSize()) {\n    LazyColumn(state = listState) { … }\n    FathomBackToBottom(\n        state = listState,\n        onClick = { scope.launch { scrollToBottom() } },\n        modifier = Modifier.align(Alignment.BottomEnd).padding(FathomSpace.lg),\n    )\n}",
@@ -1589,6 +1600,8 @@
     {
       "name": "FathomResize",
       "zh": "高度过渡",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "内容换块导致高度变化时（加载态→真值、骨架→内容、某块显隐）让容器高度弹簧过去，不许硬跳",
       "params": "modifier、content；已有布局时直接用 Modifier.fathomResize()",
       "usage": "// 有现成容器：把它挂在最外层\nFathomCard(Modifier.fathomResize()) {\n    if (loading) LoadingHint(\"正在读取余额…\") else BalanceRows()\n}\n\n// 需要一层干净容器时：\nFathomResize(modifier = Modifier.fillMaxWidth()) {\n    BalanceBody(state)\n}",
@@ -1621,6 +1634,8 @@
     {
       "name": "fathomHorizontalSwipe",
       "zh": "整页横滑",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "整页级的横向「滑一下」：横向划出足够距离（或甩得够快）就回调一次，不跟手、不改布局；方向按手指走的方向算。底层回调，接侧栏请用 fathomSidebarSwipe",
       "params": "onSwipeLeft、onSwipeRight、enabled",
       "usage": "// 只有自定义左右动作时才用它；侧栏一律 fathomSidebarSwipe\nBox(\n    Modifier.fathomHorizontalSwipe(\n        onSwipeLeft = { 下一个() },\n        onSwipeRight = { 上一个() },\n    ),\n) { 正文() }",
@@ -1658,6 +1673,8 @@
     {
       "name": "fathomSidebarSwipe",
       "zh": "侧栏滑动开合",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "侧栏的统一滑动手势：往右划展开左侧栏、往左划展开右侧栏，反方向划把开着的那一侧收掉；全 App 一套，页面不再自己判断方向",
       "params": "startOpen、endOpen、onOpenStart、onOpenEnd、onClose、enabled",
       "usage": "// 方寸聊天页：左栏在左，没有右栏\nBox(\n    Modifier\n        .weight(1f)\n        .fathomSidebarSwipe(\n            startOpen = drawer,\n            endOpen = false,\n            onOpenStart = { drawer = true },\n            onClose = { drawer = false },\n            enabled = !wide && nav.stack.isEmpty(),\n        ),\n) { 正文() }",
@@ -1712,401 +1729,10 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomSwipe.kt"
     },
     {
-      "name": "EmptyHint",
-      "zh": "空态提示",
-      "purpose": "居中提示行：空态说明、中断标记",
-      "params": "text",
-      "usage": "EmptyHint(\"还没有对话\")\nEmptyHint(\"已中断\")",
-      "arguments": [
-        {
-          "name": "text",
-          "type": "String",
-          "default": "",
-          "note": "一句说明"
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "只写一句，不写多行操作指引",
-        "空态不配插画、不加边框，灰字就够了",
-        "要带操作就去掉提示、直接把按钮摆出来"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
-    },
-    {
-      "name": "LoadingHint",
-      "zh": "行内加载",
-      "purpose": "行内加载：提示跟着被加载的那一行/那一段走，不抢整块版面",
-      "params": "text（默认「正在读取…」）",
-      "usage": "LoadingHint()\nLoadingHint(\"正在读取磁盘占用…\")",
-      "arguments": [
-        {
-          "name": "text",
-          "type": "String",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "行内加载用它，整块空白用 LoadingBlock",
-        "拿到数据立刻换掉，不要和真内容并列显示",
-        "超时要如实改成错误文案，不能一直转圈"
-      ],
-      "tokens": [
-        "FathomSpace.lg = 12dp",
-        "FathomSpace.xxs = 2dp",
-        "FathomSpace.md = 8dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
-    },
-    {
-      "name": "LoadingBlock",
-      "zh": "整块加载",
-      "purpose": "整块加载：内容区还没有东西可显示时占住版面，居中一转圈加一行说明",
-      "params": "text（默认「正在读取…」）",
-      "usage": "Box(Modifier.fillMaxWidth().height(160.dp)) {\n    LoadingBlock(\"正在读取服务状态…\")\n}",
-      "arguments": [
-        {
-          "name": "text",
-          "type": "String",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "它是 fillMaxSize 的，放在滚动容器里要先给一个固定高度的外层",
-        "有旧内容时不要盖整块转圈，就地用 LoadingHint",
-        "超时同样要改成错误态，不要一直挂着"
-      ],
-      "tokens": [
-        "FathomSpace.lg = 12dp",
-        "FathomSpace.xxl = 20dp",
-        "FathomSpace.xxxl = 24dp",
-        "FathomSpace.xxs = 2dp",
-        "FathomSpace.md = 8dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
-    },
-    {
-      "name": "FathomPullRefresh",
-      "zh": "下拉刷新",
-      "purpose": "下拉刷新：包住整页（含页头），指示器从页面最上方滑出",
-      "params": "refreshing、onRefresh、modifier",
-      "usage": "FathomPullRefresh(\n    refreshing = refreshing,\n    onRefresh = { reload() },\n    modifier = Modifier.fillMaxSize(),\n) {\n    Column(Modifier.fillMaxSize()) { 页头(); 内容() }\n}",
-      "arguments": [
-        {
-          "name": "refreshing",
-          "type": "Boolean",
-          "default": "",
-          "note": "由调用方持有，结束时置回 false"
-        },
-        {
-          "name": "onRefresh",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "content",
-          "type": "",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "modifier 传 fillMaxSize，把页头一起包进来，否则指示器从中间冒出来",
-        "子页已经由页壳托管 refreshing / onRefresh，就不要再包一层",
-        "refreshing 只由调用方置回，组件不会自己结束",
-        "收尾只归用户主动下拉那一次：切页、onResume、回包触发的刷新不碰 finishRefresh()",
-        "同一请求在飞不叠请求，挂补读标记，落地后串一次强制重读，期间保持下拉态",
-        "强制重读不清空旧值：卡头显「更新中…」，进度条用 indeterminate"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/RefreshComponents.kt"
-    },
-    {
-      "name": "FathomNoticeHost",
-      "zh": "提示条宿主",
-      "purpose": "全 App 唯一的提示出口：屏幕下方居中、距底 60dp，默认 2.6 秒自己退场（淡入淡出＋上滑，悬浮在内容之上不占布局）",
-      "params": "state 或 text/onDismiss、modifier、isError、durationMillis（默认 2600ms）、extraBottom",
-      "usage": "val notice = rememberFathomNotice()\nBox(Modifier.fillMaxSize()) {\n    内容()\n    FathomNoticeHost(notice, Modifier.align(Alignment.BottomCenter))\n}",
-      "arguments": [
-        {
-          "name": "state",
-          "type": "FathomNoticeState",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "text",
-          "type": "String?",
-          "default": "",
-          "note": "无状态重载：页面自己的 String? 状态，null 即隐藏"
-        },
-        {
-          "name": "onDismiss",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "isError",
-          "type": "Boolean",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "durationMillis",
-          "type": "Long",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "extraBottom",
-          "type": "Dp",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "一页只放一个 Host，摆在页面最外层 Box 里；它是悬浮层，出现消失都不该推动内容",
-        "不要塞进列表或滚动区，否则提示会跟着内容滚走",
-        "位置只有一处：屏幕下方居中，距底 FathomNoticeBottomGap = 60dp；页面不再各调 padding",
-        "页面已有常驻底栏就把高度传给 extraBottom，别自己改底距",
-        "停留时长、圆角、进出场动画由组件统一，页面不要再包定时器或自己写淡入淡出",
-        "提示本身不占布局：别把它放在 Column 的固定位置，否则消失时下面的内容会跳一下",
-        "结果统一用屏下一句提示（正在检查／已是最新／失败原因／已下载），停留 2.6 秒由组件管，页面不叠自己的状态条",
-        "进页面不重复弹旧状态；android.widget.Toast 一律不再新增，也不自拼 clip + background + 定时器",
-        "退场由组件自己收模糊强度与 fade 完成，外面不要再包 AnimatedVisibility 或整层 alpha：那会把玻璃的圆角裁掉，先露出一块方板再消失"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
-    },
-    {
-      "name": "rememberFathomNotice",
-      "zh": "提示条状态",
-      "purpose": "提示条状态入口：state.show(文字) 弹一句，失败类传 isError = true 换警示色；同一条再弹也会重新计时",
-      "params": "无（返回 FathomNoticeState）",
-      "usage": "val notice = rememberFathomNotice()\nFathomButton(text = \"保存\", onClick = {\n    save()\n    notice.show(\"已保存\", isError = savedFailed)\n})",
-      "arguments": [
-        {
-          "name": "返回值",
-          "type": "FathomNoticeState",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "在页面级 remember，不要塞进列表 item，否则每次滚动都新建一个状态",
-        "show 传空串会被忽略，不必自己判空",
-        "成功走默认中性色，失败才传 isError = true，别把成功也刷成红色",
-        "同一条重复 show 会重新计时，适合连续点按的按钮",
-        "每页一个宿主，跨页共用要提到外层，别各页各造一个"
-      ],
-      "tokens": [],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
-    },
-    {
-      "name": "MarkdownView",
-      "zh": "Markdown 正文",
-      "purpose": "Markdown 正文渲染：标题/段落/列表/引用/代码块/表格 + 行内粗体、代码、链接；文档页、组件库、聊天回答共用",
-      "params": "markdown、onLink（链接点击）、onHeadingOffset（回报标题纵向位置）",
-      "usage": "MarkdownView(\n    markdown = text,\n    onLink = { url -> open(url) },\n    onHeadingOffset = { title, y -> offsets[title] = y },\n)",
-      "arguments": [
-        {
-          "name": "markdown",
-          "type": "String",
-          "default": "",
-          "note": "md 原文；只认文档里真用到的语法"
-        },
-        {
-          "name": "onLink",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onHeadingOffset",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "不是通用解析器：要新语法先改文档，别往渲染器里加方言",
-        "配色直接写色块 @c(#RRGGBB)，比读十六进制直观",
-        "链接的落点归宿主页，onLink 不传就只显示文字",
-        "表格同列等宽、有格线，格内换行不破版",
-        "正文只走主题字号与行高，不在渲染里另设字族"
-      ],
-      "tokens": [
-        "FathomSpace.md = 8dp",
-        "FathomSpace.xl = 16dp",
-        "FathomSpace.lg = 12dp",
-        "FathomSpace.xs = 4dp",
-        "FathomSpace.sm = 6dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/MarkdownView.kt"
-    },
-    {
-      "name": "DocArticle",
-      "zh": "文档正文容器",
-      "purpose": "文档正文容器：静态 md 正文 + 可选标题行 + 可选文末数据块（键值/表格/代码）。文档页各栏目共用，正文改文件即生效，会变的数据走数据块",
-      "params": "markdown、header（标题行插槽）、blocks（DocBlock.Keys/Table/Code）、onHeadingOffset",
-      "usage": "DocArticle(\n    markdown = doc.markdown,\n    header = { 方法徽章与路径() },\n    blocks = listOf(\n        DocBlock.Keys(\"调用情况\", listOf(DocKeyValue(\"今日\", \"12 次\"))),\n    ),\n)",
-      "arguments": [
-        {
-          "name": "markdown",
-          "type": "String",
-          "default": "",
-          "note": "静态正文，标题由 md 自己带"
-        },
-        {
-          "name": "header",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "blocks",
-          "type": "List<DocBlock>",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onHeadingOffset",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "modifier",
-          "type": "Modifier",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "静态内容进 markdown，会变的数据进 blocks，不要在 md 里拼实时值",
-        "标题由 md 自带，不要再另设标题行，否则同页出现两个标题",
-        "onHeadingOffset 只报位置，滚动由宿主页自己拿 ScrollState 做",
-        "文档页正文交给它渲染，页面不再自己切分段落与样式"
-      ],
-      "tokens": [
-        "FathomSpace.md = 8dp",
-        "FathomSpace.xs = 4dp",
-        "FathomSpace.sm = 6dp"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/DocArticle.kt"
-    },
-    {
-      "name": "AnimatedNumber",
-      "zh": "数字滚动",
-      "purpose": "数字过渡：只滚数字本身，前后缀文字（「已使用」「个工具」「¥」）原地不动；变大向下滚、变小向上滚，不硬切。整串一起滚等于整行在跳",
-      "params": "value、prefix、suffix、style、color、maxLines、textAlign",
-      "usage": "AnimatedNumber(\n    value = used.toString(),\n    prefix = \"已使用 \",\n    suffix = \" MB\",\n    style = MaterialTheme.typography.titleMedium,\n)",
-      "arguments": [
-        {
-          "name": "value",
-          "type": "String",
-          "default": "",
-          "note": "只传会变的数字部分，前后缀走 prefix/suffix"
-        },
-        {
-          "name": "prefix",
-          "type": "String",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "suffix",
-          "type": "String",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "style",
-          "type": "TextStyle",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "color",
-          "type": "Color",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "maxLines",
-          "type": "Int",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "textAlign",
-          "type": "TextAlign?",
-          "default": "",
-          "note": ""
-        }
-      ],
-      "notes": [
-        "只给离散跳变的读数用；倒计时、进度这类连续值不要套",
-        "前后缀必须分开传，整串一起滚等于整行在跳",
-        "值没变时不会动，页面不用自己做相等判断"
-      ],
-      "tokens": [
-        "FathomDuration.fade = 160"
-      ],
-      "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NumberComponents.kt"
-    },
-    {
       "name": "FathomDrawer",
       "zh": "侧边栏抽屉",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "侧边栏抽屉：左右两侧共用一套（遮罩 + 滑入滑出 + 底部动作行），页面里不要再自己拼 scrim 与位移动画；现行标准形态是「把手」——把手悬浮、不占列宽，平板 docked 常驻、默认展开，手机浮层、默认收起，开合都点面板外沿那块把手。面板与把手都是液态玻璃（系统原生 backdrop 模糊 + 雾 + 断光边），雾跟主题走（深色黑雾、浅色白雾），不是实色板",
       "params": "visible、onDismiss、side、width、modifier、content、onSettings、footerActions、docked、toggle、onToggle",
       "usage": "FathomDrawer(\n    visible = drawer,\n    onDismiss = { drawer = false },\n    side = FathomDrawerSide.Start, // 页内目录这类右侧栏传 End\n    width = FathomDrawerWidth.of(LocalConfiguration.current.screenWidthDp.dp),\n    content = { 列表() },\n    onSettings = { 打开设置() },\n    footerActions = { 扩展动作() }, // 右端不需要动作就不传\n    toggle = FathomDrawerToggle.Handle, // 平板再传 docked = true\n    onToggle = { drawer = !drawer },\n)",
@@ -2209,6 +1835,8 @@
     {
       "name": "FathomBottomDrawer",
       "zh": "底部抽屉",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "底部抽屉：从屏幕底边滑上来的一块玻璃面板，默认占屏高 70%，给「只有列表」的子页面用——点遮罩或系统返回整块退下去，不占正文宽度；抽屉自己不带页头（无标题、无返回）。与侧边栏 FathomDrawer 分工不同：侧栏是模块常驻导航，这里是一次性的内容层",
       "params": "visible、onDismiss、heightFraction、modifier、content",
       "usage": "FathomBottomDrawer(\n    visible = servicesOpen,\n    onDismiss = { servicesOpen = false },\n    content = { ServicesScreen(onBack = { servicesOpen = false }) },\n)",
@@ -2262,6 +1890,8 @@
     {
       "name": "FathomDrawerItem",
       "zh": "抽屉行",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "抽屉里的一行：选中态用强调底色，长标题省略；左右两侧边栏共用，页面不要再自己拼行底和点击态",
       "params": "text、selected、onClick、modifier",
       "usage": "FathomDrawerItem(\n    text = \"会话\",\n    selected = current == \"会话\",\n    onClick = { current = \"会话\" },\n)",
@@ -2307,6 +1937,8 @@
     {
       "name": "FathomSideNav",
       "zh": "侧边导航栏",
+      "group": "Navigation",
+      "groupZh": "导航与抽屉",
       "purpose": "文档类页面的常驻导航栏：导航占一栏固定宽度、与正文之间一条 1dp 分隔线；默认在左，需要右侧导航就传 side = End，导航内容与正文都不用改",
       "params": "nav、content、modifier、side、width",
       "usage": "FathomSideNav(\n    side = FathomDrawerSide.End, // 默认 Start（左侧）\n    width = 220.dp,\n    nav = { DocTocPane(...) },\n    content = { 正文() },\n)",
@@ -2351,39 +1983,29 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/SideNavComponents.kt"
     },
     {
-      "name": "FathomReorderGrid",
-      "zh": "宫格拖动排序",
-      "purpose": "宫格拖动排序：平板三列、手机单列同一套（长按进编辑态，拖动换位、跨列落点按列判定），顺序由宿主存偏好；工具页卡片编排就用它",
-      "params": "slots、editing、onEditingChange、onSlotsChange、columns、modifier、itemContent",
-      "usage": "FathomReorderGrid(\n    slots = order, // List<FathomGridSlot>，column 是列号（1 起）\n    editing = editing,\n    onEditingChange = { editing = it },\n    onSlotsChange = { next -> order = next; saveHomeOrder(next) },\n    columns = if (wide) 3 else 1, // 手机单列竖排\n) { id -> 卡片(id) }",
+      "name": "FathomNoticeHost",
+      "zh": "提示条宿主",
+      "group": "Overlay",
+      "groupZh": "浮层与菜单",
+      "purpose": "全 App 唯一的提示出口：屏幕下方居中、距底 60dp，默认 2.6 秒自己退场（淡入淡出＋上滑，悬浮在内容之上不占布局）",
+      "params": "state 或 text/onDismiss、modifier、isError、durationMillis（默认 2600ms）、extraBottom",
+      "usage": "val notice = rememberFathomNotice()\nBox(Modifier.fillMaxSize()) {\n    内容()\n    FathomNoticeHost(notice, Modifier.align(Alignment.BottomCenter))\n}",
       "arguments": [
         {
-          "name": "slots",
-          "type": "List<FathomGridSlot>",
+          "name": "state",
+          "type": "FathomNoticeState",
           "default": "",
           "note": ""
         },
         {
-          "name": "editing",
-          "type": "Boolean",
+          "name": "text",
+          "type": "String?",
           "default": "",
-          "note": "是否编辑态，由宿主持有（页头的「完成」要改它）"
+          "note": "无状态重载：页面自己的 String? 状态，null 即隐藏"
         },
         {
-          "name": "onEditingChange",
+          "name": "onDismiss",
           "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "onSlotsChange",
-          "type": "",
-          "default": "",
-          "note": ""
-        },
-        {
-          "name": "columns",
-          "type": "Int",
           "default": "",
           "note": ""
         },
@@ -2394,36 +2016,71 @@
           "note": ""
         },
         {
-          "name": "itemContent",
-          "type": "",
+          "name": "isError",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "durationMillis",
+          "type": "Long",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "extraBottom",
+          "type": "Dp",
           "default": "",
           "note": ""
         }
       ],
       "notes": [
-        "形态：宫格只排卡片，不带页头与工具区；「完成」这类退出入口放宿主顶栏，编辑态也由宿主持有",
-        "长按任意卡片进编辑态：整块轻微抖动、卡片内的控件暂时点不到；点任意卡片退出编辑",
-        "抖动频率与幅度取 Motion.SHAKE_MS / Motion.SHAKE_DEGREE（组件库统一口径），页面不另调时长",
-        "长按松手那一下卡片自己的点击仍会触发（Compose 的 tap 不认 up 被消费）：宿主必须让 editing 为 true 时卡片上的动作变成空操作，否则拖一次会顺手翻开折叠栏",
-        "平板传 columns = 3；手机传 1（单列竖排，column 只用来记原位置，不参与排布）",
-        "落点：先按横坐标判列（列容器自己登记 bounds，空列也算），列内挑“插槽”而不是挑卡——从列顶按卡高累加（含间距）算出每个插槽中心，取离落点最近的；高矮卡混排时不用把大卡拖过小卡腰线才换位",
-        "插槽位置只按原始排布算，不读让位动画目标：否则判定会跟着预览来回跳，阈值附近反复换位",
-        "顺序与列都由宿主持久化（id + column），组件不写偏好；跨列拖动时列跟随目标列",
-        "被拖的卡 zIndex 抬到最上层跟着手指走；其余卡片按拖动中的预览顺序让位（位移走空间弹簧，只在放置阶段读值）",
-        "拖动中只算预览，抬手才回调 onSlotsChange：宿主重排、清预览与让位位移归零落在同一帧，不会先弹一下再排",
-        "卡片按 id 取 key、手势回调始终读最新一次组合的闭包：宿主重排后不用重建组件，下一次拖动不会拿旧顺序判落点",
-        "组件不滚动：放进宿主的滚动容器里；编辑态宿主应关掉该容器的滚动，否则拖动会被当成滚动",
-        "抖动以 State 下传、在 graphicsLayer 里读，不在组合期读值，避免整页跟着无限动画按帧重组"
+        "一页只放一个 Host，摆在页面最外层 Box 里；它是悬浮层，出现消失都不该推动内容",
+        "不要塞进列表或滚动区，否则提示会跟着内容滚走",
+        "位置只有一处：屏幕下方居中，距底 FathomNoticeBottomGap = 60dp；页面不再各调 padding",
+        "页面已有常驻底栏就把高度传给 extraBottom，别自己改底距",
+        "停留时长、圆角、进出场动画由组件统一，页面不要再包定时器或自己写淡入淡出",
+        "提示本身不占布局：别把它放在 Column 的固定位置，否则消失时下面的内容会跳一下",
+        "结果统一用屏下一句提示（正在检查／已是最新／失败原因／已下载），停留 2.6 秒由组件管，页面不叠自己的状态条",
+        "进页面不重复弹旧状态；android.widget.Toast 一律不再新增，也不自拼 clip + background + 定时器",
+        "退场由组件自己收模糊强度与 fade 完成，外面不要再包 AnimatedVisibility 或整层 alpha：那会把玻璃的圆角裁掉，先露出一块方板再消失"
       ],
-      "tokens": [
-        "FathomSpace.groupGap = 10dp"
-      ],
+      "tokens": [],
       "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomReorderGrid.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
+    },
+    {
+      "name": "rememberFathomNotice",
+      "zh": "提示条状态",
+      "group": "Overlay",
+      "groupZh": "浮层与菜单",
+      "purpose": "提示条状态入口：state.show(文字) 弹一句，失败类传 isError = true 换警示色；同一条再弹也会重新计时",
+      "params": "无（返回 FathomNoticeState）",
+      "usage": "val notice = rememberFathomNotice()\nFathomButton(text = \"保存\", onClick = {\n    save()\n    notice.show(\"已保存\", isError = savedFailed)\n})",
+      "arguments": [
+        {
+          "name": "返回值",
+          "type": "FathomNoticeState",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "在页面级 remember，不要塞进列表 item，否则每次滚动都新建一个状态",
+        "show 传空串会被忽略，不必自己判空",
+        "成功走默认中性色，失败才传 isError = true，别把成功也刷成红色",
+        "同一条重复 show 会重新计时，适合连续点按的按钮",
+        "每页一个宿主，跨页共用要提到外层，别各页各造一个"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NoticeComponents.kt"
     },
     {
       "name": "FathomPopupActions",
       "zh": "弹出按钮",
+      "group": "Overlay",
+      "groupZh": "浮层与菜单",
       "purpose": "点一个按钮，从它边上横向冒出一排图标按钮（气泡长按操作条、浏览器地址栏这类）：方向可控、进出都有动画，浮层不占布局",
       "params": "open、onDismiss、actions、side（Below/Above）、gap、openHaptic、anchor",
       "usage": "var open by remember { mutableStateOf(false) }\n\nFathomPopupActions(\n    open = open,\n    onDismiss = { open = false },\n    side = FathomPopupSide.Below,\n    actions = listOf(\n        FathomPopupAction(R.drawable.ic_refresh, \"刷新\") { reload() },\n        FathomPopupAction(R.drawable.ic_copy, \"复制\") { copy() },\n    ),\n) {\n    GlyphButton(onClick = { open = !open }) { … }\n}",
@@ -2495,6 +2152,8 @@
     {
       "name": "FathomMenu",
       "zh": "文字菜单",
+      "group": "Overlay",
+      "groupZh": "浮层与菜单",
       "purpose": "长按/点按后贴在锚点边上的紧凑文字菜单（会话行长按、下拉选择这类）：行高 30dp、宽度随文字，不再是 Material DropdownMenu 的一大坨",
       "params": "open、onDismiss、items、side（Below/Above）、align（Start/End）、gap、minWidth、maxWidth、openHaptic、anchor",
       "usage": "var open by remember { mutableStateOf(false) }\n\nFathomMenu(\n    open = open,\n    onDismiss = { open = false },\n    items = listOf(\n        FathomMenuItem(\"创建分支\") { fork() },\n        FathomMenuItem(\"删除\", danger = true, separatorBefore = true) { remove() },\n    ),\n) {\n    SessionRow(onLongClick = { open = true })\n}",
@@ -2583,6 +2242,8 @@
     {
       "name": "FathomGlassPopover",
       "zh": "就地浮层",
+      "group": "Overlay",
+      "groupZh": "浮层与菜单",
       "purpose": "内容完全自定义、位置由调用点算好的玻璃浮层（模型面板、档位面板这类紧贴某一颗字的浮层）：管进出场动画、点外部收起、玻璃底，宿主不自己拼垫层与动画",
       "params": "open、onDismiss、offset、shape、openHaptic、modifier、content",
       "usage": "// 常驻组合，open 翻转即进出场（收起动画要在组合里跑完）\nFathomGlassPopover(\n    open = pickerOpen,\n    onDismiss = { pickerOpen = false },\n    offset = IntOffset(left, top),\n    modifier = Modifier.width(width).heightIn(max = 300.dp),\n) {\n    LazyColumn { … }\n}",
@@ -2649,6 +2310,8 @@
     {
       "name": "FathomDialog",
       "zh": "弹窗",
+      "group": "Overlay",
+      "groupZh": "浮层与菜单",
       "purpose": "确认、删除、选一项这类必须挡在页面中间的浮层：一块实色面板（不套玻璃）+ 标题 + 正文 + 右下角动作按钮，替代 Material AlertDialog",
       "params": "onDismiss、title、titleMono、message、confirm、cancel、content",
       "usage": "// 要弹的时候才组合它，关掉就是离开组合，宿主不用另存开合状态\nif (target != null) {\n    FathomDialog(\n        onDismiss = { target = null },\n        title = \"删除这一项？\",\n        message = \"删除后不能从 App 里恢复。\",\n        confirm = FathomDialogAction(\"删除\", tone = FathomButtonTone.Danger) {\n            remove()\n        },\n        cancel = FathomDialogAction(\"取消\", tone = FathomButtonTone.Transparent) {\n            target = null\n        },\n    )\n}",
@@ -2724,6 +2387,8 @@
     {
       "name": "FathomGlassIconButton",
       "zh": "玻璃图标按钮",
+      "group": "Glass",
+      "groupZh": "玻璃与背景",
       "purpose": "透出下层内容的圆形玻璃按钮：系统原生 backdrop 模糊 + 黑/白雾 + 断光边，压在列表/图片/视频上才看得出效果；设备不支持或低内存时自动退回半透明实底",
       "params": "edge、tint、mist、mistAlpha、wash、enabled",
       "usage": "// 不需要挂录区，挂在内容之上即可：模糊由系统取这个矩形后面的真实画面\nFathomGlassIconButton(\n    contentDescription = \"回到最新\",\n    onClick = { scrollToBottom() },\n    tint = FathomColors.Accent,\n) { tint, _ -> Icon(painterResource(R.drawable.ic_send_arrow), null, tint = tint) }",
@@ -2811,6 +2476,8 @@
     {
       "name": "rememberFathomBackdrop",
       "zh": "页面录区（兼容保留）",
+      "group": "Glass",
+      "groupZh": "玻璃与背景",
       "purpose": "原生 backdrop 生效后不再需要录制，这个入口只为旧调用点保留：记下内容层的位置尺寸，不产生每帧重录开销",
       "params": "无参；配套 Modifier.fathomBackdropSource(backdrop)",
       "usage": "val backdrop = rememberFathomBackdrop()\nCompositionLocalProvider(LocalFathomBackdrop provides backdrop) { App() }\n// 新代码不必再挂 fathomBackdropSource，玻璃照样生效",
@@ -2835,6 +2502,8 @@
     {
       "name": "FathomGlassSurface",
       "zh": "玻璃面板",
+      "group": "Glass",
+      "groupZh": "玻璃与背景",
       "purpose": "任意形状（卡片圆角、胶囊、抽屉顶弧）的液态玻璃面板：系统原生 backdrop 模糊 + 黑/白雾 + 断光边，透明主题下卡片/工具条/浮层都用它，让页面自己的背景透上来；标准规范：雾一律跟主题（深色黑雾、浅色白雾），页面不写死",
       "params": "shape、blurBackground、blurRadius、blurStrength、mist、mistAlpha、panel、tint、tintAlpha、wash、rim、fallback",
       "usage": "FathomGlassSurface(\n    shape = RoundedCornerShape(topStart = FathomRadius.sheet, topEnd = FathomRadius.sheet),\n    blurRadius = 40.dp,\n    // 雾一律跟主题（深色黑雾、浅色白雾）：不要传 mist，也不要自己染色\n) { Text(\"面板内容\") }",
@@ -2943,23 +2612,51 @@
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomGlass.kt"
     },
     {
-      "name": "SheetTable",
-      "zh": "表格文件预览",
-      "purpose": "把 CSV/TSV/XLSX 的表头与行铺成真表格：表头冻结、整块横滑、正文竖向滚；阅读页预览表格文件时用",
-      "params": "header、rows、modifier、emptyText",
-      "usage": "SheetTable(\n    header = table.header,\n    rows = table.rows,\n    modifier = Modifier.fillMaxSize(),\n)",
+      "name": "WorkingOrb",
+      "zh": "进行中点阵球",
+      "group": "Feedback",
+      "groupZh": "加载与状态",
+      "purpose": "进行中过程的点阵球；只给正在跑的过程用，完成态不摆图标",
+      "params": "running",
+      "usage": "WorkingOrb(Modifier.size(18.dp), running = true)\nText(\"正在读取文件\", style = MaterialTheme.typography.bodySmall)",
       "arguments": [
         {
-          "name": "header",
-          "type": "List<String>",
+          "name": "modifier",
+          "type": "Modifier",
           "default": "",
-          "note": "第一行表头；空列表且 rows 也为空时显示 emptyText"
+          "note": ""
         },
         {
-          "name": "rows",
-          "type": "List<List<String>>",
+          "name": "running",
+          "type": "Boolean",
           "default": "",
-          "note": "正文行，列数不足的按空串补齐"
+          "note": ""
+        }
+      ],
+      "notes": [
+        "只给正在跑的过程用；完成或失败换成一个小圆点，不要留着球继续转",
+        "列表滚动时球会自己停帧，页面要把滚动状态报给 ScrollPause，否则滚动时还在耗电",
+        "一个页面同时转的球越少越好，进行中的行才摆",
+        "浅色模式整球单色黑；停止钮保持语义红，不跟主题走"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/WorkingOrb.kt"
+    },
+    {
+      "name": "RocketField",
+      "zh": "火箭升空整屏点阵",
+      "group": "Feedback",
+      "groupZh": "加载与状态",
+      "purpose": "整屏加载遮罩的画面本体：铺满内容区，火箭一颗接一颗从下往上射，加载完成整屏淡掉；页面一般走 FathomFullScreenLoading",
+      "params": "loading、onFading、onGone",
+      "usage": "RocketField(loading = landing, modifier = Modifier.fillMaxSize())\nRocketField(loading = loading, onFading = { blank = false }, onGone = { shown = false })",
+      "arguments": [
+        {
+          "name": "loading",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 火箭一直升；false 停止发射并整屏淡掉"
         },
         {
           "name": "modifier",
@@ -2968,23 +2665,634 @@
           "note": ""
         },
         {
-          "name": "emptyText",
-          "type": "String",
+          "name": "onFading",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onGone",
+          "type": "",
           "default": "",
           "note": ""
         }
       ],
       "notes": [
-        "表格数据由守护（guard/tables.py）解析好再下发，端上不解析 csv/xlsx，只画",
-        "表头不跟着正文滚：列多时继续看得见列名，这是与 Markdown 表格唯一的观感差别",
-        "外层不要再包 horizontalScroll：横滑由组件自己吃，包两层会出现两段互抢的手势",
-        "行数上限 300、列数上限 40 由守护裁，页面照 truncated 如实写「仅显示前 N 行」"
+        "整屏加载的统一入口是 FathomFullScreenLoading（自己管撤掉）；只有要自己控制何时撤掉时才直接摆它",
+        "点钉在格点上只改亮度，点径只跟亮度走；格距 2.6dp，屏太大点太多时整体放大一档",
+        "火箭从下往上射，出发时刻、入射角、快慢、头尾大小、撒尘疏密每颗都不一样，场上数量不固定",
+        "扫过的地方留一层灰，浓淡不一、慢慢淡掉；淡入约 0.12 秒、淡出约 0.9 秒",
+        "退场只播一次、不循环；加载完成由调用方把 loading 置 false 触发",
+        "铺满整屏时它是一块 SurfaceView，会吃掉消息区的触摸；淡出那 0.45 秒里内容已经露脸，别把点阵留太久",
+        "画在 SurfaceView 上、由自己的渲染线程出帧：主线程被整页历史排版卡住时照样在动"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/RocketField.kt"
+    },
+    {
+      "name": "EmptyHint",
+      "zh": "空态提示",
+      "group": "Feedback",
+      "groupZh": "加载与状态",
+      "purpose": "居中提示行：空态说明、中断标记",
+      "params": "text",
+      "usage": "EmptyHint(\"还没有对话\")\nEmptyHint(\"已中断\")",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "一句说明"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "只写一句，不写多行操作指引",
+        "空态不配插画、不加边框，灰字就够了",
+        "要带操作就去掉提示、直接把按钮摆出来"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "LoadingHint",
+      "zh": "行内加载",
+      "group": "Feedback",
+      "groupZh": "加载与状态",
+      "purpose": "行内加载：提示跟着被加载的那一行/那一段走，不抢整块版面",
+      "params": "text（默认「正在读取…」）",
+      "usage": "LoadingHint()\nLoadingHint(\"正在读取磁盘占用…\")",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "行内加载用它，整块空白用 LoadingBlock",
+        "拿到数据立刻换掉，不要和真内容并列显示",
+        "超时要如实改成错误文案，不能一直转圈"
       ],
       "tokens": [
-        "FathomRadius.row = 12dp"
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xxs = 2dp",
+        "FathomSpace.md = 8dp"
       ],
       "summary": "",
-      "source": "gallery/components/src/main/java/com/lbzz/guard/components/SheetTable.kt"
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
+    },
+    {
+      "name": "LoadingBlock",
+      "zh": "整块加载",
+      "group": "Feedback",
+      "groupZh": "加载与状态",
+      "purpose": "整块加载：内容区还没有东西可显示时占住版面，居中一转圈加一行说明",
+      "params": "text（默认「正在读取…」）",
+      "usage": "Box(Modifier.fillMaxWidth().height(160.dp)) {\n    LoadingBlock(\"正在读取服务状态…\")\n}",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "它是 fillMaxSize 的，放在滚动容器里要先给一个固定高度的外层",
+        "有旧内容时不要盖整块转圈，就地用 LoadingHint",
+        "超时同样要改成错误态，不要一直挂着"
+      ],
+      "tokens": [
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xxl = 20dp",
+        "FathomSpace.xxxl = 24dp",
+        "FathomSpace.xxs = 2dp",
+        "FathomSpace.md = 8dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
+    },
+    {
+      "name": "FathomFullScreenLoading",
+      "zh": "整屏加载遮罩",
+      "group": "Feedback",
+      "groupZh": "加载与状态",
+      "purpose": "内容区整块从无到有时的遮罩：铺满内容区，加载完成整屏一起淡掉、内容同时露脸；淡完自己撤掉",
+      "params": "loading、onRevealed",
+      "usage": "FathomFullScreenLoading(loading = landing, modifier = Modifier.fillMaxSize())\nFathomFullScreenLoading(loading = loading, onRevealed = { blank = false })",
+      "arguments": [
+        {
+          "name": "loading",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 一直加载；false 整屏淡掉并在淡完后自己撤掉"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onRevealed",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "三档加载态里它占整屏：行内用 LoadingHint、整块用 LoadingBlock，别拿它盖小区域",
+        "生命周期自己管，页面不用再拿一个 shown 状态吊着它",
+        "铺满时它是一块 SurfaceView，会吃掉内容区的触摸；淡出那 0.45 秒里内容已经露脸，别把它留太久",
+        "想换遮罩样式改 RocketField，页面只认这一个入口"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/LoadingComponents.kt"
+    },
+    {
+      "name": "FathomPullRefresh",
+      "zh": "下拉刷新",
+      "group": "Feedback",
+      "groupZh": "加载与状态",
+      "purpose": "下拉刷新：包住整页（含页头），指示器从页面最上方滑出",
+      "params": "refreshing、onRefresh、modifier",
+      "usage": "FathomPullRefresh(\n    refreshing = refreshing,\n    onRefresh = { reload() },\n    modifier = Modifier.fillMaxSize(),\n) {\n    Column(Modifier.fillMaxSize()) { 页头(); 内容() }\n}",
+      "arguments": [
+        {
+          "name": "refreshing",
+          "type": "Boolean",
+          "default": "",
+          "note": "由调用方持有，结束时置回 false"
+        },
+        {
+          "name": "onRefresh",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "modifier 传 fillMaxSize，把页头一起包进来，否则指示器从中间冒出来",
+        "子页已经由页壳托管 refreshing / onRefresh，就不要再包一层",
+        "refreshing 只由调用方置回，组件不会自己结束",
+        "收尾只归用户主动下拉那一次：切页、onResume、回包触发的刷新不碰 finishRefresh()",
+        "同一请求在飞不叠请求，挂补读标记，落地后串一次强制重读，期间保持下拉态",
+        "强制重读不清空旧值：卡头显「更新中…」，进度条用 indeterminate"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/RefreshComponents.kt"
+    },
+    {
+      "name": "FathomFade",
+      "zh": "淡入淡出容器",
+      "group": "Motion",
+      "groupZh": "动效与过渡",
+      "purpose": "有就淡进来、没有就淡出去的通用容器：只改透明度不改尺寸，页面不要再自己写 alpha 动画",
+      "params": "visible、reveal（整块内容露脸用长一档）、content",
+      "usage": "FathomFade(visible = showTip) {\n    Text(\"已保存\", style = MaterialTheme.typography.bodySmall)\n}\nFathomFade(visible = ready, reveal = true) { 内容() }",
+      "arguments": [
+        {
+          "name": "visible",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 淡入、false 淡出；淡出播完才把内容撤掉"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "reveal",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "只改透明度：宽度高度由内容自己定，显隐不会跳版",
+        "淡出期间内容还占着位；要「撤掉后让位」用 AnimatedHeightLayout 或 animateContentSize",
+        "普通显隐别传 reveal：160ms 够用，长了会显得拖"
+      ],
+      "tokens": [],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomFade.kt"
+    },
+    {
+      "name": "springIn",
+      "zh": "弹进来",
+      "group": "Motion",
+      "groupZh": "动效与过渡",
+      "purpose": "现场长出来的东西弹进来：从偏下一点、小一号、半透明弹簧到位；历史回填不要套",
+      "params": "enabled、key（变了才重播）、origin（缩放原点）",
+      "usage": "MessageBubble(text, mine = true, modifier = Modifier.springIn(enter, key = line.key))\nModifier.springIn(enabled = justSent, key = line.key, origin = TransformOrigin(1f, 1f))",
+      "arguments": [
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "key",
+          "type": "Any?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "origin",
+          "type": "TransformOrigin",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "只给「现场长出来的」用：刚发的气泡、过程容器、助手正文与终态标记；历史回填/翻页不套，弹一下反而假",
+        "原点按来路选：自己的气泡传 TransformOrigin(1f, 1f)（像从发送键弹出来），AI 那侧传 TransformOrigin(0f, 1f)",
+        "走 Motion.spatial：约 260ms 到位，末尾带一点回弹；页面不要自己写 spring 数字",
+        "只改 graphicsLayer，不触发重新布局，列表里不掉帧",
+        "状态挂在节点上并记住播过：滚出屏幕被回收再回来不重播，key 变了才重播"
+      ],
+      "tokens": [
+        "FathomSpace.xl = 16dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomMotion.kt"
+    },
+    {
+      "name": "FathomOverflowFade",
+      "zh": "溢出渐隐",
+      "group": "Motion",
+      "groupZh": "动效与过渡",
+      "purpose": "装不下内容的容器统一用它：上方或下方还有内容被挡住时压一道渐隐，提示那边还能继续看；正文滚动区是默认场景，上下两个边缘都要判",
+      "params": "moreAbove、moreBelow、enabled（总开关）、color（容器底色）、fadeHeight",
+      "usage": "FathomOverflowFade(\n    moreAbove = listState.canScrollBackward,\n    moreBelow = listState.canScrollForward,\n) {\n    LazyColumn(state = listState) { … }\n}\n\n// 已有 Box 时直接用修饰符：\nBox(Modifier.fathomOverflowFade(moreAbove = overflow, color = FathomColors.Card)) { … }",
+      "arguments": [
+        {
+          "name": "moreAbove",
+          "type": "Boolean",
+          "default": "",
+          "note": "上方还有内容被挡住：列表取 canScrollBackward，输入框自己量行数（TextMeasurer）后再判"
+        },
+        {
+          "name": "moreBelow",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "fadeHeight",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "strength",
+          "type": "Float",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "正文、信息流、输入框、限高卡片统一用它（文档页与列表页的滚动区是默认场景，上下边缘都要判），页面里不要再自己拼 Brush.verticalGradient",
+        "容器是圆角时先 clip 再压渐隐，否则四个角会露出直角遮罩",
+        "走渐隐不走 RenderEffect 模糊：整层模糊会把正在看的字一起糊掉，Android 12 以下也不生效",
+        "滚到头（canScrollBackward 为 false）就不画，遮罩不许一直挂着",
+        "输入框用带 scrollState 的新 BasicTextField（TextFieldState + TextFieldLineLimits.MultiLine），滚动位置直接读，不用测量也不用猜光标",
+        "输入框上/下边缘由输入框自己的滚动位置决定：scrollState.value > 0 淡上沿，value < maxValue 淡下沿，两侧各归各的",
+        "输入框用 strength = 0.9f：卡面底色是深灰，六成那种浓度肉眼几乎看不出",
+        "边缘渐隐只看“首/末一项真的越出视口”，不要拿 canScrollForward 判：它把内边距和键盘动画的余量也算进去，底边会一直糊着"
+      ],
+      "tokens": [
+        "FathomSpace.xxxl = 24dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomOverflowFade.kt"
+    },
+    {
+      "name": "MessageBubble",
+      "zh": "消息气泡",
+      "group": "Content",
+      "groupZh": "内容展示",
+      "purpose": "一条对话内容：用户消息实底气泡靠右，AI 正文平铺靠左，都不加边框",
+      "params": "text、mine",
+      "usage": "MessageBubble(text = \"帮我看下这台机器\", mine = true)\nMessageBubble(text = \"正在读取内存占用…\", mine = false)",
+      "arguments": [
+        {
+          "name": "text",
+          "type": "String",
+          "default": "",
+          "note": "这一条的内容原文"
+        },
+        {
+          "name": "mine",
+          "type": "Boolean",
+          "default": "",
+          "note": "true 是用户，false 是 AI/系统"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "用户消息才走实底气泡，AI 正文平铺，不要反过来",
+        "AI 正文不要再套一层卡片或描边",
+        "气泡最宽 88%，长句自己换行，不需要页面裁宽度",
+        "气泡自己贴着内容宽度、不撑满整行；靠右由调用列的 Alignment.End 负责（长按菜单与涟漪都按这个框量，撑满会把整条横排点亮）"
+      ],
+      "tokens": [
+        "FathomRadius.card = 18dp",
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.md = 8dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "ToolLine",
+      "zh": "工具步骤行",
+      "group": "Content",
+      "groupZh": "内容展示",
+      "purpose": "工具过程一行：动作名 + 一句话目标，进行中摆点阵球，完成/出错只留一个点",
+      "params": "title、detail、state（running / done / error）",
+      "usage": "ToolLine(title = \"读取文件\", detail = \"build.gradle\", state = \"running\")\nToolLine(title = \"读取文件\", detail = \"build.gradle\", state = \"done\")\nToolLine(title = \"执行命令\", detail = \"权限不足\", state = \"error\")",
+      "arguments": [
+        {
+          "name": "title",
+          "type": "String",
+          "default": "",
+          "note": "动作名：读取 / 搜索 / 执行"
+        },
+        {
+          "name": "detail",
+          "type": "String",
+          "default": "",
+          "note": "一句话目标（文件名、关键词），可空"
+        },
+        {
+          "name": "state",
+          "type": "String",
+          "default": "",
+          "note": "running 转球 / done 灰点 / error 红点"
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "不写「已完成」「失败」这类状态词，点的颜色和形状已经说明",
+        "detail 只写一句话目标，不要贴整段命令或输出",
+        "出错时文字同步转红，别只换点不换字"
+      ],
+      "tokens": [
+        "FathomSpace.xxs = 2dp",
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.sm = 6dp",
+        "FathomRadius.full = 999dp",
+        "FathomSpace.md = 8dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/ChatComponents.kt"
+    },
+    {
+      "name": "MarkdownView",
+      "zh": "Markdown 正文",
+      "group": "Content",
+      "groupZh": "内容展示",
+      "purpose": "Markdown 正文渲染：标题/段落/列表/引用/代码块/表格 + 行内粗体、代码、链接；文档页、组件库、聊天回答共用",
+      "params": "markdown、onLink（链接点击）、onHeadingOffset（回报标题纵向位置）",
+      "usage": "MarkdownView(\n    markdown = text,\n    onLink = { url -> open(url) },\n    onHeadingOffset = { title, y -> offsets[title] = y },\n)",
+      "arguments": [
+        {
+          "name": "markdown",
+          "type": "String",
+          "default": "",
+          "note": "md 原文；只认文档里真用到的语法"
+        },
+        {
+          "name": "onLink",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onHeadingOffset",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "不是通用解析器：要新语法先改文档，别往渲染器里加方言",
+        "配色直接写色块 @c(#RRGGBB)，比读十六进制直观",
+        "链接的落点归宿主页，onLink 不传就只显示文字",
+        "表格同列等宽、有格线，格内换行不破版",
+        "正文只走主题字号与行高，不在渲染里另设字族"
+      ],
+      "tokens": [
+        "FathomSpace.md = 8dp",
+        "FathomSpace.xl = 16dp",
+        "FathomSpace.lg = 12dp",
+        "FathomSpace.xs = 4dp",
+        "FathomSpace.sm = 6dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/MarkdownView.kt"
+    },
+    {
+      "name": "DocArticle",
+      "zh": "文档正文容器",
+      "group": "Content",
+      "groupZh": "内容展示",
+      "purpose": "文档正文容器：静态 md 正文 + 可选标题行 + 可选文末数据块（键值/表格/代码）。文档页各栏目共用，正文改文件即生效，会变的数据走数据块",
+      "params": "markdown、header（标题行插槽）、blocks（DocBlock.Keys/Table/Code）、onHeadingOffset",
+      "usage": "DocArticle(\n    markdown = doc.markdown,\n    header = { 方法徽章与路径() },\n    blocks = listOf(\n        DocBlock.Keys(\"调用情况\", listOf(DocKeyValue(\"今日\", \"12 次\"))),\n    ),\n)",
+      "arguments": [
+        {
+          "name": "markdown",
+          "type": "String",
+          "default": "",
+          "note": "静态正文，标题由 md 自己带"
+        },
+        {
+          "name": "header",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "blocks",
+          "type": "List<DocBlock>",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onHeadingOffset",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "静态内容进 markdown，会变的数据进 blocks，不要在 md 里拼实时值",
+        "标题由 md 自带，不要再另设标题行，否则同页出现两个标题",
+        "onHeadingOffset 只报位置，滚动由宿主页自己拿 ScrollState 做",
+        "文档页正文交给它渲染，页面不再自己切分段落与样式"
+      ],
+      "tokens": [
+        "FathomSpace.md = 8dp",
+        "FathomSpace.xs = 4dp",
+        "FathomSpace.sm = 6dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/DocArticle.kt"
+    },
+    {
+      "name": "AnimatedNumber",
+      "zh": "数字滚动",
+      "group": "Content",
+      "groupZh": "内容展示",
+      "purpose": "数字过渡：只滚数字本身，前后缀文字（「已使用」「个工具」「¥」）原地不动；变大向下滚、变小向上滚，不硬切。整串一起滚等于整行在跳",
+      "params": "value、prefix、suffix、style、color、maxLines、textAlign",
+      "usage": "AnimatedNumber(\n    value = used.toString(),\n    prefix = \"已使用 \",\n    suffix = \" MB\",\n    style = MaterialTheme.typography.titleMedium,\n)",
+      "arguments": [
+        {
+          "name": "value",
+          "type": "String",
+          "default": "",
+          "note": "只传会变的数字部分，前后缀走 prefix/suffix"
+        },
+        {
+          "name": "prefix",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "suffix",
+          "type": "String",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "style",
+          "type": "TextStyle",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "color",
+          "type": "Color",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "maxLines",
+          "type": "Int",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "textAlign",
+          "type": "TextAlign?",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "只给离散跳变的读数用；倒计时、进度这类连续值不要套",
+        "前后缀必须分开传，整串一起滚等于整行在跳",
+        "值没变时不会动，页面不用自己做相等判断"
+      ],
+      "tokens": [
+        "FathomDuration.fade = 160"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/NumberComponents.kt"
     }
   ]
 }

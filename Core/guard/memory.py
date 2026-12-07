@@ -31,6 +31,9 @@ MAX_FILE_BYTES = 512 * 1024          # 单文件参与索引的上限
 SNIPPET_CHARS = 160                  # 命中片段长度
 ROUTE_CHARS = 48                     # L1 每篇只回一句「什么时候该看这篇」
 INDEX_CHARS = 3200                   # L1 目录总预算，超出的条目记 omitted
+# AI 侧完整目录的字节预算：opencode 的 tool_output 上限是 51200 字节，
+# 实测完整目录回包 9.3 万字节会被硬截断（2026-12-07），所以工具面默认按这个预算分页。
+INDEX_AI_BYTES = 40000
 SECTION_LINES = 80                   # L3 默认一段最多这么多行
 OUTLINE_MAX = 60                     # 标题树最多这么多条
 COLD_DAYS = 365                      # 一年没碰过且非 core 的降到 cold
@@ -241,7 +244,12 @@ def _tier(doc):
 
 # ---- kind=index ----
 
-def index_docs(root=None, group=None, lean=False):
+def index_docs(root=None, group=None, lean=False, offset=0, limit=None, max_bytes=None):
+    """记忆目录。offset/limit 翻页；max_bytes 按整份回包字节数从尾部收，超出部分记 omitted。
+
+    默认参数（offset=0、limit=None、max_bytes=None）就是全量，App 的记忆页照旧拿全量；
+    AI 侧由 tools.dispatch_memory 注入 max_bytes，避免整份目录超过工具输出上限被硬截断。
+    """
     root = pathlib.Path(root) if root else ROOT
     docs = _index(root)
     groups, order = _readme_sections(root)
@@ -264,10 +272,19 @@ def index_docs(root=None, group=None, lean=False):
             item = _meta(doc)
             item['group'] = key
             items.append(item)
+    listed = len(items)
+    if offset:
+        items = items[offset:]
+    if limit is not None:
+        items = items[:limit]
+    payload = {'root': str(root), 'count': len(items), 'total': live_total,
+               'groups': order, 'counts': counts, 'docs': items}
+    if offset or limit is not None:
+        payload['offset'] = offset
+        payload['nextOffset'] = offset + len(items) if offset + len(items) < listed else None
     if lean:
         order = [g for g in order if counts.get(g)]
-        payload = {'root': str(root), 'count': len(items), 'total': live_total,
-                   'groups': order, 'counts': counts, 'docs': items}
+        payload['groups'] = order
         payload['omitted'] = 0
         payload['hint'] = '要正文按 file + section=标题 取一段；group= 收窄某一类，全目录传 full=true'
         # 预算按整份回包算（含表头）：超了从尾部收，omitted 把差额交代清楚
@@ -276,8 +293,16 @@ def index_docs(root=None, group=None, lean=False):
             payload['count'] -= 1
             payload['omitted'] += 1
         return payload
-    payload = {'root': str(root), 'count': len(items), 'total': live_total,
-               'groups': order, 'counts': counts, 'docs': items}
+    if max_bytes:
+        # 完整档同理：按字节预算从尾部收，交代清楚还剩多少、怎么翻
+        payload['omitted'] = 0
+        while len(payload['docs']) > 1 and len(json.dumps(payload, ensure_ascii=False).encode()) > max_bytes:
+            payload['docs'].pop()
+            payload['count'] -= 1
+            payload['omitted'] += 1
+        if payload['omitted']:
+            payload['hint'] = (f'目录太长，只回了前 {payload["count"]} 篇（共 {listed} 篇）。'
+                               f'要继续翻传 offset={payload["count"]}，或按 group/lean=true 收窄')
     return payload
 
 
@@ -335,7 +360,9 @@ def _snippet(doc, toks):
     return ('…' if start > 0 else '') + frag + ('…' if start + SNIPPET_CHARS < len(body) else '')
 
 
-def search_docs(query, limit=5, root=None, lean=False):
+def search_docs(query, limit=5, root=None, lean=False, with_body=False):
+    """确定性全文检索。with_body=True 时每条命中附带正文：调用方（search_all 的逐词闸门）
+    不必再逐篇读盘——索引刚核过签名，正文就在缓存里。"""
     root = pathlib.Path(root) if root else ROOT
     toks = tokens_for(query)
     if not toks:
@@ -368,6 +395,8 @@ def search_docs(query, limit=5, root=None, lean=False):
         hit['score'] = round(score, 2)
         hit['matched'] = matched[:8]
         hit['snippet'] = _snippet(doc, toks)
+        if with_body:
+            hit['body'] = doc['body']
         hits.append(hit)
     return {'root': str(root), 'query': str(query), 'tokens': len(toks), 'count': len(hits), 'hits': hits}
 
@@ -737,7 +766,9 @@ def fat_claims(body, limit=CLAIM_CHARS):
 def audit(payload=None, root=None):
     """POST /v1/memory/audit：全库确定性审计，只读。
 
-    输出巩固阶段要用的候选：近重复簇、超长段、过期待复核、未登记、断链。
+    实际回包：clusters（近重复簇）、oversized（超长篇/超长段）、stale（过期待复核）、
+    unregistered（README 未登记）、missingAliases（缺别名）、fatClaims（关键字铺成几千字的段）、
+    brokenLinks（related 断链）、claims（主张层切块覆盖率与互指图）、health（粗略健康分）。
     这里只做机械判断，不合并、不改文件——合并由巩固阶段按这些候选执行。
     """
     root = pathlib.Path(root or ROOT)
@@ -1246,7 +1277,11 @@ def dispatch(query, root=None):
         kind = 'doc' if has_file else ('search' if q else 'index')
     if kind == 'index':
         group = (query.get('group', [None])[0] or '').strip() or None
-        return 'memory.index', index_docs(root, group=group, lean=lean), []
+        offset = _int(query, 'offset', 0, 0, 100000)
+        limit = _int(query, 'limit', None, 1, 500)
+        max_bytes = _int(query, 'maxBytes', None, 1000, 10 * 1024 * 1024)
+        return 'memory.index', index_docs(root, group=group, lean=lean,
+                                          offset=offset, limit=limit, max_bytes=max_bytes), []
     if kind == 'search':
         limit = _int(query, 'limit', 5, 1, 20)
         if not q:

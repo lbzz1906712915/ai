@@ -23,7 +23,7 @@ import ssl
 import threading
 import time
 
-from . import config, log
+from . import config, log, upstream
 
 _UPSTREAM_HOST = 'api.tokenhub.market'
 _UPSTREAM_PORT = 443
@@ -84,13 +84,27 @@ def _upstream_conn():
         conn.sock.settimeout(_STREAM_TIMEOUT)
         return conn
     # 直连指定 IP，但 TLS 层仍按域名握手（server_hostname），证书只认签名与域名，不降级
-    raw = socket.create_connection((ip, _UPSTREAM_PORT), timeout=_CONNECT_TIMEOUT)
+    try:
+        raw = socket.create_connection((ip, _UPSTREAM_PORT), timeout=_CONNECT_TIMEOUT)
+    except OSError:
+        # 钉住的那台连不上了：清掉记忆，下一次连接重新体检候选表
+        with _pin_lock:
+            _pin[0], _pin[1] = None, 0.0
+        raise
     sock = _tls_context().wrap_socket(raw, server_hostname=_UPSTREAM_HOST)
     sock.settimeout(_STREAM_TIMEOUT)
     conn = http.client.HTTPSConnection(_UPSTREAM_HOST, _UPSTREAM_PORT,
                                        context=_tls_context(), timeout=_CONNECT_TIMEOUT)
     conn.sock = sock
     return conn
+
+
+def _connect():
+    """池在建连接时调它：走模块属性，测试打桩 _upstream_conn 仍然生效。"""
+    return _upstream_conn()
+
+
+_POOL = upstream.ConnPool(_connect)
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -122,13 +136,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         headers['Host'] = _UPSTREAM_HOST
         headers['Accept-Encoding'] = 'identity'   # 不接压缩：原样回传，不替上游解压
         try:
-            conn = _upstream_conn()
-        except OSError as exc:
+            conn, resp = upstream.request(_POOL, method, self.path, body, headers)
+        except (OSError, http.client.HTTPException) as exc:
             self._json(502, {'error': {'message': f'到 {_UPSTREAM_HOST} 的出口不可用：{exc}'}})
             return
+        done = False
         try:
-            conn.request(method, self.path, body=body, headers=headers)
-            resp = conn.getresponse()
             self.send_response(resp.status)
             chunked = (resp.getheader('Transfer-Encoding') or '').lower() == 'chunked'
             for k, v in resp.getheaders():
@@ -152,13 +165,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             if chunked:
                 self.wfile.write(b'0\r\n\r\n')
                 self.wfile.flush()
+            done = True
         except (OSError, http.client.HTTPException) as exc:
             log.get_logger().warning('tokenhub 转发失败 %s %s：%s', method, self.path[:80], exc)
         finally:
-            try:
-                conn.close()
-            except OSError:
-                pass
+            # 读完整条响应才归还池子；中途断了的连接不能再用
+            if done:
+                _POOL.release(conn, resp)
+            else:
+                _POOL.drop(conn)
 
     def _json(self, code, obj):
         raw = json.dumps(obj, ensure_ascii=False).encode('utf-8')
@@ -201,6 +216,7 @@ def start():
 def stop():
     global _SERVER
     srv, _SERVER = _SERVER, None
+    _POOL.clear()
     if srv is not None:
         try:
             srv.shutdown()

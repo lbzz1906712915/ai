@@ -18,7 +18,7 @@ import socket
 import ssl
 import threading
 
-from . import config, log
+from . import config, log, upstream
 
 _UPSTREAM_HOST = 'api.b.ai'
 _UPSTREAM_PORT = 443
@@ -43,6 +43,14 @@ def _upstream_conn():
     conn.connect()
     conn.sock.settimeout(_STREAM_TIMEOUT)
     return conn
+
+
+def _connect():
+    """池在建连接时调它：走模块属性，测试打桩 _upstream_conn 仍然生效。"""
+    return _upstream_conn()
+
+
+_POOL = upstream.ConnPool(_connect)
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -73,13 +81,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         headers['Host'] = _UPSTREAM_HOST
         headers['Accept-Encoding'] = 'identity'
         try:
-            conn = _upstream_conn()
-        except OSError as exc:
+            conn, resp = upstream.request(_POOL, method, self.path, body, headers)
+        except (OSError, http.client.HTTPException) as exc:
             self.send_error(502, f'到 {_UPSTREAM_HOST} 的出口不可用：{exc}')
             return
+        done = False
         try:
-            conn.request(method, self.path, body=body, headers=headers)
-            resp = conn.getresponse()
             self.send_response(resp.status)
             chunked = (resp.getheader('Transfer-Encoding') or '').lower() == 'chunked'
             for k, v in resp.getheaders():
@@ -103,13 +110,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             if chunked:
                 self.wfile.write(b'0\r\n\r\n')
                 self.wfile.flush()
+            done = True
         except (OSError, http.client.HTTPException) as exc:
             log.get_logger().warning('b.ai 转发失败 %s %s：%s', method, self.path[:80], exc)
         finally:
-            try:
-                conn.close()
-            except OSError:
-                pass
+            # 读完整条响应才归还池子；中途断了的连接不能再用
+            if done:
+                _POOL.release(conn, resp)
+            else:
+                _POOL.drop(conn)
 
 
 class _Server(http.server.ThreadingHTTPServer):
@@ -143,6 +152,7 @@ def start():
 def stop():
     global _SERVER
     srv, _SERVER = None, None
+    _POOL.clear()
     if srv is not None:
         try:
             srv.shutdown()

@@ -1,5 +1,5 @@
 import { Plugin } from "@opencode/plugin"
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 
 // 执行熔断：只拦"客观重复"，不按调用次数拦，也不替模型判断"看够了没有"。
@@ -112,15 +112,32 @@ const DEFAULT_GATES = {
   },
 }
 
+/**
+ * 规则文件与内置默认按节深合并。
+ * 浅合并的坑：gates.json 里 fuse.targetProbe 只写 {"n":20} 时，windowMs/skipBytes 会整个丢掉，
+ * recent() 拿到 undefined → cut 变 NaN → 数组永不裁剪，计数变成全时段（2026-12-07 查出）。
+ */
+function mergeSection(base: any, over: any): any {
+  if (!over || typeof over !== "object" || Array.isArray(over)) return over ?? base
+  const out: any = { ...base }
+  for (const k of Object.keys(over)) {
+    const b = base?.[k]
+    const o = over[k]
+    const bothPlain = b && typeof b === "object" && !Array.isArray(b) && o && typeof o === "object" && !Array.isArray(o)
+    out[k] = bothPlain ? mergeSection(b, o) : o
+  }
+  return out
+}
+
 function loadGates(): any {
   try {
     const raw = readFileSync(GATES_FILE, "utf8")
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== "object") throw new Error("不是对象")
-    // 分节合并：某节整体缺失时用默认，不要求文件写全
+    // 分节深合并：某节缺失或只写了一半时用默认补齐，不要求文件写全
     const merged: any = {}
     for (const key of Object.keys(DEFAULT_GATES)) {
-      merged[key] = { ...(DEFAULT_GATES as any)[key], ...(parsed[key] ?? {}) }
+      merged[key] = mergeSection((DEFAULT_GATES as any)[key], parsed[key])
     }
     return merged
   } catch (err) {
@@ -153,17 +170,15 @@ const gatesMtime = (): number => {
   }
 }
 
-let GATES = loadGates()
 let GATES_MTIME = gatesMtime()
 
 /** 把规则文件的内容灌进各执行点用到的变量；热加载与首启走同一条路 */
 function applyGates(g: any): void {
-  GATES = g
-  // 整表合并而不是逐键取值：规则文件少写一个键时用内置默认补上。
+  // 整表深合并而不是逐键取值：规则文件少写一个键时用内置默认补上。
   // 逐键取值的后果是判据读到 undefined → 每次工具调用都在入口抛类型错，
   // 把读/写/执行全锁死（2026-11-21 实测把自己锁住一次，只能让用户手工修）。
-  TH = { ...(DEFAULT_GATES as any).fuse, ...(g.fuse ?? {}) }
-  IDLE_GAP_MS = g.fuse.idleGapMs
+  TH = mergeSection((DEFAULT_GATES as any).fuse, g.fuse ?? {})
+  IDLE_GAP_MS = TH.idleGapMs ?? (DEFAULT_GATES as any).fuse.idleGapMs
   DENY_EXT = new RegExp(g.scan?.denyExt ?? DEFAULT_GATES.scan.denyExt, "i")
   DENY_DIRS = g.scan?.denyDirs ?? DEFAULT_GATES.scan.denyDirs
   PROBE_DEPTH = g.scan?.probeDepth ?? DEFAULT_GATES.scan.probeDepth
@@ -216,8 +231,6 @@ type Turn = {
   writeAt: Record<string, number[]>
   /** 同一处改动（文件 + oldString 哈希）→ 最近 edit 时刻 */
   editAt: Record<string, number[]>
-  /** 全部写操作的时刻：有写入＝有进展，刷屏不判空转 */
-  wroteAt: number[]
   /** 临时脚本路径 → 最近改写时刻（与 Session 的拆开：这一轮用得上就直接记） */
   scratchAt: Record<string, number[]>
   /** 连续"只读"调用数：没有写入、也没有问用户（A 用它判长跑，写入或提问就清零） */
@@ -243,15 +256,36 @@ type Session = {
   scratchAt: Record<string, number[]>
   /** 已把完整拒绝理由给过的（工具 + 原因）指纹：同一会话同一原因只说一次 */
   denySeen: Set<string>
+  /** 最近一次被用到时刻：状态淘汰用 */
+  lastAt: number
 }
 const sessions = new Map<string, Session>()
 
+// 长驻 serve 下三个 Map 会按会话数线性增长（实测无淘汰）。超过这个时长的会话直接丢弃。
+const STATE_TTL = 30 * 60_000
+const DENY_SEEN_MAX = 200
+let lastSweepAt = 0
+
+/** 每分钟最多扫一遍：清掉久未活动的会话状态 */
+function sweep(now: number): void {
+  if (now - lastSweepAt < 60_000) return
+  lastSweepAt = now
+  for (const [sid, t] of turns) if (now - t.lastAt > STATE_TTL) turns.delete(sid)
+  for (const [sid, s] of sessions) if (now - s.lastAt > STATE_TTL) sessions.delete(sid)
+  for (const sid of nudges.keys()) if (!turns.has(sid)) nudges.delete(sid)
+}
+
 function sessionOf(sessionID: string): Session {
+  const now = Date.now()
+  sweep(now)
   let s = sessions.get(sessionID)
   if (!s) {
-    s = { realWriteAt: [], scratchAt: {}, denySeen: new Set() }
+    s = { realWriteAt: [], scratchAt: {}, denySeen: new Set(), lastAt: now }
     sessions.set(sessionID, s)
   }
+  s.lastAt = now
+  // 拒绝指纹无界增长：超上限就整体清空（下一条拒绝重新给完整理由，代价只是多几十字符）
+  if (s.denySeen.size > DENY_SEEN_MAX) s.denySeen.clear()
   return s
 }
 
@@ -361,6 +395,19 @@ function inside(path: string, dir: string): boolean {
   return path === d || path.startsWith(d + "/")
 }
 
+/**
+ * 不按禁扫目录拦的目录：.tmp 是自己落一次性脚本的地方，规则本来就要求「脚本先落 .tmp 再跑」，
+ * 在它里面递归扫是正常动作（实测 28 次误拦）。整仓盲扫仍由其余禁扫目录兜住。
+ */
+const EXEMPT_DIRS = new Set([".tmp"])
+
+/** path 落在豁免目录里（含它自己）：这类目录既不判禁扫，也不往下探 */
+function underExempt(path: string): boolean {
+  const seg = path + "/"
+  for (const d of EXEMPT_DIRS) if (seg.includes("/" + d + "/")) return true
+  return false
+}
+
 /** 命中禁扫目录则返回原因。按段匹配，所以 `.gradle/` 也能拦住仓库外的 ~/.gradle */
 function underDenyDirs(path: string, cwd = SCAN_ROOT): string | null {
   const abs = absOf(path, cwd)
@@ -368,6 +415,7 @@ function underDenyDirs(path: string, cwd = SCAN_ROOT): string | null {
   const seg = abs + "/"
   for (const [dir, why] of DENY_DIRS) {
     const d = dir.replace(/^\/|\/+$/g, "")
+    if (EXEMPT_DIRS.has(d)) continue
     // 允许清单里写通配（`.venv*`）：venv 目录常带版本号，一个个列会漏
     if (d.includes("*")) {
       const re = new RegExp("/" + d.split("/").map((x) => x.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*")).join("/") + "/")
@@ -385,10 +433,22 @@ const LIGHT = new Set(["__pycache__", ".pytest_cache", ".dbg", ".idea", ".vscode
  * 判据是目录性质（DENY_DIRS），不是体积——所以 Project/ 里的 App 源码照常能扫，
  * 只有它下面的 target / build / node_modules 这类才会被点名。
  * 探测到命中即停，不会深入 target 里面，所以再大的树也只是一次浅层 readdir。
+ *
+ * 带短 TTL 缓存：根给到 ~/Library、/Users/mac、Project 时是整片扇出，
+ * 每次工具调用重走一遍（实测一条拒绝文案因此长达 6 万字符）不值得。
+ * 代价是新出现的构建目录最多 30 秒后才被认出来。
  */
+const DENY_UNDER_TTL = 30_000
+const DENY_UNDER_MAX = 200
+const denyUnderCache = new Map<string, { at: number; hits: string[] }>()
+
 function denyUnder(root: string, cwd = SCAN_ROOT): string[] {
   const abs = absOf(root, cwd)
   if (!abs) return []
+  if (underExempt(abs)) return []
+  const now = Date.now()
+  const cached = denyUnderCache.get(abs)
+  if (cached && now - cached.at < DENY_UNDER_TTL) return cached.hits
   const hits = new Set<string>()
   const walk = (dir: string, depth: number): void => {
     if (depth > PROBE_DEPTH) return
@@ -402,6 +462,8 @@ function denyUnder(root: string, cwd = SCAN_ROOT): string[] {
       // 小缓存目录就在源码旁边躺着，扫一下也只看名字，不值得拦
       if (LIGHT.has(name)) continue
       const child = dir + "/" + name
+      // 豁免目录（.tmp）既不记命中也不往下走：里面是自己落的脚本，不是禁扫那四类
+      if (underExempt(child)) continue
       // 命中禁扫目录：记下真实路径，不再往里走
       if (underDenyDirs(child, dir)) {
         hits.add(child.slice(abs.length + 1))
@@ -411,7 +473,15 @@ function denyUnder(root: string, cwd = SCAN_ROOT): string[] {
     }
   }
   walk(abs, 1)
-  return [...hits]
+  const out = [...hits]
+  denyUnderCache.set(abs, { at: now, hits: out })
+  // Map 按插入序：超上限就淘汰最老的一批，避免长驻 serve 下无限增长
+  while (denyUnderCache.size > DENY_UNDER_MAX) {
+    const oldest = denyUnderCache.keys().next().value
+    if (oldest === undefined) break
+    denyUnderCache.delete(oldest)
+  }
+  return out
 }
 
 /** 根是不是宽到一次扫会钻进禁扫目录：宽就返回提示，是具体子目录则返回 null */
@@ -424,13 +494,22 @@ function excludeHint(verb: string, name: string): string {
   return /^find$/.test(verb) ? `-not -path "*/${name}/*"` : `--exclude-dir=${name}`
 }
 
+/** 拒绝文案里最多列几条命中路径：整片扇出时（~/Library、Project）逐条列出来单条能到 6 万字符 */
+const MAX_LISTED = 5
+
 /**
  * root 是不是宽到一次扫会整棵走一遍。
  * verb 只影响提示里给的排除写法（find 不吃 --exclude-dir）。
+ * need 由调用方传入时直接复用，避免同一棵根在一次调用里被走两遍。
  */
-function tooWide(root: string, cwd: string, verb: string, excluded?: Set<string>): string | null {
+function tooWide(
+  root: string,
+  cwd: string,
+  verb: string,
+  excluded?: Set<string>,
+  need: string[] = denyUnder(root, cwd),
+): string | null {
   const abs = absOf(root, cwd) ?? root
-  const need = denyUnder(root, cwd)
   if (!need.length) return null
   // 命中路径的任意一段被排掉，就算这棵已经排干净了
   const left = need.filter((p) => !(excluded && p.split("/").some((seg) => isExcluded(seg, excluded))))
@@ -438,8 +517,11 @@ function tooWide(root: string, cwd: string, verb: string, excluded?: Set<string>
   if (abs === SCAN_ROOT.replace(/\/+$/, "")) {
     return `没有给具体子目录，等于全仓盲扫（会扫进 .git、assets/runtime、**/target、**/build）。先定位到具体子目录再搜`
   }
-  const names = [...new Set(left.map((p) => p.split("/").pop() ?? p))]
-  return `${root} 往下会扫进 ${left.join(" / ")}，都是禁扫的第三方源码/构建产物/运行时/运行状态。` +
+  const shown = left.slice(0, MAX_LISTED)
+  const more = left.length - shown.length
+  const names = [...new Set(shown.map((p) => p.split("/").pop() ?? p))]
+  return `${root} 往下会扫进 ${shown.join(" / ")}${more > 0 ? ` 等另外 ${more} 处` : ""}，` +
+    `都是禁扫的第三方源码/构建产物/运行时/运行状态。` +
     `要么往下定位到具体子目录，要么加 ${names.map((n) => excludeHint(verb, n)).join(" ")} 排掉`
 }
 
@@ -523,8 +605,7 @@ function needsValue(tok: string): boolean {
   return /[efmABC]$/.test(tok) // grep -e/-f/-m/-A/-B/-C
 }
 
-/** 这个 token 指向的是已存在的普通文件：grep 它不算递归扫目录 */
-function isNamedFile(tok: string, cwd: string): boolean {
+/** 这个 token 指向的是已存在的普通文件：grep 它不算递归扫目录 */function isNamedFile(tok: string, cwd: string): boolean {
   const abs = absOf(tok, cwd)
   if (!abs) return false
   try {
@@ -547,6 +628,71 @@ function isDirAt(tok: string, cwd: string): boolean {
 
 // 首启灌值。放这里（而不是 loadGates 里），是因为上面那些变量此时才都声明完。
 applyGates(loadGates())
+
+/** 行数/字节上限：与 opencode.json 的 tool_output 上限对齐 */
+const WHOLE_LINES_CAP = 2000
+const WHOLE_BYTES_CAP = 51200
+
+/**
+ * 整份灌文件的读法：cat/less/more、head/tail 不给上限、sed 全量打印、python 里 open()。
+ * 判据只有一条——目标是二进制/归档/数据库/日志（DENY_EXT）。给了上限且不超限的照常放行，
+ * 所以 `tail -n 100 x.log` 一直是合法写法。
+ */
+function wholeFileRead(cmd: string): string | null {
+  for (const piece of splitCmds(cmd)) {
+    const toks = piece.seg.trim().split(/\s+/).map((s) => s.replace(/^['"]|['"]$/g, ""))
+    const vi = toks.findIndex((t) => /^(cat|head|tail|less|more|awk|sed)$/.test(t))
+    if (vi < 0) continue
+    const verb = toks[vi]
+    const rest = toks.slice(vi + 1)
+    let file = ""
+    let lines: number | null = null
+    let bytes: number | null = null
+    let sedAll = false
+    for (let i = 0; i < rest.length; i++) {
+      const t = rest[i]
+      if (t.startsWith("-")) {
+        const inline = t.match(/^-([nc])(\d+)$/)
+        if (inline) {
+          if (inline[1] === "n") lines = Number(inline[2])
+          else bytes = Number(inline[2])
+          continue
+        }
+        if ((t === "-n" || t === "-c") && rest[i + 1] && /^\d+$/.test(rest[i + 1])) {
+          if (t === "-n") lines = Number(rest[i + 1])
+          else bytes = Number(rest[i + 1])
+          i += 1
+        }
+        continue
+      }
+      if (verb === "sed" && (/(^|,)\$p$/.test(t) || t === "p")) {
+        sedAll = true
+        continue
+      }
+      if (!file && DENY_EXT.test(t.replace(/^~/, "/Users/mac"))) file = t
+    }
+    if (!file) continue
+    if (verb === "cat" || verb === "less" || verb === "more") {
+      return `${verb} ${file} 会把整份日志/二进制灌进上下文，改用 tail -n 100`
+    }
+    if (verb === "sed") {
+      if (sedAll) return `sed 全量打印 ${file} 等于整份灌进上下文，改用 tail -n 100`
+      continue
+    }
+    const limit = bytes ?? lines
+    const cap = bytes !== null ? WHOLE_BYTES_CAP : WHOLE_LINES_CAP
+    if (limit === null || limit > cap) {
+      return `${verb} ${file} 不给上限（或超过 ${cap} ${bytes !== null ? "字节" : "行"}）会把整份日志/二进制灌进上下文，改用 tail -n 100`
+    }
+  }
+  if (/\bpython[\d.]*\b/.test(cmd) && /\bopen\s*\(/.test(cmd)) {
+    const f = cmd.match(/open\s*\(\s*["']([^"']+)["']/)?.[1] ?? ""
+    if (f && DENY_EXT.test(f.replace(/^~/, "/Users/mac"))) {
+      return `python 里 open ${f} 读整份日志/二进制，改用 tail -n 100`
+    }
+  }
+  return null
+}
 
 function denyReason(tool: string, input: any): string | null {
   // 写入类工具永远放行：写是推进，产物落哪儿由用户决定
@@ -582,12 +728,10 @@ function denyReason(tool: string, input: any): string | null {
       if (rule.unless && cmd.includes(rule.unless)) continue
       if (rule.re.test(cmd)) return rule.why
     }
-    // 整份 cat 二进制/日志
-    const hit = cmd.match(/\bcat\s+(?:"([^"]+)"|'([^']+)'|([^\s|;&<>]+))/)
-    const file = hit ? (hit[1] ?? hit[2] ?? hit[3] ?? "") : ""
-    if (file && DENY_EXT.test(file.replace(/^~/, "/Users/mac"))) {
-      return `cat ${file} 会把整份日志/二进制灌进上下文，改用 tail -n 100`
-    }
+    // 整份灌文件的读法：cat/less/more、head/tail 不给上限、sed 全量打印、python 里 open()。
+    // 只按"目标是二进制/归档/数据库/日志"判；给了行数或字节上限且不超限的照常放行。
+    const whole = wholeFileRead(cmd)
+    if (whole) return whole
     // 把二进制当文本挖：strings/xxd/hexdump/objdump 打运行时或模型文件，实测单条 100s
     const dump = cmd.match(/\b(strings|xxd|hexdump|objdump|otool|nm|binwalk)\b\s+(?:"([^"]+)"|'([^']+)'|([^\s|;&<>]+))/)
     if (dump) {
@@ -667,10 +811,18 @@ function denyReason(tool: string, input: any): string | null {
         const why = underDenyDirs(r, cwd)
         if (why) return `命令要递归扫禁扫目录 ${r}（${why}）；要已知文件直接点名读，别扫整棵`
       }
-      // 一次命令多个根时取最宽的那个判「太宽」：有具体子目录在，就说明它知道该搜哪儿
-      const wide = realRoots.map((r) => ({ r, need: denyUnder(r, cwd) })).find((x) => x.need.length)
+      // 一次命令多个根时取最宽的那个判「太宽」：有具体子目录在，就说明它知道该搜哪儿。
+      // 找到第一个就停：旧写法对所有根都算一遍再 find，同一棵大树被走两遍。
+      let wide: { r: string; need: string[] } | null = null
+      for (const r of realRoots) {
+        const need = denyUnder(r, cwd)
+        if (need.length) {
+          wide = { r, need }
+          break
+        }
+      }
       if (wide) {
-        const block = tooWide(wide.r, cwd, verb, excluded)
+        const block = tooWide(wide.r, cwd, verb, excluded, wide.need)
         if (block) return block
       }
     }
@@ -692,6 +844,16 @@ function markFuse(sessionID: string, reason: string) {
       `${MARKER_DIR}/${sessionID}.json`,
       JSON.stringify({ at: Date.now(), reason }),
     )
+    // 守护只消费它当前轮询到的会话，其余标记会一直躺着（实测留了 11-22、11-27 的旧文件）。
+    // 顺手清掉超过 10 分钟的：写都写了，多一次 readdir 不值什么。
+    const cutoff = Date.now() - 10 * 60_000
+    for (const name of readdirSync(MARKER_DIR)) {
+      if (!name.endsWith(".json") || name === `${sessionID}.json`) continue
+      const f = `${MARKER_DIR}/${name}`
+      try {
+        if (statSync(f).mtimeMs < cutoff) unlinkSync(f)
+      } catch {}
+    }
   } catch (err) {
     log("marker.fail", { sessionID, error: String(err) })
   }
@@ -707,7 +869,6 @@ function newTurn(): Turn {
     inputAt: {},
     writeAt: {},
     editAt: {},
-    wroteAt: [],
     scratchAt: {},
     drift: 0,
     lastNudgeDrift: -1_000_000,
@@ -761,7 +922,10 @@ const STOP_HINT = "停止调工具，改用正文向用户交代：已做了什�
 export default Plugin.define({
   id: "loop-fuse",
   async setup(ctx) {
-    await ctx.tool.hook("execute.before", async (event) => {
+    // 工具钩子是唯一的执行点：注册失败（SDK 改名等）时保护会全丢，
+    // 所以单独兜住并记一条日志，别让插件整体加载失败后静默裸奔。
+    try {
+      await ctx.tool.hook("execute.before", async (event) => {
       const e = event as any
       const sessionID = String(e.sessionID ?? "")
       const tool = String(e.tool ?? "")
@@ -797,7 +961,8 @@ export default Plugin.define({
       else t.drift += 1
 
       // B：这次调用点名了哪些同一目标、各被点名几次。
-      const thTarget = TH.targetProbe ?? { n: 6, windowMs: 600000 }
+      // 兜底用内置默认表：旧代码写死 {n:6}，规则文件缺这一节时会退回已废弃的严格阈值
+      const thTarget = TH.targetProbe ?? (DEFAULT_GATES as any).fuse.targetProbe
       let probeKey: string | null = null
       let nProbe = 0
       // 写过的文件再读是核对改得对不对，不算「换关键词反复翻」：写一次就把该目标的计数清零，
@@ -809,7 +974,6 @@ export default Plugin.define({
           const key = "file:" + abs
           if (t.targetAt[key]?.length) {
             t.targetAt[key] = []
-            log("probe.reset", { sessionID, tool, target: key })
           }
         }
       } else {
@@ -838,7 +1002,6 @@ export default Plugin.define({
         const arr = (t.writeAt[file!] ??= [])
         recent(arr, TH.fileWrite.windowMs, now).push(now)
         nWrite = arr.length
-        t.wroteAt.push(now)
         // 同一处改动反复动：edit 的 oldString 就是"改哪一段"的指纹
         const oldText = typeof input?.oldString === "string" ? input.oldString : ""
         if (tool === "edit" && oldText) {
@@ -919,7 +1082,10 @@ export default Plugin.define({
       }
 
       throw new Error(`[执行熔断] ${reason}。${hint}`)
-    })
+      })
+    } catch (err) {
+      log("tool.hook.fail", { error: String(err) })
+    }
 
     // A 的投递口：模型每次请求前，把攒下的那句提醒塞进 system，用一次就丢。
     // 提醒只是提醒，注册失败不该影响熔断本身，所以单独兜住并记日志。

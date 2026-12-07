@@ -27,8 +27,6 @@ import hashlib
 import math
 import pathlib
 import re
-import shlex
-import subprocess
 import unicodedata
 
 from . import memory
@@ -37,7 +35,8 @@ MARK = re.compile(r'^[ \t]*<!--\s*claim:\s*(.*?)-->', re.M)
 HEADING = re.compile(r'^#{2,4}\s+(.+?)\s*$', re.M)
 FIELD = re.compile(r'([a-z][a-z-]*)=([^\s]+)')
 KINDS = ('fact', 'judgment', 'rule', 'state')
-CHECK_TIMEOUT = 20
+# check 字段只作元数据保留：没有任何生产路径会执行它（2026-12-07 删掉只被测试调用的
+# check_claim/run_checks——一个能按记忆正文里的字符串跑命令的能力，不该留在库里）。
 
 # 切块与分类：正文 → 主张的机械规则（写入与迁移必须完全一致，否则同一段会切成两种东西）
 JUDGMENT_WORDS = ('用户原话', '拍板', '踩坑', '证伪', '推翻', '改口', '纠偏', '教训',
@@ -246,39 +245,6 @@ def graph(root=None):
     isolated = [c['id'] for c in claims if not out_deg.get(c['id']) and not in_deg.get(c['id'])]
     return {'claims': len(claims), 'edges': len(edges), 'broken': broken,
             'isolated': isolated, 'isolatedCount': len(isolated)}
-
-
-# ---- 验证器：事实类主张靠跑命令自证 ----
-
-def check_claim(claim, timeout=CHECK_TIMEOUT):
-    """跑主张自带的 check 命令：退出码 0 ＝ 这条事实仍然成立。"""
-    cmd = (claim.get('check') or '').strip()
-    if not cmd:
-        return {'id': claim['id'], 'ok': None, 'reason': 'no-check'}
-    try:
-        argv = shlex.split(cmd)
-    except ValueError as exc:
-        return {'id': claim['id'], 'ok': False, 'reason': f'bad-check: {exc}'}
-    try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-    except FileNotFoundError:
-        return {'id': claim['id'], 'ok': False, 'reason': 'check-missing-binary'}
-    except subprocess.TimeoutExpired:
-        return {'id': claim['id'], 'ok': False, 'reason': 'check-timeout'}
-    return {'id': claim['id'], 'ok': proc.returncode == 0,
-            'reason': 'ok' if proc.returncode == 0 else f'exit={proc.returncode}',
-            'stderr': (proc.stderr or '').strip()[:200]}
-
-
-def run_checks(root=None, ids=None):
-    """批量跑验证器；失败清单进巩固报告，不静默。"""
-    claims = [c for c in index(root) if c['kind'] == 'fact' and c['check']]
-    if ids:
-        wanted = set(ids)
-        claims = [c for c in claims if c['id'] in wanted]
-    results = [check_claim(c) for c in claims]
-    return {'ran': len(results), 'failed': [r for r in results if r['ok'] is False],
-            'results': results}
 
 
 # ---- 写边：只改 claim 头的 links 字段，正文一字不动 ----
