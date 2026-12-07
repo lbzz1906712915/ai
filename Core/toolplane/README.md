@@ -95,6 +95,7 @@ Agent 侧常驻能力只有一条（参数见 `GET /v1/catalog?kind=capabilities
 | `PLATFORM_UNSUPPORTED` | 501 | 否 | 构建入口是 .sh 而当前平台没有 zsh（Windows）时如实拒绝，不假装构建过 |
 | `MEMORY_UNAVAILABLE` | 503 | 是 | 记忆目录不可读（/v1/memory） |
 | `MEMORY_DUPLICATE` | 409 | 否 | 写入的记忆与现有文件实质重复（error.details.duplicates 列出冲突文件与证据）：改原文件，别新建第二份 |
+| `MEMORY_FULL` | 409 | 否 | 现行记忆已到容量上限（error.details.capacity 给占用、上限与最久没被命中的几篇）：先合并或退役；确该留长就标 layer=archive |
 | `DIGEST_UNAVAILABLE` | 503 | 是 | 会话正文解析失败（zstd 解压失败/正文不可读，非"文件不存在"） |
 | `ARCHIVE_LEDGER_IO` | 503 | 是 | 提炼台账读写失败（权限/磁盘/内容损坏） |
 | `LOOPBACK_ONLY` | 403 | 否 | 工具路由（/v1/*）仅本机回环来源可调，非回环来源拒绝（例外：允许清单设备可读 GET /v1/market） |

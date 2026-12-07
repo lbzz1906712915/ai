@@ -40,6 +40,16 @@ COLD_DAYS = 365                      # 一年没碰过且非 core 的降到 cold
 CLAIM_CHARS = 400                    # 单条主张正文上限：一句话能说清的事不许扩成几段
 APPEND_CHARS = 1500                  # 追加到流水类记忆的单条上限（留用户原话，仍不许按关键字扩写）
 DESC_CHARS = 80                      # 摘要上限：L1 目录一句路由，长摘要既不进预算也不好扫
+
+# ---- 分层与容量闸（2026-12-08 用户定：治记忆膨胀）----
+# 只收一层「激活记忆」时，写入速度远快于夜班合并速度（实测三周 93 篇），库只会越来越胖。
+# 分三层：core 每会话注入的硬口径（沿用 pinned）、active 现行口径与取舍、archive 退出检索只按需点名读。
+# active 设硬上限：超限就拒绝写入并点名该先合并谁——机械可判，不靠模型自觉。
+LAYERS = ('core', 'active', 'archive')
+ACTIVE_MAX_DOCS = 120                # active+core 的篇数上限
+ACTIVE_MAX_CLAIMS = 400              # active+core 的主张数上限
+RETIRE_DAYS = 90                     # 这么久没被真正命中过、且不在 core 的，审计点名成退役候选
+USAGE_PATH = config.STATE_DIR / 'memory-usage.json'   # 真实命中时间（旁路，不写进记忆文件）
 HEADING_RE = re.compile(r'^(#{1,6})\s+(.+)$')
 _ROUTE_CUT = re.compile(r'——|--|：|:|。|；|;')
 _MISC_SECTION = '未分组'             # write 没给 section 时的落点：不猜分类，也不塞进最后一个分组
@@ -132,6 +142,10 @@ def _load_doc(path, root):
         text = ''
     meta, body = _parse_frontmatter(text)
     name = meta.get('name') or path.stem
+    pinned = meta.get('pinned', '').lower() in ('1', 'true', 'yes')
+    layer = str(meta.get('layer') or '').strip().lower()
+    if layer not in LAYERS:
+        layer = 'core' if pinned else 'active'   # 老文件没有 layer：pinned 的算 core，其余算 active
     return {
         'file': rel,
         'path': str(path),
@@ -142,7 +156,8 @@ def _load_doc(path, root):
         'type': meta.get('type', 'note'),
         'scope': meta.get('scope', ''),
         'related': parse_aliases(meta.get('related')),
-        'pinned': meta.get('pinned', '').lower() in ('1', 'true', 'yes'),
+        'pinned': pinned,
+        'layer': layer,
         'created': meta.get('created', ''),
         'updated': meta.get('updated', ''),
         'bytes': stat.st_size,
@@ -199,8 +214,98 @@ def _pointer_lines(root):
     return pointers
 
 
+# ---- 真实命中记录（旁路，不写进记忆文件）----
+# 为什么另立一份：记忆文件的 updated 会被合并/改写污染，而「这篇最近还有没有人真用到」
+# 只能靠命中来记。写进记忆文件等于每次检索都改记忆，既脏又触发重索引。
+def _usage_file(root=None):
+    if root is None or pathlib.Path(root).resolve() == pathlib.Path(ROOT).resolve():
+        return USAGE_PATH
+    return pathlib.Path(root) / '.memory-usage.json'
+
+
+def _usage_jsonl(root=None):
+    return _usage_file(root).with_suffix('.jsonl')
+
+
+USAGE_JSONL_MAX = 2000   # 旁路流水攒到这么多行就折叠进 json，免得无限增长
+
+
+def usage_map(root=None):
+    """每篇最后一次被真正命中的日期；读不到当全空（没有记录不等于没用过）。
+
+    两个来源：守护自己记的 json，以及 loop-fuse 插件记的 jsonl（AI 主力检索是 grep/read，
+    不走守护接口——只记接口的话这份数据几乎全空，退场判据就失真了）。
+    """
+    used = {}
+    try:
+        data = json.loads(_usage_file(root).read_text(encoding='utf-8'))
+        if isinstance(data, dict):
+            used = {str(k): str(v)[:10] for k, v in data.items()}
+    except (OSError, ValueError):
+        pass
+    try:
+        lines = _usage_jsonl(root).read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        name, day = str(item.get('file') or ''), str(item.get('at') or '')[:10]
+        if name and day > used.get(name, ''):
+            used[name] = day
+    return used
+
+
+def record_usage(files, root=None):
+    """记一次真实命中；同一天已记过就不重写文件。写不进去也不影响检索本身。"""
+    today = _today()
+    used = usage_map(root)
+    fresh = [f for f in dict.fromkeys(files) if f and used.get(f) != today]
+    jsonl = _usage_jsonl(root)
+    try:
+        if jsonl.is_file() and sum(1 for _ in jsonl.open(encoding='utf-8')) > USAGE_JSONL_MAX:
+            jsonl.write_text('', encoding='utf-8')     # 已并进 used，顺手清空流水
+    except OSError:
+        pass
+    if not fresh:
+        return
+    for name in fresh:
+        used[name] = today
+    try:
+        path = _usage_file(root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(used, ensure_ascii=False, sort_keys=True), encoding='utf-8')
+    except OSError:
+        pass
+
+
+def capacity(root=None):
+    """active+core 的占用、上限，以及超限时该先动谁（最久没被真正命中的篇）。"""
+    root = pathlib.Path(root) if root else ROOT
+    docs = [d for d in _index(root) if d['file'] != 'README.md']
+    live = [d for d in docs if d['layer'] != 'archive']
+    from . import claims as _claims
+    claim_count = sum(len(_claims.claims_of(d)) for d in live)
+    used = usage_map(root)
+    idle = sorted(live, key=lambda d: (used.get(d['file']) or d.get('updated') or '', d['file']))
+    return {
+        'docs': len(live), 'maxDocs': ACTIVE_MAX_DOCS,
+        'claims': claim_count, 'maxClaims': ACTIVE_MAX_CLAIMS,
+        'archived': len(docs) - len(live),
+        'headroomDocs': ACTIVE_MAX_DOCS - len(live),
+        'headroomClaims': ACTIVE_MAX_CLAIMS - claim_count,
+        'over': len(live) > ACTIVE_MAX_DOCS or claim_count > ACTIVE_MAX_CLAIMS,
+        'leastUsed': [d['file'] for d in idle[:8]],
+    }
+
+
 def _meta(doc):
-    out = {k: doc[k] for k in ('file', 'name', 'description', 'type', 'scope', 'created', 'updated', 'bytes', 'lines')}
+    out = {k: doc[k] for k in ('file', 'name', 'description', 'type', 'scope', 'layer', 'created',
+                              'updated', 'bytes', 'lines')}
     # aliases 给调用方看「这条能被哪些别名搜到」，空表就不占字段位
     if doc.get('aliases'):
         out['aliases'] = list(doc['aliases'])
@@ -369,7 +474,8 @@ def search_docs(query, limit=5, root=None, lean=False, with_body=False):
         raise ValueError('q 不能为空（检索需给出词元）')
     docs = _index(root)
     pointers = _pointer_lines(root)
-    pool = docs
+    # 归档层退出检索：它只按需点名读（read_doc），不再占检索结果与上下文预算
+    pool = [d for d in docs if d['layer'] != 'archive']
     # IDF 折扣：越常见的词元权重越低（1/sqrt(df)），罕见词才能主导排序。
     weights = []
     for tok in toks:
@@ -398,6 +504,7 @@ def search_docs(query, limit=5, root=None, lean=False, with_body=False):
         if with_body:
             hit['body'] = doc['body']
         hits.append(hit)
+    record_usage([h['file'] for h in hits], root)   # 检索命中即真实使用
     return {'root': str(root), 'query': str(query), 'tokens': len(toks), 'count': len(hits), 'hits': hits}
 
 
@@ -479,6 +586,7 @@ def read_doc(file, tail=None, root=None, section=None, lines=None, outline=False
         raise FileNotFoundError(str(rel))
     doc = _load_doc(path, root)
     content = doc.pop('body')
+    record_usage([doc['file']], root)   # 点名读过也算真命中：退场判据要看见它
     payload = _meta(doc)
     payload['path'] = str(path)
     payload['totalLines'] = content.count('\n') + (1 if content and not content.endswith('\n') else 0)
@@ -564,6 +672,39 @@ class DuplicateMemory(ValueError):
     def __init__(self, message, duplicates):
         super().__init__(message)
         self.duplicates = duplicates
+
+
+class MemoryFull(ValueError):
+    """写入被容量闸拦下：active+core 已到上限，得先合并或退役再写。由 tools 层翻成 MEMORY_FULL。"""
+
+    def __init__(self, message, capacity):
+        super().__init__(message)
+        self.capacity = capacity
+
+
+def _capacity_gate(root, existing_text, old_meta, body, layer):
+    """容量闸：写完会超上限就拒绝，并点名最该先动的几篇。
+
+    只看净增：改已有篇、往 archive 里写都不占额度；新建篇、或 append 让主张数越线才算。
+    """
+    if layer == 'archive':
+        return
+    from . import claims as _claims
+    cap = capacity(root)
+    was_live = existing_text is not None and \
+        str(old_meta.get('layer') or '').strip().lower() != 'archive'
+    before_claims = len(_claims.parse_blocks(_parse_frontmatter(existing_text)[1])) if was_live else 0
+    after_claims = len(_claims.parse_blocks(body or ''))
+    docs_after = cap['docs'] + (0 if was_live else 1)
+    claims_after = cap['claims'] - before_claims + after_claims
+    if docs_after <= ACTIVE_MAX_DOCS and claims_after <= ACTIVE_MAX_CLAIMS:
+        return
+    cap = dict(cap, afterDocs=docs_after, afterClaims=claims_after)
+    raise MemoryFull(
+        f'记忆库已到上限：写完是 {docs_after}/{ACTIVE_MAX_DOCS} 篇、{claims_after}/{ACTIVE_MAX_CLAIMS} 条主张。'
+        f"先合并或退役再写——最久没被命中的几篇：{'、'.join(cap['leastUsed'][:5]) or '（无）'}；"
+        '跑 memory.dispatch kind=audit 看近重复簇；确实该留长就标 layer=archive（退出检索、只按需点名读）',
+        cap)
 
 
 def _norm_text(text):
@@ -831,6 +972,25 @@ def audit(payload=None, root=None):
 
     clusters = _cluster_docs(docs, overlap)
     clusters = clusters[:20]                     # 报告只带前 20 簇，全量看 index
+
+    # 容量与退场：膨胀的刹车与候选清单（机械判据，不自动删）
+    cap = capacity(root)
+    used = usage_map(root)
+    retire_candidates = []
+    for doc in docs:
+        if doc['layer'] != 'active' or doc.get('type') == 'user':
+            continue    # core 与用户偏好不退；archive 已经退过
+        last = used.get(doc['file'])
+        raw = (last or doc.get('updated') or doc.get('created') or '')[:10]
+        try:
+            days = (today - datetime.date.fromisoformat(raw)).days
+        except ValueError:
+            continue
+        if days > RETIRE_DAYS:
+            retire_candidates.append({'file': doc['file'], 'days': days,
+                                      'lastUsed': last, 'basis': '命中记录' if last else 'updated（无命中记录）'})
+    retire_candidates.sort(key=lambda d: (-d['days'], d['file']))
+
     counts = {
         'docs': len(docs),
         'bytes': sum(d['bytes'] for d in docs),
@@ -841,6 +1001,7 @@ def audit(payload=None, root=None):
         'oversized': len(oversized),
         'stale': len(stale),
         'brokenLinks': len(broken),
+        'retireCandidates': len(retire_candidates),
     }
     # 健康分是给人看的粗略刻度，不参与任何自动动作；口径写在返回的 basis 里
     score = 100
@@ -877,6 +1038,8 @@ def audit(payload=None, root=None):
         'missingAliases': missing_aliases[:20],
         'fatClaims': fat[:20],
         'brokenLinks': broken[:20],
+        'capacity': cap,
+        'retireCandidates': retire_candidates[:20],
         'claims': claim_stats,
         'verdict': '只读审计：clusters 只是候选，合并/判失效由巩固阶段按证据决定；本次不改任何文件',
     }
@@ -912,7 +1075,7 @@ def _safe_rel(name, root):
 def _frontmatter(meta):
     lines = ['---']
     for key in ('name', 'description', 'aliases', 'type', 'scope',
-                'related', 'pinned', 'created', 'updated'):
+                'related', 'pinned', 'layer', 'created', 'updated'):
         value = str(meta.get(key) or '').replace('\n', ' ').strip()
         if value:
             lines.append(f'{key}: {value}')
@@ -1049,6 +1212,14 @@ def write(payload, root=None):
         raise ValueError('related 最多 12 条')
     pinned = payload.get('pinned', old_meta.get('pinned'))
     pinned = str(pinned).lower() in ('1', 'true', 'yes') if pinned is not None else False
+    # 分层：老文件没有 layer——pinned 的算 core，其余算 active；archive 要显式标
+    layer = str(payload.get('layer') or old_meta.get('layer') or '').strip().lower()
+    if not layer:
+        layer = 'core' if pinned else 'active'
+    if layer not in LAYERS:
+        raise ValueError(f'layer={layer!r}，应在 {list(LAYERS)}')
+    if layer == 'core':
+        pinned = True
 
     # 查重并进写入（2026-11-22 用户定：查重是写入的前置步骤，不单独开接口）。
     # 实质重复直接报错（MEMORY_DUPLICATE）：这类是该改原文件而不是新建，写下去只会留两份。
@@ -1060,10 +1231,12 @@ def write(payload, root=None):
             raise DuplicateMemory(
                 f'与现有记忆实质重复：{detail}。请改那一篇（mode=append 或 upsert），'
                 '别新建第二份；确属不同主题就换写法再提交', dup)
+    _capacity_gate(root, before, old_meta, body, layer)
     meta = {'name': name, 'description': description, 'aliases': ', '.join(aliases), 'type': kind,
             'scope': str(payload.get('scope') or '').strip() or old_meta.get('scope', '') or 'global',
             'related': ', '.join(related),
             'pinned': 'true' if pinned else '',
+            'layer': layer,
             'created': old_meta.get('created') or _today(), 'updated': _today()}
     text = _frontmatter(meta) + body + '\n'
     label = str(payload.get('label') or '').strip() or description[:40]
@@ -1204,6 +1377,10 @@ def verify(payload, root=None):
         checks.append({'rule': 'frontmatter-type', 'ok': meta.get('type') in _KNOWN_TYPES,
                        'detail': None if meta.get('type') in _KNOWN_TYPES else
                        f'type={meta.get("type")!r}，应在 {sorted(_KNOWN_TYPES)}'})
+        layer = str(meta.get('layer') or '').strip().lower()
+        checks.append({'rule': 'frontmatter-layer', 'ok': not layer or layer in LAYERS,
+                       'detail': None if not layer or layer in LAYERS else
+                       f'layer={layer!r}，应在 {list(LAYERS)}（不写按 active）'})
         needs_rules = meta.get('type') in ('feedback', 'project')
         has_rules = '**Why:**' in body and '**How to apply:**' in body
         checks.append({'rule': 'why-how-required',

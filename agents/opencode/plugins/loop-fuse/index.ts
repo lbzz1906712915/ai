@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
 import { createHash } from "node:crypto"
 
 // 执行熔断：只拦"客观重复"，不按调用次数拦，也不替模型判断"看够了没有"。
@@ -967,6 +968,37 @@ function fingerprint(tool: string, input: any): string {
 
 const STOP_HINT = "停止调工具，改用正文向用户交代：已做了什么、结论是什么、卡在哪一步、下一步需要什么。"
 
+// ---- 记忆真实命中旁路（2026-12-08）----
+// 守护按「最近还有没有人真用到」点名退役候选，而 AI 主力是 grep/read 直读 knowledge/，
+// 不走守护的检索接口。这里把命中的篇名记成 jsonl 流水，守护 audit 时读走并折叠。
+// 只记录：不拦、不抛、不进上下文；认不出就什么都不做。
+const MEMORY_ROOT = "/Users/mac/AI/knowledge/"
+const MEMORY_USAGE = (process.env.LOOP_FUSE_MEMORY_USAGE ?? "/Users/mac/AI/Core/state/memory-usage.jsonl")
+const MEMORY_HIT = /knowledge\/([A-Za-z0-9][\w.-]*\.md)/g
+
+function noteMemoryUse(tool: string, input: any, output: any): void {
+  const names = new Set<string>()
+  const p = targetPath(input)
+  if (p && p.includes("/knowledge/") && p.endsWith(".md")) {
+    const abs = absOf(p)
+    if (abs && abs.startsWith(MEMORY_ROOT)) names.add(abs.slice(MEMORY_ROOT.length))
+  }
+  // grep/rg 的命中文件只在输出里：把输出里出现的 knowledge 路径全捡出来
+  const text = typeof output === "string" ? output : output ? JSON.stringify(output) : ""
+  if (text && text.includes("/knowledge/")) {
+    for (const m of text.matchAll(MEMORY_HIT)) names.add(m[1])
+  }
+  if (!names.size) return
+  const at = new Date().toISOString().slice(0, 10)
+  const lines = [...names].map((file) => JSON.stringify({ file, at, tool })).join("\n") + "\n"
+  try {
+    mkdirSync(dirname(MEMORY_USAGE), { recursive: true })
+    appendFileSync(MEMORY_USAGE, lines)
+  } catch (err) {
+    log("memory.use.write.fail", { error: String(err) })
+  }
+}
+
 export default Plugin.define({
   id: "loop-fuse",
   async setup(ctx) {
@@ -1155,6 +1187,22 @@ export default Plugin.define({
       })
     } catch (err) {
       log("nudge.hook.fail", { error: String(err) })
+    }
+
+    // 记忆真实命中旁路（2026-12-08）：只记录，不拦、不抛、不进上下文。
+    // 为什么需要：AI 主力检索是 grep/read 直读 knowledge/，不走守护接口；
+    // 守护要按「这篇最近还有没有人真用到」点名退役候选，只记接口的话这份数据几乎全空。
+    // 落 jsonl 流水，守护 audit 时读走并折叠。
+    try {
+      await ctx.tool.hook("execute.after", async (event: any) => {
+        try {
+          noteMemoryUse(String(event?.tool ?? ""), event?.input, event?.output)
+        } catch (err) {
+          log("memory.use.fail", { error: String(err) })
+        }
+      })
+    } catch (err) {
+      log("memory.use.hook.fail", { error: String(err) })
     }
   },
 })

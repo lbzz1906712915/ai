@@ -2064,6 +2064,9 @@ def memory_call(op, body):
     except memory.DuplicateMemory as exc:
         raise ToolError('MEMORY_DUPLICATE', str(exc), 409,
                         details={'duplicates': exc.duplicates}) from None
+    except memory.MemoryFull as exc:
+        raise ToolError('MEMORY_FULL', str(exc), 409,
+                        details={'capacity': exc.capacity}) from None
     except ValueError as exc:
         raise ToolError('INVALID_ARGUMENT', str(exc)) from None
     except OSError as exc:

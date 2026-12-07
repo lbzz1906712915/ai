@@ -119,10 +119,16 @@ def _docs(root):
             if d['file'] != 'README.md']
 
 
-def index(root=None):
-    """全库主张索引（按文件顺序，确定性）。未迁移的段落不在其中，见 coverage()。"""
+def index(root=None, include_archive=True):
+    """全库主张索引（按文件顺序，确定性）。未迁移的段落不在其中，见 coverage()。
+
+    include_archive=False 排除归档层：检索与补边只看现行口径，但写入查 ID 仍要看到全库，
+    免得归档里的标题与新写入撞 ID。
+    """
     out = []
     for doc in _docs(root):
+        if not include_archive and doc.get('layer') == 'archive':
+            continue
         out.extend(claims_of(doc))
     return out
 
@@ -173,7 +179,7 @@ def search(query, limit=5, root=None):
     toks = memory.tokens_for(query)
     if not toks:
         raise ValueError('q 不能为空（检索需给出词元）')
-    items = index(root)
+    items = index(root, include_archive=False)
     idf = _idf(items)
     hits = []
     for claim in items:

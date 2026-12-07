@@ -1,8 +1,10 @@
 """memory 模块测试：临时目录做记忆根，验证索引/检索/取文/persona 与路径安全。"""
+import datetime
 import json
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 from guard import claims, memory
 
@@ -530,6 +532,72 @@ class MemoryTierTest(unittest.TestCase):
         op, payload, _ = memory.dispatch({'q': ['箱体']}, self.root)
         self.assertEqual(op, 'memory.search')
         self.assertEqual(payload['hits'][0]['file'], 'liehuo-methodology.md')
+
+
+class LayerAndCapacityTest(unittest.TestCase):
+    """分层、容量闸与真实命中记录（2026-12-08）：治记忆膨胀的机械刹车。
+
+    背景：只收一层「激活记忆」时，三周写了 93 篇，库只增不减。
+    分三层（core/active/archive）+ active 硬上限 + 按真实命中点名退役候选。
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        (self.root / 'README.md').write_text('# 记忆索引\n', encoding='utf-8')
+
+    def _write(self, name, body='一句话结论。', **extra):
+        payload = {'file': name, 'name': name[:-3], 'description': '什么时候该看这条',
+                   'type': 'note', 'body': body}
+        payload.update(extra)
+        return memory.write(payload, root=self.root)
+
+    def test_default_layer_active_and_pinned_core(self):
+        self._write('a.md')
+        self._write('b.md', pinned='true')
+        layers = {d['file']: d['layer'] for d in memory._index(self.root) if d['file'] != 'README.md'}
+        self.assertEqual(layers['a.md'], 'active')
+        self.assertEqual(layers['b.md'], 'core')
+
+    def test_bad_layer_rejected(self):
+        with self.assertRaises(ValueError):
+            self._write('a.md', layer='warm')
+
+    def test_archive_leaves_search_but_stays_readable(self):
+        self._write('live.md', body='恒力石化估值口径一句话。')
+        self._write('old.md', body='恒力石化估值口径旧流水。', layer='archive')
+        files = [h['file'] for h in memory.search_docs('恒力石化 估值', root=self.root)['hits']]
+        self.assertIn('live.md', files)
+        self.assertNotIn('old.md', files)
+        self.assertIn('旧流水', memory.read_doc('old.md', root=self.root)['content'])
+
+    def test_capacity_gate_blocks_new_doc_but_not_edits_or_archive(self):
+        with mock.patch.object(memory, 'ACTIVE_MAX_DOCS', 2):
+            self._write('a.md')
+            self._write('b.md')
+            with self.assertRaises(memory.MemoryFull) as ctx:
+                self._write('c.md')
+            self.assertIn('已到上限', str(ctx.exception))
+            self.assertFalse((self.root / 'c.md').exists())
+            self._write('a.md', body='换一句结论。')          # 改已有篇不算净增
+            self._write('d.md', layer='archive')              # 归档层不占额度
+
+    def test_usage_recorded_on_search_and_read(self):
+        self._write('a.md', body='恒力石化估值口径。')
+        memory.search_docs('恒力石化', root=self.root)
+        self.assertEqual(memory.usage_map(self.root).get('a.md'), memory._today())
+
+    def test_audit_reports_capacity_and_retire_candidates(self):
+        self._write('a.md', body='旧口径一句话。')
+        old = (datetime.date.today() - datetime.timedelta(days=200)).isoformat()
+        path = self.root / 'a.md'
+        path.write_text(path.read_text(encoding='utf-8')
+                        .replace(f'updated: {memory._today()}', f'updated: {old}'), encoding='utf-8')
+        report = memory.audit({}, root=self.root)
+        self.assertEqual(report['capacity']['docs'], 1)
+        self.assertEqual(report['capacity']['maxDocs'], memory.ACTIVE_MAX_DOCS)
+        self.assertIn('a.md', [c['file'] for c in report['retireCandidates']])
 
 
 if __name__ == '__main__':

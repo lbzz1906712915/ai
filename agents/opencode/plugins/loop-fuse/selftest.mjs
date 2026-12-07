@@ -30,6 +30,8 @@ cpSync(SRC, `${ROOT}/plugin.ts`)
 const logPath = `${ROOT}/selftest.log`
 process.env.LOOP_FUSE_LOG = logPath
 process.env.LOOP_FUSE_STATE = `${ROOT}/state`
+// 记忆命中旁路落点（模块顶层读环境变量，必须在 import 之前设好）
+process.env.LOOP_FUSE_MEMORY_USAGE = `${ROOT}/memory-usage.jsonl`
 // 目录闸的「宽根」用例默认按 .ignore 兜不住来测（空清单），放行用例在 8e 里单独切到完整清单
 const EMPTY_IGNORE = `${ROOT}/empty.ignore`
 writeFileSync(EMPTY_IGNORE, "# 空清单：模拟 .ignore 没跟着 gates.json 同步\n")
@@ -83,8 +85,24 @@ const call = async (sid, tool, input, step = 1000) => {
   }
 }
 
-// 0. 只剩一个钩子：内容去重（execute.after）已删除，不该再注册
-check("不再注册 execute.after", hooks["execute.after"] === undefined, true)
+// 0. execute.after 只剩「记忆命中旁路」：只记录，不拦、不抛、不改输出
+const memoryUseHook = hooks["execute.after"]
+check("execute.after 已注册（记忆命中旁路）", typeof memoryUseHook === "function", true)
+const MEM_USAGE = `${ROOT}/memory-usage.jsonl`
+let usageThrew = false
+try {
+  await memoryUseHook({ tool: "read", input: { filePath: "/Users/mac/AI/knowledge/user-working-preferences.md" } })
+  await memoryUseHook({ tool: "grep", input: { path: "/Users/mac/AI/knowledge" },
+                    output: "/Users/mac/AI/knowledge/memory-recall-discipline.md:12: 命中" })
+  await memoryUseHook({ tool: "read", input: { filePath: "/Users/mac/AI/Core/guard/memory.py" } })
+} catch {
+  usageThrew = true
+}
+check("记忆命中旁路不拦不抛", usageThrew, false)
+const usageLines = existsSync(MEM_USAGE) ? readFileSync(MEM_USAGE, "utf8").trim().split("\n") : []
+check("记下读过的记忆篇", usageLines.some((l) => l.includes("user-working-preferences.md")), true)
+check("记下 grep 命中的记忆篇", usageLines.some((l) => l.includes("memory-recall-discipline.md")), true)
+check("非记忆文件不记", usageLines.some((l) => l.includes("guard/memory.py")), false)
 
 // 1. 同一调用：短窗口内前 sameInput.n 次放行，再多一次就拦
 const SAME_INPUT_LIMIT = FUSE.sameInput.n
