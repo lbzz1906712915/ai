@@ -406,8 +406,6 @@ MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '09:00')
 MORNING_AUDIO_RETIRES_ON = os.environ.get('GUARD_MORNING_AUDIO_RETIRES_ON', '2026-12-12')
 MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(AI_ROOT / 'output' / '时政早听.mp3'))
-MORNING_AUDIO_DLNA_UDN = os.environ.get('GUARD_MORNING_AUDIO_UDN',
-                                       '2f7027b9-2ba7-406c-add2-a11fbb47cc32')
 OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
 # 夜间固定链（2026-11-26 用户定）：临时目录清理 → 换新 → 隧道巡检 → 隧道签到 → 记忆巩固 →
 # 代码推送合成一条，六步共用这一个排班点，顺序固定。清理放最前：先把隔夜临时文件丢掉再做别的。

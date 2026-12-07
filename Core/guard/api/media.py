@@ -119,7 +119,7 @@ class MediaApi:
         return False
 
     def _handle_voice_stop(self):
-        """停止播放：局域网让音箱退出投播（Stop + 顶掉当前项）并杀本机 afplay；幂等，没在播也回 ok。"""
+        """停止播放：杀掉本机 afplay；幂等，没在播也回 ok。"""
         from .. import morning_audio
         self.send_json(morning_audio.stop_playback())
 

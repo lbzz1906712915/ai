@@ -10,7 +10,7 @@ import threading
 import time
 
 from . import (android_mdns_listen, api_doc_md, api_usage, bai_proxy, chat_contract, config,
-               control, log, morning_audio, opengo_proxy, platform as host, proc, quota_relay,
+               control, log, opengo_proxy, platform as host, proc, quota_relay,
                runtime, schedule, snapshot, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
@@ -113,9 +113,6 @@ def main():
     # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到等，
     # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。
     schedule.start()
-    # 上一次早听播完没发出去的补 Stop：后台线程被进程重启带走时，音箱会一直挂在
-    # 暂停态闪灯（2026-11-08 早上就这样挂了一整天），启动时按 state 里的记录补上。
-    morning_audio.resume_pending_stop()
     # 聊天轮次提醒音：让聊天域事件中枢常驻（没人订阅也不退出），
     # 这样手机没开 App 时"一轮任务结束"仍能立刻响一声（见 chat_contract.Hub.always_on）。
     try:

@@ -715,7 +715,7 @@ _register('android_keepalive', '无线设备保活', '运维',
           '00:05', every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
           max_retries=0)   # 2026-11-19 用户定：它是挂在定时任务里的运维脚本，回定时任务页展示
 _register('morning_audio', '时政早听', '学习',
-          '用局域网 DLNA 把「时政早听」推到小爱音箱播放，不通时回退本机扬声器。'
+          '用本机扬声器播放「时政早听」音频（2026-12-07 起不再推小爱音箱）。'
           '只播到 12 月 12 日，那一班播完排班自毁。',
           lambda logger: _normalize('morning_audio', morning_audio.play_once),
           config.MORNING_AUDIO_TIME, max_retries=0,

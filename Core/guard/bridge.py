@@ -1319,9 +1319,11 @@ def send_prompt(session_id, text, provider=None, model=None, files=None, agent=N
     if delivery:
         # 显式带上：不给时 serve 默认 steer，与旧行为一致
         payload["delivery"] = delivery
-    bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/prompt",
-                    payload=payload, timeout=CMD_TIMEOUT)
-    return {"sessionId": sid}
+    admitted = bridge._request(f"/session/{urllib.parse.quote(sid, safe='')}/prompt",
+                               payload=payload, timeout=CMD_TIMEOUT) or {}
+    # 引擎受理时就给了这条用户消息的 id（steer/queue 都有，投递后历史里 id 不变）：
+    # 端上长按撤回按它定位，不带回去这一轮就只能等历史回填才有 id。
+    return {"sessionId": sid, "messageId": admitted.get("id") or ""}
 
 
 def abort_session(session_id=None):

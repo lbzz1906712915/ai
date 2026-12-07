@@ -117,6 +117,7 @@
 - [fangcun-message-revert-quote](fangcun-message-revert-quote.md) — 长按自己气泡出横排「撤回/引用」：撤回真删引擎上下文，引用原文进待发送附件
 - [browser-bookmark-icon-card](browser-bookmark-icon-card.md) — 方寸浏览器书签改为图标为主的小卡网格，不再一条占一整行
 - [fangcun-wartime-anniversary-broadcast](fangcun-wartime-anniversary-broadcast.md) — 军队时政早听稿只讲整数周年考点：不念年份、不寒暄、不加衔接
+- [fangcun-morning-audio-local-speaker](fangcun-morning-audio-local-speaker.md) — 早听走 Mac 本机扬声器；小爱音箱 DLNA 投播已弃用（回 200 不等于出声）
 - [fangcun-popup-actions-no-glass](fangcun-popup-actions-no-glass.md) — 气泡长按弹层按钮背板只留淡色+边光，不铺白底白雾，也不改窗口模糊
 - [fangcun-process-ending-copy-button](fangcun-process-ending-copy-button.md) — 方寸撤掉「已结束」标记，改为每轮正常收尾在正文末尾放裸复制图标
 
