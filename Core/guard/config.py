@@ -151,6 +151,11 @@ BAI_PROXY_PORT = int(os.environ.get('GUARD_BAI_PROXY_PORT', '8898'))
 # 只绑 127.0.0.1——外部编辑器都跑在本机上，绝不裸奔到局域网。
 OPENGO_PROXY_PORT = int(os.environ.get('GUARD_OPENGO_PROXY_PORT', '8899'))
 
+# TokenHub 的定向转发口（见 tokenhub_proxy.py）：api.tokenhub.market 的权威 DNS 只回
+# 159.75.184.200，那台证书 2026-12-07 02:26 UTC 起过期；同域名 82.157.103.235 证书有效。
+# 证书只签域名，baseURL 填 IP 会 ALTNAME 失败，所以本机开一条口、SNI 仍用原域名。
+TOKENHUB_PROXY_PORT = int(os.environ.get('GUARD_TOKENHUB_PROXY_PORT', '8896'))
+
 # OpenCode Go 分组的本地可见白名单（2026-11-06 用户定案）。
 # 起因：用户在 OpenCode 网页端手动关掉了一批模型分组，但网页版的开关状态本地读不到
 # （引擎 /config、/api/model、opencode.db 三处都没有分组级 enable/disable 字段），

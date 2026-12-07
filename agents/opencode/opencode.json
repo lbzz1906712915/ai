@@ -55,6 +55,19 @@
         }
       }
     },
+    "tokenhub": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "TokenHub",
+      "options": {
+        "baseURL": "http://127.0.0.1:8896/v1",
+        "apiKey": "{env:TOKENHUB_API_KEY}"
+      },
+      "models": {
+        "MiniMax-M4": {
+          "name": "MiniMax M4"
+        }
+      }
+    },
     "cmd": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "Command Code",

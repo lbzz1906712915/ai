@@ -35,6 +35,8 @@ tmp/
 *.pem
 *.key
 *_token*
+# 例外：转发口的契约测试按模块命名，不是密钥文件（2026-12-07 加）
+!Core/tests/test_tokenhub_proxy.py
 *token*.json
 *cookie*.json
 secrets/

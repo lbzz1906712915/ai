@@ -11,7 +11,7 @@ import time
 
 from . import (android_mdns_listen, api_doc_md, api_usage, bai_proxy, chat_contract, config,
                control, log, opengo_proxy, platform as host, proc, quota_relay,
-               runtime, schedule, snapshot, tools)
+               runtime, schedule, snapshot, tokenhub_proxy, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -29,6 +29,7 @@ def shutdown(*_):
     android_mdns_listen.stop()  # mDNS 监听子进程跟守护一起收
     bai_proxy.stop()
     opengo_proxy.stop()
+    tokenhub_proxy.stop()
     # serve_forever 只认 server.shutdown() 置位的停止标志；不在标志位上它永远轮询，
     # 进程就会挂着不退（SIGTERM 卡死）。shutdown() 会阻塞到循环退出，信号处理器
     # 运行在主线程，必须丢到独立线程执行，否则死锁。
@@ -127,6 +128,7 @@ def main():
     quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
     bai_proxy.start()  # Bridge（opencode）侧 b.ai 回环转发口（Node 直连被 DNS 污染，见 bai_proxy.py）
     opengo_proxy.start()  # OpenCode Go 补头转发口（TRAE 无自定义请求头，见 opengo_proxy.py）
+    tokenhub_proxy.start()  # TokenHub 定向转发口（上游默认边缘证书过期，见 tokenhub_proxy.py）
     # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后各家余额由手机直连（见 snapshot.provider_credentials）
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。
     # 工具路由 /v1/* 仅本机回环可调（tools.GatewayHandler 来源闸门）。

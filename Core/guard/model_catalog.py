@@ -16,7 +16,8 @@ import threading
 from . import config, model_store, opengo_catalog
 
 # 供应商 id → 展示名兜底。
-_PROVIDER_NAMES = {'bai': 'b.ai', 'deepseek-official': 'DeepSeek', 'cmd': 'Command Code'}
+_PROVIDER_NAMES = {'bai': 'b.ai', 'deepseek-official': 'DeepSeek', 'cmd': 'Command Code',
+                   'tokenhub': 'TokenHub'}
 
 _LOCK = threading.RLock()
 
