@@ -983,6 +983,31 @@ function coreBriefText(): string {
   }
 }
 
+// ---- 启动自检（2026-12-08）----
+// 钩子注册失败、注入块读不到，以前都只记一行日志：保护全丢了也看不出来。
+// 这里把问题攒成清单，每个会话第一次请求时在正文里说一句——静默降级比故障更难查。
+const selfProblems: string[] = []
+const selfReported = new Set<string>()
+const noContextWarned = new Set<string>()
+let contextHookMissing = false
+
+function addProblem(line: string): void {
+  if (selfProblems.includes(line)) return
+  selfProblems.push(line)
+  log("selfcheck.problem", { problem: line })
+}
+
+function selfReport(sessionID: string, system: any): void {
+  if (!selfProblems.length || selfReported.has(sessionID) || !Array.isArray(system)) return
+  selfReported.add(sessionID)
+  system.push({
+    type: "text",
+    text: "loop-fuse 自检发现问题（保护不全，请把这一段告诉用户）：\n" +
+      selfProblems.map((p) => "- " + p).join("\n"),
+  })
+  log("selfcheck.reported", { sessionID, problems: selfProblems.length })
+}
+
 // ---- 记忆真实命中旁路（2026-12-08）----
 // 守护按「最近还有没有人真用到」点名退役候选，而 AI 主力是 grep/read 直读 knowledge/，
 // 不走守护的检索接口。这里把命中的篇名记成 jsonl 流水，守护 audit 时读走并折叠。
@@ -1026,6 +1051,14 @@ export default Plugin.define({
       const tool = String(e.tool ?? "")
       const input = e.input
       const now = Date.now()
+      // 正文注入通道没挂上时没法在正文里说：这一条通道本身坏了，只能在这里拦一次把它抖出来
+      if (contextHookMissing && !noContextWarned.has(sessionID)) {
+        noContextWarned.add(sessionID)
+        throw new Error(
+          "[loop-fuse 自检] 正文注入通道没挂上（session.context）：核心记忆与只读提醒投不进去，" +
+            "入口闸与熔断仍在。请按文件名读 knowledge/ 里的硬口径，并把这一句告诉用户。",
+        )
+      }
       // 规则文件改过就重读（只 stat，不比内容），改完不必重启 serve
       refreshGates()
       const t = turnOf(sessionID)
@@ -1180,6 +1213,7 @@ export default Plugin.define({
       })
     } catch (err) {
       log("tool.hook.fail", { error: String(err) })
+      addProblem(`扫描闸与熔断没挂上（tool.execute.before）：${String(err).slice(0, 120)}；本次会话没有入口闸与熔断保护`)
     }
 
     // A 的投递口：模型每次请求前，把攒下的那句提醒塞进 system，用一次就丢。
@@ -1195,8 +1229,12 @@ export default Plugin.define({
           if (text) {
             sys.push({ type: "text", text })
             log("core.delivered", { sessionID: sid, chars: text.length, systemParts: sys.length })
+          } else {
+            addProblem(`核心记忆注入块读不到（${CORE_BRIEF_FILE}）：硬口径没注入，按文件名去 knowledge/ 读`)
           }
         }
+        // 自检结果先于提醒投递：保护不全这件事比「你在区分哪两个假设」更该先说
+        selfReport(sid, sys)
         const n = nudges.get(sid)
         if (!n) return
         nudges.delete(sid)
@@ -1211,6 +1249,8 @@ export default Plugin.define({
       })
     } catch (err) {
       log("nudge.hook.fail", { error: String(err) })
+      contextHookMissing = true
+      addProblem(`正文注入通道没挂上（session.context）：${String(err).slice(0, 120)}；核心记忆与只读提醒投不进去`)
     }
 
     // 记忆真实命中旁路（2026-12-08）：只记录，不拦、不抛、不进上下文。
@@ -1227,6 +1267,7 @@ export default Plugin.define({
       })
     } catch (err) {
       log("memory.use.hook.fail", { error: String(err) })
+      addProblem(`记忆命中记录没挂上（tool.execute.after）：${String(err).slice(0, 120)}；退役判据会缺这份命中数据`)
     }
   },
 })

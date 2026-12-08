@@ -533,6 +533,44 @@ check("只写 n 的规则：隔 150 秒窗口已过期（深合并补回 windowM
   await try4("ses_half", "shell", { command: "echo HALF" }, 150_000), "pass")
 delete process.env.LOOP_FUSE_GATES
 
+// ---- 启动自检（2026-12-08）：静默降级要在正文里说一句 ----
+// ① 注入块读不到：钩子都挂上了，但正文里必须出现自检那一段，且每会话只说一次
+process.env.LOOP_FUSE_CORE_BRIEF = `${ROOT}/no-such-core.md`
+cpSync(SRC, `${ROOT}/plugin5.ts`)
+const mod5 = await import(pathToFileURL(`${ROOT}/plugin5.ts`).href)
+const hooks5 = {}
+await mod5.default.setup({
+  tool: { hook: async (n, fn) => { hooks5[n] = fn } },
+  session: { interrupt: async () => {}, hook: async (n, fn) => { hooks5["session:" + n] = fn } },
+})
+const ctx5 = hooks5["session:context"]
+const first5 = []
+ctx5({ sessionID: "ses_self", system: first5 })
+check("注入块读不到时正文里说一句",
+  first5.some((p) => p.text.includes("自检发现问题") && p.text.includes("核心记忆注入块读不到")), true)
+const second5 = []
+ctx5({ sessionID: "ses_self", system: second5 })
+check("自检结果每会话只说一次", second5.length, 0)
+
+// ② 正文注入通道本身没挂上：没法在正文里说，就在第一次工具调用时拦一次把它抖出来
+process.env.LOOP_FUSE_CORE_BRIEF = CORE_BRIEF
+cpSync(SRC, `${ROOT}/plugin6.ts`)
+const mod6 = await import(pathToFileURL(`${ROOT}/plugin6.ts`).href)
+const hooks6 = {}
+await mod6.default.setup({
+  tool: { hook: async (n, fn) => { hooks6[n] = fn } },
+  session: { interrupt: async () => {}, hook: async () => { throw new Error("SDK 改名") } },
+})
+check("context 钩子注册失败时确实没有 context 钩子", hooks6["session:context"], undefined)
+const before6 = hooks6["execute.before"]
+const benign = { sessionID: "ses_noctx", tool: "read", input: { filePath: SRC } }
+let msg6 = ""
+try { await before6(benign) } catch (e) { msg6 = String(e?.message ?? e) }
+check("注入通道坏掉时拦一次把问题抖出来", msg6.includes("正文注入通道没挂上"), true)
+let again6 = "pass"
+try { await before6(benign) } catch (e) { again6 = String(e?.message ?? e) }
+check("自检只拦一次，之后照常放行", again6, "pass")
+
 Date.now = realNow
 console.log(out.join("\n"))
 console.log(`\ninterrupt 触发 ${interrupts.length} 次（应为 0）`)
