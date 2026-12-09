@@ -61,37 +61,52 @@
   .toast.tap { pointer-events:auto; }
   .toast a { color:var(--accent); text-decoration:none; }
 
-  /* 一屏三列：封面当卡片主体，更新信息与看没看都排在封面下方 */
+  /* 一屏三列：封面当卡片主体，集数压在左下角、看没看压在右下角，长按封面出移除 */
   .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:9px 7px; }
   .card { display:flex; flex-direction:column; gap:4px; min-width:0; height:100%; }
   .card:active { opacity:.74; }
+  /* 长按封面不能弹出系统的存图菜单、也不能选中图片 */
+  .shot { position:relative; min-width:0;
+          -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   .cover { position:relative; aspect-ratio:3 / 4; border-radius:11px; overflow:hidden;
            background:var(--card-2); border:1px solid var(--line-soft);
            display:flex; align-items:center; justify-content:center;
            color:var(--muted); font-size:22px; font-weight:700; }
-  .cover img { width:100%; height:100%; object-fit:cover; display:block; }
+  .cover img { width:100%; height:100%; object-fit:cover; display:block;
+               -webkit-user-drag:none; pointer-events:none; }
   .card.fresh .cover { border-color:var(--err); box-shadow:0 0 0 1.5px var(--err); }
-  /* 名字占满两行、更新信息一行：三列并排时行高不同会把底下的标记顶得参差 */
+  /* 压在封面两角的标：半透明底，浅色深色封面都读得清 */
+  .stamp { position:absolute; left:0; right:0; bottom:0; display:flex;
+           align-items:flex-end; justify-content:space-between; gap:4px;
+           padding:5px; pointer-events:none; }
+  .chip { font-size:10px; line-height:1.35; font-weight:600; padding:1px 5px;
+          border-radius:5px; background:rgba(0,0,0,.62); color:#fff;
+          white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  .chip.eps { flex:0 1 auto; }
+  .chip.state { flex:0 0 auto; }
+  .chip.state.new { background:var(--err); color:#fff; font-weight:700; }
+  .chip.state.seen { color:rgba(255,255,255,.78); }
+  /* 下一季已经建号但没上片：等它，不是等人看 */
+  .chip.state.wait { color:var(--warn); border:1px solid var(--warn); }
+  /* 名字两行封顶 */
   .card .name { font-size:12.5px; font-weight:600; line-height:1.34; min-height:2.68em;
                 overflow:hidden; display:-webkit-box; -webkit-line-clamp:2;
                 -webkit-box-orient:vertical; }
-  /* 已看／未看紧贴剧名：名字短就落在名字后面，名字占满两行就贴在第一行右缘 */
-  .title-row { display:flex; align-items:flex-start; gap:4px; }
-  .title-row .name { flex:0 1 auto; min-width:0; }
-  .title-row .mark { flex:0 0 auto; margin-top:2px; }
-  /* 集数一行只放季/集数与取消追更，叉跟着信息走 */
-  .meta-row { display:flex; align-items:center; gap:4px; min-height:24px; margin-top:auto; }
-  .card .meta { flex:1 1 auto; min-width:0; font-size:11px; line-height:1.45; color:var(--muted);
+  /* 搜索页还在用的一行集数 */
+  .card .meta { font-size:11px; line-height:1.45; color:var(--muted); margin-top:auto;
                 white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  /* 看没看过：未看抢眼（红），已看退到背景里 */
-  .mark { font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:6px;
-          letter-spacing:.02em; white-space:nowrap; }
-  .mark.new { background:var(--err); color:#fff; }
-  .mark.seen { color:var(--muted); border:1px solid var(--line-soft); font-weight:600; }
   .delta { font-size:11px; font-weight:700; color:var(--err); }
-  .x { flex:0 0 auto; width:22px; height:22px; border:0; background:transparent;
-       color:var(--muted); border-radius:6px; font:inherit; font-size:12px; line-height:1; }
-  .x:active { background:var(--card-2); }
+  /* 长按后封面压暗，正中浮出移除：整块点下去就删，点别处退出 */
+  .card.picking .cover { filter:brightness(.45); }
+  /* 盖一层透明层：长按落在它上面，系统不会当成图片弹存图菜单 */
+  .hold { position:absolute; inset:0; z-index:1; border-radius:11px; }
+  .del { display:none; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+         align-items:center; justify-content:center; gap:5px; z-index:2;
+         border:0; border-radius:20px; padding:8px 16px; font:inherit;
+         font-size:12.5px; font-weight:700; color:#fff; background:rgba(229,57,53,.94);
+         white-space:nowrap; box-shadow:0 4px 14px rgba(0,0,0,.4); }
+  .card.picking .del { display:inline-flex; }
+  .del:active { background:rgba(190,38,34,.96); }
   .card button.follow { width:100%; border:1px solid var(--line-soft); background:var(--card-2);
                         color:var(--fg-soft); border-radius:8px; padding:4px 0; font:inherit;
                         font-size:11.5px; font-weight:600; min-height:26px; }
@@ -100,6 +115,14 @@
   .empty { text-align:center; color:var(--muted); font-size:13px; padding:16px 10px;
            line-height:1.7; }
   .empty b { color:var(--fg-soft); font-weight:600; }
+  /* 搜不到时先预约：上游搜索只认已上线的剧，没上线的名字也能追 */
+  .reserve { text-align:center; color:var(--muted); font-size:12.5px; line-height:1.7;
+             border:1px dashed var(--line); border-radius:11px; padding:10px 12px; margin-bottom:9px; }
+  .reserve b { color:var(--fg-soft); font-weight:600; }
+  button.go { margin-top:6px; border:1px solid var(--accent); background:transparent;
+              color:var(--accent); border-radius:9px; padding:6px 14px; font:inherit;
+              font-size:13px; font-weight:700; min-height:32px; }
+  button.go:disabled { opacity:.55; }
 
   .sec { display:flex; align-items:center; gap:8px; padding:10px 2px 2px; }
   .sec h3 { font-size:12px; font-weight:700; letter-spacing:.12em; color:var(--muted); }
@@ -209,6 +232,10 @@ const esc = (s) => String(s == null ? '' : s)
  *  先改本地数据再跳——跳系统应用会打断请求，ack 走本地队列，落地了才算两边同步。 */
 function goBilipai(item) {
   if (!item) return;
+  if (item.pending) {
+    hint('《' + item.title + '》还没上线，开播后会自动亮成未看');
+    return;
+  }
   if (!item.viewed) {
     item.viewed = true;
     item.hasNew = false;
@@ -292,7 +319,7 @@ function thumbHtml(item) {
   const ch = esc((item.title || '?').slice(0, 1));
   const src = item.cover || coverCache.get(item.id);
   return src
-    ? '<div class="cover"><img src="' + esc(src) + '" alt="" loading="lazy" ' +
+    ? '<div class="cover"><img src="' + esc(src) + '" alt="" loading="lazy" draggable="false" ' +
       'onerror="this.remove()"></div>'
     : '<div class="cover" data-cover="' + esc(item.id) + '">' + ch + '</div>';
 }
@@ -364,16 +391,43 @@ function watchCovers(root) {
   root.querySelectorAll('.cover[data-cover]').forEach((el) => coverObserver.observe(el));
 }
 
-function metaOf(item) {
-  const parts = [];
-  if (item.hasNew && item.change === 'new-season') parts.push('<span class="delta">新一季</span>');
-  else if (item.hasNew && item.change === 'new-episodes' && item.newEpisodes > 0) {
-    parts.push('<span class="delta">+' + item.newEpisodes + ' 集</span>');
-  } else if (item.hasNew && item.change === 'ended') parts.push('<span class="delta">已完结</span>');
-  // 三列一格只有 120px，更新信息压成一行：季 + 总集数就够判断看到哪
-  parts.push(esc(item.seasonLabel || '第1季'));
-  parts.push(esc(item.episodeCount ? item.episodeCount + ' 集' : '集数未知'));
-  return parts.join(' · ');
+function dayLabel(iso) {
+  const d = new Date(iso || '');
+  if (!iso || isNaN(d.getTime())) return '';
+  return (d.getMonth() + 1) + '-' + d.getDate();
+}
+
+/** 这一部已经看过了、当前季也没涨集，但合集里下一季已经建了号：等它上线。 */
+function waitingNext(item) {
+  return Boolean(item.nextSeasonIndex && item.viewed && !item.hasNew);
+}
+
+/** 等下一季时卡片名直接用下一季的剧名（「…第七季」），点开也跳它。 */
+function nameOf(item) {
+  return (waitingNext(item) && item.nextSeasonTitle) ? item.nextSeasonTitle : item.title;
+}
+
+/** 封面左下角那格：季 + 集数；有新集就直接显示涨了几集，比总集数有用。 */
+function epText(item) {
+  if (item.pending) {
+    const day = dayLabel(item.premiereAt);
+    return '待播' + (day ? ' · ' + day : '');
+  }
+  if (waitingNext(item)) return esc(item.nextSeasonLabel || ('第' + item.nextSeasonIndex + '季'));
+  const season = esc(item.seasonLabel || '第1季');
+  if (item.hasNew && item.change === 'new-episodes' && item.newEpisodes > 0) {
+    return season + ' · +' + item.newEpisodes + '集';
+  }
+  if (item.hasNew && item.change === 'premiere') return season + ' · 已开播';
+  if (item.hasNew && item.change === 'new-season') return season + ' · 新一季';
+  if (item.hasNew && item.change === 'ended') return season + ' · 已完结';
+  return season + ' · ' + (item.episodeCount ? item.episodeCount + '集' : '集数未知');
+}
+
+/** 封面右下角那格：未看抢眼，已看压暗，等下一季时写未上线。 */
+function stateOf(item) {
+  if (waitingNext(item)) return { cls: 'wait', text: '未上线' };
+  return item.viewed ? { cls: 'seen', text: '已看' } : { cls: 'new', text: '未看' };
 }
 
 function renderFollows() {
@@ -384,15 +438,18 @@ function renderFollows() {
       '切到「搜索」页，给想看的剧点<b>追更</b>。</div>';
     return;
   }
-  followList.innerHTML = '<div class="grid">' + items.map((it, i) =>
-    '<div class="card' + (it.hasNew ? ' fresh' : '') + '" data-i="' + i + '">' +
-      thumbHtml(it) +
-      '<div class="title-row"><div class="name">' + esc(it.title) + '</div>' +
-        '<span class="mark ' + (it.viewed ? 'seen">已看' : 'new">未看') + '</span></div>' +
-      '<div class="meta-row"><div class="meta">' + metaOf(it) + '</div>' +
-        '<button class="x" data-act="unfollow" data-i="' + i + '" ' +
-          'title="取消追更" aria-label="取消追更">✕</button></div>' +
-    '</div>').join('') + '</div>';
+  followList.innerHTML = '<div class="grid">' + items.map((it, i) => {
+    const st = stateOf(it);
+    return '<div class="card' + (it.hasNew ? ' fresh' : '') + '" data-i="' + i + '">' +
+      '<div class="shot">' + thumbHtml(it) +
+        '<div class="stamp"><span class="chip eps">' + epText(it) + '</span>' +
+        '<span class="chip state ' + st.cls + '">' + st.text + '</span></div>' +
+        '<div class="hold"></div>' +
+        '<button class="del" data-act="unfollow" data-i="' + i + '" ' +
+          'title="取消追更" aria-label="取消追更">移除</button></div>' +
+      '<div class="name">' + esc(nameOf(it)) + '</div>' +
+    '</div>';
+  }).join('') + '</div>';
 }
 
 async function loadFollows(silent) {
@@ -441,35 +498,57 @@ async function checkOnOpen() {
 }
 
 function cellHtml(item, i, act) {
+  const right = item.upcoming
+    ? ('待播' + (dayLabel(item.premiereAt) ? ' · ' + dayLabel(item.premiereAt) + ' 上线' : ''))
+    : (item.rightText || (item.episodeCount ? item.episodeCount + ' 集' : ''));
+  const actText = item.followed ? '已追更' : (item.upcoming ? '预约' : '追更');
   return '<div class="card">' +
     thumbHtml(item) +
     '<div class="name">' + esc(item.title) + '</div>' +
-    '<div class="meta">' +
-      esc(item.rightText || (item.episodeCount ? item.episodeCount + ' 集' : '')) + '</div>' +
+    '<div class="meta">' + esc(right) + '</div>' +
     '<button class="follow' + (item.followed ? ' on' : '') + '" data-act="' + act +
-      '" data-i="' + i + '">' +
-      (item.followed ? '已追更' : '追更') + '</button>' +
+      '" data-i="' + i + '">' + actText + '</button>' +
   '</div>';
+}
+
+/** 搜不到要说清为什么：上游搜索只认已经上线的剧，还没上线的名字搜不出来，
+ *  只能预约——开播后 check 按名字认领，自动亮成未看。 */
+function reserveHtml(kw, withWhy) {
+  if (!kw) return '';
+  return '<div class="reserve">' +
+    (withWhy ? '没有叫《<b>' + esc(kw) + '</b>》的连载剧——可能还没上线。<br>' : '') +
+    '<button class="go" data-act="followTitle">预约这部剧，上线后提醒</button></div>';
 }
 
 function renderSearch() {
   const box = lists.search;
   const el = $(box.el);
+  const kw = box.kw || '';
   if (!box.items.length) {
-    el.innerHTML = '<div class="empty">没搜到漫剧，换个说法试试</div>';
+    if (!kw) {
+      el.innerHTML = '<div class="empty">输入剧名搜一下</div>';
+      return;
+    }
+    el.innerHTML = '<div class="empty">没搜到同名漫剧<br>它可能还没上线，先预约，上线后自动提醒。<br>' +
+      '<button class="go" data-act="followTitle">预约《' + esc(kw) + '》</button></div>';
     return;
   }
+  // 有结果但没一条同名：上游把不相干的老剧也一起召回了，这种时候最该给预约入口
+  const warn = box.exact === false ? reserveHtml(kw, true) : '';
   el.innerHTML = '<div class="sec"><h3>找到 ' + box.items.length + ' 部' +
-      (box.more ? '（还在翻）' : '') + '</h3><div class="line"></div></div>' +
+      (box.more ? '（还在翻）' : '') + '</h3><div class="line"></div></div>' + warn +
     '<div class="grid">' + box.items.map((x, i) => cellHtml(x, i, box.act)).join('') + '</div>';
   watchCovers(el);
 }
 
 /** 上游的召回比关键词松：真正带这个词的只有几十部，后面还拖着上百条同级漫剧。
- *  有标题带词的，就只给这些（按原顺序）；一个都没有才退回上游给的整批。 */
+ *  有标题带词的，就只给这些（按原顺序）；一个都没有才退回上游给的整批，
+ *  但记下「没有同名的」，搜索页据此给预约入口。 */
 function filterByKeyword(kw) {
   const box = lists.search;
+  box.kw = kw;
   const hit = box.items.filter((it) => (it.title || '').includes(kw));
+  box.exact = hit.length > 0;
   if (hit.length) box.items = hit;
 }
 
@@ -487,6 +566,8 @@ async function doSearch() {
   const box = lists.search;
   box.items = [];
   box.more = false;
+  box.kw = kw;
+  box.exact = null;
 
   const seen = new Set();
   const push = (items) => {
@@ -535,14 +616,40 @@ async function toggleFollow(name, i, btn) {
       await post('/api/v1/manju/unfollow', { id: item.id });
       item.followed = false;
     } else {
-      await post('/api/v1/manju/follow', { id: item.id });
+      await post('/api/v1/manju/follow', {
+        id: item.id,
+        premiereAt: item.premiereAt || '',
+        reserveCount: item.reserveCount || '',
+      });
       item.followed = true;
     }
-    btn.textContent = item.followed ? '已追更' : '追更';
+    btn.textContent = item.followed ? '已追更' : (item.upcoming ? '预约' : '追更');
     btn.classList.toggle('on', item.followed);
     await loadFollows(true);
+    if (item.followed && (item.upcoming || item.pending)) hint('已预约，上线后自动提醒');
   } catch (e) {
     hint((item.followed ? '取消失败：' : '关注失败：') + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/** 一个名字都搜不到时直接预约：交给守护按剧名记账，开播后 check 自动认领。 */
+async function reserveByTitle(btn) {
+  const kw = (lists.search.kw || '').trim();
+  if (!kw) return;
+  btn.disabled = true;
+  try {
+    await post('/api/v1/manju/follow', { title: kw });
+    // 结果列表留着会让 syncFollowFlags 把这张确认卡片刷掉，直接清空
+    lists.search.items = [];
+    lists.search.exact = null;
+    $('searchResult').innerHTML = '<div class="empty">已预约《<b>' + esc(kw) +
+      '</b>》<br>上游一出现这部剧就会亮成未看。<br>' +
+      '<button class="go" data-act="toFollow">去看追更清单</button></div>';
+    await loadFollows(true);
+  } catch (e) {
+    hint('预约失败：' + e.message, true);
   } finally {
     btn.disabled = false;
   }
@@ -564,16 +671,116 @@ document.querySelectorAll('.tab').forEach((t) => {
 $('doSearch').addEventListener('click', doSearch);
 $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
 
+// ---- 长按封面出移除 ----
+// 触摸 + 鼠标两套事件都接：有的 WebView 不发 pointer 事件，长按就完全没反应
+let holdTimer = 0;
+let holdX = 0;
+let holdY = 0;
+let holdFiredAt = 0;
+let lastStart = 0;
+// 只有真的按在「移除」上才认这一下：长按松手补出来的 click 会正好落在刚弹出的按钮上，
+// 不拦就会一松手就把剧删了
+let delArmedAt = 0;
+let lastTouchEndAt = 0;
+
+function cancelHold() {
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+}
+
+function closePick() {
+  document.querySelectorAll('#followList .card.picking')
+    .forEach((c) => c.classList.remove('picking'));
+}
+
+function holdStart(target, x, y) {
+  if (!target || !target.closest) return;
+  // 只认封面，按名字不该出移除
+  const shot = target.closest('.shot');
+  const card = shot && shot.closest('#followList .card');
+  if (!card || target.closest('.del')) return;
+  const now = Date.now();
+  // 一次长按会被 touchstart 和后来的 mousedown 各报一次，只认头一次
+  if (now - lastStart < 80) return;
+  lastStart = now;
+  cancelHold();
+  holdX = x;
+  holdY = y;
+  holdTimer = setTimeout(() => {
+    holdTimer = 0;
+    holdFiredAt = Date.now();
+    delArmedAt = 0;
+    closePick();
+    card.classList.add('picking');
+    if (navigator.vibrate) navigator.vibrate(12);
+  }, 380);
+}
+
+function holdMoved(x, y) {
+  if (!holdTimer) return;
+  if (Math.abs(x - holdX) > 10 || Math.abs(y - holdY) > 10) cancelHold();
+}
+
+followList.addEventListener('touchstart', (e) => {
+  if (e.target.closest('.del')) delArmedAt = Date.now();
+  const t = e.touches[0];
+  if (t) holdStart(e.target, t.clientX, t.clientY);
+}, { passive: true });
+// 手指一滑就是在翻页，别把长按算成按住了
+followList.addEventListener('touchmove', (e) => {
+  const t = e.touches[0];
+  if (t) holdMoved(t.clientX, t.clientY);
+}, { passive: true });
+followList.addEventListener('touchend', (e) => {
+  lastTouchEndAt = Date.now();
+  cancelHold();
+});
+followList.addEventListener('touchcancel', () => {
+  lastTouchEndAt = Date.now();
+  cancelHold();
+});
+followList.addEventListener('mousedown', (e) => {
+  // 手指抬起后浏览器补的 mousedown 不算，只认真正的鼠标按下
+  if (Date.now() - lastTouchEndAt > 600 && e.target.closest('.del')) delArmedAt = Date.now();
+  holdStart(e.target, e.clientX, e.clientY);
+});
+// 有的 WebView 只发 pointer 不发 touch；只借它开头，取消仍走触摸/鼠标
+followList.addEventListener('pointerdown', (e) => {
+  holdStart(e.target, e.clientX, e.clientY);
+});
+followList.addEventListener('mousemove', (e) => holdMoved(e.clientX, e.clientY));
+followList.addEventListener('mouseup', cancelHold);
+followList.addEventListener('mouseleave', cancelHold);
+// 长按封面不该弹出系统的存图/打开图片菜单
+followList.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('.shot')) e.preventDefault();
+});
+
 document.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act]');
   const card = e.target.closest('#followList .card');
   if (!btn) {
+    // 长按松手那一下会补一个 click，别让它顺手把剧打开
+    if (Date.now() - holdFiredAt < 1200) { holdFiredAt = 0; return; }
+    if (card && card.classList.contains('picking')) { closePick(); return; }
+    closePick();
     if (card) goBilipai(follows.items[+card.dataset.i]);
     return;
   }
   const act = btn.dataset.act;
   const i = +btn.dataset.i;
+  if (act === 'followTitle') { reserveByTitle(btn); return; }
+  if (act === 'toFollow') {
+    document.querySelector('.tab[data-view="follow"]').click();
+    return;
+  }
   if (act === 'unfollow') {
+    // 刚弹出来的这一下不删：必须再点一次按钮，避免长按一松手就删掉
+    if (!delArmedAt || Date.now() - delArmedAt > 2000) {
+      holdFiredAt = 0;
+      return;
+    }
+    delArmedAt = 0;
     btn.disabled = true;
     try {
       await post('/api/v1/manju/unfollow', { id: follows.items[i].id });

@@ -107,68 +107,17 @@ description: "在本机改代码、装机、改界面、排查构建或依赖问
 
 # 界面取值（组件库）
 
-组件库在 `Project/fangcun/android/gallery`，宿主 App 只引用不复制。界面知识只在三处：本条技能（硬约束与跨组件约定）、`FathomCatalog.kt`（每个组件的用途/参数/注意事项）、组件页（真样品 + 参数 + 用法）。
+规则只留有闸门的那几条，其余不写；组件的用途、参数、禁忌查登记表，不在这里复述。
 
-## 硬约束（构建闸门会拦）
-
-`tools/check-design-rules.py` 在每次构建前跑，规则改动只改那一个文件：
-
-1. `app/**/ui/**` 不许裸写颜色 `Color(0x…)`，只能取 `FathomColors`。
-2. `app/**/ui/**` 不许裸写字号 `13.5.sp`，只能取 `FathomText` 或 `MaterialTheme.typography`。
-3. `ui/feature/**`、`ui/shell/**` 不许 import `android.widget.*` / `android.view.View`。
-4. `:gallery:components` 里每个公开 `@Composable` 必须在 `FathomCatalog.kt` 登记，gallery 目录除外。
-5. 页面里不许出现 `FathomGlassMist.Black` / `White`——玻璃雾一律跟主题（不传 `mist`）。
-6. 主题色不许被顶层 `val` 冻结：要用 `get() =` 或在使用处现取，否则切主题不换色。
-
-派生闸门：`tools/gen-component-doc.py --check` 比对 `assets/components.json` 与登记表/源码，过期就构建失败——组件索引是生成物，改源头再生成。
-
-## 归属与入库
-
-- 组件库是公共组件的唯一归属与验收标准；其他 App 只引用，不复制、不另包一层。App 侧只写业务页面与接线。
-- 入库四步：实现 → 在 `FathomCatalog.kt` 登记（name/zh/purpose/params/source/usage/arguments/notes）→ 在 `FathomSamples.kt` 摆可点样品 → 页面收敛调用。少一步就是半成品。
-- 调试里改的组件落回组件库并重新登记，宿主只留接线。库里没有的按钮、卡片、开关不自造，先按四步入库。
+- 组件库在 `Project/fangcun/android/gallery`（`:gallery:components`），由 AI资产 App 拥有并在它的「组件库」板块展示，没有独立的「组件库 App」；宿主 App 只引用不复制。
+- 构建前跑 `tools/check-design-rules.py`，编号与报错文案一致；`POST /v1/android/build` 已自动跑（方寸／AI资产／浏览器／聆四个宿主），不通过就不构建：
+  - R1 界面代码不裸写颜色，只取 `FathomColors`；R2 不裸写字号，只取 `FathomText` / `MaterialTheme.typography`。
+  - R3 Compose 区（`ui/feature/**`、`ui/shell/**`）不 import `android.widget.*` / `android.view.View`。
+  - R4 `:gallery:components` 的公开 `@Composable` 必须在 `FathomCatalog.kt` 登记。
+  - R5 玻璃雾跟主题（不传 `mist`）；底面是封面光晕/近黑底时传 `host = FathomGlassHost.Aura`（整块白雾 + `FathomGlass.auraSheetBlurRadius`），页面不许写死 `FathomGlassMist.Black/White`；R6 主题色不许被顶层 `val` 冻结。
+  - R7 每个 `<activity>` 必须声明 `android:configChanges`（至少 `orientation|screenSize`）：横竖屏切换只重排、不重建，重建会把用户弹回首页。
+  - R8 `ui/**` 下公开 `@Composable` 必须在 `FathomCatalog.kt` 登记，或是页面入口（`Screen`/`Page`/`App` 结尾），或在 `tools/design-gate-allowlist.txt` 里；新写的通用小组件先入库，不在页面里自造。
+- 派生闸门：`tools/gen-component-doc.py --check` 比对 `assets/components.json` 与登记表/源码，过期就构建失败。
+- 玻璃抽屉只有组件库一份：`FathomBottomDrawer`（`host`／`blurRadius`／`widthFraction`／`scrimAlpha`／`edgeShadow`／`blockGestures`）；列表边缘渐隐用 `Modifier.fathomScrollEdgeFade(listState)`（封面光晕底）或 `Modifier.fathomOverflowFade(listState)`（单一底色）。页面不再自造抽屉与渐隐。
+- 登记一条要填齐 name/zh/purpose/params/source/usage/arguments/notes；样品摆在 `FathomSamples.kt`。
 - 组件怎么查（别整篇读）：`python3 tools/component-lookup.py` 列清单，加关键词检索，`--name FathomCard` 取一个的完整口径，`--list-tokens` 看 token。
-
-## 配色
-
-- 三档调色板：深色、浅色、透明（面变薄、前景同深色）。方寸与 AI资产只用深/浅两档（`applyDark`）；聆的深色档走透明（`applyTransparent`），为的是封面沉浸页透出底图。每套只锁 5 个核心色（底、面板、正文、次要、强调），描边、软底、状态色全部派生。
-- 语义固定：底色＝整页背景，面板＝卡片与侧栏，正文＝主文字，次要＝说明，强调＝主按钮与高亮。
-- `FathomColors.White` 是语义位「正文前景色」，不是字面白色；`AccentInk` 是压在强调色上的字。按语义位对，不按颜色名字直觉对。
-- 切档只改 `FathomThemeState.applyDark(Boolean)` / `applyTransparent()`；新增颜色在三套 `FathomPalette` 各加一个语义位，再在 `FathomColors` 挂 getter。浅色不纯白，底与卡面靠层次区分不靠描边。
-
-## Token 与排布
-
-- 取值唯一真相在 `gallery/components/.../FathomTokens.kt`，页面只引名字，不写字面量。间距取 `FathomSpace`（页左右 `pageEdge`、组内 `groupGap`、组间 `sectionGap`），圆角 `FathomRadius`，时长 `FathomDuration`，断点 `FathomBreakpoint`（`tablet`=600dp、`threeColumn`=750dp）。
-- 默认按平板做再降级：除非当次明确说「不考虑平板」，每页都要出手机与平板两种排布；只做手机＝没做完。
-- 宽度用 `BoxWithConstraints` 读实际可用宽度，不读设备型号、不写字面量。平板只换容器（列数、间距、是否常驻侧栏），不另写一份页面；每列有最大宽，不把手机那行拉满。
-- 交互等价：手机上能做的平板上都要能点到，平板常驻栏不许是唯一入口。
-
-## 字号与字体
-
-- 正文 Inter，代码/路径/端口 `FathomFonts.Mono`（IBM Plex Mono）；两套 ttf 内置，不走接口取。
-- 页面只取 `MaterialTheme.typography.<槽位>`，不写 `fontSize` / `lineHeight` / `letterSpacing` / `fontFamily`。常用：`titleMedium` 页面顶栏、`titleSmall` 卡片标题、`bodyMedium` 正文与说明（普通页面一律用它）、`bodySmall` 路径/时间/计数、`labelSmall` 角标；标题与分组小标题加 `SemiBold`。
-- 字号缩放只有一份 App 倍率（`FathomFontScale`：0.9 / 1.0 / 1.15 / 1.3），最终倍率 = 系统档位 × App 倍率，页面不自己缩；滑条一律用 `FathomFontSizeRow`，拖动只改预览、松手才提交。方寸与浏览器重写 `Configuration.fontScale`，Compose、原生 View 一起换，所以提交后要重建 Activity；AI资产是纯 Compose，直接乘 `LocalDensity.fontScale`，不重建，WebView 里的网页字号不跟。
-
-## 动效
-
-- 参数只有 `Motion` 一套：`spatial` 管位移/缩放/尺寸（约 260ms）、`spatialFast` 管按压这类高频小动作、`fade` 管透明度/颜色（160ms）。页面不写 `spring(...)` / `tween(...)` 数字。
-- 浮层（弹出按钮、菜单、就地玻璃浮层）与高度变化直接用组件：高度弹性用 `FathomResize`（`Modifier.fathomResize()`），不裸用 `animateContentSize`；不自己写 Popup、垫层与进出场动画。各组件的手感与禁忌见登记项。
-- 已认可的手感参数（惯性、阻尼、跟随系数）就是基准，不按物理公式整体换算；要改只按用户当次描述的偏差单点调一个系数，留可回退旧值。
-
-## 页头与页面骨架
-
-- AI资产 App 的页骨架统一走 `gallery/src/.../docs/DocsChrome.kt`：`DocsPageColumn`（自带 `pageEdge`、系统栏让位）、`DevHeaderRow` / `DevTopBar`、`DocsPageSidePanel`；把手让位、行高与中线对齐的细则在该文件注释里，页面不各写一套 `Row`。
-- 子页面（组件详情、记忆整篇、设置、接口地址）不挂把手与侧栏，`startInset` 归零；页面自己的侧栏挂在整页最外层当兄弟层，不塞进 `DocsPageColumn`。
-- 一层只包一条 `DocsPageColumn`；要铺满的阅读页给自己那条传 `edge = 0.dp`，页头补回 `pageEdge`。
-
-## 提示与空态
-
-- 结果与失败只走 `FathomNoticeHost`；空态 `EmptyHint`、行内加载 `LoadingHint`、整块 `LoadingBlock`。原生 `Toast` 与自拼提示条不再新增，超时如实改错误文案。
-
-## 草稿口径
-
-- 每个可见元素都落到已登记组件；只引 token 名，不写 hex、不写 dp/sp 字面量。
-- 草稿要能点、能滚、能拖，不用动画冒充，不摆常驻无限循环动画。
-- 异步数据未返回显示加载态；接口失败与尚未加载分开显示，不拿默认值（`false`/`0`/空串）当业务状态。
-- 每个节点标映射：组件名 + 关键参数 + 数据字段 + 空值/加载态。
-- HTML 草稿与 `*-spec.md` 写 `~/AI/.tmp/`，文件名带项目名；用户确认前不改正式 App。

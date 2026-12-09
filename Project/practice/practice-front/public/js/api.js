@@ -77,7 +77,7 @@
   API.settlePracticeItem = function(sessionId, itemId, answer){
     return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/settle',jsonOptions('POST',{session_item_id:itemId,selected_answer:answer||null}));
   };
-  API.saveAnswer = function(sessionId,itemId,answer){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/answers/'+encodeURIComponent(itemId),jsonOptions('PUT',{selected_answer:answer||null})); };
+  API.saveAnswers = function(sessionId,answers){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/answers',jsonOptions('PUT',{answers:answers||[]})); };
   API.saveDraft = function(sessionId,itemId,draft){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/drafts/'+encodeURIComponent(itemId),jsonOptions('PUT',{draft:draft})); };
   API.savePracticeState = function(sessionId, status, elapsedSeconds){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/state',jsonOptions('PUT',{status:status,elapsed_seconds:Math.max(0,Math.floor(elapsedSeconds||0))})); };
   API.submitPractice = function(sessionId,elapsedSeconds,answers){ return request('/practice-sessions/'+encodeURIComponent(sessionId)+'/submit',jsonOptions('POST',{elapsed_seconds:elapsedSeconds,answers:answers||[]})); };

@@ -24,9 +24,11 @@ Fun-ASR 认官方那段中文热词块，同一批句子「会话/紫胧阁/Open
 对外只有三个函数：[warm]、[status]、[transcribe]。接口见 `guard/api/asr.py`。
 """
 import json
+import os
 import pathlib
 import select
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -397,6 +399,9 @@ def _spawn():
     work.mkdir(parents=True, exist_ok=True)
     runner = work / 'dictation_runner.py'
     runner.write_text(_RUNNER, encoding='utf-8')
+    # 上一轮没收干净的 worker 先清掉：它们各自把模型留在内存里，
+    # 几个一起跑会互相抢到全部超时（2026-12-09 用户报转写失败就是这么堆出来的）
+    _reap_stray(runner)
     _log = open(pathlib.Path(config.STATE_DIR) / 'dictation-worker.log', 'ab', buffering=0)
     # PATH 由 child_env 统一补齐（ffmpeg 等自装工具要能被 mlx-audio 内部直接 exec）
     env = config.child_env({'HF_ENDPOINT': config.ASR_HF_ENDPOINT})
@@ -413,7 +418,40 @@ def _spawn():
         bufsize=1,
         cwd=str(work),
         env=env,
+        # 自成进程组：uv 只是外壳，模型跑在它的子进程里，收的时候要连子进程一起收
+        start_new_session=True,
     )
+
+
+def _reap_stray(runner):
+    """按命令行收掉没被本进程记录的旧 worker（含 uv 外壳）。"""
+    try:
+        out = subprocess.run(['pgrep', '-f', str(runner)], capture_output=True,
+                             text=True, timeout=5).stdout
+    except Exception:  # noqa: BLE001 — 清残留失败不能挡着开新进程
+        return
+    for pid in out.split():
+        if not pid.isdigit():
+            continue
+        try:
+            os.kill(int(pid), signal.SIGKILL)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _kill_tree(proc):
+    """连进程组一起收：只 kill uv 会把 python 留下，它一直占着模型。"""
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:  # noqa: BLE001
+        try:
+            proc.kill()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        proc.wait(timeout=5)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _kill_locked():
@@ -425,11 +463,7 @@ def _kill_locked():
     _ready = False
     _ready_event.clear()
     if proc is not None:
-        try:
-            proc.kill()
-            proc.wait(timeout=5)
-        except Exception:  # noqa: BLE001
-            pass
+        _kill_tree(proc)
     if log is not None:
         try:
             log.close()

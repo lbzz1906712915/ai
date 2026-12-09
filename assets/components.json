@@ -102,11 +102,12 @@
     {
       "key": "Motion",
       "zh": "动效与过渡",
-      "count": 3,
+      "count": 4,
       "names": [
         "FathomFade",
         "springIn",
-        "FathomOverflowFade"
+        "FathomOverflowFade",
+        "fathomScrollEdgeFade"
       ]
     },
     {
@@ -561,9 +562,9 @@
       "zh": "分段选择",
       "group": "Action",
       "groupZh": "按钮与操作",
-      "purpose": "一排等宽小格的三选一（主题跟随/浅色/深色这类），选中项强调浅底",
-      "params": "items、selected、onSelect、label（默认 toString）、modifier",
-      "usage": "FathomSegmented(\n    items = ThemeMode.entries,\n    selected = mode,\n    onSelect = { onSelect(it) },\n    label = { it.label },\n)",
+      "purpose": "一排等宽小格的三选一（主题跟随/浅色/深色这类），选中项强调浅底；给了 track 就整排铺一层胶囊底",
+      "params": "items、selected、onSelect、label（默认 toString）、track、modifier",
+      "usage": "FathomSegmented(\n    items = ThemeMode.entries,\n    selected = mode,\n    onSelect = { onSelect(it) },\n    label = { it.label },\n)\n\n// 跟同一块区域里的输入框/卡片用同一种半透底（不做玻璃）\nFathomSegmented(\n    items = listOf(\"单曲\", \"专辑\"),\n    selected = tab,\n    onSelect = { tab = it },\n    track = fieldFill,\n)",
       "arguments": [
         {
           "name": "items",
@@ -590,6 +591,12 @@
           "note": ""
         },
         {
+          "name": "track",
+          "type": "Color?",
+          "default": "",
+          "note": ""
+        },
+        {
           "name": "modifier",
           "type": "Modifier",
           "default": "",
@@ -599,7 +606,8 @@
       "notes": [
         "页面不再写「weight(1f) + clip + background(if active)」这套三段式",
         "超过四档就别用分段选择：挤成一条细格子，点不中",
-        "语义是 Role.Tab，读屏会念「已选中」"
+        "语义是 Role.Tab，读屏会念「已选中」",
+        "底色单一或半透的页面用 track 跟旁边的输入框/卡片对齐；这一档不做玻璃（玻璃只给浮层、抽屉、卡片这类需要透出下层画面的面）"
       ],
       "tokens": [],
       "summary": "",
@@ -1838,8 +1846,8 @@
       "group": "Navigation",
       "groupZh": "导航与抽屉",
       "purpose": "底部抽屉：从屏幕底边滑上来的一块玻璃面板，默认占屏高 70%，给「只有列表」的子页面用——点遮罩或系统返回整块退下去，不占正文宽度；抽屉自己不带页头（无标题、无返回）。与侧边栏 FathomDrawer 分工不同：侧栏是模块常驻导航，这里是一次性的内容层",
-      "params": "visible、onDismiss、heightFraction、modifier、content",
-      "usage": "FathomBottomDrawer(\n    visible = servicesOpen,\n    onDismiss = { servicesOpen = false },\n    content = { ServicesScreen(onBack = { servicesOpen = false }) },\n)",
+      "params": "visible、onDismiss、heightFraction、host、blurRadius、widthFraction、scrimAlpha、edgeShadow、blockGestures、predictiveBack、modifier、content",
+      "usage": "FathomBottomDrawer(\n    visible = servicesOpen,\n    onDismiss = { servicesOpen = false },\n    content = { ServicesScreen(onBack = { servicesOpen = false }) },\n)\n\n// 底面是封面光晕/近黑底的宿主（聆）：整块改白雾、更厚的模糊、平板收窄\nFathomBottomDrawer(\n    visible = state.showRanking,\n    onDismiss = { state.closeRanking() },\n    heightFraction = 0.55f,\n    host = FathomGlassHost.Aura,\n    blurRadius = FathomGlass.auraSheetBlurRadius,\n    widthFraction = if (isTablet) 0.5f else null,\n    scrimAlpha = 0.12f,\n    edgeShadow = false,\n    blockGestures = true,\n) { RankingScreen(state) }",
       "arguments": [
         {
           "name": "visible",
@@ -1860,6 +1868,48 @@
           "note": ""
         },
         {
+          "name": "host",
+          "type": "FathomGlassHost",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "blurRadius",
+          "type": "Dp",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "widthFraction",
+          "type": "Float?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "scrimAlpha",
+          "type": "Float",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "edgeShadow",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "blockGestures",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "predictiveBack",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
           "name": "modifier",
           "type": "Modifier",
           "default": "",
@@ -1873,11 +1923,14 @@
         }
       ],
       "notes": [
-        "高度：统一 70%（FathomBottomDrawerHeight.fraction），页面不许自己传别的比例",
-        "材质：面板是液态玻璃（原生 backdrop 模糊 + 断光边，顶部两角 FathomRadius.sheet），雾跟主题走：浅色白雾、深色黑雾，浓度走 FathomGlass.panelMistAlpha；系统不支持模糊时退回 FathomColors.Panel",
+        "高度：方寸统一 70%（FathomBottomDrawerHeight.fraction），聆的 sheet 统一 55%；按宿主定档，页面不许自己另调比例",
+        "材质：面板是液态玻璃（原生 backdrop 模糊 + 断光边，顶部两角 FathomRadius.sheet）；雾由 host 决定——Themed 跟主题（浅色白雾、深色黑雾），Aura 一律白雾；系统不支持模糊时退回 FathomColors.Panel",
+        "模糊口径：Aura 宿主的底面是整片封面光晕，22dp 糊不成块，用 FathomGlass.auraSheetBlurRadius（40dp）；页面不要自己写 dp 数字",
         "抽屉不画页头：没有标题、没有左上角返回（2026-11-22 用户定），页面内容从面板顶部开始；关闭靠点遮罩或系统返回",
         "面板里的 FathomCard / FathomListCard 会自动切成玻璃（LocalFathomGlassPanel），雾与面板同一套；FathomButton 的 Ghost 档与 FathomIconButton 也会切玻璃；不要在抽屉里再铺实心底",
         "上方阴影与侧栏外沿投影同一套：不压暗整屏，只从面板顶边往上铺一片由浅到深的竖向渐变（顶 38% → 中 20% → 面板边 0），位置固定、开合只改浓度；不要改成整屏 scrim，也不要跟着面板上下平移",
+        "压暗与阴影二选一：宿主自己铺了 scrim（scrimAlpha > 0）就把 edgeShadow 关掉，两层叠起来面板上沿会发黑",
+        "面板里的列表要挂 Modifier.fathomScrollEdgeFade(listState)（封面光晕底）或 Modifier.fathomOverflowFade(listState)（单一底色），内容滚出边缘那一侧才不会被硬切",
         "退场动画期间 content 还会再画一帧，宿主一直传同一个页面即可，不用在 visible=false 时清空数据",
         "文件页（FilesScreen）、日志页与设置页这类整页表单/双栏页不进抽屉，保持整页滑入"
       ],
@@ -2155,7 +2208,7 @@
       "group": "Overlay",
       "groupZh": "浮层与菜单",
       "purpose": "长按/点按后贴在锚点边上的紧凑文字菜单（会话行长按、下拉选择这类）：行高 30dp、宽度随文字，不再是 Material DropdownMenu 的一大坨",
-      "params": "open、onDismiss、items、side（Below/Above）、align（Start/End）、gap、minWidth、maxWidth、openHaptic、anchor",
+      "params": "open、onDismiss、items、side（Below/Above）、align（Start/End）、gap、minWidth、maxWidth、openHaptic、blurBehind、anchor",
       "usage": "var open by remember { mutableStateOf(false) }\n\nFathomMenu(\n    open = open,\n    onDismiss = { open = false },\n    items = listOf(\n        FathomMenuItem(\"创建分支\") { fork() },\n        FathomMenuItem(\"删除\", danger = true, separatorBefore = true) { remove() },\n    ),\n) {\n    SessionRow(onLongClick = { open = true })\n}",
       "arguments": [
         {
@@ -2208,6 +2261,12 @@
         },
         {
           "name": "openHaptic",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "blurBehind",
           "type": "Boolean",
           "default": "",
           "note": ""
@@ -2505,7 +2564,7 @@
       "group": "Glass",
       "groupZh": "玻璃与背景",
       "purpose": "任意形状（卡片圆角、胶囊、抽屉顶弧）的液态玻璃面板：系统原生 backdrop 模糊 + 黑/白雾 + 断光边，透明主题下卡片/工具条/浮层都用它，让页面自己的背景透上来；标准规范：雾一律跟主题（深色黑雾、浅色白雾），页面不写死",
-      "params": "shape、blurBackground、blurRadius、blurStrength、mist、mistAlpha、panel、tint、tintAlpha、wash、rim、fallback",
+      "params": "shape、blurBackground、blurRadius、blurStrength、mist、mistAlpha、host、panel、tint、tintAlpha、wash、rim、fallback",
       "usage": "FathomGlassSurface(\n    shape = RoundedCornerShape(topStart = FathomRadius.sheet, topEnd = FathomRadius.sheet),\n    blurRadius = 40.dp,\n    // 雾一律跟主题（深色黑雾、浅色白雾）：不要传 mist，也不要自己染色\n) { Text(\"面板内容\") }",
       "arguments": [
         {
@@ -2547,6 +2606,12 @@
         {
           "name": "mistAlpha",
           "type": "Float?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "host",
+          "type": "FathomGlassHost?",
           "default": "",
           "note": ""
         },
@@ -2597,6 +2662,7 @@
         "装饰层必须 matchParentSize：写成 fillMaxSize 会把面板撑成整屏大，顺手吃掉整页的滑动",
         "雾只有黑/白两档，且必须跟主题（2026-11-25 用户定标准）：深色档黑雾把下层压深托白字，浅色档白雾把下层提亮托深字；所有玻璃面板都不传 mist，页面写死 Black / White 构建闸门直接拦",
         "雾的浓度用 mistAlpha 调，不传走形态默认；`mistAlpha = 0f` 就是只模糊不下雾",
+        "宿主底面是封面光晕/近黑底（聆这类透明档）时传 host = FathomGlassHost.Aura：黑雾压在近黑底上等于没做玻璃，整块会变成黑板（2026-11-23 用户报「所有抽屉透明效果都没了」），所以这一档整块改白雾，模糊也用 FathomGlass.auraSheetBlurRadius；页面里仍然不许写死 mist",
         "整块大面板（底部抽屉、侧栏）的浓度取 FathomGlass.panelMistAlpha：白雾按大面积调淡，黑雾用默认档",
         "玻璃背板里的元素必须同属一套玻璃（2026-11-23 用户定）：背板传 `panel = true`，里面的 FathomCard / FathomListCard / 幽灵按钮自动切玻璃；没单独指定 mist 的里层玻璃沿用外层的雾（LocalFathomGlassMist），浓度按 panelMistAlpha 算，所以白雾面板里不会再冒出一张黑雾卡片",
         "边光：只描朝正文那一侧——左侧栏描右沿，右侧栏描左沿；上、下与贴屏幕那一侧不描线（2026-11-22 用户定）。贴屏幕的三边再描一圈，就成了给屏幕加内框，侧栏看着像嵌进去的一块板。走 FathomGlassSurface 的 rim = FathomRim.OnlyRight / OnlyLeft，不在页面里另画",
@@ -3027,11 +3093,56 @@
         "输入框用带 scrollState 的新 BasicTextField（TextFieldState + TextFieldLineLimits.MultiLine），滚动位置直接读，不用测量也不用猜光标",
         "输入框上/下边缘由输入框自己的滚动位置决定：scrollState.value > 0 淡上沿，value < maxValue 淡下沿，两侧各归各的",
         "输入框用 strength = 0.9f：卡面底色是深灰，六成那种浓度肉眼几乎看不出",
-        "边缘渐隐只看“首/末一项真的越出视口”，不要拿 canScrollForward 判：它把内边距和键盘动画的余量也算进去，底边会一直糊着"
+        "边缘渐隐只看“首/末一项真的越出视口”，不要拿 canScrollForward 判：它把内边距和键盘动画的余量也算进去，底边会一直糊着",
+        "底面是封面光晕/壁纸、没有单一底色可填时改用 Modifier.fathomScrollEdgeFade(listState)：它用 DstIn 把内容本身淡成透明，不盖任何底色"
       ],
       "tokens": [
         "FathomSpace.xxxl = 24dp"
       ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomOverflowFade.kt"
+    },
+    {
+      "name": "fathomScrollEdgeFade",
+      "zh": "滚动边缘渐隐（透明版）",
+      "group": "Motion",
+      "groupZh": "动效与过渡",
+      "purpose": "滚动列表的边缘渐隐，内容滚出上/下边缘那一侧把内容本身淡成透明：给底面是封面光晕、壁纸这类没有单一底色的宿主用，列表内容不会被硬切在面板边上",
+      "params": "state、enabled、topFraction、bottomFraction",
+      "usage": "val listState = rememberLazyListState()\nLazyColumn(\n    state = listState,\n    modifier = Modifier.fillMaxSize().fathomScrollEdgeFade(listState),\n) { … }",
+      "arguments": [
+        {
+          "name": "state",
+          "type": "LazyListState",
+          "default": "",
+          "note": "列表状态：量首/末一项真的越出视口多少来判两侧是否还有内容"
+        },
+        {
+          "name": "enabled",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "topFraction",
+          "type": "Float",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "bottomFraction",
+          "type": "Float",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "与 FathomOverflowFade 分工：那条填容器底色（页面、卡片、输入框），这条不填任何底色（封面光晕、壁纸底）；底色单一就用前者",
+        "滚到头（那一侧没有内容越出视口）就不画，渐隐不会一直挂着",
+        "列表里的玻璃卡片要关掉原生 backdrop 模糊（blurBackground = false）：那种模糊由合成器直接取真实背景，会跑出渐隐图层、溢到列表边界之外",
+        "玻璃抽屉里的列表统一挂这一条：面板本身是玻璃，列表内容溢出边缘那一侧要跟着化开"
+      ],
+      "tokens": [],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomOverflowFade.kt"
     },

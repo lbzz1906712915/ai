@@ -67,3 +67,11 @@ CPU/内存/磁盘这类占用指标 ≥80% 转黄、≥90% 转红；电量反过
 **Why:** 用户原话「将这些东西写到组件库里面，比如全屏加载状态，还有文字的淡入淡出效果，都要形成一整套设计体系。还有帮我整理一下现在的你的组件库，感觉有些混乱」——他要的是成套规范，不是单个组件能跑。
 
 **How to apply:** 新增能力先看同类已有档位，能并入就并入；页面侧只调参数，不复写时长与曲线。
+
+<!-- claim: id=C-9b7f21 kind=rule since=2026-12-09 links=C-7212de -->
+### 抽屉与边缘渐隐收进组件库，聆纳入设计闸门并随构建自动跑
+玻璃抽屉只有组件库一份：`FathomBottomDrawer` 加 `host`（`FathomGlassHost.Aura`＝封面光晕底，整块白雾 + `FathomGlass.auraSheetBlurRadius`）、`blurRadius`、`widthFraction`、`scrimAlpha`、`edgeShadow`、`blockGestures` 参数，聆删掉自造的 `GlassBottomSheet`；滚动边缘渐隐用 `Modifier.fathomScrollEdgeFade`（透明版，封面光晕底用）。设计闸门覆盖四个宿主（方寸／AI资产／浏览器／聆），`POST /v1/android/build` 构建前自动跑，不通过就不构建。
+
+**Why:** 用户要「做一套组件库规范，设计所有 App 都按规范复用，改一个地方生效所有地方」，并问「当前 AI 流程是不是这样做的」。实测聆自己造了抽屉与渐隐两套，闸门当时只覆盖三个模块、不随构建跑——「改一处生效」在聆这一侧是断的。
+
+**How to apply:** 页面里不许再写 `mist = FathomGlassMist.White/Black`（R5 拦），要白雾就传 `host = FathomGlassHost.Aura`；新组件先入库登记再引用（R4/R8 拦）；闸门白名单只许减不许增。

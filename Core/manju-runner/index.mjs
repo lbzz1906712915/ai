@@ -40,7 +40,8 @@ function statusOf(s) {
   return null;
 }
 
-/** 统一成守护要的形状：只留页面用得上的字段，日期/覆盖图的过期字段一律丢掉。 */
+/** 统一成守护要的形状：只留页面用得上的字段，日期/覆盖图的过期字段一律丢掉。
+ *  待播日历的条目不回 right_text，`online` 与 `publish_at` 才是判断「还没上线」的依据。 */
 function brief(s, extra) {
   return Object.assign({
     id: s.id || s.series_id,
@@ -52,6 +53,9 @@ function brief(s, extra) {
     seasonIndex: s.season_index || 1,
     albumId: s.related_album_id || '',
     multiSeason: Boolean(s.is_multi_season),
+    online: typeof s.online === 'boolean' ? s.online : null,
+    publishAt: s.publish_at || '',
+    heat: s.heat || '',
   }, extra || {});
 }
 
@@ -109,6 +113,39 @@ const ops = {
       dates: page.dates || [],
       items: page.items.map((s) => brief(s)),
     };
+  },
+
+  /**
+   * 待播：把日历往后几天的条目一次拿全，只留还没上线的。
+   * 搜索接口只认已建好的剧集，没上线的剧在那儿搜不到，只有日历里能看到；
+   * 所以「追一部还没出的剧」要先从这里按名字找。一天一页，串行打，单天失败跳过。
+   */
+  async upcoming({ days = 8 } = {}) {
+    const c = await getClient();
+    const today = await c.newReleases({});
+    const base = String(today.date || '');
+    const dates = (today.dates || [])
+      .map((d) => (typeof d === 'string' ? d : (d.date || d.day || '')))
+      .filter(Boolean);
+    const seen = new Set();
+    const out = [];
+    const push = (items) => {
+      for (const s of items || []) {
+        const b = brief(s);
+        if (!b.id || seen.has(b.id)) continue;
+        seen.add(b.id);
+        out.push(b);
+      }
+    };
+    push(today.items);
+    const future = dates.filter((d) => d > base).slice(0, Math.max(0, days - 1));
+    for (const d of future) {
+      try {
+        const p = await c.newReleases({ date: d });
+        push(p.items);
+      } catch (e) { /* 单天拿不到就跳过，别让整批待播作废 */ }
+    }
+    return { today: base, dates, items: out.filter((s) => s.online === false || !s.episodeCount) };
   },
 
   /**

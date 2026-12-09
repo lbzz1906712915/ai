@@ -36,6 +36,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | POST | `/questions/fix-stem` | 修改题干/解析文字：题库与全部历史快照一起改，不动作答、判定与统计 |
 | DELETE | `/questions/{id}` | 删除题目（应用内全链路不可见） |
 | GET | `/question-sets` | 题集列表 |
+| POST | `/question-sets` | 用已有题目新建题集（题目先经 `POST /questions` 入库） |
 | PUT | `/question-sets/titles` | 批量改题集标题（只改显示名） |
 | DELETE | `/question-sets/{id}` | 删除题集（不删除题目本身） |
 | DELETE | `/question-sets/{id}/questions/{question_number}` | 从指定题集移除页面题号对应的一道题；不删除题库题目，清理进行中会话里的该题，保留历史已提交记录 |
@@ -51,8 +52,7 @@ Practice 内部本机接口默认不需要认证；公网入口由统一守护�
 | POST | `/practice-sessions` | 开始练习（`settle_mode`：`immediate` 翻题即结算落库 / `deferred` 交卷时统一结算，默认 `deferred`） |
 | GET | `/practice-sessions/incomplete` | 动态查询已作答但未完成的题集会话，只返回会话摘要、不含题目内容 |
 | GET | `/practice-sessions/{id}` | 载入指定练习（`practice.question_set_id` 为所属题集；每个 `items[]` 带 `session_item_id`、`question_id`、`correct_answer` 与 `question_set_number`=题集里的 1 起题号） |
-| PUT | `/practice-sessions/{id}/answers/{qid}` | 保存作答（`qid` 为本次会话的 `session_item_id`）|
-| DELETE | `/practice-sessions/{id}/answers/{qid}` | 清空一题作答（只限进行中/暂停会话；`qid` 为 `session_item_id`；保留题目与手写草稿）|
+| PUT | `/practice-sessions/{id}/answers` | 批量保存作答 `{answers:[{session_item_id, selected_answer}]}`：整批校验后一次写入，`selected_answer` 传 `null` 表示清空该题作答；任一题不属于本会话则整批不写 |
 | PUT | `/practice-sessions/{id}/drafts/{qid}` | 保存草稿 |
 | POST | `/practice-sessions/{id}/settle` | 即时结算单题：`{session_item_id[,selected_answer]}`，当场判分并落库，返回该题对错，不论对错都一并返回 `correct_answer`/`explanation` 供前端揭示；只对进行中的会话生效 |
 | PUT | `/practice-sessions/{id}/state` | 保存练习状态 |
@@ -127,6 +127,25 @@ DELETE /questions/{question_id}
 ```
 
 删除后题目在题库、题集、专题摘要、统计等所有链路中不可见（实现为 `deleted_at` 标记，应用内等同删除）。id 不存在返回 404。
+
+### 新建题集
+
+```http
+POST /question-sets
+Content-Type: application/json
+
+{"subject_id":"legacy-subject-…","title":"数量关系·数列·第1套","question_ids":["question-…","question-…"],
+ "source":"ai_generated","difficulty":"high"}
+```
+
+题目本身先经 `POST /questions` 入库，本接口只做「已有题目拼成一套」。
+`subject_id`、`title`、`question_ids` 必填；`source` 取 `manual`（默认）/`ai_generated`/`ai_special_import`，
+只有 `ai_special_import` 与导入类来源会进错题本；`difficulty` 取 `low`/`medium`/`high` 或省略。
+
+整批校验、整体写入：任一题目 id 不存在（或已归档）返回 404 `QUESTION_NOT_FOUND` 并带 `missing`；
+任一题不属于该科目返回 400 `SUBJECT_MISMATCH`；同一请求内 `question_ids` 重复、超过 200 题、
+标题超 100 字均返回 400。失败一律 `written=false`，不留下半套题集。
+成功返回 `question_set.id/question_count/question_ids`，题型与权重沿用题目自身。
 
 ### 题集列表与删除
 
@@ -259,10 +278,16 @@ GET /practice-sessions/incomplete
 动态返回所有 `in_progress` / `paused`、已答至少一题且仍有未答题的正式题集会话。响应 `sessions[]` 只含会话 ID、题集标题/ID、科目、状态、已答/总题数、开始时间和结算模式；**不返回题干、选项或答案，也不在接口中写死任何题集**。通常只有一条；若返回多条，调用方应按真实会话摘要选择，不能假定固定只有一套。
 
 ```http
-DELETE /practice-sessions/{session_id}/answers/{session_item_id}
+PUT /practice-sessions/{session_id}/answers
 ```
 
-清空该进行中/暂停会话的一题选择与即时结算，让题目恢复未作答；不会删除题目、会话或手写草稿。未知题目或会话已提交返回 404。即时结算会同步重算会话计数。
+批量保存作答：
+
+```json
+{"answers": [{"session_item_id": "...", "selected_answer": "A"}]}
+```
+
+整批校验后一次写入；`selected_answer` 传 `null` 表示清空该题作答。任一题不属于该会话、或会话已提交则整批不写并返回 404。保存只动作答草稿，不影响题目、会话或手写草稿。
 
 ```text
 GET /ai/sessions/latest/detail
@@ -393,7 +418,7 @@ Practice 的所有业务写入，包括资料和思维导图批处理，都必�
 
 历史上的一次性迁移脚本（资料导入、思维导图重构与拆分、固定题集载荷生成）已完成使命并移出项目：资料导入脚本读取的前端资源文件本就不存在了，思维导图与题集改动也已落库。需要回看做法时从版本历史取，不要放回 `tools/`。
 
-出题模块（AI 出题、题集导入、LLM 配置、wenzhi 蒸馏库、生成任务表）已整体下线，相关路由、mixins、文档与测试一并移除；以后加题只走题库页手改单题 `POST /questions`（或 `PUT /questions/{id}`）。
+出题模块（AI 出题、题集导入、LLM 配置、wenzhi 蒸馏库、生成任务表）已整体下线，相关路由、mixins、文档与测试一并移除；以后加题只走题库页手改单题 `POST /questions`（或 `PUT /questions/{id}`），拼套题走 `POST /question-sets`。
 
 改过实现层（响应形状、路由表、配置解析）后，在 `practice-back/` 下跑 `python3 -m unittest discover -s tests -q`：零依赖、可离线，后端没起时在线用例自动跳过。`tools/self_check.py` 是面向运维的在线自检，两者互补，不互相替代。
 

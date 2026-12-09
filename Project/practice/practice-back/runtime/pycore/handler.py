@@ -80,6 +80,7 @@ HELP_ROUTES = [
     ("PUT", "/questions/{id}", "局部更新题目（改题干/解析/答案标签，并同步全部历史作答快照）"),
     ("DELETE", "/questions/{id}", "删除题目（软删除，全链路不可见）"),
     ("GET", "/question-sets", "题集列表"),
+    ("POST", "/question-sets", "用已有题目新建题集 {subject_id, title, question_ids[], source?, difficulty?}：题目先走 POST /questions 入库；整批校验，任一题不存在或科目不符则不写入"),
     ("PUT", "/question-sets/titles", "批量改题集标题 {sets:[{id, title}]}：只改显示名，题集与题目身份不变；会话里的题集名一并同步"),
     ("DELETE", "/question-sets/{id}", "删除题集本身，不删题目"),
     ("DELETE", "/question-sets/{id}/questions/{question_number}", "从指定题集移除页面题号对应的一道题；不删除题库题目，清理进行中会话里的该题，保留历史已提交记录"),
@@ -99,8 +100,7 @@ HELP_ROUTES = [
     ("POST", "/practice-sessions", "开始练习 {question_set_id[,settle_mode:'immediate'|'deferred']}：settle_mode='immediate' 表示翻过一道题就就地判分落库，'deferred'（默认）表示交卷时统一结算"),
     ("GET", "/practice-sessions/incomplete", "查询已作答但未完成的题集会话（只回会话摘要，不包含题目内容）"),
     ("GET", "/practice-sessions/{id}", "载入练习"),
-    ("PUT", "/practice-sessions/{id}/answers/{qid}", "保存作答；qid 为本次练习的 session_item_id"),
-    ("DELETE", "/practice-sessions/{id}/answers/{qid}", "清空进行中会话的一题作答和即时结算；qid 为 session_item_id，不删除题目或手写草稿"),
+    ("PUT", "/practice-sessions/{id}/answers", "批量保存作答 {answers:[{session_item_id, selected_answer}]}：整批校验后一次写入；某题不属于本会话则整批不写"),
     ("PUT", "/practice-sessions/{id}/drafts/{qid}", "保存草稿"),
     ("POST", "/practice-sessions/{id}/settle", "即时结算单题 {session_item_id[,selected_answer]}：当场判分并落库，返回该题对错，不论对错都一并返回正解与解析；只对进行中的会话生效"),
     ("PUT", "/practice-sessions/{id}/state", "保存练习状态"),
@@ -232,6 +232,8 @@ class DispatchMixin(UtilsMixin):
         # question-sets
         if path == "/question-sets" and method == "GET":
             return self._question_sets()
+        if path == "/question-sets" and method == "POST":
+            return self._create_question_set()
         # 批量改名走独立路径，不复用 /question-sets/{id}：
         # 改的是标题显示名，与删除题集不是一回事。
         if path == "/question-sets/titles" and method == "PUT":
@@ -274,12 +276,10 @@ class DispatchMixin(UtilsMixin):
             return self._start_session()
         if path == "/practice-sessions/incomplete" and method == "GET":
             return self._incomplete_practice_sessions()
-        if len(segments) == 4 and segments[0] == "practice-sessions" and segments[2] == "answers" and method == "DELETE":
-            return self._clear_answer(segments[1], segments[3])
         if len(segments) == 2 and segments[0] == "practice-sessions" and method == "GET":
             return self._load_session(segments[1])
-        if len(segments) == 4 and segments[0] == "practice-sessions" and segments[2] == "answers" and method == "PUT":
-            return self._save_answer(segments[1], segments[3])
+        if len(segments) == 3 and segments[0] == "practice-sessions" and segments[2] == "answers" and method == "PUT":
+            return self._save_answers(segments[1])
         if len(segments) == 4 and segments[0] == "practice-sessions" and segments[2] == "drafts" and method == "PUT":
             return self._save_draft(segments[1], segments[3])
         if len(segments) == 3 and segments[0] == "practice-sessions" and segments[2] == "state" and method == "PUT":

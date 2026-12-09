@@ -1,5 +1,10 @@
 """Question-set handlers."""
-from ..util import fail, now_ts, ok, with_db
+from ..util import fail, new_id, now_ts, ok, with_db
+
+# 题集来源里允许 AI 调用方声明的取值：ai_special_import（考点专项精编 10 题）
+# 会进错题本，其余（manual / ai_generated）只做题不入本。
+CREATE_SOURCES = frozenset({"manual", "ai_generated", "ai_special_import"})
+DIFFICULTIES = frozenset({"low", "medium", "high"})
 
 # 题集「已答」的唯一取数口径：按题集 id 数这套题里已经答过的题（去重到题）。
 # 两条来源必须都在：
@@ -232,6 +237,90 @@ class QuestionSetsMixin:
                 "historical_records_preserved": True,
                 "verified": True,
             })
+
+    def _create_question_set(self):
+        """POST /question-sets：用已有题目拼一套题集（题目本身走 POST /questions）。
+
+        题集身份由 new_id 生成，不按标题哈希；同标题可以并存（删一套再出一套是常态）。
+        只收题库里现存的、未归档的题：任一 id 不存在整批不写，返回 404 + missing。
+        """
+        body = self._body()
+        subject_id = body.get("subject_id")
+        title = body.get("title")
+        question_ids = body.get("question_ids")
+        source = body.get("source") or "manual"
+        difficulty = body.get("difficulty")
+
+        if not isinstance(subject_id, str) or not subject_id.strip():
+            return fail(400, "subject_id 必填", error_code="SUBJECT_REQUIRED")
+        if not isinstance(title, str) or not title.strip():
+            return fail(400, "title 必填", error_code="TITLE_REQUIRED")
+        title = title.strip()
+        if len(title) > 100:
+            return fail(400, "title 超长（最多 100 字）", error_code="TITLE_TOO_LONG")
+        if source not in CREATE_SOURCES:
+            return fail(400, f"source 必须是 {'/'.join(sorted(CREATE_SOURCES))} 之一",
+                        error_code="INVALID_SOURCE")
+        if difficulty is not None and difficulty not in DIFFICULTIES:
+            return fail(400, "difficulty 必须是 low/medium/high 或 null",
+                        error_code="INVALID_DIFFICULTY")
+        if not isinstance(question_ids, list) or not question_ids:
+            return fail(400, "question_ids 必填：非空的题目 id 数组", error_code="QUESTIONS_REQUIRED")
+        if any(not isinstance(qid, str) or not qid.strip() for qid in question_ids):
+            return fail(400, "question_ids 里的每一项都必须是非空字符串", error_code="INVALID_QUESTION_ID")
+        question_ids = [qid.strip() for qid in question_ids]
+        if len(set(question_ids)) != len(question_ids):
+            return fail(400, "question_ids 里不能有重复题目", error_code="DUPLICATE_QUESTION")
+        if len(question_ids) > 200:
+            return fail(400, "一套题集最多 200 题", error_code="TOO_MANY_QUESTIONS")
+
+        stamp = now_ts()
+        with with_db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute("SELECT 1 FROM subjects WHERE id=?", (subject_id,)).fetchone():
+                conn.rollback()
+                return fail(404, "科目不存在", error_code="SUBJECT_NOT_FOUND", written=False)
+            marks = ",".join("?" for _ in question_ids)
+            found = {
+                r[0] for r in conn.execute(
+                    f"SELECT id FROM questions WHERE id IN ({marks}) AND deleted_at IS NULL",
+                    question_ids,
+                ).fetchall()
+            }
+            missing = [qid for qid in question_ids if qid not in found]
+            if missing:
+                conn.rollback()
+                return fail(404, f"题目不存在：{', '.join(missing)}", error_code="QUESTION_NOT_FOUND",
+                            missing=missing, written=False)
+            # 科目不一致的题会让统计与薄弱点归错科目，直接拦下。
+            wrong_subject = [
+                r[0] for r in conn.execute(
+                    f"SELECT id FROM questions WHERE id IN ({marks}) AND subject_id<>?",
+                    (*question_ids, subject_id),
+                ).fetchall()
+            ]
+            if wrong_subject:
+                conn.rollback()
+                return fail(400, f"题目不属于该科目：{', '.join(wrong_subject)}",
+                            error_code="SUBJECT_MISMATCH", mismatch=wrong_subject, written=False)
+
+            set_id = new_id("set")
+            conn.execute(
+                "INSERT INTO question_sets(id,subject_id,title,source,status,created_at,updated_at,difficulty) "
+                "VALUES(?,?,?,?,'ready',?,?,?)",
+                (set_id, subject_id, title, source, stamp, stamp, difficulty),
+            )
+            for order, qid in enumerate(question_ids):
+                conn.execute(
+                    "INSERT INTO question_set_items(question_set_id,question_id,sort_order) VALUES(?,?,?)",
+                    (set_id, qid, order),
+                )
+            conn.commit()
+            return ok({"operation": "question_set_create", "written": True, "verified": True,
+                       "question_set": {"id": set_id, "subject_id": subject_id, "title": title,
+                                        "source": source, "difficulty": difficulty,
+                                        "question_count": len(question_ids),
+                                        "question_ids": question_ids}})
 
     def _delete_question_set(self, id):
         with with_db() as conn:

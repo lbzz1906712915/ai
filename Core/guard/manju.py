@@ -16,6 +16,7 @@
 失效面集中在这一处：上游改签名就改 manju-runner/index.mjs 与这里，手机上的 H5 页面不用重装。
 """
 
+import hashlib
 import json
 import pathlib
 import queue
@@ -32,6 +33,9 @@ RUNNER_START_TIMEOUT = 90          # 首次要注册匿名设备，实测 10 秒
 RUNNER_CALL_TIMEOUT = 90
 FOLLOW_MAX = 300
 BATCH_MAX = 60                      # 上游 getSeriesBatch 单批上限（index.mjs 里 slice(0, 60)）
+UPCOMING_DAYS = 8                   # 待播日历往后看几天：上游日历一次给 15 天，8 天够覆盖「今晚明晚」那批预约
+UPCOMING_TTL = 20 * 60              # 待播清单缓存；一次要串行打 8 页日历，不能每次搜索都重打
+NAMED_LOOKUP_MAX = 10               # 只认剧名的预约每轮最多回搜几部，别让一次检查打几十趟上游
 
 # 哔哩派没给"番剧第几季"的直达深链，只有搜索入口；关键词带季号在它的搜索页里最准。
 BILIPAI_SEARCH = 'bilipai://search?keyword={kw}'
@@ -214,6 +218,28 @@ def _clean_title(text):
     return ' '.join(''.join(out).split())
 
 
+def _norm_title(text):
+    """比名字用：去掉全部空白，全角标点已在 _clean_title 里换掉了。"""
+    return _clean_title(text).replace(' ', '')
+
+
+# 待播日历缓存：搜索结果里要混进「还没上线」的剧，只能从日历里拿；
+# 一次要串行打八页，所以留内存缓存，过期才重打。
+_upcoming_cache = {'at': 0.0, 'items': []}
+
+
+def _upcoming(force=False):
+    now = time.time()
+    if (not force and _upcoming_cache['items']
+            and now - _upcoming_cache['at'] < UPCOMING_TTL):
+        return _upcoming_cache['items']
+    data = _call('upcoming', {'days': UPCOMING_DAYS})
+    items = [x for x in (data.get('items') or []) if x.get('id')]
+    _upcoming_cache['at'] = now
+    _upcoming_cache['items'] = items
+    return items
+
+
 def _season_label(entry):
     """当前季的中文说法：第 1 季不写季号（多数漫剧只有一季，写出来是噪声）。"""
     idx = int(entry.get('seasonIndex') or 1)
@@ -269,13 +295,20 @@ def _decorate(entry):
     viewed = bool(entry.get('viewed'))
     kind = ''
     if has_new:
-        if cur_season > last_season:
+        if last_eps <= 0 and cur_eps > 0:
+            # 待播转开播：上一轮还没有任何一集，这一轮有了
+            kind = 'premiere'
+        elif cur_season > last_season:
             kind = 'new-season'
         elif cur_eps > last_eps:
             kind = 'new-episodes'
         else:
             kind = 'ended'
-    kw = _bilipai_keyword(entry, cur_season)
+    # 看过了、当前季又没涨集，下一步等的就是合集里那个还没上片的下一季：
+    # 卡片换成下一季的剧名 + 「未上线」徽标，点开也跳这一季（上线后搜索才有结果）
+    next_season = int(entry.get('nextSeasonIndex') or 0)
+    display_season = next_season if (viewed and next_season and not has_new) else cur_season
+    kw = _bilipai_keyword(entry, display_season)
     return {
         'id': entry.get('id'),
         'albumId': entry.get('albumId') or '',
@@ -284,6 +317,10 @@ def _decorate(entry):
         'seasonIndex': cur_season,
         'seasonLabel': _season_label(entry),
         'episodeCount': cur_eps,
+        'nextSeasonIndex': next_season,
+        'nextSeasonLabel': f'第{next_season}季' if next_season > 1 else '',
+        'nextSeasonTitle': entry.get('nextSeasonTitle') or '',
+        'displaySeasonIndex': display_season,
         'lastSeasonIndex': last_season,
         'lastEpisodeCount': last_eps,
         'seasonCount': int(entry.get('seasonCount') or 1),
@@ -293,6 +330,11 @@ def _decorate(entry):
         'change': kind,
         'newEpisodes': max(0, cur_eps - last_eps) if cur_season == last_season else 0,
         'checkedAt': entry.get('checkedAt') or '',
+        # 待播：还没上线（或只认剧名、上游还没有这号）；开播后 pending 由 check 清掉
+        'pending': bool(entry.get('pending')),
+        'needLookup': bool(entry.get('needLookup')),
+        'premiereAt': entry.get('premiereAt') or '',
+        'reserveCount': entry.get('reserveCount') or '',
         'keyword': kw,
         'bilipai': BILIPAI_SEARCH.format(kw=util_url_quote(kw)),
         'fallback': BILIPAI_FALLBACK.format(kw=util_url_quote(kw)),
@@ -336,6 +378,10 @@ def _pick_series(series):
             # 追的那条可能是第 5 季、实际在更第 7 季：名字跟在更的那季走，
             # 否则清单写「第五季」、跳转搜「第7季」，自己都对不上
             title = top.get('title') or title
+    # 合集里已经建号但一集都没有的季，就是下一季：上游先建季再上片，实测很常见
+    coming = [s for s in seasons
+              if int(s.get('index') or 0) > cur_season and int(s.get('episodeCount') or 0) <= 0]
+    nxt = min(coming, key=lambda s: int(s.get('index') or 1)) if coming else None
     return {
         'title': title,
         'albumTitle': album.get('title') or series.get('title') or '',
@@ -345,6 +391,9 @@ def _pick_series(series):
         'episodeCount': cur_eps,
         'seasonCount': season_count,
         'status': series.get('status'),
+        # 下一季已经建了但还没上片：卡片据此显示「第N季 · 未上线」
+        'nextSeasonIndex': int(nxt.get('index') or 0) if nxt else 0,
+        'nextSeasonTitle': (nxt.get('title') or '') if nxt else '',
         # 合集里每一季都有自己的 id（上游叫 seriesId），记下来：搜索页只回 id 不回 albumId，
         # 判断"已追更"只能靠这套 id
         'seasonIds': [str(s.get('seriesId')) for s in seasons if s.get('seriesId')],
@@ -352,14 +401,41 @@ def _pick_series(series):
 
 
 def follow(body):
-    """关注一部漫剧：首次关注以当前集数为基线，不立刻报"有更新"，但算「未看」。"""
+    """关注一部漫剧。
+
+    两种入口：
+    - 给 id：上游已经有这号（搜索/日历/榜单点进来的），首次关注以当前集数为基线；
+    - 只给剧名：还没上线、上游搜不到，先在待播日历里找同名，日历里也没有就记一条
+      「只认名字的预约」，等上游真的建了这号再由 check 认领。
+    都不立刻报"有更新"，但算「未看」。
+    """
     series_id = str(body.get('id') or '').strip()
+    want_title = _clean_title(body.get('title'))
+    if not series_id and not want_title:
+        raise ManjuError('invalid', '缺少剧 id 或剧名', 400)
+    published_at = str(body.get('premiereAt') or '')
+    reserve = str(body.get('reserveCount') or '')
     if not series_id:
-        raise ManjuError('invalid', '缺少剧 id', 400)
+        hit = None
+        try:
+            for s in _upcoming():
+                if _norm_title(s.get('title')) == _norm_title(want_title):
+                    hit = s
+                    break
+        except ManjuError:
+            hit = None
+        if not hit:
+            return _follow_by_title(want_title)
+        series_id = str(hit.get('id'))
+        published_at = str(hit.get('publishAt') or published_at)
+        reserve = str(hit.get('heat') or reserve)
     with _lock:
         doc = _load()
         if series_id in doc['follows']:
             return {'ok': True, 'item': _decorate(doc['follows'][series_id]), 'existed': True}
+        for old in doc['follows'].values():
+            if want_title and _norm_title(old.get('title')) == _norm_title(want_title):
+                return {'ok': True, 'item': _decorate(old), 'existed': True}
         if len(doc['follows']) >= FOLLOW_MAX:
             raise ManjuError('too_many', f'追更清单满了（上限 {FOLLOW_MAX} 部）', 409)
     data = _call('detail', {'ids': [series_id], 'withSeasons': True})
@@ -383,12 +459,43 @@ def follow(body):
         'lastStatus': snap['status'],
         'hasNew': False,
         'viewed': False,
+        # 0 集＝还没上线：追进来先记成待播，不上报「有更新」
+        'pending': int(snap['episodeCount'] or 0) <= 0,
+        'premiereAt': published_at,
+        'reserveCount': reserve,
         'checkedAt': _now(),
         'followedAt': _now(),
     })
     with _lock:
         doc = _load()
         doc['follows'][series_id] = entry
+        _save(doc)
+    return {'ok': True, 'item': _decorate(entry), 'existed': False}
+
+
+def _follow_by_title(title):
+    """只认剧名的预约：上游连这号都还没有，等 check 按名字把它认领回来。"""
+    key = 'wait:' + hashlib.sha1(_norm_title(title).encode('utf-8')).hexdigest()[:16]
+    with _lock:
+        doc = _load()
+        for old in doc['follows'].values():
+            if _norm_title(old.get('title')) == _norm_title(title):
+                return {'ok': True, 'item': _decorate(old), 'existed': True}
+        if key in doc['follows']:
+            return {'ok': True, 'item': _decorate(doc['follows'][key]), 'existed': True}
+        if len(doc['follows']) >= FOLLOW_MAX:
+            raise ManjuError('too_many', f'追更清单满了（上限 {FOLLOW_MAX} 部）', 409)
+        entry = {
+            'id': key, 'title': title, 'albumTitle': title, 'cover': '',
+            'albumId': '', 'seasonIndex': 1, 'episodeCount': 0, 'seasonCount': 1,
+            'status': None, 'seasonIds': [],
+            'lastSeasonIndex': 1, 'lastEpisodeCount': 0, 'lastStatus': None,
+            'hasNew': False, 'viewed': False,
+            'pending': True, 'needLookup': True,
+            'premiereAt': '', 'reserveCount': '',
+            'checkedAt': _now(), 'followedAt': _now(),
+        }
+        doc['follows'][key] = entry
         _save(doc)
     return {'ok': True, 'item': _decorate(entry), 'existed': False}
 
@@ -414,12 +521,18 @@ def _diff(entry, snap):
     new_eps = int(snap['episodeCount'] or 0)
     entry.update(snap)
     entry['checkedAt'] = _now()
+    # 0 集＝还没上线。开播这一轮 old_eps 是 0，所以会落到「涨集」那一支。
+    if new_eps > 0:
+        entry['pending'] = False
+    elif not entry.get('needLookup'):
+        entry['pending'] = True
     if new_season > old_season:
         entry['hasNew'] = True
     elif new_season == old_season and new_eps > old_eps:
         entry['hasNew'] = True
-    # 完结提示：仍在同一季、集数没涨，但状态从更新中变成完结
-    if (not entry.get('hasNew') and entry.get('status') == 1
+    # 完结提示：仍在同一季、集数没涨，但状态从更新中变成完结。
+    # 待播（0 集）不算完结——上游给 0 集的 right_text 是「全0集」，看起来像完结。
+    if (new_eps > 0 and not entry.get('hasNew') and entry.get('status') == 1
             and entry.get('lastStatus') == 0 and new_eps == old_eps):
         entry['hasNew'] = True
     if entry.get('hasNew'):
@@ -430,8 +543,55 @@ def _diff(entry, snap):
     return entry
 
 
+def _adopt_named(ids=None):
+    """只认剧名的预约：上游一旦建了同名条目，就把预约换成真 id，之后按正常逻辑追。
+
+    认领只在名字完全对上时发生（去空格后相等）——上游搜索是松召回，
+    只挑包含词的最容易认错一部别的剧。
+    """
+    with _lock:
+        doc = _load()
+        waiting = [(k, dict(v)) for k, v in doc['follows'].items()
+                   if isinstance(v, dict) and v.get('needLookup')
+                   and (not ids or k in ids)]
+    for key, entry in waiting[:NAMED_LOOKUP_MAX]:
+        title = entry.get('title') or ''
+        if not title:
+            continue
+        try:
+            data = _call('search', {'q': title, 'cursor': ''})
+        except ManjuError:
+            continue
+        want = _norm_title(title)
+        hit = next((s for s in (data.get('items') or [])
+                    if _norm_title(s.get('title')) == want and s.get('id')), None)
+        if not hit:
+            continue
+        try:
+            got = _call('detail', {'ids': [str(hit['id'])], 'withSeasons': True})
+        except ManjuError:
+            continue
+        items = got.get('items') or []
+        if not items:
+            continue
+        snap = _pick_series(items[0])
+        with _lock:
+            live_doc = _load()
+            live = live_doc['follows'].pop(key, None)
+            if not isinstance(live, dict):
+                continue
+            live.update(snap)
+            live['id'] = str(hit['id'])
+            live['needLookup'] = False
+            live['pending'] = int(snap.get('episodeCount') or 0) <= 0
+            live['foundAt'] = _now()
+            live_doc['follows'][live['id']] = live
+            _save(live_doc)
+
+
 def check(ids=None):
     """扫一遍追更清单：读最新集数，标出哪些有更新。返回本轮结果（不推进基线）。"""
+    _adopt_named(ids)
     with _lock:
         doc = _load()
         targets = [k for k in doc['follows'] if not ids or k in ids]
@@ -439,7 +599,8 @@ def check(ids=None):
     if not snapshot:
         return {'ok': True, 'checked': 0, 'freshCount': 0, 'items': []}
     # 上游一批最多认 60 部（实测 10 部 1.2 秒），清单可能更多：按批取全，别让第 61 部以后永远不更新。
-    ids = list(snapshot)
+    # 只认剧名、还没认领的预约没有上游 id，先跳过，等 _adopt_named 认回来。
+    ids = [k for k, v in snapshot.items() if not v.get('needLookup')]
     got = {}
     for i in range(0, len(ids), BATCH_MAX):
         data = _call('detail', {'ids': ids[i:i + BATCH_MAX], 'withSeasons': True})
@@ -505,31 +666,35 @@ def ack_all():
 
 
 def _follow_keys():
-    """追更台账的两套索引：具体某一季的 id、以及它所属合集（albumId）与全部季 id。
+    """追更台账的三套索引：具体某一季的 id、它所属合集（albumId）、以及剧名。
 
     发现页/榜单/搜索给出的都是「某一季」的 id，用户追的也是某一季（季号随合集变），
-    所以判断"是否已追"必须两套都认：只看 id 会把同一部剧的其他季全显示成没追。
-    搜索页回包里没有 albumId，只能拿季 id 集合来对上。
+    所以判断"是否已追"必须都认：只看 id 会把同一部剧的其他季全显示成没追。
+    剧名那套是给「只认剧名的预约」用的：上游还没建这号，没有 id 可比。
     """
     with _lock:
         follows = _load()['follows']
     ids = set(follows.keys())
     albums = {e.get('albumId') for e in follows.values() if e.get('albumId')}
+    titles = {_norm_title(e.get('title')) for e in follows.values() if e.get('title')}
     for e in follows.values():
         ids.update(str(x) for x in (e.get('seasonIds') or []))
-    return ids, albums
+    return ids, albums, titles
 
 
-def _is_followed(series, ids, albums):
+def _is_followed(series, ids, albums, titles=frozenset()):
     sid = str(series.get('id') or '')
     album = str(series.get('albumId') or '')
-    return sid in ids or bool(album and album in albums)
+    if sid in ids or bool(album and album in albums):
+        return True
+    name = _norm_title(series.get('title'))
+    return bool(name and name in titles)
 
 
 def discover(limit=18, cursor='', status='creation_status_1'):
     """发现页：在更的漫剧优先（creation_status_1 实测才是「更新至 N 集」，0 全是完结）。"""
     data = _call('discover', {'limit': limit, 'cursor': cursor, 'status': status})
-    ids, albums = _follow_keys()
+    ids, albums, titles = _follow_keys()
     items = []
     for s in data.get('items') or []:
         items.append({
@@ -538,7 +703,7 @@ def discover(limit=18, cursor='', status='creation_status_1'):
             'seasonIndex': int(s.get('seasonIndex') or 1),
             'status': s.get('status'), 'rightText': s.get('rightText') or '',
             'multiSeason': bool(s.get('multiSeason')),
-            'followed': _is_followed(s, ids, albums),
+            'followed': _is_followed(s, ids, albums, titles),
         })
     return {'items': items, 'cursor': data.get('cursor') or '',
             'hasMore': bool(data.get('hasMore'))}
@@ -546,35 +711,65 @@ def discover(limit=18, cursor='', status='creation_status_1'):
 
 def ranking():
     data = _call('ranking')
-    ids, albums = _follow_keys()
+    ids, albums, titles = _follow_keys()
     return {'items': [{
         'id': s.get('id'), 'title': s.get('title') or '', 'cover': _cover(s.get('cover')),
         'episodeCount': int(s.get('episodeCount') or 0),
-        'followed': _is_followed(s, ids, albums),
+        'followed': _is_followed(s, ids, albums, titles),
     } for s in data.get('items') or []]}
 
 
 def releases(date=''):
     data = _call('releases', {'date': date} if date else {})
-    ids, albums = _follow_keys()
+    ids, albums, titles = _follow_keys()
     return {'date': data.get('date') or '', 'dates': data.get('dates') or [],
             'items': [{
                 'id': s.get('id'), 'title': s.get('title') or '', 'cover': _cover(s.get('cover')),
                 'episodeCount': int(s.get('episodeCount') or 0),
-                'followed': _is_followed(s, ids, albums),
+                'online': s.get('online'), 'premiereAt': s.get('publishAt') or '',
+                'reserveCount': s.get('heat') or '',
+                'followed': _is_followed(s, ids, albums, titles),
             } for s in data.get('items') or []]}
 
 
 def search(q, cursor=''):
-    """按剧名搜漫剧，透传游标：上游一页最多 50 条，热门词要翻几页才给全。"""
+    """按剧名搜漫剧，透传游标：上游一页最多 50 条，热门词要翻几页才给全。
+
+    搜索结果只覆盖上游已建好的剧集：还没上线、但已经排进上新日历的剧，
+    在上游搜索里搜不到（实测待播剧按全名搜 0 条），只能从日历里补。
+    所以第一页额外并进待播里同名的条目，放在最前面——用户要追的往往正是这些。
+    """
     data = _call('search', {'q': q, 'cursor': cursor})
-    ids, albums = _follow_keys()
+    ids, albums, titles = _follow_keys()
     items = [{
         'id': s.get('id'), 'title': s.get('title') or '', 'cover': _cover(s.get('cover')),
         'episodeCount': int(s.get('episodeCount') or 0),
         'rightText': s.get('rightText') or '',
-        'followed': _is_followed(s, ids, albums),
+        'followed': _is_followed(s, ids, albums, titles),
     } for s in data.get('items') or []]
+    if not cursor:
+        kw = _norm_title(q)
+        have = {str(x.get('id')) for x in items}
+        pending = []
+        if kw:
+            try:
+                upcoming = _upcoming()
+            except ManjuError:
+                upcoming = []
+            for s in upcoming:
+                sid = str(s.get('id'))
+                if sid in have or kw not in _norm_title(s.get('title')):
+                    continue
+                pending.append({
+                    'id': sid, 'title': s.get('title') or '',
+                    'cover': _cover(s.get('cover')),
+                    'episodeCount': 0, 'rightText': '待播', 'upcoming': True,
+                    'premiereAt': s.get('publishAt') or '',
+                    'reserveCount': s.get('heat') or '',
+                    'followed': _is_followed(s, ids, albums, titles),
+                })
+                have.add(sid)
+        items = pending + items
     return {'items': items, 'count': len(items),
             'cursor': data.get('cursor') or '', 'hasMore': bool(data.get('hasMore'))}
 

@@ -1117,11 +1117,32 @@ def _stop_build_daemons(project):
     return out
 
 
+def _design_gate(pid):
+    """构建前先过设计闸门（机械可判的那八条）：不通过就不构建。
+
+    闸门脚本在组件库工程里，覆盖方寸 / AI资产 / 浏览器 / 聆四个宿主；
+    四个工程共用同一份组件库，所以任何一个工程构建前都跑同一份口径。
+    """
+    script = pathlib.Path(config.AI_ROOT) / 'Project' / 'fangcun' / 'android' / 'tools' / 'check-design-rules.py'
+    if not script.exists():
+        return None
+    result = run('python3', [str(script)], script.parent.parent, None, 180000)
+    if result['ok']:
+        return result
+    details = _process_failure_details(result, 'design-gate', ['python3', str(script)], str(script.parent.parent))
+    raise ToolError('DESIGN_GATE_FAILED',
+                    '设计闸门未通过：' + (details.get('summary') or result['stderr'][-400:]),
+                    400, False, details)
+
+
 def build_project(args):
     pid = safe_part(args.get('project') or 'service-manager', 'project')
     project = PROJECTS.get(pid)
     if not project:
         raise ToolError('PROJECT_NOT_FOUND', f'不支持的项目: {pid}', 404)
+    # 闸门只在带界面代码的工程上跑；practice 是壳工程，不在闸门覆盖范围内。
+    if pid in ('music', 'service-manager', 'component-library', 'browser'):
+        _design_gate(pid)
     # 未指定单台目标时，安装到全部已发现设备；明确目标才锁定单台。
     device = args.get('device')
     serial = args.get('deviceSerial') or (None if not device or str(device).strip().lower() == 'all' else device)

@@ -329,19 +329,15 @@ function flushAnswerSaves(){
       : answerSaveQueue;
   }
   var attempt = answerSaveQueue.then(function(){
-    var chain = Promise.resolve();
-    entries.forEach(function(entry){
-      chain = chain.then(function(){
-        return PracticeAPI.saveAnswer(QuizState.sessionId, entry.id, entry.answer || null);
-      }).then(function(result){
-        delete unsavedItems[entry.id];
-        return result;
-      }, function(error){
-        unsavedItems[entry.id] = true;
-        throw error;
-      });
+    return PracticeAPI.saveAnswers(QuizState.sessionId, entries.map(function(entry){
+      return {session_item_id:entry.id, selected_answer:entry.answer || null};
+    })).then(function(result){
+      entries.forEach(function(entry){ delete unsavedItems[entry.id]; });
+      return result;
+    }, function(error){
+      entries.forEach(function(entry){ unsavedItems[entry.id] = true; });
+      throw error;
     });
-    return chain;
   });
   // 队列自身始终恢复到 resolve：一次失败不能让后面的答案再也存不进去。
   // 调用方（翻页 / 交卷）拿到的仍是真实结果，可以据此决定要不要继续。

@@ -171,6 +171,30 @@ class IncompletePracticeSessionsTest(unittest.TestCase):
         closed = self.api._clear_answer("submitted", "submitted:0")
         self.assertEqual(closed[0], 404)
 
+    def test_batch_save_writes_all_answers_in_one_call(self):
+        self.api.body = {"answers": [
+            {"session_item_id": "partial:2", "selected_answer": "B"},
+            {"session_item_id": "partial:3", "selected_answer": "C"},
+        ]}
+        result = self.api._save_answers("partial")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["saved"], 2)
+        rows = dict(self.conn.execute(
+            "SELECT session_item_id,selected_answer FROM practice_answer_drafts "
+            "WHERE session_item_id IN ('partial:2','partial:3')"))
+        self.assertEqual(rows, {"partial:2": "B", "partial:3": "C"})
+
+    def test_batch_save_rejects_unknown_item_without_writing(self):
+        before = self.conn.execute("SELECT COUNT(*) FROM practice_answer_drafts").fetchone()[0]
+        self.api.body = {"answers": [
+            {"session_item_id": "partial:2", "selected_answer": "B"},
+            {"session_item_id": "other:0", "selected_answer": "A"},
+        ]}
+        result = self.api._save_answers("partial")
+        self.assertEqual(result[0], 404)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM practice_answer_drafts").fetchone()[0], before)
+
 
 if __name__ == "__main__":
     unittest.main()

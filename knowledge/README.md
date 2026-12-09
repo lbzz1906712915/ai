@@ -106,7 +106,7 @@
 - [fangcun-process-panel-expand-app-only](fangcun-process-panel-expand-app-only.md) — 方寸过程面板逐行展开全文只改 App 侧，历史回放思考仍按摘要显示
 - [agent-md-rules-page-root-only-plaintext](agent-md-rules-page-root-only-plaintext.md) — 规则页只读 AI 根目录的 AGENTS.md，且该文件用纯文本、一条规则一段、
 - [skill-descriptions-chinese-ids-english](skill-descriptions-chinese-ids-english.md) — 技能描述用中文、技能 id 保持英文；与内置重复或属通用常识的自建技能删掉
-- [manju-follow-openhongguo-thirdparty](manju-follow-openhongguo-thirdparty.md) — 红果漫剧追更走第三方 openhongguo，取数只在守护；卡片三列，删标记紧跟剧名、✕ 放季集右侧
+- [manju-follow-openhongguo-thirdparty](manju-follow-openhongguo-thirdparty.md) — 红果漫剧追更走第三方 openhongguo，取数只在守护；卡片三列，集数压封面左下角、状态压右下角、长按封面出移除
 - [ui-pull-to-refresh-at-app-top](ui-pull-to-refresh-at-app-top.md) — 下拉刷新层要包住整页含页头，指示器从 App 最上方滑出；页面内层不再重复让状态
 - [fangcun-transcribe-dot-scan-stars](fangcun-transcribe-dot-scan-stars.md) — 转录中点阵保留音波扫描＋扫过区域小星星，弃用复用「在听」双迹线版；周期2秒/余辉
 - [fangcun-chat-switch-loading-orb](fangcun-chat-switch-loading-orb.md) — 方寸切会话加载态定为同心环点阵球（4 环），弃用文字球与骨架占位；动效草稿要可调
@@ -123,6 +123,8 @@
 - [fangcun-chat-list-spring-entrance](fangcun-chat-list-spring-entrance.md) — 方寸聊天新消息弹簧进场（自己右侧、AI 左侧），历史回填与整表替换不弹；文字露脸
 - [user-no-ops-alerts](user-no-ops-alerts.md) — 用户不要证书临期、出口不通这类运维告警，直接忽略；链路风险只记事实不加告警
 - [user-thirdparty-model-minimal-blast-radius](user-thirdparty-model-minimal-blast-radius.md) — 接第三方模型只改该 provider 一条链路，不动 hosts/默认模型等全局
+- [use-existing-system-before-new-structures](use-existing-system-before-new-structures.md) — 用户要求沿他已设计的体系补判据，不许为单个需求另造新结构或新闸门治标
+- [agent-shallow-calls-weak-model-guard](agent-shallow-calls-weak-model-guard.md) — 弱模型几百次浅调用：默认 plan 与全局加闸都不要，按档位设步数并做批量取数入
 
 ## 已退役（已删，勿重建）
 

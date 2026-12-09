@@ -531,28 +531,53 @@ class PracticeMixin:
             (row[0], row[1], row[2], session_id),
         )
 
-    def _save_answer(self, session_id, item_id):
+    def _save_answers(self, session_id):
+        """批量保存作答：一次请求写入整批 session_item_id→答案，不再逐题发请求。"""
         body = self._body()
-        selected = body.get("selected_answer")
-        if selected is not None and not isinstance(selected, str):
-            return fail(400, "答案必须是字符串或 null")
-        if selected is not None:
-            selected = selected.strip() or None
+        answers = body.get("answers")
+        if not isinstance(answers, list) or not answers:
+            return fail(400, "answers 必须是非空数组")
+        parsed = []
+        for entry in answers:
+            if not isinstance(entry, dict):
+                return fail(400, "answers 里的每一项都必须是对象")
+            item_id = entry.get("session_item_id")
+            if not isinstance(item_id, str) or not item_id.strip():
+                return fail(400, "session_item_id 无效")
+            selected = entry.get("selected_answer")
+            if selected is not None and not isinstance(selected, str):
+                return fail(400, "selected_answer 必须是字符串或 null")
+            if selected is not None:
+                selected = selected.strip() or None
+            parsed.append((item_id.strip(), selected))
         with with_db() as conn:
-            changed = conn.execute(
-                "INSERT INTO practice_answer_drafts(session_item_id,session_id,selected_answer,updated_at) "
-                "SELECT i.id,i.session_id,?3,?4 FROM practice_session_items i JOIN practice_sessions s "
-                "ON s.id=i.session_id WHERE i.id=?2 AND i.session_id=?1 AND s.status IN ('in_progress','paused') "
-                "ON CONFLICT(session_item_id) DO UPDATE SET selected_answer=excluded.selected_answer,updated_at=excluded.updated_at",
-                (session_id, item_id, selected, now_ts())
-            )
-            # 写不进去以前也回 ok：题号不属于该会话、或会话已提交时，前端以为
-            # 存上了，答案实际静默丢失。现在如实报错，让前端能提示。
-            if changed.rowcount == 0:
+            conn.execute("BEGIN IMMEDIATE")
+            sess = conn.execute(
+                "SELECT status FROM practice_sessions WHERE id=?", (session_id,)
+            ).fetchone()
+            if not sess or sess[0] not in ("in_progress", "paused"):
                 conn.rollback()
-                return fail(404, "该题不属于本次练习，或本次练习已提交")
+                return fail(404, "进行中的练习会话不存在")
+            ids = [item_id for item_id, _ in parsed]
+            marks = ",".join("?" for _ in ids)
+            found = {r[0] for r in conn.execute(
+                "SELECT id FROM practice_session_items WHERE session_id=? AND id IN (%s)" % marks,
+                [session_id] + ids,
+            ).fetchall()}
+            missing = [item_id for item_id in ids if item_id not in found]
+            if missing:
+                conn.rollback()
+                return fail(404, "以下题目不属于本次练习：" + ", ".join(missing), missing=missing)
+            stamp = now_ts()
+            for item_id, selected in parsed:
+                conn.execute(
+                    "INSERT INTO practice_answer_drafts(session_item_id,session_id,selected_answer,updated_at) "
+                    "VALUES(?,?,?,?) ON CONFLICT(session_item_id) DO UPDATE SET "
+                    "selected_answer=excluded.selected_answer,updated_at=excluded.updated_at",
+                    (item_id, session_id, selected, stamp),
+                )
             conn.commit()
-            return ok({})
+            return ok({"saved": len(parsed)})
 
     def _save_draft(self, session_id, item_id):
         body = self._body()
