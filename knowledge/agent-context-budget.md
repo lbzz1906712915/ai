@@ -9,15 +9,15 @@ created: 2026-11-21
 updated: 2026-12-05
 ---
 
-<!-- claim: id=C-bccf1f kind=judgment since=2026-11-21 links=- -->
+<!-- claim: id=C-bccf1f kind=judgment since=2026-11-21 links=C-4fbcc8 -->
 ### 改代码前先按关键词定位文件（不靠固定索引文件）
 改代码前先按关键词定位到具体文件，再读那一个文件，不用全仓盲扫。
 
-<!-- claim: id=C-4fbcc8 kind=judgment since=2026-11-21 links=C-4bb1f1 -->
+<!-- claim: id=C-4fbcc8 kind=judgment since=2026-11-21 links=C-4bb1f1,C-bccf1f,C-d82f7f -->
 ### 禁扫区按目录性质判，不按体积
 禁扫区按“有没有价值”划：第三方依赖源码、运行时安装包、编译产物与缓存、运行状态拦；自己的源码、配置、模型信息、技能、记忆照常扫。`agents/opencode/plugins/loop-fuse` 在工具层机械拦截：**只拦"扫"，不拦点名读单个文件**——glob/grep 的根落进禁扫目录、pattern 里写了 `**/node_modules/**`、shell 里递归扫这些目录都会被拒；根太宽（往下会钻进禁扫目录）也拦。read 某个已知文件、`ls`、`tail`、`du` 放行。清单在 `agents/opencode/gates.json` 的 `scan.denyDirs`，`.ignore` 是给 rg/fd 的镜像。
 
-<!-- claim: id=C-d82f7f kind=judgment since=2026-11-21 links=- -->
+<!-- claim: id=C-d82f7f kind=judgment since=2026-11-21 links=C-4fbcc8,C-7aeb07 -->
 ### 执行熔断不按调用次数拦，只按客观重复特征拦（2026-11-21 改）
 "一轮调满 30 次零写入就拦"已作废：长任务定位阶段本来就该连着调几十次，实测一次任务 21 次拦截里 20 次是这条连环误伤。现在硬拦只认重复与空转——同参数重发、同处反复改、同目标反复看仍零写入、只改 .tmp 脚本而源码零改动、连续无新目标无写入；"还没落笔"降为每 80 次提醒一次，不封顶。
 
@@ -25,7 +25,7 @@ updated: 2026-12-05
 
 **How to apply:** 接到任务先想"这在哪个目录的哪个文件"，按关键词定位后直接读；被禁扫拦住就换定位路径，不要找绕法。判据阈值见 `agents/opencode/gates.json` 的 fuse 段。
 
-<!-- claim: id=C-7aeb07 kind=judgment since=2026-11-23 links=C-b1f4c2 -->
+<!-- claim: id=C-7aeb07 kind=judgment since=2026-11-23 links=C-b1f4c2,C-d82f7f -->
 ### 熔断不放宽次数，而是把「编辑循环」摘出判据（2026-11-22 用户定）
 同一文件反复改是正常干活，不算打转：某文件被写过一次，它的探测计数立刻清零；只有一直只读不落盘、同一份材料 10 分钟内被点名超过 15 次才拦一次（拦完清零）。另配一条只读长跑提醒：连续 50 次调用没有写入也没提问，下一轮注入一句「你在区分哪两个假设」。
 
@@ -39,7 +39,7 @@ B 的目标口径收紧到「源码/配置/文档」（`SOURCE_EXT` 白名单 + 
 
 **How to apply:** 再动 B 的判据先看 `~/AI/.tmp/loop-fuse.log` 的 `trip` 行分类，别凭感觉调阈值；真要放宽就先修口径（什么算同一份材料），阈值只做兜底。
 
-<!-- claim: id=C-9d4a71 kind=judgment since=2026-12-05 links=C-b1f4c2 -->
+<!-- claim: id=C-9d4a71 kind=judgment since=2026-12-05 links=C-b1f4c2,C-5c3e18 -->
 ### 大文件读取不计 probe、runtime 按内容禁扫、拒绝文案只说一次（2026-12-05）
 B 的口径再加两条排除：文件大于单次读取上限（`tool_output.max_bytes`，现 51200）不计次——读全它必须分几次点名，那是上限造成的重复；禁扫不再按 `runtime/` 目录名一刀切，改成只禁 `runtime/logs|data|uploads|cache`，同目录下的真源码（practice-back/pycore）照常能扫。入口闸的拒绝文案压成一句要点，同一会话同一「工具+原因」第二次起只回一行。
 
@@ -47,7 +47,7 @@ B 的口径再加两条排除：文件大于单次读取上限（`tool_output.ma
 
 **How to apply:** 改 `skipBytes` 必须与 `opencode.json` 的 `tool_output.max_bytes` 同步，否则口径自相矛盾；加新的禁扫目录前先看它下面是否混着源码，混着就拆成子目录。自测见 `plugins/loop-fuse/selftest.mjs` 的 4f、8a、8d。
 
-<!-- claim: id=C-5c3e18 kind=judgment since=2026-12-05 links=C-4fbcc8 -->
+<!-- claim: id=C-5c3e18 kind=judgment since=2026-12-05 links=C-4fbcc8,C-bd3f2e,C-9d4a71,C-05ec34 -->
 ### 禁扫闸不能把 shell 参数当路径（2026-12-05 修）
 shell 取搜索根时必须先排掉两类 token：重定向与标点（`2>/dev/null`、`:`），以及既不带路径分隔符也不是 cwd 下真实目录的词（`grep -n foo answer_result` 里的 `answer_result`、正则 `Series\b`）。`grep`/`rg` 的匹配式在扫描根之前就要按位置吃掉，不能事后 `roots.shift()`——前面的 token 被过滤后 shift 会吃掉真正的根。
 
@@ -55,17 +55,17 @@ shell 取搜索根时必须先排掉两类 token：重定向与标点（`2>/dev/
 
 **How to apply:** 改这段先跑 `plugins/loop-fuse/selftest.mjs`，再补 `.tmp` 探针用例：`grep -n foo answer_result` 放行、`grep -rn x .` 照拦、纯读标准输入放行。
 
-<!-- claim: id=C-05ec34 kind=judgment since=2026-11-23 links=- -->
+<!-- claim: id=C-05ec34 kind=judgment since=2026-11-23 links=C-5c3e18,C-290e9a -->
 ### 禁扫要拦这些漏口：无后缀二进制与转储命令
 禁扫不能只按扩展名判：`opencode`、`ffmpeg`、`adb` 这类没有后缀的可执行文件一条都命中不了，`strings`、用 python 直读字节也要拦。用户原话「扫描了一大堆二进制文件……这种二进制里面的字符串应该是禁扫内容」。
 
-<!-- claim: id=C-290e9a kind=judgment since=2026-11-23 links=- -->
+<!-- claim: id=C-290e9a kind=judgment since=2026-11-23 links=C-05ec34,C-3f81ac -->
 ### 有直查接口就先查，不靠猜路径试目录
 定位模块/项目时先查现成目录接口一次拿全清单，不要按名字猜目录试几次；猜错一次就是几次白扫。
 
 **Why:** 用户原话「怎么改个小问题还要调用 82 次工具」「现在是不是不能直接查到当前有哪些项目，所以定位的话你得靠猜」——真改动只有一行，其余全是找路线的开销。
 
-<!-- claim: id=C-3f81ac kind=rule since=2026-11-23 links=- -->
+<!-- claim: id=C-3f81ac kind=rule since=2026-11-23 links=C-290e9a,C-fe8543 -->
 ### 熔断触发即清零对应计数，App 里显示为「熔断续跑」黄色
 任何一条熔断触发后，判它超限的那个计数当场归零，不让同一条记录在窗口里继续锁着；聊天里熔断的标记写作「熔断续跑」、用琥珀黄，不按红色报错呈现——熔断是续跑，不是失败。
 
@@ -73,7 +73,7 @@ shell 取搜索根时必须先排掉两类 token：重定向与标点（`2>/dev/
 
 **How to apply:** 改 loop-fuse 时让每条 fuse 拦一次就清自己的计数；App 侧熔断态一律用琥珀色「熔断续跑」，别做成错误红。
 
-<!-- claim: id=C-fe8543 kind=judgment since=2026-11-22 links=- -->
+<!-- claim: id=C-fe8543 kind=judgment since=2026-11-22 links=C-3f81ac -->
 ### 接口重复就合并、没人用的直接删，写类接口自带查重
 功能重复的两个接口只留一个，没人用的接口直接删掉；写类接口把查重与校验做进写入本身（实质重复直接回 409），不再要求调用方「先查一次再写」。判断口径与熔断同源：重复本身就是成本，不为了兼容留着没人用的。
 

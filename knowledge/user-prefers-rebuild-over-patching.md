@@ -8,7 +8,7 @@ created: 2026-11-21
 updated: 2026-11-21
 ---
 
-<!-- claim: id=C-aaa97d kind=judgment since=2026-11-20 links=- -->
+<!-- claim: id=C-aaa97d kind=judgment since=2026-11-20 links=C-22ac82 -->
 ### 结构性问题可以推倒重来
 **结构性问题可以推倒重来**：当用户判断问题出在架构层级时，要按"整个结构都可以完全被颠覆"来做方案，不要只加边、加字段、加一层包装。
 
