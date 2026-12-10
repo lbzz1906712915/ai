@@ -13,7 +13,7 @@ updated: 2026-12-05
 ### 改代码前先按关键词定位文件（不靠固定索引文件）
 改代码前先按关键词定位到具体文件，再读那一个文件，不用全仓盲扫。
 
-<!-- claim: id=C-4fbcc8 kind=judgment since=2026-11-21 links=C-4bb1f1,C-bccf1f,C-d82f7f -->
+<!-- claim: id=C-4fbcc8 kind=judgment since=2026-11-21 links=C-4bb1f1,C-bccf1f,C-d82f7f,C-84cb57 -->
 ### 禁扫区按目录性质判，不按体积
 禁扫区按“有没有价值”划：第三方依赖源码、运行时安装包、编译产物与缓存、运行状态拦；自己的源码、配置、模型信息、技能、记忆照常扫。`agents/opencode/plugins/loop-fuse` 在工具层机械拦截：**只拦"扫"，不拦点名读单个文件**——glob/grep 的根落进禁扫目录、pattern 里写了 `**/node_modules/**`、shell 里递归扫这些目录都会被拒；根太宽（往下会钻进禁扫目录）也拦。read 某个已知文件、`ls`、`tail`、`du` 放行。清单在 `agents/opencode/gates.json` 的 `scan.denyDirs`，`.ignore` 是给 rg/fd 的镜像。
 

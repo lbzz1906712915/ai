@@ -125,6 +125,9 @@
 - [user-thirdparty-model-minimal-blast-radius](user-thirdparty-model-minimal-blast-radius.md) — 接第三方模型只改该 provider 一条链路，不动 hosts/默认模型等全局
 - [use-existing-system-before-new-structures](use-existing-system-before-new-structures.md) — 用户要求沿他已设计的体系补判据，不许为单个需求另造新结构或新闸门治标
 - [agent-shallow-calls-weak-model-guard](agent-shallow-calls-weak-model-guard.md) — 弱模型几百次浅调用：默认 plan 与全局加闸都不要，按档位设步数并做批量取数入
+- [fangcun-empty-state-no-weather](fangcun-empty-state-no-weather.md) — 方寸空态不再跟随天气：定位与天气特效体系已删，空态只做点阵特效
+- [music-search-page-no-glass](music-search-page-no-glass.md) — 聆搜索页容器用普通半透底不用玻璃，只有贴底播放控制器做通栏直角玻璃底栏
+- [fangcun-voice-transcribe-target-session](fangcun-voice-transcribe-target-session.md) — 方寸只在录音时压低播放、转写不压；转写结果发回发起时那条会话，不落当前会话
 
 ## 已退役（已删，勿重建）
 
