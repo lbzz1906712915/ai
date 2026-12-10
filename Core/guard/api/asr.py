@@ -3,8 +3,8 @@
 识别全在电脑上跑（2026-12-02 用户定）：手机只负责录音与上传，识别模型、标点、
 断句都跟着守护走，换模型不用再动手机。实现见 `guard/services/dictation.py`。
 
-引擎一档（2026-12-05 用户定）：Fun-ASR-Nano；GLM-ASR 同批音频实测更差已移除。
-选择存在电脑上（`state/asr-engine.json`），切换后旧子进程收掉、按新模型重起。
+只有一档引擎（2026-12-10 用户定）：Qwen3-ASR-1.7B 固定生效，设置页不再给选择，
+也不再提供切换接口。
 
 热词表也存在电脑上（`state/hotwords.json`）：手机设置页只是编辑器，识别时守护
 自己读，不在每句请求里带一份。
@@ -20,15 +20,12 @@ class AsrApi:
     """本域路由 mixin：只放本域方法，组合由 control.Handler 完成。"""
 
     def _get_asr(self, parsed):
-        """GET /api/v1/asr/hotwords、GET /api/v1/asr/engines：设置页打开时各读一次。"""
+        """GET /api/v1/asr/hotwords：设置页打开时读一次。"""
         path = parsed.path.rstrip('/')
         if path == '/api/v1/asr/hotwords':
             self.send_json({'ok': True, 'hotwords': dictation.load_hotwords(),
                             'max': dictation.MAX_HOTWORDS,
                             'maxChars': dictation.MAX_HOTWORD_CHARS})
-            return True
-        if path == '/api/v1/asr/engines':
-            self.send_json({'ok': True, 'engines': dictation.engines()})
             return True
         return False
 
@@ -39,19 +36,6 @@ class AsrApi:
             # 预热只负责把模型拉起来，具体到没到由 status 如实回报
             dictation.warm()
             self.send_json({'ok': True, **dictation.status()})
-            return True
-        if path == '/api/v1/asr/engine':
-            if not isinstance(body, dict) or not isinstance(body.get('engine'), str):
-                self.send_json({'ok': False, 'error': 'bad-request',
-                                'message': '正文要 {"engine": "funasr"}'}, 400)
-                return True
-            try:
-                name = dictation.save_engine(body['engine'])
-            except dictation.DictationError as exc:
-                self.send_json({'ok': False, 'error': 'bad-request', 'message': exc.message}, 400)
-                return True
-            log.get_logger().info('语音引擎切换为 %s', name)
-            self.send_json({'ok': True, 'engines': dictation.engines()})
             return True
         if path == '/api/v1/asr/hotwords':
             # 整表替换：手机端就是这份列表的唯一编辑入口，逐条增删反而要多做冲突处理

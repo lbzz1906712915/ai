@@ -4,18 +4,12 @@
 英语和专有名词明显更差，还得单独再下一个标点模型；手机只负责录音和上传
 （10 秒约 320KB），模型都放在电脑上。
 
-为什么换成 Fun-ASR-Nano-2512-4bit（2026-12-04 实测后定）：原 Qwen3-ASR 的热词
-通道是死的——热词原文确实进了 system prompt，但改词、加强指令、换四种写法，输出
-一律不动，只有强制语言那段生效（上游 QwenLM/Qwen3-ASR issue #62 同样未解）。
-Fun-ASR 认官方那段中文热词块，同一批句子「会话/紫胧阁/OpenCode/CommandCode」
-从全错变成全对，每句 0.5~0.9 秒，中英混说和标点与原来相当。
+为什么只留 Qwen3-ASR-1.7B（2026-12-10 用户定）：同批 51 句实测靠热词 token 偏置
+做到 CER 0.00%，比更大权重更管用；Fun-ASR 档已删，设置页不再给选择，识别固定
+走这一份权重。采样循环自己接管，热词改完只需重建一次处理器。见 [_RUNNER]。
 
-为什么自己接手采样循环：热词块折进 system prompt，库每句都重 prefill 整段，
-100 条要 1.9 秒；这里把热词段算一次存进 KV，之后每句只算音频段，100 条回到
-1 秒以内（换词后第一句重建，0.7 秒）。见 [_RUNNER]。
-
-为什么先过一道能量关：Fun-ASR 遇到底噪会顺着热词编「嗯，对，方寸呢…」并一路
-重复到 token 上限（实测 24 秒）。语音段的有声时长实测 240ms 起，各类噪声恒为 0，
+为什么先过一道能量关：底噪会被模型顺着热词编成「嗯，对，方寸呢…」并一路重复到
+token 上限（实测 24 秒）。语音段的有声时长实测 240ms 起，各类噪声恒为 0，
 所以先判有声时长再进模型，噪声那一句直接返回空。
 
 为什么用常驻子进程：一次 `uv run` 起解释器再读 1.3GB 权重得好几秒，一句十秒的话
@@ -37,28 +31,19 @@ import wave
 
 from .. import config
 
-# 两档（2026-12-05 用户定）：Fun-ASR 默认快；Qwen3-ASR 1.7B 更大、备选。
-# GLM-ASR 已移除（同批音频实测更差）。横比同批 18 句的结论见下方 HOTWORD_HEAD 注释。
-ENGINES = {
-    'funasr': {'label': 'Fun-ASR', 'model': 'mlx-community/Fun-ASR-Nano-2512-4bit',
-               'size': '0.8B', 'hint': '中文最快，热词最听话'},
-    # Qwen3-ASR 只在 mlx-audio 主线里有（plus 版没有 qwen3_asr 目录），所以单独带包名。
-    'qwen3': {'label': 'Qwen3-ASR', 'model': 'mlx-community/Qwen3-ASR-1.7B-8bit',
-              'size': '1.7B', 'hint': '更大更稳，慢约三成',
-              'package': 'mlx-audio==0.6.9'},
-}
-DEFAULT_ENGINE = 'funasr'
-ENGINE_FILE = pathlib.Path(config.STATE_DIR) / 'asr-engine.json'
-# 库在 PyPI 上是 mlx-audio-plus（mlx-audio 不认 funasr 结构，会报 addmm 维度错）。
-ASR_PACKAGE = 'mlx-audio-plus==0.1.8'
+# 一档（2026-12-10 用户定）：只留 Qwen3-ASR 1.7B；Fun-ASR 已删，设置页不再选引擎。
+ENGINE = {'label': 'Qwen3-ASR', 'model': 'mlx-community/Qwen3-ASR-1.7B-8bit',
+          'size': '1.7B', 'hint': '更大更稳，热词最听话'}
+# 库在 PyPI 上是 mlx-audio-plus，但它没有 qwen3_asr 目录，Qwen3 只认主线 mlx-audio。
+ASR_PACKAGE = 'mlx-audio==0.6.9'
 SAMPLE_RATE = 16_000
 MAX_SECONDS = 60
 MAX_PCM_BYTES = MAX_SECONDS * SAMPLE_RATE * 2
 # 热词表存在电脑上（`state/hotwords.json`，2026-12-02 用户定）：手机只负责编辑，
 # 识别端自己读，省得每句都从手机带一份、也不会有两边不一致。
 HOTWORDS_FILE = pathlib.Path(config.STATE_DIR) / 'hotwords.json'
-# 上限 100 条（2026-12-02 用户定）：热词段走前缀缓存，条数不再线性加时间，
-# 只受 prompt 长度与干扰的限制。简短的专名、术语才值得占位，别放常用词。
+# 上限 100 条（2026-12-02 用户定）：热词写进提示词并建 logits 偏置处理器，
+# 换词后只重建处理器；简短的专名、术语才值得占位，别放常用词。
 MAX_HOTWORDS = 100
 MAX_HOTWORD_CHARS = 16
 # 首次包含从 HuggingFace 拉权重的时间；拉过之后就是加载 5~10 秒。
@@ -87,8 +72,7 @@ import wave
 
 # 权重已经在本地缓存里就按离线起：hf-mirror 的元数据校验一次要七十多秒，
 # 而这 77 秒正好落在「松手到出字」之间，表现出来就是一直转写、不出字。
-_engine = sys.argv[1]
-_model = sys.argv[2]
+_model = sys.argv[1]
 _snap = (pathlib.Path(os.environ.get('HF_HOME') or pathlib.Path.home() / '.cache' / 'huggingface')
          / 'hub' / ('models--' + _model.replace('/', '--')) / 'snapshots')
 if _snap.is_dir() and any(_snap.iterdir()):
@@ -101,25 +85,6 @@ import numpy as np
 # 音乐）一律 0ms，取 120ms 留一倍余量。
 MIN_VOICED_MS = 120
 FRAME_MS = 30
-
-BASE_PROMPT = ('You are a speech recognition assistant. Transcribe the audio accurately. '
-               'Output only the transcription, nothing else.')
-# Fun-ASR 官方热词模板（2026-12-04 实测）：只有这一段认，换成逗号串或纯列表都无效。
-#
-# 两个改动是准确率的全部来源（2026-12-05 三套 31 句实测，CER 6~9% → 2% 左右）：
-# 1. 删掉官方的「如果没有相关信息，我们会留空」——它让模型把不在热词里的内容也省掉，
-#    句尾整段丢失（「上证指数今天收盘涨了百分之零点八」只剩前半句）。换成束搜索也救不回来。
-# 2. 热词块放到 BASE_PROMPT 之后：热词在前时模型更容易顺着热词表编。
-# 3. 热词后补一句「发音相同也按这个写法」：同音字（会话/绘画）与英文专名（CommandCode
-#    被拆成 Command Code）都由这句兜住，hard 集 CER 2.3% → 1.9%、tail 集 2.4% → 0%。
-#
-# 同口径横比过更重的模型（2026-12-05，18 句含热词，CER 归一后）：
-# Whisper-large-v3-fp16 5.9/8.1/17.1%、Qwen3-ASR-1.7B 2.2/3.1/2.4%、
-# Mega-ASR-bf16 与 Qwen 逐字相同、FireRedASR2 2.2/8.5/2.4%。Fun-ASR-4bit 仍是 0.5/1.9/0.0%，
-# 所以默认留 Fun-ASR；Qwen3-ASR 作为「更大一档」放进设置页备选（用户 2026-12-05 要装）。
-# 8bit/fp16 版 Fun-ASR 与本 4bit 输出逐字相同，只是慢一倍，不设档。
-HOTWORD_HEAD = '请结合上下文信息，更加准确地完成语音转写任务。'
-
 
 def voiced_ms(wav):
     """有声时长：按 30ms 帧算能量，取相对底噪与峰值的阈值，说话帧累加毫秒。"""
@@ -138,92 +103,6 @@ def voiced_ms(wav):
     floor, peak = float(np.percentile(db, 20)), float(np.percentile(db, 95))
     threshold = max(peak - 20.0, floor + 6.0)
     return int((db > threshold).sum()) * FRAME_MS
-
-
-def _funasr():
-    from mlx_audio.stt.models.funasr import Model
-
-    with contextlib.redirect_stdout(sys.stderr):
-        model = Model.from_pretrained(_model)
-    tokenizer = model._tokenizer
-    CFG = model.config
-    SOS_ID = model._sos_token_id
-    EOS_ID = model._eos_token_id
-    STOP_IDS = set(model._eos_token_ids)
-    # 库的默认上限；噪声那类跑飞已被能量关拦住，这里只防极端长句被截断。
-    MAX_TOKENS = 512
-
-    # 前缀缓存：键是热词元组（换词才重建），值是填好的 KV、切分位置
-    prefix = {'key': None, 'ids': None, 'cut': 0, 'tail_start': 0, 'cache': None}
-
-    def system(hotwords):
-        if not hotwords:
-            return BASE_PROMPT
-        block = ('%s\n\n**上下文信息：**\n\n\n'
-                 '热词列表：[%s]\n'
-                 '上面是常见专有名词的固定写法，发音相同也按这个写法。\n'
-                 '语音转写成zh：'
-                 % (HOTWORD_HEAD, ', '.join(hotwords)))
-        return BASE_PROMPT + '\n\n' + block
-
-    def prompt_ids(hotwords):
-        """按库自己的拼法出 prompt，并算出声学段的位置。
-
-        照抄库的 `_merge_embeddings`：`text[:sos+1]` + 音频 + `text[eos:]`，其中
-        sos/eos 各取「该 id 首次出现」的位置。这个模型里两个占位符共用一个 id，
-        所以前缀末尾那个 token 与尾部起点是同一个，少算一个就会多吐 "By" 之类。
-        """
-        text = (f'{CFG.im_start_token}system\n{system(hotwords)}{CFG.im_end_token}'
-                f'{CFG.im_start_token}user\n'
-                f'{CFG.sos_token}{CFG.eos_token}{CFG.im_end_token}'
-                f'{CFG.im_start_token}assistant\n')
-        ids = tokenizer.encode(text)
-        return ids, ids.index(SOS_ID) + 1, ids.index(EOS_ID)
-
-    def prefix_for(hotwords):
-        key = tuple(hotwords or ())
-        if prefix['cache'] is not None and prefix['key'] == key:
-            return prefix
-        ids, cut, tail_start = prompt_ids(hotwords)
-        emb = model.llm.get_input_embeddings()(mx.array([ids[:cut]]))
-        _, cache = model.llm(input_embeddings=emb, cache=None)
-        mx.eval([part for pair in cache for part in pair])
-        prefix.update(key=key, ids=ids, cut=cut, tail_start=tail_start, cache=cache)
-        return prefix
-
-    def causal(length, offset, dtype):
-        """接上前缀后得自己给掩码：库只在 cache 为空时造 (L,L)，带上 offset 会错位。"""
-        rows = mx.arange(length)[:, None]
-        cols = mx.arange(offset + length)[None, :]
-        return mx.where(cols <= rows + offset, 0.0, -mx.inf).astype(dtype)
-
-    def transcribe(wav, hotwords):
-        p = prefix_for(hotwords)
-        ids, cut, cache = p['ids'], p['cut'], p['cache']
-        audio = model.encode_audio(str(wav))
-        if audio.ndim == 3:
-            audio = audio[0]
-        # 音频插在「文本前缀末尾」与「eos 之后」之间，与库 _merge_embeddings 一致
-        tail = model.llm.get_input_embeddings()(mx.array([ids[p['tail_start']:]]))[0]
-        merged = mx.concatenate([audio, tail], axis=0)[None]
-        logits, current = model.llm(input_embeddings=merged,
-                                    mask=causal(merged.shape[1], cut, merged.dtype),
-                                    cache=cache)
-        tokens = []
-        try:
-            for _ in range(MAX_TOKENS):
-                token = int(mx.argmax(logits[:, -1, :], axis=-1).item())
-                if token in STOP_IDS:
-                    break
-                tokens.append(token)
-                emb = model.llm.get_input_embeddings()(mx.array([[token]]))
-                logits, current = model.llm(input_embeddings=emb, cache=current)
-        finally:
-            mx.clear_cache()
-        raw = tokenizer.decode(tokens, skip_special_tokens=True)
-        return model._clean_output(raw).strip()
-
-    return transcribe, prefix_for
 
 
 def _qwen3():
@@ -333,8 +212,7 @@ def _qwen3():
     return transcribe, prefix_for
 
 
-_FACTORIES = {'funasr': _funasr, 'qwen3': _qwen3}
-transcribe, prefix_for = _FACTORIES[_engine]()
+transcribe, prefix_for = _qwen3()
 print(json.dumps({'ready': True}), flush=True)
 
 
@@ -405,10 +283,9 @@ def _spawn():
     _log = open(pathlib.Path(config.STATE_DIR) / 'dictation-worker.log', 'ab', buffering=0)
     # PATH 由 child_env 统一补齐（ffmpeg 等自装工具要能被 mlx-audio 内部直接 exec）
     env = config.child_env({'HF_ENDPOINT': config.ASR_HF_ENDPOINT})
-    engine = load_engine()
     argv = [config.UV_BIN, 'run', '--no-project', '--quiet',
-            '--with', ENGINES[engine].get('package') or ASR_PACKAGE, '--python', config.ASR_PYTHON,
-            str(runner), engine, ENGINES[engine]['model']]
+            '--with', ASR_PACKAGE, '--python', config.ASR_PYTHON,
+            str(runner), ENGINE['model']]
     return subprocess.Popen(
         argv,
         stdin=subprocess.PIPE,
@@ -548,8 +425,7 @@ def _alive_locked():
 
 def status():
     with _lock:
-        return {'ready': _alive_locked(), 'starting': _starting, 'error': _error,
-                'engine': load_engine()}
+        return {'ready': _alive_locked(), 'starting': _starting, 'error': _error}
 
 
 def _await_ready(timeout):
@@ -579,37 +455,6 @@ def _clean(items):
         if len(words) >= MAX_HOTWORDS:
             break
     return words
-
-
-def load_engine():
-    """读电脑上选的引擎；文件不存在或写坏了都回默认档——识别不能因此失败。"""
-    try:
-        name = str(json.loads(ENGINE_FILE.read_text(encoding='utf-8')).get('engine') or '')
-    except (OSError, ValueError, AttributeError):
-        return DEFAULT_ENGINE
-    return name if name in ENGINES else DEFAULT_ENGINE
-
-
-def save_engine(name):
-    """换引擎：落盘并立刻收掉旧子进程，下一次按新模型重起（各自权重都不一样）。"""
-    if name not in ENGINES:
-        raise DictationError('failed', f'没有这个引擎：{name}')
-    ENGINE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = ENGINE_FILE.with_suffix('.json.tmp')
-    tmp.write_text(json.dumps({'engine': name}, ensure_ascii=False), encoding='utf-8')
-    tmp.replace(ENGINE_FILE)
-    with _lock:
-        _kill_locked()
-    warm()
-    return name
-
-
-def engines():
-    """设置页要的那份清单：名字、大小、一句话说明。"""
-    current = load_engine()
-    return [{'id': key, 'label': item['label'], 'size': item['size'],
-             'hint': item['hint'], 'active': key == current}
-            for key, item in ENGINES.items()]
 
 
 def load_hotwords():
@@ -651,8 +496,8 @@ def save_hotwords(items):
 def transcribe(pcm, rate=SAMPLE_RATE, timeout=REQUEST_TIMEOUT, hotwords=None):
     """PCM16LE 单声道 → 文字。没准备好时先等模型，等不到才提示再试。
 
-    [hotwords] 不给就用电脑上存的这份（手机设置页维护）：识别前喂给模型做偏置。
-    这段提示词走前缀缓存，热词多少都不影响每句耗时（只有换词后第一句要重建缓存）。
+    [hotwords] 不给就用电脑上存的这份（手机设置页维护）：识别前写进提示词并给
+    热词 token 加偏置；换词后第一句重建处理器，之后每句直接用。
     """
     if hotwords is None:
         hotwords = load_hotwords()
