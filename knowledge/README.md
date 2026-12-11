@@ -109,7 +109,7 @@
 - [manju-follow-openhongguo-thirdparty](manju-follow-openhongguo-thirdparty.md) — 红果漫剧追更走第三方 openhongguo，取数只在守护；卡片三列，集数压封面左下角、状态压右下角、长按封面出移除
 - [ui-pull-to-refresh-at-app-top](ui-pull-to-refresh-at-app-top.md) — 下拉刷新层要包住整页含页头，指示器从 App 最上方滑出；页面内层不再重复让状态
 - [fangcun-transcribe-dot-scan-stars](fangcun-transcribe-dot-scan-stars.md) — 转录中点阵保留音波扫描＋扫过区域小星星，弃用复用「在听」双迹线版；周期2秒/余辉
-- [fangcun-chat-switch-loading-orb](fangcun-chat-switch-loading-orb.md) — 方寸切会话加载态定为同心环点阵球（4 环），弃用文字球与骨架占位；动效草稿要可调
+- [fangcun-chat-switch-loading-orb](fangcun-chat-switch-loading-orb.md) — 方寸加载态与新会话空态都是整屏烟花点阵，只画点亮过的点；小火箭与大括号图标已弃用
 - [fangcun-session-drawer-layout](fangcun-session-drawer-layout.md) — 方寸侧栏新建会话独占最上方、下方 2×2 紧凑宫格无卡片壳，归档压灰；平板点会话
 - [ai-asset-dashboard-card-layout](ai-asset-dashboard-card-layout.md) — AI资产首页卡统一「首排图标＋名、次排数字＋描述」，平板三列铺满；设置卡无描述、
 - [agent-tool-output-and-fuse-direction](agent-tool-output-and-fuse-direction.md) — 单次读取上限拍板 50KB/2000 行不取 64KB；熔断按改判据不按放宽次数
@@ -128,6 +128,7 @@
 - [fangcun-empty-state-no-weather](fangcun-empty-state-no-weather.md) — 方寸空态不再跟随天气：定位与天气特效体系已删，空态只做点阵特效
 - [music-search-page-no-glass](music-search-page-no-glass.md) — 聆搜索页容器用普通半透底不用玻璃，只有贴底播放控制器做通栏直角玻璃底栏
 - [fangcun-voice-transcribe-target-session](fangcun-voice-transcribe-target-session.md) — 方寸只在录音时压低播放、转写不压；转写结果发回发起时那条会话，不落当前会话
+- [print-handout-layout-and-single-sided](print-handout-layout-and-single-sided.md) — 打印稿去封面目录、各章连续排版；单面打印拆奇偶页两份，偶数页倒序
 
 ## 已退役（已删，勿重建）
 
