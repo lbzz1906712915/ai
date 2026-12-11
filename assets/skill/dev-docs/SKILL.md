@@ -110,6 +110,7 @@ description: "在本机改代码、装机、改界面、排查构建或依赖问
 规则只留有闸门的那几条，其余不写；组件的用途、参数、禁忌查登记表，不在这里复述。
 
 - 组件库在 `Project/fangcun/android/gallery`（`:gallery:components`），由 AI资产 App 拥有并在它的「组件库」板块展示，没有独立的「组件库 App」；宿主 App 只引用不复制。
+- 设计理念：能直接用现成组件的不要再设计；同类界面（多个子页、抽屉、浮层、列表项）只做一套底子、传不同内容，不复制第二份实现。子页面统一 `FathomSubPage`，抽屉 `FathomBottomDrawer` / `FathomDrawer`，转场 `FathomPageLayer`，列表项 `FathomListCard`；页面只写自己的内容。
 - 构建前跑 `tools/check-design-rules.py`，编号与报错文案一致；`POST /v1/android/build` 已自动跑（方寸／AI资产／浏览器／聆四个宿主），不通过就不构建：
   - R1 界面代码不裸写颜色，只取 `FathomColors`；R2 不裸写字号，只取 `FathomText` / `MaterialTheme.typography`。
   - R3 Compose 区（`ui/feature/**`、`ui/shell/**`）不 import `android.widget.*` / `android.view.View`。
