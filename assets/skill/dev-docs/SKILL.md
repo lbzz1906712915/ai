@@ -73,7 +73,7 @@ description: "在本机改代码、装机、改界面、排查构建或依赖问
 - 下载走 `dataSync` 前台服务 `update/UpdateService.kt`：`setProgress` 原地更新 + `setOnlyAlertOnce` + `setSilent` + 「取消」动作；按 `versions.json` 的 sha256 校验，不符删包重下，不做断点续传。
 - 前台拉起系统安装器，后台发「新版本已下载 · 点此安装」；`PendingIntent.getActivity` 直达安装器（12+ 不带会被拦）。
 - Manifest 需 `REQUEST_INSTALL_PACKAGES`、`FOREGROUND_SERVICE_DATA_SYNC`、`.update.UpdateService`、FileProvider；13+ 首次点击申请 `POST_NOTIFICATIONS`，拒了照下。
-- 比对读 `items[]` 按 `packageName` 找自己，`versionCode <=` 当前即最新。基址：方寸复用 `ControlLink.base()`（局域网优先、隧道兜底）；聆不连守护，只能把两个候选基址写死，隧道换地址后它自己更新不了，要手动装一次新版（用户已知）。
+- 比对读 `items[]` 按 `packageName` 找自己，`versionCode <=` 当前即最新。基址：方寸复用 `ControlLink.base()`（局域网优先、隧道兜底）；聆不连守护，候选基址写死（局域网 + 兜底隧道），清单里带守护现读的 `tunnel` 字段，在家取一次就落盘，换节点后在外仍能更新。
 
 ## 推送与侧载边界
 
