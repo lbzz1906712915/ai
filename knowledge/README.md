@@ -45,7 +45,6 @@
 - [ui-glass-drawer-spec](ui-glass-drawer-spec.md) — 抽屉统一走组件库液态玻璃：深色黑雾、浅色白雾，弃用自调透明度
 - [min-consumption-reuse-existing](min-consumption-reuse-existing.md) — 最小消耗达标：先用现成项目或组件二次开发，未经允许不从零搭建
 - [app-ui-component-library-only](app-ui-component-library-only.md) — App 界面一律用组件库现成组件，子页面不显示描述信息
-- [install-all-connected-devices](install-all-connected-devices.md) — 安装一律装到所有已连接设备，设备控制开关已弃用
 - [agent-scan-isolation-system-hook](agent-scan-isolation-system-hook.md) — 跨项目/跨系统乱读靠系统级集中拦截器拦，不靠 Agent MD
 - [guard-search-scoped-by-type](guard-search-scoped-by-type.md) — 检索一律带类型，不提供一次查全量的入口
 - [ui-parallel-not-serial](ui-parallel-not-serial.md) — 同类检查/批处理默认并行，不做串行
@@ -129,6 +128,7 @@
 - [music-search-page-no-glass](music-search-page-no-glass.md) — 聆搜索页容器用普通半透底不用玻璃，只有贴底播放控制器做通栏直角玻璃底栏
 - [fangcun-voice-transcribe-target-session](fangcun-voice-transcribe-target-session.md) — 方寸只在录音时压低播放、转写不压；转写结果发回发起时那条会话，不落当前会话
 - [print-handout-layout-and-single-sided](print-handout-layout-and-single-sided.md) — 打印稿去封面目录、各章连续排版；单面打印拆奇偶页两份，偶数页倒序
+- [music-share-netease-public-link](music-share-netease-public-link.md) — 聆的歌曲分享用网易云公开链接，不指向自家 App、不自建分享页
 
 ## 已退役（已删，勿重建）
 
@@ -138,3 +138,4 @@
 - drama-app-self-dev-abandoned（已删，勿重建）：自研短剧 App「果子」已整工程删除；红果接口与自实现签名随时被服务端换代封掉，不自研播放链路
 - memory-dream-view-removed（已删，勿重建）：梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
 - practice-exam-removed（已删，勿重建）：Practice 只保留答题统计，出题与备考相关功能已删除
+- install-all-connected-devices（已删，勿重建）：已并入 android-build-auto-install-after-change：装机仍装全部已连接设备

@@ -8,11 +8,11 @@ created: 2026-11-27
 updated: 2026-12-10
 ---
 
-<!-- claim: id=C-9f31a2 kind=judgment since=2026-11-27 check= links=C-560688 -->
+<!-- claim: id=C-9f31a2 kind=judgment since=2026-11-27 links=C-560688,C-f107e0 -->
 ### 扫描全能王：能抄流程与接口，搬不走权重
 实测（v7.27.0.2609220000，平板 192.168.1.60:41753）结论：JNI 接口全可读、流程可抄，但增强权重搬不动。
 
-<!-- claim: id=C-f107e0 kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-f107e0 kind=judgment since=2026-11-27 links=C-9f31a2,C-7d20b4 -->
 ### 增强 `libmagicenhancer.so` 5.46MB，其中 `.rod…
 - 增强 `libmagicenhancer.so` 5.46MB，其中 `.rodata` 5.04MB 熵 7.60——权重确实内嵌在 SO 里；但同 SO 内有 `model_cipher`（`aes_core.cpp`，key 参数 16~48 字节，报错串 `encrypt failed, key is wrong`）与 `warp_key`，即权重是密文，明文 key 在运行时由加固层喂入。
 - App 带加固：`libijm_linker.so`、`libijmdetect-drisk.so`、`libnative-encrypt.so`（MD5/签名摘要）。换包名或签名 -> 取不到 key -> 增强必失败。定角 `libpagescanner.so` 同理（`.rodata` 8.79MB）。
@@ -22,11 +22,11 @@ updated: 2026-12-10
 **Why:** 用户要求「直接从已安装的扫描全能王提取」，不希望再自研一套总是差一口气的算法。
 
 **How to apply:** 别再尝试把 `.so` 拷进自己 App 里当普通 SDK 用（缺 key，白做）。但**权重和加密不是障碍**：不需要自己实现算法，只要让手机上的 `app_process` 用 `DexClassLoader` 加载**扫描王的 APK 本体**，再反射调它自己的 Java 编排层，解密/鉴权/权重全由它自己的加固层在进程内完成——这条路已经跑通，见下条。
-<!-- claim: id=C-7d20b4 kind=judgment since=2026-11-27 check= links=C-9f31a2,C-560688 -->
+<!-- claim: id=C-7d20b4 kind=judgment since=2026-11-27 links=C-9f31a2,C-560688,C-f107e0,C-3f15e1 -->
 ### 落地：主路径 = 跑扫描王自己的代码（2026-11-27 定版）
 **用户拍板：能用它的就用它的，不要自己写。** 主路径不再自写算法。
 
-<!-- claim: id=C-3f15e1 kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-3f15e1 kind=rule since=2026-11-27 links=C-7d20b4 -->
 ### 做法：`app_process` + `DexClassLoader` 加载 `…
 做法：`app_process` + `DexClassLoader` 加载 `camscanner.apk`（dexPath 必须是 APK 本体；
 拆成独立 dex 会丢 `META-INF/services`，`kotlinx-coroutines` 的 Main dispatcher 缺失，

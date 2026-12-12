@@ -17,7 +17,7 @@ App 的所有界面都用守护工具组件库里的现成组件（排序用组�
 
 **How to apply:** 开页面前先翻组件库；描述性文字默认不加，需要时先问。
 
-<!-- claim: id=C-3e58aa kind=judgment since=2026-11-22 links=C-ccb3a9 -->
+<!-- claim: id=C-3e58aa kind=judgment since=2026-11-22 links=C-ccb3a9,C-6f2b9d -->
 ### 列表卡的状态贴标题右侧，不在左端画色块
 服务这类列表项的运行状态（运行中/已停止）做成胶囊贴在服务名右边；不再在最左端画一根状态色竖条，也不把状态甩到最右端跟开关挤成一排。列表卡因此多一个 `titleTrailing` 槽。
 
@@ -25,7 +25,7 @@ App 的所有界面都用守护工具组件库里的现成组件（排序用组�
 
 **How to apply:** 用 `FathomListCard(titleTrailing = { FathomChip(...) })`；条目自身属性（运行状态、AI 角标、类型标签）放 `titleTrailing`，操作放 `trailing`。定时任务卡同理：AI 角标贴任务名右侧，第二行只写周期，不写「下次几点执行」。
 
-<!-- claim: id=C-6f2b9d kind=judgment since=2026-11-22 links=- -->
+<!-- claim: id=C-6f2b9d kind=judgment since=2026-11-22 links=C-3e58aa,C-2d7c41 -->
 ### 列表卡不写「无日志」这类否定说明，守护卡不显示描述与版本
 服务列表里没有日志的服务不再补一句「无日志」，副行只留端口/类型这类事实；守护那张卡只写「守护」+ 运行状态 + 总开关，不写版本号、端口与「点这张卡看日志」。
 
@@ -33,7 +33,7 @@ App 的所有界面都用守护工具组件库里的现成组件（排序用组�
 
 **How to apply:** 卡上只写用户据此判断的内容；否定式补充（无日志、暂无数据）和已在别处出现的信息不要重复。
 
-<!-- claim: id=C-2d7c41 kind=judgment since=2026-11-22 links=- -->
+<!-- claim: id=C-2d7c41 kind=judgment since=2026-11-22 links=C-6f2b9d,C-c312e2 -->
 ### Mac 资源页只留进程视角，不到 1% 不显示
 Mac 进程页只有一个视角：按 PID 的进程清单，去掉「程序 / 进程」分组（两边口径不同、显示上几乎不重合）；CPU+内存合计不到 1% 的进程不列，列表只留真正在吃资源的，按合计降序。
 
@@ -41,19 +41,19 @@ Mac 进程页只有一个视角：按 PID 的进程清单，去掉「程序 / �
 
 **How to apply:** 这页不要再加按 App 合并的视角；要再分粒度先问。占用门槛 1% 写在页面过滤里，不改后端快照口径。
 
-<!-- claim: id=C-c312e2 kind=judgment since=2026-11-23 links=- -->
+<!-- claim: id=C-c312e2 kind=judgment since=2026-11-23 links=C-2d7c41,C-6ebe0e -->
 ### 列表卡与抽屉卡一律正文字号，不用标题字号
 抽屉里/列表里的卡片主字用正文字号（与聊天页消息正文同一档），下方说明用副文字号；页头那行字也降到正文档，不再用段标题号。
 
 **Why:** 用户两次纠正「抽屉里面的卡片默认字体不要用标题的字体大小，要用正文的字体大小」「现在字条还是大了，需要跟聊天页面的字体保持同步对齐，聊天页面的字体才是正文字体大小」。
 
-<!-- claim: id=C-6ebe0e kind=judgment since=2026-11-23 links=- -->
+<!-- claim: id=C-6ebe0e kind=judgment since=2026-11-23 links=C-c312e2,C-5d29f7 -->
 ### 额度类指标按档着色：黄＝警告、红＝危险
 CPU/内存/磁盘这类占用指标 ≥80% 转黄、≥90% 转红；电量反过来（≤25% 黄、≤10% 红），条和数字一起变色，读不到数值时按正常色。阈值用具名常量放在组件库，页面不要各写一套。
 
 **Why:** 用户原话「Mac 指标这需要根据指标的额度显示黄色和红色，黄色是警告，红色是危险」「组件库是不是还没有换色相关的参数控制同步过去」——先在 App 里做了，又被要求补进组件库。
 
-<!-- claim: id=C-5d29f7 kind=rule since=2026-11-23 links=- -->
+<!-- claim: id=C-5d29f7 kind=rule since=2026-11-23 links=C-6ebe0e,C-7212de -->
 ### 间距边界与设置组也归组件库规范
 折叠栏与其展开列表之间的间距、相邻两个设置项要成「设置组」，这类边界与分组规范在组件库里定明确值，页面不再各写一套。
 
@@ -61,7 +61,7 @@ CPU/内存/磁盘这类占用指标 ≥80% 转黄、≥90% 转红；电量反过
 
 **How to apply:** 发现「两块贴在一起」「间距看着不对」先补组件库的间距与分组规范再改页面；别在页面里手写 padding 或再加第三张卡片凑间距。
 
-<!-- claim: id=C-7212de kind=judgment since=2026-12-08 links=- -->
+<!-- claim: id=C-7212de kind=judgment since=2026-12-08 links=C-5d29f7 -->
 ### 组件库要有设计体系与分组，别堆一盘散件
 组件库按设计体系整理而不是堆散件：同类能力收成固定档位（如加载态分「行内提示／整块／整屏」三档），通用动效做成可复用容器（统一淡入淡出、弹簧修饰符），每条登记填分组，组件页按组分段。
 
@@ -69,7 +69,7 @@ CPU/内存/磁盘这类占用指标 ≥80% 转黄、≥90% 转红；电量反过
 
 **How to apply:** 新增能力先看同类已有档位，能并入就并入；页面侧只调参数，不复写时长与曲线。
 
-<!-- claim: id=C-9b7f21 kind=rule since=2026-12-09 links=C-7212de -->
+<!-- claim: id=C-9b7f21 kind=rule since=2026-12-09 links=C-7212de,C-4d2f81 -->
 ### 抽屉与边缘渐隐收进组件库，聆纳入设计闸门并随构建自动跑
 玻璃抽屉只有组件库一份：`FathomBottomDrawer` 加 `host`（`FathomGlassHost.Aura`＝封面光晕底，整块白雾 + `FathomGlass.auraSheetBlurRadius`）、`blurRadius`、`widthFraction`、`scrimAlpha`、`edgeShadow`、`blockGestures` 参数，聆删掉自造的 `GlassBottomSheet`；滚动边缘渐隐用 `Modifier.fathomScrollEdgeFade`（透明版，封面光晕底用）。设计闸门覆盖四个宿主（方寸／AI资产／浏览器／聆），`POST /v1/android/build` 构建前自动跑，不通过就不构建。
 
@@ -77,7 +77,7 @@ CPU/内存/磁盘这类占用指标 ≥80% 转黄、≥90% 转红；电量反过
 
 **How to apply:** 页面里不许再写 `mist = FathomGlassMist.White/Black`（R5 拦），要白雾就传 `host = FathomGlassHost.Aura`；新组件先入库登记再引用（R4/R8 拦）；闸门白名单只许减不许增。
 
-<!-- claim: id=C-4d2f81 kind=rule since=2026-12-11 links=C-7212de -->
+<!-- claim: id=C-4d2f81 kind=rule since=2026-12-11 links=C-7212de,C-9b7f21,C-5e3082 -->
 ### 组件样品必须全，说明只讲什么时候用、传什么
 组件库里每个组件都要有可运行的样品，缺的补上；组件说明只留「什么时候用 / 该传什么 / 使用时注意」，内部实现、历史报错、算法细节和实际用不到的注意事项都不写，调用方只传参数、不必知道怎么实现。
 
@@ -85,7 +85,7 @@ CPU/内存/磁盘这类占用指标 ≥80% 转黄、≥90% 转红；电量反过
 
 **How to apply:** 新增或改组件时同轮补样品；写说明先删实现细节与「用不到才会碰到」的条目，别写成操作手册。
 
-<!-- claim: id=C-5e3082 kind=judgment since=2026-12-11 links=C-7212de -->
+<!-- claim: id=C-5e3082 kind=judgment since=2026-12-11 links=C-7212de,C-4d2f81 -->
 ### 多个子页面共用一个底子，能复用就不重新设计
 同一类界面有多个页面时只做一个共同容器底子（页头、返回、状态栏让位、下拉刷新、抽屉形态都归一），各页面只传标题、动作和内容；能直接用现有组件的绝不另起一套实现。
 
