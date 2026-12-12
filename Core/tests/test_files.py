@@ -367,5 +367,51 @@ class ZipPreviewTest(unittest.TestCase):
         self.assertEqual(files.zip_list(str(bad))['error'], 'not-a-zip')
 
 
+class DlManifestTunnelTest(unittest.TestCase):
+    """安装包清单要带当前隧道入口：聆在家取一次清单就能跟着 frp 节点走，不用重装。"""
+
+    def test_versions_manifest_carries_tunnel(self):
+        import json
+        from guard.api.files import FilesApi
+        root = pathlib.Path(tempfile.mkdtemp(prefix='guard-dl-test-'))
+        try:
+            (root / 'versions.json').write_text(json.dumps({
+                'schemaVersion': 1,
+                'items': [{'project': 'music', 'packageName': 'com.lbzz.music'}],
+            }), encoding='utf-8')
+            sent = {}
+
+            class Handler:
+                def send_json(self, payload, code=200):
+                    sent.update(payload=payload, code=code)
+
+            with mock.patch.object(config, 'DL_ROOT', root), \
+                    mock.patch.object(config, 'frp_server_host', lambda: '1.2.3.4'):
+                FilesApi._send_versions_with_tunnel(Handler(), '/dl/versions.json')
+            self.assertEqual(sent['code'], 200)
+            self.assertEqual(sent['payload']['tunnel'], 'http://1.2.3.4:16178')
+            self.assertEqual(sent['payload']['items'][0]['project'], 'music')
+        finally:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+
+    def test_missing_manifest_is_not_found(self):
+        from guard.api.files import FilesApi
+        root = pathlib.Path(tempfile.mkdtemp(prefix='guard-dl-test-'))
+        try:
+            sent = {}
+
+            class Handler:
+                def send_json(self, payload, code=200):
+                    sent.update(payload=payload, code=code)
+
+            with mock.patch.object(config, 'DL_ROOT', root):
+                FilesApi._send_versions_with_tunnel(Handler(), '/dl/versions.json')
+            self.assertEqual(sent['code'], 404)
+        finally:
+            import shutil
+            shutil.rmtree(root, ignore_errors=True)
+
+
 if __name__ == '__main__':
     unittest.main()

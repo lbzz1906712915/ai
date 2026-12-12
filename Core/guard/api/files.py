@@ -1,11 +1,12 @@
 """文件与静态资源域：文件浏览与读写、安装包分发、H5 插件壳、临时分享链接。"""
 
+import json
 import mimetypes
 import pathlib
 import urllib.parse
 
 from .. import (archive, config, files, h5_assets, imaging, memory,
-                search_all, share)
+                search_all, share, snapshot)
 
 
 class _LimitedBody:
@@ -349,7 +350,26 @@ class FilesApi:
         同样免设备鉴权（目录里只有构建产物，没有业务数据）；目录穿越一律拒绝。
         按附件下发，手机浏览器点链接就进下载而不是在页面里打开。
         """
+        if path == '/dl/versions.json':
+            # 清单里现读一次当前隧道入口：不连守护的 App（聆）在家取到清单时顺手记下，
+            # 之后换节点在外也能更新。只加一个字段，不另开公开发现接口。
+            self._send_versions_with_tunnel(path)
+            return
         self._send_static(path, '/dl/', config.DL_ROOT, attachment=True)
+
+    def _send_versions_with_tunnel(self, path):
+        target = (pathlib.Path(config.DL_ROOT) / 'versions.json')
+        if not target.is_file():
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
+        try:
+            payload = json.loads(target.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            self.send_json({'ok': False, 'error': 'manifest-unreadable'}, 500)
+            return
+        payload['tunnel'] = (f'http://{config.frp_server_host()}:'
+                             f'{snapshot.DAEMON_FRP_REMOTE_PORT}')
+        self.send_json(payload)
 
 
     def _send_static(self, path, prefix, root, attachment=False):
