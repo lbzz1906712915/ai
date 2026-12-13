@@ -4,8 +4,9 @@ description: 下拉刷新层要包住整页含页头，指示器从 App 最上�
 aliases: 下拉刷新, 刷新指示器, 状态栏, 刷新层
 type: feedback
 scope: global
+layer: active
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-14
 ---
 
 <!-- claim: id=C-575fe0 kind=judgment since=2026-12-05 links=- -->
@@ -16,3 +17,10 @@ updated: 2026-12-05
 
 **How to apply:** 改任何页面的下拉刷新先看刷新层范围是否含页头与状态栏让位；平板右栏已有让位时不要叠加。
 
+<!-- claim: id=C-2d5c14 kind=rule since=2026-12-13 links=C-575fe0 -->
+### 浏览器网页不挂下拉刷新
+浏览器里打开的网页内容不做下拉刷新，刷新走地址栏那颗重载按钮；只有书签首页自己的列表保留刷新。
+
+**Why:** 用户 2026-12-13 要求「浏览器现在取消下拉刷新」，因为网页内往下滑会被当成下拉手势。
+
+**How to apply:** 再改浏览器刷新别把下拉手势加回网页视图；要刷新就加显式按钮。

@@ -137,3 +137,4 @@
 - drama-app-self-dev-abandoned（已删，勿重建）：自研短剧 App「果子」已整工程删除；红果接口与自实现签名随时被服务端换代封掉，不自研播放链路
 - memory-dream-view-removed（已删，勿重建）：梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
 - install-all-connected-devices（已删，勿重建）：已并入 android-build-auto-install-after-change：装机仍装全部已连接设备
+- guard-rules-belong-to-backend（已删，勿重建）：规则归守护的内容已并入 use-existing-system-before-new-structures

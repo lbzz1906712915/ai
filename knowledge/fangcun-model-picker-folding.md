@@ -4,8 +4,9 @@ description: 模型选择改为悬浮面板平铺（折叠栏已弃用）；额�
 aliases: 模型选择, 折叠栏, 模型分组, 额度窗口, 5小时窗口
 type: note
 scope: global
+layer: active
 created: 2026-11-24
-updated: 2026-12-08
+updated: 2026-12-14
 ---
 
 <!-- claim: id=C-a2304f kind=rule since=2026-11-25 links=- -->
@@ -31,3 +32,11 @@ updated: 2026-12-08
 **Why:** 改判：用户先要求「把余额百分比展示出来」，随后明确「tokenhub 分组显示已用余额」——与其他分组保持一致，读的是消耗而不是存货。
 
 **How to apply:** 加分组先看其他组怎么读；额度取该套餐第一张卡的总额与剩余，算成已用百分比，别各写一套。
+
+<!-- claim: id=C-7f3a91 kind=rule since=2026-12-13 links=C-a2304f -->
+### 模型只显示后缀短名
+模型选择器与顶栏只显示型号短名（Flash、Pro、Ultra Fast），不显示完整 id，也不拿分组名占顶栏；同一分组内重名时前面加厂商名区分，分组名只在弹出面板里出现。
+
+**Why:** 用户 2026-12-13 两次要求「名称只显示后缀，比如 fast」「直接展示模型后缀，而不是分组名称」。
+
+**How to apply:** 新增渠道或模型先定短名；改名只改显示名不动 id；别把「DeepSeek V4.1 Flash Ultra Fast」这类全名塞回列表。

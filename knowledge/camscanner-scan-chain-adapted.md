@@ -26,7 +26,7 @@ updated: 2026-12-10
 ### 落地：主路径 = 跑扫描王自己的代码（2026-11-27 定版）
 **用户拍板：能用它的就用它的，不要自己写。** 主路径不再自写算法。
 
-<!-- claim: id=C-3f15e1 kind=rule since=2026-11-27 links=C-7d20b4 -->
+<!-- claim: id=C-3f15e1 kind=rule since=2026-11-27 links=C-7d20b4,C-d03f3b -->
 ### 做法：`app_process` + `DexClassLoader` 加载 `…
 做法：`app_process` + `DexClassLoader` 加载 `camscanner.apk`（dexPath 必须是 APK 本体；
 拆成独立 dex 会丢 `META-INF/services`，`kotlinx-coroutines` 的 Main dispatcher 缺失，
@@ -34,7 +34,7 @@ updated: 2026-12-10
 `ImageProgressClient.executeProgress`：decode → 定边框 → 去弯曲 → 摆正 → 裁边 → 增强 → 编码
 全部是它自己的实现。Guard 只负责喂 Context 和档位码。
 
-<!-- claim: id=C-d03f3b kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-d03f3b kind=rule since=2026-11-27 links=C-3f15e1,C-16b0db -->
 ### 硬结论（改回去必坏）
 硬结论（改回去必坏）：
 1. so 必须与扫描王的类在**同一个 DexClassLoader** 里 `System.load`；交给 system loader 会报
@@ -48,17 +48,17 @@ updated: 2026-12-10
    **不开** `setNeedDeBlurImage`/`setNeedAutoDeMoire`/`setNeedDetectCurveBorder`。
    早前"全开"多做三步，成品偏暗，白度实测低 7 个百分点。
 
-<!-- claim: id=C-16b0db kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-16b0db kind=judgment since=2026-11-27 links=C-d03f3b,C-f5432f -->
 ### 卸载扫描王也能跑
 卸载扫描王也能跑：Context 走 `FsContext`（自造数据目录 + MemPrefs + APK 资源表），
 与装着 App 的设备出图**逐字节一致**（六档 md5 全同）。9 个 so + 205MB APK；
 单张 0.35~0.55s，JVM 启动约 1.2s，批量一次进多张摊薄。
 
-<!-- claim: id=C-f5432f kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-f5432f kind=judgment since=2026-11-27 links=C-16b0db,C-2773ae -->
 ### 与 App 成品差距
 与 App 成品差距：**不是编码、不是裁边、更不是纵向拉伸**（本轮实测推翻旧结论）：
 
-<!-- claim: id=C-2773ae kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-2773ae kind=judgment since=2026-11-27 links=C-f5432f,C-e494e1 -->
 ### 没有各向异性拉伸
 - **没有各向异性拉伸**。引擎产物相对四点单应展开做 ECC 仿射，`sx=0.9987 / sy=0.9999`，
   `sy/sx=1.0012`；k 扫描最佳 `k=1.00`（SSIM 0.8465 独占峰值）；笔画竖/横厚度比 `1.000`。
@@ -68,12 +68,12 @@ updated: 2026-12-10
   竖厚 3 / 2；字块填充率 0.454~0.436 / 0.414；基线弯曲/字高 0.039 / 0.063。这正是用户说的
   「字迹补全」和「字体对齐」不到位的量化来源。
 
-<!-- claim: id=C-e494e1 kind=judgment since=2026-11-28 links=- -->
+<!-- claim: id=C-e494e1 kind=judgment since=2026-11-28 links=C-2773ae,C-2a2e92 -->
 ### 默认档不是 `enhance`(17) 而是 `blackwhite`(19)
 **默认档不是 `enhance`(17) 而是 `blackwhite`(19)**（2026-11-28 定）：驾照页 26 档全扫，
 真值 → 缩到产物尺寸 → ECC 仿射 → 比较 SSIM/L1：
 
-<!-- claim: id=C-2a2e92 kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-2a2e92 kind=judgment since=2026-11-27 links=C-e494e1,C-9c6762 -->
 ### | 档 | SSIM | L1 | 横厚 | 竖厚 | 填充 | 对比 | |-…
 | 档 | SSIM | L1 | 横厚 | 竖厚 | 填充 | 对比 |
 |---|---|---|---|---|---|---|
@@ -83,24 +83,24 @@ updated: 2026-12-10
 | 15 增亮 | 0.9547 | 8.24 | 3 | 3 | 0.406 | 208 |
 | 真值本身 | — | — | 4 | 3 | 0.436 | 255 |
 
-<!-- claim: id=C-9c6762 kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-9c6762 kind=rule since=2026-11-27 links=C-2a2e92,C-2bdcc1 -->
 ### 19 档笔画厚度与真值一致、填充率最贴、SSIM/L1 全面压过 17 档
 19 档笔画厚度与真值一致、填充率最贴、SSIM/L1 全面压过 17 档。`-1/0/10/12/13/21~25` 全部同图
 （SSIM 0.9135），说明这些码是 App 的组合预设而非独立档。**选档判据必须是有真值那一页的
 SSIM，不要凭「App 默认哪档」推断。**
 
-<!-- claim: id=C-2bdcc1 kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-2bdcc1 kind=rule since=2026-11-27 links=C-9c6762,C-b229a7 -->
 ### 验收口径（别再用错的）
 **验收口径（别再用错的）**：真值比产物大 1.4%，必须先把真值缩到产物尺寸再 ECC 对齐，
 否则 1 像素位移就能把 SSIM 从 0.95 打到 0.47（那 0.46 是假差距，不是画质差距）。
 
-<!-- claim: id=C-b229a7 kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-b229a7 kind=judgment since=2026-11-27 links=C-2bdcc1,C-aa6c42 -->
 ### `trim` 不是旋钮，别再找它
 **`trim` 不是旋钮，别再找它**：`TRIM_PIXEL=5` 只在废弃的 `src/Main.java`（自串 JNI 的
 `harness.dex`）里；主路径 `CsPipeline` 只传布尔 `enableTrim`，像素阈值由扫描王自己的
 `AppConfigJson` 决定。早前「源码 5 / 实测 0 更好」的所谓矛盾，是在验证一个不参与执行的常量。
 
-<!-- claim: id=C-aa6c42 kind=rule since=2026-11-28 links=- -->
+<!-- claim: id=C-aa6c42 kind=rule since=2026-11-28 links=C-b229a7,C-ce7619 -->
 ### 去弯曲/裁边的开关判决（2026-11-28 实测）
 **去弯曲/裁边的开关判决（2026-11-28 实测）**：
 - `usingDewarpNewModel`（flags bit12 = 4096）**是正收益**：数学页行基线弯曲/字高 0.113 → 0.092，
@@ -117,12 +117,12 @@ SSIM，不要凭「App 默认哪档」推断。**
 - `trimImageMaxSide`(bit13/bit14)、`swapSize`/`setBorder`/`setImageBorder` 回喂四点、JPEG 质量
   （0/95/100 字节全同）**全部无效**，不必再试。
 
-<!-- claim: id=C-ce7619 kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-ce7619 kind=judgment since=2026-11-27 links=C-aa6c42,C-4a1360 -->
 ### `original` 与 `gray` 产物字节相同不是 bug
 **`original` 与 `gray` 产物字节相同不是 bug**：样本无彩度（`|R-B|` 均值 0.00）时灰度化
 不做功。彩色样张复验：`original` 彩度 48.69 / 93,989B，`gray` 彩度 0.00 / 77,844B，两档分得开。
 
-<!-- claim: id=C-4a1360 kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-4a1360 kind=judgment since=2026-11-27 links=C-ce7619 -->
 ### 代码：`Core/guard/scan_harness/`（dex 源码 + b…
 代码：`Core/guard/scan_harness/`（dex 源码 + build.sh + update_manifest.py）、
 `Core/guard/ports/scan_engine.py`、`Core/scripts/build_scan_harness.sh`。
