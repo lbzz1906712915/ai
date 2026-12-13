@@ -81,6 +81,14 @@
       "models": {
         "deepseek/deepseek-v4.1-flash": {
           "name": "DeepSeek V4.1 Flash"
+        },
+        "deepseek/deepseek-v4.1-flash-ultrafast": {
+          "name": "DeepSeek V4.1 Flash Ultrafast",
+          "limit": {
+            "context": 1048576,
+            "output": 393216
+          },
+          "reasoning": true
         }
       }
     }
