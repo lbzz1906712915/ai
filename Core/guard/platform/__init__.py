@@ -4,8 +4,8 @@
 
 当前实现：
 - macos.py：现有 macOS 行为的原样搬移，口径与改造前逐字一致（含电池温度 0.01°C、TCC 目录探测）。
-- windows.py：tasklist/netstat/PowerShell/ffplay 的等价实现；launchd、dns-sd、TCC 三处没有
-  系统等价物，显式 Unsupported 或降级，绝不伪造结果。
+- windows.py：tasklist/netstat/PowerShell/ffplay 的等价实现；mDNS 走 zeroconf，脚本按后缀挑解释器
+  （.ps1/.py/.bat/.sh，.sh 需 Git for Windows）；launchd 与 TCC 没有系统等价物，显式 Unsupported 或降级，绝不伪造结果。
 
 新增能力时先在这里定义函数，再在两个实现里各写一份；缺实现就抛 Unsupported。
 """
@@ -171,12 +171,12 @@ def mdns_listen(service_type):
 
 # ---- 脚本、重启、文件锁 ----
 def run_script(path, args=()):
-    """跑项目脚本；Windows 没有 zsh 脚本时抛 Unsupported，不假装执行。"""
+    """跑项目脚本（macOS 走 zsh，Windows 按 .ps1/.py/.bat/.sh 挑解释器）；不认识的后缀抛 Unsupported。"""
     return _impl.run_script(path, args)
 
 
 def script_shell():
-    """项目 .sh 脚本的解释器路径（macOS: /bin/zsh）；Windows 抛 Unsupported。"""
+    """项目 shell 脚本的解释器（macOS: /bin/zsh；Windows: Git for Windows 的 bash）都没装时抛 Unsupported。"""
     return _impl.script_shell()
 
 

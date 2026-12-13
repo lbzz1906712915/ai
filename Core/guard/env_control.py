@@ -26,7 +26,7 @@ from . import config, env_providers, log, platform as host
 
 RECORDS_PATH = pathlib.Path(config.STATE_DIR) / 'env-records.json'
 LOCK_PATH = pathlib.Path(config.STATE_DIR) / 'env.lock'
-RUNTIME_JSON = pathlib.Path(config.RUNTIME_ROOT) / 'runtime.json'
+RUNTIME_JSON = config.RUNTIME_TABLE_PATH
 STAGING_SUFFIX = '.staging'
 CHANNELS = ('stable', 'pinned', 'beta')
 _VERSION_DIGITS = re.compile(r'\d+')
@@ -37,12 +37,18 @@ def _log():
 
 
 # ---------------------------------------------------------------- 运行时表读写
+def _read_raw():
+    """先读本机表，没有再用共用 runtime.json 打底（Windows 首次切换时本地表还不存在）。"""
+    for path in (RUNTIME_JSON, pathlib.Path(config.RUNTIME_ROOT) / 'runtime.json'):
+        try:
+            return json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
 def _runtimes():
-    try:
-        data = json.loads(RUNTIME_JSON.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return []
-    return list(data.get('runtimes') or [])
+    return list(_read_raw().get('runtimes') or [])
 
 
 def _entry(unit_id):
@@ -58,10 +64,7 @@ def _write_runtimes(items):
     只替换 runtimes 数组：表头的 note/schemaVersion 与每条的手写备注（source/notes/
     dependents 等）都原样保留——环境控制器管版本，不接管人写的资产说明。
     """
-    try:
-        payload = json.loads(RUNTIME_JSON.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        payload = {}
+    payload = _read_raw()
     payload['schemaVersion'] = payload.get('schemaVersion') or 2
     payload['updatedAt'] = time.strftime('%Y-%m-%d')
     payload['runtimes'] = items
@@ -75,6 +78,8 @@ def _set_entry(unit_id, version, root):
     base = pathlib.Path(config.AI_ROOT)
     rel_root = str(root.relative_to(base))
     rel_bin = env_providers.bin_rel(unit_id)
+    # Windows 写 binWindows：共用表里 mac 那条 bin 不能被覆盖，config._runtime_bin 也只认 binWindows。
+    bin_key = 'binWindows' if os.name == 'nt' else 'bin'
     items = _runtimes()
     hit = False
     for item in items:
@@ -82,12 +87,12 @@ def _set_entry(unit_id, version, root):
             item['version'] = version
             item['path'] = rel_root
             if rel_bin:
-                item['bin'] = str((root / rel_bin).relative_to(base))
+                item[bin_key] = str((root / rel_bin).relative_to(base))
             hit = True
             break
     if not hit:
         items.append({'id': unit_id, 'version': version, 'path': rel_root,
-                      'bin': str((root / rel_bin).relative_to(base)) if rel_bin else ''})
+                      bin_key: str((root / rel_bin).relative_to(base)) if rel_bin else ''})
     _write_runtimes(items)
 
 

@@ -2,7 +2,8 @@
 
 这是唯一允许用系统 Python 跑的部分（`py -3` / `python3`）。它只做三件事：
 1. 读 catalog/units.toml 的运行时期望（id / version / provider）；
-2. 用版本控制器把缺的运行时装到 assets/runtime，并改写 runtime.json；
+2. 用版本控制器把缺的运行时装到 assets/runtime，并改写运行时登记表（mac 写共用的 runtime.json，
+   Windows 写本机私有的 runtime.local.json，两台机器不会互相覆盖）；
 3. 打印还缺什么（人工维护的 ffmpeg/zstd、需要 sdkmanager 的 android-sdk）。
 
 用法（在仓库根目录）：

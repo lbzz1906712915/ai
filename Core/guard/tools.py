@@ -1156,22 +1156,22 @@ def build_project(args):
     if project.get('build'):
         result = run(project['build'][0], project['build'][1:], project['root'],
                      {'GUARD_BUILD_ALLOW': '1'}, 600000)
-    elif os.name == 'nt':
-        # Windows 没有 zsh，.sh 构建脚本无法执行；如实拒绝，不装作构建过。
-        raise ToolError('PLATFORM_UNSUPPORTED',
-                        f"{project['name']} 的构建入口是 {project['script']}（.sh 脚本），"
-                        'Windows 上没有 zsh；请在 mac 上构建，或把脚本改写为 PowerShell/.bat',
-                        501)
     else:
+        try:
+            shell = host.script_shell()
+        except host.Unsupported as exc:
+            # 平台没有能跑这个脚本的 shell：如实拒绝，不装作构建过。
+            raise ToolError('PLATFORM_UNSUPPORTED',
+                            f"{project['name']} 的构建入口是 {project['script']}：{exc}", 501)
         env = {'GUARD_BUILD_ALLOW': '1'}
-        result = run(host.script_shell(),
+        result = run(shell,
                      [str(pathlib.Path(project['root'], project['script'])), '--no-install'],
                      project['root'], env, 600000)
     # 构建一结束就清守护进程：成功失败都清，内存不能等下次构建才还回来。
     daemons = _stop_build_daemons(project)
     if not result['ok']:
         command = (project['build'] if project.get('build') else
-                   [host.script_shell(), str(pathlib.Path(project['root'], project['script'])),
+                   [shell, str(pathlib.Path(project['root'], project['script'])),
                     '--no-install'])
         details = _process_failure_details(result, 'build', command, project['root'])
         details['buildDaemons'] = daemons

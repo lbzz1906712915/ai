@@ -8,7 +8,6 @@
 - 本模块不直接碰系统命令（走 guard/platform），也不写 HTTP（走 api/units.py）。
 """
 
-import json
 import pathlib
 import tomllib
 
@@ -77,13 +76,8 @@ def _declared():
 
 
 def _runtime_registry():
-    """assets/runtime/runtime.json：版本真相源（id/version/path/bin）。"""
-    path = pathlib.Path(config.RUNTIME_ROOT) / 'runtime.json'
-    try:
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    return {str(item.get('id')): item for item in data.get('runtimes') or [] if item.get('id')}
+    """运行时登记表：共用 runtime.json 叠加本机私有 runtime.local.json 的版本真相源。"""
+    return config.runtime_table()
 
 
 def _rollback_target(unit_id):

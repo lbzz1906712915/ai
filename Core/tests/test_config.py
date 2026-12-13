@@ -31,6 +31,44 @@ class ConfigDefaultsTest(unittest.TestCase):
         self.assertEqual(mod.CONTROL_PORT, 8888)
 
 
+class RuntimeTableTest(unittest.TestCase):
+    """两台机器共用一个仓库：共用表 + 本机私有表的合并口径。"""
+
+    def _write(self, root, name, items):
+        import json
+        (root / name).write_text(json.dumps({'runtimes': items}, ensure_ascii=False), encoding='utf-8')
+
+    def test_local_overrides_shared_and_windows_reads_bin_windows(self):
+        import pathlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, 'runtime.json', [{'id': 'python', 'bin': 'assets/runtime/python/mac/bin/python3'}])
+            self._write(root, 'runtime.local.json',
+                        [{'id': 'python', 'binWindows': 'assets/runtime/python/win/python.exe'}])
+            with mock.patch.object(config, 'RUNTIME_ROOT', root):
+                table = config.runtime_table()
+                self.assertEqual(table['python']['binWindows'], 'assets/runtime/python/win/python.exe')
+                self.assertEqual(
+                    config._runtime_bin('python', 'GUARD_NO_SUCH_ENV', 'python/mac/bin/python3', 'python/win/python.exe'),
+                    str(config.AI_ROOT / 'assets/runtime/python/mac/bin/python3'))
+                with mock.patch.object(config, '_IS_WINDOWS', True):
+                    self.assertEqual(
+                        config._runtime_bin('python', 'GUARD_NO_SUCH_ENV',
+                                            'python/mac/bin/python3', 'python/win/python.exe'),
+                        str(config.AI_ROOT / 'assets/runtime/python/win/python.exe'))
+
+    def test_unregistered_id_falls_back_to_platform_default(self):
+        import pathlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, 'runtime.json', [])
+            with mock.patch.object(config, 'RUNTIME_ROOT', root):
+                self.assertEqual(config._runtime_bin('zstd', 'GUARD_NO_SUCH_ENV', 'zstd/zstd', 'zstd/zstd.exe'),
+                                 str(root / 'zstd/zstd.exe') if config._IS_WINDOWS else str(root / 'zstd/zstd'))
+
+
 class ManagedServicesTest(unittest.TestCase):
     def test_service_order_and_logs_dir(self):
         order = [sid for sid, meta in config.FIXED_SERVICES.items() if not meta.get('alias_of')]

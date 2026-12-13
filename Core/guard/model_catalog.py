@@ -11,13 +11,14 @@
 """
 import json
 import pathlib
+import re
 import threading
 
 from . import config, model_store, opengo_catalog
 
 # 供应商 id → 展示名兜底。
 _PROVIDER_NAMES = {'bai': 'b.ai', 'deepseek-official': 'DeepSeek', 'cmd': 'Command Code',
-                   'tokenhub': 'TokenHub'}
+                   'opencode-zen': 'OpenCode', 'tokenhub': 'TokenHub'}
 
 _LOCK = threading.RLock()
 
@@ -67,6 +68,51 @@ def _bridge_default_model():
         return None
     db_provider = next((k for k, v in config.BRIDGE_PROVIDER_ALIAS.items() if v == pid), pid)
     return {'provider': db_provider, 'model': mid}
+
+
+_SYNC_SOURCE = 'opencode.json'
+
+
+def _sync_from_bridge_config():
+    """把 opencode.json 里本地配置的 provider.models 并进模型库（只补不覆盖）。
+
+    库里已经有的模型保持开关/名称/参数原样；配置里删掉的、且是本函数加进来的
+    （extra.source 标记）才跟着删，手工 upsert 的行不动。没在库里出现过的供应商
+    不自动建组：新开一家仍要一次性 upsert，免得配了密钥就冒出整组没人维护的模型。
+    """
+    try:
+        raw = (pathlib.Path(config.BRIDGE_AGENT_DIR) / 'opencode.json').read_text(encoding='utf-8')
+        spec = json.loads(raw)
+    except (OSError, ValueError):
+        return
+    declared_providers = spec.get('provider') if isinstance(spec, dict) else None
+    if not isinstance(declared_providers, dict):
+        return
+    engine_to_db = {}
+    for db_pid in model_store.providers():
+        engine_to_db.setdefault(config.bridge_provider_for(db_pid), db_pid)
+    for engine_pid, entry in declared_providers.items():
+        db_pid = engine_to_db.get(engine_pid)
+        if not db_pid or not isinstance(entry, dict):
+            continue
+        declared = entry.get('models')
+        if not isinstance(declared, dict) or not declared:
+            continue
+        existing = {m['id']: m for m in model_store.list_models(db_pid)}
+        for model_id, model_spec in declared.items():
+            if model_id in existing:
+                continue
+            model_spec = model_spec if isinstance(model_spec, dict) else {}
+            limit = model_spec.get('limit') if isinstance(model_spec.get('limit'), dict) else {}
+            model_store.upsert_model(
+                db_pid, model_id, name=model_spec.get('name'),
+                context_window=limit.get('context'), max_tokens=limit.get('output'),
+                extra={'source': _SYNC_SOURCE})
+        for model_id, row in existing.items():
+            if model_id in declared:
+                continue
+            if (row.get('extra') or {}).get('source') == _SYNC_SOURCE:
+                model_store.remove_model(db_pid, model_id)
 
 
 def _engine_providers():
@@ -165,6 +211,49 @@ def _engine_providers():
     return providers, errors, notes, variant_map
 
 
+_VENDORS = ('DeepSeek', 'MiniMax', 'LongCat', 'Nemotron', 'Tidepool', 'Iceman', 'SubQ', 'Flint',
+            'Gemini', 'Claude', 'Qwen', 'GLM', 'MiMo', 'Kimi', 'Muse', 'Beam', 'Step', 'Hy4',
+            'Grok', 'GPT', 'Ling')
+
+
+def _split_vendor(raw):
+    """'DeepSeek V4.1 Flash' → ('DeepSeek', 'V4.1 Flash')；不认识的厂商返回 ('', raw)。"""
+    low = raw.lower()
+    for vendor in sorted(_VENDORS, key=len, reverse=True):
+        if low.startswith(vendor.lower()):
+            return vendor, raw[len(vendor):].lstrip(' -_')
+    return '', raw
+
+
+def _short_name(raw):
+    """去掉厂商名、版本号与日期，只留型号后缀；去完为空就退回原名。"""
+    vendor, rest = _split_vendor(str(raw or '').strip())
+    text = rest if vendor and rest else str(raw or '').strip()
+    text = re.sub(r'^[vV]?\d+(?:\.\d+)*[\s\-_]*', '', text)
+    text = re.sub(r'\b[vV]\d+(?:\.\d+)*\b', '', text)
+    text = re.sub(r'\b\d{4}\b', '', text)
+    text = re.sub(r'\b\d+(?:\.\d+)+\b', '', text)
+    text = re.sub(r'[\s\-_]{2,}', ' ', text).strip(' -_')
+    return text or str(raw or '').strip()
+
+
+def _shorten_names(provider):
+    """整组一起改名；撞名的用厂商名区分。"""
+    models = provider.get('models') or []
+    short = []
+    for model in models:
+        short.append(_short_name(model.get('name') or model.get('id')))
+    counts = {}
+    for name in short:
+        counts[name] = counts.get(name, 0) + 1
+    for model, name in zip(models, short):
+        if counts[name] > 1:
+            vendor, _ = _split_vendor(str(model.get('name') or model.get('id') or ''))
+            name = f'{vendor} {name}'.strip() if vendor else name
+        model['name'] = name
+    return provider
+
+
 def _payload():
     """对外清单：OpenCode 分组在前，模型库四家在后；关闭态模型也返回。"""
     providers, errors, notes, variant_map = _engine_providers()
@@ -180,6 +269,8 @@ def _payload():
             models.append(row)
         providers.append({'id': provider, 'name': _display_name(provider),
                           'models': models, 'configured': True, 'source': 'library'})
+    for provider in providers:
+        _shorten_names(provider)
     payload = {'ok': True, 'providers': providers}
     if errors:
         payload['engineError'] = '; '.join(errors)
@@ -193,6 +284,11 @@ def _payload():
 
 def list_models():
     with _LOCK:
+        # 同步失败不挡读清单：配置写坏了顶多这次没补上新模型。
+        try:
+            _sync_from_bridge_config()
+        except Exception:  # noqa: BLE001
+            pass
         return _payload()
 
 

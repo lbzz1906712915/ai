@@ -324,14 +324,34 @@ OPENCODE_LOCK_FILE = _env_dir('GUARD_OPENCODE_LOCK_FILE',
 # 解释器与工具链都从这里取，不再依赖 Homebrew 路径（brew 升级会换 Cellar 目录）。
 RUNTIME_ROOT = _env_dir('GUARD_RUNTIME_ROOT', str(AI_ROOT / 'assets' / 'runtime'))
 _IS_WINDOWS = os.name == 'nt'
+# 运行时登记表写入口：mac 写共用的 runtime.json（入库），Windows 写本机私有的
+# runtime.local.json（不入库）——两台机器各装各的二进制，共用一份表会互相覆盖 bin 路径。
+RUNTIME_TABLE_PATH = RUNTIME_ROOT / ('runtime.local.json' if _IS_WINDOWS else 'runtime.json')
+
+
+def runtime_table():
+    """合并后的登记表：runtime.json 打底，runtime.local.json 按 id 覆盖。"""
+    return _runtime_table()
 
 
 def _runtime_table():
-    try:
-        data = json.loads((RUNTIME_ROOT / 'runtime.json').read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    return {str(item.get('id')): item for item in data.get('runtimes') or [] if item.get('id')}
+    """登记表：runtime.json 入库共用，runtime.local.json（本机私有、不入库）按 id 覆盖。
+
+    两台机器共用同一个仓库时，runtime.json 里的 bin 是各自平台的路径；本机装了什么写进
+    runtime.local.json，就不会互相覆盖，也不会把 mac 的路径带到 Windows 上。
+    """
+    table = {}
+    for name in ('runtime.json', 'runtime.local.json'):
+        try:
+            data = json.loads((RUNTIME_ROOT / name).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        for item in data.get('runtimes') or []:
+            if item.get('id'):
+                key = str(item['id'])
+                # 逐键合并：本机表只覆盖它写了的字段，共用表里的说明/来源不丢。
+                table[key] = {**table.get(key, {}), **item}
+    return table
 
 
 def _runtime_bin(unit_id, env_name, mac_rel, win_rel):
@@ -339,14 +359,18 @@ def _runtime_bin(unit_id, env_name, mac_rel, win_rel):
 
     runtime.json 是版本控制器的真相源；克隆到新机器（尤其 Windows）后由
     `python -m guard.bootstrap` 装运行时并改写它，业务代码不用知道装在哪。
+    Windows 只认 binWindows，不看 mac 那条 bin——否则会拿 mac 的路径去执行。
     """
     override = os.environ.get(env_name)
     if override:
         return override
     entry = _runtime_table().get(unit_id) or {}
-    if entry.get('bin'):
-        return str(AI_ROOT / entry['bin'])
     rel = win_rel if _IS_WINDOWS else mac_rel
+    if _IS_WINDOWS:
+        if entry.get('binWindows'):
+            return str(AI_ROOT / entry['binWindows'])
+    elif entry.get('bin'):
+        return str(AI_ROOT / entry['bin'])
     return str(RUNTIME_ROOT / rel)
 
 
@@ -357,22 +381,30 @@ ZSTD_BIN = _runtime_bin('zstd', 'GUARD_ZSTD_BIN', 'zstd/1.5.7/zstd', 'zstd/1.5.7
 def _chrome_bin():
     """无头浏览器：图表导出（SVG）与 SVG 预览（PNG）共用。
 
-    assets/runtime 里没登记浏览器（体积大、只在 Mac 上有意义），所以按「环境变量 →
+    assets/runtime 里没登记浏览器（体积大、且各平台自带），所以按「环境变量 →
     Playwright 缓存 → 系统安装」找，找不到就回空串，由调用方报「渲染引擎不在位」。
     """
     override = os.environ.get('GUARD_CHROME_BIN') or os.environ.get('ARCHIFY_CHROME')
     if override and pathlib.Path(override).is_file():
         return override
-    cache = pathlib.Path.home() / 'Library' / 'Caches' / 'ms-playwright'
-    if cache.is_dir():
+    homes = [pathlib.Path.home() / 'Library' / 'Caches' / 'ms-playwright',
+             pathlib.Path(os.environ.get('LOCALAPPDATA', '')) / 'ms-playwright']
+    for cache in homes:
+        if not cache.is_dir():
+            continue
         for name in sorted((p.name for p in cache.glob('chromium-*')), reverse=True):
-            for rel in ('chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-linux/chrome'):
+            for rel in ('chrome-mac/Chromium.app/Contents/MacOS/Chromium',
+                        'chrome-win/chrome.exe', 'chrome-linux/chrome'):
                 cand = cache / name / rel
                 if cand.is_file():
                     return str(cand)
     for cand in ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
                  '/Applications/Chromium.app/Contents/MacOS/Chromium',
-                 '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'):
+                 '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+                 r'C:\Program Files\Google\Chrome\Application\chrome.exe',
+                 r'C:\Program Files (x86)\Google\Chrome\Application\chrome.exe',
+                 r'C:\Program Files\Microsoft\Edge\Application\msedge.exe',
+                 r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'):
         if pathlib.Path(cand).is_file():
             return cand
     return ''

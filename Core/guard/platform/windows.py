@@ -2,7 +2,7 @@
 
 三处没有系统等价物，按"显式缺失"处理而不是伪造：
 - launchd 自启与守护自重启：需要先注册成 Windows 服务（GUARD_SERVICE_NAME），否则 restart_daemon 返回 False。
-- dns-sd 浏览/订阅：Windows 无自带命令；无线调试仍走 `adb mdns`（tools/wireless_adb 的首选路径）。
+- dns-sd 浏览/订阅：走 zeroconf（纯 Python，与 mac 的 dns-sd 同一份文本输出形状）；没装时降级为"没发现服务"。
 - TCC 完整磁盘访问：Windows 没有这个概念，权限失败就是普通 ACL 错误。
 
 注意：本文件尚未在真机 Windows 上验证（2026-11-19 仅完成代码路径），迁移时优先复核
@@ -10,9 +10,12 @@ processes/applications/metrics 三处的 PowerShell 输出字段。
 """
 import json
 import os
+import pathlib
 import re
+import shutil
 import socket
 import subprocess
+import sys
 import time
 
 from .base import Unsupported, disk_percent as _disk_percent, run as _run
@@ -334,25 +337,183 @@ def interface_address(iface):
     return ip if ip and not ip.startswith('127.') else (lan_address() or '')
 
 
+def _mdns_line(service_type, event, instance):
+    """dns-sd -B 的一行（时间戳 + Add/Rmv + 服务类型 + 实例名）；业务层的解析器只认这个形状。"""
+    return (f'{time.strftime("%H:%M:%S")}.000  {event}        2  15 local.  '
+            f'{service_type}.  {instance}')
+
+
+class _BrowseCollector:
+    """zeroconf 的回调攒成行：浏览是"按时间窗取输出"，所以先收后放。"""
+
+    def __init__(self, service_type):
+        self.service_type = service_type
+        self.lines = []
+
+    def add_service(self, zc, service_type, name):
+        self.lines.append(_mdns_line(self.service_type, 'Add', name))
+
+    def remove_service(self, zc, service_type, name):
+        self.lines.append(_mdns_line(self.service_type, 'Rmv', name))
+
+    def update_service(self, zc, service_type, name):
+        pass
+
+
+def _zeroconf():
+    """没装 zeroconf 返回 None：调用方按"平台没有该工具"降级，不抛出去。"""
+    try:
+        from zeroconf import Zeroconf
+    except ImportError:
+        return None
+    return Zeroconf()
+
+
+def _service_full(service_type):
+    return service_type if service_type.endswith('.') else f'{service_type}.local.'
+
+
 def mdns_browse(service_type, timeout_ms=6000):
-    return {'ok': False, 'stdout': '', 'stderr': 'Windows 无 dns-sd；无线调试走 adb mdns',
-            'exitCode': None}
+    zc = _zeroconf()
+    if zc is None:
+        return {'ok': False, 'stdout': '', 'stderr': '未安装 zeroconf：Windows 的 mDNS 浏览不可用',
+                'exitCode': None}
+    from zeroconf import ServiceBrowser
+    listener = _BrowseCollector(service_type)
+    browser = ServiceBrowser(zc, _service_full(service_type), listener)
+    try:
+        time.sleep(max(0.2, timeout_ms / 1000.0))
+        return {'ok': True, 'stdout': '\n'.join(listener.lines), 'stderr': '', 'exitCode': 0}
+    finally:
+        browser.cancel()
+        zc.close()
 
 
 def mdns_resolve(instance, service_type, timeout_ms=6000):
-    return mdns_browse(service_type, timeout_ms)
+    """实例 → 主机:端口；解析不到回空输出（调用方按"没发现"继续走 adb 直连）。"""
+    zc = _zeroconf()
+    if zc is None:
+        return {'ok': False, 'stdout': '', 'stderr': '未安装 zeroconf：Windows 的 mDNS 解析不可用',
+                'exitCode': None}
+    name = instance if instance.endswith('.') else f'{instance}.{_service_full(service_type)}'
+    try:
+        info = zc.get_service_info(_service_full(service_type), name, timeout=int(timeout_ms))
+    finally:
+        zc.close()
+    if info is None:
+        return {'ok': True, 'stdout': '', 'stderr': '', 'exitCode': 0}
+    host = info.server.rstrip('.') if info.server else (info.parsed_addresses() or [''])[0]
+    return {'ok': True, 'stdout': f'{instance} {host}:{info.port}', 'stderr': '', 'exitCode': 0}
+
+
+class _MdnsStream:
+    """mdns_listen 的订阅：zeroconf 回调 → 管道；对外像 Popen（stdout 可迭代、terminate 收尾）。"""
+
+    def __init__(self, service_type):
+        self.service_type = service_type
+        self._zc = None
+        self._browser = None
+        read_fd, self._write_fd = os.pipe()
+        self.stdout = os.fdopen(read_fd, 'rb', buffering=0)
+
+    def _write(self, line):
+        try:
+            os.write(self._write_fd, (line + '\n').encode('utf-8'))
+        except OSError:
+            pass   # 读端已收：丢掉这一行，不影响订阅
+
+    def start(self):
+        from zeroconf import ServiceBrowser, Zeroconf
+        self._zc = Zeroconf()
+        service_type = self.service_type
+
+        class _Listener:
+            def add_service(inner, zc, st, name):
+                self._write(_mdns_line(service_type, 'Add', name))
+
+            def remove_service(inner, zc, st, name):
+                self._write(_mdns_line(service_type, 'Rmv', name))
+
+            def update_service(inner, zc, st, name):
+                pass
+
+        self._browser = ServiceBrowser(self._zc, _service_full(service_type), _Listener())
+        return self
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        try:
+            if self._browser is not None:
+                self._browser.cancel()
+            if self._zc is not None:
+                self._zc.close()
+        except Exception:  # noqa: BLE001 —— 收尾永远不抬错误
+            pass
+        try:
+            self.stdout.close()
+        except OSError:
+            pass
+        try:
+            os.close(self._write_fd)
+        except OSError:
+            pass
 
 
 def mdns_listen(service_type):
-    return None
+    stream = _MdnsStream(service_type)
+    try:
+        return stream.start()
+    except Exception:  # noqa: BLE001 —— 起不了订阅就返回 None，业务层跳过事件通道
+        stream.terminate()
+        return None
+
+
+# ---- 脚本执行 ----
+# 平台差异只在"用哪个解释器"：.ps1 走 PowerShell，.py 走当前解释器，.bat/.cmd 走 cmd，
+# .sh 走 Git for Windows 自带 bash（克隆来的 Android 工程的构建入口都是 shell 脚本）。
+_BASH_PATHS = (
+    r'C:\Program Files\Git\bin\bash.exe',
+    r'C:\Program Files (x86)\Git\bin\bash.exe',
+    r'C:\Program Files\Git\usr\bin\bash.exe',
+)
+
+
+def bash_path():
+    """Git for Windows 的 bash；没装返回空串（不假装有）。"""
+    for cand in _BASH_PATHS:
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which('bash') or ''
+
+
+def script_command(path, args=()):
+    """按后缀选解释器；不认识的后缀抛 Unsupported，不把文件当可执行程序硬跑。"""
+    suffix = pathlib.Path(str(path)).suffix.lower()
+    if suffix == '.ps1':
+        return PS[:3] + ['-ExecutionPolicy', 'Bypass', '-File', str(path), *args]
+    if suffix == '.py':
+        return [sys.executable, str(path), *args]
+    if suffix in ('.bat', '.cmd'):
+        return ['cmd', '/c', str(path), *args]
+    if suffix == '.sh':
+        bash = bash_path()
+        if not bash:
+            raise Unsupported('执行 .sh 需要 Git for Windows（装好后自动识别其 bash）')
+        return [bash, str(path), *args]
+    raise Unsupported(f'Windows 不认识的脚本类型：{suffix or str(path)}')
 
 
 def run_script(path, args=()):
-    raise Unsupported('Windows 没有 zsh：构建脚本需改写为 PowerShell/.bat 后由 tools 显式调用')
+    return _run(script_command(path, args), timeout=1800)
 
 
 def script_shell():
-    raise Unsupported('Windows 没有 zsh：.sh 构建脚本不可直接执行')
+    bash = bash_path()
+    if not bash:
+        raise Unsupported('执行 .sh 需要 Git for Windows（装好后自动识别其 bash）')
+    return bash
 
 
 def restart_daemon(delay_seconds):

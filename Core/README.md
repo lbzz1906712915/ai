@@ -69,6 +69,10 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 不自己拼 `ps`/`lsof`/`dns-sd`。新增能力先写 `platform/__init__.py` 的门面函数，再在 `macos.py` 与
 `windows.py` 各实现一份；某平台没有等价能力时抛 `Unsupported`，由调用方降级，不伪造结果。
 
+Windows 落地前提：脚本按后缀挑解释器（`.ps1`/`.py`/`.bat` 原生，`.sh` 需 Git for Windows 的 bash）；
+mDNS 走 `zeroconf`（没装就按"平台无此能力"降级）；运行时登记表写本机私有 `runtime.local.json`，
+不覆盖入库的 `runtime.json`；守护自启/自重启需先注册成 Windows 服务或计划任务（`GUARD_SERVICE_NAME`/`GUARD_TASK_NAME`）。
+
 ## 配置（环境变量）
 
 可迁移配置走 `GUARD_*` 环境变量，未设置时用本机默认值（launchd 未注入时即默认值）：

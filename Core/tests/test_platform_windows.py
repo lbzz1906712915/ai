@@ -61,10 +61,52 @@ class WindowsProcessTests(unittest.TestCase):
 
 
 class WindowsMdnsTests(unittest.TestCase):
-    def test_mdns_degrades_without_faking(self):
-        """Windows 没有 dns-sd：如实回不可用，不伪造发现结果。"""
-        self.assertFalse(windows.mdns_browse('_adb-tls-connect._tcp')['ok'])
-        self.assertIsNone(windows.mdns_listen('_adb-tls-connect._tcp'))
+    def test_mdns_degrades_without_zeroconf(self):
+        """没装 zeroconf 就如实回不可用，不伪造发现结果。"""
+        with mock.patch.dict('sys.modules', {'zeroconf': None}):
+            self.assertFalse(windows.mdns_browse('_adb-tls-connect._tcp')['ok'])
+            self.assertIsNone(windows.mdns_listen('_adb-tls-connect._tcp'))
+
+    def test_browse_line_matches_dns_sd_shape(self):
+        """zeroconf 收获的行要能被业务层现有解析器认出来（dns-sd -B 的形状）。"""
+        from guard import wireless_adb
+        line = windows._mdns_line('_adb-tls-connect._tcp', 'Add', 'adb-R58M-abc')
+        self.assertRegex(line, r'^\d{2}:\d{2}:\d{2}\.\d{3}\s+Add\s+')
+        self.assertEqual(wireless_adb.parse_services(line), ['adb-R58M-abc'])
+
+
+class WindowsScriptTests(unittest.TestCase):
+    def test_ps1_runs_through_powershell(self):
+        cmd = windows.script_command(r'C:\p\build.ps1', ['--x'])
+        self.assertEqual(cmd[:3], windows.PS[:3])
+        self.assertIn('-File', cmd)
+        self.assertEqual(cmd[-1], '--x')
+
+    def test_py_runs_through_current_interpreter(self):
+        cmd = windows.script_command(r'C:\p\tool.py')
+        self.assertEqual(cmd[:2], [windows.sys.executable, r'C:\p\tool.py'])
+
+    def test_batch_runs_through_cmd(self):
+        self.assertEqual(windows.script_command(r'C:\p\run.bat')[:3],
+                         ['cmd', '/c', r'C:\p\run.bat'])
+
+    def test_sh_runs_through_git_bash(self):
+        with mock.patch.object(windows, 'bash_path', return_value=r'C:\Git\bin\bash.exe'):
+            self.assertEqual(windows.script_command(r'C:\p\run.sh'),
+                             [r'C:\Git\bin\bash.exe', r'C:\p\run.sh'])
+            self.assertEqual(windows.script_shell(), r'C:\Git\bin\bash.exe')
+
+    def test_sh_without_bash_is_unsupported(self):
+        """没装 Git for Windows 就明确拒绝，不把 .sh 当 exe 硬跑。"""
+        with mock.patch.object(windows, 'bash_path', return_value=''):
+            with self.assertRaises(base.Unsupported):
+                windows.script_command(r'C:\p\run.sh')
+            with self.assertRaises(base.Unsupported):
+                windows.script_shell()
+
+    def test_unknown_suffix_is_unsupported(self):
+        with self.assertRaises(base.Unsupported):
+            windows.script_command(r'C:\p\thing.exe')
 
 
 class PlatformSurfaceTests(unittest.TestCase):

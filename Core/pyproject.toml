@@ -11,6 +11,9 @@ dependencies = [
     # 公告 PDF 抽正文（scripts/market/announcement.py 的 --read）。系统解释器本来就装着，
     # 但守护将来要跑在 venv 里；缺了不会报错、只会退化成「已下载但不能读」，属于静默降级。
     "pypdf>=4.0",
+    # Windows 没有 dns-sd：平台层的 mDNS 浏览/订阅走 zeroconf（与 mac 的 dns-sd 输出同一形状）。
+    # macOS 不走它，但两台机器共用一份依赖清单，装在一起最省事。
+    "zeroconf>=0.131",
 ]
 
 [tool.uv]

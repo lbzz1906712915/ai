@@ -22,14 +22,13 @@ import os
 import pathlib
 import select
 import shutil
-import signal
 import subprocess
 import tempfile
 import threading
 import time
 import wave
 
-from .. import config
+from .. import config, platform as host
 
 # 一档（2026-12-10 用户定）：只留 Qwen3-ASR 1.7B；Fun-ASR 已删，设置页不再选引擎。
 ENGINE = {'label': 'Qwen3-ASR', 'model': 'mlx-community/Qwen3-ASR-1.7B-8bit',
@@ -303,28 +302,18 @@ def _spawn():
 def _reap_stray(runner):
     """按命令行收掉没被本进程记录的旧 worker（含 uv 外壳）。"""
     try:
-        out = subprocess.run(['pgrep', '-f', str(runner)], capture_output=True,
-                             text=True, timeout=5).stdout
+        pids = host.pids_matching(str(runner))
     except Exception:  # noqa: BLE001 — 清残留失败不能挡着开新进程
         return
-    for pid in out.split():
-        if not pid.isdigit():
+    for pid in pids:
+        if int(pid) == os.getpid():
             continue
-        try:
-            os.kill(int(pid), signal.SIGKILL)
-        except Exception:  # noqa: BLE001
-            pass
+        host.terminate(int(pid), force=True)
 
 
 def _kill_tree(proc):
     """连进程组一起收：只 kill uv 会把 python 留下，它一直占着模型。"""
-    try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except Exception:  # noqa: BLE001
-        try:
-            proc.kill()
-        except Exception:  # noqa: BLE001
-            pass
+    host.terminate(proc.pid, force=True)
     try:
         proc.wait(timeout=5)
     except Exception:  # noqa: BLE001
