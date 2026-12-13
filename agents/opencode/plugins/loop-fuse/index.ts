@@ -68,7 +68,7 @@ const DEFAULT_GATES = {
       [".pytest_cache/", "测试缓存"],
       [".dbg/", "调试产物"],
       ["Core/state/", "运行状态：日志/缓存/锁/密钥"],
-      // 不按目录名一刀切：runtime/ 下混着真源码（practice-back 的 pycore 有 10+ 个 .py）。
+      // 不按目录名一刀切：runtime/ 下可能混着真源码。
       // 判据换成实际内容——只禁其中的运行数据子目录（2026-12-05：35 次 runtime 拒绝里 17 次打的是源码）。
       ["runtime/logs/", "服务运行日志，看末尾用 tail -n 100"],
       ["runtime/data/", "服务运行时数据（sqlite、上传件）"],

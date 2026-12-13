@@ -353,7 +353,7 @@ check("glob 从仓库根扫依赖拦", await deny("glob", { pattern: "**/node_mo
 check("shell 递归扫 node_modules 拦", await deny("shell", { command: "grep -rn x /Users/mac/AI/agents/opencode/node_modules" }), "block")
 check("shell find 扫 assets/runtime 拦", await deny("shell", { command: "find /Users/mac/AI/assets/runtime -name '*.so'" }), "block")
 // runtime/ 不按名一刀切：里面的真源码照常能扫，运行数据子目录照拦
-const PRA = "/Users/mac/AI/Project/practice/practice-back/runtime"
+const PRA = "/Users/mac/AI/Project/music/runtime"
 check("扫 runtime 下的源码子目录放行", await deny("grep", { pattern: "def ", path: `${PRA}/pycore` }), "pass")
 check("点名读 runtime 下的源码放行", await deny("read", { filePath: `${PRA}/pycore/util.py` }), "pass")
 check("扫 runtime/logs 拦", await deny("grep", { pattern: "error", path: `${PRA}/logs` }), "block")

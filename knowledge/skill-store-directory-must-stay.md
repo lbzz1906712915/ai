@@ -15,7 +15,7 @@ updated: 2026-12-08
 
 <!-- claim: id=C-f354e3 kind=judgment since=2026-10-31 links=- -->
 ### `assets/skill/` 目录不能因为「已经做成接口」就删除
-**`assets/skill/` 目录不能因为「已经做成接口」就删除**：平台靠扫描技能目录发现并加载 `SKILL.md`，且不少技能的参考资料、脚本、图片、PDF 都在各自子目录里（如 `wenzhi/knowledge/` 的备考 PDF、`practice/references/` 的出题规范）；删目录就得另做一套加载机制并迁移这些配套文件。目录只能降级为「接口背后的唯一存储位置」。
+**`assets/skill/` 目录不能因为「已经做成接口」就删除**：平台靠扫描技能目录发现并加载 `SKILL.md`，且不少技能的参考资料、脚本、图片、PDF 都在各自子目录里（如 `wenzhi/knowledge/` 的备考 PDF）；删目录就得另做一套加载机制并迁移这些配套文件。目录只能降级为「接口背后的唯一存储位置」。
 
 <!-- claim: id=C-5ee986 kind=judgment since=2026-11-05 links=- -->
 ### 2026-11-05 入口收敛

@@ -277,11 +277,11 @@ class SessionHistoryTest(unittest.TestCase):
     def test_skill_row_shows_which_skill(self):
         msgs = [{'info': {'role': 'assistant', 'time': {'created': 2}},
                  'parts': [{'type': 'tool', 'tool': 'skill',
-                            'state': {'status': 'completed', 'input': {'id': 'practice'}}}]}]
+                            'state': {'status': 'completed', 'input': {'id': 'stock-quote'}}}]}]
         with mock.patch.object(bridge, '_bridge', self._fake(msgs)):
             sess = bridge.get_session('sid-1')
         tool_row = next(m for m in sess['messages'] if m['role'] == 'tool')
-        self.assertIn('⚙ 加载技能：practice · 完成', tool_row['text'])
+        self.assertIn('⚙ 加载技能：stock-quote · 完成', tool_row['text'])
 
     def test_session_history_carries_pending_questions(self):
         """历史回包带该会话此刻的待答提问（2026-11-08 用户报"点进等回答的会话，

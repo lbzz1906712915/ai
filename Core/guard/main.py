@@ -99,6 +99,7 @@ def main():
     # 单个服务起不来（二进制缺失、TCC 拦截）绝不能把整个守护拖进 launchd 崩溃循环：
     # 监听 8888 还没绑定就退出，等于全部能力不可用——监督线程带退避会自行重试。
     proc.load_auto_relaunch()
+    proc.sync_device_allowlist()
     if config.SKIP_MANAGED_SERVICES:
         # 并跑演练 / 打包自检：只验证 HTTP 面本身，绝不去认领或启停线上子服务
         logger.info('GUARD_SKIP_MANAGED_SERVICES=1：跳过子服务启动与监督（自检模式）')
@@ -108,7 +109,6 @@ def main():
                 proc.spawn(n)
             except Exception as exc:
                 logger.error(f'{n} 启动失败，监督线程将退避重试: {exc}')
-        # Practice 前端由同一 HTTP 服务托管，不重复启动第二个进程。
         proc.start_supervisors()
     # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到等，
     # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。

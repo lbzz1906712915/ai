@@ -13,7 +13,7 @@ Bridge 命名是 CLI 无关的：这层协议代理当前由 OpenCode 实现（o
   busy/activeSessions 由桥对 serve /event 的旁路跟踪得出：守护侧"工作中"标记与忙判定靠它。
 - POST /internal/serve/restart -> 主动换新 serve（停 → 等 config.SERVE_RESTART_WAIT_SEC → 起），
   仅本机回环可调；守护的「每日进程换新」定时任务经此触发（serve 换新后同一班任务
-  再换 bridge/practice/guard 的进程）。
+  再换 bridge/guard 的进程）。
 - 其余任意方法/路径 -> 原样透明代理到 127.0.0.1:BRIDGE_SERVE_PORT（含 SSE 流式转发）。
   serve 鉴权（v2.2.6 起）：/api/* 要求 HTTP Basic，密码由 launch_env 注入固定值
   OPENCODE_SERVER_PASSWORD（不设则每次启动随机生成、桥无从拿到，会 401 → 监督

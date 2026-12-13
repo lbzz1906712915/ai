@@ -16,11 +16,6 @@ id = "mcp-hub"
 kind = "api"                  # stdio 桥，无端口；按需进程由 MCP 客户端拉起
 owner = "system"
 
-[[unit]]
-id = "practice-front"
-kind = "alias"
-alias_of = "practice"
-
 # ---- 运行时：版本控制器管理的环境 ----
 [[unit]]
 id = "python"
@@ -142,14 +137,6 @@ owner = "project:fangcun"
 entry = "~/AI/Project/fangcun"
 depends_on = ["android-sdk", "gradle", "jdk", "node"]
 actions = ["build"]
-
-[[unit]]
-id = "practice-project"
-kind = "project"
-name = "Practice 源码"
-owner = "project:practice"
-entry = "~/AI/Project/practice"
-depends_on = ["python"]
 
 [[unit]]
 id = "music"

@@ -2,7 +2,7 @@
 
 一个 Python 进程、一个监听面（8888，2026-09-06 端口统一），对外即一个服务：
 
-- **管理路由** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：practice/tunnel 启停、
+- **管理路由** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：tunnel 启停、
   状态快照、日志、隧道额度。接口自述 `curl http://127.0.0.1:8888/help`（自由 JSON，契约冻结）。
 - **工具路由** `http://127.0.0.1:8888/v1/*`（仅本机回环来源可调）：工具 API、行情、
   Android 构建安装。合并自述 `curl http://127.0.0.1:8888/help`（默认只回一级菜单，
@@ -12,7 +12,7 @@
 - 服务名/版本：`guard` / `2.0.0`（见 guard/config.py，两面共用）
 - 自启：LaunchAgent `com.guard.daemon`（launchd 指向本目录 `guard.py`）
 - 守护自身日志：`~/.guard/guard.log`（统一 logging，5MB × 3 轮转）
-- 服务运行日志：`~/AI/Project/practice/practice-back/runtime/logs/unified-{name}.log`
+- 服务运行日志：`~/AI/Core/state/logs/unified-{name}.log`
 - 服务控制操作日志：`~/.guard/api-logs/{port}.log`
 
 ## 架构边界（重要）
@@ -79,7 +79,7 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 | `GUARD_AI_ROOT` | `~/AI` | AI 资产根：状态、被管项目、临时目录都从这里推导；换机器或把程序包装到别处只改这一个 |
 | `GUARD_STATE_DIR` | `~/AI/Core/state` | 守护运行时状态（日志/锁/签到） |
 | `GUARD_API_LOGS_DIR` | `~/AI/Core/state/api-logs` | 服务控制操作日志目录 |
-| `GUARD_SKIP_MANAGED_SERVICES` | 空 | 置 `1` 只起 HTTP 面、不认领也不启停子服务：并跑演练与打包自检必须带上，否则第二个实例会把线上 practice/tunnel 收掉 |
+| `GUARD_SKIP_MANAGED_SERVICES` | 空 | 置 `1` 只起 HTTP 面、不认领也不启停子服务：并跑演练与打包自检必须带上，否则第二个实例会把线上 tunnel 收掉 |
 | `GUARD_TMP_DIR` | `~/AI/.tmp` | 兜底临时目录（每天清掉隔夜未动的条目） |
 | `GUARD_TMP_MAX_AGE_DAYS` | `1` | 保留几个**自然日**：1 = 只留当天，2 = 昨天和今天都留 |
 | `GUARD_CONTROL_PORT` | `8888` | 控制面端口 |
@@ -92,7 +92,6 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 | `GUARD_FFMPEG_BIN` / `GUARD_UV_BIN` | 从 `GUARD_RUNTIME_ROOT` 派生 | 音视频与包管理器真身：B 站转写抽音轨、mlx-whisper 临时环境都取这两条，不裸调 `ffmpeg`/`uv`（PATH 里没有） |
 | `GUARD_ASR_PYTHON` / `GUARD_ASR_MODEL` / `GUARD_ASR_HF_ENDPOINT` / `GUARD_ASR_TIMEOUT` | `3.12` / `mlx-community/whisper-large-v3-turbo` / hf-mirror 镜像 / `840` | 本机语音转写（B 站视频没字幕时）：`uv run --with mlx-whisper` 临时环境，模型走 HuggingFace 缓存；直连 huggingface.co 本机不通，默认走镜像 |
 | `GUARD_BILI_COOKIE` / `GUARD_BILI_ASR_SPEED` | 空 / `1.5` | B 站登录态（试看/区域限制视频需要）与转写前的变速倍率 |
-| `GUARD_PRACTICE_PORT` / `GUARD_PRACTICE_TUNNEL_PORT` | 19531 / 13981 | 被管服务端口（管理面自述与服务发现都从这里取） |
 | `GUARD_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
 | `GUARD_SCHEDULE_STATE_PATH` | `~/AI/Core/state/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
 | `GUARD_SENTIMENT_TIME` | 15:30 | 情绪面任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
@@ -108,7 +107,7 @@ sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖�
 curl http://127.0.0.1:8888/help
 ```
 
-返回 `ok / service / base_url / auth / conventions / routes / services`（与 Practice `/help` 同风格）。
+返回 `ok / service / base_url / auth / conventions / routes / services`。
 
 ### 接口契约（机器可读）
 
@@ -125,7 +124,7 @@ curl http://127.0.0.1:8888/help
 | 受管单元清单/详情 | `GET /api/v1/units?kind=service,task,...`、`GET /api/v1/units/{id}` |
 | 单元动作（唯一通道） | `POST /api/v1/units/{id}/actions/{verb}`，服务 start\|stop\|restart；任务 run\|enable\|disable\|set-time\|remove\|restore |
 | 守护级开关（自动拉起） | `GET/POST /api/v1/settings`，body `{"autoRelaunch": true\|false}` |
-| 服务日志 | `GET /api/v1/logs?port=19531&limit=20&before=N` |
+| 服务日志 | `GET /api/v1/logs?port=10585&limit=20&before=N` |
 | 隧道额度 | `GET /api/v1/tunnel/quota` |
 | 额度页密钥（App 拿一次后自己直连四家供应商读余额；b.ai 直连不到，另带 Mac 侧借道出口（守护定向转发口优先，Clash 局域网端口兜底），两条路都不通那一行显示「未代理」） | `GET /api/v1/providers/credentials` |
 | 隧道签到 | `POST /api/v1/tunnel/checkin` |
@@ -174,10 +173,10 @@ curl http://127.0.0.1:8888/help
 
 ## 使用注意事项
 
-- **生命周期边界**：`POST /api/restart` 只重启守护托管的 practice/tunnel 等业务服务。
+- **生命周期边界**：`POST /api/restart` 只重启守护托管的 tunnel 等业务服务。
 - 守护程序代码更新后只能由 launchd 重启才会生效：
   `launchctl kickstart -k gui/$(id -u)/com.guard.daemon`。重启后必须验证：8888 的守护 PID 已变化、`/api/v1/snapshot` 已出现新字段。日常只做单服务操作（`/api/v1/units/{id}/actions/start` 等）。
-- 受管服务：practice(19531)、tunnel(10585 frpc 日志键)、finger(18891)、gaze(18892)、bridge(8897 聊天桥)、
+- 受管服务：tunnel(10585 frpc 日志键)、bridge(8897 聊天桥)、
   websearch(18893 联网搜索上游)；tool-service(8888 工具路由) 内嵌于守护进程。
   `DETACHED_SERVICES`（bridge、websearch）在守护停机时不回收：守护升级不该砍掉在途对话轮次或在途搜索。
 - **联网搜索（websearch）**：上游是固定版本装在 `Core/websearch/node_modules` 下的
@@ -187,11 +186,11 @@ curl http://127.0.0.1:8888/help
   引擎按本机网络实测锁在 `baidu,bing`（`GUARD_WEBSEARCH_ALLOWED_ENGINES` 可覆盖）；换网络面（如挂代理）时
   要重新实测再放开。上游升级：`cd Core/websearch && npm install open-websearch@<版本>` 后
   重启该服务（`POST /api/v1/units/websearch/actions/restart`），版本号钉在 `websearch/package.json`，
-  不跟随 `@latest` 漂移。运行日志 `runtime/logs/unified-websearch.log`，接口日志按端口落
+  不跟随 `@latest` 漂移。运行日志 `state/logs/unified-websearch.log`，接口日志按端口落
   `state/api-logs/18893.log`（守护 App 点"联网搜索"服务卡看的就是这条流）。
-- **设备白名单与隧道拨号地址联动**：8888 管理面与 practice 均"本机回环免校验、非回环来源必须带清单内
-  X-Android-ID"（清单 `~/.guard/practice-device-allowlist`，改后重启 practice 生效）。公网流量经 frpc 转发后
-  本与本机调用无法区分，故 frpc 的 13981/16178 两条代理故意拨局域网 IP，让服务识别为非本机来源；
+- **设备白名单与隧道拨号地址联动**：8888 管理面与文件管理均"本机回环免校验、非回环来源必须带清单内
+  X-Android-ID"（清单 `~/AI/Core/state/device-allowlist`，改令牌后重启守护生效）。公网流量经 frpc 转发后
+  与本机调用无法区分，故 frpc 的 16178 代理故意拨局域网 IP，让服务识别为非本机来源；
   拉起隧道前守护自动把该地址刷成当前局域网 IP，运行中 IP 漂移则重启隧道（`proc.refresh_frpc_localip`）。
 - **tool-service(工具路由) 已并入守护进程本体**（2026-08-31 并进程；2026-09-06 起再并入同一 8888 监听，
   /v1/* 仅本机回环来源可调——比原先独立工具监听绑 0.0.0.0 且无鉴权更严）：

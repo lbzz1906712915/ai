@@ -1,7 +1,7 @@
 """每日进程换新（2026-11-16 用户定）：serve 换新之后逐个换掉跑着旧代码的常驻进程。
 
 守的三条口径，任何一条破了这里都要红：
-- 顺序固定：serve 先，bridge → practice → guard 依次；
+- 顺序固定：serve 先，bridge → websearch → guard 依次；
 - 单步失败只回报，不抛异常、不拦后面的步骤；
 - 守护自换新必须过两道闸：编译自检不通过不换、别的任务在跑不换。
 """
@@ -34,24 +34,24 @@ class StackRestartTest(unittest.TestCase):
                                lambda name, wait_sec=20: calls.append(name) or (True, name)), \
              mock.patch.object(schedule, '_guard_restart_deferred',
                                lambda logger: calls.append('guard') or (True, 'guard')), \
-             mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge', 'practice', 'guard')):
+             mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge', 'websearch', 'guard')):
             out = schedule._run_stack_restart(mock.Mock())
         # 定时换新必须带 skip_if_busy：有会话在跑就跳过这一晚，不腰斩对话
         self.assertEqual(calls[0], ('serve', {'skip_if_busy': True}))
-        self.assertEqual([c for c in calls[1:]], ['bridge', 'practice', 'guard'])
+        self.assertEqual([c for c in calls[1:]], ['bridge', 'websearch', 'guard'])
         self.assertTrue(out['ok'])
 
     def test_guard_can_be_left_to_chain_tail(self):
-        """夜间链里守护自己留到最后：include_guard=False 时只换 serve/bridge/practice。"""
+        """夜间链里守护自己留到最后：include_guard=False 时只换 serve/bridge/websearch。"""
         calls = []
         with mock.patch.object(schedule.opencode_bridge, 'restart_serve',
                                lambda **kw: {'ok': True, 'result': 'ok'}), \
              mock.patch.object(schedule, '_restart_managed',
                                lambda name, wait_sec=20: calls.append(name) or (True, name)), \
              mock.patch.object(schedule, '_guard_restart_deferred') as guard, \
-             mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge', 'practice', 'guard')):
+             mock.patch.object(config, 'STACK_RESTART_TARGETS', ('bridge', 'websearch', 'guard')):
             out = schedule._run_stack_restart(mock.Mock(), include_guard=False)
-        self.assertEqual(calls, ['bridge', 'practice'])
+        self.assertEqual(calls, ['bridge', 'websearch'])
         guard.assert_not_called()
         self.assertTrue(out['ok'])
 

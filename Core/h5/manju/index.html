@@ -34,13 +34,15 @@
     padding-right:max(10px, env(safe-area-inset-right));
     overscroll-behavior-y:contain; -webkit-user-select:none; user-select:none;
   }
-  .wrap { max-width:640px; margin:0 auto; display:flex; flex-direction:column; gap:8px; }
+  /* 宽屏铺开：640 的窄栏在平板上只留中间一条，列数也就卡死；上限放到 1000 再居中 */
+  .wrap { max-width:1000px; margin:0 auto; display:flex; flex-direction:column; gap:8px; }
 
   /* 顶栏：两个页签（下拉整页刷新＝重读清单并补一次更新检查） */
   .top { position:sticky; top:0; z-index:4; display:flex; align-items:center; gap:8px;
          padding:4px 0 2px; background:var(--bg); }
+  /* 宽屏别把两个页签拉成整条：控件本身封顶，居中 */
   .tabs { display:flex; gap:6px; background:var(--card-2); border:1px solid var(--line-soft);
-          border-radius:12px; padding:3px; flex:1 1 auto; }
+          border-radius:12px; padding:3px; flex:1 1 auto; max-width:560px; margin:0 auto; }
   .tab { flex:1 1 0; border:0; background:transparent; color:var(--muted);
          font:inherit; font-size:13.5px; font-weight:600; padding:6px 6px; border-radius:9px;
          min-height:34px; transition:background .16s, color .16s; }
@@ -61,8 +63,9 @@
   .toast.tap { pointer-events:auto; }
   .toast a { color:var(--accent); text-decoration:none; }
 
-  /* 一屏三列：封面当卡片主体，集数压在左下角、看没看压在右下角，长按封面出移除 */
-  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:9px 7px; }
+  /* 列数跟可用宽度走：手机三列，平板/宽屏自动加列、封面同步放大，卡片高度＝宽×4/3 */
+  .grid { display:grid; gap:9px 7px;
+          grid-template-columns:repeat(auto-fill, minmax(min(clamp(96px, 13vw, 200px), 100%), 1fr)); }
   .card { display:flex; flex-direction:column; gap:4px; min-width:0; height:100%; }
   .card:active { opacity:.74; }
   /* 长按封面不能弹出系统的存图菜单、也不能选中图片 */
@@ -128,17 +131,13 @@
   .sec h3 { font-size:12px; font-weight:700; letter-spacing:.12em; color:var(--muted); }
   .sec .line { flex:1 1 auto; height:1px; background:var(--line-soft); }
 
-  .searchbar { display:flex; gap:8px; }
+  .searchbar { display:flex; gap:8px; max-width:640px; }
   .searchbar input { flex:1 1 auto; min-width:0; background:var(--card); color:var(--fg);
                      border:1px solid var(--line-soft); border-radius:11px; padding:0 12px;
                      min-height:40px; font:inherit; font-size:14px; outline:0; }
   .searchbar button { flex:0 0 auto; border:0; background:var(--accent); color:var(--accent-ink);
                       border-radius:11px; padding:0 16px; min-height:40px; font:inherit;
                       font-size:14px; font-weight:700; }
-
-  @media (min-width:760px) {
-    .grid { grid-template-columns:repeat(4, 1fr); }
-  }
 </style>
 </head>
 <body>

@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
-  <title id="title">备考系统钢笔笔尖图标</title>
-  <rect width="128" height="128" rx="28" fill="#000"/>
-  <!-- 极简钢笔笔尖：纯白轮廓、纯黑细节 -->
-  <path d="M64 16 94 88 64 112 34 88Z" fill="#fff"/>
-  <path d="M64 16v96M34 88h60" fill="none" stroke="#000" stroke-width="4" stroke-linecap="square"/>
-  <circle cx="64" cy="76" r="7" fill="#000"/>
-</svg>

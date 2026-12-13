@@ -12,7 +12,7 @@ from unittest import mock
 
 from guard import config, proc, runtime
 
-NAME = 'practice'
+NAME = 'tunnel'
 
 
 class FakeClock:

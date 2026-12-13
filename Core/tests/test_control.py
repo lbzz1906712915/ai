@@ -277,12 +277,12 @@ class AutoRelaunchToggleTest(unittest.TestCase):
         self.assertEqual(cap['code'], 400)
 
     def test_stop_refused_while_enabled(self):
-        cap = self._post('/api/v1/units/practice/actions/stop', None)
+        cap = self._post('/api/v1/units/tunnel/actions/stop', None)
         self.assertEqual(cap['code'], 409)
         self.assertEqual(cap['data']['error'], 'auto-relaunch-enabled')
         # 关掉总开关后 stop 不再被闸门拒绝（走到真实 stop_proc：无登记实例时返回 ok=False）
         self._post('/api/v1/settings', {'autoRelaunch': False})
-        cap = self._post('/api/v1/units/practice/actions/stop', None)
+        cap = self._post('/api/v1/units/tunnel/actions/stop', None)
         self.assertNotEqual(cap['data'].get('error'), 'auto-relaunch-enabled')
 
 
@@ -354,7 +354,7 @@ class ControlLogsAndOriginTest(unittest.TestCase):
         cap = self._get('/api/v1/overview')
         self.assertEqual(cap['code'], 200)
         d = cap['data']
-        self.assertGreaterEqual(d['services']['total'], 6)
+        self.assertGreaterEqual(d['services']['total'], 5)
         self.assertLessEqual(d['services']['running'], d['services']['total'] + 1)
         self.assertEqual(d['devices']['total'], 3)
         self.assertIn('offline', d['devices'])

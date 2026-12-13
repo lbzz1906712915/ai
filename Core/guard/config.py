@@ -18,19 +18,6 @@ def _env_dir(name, default):
     return pathlib.Path(value) if value else pathlib.Path(default)
 
 
-def _declared(root):
-    """读取被管项目自己声明的 service.json。
-
-    守护只登记项目根，不写死对方内部布局：入口文件、解释器、日志目录、
-    健康检查路径都由被管项目声明。读不到时回落到本机当前值，保证服务不因此起不来。
-    """
-    try:
-        data = json.loads((root / 'service.json').read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 # ---- 基础路径（GUARD_* 可覆盖） ----
 BASE = _env_dir('GUARD_BASE_DIR', str(pathlib.Path.home() / 'Documents'))
 # AI 资产根（2026-10-25 从已删除的 macOS Harness 安装目录迁出）。业务数据不随程序走：
@@ -39,17 +26,12 @@ AI_ROOT = _env_dir('GUARD_AI_ROOT', str(pathlib.Path.home() / 'AI'))
 # 守护运行时状态（日志/锁/签到）：唯一实体路径在 AI 资产仓库内（2026-11-06 从 ~/.guard 迁入），
 # 旧的 ~/.guard 只当兼容别名。GUARD_STATE_DIR 仍是测试覆写口
 STATE_DIR = _env_dir('GUARD_STATE_DIR', str(AI_ROOT / 'Core' / 'state'))
-# 允许从公网读取文件的设备清单：与 Practice 共用同一份，登记一次两边都认。
-DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'practice-device-allowlist'))
+# 允许从公网读取文件的设备清单：文件管理与状态面共用同一份。
+DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'device-allowlist'))
 # 抓取缓存（行情/情绪等）：一个 sqlite 文件取代各脚本目录下各自的 .cache/
 CACHE_DB = pathlib.Path(_env_dir('GUARD_CACHE_DB', str(STATE_DIR / 'cache.sqlite')))
-# 被管项目（Practice）根：默认按 AI 资产根推导，包内不再靠自身位置猜——
-# 打包后程序在 ~/Applications 下也能找到同一个项目（2026-11-15 P6）。
-PRACTICE_ROOT = _env_dir('GUARD_PRACTICE_ROOT', str(AI_ROOT / 'Project' / 'practice' / 'practice-back'))
-# 指尖跟踪算法所在项目（守护自带解释器没有 cv2，算法必须用项目自带的 .venv-mp 独立进程跑）
-PRACTICE_DECL = _declared(PRACTICE_ROOT)
-RUNTIME = PRACTICE_ROOT / PRACTICE_DECL.get('runtime_dir', 'runtime')
-LOGS = PRACTICE_ROOT / PRACTICE_DECL.get('logs_dir', 'runtime/logs')
+# 托管服务统一日志目录（unified-*.log）
+LOGS = STATE_DIR / 'logs'
 LOGS.mkdir(parents=True, exist_ok=True)
 API_LOGS = _env_dir('GUARD_API_LOGS_DIR', str(STATE_DIR / 'api-logs'))
 API_LOGS.mkdir(parents=True, exist_ok=True)
@@ -425,11 +407,11 @@ DREAM_STATE_PATH = _env_dir('GUARD_DREAM_STATE_PATH', str(STATE_DIR / 'dream-sta
 SERVE_RESTART_WAIT_SEC = float(os.environ.get('GUARD_SERVE_RESTART_WAIT_SEC', '5'))
 # 凌晨进程换新的名单（2026-11-16 用户定）：serve 换新之后再逐个换掉"代码改了不重启就
 # 一直在跑旧版本"的常驻进程。bridge 最先——它是独立常驻进程，只重启守护主进程不会带上
-# 它的新代码（2026-11-16 提问卡片只显示标题就是这么漏的）；practice 同理；guard 放最后，
+# 它的新代码（2026-11-16 提问卡片只显示标题就是这么漏的）；guard 放最后，
 # 由 launchd 换新自己（先编译自检、有任务在跑就跳过）。留空串表示只换 serve。
 STACK_RESTART_TARGETS = tuple(
     x.strip() for x in os.environ.get(
-        'GUARD_STACK_RESTART_TARGETS', 'bridge,practice,guard').split(',') if x.strip())
+        'GUARD_STACK_RESTART_TARGETS', 'bridge,guard').split(',') if x.strip())
 # 守护自换新的延时：先让定时任务的运行记录落盘，再让 launchd 杀进程。
 STACK_RESTART_SELF_DELAY_SEC = float(os.environ.get('GUARD_STACK_RESTART_SELF_DELAY_SEC', '5'))
 
@@ -447,8 +429,7 @@ GATEWAY_VERSION = '2.0.0'
 
 # ---- 服务发现路径 ----
 # 规范路径是 /.well-known/guard.json。旧名 /.well-known/dsh.json 作为兼容别名保留：
-# 已安装的 Practice APK 里硬编码了旧路径（MainActivity.java、PracticeBootstrap.java），
-# 删掉会让线上 Practice 发现不到网关。App 侧改完后（需重装 APK）才能移除别名。
+# 已安装的旧版 App 硬编码了旧路径，删掉会让它们发现不到网关。App 侧改完后（需重装 APK）才能移除别名。
 WELL_KNOWN_PATH = '/.well-known/guard.json'
 WELL_KNOWN_COMPAT_PATHS = ('/.well-known/dsh.json',)
 
@@ -573,10 +554,6 @@ TUNNEL_LOG_PORT = int(os.environ.get('GUARD_TUNNEL_LOG_PORT', '10585'))
 TUNNEL_LOG_PATH = os.environ.get('GUARD_TUNNEL_LOG_PATH',
                                  str(pathlib.Path(tempfile.gettempdir()) / 'unified-tunnel.log'))
 
-# ---- 被管服务端口（唯一来源：控制面自述、进程环境、服务表都从这里取） ----
-PRACTICE_PORT = int(os.environ.get('GUARD_PRACTICE_PORT', '19531'))
-PRACTICE_TUNNEL_PORT = int(os.environ.get('GUARD_PRACTICE_TUNNEL_PORT', '13981'))
-
 # ---- Bridge 聊天桥（CLI 无关命名：底层当前是 OpenCode，以后换别的 CLI 不改名字）----
 # 架构：guard/opencode_bridge.py 常驻 HTTP 服务（BRIDGE_HOST:BRIDGE_PORT），
 # 内部拉起并监督 `opencode serve`（只绑回环 BRIDGE_SERVE_PORT），对客户端透明代理。
@@ -602,11 +579,11 @@ WEBSEARCH_PORT = int(os.environ.get('GUARD_WEBSEARCH_PORT', '18893'))
 WEBSEARCH_DEFAULT_ENGINE = os.environ.get('GUARD_WEBSEARCH_DEFAULT_ENGINE', 'baidu')
 WEBSEARCH_ALLOWED_ENGINES = os.environ.get('GUARD_WEBSEARCH_ALLOWED_ENGINES', 'baidu,bing')
 # 工具面（/v1/*）与管理面是同一进程同一端口，不再单列成服务（2026-11-13 用户定）。
-# practice/tunnel/bridge/websearch 由本守护直接托管（spawn/stop/监督/日志）；
+# tunnel/bridge/websearch 由本守护直接托管（spawn/stop/监督/日志）；
 # opencode-serve 是外部进程，只认领与探活，不托管。
-MANAGED_SERVICES = ('practice', 'tunnel', 'bridge', 'websearch')
+MANAGED_SERVICES = ('tunnel', 'bridge', 'websearch')
 # 并跑演练 / 打包自检（2026-11-15 P6）：置 1 时只起 HTTP 面，不碰真在跑的子服务。
-# 起因：打包验收在备用端口起了第二个守护，它按同一端口认领进程，把线上 practice/tunnel
+# 起因：打包验收在备用端口起了第二个守护，它按同一端口认领进程，把线上 tunnel
 # 当成自家子进程收掉了。自检必须与线上互不干扰，所以给一条显式跳过通道。
 SKIP_MANAGED_SERVICES = os.environ.get('GUARD_SKIP_MANAGED_SERVICES') == '1'
 # 守护停机不回收的服务：设计为跨守护重启存活，守护只监督、不拥有其生命周期。
@@ -633,10 +610,6 @@ API_LOG_MAX_BYTES = int(os.environ.get('GUARD_API_LOG_MAX_BYTES', str(32 * 1024 
 BRIDGE_HOST = os.environ.get('GUARD_BRIDGE_HOST', '0.0.0.0')
 BRIDGE_PORT = int(os.environ.get('GUARD_BRIDGE_PORT', '8897'))
 COMMANDS = {
-    'practice': [PRACTICE_DECL.get('interpreter', PYTHON_BIN),
-                 str(PRACTICE_ROOT / PRACTICE_DECL.get('entry', 'runtime/practice_backend.py'))],
-    # 只是兼容旧调用方的别名槽位，永不 spawn：用解释器做个空转命令，跨平台（旧值是 /bin/true）
-    'practice-front': [PYTHON_BIN, '-c', 'pass'],
     'tunnel': [FRPC_BIN, '-c', str(FRPC_RUNTIME_CONFIG)],
     # Bridge 聊天桥：独立常驻 HTTP 服务，内部监督 opencode serve（守护重启不连坐）。
     'bridge': [PYTHON_BIN, '-m', 'guard.opencode_bridge'],
@@ -646,15 +619,6 @@ COMMANDS = {
 }
 # 这些是管理器的稳定服务槽位：即使进程停止或尚未监听，也必须返回。
 FIXED_SERVICES = {
-    # Practice 前后端由同一个 HTTP 进程提供：practice-front 只是兼容旧调用方的别名槽位
-    # （alias_of 指向真实服务），不进 /status.servicesOrder —— App 服务清单里只显示一份
-    # （2026-11-13 用户定：服务就 6 个＋守护 1 个，同一进程不能再占两行）。
-    'practice-front': {'name': 'Practice 前端', 'port': PRACTICE_PORT, 'process': 'python3', 'health_path': '/',
-                       'health_skip': True, 'alias_of': 'practice'},
-    # 展示名统一叫「Practice」（2026-11-18 用户定）：前后端是同一个 HTTP 进程，
-    # 服务清单里只出现这一行，名字不再带「后端」后缀。
-    'practice': {'name': 'Practice', 'port': PRACTICE_PORT, 'process': 'python3',
-               'health_path': PRACTICE_DECL.get('health_path', '/api/v1/health')},
     # 隧道的槽位端口是 frpc 日志键（TUNNEL_LOG_PORT），不是真实监听端口：
     # frpc 的 remotePort 只存在于远端 frps，本机不监听；健康以 frpc 进程存活为准（listener_only）。
     'tunnel': {'name': '隧道', 'port': TUNNEL_LOG_PORT, 'process': 'frpc', 'health_path': '/',
@@ -674,7 +638,6 @@ FIXED_SERVICES = {
 }
 # 管理界面/客户端可能用运行时别名请求控制，统一映射到真实服务 id。
 CONTROL_IDS = {
-    'practice-front': 'practice', 'practice': 'practice', 'python3-19531': 'practice',
     'tunnel': 'tunnel',
     'bridge': 'bridge', f'python3-{BRIDGE_PORT}': 'bridge',
     'opencode-serve': 'opencode-serve', f'opencode-{BRIDGE_SERVE_PORT}': 'opencode-serve',
@@ -709,8 +672,7 @@ MODELS_DB_PATH = _env_dir('GUARD_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
 #   应用签名各自有独立 ANDROID_ID，`adb shell settings get secure android_id` 读到的是
 #   shell 值（38bbbe16b994c569 / b03a66d85b6472f0），与 App 实际发送的令牌不同——真相以
 #   /status 回显 androidId 的审计行为准（8888.log，via=lan/tunnel 行）：
-#   守护 App 实测 手机=7a5162abc530f941、平板=6b8f0f5ac0c7c504（与 Practice 隧道日志一致，
-#   均在允许清单内）。/status 用请求头与 DEVICE_TOKENS 比对，命中的设备标 self=true（本机）。
+#   守护 App 实测 手机=7a5162abc530f941、平板=6b8f0f5ac0c7c504（均在允许清单内）。
 DEVICE_MODELS = {'tablet': 'Xiaomi Pad 7', 'phone': 'Redmi K80 Ultra'}
 DEVICE_TOKENS = {'tablet': '6b8f0f5ac0c7c504', 'phone': '7a5162abc530f941'}
 

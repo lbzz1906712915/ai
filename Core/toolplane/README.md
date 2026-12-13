@@ -11,7 +11,7 @@
 | 面 | 默认地址 | 消费方 | 职责 |
 |---|---|---|---|
 | 工具路由 | `http://127.0.0.1:8888/v1/*`（仅回环来源） | 中枢 MCP（`guard/mcp_hub.py`，各类 Agent 经它接入） | 工具 API、行情、构建安装、Git 资产同步 |
-| 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | practice / tunnel / finger 启停与状态、日志、隧道额度；tool-service 内嵌于守护进程 |
+| 管理路由 | `http://127.0.0.1:8888`（/status /api/*） | Android 管理器、人工 | tunnel / finger 启停与状态、日志、隧道额度；tool-service 内嵌于守护进程 |
 
 正式 API 契约以 `openapi.yaml` 为准。工具面响应统一使用 `schemas/envelope.schema.json` 定义的 Envelope（service=guard）。
 

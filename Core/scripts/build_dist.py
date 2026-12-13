@@ -172,7 +172,7 @@ def verify(zip_path, ver):
            'GUARD_SCHEDULE_STATE_PATH': str(sched),
            'GUARD_API_LOGS_DIR': str(state / 'api-logs'),
            'GUARD_LOG_FILE': str(work / 'run.log'),
-           # 自检只验 HTTP 面：不认领、不启停线上正在跑的 practice/tunnel/bridge
+           # 自检只验 HTTP 面：不认领、不启停线上正在跑的 tunnel/bridge
            'GUARD_SKIP_MANAGED_SERVICES': '1'}
     log_path = work / 'run.log'
     with open(log_path, 'wb') as logfh:

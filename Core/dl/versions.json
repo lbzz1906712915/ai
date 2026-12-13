@@ -51,18 +51,6 @@
       "publishedAt": "2026-12-12T18:46:27+0800"
     },
     {
-      "project": "practice",
-      "name": "Practice 壳",
-      "packageName": "com.practice.exam",
-      "versionCode": 13,
-      "versionName": "1.5.4-mac",
-      "size": 41441,
-      "sha256": "57fdc8335e37f39c30b38fdc3736ede3e38e16321aee90fc0c56367ac7d59cbe",
-      "url": "/dl/practice-latest.apk",
-      "minVersionCode": 13,
-      "publishedAt": "2026-12-01T13:02:05+0800"
-    },
-    {
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",

@@ -82,9 +82,9 @@ class UtilMiscTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake_logs = pathlib.Path(tmp)
             with mock.patch('guard.util.config.API_LOGS', fake_logs):
-                util.append_api_log(19531, 'line-one')
-                util.append_api_log(19531, 'line-two')
-            content = (fake_logs / '19531.log').read_text(encoding='utf-8')
+                util.append_api_log(10585, 'line-one')
+                util.append_api_log(10585, 'line-two')
+            content = (fake_logs / '10585.log').read_text(encoding='utf-8')
             self.assertEqual(content.splitlines(), ['line-one', 'line-two'])
 
 

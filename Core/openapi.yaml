@@ -3,7 +3,7 @@ info:
   title: Guard 服务供给面 API（给 APP 与工具）
   version: 2.1.0
   description: >-
-    本机接口分两类：本文件是"服务供给"类——给守护 APP、Practice 壳等端上工具用的管理路由
+    本机接口分两类：本文件是"服务供给"类——给守护 APP 等端上工具用的管理路由
     （8888 局域网监听，非回环来源需设备白名单）；工具面——给模型调用的普通 HTTP 路由（/v1/*）
     契约在同项目 toolplane/openapi.yaml，仅本机回环可调，端上来源一律 403。
     Guard（guard）是一个进程、一个监听面：本文件描述 8888 管理路由——服务状态、启停控制、日志、
@@ -133,13 +133,13 @@ paths:
       operationId: serviceDiscovery
       summary: 服务发现（规范路径 /.well-known/guard.json，旧路径 /.well-known/dsh.json 仍兼容）
       description: >-
-        返回该服务的局域网/公网路由与健康状态；gateway 指守护网关自身，practice 为业务服务。
+        返回守护网关自身的局域网/公网路由与健康状态。
       parameters:
         - name: service
           in: query
           required: false
-          schema: { type: string, enum: [gateway, practice], default: gateway }
-          description: 'gateway|practice，默认 gateway；gateway 返回守护网关自身路由（services.daemon-gateway），practice 返回其入口，旧别名 harness 等价 gateway'
+          schema: { type: string, enum: [gateway], default: gateway }
+          description: 'gateway，默认 gateway；旧别名 harness 等价 gateway'
       responses:
         '200':
           description: 服务路由与健康状态
@@ -1925,8 +1925,7 @@ paths:
       summary: 把历史分类密钥摊成平铺条目（幂等）
       description: >-
         categories 里 ssh/github/android 这类手工密钥搬进 items[]，同名同 kind
-        已存在就跳过； llm/frp/practice 是程序读的结构化配置（Practice 读 doc['llm']），
-        一律跳过不平铺。
+        已存在就跳过； llm/frp 是程序读的结构化配置，一律跳过不平铺。
       requestBody:
         required: true
         content:
@@ -2600,7 +2599,7 @@ paths:
       operationId: restartAllServices
       summary: 重启守护托管的业务服务（别名 /restart；慎用）
       description: >-
-        只重启守护进程托管的业务服务（practice/tunnel/finger）。 守护进程自身代码更新不能调用此接口，必须由
+        只重启守护进程托管的业务服务（tunnel/bridge/websearch）。 守护进程自身代码更新不能调用此接口，必须由
         launchd 重启守护进程。
       responses:
         '200':
@@ -2920,7 +2919,7 @@ components:
       required: [schema]
       properties:
         schema: { type: string, const: guard.discovery.v1 }
-        service: { type: string, enum: [practice], description: '仅 practice 查询回包出现；gateway（守护网关自身，兼容别名 harness）回包用 services.daemon-gateway 表达' }
+        service: { type: string, description: '回包服务标识；gateway（守护网关自身，兼容别名 harness）' }
         instanceId: { type: string }
         generatedAt: { type: string, format: date-time }
         ttlSec: { type: integer }

@@ -29,9 +29,9 @@ def device_tokens():
 def sync_device_allowlist():
     """把设备令牌分发到共享允许清单，返回生效清单。
 
-    该文件同时被守护控制面（文件读写鉴权）和 Practice 设备白名单读取；每次启动受管
-    practice 都会先分发，改令牌后重启 practice 即生效，不必重启守护。
-    令牌为空时只告警不动文件：宁可维持上一次可用清单，也不把所有设备锁在门外。
+    该文件同时被守护控制面（文件读写鉴权）读取使用；守护启动时先分发一次，
+    改令牌后重启守护即生效。令牌为空时只告警不动文件：宁可维持上一次可用清单，
+    也不把所有设备锁在门外。
     """
     ids = device_tokens()
     if not ids:
@@ -104,9 +104,9 @@ _tunnel_lan_ip = None  # 上次拉起隧道时使用的局域网 IP，漂移探�
 
 
 def _frpc_toml_with_localip(text, ip):
-    """把 practice/管理面两条代理的 localIP 改写为 ip，其余代理不动。
+    """把管理面代理的 localIP 改写为 ip，其余代理不动。
     返回 (新文本, 是否发生变化)。公网与局域网流量因此被服务识别为非回环来源，触发设备白名单。"""
-    ports = f'{config.PRACTICE_PORT}|{config.CONTROL_PORT}'
+    ports = f'{config.CONTROL_PORT}'
     parts = re.split(r'(?=^\[\[proxies\]\])', text, flags=re.M)
     changed = False
     for i, part in enumerate(parts):
@@ -203,21 +203,6 @@ def _spawn_unlocked(name):
     out = open(out_path, 'ab', buffering=0)
     env = dict(os.environ)
     env['PYTHONUNBUFFERED'] = '1'
-    if name == 'practice':
-        # Practice 使用统一控制器登记的业务端口，状态接口对外提供真实入口。
-        env['PRACTICE_BACKEND_ADDRESS'] = f'0.0.0.0:{config.PRACTICE_PORT}'
-        # 开启 practice 自带的设备白名单校验：本机回环免检（handler 内判断），
-        # 局域网/公网来源必须带清单内 X-Android-ID。改清单后重启 practice 生效。
-        env['PRACTICE_REQUIRE_DEVICE_AUTH'] = '1'
-        # 清单由守护按 DEVICE_TOKENS 分发后注入，practice 侧只读环境变量。
-        ids = sync_device_allowlist()
-        if not ids:
-            log.get_logger().error('practice 设备白名单为空，仅本机回环可用')
-        env['PRACTICE_PUBLIC_DEVICE_IDS'] = ','.join(ids)
-        # 数据落点由守护单一决定：接口日志与模型配置 vault 都在守护状态目录，
-        # 技能库直接指向 assets/skill（practice 侧只留同名兜底默认，不再自己猜路径）。
-        env['PRACTICE_API_LOG_DIR'] = str(config.API_LOGS)
-        env['GUARD_CONFIG_VAULT'] = str(config.VAULT_FILE)
     if name == 'websearch':
         # 上游只认环境变量：默认引擎与可用引擎白名单由守护定死（本机网络面实测：
         # baidu 相关度最好、bing 可用、sogou 返 0 条、duckduckgo/brave 直连不通）。
@@ -231,9 +216,8 @@ def _spawn_unlocked(name):
             raise RuntimeError(f'联网搜索上游未安装：{config.WEBSEARCH_ENTRY}')
     try:
         proc = subprocess.Popen(config.COMMANDS[name],
-                                cwd=str(config.PRACTICE_ROOT) if name == 'practice' else
-                                    (str(config.WEBSEARCH_ROOT) if name == 'websearch' else
-                                        (tempfile.gettempdir() if name == 'tunnel' else str(config.PROJECT_ROOT))),
+                                cwd=(str(config.WEBSEARCH_ROOT) if name == 'websearch' else
+                                     (tempfile.gettempdir() if name == 'tunnel' else str(config.PROJECT_ROOT))),
                                 env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                 start_new_session=True)
     except OSError as exc:

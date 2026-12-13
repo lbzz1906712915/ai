@@ -294,7 +294,7 @@ def _bump_restart_tries():
 def _run_stack_restart(logger, include_guard=True, max_tries=STACK_RESTART_MAX_TRIES):
     """凌晨进程换新：serve 换新之后，依次换掉"改完不重启就一直在跑旧代码"的常驻进程。
 
-    `include_guard=False` 只换 serve/bridge/practice，守护自己留给夜间链的最后一步：
+    `include_guard=False` 只换 serve/bridge，守护自己留给夜间链的最后一步：
     launchd 换新会在几秒后杀掉本进程，放在链中间会把后面的巡检/巩固/推送一起腰斩。
 
     撞上别的任务或正在对话时不阻塞、不强换，返回未交差让夜间链稍后补跑这一步：

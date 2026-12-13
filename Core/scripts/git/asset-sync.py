@@ -19,9 +19,8 @@ from pathlib import Path
 
 OWNER = 'lbzz1906712915'
 AI_ROOT = Path.home() / 'AI'
-# 别名表只放"本机确实是独立 Git 仓库"的名字。GitHub 上当前只有 ai 这一个仓库
-# （用户 2026-09-21 确认）：Project/practice 是它的子目录，不是仓库；旧的
-# Secrets / crush / MobileClaw 本地目录已不存在。再要纳管新仓库就加一行别名，
+# 别名表只放"本机确实是独立 Git 仓库"的名字。Project 下的独立工程各自有仓库，
+# 不再作为 AI 仓库的子目录纳管；再要纳管新仓库就加一行别名，
 # 或者调用时直接传绝对路径。
 ALIASES = {
     'ai': AI_ROOT,
@@ -39,7 +38,7 @@ DAILY_LIST_MAX = 15                        # 注释正文最多列这么多文�
 GROUP_LABELS = {'__root__': '根目录'}
 # 备份类改动一律不提交（技能约定：全量提交，仅排除备份）。判定必须偏保守：宁可放过一个
 # 漏网的备份件，也不能把正式源码卡在本地——2026-09-21 就因"路径含 backup 整词"误退过
-# practice-back/tests/test_backup_retention.py。所以源码类文件名一律不算备份。
+# 测试文件。所以源码类文件名一律不算备份。
 BACKUP_SUFFIXES = ('.bak', '.backup', '.old', '.save', '.orig', '.rej', '~')
 SOURCE_EXTS = ('.py', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.css', '.scss', '.html',
                '.sh', '.md', '.txt', '.json', '.yaml', '.yml', '.toml', '.ini', '.kt', '.kts',

@@ -3,7 +3,7 @@
 import os
 import urllib.parse
 
-from .. import (bai_quota, config, h5_assets, health, model_catalog, proc, repair,
+from .. import (bai_quota, config, h5_assets, model_catalog, proc, repair,
                schedule, snapshot, tool_manifest, util)
 
 
@@ -50,31 +50,10 @@ class SystemApi:
             service = urllib.parse.parse_qs(parsed.query).get('service', ['gateway'])[0].lower()
             if service == 'harness':
                 service = 'gateway'   # 旧别名：harness 指的就是守护网关自身
-            if service not in ('gateway', 'practice'):
+            if service != 'gateway':
                 self.send_json({'ok': False, 'error': 'unsupported-service', 'service': service}, 400)
                 return
-            if service == 'practice':
-                host = snapshot.lan_address()
-                port = config.PRACTICE_PORT
-                routes = []
-                if host:
-                    routes.append({'name': 'lan', 'baseUrl': f'http://{host}:{port}', 'transport': 'lan', 'priority': 10, 'healthy': False})
-                # 公网入口实际由 frpc 的 13981 → 19531 提供；健康状态不能复用本机健康结果。
-                tunnel_base = f'http://{config.frp_server_host()}:{config.PRACTICE_TUNNEL_PORT}'
-                routes.append({'name': 'frp', 'baseUrl': tunnel_base, 'transport': 'frp', 'priority': 20, 'healthy': False})
-                # 两条路由并发探测：公网路由挂时要吃满 1.5s 超时，串行会把 /discovery 拖慢一倍。
-                probed = health.probe_all([
-                    ('practice', (lambda: health.healthy(f'http://127.0.0.1:{port}/api/v1/health')) if host else None),
-                    ('frp', lambda: health.healthy(f'{tunnel_base}/api/v1/health')),
-                ])
-                for route in routes:
-                    if route['name'] == 'lan':
-                        route['healthy'] = probed.get('practice') is True
-                    else:
-                        route['healthy'] = probed.get('frp') is True
-                self.send_json({'schema': 'guard.discovery.v1', 'service': 'practice', 'routes': routes, 'port': port})
-            else:
-                self.send_json(snapshot.daemon_discovery())
+            self.send_json(snapshot.daemon_discovery())
             return True
         if parsed.path == '/api/v1/overview':
             # 首页收起态摘要：只报服务/设备存活计数，不跑健康探测、不读进程清单

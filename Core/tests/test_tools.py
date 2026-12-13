@@ -47,7 +47,7 @@ class GitSyncTest(unittest.TestCase):
 
     def test_alias_table_holds_only_real_repositories(self):
         """别名表是仓库清单的真相源；死别名会让调用方误判"有仓库没推"
-        （2026-09-21 清理：practice 只是 ai 的子目录，Secrets/crush/MobileClaw 本机已不存在）。"""
+        （2026-09-21 清理：Project 下的独立工程不再作为本仓库子目录纳管）。"""
         mod = self._asset_sync()
         for name, path in mod.ALIASES.items():
             self.assertTrue(pathlib.Path(path).is_dir(), f'别名 {name} 指向不存在的目录')
@@ -76,12 +76,12 @@ class GitSyncTest(unittest.TestCase):
         """备份排除只认"这名字本身是备份件"；源码类文件带 backup 一词必须照常提交
         （2026-09-21 实测：test_backup_retention.py 被整词判定退回，卡在本地没推上去）。"""
         is_backup = self._asset_sync().is_backup
-        for path in ('Project/practice/practice-back/tests/test_backup_retention.py',
+        for path in ('Project/music/tests/test_backup_retention.py',
                      'guard/backup_job.py', 'notes/backup.md', 'db/main.sqlite3',
                      'scripts/backup.py', 'pages/quiz.js'):
             self.assertFalse(is_backup(path), f'{path} 是正式文件，不该被当备份退回')
         for path in ('frpc-mac.toml.bak', 'seed.sql.bak', 'backup/2026-09-20.sql',
-                     'PracticeBackup.zip', 'data-backup-2026.tar', 'notes.txt~'):
+                     'AppBackup.zip', 'data-backup-2026.tar', 'notes.txt~'):
             self.assertTrue(is_backup(path), f'{path} 是备份件，不该进提交')
 
     def test_inventory_reports_changes_without_writing(self):
@@ -258,10 +258,10 @@ class SecretStoreTest(unittest.TestCase):
             self._vault_file(td)
             tools.secret_store('github', {'data': {'token': 'old'}})
             tools.secret_store('github', {'data': {'token': 'new'}})
-            tools.secret_store('frp', {'data': {'proxies': [{'remotePort': 13981}]}})
+            tools.secret_store('frp', {'data': {'proxies': [{'remotePort': 16178}]}})
             gh = tools.secret_get('github')
             self.assertEqual(gh['data']['token'], 'new', '同分类覆盖为新值')
-            self.assertEqual(tools.secret_get('frp')['data']['proxies'][0]['remotePort'], 13981)
+            self.assertEqual(tools.secret_get('frp')['data']['proxies'][0]['remotePort'], 16178)
             self.assertEqual(tools.secret_list()['count'], 2, '不同分类各自保留')
 
     def test_list_and_source(self):

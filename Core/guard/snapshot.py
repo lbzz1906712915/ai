@@ -11,8 +11,8 @@ from . import config, health, log, platform as host, quota_relay, runtime, util
 def discover_listeners():
     """读取真实监听端口，并将临时开发工具端口单独归类。"""
     services, temporary = {}, {}
-    # 管理界面只展示常用业务入口；Practice 由统一控制器登记。
-    known_names = {19531: "Practice"}
+    # 管理界面只展示常用业务入口；未知端口按进程归类。
+    known_names = {}
     for entry in host.listeners():
         command, pid, port = entry['command'], entry['pid'], entry['port']
         if port == config.CONTROL_PORT:
@@ -492,7 +492,7 @@ def snapshot(android_id=''):
                 'hasLogs': False,
             }
             continue
-        proc = runtime.PROCS.get(service_id) or (runtime.PROCS.get('practice') if service_id == 'practice-front' else None)
+        proc = runtime.PROCS.get(service_id)
         port = meta['port']
         endpoint = meta.get('health_url', f"http://127.0.0.1:{port}{meta.get('health_path', '/')}")
         discovered_item = discovered_by_port.get(port)
@@ -510,9 +510,9 @@ def snapshot(android_id=''):
             # 无监听端口的进程型服务（MCP 中枢）：存活即健康，不发网络请求
             is_healthy = process_running
         elif meta.get('health_skip'):
-            # practice-front 与后端同进程：不发探测请求（日志里不再刷无名 GET /），循环后复用后端结果。
+            # 与另一服务同进程的槽位：不发探测请求（日志里不再刷无名 GET /），由复用处回填结论。
             is_healthy = False
-            probes.append((service_id, None))  # 稍后复用 practice 结果
+            probes.append((service_id, None))
         elif meta.get('listener_only'):
             is_healthy = process_running  # 只看进程存活，不发网络请求
         else:
@@ -530,8 +530,7 @@ def snapshot(android_id=''):
             'healthy': is_healthy,
             'running': running, 'discovered': is_listening,
             'category': '项目服务', 'lifecycle': '常驻',
-            # 兼容别名槽位标明它指向谁（practice-front → practice，同一进程）：
-            # 端上据此不再给别名单独出第二行，也不靠写死 id 判断。
+            # 兼容别名槽位标明它指向谁，同一进程不再单独出第二行，也不靠写死 id 判断。
             'aliasOf': meta.get('alias_of') or '',
             # 有没有可展示的日志（端上据此决定这行点不点得进日志页）：
             # 无监听端口（port=0 的无线保活 / MCP 中枢）与不写接口日志的外部引擎
@@ -555,9 +554,11 @@ def snapshot(android_id=''):
         services[service_id]['healthy'] = value
         if not meta.get('listener_only'):
             services[service_id]['running'] = services[service_id]['running'] or value
-    # 复用槽位：practice-front 直接跟随 practice 的健康结论。
-    if 'practice-front' in services and 'practice' in services:
-        services['practice-front']['healthy'] = services['practice']['healthy']
+    # 复用槽位：同一进程的别名直接跟随真实服务的健康结论。
+    for sid, meta in config.FIXED_SERVICES.items():
+        target = meta.get('alias_of')
+        if target and sid in services and target in services:
+            services[sid]['healthy'] = services[target]['healthy']
     return {
         'ok': True,
         'service': config.GATEWAY_NAME,
@@ -567,8 +568,8 @@ def snapshot(android_id=''):
         'services': services,
         # 服务槽位顺序（唯一真相源：config.FIXED_SERVICES 的声明顺序）：
         # App 首页服务卡按这个数组渲染，不再自己写死 id 与端口。
-        # alias_of 的兼容别名（practice-front 与 practice 同进程）不进展示顺序，
-        # 否则同一进程在清单里占两行；services 里仍保留该槽位供旧调用方使用。
+        # alias_of 的兼容别名不进展示顺序，否则同一进程在清单里占两行；
+        # services 里仍保留该槽位供旧调用方使用。
         'servicesOrder': [sid for sid, meta in config.FIXED_SERVICES.items()
                           if not meta.get('alias_of')],
         'autoRelaunch': runtime.AUTO_RELAUNCH,

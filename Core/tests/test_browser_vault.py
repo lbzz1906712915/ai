@@ -139,7 +139,7 @@ class VaultItemsTest(unittest.TestCase):
         self.assertEqual(tools.vault_items()['count'], 1)
 
     def test_categories_still_readable(self):
-        """平铺不动 categories：Practice 读 doc['llm'] 的路径必须原样可用。"""
+        """平铺不动 categories：传方读 doc['llm'] 的路径必须原样可用。"""
         self.assertTrue(tools.secret_get('llm')['exists'])
         self.assertTrue(tools.secret_get('ssh')['exists'])
 

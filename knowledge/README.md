@@ -83,7 +83,6 @@
 - [schedule-card-and-log-dialog](schedule-card-and-log-dialog.md) — 定时任务卡直接显示完整用途描述，点开的弹窗只留运行日志，不重复时间与标题
 - [api-semantics-single-source](api-semantics-single-source.md) — 一个功能点只许在一个文件描述、索引入口只准一个；接口语义唯一源为 OpenAPI
 - [ai-asset-graph-four-domains](ai-asset-graph-four-domains.md) — 资产全景图分知识/能力/接口/运行四域，数据由守护统一拼一次，入口在 AI资产侧
-- [practice-wrong-question-habit](practice-wrong-question-habit.md) — 用户练整套题时按指定正确率刻意答错难题，把错题喂进错题本，而不是追求满分
 - [chime-per-turn-once](chime-per-turn-once.md) — 任务完成提醒由守护侧发声，整轮任务只响一声，失败音优先，打断不响
 - [ui-motion-vibrate-at-effective-moment](ui-motion-vibrate-at-effective-moment.md) — 点击展开与悬浮弹窗触发都要带震动，震动对齐动作实际生效时刻；这类动效要写进组件库
 - [fangcun-build-thinking-icon-motion](fangcun-build-thinking-icon-motion.md) — 思考图标定为天平并与齿轮同规格，灯丝灯泡、云气泡、无限符号已弃用
@@ -137,5 +136,4 @@
 - doc-content-manifest-deleted（已删，勿重建）：接口内容清单与功能模块完全重复，已弃用删除；查接口改走 /help 逐级下钻
 - drama-app-self-dev-abandoned（已删，勿重建）：自研短剧 App「果子」已整工程删除；红果接口与自实现签名随时被服务端换代封掉，不自研播放链路
 - memory-dream-view-removed（已删，勿重建）：梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
-- practice-exam-removed（已删，勿重建）：Practice 只保留答题统计，出题与备考相关功能已删除
 - install-all-connected-devices（已删，勿重建）：已并入 android-build-auto-install-after-change：装机仍装全部已连接设备

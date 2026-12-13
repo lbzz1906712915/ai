@@ -68,10 +68,6 @@ def _gradle_wrapper(root):
 
 
 PROJECTS = {
-    'practice': {'name': 'Practice 壳',
-                 'root': str(config.AI_ROOT / 'Project' / 'practice'),
-                 'script': 'shell/tools/build-macos-install.sh', 'apk': 'shell/PracticeShell.apk',
-                 'packageName': 'com.practice.exam'},
     'service-manager': {'name': '守护 服务管理器',
                         'root': str(config.AI_ROOT / 'Project' / 'fangcun' / 'android'),
                         'script': 'build-install-debug.sh',
@@ -1140,7 +1136,7 @@ def build_project(args):
     project = PROJECTS.get(pid)
     if not project:
         raise ToolError('PROJECT_NOT_FOUND', f'不支持的项目: {pid}', 404)
-    # 闸门只在带界面代码的工程上跑；practice 是壳工程，不在闸门覆盖范围内。
+    # 闸门只在带界面代码的工程上跑；壳工程不在闸门覆盖范围内。
     if pid in ('music', 'service-manager', 'component-library', 'browser'):
         _design_gate(pid)
     # 未指定单台目标时，安装到全部已发现设备；明确目标才锁定单台。
@@ -1168,8 +1164,6 @@ def build_project(args):
                         501)
     else:
         env = {'GUARD_BUILD_ALLOW': '1'}
-        if pid == 'practice':
-            env['PRACTICE_INSTALL_TARGET'] = 'none'
         result = run(host.script_shell(),
                      [str(pathlib.Path(project['root'], project['script'])), '--no-install'],
                      project['root'], env, 600000)
@@ -1434,8 +1428,8 @@ def secret_list():
 def secret_store(category, body):
     """保存某一分类的密钥/配置，整分类替换（同分类覆盖）。body {data, note?, source?}。
 
-    llm 分类额外同步旧顶层 doc['llm']：Practice 的 _providers_from_vault 仍读 doc['llm']，
-    只写 categories.llm 会让 Practice 退回一份过期快照（其它分类只需 categories.*）。
+    llm 分类额外同步旧顶层 doc['llm']：仍有调用方读 doc['llm']，
+    只写 categories.llm 会让它退回一份过期快照（其它分类只需 categories.*）。
     """
     _check_category(category)
     data = body.get('data')
@@ -1454,7 +1448,7 @@ def secret_store(category, body):
         if source is not None:
             entry['source'] = source
         cats[category] = entry
-        # llm 分类同步旧顶层 doc['llm']（Practice 的 _providers_from_vault 仍读 doc['llm']）
+        # llm 分类同步旧顶层 doc['llm']（仍有调用方读 doc['llm']）
         if category == 'llm' and isinstance(data, dict) and isinstance(data.get('providers'), list):
             doc['llm'] = {'providers': data['providers']}
         doc['version'] = 1
@@ -1479,7 +1473,7 @@ def secret_get(category):
 
 # ---- 密钥库·平铺条目（items[]）----
 # 与 categories 并存于同一个 vault 文件（0600）：categories 留给程序读的结构化配置
-# （llm 被 Practice 读、frp 被隧道读），items 是给人手拿的平铺条目——SSH 私钥、GitHub
+# （llm 被模型清单读、frp 被隧道读），items 是给人手拿的平铺条目——SSH 私钥、GitHub
 # token、各家 API Key、网站账号密码同一层，kind 只是标签，不构成层级（2026-11-13 用户定）。
 # 读取分权：清单接口不回 secret/account；取值必须带一次性会话令牌 + 条目 id，一条一取。
 
@@ -1627,8 +1621,8 @@ def vault_item_delete(body):
 
 
 # 一次性搬运：把 categories 里的手工密钥摊成平铺条目。
-# llm/frp/practice 是程序读的结构化配置，一律跳过——平铺会破坏调用方（Practice 读 doc['llm']）。
-VAULT_IMPORT_SKIP = ('llm', 'frp', 'practice')
+# llm/frp 是程序读的结构化配置，一律跳过——平铺会破坏调用方（llm 读 doc['llm']）。
+VAULT_IMPORT_SKIP = ('llm', 'frp')
 
 
 def vault_import(body):

@@ -2,7 +2,7 @@
 
 这是守护程序对外的**唯一沟通入口**：所有外部操作（查询/启停/日志/签到）都走这里，
 包内实现不向外部暴露任何直接调用。
-接口清单以 GET /help 为准（与 Practice 的 /help 同风格），路由见 control_help()。
+接口清单以 GET /help 为准，路由见 control_help()。
 """
 import urllib.parse
 
@@ -16,7 +16,6 @@ def control_help():
     services = []
     for sid, meta in config.FIXED_SERVICES.items():
         aliases = sorted(k for k, v in config.CONTROL_IDS.items() if v == sid)
-        if not aliases and sid == 'practice-front': aliases = ['practice-front']
         entry = {'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases}
         if meta.get('schedule_task'):
             # 带 schedule_task 的常驻能力型服务没有独立 start/stop：启停落在排班单元的动作上
@@ -30,7 +29,7 @@ def control_help():
         'version': config.GATEWAY_VERSION,
         'base_url': f'http://127.0.0.1:{config.CONTROL_PORT}',
         'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Android-ID（或 android_id 参数），'
-                 f'清单 {config.DEVICE_ALLOWLIST} 与文件管理、Practice 共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验'),
+                 f'清单 {config.DEVICE_ALLOWLIST} 与文件管理共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验'),
         'faces': [
             {'id': 'management', 'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
              'purpose': '本面：局域网管理控制（状态/启停/日志/隧道），非回环来源需 X-Android-ID 白名单'},

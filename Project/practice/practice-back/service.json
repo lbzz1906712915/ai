@@ -1,8 +1,0 @@
-{
-  "id": "practice",
-  "interpreter": "/Users/mac/AI/Project/practice/practice-back/.venv/bin/python",
-  "entry": "runtime/practice_backend.py",
-  "runtime_dir": "runtime",
-  "logs_dir": "runtime/logs",
-  "health_path": "/api/v1/health"
-}

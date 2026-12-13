@@ -57,12 +57,12 @@ class PackagingTemplateTest(unittest.TestCase):
 
 
 class PathOverrideTest(unittest.TestCase):
-    """AI 资产根与被管项目根要能用环境变量指走：程序包放哪都能找到同一份数据。"""
+    """AI 资产根与状态根要能用环境变量指走：程序包放哪都能找到同一份数据。"""
 
     def _load(self, env):
         code = ('import json, sys; sys.path.insert(0, %r);'
                 ' from guard import config;'
-                ' print(json.dumps([str(config.AI_ROOT), str(config.PRACTICE_ROOT),'
+                ' print(json.dumps([str(config.AI_ROOT),'
                 ' str(config.STATE_DIR)]))' % str(ROOT))
         # 测试环境自己会带 GUARD_STATE_DIR 之类的覆盖（隔离临时目录），这里一律清掉再按用例给值
         base = {k: v for k, v in os.environ.items() if not k.startswith('GUARD_')}
@@ -71,22 +71,15 @@ class PathOverrideTest(unittest.TestCase):
         return json.loads(out.stdout)
 
     def test_defaults_follow_home_ai(self):
-        ai, practice, state = self._load({})
+        ai, state = self._load({})
         home = str(pathlib.Path.home())
         self.assertEqual(ai, home + '/AI')
-        self.assertEqual(practice, home + '/AI/Project/practice/practice-back')
         self.assertEqual(state, home + '/AI/Core/state')
 
-    def test_env_moves_all_three(self):
-        ai, practice, state = self._load({'GUARD_AI_ROOT': '/tmp/guard-probe'})
+    def test_env_moves_both(self):
+        ai, state = self._load({'GUARD_AI_ROOT': '/tmp/guard-probe'})
         self.assertEqual(ai, '/tmp/guard-probe')
-        self.assertEqual(practice, '/tmp/guard-probe/Project/practice/practice-back')
         self.assertEqual(state, '/tmp/guard-probe/Core/state')
-
-    def test_explicit_practice_root_wins(self):
-        _, practice, _ = self._load({'GUARD_AI_ROOT': '/tmp/guard-probe',
-                                     'GUARD_PRACTICE_ROOT': '/tmp/elsewhere'})
-        self.assertEqual(practice, '/tmp/elsewhere')
 
 
 if __name__ == '__main__':

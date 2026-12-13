@@ -12,7 +12,7 @@ from guard import config, proc
 class DeviceAllowlistSyncTest(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp(prefix='guard-allowlist-'))
-        self.path = self.dir / 'practice-device-allowlist'
+        self.path = self.dir / 'device-allowlist'
         patcher = mock.patch.object(config, 'DEVICE_ALLOWLIST', self.path)
         patcher.start()
         self.addCleanup(patcher.stop)

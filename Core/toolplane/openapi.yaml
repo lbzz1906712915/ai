@@ -647,8 +647,7 @@ paths:
         `blocked`（替代「探测仓库可见性」，只是本地字符串比较）； - 只对**新增**文件做高置信密钥特征检查（私钥头、
         GitHub/AWS/Slack token），命中即 `blocked` 并列出 `secretPaths`；
         已跟踪文件的日常改动不触发检查，凭据仓库（`Secrets`）不会被反复拦； - 确实要提交含密钥特征的新文件时传
-        `force=true`，判断责任在调用方。 仓库用别名（`ai`、`practice`、`crush`、
-        `MobileClaw`）或绝对路径，最多 10 个。 提交并推送需要调用方已持有用户明确授权（用户已明确说「推送」即视为授
+        `force=true`，判断责任在调用方。 仓库用别名（`ai`）或绝对路径，最多 10 个。 提交并推送需要调用方已持有用户明确授权（用户已明确说「推送」即视为授
         权，不再追问）。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
@@ -707,7 +706,7 @@ paths:
         `{"data":{"token":"ghp_...","pubkey":"ssh-ed25519 AAAA..."},
         "source":"manual"}`； 写隧道用 frp 分类
         `{"data":{"server":{"host":"...","port":1210,"user":"..."},
-        "proxies":[{"remotePort":13981}]}}`； 写主令牌用 master-token 分类
+        "proxies":[{"remotePort":16178}]}}`； 写主令牌用 master-token 分类
         `{"data":{"token":"ghp_..."},"source":"manual"}`。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
@@ -1173,7 +1172,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        project: { type: string, enum: [practice, service-manager, music, component-library, browser], default: service-manager, description: 省略时按 service-manager 构建。 }
+        project: { type: string, enum: [service-manager, music, component-library, browser], default: service-manager, description: 省略时按 service-manager 构建。 }
         device: { type: string, minLength: 1, description: '默认不要传。传了就只装这一台，其余在线设备会继续跑旧包——用户常同时有手机和平板。仅在用户明确要求「只装某台」时才指定：phone、tablet 或物理序列号。省略即安装到全部在线设备，这是默认正确用法。' }
         deviceSerial: { type: string, minLength: 1, description: '兼容旧参数名，与 device 同效；同样默认不要传。' }
     GitSyncRequest:

@@ -15,20 +15,16 @@ class CatalogTest(unittest.TestCase):
         items = units.units()
         ids = [item['id'] for item in items]
         self.assertEqual(len(ids), len(set(ids)), '台账 id 必须唯一')
-        self.assertIn('practice', ids)
+        self.assertIn('tunnel', ids)
         self.assertIn('python', ids)
         self.assertTrue(any(item['kind'] == 'task' for item in items))
         self.assertTrue(any(item['kind'] == 'knowledge' for item in items))
 
-    def test_alias_resolves_to_real_unit(self):
-        self.assertEqual(units.canonical('practice-front'), 'practice')
-        self.assertEqual(units.unit('practice-front')['id'], 'practice')
-
     def test_service_units_carry_actions(self):
-        practice = units.unit('practice')
-        self.assertEqual(practice['kind'], 'service')
-        self.assertIn('start', practice['actions'])
-        self.assertTrue(practice['port'])
+        tunnel = units.unit('tunnel')
+        self.assertEqual(tunnel['kind'], 'service')
+        self.assertIn('start', tunnel['actions'])
+        self.assertTrue(tunnel['port'])
 
     def test_unsupported_verb_is_rejected_before_dispatch(self):
         with self.assertRaises(PermissionError):
@@ -74,7 +70,7 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(ids, slots)
         # 纯排班任务（情绪面、ETF 这些）不是首页服务卡
         self.assertNotIn('sentiment', ids)
-        self.assertIn('practice', ids)
+        self.assertIn('tunnel', ids)
 
     def test_keepalive_is_a_task_unit(self):
         """无线设备保活 2026-11-19 起是任务单元：没有服务槽位，也不再和服务 id 并存。"""
@@ -86,7 +82,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_service_unit_detail_matches_status_row(self):
         """资产面单元要能独立撑起首页服务卡：pid/selfHeal/tag 都在 detail 里。"""
-        item = units.unit('practice')
+        item = units.unit('tunnel')
         self.assertEqual(item['kind'], 'service')
         self.assertIn('pid', item['detail'])
         self.assertIn('healthy', item['detail'])
