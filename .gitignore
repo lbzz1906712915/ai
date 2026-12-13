@@ -14,6 +14,8 @@ venv/
 
 # 环境运行时二进制（Python/Node/JDK 等大件，不入库；登记表 assets/runtime/runtime.json 入库）
 assets/runtime/*/
+# 本机私有的运行时登记（Windows 写这里，避免覆盖共用的 runtime.json）
+assets/runtime/runtime.local.json
 
 # Runtime / cache
 .cache/
