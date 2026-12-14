@@ -22,13 +22,14 @@
     {
       "key": "Container",
       "zh": "容器与排版",
-      "count": 14,
+      "count": 15,
       "names": [
         "FathomCard",
         "FathomCardGroup",
         "SectionLabel",
         "FathomRow",
         "FathomListCard",
+        "FathomSwipeRow",
         "FathomDivider",
         "FathomVerticalDivider",
         "ExpandableCard",
@@ -1104,6 +1105,79 @@
       ],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomListCard.kt"
+    },
+    {
+      "name": "FathomSwipeRow",
+      "zh": "横滑条目",
+      "group": "Container",
+      "groupZh": "容器与排版",
+      "purpose": "抽屉里可横滑的一行：右滑切锁定、左滑拖到行首删除；行本身不再挂右侧关闭钮",
+      "params": "locked、onLockToggle、onDelete、active、onClick、onLongClick、modifier、content",
+      "usage": "FathomSwipeRow(\n    locked = tab.id in lockedTabs,\n    onLockToggle = { toggleLock(tab.id) },\n    onDelete = { closeTab(tab.id) },\n    active = tab.id == activeId,\n    onClick = { pick(tab.id) },\n) {\n    Text(tab.title, maxLines = 1, overflow = TextOverflow.Ellipsis)\n}",
+      "arguments": [
+        {
+          "name": "locked",
+          "type": "Boolean",
+          "default": "",
+          "note": "这一条是否已锁定；锁着的行左滑到底也不删"
+        },
+        {
+          "name": "onLockToggle",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onDelete",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "active",
+          "type": "Boolean",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "onLongClick",
+          "type": "",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "modifier",
+          "type": "Modifier",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "content",
+          "type": "",
+          "default": "",
+          "note": ""
+        }
+      ],
+      "notes": [
+        "行内横滑只认横向为主：纵向交给列表滚动",
+        "左侧只露锁图标、右侧只露垃圾桶，都不写字",
+        "锁着的行能拖但删不掉，松手一律弹回原位",
+        "右侧不要再挂关闭钮，关闭就是左滑",
+        "抽屉/侧栏里的条目统一用它，别在页面里各写一份 pointerInput"
+      ],
+      "tokens": [
+        "FathomSpace.sm = 6dp",
+        "FathomSpace.md = 8dp",
+        "FathomRadius.row = 12dp"
+      ],
+      "summary": "",
+      "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomSwipeRow.kt"
     },
     {
       "name": "FathomDivider",
