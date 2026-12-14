@@ -12,9 +12,9 @@
     "buffer": "20%"
   },
   "agents": {
-    "compaction": { "model": "bai/glm-5.3-flash" },
-    "title": { "model": "bai/glm-5.3-flash" },
-    "summary": { "model": "bai/glm-5.3-flash" }
+    "compaction": { "model": "bai/deepseek-v4.1-flash" },
+    "title": { "model": "bai/deepseek-v4.1-flash" },
+    "summary": { "model": "bai/deepseek-v4.1-flash" }
   },
   "tool_output": {
     "max_lines": 2000,
@@ -34,9 +34,6 @@
         "apiKey": "{env:BAI_API_KEY}"
       },
       "models": {
-        "glm-5.3-flash": {
-          "name": "GLM 5.3 Flash"
-        },
         "deepseek-v4.1-flash": {
           "name": "DeepSeek V4.1 Flash"
         },
