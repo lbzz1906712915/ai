@@ -122,23 +122,23 @@ SSIM，不要凭「App 默认哪档」推断。**
 **`original` 与 `gray` 产物字节相同不是 bug**：样本无彩度（`|R-B|` 均值 0.00）时灰度化
 不做功。彩色样张复验：`original` 彩度 48.69 / 93,989B，`gray` 彩度 0.00 / 77,844B，两档分得开。
 
-<!-- claim: id=C-4a1360 kind=judgment since=2026-11-27 links=C-ce7619 -->
+<!-- claim: id=C-4a1360 kind=judgment since=2026-11-27 links=C-ce7619,C-a3dd76 -->
 ### 代码：`Core/guard/scan_harness/`（dex 源码 + b…
 代码：`Core/guard/scan_harness/`（dex 源码 + build.sh + update_manifest.py）、
 `Core/guard/ports/scan_engine.py`、`Core/scripts/build_scan_harness.sh`。
 
-<!-- claim: id=C-a3dd76 kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-a3dd76 kind=rule since=2026-11-27 links=C-4a1360,C-5eeb6d -->
 ### 回退路径（本机算法，保留但不许当主路径） 能力挂在 Mac 守护上，三条接口
 ### 回退路径（本机算法，保留但不许当主路径）
 能力挂在 Mac 守护上，三条接口：`GET /api/v1/scan/status`、`POST /api/v1/scan/enhance`、`POST /api/v1/scan/pdf`。代码分层照 `Core/README.md` 的硬规则：算法在 `guard/scan_runner.py`（独立子进程，不 import 进常驻进程），出站适配在 `guard/ports/scan.py`，HTTP 形状在 `guard/api/files.py`，自述在 `control.py` 的 routes 表 + `openapi.yaml`。依赖走 `uv run --with numpy --with opencv-python-headless --with pillow`，不进 `Core/.venv`。仅在没有 adb 设备 / 引擎资产缺失时启用，返回值 `engine=local` 明示。
 
-<!-- claim: id=C-5eeb6d kind=judgment since=2026-11-27 links=- -->
+<!-- claim: id=C-5eeb6d kind=judgment since=2026-11-27 links=C-a3dd76,C-15909a -->
 ### 实测数据（1116x1488 一张 A4）
 实测数据（1116x1488 一张 A4）：
 - 增强单张 0.2 秒（缓存命中），冷启动约 1.6 秒；上传+增强+出 PDF 全链路 1.96 秒。
 - 与扫描王同页成品比：笔画宽度 2.8px vs 2.0px，墨迹完整、无丢字。
 
-<!-- claim: id=C-15909a kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-15909a kind=rule since=2026-11-27 links=C-5eeb6d,C-7b309f -->
 ### 四条踩过的坑（改回去必坏）
 四条踩过的坑（改回去必坏）：
 1. Sauvola 判据必须是 `f < thresh`（墨比纸暗）。写成 `>` 会把整张纸判成前景，ink_ratio 从 0.13 翻到 0.85。
@@ -146,16 +146,16 @@ SSIM，不要凭「App 默认哪档」推断。**
 3. **不能按面积删小连通块**：字符「1」「、」和噪点面积同量级，一设阈值就丢字（实测「B1、B2」被删成「B B」）。Sauvola 之后本来就没脏点。
 4. **不要靠膨胀补笔**：目标笔画 2.0px，3x3 膨胀一次就到 4.0px，墨量 0.156→0.231，离扫描王更远。闭运算接断就够，`grow` 默认 0。
 
-<!-- claim: id=C-7b309f kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-7b309f kind=rule since=2026-11-27 links=C-15909a,C-e0e8ce -->
 ### 两个只有实测才发现的坑
 两个只有实测才发现的坑：
 - `cv2.imread(IMREAD_UNCHANGED)` **不应用 EXIF 方向**：手机竖拍（Orientation=6）会读成横躺。实测 200x100 图出来还是 (100,200)，必须走 PIL 的 `ImageOps.exif_transpose`。
 - 定四角不能只认「面积最大的四边形」：已裁好的扫描件里表格外框比纸边还规整，按面积取会把标题裁掉。判据要改成**纸比周围亮、且周围结构更干净**（实测纸内 200/桌面 62；表格外 225/内 213 基本一样）。模拟拍照图定角误差 1.9px。
 
-<!-- claim: id=C-e0e8ce kind=rule since=2026-11-27 links=- -->
+<!-- claim: id=C-e0e8ce kind=rule since=2026-11-27 links=C-7b309f,C-80ef1e -->
 ### PDF 体积
 PDF 体积：二值图必须走 Flate 1bit，不能走 JPEG——同一张图 30.6KB vs 350KB，差 11 倍（二值边缘是 DCT 的最坏情况）。灰度图反过来，JPEG 更小。
-<!-- claim: id=C-80ef1e kind=rule since=2026-11-29 links=C-829a55 -->
+<!-- claim: id=C-80ef1e kind=rule since=2026-11-29 links=C-829a55,C-e0e8ce -->
 ### 已弃用：扫描功能整体删除，只留「已放弃」定论（2026-11-28）
 用户先判「先把最新的链路的处理效果给我看看…如果达不到，就如实汇报」，看完确认达不到扫描全能王效果（字迹补全、字体对齐差），随即拍板：「达不到的话 就清理整掉个功能 删干净」「除了记忆以外的其他痕迹都要删干净」。现行链路 = 扫描能力从守护与 App 整体移除（端口层、引擎适配、回退算法、harness、接口路由、资产与设备残留、实验产物全删），只剩记忆里这一句定论。上面所有档位/开关/参数结论一律不再是现行方案，只作为「为什么放弃」的依据。
 

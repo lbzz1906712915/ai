@@ -19,11 +19,11 @@ updated: 2026-12-10
 
 **How to apply:** 新的完成/失败提示一律按「一轮一次」实现，不在单条事件上出声；打断与快照补发静音；改完用真实重试链路实测只响一声。
 
-<!-- claim: id=C-chime-sub-fuse kind=rule since=2026-11-30 check= links=C-dba909 -->
+<!-- claim: id=C-chime-sub-fuse kind=rule since=2026-11-30 links=C-dba909,C-d9b171 -->
 ### 子会话收尾与熔断刹停的轮次都不提醒（2026-11-30 实测并修复）
 用户报「消息提醒没有正确在时间点提醒」，明确口径「熔断续跑不提醒」。实测两种"提前响"的来源，都已在守护侧修掉：
 
-<!-- claim: id=C-d9b171 kind=rule since=2026-11-30 links=- -->
+<!-- claim: id=C-d9b171 kind=rule since=2026-11-30 links=C-chime-sub-fuse -->
 ### 1. subagent 子会话收尾被当成整轮结束
 1. **subagent 子会话收尾被当成整轮结束**：父会话派子任务时，子会话 idle 比父会话真收尾早十几秒（实测 6.9s vs 20.6s），一轮响两声。引擎 `session.created` 带 `parentID`，聊天域据此给该会话的事件盖 `sub=true`，提醒音对 `sub` 一律静音；守护重启后靠状态快照的 `subs` 字段补齐父子关系。**用户自己发起的会话照响**。
 2. **撞过执行熔断的轮次收尾照响完成音**：熔断只拦一次工具调用、模型同一轮里接着干，引擎不发 `execution.failed`（实测 status 一路 busy 才 idle），原来的判定把它当正常完成。现在熔断事件给该轮记标记，完成音静音；**真出错（status=error）仍响 Basso**，异常必须第一时间知道。

@@ -25,7 +25,7 @@ updated: 2026-12-10
 
 **How to apply:** 别再恢复双档或引擎切换接口；换权重只改 `dictation.ENGINE`，改完重启守护。
 
-<!-- claim: id=C-4c1e77 kind=judgment since=2026-12-05 links=C-97343d -->
+<!-- claim: id=C-4c1e77 kind=judgment since=2026-12-05 links=C-97343d,C-4d6159 -->
 ### 准确率靠提示词，换更大权重没用
 同批 18 句里更大权重全不如 Fun-ASR-Nano-4bit：Whisper-large-v3 5.9/8.1/17.1%、Qwen3-1.7B 2.2/3.1/2.4%、FireRedASR2 2.2/8.5/2.4%，耗时还 1.3~6 倍。准确率在提示词：官方模板「如果没有相关信息，我们会留空」会让模型省掉句尾，热词块前置会顺着热词编。删句、后置热词、补「发音相同也按这个写法」，CER 从 6~9% 降到 0.5/1.9/0.0%。束搜索未采用。
 
@@ -33,7 +33,7 @@ updated: 2026-12-10
 
 **How to apply:** 再嫌不准先改提示词，别先换权重；必须用同批音频量 CER 与热词命中，阿拉伯数字先归一。
 
-<!-- claim: id=C-4d6159 kind=judgment since=2026-12-05 links=- -->
+<!-- claim: id=C-4d6159 kind=judgment since=2026-12-05 links=C-4c1e77,C-8b2e14 -->
 ### 语音识别必须外网可用：内网不通自动切公网隧道
 语音识别走与聊天同一条线路：先试家里局域网，连不上自动换公网隧道，白名单允许隧道来源；出门切隧道后限频探一下家里，通了就切回来。
 
@@ -41,7 +41,7 @@ updated: 2026-12-10
 
 **How to apply:** 再动语音链路先保住「局域网优先、失败切隧道、回家自动切回」；后台预热也走同样地址回退。
 
-<!-- claim: id=C-8b2e14 kind=judgment since=2026-12-06 links=C-97343d -->
+<!-- claim: id=C-8b2e14 kind=judgment since=2026-12-06 links=C-97343d,C-4d6159 -->
 ### Qwen3-ASR 的热词只能靠 logits 偏置
 热词写进 system_prompt 对 Qwen3-ASR 只是软提示，「会话」仍被压成「绘画」，换六种写法与 few-shot 都不动。改成自管采样（`stream_generate` + `make_sampler(0.0)`），给热词整词 token 加偏置。三道闸门缺一不可：偏置 +8；更长 token 本来就高分时不加；每个词只加一次。51 句 CER 0.00%，单句 0.7~0.9 秒。
 

@@ -8,11 +8,11 @@ created: 2026-11-17
 updated: 2026-11-20
 ---
 
-<!-- claim: id=C-1b957e kind=fact since=2026-11-17 links=- -->
+<!-- claim: id=C-1b957e kind=fact since=2026-11-17 links=C-54bb3d -->
 ### rc=52 空回包先按「路径级拦截」判，不要先怀疑程序或网络
 **rc=52 空回包先按「路径级拦截」判，不要先怀疑程序或网络**：`push2` 的 `stock/get`、`ulist.np/get`、`push2his` 的 `kline/get` 从本机请求会直接空回包（curl rc=52，约 0.1 秒断连），换 IP、换 UA、加 Referer 都无效；同一主机同一时刻 `clist/get`、`push2ex`、`datacenter` 全部 200。
 
-<!-- claim: id=C-54bb3d kind=judgment since=2026-11-17 links=- -->
+<!-- claim: id=C-54bb3d kind=judgment since=2026-11-17 links=C-1b957e -->
 ### 受影响：ETF 份额、单只估值、主力资金、日 K、板块资金流等一切走 push2…
 受影响：ETF 份额、单只估值、主力资金、日 K、板块资金流等一切走 push2 的取数。腾讯口径的实时报价不受影响。
 
