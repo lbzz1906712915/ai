@@ -1,7 +1,7 @@
 # frp 客户端配置（Mac 本机）— 88FTR 隧道
 # 来源：Secrets/secrets/frp-tunnel-88FTR.md
 
-serverAddr = "39.104.66.49"
+serverAddr = "8.137.212.122"
 serverPort = 1210
 user = "hPcCI57t4SPv"
 loginFailExit = false

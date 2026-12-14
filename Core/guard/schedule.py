@@ -221,7 +221,8 @@ def _run_frp88_checkin(logger):
 
 
 def _run_tunnel_check(logger):
-    """每日隧道巡检：探测两条通道；不通就由 frp88 选节点，这里负责重启 frpc 并复验。"""
+    """隧道巡检：探测两条通道；不通就由 frp88 选节点，这里负责重启 frpc 并复验。
+    与无线设备保活同班执行，每 1.5 小时一次（2026-12-14 用户定）。"""
     result = frp88.tunnel_healthcheck()
     note = str(result.get('detail') or '')
     if not result.get('needRestart'):
@@ -240,7 +241,20 @@ def _run_tunnel_check(logger):
     return {'ok': False, 'result': f'{note}（action={action}）'[:240], 'retryIn': 1800}
 
 
-def _run_sentiment(logger):
+def _run_keepalive_tunnel(logger):
+    """连接保活与隧道巡检同班：两条都是 1.5 小时一轮的运维巡检，并成一条任务。
+
+    2026-12-14 用户定：隧道不能只在凌晨查，跟无线设备保活一起每 1.5 小时看一次。
+    设备与隧道互相独立，一边失败不拦另一边；任一失败整班标红，结果两段拼接展示。
+    """
+    keep = _run_android_keepalive(logger)
+    tunnel = _run_tunnel_check(logger)
+    parts = [str(keep.get('result') or ''), str(tunnel.get('result') or '')]
+    return {'ok': bool(keep.get('ok')) and bool(tunnel.get('ok')),
+            'result': ' · '.join(p for p in parts if p)[:240]}
+
+
+
     ok = sentiment_job.snapshot_once(logger)
     return {'ok': bool(ok), 'result': '样本已入库' if ok else '抓取失败（见守护日志）'}
 
@@ -419,7 +433,6 @@ def _run_git_daily(logger):
 NIGHTLY_STEPS = (
     ('cleanup', '临时目录清理', _run_cleanup),
     ('serve_restart', '进程换新', lambda logger: _run_stack_restart(logger, include_guard=False)),
-    ('tunnel_check', '隧道巡检', _run_tunnel_check),
     ('frp88_checkin', '隧道签到', _run_frp88_checkin),
     ('memory_dream', '记忆巩固', _run_memory_dream),
     ('git_daily', '代码推送', _run_git_daily),
@@ -453,7 +466,9 @@ def _run_guard_restart(logger):
 
 
 def _run_nightly(logger):
-    """04:00 一条夜间链：清理 → 换新 → 隧道巡检 → 隧道签到 → 记忆巩固 → 代码推送 →（全成后）守护换新。
+    """04:00 一条夜间链：清理 → 换新 → 隧道签到 → 记忆巩固 → 代码推送 →（全成后）守护换新。
+
+    隧道巡检不在这条链里：2026-12-14 起与连接保活同班，每 1.5 小时一次。
 
     合并前是六班独立任务，共用"谁也不许腰斩别人"的互斥。合并后守三条：
     - 任何一步失败只记在这步，后面的步骤照跑（换新失败不该让当晚不推送）；
@@ -495,7 +510,7 @@ _register('etf', 'ETF份额快照', '行情',
           lambda logger: _normalize('etf', _run_etf), config.ETF_TIME,
           weekdays=WORKDAYS, retry_in=900, max_retries=2, run_on_start=True)
 _register('nightly', '夜间固定链', '运维',
-          '依次清理临时文件、换新进程、巡检隧道、签到、巩固记忆并推送代码；'
+          '依次清理临时文件、换新进程、签到、巩固记忆并推送代码；'
           '任何一步失败都不拦后面的步骤。',
           lambda logger: _normalize('nightly', _run_nightly), config.NIGHTLY_TIME,
           retry_in=900, max_retries=2)
@@ -749,9 +764,10 @@ def _run_android_keepalive(logger):
     return {'ok': False, 'result': '；'.join(detail_parts)}
 
 
-_register('android_keepalive', '无线设备保活', '运维',
-          '检查平板和手机是否在线，掉线自动重连；证书被拒时提示重新配对。',
-          lambda logger: _normalize('android_keepalive', _run_android_keepalive),
+_register('android_keepalive', '连接保活', '运维',
+          '检查平板和手机是否在线，掉线自动重连（证书被拒时提示重新配对）；'
+          '同一班顺带探测隧道，节点失联就自动换到可用节点并重启 frpc。',
+          lambda logger: _normalize('android_keepalive', _run_keepalive_tunnel),
           '00:05', every_seconds=config.ANDROID_KEEPALIVE_INTERVAL,
           max_retries=0)   # 2026-11-19 用户定：它是挂在定时任务里的运维脚本，回定时任务页展示
 _register('morning_audio', '时政早听', '学习',

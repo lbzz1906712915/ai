@@ -568,7 +568,7 @@ FRPC_BIN = _runtime_bin('frpc', 'GUARD_FRPC_BIN', 'frpc/0.72.0/frpc', 'frpc/0.72
 # frp 服务器公网地址的兜底值：运行时以 frpc 配置里的 serverAddr 为准（见 frp_server_host）。
 # 面板换节点后 frpc 配置会被自动改写，跨站白名单、健康探测、发现接口都必须现读，
 # 否则仍会盯着旧节点探测（2026-11-23 成都节点整机失联后暴露）。
-FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '39.104.66.49')
+FRP_SERVER_HOST = os.environ.get('GUARD_FRP_SERVER_HOST', '8.137.212.122')
 
 
 def frp_server_host():
