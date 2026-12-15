@@ -69,11 +69,12 @@ description: "在本机改代码、装机、改界面、排查构建或依赖问
 
 ## 应用内更新
 
-- 「版本」卡只有一行，整卡就是按钮：点一下直接检查并下载，不二次确认；结果用屏下一句提示，进度只在通知栏。
-- 下载走 `dataSync` 前台服务 `update/UpdateService.kt`：`setProgress` 原地更新 + `setOnlyAlertOnce` + `setSilent` + 「取消」动作；按 `versions.json` 的 sha256 校验，不符删包重下，不做断点续传。
-- 前台拉起系统安装器，后台发「新版本已下载 · 点此安装」；`PendingIntent.getActivity` 直达安装器（12+ 不带会被拦）。
-- Manifest 需 `REQUEST_INSTALL_PACKAGES`、`FOREGROUND_SERVICE_DATA_SYNC`、`.update.UpdateService`、FileProvider；13+ 首次点击申请 `POST_NOTIFICATIONS`，拒了照下。
-- 比对读 `items[]` 按 `packageName` 找自己，`versionCode <=` 当前即最新。基址：方寸复用 `ControlLink.base()`（局域网优先、隧道兜底）；聆不连守护，候选基址写死（局域网 + 兜底隧道），清单里带守护现读的 `tunnel` 字段，在家取一次就落盘，换节点后在外仍能更新。
+- 一套实现，都在组件库 `gallery/components/.../guard/update/`：`GuardChannel`（地址表）、`UpdateCenter`（清单比对与状态机）、`UpdateService`（下载前台服务）、`UpdateUi`（`FathomUpdateCard` / `FathomUpdateGate`）。各 App 只引用，设置页统一写 `FathomUpdateCard(onNotice = { ... })`；原先方寸 `DynamicTunnel`、浏览器 `Tunnel`、聆 `music.update.*` 已删，改网关只改组件库一处。
+- 地址表不写死：`GuardChannel` 从 `/api/v1/discovery` 的 `daemon-gateway.routes` 或 `/dl/versions.json` 顶层 `routes` 取「局域网 + frp」整表落盘，局域网优先、隧道兜底；10 分钟限频刷新、失败 1 分钟重试。两条来源都由守护现算，换路由器或换 frp 节点都不用改包；内置种子只在上线后一次都没连上过时兜底。
+- 下载走 `dataSync` 前台服务：`setProgress` 原地更新 + `setOnlyAlertOnce` + `setSilent` + 「取消」动作；按 `versions.json` 的 sha256 校验，不符删包重下，不做断点续传。前台拉起系统安装器，后台发「新版本已下载 · 点此安装」；`PendingIntent.getActivity` 直达安装器（12+ 不带会被拦）。
+- Manifest 边角由组件库清单统一合并：`UpdateService`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE(_DATA_SYNC)`、FileProvider（authority `${applicationId}.guardupdate`，只暴露 `cacheDir/update`）。App 侧只留 `REQUEST_INSTALL_PACKAGES`，别再重复声明服务与 provider。13+ 首次点检查申请通知权限，拒了照下。
+- 比对读 `items[]` 按 `packageName` 找自己，`versionCode <=` 当前即最新；启动闸门只认 `minVersionCode`，清单读不到一律放行（断网不锁死 App）。
+- 版本号：`versionName` 末尾必须是构建时间戳 `yyyyMMddHHmm`（如 `1.4.0.202612150930`），`versionCode` 每次发布 +1（守护不自动递增，发布前手改）。大版本按改动量走、不随手加：修 bug / 文案 / 样式只动补丁位；单个模块新增能力或内部重构动次版本位；对外协议、数据结构不兼容才动主版本位。
 
 ## 推送与侧载边界
 

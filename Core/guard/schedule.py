@@ -245,7 +245,8 @@ def _run_keepalive_tunnel(logger):
     """连接保活与隧道巡检同班：两条都是 1.5 小时一轮的运维巡检，并成一条任务。
 
     2026-12-14 用户定：隧道不能只在凌晨查，跟无线设备保活一起每 1.5 小时看一次。
-    设备与隧道互相独立，一边失败不拦另一边；任一失败整班标红，结果两段拼接展示。
+    设备与隧道互相独立，一边失败不拦另一边；真的失败才整班标红，结果两段拼接展示。
+    保活已把"手机离线"判成正常（见 _run_android_keepalive），这里只看它给的成功位。
     """
     keep = _run_android_keepalive(logger)
     tunnel = _run_tunnel_check(logger)
@@ -760,8 +761,11 @@ def _run_android_keepalive(logger):
             detail_parts.append(f'{label} 需要重新配对（端口可达但 adb 拒绝本机证书；'
                                 f'已连续 {streak} 次，{wait // 60} 分钟后再试）')
         else:
-            detail_parts.append(f'{label} 仍离线（已连续 {streak} 次，{wait // 60} 分钟后再试）')
-    return {'ok': False, 'result': '；'.join(detail_parts)}
+            detail_parts.append(f'{label} 离线（已连续 {streak} 次，{wait // 60} 分钟后再试）')
+    # 2026-12-15 用户定：手机离线是正常情况（关机、带出门），重连已经尽力，不算任务失败；
+    # 只有证书被拒这种必须在设备上人工处理的情况才标红。
+    failed = any(ip in pairing for _label, _serial, ip in still)
+    return {'ok': not failed, 'result': '；'.join(detail_parts)}
 
 
 _register('android_keepalive', '连接保活', '运维',

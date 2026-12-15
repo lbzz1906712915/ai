@@ -108,5 +108,66 @@ class RunOnceTest(unittest.TestCase):
         self.assertIn('还没提炼完', out['result'])
 
 
+class DedicatedSessionModelTest(unittest.TestCase):
+    """专用会话的模型由候选链显式传入，不落到聊天页的当前选择。"""
+
+    def test_passes_model_through(self):
+        with mock.patch.object(distill.bridge, 'send_prompt',
+                               return_value={'sessionId': 'ses_x'}) as sender:
+            sid = distill._open_dedicated_session('hi', 'bai', 'deepseek-v4.1-flash')
+        self.assertEqual(sid, 'ses_x')
+        kwargs = sender.call_args.kwargs
+        self.assertEqual((kwargs['provider'], kwargs['model']),
+                         ('bai', 'deepseek-v4.1-flash'))
+
+
+class FallbackModelTest(unittest.TestCase):
+    """模型不可用就换下一档；已经提炼出东西了就不再往下换。"""
+
+    def _run(self, models, turns, landed_after=None):
+        yday = _sess('s-yday', _days_ago(1))
+        logger = mock.Mock()
+        used = []
+        ledger = {}
+
+        def fake_open(prompt, provider, model):
+            used.append(f'{provider}/{model}')
+            return f'ses_{len(used)}'
+
+        def fake_wait(sid):
+            idx = len(used) - 1
+            if landed_after is not None and idx == landed_after:
+                ledger['s-yday'] = {'at': _days_ago(0)}
+            return turns[idx]
+
+        with mock.patch.object(distill.config, 'OPENCODE_DISTILL_MODELS', models), \
+                mock.patch.object(distill.osessions, 'list_sessions', return_value=[yday]), \
+                mock.patch.object(distill, '_ledger_map', side_effect=lambda: dict(ledger)), \
+                mock.patch.object(distill, '_busy_sessions', return_value=set()), \
+                mock.patch.object(distill, '_build_prompt', return_value=('p', 1)), \
+                mock.patch.object(distill, '_open_dedicated_session', side_effect=fake_open), \
+                mock.patch.object(distill, '_wait_turn', side_effect=fake_wait), \
+                mock.patch.object(distill.osessions, 'delete_session',
+                                  return_value={'deleted': True}), \
+                mock.patch.object(distill.archive, 'ledger_prune', return_value={'pruned': 0}), \
+                mock.patch.object(distill.memory, 'updated_on', return_value=[]):
+            out = distill.run_once(logger)
+        return out, used
+
+    def test_falls_back_when_model_unusable(self):
+        out, used = self._run(('a/x', 'b/y'),
+                              [(False, 'session.error'), (True, 'session.idle')],
+                              landed_after=1)
+        self.assertEqual(used, ['a/x', 'b/y'])
+        self.assertTrue(out['ok'], out)
+        self.assertIn('用 b/y', out['result'])
+
+    def test_stops_switching_after_progress(self):
+        """第一档其实能用，只是跑到一半断了：不换档，免得把已提炼的重做一遍。"""
+        out, used = self._run(('a/x', 'b/y'), [(False, 'session.error')], landed_after=0)
+        self.assertEqual(used, ['a/x'])
+        self.assertFalse(out['ok'], out)
+
+
 if __name__ == '__main__':
     unittest.main()

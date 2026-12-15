@@ -128,6 +128,7 @@
 - [fangcun-voice-transcribe-target-session](fangcun-voice-transcribe-target-session.md) — 方寸只在录音时压低播放、转写不压；转写结果发回发起时那条会话，不落当前会话
 - [print-handout-layout-and-single-sided](print-handout-layout-and-single-sided.md) — 打印稿去封面目录、各章连续排版；单面打印拆奇偶页两份，偶数页倒序
 - [music-share-netease-public-link](music-share-netease-public-link.md) — 聆的歌曲分享用网易云公开链接，不指向自家 App、不自建分享页
+- [browser-password-fill-app-owned-vault](browser-password-fill-app-owned-vault.md) — 方寸浏览器登录填充自己做：App 密钥库注入 cookie 并填口令，不走系统自
 
 ## 已退役（已删，勿重建）
 

@@ -367,8 +367,21 @@ class FilesApi:
         except (OSError, ValueError):
             self.send_json({'ok': False, 'error': 'manifest-unreadable'}, 500)
             return
-        payload['tunnel'] = (f'http://{config.frp_server_host()}:'
-                             f'{snapshot.DAEMON_FRP_REMOTE_PORT}')
+        # 地址表随清单下发（2026-12-15 定）：不连守护的 App 也能拿到局域网 + 隧道两条路由，
+        # 换路由器或换 frp 节点后自动跟上，App 里不再写死任何 IP。
+        # tunnel 单值继续保留：老版本 App 只认它。
+        tunnel_url = (f'http://{config.frp_server_host()}:'
+                      f'{snapshot.DAEMON_FRP_REMOTE_PORT}/')
+        payload['tunnel'] = tunnel_url.rstrip('/')
+        routes = []
+        lan_ip = snapshot.lan_address()
+        if lan_ip:
+            routes.append({'name': 'lan',
+                           'baseUrl': f'http://{lan_ip}:{config.CONTROL_PORT}/',
+                           'transport': 'lan', 'priority': 10})
+        routes.append({'name': 'frp', 'baseUrl': tunnel_url,
+                       'transport': 'frp', 'priority': 20})
+        payload['routes'] = routes
         self.send_json(payload)
 
 

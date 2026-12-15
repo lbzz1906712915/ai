@@ -700,6 +700,54 @@ class KeepaliveFallbackTest(ScheduleBase):
         self.assertIn('平板', out['result'])
 
 
+class KeepaliveOfflineTest(ScheduleBase):
+    """手机离线是正常情况（2026-12-15 用户定）：重连尽力后仍不在线也不标红，只写离线说明。"""
+
+    def tearDown(self):
+        schedule._KEEPALIVE.clear()
+        super().tearDown()
+
+    def _run(self):
+        class FakeClient:
+            port_probe = staticmethod(lambda host, port, timeout=1: False)
+
+            def autoconnect(self, force=False):
+                return {'connected': [], 'results': [], 'scanned': 0}
+
+            def connect_host(self, host, allow_scan=False):
+                return {'connected': False, 'stage': 'port-pool'}
+
+        class FakeTools:
+            def run(self, binary, args, cwd, env, timeout):
+                return {'ok': True, 'stdout': 'List of devices attached\n'}
+
+            def _parse_adb_transports(self, stdout):
+                return []
+
+            def _wireless_autoconnect(self):
+                return FakeClient()
+
+        with mock.patch.object(config, 'ANDROID_KEEPALIVE_DEVICES',
+                               (('手机', 'abc123', '192.168.1.65'),)), \
+             mock.patch.object(schedule, '_lazy_tools', lambda: FakeTools()), \
+             mock.patch.object(schedule, '_adb_key_vault', lambda logger: ''):
+            return schedule._run_android_keepalive(mock.Mock())
+
+    def test_offline_counts_as_success(self):
+        out = self._run()
+        self.assertTrue(out['ok'])
+        self.assertIn('手机 离线', out['result'])
+
+    def test_offline_does_not_redden_tunnel_task(self):
+        with mock.patch.object(schedule, '_run_android_keepalive',
+                               lambda logger: {'ok': True, 'result': '手机 离线'}), \
+             mock.patch.object(schedule, '_run_tunnel_check',
+                               lambda logger: {'ok': True, 'result': '隧道通畅'}):
+            out = schedule._run_keepalive_tunnel(mock.Mock())
+        self.assertTrue(out['ok'])
+        self.assertEqual(out['result'], '手机 离线 · 隧道通畅')
+
+
 class KeepalivePairingTest(ScheduleBase):
     """设备在线但证书被拒（2026-11-26 平板实录）：报"需要重新配对"，不再报"仍离线"、也不再扫端口。"""
 

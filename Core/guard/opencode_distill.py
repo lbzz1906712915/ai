@@ -131,9 +131,13 @@ def _build_prompt(pending):
     return head + body + tail + '\n'.join(lines) + _FREE_PROMPT, len(pending)
 
 
-def _open_dedicated_session(prompt):
-    """开专用会话并投提示词，返回 sessionId。"""
-    res = bridge.send_prompt('', prompt)
+def _open_dedicated_session(prompt, provider, model):
+    """开专用会话并投提示词，返回 sessionId。
+
+    模型由调用方从候选链里挑（见 config.OPENCODE_DISTILL_MODELS），不落到聊天页的
+    当前选择：夜间任务不能跟着用户白天切的免费档走，免费额度一耗尽整班就秒失败。
+    """
+    res = bridge.send_prompt('', prompt, provider=provider, model=model)
     sid = (res or {}).get('sessionId') or ''
     if not sid:
         raise RuntimeError('专用会话创建失败（send_prompt 未回 sessionId）')
@@ -301,10 +305,32 @@ def run_once(logger):
 
     # 提炼：专用会话 + 会话清单（正文由专用会话自己按 HTTP 接口读）
     prompt, count = _build_prompt(todo)
-    sid = _open_dedicated_session(prompt)
-    logger.info(f'opencode_distill 开专用会话 {sid}：提炼 {count} 条')
-    turn_ok, turn_detail = _wait_turn(sid)
-    logger.info(f'opencode_distill 专用会话收尾: ok={turn_ok} detail={turn_detail}')
+    sid, spec_used, attempts = '', '', []
+    turn_ok, turn_detail = False, '没有可用模型'
+    for spec in config.OPENCODE_DISTILL_MODELS:
+        provider, _, model = spec.partition('/')
+        try:
+            sid = _open_dedicated_session(prompt, provider, model)
+        except Exception as exc:  # noqa: BLE001 — 开会话就失败也算这一档不可用
+            attempts.append(f'{spec}({str(exc)[:40]})')
+            continue
+        logger.info(f'opencode_distill 开专用会话 {sid}（{spec}）：提炼 {count} 条')
+        turn_ok, turn_detail = _wait_turn(sid)
+        logger.info(f'opencode_distill 专用会话收尾: ok={turn_ok} detail={turn_detail} model={spec}')
+        if turn_ok:
+            spec_used = spec
+            break
+        attempts.append(f'{spec}({turn_detail})')
+        # 这一档能用、只是跑到一半出岔子（本轮已有会话落账）就不再往下换：
+        # 换模型会把已经提炼过的重做一遍，只白烧额度，缺的留到下一班。
+        if any(_covered(s, _ledger_map()) for s in todo):
+            break
+        # 典型是上游额度耗尽，秒回 session.error：清掉这个空会话，换下一档
+        try:
+            bridge.abort_session(sid)
+            osessions.delete_session(sid)
+        except Exception:  # noqa: BLE001
+            pass
 
     # 核对台账：本轮落账的留原文，等超过两天那一班才删（归档窗口给用户回查）
     ledger2 = _ledger_map()
@@ -327,6 +353,10 @@ def run_once(logger):
     # （淘汰统一在本班开头做，这里不再重复一遍）
     logger.info(f'opencode_distill 本班提炼 {len(distilled)} 条、专用会话 {proc_deleted} 条')
     parts.append(f'落档 {len(memory_files)} 条记忆')
+    if spec_used:
+        parts.append(f'用 {spec_used}')
+    if attempts:
+        parts.append(f"前 {len(attempts)} 档不可用（{'/'.join(attempts)}）")
     if distilled:
         parts.append(f'{len(distilled)} 条原文明晚进归档')
     if pending_keep or not turn_ok:
