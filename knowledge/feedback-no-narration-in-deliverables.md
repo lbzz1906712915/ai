@@ -4,8 +4,9 @@ description: 交付物一律不写解释与铺垫：界面、文档、注释、�
 aliases: 交付物, 不写废话, 只留结论, 叙述, 铺垫
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-17
-updated: 2026-11-18
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-00ca7e kind=rule since=2026-11-17 links=- -->

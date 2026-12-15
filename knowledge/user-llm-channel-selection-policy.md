@@ -6,7 +6,7 @@ type: feedback
 scope: global
 layer: active
 created: 2026-11-10
-updated: 2026-12-11
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-2b6bd7 kind=rule since=2026-11-10 check= links=- -->
@@ -22,3 +22,11 @@ updated: 2026-12-11
 **Why:** 用户已连续否掉三类选项：便宜的特惠分组、能力不匹配的便宜模型、标价离谱的能力相近旗舰。决策模式不是"越便宜越好"，而是稳定性与能力效益比——通道换手（重配、排障）在他眼里是真成本，一次性报价数据随时变，只有这套筛法在复用。
 
 **How to apply:** 用户问"哪家通道/哪个套餐更香、值不值得换"时，按这三条口径先给结论再给数据；价格一律现测现报、不落进本记忆；只给状态描述和候选，替不替选等用户表态。
+
+<!-- claim: id=C-a51d18 kind=judgment since=2026-12-16 links=- -->
+### 记忆精炼不固定模型，按分档顺序自动换
+夜间精炼依次尝试 OpenCode free（opencode/deepseek-v4.1-flash-free）→ OpenCode Go（opencode-go/deepseek-v4.1-flash）→ Command Code（cmd/deepseek/deepseek-v4.1-flash），bai 不再列入候选；前一档不可用就换下一档，某档能跑只是中途断掉则不换，免得重做已提炼的会话。
+
+**Why:** 用户先否掉固定模型「不要固定，如果不能使用就找下一个分组的deepseek flash精炼」，再定顺序「默认使用OpenCodego free 然后才是OpenCode go 再是command code，bai不再列入候选精炼模型」。
+
+**How to apply:** 调精炼模型只改 config 里这个顺序，不回退成写死单一模型；新档位排末尾。

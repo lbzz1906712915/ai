@@ -7,7 +7,7 @@ scope: global
 related: no-reverse-engineering-commercial-apps.md
 layer: active
 created: 2026-12-04
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 <!-- claim: id=C-92fe11 kind=judgment since=2026-12-04 links=- -->
@@ -47,3 +47,11 @@ updated: 2026-12-13
 合集里已经建号但 0 集的季就是下一季（实测常见），`_pick_series` 记 `nextSeasonIndex` / `nextSeasonTitle`；`_decorate` 在「看过了且没涨集」时把卡片切到下一季：名字用下一季剧名、徽标换成「未上线」、跳转关键词也带下一季季号。新季涨出第一集后沿用 new-season 判定自动翻回未看。
 
 **How to apply:** 别把 0 集的季当脏数据滤掉；未上线的卡片点开不推进基线，只开搜索。
+
+<!-- claim: id=C-5d2a70 kind=rule since=2026-12-15 links=- -->
+### 批量详情接口失效时逐部取，别等 SDK 修
+`openhongguo` 0.4.1 的 `getSeriesBatch` 从 2026-12-15 起对匿名设备稳定回 `ANONYMOUS_LIMITED`（`anonymous response was empty`），单部 `getSeries` 正常；`manju-runner/index.mjs` 的 `detailsOf` 已改为逐部打，发现页、补封面、追更检查都走它。守护侧 `BATCH_MAX` 降到 30，避免 60 部逐部取顶到 90 秒调用超时。
+
+**Why:** 上游未发新版 SDK，等服务端修复等于追更一直空转；逐部取 11 部约 18 秒，够用，且失效面仍只在 runner 一处。
+
+**How to apply:** 别再在 runner 里直接调 `getSeriesBatch`；SDK 发新版后先对比 batch 是否恢复，再决定要不要换回；单部失败只跳过那一部。

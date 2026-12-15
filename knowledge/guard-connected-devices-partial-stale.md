@@ -4,8 +4,9 @@ description: connected_devices 只在设备列表全空时才重连，掉一台�
 aliases: 手机没装, 只装上一台, connected_devices, 重连判据, 漏装
 type: feedback
 scope: global
+layer: active
 created: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-01effc kind=fact since=2026-11-23 links=- -->
@@ -28,3 +29,10 @@ updated: 2026-11-23
 
 **How to apply:** 以后任何「遍历全部已知设备」的逻辑都不能用「列表非空」当完成判据，要用点名清单逐台核对；装机后核对 `installedDeviceIds` 与 `ANDROID_KEEPALIVE_DEVICES` 的台数是否一致。
 
+<!-- claim: id=C-cd526e kind=judgment since=2026-12-16 links=- -->
+### 设备保活里手机离线不算任务失败
+定时保活一轮结束，手机离线只记录「离线，已连续 N 次，X 分钟后再试」，任务状态照常算成功；只有端口可达但证书被拒（需在设备上重新配对）才标失败，隧道按自己的结果单独判定。
+
+**Why:** 用户「方寸app定时任务设备保活，有手机离线是正常情况，不算任务失败」。
+
+**How to apply:** 新加设备轮询/巡检沿用这套判定；别把「设备不在线」写成失败，也别让离线把整班任务标红。
