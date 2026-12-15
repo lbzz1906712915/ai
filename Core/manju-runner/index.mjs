@@ -59,6 +59,22 @@ function brief(s, extra) {
   }, extra || {});
 }
 
+/**
+ * 逐部读详情。
+ * 批量接口 `getSeriesBatch` 2026-12-15 起对匿名设备稳定回空（ANONYMOUS_LIMITED），
+ * 单部 `getSeries` 正常；SDK 0.4.1 未适配，等上游修复前先逐部打。
+ * 单部失败只跳过这一部，别让整批追更检查作废。
+ */
+async function detailsOf(c, ids) {
+  const out = [];
+  for (const id of ids) {
+    try {
+      out.push(await c.getSeries(id));
+    } catch (e) { /* 单部拿不到就跳过 */ }
+  }
+  return out;
+}
+
 /** 合集全部季：只有多季剧才值得再打一次上游，单季直接由 series 本身充当。 */
 async function seasonsOf(c, series) {
   if (!series.related_album_id) return null;
@@ -86,9 +102,9 @@ const ops = {
       cursor: cursor || undefined,
     });
     const ids = page.items.map((x) => x.id).slice(0, Math.max(1, limit));
-    const batch = await c.getSeriesBatch(ids);
+    const batch = await detailsOf(c, ids);
     return {
-      items: batch.map((d) => brief(d.series, { episodeCount: d.series.episode_count || d.episodes.length })),
+      items: batch.map((s) => brief(s)),
       cursor: page.cursor || '',
       hasMore: Boolean(page.has_more),
     };
@@ -175,11 +191,11 @@ const ops = {
     const c = await getClient();
     const wanted = ids.filter(Boolean).slice(0, 60);
     if (!wanted.length) return { items: [] };
-    const batch = await c.getSeriesBatch(wanted);
+    const batch = await detailsOf(c, wanted);
     return {
-      items: batch.map((d) => ({
-        id: (d.series && d.series.id) || '',
-        cover: (d.series && d.series.cover_url) || '',
+      items: batch.map((s) => ({
+        id: s.id || '',
+        cover: s.cover_url || '',
       })).filter((x) => x.id),
     };
   },
@@ -192,11 +208,10 @@ const ops = {
     const c = await getClient();
     const wanted = ids.filter(Boolean).slice(0, 60);
     if (!wanted.length) return { items: [] };
-    const batch = await c.getSeriesBatch(wanted);
+    const batch = await detailsOf(c, wanted);
     const items = [];
-    for (const d of batch) {
-      const s = d.series;
-      const rec = brief(s, { episodeCount: s.episode_count || d.episodes.length });
+    for (const s of batch) {
+      const rec = brief(s);
       if (withSeasons && s.related_album_id) {
         try {
           rec.album = await seasonsOf(c, s);
