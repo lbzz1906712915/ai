@@ -1,4 +1,33 @@
 {
+ "mgmt /api/v1/apks": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "items": [
+    {
+     "key": "string",
+     "name": "string",
+     "packageName": "string",
+     "path": "string"
+    }
+   ],
+   "ok": "bool"
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/asr/hotwords": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "hotwords": [
+    "string"
+   ],
+   "max": "number",
+   "maxChars": "number",
+   "ok": "bool"
+  },
+  "status": 200
+ },
  "mgmt /api/v1/asset-graph": {
   "intent": "success",
   "kind": "json",
@@ -630,6 +659,60 @@
      "seconds": "number",
      "trigger": "string",
      "unit": "string"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "mgmt /api/v1/repair/models": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "models": [
+    {
+     "description": "string",
+     "enabled": "bool",
+     "id": "string",
+     "name": "string",
+     "pricing": {
+      "cacheReadPerMillion": "number",
+      "hasTimeMultipliers": "bool",
+      "inputPerMillion": "number",
+      "outputPerMillion": "number"
+     },
+     "provider": "string",
+     "providerName": "string",
+     "variants": [
+      "string"
+     ]
+    }
+   ],
+   "ok": "bool",
+   "providers": [
+    {
+     "bridgeProvider": "string",
+     "configured": "bool",
+     "group": "string",
+     "id": "string",
+     "models": [
+      {
+       "description": "string",
+       "enabled": "bool",
+       "id": "string",
+       "name": "string",
+       "pricing": {
+        "cacheReadPerMillion": "number",
+        "hasTimeMultipliers": "bool",
+        "inputPerMillion": "number",
+        "outputPerMillion": "number"
+       },
+       "variants": [
+        "string"
+       ]
+      }
+     ],
+     "name": "string",
+     "source": "string"
     }
    ]
   },

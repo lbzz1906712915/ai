@@ -28,6 +28,7 @@ from . import (api_doc_md, api_usage, archive, components, config, control,
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
+from . import tunnel_access
 from .services import (announcements as announcement_service, bili as bili_service,
                        chain as chain_service,
                        decision as decision_service, etf_flows as etf_service,
@@ -2406,26 +2407,29 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
         path = parsed.path
         if path.startswith('/v1/') or path == '/health':
             if not _is_loopback(self.client_address[0] if self.client_address else ''):
-                # 2026-09-09 低吸集成：只读行情对允许清单内的安卓设备开放（GET /v1/market），
-                # 其余工具路由（构建/更新/记忆等）仍仅本机回环可调
                 query = urllib.parse.parse_qs(parsed.query)
                 device = self.headers.get('X-Android-ID', '') or query.get('android_id', [''])[0]
-                remote_ok = (self.command == 'GET' and path == '/v1/market'
-                             and files.allowed_device(device))
-                if not remote_ok:
-                    try:
-                        rid = request_id(self.headers)
-                    except ToolError:
-                        rid = None  # 非法 X-Request-Id 不能让 403 分支抛异常断链：拒绝本身比回显请求号重要
-                    out = fail(f'{self.command} {util.redact_url(self.path)}', rid,
-                               ToolError('LOOPBACK_ONLY', '工具路由（/v1/*）仅本机回环可调', 403))
-                    self._access_log(self.path, 403, self.client_address[0],
-                                     {'query': dict(urllib.parse.parse_qs(parsed.query, keep_blank_values=True))}, out)
-                    self._write_json(403, out, rid)
+                if path.startswith('/v1/'):
+                    # 逐接口闸：开关关着的只在本机可调；开了的还要设备白名单（与 /v1/market 同一条口径）。
+                    if not tunnel_access.allowed(self.command, path):
+                        self._deny_remote('TUNNEL_ROUTE_DENIED',
+                                          f'{self.command} {path} 没有开隧道访问', 403)
+                        return
+                    if not files.allowed_device(device):
+                        self._deny_remote('DEVICE_NOT_ALLOWED',
+                                          '这台设备不在允许清单内，请求已拒绝', 401,
+                                          device=device)
+                        return
+                else:
+                    self._deny_remote('LOOPBACK_ONLY', '工具路由（/v1/*）仅本机回环可调', 403)
                     return
             super()._handle()
             return
         if path in ('/help', '/api/v1/help'):
+            if not _is_loopback(self.client_address[0] if self.client_address else '') \
+                    and not tunnel_access.allowed('GET', '/help'):
+                self._deny_remote('TUNNEL_ROUTE_DENIED', 'GET /help 没有开隧道访问', 403)
+                return
             # /api/v1/help 别名必须与 /help 同语义（HELP 承诺"见 GET /help"，
             # 曾漏接导致别名只回管理面段落、无 tools 键，2026-09-14 审计）。
             try:
@@ -2436,6 +2440,27 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
                 except OSError:
                     pass
             return
+        if self.command == 'GET':
+            control.Handler.do_GET(self)
+            return
+        if self.command == 'POST':
+            control.Handler.do_POST(self)
+            return
+        super()._handle()  # OPTIONS：工具面统一 204 CORS 预检
+
+    def _deny_remote(self, code, message, status, device=None):
+        """工具面的非回环拒绝：统一进 api-log，按来源地址能看出是隧道调用。"""
+        try:
+            rid = request_id(self.headers)
+        except ToolError:
+            rid = None
+        details = {'device': device or '未发送'} if code == 'DEVICE_NOT_ALLOWED' else None
+        error = ToolError(code, message, status, details=details)
+        out = fail(f'{self.command} {util.redact_url(self.path)}', rid, error)
+        self._access_log(self.path, status, self.client_address[0],
+                         {'query': dict(urllib.parse.parse_qs(
+                             urllib.parse.urlparse(self.path).query, keep_blank_values=True))}, out)
+        self._write_json(status, out, rid)
         if self.command == 'GET':
             control.Handler.do_GET(self)
             return

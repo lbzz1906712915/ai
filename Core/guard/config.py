@@ -28,6 +28,9 @@ AI_ROOT = _env_dir('GUARD_AI_ROOT', str(pathlib.Path.home() / 'AI'))
 STATE_DIR = _env_dir('GUARD_STATE_DIR', str(AI_ROOT / 'Core' / 'state'))
 # 允许从公网读取文件的设备清单：文件管理与状态面共用同一份。
 DEVICE_ALLOWLIST = _env_dir('GUARD_DEVICE_ALLOWLIST', str(STATE_DIR / 'device-allowlist'))
+# 隧道逐接口放行表（不是 frpc 节点路由）：一条接口一个开关，见 guard/tunnel_access.py。
+TUNNEL_ACCESS_FILE = pathlib.Path(_env_dir(
+    'GUARD_TUNNEL_ACCESS_FILE', str(STATE_DIR / 'tunnel-routes.json')))
 # 抓取缓存（行情/情绪等）：一个 sqlite 文件取代各脚本目录下各自的 .cache/
 CACHE_DB = pathlib.Path(_env_dir('GUARD_CACHE_DB', str(STATE_DIR / 'cache.sqlite')))
 # 托管服务统一日志目录（unified-*.log）

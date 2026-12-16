@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-16T08:25:07+0800",
+  "updated": "2026-12-16T13:00:11+0800",
   "items": [
     {
       "project": "browser",
@@ -21,10 +21,10 @@
       "versionCode": 70,
       "versionName": "0.8.0.202612150828",
       "size": 9967321,
-      "sha256": "65b4dc2c46f7f029dbf8a7525cf5910afe453fb48fd044a2740b2e350d78bb1f",
+      "sha256": "6593d3799f3856fe31e1efb29af0963eb6b11acd88aed22db21044edc4f56b1f",
       "url": "/dl/component-library-latest.apk",
       "minVersionCode": 70,
-      "publishedAt": "2026-12-15T08:30:16+0800"
+      "publishedAt": "2026-12-16T08:52:08+0800"
     },
     {
       "project": "drama",
@@ -60,7 +60,7 @@
       "sha256": "37e5eea4b47d5c3c236bf6884180d95eb3a10dab7d7d4493fc2a77e0f52595bf",
       "url": "/dl/service-manager-latest.apk",
       "minVersionCode": 86,
-      "publishedAt": "2026-12-16T08:25:07+0800"
+      "publishedAt": "2026-12-16T13:00:11+0800"
     }
   ]
 }

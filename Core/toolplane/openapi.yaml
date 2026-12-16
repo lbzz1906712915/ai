@@ -4,7 +4,8 @@ info:
   version: 2.2.0
   description: >-
     本机接口分两类：本文件是工具面——普通 HTTP 路由（/v1/*），给模型直接调用，
-    仅本机回环来源可调（端上来源一律 403 LOOPBACK_ONLY），不对外网开放；
+    默认仅本机回环来源可调；接口页的隧道开关打开后，非回环来源带 X-Android-ID 也可调
+    （未开 403 TUNNEL_ROUTE_DENIED，设备不在清单 401）；
     "服务供给"类——给守护 APP 等端上工具的管理路由契约在同项目 openapi.yaml。
     Guard（guard）是本机唯一常驻网关服务，一个进程、一个监听面：提供健康检查、内容检索、
     Android 构建安装、行情查询和 Agent 插件持久化；自述见 GET http://127.0.0.1:8888/help
@@ -369,6 +370,16 @@ paths:
         layer=core（每会话固定注入的硬口径）/ active（默认）/ archive（退出检索、只按需点名读、
         不占额度）；现行层到 120 篇或 400 条主张时写入回 409 MEMORY_FULL，
         error.details.capacity 给出占用、上限与最久没被命中的几篇。
+        自动遗忘（2026-12-16 用户定）：夜班把 90 天没被真命中的 active 篇转 archive，
+        容量高于软水位（96 篇 / 320 条）时按 LRU 补位到水位，单夜最多 10 篇；
+        archive 满 180 天没被点名读就自动 retire（正文删、README 留墓碑），单夜最多 5 篇；
+        archive 篇被点名读过（grep/read 命中）就取回 active，归档不是单向门；
+        core / type=user / pinned 与 7 天内新写改过的篇不参与，也不进 retire；
+        白名单永久占额度，capacity.churnable 报能自动腾的篇数。删除会同步摘掉
+        memory-usage 命中记录与其他篇 related 里的精确互指。目录（kind=index）不含
+        README 与 archive 层，要看归档传 archived=1。
+        外网调用：接口页打开这条接口的隧道开关后，非回环来源需同时带 X-Android-ID
+        （设备允许清单），否则 403 TUNNEL_ROUTE_DENIED / 401。
       parameters: [{ $ref: '#/components/parameters/RequestId' }]
       requestBody:
         required: true
@@ -685,8 +696,8 @@ paths:
         `master-token` 存放「Master Token 主令牌」（GitHub 等高位 token），读取即得纯
         token 明文。 该分类未保存过时 ok=true 且 data.exists=false（data 为 None），
         不算错误。 密钥按用户要求明文存进统一文件（默认 `~/.guard/config-vault.json`，
-        `GUARD_VAULT_FILE` 可覆写， 0600 权限）；工具路由 /v1/* 仅本机回环来源可调（非回环一律
-        403），**不要把该文件录入任何会推送的仓库**。
+        `GUARD_VAULT_FILE` 可覆写， 0600 权限）；工具路由 /v1/* 默认仅本机回环来源可调，
+        隧道开关打开后非回环来源带 X-Android-ID 可调；**不要把该文件录入任何会推送的仓库**。
       parameters:
         - { $ref: '#/components/parameters/RequestId' }
         - name: category

@@ -49,6 +49,12 @@ LAYERS = ('core', 'active', 'archive')
 ACTIVE_MAX_DOCS = 120                # active+core 的篇数上限
 ACTIVE_MAX_CLAIMS = 400              # active+core 的主张数上限
 RETIRE_DAYS = 90                     # 这么久没被真正命中过、且不在 core 的，审计点名成退役候选
+SOFT_MAX_DOCS = 96                  # 软水位（80%）：超过就按 LRU 转 archive，收敛到软水位即停
+SOFT_MAX_CLAIMS = 320
+GRACE_DAYS = 7                       # 7 天内新写/改过的不参与 LRU 归档：刚落的记忆当夜不该被扫走
+ARCHIVE_RETIRE_DAYS = 180            # archive 层这么久没被点名读就自动 retire（正文在 git 历史）
+ARCHIVE_PER_NIGHT = 10              # 单夜最多归档篇数：一次动太多，第二天没法逐条复核
+RETIRE_PER_NIGHT = 5                # 单夜最多删除篇数
 USAGE_PATH = config.STATE_DIR / 'memory-usage.json'   # 真实命中时间（旁路，不写进记忆文件）
 CORE_BRIEF_PATH = config.STATE_DIR / 'memory-core.md'  # core 层注入块（插件每会话读它）
 CORE_BRIEF_CHARS = 2400             # 注入块预算：够放硬口径的标题与路由句，不够放正文
@@ -61,6 +67,9 @@ HARD_STOP = set('的了是在我你他她这那和与有个一不吧吗呢就要
 # 索引缓存按根分格并加锁（2026-09-14 审计）：ThreadingHTTPServer 并发下曾无锁读写
 # 同一 dict（存在读到半旧 docs 的窗口），且线上根与测试临时根交替时缓存互踩全量重建。
 _INDEX_LOCK = threading.Lock()
+# README 的读-改-写与 unlink 必须串行：ThreadingHTTPServer 并发下曾出现两篇同时删、丢了一行墓碑。
+# 用 RLock：write(mode=retire) 会再进 retire，auto_forget 又逐篇调 write。
+_WRITE_LOCK = threading.RLock()
 _CACHE = {}
 
 
@@ -355,15 +364,197 @@ def capacity(root=None):
     claim_count = sum(len(_claims.claims_of(d)) for d in live)
     used = usage_map(root)
     idle = sorted(live, key=lambda d: (used.get(d['file']) or d.get('updated') or '', d['file']))
+    archive = [d for d in docs if d['layer'] == 'archive']
+    due = [days for days in (_age_days(_last_used(d, used)) for d in archive) if days is not None]
+    retire_due = None
+    if due:
+        # 最近一篇 archive 到期日：max(days) 离 180 天最近，到期日 = 今天 + (180 - days)
+        retire_due = (datetime.date.today()
+                      + datetime.timedelta(days=max(0, ARCHIVE_RETIRE_DAYS - max(due)))).isoformat()
     return {
         'docs': len(live), 'maxDocs': ACTIVE_MAX_DOCS,
         'claims': claim_count, 'maxClaims': ACTIVE_MAX_CLAIMS,
-        'archived': len(docs) - len(live),
+        'archived': len(archive),
+        'softDocs': SOFT_MAX_DOCS, 'softClaims': SOFT_MAX_CLAIMS,
         'headroomDocs': ACTIVE_MAX_DOCS - len(live),
         'headroomClaims': ACTIVE_MAX_CLAIMS - claim_count,
         'over': len(live) > ACTIVE_MAX_DOCS or claim_count > ACTIVE_MAX_CLAIMS,
+        'overSoft': len(live) > SOFT_MAX_DOCS or claim_count > SOFT_MAX_CLAIMS,
+        # 白名单（core / user / pinned）永久占额度，能自动腾的只有剩下的部分：
+        # 14 篇免疫时软水位 96 实际只给 82 篇留了位置，这个数要看得见
+        'churnable': sum(1 for d in live if not _whitelisted(d)),
+        'retireDue': retire_due,
         'leastUsed': [d['file'] for d in idle[:8]],
     }
+
+
+def _age_days(stamp, today=None):
+    """日期串 → 距今天数；解析不了返回 None（当它没有命中记录，不参与自动动作）。"""
+    try:
+        return ((today or datetime.date.today())
+                - datetime.date.fromisoformat(str(stamp or '')[:10])).days
+    except ValueError:
+        return None
+
+
+def _last_used(doc, used):
+    """「最近真用到」：命中记录优先，没有才用 updated，再没有用 created。"""
+    return used.get(doc['file']) or doc.get('updated') or doc.get('created') or ''
+
+
+def _whitelisted(doc):
+    """自动遗忘白名单：core（含 pinned）与用户偏好永不自动进退，删不删由人定。"""
+    return doc.get('layer') == 'core' or doc.get('type') == 'user' or bool(doc.get('pinned'))
+
+
+def forget_plan(root=None, archive_days=RETIRE_DAYS, archive_max=ARCHIVE_PER_NIGHT,
+                grace_days=GRACE_DAYS, retire_days=ARCHIVE_RETIRE_DAYS,
+                retire_max=RETIRE_PER_NIGHT, soft_docs=SOFT_MAX_DOCS,
+                soft_claims=SOFT_MAX_CLAIMS):
+    """自动遗忘候选（只读、确定性）：取回、转 archive、到期删，三份名单同输入同输出。
+
+    判据都是机械的：archive 篇最近被点名读过就取回现行层（不取回等于单向门，误归档只能靠 grep）；
+    active 篇 90 天没被真命中就转 archive；archive 满 180 天没被点名读就 retire
+    （README 留墓碑，正文在 git 历史）。容量高于软水位时按 LRU 补位，主张超软水位时先挑主张多的。
+    """
+    root = pathlib.Path(root) if root else ROOT
+    docs = [d for d in _index(root) if d['file'] != 'README.md']
+    used = usage_map(root)
+    live = [d for d in docs if d['layer'] != 'archive']
+    archived = [d for d in docs if d['layer'] == 'archive']
+    from . import claims as _claims
+    claim_counts = {d['file']: len(_claims.claims_of(d)) for d in live}
+    claims_now = sum(claim_counts.values())
+    entries = []
+    for doc in live:
+        if _whitelisted(doc):
+            continue
+        days = _age_days(_last_used(doc, used))
+        if days is None or days < grace_days:
+            continue
+        entries.append({'file': doc['file'], 'days': days,
+                        'lastUsed': used.get(doc['file']) or ''})
+    entries.sort(key=lambda e: (-e['days'], e['file']))
+    chosen = [e for e in entries if e['days'] >= archive_days][:archive_max]
+    picked = {e['file'] for e in chosen}
+    docs_left, claims_left = len(live), claims_now
+    for entry in chosen:
+        docs_left -= 1
+        claims_left -= claim_counts[entry['file']]
+    if docs_left > soft_docs or claims_left > soft_claims:
+        # 主张超软水位时先挑主张多的篇：按 LRU 挑走的都是 1-2 条的短篇，主张永远降不下来。
+        # 篇数超水位仍按 LRU——这两条口径各自对准各自的上限。
+        order = entries
+        if claims_left > soft_claims:
+            order = sorted(entries, key=lambda e: (-claim_counts[e['file']], -e['days'], e['file']))
+        for entry in order:
+            if len(chosen) >= archive_max:
+                break
+            # 边腾边算：够到水位就停，不能把单夜额度用完为止
+            if docs_left <= soft_docs and claims_left <= soft_claims:
+                break
+            if entry['file'] in picked:
+                continue
+            chosen.append(entry)
+            picked.add(entry['file'])
+            docs_left -= 1
+            claims_left -= claim_counts[entry['file']]
+    promoted = []
+    for doc in archived:
+        if _whitelisted(doc):
+            continue
+        # 只看真实命中：归档动作本身会刷 updated，用 updated 判断会形成「夜里删、天亮取回」的死循环
+        hit = used.get(doc['file']) or ''
+        days = _age_days(hit) if hit else None
+        if days is not None and days <= grace_days:
+            promoted.append({'file': doc['file'], 'days': days, 'lastUsed': hit})
+    promoted.sort(key=lambda e: (-e['days'], e['file']))
+    retired = []
+    for doc in sorted(archived, key=lambda d: d['file']):
+        if _whitelisted(doc):
+            continue
+        days = _age_days(_last_used(doc, used))
+        if days is not None and days >= retire_days:
+            retired.append({'file': doc['file'], 'days': days,
+                            'lastUsed': used.get(doc['file']) or ''})
+    return {'promote': promoted[:archive_max],
+            'archive': chosen, 'retire': retired[:retire_max],
+            'capacity': {'docs': len(live), 'claims': claims_now},
+            'soft': {'docs': soft_docs, 'claims': soft_claims}}
+
+
+def _warn(logger, message):
+    if logger is None:
+        return
+    try:
+        logger.warning(message)
+    except Exception:  # noqa: BLE001 — 日志坏了不该拖垮遗忘
+        pass
+
+
+def auto_forget(root=None, logger=None, retire=True, archive_max=ARCHIVE_PER_NIGHT,
+                retire_max=RETIRE_PER_NIGHT):
+    """自动遗忘：L1 逐篇转 archive，L2 到期 retire。逐条降级，收敛后重跑零动作。
+
+    为什么敢自动做：判据机械、动作单夜有上限、archive 可逆、retire 留墓碑且正文在 git 历史。
+    """
+    root = pathlib.Path(root) if root else ROOT
+    plan = forget_plan(root, archive_max=archive_max, retire_max=retire_max)
+    out = {'promoted': [], 'archived': [], 'retired': [], 'skipped': []}
+    for item in plan['promote']:
+        rel = item['file']
+        try:
+            write({'file': rel, 'mode': 'meta', 'layer': 'active'}, root=root)
+            out['promoted'].append(item)
+        except (OSError, ValueError) as exc:  # noqa: PERF203 — 单篇失败不影响其余篇
+            _warn(logger, f'取回归档 {rel} 失败：{str(exc)[:120]}')
+            out['skipped'].append({'file': rel, 'action': 'promote', 'error': str(exc)[:120]})
+    for item in plan['archive']:
+        rel = item['file']
+        try:
+            write({'file': rel, 'mode': 'meta', 'layer': 'archive'}, root=root)
+            out['archived'].append(item)
+        except (OSError, ValueError) as exc:  # noqa: PERF203 — 单篇失败不影响其余篇
+            _warn(logger, f'自动归档 {rel} 失败：{str(exc)[:120]}')
+            out['skipped'].append({'file': rel, 'action': 'archive', 'error': str(exc)[:120]})
+    if retire:
+        for item in plan['retire']:
+            rel = item['file']
+            try:
+                write({'file': rel, 'mode': 'retire'}, root=root)
+                out['retired'].append(item)
+            except (OSError, ValueError) as exc:  # noqa: PERF203
+                _warn(logger, f'自动退役 {rel} 失败：{str(exc)[:120]}')
+                out['skipped'].append({'file': rel, 'action': 'retire', 'error': str(exc)[:120]})
+    out['capacity'] = capacity(root)
+    return out
+
+
+def repair_registry(root=None):
+    """把有正文却没登记行的篇补进 README「未分组」：登记簿是前置索引，漂移了就等于没登记。
+
+    只在班次里跑：write 本身就会登记，漂移只来自绕过 write 直接落盘的文件（已发生 2 篇）。
+    纯追加、不碰已有行、不刷 updated，重跑零动作。
+    """
+    root = pathlib.Path(root) if root else ROOT
+    readme = root / 'README.md'
+    with _WRITE_LOCK:
+        try:
+            text = readme.read_text(encoding='utf-8')
+        except OSError:
+            return {'added': [], 'error': 'README.md 读不到'}
+        pointers = _pointer_lines(root)
+        added = []
+        for doc in sorted((d for d in _index(root) if d['file'] != 'README.md'),
+                          key=lambda d: d['file']):
+            if doc['file'] in pointers:
+                continue
+            text, did = _readme_register(text, doc['file'], route_line(doc))
+            if did:
+                added.append(doc['file'])
+        if added:
+            readme.write_text(text, encoding='utf-8')
+        return {'added': added}
 
 
 def _meta(doc):
@@ -412,20 +603,25 @@ def _tier(doc):
 
 # ---- kind=index ----
 
-def index_docs(root=None, group=None, lean=False, offset=0, limit=None, max_bytes=None):
+def index_docs(root=None, group=None, lean=False, offset=0, limit=None, max_bytes=None,
+               include_archived=False):
     """记忆目录。offset/limit 翻页；max_bytes 按整份回包字节数从尾部收，超出部分记 omitted。
 
-    默认参数（offset=0、limit=None、max_bytes=None）就是全量，App 的记忆页照旧拿全量；
-    AI 侧由 tools.dispatch_memory 注入 max_bytes，避免整份目录超过工具输出上限被硬截断。
+    README 是登记簿不是记忆本体，archive 层退出检索——两者都不进目录（要看归档传
+    include_archived=true）。默认参数（offset=0、limit=None、max_bytes=None）就是全量，
+    App 的记忆页照旧拿全量；AI 侧由 tools.dispatch_memory 注入 max_bytes，避免整份目录
+    超过工具输出上限被硬截断。
     """
     root = pathlib.Path(root) if root else ROOT
-    docs = _index(root)
+    all_docs = _index(root)
+    docs = [d for d in all_docs if d['file'] != 'README.md'
+            and (include_archived or d['layer'] != 'archive')]
     groups, order = _readme_sections(root)
     counts = {}
     for doc in docs:
         key = groups.get(doc['file'], '')
         counts[key] = counts.get(key, 0) + 1
-    live_total = sum(counts.values())
+    live_total = len(docs)
     items = []
     for doc in docs:
         key = groups.get(doc['file'], '')
@@ -1036,23 +1232,11 @@ def audit(payload=None, root=None):
     clusters = _cluster_docs(docs, overlap)
     clusters = clusters[:20]                     # 报告只带前 20 簇，全量看 index
 
-    # 容量与退场：膨胀的刹车与候选清单（机械判据，不自动删）
+    # 容量与退场：膨胀的刹车与候选清单（机械判据，不自动改文件）
     cap = capacity(root)
-    used = usage_map(root)
-    retire_candidates = []
-    for doc in docs:
-        if doc['layer'] != 'active' or doc.get('type') == 'user':
-            continue    # core 与用户偏好不退；archive 已经退过
-        last = used.get(doc['file'])
-        raw = (last or doc.get('updated') or doc.get('created') or '')[:10]
-        try:
-            days = (today - datetime.date.fromisoformat(raw)).days
-        except ValueError:
-            continue
-        if days > RETIRE_DAYS:
-            retire_candidates.append({'file': doc['file'], 'days': days,
-                                      'lastUsed': last, 'basis': '命中记录' if last else 'updated（无命中记录）'})
-    retire_candidates.sort(key=lambda d: (-d['days'], d['file']))
+    # 自动遗忘名单（dry-run）：夜班按同一份判据动手，审计只报账、不改文件。
+    # 2026-12-16：不再另算一份 retireCandidates——同一批篇两套口径（0 条 vs 10 篇）会互相打脸。
+    plan = forget_plan(root)
 
     counts = {
         'docs': len(docs),
@@ -1064,7 +1248,9 @@ def audit(payload=None, root=None):
         'oversized': len(oversized),
         'stale': len(stale),
         'brokenLinks': len(broken),
-        'retireCandidates': len(retire_candidates),
+        'autoPromote': len(plan['promote']),
+        'autoArchive': len(plan['archive']),
+        'autoRetire': len(plan['retire']),
     }
     # 健康分是给人看的粗略刻度，不参与任何自动动作；口径写在返回的 basis 里
     score = 100
@@ -1102,7 +1288,9 @@ def audit(payload=None, root=None):
         'fatClaims': fat[:20],
         'brokenLinks': broken[:20],
         'capacity': cap,
-        'retireCandidates': retire_candidates[:20],
+        'autoPromoteCandidates': plan['promote'][:20],
+        'autoArchiveCandidates': plan['archive'][:20],
+        'autoRetireCandidates': plan['retire'][:20],
         'claims': claim_stats,
         'verdict': '只读审计：clusters 只是候选，合并/判失效由巩固阶段按证据决定；本次不改任何文件',
     }
@@ -1179,7 +1367,7 @@ def _readme_register(text, rel, label, section=None):
     return '\n'.join(lines) + '\n', True
 
 
-def write(payload, root=None):
+def _write(payload, root=None):
     """POST /v1/memory/write：按结构化字段落一份记忆（frontmatter + 正文 + README 登记）。
 
     mode=upsert 覆盖正文（created 保留原值）；mode=append 追加到正文末尾（流水类条目）。
@@ -1331,7 +1519,13 @@ RETIRE_SECTION = '## 已退役（已删，勿重建）'
 RETIRE_MARK = '（已删，勿重建）'
 
 
-def retire(payload, root=None):
+def write(payload, root=None):
+    """写入入口：README 的读-改-写与 unlink 串行；RLock 允许 write→retire 与自动遗忘嵌套。"""
+    with _WRITE_LOCK:
+        return _write(payload, root)
+
+
+def _retire(payload, root=None):
     """弃用一篇记忆：删正文，README 只留一行墓碑。
 
     判断题仍由模型做（用户明确说某功能删了），机械动作留在这里：摘登记行、写墓碑、删文件。
@@ -1362,11 +1556,95 @@ def retire(payload, root=None):
             if after != before:
                 readme.write_text(before, encoding='utf-8')
             raise
+        # 残留清理（2026-12-16 用户定）：命中记录与其他篇的 related 互指不清，容量与断链判据会看到幽灵
+        _drop_usage(rel, root)
+        _drop_related(rel, root)
         retired.append({'file': rel, 'name': meta.get('name') or path.stem,
                         'tombstone': tombstone})
     _refresh_core_brief(root)
     return {'ok': True, 'retired': retired,
             'notice': '正文已删；README 留了一行墓碑，台账与检索不再指向这个文件'}
+
+
+def retire(payload, root=None):
+    """弃用入口：与 write 共用一把写锁，避免并发删两篇时丢墓碑。"""
+    with _WRITE_LOCK:
+        return _retire(payload, root)
+
+
+def _drop_usage(rel, root=None):
+    """删掉旁路命中记录里的该文件：留着只会让容量与退场判据看到幽灵。"""
+    path = _usage_file(root)
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict) and rel in data:
+        data.pop(rel, None)
+        try:
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        except OSError:
+            pass
+    jsonl = _usage_jsonl(root)
+    try:
+        lines = jsonl.read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return
+    kept, dropped = [], False
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except ValueError:
+            kept.append(line)
+            continue
+        if str(item.get('file') or '') == rel:
+            dropped = True
+            continue
+        kept.append(line)
+    if dropped:
+        try:
+            jsonl.write_text('\n'.join(kept) + ('\n' if kept else ''), encoding='utf-8')
+        except OSError:
+            pass
+
+
+def _drop_related(rel, root):
+    """从其他篇 frontmatter 的 related 里摘掉指向已删文件的精确条目：只动这一项，正文不碰。"""
+    for path in sorted(root.rglob('*.md')):
+        if path.name == 'README.md' or _hidden(path, root):
+            continue
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        updated = _without_related(text, rel)
+        if updated is None:
+            continue
+        try:
+            path.write_text(updated, encoding='utf-8')
+        except OSError:
+            pass
+
+
+def _without_related(text, rel):
+    """related 行去掉 rel；没有该行或本来就不含 rel 时返回 None（调用方据此跳过写盘）。"""
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        m = re.match(r'^related\s*:\s*(.*?)(\r?\n)?$', line)
+        if not m:
+            continue
+        items = [x.strip() for x in _ALIAS_SEPS.split(m.group(1)) if x.strip()]
+        if rel not in items:
+            return None
+        items = [x for x in items if x != rel]
+        if items:
+            lines[i] = 'related: ' + ', '.join(items) + (m.group(2) or '')
+        else:
+            del lines[i]
+        return ''.join(lines)
+    return None
 
 
 def _readme_tombstone(text, rel, tombstone):
@@ -1503,7 +1781,8 @@ def dispatch(query, root=None):
         limit = _int(query, 'limit', None, 1, 500)
         max_bytes = _int(query, 'maxBytes', None, 1000, 10 * 1024 * 1024)
         return 'memory.index', index_docs(root, group=group, lean=lean,
-                                          offset=offset, limit=limit, max_bytes=max_bytes), []
+                                          offset=offset, limit=limit, max_bytes=max_bytes,
+                                          include_archived=_flag(query, 'archived')), []
     if kind == 'search':
         limit = _int(query, 'limit', 5, 1, 20)
         if not q:

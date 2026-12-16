@@ -69,7 +69,7 @@ class MergeTest(DreamBase):
         # 小结与指标照旧产出，只是不再落报告文件
         self.assertEqual(out['metrics']['merged'], 1)
         # 这一夜没有退役候选：转归档 0 篇（归档只动 layer，不删文件）
-        self.assertEqual(out['metrics']['archived'], 0)
+        self.assertEqual(out['metrics']['autoArchived'], 0)
         self.assertIn('合并', out['result'])
 
     def test_oversized_merge_is_skipped_not_truncated(self):
@@ -271,8 +271,8 @@ class RetireToArchiveTest(DreamBase):
         self._stale('a.md')
         self._write('b.md', '现行口径', '**新**：今天还在用的口径。')
         out = dream.run_once(mock.Mock())
-        self.assertEqual(out['metrics']['archived'], 1, out['result'])
-        self.assertIn('转归档', out['result'])
+        self.assertEqual(out['metrics']['autoArchived'], 1, out['result'])
+        self.assertIn('自动归档 1 篇', out['result'])
         self.assertTrue((self.root / 'a.md').exists(), '归档不删文件')
         self.assertIn('layer: archive', (self.root / 'a.md').read_text(encoding='utf-8'))
         # 归档后退出检索，但点名读得到
@@ -285,4 +285,4 @@ class RetireToArchiveTest(DreamBase):
         out = dream.make_room(mock.Mock())
         self.assertTrue(out['ok'])
         self.assertEqual(out['archived'], [])
-        self.assertIn('余量够', out['result'])
+        self.assertIn('未过软水位', out['result'])

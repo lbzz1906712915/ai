@@ -6,7 +6,7 @@
 
 import urllib.parse
 
-from .. import config, frp88, log, proc, snapshot
+from .. import config, frp88, log, proc, snapshot, tunnel_access
 
 
 class ServicesApi:
@@ -28,6 +28,21 @@ class ServicesApi:
         """本域 POST 路由；返回 True 表示已处理（含错误响应）。"""
         if self.path.rstrip('/') in ('/api/v1/tunnel/checkin',):
             self.send_json(frp88.tunnel_checkin())
+            return True
+        if self.path.rstrip('/') in ('/api/v1/tunnel/route',):
+            method = str((body or {}).get('method') or '').strip().upper()
+            path = str((body or {}).get('path') or '').strip()
+            flag = (body or {}).get('allowed')
+            if not method or not path or not isinstance(flag, bool):
+                self.send_json({'ok': False, 'error': 'bad-request',
+                                'message': '要 {method, path, allowed:true|false}'}, 400)
+                return True
+            try:
+                state = tunnel_access.set_route(method, path, flag)
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'bad-request', 'message': str(exc)}, 400)
+                return True
+            self.send_json({'ok': True, 'key': f'{method} {path}', **state})
             return True
         if self.path in ('/restart', '/api/restart'):
             # 这里只重启守护自己拥有的业务服务。

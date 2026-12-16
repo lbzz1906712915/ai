@@ -27,9 +27,9 @@ class MemoryTest(unittest.TestCase):
 
     def test_index_lists_all_docs(self):
         payload = memory.index_docs(self.root)
-        self.assertEqual(payload['count'], 3)
+        self.assertEqual(payload['count'], 2)
         files = {d['file'] for d in payload['docs']}
-        self.assertIn('README.md', files)
+        self.assertNotIn('README.md', files, '登记簿不是记忆本体')
         self.assertIn('eng-discipline.md', files)
 
     def test_index_groups_follow_readme_sections(self):
@@ -43,7 +43,6 @@ class MemoryTest(unittest.TestCase):
         by_file = {d['file']: d['group'] for d in payload['docs']}
         self.assertEqual(by_file['eng-discipline.md'], '执行纪律')
         self.assertEqual(by_file['liehuo-methodology.md'], '投资决策')
-        self.assertEqual(by_file['README.md'], '')
 
     def test_search_finds_methodology(self):
         payload = memory.search_docs('股票 核心思路', root=self.root)
@@ -578,7 +577,7 @@ class LayerAndCapacityTest(unittest.TestCase):
         memory.search_docs('恒力石化', root=self.root)
         self.assertEqual(memory.usage_map(self.root).get('a.md'), memory._today())
 
-    def test_audit_reports_capacity_and_retire_candidates(self):
+    def test_audit_reports_capacity_and_archive_candidates(self):
         self._write('a.md', body='旧口径一句话。')
         old = (datetime.date.today() - datetime.timedelta(days=200)).isoformat()
         path = self.root / 'a.md'
@@ -587,7 +586,8 @@ class LayerAndCapacityTest(unittest.TestCase):
         report = memory.audit({}, root=self.root)
         self.assertEqual(report['capacity']['docs'], 1)
         self.assertEqual(report['capacity']['maxDocs'], memory.ACTIVE_MAX_DOCS)
-        self.assertIn('a.md', [c['file'] for c in report['retireCandidates']])
+        self.assertIn('a.md', [c['file'] for c in report['autoArchiveCandidates']])
+        self.assertNotIn('retireCandidates', report, '同一批篇不留两套口径')
 
     def test_core_brief_lists_only_core_and_writes_file(self):
         self._write('core.md', body='硬口径一句话。', layer='core')

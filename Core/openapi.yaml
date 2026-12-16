@@ -5,7 +5,8 @@ info:
   description: >-
     本机接口分两类：本文件是"服务供给"类——给守护 APP 等端上工具用的管理路由
     （8888 局域网监听，非回环来源需设备白名单）；工具面——给模型调用的普通 HTTP 路由（/v1/*）
-    契约在同项目 toolplane/openapi.yaml，仅本机回环可调，端上来源一律 403。
+    契约在同项目 toolplane/openapi.yaml，默认仅本机回环可调，接口页打开那一条的隧道开关后
+    非回环来源带 X-Android-ID 也可调。
     Guard（guard）是一个进程、一个监听面：本文件描述 8888 管理路由——服务状态、启停控制、日志、
     隧道签到与额度、服务发现；2026-09-06 起与工具路由共用 8888 单监听。
     接口清单与实现以 GET /help 的返回为准；本文件是同一契约的机器可读形式，
@@ -41,6 +42,12 @@ tags:
     description: 工具清单（守护 App 工具宫格唯一数据源，登记表 guard/tool_manifest.py）
   - name: Bridge
     description: Bridge 聊天（会话历史 + 实时对话 SSE 流，经常驻桥代理 opencode serve）
+  - name: 语音
+    description: 手机语音输入（上传 PCM，本机 Qwen3-ASR 转写；热词表存本机）
+  - name: 安卓
+    description: 已登记 Android 项目的安装包清单与下载
+  - name: 联网搜索
+    description: 电脑侧多引擎搜索与正文抓取（上游 fetch-web）
 paths:
   /help:
     get:
@@ -1356,6 +1363,34 @@ paths:
           description: 签到结果
           content:
             application/json: { schema: { $ref: '#/components/schemas/CheckinResponse' } }
+  /api/v1/tunnel/route:
+    post:
+      tags: [Tunnel]
+      operationId: tunnelRouteSwitch
+      summary: 逐接口隧道开关（接口页右侧那个开关）
+      description: >-
+        body {method, path, allowed:true|false}。开关状态落 Core/state/tunnel-routes.json，
+        整表保存；开着的接口允许非回环来源带 X-Android-ID 调用，关着的只在本机回环可用。
+        连接探测（/api/v1/discovery）、接口清单（/api/v1/api-docs*）与本接口固定开着，
+        避免出门在外改错一条就再也连不回来。默认值按手机真实请求校准：App 与 h5/ 页面会调的
+        才默认开（会话列表、文件、听写、漫剧等），构建/修复/重启/分享/模型增删等只在电脑上用的默认关；
+        新加的路由默认关，要外网先打开这条开关。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, path, allowed]
+              additionalProperties: false
+              properties:
+                method: { type: string, enum: [GET, POST, DELETE, PUT, PATCH] }
+                path: { type: string, description: '路由模板（如 /api/v1/units/{id}），与接口清单一致' }
+                allowed: { type: boolean, description: true=允许隧道来源调用；false=只在本机回环 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ClientError' }
+        '403': { $ref: '#/components/responses/ClientError' }
   /api/v1/quota/baseline:
     get:
       tags: [System]
@@ -1411,6 +1446,180 @@ paths:
             application/json: { schema: { type: object } }
         '503':
           description: 上游未就绪或不可达（error=search_upstream_unreachable 等），可重试
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/asr/warm:
+    post:
+      tags: [语音]
+      operationId: asrWarm
+      summary: 预热听写模型（手机进语音页前先叫一声，避免首句等加载）
+      responses:
+        '200':
+          description: '{ok:true, ...dictation.status()}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/asr/dictate:
+    post:
+      tags: [语音]
+      operationId: asrDictate
+      summary: 上传一段 PCM 直接转写（正文是裸 16k 单声道 PCM，不是 JSON）
+      description: >-
+        手机只负责录音，识别全在电脑上跑（Qwen3-ASR-1.7B 一档引擎）。正文上限见
+        dictation.MAX_PCM_BYTES，超长回 413 并关连接；模型还在加载回 503
+        error=warming（retryable=true）。
+      requestBody:
+        required: true
+        content:
+          audio/L16: { schema: { type: string, format: binary, description: 16k 单声道 PCM } }
+          application/octet-stream: { schema: { type: string, format: binary } }
+      responses:
+        '200':
+          description: '{ok:true, text}'
+          content:
+            application/json: { schema: { type: object } }
+        '503':
+          description: 模型预热中或超时（error=warming/timeout，retryable=true）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/asr/hotwords:
+    get:
+      tags: [语音]
+      operationId: asrHotwords
+      summary: 读语音热词表（设置页打开时读一次）
+      responses:
+        '200':
+          description: '{ok:true, hotwords:[...], max, maxChars}'
+          content:
+            application/json: { schema: { type: object } }
+    post:
+      tags: [语音]
+      operationId: asrHotwordsSave
+      summary: 整表替换语音热词（手机设置页是唯一编辑入口）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hotwords]
+              properties:
+                hotwords: { type: array, items: { type: string }, description: 整表替换，不是增量 }
+      responses:
+        '200':
+          description: 同 GET
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/apks:
+    get:
+      tags: [安卓]
+      operationId: listApks
+      summary: 已登记 Android 项目的安装包清单
+      responses:
+        '200':
+          description: '{ok:true, items:[{key,name,packageName,path,size,mtime}]}'
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/apk:
+    get:
+      tags: [安卓]
+      operationId: downloadApk
+      summary: 下载指定项目的安装包
+      parameters:
+        - name: project
+          in: query
+          required: true
+          schema: { type: string }
+          description: 已登记的项目名（见 /api/v1/apks 的 key）
+      responses:
+        '200':
+          description: APK 二进制（Content-Disposition 带包名）
+          content:
+            application/vnd.android.package-archive: { schema: { type: string, format: binary } }
+        '400':
+          description: project 未登记或被省略（error=unknown-project）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/repair/models:
+    get:
+      tags: [System]
+      operationId: repairModels
+      summary: 模型运行时体检（缺文件/版本不符/加载失败）
+      responses:
+        '200':
+          description: repair.models() 原文
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 体检子进程不可用（error=repair-models-unavailable）
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/repair/run:
+    post:
+      tags: [System]
+      operationId: repairRun
+      summary: 按体检结果修复模型运行时
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model: { type: string, description: 只修这一个模型；省略则修全部有问题的 }
+      responses:
+        '200':
+          description: repair.run() 原文
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/websearch/search:
+    post:
+      tags: [联网搜索]
+      operationId: websearchSearch
+      summary: 多引擎网页搜索（本机上游 fetch-web）
+      description: 只给电脑上的 AI 用，手机不调这条；隧道开关默认关。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [q]
+              properties:
+                q: { type: string, description: 查询词 }
+                limit: { type: integer, minimum: 1, maximum: 50 }
+                engines: { type: array, items: { type: string }, description: 留空用默认引擎 }
+      responses:
+        '200':
+          description: '{query, engines, count, seconds, results[]}'
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 上游不可达或搜索引擎报错
+          content:
+            application/json: { schema: { type: object } }
+  /api/v1/websearch/fetch:
+    post:
+      tags: [联网搜索]
+      operationId: websearchFetch
+      summary: 抓网页正文（自带内网地址拦截）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, description: 要抓的页面地址 }
+                maxChars: { type: integer, minimum: 1000, maximum: 200000 }
+                renderMode: { type: string, description: 渲染模式（交给上游 fetch-web） }
+      responses:
+        '200':
+          description: 结构化正文（title/url/markdown…，原文见上游）
+          content:
+            application/json: { schema: { type: object } }
+        '502':
+          description: 上游不可达或目标拒绝抓取
           content:
             application/json: { schema: { type: object } }
   /api/v1/tools:

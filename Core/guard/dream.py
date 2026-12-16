@@ -404,51 +404,33 @@ def _consolidate(audit_payload, root, logger):
     except Exception as exc:  # noqa: BLE001
         logger.warning(f'dream 超长主张拆条失败: {str(exc)[:160]}')
         splits = [{'error': str(exc)[:120]}]
-    archived = _archive_retire_candidates(audit_payload, root, logger)
     return {'merged': merged, 'linked': linked, 'skipped': skipped,
             'claimLinks': claim_links, 'adjacent': adjacent,
-            'splits': splits, 'archived': archived}
-
-
-def _archive_retire_candidates(audit_payload, root, logger):
-    """把审计点名的退役候选转进 archive 层：退出检索、只按需点名读，文件一个字不删。
-
-    为什么敢自动做：判据是机械的（90 天没被真正命中、不是 core、不是用户偏好），动作可逆
-    （把 layer 改回 active 就回来了），正文与主张都在。删除仍然只由人决定。
-    """
-    out = []
-    for item in (audit_payload.get('retireCandidates') or []):
-        rel = item.get('file')
-        if not rel:
-            continue
-        try:
-            memory.write({'file': rel, 'mode': 'meta', 'layer': 'archive'}, root=root)
-            out.append({'file': rel, 'days': item.get('days')})
-        except (OSError, ValueError, memory.MemoryFull) as exc:  # noqa: PERF203
-            logger.warning(f'dream 归档 {rel} 失败：{str(exc)[:120]}')
-            out.append({'file': rel, 'error': str(exc)[:120]})
-    return out
+            'splits': splits}
 
 
 def make_room(logger=None):
-    """提炼班次开跑前先腾容量：容量闸满了，新记忆会直接被拒（MEMORY_FULL）。
+    """提炼班次开跑前先腾容量：过软水位就按 LRU 归档，收敛到软水位即停。
 
-    只做可逆的那一步——把退役候选转进 archive；合不合并、删不删仍由人决定。
+    只做可逆的一步（转 archive）；真删由夜班巩固按 archive 满 180 天自动处理。
     """
     logger = logger or _log.get_logger()
     root = pathlib.Path(memory.ROOT)
+    try:
+        memory.repair_registry(root)
+    except Exception as exc:  # noqa: BLE001 — 补登记是旁路，不该挡住腾容量
+        logger.warning(f'登记簿补行失败：{str(exc)[:160]}')
     cap = memory.capacity(root)
-    if not cap['over'] and cap['headroomDocs'] > 10:
+    if not cap.get('overSoft'):
         return {'ok': True, 'result': f"容量 {cap['docs']}/{cap['maxDocs']} 篇、"
-                                      f"{cap['claims']}/{cap['maxClaims']} 条，余量够，本轮不腾",
+                                      f"{cap['claims']}/{cap['maxClaims']} 条，未过软水位，本轮不腾",
                 'capacity': cap, 'archived': []}
-    audit_payload = memory.audit({}, root=root)
-    archived = _archive_retire_candidates(audit_payload, root, logger)
-    after = memory.capacity(root)
+    out = memory.auto_forget(root, logger, retire=False)
+    after = out['capacity']
     return {'ok': True,
-            'result': f"腾出 {len([a for a in archived if 'error' not in a])} 篇进 archive；"
-                      f"容量 {after['docs']}/{after['maxDocs']} 篇、{after['claims']}/{after['maxClaims']} 条",
-            'capacity': after, 'archived': archived}
+            'result': f"归档 {len(out['archived'])} 篇；容量 {after['docs']}/{after['maxDocs']} 篇、"
+                      f"{after['claims']}/{after['maxClaims']} 条（软水位 {after['softDocs']} 篇）",
+            'capacity': after, 'archived': out['archived']}
 
 
 def _render_body(day, audit_payload, cons, sessions, memory_files, reflection, reflect_note,
@@ -496,11 +478,8 @@ def _render_body(day, audit_payload, cons, sessions, memory_files, reflection, r
             lines.append(f"- 拆超长主张：{item['file']}——{detail}")
         elif item.get('skipped'):
             lines.append(f"- 拆超长主张暂缓：{item['file']}——{item['skipped']}")
-    for item in (cons.get('archived') or []):
-        if item.get('error'):
-            lines.append(f"- 转归档失败：{item['file']}——{item['error']}")
-        else:
-            lines.append(f"- 转归档：{item['file']}（{item.get('days', '?')} 天没被命中，退出检索，正文保留）")
+    for text in (bucket.get('promoteItems') or []):
+        lines.append(f'- 取回：{text}')
     cap = audit_payload.get('capacity') or {}
     if cap:
         lines.append(f"- 容量：现行 {cap.get('docs', 0)}/{cap.get('maxDocs', 0)} 篇、"
@@ -532,12 +511,22 @@ def run_once(logger=None):
     root = pathlib.Path(memory.ROOT)
     day = _today()
 
+    # 登记簿先对齐再审计：绕过 write 直接落盘的文件不会有登记行，审计的 unregistered 就永远报着
+    try:
+        repaired = memory.repair_registry(root)
+        if repaired.get('added'):
+            logger.info(f"登记簿补行：{repaired['added']}")
+    except Exception as exc:  # noqa: BLE001 — 补登记是旁路，坏了不该拦下整个班次
+        logger.warning(f'登记簿补行失败：{str(exc)[:160]}')
+
     audit_payload = memory.audit({}, root=root)
     logger.info(f"dream 审计完成：{audit_payload['counts']}")
 
     # 落档篇数要在巩固前取：合并会把目标文件的 updated 也刷成今天
     memory_files = memory.updated_on(day, root=root)
     cons = _consolidate(audit_payload, root, logger)
+    # 自动遗忘：巩固做完再按最新库算一次名单（L1 转 archive、L2 到期 retire），单夜有上限
+    forgot = memory.auto_forget(root, logger)
     sessions = _ledger_today()
 
     state = _read_json(config.DREAM_STATE_PATH)
@@ -570,11 +559,16 @@ def run_once(logger=None):
         if text not in skipped_items:
             skipped_items.append(text)
 
+    promote_items = list(bucket.get('promoteItems') or []) or [
+        f"{i['file']}（{i.get('days', '?')} 天前被点名读过，从归档层放回现行层）"
+        for i in (forgot.get('promoted') or [])]
+
     bucket.update({
         'sessions': max(int(bucket.get('sessions') or 0), sessions),
         'memoryFiles': sorted(set(bucket.get('memoryFiles') or []) | set(memory_files)),
         'mergeItems': merge_items,
         'linkItems': link_items,
+        'promoteItems': promote_items,
         'skippedItems': skipped_items,
         'reflection': reflection,
         'reflectNote': reflect_note,
@@ -586,7 +580,7 @@ def run_once(logger=None):
     metrics = {
         'sessions': bucket['sessions'],
         'memoryFiles': len(bucket['memoryFiles']),
-        'promoted': 0,
+        'promoted': len(forgot.get('promoted') or []),
         'merged': len(merge_items),
         'clusters': (audit_payload.get('counts') or {}).get('clusters', 0),
         'health': (audit_payload.get('health') or {}).get('score'),
@@ -595,7 +589,8 @@ def run_once(logger=None):
         'claimDuplicates': len((cons.get('claimLinks') or {}).get('duplicates') or []),
         'adjacentEdges': (cons.get('adjacent') or {}).get('edges', 0),
         'splitFiles': len([s for s in (cons.get('splits') or []) if s.get('split')]),
-        'archived': len([a for a in (cons.get('archived') or []) if not a.get('error')]),
+        'autoArchived': len(forgot['archived']),
+        'autoRetired': len(forgot['retired']),
         'capacityDocs': (audit_payload.get('capacity') or {}).get('docs', 0),
         'capacityClaims': (audit_payload.get('capacity') or {}).get('claims', 0),
         'elapsedSec': int(time.monotonic() - started),
@@ -617,9 +612,12 @@ def run_once(logger=None):
     split_files = len([s for s in (cons.get('splits') or []) if s.get('split')])
     if split_files:
         parts.append(f"拆超长 {split_files} 篇")
-    archived_now = len([a for a in (cons.get('archived') or []) if not a.get('error')])
-    if archived_now:
-        parts.append(f"转归档 {archived_now} 篇")
+    if forgot.get('promoted'):
+        parts.append(f"取回 {len(forgot['promoted'])} 篇")
+    if forgot['archived']:
+        parts.append(f"自动归档 {len(forgot['archived'])} 篇")
+    if forgot['retired']:
+        parts.append(f"自动遗忘 {len(forgot['retired'])} 篇")
     if not merge_items and not link_items and not claim_pairs and not adjacent_edges:
         parts.append('今夜无晋升')
     parts.append(f"审计 {(audit_payload.get('counts') or {}).get('docs', 0)} 篇")

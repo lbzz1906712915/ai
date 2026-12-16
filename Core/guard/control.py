@@ -35,14 +35,14 @@ def control_help():
              'purpose': '本面：局域网管理控制（状态/启停/日志/隧道），非回环来源需 X-Android-ID 白名单'},
             {'id': 'tools', 'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
              'routes': '/v1/*',
-             'purpose': '工具路由与管理路由同监听，但仅本机回环来源可调（403 LOOPBACK_ONLY）；自述见 GET /help 的 tools 键'},
+             'purpose': '工具路由与管理路由同监听；默认只允许本机回环，接口页的隧道开关打开后带 X-Android-ID 可从外网调用（403 TUNNEL_ROUTE_DENIED）；自述见 GET /help 的 tools 键'},
         ],
         'conventions': {
             '写操作': 'POST /api/v1/units/{id}/actions/{verb} 是唯一动作通道：服务 start/stop/restart、任务 run/enable/disable/set-time/remove/restore（自动拉起开启时服务 stop 被 409 拒绝，先关开关才能手动停；start/restart 同时撤销该服务的自愈放弃标记）；守护级开关走 POST /api/v1/settings；POST /api/restart 只重启守护托管的业务服务',
             '重启': f'守护程序代码更新后只能由 launchd 重启（launchctl kickstart -k gui/$(id -u)/com.guard.daemon）；不得用 POST /api/restart 代替。工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
             '文档': '本表默认只回一级菜单（按功能分组的菜单键），?module=某组 只回那一组的接口详情，?full=1 回全量；AI 工具接口清单在 tools 键；工具面契约见 toolplane/openapi.yaml',
-            '边界': f'守护程序内部实现（guard/ 包）不对外暴露，外部唯一入口为本监听面（{config.CONTROL_PORT}）；AI 工具路由（/v1/*）仅本机回环来源可调',
+            '边界': f'守护程序内部实现（guard/ 包）不对外暴露，外部唯一入口为本监听面（{config.CONTROL_PORT}）；AI 工具路由（/v1/*）默认只允许本机回环，逐接口隧道开关打开后带 X-Android-ID 可从外网调用',
             '文件': f'文件浏览（列目录/读文本）必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；改名与删除仅通过受保护的 POST 接口，删除只移入废纸篓',
         },
         'routes': [
@@ -63,6 +63,7 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/logs/detail'},
             {'method': 'GET', 'path': '/api/v1/logs/stream'},
             {'method': 'GET', 'path': '/api/v1/tunnel/quota'},
+            {'method': 'POST', 'path': '/api/v1/tunnel/route'},
             {'method': 'GET', 'path': '/api/v1/providers/credentials'},
                 {'method': 'GET', 'path': '/api/v1/h5/tools'},
             {'method': 'GET', 'path': '/api/v1/h5/pull'},
@@ -151,6 +152,18 @@ def control_help():
             {'method': 'GET', 'path': '/api/v1/manju/releases'},
             {'method': 'GET', 'path': '/api/v1/manju/search'},
             {'method': 'POST', 'path': '/api/v1/manju/covers'},
+            # 手机语音输入（方寸）：默认开，出门在外也要能听写
+            {'method': 'POST', 'path': '/api/v1/asr/warm'},
+            {'method': 'POST', 'path': '/api/v1/asr/dictate'},
+            {'method': 'GET', 'path': '/api/v1/asr/hotwords'},
+            {'method': 'POST', 'path': '/api/v1/asr/hotwords'},
+            # 安装包与运行时修复：只在电脑上操作，隧道开关默认关
+            {'method': 'GET', 'path': '/api/v1/apks'},
+            {'method': 'GET', 'path': '/api/v1/apk'},
+            {'method': 'GET', 'path': '/api/v1/repair/models'},
+            {'method': 'POST', 'path': '/api/v1/repair/run'},
+            {'method': 'POST', 'path': '/api/v1/websearch/search'},
+            {'method': 'POST', 'path': '/api/v1/websearch/fetch'},
             {'method': 'GET', 'path': '/api/v1/tools'},
             {'method': 'GET', 'path': '/api/v1/api-docs'},
             {'method': 'POST', 'path': '/api/restart', 'aliases': ['/restart']},
@@ -161,6 +174,7 @@ def control_help():
                 '/help': '接口自述',
                 '/api/v1/tunnel/overview': '隧道总览',
                 '/api/v1/tunnel/checkin': '隧道签到',
+                '/api/v1/tunnel/route': '接口隧道开关',
                 '/api/v1/tunnel/quota': '隧道配额',
                 '/api/v1/providers/credentials': '额度密钥',
                 '/api/v1/quota/baseline': 'b.ai 基线',
@@ -253,7 +267,8 @@ for _m, _rs in {
              ('mgmt', 'GET', '/api/v1/settings'), ('mgmt', 'POST', '/api/v1/settings'),
              ('mgmt', 'POST', '/api/restart')],
     '隧道': [('mgmt', 'GET', '/api/v1/tunnel/quota'), ('mgmt', 'GET', '/api/v1/tunnel/overview'),
-             ('mgmt', 'POST', '/api/v1/tunnel/checkin')],
+             ('mgmt', 'POST', '/api/v1/tunnel/checkin'),
+             ('mgmt', 'POST', '/api/v1/tunnel/route')],
     '额度': [('mgmt', 'GET', '/api/v1/providers/credentials'),
              ('mgmt', 'GET', '/api/v1/quota/baseline'), ('mgmt', 'POST', '/api/v1/quota/baseline')],
     '模型': [('mgmt', 'GET', '/api/v1/models'),
@@ -515,7 +530,10 @@ def _api_docs_payload(with_spec=False):
 
     App 的接口正文走 /api/v1/api-docs/md 的静态 md，这里只补热度与最近调用，所以默认
     不带 spec——以前每条都塞一份规格，310 KB 里九成是没人读的字段，进一次页就传一次。
+    `tunnel` 是这条接口的隧道开关状态（接口页右侧那个开关），`tunnelLocked` 表示
+    连接/自述入口固定开着、不给关。
     """
+    from . import tunnel_access
     modules = []
     for mod, routes in grouped_routes(with_spec=with_spec):
         items = []
@@ -523,7 +541,8 @@ def _api_docs_payload(with_spec=False):
             u = api_usage.usage_for(r['method'], r['path'])
             item = dict(r)
             item.update({'heat': u['heat'], 'total': u['total'], 'lastUsed': u['lastUsed'],
-                         'recent7': u['recent7'], 'recent': u['recent']})
+                         'recent7': u['recent7'], 'recent': u['recent'],
+                         **tunnel_access.state_of(r['method'], r['path'])})
             items.append(item)
         modules.append({'name': mod, 'routes': items})
     return {'ok': True, 'modules': modules}
@@ -554,6 +573,25 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
 
 
 
+    def _tunnel_route_denied(self, path):
+        """管理面的逐接口闸：非回环来源只放行开了开关的 /api/*。
+
+        /dl、/h5、/s 在调用它之前已经分流，各有各的凭据；这里只管接口。
+        """
+        peer = getattr(self, 'client_address', None)
+        peer = peer[0] if peer else ''
+        if not peer or peer.startswith('127.') or peer in ('::1', '[::1]'):
+            return False
+        if not str(path or '').startswith('/api/'):
+            return False
+        from . import tunnel_access  # 延迟导入：tools 与本模块互相引用
+        if tunnel_access.allowed(self.command, path):
+            return False
+        self.close_connection = True
+        self.send_json({'ok': False, 'error': 'tunnel-route-denied',
+                        'message': '这条接口没有开隧道访问；在本机或 AI资产的接口页打开开关后再试'}, 403)
+        return True
+
     def _handle_get(self):
         self.record_api_call()
         parsed = urllib.parse.urlparse(self.path)
@@ -572,6 +610,8 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
             # 临时分享链接：凭 token 访问，不走设备白名单（访客设备没有标识）。
             # 只读、有时效、只覆盖被分享的那个路径；校验全在 share 模块里。
             self._send_share(parsed.path, urllib.parse.parse_qs(parsed.query))
+            return
+        if self._tunnel_route_denied(parsed.path):
             return
         if self._device_denied(urllib.parse.parse_qs(parsed.query)):
             return
@@ -634,6 +674,8 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
         self.record_api_call()
         # 保存文件要带整篇正文，请求体上限单独放宽；其余 POST 维持原来的小上限
         _post_path = urllib.parse.urlparse(self.path).path.rstrip('/')
+        if self._tunnel_route_denied(_post_path):
+            return
         if _post_path == '/api/v1/files/write':
             body_cap = 600 * 1024
         elif _post_path == '/api/v1/vault/item/save':
