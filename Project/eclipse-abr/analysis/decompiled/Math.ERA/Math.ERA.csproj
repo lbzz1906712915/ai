@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Math.ERA</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <TargetFramework>net48</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>11.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup />
+  <ItemGroup />
+  <ItemGroup>
+    <Reference Include="Demant.PlatformInternal.EpCore">
+      <HintPath>analysis/named/Demant.PlatformInternal.EpCore.dll</HintPath>
+    </Reference>
+    <Reference Include="Demant.Interface.Hardware">
+      <HintPath>analysis/named/Demant.Interface.Hardware.dll</HintPath>
+    </Reference>
+    <Reference Include="MathNet.Numerics">
+      <HintPath>analysis/named/MathNet.Numerics.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Core">
+      <HintPath>../../../../../.tmp/dotnet/shared/Microsoft.NETCore.App/8.0.34/System.Core.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

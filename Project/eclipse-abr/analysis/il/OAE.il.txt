@@ -1,0 +1,142 @@
+# OAE.dll
+
+## type <Module>
+
+## type IA.MIA.Oae.OaeLoader
+
+method WriteEditSession () rva=0x20D0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089bff50>
+  <body error 'not enough data while parsing method body @ offset 0xE8'>
+
+method SaveSessionsToXml () rva=0x21C8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c00c0>
+  <body error 'not enough data while parsing method body @ offset 0x174'>
+
+method StartModuleInterfaceWindow () rva=0x2358
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c01a0>
+  <body error 'not enough data while parsing method body @ offset 0xB8'>
+
+method ExitModule () rva=0x2438
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0280>
+  0001: ldarg.0
+  0002: call         <6:7 AttributeError>
+  0007: ldarg.0
+  0008: call         <10:55 AttributeError>
+  000D: ret
+
+method SaveClientInfo () rva=0x2448
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0360>
+  <body error 'not enough data while parsing method body @ offset 0x478'>
+
+method SaveClinicInfo () rva=0x28D0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0440>
+  <body error 'not enough data while parsing method body @ offset 0x30C'>
+
+method CheckForEditFile (private) rva=0x2BEC
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0520>
+  <body error 'not enough data while parsing method body @ offset 0x154'>
+
+method .ctor (public) rva=0x2D5C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0600>
+  0001: ldarg.0
+  0002: call         <10:128 AttributeError>
+  0007: ret
+
+## type IA.MIA.IAB2loader.DPOAEModule
+
+method .ctor (public) rva=0x2D64
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c06e0>
+  000C: ldarg.0
+  000D: call         <6:8 AttributeError>
+  0012: ldc.i4.1
+  0013: newarr       <1:36 AttributeError>
+  0018: stloc.2
+  0019: ldloc.2
+  001A: ldc.i4.0
+  001B: ldstr        <112:307 AttributeError>
+  0020: stelem.ref
+  0021: ldloc.2
+  0022: stloc.0
+  0023: ldarg.0
+  0024: ldstr        <112:323 AttributeError>
+  0029: call         <10:130 AttributeError>
+  002E: ldarg.0
+  002F: ldloc.0
+  0030: call         <10:131 AttributeError>
+  0035: newobj       <10:132 AttributeError>
+  003A: stloc.1
+  003B: call         <6:15 AttributeError>
+  0040: ldloc.1
+  0041: call         <10:133 AttributeError>
+  0046: callvirt     <10:134 AttributeError>
+  004B: ldarg.0
+  004C: ldloc.1
+  004D: call         <10:135 AttributeError>
+  0052: ldarg.0
+  0053: ldstr        <112:335 AttributeError>
+  0058: call         <10:136 AttributeError>
+  005D: ldarg.0
+  005E: ldc.i4.1
+  005F: call         <10:137 AttributeError>
+  0064: ldarg.0
+  0065: ldstr        <112:363 AttributeError>
+  006A: call         <10:138 AttributeError>
+  006F: ldarg.0
+  0070: call         <6:10 AttributeError>
+  0075: ret
+
+method Initialize (private) rva=0x2DDA
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c07c0>
+  0001: ldarg.0
+  0002: ldstr        <112:323 AttributeError>
+  0007: callvirt     <10:139 AttributeError>
+  000C: ret
+
+## type IA.MIA.Oae.Properties.Resources
+field resourceMan : <dnfile.stream.HeapItemBinary object at 0x1089bfd90>
+field resourceCulture : <dnfile.stream.HeapItemBinary object at 0x1089bfe70>
+
+method .ctor () rva=0x2DE7
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c08a0>
+  0001: ldarg.0
+  0002: call         <10:143 AttributeError>
+  0007: ret
+
+method get_ResourceManager (static) rva=0x2DF0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0980>
+  000C: ldsfld       <4:1 AttributeError>
+  0011: ldnull
+  0012: call         <10:144 AttributeError>
+  0017: brfalse.s    57
+  0019: ldstr        <112:387 AttributeError>
+  001E: ldtoken      <2:4 AttributeError>
+  0023: call         <10:145 AttributeError>
+  0028: callvirt     <10:146 AttributeError>
+  002D: newobj       <10:147 AttributeError>
+  0032: stloc.0
+  0033: ldloc.0
+  0034: stsfld       <4:1 AttributeError>
+  0039: ldsfld       <4:1 AttributeError>
+  003E: ret
+
+method get_Culture (static) rva=0x2E2F
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0a60>
+  0001: ldsfld       <4:2 AttributeError>
+  0006: ret
+
+method set_Culture (static) rva=0x2E36
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0b40>
+  0001: ldarg.0
+  0002: stsfld       <4:2 AttributeError>
+  0007: ret
+
+method get_DPOAE (static) rva=0x2E40
+  sig: <dnfile.stream.HeapItemBinary object at 0x1089c0c20>
+  000C: call         <6:12 AttributeError>
+  0011: ldstr        <112:323 AttributeError>
+  0016: ldsfld       <4:2 AttributeError>
+  001B: callvirt     <10:148 AttributeError>
+  0020: stloc.0
+  0021: ldloc.0
+  0022: castclass    <1:5 AttributeError>
+  0027: ret

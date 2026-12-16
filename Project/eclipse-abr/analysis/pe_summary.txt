@@ -1,0 +1,40 @@
+invalid compressed int: leading byte: 0xf8
+invalid compressed int: leading byte: 0xe8
+invalid compressed int: leading byte: 0xff
+invalid compressed int: leading byte: 0xed
+invalid compressed int: leading byte: 0xe3
+invalid compressed int: leading byte: 0xe9
+wrote /Users/mac/AI/Project/eclipse-abr/analysis/pe_manifest.json (194 PE files)
+Global_VC_CRT_f0.51D569E0_8A28_11D2_B962_006097C4DE24     278581  filter,threshold
+_0AD24E993934448BBF4FEF92D7EB9830                     2732032  stimulus
+_14D062B1E75C457B9A798692209BCA3E.E2918BE0CDCB4ECA8E322B76D5497086     325120  latency
+IACommonControls                                       522752  filter
+Demant.PlatformInternal.Tools                          152064  filter,analysis,noise
+_37E19F11B3CC4DE688D0E486827E2EC1                      110674  wave
+_3B24A979051244E793BDBB847B20AD63                       65602  reject
+Assr                                                    24576  assr
+Demant.CommonTools                                     326144  filter,analysis
+MathNet.Numerics                                      1590272  reject,analysis,residual
+_4E9D1AF80BC64625B8A2A1FB6846CAB2.E2918BE0CDCB4ECA8E322B76D5497086     283136  latency
+_5148FD01DFCC4C99A297003305C9A658                     4268120  stimulus
+_520D63B9A1B141E684FABA6B3F779B91                       36926  average,bayesian,noise
+PdfSharp                                               659456  filter
+_736716A96AEB48449D69D33A14E016B8                     3403776  stimulus
+MathNet.Filtering                                       39424  filter,response,noise
+_827D8A5C9BCC45CD982E9C1A5D896762                     3403776  stimulus
+System.Core                                            667648  mark,algorithm
+Demant.PlatformInternal.Interface.HardwareControl       39424  abr,assr,wave,filter,analysis,sweep
+Ia.MessageBus                                           22016  analysis,response
+_A486413B69B744F08652F0D2A06A6081                      110674  wave
+System.Memory                                          142240  analysis
+_AAA00C83A3894BA19D28E87FCD2DCE43                      765952  stimulus
+PdfSharp.Xps                                           145408  sweep
+Demant.Interface.Hardware                              295936  abr,assr,waveform,wave,peak,latency,average,filter
+System.Net.Http                                        199528  response
+PdfSharp-WPF                                           633856  filter
+System.Security.Cryptography.Algorithms                 24904  algorithm
+Era                                                     24064  abr
+Demant.PlatformInternal.EpCore                         166912  abr,waveform,wave,latency,average,filter,reject,bayesian
+_E0702124128D4E9D85339D902BEE191B                      110674  wave
+_EF04C762AFDC4361A19FA31606287C02                      110674  wave
+_EFBF3D2D38094625A6C7A2A6A5B3F1AE                       40960  detector

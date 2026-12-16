@@ -1,0 +1,4870 @@
+# Demant.PlatformInternal.Tools.dll
+
+## type Demant.PlatformInternal.Tools.FilterTools.BiquadCoefficients
+
+method HighPass (static public) rva=0x3701
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c1f60>
+  0001: ldarg.0
+  0002: ldc.i4.5
+  0003: ldarg.1
+  0004: ldarg.2
+  0005: ldarg.3
+  0006: call         <6:96 AttributeError>
+  000B: ret
+
+method LowPass (static public) rva=0x370D
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2040>
+  0001: ldarg.0
+  0002: ldc.i4.4
+  0003: ldarg.1
+  0004: ldarg.2
+  0005: ldarg.3
+  0006: call         <6:96 AttributeError>
+  000B: ret
+
+method BandPass (static public) rva=0x3719
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2120>
+  0001: ldarg.0
+  0002: ldc.i4.3
+  0003: ldarg.1
+  0004: ldarg.2
+  0005: ldarg.3
+  0006: call         <6:96 AttributeError>
+  000B: ret
+
+method Coefficients (static private) rva=0x3728
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2200>
+  000C: ldc.r8       10.0
+  0015: ldarg.3
+  0016: ldc.r8       40.0
+  001F: div
+  0020: call         <10:43 AttributeError>
+  0025: stloc.0
+  0026: ldc.r8       6.283185307179586
+  002F: ldarg.2
+  0030: ldarg.0
+  0031: div
+  0032: mul
+  0033: dup
+  0034: call         <10:50 AttributeError>
+  0039: stloc.1
+  003A: dup
+  003B: call         <10:53 AttributeError>
+  0040: stloc.2
+  0041: ldloc.1
+  0042: ldc.r8       2.0
+  004B: ldarg.s      argument(0x0004)
+  004D: mul
+  004E: div
+  004F: stloc.3
+  0050: ldloc.0
+  0051: call         <10:75 AttributeError>
+  0056: ldarg.s      argument(0x0004)
+  0058: div
+  0059: stloc.s      local(0x0004)
+  005B: neg
+  005C: call         <10:42 AttributeError>
+  0061: stloc.s      local(0x0005)
+  0063: ldarg.1
+  0064: switch       [142, 233, 290, 373, 435, 538, 642, 856]
+  0089: br           1067
+  008E: ldc.r8       1.0
+  0097: ldloc.3
+  0098: ldloc.0
+  0099: mul
+  009A: add
+  009B: stloc.s      local(0x0009)
+  009D: ldc.r8       -2.0
+  00A6: ldloc.2
+  00A7: mul
+  00A8: stloc.s      local(0x000A)
+  00AA: ldc.r8       1.0
+  00B3: ldloc.3
+  00B4: ldloc.0
+  00B5: mul
+  00B6: sub
+  00B7: stloc.s      local(0x000B)
+  00B9: ldc.r8       1.0
+  00C2: ldloc.3
+  00C3: ldloc.0
+  00C4: div
+  00C5: add
+  00C6: stloc.s      local(0x0006)
+  00C8: ldc.r8       2.0
+  00D1: ldloc.2
+  00D2: mul
+  00D3: stloc.s      local(0x0007)
+  00D5: ldc.r8       -1.0
+  00DE: ldloc.3
+  00DF: ldloc.0
+  00E0: div
+  00E1: add
+  00E2: stloc.s      local(0x0008)
+  00E4: br           1073
+  00E9: ldloc.s      local(0x0005)
+  00EB: stloc.s      local(0x0009)
+  00ED: ldc.r8       -1.0
+  00F6: stloc.s      local(0x000A)
+  00F8: ldc.r8       0.0
+  0101: stloc.s      local(0x000B)
+  0103: ldc.r8       1.0
+  010C: stloc.s      local(0x0006)
+  010E: ldloc.s      local(0x0005)
+  0110: stloc.s      local(0x0007)
+  0112: ldc.r8       0.0
+  011B: stloc.s      local(0x0008)
+  011D: br           1073
+  0122: ldc.r8       1.0
+  012B: ldloc.1
+  012C: sub
+  012D: stloc.s      local(0x0009)
+  012F: ldc.r8       -2.0
+  0138: ldloc.2
+  0139: mul
+  013A: stloc.s      local(0x000A)
+  013C: ldc.r8       1.0
+  0145: ldloc.1
+  0146: add
+  0147: stloc.s      local(0x000B)
+  0149: ldc.r8       1.0
+  0152: ldloc.1
+  0153: add
+  0154: stloc.s      local(0x0006)
+  0156: ldc.r8       2.0
+  015F: ldloc.2
+  0160: mul
+  0161: stloc.s      local(0x0007)
+  0163: ldloc.1
+  0164: ldc.r8       1.0
+  016D: sub
+  016E: stloc.s      local(0x0008)
+  0170: br           1073
+  0175: ldloc.3
+  0176: stloc.s      local(0x0009)
+  0178: ldc.r8       0.0
+  0181: stloc.s      local(0x000A)
+  0183: ldloc.3
+  0184: neg
+  0185: stloc.s      local(0x000B)
+  0187: ldc.r8       1.0
+  0190: ldloc.3
+  0191: add
+  0192: stloc.s      local(0x0006)
+  0194: ldc.r8       2.0
+  019D: ldloc.2
+  019E: mul
+  019F: stloc.s      local(0x0007)
+  01A1: ldloc.3
+  01A2: ldc.r8       1.0
+  01AB: sub
+  01AC: stloc.s      local(0x0008)
+  01AE: br           1073
+  01B3: ldc.r8       1.0
+  01BC: ldloc.2
+  01BD: sub
+  01BE: ldc.r8       0.5
+  01C7: mul
+  01C8: stloc.s      local(0x0009)
+  01CA: ldc.r8       1.0
+  01D3: ldloc.2
+  01D4: sub
+  01D5: stloc.s      local(0x000A)
+  01D7: ldc.r8       1.0
+  01E0: ldloc.2
+  01E1: sub
+  01E2: ldc.r8       0.5
+  01EB: mul
+  01EC: stloc.s      local(0x000B)
+  01EE: ldc.r8       1.0
+  01F7: ldloc.3
+  01F8: add
+  01F9: stloc.s      local(0x0006)
+  01FB: ldc.r8       2.0
+  0204: ldloc.2
+  0205: mul
+  0206: stloc.s      local(0x0007)
+  0208: ldloc.3
+  0209: ldc.r8       1.0
+  0212: sub
+  0213: stloc.s      local(0x0008)
+  0215: br           1073
+  021A: ldc.r8       1.0
+  0223: ldloc.2
+  0224: add
+  0225: ldc.r8       0.5
+  022E: mul
+  022F: stloc.s      local(0x0009)
+  0231: ldloc.2
+  0232: ldc.r8       1.0
+  023B: add
+  023C: neg
+  023D: stloc.s      local(0x000A)
+  023F: ldc.r8       1.0
+  0248: ldloc.2
+  0249: add
+  024A: ldc.r8       0.5
+  0253: mul
+  0254: stloc.s      local(0x000B)
+  0256: ldc.r8       1.0
+  025F: ldloc.3
+  0260: add
+  0261: stloc.s      local(0x0006)
+  0263: ldc.r8       2.0
+  026C: ldloc.2
+  026D: mul
+  026E: stloc.s      local(0x0007)
+  0270: ldloc.3
+  0271: ldc.r8       1.0
+  027A: sub
+  027B: stloc.s      local(0x0008)
+  027D: br           1073
+  0282: ldloc.0
+  0283: ldloc.0
+  0284: ldc.r8       1.0
+  028D: add
+  028E: ldloc.0
+  028F: ldc.r8       1.0
+  0298: sub
+  0299: ldloc.2
+  029A: mul
+  029B: sub
+  029C: ldloc.s      local(0x0004)
+  029E: ldloc.1
+  029F: mul
+  02A0: add
+  02A1: mul
+  02A2: stloc.s      local(0x0009)
+  02A4: ldc.r8       2.0
+  02AD: ldloc.0
+  02AE: mul
+  02AF: ldloc.0
+  02B0: ldc.r8       1.0
+  02B9: sub
+  02BA: ldloc.0
+  02BB: ldc.r8       1.0
+  02C4: add
+  02C5: ldloc.2
+  02C6: mul
+  02C7: sub
+  02C8: mul
+  02C9: stloc.s      local(0x000A)
+  02CB: ldloc.0
+  02CC: ldloc.0
+  02CD: ldc.r8       1.0
+  02D6: add
+  02D7: ldloc.0
+  02D8: ldc.r8       1.0
+  02E1: sub
+  02E2: ldloc.2
+  02E3: mul
+  02E4: sub
+  02E5: ldloc.s      local(0x0004)
+  02E7: ldloc.1
+  02E8: mul
+  02E9: sub
+  02EA: mul
+  02EB: stloc.s      local(0x000B)
+  02ED: ldloc.0
+  02EE: ldc.r8       1.0
+  02F7: add
+  02F8: ldloc.0
+  02F9: ldc.r8       1.0
+  0302: sub
+  0303: ldloc.2
+  0304: mul
+  0305: add
+  0306: ldloc.s      local(0x0004)
+  0308: ldloc.1
+  0309: mul
+  030A: add
+  030B: stloc.s      local(0x0006)
+  030D: ldc.r8       2.0
+  0316: ldloc.0
+  0317: ldc.r8       1.0
+  0320: sub
+  0321: ldloc.0
+  0322: ldc.r8       1.0
+  032B: add
+  032C: ldloc.2
+  032D: mul
+  032E: add
+  032F: mul
+  0330: stloc.s      local(0x0007)
+  0332: ldloc.0
+  0333: ldc.r8       1.0
+  033C: add
+  033D: ldloc.0
+  033E: ldc.r8       1.0
+  0347: sub
+  0348: ldloc.2
+  0349: mul
+  034A: add
+  034B: ldloc.s      local(0x0004)
+  034D: ldloc.1
+  034E: mul
+  034F: sub
+  0350: neg
+  0351: stloc.s      local(0x0008)
+  0353: br           1073
+  0358: ldloc.0
+  0359: ldloc.0
+  035A: ldc.r8       1.0
+  0363: add
+  0364: ldloc.0
+  0365: ldc.r8       1.0
+  036E: sub
+  036F: ldloc.2
+  0370: mul
+  0371: add
+  0372: ldloc.s      local(0x0004)
+  0374: ldloc.1
+  0375: mul
+  0376: add
+  0377: mul
+  0378: stloc.s      local(0x0009)
+  037A: ldc.r8       -2.0
+  0383: ldloc.0
+  0384: mul
+  0385: ldloc.0
+  0386: ldc.r8       1.0
+  038F: sub
+  0390: ldloc.0
+  0391: ldc.r8       1.0
+  039A: add
+  039B: ldloc.2
+  039C: mul
+  039D: add
+  039E: mul
+  039F: stloc.s      local(0x000A)
+  03A1: ldloc.0
+  03A2: ldloc.0
+  03A3: ldc.r8       1.0
+  03AC: add
+  03AD: ldloc.0
+  03AE: ldc.r8       1.0
+  03B7: sub
+  03B8: ldloc.2
+  03B9: mul
+  03BA: add
+  03BB: ldloc.s      local(0x0004)
+  03BD: ldloc.1
+  03BE: mul
+  03BF: sub
+  03C0: mul
+  03C1: stloc.s      local(0x000B)
+  03C3: ldloc.0
+  03C4: ldc.r8       1.0
+  03CD: add
+  03CE: ldloc.0
+  03CF: ldc.r8       1.0
+  03D8: sub
+  03D9: ldloc.2
+  03DA: mul
+  03DB: sub
+  03DC: ldloc.s      local(0x0004)
+  03DE: ldloc.1
+  03DF: mul
+  03E0: add
+  03E1: stloc.s      local(0x0006)
+  03E3: ldc.r8       -2.0
+  03EC: ldloc.0
+  03ED: ldc.r8       1.0
+  03F6: sub
+  03F7: ldloc.0
+  03F8: ldc.r8       1.0
+  0401: add
+  0402: ldloc.2
+  0403: mul
+  0404: sub
+  0405: mul
+  0406: stloc.s      local(0x0007)
+  0408: ldloc.0
+  0409: ldc.r8       1.0
+  0412: add
+  0413: ldloc.0
+  0414: ldc.r8       1.0
+  041D: sub
+  041E: ldloc.2
+  041F: mul
+  0420: sub
+  0421: ldloc.s      local(0x0004)
+  0423: ldloc.1
+  0424: mul
+  0425: sub
+  0426: neg
+  0427: stloc.s      local(0x0008)
+  0429: br.s         1073
+  042B: newobj       <10:76 AttributeError>
+  0430: throw
+  0431: ldc.i4.6
+  0432: newarr       <1:88 AttributeError>
+  0437: dup
+  0438: ldc.i4.0
+  0439: ldloc.s      local(0x0009)
+  043B: stelem.r8
+  043C: dup
+  043D: ldc.i4.1
+  043E: ldloc.s      local(0x000A)
+  0440: stelem.r8
+  0441: dup
+  0442: ldc.i4.2
+  0443: ldloc.s      local(0x000B)
+  0445: stelem.r8
+  0446: dup
+  0447: ldc.i4.3
+  0448: ldloc.s      local(0x0006)
+  044A: stelem.r8
+  044B: dup
+  044C: ldc.i4.4
+  044D: ldloc.s      local(0x0007)
+  044F: stelem.r8
+  0450: dup
+  0451: ldc.i4.5
+  0452: ldloc.s      local(0x0008)
+  0454: stelem.r8
+  0455: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.BiquadFilter
+field a1 : <dnfile.stream.HeapItemBinary object at 0x109038f30>
+field a2 : <dnfile.stream.HeapItemBinary object at 0x109039010>
+field b0 : <dnfile.stream.HeapItemBinary object at 0x1090390f0>
+field b1 : <dnfile.stream.HeapItemBinary object at 0x1090391d0>
+field b2 : <dnfile.stream.HeapItemBinary object at 0x1090392b0>
+field z1 : <dnfile.stream.HeapItemBinary object at 0x109039390>
+field z2 : <dnfile.stream.HeapItemBinary object at 0x109039470>
+field size : <dnfile.stream.HeapItemBinary object at 0x109039550>
+
+method .ctor (public) rva=0x3B80
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c22e0>
+  000C: ldarg.0
+  000D: call         <6:129 AttributeError>
+  0012: ldarg.1
+  0013: brtrue.s     32
+  0015: ldstr        <112:685 AttributeError>
+  001A: newobj       <10:77 AttributeError>
+  001F: throw
+  0020: ldarg.1
+  0021: ldlen
+  0022: conv.i4
+  0023: ldc.i4.6
+  0024: beq.s        49
+  0026: ldstr        <112:711 AttributeError>
+  002B: newobj       <10:72 AttributeError>
+  0030: throw
+  0031: ldarg.1
+  0032: ldc.i4.0
+  0033: ldelem.r8
+  0034: ldc.r8       1.0
+  003D: beq.s        74
+  003F: ldstr        <112:779 AttributeError>
+  0044: newobj       <10:72 AttributeError>
+  0049: throw
+  004A: ldarg.0
+  004B: ldarg.1
+  004C: ldc.i4.1
+  004D: ldelem.r8
+  004E: stfld        <4:75 AttributeError>
+  0053: ldarg.0
+  0054: ldarg.1
+  0055: ldc.i4.2
+  0056: ldelem.r8
+  0057: stfld        <4:76 AttributeError>
+  005C: ldarg.0
+  005D: ldarg.1
+  005E: ldc.i4.3
+  005F: ldelem.r8
+  0060: stfld        <4:77 AttributeError>
+  0065: ldarg.0
+  0066: ldarg.1
+  0067: ldc.i4.4
+  0068: ldelem.r8
+  0069: stfld        <4:78 AttributeError>
+  006E: ldarg.0
+  006F: ldarg.1
+  0070: ldc.i4.5
+  0071: ldelem.r8
+  0072: stfld        <4:79 AttributeError>
+  0077: ret
+
+method SingleSample (public) rva=0x3BF8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c23c0>
+  000C: ldarg.1
+  000D: ldarg.0
+  000E: ldfld        <4:80 AttributeError>
+  0013: ldarg.0
+  0014: ldfld        <4:75 AttributeError>
+  0019: mul
+  001A: sub
+  001B: ldarg.0
+  001C: ldfld        <4:81 AttributeError>
+  0021: ldarg.0
+  0022: ldfld        <4:76 AttributeError>
+  0027: mul
+  0028: sub
+  0029: stloc.0
+  002A: ldloc.0
+  002B: ldarg.0
+  002C: ldfld        <4:77 AttributeError>
+  0031: mul
+  0032: ldarg.0
+  0033: ldfld        <4:80 AttributeError>
+  0038: ldarg.0
+  0039: ldfld        <4:78 AttributeError>
+  003E: mul
+  003F: add
+  0040: ldarg.0
+  0041: ldfld        <4:81 AttributeError>
+  0046: ldarg.0
+  0047: ldfld        <4:79 AttributeError>
+  004C: mul
+  004D: add
+  004E: ldarg.0
+  004F: ldarg.0
+  0050: ldfld        <4:80 AttributeError>
+  0055: stfld        <4:81 AttributeError>
+  005A: ldarg.0
+  005B: ldloc.0
+  005C: stfld        <4:80 AttributeError>
+  0061: ret
+
+method MultipleSamples (public) rva=0x3C5C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c24a0>
+  000C: ldarg.1
+  000D: brtrue.s     16
+  000F: ret
+  0010: ldc.i4.0
+  0011: stloc.0
+  0012: br.s         114
+  0014: ldarg.1
+  0015: ldloc.0
+  0016: ldelem.r8
+  0017: ldarg.0
+  0018: ldfld        <4:80 AttributeError>
+  001D: ldarg.0
+  001E: ldfld        <4:75 AttributeError>
+  0023: mul
+  0024: sub
+  0025: ldarg.0
+  0026: ldfld        <4:81 AttributeError>
+  002B: ldarg.0
+  002C: ldfld        <4:76 AttributeError>
+  0031: mul
+  0032: sub
+  0033: stloc.1
+  0034: ldarg.1
+  0035: ldloc.0
+  0036: ldloc.1
+  0037: ldarg.0
+  0038: ldfld        <4:77 AttributeError>
+  003D: mul
+  003E: ldarg.0
+  003F: ldfld        <4:80 AttributeError>
+  0044: ldarg.0
+  0045: ldfld        <4:78 AttributeError>
+  004A: mul
+  004B: add
+  004C: ldarg.0
+  004D: ldfld        <4:81 AttributeError>
+  0052: ldarg.0
+  0053: ldfld        <4:79 AttributeError>
+  0058: mul
+  0059: add
+  005A: stelem.r8
+  005B: ldarg.0
+  005C: ldarg.0
+  005D: ldfld        <4:80 AttributeError>
+  0062: stfld        <4:81 AttributeError>
+  0067: ldarg.0
+  0068: ldloc.1
+  0069: stfld        <4:80 AttributeError>
+  006E: ldloc.0
+  006F: ldc.i4.1
+  0070: add
+  0071: stloc.0
+  0072: ldloc.0
+  0073: ldarg.1
+  0074: ldlen
+  0075: conv.i4
+  0076: blt.s        20
+  0078: ret
+
+method Reset (public) rva=0x3CD5
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2580>
+  0001: ldarg.0
+  0002: ldc.r8       0.0
+  000B: stfld        <4:80 AttributeError>
+  0010: ldarg.0
+  0011: ldc.r8       0.0
+  001A: stfld        <4:81 AttributeError>
+  001F: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.Butterworth
+field gain : <dnfile.stream.HeapItemBinary object at 0x109039630>
+field filter : <dnfile.stream.HeapItemBinary object at 0x109039710>
+
+method .ctor (public) rva=0x3CF5
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2660>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: call         <43:17 AttributeError>
+  000E: stfld        <4:83 AttributeError>
+  0013: ldarg.0
+  0014: ldarg.1
+  0015: ldc.i4.6
+  0016: call         <43:11 AttributeError>
+  001B: call         <43:6 AttributeError>
+  0020: newobj       <10:79 AttributeError>
+  0025: stfld        <4:84 AttributeError>
+  002A: ret
+
+method SingleSample (public) rva=0x3D20
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2740>
+  0001: ldarg.0
+  0002: ldfld        <4:84 AttributeError>
+  0007: ldarg.1
+  0008: callvirt     <10:80 AttributeError>
+  000D: ret
+
+method MultipleSamples (public) rva=0x3D30
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2820>
+  000C: ldarg.0
+  000D: ldfld        <4:84 AttributeError>
+  0012: ldarg.1
+  0013: callvirt     <10:81 AttributeError>
+  0018: stloc.0
+  0019: ldc.i4.0
+  001A: stloc.1
+  001B: br.s         39
+  001D: ldarg.1
+  001E: ldloc.1
+  001F: ldloc.0
+  0020: ldloc.1
+  0021: ldelem.r8
+  0022: stelem.r8
+  0023: ldloc.1
+  0024: ldc.i4.1
+  0025: add
+  0026: stloc.1
+  0027: ldloc.1
+  0028: ldarg.1
+  0029: ldlen
+  002A: conv.i4
+  002B: blt.s        29
+  002D: ret
+
+method Reset (public) rva=0x3D5E
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2900>
+  0001: ldarg.0
+  0002: ldfld        <4:84 AttributeError>
+  0007: callvirt     <10:82 AttributeError>
+  000C: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.CollectionFilter
+field filters : <dnfile.stream.HeapItemBinary object at 0x1090397f0>
+
+method .ctor (public) rva=0x3D6B
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c29e0>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: stfld        <4:85 AttributeError>
+  000E: ret
+
+method .ctor (public) rva=0x3D7A
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2ac0>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ret
+
+method AddFilter (public) rva=0x3D84
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2ba0>
+  000C: ldarg.0
+  000D: ldfld        <4:85 AttributeError>
+  0012: brtrue.s     42
+  0014: ldarg.0
+  0015: ldc.i4.1
+  0016: newarr       <2:36 AttributeError>
+  001B: stfld        <4:85 AttributeError>
+  0020: ldarg.0
+  0021: ldfld        <4:85 AttributeError>
+  0026: ldc.i4.0
+  0027: ldarg.1
+  0028: stelem.ref
+  0029: ret
+  002A: ldarg.0
+  002B: ldfld        <4:85 AttributeError>
+  0030: stloc.0
+  0031: ldarg.0
+  0032: ldloc.0
+  0033: ldlen
+  0034: conv.i4
+  0035: ldc.i4.1
+  0036: add
+  0037: newarr       <2:36 AttributeError>
+  003C: stfld        <4:85 AttributeError>
+  0041: ldloc.0
+  0042: ldarg.0
+  0043: ldfld        <4:85 AttributeError>
+  0048: ldc.i4.0
+  0049: callvirt     <10:83 AttributeError>
+  004E: ldarg.0
+  004F: ldfld        <4:85 AttributeError>
+  0054: ldloc.0
+  0055: ldlen
+  0056: conv.i4
+  0057: ldarg.1
+  0058: stelem.ref
+  0059: ret
+
+method get_Count (public) rva=0x3DDE
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2c80>
+  0001: ldarg.0
+  0002: ldfld        <4:85 AttributeError>
+  0007: brtrue.s     11
+  0009: ldc.i4.0
+  000A: ret
+  000B: ldarg.0
+  000C: ldfld        <4:85 AttributeError>
+  0011: ldlen
+  0012: conv.i4
+  0013: ret
+
+method SingleSample (public) rva=0x3DF4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2d60>
+  000C: ldarg.1
+  000D: stloc.0
+  000E: ldarg.0
+  000F: ldfld        <4:85 AttributeError>
+  0014: stloc.1
+  0015: ldc.i4.0
+  0016: stloc.2
+  0017: br.s         44
+  0019: ldloc.1
+  001A: ldloc.2
+  001B: ldelem.ref
+  001C: stloc.3
+  001D: ldloc.3
+  001E: brfalse.s    40
+  0020: ldloc.3
+  0021: ldloc.0
+  0022: callvirt     <6:140 AttributeError>
+  0027: stloc.0
+  0028: ldloc.2
+  0029: ldc.i4.1
+  002A: add
+  002B: stloc.2
+  002C: ldloc.2
+  002D: ldloc.1
+  002E: ldlen
+  002F: conv.i4
+  0030: blt.s        25
+  0032: ldloc.0
+  0033: ret
+
+method MultipleSamples (public) rva=0x3E28
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2e40>
+  000C: ldarg.0
+  000D: ldfld        <4:85 AttributeError>
+  0012: stloc.0
+  0013: ldc.i4.0
+  0014: stloc.1
+  0015: br.s         41
+  0017: ldloc.0
+  0018: ldloc.1
+  0019: ldelem.ref
+  001A: stloc.2
+  001B: ldloc.2
+  001C: brfalse.s    37
+  001E: ldloc.2
+  001F: ldarg.1
+  0020: callvirt     <6:141 AttributeError>
+  0025: ldloc.1
+  0026: ldc.i4.1
+  0027: add
+  0028: stloc.1
+  0029: ldloc.1
+  002A: ldloc.0
+  002B: ldlen
+  002C: conv.i4
+  002D: blt.s        23
+  002F: ret
+
+method Reset (public) rva=0x3E58
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c2f20>
+  000C: ldarg.0
+  000D: ldfld        <4:85 AttributeError>
+  0012: stloc.0
+  0013: ldc.i4.0
+  0014: stloc.1
+  0015: br.s         40
+  0017: ldloc.0
+  0018: ldloc.1
+  0019: ldelem.ref
+  001A: stloc.2
+  001B: ldloc.2
+  001C: brfalse.s    36
+  001E: ldloc.2
+  001F: callvirt     <6:142 AttributeError>
+  0024: ldloc.1
+  0025: ldc.i4.1
+  0026: add
+  0027: stloc.1
+  0028: ldloc.1
+  0029: ldloc.0
+  002A: ldlen
+  002B: conv.i4
+  002C: blt.s        23
+  002E: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.DoubleSimpleIirFilter
+field filter1 : <dnfile.stream.HeapItemBinary object at 0x1090398d0>
+field filter2 : <dnfile.stream.HeapItemBinary object at 0x1090399b0>
+field gain : <dnfile.stream.HeapItemBinary object at 0x109039a90>
+
+method .ctor (public) rva=0x3E87
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3000>
+  0001: ldarg.0
+  0002: call         <6:129 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: newobj       <6:177 AttributeError>
+  000E: stfld        <4:86 AttributeError>
+  0013: ldarg.0
+  0014: ldarg.2
+  0015: newobj       <6:177 AttributeError>
+  001A: stfld        <4:87 AttributeError>
+  001F: ldarg.0
+  0020: ldarg.3
+  0021: stfld        <4:88 AttributeError>
+  0026: ret
+
+method SingleSample (public) rva=0x3EB0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c30e0>
+  000C: ldarg.0
+  000D: ldfld        <4:86 AttributeError>
+  0012: ldarg.1
+  0013: callvirt     <6:126 AttributeError>
+  0018: stloc.0
+  0019: ldarg.0
+  001A: ldfld        <4:87 AttributeError>
+  001F: ldloc.0
+  0020: callvirt     <6:126 AttributeError>
+  0025: stloc.0
+  0026: ldloc.0
+  0027: ldarg.0
+  0028: ldfld        <4:88 AttributeError>
+  002D: mul
+  002E: ret
+
+method Reset (public) rva=0x3EDF
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c31c0>
+  0001: ldarg.0
+  0002: ldfld        <4:86 AttributeError>
+  0007: callvirt     <6:127 AttributeError>
+  000C: ldarg.0
+  000D: ldfld        <4:87 AttributeError>
+  0012: callvirt     <6:127 AttributeError>
+  0017: ret
+
+method MultipleSamples (public) rva=0x3EF8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c32a0>
+  000C: ldarg.0
+  000D: ldfld        <4:86 AttributeError>
+  0012: ldarg.1
+  0013: callvirt     <6:128 AttributeError>
+  0018: ldarg.0
+  0019: ldfld        <4:87 AttributeError>
+  001E: ldarg.1
+  001F: callvirt     <6:128 AttributeError>
+  0024: ldc.i4.0
+  0025: stloc.0
+  0026: br.s         61
+  0028: ldarg.1
+  0029: ldloc.0
+  002A: ldelema      <1:88 AttributeError>
+  002F: dup
+  0030: ldind.r8
+  0031: ldarg.0
+  0032: ldfld        <4:88 AttributeError>
+  0037: mul
+  0038: stind.r8
+  0039: ldloc.0
+  003A: ldc.i4.1
+  003B: add
+  003C: stloc.0
+  003D: ldloc.0
+  003E: ldarg.1
+  003F: ldlen
+  0040: conv.i4
+  0041: blt.s        40
+  0043: ret
+
+method Clone (public) rva=0x3F3C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3380>
+  0001: ldarg.0
+  0002: ldfld        <4:86 AttributeError>
+  0007: callvirt     <6:178 AttributeError>
+  000C: ldarg.0
+  000D: ldfld        <4:87 AttributeError>
+  0012: callvirt     <6:178 AttributeError>
+  0017: ldarg.0
+  0018: ldfld        <4:88 AttributeError>
+  001D: newobj       <6:112 AttributeError>
+  0022: ret
+
+method ToString (public) rva=0x3F5F
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3460>
+  0001: ldstr        <112:803 AttributeError>
+  0006: ldarg.0
+  0007: ldfld        <4:86 AttributeError>
+  000C: ldarg.0
+  000D: ldfld        <4:87 AttributeError>
+  0012: ldarg.0
+  0013: ldfld        <4:88 AttributeError>
+  0018: box          <1:88 AttributeError>
+  001D: call         <10:84 AttributeError>
+  0022: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.DummyFirFilter
+field order : <dnfile.stream.HeapItemBinary object at 0x109039b70>
+field firstSample : <dnfile.stream.HeapItemBinary object at 0x109039c50>
+field filterQueue : <dnfile.stream.HeapItemBinary object at 0x109039d30>
+
+method .ctor (public) rva=0x3F82
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3540>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: stfld        <4:89 AttributeError>
+  000E: ldarg.0
+  000F: newobj       <10:85 AttributeError>
+  0014: stfld        <4:91 AttributeError>
+  0019: ret
+
+method SingleSample (public) rva=0x3F9C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3620>
+  000C: ldarg.0
+  000D: ldfld        <4:91 AttributeError>
+  0012: ldarg.1
+  0013: callvirt     <10:86 AttributeError>
+  0018: ldarg.0
+  0019: ldfld        <4:91 AttributeError>
+  001E: callvirt     <10:87 AttributeError>
+  0023: ldc.i4.1
+  0024: bne.un.s     45
+  0026: ldarg.0
+  0027: ldarg.1
+  0028: stfld        <4:90 AttributeError>
+  002D: ldarg.0
+  002E: ldfld        <4:91 AttributeError>
+  0033: callvirt     <10:87 AttributeError>
+  0038: ldarg.0
+  0039: ldfld        <4:89 AttributeError>
+  003E: ldc.i4.2
+  003F: div
+  0040: bge.s        73
+  0042: ldarg.0
+  0043: ldfld        <4:90 AttributeError>
+  0048: ret
+  0049: ldarg.0
+  004A: ldfld        <4:91 AttributeError>
+  004F: callvirt     <10:88 AttributeError>
+  0054: ret
+
+method MultipleSamples (public) rva=0x3FF4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3700>
+  000C: ldarg.1
+  000D: ldarg.0
+  000E: dup
+  000F: ldvirtftn    <6:119 AttributeError>
+  0015: newobj       <10:48 AttributeError>
+  001A: call         <43:7 AttributeError>
+  001F: call         <43:6 AttributeError>
+  0024: stloc.0
+  0025: ldc.i4.0
+  0026: stloc.1
+  0027: br.s         51
+  0029: ldarg.1
+  002A: ldloc.1
+  002B: ldloc.0
+  002C: ldloc.1
+  002D: ldelem.r8
+  002E: stelem.r8
+  002F: ldloc.1
+  0030: ldc.i4.1
+  0031: add
+  0032: stloc.1
+  0033: ldloc.1
+  0034: ldarg.1
+  0035: ldlen
+  0036: conv.i4
+  0037: blt.s        41
+  0039: ret
+
+method Reset (public) rva=0x402E
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c37e0>
+  0001: ldarg.0
+  0002: ldfld        <4:91 AttributeError>
+  0007: callvirt     <10:89 AttributeError>
+  000C: ldarg.0
+  000D: ldc.r8       1.7976931348623157e+308
+  0016: stfld        <4:90 AttributeError>
+  001B: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.EquivalentFreeFieldFilter
+field filters : <dnfile.stream.HeapItemBinary object at 0x109039e10>
+field gain : <dnfile.stream.HeapItemBinary object at 0x109039ef0>
+
+method .ctor (public) rva=0x404C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c38c0>
+  000C: ldarg.0
+  000D: call         <10:29 AttributeError>
+  0012: ldarg.0
+  0013: ldarg.2
+  0014: stfld        <4:93 AttributeError>
+  0019: ldarg.0
+  001A: ldc.i4.3
+  001B: newarr       <2:26 AttributeError>
+  0020: stfld        <4:92 AttributeError>
+  0025: ldc.i4.0
+  0026: stloc.0
+  0027: br.s         61
+  0029: ldarg.0
+  002A: ldfld        <4:92 AttributeError>
+  002F: ldloc.0
+  0030: ldarg.1
+  0031: ldloc.0
+  0032: ldelem.ref
+  0033: newobj       <6:97 AttributeError>
+  0038: stelem.ref
+  0039: ldloc.0
+  003A: ldc.i4.1
+  003B: add
+  003C: stloc.0
+  003D: ldloc.0
+  003E: ldarg.1
+  003F: ldlen
+  0040: conv.i4
+  0041: blt.s        41
+  0043: ret
+
+method SingleSample (public) rva=0x4090
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c39a0>
+  000C: ldarg.1
+  000D: stloc.0
+  000E: ldarg.0
+  000F: ldfld        <4:92 AttributeError>
+  0014: stloc.1
+  0015: ldc.i4.0
+  0016: stloc.2
+  0017: br.s         39
+  0019: ldloc.1
+  001A: ldloc.2
+  001B: ldelem.ref
+  001C: ldloc.0
+  001D: callvirt     <6:126 AttributeError>
+  0022: stloc.0
+  0023: ldloc.2
+  0024: ldc.i4.1
+  0025: add
+  0026: stloc.2
+  0027: ldloc.2
+  0028: ldloc.1
+  0029: ldlen
+  002A: conv.i4
+  002B: blt.s        25
+  002D: ldloc.0
+  002E: ldarg.0
+  002F: ldfld        <4:93 AttributeError>
+  0034: mul
+  0035: ret
+
+method MultipleSamples (public) rva=0x40C8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3a80>
+  000C: ldarg.0
+  000D: ldfld        <4:92 AttributeError>
+  0012: stloc.0
+  0013: ldc.i4.0
+  0014: stloc.1
+  0015: br.s         36
+  0017: ldloc.0
+  0018: ldloc.1
+  0019: ldelem.ref
+  001A: ldarg.1
+  001B: callvirt     <6:128 AttributeError>
+  0020: ldloc.1
+  0021: ldc.i4.1
+  0022: add
+  0023: stloc.1
+  0024: ldloc.1
+  0025: ldloc.0
+  0026: ldlen
+  0027: conv.i4
+  0028: blt.s        23
+  002A: ldc.i4.0
+  002B: stloc.2
+  002C: br.s         67
+  002E: ldarg.1
+  002F: ldloc.2
+  0030: ldelema      <1:88 AttributeError>
+  0035: dup
+  0036: ldind.r8
+  0037: ldarg.0
+  0038: ldfld        <4:93 AttributeError>
+  003D: mul
+  003E: stind.r8
+  003F: ldloc.2
+  0040: ldc.i4.1
+  0041: add
+  0042: stloc.2
+  0043: ldloc.2
+  0044: ldarg.1
+  0045: ldlen
+  0046: conv.i4
+  0047: blt.s        46
+  0049: ret
+
+method Reset (public) rva=0x4114
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3b60>
+  000C: ldarg.0
+  000D: ldfld        <4:92 AttributeError>
+  0012: stloc.0
+  0013: ldc.i4.0
+  0014: stloc.1
+  0015: br.s         35
+  0017: ldloc.0
+  0018: ldloc.1
+  0019: ldelem.ref
+  001A: callvirt     <6:127 AttributeError>
+  001F: ldloc.1
+  0020: ldc.i4.1
+  0021: add
+  0022: stloc.1
+  0023: ldloc.1
+  0024: ldloc.0
+  0025: ldlen
+  0026: conv.i4
+  0027: blt.s        23
+  0029: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.FilterBase
+
+method SingleSample (public) rva=0x0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3c40>
+  <no body>
+
+method Reset (public) rva=0x0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3d20>
+  <no body>
+
+method MultipleSamples (public) rva=0x4140
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3e00>
+  000C: ldarg.1
+  000D: brtrue.s     16
+  000F: ret
+  0010: ldc.i4.0
+  0011: stloc.0
+  0012: br.s         36
+  0014: ldarg.1
+  0015: ldloc.0
+  0016: ldarg.0
+  0017: ldarg.1
+  0018: ldloc.0
+  0019: ldelem.r8
+  001A: callvirt     <6:126 AttributeError>
+  001F: stelem.r8
+  0020: ldloc.0
+  0021: ldc.i4.1
+  0022: add
+  0023: stloc.0
+  0024: ldloc.0
+  0025: ldarg.1
+  0026: ldlen
+  0027: conv.i4
+  0028: blt.s        20
+  002A: ret
+
+method .ctor () rva=0x416B
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090c3ee0>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.FilterConvert
+
+method ConvertFromDspFormat (static public) rva=0x4173
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0050>
+  0001: ldc.i4.6
+  0002: newarr       <1:88 AttributeError>
+  0007: dup
+  0008: ldc.i4.0
+  0009: ldc.r8       1.0
+  0012: stelem.r8
+  0013: dup
+  0014: ldc.i4.1
+  0015: ldarg.1
+  0016: neg
+  0017: stelem.r8
+  0018: dup
+  0019: ldc.i4.2
+  001A: ldarg.0
+  001B: neg
+  001C: stelem.r8
+  001D: dup
+  001E: ldc.i4.3
+  001F: ldc.r8       1.0
+  0028: stelem.r8
+  0029: dup
+  002A: ldc.i4.4
+  002B: ldarg.3
+  002C: stelem.r8
+  002D: dup
+  002E: ldc.i4.5
+  002F: ldarg.2
+  0030: stelem.r8
+  0031: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.FirFilter
+field filter : <dnfile.stream.HeapItemBinary object at 0x109039fd0>
+
+method .ctor (public) rva=0x41A5
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0130>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: newobj       <10:90 AttributeError>
+  000E: stfld        <4:94 AttributeError>
+  0013: ret
+
+method SingleSample (public) rva=0x41B9
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0210>
+  0001: ldarg.0
+  0002: ldfld        <4:94 AttributeError>
+  0007: ldarg.1
+  0008: callvirt     <10:80 AttributeError>
+  000D: ret
+
+method MultipleSamples (public) rva=0x41C8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e02f0>
+  000C: ldarg.1
+  000D: brtrue.s     16
+  000F: ret
+  0010: ldarg.0
+  0011: ldfld        <4:94 AttributeError>
+  0016: ldarg.1
+  0017: callvirt     <10:81 AttributeError>
+  001C: stloc.0
+  001D: ldc.i4.0
+  001E: stloc.1
+  001F: br.s         43
+  0021: ldarg.1
+  0022: ldloc.1
+  0023: ldloc.0
+  0024: ldloc.1
+  0025: ldelem.r8
+  0026: stelem.r8
+  0027: ldloc.1
+  0028: ldc.i4.1
+  0029: add
+  002A: stloc.1
+  002B: ldloc.1
+  002C: ldarg.1
+  002D: ldlen
+  002E: conv.i4
+  002F: blt.s        33
+  0031: ret
+
+method Reset (public) rva=0x41FA
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e03d0>
+  0001: ldarg.0
+  0002: ldfld        <4:94 AttributeError>
+  0007: callvirt     <10:82 AttributeError>
+  000C: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.HLSFilter
+field hearingLossLevelsIndex : <dnfile.stream.HeapItemBinary object at 0x10903a0b0>
+field hearingLossLevels : <dnfile.stream.HeapItemBinary object at 0x10903a190>
+field filters : <dnfile.stream.HeapItemBinary object at 0x10903a270>
+field filterGains : <dnfile.stream.HeapItemBinary object at 0x10903a350>
+field filter125a : <dnfile.stream.HeapItemBinary object at 0x10903a430>
+field filter125b : <dnfile.stream.HeapItemBinary object at 0x10903a510>
+field filter250a : <dnfile.stream.HeapItemBinary object at 0x10903a5f0>
+field filter250b : <dnfile.stream.HeapItemBinary object at 0x10903a6d0>
+field filter250c : <dnfile.stream.HeapItemBinary object at 0x10903a7b0>
+field filter250d : <dnfile.stream.HeapItemBinary object at 0x10903a890>
+field filter500a : <dnfile.stream.HeapItemBinary object at 0x10903a970>
+field filter500b : <dnfile.stream.HeapItemBinary object at 0x10903aa50>
+field filter500c : <dnfile.stream.HeapItemBinary object at 0x10903ab30>
+field filter500d : <dnfile.stream.HeapItemBinary object at 0x10903ac10>
+field filter1000a : <dnfile.stream.HeapItemBinary object at 0x10903acf0>
+field filter1000b : <dnfile.stream.HeapItemBinary object at 0x10903add0>
+field filter1000c : <dnfile.stream.HeapItemBinary object at 0x10903aeb0>
+field filter1000d : <dnfile.stream.HeapItemBinary object at 0x10903af90>
+field filter2000a : <dnfile.stream.HeapItemBinary object at 0x10903b070>
+field filter2000b : <dnfile.stream.HeapItemBinary object at 0x10903b150>
+field filter2000c : <dnfile.stream.HeapItemBinary object at 0x10903b230>
+field filter2000d : <dnfile.stream.HeapItemBinary object at 0x10903b310>
+field filter4000a : <dnfile.stream.HeapItemBinary object at 0x10903b3f0>
+field filter4000b : <dnfile.stream.HeapItemBinary object at 0x10903b4d0>
+field filter4000c : <dnfile.stream.HeapItemBinary object at 0x10903b5b0>
+field filter4000d : <dnfile.stream.HeapItemBinary object at 0x10903b690>
+field filter8000a : <dnfile.stream.HeapItemBinary object at 0x10903b770>
+field filter8000b : <dnfile.stream.HeapItemBinary object at 0x10903b850>
+
+method .ctor (public) rva=0x4208
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e04b0>
+  000C: ldarg.0
+  000D: ldc.i4.7
+  000E: newarr       <1:88 AttributeError>
+  0013: dup
+  0014: ldtoken      <4:325 AttributeError>
+  0019: call         <10:91 AttributeError>
+  001E: stfld        <4:98 AttributeError>
+  0023: ldarg.0
+  0024: ldc.i4.6
+  0025: newarr       <1:88 AttributeError>
+  002A: dup
+  002B: ldtoken      <4:358 AttributeError>
+  0030: call         <10:91 AttributeError>
+  0035: stfld        <4:99 AttributeError>
+  003A: ldarg.0
+  003B: ldc.i4.6
+  003C: newarr       <1:88 AttributeError>
+  0041: dup
+  0042: ldtoken      <4:302 AttributeError>
+  0047: call         <10:91 AttributeError>
+  004C: stfld        <4:100 AttributeError>
+  0051: ldarg.0
+  0052: ldc.i4.6
+  0053: newarr       <1:88 AttributeError>
+  0058: dup
+  0059: ldtoken      <4:332 AttributeError>
+  005E: call         <10:91 AttributeError>
+  0063: stfld        <4:101 AttributeError>
+  0068: ldarg.0
+  0069: ldc.i4.6
+  006A: newarr       <1:88 AttributeError>
+  006F: dup
+  0070: ldtoken      <4:352 AttributeError>
+  0075: call         <10:91 AttributeError>
+  007A: stfld        <4:102 AttributeError>
+  007F: ldarg.0
+  0080: ldc.i4.6
+  0081: newarr       <1:88 AttributeError>
+  0086: dup
+  0087: ldtoken      <4:348 AttributeError>
+  008C: call         <10:91 AttributeError>
+  0091: stfld        <4:103 AttributeError>
+  0096: ldarg.0
+  0097: ldc.i4.6
+  0098: newarr       <1:88 AttributeError>
+  009D: dup
+  009E: ldtoken      <4:351 AttributeError>
+  00A3: call         <10:91 AttributeError>
+  00A8: stfld        <4:104 AttributeError>
+  00AD: ldarg.0
+  00AE: ldc.i4.6
+  00AF: newarr       <1:88 AttributeError>
+  00B4: dup
+  00B5: ldtoken      <4:285 AttributeError>
+  00BA: call         <10:91 AttributeError>
+  00BF: stfld        <4:105 AttributeError>
+  00C4: ldarg.0
+  00C5: ldc.i4.6
+  00C6: newarr       <1:88 AttributeError>
+  00CB: dup
+  00CC: ldtoken      <4:289 AttributeError>
+  00D1: call         <10:91 AttributeError>
+  00D6: stfld        <4:106 AttributeError>
+  00DB: ldarg.0
+  00DC: ldc.i4.6
+  00DD: newarr       <1:88 AttributeError>
+  00E2: dup
+  00E3: ldtoken      <4:298 AttributeError>
+  00E8: call         <10:91 AttributeError>
+  00ED: stfld        <4:107 AttributeError>
+  00F2: ldarg.0
+  00F3: ldc.i4.6
+  00F4: newarr       <1:88 AttributeError>
+  00F9: dup
+  00FA: ldtoken      <4:292 AttributeError>
+  00FF: call         <10:91 AttributeError>
+  0104: stfld        <4:108 AttributeError>
+  0109: ldarg.0
+  010A: ldc.i4.6
+  010B: newarr       <1:88 AttributeError>
+  0110: dup
+  0111: ldtoken      <4:321 AttributeError>
+  0116: call         <10:91 AttributeError>
+  011B: stfld        <4:109 AttributeError>
+  0120: ldarg.0
+  0121: ldc.i4.6
+  0122: newarr       <1:88 AttributeError>
+  0127: dup
+  0128: ldtoken      <4:281 AttributeError>
+  012D: call         <10:91 AttributeError>
+  0132: stfld        <4:110 AttributeError>
+  0137: ldarg.0
+  0138: ldc.i4.6
+  0139: newarr       <1:88 AttributeError>
+  013E: dup
+  013F: ldtoken      <4:299 AttributeError>
+  0144: call         <10:91 AttributeError>
+  0149: stfld        <4:111 AttributeError>
+  014E: ldarg.0
+  014F: ldc.i4.6
+  0150: newarr       <1:88 AttributeError>
+  0155: dup
+  0156: ldtoken      <4:328 AttributeError>
+  015B: call         <10:91 AttributeError>
+  0160: stfld        <4:112 AttributeError>
+  0165: ldarg.0
+  0166: ldc.i4.6
+  0167: newarr       <1:88 AttributeError>
+  016C: dup
+  016D: ldtoken      <4:317 AttributeError>
+  0172: call         <10:91 AttributeError>
+  0177: stfld        <4:113 AttributeError>
+  017C: ldarg.0
+  017D: ldc.i4.6
+  017E: newarr       <1:88 AttributeError>
+  0183: dup
+  0184: ldtoken      <4:305 AttributeError>
+  0189: call         <10:91 AttributeError>
+  018E: stfld        <4:114 AttributeError>
+  0193: ldarg.0
+  0194: ldc.i4.6
+  0195: newarr       <1:88 AttributeError>
+  019A: dup
+  019B: ldtoken      <4:290 AttributeError>
+  01A0: call         <10:91 AttributeError>
+  01A5: stfld        <4:115 AttributeError>
+  01AA: ldarg.0
+  01AB: ldc.i4.6
+  01AC: newarr       <1:88 AttributeError>
+  01B1: dup
+  01B2: ldtoken      <4:335 AttributeError>
+  01B7: call         <10:91 AttributeError>
+  01BC: stfld        <4:116 AttributeError>
+  01C1: ldarg.0
+  01C2: ldc.i4.6
+  01C3: newarr       <1:88 AttributeError>
+  01C8: dup
+  01C9: ldtoken      <4:314 AttributeError>
+  01CE: call         <10:91 AttributeError>
+  01D3: stfld        <4:117 AttributeError>
+  01D8: ldarg.0
+  01D9: ldc.i4.6
+  01DA: newarr       <1:88 AttributeError>
+  01DF: dup
+  01E0: ldtoken      <4:294 AttributeError>
+  01E5: call         <10:91 AttributeError>
+  01EA: stfld        <4:118 AttributeError>
+  01EF: ldarg.0
+  01F0: ldc.i4.6
+  01F1: newarr       <1:88 AttributeError>
+  01F6: dup
+  01F7: ldtoken      <4:327 AttributeError>
+  01FC: call         <10:91 AttributeError>
+  0201: stfld        <4:119 AttributeError>
+  0206: ldarg.0
+  0207: ldc.i4.6
+  0208: newarr       <1:88 AttributeError>
+  020D: dup
+  020E: ldtoken      <4:338 AttributeError>
+  0213: call         <10:91 AttributeError>
+  0218: stfld        <4:120 AttributeError>
+  021D: ldarg.0
+  021E: ldc.i4.6
+  021F: newarr       <1:88 AttributeError>
+  0224: dup
+  0225: ldtoken      <4:346 AttributeError>
+  022A: call         <10:91 AttributeError>
+  022F: stfld        <4:121 AttributeError>
+  0234: ldarg.0
+  0235: ldc.i4.6
+  0236: newarr       <1:88 AttributeError>
+  023B: dup
+  023C: ldtoken      <4:315 AttributeError>
+  0241: call         <10:91 AttributeError>
+  0246: stfld        <4:122 AttributeError>
+  024B: ldarg.0
+  024C: call         <10:29 AttributeError>
+  0251: ldarg.0
+  0252: ldc.i4.7
+  0253: newarr       <2:36 AttributeError>
+  0258: stfld        <4:97 AttributeError>
+  025D: ldarg.0
+  025E: ldc.i4.7
+  025F: newarr       <1:88 AttributeError>
+  0264: stfld        <4:96 AttributeError>
+  0269: ldarg.0
+  026A: newobj       <10:92 AttributeError>
+  026F: stfld        <4:95 AttributeError>
+  0274: ldc.i4.0
+  0275: stloc.0
+  0276: br.s         692
+  0278: ldarg.0
+  0279: ldfld        <4:95 AttributeError>
+  027E: ldc.r8       125.0
+  0287: ldc.r8       2.0
+  0290: ldloc.0
+  0291: conv.r8
+  0292: call         <10:43 AttributeError>
+  0297: mul
+  0298: conv.i4
+  0299: ldloc.0
+  029A: callvirt     <10:93 AttributeError>
+  029F: ldarg.0
+  02A0: ldfld        <4:96 AttributeError>
+  02A5: ldloc.0
+  02A6: ldc.r8       1.0
+  02AF: stelem.r8
+  02B0: ldloc.0
+  02B1: ldc.i4.1
+  02B2: add
+  02B3: stloc.0
+  02B4: ldloc.0
+  02B5: ldc.i4.7
+  02B6: blt.s        632
+  02B8: ldarg.0
+  02B9: ldfld        <4:97 AttributeError>
+  02BE: ldc.i4.0
+  02BF: ldc.i4.2
+  02C0: newarr       <2:36 AttributeError>
+  02C5: dup
+  02C6: ldc.i4.0
+  02C7: ldarg.0
+  02C8: ldfld        <4:99 AttributeError>
+  02CD: newobj       <6:97 AttributeError>
+  02D2: stelem.ref
+  02D3: dup
+  02D4: ldc.i4.1
+  02D5: ldarg.0
+  02D6: ldfld        <4:100 AttributeError>
+  02DB: newobj       <6:97 AttributeError>
+  02E0: stelem.ref
+  02E1: newobj       <6:105 AttributeError>
+  02E6: stelem.ref
+  02E7: ldarg.0
+  02E8: ldfld        <4:97 AttributeError>
+  02ED: ldc.i4.1
+  02EE: ldc.i4.4
+  02EF: newarr       <2:36 AttributeError>
+  02F4: dup
+  02F5: ldc.i4.0
+  02F6: ldarg.0
+  02F7: ldfld        <4:101 AttributeError>
+  02FC: newobj       <6:97 AttributeError>
+  0301: stelem.ref
+  0302: dup
+  0303: ldc.i4.1
+  0304: ldarg.0
+  0305: ldfld        <4:102 AttributeError>
+  030A: newobj       <6:97 AttributeError>
+  030F: stelem.ref
+  0310: dup
+  0311: ldc.i4.2
+  0312: ldarg.0
+  0313: ldfld        <4:103 AttributeError>
+  0318: newobj       <6:97 AttributeError>
+  031D: stelem.ref
+  031E: dup
+  031F: ldc.i4.3
+  0320: ldarg.0
+  0321: ldfld        <4:104 AttributeError>
+  0326: newobj       <6:97 AttributeError>
+  032B: stelem.ref
+  032C: newobj       <6:105 AttributeError>
+  0331: stelem.ref
+  0332: ldarg.0
+  0333: ldfld        <4:97 AttributeError>
+  0338: ldc.i4.2
+  0339: ldc.i4.4
+  033A: newarr       <2:36 AttributeError>
+  033F: dup
+  0340: ldc.i4.0
+  0341: ldarg.0
+  0342: ldfld        <4:105 AttributeError>
+  0347: newobj       <6:97 AttributeError>
+  034C: stelem.ref
+  034D: dup
+  034E: ldc.i4.1
+  034F: ldarg.0
+  0350: ldfld        <4:106 AttributeError>
+  0355: newobj       <6:97 AttributeError>
+  035A: stelem.ref
+  035B: dup
+  035C: ldc.i4.2
+  035D: ldarg.0
+  035E: ldfld        <4:107 AttributeError>
+  0363: newobj       <6:97 AttributeError>
+  0368: stelem.ref
+  0369: dup
+  036A: ldc.i4.3
+  036B: ldarg.0
+  036C: ldfld        <4:108 AttributeError>
+  0371: newobj       <6:97 AttributeError>
+  0376: stelem.ref
+  0377: newobj       <6:105 AttributeError>
+  037C: stelem.ref
+  037D: ldarg.0
+  037E: ldfld        <4:97 AttributeError>
+  0383: ldc.i4.3
+  0384: ldc.i4.4
+  0385: newarr       <2:36 AttributeError>
+  038A: dup
+  038B: ldc.i4.0
+  038C: ldarg.0
+  038D: ldfld        <4:109 AttributeError>
+  0392: newobj       <6:97 AttributeError>
+  0397: stelem.ref
+  0398: dup
+  0399: ldc.i4.1
+  039A: ldarg.0
+  039B: ldfld        <4:110 AttributeError>
+  03A0: newobj       <6:97 AttributeError>
+  03A5: stelem.ref
+  03A6: dup
+  03A7: ldc.i4.2
+  03A8: ldarg.0
+  03A9: ldfld        <4:111 AttributeError>
+  03AE: newobj       <6:97 AttributeError>
+  03B3: stelem.ref
+  03B4: dup
+  03B5: ldc.i4.3
+  03B6: ldarg.0
+  03B7: ldfld        <4:112 AttributeError>
+  03BC: newobj       <6:97 AttributeError>
+  03C1: stelem.ref
+  03C2: newobj       <6:105 AttributeError>
+  03C7: stelem.ref
+  03C8: ldarg.0
+  03C9: ldfld        <4:97 AttributeError>
+  03CE: ldc.i4.4
+  03CF: ldc.i4.4
+  03D0: newarr       <2:36 AttributeError>
+  03D5: dup
+  03D6: ldc.i4.0
+  03D7: ldarg.0
+  03D8: ldfld        <4:113 AttributeError>
+  03DD: newobj       <6:97 AttributeError>
+  03E2: stelem.ref
+  03E3: dup
+  03E4: ldc.i4.1
+  03E5: ldarg.0
+  03E6: ldfld        <4:114 AttributeError>
+  03EB: newobj       <6:97 AttributeError>
+  03F0: stelem.ref
+  03F1: dup
+  03F2: ldc.i4.2
+  03F3: ldarg.0
+  03F4: ldfld        <4:115 AttributeError>
+  03F9: newobj       <6:97 AttributeError>
+  03FE: stelem.ref
+  03FF: dup
+  0400: ldc.i4.3
+  0401: ldarg.0
+  0402: ldfld        <4:116 AttributeError>
+  0407: newobj       <6:97 AttributeError>
+  040C: stelem.ref
+  040D: newobj       <6:105 AttributeError>
+  0412: stelem.ref
+  0413: ldarg.0
+  0414: ldfld        <4:97 AttributeError>
+  0419: ldc.i4.5
+  041A: ldc.i4.4
+  041B: newarr       <2:36 AttributeError>
+  0420: dup
+  0421: ldc.i4.0
+  0422: ldarg.0
+  0423: ldfld        <4:117 AttributeError>
+  0428: newobj       <6:97 AttributeError>
+  042D: stelem.ref
+  042E: dup
+  042F: ldc.i4.1
+  0430: ldarg.0
+  0431: ldfld        <4:118 AttributeError>
+  0436: newobj       <6:97 AttributeError>
+  043B: stelem.ref
+  043C: dup
+  043D: ldc.i4.2
+  043E: ldarg.0
+  043F: ldfld        <4:119 AttributeError>
+  0444: newobj       <6:97 AttributeError>
+  0449: stelem.ref
+  044A: dup
+  044B: ldc.i4.3
+  044C: ldarg.0
+  044D: ldfld        <4:120 AttributeError>
+  0452: newobj       <6:97 AttributeError>
+  0457: stelem.ref
+  0458: newobj       <6:105 AttributeError>
+  045D: stelem.ref
+  045E: ldarg.0
+  045F: ldfld        <4:97 AttributeError>
+  0464: ldc.i4.6
+  0465: ldc.i4.2
+  0466: newarr       <2:36 AttributeError>
+  046B: dup
+  046C: ldc.i4.0
+  046D: ldarg.0
+  046E: ldfld        <4:121 AttributeError>
+  0473: newobj       <6:97 AttributeError>
+  0478: stelem.ref
+  0479: dup
+  047A: ldc.i4.1
+  047B: ldarg.0
+  047C: ldfld        <4:122 AttributeError>
+  0481: newobj       <6:97 AttributeError>
+  0486: stelem.ref
+  0487: newobj       <6:105 AttributeError>
+  048C: stelem.ref
+  048D: ret
+
+method SetHearingLossLevel (public) rva=0x4698
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0590>
+  000C: ldarg.0
+  000D: ldfld        <4:95 AttributeError>
+  0012: ldarg.1
+  0013: callvirt     <10:94 AttributeError>
+  0018: brfalse.s    72
+  001A: ldarg.0
+  001B: ldfld        <4:96 AttributeError>
+  0020: ldarg.0
+  0021: ldfld        <4:95 AttributeError>
+  0026: ldarg.1
+  0027: callvirt     <10:95 AttributeError>
+  002C: ldc.r8       10.0
+  0035: ldarg.2
+  0036: neg
+  0037: ldc.r8       20.0
+  0040: div
+  0041: call         <10:43 AttributeError>
+  0046: stelem.r8
+  0047: ret
+  0048: ldstr        <112:897 AttributeError>
+  004D: newobj       <10:72 AttributeError>
+  0052: throw
+
+method SingleSample (public) rva=0x46EC
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0670>
+  000C: ldc.r8       0.0
+  0015: stloc.0
+  0016: ldc.i4.0
+  0017: stloc.1
+  0018: br.s         65
+  001A: ldloc.0
+  001B: ldarg.0
+  001C: ldfld        <4:97 AttributeError>
+  0021: ldloc.1
+  0022: ldelem.ref
+  0023: ldarg.1
+  0024: callvirt     <6:140 AttributeError>
+  0029: ldarg.0
+  002A: ldfld        <4:98 AttributeError>
+  002F: ldloc.1
+  0030: ldelem.r8
+  0031: mul
+  0032: ldarg.0
+  0033: ldfld        <4:96 AttributeError>
+  0038: ldloc.1
+  0039: ldelem.r8
+  003A: mul
+  003B: add
+  003C: stloc.0
+  003D: ldloc.1
+  003E: ldc.i4.1
+  003F: add
+  0040: stloc.1
+  0041: ldloc.1
+  0042: ldc.i4.7
+  0043: blt.s        26
+  0045: ldloc.0
+  0046: ret
+
+method MultipleSamples (public) rva=0x4734
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0750>
+  000C: ldc.i4.0
+  000D: stloc.0
+  000E: br.s         32
+  0010: ldarg.1
+  0011: ldloc.0
+  0012: ldarg.0
+  0013: ldarg.1
+  0014: ldloc.0
+  0015: ldelem.r8
+  0016: call         <6:137 AttributeError>
+  001B: stelem.r8
+  001C: ldloc.0
+  001D: ldc.i4.1
+  001E: add
+  001F: stloc.0
+  0020: ldloc.0
+  0021: ldarg.1
+  0022: ldlen
+  0023: conv.i4
+  0024: blt.s        16
+  0026: ret
+
+method Reset (public) rva=0x475C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0830>
+  000C: ldarg.0
+  000D: ldfld        <4:97 AttributeError>
+  0012: stloc.0
+  0013: ldc.i4.0
+  0014: stloc.1
+  0015: br.s         40
+  0017: ldloc.0
+  0018: ldloc.1
+  0019: ldelem.ref
+  001A: castclass    <2:26 AttributeError>
+  001F: callvirt     <6:127 AttributeError>
+  0024: ldloc.1
+  0025: ldc.i4.1
+  0026: add
+  0027: stloc.1
+  0028: ldloc.1
+  0029: ldloc.0
+  002A: ldlen
+  002B: conv.i4
+  002C: blt.s        23
+  002E: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.IFilter
+
+method SingleSample (public) rva=0x0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0910>
+  <no body>
+
+method MultipleSamples (public) rva=0x0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e09f0>
+  <no body>
+
+method Reset (public) rva=0x0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0ad0>
+  <no body>
+
+## type Demant.PlatformInternal.Tools.FilterTools.MHAFilter
+field filterType : <dnfile.stream.HeapItemBinary object at 0x10903b930>
+field AcseptedTypes : <dnfile.stream.HeapItemBinary object at 0x10903ba10>
+field filter : <dnfile.stream.HeapItemBinary object at 0x10903baf0>
+field gain : <dnfile.stream.HeapItemBinary object at 0x10903bbd0>
+field mhaHP6 : <dnfile.stream.HeapItemBinary object at 0x10903bcb0>
+field mhaHP6gain : <dnfile.stream.HeapItemBinary object at 0x10903bd90>
+field mhaHP12 : <dnfile.stream.HeapItemBinary object at 0x10903be70>
+field mhaHp12gain : <dnfile.stream.HeapItemBinary object at 0x10903bf50>
+field mhaHP18a : <dnfile.stream.HeapItemBinary object at 0x1090500c0>
+field mhaHP18b : <dnfile.stream.HeapItemBinary object at 0x1090501a0>
+field mhaHP18gain : <dnfile.stream.HeapItemBinary object at 0x109050280>
+field mhaHP24a : <dnfile.stream.HeapItemBinary object at 0x109050360>
+field mhaHP24b : <dnfile.stream.HeapItemBinary object at 0x109050440>
+field mhaHP24gain : <dnfile.stream.HeapItemBinary object at 0x109050520>
+field mhaHPHFEa : <dnfile.stream.HeapItemBinary object at 0x109050600>
+field mhaHPHFEb : <dnfile.stream.HeapItemBinary object at 0x1090506e0>
+field mhaHPHFEgain : <dnfile.stream.HeapItemBinary object at 0x1090507c0>
+
+method .ctor (public) rva=0x478C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0bb0>
+  000C: ldarg.0
+  000D: ldc.i4.6
+  000E: newarr       <1:88 AttributeError>
+  0013: dup
+  0014: ldtoken      <4:342 AttributeError>
+  0019: call         <10:91 AttributeError>
+  001E: stfld        <4:127 AttributeError>
+  0023: ldarg.0
+  0024: ldc.r8       0.93339
+  002D: stfld        <4:128 AttributeError>
+  0032: ldarg.0
+  0033: ldc.i4.6
+  0034: newarr       <1:88 AttributeError>
+  0039: dup
+  003A: ldtoken      <4:360 AttributeError>
+  003F: call         <10:91 AttributeError>
+  0044: stfld        <4:129 AttributeError>
+  0049: ldarg.0
+  004A: ldc.r8       0.90415
+  0053: stfld        <4:130 AttributeError>
+  0058: ldarg.0
+  0059: ldc.i4.6
+  005A: newarr       <1:88 AttributeError>
+  005F: dup
+  0060: ldtoken      <4:342 AttributeError>
+  0065: call         <10:91 AttributeError>
+  006A: stfld        <4:131 AttributeError>
+  006F: ldarg.0
+  0070: ldc.i4.6
+  0071: newarr       <1:88 AttributeError>
+  0076: dup
+  0077: ldtoken      <4:345 AttributeError>
+  007C: call         <10:91 AttributeError>
+  0081: stfld        <4:132 AttributeError>
+  0086: ldarg.0
+  0087: ldc.r8       0.8671
+  0090: stfld        <4:133 AttributeError>
+  0095: ldarg.0
+  0096: ldc.i4.6
+  0097: newarr       <1:88 AttributeError>
+  009C: dup
+  009D: ldtoken      <4:284 AttributeError>
+  00A2: call         <10:91 AttributeError>
+  00A7: stfld        <4:134 AttributeError>
+  00AC: ldarg.0
+  00AD: ldc.i4.6
+  00AE: newarr       <1:88 AttributeError>
+  00B3: dup
+  00B4: ldtoken      <4:309 AttributeError>
+  00B9: call         <10:91 AttributeError>
+  00BE: stfld        <4:135 AttributeError>
+  00C3: ldarg.0
+  00C4: ldc.r8       0.8299925814131704
+  00CD: stfld        <4:136 AttributeError>
+  00D2: ldarg.0
+  00D3: ldc.i4.6
+  00D4: newarr       <1:88 AttributeError>
+  00D9: dup
+  00DA: ldtoken      <4:340 AttributeError>
+  00DF: call         <10:91 AttributeError>
+  00E4: stfld        <4:137 AttributeError>
+  00E9: ldarg.0
+  00EA: ldc.i4.6
+  00EB: newarr       <1:88 AttributeError>
+  00F0: dup
+  00F1: ldtoken      <4:360 AttributeError>
+  00F6: call         <10:91 AttributeError>
+  00FB: stfld        <4:138 AttributeError>
+  0100: ldarg.0
+  0101: ldc.r8       0.73902267
+  010A: stfld        <4:139 AttributeError>
+  010F: ldarg.0
+  0110: call         <10:29 AttributeError>
+  0115: ldarg.0
+  0116: ldarg.1
+  0117: call         <6:145 AttributeError>
+  011C: ret
+
+method get_FilterType (public) rva=0x48A9
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0c90>
+  0001: ldarg.0
+  0002: ldfld        <4:123 AttributeError>
+  0007: ret
+
+method set_FilterType (public) rva=0x48B4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0d70>
+  000C: ldarg.1
+  000D: ldsfld       <4:124 AttributeError>
+  0012: and
+  0013: brtrue.s     32
+  0015: ldstr        <112:1013 AttributeError>
+  001A: newobj       <10:72 AttributeError>
+  001F: throw
+  0020: ldarg.0
+  0021: ldarg.1
+  0022: stfld        <4:123 AttributeError>
+  0027: ldarg.0
+  0028: ldfld        <4:123 AttributeError>
+  002D: ldsfld       <4:124 AttributeError>
+  0032: and
+  0033: stloc.0
+  0034: ldloc.0
+  0035: ldc.i4.8
+  0036: bgt.s        65
+  0038: ldloc.0
+  0039: ldc.i4.4
+  003A: beq.s        148
+  003C: ldloc.0
+  003D: ldc.i4.8
+  003E: beq.s        178
+  0040: ret
+  0041: ldloc.0
+  0042: ldc.i4.s     16
+  0044: beq          208
+  0049: ldloc.0
+  004A: ldc.i4.s     32
+  004C: beq.s        90
+  004E: ldloc.0
+  004F: ldc.i4       8192
+  0054: beq          266
+  0059: ret
+  005A: ldarg.0
+  005B: ldc.i4.2
+  005C: newarr       <2:36 AttributeError>
+  0061: dup
+  0062: ldc.i4.0
+  0063: ldarg.0
+  0064: ldfld        <4:137 AttributeError>
+  0069: newobj       <6:97 AttributeError>
+  006E: stelem.ref
+  006F: dup
+  0070: ldc.i4.1
+  0071: ldarg.0
+  0072: ldfld        <4:138 AttributeError>
+  0077: newobj       <6:97 AttributeError>
+  007C: stelem.ref
+  007D: newobj       <6:105 AttributeError>
+  0082: stfld        <4:125 AttributeError>
+  0087: ldarg.0
+  0088: ldarg.0
+  0089: ldfld        <4:139 AttributeError>
+  008E: stfld        <4:126 AttributeError>
+  0093: ret
+  0094: ldarg.0
+  0095: ldarg.0
+  0096: ldfld        <4:127 AttributeError>
+  009B: newobj       <6:97 AttributeError>
+  00A0: stfld        <4:125 AttributeError>
+  00A5: ldarg.0
+  00A6: ldarg.0
+  00A7: ldfld        <4:128 AttributeError>
+  00AC: stfld        <4:126 AttributeError>
+  00B1: ret
+  00B2: ldarg.0
+  00B3: ldarg.0
+  00B4: ldfld        <4:129 AttributeError>
+  00B9: newobj       <6:97 AttributeError>
+  00BE: stfld        <4:125 AttributeError>
+  00C3: ldarg.0
+  00C4: ldarg.0
+  00C5: ldfld        <4:130 AttributeError>
+  00CA: stfld        <4:126 AttributeError>
+  00CF: ret
+  00D0: ldarg.0
+  00D1: ldc.i4.2
+  00D2: newarr       <2:36 AttributeError>
+  00D7: dup
+  00D8: ldc.i4.0
+  00D9: ldarg.0
+  00DA: ldfld        <4:131 AttributeError>
+  00DF: newobj       <6:97 AttributeError>
+  00E4: stelem.ref
+  00E5: dup
+  00E6: ldc.i4.1
+  00E7: ldarg.0
+  00E8: ldfld        <4:132 AttributeError>
+  00ED: newobj       <6:97 AttributeError>
+  00F2: stelem.ref
+  00F3: newobj       <6:105 AttributeError>
+  00F8: stfld        <4:125 AttributeError>
+  00FD: ldarg.0
+  00FE: ldarg.0
+  00FF: ldfld        <4:133 AttributeError>
+  0104: stfld        <4:126 AttributeError>
+  0109: ret
+  010A: ldarg.0
+  010B: ldc.i4.2
+  010C: newarr       <2:36 AttributeError>
+  0111: dup
+  0112: ldc.i4.0
+  0113: ldarg.0
+  0114: ldfld        <4:134 AttributeError>
+  0119: newobj       <6:97 AttributeError>
+  011E: stelem.ref
+  011F: dup
+  0120: ldc.i4.1
+  0121: ldarg.0
+  0122: ldfld        <4:135 AttributeError>
+  0127: newobj       <6:97 AttributeError>
+  012C: stelem.ref
+  012D: newobj       <6:105 AttributeError>
+  0132: stfld        <4:125 AttributeError>
+  0137: ldarg.0
+  0138: ldarg.0
+  0139: ldfld        <4:136 AttributeError>
+  013E: stfld        <4:126 AttributeError>
+  0143: ret
+
+method SingleSample (public) rva=0x49F8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0e50>
+  0001: ldarg.0
+  0002: ldfld        <4:125 AttributeError>
+  0007: ldarg.1
+  0008: callvirt     <6:140 AttributeError>
+  000D: ldarg.0
+  000E: ldfld        <4:126 AttributeError>
+  0013: mul
+  0014: ret
+
+method MultipleSamples (public) rva=0x4A10
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e0f30>
+  000C: ldarg.0
+  000D: ldfld        <4:125 AttributeError>
+  0012: ldarg.1
+  0013: callvirt     <6:141 AttributeError>
+  0018: ldc.i4.0
+  0019: stloc.0
+  001A: br.s         49
+  001C: ldarg.1
+  001D: ldloc.0
+  001E: ldelema      <1:88 AttributeError>
+  0023: dup
+  0024: ldind.r8
+  0025: ldarg.0
+  0026: ldfld        <4:126 AttributeError>
+  002B: mul
+  002C: stind.r8
+  002D: ldloc.0
+  002E: ldc.i4.1
+  002F: add
+  0030: stloc.0
+  0031: ldloc.0
+  0032: ldarg.1
+  0033: ldlen
+  0034: conv.i4
+  0035: blt.s        28
+  0037: ret
+
+method Reset (public) rva=0x4A48
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1010>
+  0001: ldarg.0
+  0002: ldfld        <4:125 AttributeError>
+  0007: callvirt     <6:142 AttributeError>
+  000C: ret
+
+method .cctor (static private) rva=0x4A55
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e10f0>
+  0001: ldc.i4       8252
+  0006: stsfld       <4:124 AttributeError>
+  000B: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.MultiButterworth
+field filters : <dnfile.stream.HeapItemBinary object at 0x1090508a0>
+
+method .ctor (public) rva=0x4A64
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e11d0>
+  <body error 'not enough data while parsing method body @ offset 0x54'>
+
+method SingleSample (public) rva=0x4AC8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e12b0>
+  0001: ldarg.0
+  0002: ldfld        <4:140 AttributeError>
+  0007: ldarg.1
+  0008: ldsfld       <4:406 AttributeError>
+  000D: dup
+  000E: brtrue.s     39
+  0010: pop
+  0011: ldsfld       <4:405 AttributeError>
+  0016: ldftn        <6:417 AttributeError>
+  001C: newobj       <10:100 AttributeError>
+  0021: dup
+  0022: stsfld       <4:406 AttributeError>
+  0027: call         <43:18 AttributeError>
+  002C: ret
+
+method MultipleSamples (public) rva=0x4AF8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1390>
+  <body error 'not enough data while parsing method body @ offset 0x44'>
+
+method Reset (public) rva=0x4B4C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1470>
+  <body error 'not enough data while parsing method body @ offset 0x40'>
+
+## type Demant.PlatformInternal.Tools.FilterTools.NarrowbandMeasurementFilters
+field <SamplingFrequency>k__BackingField : <dnfile.stream.HeapItemBinary object at 0x109050980>
+field fita11 : <dnfile.stream.HeapItemBinary object at 0x109050a60>
+field fita21 : <dnfile.stream.HeapItemBinary object at 0x109050b40>
+field fita12 : <dnfile.stream.HeapItemBinary object at 0x109050c20>
+field fita22 : <dnfile.stream.HeapItemBinary object at 0x109050d00>
+field fitgain : <dnfile.stream.HeapItemBinary object at 0x109050de0>
+field polynomialA11 : <dnfile.stream.HeapItemBinary object at 0x109050ec0>
+field polynomialA21 : <dnfile.stream.HeapItemBinary object at 0x109050fa0>
+field polynomialA12 : <dnfile.stream.HeapItemBinary object at 0x109051080>
+field polynomialA22 : <dnfile.stream.HeapItemBinary object at 0x109051160>
+field polynomialGain : <dnfile.stream.HeapItemBinary object at 0x109051240>
+
+method get_SamplingFrequency (static public) rva=0x4B9C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1550>
+  0001: ldsfld       <4:141 AttributeError>
+  0006: ret
+
+method set_SamplingFrequency (static public) rva=0x4BA3
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1630>
+  0001: ldarg.0
+  0002: stsfld       <4:141 AttributeError>
+  0007: ret
+
+method CreateFilter (static public) rva=0x4BAC
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1710>
+  000C: ldarg.0
+  000D: ldc.i4.1
+  000E: call         <6:158 AttributeError>
+  0013: ldarg.0
+  0014: ldc.i4.2
+  0015: call         <6:158 AttributeError>
+  001A: stloc.0
+  001B: ldarg.0
+  001C: call         <6:157 AttributeError>
+  0021: stloc.1
+  0022: ldloc.0
+  0023: ldloc.1
+  0024: newobj       <6:112 AttributeError>
+  0029: ret
+
+method BandPassSecondOrderGain (static private) rva=0x4BD6
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e17f0>
+  0001: ldsfld       <4:151 AttributeError>
+  0006: ldarg.0
+  0007: call         <6:154 AttributeError>
+  000C: div
+  000D: ldc.r8       2.0
+  0016: mul
+  0017: callvirt     <6:172 AttributeError>
+  001C: ret
+
+method BandPassSecondOrderCoefficients (static private) rva=0x4BF4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e18d0>
+  000C: ldarg.0
+  000D: call         <6:154 AttributeError>
+  0012: div
+  0013: ldc.r8       2.0
+  001C: mul
+  001D: stloc.0
+  001E: ldarg.1
+  001F: ldc.i4.1
+  0020: beq.s        40
+  0022: ldarg.1
+  0023: ldc.i4.2
+  0024: beq.s        79
+  0026: br.s         118
+  0028: ldsfld       <4:147 AttributeError>
+  002D: ldloc.0
+  002E: callvirt     <6:172 AttributeError>
+  0033: ldsfld       <4:148 AttributeError>
+  0038: ldloc.0
+  0039: callvirt     <6:172 AttributeError>
+  003E: ldc.r8       2.0
+  0047: call         <6:160 AttributeError>
+  004C: stloc.1
+  004D: br.s         124
+  004F: ldsfld       <4:149 AttributeError>
+  0054: ldloc.0
+  0055: callvirt     <6:172 AttributeError>
+  005A: ldsfld       <4:150 AttributeError>
+  005F: ldloc.0
+  0060: callvirt     <6:172 AttributeError>
+  0065: ldc.r8       -2.0
+  006E: call         <6:160 AttributeError>
+  0073: stloc.1
+  0074: br.s         124
+  0076: newobj       <10:76 AttributeError>
+  007B: throw
+  007C: ldloc.1
+  007D: ret
+
+method CreatePolynomial (static private) rva=0x4C74
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e19b0>
+  000C: newobj       <10:105 AttributeError>
+  0011: stloc.0
+  0012: ldarg.0
+  0013: stloc.1
+  0014: ldc.i4.0
+  0015: stloc.2
+  0016: br.s         76
+  0018: ldloc.1
+  0019: ldloc.2
+  001A: ldelem.ref
+  001B: callvirt     <10:106 AttributeError>
+  0020: castclass    <27:21 AttributeError>
+  0025: dup
+  0026: call         <10:107 AttributeError>
+  002B: newobj       <6:171 AttributeError>
+  0030: stloc.3
+  0031: ldloc.0
+  0032: ldloc.3
+  0033: ldarg.1
+  0034: ldc.r8       24.0
+  003D: div
+  003E: callvirt     <6:172 AttributeError>
+  0043: callvirt     <10:108 AttributeError>
+  0048: ldloc.2
+  0049: ldc.i4.1
+  004A: add
+  004B: stloc.2
+  004C: ldloc.2
+  004D: ldloc.1
+  004E: ldlen
+  004F: conv.i4
+  0050: blt.s        24
+  0052: ldloc.0
+  0053: callvirt     <10:109 AttributeError>
+  0058: ldloc.0
+  0059: callvirt     <10:110 AttributeError>
+  005E: newobj       <6:171 AttributeError>
+  0063: ret
+
+method CreateCoefficients (static private) rva=0x4CD8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1a90>
+  0001: ldc.i4.6
+  0002: newarr       <1:88 AttributeError>
+  0007: dup
+  0008: ldtoken      <4:355 AttributeError>
+  000D: call         <10:91 AttributeError>
+  0012: dup
+  0013: ldc.i4.1
+  0014: ldarg.0
+  0015: stelem.r8
+  0016: dup
+  0017: ldc.i4.2
+  0018: ldarg.1
+  0019: stelem.r8
+  001A: dup
+  001B: ldc.i4.4
+  001C: ldarg.2
+  001D: stelem.r8
+  001E: ret
+
+method .cctor (static private) rva=0x4CF8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1b70>
+  000C: ldc.r8       44100.0
+  0015: stsfld       <4:141 AttributeError>
+  001A: ldc.i4.8
+  001B: newarr       <27:21 AttributeError>
+  0020: dup
+  0021: ldc.i4.0
+  0022: ldc.i4.8
+  0023: newarr       <1:88 AttributeError>
+  0028: dup
+  0029: ldtoken      <4:296 AttributeError>
+  002E: call         <10:91 AttributeError>
+  0033: stelem.ref
+  0034: dup
+  0035: ldc.i4.1
+  0036: ldc.i4.8
+  0037: newarr       <1:88 AttributeError>
+  003C: dup
+  003D: ldtoken      <4:319 AttributeError>
+  0042: call         <10:91 AttributeError>
+  0047: stelem.ref
+  0048: dup
+  0049: ldc.i4.2
+  004A: ldc.i4.8
+  004B: newarr       <1:88 AttributeError>
+  0050: dup
+  0051: ldtoken      <4:311 AttributeError>
+  0056: call         <10:91 AttributeError>
+  005B: stelem.ref
+  005C: dup
+  005D: ldc.i4.3
+  005E: ldc.i4.8
+  005F: newarr       <1:88 AttributeError>
+  0064: dup
+  0065: ldtoken      <4:356 AttributeError>
+  006A: call         <10:91 AttributeError>
+  006F: stelem.ref
+  0070: dup
+  0071: ldc.i4.4
+  0072: ldc.i4.8
+  0073: newarr       <1:88 AttributeError>
+  0078: dup
+  0079: ldtoken      <4:339 AttributeError>
+  007E: call         <10:91 AttributeError>
+  0083: stelem.ref
+  0084: dup
+  0085: ldc.i4.5
+  0086: ldc.i4.8
+  0087: newarr       <1:88 AttributeError>
+  008C: dup
+  008D: ldtoken      <4:353 AttributeError>
+  0092: call         <10:91 AttributeError>
+  0097: stelem.ref
+  0098: dup
+  0099: ldc.i4.6
+  009A: ldc.i4.8
+  009B: newarr       <1:88 AttributeError>
+  00A0: dup
+  00A1: ldtoken      <4:354 AttributeError>
+  00A6: call         <10:91 AttributeError>
+  00AB: stelem.ref
+  00AC: dup
+  00AD: ldc.i4.7
+  00AE: ldc.i4.8
+  00AF: newarr       <1:88 AttributeError>
+  00B4: dup
+  00B5: ldtoken      <4:344 AttributeError>
+  00BA: call         <10:91 AttributeError>
+  00BF: stelem.ref
+  00C0: stsfld       <4:142 AttributeError>
+  00C5: ldc.i4.8
+  00C6: newarr       <27:21 AttributeError>
+  00CB: dup
+  00CC: ldc.i4.0
+  00CD: ldc.i4.8
+  00CE: newarr       <1:88 AttributeError>
+  00D3: dup
+  00D4: ldtoken      <4:330 AttributeError>
+  00D9: call         <10:91 AttributeError>
+  00DE: stelem.ref
+  00DF: dup
+  00E0: ldc.i4.1
+  00E1: ldc.i4.8
+  00E2: newarr       <1:88 AttributeError>
+  00E7: dup
+  00E8: ldtoken      <4:297 AttributeError>
+  00ED: call         <10:91 AttributeError>
+  00F2: stelem.ref
+  00F3: dup
+  00F4: ldc.i4.2
+  00F5: ldc.i4.8
+  00F6: newarr       <1:88 AttributeError>
+  00FB: dup
+  00FC: ldtoken      <4:357 AttributeError>
+  0101: call         <10:91 AttributeError>
+  0106: stelem.ref
+  0107: dup
+  0108: ldc.i4.3
+  0109: ldc.i4.8
+  010A: newarr       <1:88 AttributeError>
+  010F: dup
+  0110: ldtoken      <4:318 AttributeError>
+  0115: call         <10:91 AttributeError>
+  011A: stelem.ref
+  011B: dup
+  011C: ldc.i4.4
+  011D: ldc.i4.8
+  011E: newarr       <1:88 AttributeError>
+  0123: dup
+  0124: ldtoken      <4:341 AttributeError>
+  0129: call         <10:91 AttributeError>
+  012E: stelem.ref
+  012F: dup
+  0130: ldc.i4.5
+  0131: ldc.i4.8
+  0132: newarr       <1:88 AttributeError>
+  0137: dup
+  0138: ldtoken      <4:312 AttributeError>
+  013D: call         <10:91 AttributeError>
+  0142: stelem.ref
+  0143: dup
+  0144: ldc.i4.6
+  0145: ldc.i4.8
+  0146: newarr       <1:88 AttributeError>
+  014B: dup
+  014C: ldtoken      <4:364 AttributeError>
+  0151: call         <10:91 AttributeError>
+  0156: stelem.ref
+  0157: dup
+  0158: ldc.i4.7
+  0159: ldc.i4.8
+  015A: newarr       <1:88 AttributeError>
+  015F: dup
+  0160: ldtoken      <4:365 AttributeError>
+  0165: call         <10:91 AttributeError>
+  016A: stelem.ref
+  016B: stsfld       <4:143 AttributeError>
+  0170: ldc.i4.8
+  0171: newarr       <27:21 AttributeError>
+  0176: dup
+  0177: ldc.i4.0
+  0178: ldc.i4.8
+  0179: newarr       <1:88 AttributeError>
+  017E: dup
+  017F: ldtoken      <4:303 AttributeError>
+  0184: call         <10:91 AttributeError>
+  0189: stelem.ref
+  018A: dup
+  018B: ldc.i4.1
+  018C: ldc.i4.8
+  018D: newarr       <1:88 AttributeError>
+  0192: dup
+  0193: ldtoken      <4:363 AttributeError>
+  0198: call         <10:91 AttributeError>
+  019D: stelem.ref
+  019E: dup
+  019F: ldc.i4.2
+  01A0: ldc.i4.8
+  01A1: newarr       <1:88 AttributeError>
+  01A6: dup
+  01A7: ldtoken      <4:301 AttributeError>
+  01AC: call         <10:91 AttributeError>
+  01B1: stelem.ref
+  01B2: dup
+  01B3: ldc.i4.3
+  01B4: ldc.i4.8
+  01B5: newarr       <1:88 AttributeError>
+  01BA: dup
+  01BB: ldtoken      <4:359 AttributeError>
+  01C0: call         <10:91 AttributeError>
+  01C5: stelem.ref
+  01C6: dup
+  01C7: ldc.i4.4
+  01C8: ldc.i4.8
+  01C9: newarr       <1:88 AttributeError>
+  01CE: dup
+  01CF: ldtoken      <4:350 AttributeError>
+  01D4: call         <10:91 AttributeError>
+  01D9: stelem.ref
+  01DA: dup
+  01DB: ldc.i4.5
+  01DC: ldc.i4.8
+  01DD: newarr       <1:88 AttributeError>
+  01E2: dup
+  01E3: ldtoken      <4:362 AttributeError>
+  01E8: call         <10:91 AttributeError>
+  01ED: stelem.ref
+  01EE: dup
+  01EF: ldc.i4.6
+  01F0: ldc.i4.8
+  01F1: newarr       <1:88 AttributeError>
+  01F6: dup
+  01F7: ldtoken      <4:331 AttributeError>
+  01FC: call         <10:91 AttributeError>
+  0201: stelem.ref
+  0202: dup
+  0203: ldc.i4.7
+  0204: ldc.i4.8
+  0205: newarr       <1:88 AttributeError>
+  020A: dup
+  020B: ldtoken      <4:334 AttributeError>
+  0210: call         <10:91 AttributeError>
+  0215: stelem.ref
+  0216: stsfld       <4:144 AttributeError>
+  021B: ldc.i4.8
+  021C: newarr       <27:21 AttributeError>
+  0221: dup
+  0222: ldc.i4.0
+  0223: ldc.i4.8
+  0224: newarr       <1:88 AttributeError>
+  0229: dup
+  022A: ldtoken      <4:287 AttributeError>
+  022F: call         <10:91 AttributeError>
+  0234: stelem.ref
+  0235: dup
+  0236: ldc.i4.1
+  0237: ldc.i4.8
+  0238: newarr       <1:88 AttributeError>
+  023D: dup
+  023E: ldtoken      <4:316 AttributeError>
+  0243: call         <10:91 AttributeError>
+  0248: stelem.ref
+  0249: dup
+  024A: ldc.i4.2
+  024B: ldc.i4.8
+  024C: newarr       <1:88 AttributeError>
+  0251: dup
+  0252: ldtoken      <4:306 AttributeError>
+  0257: call         <10:91 AttributeError>
+  025C: stelem.ref
+  025D: dup
+  025E: ldc.i4.3
+  025F: ldc.i4.8
+  0260: newarr       <1:88 AttributeError>
+  0265: dup
+  0266: ldtoken      <4:329 AttributeError>
+  026B: call         <10:91 AttributeError>
+  0270: stelem.ref
+  0271: dup
+  0272: ldc.i4.4
+  0273: ldc.i4.8
+  0274: newarr       <1:88 AttributeError>
+  0279: dup
+  027A: ldtoken      <4:295 AttributeError>
+  027F: call         <10:91 AttributeError>
+  0284: stelem.ref
+  0285: dup
+  0286: ldc.i4.5
+  0287: ldc.i4.8
+  0288: newarr       <1:88 AttributeError>
+  028D: dup
+  028E: ldtoken      <4:310 AttributeError>
+  0293: call         <10:91 AttributeError>
+  0298: stelem.ref
+  0299: dup
+  029A: ldc.i4.6
+  029B: ldc.i4.8
+  029C: newarr       <1:88 AttributeError>
+  02A1: dup
+  02A2: ldtoken      <4:313 AttributeError>
+  02A7: call         <10:91 AttributeError>
+  02AC: stelem.ref
+  02AD: dup
+  02AE: ldc.i4.7
+  02AF: ldc.i4.8
+  02B0: newarr       <1:88 AttributeError>
+  02B5: dup
+  02B6: ldtoken      <4:333 AttributeError>
+  02BB: call         <10:91 AttributeError>
+  02C0: stelem.ref
+  02C1: stsfld       <4:145 AttributeError>
+  02C6: ldc.i4.8
+  02C7: newarr       <27:21 AttributeError>
+  02CC: dup
+  02CD: ldc.i4.0
+  02CE: ldc.i4.8
+  02CF: newarr       <1:88 AttributeError>
+  02D4: dup
+  02D5: ldtoken      <4:349 AttributeError>
+  02DA: call         <10:91 AttributeError>
+  02DF: stelem.ref
+  02E0: dup
+  02E1: ldc.i4.1
+  02E2: ldc.i4.8
+  02E3: newarr       <1:88 AttributeError>
+  02E8: dup
+  02E9: ldtoken      <4:304 AttributeError>
+  02EE: call         <10:91 AttributeError>
+  02F3: stelem.ref
+  02F4: dup
+  02F5: ldc.i4.2
+  02F6: ldc.i4.8
+  02F7: newarr       <1:88 AttributeError>
+  02FC: dup
+  02FD: ldtoken      <4:322 AttributeError>
+  0302: call         <10:91 AttributeError>
+  0307: stelem.ref
+  0308: dup
+  0309: ldc.i4.3
+  030A: ldc.i4.8
+  030B: newarr       <1:88 AttributeError>
+  0310: dup
+  0311: ldtoken      <4:320 AttributeError>
+  0316: call         <10:91 AttributeError>
+  031B: stelem.ref
+  031C: dup
+  031D: ldc.i4.4
+  031E: ldc.i4.8
+  031F: newarr       <1:88 AttributeError>
+  0324: dup
+  0325: ldtoken      <4:336 AttributeError>
+  032A: call         <10:91 AttributeError>
+  032F: stelem.ref
+  0330: dup
+  0331: ldc.i4.5
+  0332: ldc.i4.8
+  0333: newarr       <1:88 AttributeError>
+  0338: dup
+  0339: ldtoken      <4:280 AttributeError>
+  033E: call         <10:91 AttributeError>
+  0343: stelem.ref
+  0344: dup
+  0345: ldc.i4.6
+  0346: ldc.i4.8
+  0347: newarr       <1:88 AttributeError>
+  034C: dup
+  034D: ldtoken      <4:286 AttributeError>
+  0352: call         <10:91 AttributeError>
+  0357: stelem.ref
+  0358: dup
+  0359: ldc.i4.7
+  035A: ldc.i4.8
+  035B: newarr       <1:88 AttributeError>
+  0360: dup
+  0361: ldtoken      <4:361 AttributeError>
+  0366: call         <10:91 AttributeError>
+  036B: stelem.ref
+  036C: stsfld       <4:146 AttributeError>
+  0371: ldsfld       <4:142 AttributeError>
+  0376: ldc.r8       8.0
+  037F: call         <6:159 AttributeError>
+  0384: stsfld       <4:147 AttributeError>
+  0389: ldsfld       <4:143 AttributeError>
+  038E: ldc.r8       8.0
+  0397: call         <6:159 AttributeError>
+  039C: stsfld       <4:148 AttributeError>
+  03A1: ldsfld       <4:144 AttributeError>
+  03A6: ldc.r8       8.0
+  03AF: call         <6:159 AttributeError>
+  03B4: stsfld       <4:149 AttributeError>
+  03B9: ldsfld       <4:145 AttributeError>
+  03BE: ldc.r8       8.0
+  03C7: call         <6:159 AttributeError>
+  03CC: stsfld       <4:150 AttributeError>
+  03D1: ldsfld       <4:146 AttributeError>
+  03D6: ldc.r8       8.0
+  03DF: call         <6:159 AttributeError>
+  03E4: stsfld       <4:151 AttributeError>
+  03E9: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.NarrowbandNoiseFilters
+field <SamplingFrequency>k__BackingField : <dnfile.stream.HeapItemBinary object at 0x109051320>
+field polynomialCoeffiencientsA11 : <dnfile.stream.HeapItemBinary object at 0x109051400>
+field polynomialCoeffiencientsA21 : <dnfile.stream.HeapItemBinary object at 0x1090514e0>
+field polynomialCoeffiencientsA12 : <dnfile.stream.HeapItemBinary object at 0x1090515c0>
+field polynomialCoeffiencientsA22 : <dnfile.stream.HeapItemBinary object at 0x1090516a0>
+field polynomialCoeffiencientsGain : <dnfile.stream.HeapItemBinary object at 0x109051780>
+field polynomialA11 : <dnfile.stream.HeapItemBinary object at 0x109051860>
+field polynomialA21 : <dnfile.stream.HeapItemBinary object at 0x109051940>
+field polynomialA12 : <dnfile.stream.HeapItemBinary object at 0x109051a20>
+field polynomialA22 : <dnfile.stream.HeapItemBinary object at 0x109051b00>
+field polynomialGain : <dnfile.stream.HeapItemBinary object at 0x109051be0>
+field NB19kHza11 : <dnfile.stream.HeapItemBinary object at 0x109051cc0>
+field NB19kHza21 : <dnfile.stream.HeapItemBinary object at 0x109051da0>
+field NB19kHza12 : <dnfile.stream.HeapItemBinary object at 0x109051e80>
+field NB19kHza22 : <dnfile.stream.HeapItemBinary object at 0x109051f60>
+field NB19kHzGain : <dnfile.stream.HeapItemBinary object at 0x109052040>
+field NB20kHza11 : <dnfile.stream.HeapItemBinary object at 0x109052120>
+field NB20kHza21 : <dnfile.stream.HeapItemBinary object at 0x109052200>
+field NB20kHza12 : <dnfile.stream.HeapItemBinary object at 0x1090522e0>
+field NB20kHza22 : <dnfile.stream.HeapItemBinary object at 0x1090523c0>
+field NB20kHzGain : <dnfile.stream.HeapItemBinary object at 0x1090524a0>
+
+method get_SamplingFrequency (static public) rva=0x50E2
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1c50>
+  0001: ldsfld       <4:152 AttributeError>
+  0006: ret
+
+method set_SamplingFrequency (static public) rva=0x50E9
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1d30>
+  0001: ldarg.0
+  0002: stsfld       <4:152 AttributeError>
+  0007: ret
+
+method .cctor (static private) rva=0x50F4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1e10>
+  000C: ldc.i4.8
+  000D: newarr       <1:88 AttributeError>
+  0012: dup
+  0013: ldtoken      <4:300 AttributeError>
+  0018: call         <10:91 AttributeError>
+  001D: stsfld       <4:153 AttributeError>
+  0022: ldc.i4.8
+  0023: newarr       <1:88 AttributeError>
+  0028: dup
+  0029: ldtoken      <4:282 AttributeError>
+  002E: call         <10:91 AttributeError>
+  0033: stsfld       <4:154 AttributeError>
+  0038: ldc.i4.8
+  0039: newarr       <1:88 AttributeError>
+  003E: dup
+  003F: ldtoken      <4:288 AttributeError>
+  0044: call         <10:91 AttributeError>
+  0049: stsfld       <4:155 AttributeError>
+  004E: ldc.i4.8
+  004F: newarr       <1:88 AttributeError>
+  0054: dup
+  0055: ldtoken      <4:337 AttributeError>
+  005A: call         <10:91 AttributeError>
+  005F: stsfld       <4:156 AttributeError>
+  0064: ldc.i4.8
+  0065: newarr       <1:88 AttributeError>
+  006A: dup
+  006B: ldtoken      <4:323 AttributeError>
+  0070: call         <10:91 AttributeError>
+  0075: stsfld       <4:157 AttributeError>
+  007A: ldc.r8       44100.0
+  0083: call         <6:163 AttributeError>
+  0088: ldsfld       <4:153 AttributeError>
+  008D: call         <6:169 AttributeError>
+  0092: stsfld       <4:158 AttributeError>
+  0097: ldsfld       <4:154 AttributeError>
+  009C: call         <6:169 AttributeError>
+  00A1: stsfld       <4:159 AttributeError>
+  00A6: ldsfld       <4:155 AttributeError>
+  00AB: call         <6:169 AttributeError>
+  00B0: stsfld       <4:160 AttributeError>
+  00B5: ldsfld       <4:156 AttributeError>
+  00BA: call         <6:169 AttributeError>
+  00BF: stsfld       <4:161 AttributeError>
+  00C4: ldsfld       <4:157 AttributeError>
+  00C9: call         <6:169 AttributeError>
+  00CE: stsfld       <4:162 AttributeError>
+  00D3: ldstr        <112:1184 AttributeError>
+  00D8: ldsfld       <4:158 AttributeError>
+  00DD: ldc.r8       1000.0
+  00E6: call         <6:168 AttributeError>
+  00EB: ldstr        <112:1192 AttributeError>
+  00F0: ldsfld       <4:159 AttributeError>
+  00F5: ldc.r8       1000.0
+  00FE: call         <6:168 AttributeError>
+  0103: ldstr        <112:1200 AttributeError>
+  0108: ldsfld       <4:160 AttributeError>
+  010D: ldc.r8       1000.0
+  0116: call         <6:168 AttributeError>
+  011B: ldstr        <112:1208 AttributeError>
+  0120: ldsfld       <4:161 AttributeError>
+  0125: ldc.r8       1000.0
+  012E: call         <6:168 AttributeError>
+  0133: ret
+
+method BandPass2ndOrderGain (static public) rva=0x5228
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1ef0>
+  000C: ldc.r8       0.5
+  0015: ldc.r8       0.5
+  001E: call         <6:162 AttributeError>
+  0023: ldarg.0
+  0024: div
+  0025: call         <10:111 AttributeError>
+  002A: mul
+  002B: call         <10:42 AttributeError>
+  0030: mul
+  0031: stloc.0
+  0032: ldarg.0
+  0033: ldc.r8       20000.0
+  003C: bne.un.s     72
+  003E: ldc.r8       0.07504079065238818
+  0047: ret
+  0048: ldarg.0
+  0049: ldc.r8       18300.0
+  0052: ble.un.s     94
+  0054: ldc.r8       0.09915440156037622
+  005D: ret
+  005E: ldloc.0
+  005F: ldsfld       <4:162 AttributeError>
+  0064: ldarg.0
+  0065: call         <6:162 AttributeError>
+  006A: div
+  006B: ldc.r8       2.0
+  0074: mul
+  0075: callvirt     <6:172 AttributeError>
+  007A: mul
+  007B: ret
+
+method BandPass2ndOrderCoefficients (static public) rva=0x52A4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e1fd0>
+  000C: ldarg.0
+  000D: ldc.r8       20000.0
+  0016: bne.un.s     103
+  0018: ldarg.1
+  0019: ldc.i4.1
+  001A: beq.s        37
+  001C: ldarg.1
+  001D: ldc.i4.2
+  001E: beq.s        70
+  0020: br           296
+  0025: ldc.r8       1.092120605173782
+  002E: ldc.r8       0.3938955530778479
+  0037: ldc.r8       2.0
+  0040: call         <6:170 AttributeError>
+  0045: ret
+  0046: ldc.r8       1.989928690412452
+  004F: ldc.r8       0.9899802057636918
+  0058: ldc.r8       -2.0
+  0061: call         <6:170 AttributeError>
+  0066: ret
+  0067: ldarg.0
+  0068: ldc.r8       19300.0
+  0071: ble.un.s     194
+  0073: ldarg.1
+  0074: ldc.i4.1
+  0075: beq.s        128
+  0077: ldarg.1
+  0078: ldc.i4.2
+  0079: beq.s        161
+  007B: br           296
+  0080: ldc.r8       0.9346625049115389
+  0089: ldc.r8       0.3333703023527955
+  0092: ldc.r8       2.0
+  009B: call         <6:170 AttributeError>
+  00A0: ret
+  00A1: ldc.r8       1.989927562434774
+  00AA: ldc.r8       0.9899789067174796
+  00B3: ldc.r8       -2.0
+  00BC: call         <6:170 AttributeError>
+  00C1: ret
+  00C2: ldarg.0
+  00C3: call         <6:162 AttributeError>
+  00C8: div
+  00C9: ldc.r8       2.0
+  00D2: mul
+  00D3: stloc.0
+  00D4: ldarg.1
+  00D5: ldc.i4.1
+  00D6: beq.s        222
+  00D8: ldarg.1
+  00D9: ldc.i4.2
+  00DA: beq.s        259
+  00DC: br.s         296
+  00DE: ldsfld       <4:158 AttributeError>
+  00E3: ldloc.0
+  00E4: callvirt     <6:172 AttributeError>
+  00E9: ldsfld       <4:159 AttributeError>
+  00EE: ldloc.0
+  00EF: callvirt     <6:172 AttributeError>
+  00F4: ldc.r8       2.0
+  00FD: call         <6:170 AttributeError>
+  0102: ret
+  0103: ldsfld       <4:160 AttributeError>
+  0108: ldloc.0
+  0109: callvirt     <6:172 AttributeError>
+  010E: ldsfld       <4:161 AttributeError>
+  0113: ldloc.0
+  0114: callvirt     <6:172 AttributeError>
+  0119: ldc.r8       -2.0
+  0122: call         <6:170 AttributeError>
+  0127: ret
+  0128: newobj       <10:76 AttributeError>
+  012D: throw
+
+method CreateFilter (static public) rva=0x53D4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e20b0>
+  000C: ldarg.0
+  000D: ldc.i4.1
+  000E: call         <6:166 AttributeError>
+  0013: ldarg.0
+  0014: ldc.i4.2
+  0015: call         <6:166 AttributeError>
+  001A: stloc.0
+  001B: ldarg.0
+  001C: call         <6:165 AttributeError>
+  0021: stloc.1
+  0022: ldloc.0
+  0023: ldloc.1
+  0024: newobj       <6:112 AttributeError>
+  0029: ret
+
+method TraceValue (static private) rva=0x5400
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2190>
+  000C: ldc.i4.5
+  000D: newarr       <1:96 AttributeError>
+  0012: dup
+  0013: ldc.i4.0
+  0014: ldarg.0
+  0015: stelem.ref
+  0016: dup
+  0017: ldc.i4.1
+  0018: ldstr        <112:1216 AttributeError>
+  001D: stelem.ref
+  001E: dup
+  001F: ldc.i4.2
+  0020: ldarga.s     argument(0x0002)
+  0022: call         <10:112 AttributeError>
+  0027: stelem.ref
+  0028: dup
+  0029: ldc.i4.3
+  002A: ldstr        <112:1222 AttributeError>
+  002F: stelem.ref
+  0030: dup
+  0031: ldc.i4.4
+  0032: ldarg.1
+  0033: ldarg.2
+  0034: ldc.r8       22050.0
+  003D: div
+  003E: callvirt     <6:172 AttributeError>
+  0043: stloc.0
+  0044: ldloca.s     local(0x0000)
+  0046: call         <10:112 AttributeError>
+  004B: stelem.ref
+  004C: call         <10:113 AttributeError>
+  0051: call         <10:114 AttributeError>
+  0056: ret
+
+method CreatePolynomial (static private) rva=0x5457
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2270>
+  0001: ldarg.0
+  0002: callvirt     <10:106 AttributeError>
+  0007: castclass    <27:21 AttributeError>
+  000C: dup
+  000D: call         <10:107 AttributeError>
+  0012: newobj       <6:171 AttributeError>
+  0017: ret
+
+method CreateCoefficients (static private) rva=0x546F
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2350>
+  0001: ldc.i4.6
+  0002: newarr       <1:88 AttributeError>
+  0007: dup
+  0008: ldtoken      <4:355 AttributeError>
+  000D: call         <10:91 AttributeError>
+  0012: dup
+  0013: ldc.i4.1
+  0014: ldarg.0
+  0015: stelem.r8
+  0016: dup
+  0017: ldc.i4.2
+  0018: ldarg.1
+  0019: stelem.r8
+  001A: dup
+  001B: ldc.i4.4
+  001C: ldarg.2
+  001D: stelem.r8
+  001E: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.Polynomial
+field coefficients : <dnfile.stream.HeapItemBinary object at 0x109052580>
+
+method .ctor (public) rva=0x548E
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2430>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: stfld        <4:173 AttributeError>
+  000E: ret
+
+method Evaluate (public) rva=0x549D
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2510>
+  0001: ldarg.0
+  0002: ldfld        <4:173 AttributeError>
+  0007: newobj       <10:115 AttributeError>
+  000C: ldarg.1
+  000D: call         <10:116 AttributeError>
+  0012: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.SimpleGainFilter
+field gain : <dnfile.stream.HeapItemBinary object at 0x109052660>
+
+method .ctor (public) rva=0x54B0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e25f0>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: stfld        <4:174 AttributeError>
+  000E: ret
+
+method SingleSample (public) rva=0x54BF
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e26d0>
+  0001: ldarg.1
+  0002: ldarg.0
+  0003: ldfld        <4:174 AttributeError>
+  0008: mul
+  0009: ret
+
+method MultipleSamples (public) rva=0x54CC
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e27b0>
+  000C: ldc.i4.0
+  000D: stloc.0
+  000E: br.s         37
+  0010: ldarg.1
+  0011: ldloc.0
+  0012: ldelema      <1:88 AttributeError>
+  0017: dup
+  0018: ldind.r8
+  0019: ldarg.0
+  001A: ldfld        <4:174 AttributeError>
+  001F: mul
+  0020: stind.r8
+  0021: ldloc.0
+  0022: ldc.i4.1
+  0023: add
+  0024: stloc.0
+  0025: ldloc.0
+  0026: ldarg.1
+  0027: ldlen
+  0028: conv.i4
+  0029: blt.s        16
+  002B: ret
+
+method Reset (public) rva=0x54F8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2890>
+  0001: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.SimpleIirFilter
+field a1 : <dnfile.stream.HeapItemBinary object at 0x109052740>
+field a2 : <dnfile.stream.HeapItemBinary object at 0x109052820>
+field b1 : <dnfile.stream.HeapItemBinary object at 0x109052900>
+field z1 : <dnfile.stream.HeapItemBinary object at 0x1090529e0>
+field z2 : <dnfile.stream.HeapItemBinary object at 0x109052ac0>
+
+method .ctor (public) rva=0x54FC
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2970>
+  000C: ldarg.0
+  000D: call         <6:129 AttributeError>
+  0012: ldarg.1
+  0013: brtrue.s     32
+  0015: ldstr        <112:685 AttributeError>
+  001A: newobj       <10:77 AttributeError>
+  001F: throw
+  0020: ldarg.1
+  0021: ldlen
+  0022: conv.i4
+  0023: ldc.i4.6
+  0024: beq.s        49
+  0026: ldstr        <112:1230 AttributeError>
+  002B: newobj       <10:72 AttributeError>
+  0030: throw
+  0031: ldarg.0
+  0032: ldarg.1
+  0033: ldc.i4.0
+  0034: ldelem.r8
+  0035: ldc.r8       1.0
+  003E: call         <6:179 AttributeError>
+  0043: brfalse.s    109
+  0045: ldarg.0
+  0046: ldarg.1
+  0047: ldc.i4.3
+  0048: ldelem.r8
+  0049: ldc.r8       1.0
+  0052: call         <6:179 AttributeError>
+  0057: brfalse.s    109
+  0059: ldarg.0
+  005A: ldarg.1
+  005B: ldc.i4.5
+  005C: ldelem.r8
+  005D: ldc.r8       1.0
+  0066: call         <6:179 AttributeError>
+  006B: brtrue.s     120
+  006D: ldstr        <112:1322 AttributeError>
+  0072: newobj       <10:72 AttributeError>
+  0077: throw
+  0078: ldarg.0
+  0079: ldarg.1
+  007A: ldc.i4.1
+  007B: ldelem.r8
+  007C: stfld        <4:175 AttributeError>
+  0081: ldarg.0
+  0082: ldarg.1
+  0083: ldc.i4.2
+  0084: ldelem.r8
+  0085: stfld        <4:176 AttributeError>
+  008A: ldarg.0
+  008B: ldarg.1
+  008C: ldc.i4.4
+  008D: ldelem.r8
+  008E: stfld        <4:177 AttributeError>
+  0093: ret
+
+method get_Coefficients (public) rva=0x5590
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2a50>
+  0001: ldc.i4.6
+  0002: newarr       <1:88 AttributeError>
+  0007: dup
+  0008: ldtoken      <4:355 AttributeError>
+  000D: call         <10:91 AttributeError>
+  0012: dup
+  0013: ldc.i4.1
+  0014: ldarg.0
+  0015: ldfld        <4:175 AttributeError>
+  001A: stelem.r8
+  001B: dup
+  001C: ldc.i4.2
+  001D: ldarg.0
+  001E: ldfld        <4:176 AttributeError>
+  0023: stelem.r8
+  0024: dup
+  0025: ldc.i4.4
+  0026: ldarg.0
+  0027: ldfld        <4:177 AttributeError>
+  002C: stelem.r8
+  002D: ret
+
+method CloseTo (private) rva=0x55BE
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2b30>
+  0001: ldarg.1
+  0002: ldarg.2
+  0003: sub
+  0004: call         <10:51 AttributeError>
+  0009: ldc.r8       1e-08
+  0012: clt
+  0014: ret
+
+method SingleSample (public) rva=0x55D4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2c10>
+  000C: ldarg.1
+  000D: ldarg.0
+  000E: ldfld        <4:178 AttributeError>
+  0013: ldarg.0
+  0014: ldfld        <4:175 AttributeError>
+  0019: mul
+  001A: sub
+  001B: ldarg.0
+  001C: ldfld        <4:179 AttributeError>
+  0021: ldarg.0
+  0022: ldfld        <4:176 AttributeError>
+  0027: mul
+  0028: sub
+  0029: stloc.0
+  002A: ldloc.0
+  002B: ldarg.0
+  002C: ldfld        <4:178 AttributeError>
+  0031: ldarg.0
+  0032: ldfld        <4:177 AttributeError>
+  0037: mul
+  0038: add
+  0039: ldarg.0
+  003A: ldfld        <4:179 AttributeError>
+  003F: add
+  0040: ldarg.0
+  0041: ldarg.0
+  0042: ldfld        <4:178 AttributeError>
+  0047: stfld        <4:179 AttributeError>
+  004C: ldarg.0
+  004D: ldloc.0
+  004E: stfld        <4:178 AttributeError>
+  0053: ret
+
+method MultipleSamples (public) rva=0x5628
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2cf0>
+  000C: ldarg.1
+  000D: brtrue.s     16
+  000F: ret
+  0010: ldc.i4.0
+  0011: stloc.0
+  0012: br.s         100
+  0014: ldarg.1
+  0015: ldloc.0
+  0016: ldelem.r8
+  0017: ldarg.0
+  0018: ldfld        <4:178 AttributeError>
+  001D: ldarg.0
+  001E: ldfld        <4:175 AttributeError>
+  0023: mul
+  0024: sub
+  0025: ldarg.0
+  0026: ldfld        <4:179 AttributeError>
+  002B: ldarg.0
+  002C: ldfld        <4:176 AttributeError>
+  0031: mul
+  0032: sub
+  0033: stloc.1
+  0034: ldarg.1
+  0035: ldloc.0
+  0036: ldloc.1
+  0037: ldarg.0
+  0038: ldfld        <4:178 AttributeError>
+  003D: ldarg.0
+  003E: ldfld        <4:177 AttributeError>
+  0043: mul
+  0044: add
+  0045: ldarg.0
+  0046: ldfld        <4:179 AttributeError>
+  004B: add
+  004C: stelem.r8
+  004D: ldarg.0
+  004E: ldarg.0
+  004F: ldfld        <4:178 AttributeError>
+  0054: stfld        <4:179 AttributeError>
+  0059: ldarg.0
+  005A: ldloc.1
+  005B: stfld        <4:178 AttributeError>
+  0060: ldloc.0
+  0061: ldc.i4.1
+  0062: add
+  0063: stloc.0
+  0064: ldloc.0
+  0065: ldarg.1
+  0066: ldlen
+  0067: conv.i4
+  0068: blt.s        20
+  006A: ret
+
+method Reset (public) rva=0x5693
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2dd0>
+  0001: ldarg.0
+  0002: ldc.r8       0.0
+  000B: stfld        <4:178 AttributeError>
+  0010: ldarg.0
+  0011: ldc.r8       0.0
+  001A: stfld        <4:179 AttributeError>
+  001F: ret
+
+method ToString (public) rva=0x56B3
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2eb0>
+  0001: ldstr        <112:1432 AttributeError>
+  0006: ldarg.0
+  0007: ldfld        <4:175 AttributeError>
+  000C: box          <1:88 AttributeError>
+  0011: ldarg.0
+  0012: ldfld        <4:176 AttributeError>
+  0017: box          <1:88 AttributeError>
+  001C: ldarg.0
+  001D: ldfld        <4:177 AttributeError>
+  0022: box          <1:88 AttributeError>
+  0027: call         <10:84 AttributeError>
+  002C: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.PreDefinedFilters.FilterFactory
+
+method CreateHighPassFilter (static public) rva=0x56E0
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e2f90>
+  000C: newobj       <6:186 AttributeError>
+  0011: stloc.0
+  0012: ldarg.0
+  0013: call         <6:216 AttributeError>
+  0018: brtrue.s     41
+  001A: ldloc.0
+  001B: ldarg.0
+  001C: callvirt     <6:187 AttributeError>
+  0021: newobj       <6:101 AttributeError>
+  0026: stloc.1
+  0027: ldloc.1
+  0028: ret
+  0029: ldloc.0
+  002A: ldarg.0
+  002B: callvirt     <6:188 AttributeError>
+  0030: newobj       <6:150 AttributeError>
+  0035: stloc.1
+  0036: ldloc.1
+  0037: ret
+
+method CreateLowPassFilter (static public) rva=0x5718
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3070>
+  0001: ldarg.0
+  0002: ldc.i4.1
+  0003: bne.un.s     16
+  0005: ldc.i4       160
+  000A: newobj       <6:118 AttributeError>
+  000F: ret
+  0010: newobj       <6:190 AttributeError>
+  0015: ldarg.0
+  0016: callvirt     <6:191 AttributeError>
+  001B: newobj       <6:131 AttributeError>
+  0020: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.PreDefinedFilters.HighPassFilterCoefficients
+field butterworthFilters : <dnfile.stream.HeapItemBinary object at 0x109052ba0>
+
+method .ctor (public) rva=0x573C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3150>
+  000C: ldarg.0
+  000D: call         <10:29 AttributeError>
+  0012: ldstr        <112:1536 AttributeError>
+  0017: call         <10:117 AttributeError>
+  001C: call         <10:118 AttributeError>
+  0021: stloc.0
+  0022: ldarg.0
+  0023: ldloc.0
+  0024: callvirt     <10:119 AttributeError>
+  0029: ldstr        <112:1634 AttributeError>
+  002E: call         <10:120 AttributeError>
+  0033: call         <43:19 AttributeError>
+  0038: stfld        <4:180 AttributeError>
+  003D: ret
+
+method GetHighPassFilterCoefficients (public) rva=0x577C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3230>
+  000C: newobj       <6:418 AttributeError>
+  0011: stloc.0
+  0012: ldloc.0
+  0013: ldarg.1
+  0014: call         <6:214 AttributeError>
+  0019: stloc.1
+  001A: ldloca.s     local(0x0001)
+  001C: call         <10:122 AttributeError>
+  0021: call         <10:123 AttributeError>
+  0026: stfld        <4:408 AttributeError>
+  002B: ldloc.0
+  002C: ldarg.1
+  002D: call         <6:215 AttributeError>
+  0032: stloc.2
+  0033: ldloca.s     local(0x0002)
+  0035: call         <10:124 AttributeError>
+  003A: stfld        <4:409 AttributeError>
+  003F: ldarg.0
+  0040: ldfld        <4:180 AttributeError>
+  0045: ldstr        <112:1658 AttributeError>
+  004A: call         <10:120 AttributeError>
+  004F: ldloc.0
+  0050: ldftn        <6:419 AttributeError>
+  0056: newobj       <10:125 AttributeError>
+  005B: call         <43:20 AttributeError>
+  0060: call         <6:189 AttributeError>
+  0065: ret
+
+method GetHighPassFilterCoefficientsMultiSos (public) rva=0x57E4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3310>
+  000C: newobj       <6:420 AttributeError>
+  0011: stloc.0
+  0012: ldloc.0
+  0013: ldarg.1
+  0014: call         <6:214 AttributeError>
+  0019: stloc.1
+  001A: ldloca.s     local(0x0001)
+  001C: call         <10:122 AttributeError>
+  0021: call         <10:123 AttributeError>
+  0026: stfld        <4:410 AttributeError>
+  002B: ldloc.0
+  002C: ldarg.1
+  002D: call         <6:215 AttributeError>
+  0032: stloc.2
+  0033: ldloca.s     local(0x0002)
+  0035: call         <10:124 AttributeError>
+  003A: stfld        <4:411 AttributeError>
+  003F: ldarg.0
+  0040: ldfld        <4:180 AttributeError>
+  0045: ldstr        <112:1658 AttributeError>
+  004A: call         <10:120 AttributeError>
+  004F: ldloc.0
+  0050: ldftn        <6:421 AttributeError>
+  0056: newobj       <10:125 AttributeError>
+  005B: call         <43:20 AttributeError>
+  0060: ldstr        <112:1672 AttributeError>
+  0065: call         <10:120 AttributeError>
+  006A: ldsfld       <4:407 AttributeError>
+  006F: dup
+  0070: brtrue.s     133
+  0072: pop
+  0073: ldnull
+  0074: ldftn        <6:189 AttributeError>
+  007A: newobj       <10:127 AttributeError>
+  007F: dup
+  0080: stsfld       <4:407 AttributeError>
+  0085: call         <43:21 AttributeError>
+  008A: ret
+
+method SingleFilterCoefficients (static private) rva=0x5870
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e33f0>
+  000C: ldarg.0
+  000D: ldstr        <112:1688 AttributeError>
+  0012: ldc.r8       1.0
+  001B: call         <43:22 AttributeError>
+  0020: stloc.0
+  0021: ldarg.0
+  0022: ldstr        <112:1694 AttributeError>
+  0027: ldc.r8       0.0
+  0030: call         <43:22 AttributeError>
+  0035: stloc.1
+  0036: ldarg.0
+  0037: ldstr        <112:1700 AttributeError>
+  003C: ldc.r8       0.0
+  0045: call         <43:22 AttributeError>
+  004A: stloc.2
+  004B: ldarg.0
+  004C: ldstr        <112:1706 AttributeError>
+  0051: ldc.r8       1.0
+  005A: call         <43:22 AttributeError>
+  005F: stloc.3
+  0060: ldarg.0
+  0061: ldstr        <112:1712 AttributeError>
+  0066: ldc.r8       0.0
+  006F: call         <43:22 AttributeError>
+  0074: stloc.s      local(0x0004)
+  0076: ldarg.0
+  0077: ldstr        <112:1718 AttributeError>
+  007C: ldc.r8       0.0
+  0085: call         <43:22 AttributeError>
+  008A: stloc.s      local(0x0005)
+  008C: ldarg.0
+  008D: ldstr        <112:1724 AttributeError>
+  0092: ldc.r8       1.0
+  009B: call         <43:22 AttributeError>
+  00A0: stloc.s      local(0x0006)
+  00A2: ldc.i4.7
+  00A3: newarr       <1:88 AttributeError>
+  00A8: dup
+  00A9: ldc.i4.0
+  00AA: ldloc.3
+  00AB: stelem.r8
+  00AC: dup
+  00AD: ldc.i4.1
+  00AE: ldloc.s      local(0x0004)
+  00B0: stelem.r8
+  00B1: dup
+  00B2: ldc.i4.2
+  00B3: ldloc.s      local(0x0005)
+  00B5: stelem.r8
+  00B6: dup
+  00B7: ldc.i4.3
+  00B8: ldloc.0
+  00B9: stelem.r8
+  00BA: dup
+  00BB: ldc.i4.4
+  00BC: ldloc.1
+  00BD: stelem.r8
+  00BE: dup
+  00BF: ldc.i4.5
+  00C0: ldloc.2
+  00C1: stelem.r8
+  00C2: dup
+  00C3: ldc.i4.6
+  00C4: ldloc.s      local(0x0006)
+  00C6: stelem.r8
+  00C7: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.PreDefinedFilters.LowPassFilterCoefficients
+field firFilters : <dnfile.stream.HeapItemBinary object at 0x109052c80>
+
+method .ctor (public) rva=0x5938
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e34d0>
+  000C: ldarg.0
+  000D: call         <10:29 AttributeError>
+  0012: ldstr        <112:1734 AttributeError>
+  0017: call         <10:117 AttributeError>
+  001C: call         <10:118 AttributeError>
+  0021: stloc.0
+  0022: ldarg.0
+  0023: ldloc.0
+  0024: callvirt     <10:119 AttributeError>
+  0029: ldstr        <112:1830 AttributeError>
+  002E: call         <10:120 AttributeError>
+  0033: call         <43:19 AttributeError>
+  0038: stfld        <4:181 AttributeError>
+  003D: ret
+
+method GetLowPassFilterCoefficients (public) rva=0x5978
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e35b0>
+  000C: newobj       <6:422 AttributeError>
+  0011: stloc.0
+  0012: ldloc.0
+  0013: ldarg.1
+  0014: call         <6:218 AttributeError>
+  0019: stloc.3
+  001A: ldloca.s     local(0x0003)
+  001C: call         <10:122 AttributeError>
+  0021: call         <10:123 AttributeError>
+  0026: stfld        <4:412 AttributeError>
+  002B: ldloc.0
+  002C: ldarg.1
+  002D: call         <6:219 AttributeError>
+  0032: stfld        <4:413 AttributeError>
+  0037: ldarg.0
+  0038: ldfld        <4:181 AttributeError>
+  003D: ldstr        <112:1658 AttributeError>
+  0042: call         <10:120 AttributeError>
+  0047: ldloc.0
+  0048: ldftn        <6:423 AttributeError>
+  004E: newobj       <10:125 AttributeError>
+  0053: call         <43:20 AttributeError>
+  0058: stloc.1
+  0059: ldloc.1
+  005A: brtrue.s     141
+  005C: ldstr        <112:1838 AttributeError>
+  0061: ldarg.1
+  0062: box          <1:52 AttributeError>
+  0067: ldloc.0
+  0068: ldfld        <4:412 AttributeError>
+  006D: ldloc.0
+  006E: ldfld        <4:413 AttributeError>
+  0073: box          <1:94 AttributeError>
+  0078: call         <10:84 AttributeError>
+  007D: ldstr        <112:1946 AttributeError>
+  0082: call         <10:129 AttributeError>
+  0087: newobj       <10:130 AttributeError>
+  008C: throw
+  008D: newobj       <10:105 AttributeError>
+  0092: stloc.2
+  0093: ldc.i4.0
+  0094: stloc.s      local(0x0004)
+  0096: br.s         196
+  0098: ldloc.2
+  0099: ldloc.1
+  009A: ldstr        <112:2081 AttributeError>
+  009F: ldloc.s      local(0x0004)
+  00A1: box          <1:94 AttributeError>
+  00A6: call         <10:71 AttributeError>
+  00AB: ldc.r8       0.0
+  00B4: call         <43:22 AttributeError>
+  00B9: callvirt     <10:108 AttributeError>
+  00BE: ldloc.s      local(0x0004)
+  00C0: ldc.i4.1
+  00C1: add
+  00C2: stloc.s      local(0x0004)
+  00C4: ldloc.s      local(0x0004)
+  00C6: ldloc.0
+  00C7: ldfld        <4:413 AttributeError>
+  00CC: ble.s        152
+  00CE: ldloc.2
+  00CF: callvirt     <10:110 AttributeError>
+  00D4: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.Act.FilterGenerator
+field Fs : <dnfile.stream.HeapItemBinary object at 0x109052d60>
+field thirdLength : <dnfile.stream.HeapItemBinary object at 0x109052e40>
+field NomDf : <dnfile.stream.HeapItemBinary object at 0x109052f20>
+field maxSpl : <dnfile.stream.HeapItemBinary object at 0x109053000>
+field filterOrder : <dnfile.stream.HeapItemBinary object at 0x1090530e0>
+field thirdOctaveFrequencies : <dnfile.stream.HeapItemBinary object at 0x1090531c0>
+field madf : <dnfile.stream.HeapItemBinary object at 0x1090532a0>
+field madfFreq : <dnfile.stream.HeapItemBinary object at 0x109053380>
+field actSpectrum : <dnfile.stream.HeapItemBinary object at 0x109053460>
+field butterworthHighPass : <dnfile.stream.HeapItemBinary object at 0x109053540>
+field butterworthLowPass : <dnfile.stream.HeapItemBinary object at 0x109053620>
+field rmsAbvHtl1Third : <dnfile.stream.HeapItemBinary object at 0x109053700>
+field retSplFreq : <dnfile.stream.HeapItemBinary object at 0x1090537e0>
+field retSplLevel : <dnfile.stream.HeapItemBinary object at 0x1090538c0>
+
+method GenerateSignalFilter (public) rva=0x5A50
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3690>
+  000C: ldarg.0
+  000D: ldarg.s      argument(0x0004)
+  000F: stfld        <4:185 AttributeError>
+  0014: ldarg.0
+  0015: ldarg.3
+  0016: callvirt     <10:131 AttributeError>
+  001B: call         <43:23 AttributeError>
+  0020: stfld        <4:194 AttributeError>
+  0025: ldarg.0
+  0026: ldarg.3
+  0027: callvirt     <10:132 AttributeError>
+  002C: call         <43:6 AttributeError>
+  0031: stfld        <4:195 AttributeError>
+  0036: ldarg.0
+  0037: ldarg.0
+  0038: ldfld        <4:187 AttributeError>
+  003D: ldlen
+  003E: conv.i4
+  003F: stfld        <4:183 AttributeError>
+  0044: ldarg.0
+  0045: ldarg.2
+  0046: stfld        <4:186 AttributeError>
+  004B: ldarg.1
+  004C: callvirt     <10:131 AttributeError>
+  0051: call         <43:23 AttributeError>
+  0056: stloc.0
+  0057: ldarg.1
+  0058: callvirt     <10:132 AttributeError>
+  005D: call         <43:6 AttributeError>
+  0062: stloc.1
+  0063: ldarg.0
+  0064: ldfld        <4:194 AttributeError>
+  0069: ldarg.0
+  006A: ldfld        <4:195 AttributeError>
+  006F: ldarg.0
+  0070: ldfld        <4:187 AttributeError>
+  0075: call         <6:197 AttributeError>
+  007A: stloc.3
+  007B: ldarg.0
+  007C: ldfld        <4:189 AttributeError>
+  0081: ldarg.0
+  0082: ldfld        <4:188 AttributeError>
+  0087: ldarg.0
+  0088: ldfld        <4:187 AttributeError>
+  008D: call         <6:197 AttributeError>
+  0092: stloc.s      local(0x0004)
+  0094: ldarg.0
+  0095: ldloc.0
+  0096: ldloc.1
+  0097: ldloca.s     local(0x0002)
+  0099: call         <6:194 AttributeError>
+  009E: stloc.s      local(0x0005)
+  00A0: ldc.i4.0
+  00A1: stloc.s      local(0x0009)
+  00A3: br.s         194
+  00A5: ldloc.3
+  00A6: ldloc.s      local(0x0009)
+  00A8: ldelema      <1:88 AttributeError>
+  00AD: dup
+  00AE: ldind.r8
+  00AF: ldloc.s      local(0x0005)
+  00B1: ldloc.s      local(0x0009)
+  00B3: ldelem.r8
+  00B4: ldloc.s      local(0x0004)
+  00B6: ldloc.s      local(0x0009)
+  00B8: ldelem.r8
+  00B9: sub
+  00BA: add
+  00BB: stind.r8
+  00BC: ldloc.s      local(0x0009)
+  00BE: ldc.i4.1
+  00BF: add
+  00C0: stloc.s      local(0x0009)
+  00C2: ldloc.s      local(0x0009)
+  00C4: ldarg.0
+  00C5: ldfld        <4:183 AttributeError>
+  00CA: blt.s        165
+  00CC: ldc.r8       0.0
+  00D5: stloc.s      local(0x0006)
+  00D7: ldc.i4.6
+  00D8: stloc.s      local(0x000A)
+  00DA: br.s         239
+  00DC: ldloc.s      local(0x0006)
+  00DE: ldloc.3
+  00DF: ldloc.s      local(0x000A)
+  00E1: ldelem.r8
+  00E2: call         <10:133 AttributeError>
+  00E7: stloc.s      local(0x0006)
+  00E9: ldloc.s      local(0x000A)
+  00EB: ldc.i4.1
+  00EC: add
+  00ED: stloc.s      local(0x000A)
+  00EF: ldloc.s      local(0x000A)
+  00F1: ldc.i4.s     14
+  00F3: blt.s        220
+  00F5: ldarg.0
+  00F6: ldfld        <4:183 AttributeError>
+  00FB: newarr       <1:88 AttributeError>
+  0100: stloc.s      local(0x0007)
+  0102: ldc.i4.0
+  0103: stloc.s      local(0x000B)
+  0105: br.s         302
+  0107: ldloc.s      local(0x0007)
+  0109: ldloc.s      local(0x000B)
+  010B: ldc.r8       10.0
+  0114: ldc.r8       0.05
+  011D: ldloc.3
+  011E: ldloc.s      local(0x000B)
+  0120: ldelem.r8
+  0121: mul
+  0122: call         <10:43 AttributeError>
+  0127: stelem.r8
+  0128: ldloc.s      local(0x000B)
+  012A: ldc.i4.1
+  012B: add
+  012C: stloc.s      local(0x000B)
+  012E: ldloc.s      local(0x000B)
+  0130: ldarg.0
+  0131: ldfld        <4:183 AttributeError>
+  0136: blt.s        263
+  0138: ldarg.0
+  0139: ldloc.s      local(0x0007)
+  013B: call         <6:195 AttributeError>
+  0140: ldarg.0
+  0141: ldloc.3
+  0142: call         <6:193 AttributeError>
+  0147: stloc.s      local(0x0008)
+  0149: ldloc.s      local(0x0006)
+  014B: ldloc.s      local(0x0008)
+  014D: ldloc.2
+  014E: newobj       <6:201 AttributeError>
+  0153: ret
+
+method CalculateSplLevel (private) rva=0x5BA4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3770>
+  000C: ldarg.1
+  000D: ldarg.0
+  000E: ldftn        <6:200 AttributeError>
+  0014: newobj       <10:54 AttributeError>
+  0019: call         <43:9 AttributeError>
+  001E: call         <10:134 AttributeError>
+  0023: stloc.0
+  0024: ldc.r8       10.0
+  002D: ldloc.0
+  002E: call         <10:52 AttributeError>
+  0033: mul
+  0034: ldc.r8       1.2
+  003D: sub
+  003E: ret
+
+method HtlCompensationAct2 (private) rva=0x5BE4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3850>
+  000C: ldarg.3
+  000D: ldc.i4.0
+  000E: stind.i1
+  000F: ldc.r8       0.0
+  0018: stloc.0
+  0019: ldc.i4.0
+  001A: stloc.s      local(0x0006)
+  001C: br.s         72
+  001E: ldloc.0
+  001F: ldc.r8       10.0
+  0028: ldc.r8       0.1
+  0031: ldarg.0
+  0032: ldfld        <4:190 AttributeError>
+  0037: ldloc.s      local(0x0006)
+  0039: ldelem.r8
+  003A: mul
+  003B: call         <10:43 AttributeError>
+  0040: add
+  0041: stloc.0
+  0042: ldloc.s      local(0x0006)
+  0044: ldc.i4.1
+  0045: add
+  0046: stloc.s      local(0x0006)
+  0048: ldloc.s      local(0x0006)
+  004A: ldarg.0
+  004B: ldfld        <4:183 AttributeError>
+  0050: blt.s        30
+  0052: ldc.i4.0
+  0053: stloc.s      local(0x0007)
+  0055: br.s         136
+  0057: ldarg.0
+  0058: ldfld        <4:190 AttributeError>
+  005D: ldloc.s      local(0x0007)
+  005F: ldelema      <1:88 AttributeError>
+  0064: dup
+  0065: ldind.r8
+  0066: ldc.r8       62.5
+  006F: ldc.r8       10.0
+  0078: ldloc.0
+  0079: call         <10:52 AttributeError>
+  007E: mul
+  007F: sub
+  0080: add
+  0081: stind.r8
+  0082: ldloc.s      local(0x0007)
+  0084: ldc.i4.1
+  0085: add
+  0086: stloc.s      local(0x0007)
+  0088: ldloc.s      local(0x0007)
+  008A: ldarg.0
+  008B: ldfld        <4:183 AttributeError>
+  0090: blt.s        87
+  0092: ldarg.0
+  0093: ldfld        <4:189 AttributeError>
+  0098: ldarg.0
+  0099: ldfld        <4:188 AttributeError>
+  009E: ldarg.0
+  009F: ldfld        <4:187 AttributeError>
+  00A4: call         <6:197 AttributeError>
+  00A9: ldarg.1
+  00AA: ldarg.2
+  00AB: ldarg.0
+  00AC: ldfld        <4:187 AttributeError>
+  00B1: call         <6:197 AttributeError>
+  00B6: stloc.1
+  00B7: ldloc.1
+  00B8: call         <6:198 AttributeError>
+  00BD: stloc.2
+  00BE: ldarg.0
+  00BF: ldfld        <4:183 AttributeError>
+  00C4: newarr       <1:88 AttributeError>
+  00C9: stloc.3
+  00CA: ldc.i4.0
+  00CB: stloc.s      local(0x0008)
+  00CD: br.s         281
+  00CF: ldarg.0
+  00D0: ldfld        <4:190 AttributeError>
+  00D5: ldloc.s      local(0x0008)
+  00D7: ldelem.r8
+  00D8: ldloc.2
+  00D9: ldloc.s      local(0x0008)
+  00DB: ldelem.r8
+  00DC: ldarg.0
+  00DD: ldfld        <4:193 AttributeError>
+  00E2: ldloc.s      local(0x0008)
+  00E4: ldelem.r8
+  00E5: add
+  00E6: blt.un.s     247
+  00E8: ldloc.3
+  00E9: ldloc.s      local(0x0008)
+  00EB: ldc.r8       0.0
+  00F4: stelem.r8
+  00F5: br.s         275
+  00F7: ldloc.3
+  00F8: ldloc.s      local(0x0008)
+  00FA: ldloc.2
+  00FB: ldloc.s      local(0x0008)
+  00FD: ldelem.r8
+  00FE: ldarg.0
+  00FF: ldfld        <4:193 AttributeError>
+  0104: ldloc.s      local(0x0008)
+  0106: ldelem.r8
+  0107: add
+  0108: ldarg.0
+  0109: ldfld        <4:190 AttributeError>
+  010E: ldloc.s      local(0x0008)
+  0110: ldelem.r8
+  0111: sub
+  0112: stelem.r8
+  0113: ldloc.s      local(0x0008)
+  0115: ldc.i4.1
+  0116: add
+  0117: stloc.s      local(0x0008)
+  0119: ldloc.s      local(0x0008)
+  011B: ldarg.0
+  011C: ldfld        <4:183 AttributeError>
+  0121: blt.s        207
+  0123: ldc.i4.0
+  0124: stloc.s      local(0x0009)
+  0126: br.s         347
+  0128: ldloc.3
+  0129: ldloc.s      local(0x0009)
+  012B: ldelem.r8
+  012C: ldarg.0
+  012D: ldfld        <4:190 AttributeError>
+  0132: ldloc.s      local(0x0009)
+  0134: ldelem.r8
+  0135: add
+  0136: ldarg.0
+  0137: ldfld        <4:185 AttributeError>
+  013C: ble.un.s     341
+  013E: ldloc.3
+  013F: ldloc.s      local(0x0009)
+  0141: ldarg.0
+  0142: ldfld        <4:185 AttributeError>
+  0147: ldarg.0
+  0148: ldfld        <4:190 AttributeError>
+  014D: ldloc.s      local(0x0009)
+  014F: ldelem.r8
+  0150: sub
+  0151: stelem.r8
+  0152: ldarg.3
+  0153: ldc.i4.1
+  0154: stind.i1
+  0155: ldloc.s      local(0x0009)
+  0157: ldc.i4.1
+  0158: add
+  0159: stloc.s      local(0x0009)
+  015B: ldloc.s      local(0x0009)
+  015D: ldarg.0
+  015E: ldfld        <4:183 AttributeError>
+  0163: blt.s        296
+  0165: ldarg.0
+  0166: ldfld        <4:187 AttributeError>
+  016B: ldc.r8       400.0
+  0174: call         <43:24 AttributeError>
+  0179: stloc.s      local(0x0004)
+  017B: ldarg.0
+  017C: ldfld        <4:187 AttributeError>
+  0181: ldc.r8       2000.0
+  018A: call         <43:24 AttributeError>
+  018F: stloc.s      local(0x0005)
+  0191: ldc.i4.0
+  0192: stloc.s      local(0x000A)
+  0194: br.s         468
+  0196: ldarg.0
+  0197: ldfld        <4:187 AttributeError>
+  019C: ldloc.s      local(0x000A)
+  019E: ldelem.r8
+  019F: ldc.r8       400.0
+  01A8: bgt.un.s     434
+  01AA: ldloc.3
+  01AB: ldloc.s      local(0x000A)
+  01AD: ldloc.3
+  01AE: ldloc.s      local(0x0004)
+  01B0: ldelem.r8
+  01B1: stelem.r8
+  01B2: ldarg.0
+  01B3: ldfld        <4:187 AttributeError>
+  01B8: ldloc.s      local(0x000A)
+  01BA: ldelem.r8
+  01BB: ldc.r8       2000.0
+  01C4: blt.un.s     462
+  01C6: ldloc.3
+  01C7: ldloc.s      local(0x000A)
+  01C9: ldloc.3
+  01CA: ldloc.s      local(0x0005)
+  01CC: ldelem.r8
+  01CD: stelem.r8
+  01CE: ldloc.s      local(0x000A)
+  01D0: ldc.i4.1
+  01D1: add
+  01D2: stloc.s      local(0x000A)
+  01D4: ldloc.s      local(0x000A)
+  01D6: ldarg.0
+  01D7: ldfld        <4:183 AttributeError>
+  01DC: blt.s        406
+  01DE: ldloc.3
+  01DF: ret
+
+method FilterDesignAct (private) rva=0x5DC4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3930>
+  000C: ldarg.0
+  000D: ldfld        <4:183 AttributeError>
+  0012: ldc.i4.2
+  0013: add
+  0014: newarr       <1:88 AttributeError>
+  0019: stloc.0
+  001A: ldloc.0
+  001B: ldc.i4.0
+  001C: ldc.r8       0.0
+  0025: stelem.r8
+  0026: ldloc.0
+  0027: ldarg.0
+  0028: ldfld        <4:183 AttributeError>
+  002D: ldc.i4.1
+  002E: add
+  002F: ldc.r8       0.0
+  0038: stelem.r8
+  0039: ldc.i4.1
+  003A: stloc.1
+  003B: br.s         99
+  003D: ldloc.0
+  003E: ldloc.1
+  003F: ldarg.1
+  0040: ldloc.1
+  0041: ldc.i4.1
+  0042: sub
+  0043: callvirt     <10:136 AttributeError>
+  0048: ldarg.0
+  0049: ldfld        <4:191 AttributeError>
+  004E: ldloc.1
+  004F: ldc.i4.1
+  0050: sub
+  0051: ldelem.r8
+  0052: mul
+  0053: ldarg.0
+  0054: ldfld        <4:192 AttributeError>
+  0059: ldloc.1
+  005A: ldc.i4.1
+  005B: sub
+  005C: ldelem.r8
+  005D: mul
+  005E: stelem.r8
+  005F: ldloc.1
+  0060: ldc.i4.1
+  0061: add
+  0062: stloc.1
+  0063: ldloc.1
+  0064: ldarg.0
+  0065: ldfld        <4:183 AttributeError>
+  006A: ldc.i4.1
+  006B: add
+  006C: blt.s        61
+  006E: ldarg.0
+  006F: ldloc.0
+  0070: call         <6:196 AttributeError>
+  0075: ret
+
+method Fir2 (private) rva=0x5E3C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3a10>
+  000C: newobj       <10:137 AttributeError>
+  0011: dup
+  0012: ldarg.0
+  0013: ldfld        <4:186 AttributeError>
+  0018: callvirt     <10:138 AttributeError>
+  001D: callvirt     <10:139 AttributeError>
+  0022: stloc.0
+  0023: ldarg.0
+  0024: ldfld        <4:183 AttributeError>
+  0029: ldc.i4.2
+  002A: add
+  002B: newarr       <1:88 AttributeError>
+  0030: stloc.1
+  0031: ldloc.1
+  0032: ldc.i4.0
+  0033: ldc.r8       0.0
+  003C: stelem.r8
+  003D: ldloc.1
+  003E: ldloc.1
+  003F: ldlen
+  0040: conv.i4
+  0041: ldc.i4.1
+  0042: sub
+  0043: ldc.r8       1.0
+  004C: stelem.r8
+  004D: ldc.i4.1
+  004E: stloc.s      local(0x000C)
+  0050: br.s         113
+  0052: ldloc.1
+  0053: ldloc.s      local(0x000C)
+  0055: ldarg.0
+  0056: ldfld        <4:187 AttributeError>
+  005B: ldloc.s      local(0x000C)
+  005D: ldc.i4.1
+  005E: sub
+  005F: ldelem.r8
+  0060: ldc.r8       22050.0
+  0069: div
+  006A: stelem.r8
+  006B: ldloc.s      local(0x000C)
+  006D: ldc.i4.1
+  006E: add
+  006F: stloc.s      local(0x000C)
+  0071: ldloc.s      local(0x000C)
+  0073: ldarg.0
+  0074: ldfld        <4:183 AttributeError>
+  0079: ble.s        82
+  007B: ldarg.0
+  007C: ldfld        <4:186 AttributeError>
+  0081: ldc.i4.1
+  0082: add
+  0083: stloc.2
+  0084: ldloc.2
+  0085: stloc.3
+  0086: ldloc.2
+  0087: newarr       <1:88 AttributeError>
+  008C: stloc.s      local(0x0004)
+  008E: ldc.i4.0
+  008F: stloc.s      local(0x000D)
+  0091: br.s         169
+  0093: ldloc.s      local(0x0004)
+  0095: ldloc.s      local(0x000D)
+  0097: ldloc.s      local(0x000D)
+  0099: conv.r8
+  009A: ldarg.0
+  009B: ldfld        <4:186 AttributeError>
+  00A0: conv.r8
+  00A1: div
+  00A2: stelem.r8
+  00A3: ldloc.s      local(0x000D)
+  00A5: ldc.i4.1
+  00A6: add
+  00A7: stloc.s      local(0x000D)
+  00A9: ldloc.s      local(0x000D)
+  00AB: ldloc.s      local(0x0004)
+  00AD: ldlen
+  00AE: conv.i4
+  00AF: blt.s        147
+  00B1: ldloc.1
+  00B2: ldlen
+  00B3: conv.i4
+  00B4: ldc.i4.1
+  00B5: sub
+  00B6: stloc.s      local(0x0005)
+  00B8: ldloc.2
+  00B9: newarr       <1:88 AttributeError>
+  00BE: stloc.s      local(0x0006)
+  00C0: ldloc.1
+  00C1: ldlen
+  00C2: conv.i4
+  00C3: ldc.i4.1
+  00C4: sub
+  00C5: newarr       <1:88 AttributeError>
+  00CA: stloc.s      local(0x0007)
+  00CC: ldc.i4.0
+  00CD: stloc.s      local(0x000E)
+  00CF: br.s         231
+  00D1: ldloc.s      local(0x0007)
+  00D3: ldloc.s      local(0x000E)
+  00D5: ldloc.1
+  00D6: ldloc.s      local(0x000E)
+  00D8: ldc.i4.1
+  00D9: add
+  00DA: ldelem.r8
+  00DB: ldloc.1
+  00DC: ldloc.s      local(0x000E)
+  00DE: ldelem.r8
+  00DF: sub
+  00E0: stelem.r8
+  00E1: ldloc.s      local(0x000E)
+  00E3: ldc.i4.1
+  00E4: add
+  00E5: stloc.s      local(0x000E)
+  00E7: ldloc.s      local(0x000E)
+  00E9: ldloc.s      local(0x0007)
+  00EB: ldlen
+  00EC: conv.i4
+  00ED: blt.s        209
+  00EF: ldc.i4.0
+  00F0: stloc.s      local(0x0008)
+  00F2: ldc.i4.0
+  00F3: stloc.s      local(0x000F)
+  00F5: br           496
+  00FA: ldloc.3
+  00FB: ldc.i4.1
+  00FC: sub
+  00FD: conv.r8
+  00FE: ldloc.1
+  00FF: ldloc.s      local(0x000F)
+  0101: ldc.i4.1
+  0102: add
+  0103: ldelem.r8
+  0104: mul
+  0105: conv.i4
+  0106: stloc.s      local(0x0010)
+  0108: ldloc.s      local(0x0008)
+  010A: stloc.s      local(0x0011)
+  010C: br           475
+  0111: ldloc.s      local(0x0008)
+  0113: ldloc.s      local(0x0010)
+  0115: bne.un.s     292
+  0117: ldc.r8       0.0
+  0120: stloc.s      local(0x0012)
+  0122: br.s         307
+  0124: ldloc.s      local(0x0011)
+  0126: ldloc.s      local(0x0008)
+  0128: sub
+  0129: conv.r8
+  012A: ldloc.s      local(0x0010)
+  012C: ldloc.s      local(0x0008)
+  012E: sub
+  012F: conv.r8
+  0130: div
+  0131: stloc.s      local(0x0012)
+  0133: ldloc.s      local(0x0007)
+  0135: ldloc.s      local(0x000F)
+  0137: ldelem.r8
+  0138: call         <10:51 AttributeError>
+  013D: ldc.r8       1e-09
+  0146: ble.un       469
+  014B: ldarg.1
+  014C: ldloc.s      local(0x000F)
+  014E: callvirt     <10:136 AttributeError>
+  0153: ldarg.1
+  0154: ldloc.s      local(0x000F)
+  0156: ldc.i4.1
+  0157: add
+  0158: callvirt     <10:136 AttributeError>
+  015D: ldarg.1
+  015E: ldloc.s      local(0x000F)
+  0160: callvirt     <10:136 AttributeError>
+  0165: sub
+  0166: ldloc.1
+  0167: ldloc.s      local(0x000F)
+  0169: ldc.i4.1
+  016A: add
+  016B: ldelem.r8
+  016C: ldloc.1
+  016D: ldloc.s      local(0x000F)
+  016F: ldelem.r8
+  0170: sub
+  0171: div
+  0172: ldloc.s      local(0x0008)
+  0174: conv.r8
+  0175: ldloc.3
+  0176: ldc.i4.1
+  0177: sub
+  0178: conv.r8
+  0179: div
+  017A: ldloc.1
+  017B: ldloc.s      local(0x000F)
+  017D: ldelem.r8
+  017E: sub
+  017F: mul
+  0180: add
+  0181: stloc.s      local(0x0013)
+  0183: ldarg.1
+  0184: ldloc.s      local(0x000F)
+  0186: callvirt     <10:136 AttributeError>
+  018B: ldarg.1
+  018C: ldloc.s      local(0x000F)
+  018E: ldc.i4.1
+  018F: add
+  0190: callvirt     <10:136 AttributeError>
+  0195: ldarg.1
+  0196: ldloc.s      local(0x000F)
+  0198: callvirt     <10:136 AttributeError>
+  019D: sub
+  019E: ldloc.1
+  019F: ldloc.s      local(0x000F)
+  01A1: ldc.i4.1
+  01A2: add
+  01A3: ldelem.r8
+  01A4: ldloc.1
+  01A5: ldloc.s      local(0x000F)
+  01A7: ldelem.r8
+  01A8: sub
+  01A9: div
+  01AA: ldloc.s      local(0x0010)
+  01AC: conv.r8
+  01AD: ldloc.3
+  01AE: ldc.i4.1
+  01AF: sub
+  01B0: conv.r8
+  01B1: div
+  01B2: ldloc.1
+  01B3: ldloc.s      local(0x000F)
+  01B5: ldelem.r8
+  01B6: sub
+  01B7: mul
+  01B8: add
+  01B9: stloc.s      local(0x0014)
+  01BB: ldloc.s      local(0x0006)
+  01BD: ldloc.s      local(0x0011)
+  01BF: ldloc.s      local(0x0012)
+  01C1: ldloc.s      local(0x0014)
+  01C3: mul
+  01C4: ldc.r8       1.0
+  01CD: ldloc.s      local(0x0012)
+  01CF: sub
+  01D0: ldloc.s      local(0x0013)
+  01D2: mul
+  01D3: add
+  01D4: stelem.r8
+  01D5: ldloc.s      local(0x0011)
+  01D7: ldc.i4.1
+  01D8: add
+  01D9: stloc.s      local(0x0011)
+  01DB: ldloc.s      local(0x0011)
+  01DD: ldloc.s      local(0x0010)
+  01DF: ble          273
+  01E4: ldloc.s      local(0x0010)
+  01E6: ldc.i4.1
+  01E7: add
+  01E8: stloc.s      local(0x0008)
+  01EA: ldloc.s      local(0x000F)
+  01EC: ldc.i4.1
+  01ED: add
+  01EE: stloc.s      local(0x000F)
+  01F0: ldloc.s      local(0x000F)
+  01F2: ldloc.s      local(0x0005)
+  01F4: ldc.i4.1
+  01F5: sub
+  01F6: blt          250
+  01FB: ldc.i4.2
+  01FC: ldarg.0
+  01FD: ldfld        <4:186 AttributeError>
+  0202: mul
+  0203: stloc.s      local(0x0009)
+  0205: ldloc.s      local(0x0009)
+  0207: newarr       <1:58 AttributeError>
+  020C: stloc.s      local(0x000A)
+  020E: ldloc.s      local(0x000A)
+  0210: ldc.i4.0
+  0211: ldc.i4.0
+  0212: call         <10:140 AttributeError>
+  0217: stelem       <1:58 AttributeError>
+  021C: ldc.i4.1
+  021D: stloc.s      local(0x0015)
+  021F: br           700
+  0224: ldloc.s      local(0x000A)
+  0226: ldloc.s      local(0x0015)
+  0228: ldloc.s      local(0x0006)
+  022A: ldloc.s      local(0x0015)
+  022C: ldelem.r8
+  022D: call         <10:141 AttributeError>
+  0232: ldc.r8       0.0
+  023B: ldc.r8       1.0
+  0244: newobj       <10:142 AttributeError>
+  0249: call         <10:143 AttributeError>
+  024E: ldc.r8       3.141592653589793
+  0257: call         <10:141 AttributeError>
+  025C: call         <10:144 AttributeError>
+  0261: ldloc.s      local(0x0004)
+  0263: ldloc.s      local(0x0015)
+  0265: ldelem.r8
+  0266: call         <10:141 AttributeError>
+  026B: call         <10:144 AttributeError>
+  0270: ldarg.0
+  0271: ldfld        <4:186 AttributeError>
+  0276: ldc.i4.1
+  0277: sub
+  0278: call         <10:140 AttributeError>
+  027D: call         <10:144 AttributeError>
+  0282: ldc.i4.2
+  0283: call         <10:140 AttributeError>
+  0288: call         <10:145 AttributeError>
+  028D: call         <10:146 AttributeError>
+  0292: call         <10:144 AttributeError>
+  0297: stelem       <1:58 AttributeError>
+  029C: ldloc.s      local(0x000A)
+  029E: ldloc.s      local(0x0009)
+  02A0: ldloc.s      local(0x0015)
+  02A2: sub
+  02A3: ldloc.s      local(0x000A)
+  02A5: ldloc.s      local(0x0015)
+  02A7: ldelem       <1:58 AttributeError>
+  02AC: call         <10:147 AttributeError>
+  02B1: stelem       <1:58 AttributeError>
+  02B6: ldloc.s      local(0x0015)
+  02B8: ldc.i4.1
+  02B9: add
+  02BA: stloc.s      local(0x0015)
+  02BC: ldloc.s      local(0x0015)
+  02BE: ldarg.0
+  02BF: ldfld        <4:186 AttributeError>
+  02C4: blt          548
+  02C9: ldloc.s      local(0x000A)
+  02CB: ldc.i4.2
+  02CC: call         <10:148 AttributeError>
+  02D1: ldarg.0
+  02D2: ldfld        <4:186 AttributeError>
+  02D7: newarr       <1:88 AttributeError>
+  02DC: stloc.s      local(0x000B)
+  02DE: ldc.i4.0
+  02DF: stloc.s      local(0x0016)
+  02E1: br.s         769
+  02E3: ldloc.s      local(0x000B)
+  02E5: ldloc.s      local(0x0016)
+  02E7: ldloc.s      local(0x000A)
+  02E9: ldloc.s      local(0x0016)
+  02EB: ldelema      <1:58 AttributeError>
+  02F0: call         <10:149 AttributeError>
+  02F5: ldloc.0
+  02F6: ldloc.s      local(0x0016)
+  02F8: ldelem.r8
+  02F9: mul
+  02FA: stelem.r8
+  02FB: ldloc.s      local(0x0016)
+  02FD: ldc.i4.1
+  02FE: add
+  02FF: stloc.s      local(0x0016)
+  0301: ldloc.s      local(0x0016)
+  0303: ldarg.0
+  0304: ldfld        <4:186 AttributeError>
+  0309: blt.s        739
+  030B: ldloc.s      local(0x000B)
+  030D: ret
+
+method LogInterpolation (static private) rva=0x614C
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3af0>
+  000C: ldarg.2
+  000D: callvirt     <10:59 AttributeError>
+  0012: newarr       <1:88 AttributeError>
+  0017: stloc.0
+  0018: ldarg.0
+  0019: callvirt     <10:150 AttributeError>
+  001E: newarr       <1:88 AttributeError>
+  0023: stloc.1
+  0024: ldc.i4.0
+  0025: stloc.2
+  0026: br.s         60
+  0028: ldloc.1
+  0029: ldloc.2
+  002A: ldarg.0
+  002B: ldloc.2
+  002C: callvirt     <10:151 AttributeError>
+  0031: conv.r8
+  0032: call         <10:111 AttributeError>
+  0037: stelem.r8
+  0038: ldloc.2
+  0039: ldc.i4.1
+  003A: add
+  003B: stloc.2
+  003C: ldloc.2
+  003D: ldarg.0
+  003E: callvirt     <10:150 AttributeError>
+  0043: blt.s        40
+  0045: ldc.i4.0
+  0046: stloc.3
+  0047: br           235
+  004C: ldarg.2
+  004D: ldloc.3
+  004E: callvirt     <10:136 AttributeError>
+  0053: call         <10:111 AttributeError>
+  0058: stloc.s      local(0x0004)
+  005A: ldloc.s      local(0x0004)
+  005C: ldloc.1
+  005D: call         <43:25 AttributeError>
+  0062: bge.un.s     111
+  0064: ldloc.0
+  0065: ldloc.3
+  0066: ldarg.1
+  0067: call         <43:25 AttributeError>
+  006C: stelem.r8
+  006D: br.s         231
+  006F: ldloc.s      local(0x0004)
+  0071: ldloc.1
+  0072: call         <43:17 AttributeError>
+  0077: blt.un.s     132
+  0079: ldloc.0
+  007A: ldloc.3
+  007B: ldarg.1
+  007C: call         <43:17 AttributeError>
+  0081: stelem.r8
+  0082: br.s         231
+  0084: ldc.i4.0
+  0085: stloc.s      local(0x0005)
+  0087: br.s         222
+  0089: ldloc.s      local(0x0004)
+  008B: ldloc.1
+  008C: ldloc.s      local(0x0005)
+  008E: ldelem.r8
+  008F: blt.un.s     216
+  0091: ldloc.s      local(0x0004)
+  0093: ldloc.1
+  0094: ldloc.s      local(0x0005)
+  0096: ldc.i4.1
+  0097: add
+  0098: ldelem.r8
+  0099: bge.un.s     216
+  009B: ldloc.s      local(0x0004)
+  009D: ldloc.1
+  009E: ldloc.s      local(0x0005)
+  00A0: ldelem.r8
+  00A1: sub
+  00A2: ldloc.1
+  00A3: ldloc.s      local(0x0005)
+  00A5: ldc.i4.1
+  00A6: add
+  00A7: ldelem.r8
+  00A8: ldloc.1
+  00A9: ldloc.s      local(0x0005)
+  00AB: ldelem.r8
+  00AC: sub
+  00AD: div
+  00AE: stloc.s      local(0x0006)
+  00B0: ldloc.0
+  00B1: ldloc.3
+  00B2: ldarg.1
+  00B3: ldloc.s      local(0x0005)
+  00B5: callvirt     <10:136 AttributeError>
+  00BA: ldc.r8       1.0
+  00C3: ldloc.s      local(0x0006)
+  00C5: sub
+  00C6: mul
+  00C7: ldarg.1
+  00C8: ldloc.s      local(0x0005)
+  00CA: ldc.i4.1
+  00CB: add
+  00CC: callvirt     <10:136 AttributeError>
+  00D1: ldloc.s      local(0x0006)
+  00D3: mul
+  00D4: add
+  00D5: stelem.r8
+  00D6: br.s         231
+  00D8: ldloc.s      local(0x0005)
+  00DA: ldc.i4.1
+  00DB: add
+  00DC: stloc.s      local(0x0005)
+  00DE: ldloc.s      local(0x0005)
+  00E0: ldloc.1
+  00E1: ldlen
+  00E2: conv.i4
+  00E3: ldc.i4.1
+  00E4: sub
+  00E5: blt.s        137
+  00E7: ldloc.3
+  00E8: ldc.i4.1
+  00E9: add
+  00EA: stloc.3
+  00EB: ldloc.3
+  00EC: ldarg.2
+  00ED: callvirt     <10:59 AttributeError>
+  00F2: blt          76
+  00F7: ldloc.0
+  00F8: ret
+
+method AddArrays (static private) rva=0x6248
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3bd0>
+  <body error 'not enough data while parsing method body @ offset 0x4C'>
+
+method .ctor (public) rva=0x62A4
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3cb0>
+  000C: ldarg.0
+  000D: ldc.r8       104.0
+  0016: stfld        <4:185 AttributeError>
+  001B: ldarg.0
+  001C: ldc.i4.s     21
+  001E: newarr       <1:88 AttributeError>
+  0023: dup
+  0024: ldtoken      <4:283 AttributeError>
+  0029: call         <10:91 AttributeError>
+  002E: stfld        <4:187 AttributeError>
+  0033: ldarg.0
+  0034: ldc.i4.s     26
+  0036: newarr       <1:88 AttributeError>
+  003B: dup
+  003C: ldtoken      <4:326 AttributeError>
+  0041: call         <10:91 AttributeError>
+  0046: stfld        <4:188 AttributeError>
+  004B: ldarg.0
+  004C: ldc.i4.s     26
+  004E: newarr       <1:94 AttributeError>
+  0053: dup
+  0054: ldtoken      <4:343 AttributeError>
+  0059: call         <10:91 AttributeError>
+  005E: stfld        <4:189 AttributeError>
+  0063: ldarg.0
+  0064: ldc.i4.s     21
+  0066: newarr       <1:88 AttributeError>
+  006B: dup
+  006C: ldtoken      <4:307 AttributeError>
+  0071: call         <10:91 AttributeError>
+  0076: stfld        <4:190 AttributeError>
+  007B: ldarg.0
+  007C: ldc.i4.s     21
+  007E: newarr       <1:88 AttributeError>
+  0083: dup
+  0084: ldtoken      <4:347 AttributeError>
+  0089: call         <10:91 AttributeError>
+  008E: stfld        <4:191 AttributeError>
+  0093: ldarg.0
+  0094: ldc.i4.s     21
+  0096: newarr       <1:88 AttributeError>
+  009B: dup
+  009C: ldtoken      <4:308 AttributeError>
+  00A1: call         <10:91 AttributeError>
+  00A6: stfld        <4:192 AttributeError>
+  00AB: ldarg.0
+  00AC: ldc.i4.s     21
+  00AE: newarr       <1:88 AttributeError>
+  00B3: dup
+  00B4: ldtoken      <4:291 AttributeError>
+  00B9: call         <10:91 AttributeError>
+  00BE: stfld        <4:193 AttributeError>
+  00C3: ldarg.0
+  00C4: ldc.i4.s     23
+  00C6: newarr       <1:94 AttributeError>
+  00CB: dup
+  00CC: ldtoken      <4:324 AttributeError>
+  00D1: call         <10:91 AttributeError>
+  00D6: stfld        <4:194 AttributeError>
+  00DB: ldarg.0
+  00DC: ldc.i4.s     23
+  00DE: newarr       <1:88 AttributeError>
+  00E3: dup
+  00E4: ldtoken      <4:293 AttributeError>
+  00E9: call         <10:91 AttributeError>
+  00EE: stfld        <4:195 AttributeError>
+  00F3: ldarg.0
+  00F4: call         <10:29 AttributeError>
+  00F9: ret
+
+method <CalculateSplLevel>b__15_0 (private) rva=0x639E
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3d90>
+  0001: ldc.r8       10.0
+  000A: ldarg.0
+  000B: ldfld        <4:190 AttributeError>
+  0010: ldarg.2
+  0011: ldelem.r8
+  0012: ldarg.1
+  0013: add
+  0014: ldc.r8       10.0
+  001D: div
+  001E: call         <10:43 AttributeError>
+  0023: ret
+
+## type Demant.PlatformInternal.Tools.FilterTools.Act.FirFilter
+field firFilter : <dnfile.stream.HeapItemBinary object at 0x1090539a0>
+field <Gain>k__BackingField : <dnfile.stream.HeapItemBinary object at 0x109053a80>
+field <SplLevel>k__BackingField : <dnfile.stream.HeapItemBinary object at 0x109053b60>
+field <Coefficients>k__BackingField : <dnfile.stream.HeapItemBinary object at 0x109053c40>
+field <SignalLevelReducedBecauseOfMaximal>k__BackingField : <dnfile.stream.HeapItemBinary object at 0x109053d20>
+
+method .ctor (public) rva=0x63C2
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3e70>
+  0001: ldarg.0
+  0002: call         <10:29 AttributeError>
+  0007: ldarg.0
+  0008: ldarg.1
+  0009: newobj       <10:90 AttributeError>
+  000E: stfld        <4:196 AttributeError>
+  0013: ldarg.0
+  0014: ldarg.2
+  0015: stfld        <4:197 AttributeError>
+  001A: ldarg.0
+  001B: ldarg.3
+  001C: stfld        <4:198 AttributeError>
+  0021: ldarg.0
+  0022: ldarg.1
+  0023: call         <43:6 AttributeError>
+  0028: stfld        <4:199 AttributeError>
+  002D: ldarg.0
+  002E: ldarg.s      argument(0x0004)
+  0030: stfld        <4:200 AttributeError>
+  0035: ret
+
+method SingleSample (public) rva=0x63F8
+  sig: <dnfile.stream.HeapItemBinary object at 0x1090e3f50>
+  0001: ldarg.0
+  0002: ldfld        <4:196 AttributeError>
+  0007: ldarg.1
+  0008: callvirt     <10:80 AttributeError>
+  000D: ret
+
+method MultipleSamples (public) rva=0x6408
+  sig: <dnfile.stream.HeapItemBinary object at 0x1091000c0>
+  000C: ldarg.1
+  000D: brtrue.s     16
+  000F: ret
+  0010: ldarg.0
+  0011: ldfld        <4:196 AttributeError>
+  0016: ldarg.1
+  0017: callvirt     <10:81 AttributeError>
+  001C: stloc.0
+  001D: ldc.i4.0
+  001E: stloc.1
+  001F: br.s         43
+  0021: ldarg.1
+  0022: ldloc.1
+  0023: ldloc.0
+  0024: ldloc.1
+  0025: ldelem.r8
+  0026: stelem.r8
+  0027: ldloc.1
+  0028: ldc.i4.1
+  0029: add
+  002A: stloc.1
+  002B: ldloc.1
+  002C: ldarg.1
+  002D: ldlen
+  002E: conv.i4
+  002F: blt.s        33
+  0031: ret
+
+method Reset (public) rva=0x643A
+  sig: <dnfile.stream.HeapItemBinary object at 0x1091001a0>
+  0001: ldarg.0
+  0002: ldfld        <4:196 AttributeError>
+  0007: callvirt     <10:82 AttributeError>
+  000C: ret
+
+method get_Gain (public) rva=0x6447
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100280>
+  0001: ldarg.0
+  0002: ldfld        <4:197 AttributeError>
+  0007: ret
+
+method get_SplLevel (public) rva=0x644F
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100360>
+  0001: ldarg.0
+  0002: ldfld        <4:198 AttributeError>
+  0007: ret
+
+method get_Coefficients (public) rva=0x6457
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100440>
+  0001: ldarg.0
+  0002: ldfld        <4:199 AttributeError>
+  0007: ret
+
+method get_SignalLevelReducedBecauseOfMaximal (public) rva=0x645F
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100520>
+  0001: ldarg.0
+  0002: ldfld        <4:200 AttributeError>
+  0007: ret
+
+## type Demant.PlatformInternal.Tools.Extensions.HighPassFilterTypeExtension
+
+method FilterFrequency (static public) rva=0x6528
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100a60>
+  000C: ldarg.0
+  000D: ldc.i4.1
+  000E: sub
+  000F: switch       [89, 104, 119, 134, 149, 164, 179, 191, 203, 215, 227, 239, 251, 263, 275, 287]
+  0054: br           299
+  0059: ldc.r8       0.0
+  0062: stloc.0
+  0063: br           317
+  0068: ldc.r8       0.5
+  0071: stloc.0
+  0072: br           317
+  0077: ldc.r8       1.0
+  0080: stloc.0
+  0081: br           317
+  0086: ldc.r8       3.3
+  008F: stloc.0
+  0090: br           317
+  0095: ldc.r8       10.0
+  009E: stloc.0
+  009F: br           317
+  00A4: ldc.r8       33.0
+  00AD: stloc.0
+  00AE: br           317
+  00B3: ldc.r8       100.0
+  00BC: stloc.0
+  00BD: br.s         317
+  00BF: ldc.r8       10.0
+  00C8: stloc.0
+  00C9: br.s         317
+  00CB: ldc.r8       100.0
+  00D4: stloc.0
+  00D5: br.s         317
+  00D7: ldc.r8       100.0
+  00E0: stloc.0
+  00E1: br.s         317
+  00E3: ldc.r8       100.0
+  00EC: stloc.0
+  00ED: br.s         317
+  00EF: ldc.r8       100.0
+  00F8: stloc.0
+  00F9: br.s         317
+  00FB: ldc.r8       100.0
+  0104: stloc.0
+  0105: br.s         317
+  0107: ldc.r8       100.0
+  0110: stloc.0
+  0111: br.s         317
+  0113: ldc.r8       200.0
+  011C: stloc.0
+  011D: br.s         317
+  011F: ldc.r8       2.0
+  0128: stloc.0
+  0129: br.s         317
+  012B: ldstr        <112:2133 AttributeError>
+  0130: ldarg.0
+  0131: box          <1:51 AttributeError>
+  0136: ldnull
+  0137: newobj       <10:63 AttributeError>
+  013C: throw
+  013D: ldloc.0
+  013E: ret
+
+method FilterOrder (static public) rva=0x6668
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100b40>
+  000C: ldarg.0
+  000D: ldc.i4.1
+  000E: sub
+  000F: switch       [86, 90, 94, 98, 102, 106, 110, 114, 118, 122, 126, 130, 134, 138, 142, 146]
+  0054: br.s         150
+  0056: ldc.i4.0
+  0057: stloc.0
+  0058: br.s         168
+  005A: ldc.i4.1
+  005B: stloc.0
+  005C: br.s         168
+  005E: ldc.i4.1
+  005F: stloc.0
+  0060: br.s         168
+  0062: ldc.i4.1
+  0063: stloc.0
+  0064: br.s         168
+  0066: ldc.i4.1
+  0067: stloc.0
+  0068: br.s         168
+  006A: ldc.i4.1
+  006B: stloc.0
+  006C: br.s         168
+  006E: ldc.i4.1
+  006F: stloc.0
+  0070: br.s         168
+  0072: ldc.i4.2
+  0073: stloc.0
+  0074: br.s         168
+  0076: ldc.i4.2
+  0077: stloc.0
+  0078: br.s         168
+  007A: ldc.i4.3
+  007B: stloc.0
+  007C: br.s         168
+  007E: ldc.i4.4
+  007F: stloc.0
+  0080: br.s         168
+  0082: ldc.i4.5
+  0083: stloc.0
+  0084: br.s         168
+  0086: ldc.i4.6
+  0087: stloc.0
+  0088: br.s         168
+  008A: ldc.i4.8
+  008B: stloc.0
+  008C: br.s         168
+  008E: ldc.i4.4
+  008F: stloc.0
+  0090: br.s         168
+  0092: ldc.i4.8
+  0093: stloc.0
+  0094: br.s         168
+  0096: ldstr        <112:2133 AttributeError>
+  009B: ldarg.0
+  009C: box          <1:51 AttributeError>
+  00A1: ldnull
+  00A2: newobj       <10:63 AttributeError>
+  00A7: throw
+  00A8: ldloc.0
+  00A9: ret
+
+method MultiSecondOrderSections (static public) rva=0x6714
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100c20>
+  000C: ldarg.0
+  000D: ldc.i4.s     10
+  000F: sub
+  0010: switch       [51, 55, 59, 63, 67, 71, 75]
+  0031: br.s         79
+  0033: ldc.i4.1
+  0034: stloc.0
+  0035: br.s         81
+  0037: ldc.i4.1
+  0038: stloc.0
+  0039: br.s         81
+  003B: ldc.i4.1
+  003C: stloc.0
+  003D: br.s         81
+  003F: ldc.i4.1
+  0040: stloc.0
+  0041: br.s         81
+  0043: ldc.i4.1
+  0044: stloc.0
+  0045: br.s         81
+  0047: ldc.i4.1
+  0048: stloc.0
+  0049: br.s         81
+  004B: ldc.i4.1
+  004C: stloc.0
+  004D: br.s         81
+  004F: ldc.i4.0
+  0050: stloc.0
+  0051: ldloc.0
+  0052: ret
+
+## type Demant.PlatformInternal.Tools.Extensions.LowPassFilterTypeExtension
+
+method FilterFrequency (static public) rva=0x6774
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100de0>
+  000C: ldarg.0
+  000D: ldc.i4.1
+  000E: sub
+  000F: switch       [66, 70, 75, 83, 91, 99, 107, 115, 123, 131, 139]
+  0040: br.s         147
+  0042: ldc.i4.0
+  0043: stloc.0
+  0044: br.s         165
+  0046: ldc.i4.s     100
+  0048: stloc.0
+  0049: br.s         165
+  004B: ldc.i4       300
+  0050: stloc.0
+  0051: br.s         165
+  0053: ldc.i4       750
+  0058: stloc.0
+  0059: br.s         165
+  005B: ldc.i4       1000
+  0060: stloc.0
+  0061: br.s         165
+  0063: ldc.i4       1500
+  0068: stloc.0
+  0069: br.s         165
+  006B: ldc.i4       2000
+  0070: stloc.0
+  0071: br.s         165
+  0073: ldc.i4       3000
+  0078: stloc.0
+  0079: br.s         165
+  007B: ldc.i4       4000
+  0080: stloc.0
+  0081: br.s         165
+  0083: ldc.i4       5000
+  0088: stloc.0
+  0089: br.s         165
+  008B: ldc.i4       7500
+  0090: stloc.0
+  0091: br.s         165
+  0093: ldstr        <112:2171 AttributeError>
+  0098: ldarg.0
+  0099: box          <1:52 AttributeError>
+  009E: ldnull
+  009F: newobj       <10:63 AttributeError>
+  00A4: throw
+  00A5: ldloc.0
+  00A6: conv.r8
+  00A7: ret
+
+method FilterOrder (static public) rva=0x681C
+  sig: <dnfile.stream.HeapItemBinary object at 0x109100ec0>
+  0001: ldc.i4       160
+  0006: ret

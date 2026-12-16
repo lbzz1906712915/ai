@@ -1,0 +1,46 @@
+using System;
+
+namespace Demant.PlatformInternal.Interface.HardwareControl.Hardware;
+
+public enum MicrophoneInput : Enum
+{
+	Off = 0,
+	Mic1 = 1,
+	Mic2 = 2,
+	CD1 = 3,
+	CD2 = 4,
+	TalkBack = 5,
+	Mic3 = 6,
+	ProbeMic = 7,
+	TalkForward = 257,
+	TestboxReference = 512,
+	TestboxCoupler = 513,
+	InsituReferenceLeft = 514,
+	InsituReferenceRight = 515,
+	InsituMeasureLeft = 516,
+	InsituMeasureRight = 517,
+	AuxCoupler1 = 518,
+	AuxCoupler2 = 519,
+	BkGrassReference = 520,
+	BkGrassCoupler = 521,
+	InternTestBoxRightReferenceMic = 10,
+	InternTestBoxRightCouplerMic = 11,
+	ExternTestBoxLeftReferenceMic = 12,
+	ExternTestBoxLeftCouplerMic = 13,
+	ExternTestBoxRightReferenceMic = 14,
+	ExternTestBoxRightCouplerMic = 15,
+	InsituLeftTube2Mic = 18,
+	InsituRightTube2Mic = 21,
+	InternSkullSimulator = 22,
+	ExternSkullSimulator = 23,
+	SoundRoomMonitor = 24,
+	Oae1ProbeMic = 25,
+	Oae2ProbeMic = 26,
+	Electrode1 = 27,
+	Electrode2 = 28,
+	Electrode3 = 29,
+	Electrode4 = 30,
+	AssistantMicrophone = 33,
+	PreAmpMicrophone = 34,
+	BoneCurrent = 35
+}

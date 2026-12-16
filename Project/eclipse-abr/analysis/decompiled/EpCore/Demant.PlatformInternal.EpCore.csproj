@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Demant.PlatformInternal.EpCore</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <TargetFramework>netstandard2.0</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>11.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup />
+  <ItemGroup />
+  <ItemGroup>
+    <Reference Include="Demant.Interface.Hardware">
+      <HintPath>analysis/named/Demant.Interface.Hardware.dll</HintPath>
+    </Reference>
+    <Reference Include="Demant.CommonTools">
+      <HintPath>analysis/named/Demant.CommonTools.dll</HintPath>
+    </Reference>
+    <Reference Include="Demant.PlatformInternal.Tools">
+      <HintPath>analysis/named/Demant.PlatformInternal.Tools.dll</HintPath>
+    </Reference>
+    <Reference Include="Demant.PlatformInternal.Interface.HardwareControl">
+      <HintPath>analysis/named/Demant.PlatformInternal.Interface.HardwareControl.dll</HintPath>
+    </Reference>
+    <Reference Include="Ia.MessageBus">
+      <HintPath>analysis/named/Ia.MessageBus.dll</HintPath>
+    </Reference>
+    <Reference Include="MathNet.Filtering">
+      <HintPath>analysis/named/MathNet.Filtering.dll</HintPath>
+    </Reference>
+    <Reference Include="MathNet.Numerics">
+      <HintPath>analysis/named/MathNet.Numerics.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

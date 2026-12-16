@@ -1,0 +1,290 @@
+{
+  "file": "_D9D77DB787E1F817220391E0D09838FC.DB01667D67AC41ACA14CF865CB44E3B4",
+  "size": 166912,
+  "assembly": "Demant.PlatformInternal.EpCore",
+  "assembly_version": "1.1.1.0",
+  "module": "Demant.PlatformInternal.EpCore.dll",
+  "types": 229,
+  "methods": 859,
+  "fields": 759,
+  "resources": [],
+  "references": [
+    "netstandard 2.0.0.0",
+    "Demant.Interface.Hardware 1.6.1.0",
+    "Demant.CommonTools 1.15.2.0",
+    "Demant.PlatformInternal.Tools 1.3.2.0",
+    "Demant.PlatformInternal.Interface.HardwareControl 1.3.3.0",
+    "Ia.MessageBus 1.4.0.0",
+    "MathNet.Filtering 0.7.0.0",
+    "MathNet.Numerics 5.0.0.0"
+  ],
+  "git": {
+    "Major": null,
+    "Minor": null,
+    "Patch": null,
+    "PreReleaseTag": null,
+    "PreReleaseTagWithDash": null,
+    "PreReleaseLabel": null,
+    "PreReleaseLabelWithDash": null,
+    "PreReleaseNumber": null,
+    "WeightedPreReleaseNumber": null,
+    "BuildMetaData": null,
+    "BuildMetaDataPadded": null,
+    "FullBuildMetaData": null,
+    "MajorMinorPatch": null,
+    "SemVer": null,
+    "LegacySemVer": null,
+    "LegacySemVerPadded": null,
+    "AssemblySemVer": null,
+    "AssemblySemFileVer": null,
+    "FullSemVer": null,
+    "InformationalVersion": null,
+    "BranchName": null,
+    "EscapedBranchName": null,
+    "Sha": null,
+    "ShortSha": null,
+    "NuGetVersionV2": null,
+    "NuGetVersion": null,
+    "NuGetPreReleaseTagV2": null,
+    "NuGetPreReleaseTag": null,
+    "VersionSourceSha": null,
+    "CommitsSinceVersionSource": null,
+    "CommitsSinceVersionSourcePadded": null,
+    "UncommittedChanges": null,
+    "CommitDate": null
+  }
+}
+
+KEY TYPES
+
+Demant.PlatformInternal.EpCore.Factories.FmpiAnalyzer (6 IL methods)
+  .ctor                                            186 bytes
+  NewAnalyzerData                                   66 bytes
+  AddEpoch                                           2 bytes
+  AddEpoch                                          29 bytes
+  add_NewData                                       53 bytes
+  remove_NewData                                    53 bytes
+
+Demant.PlatformInternal.EpCore.Ep.EpMeasurement (26 IL methods)
+  .ctor                                            123 bytes
+  Start                                            325 bytes
+  CreateFilterManager                              311 bytes
+  FilterManager_FilteredData                        36 bytes
+  Stop                                             107 bytes
+  get_StartSettings                                  8 bytes
+  set_StartSettings                                 86 bytes
+  CreateTest                                        67 bytes
+  Start                                            121 bytes
+  CurrentTest_Ended                                 63 bytes
+  StopTest                                          79 bytes
+  Pause                                             14 bytes
+  Resume                                            14 bytes
+  StartElectrodeImpedanceTest                      113 bytes
+  get_TestState                                      8 bytes
+  set_TestState                                      9 bytes
+  get_CurrentTest                                    8 bytes
+  set_CurrentTest                                    9 bytes
+  SetRejectionSettings                               7 bytes
+  add_RawData                                       53 bytes
+  remove_RawData                                    53 bytes
+  add_DataMeasured                                  53 bytes
+  remove_DataMeasured                               53 bytes
+  FilterManager_NewRawData                          30 bytes
+  TraceRmsNoise                                    361 bytes
+  UpdateRmsNoise                                    74 bytes
+
+Demant.PlatformInternal.EpCore.Ep.MergeWaveforms (4 IL methods)
+  MergeTwoWaveforms                                942 bytes
+  CalculateFValueAndSnr                            128 bytes
+  Variance                                          73 bytes
+  .ctor                                              8 bytes
+
+Demant.PlatformInternal.EpCore.Ep.NarrowBandLatency (6 IL methods)
+  GetLatency                                       115 bytes
+  GetLatency                                        18 bytes
+  CalculateLatency                                 172 bytes
+  BaseLineAdultLatency                              86 bytes
+  GetNbChirpParameters                             112 bytes
+  .ctor                                              8 bytes
+
+Demant.PlatformInternal.EpCore.Ep.SingleEpTest (16 IL methods)
+  .ctor                                            162 bytes
+  Start                                            174 bytes
+  Stop                                               9 bytes
+  AddFilteredData                                   22 bytes
+  NewAnalyzerData                                  209 bytes
+  UpdateMaximumSweepCount                           21 bytes
+  get_Settings                                       8 bytes
+  Stop                                              39 bytes
+  add_Started                                       53 bytes
+  remove_Started                                    53 bytes
+  add_NewData                                       53 bytes
+  remove_NewData                                    53 bytes
+  add_Ended                                         53 bytes
+  remove_Ended                                      53 bytes
+  add_Paused                                        53 bytes
+  remove_Paused                                     53 bytes
+
+Demant.PlatformInternal.EpCore.AveragingMethods.BayesianAverage (28 IL methods)
+  .ctor                                            330 bytes
+  Process                                          448 bytes
+  CalculateNewBayesianBlock                        582 bytes
+  Reset                                            128 bytes
+  ResetTempData                                    121 bytes
+  BackgroundNoise                                   31 bytes
+  get_QualityMeasure                                 8 bytes
+  get_SinglePoints                                   8 bytes
+  set_SinglePoints                                  15 bytes
+  get_SignalVariancePoints                           8 bytes
+  set_SignalVariancePoints                           9 bytes
+  get_NumberOfAveragesInEachDataSet                  8 bytes
+  set_NumberOfAveragesInEachDataSet                 15 bytes
+  get_AverageType                                    3 bytes
+  get_NumberOfBricksInBlock                          8 bytes
+  set_NumberOfBricksInBlock                         15 bytes
+  AddToVariancePoints                               86 bytes
+  AddToAverageA                                    122 bytes
+  AddToAverageB                                    122 bytes
+  QualityFactor                                    153 bytes
+  UpdateVariancePoints                              79 bytes
+  <Process>b__24_0                                  10 bytes
+  <Process>b__24_1                                  20 bytes
+  <Process>b__24_2                                  20 bytes
+  <Process>b__24_3                                  10 bytes
+  <Process>b__24_4                                  20 bytes
+  <Process>b__24_5                                  20 bytes
+  <QualityFactor>b__49_0                            10 bytes
+
+Demant.PlatformInternal.EpCore.AveragingMethods.BayesianAverage2 (10 IL methods)
+  .ctor                                             15 bytes
+  Process                                           38 bytes
+  Reset                                              7 bytes
+  Initialize                                       289 bytes
+  <Initialize>b__13_0                               13 bytes
+  <Initialize>b__13_1                               13 bytes
+  <Initialize>b__13_2                               13 bytes
+  <Initialize>b__13_3                               13 bytes
+  <Initialize>b__13_4                               13 bytes
+  <Initialize>b__13_5                               13 bytes
+
+Demant.PlatformInternal.EpCore.AveragingMethods.ComplexFftAverage (4 IL methods)
+  .ctor                                             15 bytes
+  Process                                         1137 bytes
+  Reset                                             51 bytes
+  Initialize                                       347 bytes
+
+Demant.PlatformInternal.EpCore.AveragingMethods.FmpiAverage (3 IL methods)
+  .ctor                                             88 bytes
+  Process                                          542 bytes
+  Reset                                              2 bytes
+
+Demant.PlatformInternal.EpCore.AveragingMethods.GenericWeightedAverage (6 IL methods)
+  .ctor                                            182 bytes
+  Process                                          515 bytes
+  Reset                                             90 bytes
+  AddToAverage                                      77 bytes
+  CalculateBackgroundNoise                          36 bytes
+  CalculateWeight                                  252 bytes
+
+Demant.PlatformInternal.EpCore.AveragingMethods.NormalAverage (22 IL methods)
+  .ctor                                            149 bytes
+  Process                                          379 bytes
+  Reset                                            128 bytes
+  BackgroundNoise                                   57 bytes
+  get_QualityMeasure                                11 bytes
+  get_SinglePoints                                   8 bytes
+  set_SinglePoints                                   9 bytes
+  get_SignalVariancePoints                           8 bytes
+  set_SignalVariancePoints                           9 bytes
+  get_NumberOfAveragesInEachDataSet                  8 bytes
+  set_NumberOfAveragesInEachDataSet                  9 bytes
+  get_AverageType                                    3 bytes
+  AddToVariancePoints                              131 bytes
+  AddToAverageA                                    122 bytes
+  AddToAverageB                                    122 bytes
+  BackGroundVarianceNormal                         165 bytes
+  <Process>b__11_0                                  13 bytes
+  <Process>b__11_1                                  11 bytes
+  <Process>b__11_2                                  11 bytes
+  <Process>b__11_3                                  13 bytes
+  <Process>b__11_4                                  11 bytes
+  <Process>b__11_5                                  11 bytes
+
+Demant.PlatformInternal.EpCore.Analyzers.CorrelationAnalyzer (3 IL methods)
+  Process                                           82 bytes
+  Reset                                              2 bytes
+  .ctor                                             19 bytes
+
+Demant.PlatformInternal.EpCore.Analyzers.HighLowPassFilter (6 IL methods)
+  .ctor                                            206 bytes
+  Process                                          286 bytes
+  Reset                                            115 bytes
+  CreateFilter                                     116 bytes
+  <Process>b__9_0                                    9 bytes
+  <Process>b__9_1                                    9 bytes
+
+Demant.PlatformInternal.EpCore.Analyzers.HighLowPassFirFilter (6 IL methods)
+  .ctor                                            206 bytes
+  Process                                          286 bytes
+  Reset                                            115 bytes
+  CreateFilter                                     116 bytes
+  <Process>b__9_0                                    9 bytes
+  <Process>b__9_1                                    9 bytes
+
+Demant.PlatformInternal.EpCore.Analyzers.MergedRejection (3 IL methods)
+  Process                                           56 bytes
+  Reset                                              2 bytes
+  .ctor                                              8 bytes
+
+Demant.PlatformInternal.EpCore.Analyzers.SweepCounting (3 IL methods)
+  Process                                           94 bytes
+  Reset                                             23 bytes
+  .ctor                                              8 bytes
+
+Demant.PlatformInternal.EpCore.Algorithms.TestCorrectedAlphaCalculator (1 IL methods)
+  GetCorrectedAlpha                                 29 bytes
+
+Demant.PlatformInternal.EpCore.Algorithms.HotellingT2.HotellingT2Algorithm (11 IL methods)
+  .ctor                                            174 bytes
+  AddEpoch                                         129 bytes
+  CalculateStatistics                              212 bytes
+  CalculateStagesStatistics                        237 bytes
+  ReCalculateToFStatistics                         103 bytes
+  CalculatePValueFromFDistribution                 101 bytes
+  CalculateH2Statistics                             14 bytes
+  add_NewPValue                                     53 bytes
+  remove_NewPValue                                  53 bytes
+  get_CalculationTime                                8 bytes
+  set_CalculationTime                                9 bytes
+
+Demant.PlatformInternal.EpCore.Algorithms.HotellingT2.HotellingT2Statistics (10 IL methods)
+  .ctor                                            150 bytes
+  CalculateHT2                                     162 bytes
+  CalculateStatistics                              158 bytes
+  CalculateRecursiveApproximationCovarianceMatrix    141 bytes
+  CalculateRecursiveFullCovarianceMatrix           323 bytes
+  CalculateFullCovarianceMatrix                    161 bytes
+  GenerateOuterProduct                             111 bytes
+  GetCovarianceMatrix                               95 bytes
+  GetRecursiveCovarianceMatrix                      79 bytes
+  GenerateAverageEpochArray                        303 bytes
+
+Demant.PlatformInternal.EpCore.Algorithms.HotellingT2.PValueCalculator (2 IL methods)
+  CalculatePValue                                  112 bytes
+  CalculateTestValue                                63 bytes
+
+Demant.PlatformInternal.EpCore.Algorithms.Fmpi.FmpiDetector (3 IL methods)
+  .ctor                                             39 bytes
+  Process                                          276 bytes
+  Reset                                              2 bytes
+
+Demant.PlatformInternal.EpCore.Algorithms.Fmpi.FmpISingleChannelDetector (9 IL methods)
+  .ctor                                            217 bytes
+  AddEpoch                                         147 bytes
+  CalculateDetectorResult                          336 bytes
+  CalculateNumeratorDof                            176 bytes
+  CalculateFValueAndSnr                             98 bytes
+  CalculateWeight                                   18 bytes
+  CalculateAverage                                 114 bytes
+  get_DofNumerator                                   8 bytes
+  set_DofNumerator                                   9 bytes

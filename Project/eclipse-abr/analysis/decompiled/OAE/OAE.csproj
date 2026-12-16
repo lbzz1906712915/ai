@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>OAE</AssemblyName>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <TargetFramework>net20</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LangVersion>11.0</LangVersion>
+    <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup>
+    <RootNamespace />
+  </PropertyGroup>
+  <ItemGroup />
+  <ItemGroup>
+    <Reference Include="IAB2loader" />
+    <Reference Include="Mint" />
+    <Reference Include="System.Data">
+      <HintPath>../../../../../.tmp/dotnet/shared/Microsoft.NETCore.App/8.0.34/System.Data.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
