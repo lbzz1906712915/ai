@@ -4,8 +4,9 @@ description: 界面改版先落到实机给用户看效果、确认后才写入�
 aliases: 界面改版, 先看效果, 组件库, 实机预览
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-18
-updated: 2026-11-18
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-032bde kind=judgment since=2026-11-18 links=- -->

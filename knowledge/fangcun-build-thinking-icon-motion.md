@@ -4,8 +4,9 @@ description: 思考图标定为天平并与齿轮同规格，灯丝灯泡、云�
 aliases: 天平, 思考图标, 齿轮, 灯泡, 灯丝, 气泡, 无限符号, 倒T
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-29
-updated: 2026-11-30
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-62695e kind=judgment since=2026-11-29 links=C-7c4a11 -->

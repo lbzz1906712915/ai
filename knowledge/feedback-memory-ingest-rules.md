@@ -16,7 +16,7 @@ updated: 2026-11-22
 
 **How to apply:** 写入前按九类禁入过一遍，命中即弃；第五类与「代码文档查得到」不冲突——查得到的是形状，要记的是用户何时定、何时弃、现在走哪条。听说「不用了」「太麻烦」就当一条取舍落档。
 
-<!-- claim: id=C-2f7e41 kind=rule since=2026-11-21 links=C-dbe4b5 -->
+<!-- claim: id=C-2f7e41 kind=rule since=2026-11-21 links=C-dbe4b5,C-ff8e5c -->
 ### 方案取舍要记到「弃用原因 + 现行链路」
 用户提出过的方案分两种记法：还在用的记方案本身与它解决的问题；已弃用的照样留一条，写明弃用原因和现在改走什么，不因为方案作废就删档。
 
@@ -24,7 +24,7 @@ updated: 2026-11-22
 
 **How to apply:** 听到「当初想…后来嫌…就改…」就按这条写；只记现行方案不留前史，等于把下次改造的坑重新埋一遍。
 
-<!-- claim: id=C-ff8e5c kind=judgment since=2026-11-20 links=- -->
+<!-- claim: id=C-ff8e5c kind=judgment since=2026-11-20 links=C-2f7e41,C-292eba -->
 ### 记忆冲突裁决
 记忆冲突不问用户：能分出更优的即以更优为准、改判原文件并在 Why 写反证；判不出就两边标 disputed、related 互指、描述写明争议点，不并存两套现行口径。
 
@@ -35,7 +35,7 @@ updated: 2026-11-22
 
 ## 合并自 memory-user-decisions-not-ai（2026-11-22 巩固）
 
-<!-- claim: id=C-292eba kind=rule since=2026-11-22 links=- -->
+<!-- claim: id=C-292eba kind=rule since=2026-11-22 links=C-ff8e5c -->
 ### 方案取舍只记用户的决定，弃用方案照样留档
 记忆收的方案取舍必须是用户提出、拍板或弃用的（含中途弃用的底座与过渡方案），并写明弃用原因和现在走哪条链路；AI 自己试出来又换掉的方案不写。
 

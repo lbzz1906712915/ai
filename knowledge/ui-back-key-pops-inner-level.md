@@ -4,8 +4,9 @@ description: 系统返回在子页面里先退页内层级，到最上层才退�
 aliases: 返回键, 返回上一级, 子页面返回, 文件预览跳转
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-e4b1d8 kind=judgment since=2026-11-23 links=- -->

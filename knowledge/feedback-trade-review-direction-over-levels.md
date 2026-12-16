@@ -4,9 +4,9 @@ description: 核实实盘操作按思路和方向判定，预设价格档位不�
 aliases: 实盘复盘, 价格档位, 方向判定, 偏离档位, 违规判定, 行情, 复盘
 type: feedback
 scope: global
-layer: active
+layer: archive
 created: 2026-11-06
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 
 # 实盘核实：看思路和方向，不被严格指标束缚

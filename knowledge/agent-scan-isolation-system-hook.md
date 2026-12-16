@@ -5,9 +5,9 @@ aliases: 项目隔离, 禁扫, 集中拦截器, 禁扫目录, node_modules
 type: feedback
 scope: global
 related: agent-context-budget.md
-layer: active
+layer: archive
 created: 2026-11-22
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-73f5da kind=judgment since=2026-11-22 links=C-4bb1f1 -->

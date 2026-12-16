@@ -10,7 +10,7 @@ updated: 2026-11-23
 
 # 测试要当次许可
 
-<!-- claim: id=C-f95c25 kind=judgment since=2026-11-21 links=- -->
+<!-- claim: id=C-f95c25 kind=judgment since=2026-11-21 links=C-de1dd0 -->
 ### 未经用户允许不做测试，安装不算测试
 未经用户允许不做测试，安装不算测试。
 
@@ -18,7 +18,7 @@ updated: 2026-11-23
 
 **How to apply:** 构建安装照常做，装完交验收；启 App、抓日志、点按滑动、跑用例都属于测试，需当次许可，不跨任务。
 
-<!-- claim: id=C-de1dd0 kind=rule since=2026-11-23 links=- -->
+<!-- claim: id=C-de1dd0 kind=rule since=2026-11-23 links=C-f95c25 -->
 ### 验收由用户自己点，AI 只造可点的演示数据
 要验证一个交互是否好用时，AI 造一份真实可点的数据（演示会话、表单）交给用户自己在真机上点，不代替用户点按、不截图就算了事。
 

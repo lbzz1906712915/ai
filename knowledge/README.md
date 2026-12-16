@@ -23,6 +23,7 @@
 - [agent-context-budget](agent-context-budget.md) — 执行熔断按客观重复特征拦而非调用次数；定位阶段连查几十次不拦
 - [feedback-test-requires-explicit-permission](feedback-test-requires-explicit-permission.md) — 无用户当次明确许可不做任何测试；构建安装不算测试，装完交验收
 - [search-not-in-mcp](search-not-in-mcp.md) — 检索接口不进 MCP：AI 定位内容用 grep 与 README 索引，/v1
+- [dev-api-tunnel-switch-server-side](dev-api-tunnel-switch-server-side.md) — 接口外网开关在服务端：/api/v1/tunnel/route 写 tunnel
 
 ## 投资决策
 - [user-investment-principles](user-investment-principles.md) — 投资原则
@@ -94,7 +95,6 @@
 - [guard-share-link-default-24h](guard-share-link-default-24h.md) — 用户要文件时直接生成守护的分享链接，默认 24 小时自然过期，不需要白名单设备
 - [fangcun-voice-call-pipeline-choice](fangcun-voice-call-pipeline-choice.md) — 语音通话方向仍未拍板：端到端只支持 OpenAI 且不能用工具，分段模式任意模型
 - [fangcun-voice-first-token-latency-budget](fangcun-voice-first-token-latency-budget.md) — 语音通话要求首字 300–500ms 才像对话，DeepSeek Flash 各
-- [dev-api-tunnel-access-default-deny](dev-api-tunnel-access-default-deny.md) — 中枢每条接口的隧道开关默认全关，只给 App 自己会用的接口放行；只给 AI/脚
 - [fangcun-chat-composer-opencode-card](fangcun-chat-composer-opencode-card.md) — 方寸输入框按 OpenCode 移动版做成卡片（文字＋底部按钮条），默认按住说话
 - [fangcun-asr-ondevice-pipeline](fangcun-asr-ondevice-pipeline.md) — 方寸语音链路在 Mac 端，用户维持 Qwen3-ASR-1.7B；热词靠 logits 偏置，准确率收益在提示词
 - [fangcun-asr-midstream-words-only](fangcun-asr-midstream-words-only.md) — 方寸语音输入录音与转写都不显示文案，只用点阵；转写期间点阵区拦截触摸
@@ -129,6 +129,11 @@
 - [print-handout-layout-and-single-sided](print-handout-layout-and-single-sided.md) — 打印稿去封面目录、各章连续排版；单面打印拆奇偶页两份，偶数页倒序
 - [music-share-netease-public-link](music-share-netease-public-link.md) — 聆的歌曲分享用网易云公开链接，不指向自家 App、不自建分享页
 - [browser-password-fill-app-owned-vault](browser-password-fill-app-owned-vault.md) — 方寸浏览器登录填充自己做：App 密钥库注入 cookie 并填口令，不走系统自
+- [dev-docs-folded-into-skill-and-components](dev-docs-folded-into-skill-and-components.md) — 不再有独立开发文档
+- [dsh-integration-surface-vs-opencode](dsh-integration-surface-vs-opencode.md) — DSH 对外三条口子（Python SDK stdio JSON-RPC、Cordis 插件、a…
+- [feedback-abr-manual-decoupled-from-source](feedback-abr-manual-decoupled-from-source.md) — ABR 算法说明书只讲算法本身，不提来源软件与版本号，与旧材料脱钩
+- [feedback-memory-auto-forget-direct-retire](feedback-memory-auto-forget-direct-retire.md) — 记忆删除直接走 retire，不设待删除/防误删层；自动遗忘两级转归档与到期删
+- [feedback-eclipse-abr-report-nn-annotation](feedback-eclipse-abr-report-nn-annotation.md) — Eclipse ABR 报告只在建议用神经网络的环节标注可替代，其余章节不出现神
 
 ## 已退役（已删，勿重建）
 
@@ -139,3 +144,5 @@
 - memory-dream-view-removed（已删，勿重建）：梦境只在后台执行，App 里的梦境查看入口已删干净，不再加回
 - install-all-connected-devices（已删，勿重建）：已并入 android-build-auto-install-after-change：装机仍装全部已连接设备
 - guard-rules-belong-to-backend（已删，勿重建）：规则归守护的内容已并入 use-existing-system-before-new-structures
+- memory-cross-machine-ingest（已删，勿重建）：跨机记忆只走 /v1/memory/ingest：专用 token、只写不删，其余 /v1/* 仍限回环
+- dev-api-tunnel-access-default-deny（已删，勿重建）：中枢每条接口的隧道开关默认全关，只给 App 自己会用的接口放行；只给 AI/脚本用的接口不暴露公网

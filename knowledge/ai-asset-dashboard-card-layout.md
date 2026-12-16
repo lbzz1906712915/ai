@@ -4,8 +4,9 @@ description: AI资产首页卡统一「首排图标＋名、次排数字＋描�
 aliases: 仪表盘, DashboardScreen, 卡片版式, 三列, 设置卡, 抖动
 type: feedback
 scope: global
+layer: archive
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-9f70d2 kind=judgment since=2026-12-05 links=C-05c59e -->

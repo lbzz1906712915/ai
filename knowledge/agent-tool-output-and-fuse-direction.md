@@ -4,8 +4,9 @@ description: 单次读取上限拍板 50KB/2000 行不取 64KB；熔断按改判
 aliases: tool_output, 读取上限, 50KB, 熔断方向, 误判率
 type: feedback
 scope: global
+layer: archive
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-e3b7a0 kind=judgment since=2026-12-05 links=C-b1f4c2,C-bd3f2e -->

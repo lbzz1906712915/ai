@@ -4,8 +4,9 @@ description: 不逆向破解商业 App 取算法与会员；给红果这类套�
 aliases: 逆向, 破解, 会员纯净版, 改包, LSPatch, 红果, 去广告
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-27
-updated: 2026-12-06
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-dfdd78 kind=judgment since=2026-11-27 links=- -->

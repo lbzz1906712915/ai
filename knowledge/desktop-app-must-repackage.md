@@ -4,8 +4,9 @@ description: 桌面 App 改完必须重新打包并覆盖安装位置才算交�
 aliases: 方寸桌面端, tauri, 重新打包, .app, 构建, 看不到效果
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-dcaed2 kind=judgment since=2026-11-23 links=- -->
@@ -15,4 +16,3 @@ updated: 2026-11-23
 **Why:** 两次实证——用户问「我怎么没看到复制按钮」「是不是还没构建」，原因都是打开的是旧安装包，源码与 dist 都读不到；用户只认装机后的那个 app。
 
 **How to apply:** 桌面端改完先重打包、覆盖安装位置、确认运行进程晚于替换时间，再交验收；不要拿源码改动或前端构建当交付证据。
-

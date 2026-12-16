@@ -4,8 +4,9 @@ description: 东财 push2 部分路径被上游拦截、空回包 rc=52 先做�
 aliases: 东方财富, 东财, push2, 取数拦截, rc52, 空回包
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-17
-updated: 2026-11-20
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-1b957e kind=fact since=2026-11-17 links=C-54bb3d -->

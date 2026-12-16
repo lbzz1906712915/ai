@@ -4,8 +4,9 @@ description: 生成音频直连火山方舟同步接口，不建模块；Key 存
 aliases: 语音生成, 音频生成, 火山方舟, ark, seed-audio, 豆包语音, 时政早听配音
 type: project
 scope: global
+layer: archive
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-16
 ---
 
 # 方寸语音生成（火山方舟 Seed-Audio）

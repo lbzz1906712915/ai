@@ -4,8 +4,9 @@ description: 方寸语音点阵铺满输入卡并跟随主题前景色，仅上�
 aliases: 点阵, 取消线, 上滑取消, 波形, DotScope, 平板拉伸
 type: feedback
 scope: global
+layer: active
 created: 2026-12-03
-updated: 2026-12-05
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-876761 kind=judgment since=2026-12-03 links=- -->
@@ -31,5 +32,3 @@ updated: 2026-12-05
 **Why:** 用户「浅色模式下面……光波中间是空心的，呈现的白色，我希望你做成实心的。深色模式下面是正常的」。
 
 **How to apply:** 以后给亮点加发光色，只用「比前景更亮」的语义位之前先判断底子深浅；浅色主题里任何提亮都会变成白洞。判断用 `luminance()`，不要判断具体色值或主题枚举。
-
-

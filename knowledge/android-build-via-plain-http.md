@@ -4,8 +4,9 @@ description: 安卓构建安装/配对/重连只走普通 HTTP，不进 MCP；op
 aliases: 安卓接口, android build, 安装包构建, adb 接口, MCP 精简
 type: note
 scope: global
+layer: archive
 created: 2026-11-21
-updated: 2026-11-24
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-62c00f kind=judgment since=2026-11-20 links=C-43cec9 -->

@@ -4,9 +4,9 @@ description: 五套公开投资方法论蒸馏、中证红利通道、韭菜指�
 aliases: 投资方法论, 烈火眼镜, 韭菜指数, 小鈺, 中证红利, 估值看预期, 行情, 方法论
 type: reference
 scope: global
-layer: active
+layer: archive
 created: 2026-09-05
-updated: 2026-12-08
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-3ef79d kind=judgment since=2026-09-05 links=- -->

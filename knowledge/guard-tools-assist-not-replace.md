@@ -4,8 +4,9 @@ description: 守护工具只辅助 AI 不替代其能力：去重/截断/精简/
 aliases: 辅助AI, 工具面精简, 删除检索模块, help删除, 能力隐藏, 过度限制
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-23
-updated: 2026-11-23
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-32be21 kind=rule since=2026-11-22 links=- -->

@@ -6,7 +6,7 @@ type: note
 scope: global
 layer: active
 created: 2026-11-24
-updated: 2026-12-11
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-2e260c kind=judgment since=2026-11-24 links=- -->

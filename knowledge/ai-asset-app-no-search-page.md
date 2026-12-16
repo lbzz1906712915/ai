@@ -3,8 +3,9 @@ name: ai-asset-app-no-search-page
 description: AI资产 App 不做搜索页与命中段页，侧栏整体删除、板块只走首页卡片，检索只留给 AI 侧接口
 type: project
 scope: global
+layer: archive
 created: 2026-11-27
-updated: 2026-12-05
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-8ef494 kind=judgment since=2026-11-27 links=C-e85abc -->

@@ -4,9 +4,9 @@ description: 任务完成提醒由守护侧发声，整轮任务只响一声，�
 aliases: 提醒音, 完成音, 响铃, 通知
 type: feedback
 scope: global
-layer: active
+layer: archive
 created: 2026-11-29
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-dba909 kind=rule since=2026-11-29 links=- -->

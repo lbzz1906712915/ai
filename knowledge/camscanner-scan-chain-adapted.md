@@ -3,9 +3,9 @@ name: camscanner-scan-chain-adapted
 description: 扫描链路整体已弃用删除（2026-11-28），只留「达不到扫描王效果就删干净」的定论与放弃依据
 type: project
 scope: global
-layer: active
+layer: archive
 created: 2026-11-27
-updated: 2026-12-10
+updated: 2026-12-17
 ---
 
 <!-- claim: id=C-9f31a2 kind=judgment since=2026-11-27 links=C-560688,C-f107e0 -->

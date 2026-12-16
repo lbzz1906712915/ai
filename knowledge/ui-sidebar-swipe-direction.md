@@ -3,8 +3,9 @@ name: ui-sidebar-swipe-direction
 description: 侧栏手势统一：右划开左栏、左划开右栏，由组件库一个入口供给所有 App
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-27
-updated: 2026-11-28
+updated: 2026-12-16
 ---
 
 <!-- claim: id=C-e5612d kind=judgment since=2026-11-27 links=- -->
