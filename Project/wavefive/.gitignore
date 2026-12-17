@@ -1,0 +1,9 @@
+source/
+extracted/
+.reference/
+.venv/
+analysis/named/
+__pycache__/
+*.msi
+*.cab
+*.zip

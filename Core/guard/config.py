@@ -714,8 +714,16 @@ MODELS_DB_PATH = _env_dir('GUARD_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
 #   shell 值（38bbbe16b994c569 / b03a66d85b6472f0），与 App 实际发送的令牌不同——真相以
 #   /status 回显 androidId 的审计行为准（8888.log，via=lan/tunnel 行）：
 #   守护 App 实测 手机=7a5162abc530f941、平板=6b8f0f5ac0c7c504（均在允许清单内）。
+# 桌面端（Mac/Windows 的 Tauri 客户端）固定 d35c70a1b2e4f689；Windows 子机固定
+# f1020b1190a44f07。两者都要在这里登记——state/device-allowlist 每次启动按本表重建，
+# 只往文件里 append 会被覆盖。
 DEVICE_MODELS = {'tablet': 'Xiaomi Pad 7', 'phone': 'Redmi K80 Ultra'}
-DEVICE_TOKENS = {'tablet': '6b8f0f5ac0c7c504', 'phone': '7a5162abc530f941'}
+DEVICE_TOKENS = {
+    'tablet': '6b8f0f5ac0c7c504',
+    'phone': '7a5162abc530f941',
+    'desktop': 'd35c70a1b2e4f689',
+    'windows': 'f1020b1190a44f07',
+}
 
 # ---- 工具面配置存档（模型提供商/模型 API Key + 隧道重要信息）----
 # 唯一路径定义在文首「配置库（vault）只读回落」一节（VAULT_FILE）；此处曾重复定义一份。

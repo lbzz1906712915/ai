@@ -17,6 +17,7 @@ import urllib.parse
 import zipfile
 
 from . import config
+from . import docx
 from . import tables
 from .util import fail_payload
 
@@ -186,6 +187,21 @@ def read_file(raw_path, limit=MAX_TEXT_BYTES, sheet=None):
         return fail or _fail('read-failed', f'读取失败：{exc.strerror or exc}', path=str(target))
 
     suffix = os.path.splitext(target.name)[1].lower()
+    if suffix in docx.SUFFIXES:
+        # Word 文档交给 docx 摊成 HTML：端上只有「文本 / 网页 / 表格 / PDF」四条腿，
+        # 网页那条现成可渲染，就不用为它再加一套原生排版。
+        try:
+            parsed = docx.read(target)
+        except docx.DocxError as exc:
+            return _fail(exc.code, exc.message, path=str(target), size=size)
+        payload = {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'docx',
+                   'size': size, 'sizeText': size_text(size), 'markdown': False}
+        payload.update(parsed)
+        return payload
+    if suffix == '.doc':
+        return {'ok': True, 'path': str(target), 'name': target.name, 'kind': 'doc',
+                'size': size, 'sizeText': size_text(size), 'text': None,
+                'message': '旧版 .doc 是老二进制格式，暂不支持预览；请在 Word 里另存为 .docx'}
     if suffix == '.pdf':
         # 预览只需把受控文件内容交给 Android 的内置 PDF 渲染器；限制大小避免占满守护内存。
         preview_limit = 32 * 1024 * 1024
