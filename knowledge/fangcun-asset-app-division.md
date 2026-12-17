@@ -3,8 +3,9 @@ name: fangcun-asset-app-division
 description: 方寸只留聊天与定时任务入口，文件/日志/指标归 AI资产仪表盘；方寸保留聊天内文件预览
 type: project
 scope: global
+layer: archive
 created: 2026-11-26
-updated: 2026-11-26
+updated: 2026-12-18
 ---
 
 <!-- claim: id=C-a48046 kind=judgment since=2026-11-26 links=- -->
@@ -14,4 +15,3 @@ updated: 2026-11-26
 **Why:** 用户逐条拍板：「工具页、定时任务和文件就放在侧边栏里面，相当于现在没有工具页这个页面了」「方寸 APP 就不保留这些东西了，要删干净」，同时要求「方寸 APP 的文件预览需要保留，因为有时候我需要查看照片」。
 
 **How to apply:** 新功能先判归属：非聊天的浏览与管理进 AI资产（仪表盘卡片＋侧栏），方寸不再加第二个主页面；删旧页时连同路由、侧栏入口一起清。
-

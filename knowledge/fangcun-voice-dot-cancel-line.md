@@ -17,7 +17,7 @@ updated: 2026-12-17
 
 **How to apply:** 改点阵按铺满、密点、跟随主题前景；红色只给取消态；判取消用固定按下时的矩形。
 
-<!-- claim: id=C-7d3a5e kind=judgment since=2026-12-05 links=C-876761 -->
+<!-- claim: id=C-7d3a5e kind=judgment since=2026-12-05 links=C-876761,C-9b2f41 -->
 ### 波的横向尺度按参考宽度，不按卡片实时宽度
 在听的双迹线波形里，空间频率原来除以「整幅列数」（`(x + halfCols) / (columns - 1)`），等价于一条波横跨整张卡。手机上卡窄看不出问题，平板把卡拉到两倍宽，同一条波就被横向拉扁、看着扭曲。现在 `DotScope.resize(cols, rows, spanCells)` 收一个 `span`，由绘制处按固定参考宽度算出（`REFERENCE_SPAN = 320.dp / pitch`，约等于手机输入卡的内容宽度），谐波相位与 helix 都除以这个 `span`；宽屏宽出来的部分接着往后排同样的波，波长与手机一致。转写扫描（`ScanScope`）不用改：光团半径本来就按 `rows` 定，横竖同尺度。
 
@@ -25,7 +25,7 @@ updated: 2026-12-17
 
 **How to apply:** 日后若还觉得某段太疏/太密，只调 `REFERENCE_SPAN`（相当于调波长），不要改回按 `columns` 归一；手机与平板要看到同样的波长才算对。
 
-<!-- claim: id=C-9b2f41 kind=judgment since=2026-12-05 links=C-876761 -->
+<!-- claim: id=C-9b2f41 kind=judgment since=2026-12-05 links=C-876761,C-7d3a5e -->
 ### 浅色主题下亮芯不再提亮到白，免得点被挖空
 `drawDotField` 原来把亮点中心一律 `lerp(color, Color.White, coreT)`。`color` 传的是语义位 `FathomColors.White`（深色主题里是白色，浅色主题里是墨色），所以浅色主题下「深墨点 + 白芯」就成了每颗亮点中间一个白洞，看着是空心点。现在先按 `color.luminance() > 0.5f` 判断这是不是深底主题：深底才往白偏（发光感），浅底直接保持 `color`，点从边到芯一个实色。
 

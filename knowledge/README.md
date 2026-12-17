@@ -135,6 +135,10 @@
 - [feedback-memory-auto-forget-direct-retire](feedback-memory-auto-forget-direct-retire.md) — 记忆删除直接走 retire，不设待删除/防误删层；自动遗忘两级转归档与到期删
 - [feedback-eclipse-abr-report-nn-annotation](feedback-eclipse-abr-report-nn-annotation.md) — Eclipse ABR 报告只在建议用神经网络的环节标注可替代，其余章节不出现神
 - [reimb-doc-format](reimb-doc-format.md) — 报销用途说明的固定版式与生成脚本位置，用户要求以后报销统一照这个格式
+- [guard-lan-exempt-device-id](guard-lan-exempt-device-id.md) — 本机与局域网来源免设备ID校验，仅公网隧道来源需带X-Device-ID过白名单
+- [device-id-header-unified](device-id-header-unified.md) — 设备标识头统一为 X-Device-ID、参数 device_id，不保留 X-
+- [cross-machine-sync-scope](cross-machine-sync-scope.md) — 跨机同步只同步记忆；会话归执行端不同步，只读或单条导出
+- [market-single-quote-endpoint](market-single-quote-endpoint.md) — 行情不再单列板块，只保留一个普通报价接口，其余整块删除
 
 ## 已退役（已删，勿重建）
 
