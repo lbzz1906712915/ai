@@ -6,7 +6,7 @@
 """
 import urllib.parse
 
-from . import api_usage, config
+from . import api_usage, config, edition
 from .api import (AsrApi, BridgeApi, FilesApi, LogsApi, ManjuApi, MediaApi,
                   RulesApi, ServicesApi, SkillsApi, SystemApi, UnitsApi)
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
@@ -15,6 +15,8 @@ from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍�
 def control_help():
     services = []
     for sid, meta in config.FIXED_SERVICES.items():
+        if not edition.service_enabled(sid):
+            continue  # lite 版：隧道/联网搜索在 Windows 上没有对应物，自述里也不列
         aliases = sorted(k for k, v in config.CONTROL_IDS.items() if v == sid)
         entry = {'id': sid, 'name': meta['name'], 'port': meta['port'], 'control_ids': aliases}
         if meta.get('schedule_task'):
@@ -22,12 +24,12 @@ def control_help():
             # （POST /api/v1/units/{id}/actions/disable），端口为 0 不占监听。
             entry['schedule_task'] = meta['schedule_task']
         services.append(entry)
-    return {
+    doc = {
         'ok': True,
         'service': config.GATEWAY_NAME,
         'name': 'Guard 管理面（supervisor）',
         'version': config.GATEWAY_VERSION,
-        'base_url': f'http://127.0.0.1:{config.CONTROL_PORT}',
+        'base_url': f'http://{config.LOOPBACK}:{config.CONTROL_PORT}',
         'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Android-ID（或 android_id 参数），'
                  f'清单 {config.DEVICE_ALLOWLIST} 与文件管理共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验'),
         'faces': [
@@ -203,7 +205,7 @@ def control_help():
                 '/api/v1/tools': '工具清单',
                 '/api/v1/h5/tools': '扩展工具清点',
                 '/api/v1/h5/pull': '扩展工具离线包',
-                '/api/v1/stocks/quotes': '自选股实时行情',
+                '/api/v1/stocks/quotes': 'A股实时报价',
                 '/api/v1/manju/follows': '漫剧追更清单',
                 '/api/v1/manju/discover': '漫剧发现（在更）',
                 '/api/v1/manju/check': '漫剧立即检查更新',
@@ -218,11 +220,8 @@ def control_help():
                 'delete': '删除', 'write': '写入', 'snapshot': '快照',
                 'fork': '分叉',
                 'auto-relaunch': '自动拉起',
-                'health': '健康', 'sentiment': '情绪', 'decision': '决策',
-                'announcement': '公告',
+                'health': '健康',
                 'catalog': '能力清单', 'capabilities': '能力清单',
-                'market': '行情', 'quote': '行情', 'global': '全球指数', 'gold': '上海金',
-                'sox': '费城半导体', 'stock': '个股',
                 'quota': '配额', 'overview': '总览', 'checkin': '签到',
                 'schedule': '定时任务', 'tasks': '任务清单', 'enabled': '开关', 'time': '时刻',
                 'run': '立即运行', 'remove': '删除排班', 'restore': '恢复排班',
@@ -241,6 +240,15 @@ def control_help():
         },
         'services': services,
     }
+    # lite 版只留白名单：自述与接口清单从这张表渲染，裁在这里 App 就看不到假接口。
+    doc['routes'] = edition.filter_routes('mgmt', doc['routes'])
+    if edition.lite():
+        # 精简版装在 Windows：launchd/frpc 那些约定不成立，照抄只会误导。
+        doc['conventions']['重启'] = ('Windows 用计划任务 FangcunGuard 重启：'
+                                   'schtasks /End /TN FangcunGuard 再 /Run；或服务页点 restart')
+        doc['conventions']['日志'] = '/api/v1/logs 读控制操作日志；进程日志在数据根 Core/state/guard.log'
+        doc['edition'] = edition.current()
+    return doc
 
 
 # ---- 接口文档（GET /api/v1/api-docs）：功能模块归类 + 调用热度 ----
@@ -318,7 +326,7 @@ for _m, _rs in {
                 ('mgmt', 'POST', '/api/v1/bridge/question/reply'),
                 ('mgmt', 'POST', '/api/v1/bridge/question/reject'),
                 ('mgmt', 'POST', '/api/v1/bridge/permission/reply')],
-    '行情': [('tools', 'GET', '/v1/market'), ('tools', 'GET', '/v1/bili')],
+    '媒体': [('tools', 'GET', '/v1/bili')],
     '记忆': [('mgmt', 'GET', '/api/v1/memory'),
              ('tools', 'GET', '/v1/memory'), ('tools', 'POST', '/v1/memory/write'),
              ('tools', 'GET', '/v1/archive/digest'),
@@ -597,6 +605,10 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
         parsed = urllib.parse.urlparse(self.path)
         self._req_in = {'query': dict(urllib.parse.parse_qs(parsed.query))}
         self._target_port = None
+        if not edition.allows('mgmt', 'GET', parsed.path):
+            # lite 版裁掉的接口在这里直接 404：不读盘、不起子进程、不碰上游。
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
         if parsed.path.startswith('/h5/'):
             # H5 插件壳先于设备校验返回：壳里没有任何数据（数据接口照旧走白名单），
             # 而页面子资源（js/css）由 WebView 自动请求、带不上设备标识。
@@ -674,6 +686,9 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
         self.record_api_call()
         # 保存文件要带整篇正文，请求体上限单独放宽；其余 POST 维持原来的小上限
         _post_path = urllib.parse.urlparse(self.path).path.rstrip('/')
+        if not edition.allows('mgmt', 'POST', _post_path):
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
         if self._tunnel_route_denied(_post_path):
             return
         if _post_path == '/api/v1/files/write':

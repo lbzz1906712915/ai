@@ -26,12 +26,11 @@ class TunnelAccessTest(unittest.TestCase):
         self.assertTrue(tunnel_access.allowed('GET', '/api/v1/files'))
         # 跨机写记忆默认关：外部电脑直接调会破坏记忆结构，改成它总结、本机写
         self.assertFalse(tunnel_access.allowed('POST', '/v1/memory/write'))
-        # 只在电脑上用的：构建、密钥、重启、运行时修复、行情抓取
+        # 只在电脑上用的：构建、密钥、重启、运行时修复
         self.assertFalse(tunnel_access.allowed('POST', '/v1/android/build'))
         self.assertFalse(tunnel_access.allowed('GET', '/v1/secret/llm'))
         self.assertFalse(tunnel_access.allowed('POST', '/api/restart'))
         self.assertFalse(tunnel_access.allowed('POST', '/api/v1/repair/run'))
-        self.assertFalse(tunnel_access.allowed('GET', '/v1/market'))
 
     def test_default_routes_are_all_registered(self):
         registry = tunnel_access._registry_keys()

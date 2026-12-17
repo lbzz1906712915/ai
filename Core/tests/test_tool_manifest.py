@@ -57,8 +57,6 @@ class ManifestShapeTest(unittest.TestCase):
         self.assertNotIn('api_docs', [t['id'] for t in tool_manifest.tools()],
                          '文档已迁到独立 APP，方寸清单里不再有入口')
 
-        self.assertNotIn('stocks', [t['id'] for t in tool_manifest.tools()],
-                         '股票不再有任何 App 入口（个股条目仍留在 group 里给取价用）')
         # 模型：homeStrip 保留（不进宫格），去 core（不进坞）
         quota = next(t for t in tool_manifest.tools() if t['id'] == 'quota')
         self.assertFalse(quota.get('core'), '模型已退坞')
@@ -71,10 +69,6 @@ class ManifestShapeTest(unittest.TestCase):
             self.assertTrue(entry.get('client'), f'{entry["id"]} 要点开有去处')
         # TTS 2026-11-18 整套下线（App 页、接口、模型全清），清单里不应再有入口
         self.assertNotIn('tts', [t['id'] for t in tool_manifest.tools()])
-        # 自选股条目要有行情代码
-        for t in tool_manifest.tools():
-            if t.get('group') == 'stocks':
-                self.assertTrue(t.get('symbol'), f'{t["id"]} 缺 symbol，行情取不到价')
 
     def test_h5_plugins_exist_on_disk(self):
         # 清单里登记的每个 h5 插件目录必须有 index.html，否则 App 打开就是 404

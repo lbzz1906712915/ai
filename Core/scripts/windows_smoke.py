@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -31,12 +32,16 @@ def import_everything():
     import guard
     from guard import platform as host
 
+    # 独立脚本（子进程跑，不在服务端 import 图里）：scan_runner 顶层 import cv2/numpy，
+    # lite 版不带这两个包，也不提供扫描增强接口——它不该被当成冒烟失败。
+    standalone = {'guard.scan_runner'}
+
     failed = []
     skipped = 0
     for mod in pkgutil.walk_packages(guard.__path__, prefix='guard.'):
         name = mod.name
         leaf = name.rsplit('.', 1)[-1]
-        if leaf.startswith('_'):
+        if leaf.startswith('_') or name in standalone:
             continue
         # 平台实现模块只有当前平台那份会被真实加载：在 Windows 上导入 macos.py
         # 必然因 fcntl/pty 失败，那是设计如此，不能算冒烟失败。
@@ -59,6 +64,8 @@ def _get(url, timeout=5):
 
 def main():
     print('== Windows 冒烟自检 ==')
+    # 冒烟验的就是 Windows 精简版：先在进程里定好版本，再 import guard（排班表在 import 时成形）。
+    os.environ.setdefault('GUARD_EDITION', 'lite')
     import_everything()
 
     from guard import schedule
@@ -117,6 +124,18 @@ def main():
             problems.append('/help 不回 ok')
         if not units.get('ok'):
             problems.append('定时任务清单不回 ok')
+        # lite 版的裁剪要真的生效：范围外接口 404，自述里也不能留「行情」这种空菜单。
+        if '行情' in (help_body.get('menu') or {}):
+            problems.append('/help 里还留着「行情」菜单')
+        for probe in ('/api/v1/stocks/quotes?symbols=600346', '/v1/market?kind=quote'):
+            try:
+                _get(base + probe, timeout=5)
+                problems.append(f'{probe} 应 404，实际有应答')
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    problems.append(f'{probe} 应 404，实际 {exc.code}')
+            except Exception as exc:  # noqa: BLE001 — 连不上算失败
+                problems.append(f'{probe} 探测失败：{type(exc).__name__}: {exc}')
 
         text = log_path.read_text('utf-8', 'replace')
         state_log = state / 'guard.log'

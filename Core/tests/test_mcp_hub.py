@@ -33,7 +33,7 @@ class ToolNameTest(unittest.TestCase):
         self.assertEqual(mcp_hub.tool_name(_cap(mcpTool='guard_memory_search')), 'guard_memory_search')
 
     def test_没有_mcpTool_时按同一规则派生(self):
-        self.assertEqual(mcp_hub.tool_name({'id': 'market.lowxi-analysis'}), 'guard_market_lowxi_analysis')
+        self.assertEqual(mcp_hub.tool_name({'id': 'memory.write'}), 'guard_memory_write')
 
 
 class PropTypesTest(unittest.TestCase):
@@ -81,7 +81,7 @@ class SchemaTest(unittest.TestCase):
 class PathParamTest(unittest.TestCase):
     def test_模板参数名(self):
         self.assertEqual(mcp_hub.path_param_names('/v1/schedule/tasks/{id}'), ['id'])
-        self.assertEqual(mcp_hub.path_param_names('/v1/market'), [])
+        self.assertEqual(mcp_hub.path_param_names('/v1/bili'), [])
         self.assertEqual(mcp_hub.path_param_names('/v1/files/{path}/meta'),
                          ['path'])
 
@@ -140,9 +140,9 @@ class CallCapabilityTest(unittest.TestCase):
                 'typed': not legacy, 'schema': {'type': 'object', 'properties': props}}
 
     def test_GET_拼_query_并按声明类型编码(self):
-        meta = self._meta('GET', '/v1/market', {'symbol': {'type': 'string'},
-                                               'all': {'type': 'boolean'},
-                                               'boards': {'type': 'array'}})
+        meta = self._meta('GET', '/v1/bili', {'symbol': {'type': 'string'},
+                                             'all': {'type': 'boolean'},
+                                             'boards': {'type': 'array'}})
         (is_error, payload), seen = self._call(meta, {'symbol': '600519', 'all': 'true',
                                                      'boards': '["BK0433"]', 'skip': None})
         self.assertFalse(is_error)
@@ -155,8 +155,8 @@ class CallCapabilityTest(unittest.TestCase):
 
     def test_路径参数替换且不进_query(self):
         meta = self._meta('GET', '/v1/schedule/tasks/{id}', {'id': {'type': 'string'}})
-        _, seen = self._call(meta, {'id': 'etf'})
-        self.assertTrue(seen['url'].endswith('/v1/schedule/tasks/etf'), seen['url'])
+        _, seen = self._call(meta, {'id': 'nightly'})
+        self.assertTrue(seen['url'].endswith('/v1/schedule/tasks/nightly'), seen['url'])
 
     def test_POST_打_JSON_body(self):
         meta = self._meta('POST', '/v1/memory/write', {'file': {'type': 'string'},
@@ -186,7 +186,7 @@ class CallCapabilityTest(unittest.TestCase):
         self.assertEqual(payload, {'ok': True, 'raw': '<html>500</html>'})
 
     def test_full_参数原样转发(self):
-        meta = self._meta('GET', '/v1/market', {'symbol': {'type': 'string'}})
+        meta = self._meta('GET', '/v1/bili', {'symbol': {'type': 'string'}})
         _, seen = self._call(meta, {'symbol': '600519', 'full': True})
         self.assertIn('full=true', seen['url'])
 

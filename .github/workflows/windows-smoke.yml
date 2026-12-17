@@ -1,4 +1,5 @@
-# Windows 冒烟：真实 windows-latest 上验「守护能不能起来、HTTP 面是否正常」。
+# Windows 冒烟 + 打包：真实 windows-latest 上验「守护能不能起来、HTTP 面是否正常」，
+# 再把精简版绿色包打出来（内嵌 CPython + 依赖 + 程序本体），留作产物。
 # 触发面收窄到守护本体，避免每次改 App/文档都跑一轮。
 name: windows-smoke
 
@@ -8,7 +9,10 @@ on:
     paths:
       - 'Core/guard/**'
       - 'Core/scripts/windows_smoke.py'
+      - 'Core/scripts/build_dist.py'
+      - 'Core/packaging/windows/**'
       - 'Core/tests/test_platform_windows.py'
+      - 'Core/tests/test_edition.py'
       - '.github/workflows/windows-smoke.yml'
 
 jobs:
@@ -26,10 +30,10 @@ jobs:
           python-version: '3.12'
 
       - name: 装依赖
-        run: python -m pip install --disable-pip-version-check pyyaml pypdf
+        run: python -m pip install --disable-pip-version-check pyyaml pypdf zeroconf
 
       - name: 平台层单测
-        run: python -m unittest tests.test_platform_windows -v
+        run: python -m unittest tests.test_platform_windows tests.test_edition -v
 
       - name: 导入 + 启动冒烟
         run: python scripts/windows_smoke.py
@@ -42,4 +46,40 @@ jobs:
           path: |
             Core/state/*.log
             ${{ runner.temp }}/guard-smoke-*/run.log
+          if-no-files-found: ignore
+
+  package:
+    needs: smoke
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # 打包脚本自己下内嵌运行时、装依赖；打完整目录后真起一遍（备用端口、临时状态）
+      - name: 打 Windows 精简版并试跑
+        run: |
+          python Core/scripts/build_dist.py --target windows --verify
+        env:
+          GUARD_AI_ROOT: ${{ runner.temp }}\ai
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fangcun-guard-win64
+          path: ${{ runner.temp }}\ai\output\dist\*.zip
+          if-no-files-found: error
+
+      - name: 失败时回传日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guard-package-log
+          path: |
+            ${{ runner.temp }}\ai\.tmp\**\*.log
           if-no-files-found: ignore

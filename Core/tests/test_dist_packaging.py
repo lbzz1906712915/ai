@@ -49,7 +49,7 @@ class PackagingTemplateTest(unittest.TestCase):
 
     def test_bundle_excludes_user_data(self):
         text = (ROOT / 'scripts' / 'build_dist.py').read_text(encoding='utf-8')
-        self.assertIn("APP_ITEMS = ['guard', 'config', 'h5', 'toolplane', 'scripts', "
+        self.assertIn("APP_ITEMS = ['guard', 'config', 'catalog', 'h5', 'toolplane', 'scripts', "
                       "'openapi.yaml', 'guard.py']", text)
         for leak in ("'state'", "'dl'", "'data'", "'vog'", 'android', 'desktop'):
             self.assertNotIn(leak, text.split('APP_ITEMS = ')[1].split('\n')[0],

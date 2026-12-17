@@ -1,5 +1,4 @@
 layer	guard/services/dictation.py 引用了 subprocess —— services/ 只做业务：外部世界走 ports/
-literal-ip	guard/api/system.py:67 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:1 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:141 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_proxy.py:147 硬编码地址 127.0.0.1，提到 config
@@ -7,8 +6,7 @@ literal-ip	guard/bai_proxy.py:40 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bai_quota.py:45 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bridge.py:783 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/browser.py:11 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/control.py:31 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/env_control.py:181 硬编码地址 17.0.21.1，提到 config
+literal-ip	guard/env_control.py:186 硬编码地址 17.0.21.1，提到 config
 literal-ip	guard/env_providers.py:37 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opencode_bridge.py:11 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:17 硬编码地址 127.0.0.1，提到 config
@@ -19,13 +17,11 @@ literal-ip	guard/opencode_bridge.py:776 硬编码地址 127.0.0.1，提到 confi
 literal-ip	guard/opencode_bridge.py:816 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opencode_bridge.py:879 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opencode_bridge.py:993 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/platform/windows.py:86 硬编码地址 1.1.1.1，提到 config
-literal-ip	guard/proc.py:208 硬编码地址 0.0.0.0，提到 config
+literal-ip	guard/platform/windows.py:89 硬编码地址 1.1.1.1，提到 config
 literal-ip	guard/quota_relay.py:130 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:133 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:179 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/quota_relay.py:185 硬编码地址 0.0.0.0，提到 config
-literal-ip	guard/snapshot.py:497 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/tokenhub_proxy.py:1 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/tokenhub_proxy.py:10 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/tokenhub_proxy.py:199 硬编码地址 127.0.0.1，提到 config
@@ -35,15 +31,15 @@ literal-ip	guard/tokenhub_proxy.py:38 硬编码地址 82.157.103.235，提到 co
 literal-ip	guard/tokenhub_proxy.py:5 硬编码地址 82.157.103.235，提到 config
 literal-ip	guard/websearch.py:56 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/wireless_adb.py:656 硬编码地址 192.168.1.64，提到 config
-print	guard/bootstrap.py:101 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/bootstrap.py:81 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/bootstrap.py:86 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/bootstrap.py:89 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/bootstrap.py:92 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/bootstrap.py:95 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/bootstrap.py:98 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:102 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:82 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:87 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:90 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:93 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:96 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/bootstrap.py:99 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
 print	guard/scan_harness/update_manifest.py:73 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:336 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:357 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:362 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
-print	guard/services/dictation.py:364 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:215 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:236 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:241 guard/ 内禁止 print，返回结构化结果由 api/ 层输出
+print	guard/services/dictation.py:243 guard/ 内禁止 print，返回结构化结果由 api/ 层输出

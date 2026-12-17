@@ -5,7 +5,7 @@ import threading
 import socket
 import time
 
-from . import config, health, log, platform as host, quota_relay, runtime, util
+from . import config, edition, health, log, platform as host, quota_relay, runtime, util
 
 
 def discover_listeners():
@@ -67,6 +67,10 @@ def daemon_discovery():
     return {
         'schema': 'guard.discovery.v1',
         'instanceId': host.instance_id(),
+        # 设备切换用：App 按 instanceId 记一台设备，host/platform/edition 只做展示。
+        'host': socket.gethostname(),
+        'platform': host.SYSTEM,
+        'edition': edition.current(),
         'generatedAt': util.now_iso_utc(),
         'ttlSec': 30,
         'services': {
@@ -494,7 +498,7 @@ def snapshot(android_id=''):
             continue
         proc = runtime.PROCS.get(service_id)
         port = meta['port']
-        endpoint = meta.get('health_url', f"http://127.0.0.1:{port}{meta.get('health_path', '/')}")
+        endpoint = meta.get('health_url', f'http://{config.LOOPBACK}:{port}{meta.get("health_path", "/")}')
         discovered_item = discovered_by_port.get(port)
         is_listening = discovered_item is not None
         live_pid = proc.pid if proc and (proc.poll() is None) else None

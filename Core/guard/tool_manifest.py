@@ -5,7 +5,7 @@
   （每项 key/label/type select|slider|text|textarea、options 或 min/max/step、
   default、required）；App 按声明自动生成表单，提交即调端点，不做任何硬编码卡片。
 - App 页面入口：带 client 路由 id（页面本体在 App 里，这里只登记入口数据）。
-- 分组入口：带 group 的条目不进宫格，由对应分组页（如 client=stocks 的「股票」页）渲染；
+- 分组入口：带 group 的条目不进宫格，由对应分组页渲染；
   新增个股算法工具只需加一条带 group 的数据，宫格与分组页 App 零改动。
 - 首页长条入口：带 homeStrip 的条目不进宫格，由 App 固定渲染在 Mac 指标下方
   （当前只有模型入口：显示已选模型与分组，点整条进「模型」页）。
@@ -40,14 +40,6 @@ TOOLS = [
      'icon': 'model', 'client': 'quota', 'homeStrip': True},
     {'id': 'schedule', 'name': '定时任务', 'description': '排班 · 执行记录',
      'icon': 'schedule', 'client': 'schedule', 'core': True},
-    # 个股条目只给服务端取价与 AI 分析用（group=stocks 不进 App 任何列表）：
-    # 2026-11-13 用户定股票不做界面入口，接口保留（/v1/market、/api/v1/stocks/quotes）。
-    {'id': 'hengli', 'name': '恒力石化', 'description': '行情 · 链价差 · 综合结论',
-     'icon': 'logo_hengli', 'group': 'stocks', 'reportKind': 'hengli', 'symbol': '600346'},
-    {'id': 'muyuan', 'name': '牧原股份', 'description': '行情 · 生猪链 · 综合结论',
-     'icon': 'logo_muyuan', 'group': 'stocks', 'reportKind': 'muyuan', 'symbol': '002714'},
-    {'id': 'diantou', 'name': '电投能源', 'description': '行情 · 煤电铝链 · 综合结论',
-     'icon': 'stock', 'group': 'stocks', 'reportKind': 'diantou', 'symbol': '002128'},
     {'id': 'finger', 'name': '手指跟踪', 'description': '手机本地识别 · 指尖标记',
      'icon': 'finger', 'h5': 'finger'},
     {'id': 'gaze', 'name': '视线焦点', 'description': '手机本地识别 · 焦点光标',

@@ -54,7 +54,7 @@ class ControlHelpTest(unittest.TestCase):
         # （系统分享到 APP 的文件落 ~/AI/.tmp/），73 → 74。
         # 2026-11-08 扩展工具离线化加 2 条 GET /api/v1/h5/tools 与 /api/v1/h5/pull
         # （手机侧「扩展工具」列表看体积 + 把算法资源拉到手机离线可用），77 → 79。
-        # 2026-11-09 首页股票行情卡加 1 条 GET /api/v1/stocks/quotes
+        # 2026-11-09 加 1 条 GET /api/v1/stocks/quotes（A 股实时报价）
         # （自选个股现价与当日涨跌，批量一次拿全），79 → 80。
         # 2026-11-09 接口文档从核心坞挪成首页独立卡，加 1 条 GET /api/v1/api/top
         # （近 7 天调用次数 Top，卡片只显示 Top3、点卡进接口文档页），80 → 81。
@@ -96,7 +96,7 @@ class ControlHelpTest(unittest.TestCase):
         self.assertIn('/api/v1/h5/pull', routes)
         # 安装包下载链接必须能被外部发现（App「检查更新」靠它拿新包）
         self.assertIn('/dl/{file}', routes)
-        # 首页股票行情卡的行情源必须可被外部发现
+        # A 股实时报价接口必须可被外部发现
         self.assertIn('/api/v1/stocks/quotes', routes)
         # 内置浏览器的书签与代下、密钥平铺条目必须可被外部发现
         self.assertIn('/api/v1/browser/bookmarks', routes)
@@ -417,8 +417,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertEqual(cap['code'], 200)
         rows = cap['data']['units']
         self.assertEqual([u['id'] for u in rows],
-                         ['sentiment', 'etf', 'nightly',
-                          'opencode_distill',
+                         ['nightly', 'opencode_distill',
                           'android_keepalive', 'morning_audio', 'bai_baseline'],
                          '无线设备保活 2026-11-19 起回到定时任务页')
         self.assertIn('android_keepalive', [u['id'] for u in rows])
@@ -426,20 +425,20 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         by_id = {u['id']: u['detail'] for u in rows}
         # App 直接渲染这些字段，不需要内置字典
         self.assertTrue(by_id['nightly']['name'].startswith('夜间'))
-        self.assertIn('工作日', by_id['sentiment']['scheduleLabel'])
+        self.assertTrue(by_id['nightly']['scheduleLabel'].startswith('每天'))
         self.assertIsInstance(by_id['nightly']['nextRunAt'], int)
         # AI 角标：只有模型参与的班次为 true，App 据此画「AI」标
         self.assertTrue(by_id['opencode_distill']['ai'])
         self.assertFalse(by_id['nightly']['ai'])
 
     def test_enabled_toggle_persists(self):
-        cap = self._h('POST', '/api/v1/units/sentiment/actions/disable', {})
+        cap = self._h('POST', '/api/v1/units/bai_baseline/actions/disable', {})
         self.assertEqual(cap['code'], 200)
         self.assertFalse(cap['data']['task']['enabled'])
         self.assertIsNone(cap['data']['task']['nextRunAt'])     # 停用后不再有下一次
         state = self.schedule._load_state()
-        self.assertIs(state['sentiment']['enabled'], False)
-        cap = self._h('POST', '/api/v1/units/sentiment/actions/enable', {})
+        self.assertIs(state['bai_baseline']['enabled'], False)
+        cap = self._h('POST', '/api/v1/units/bai_baseline/actions/enable', {})
         self.assertEqual(cap['code'], 200)
         self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
 
@@ -501,7 +500,7 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertTrue(runs[0]['ok'])
         self.assertIn('临时文件', runs[0]['result'])
         self.assertEqual(unit['runStats'], {'kept': 1, 'ok': 1, 'fail': 0})
-        self.assertEqual(self.schedule.runs('sentiment'), [])   # 别的任务没被带上记录
+        self.assertEqual(self.schedule.runs('nightly'), [])    # 别的任务没被带上记录
         # 没跑过的任务：空流水，不是"看起来跑过"
         unit = self._h('GET', '/api/v1/units/android_keepalive')['data']['unit']
         self.assertEqual(unit['runs'], [])

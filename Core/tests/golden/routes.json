@@ -301,8 +301,11 @@
   "intent": "success",
   "kind": "json",
   "shape": {
+   "edition": "string",
    "generatedAt": "string",
+   "host": "string",
    "instanceId": "string",
+   "platform": "string",
    "schema": "string",
    "services": {
     "daemon-gateway": {
@@ -440,6 +443,7 @@
      "bilipai": "string",
      "change": "string",
      "cover": "string",
+     "displaySeasonIndex": "number",
      "episodeCount": "number",
      "fallback": "string",
      "hasNew": "bool",
@@ -447,7 +451,14 @@
      "keyword": "string",
      "lastEpisodeCount": "number",
      "lastSeasonIndex": "number",
+     "needLookup": "bool",
      "newEpisodes": "number",
+     "nextSeasonIndex": "number",
+     "nextSeasonLabel": "string",
+     "nextSeasonTitle": "string",
+     "pending": "bool",
+     "premiereAt": "string",
+     "reserveCount": "string",
      "seasonCount": "number",
      "seasonIndex": "number",
      "seasonLabel": "string",
@@ -491,6 +502,9 @@
      "episodeCount": "number",
      "followed": "bool",
      "id": "string",
+     "online": "bool",
+     "premiereAt": "string",
+     "reserveCount": "string",
      "title": "string"
     }
    ]
@@ -503,7 +517,6 @@
   "shape": {
    "count": "number",
    "counts": {
-    "": "number",
     "执行纪律": "number",
     "投资决策": "number",
     "未分组": "number",
@@ -511,12 +524,19 @@
    },
    "docs": [
     {
+     "aliases": [
+      "string"
+     ],
      "created": "string",
      "description": "string",
      "file": "string",
      "group": "string",
+     "layer": "string",
      "lines": "number",
      "name": "string",
+     "related": [
+      "string"
+     ],
      "scope": "string",
      "type": "string",
      "updated": "string"
@@ -577,7 +597,9 @@
   "shape": {
    "autoRelaunch": "bool",
    "devices": {
-    "offline": [],
+    "offline": [
+     "string"
+    ],
     "online": "number",
     "total": "number"
    },
@@ -813,7 +835,27 @@
   "kind": "json",
   "shape": {
    "count": "number",
-   "items": [],
+   "items": [
+    {
+     "bytesSent": "number",
+     "createdAtIso": "string",
+     "expired": "bool",
+     "expiresAtIso": "string",
+     "hits": "number",
+     "kind": "string",
+     "label": "string",
+     "lanUrl": "string",
+     "lastHitAt": "number",
+     "maxDownloads": "number",
+     "name": "string",
+     "path": "string",
+     "remainingHours": "number",
+     "sizeText": "string",
+     "token": "string",
+     "ttlHours": "number",
+     "url": "string"
+    }
+   ],
    "lanBase": "string",
    "ok": "bool",
    "publicBase": "string"
@@ -975,30 +1017,6 @@
   },
   "status": 200
  },
- "mgmt /api/v1/stocks/quotes": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "items": [
-    {
-     "change": "number",
-     "channel": "string",
-     "id": "string",
-     "name": "string",
-     "pct": "number",
-     "preClose": "number",
-     "price": "number",
-     "quoteName": "string",
-     "reportKind": "string",
-     "symbol": "string",
-     "time": "string"
-    }
-   ],
-   "ok": "bool",
-   "session": "string"
-  },
-  "status": 200
- },
  "mgmt /api/v1/tools": {
   "intent": "success",
   "kind": "json",
@@ -1028,10 +1046,10 @@
    "ok": "bool",
    "route": {
     "deadNodes": [],
-    "from": "number",
-    "lastSwitchAt": "number",
+    "from": "null",
+    "lastSwitchAt": "null",
     "serverHost": "string",
-    "to": "number"
+    "to": "null"
    },
    "serverHost": "string",
    "signedInToday": "bool",
@@ -1267,6 +1285,7 @@
      "/api/v1/tunnel/checkin": "string",
      "/api/v1/tunnel/overview": "string",
      "/api/v1/tunnel/quota": "string",
+     "/api/v1/tunnel/route": "string",
      "/api/v1/voice/stop": "string",
      "/api/v1/websearch/status": "string",
      "/help": "string"
@@ -1299,6 +1318,11 @@
      "routes": "number"
     },
     "其他": {
+     "hint": "string",
+     "plane": "string",
+     "routes": "number"
+    },
+    "媒体": {
      "hint": "string",
      "plane": "string",
      "routes": "number"
@@ -1374,11 +1398,6 @@
      "routes": "number"
     },
     "联网搜索": {
-     "hint": "string",
-     "plane": "string",
-     "routes": "number"
-    },
-    "行情": {
      "hint": "string",
      "plane": "string",
      "routes": "number"
@@ -1513,6 +1532,7 @@
      "/api/v1/tunnel/checkin": "string",
      "/api/v1/tunnel/overview": "string",
      "/api/v1/tunnel/quota": "string",
+     "/api/v1/tunnel/route": "string",
      "/api/v1/voice/stop": "string",
      "/api/v1/websearch/status": "string",
      "/help": "string"
@@ -1545,6 +1565,11 @@
      "routes": "number"
     },
     "其他": {
+     "hint": "string",
+     "plane": "string",
+     "routes": "number"
+    },
+    "媒体": {
      "hint": "string",
      "plane": "string",
      "routes": "number"
@@ -1620,11 +1645,6 @@
      "routes": "number"
     },
     "联网搜索": {
-     "hint": "string",
-     "plane": "string",
-     "routes": "number"
-    },
-    "行情": {
      "hint": "string",
      "plane": "string",
      "routes": "number"
@@ -1736,31 +1756,12 @@
   },
   "status": 400
  },
- "tools /v1/market": {
-  "intent": "error",
-  "kind": "json",
-  "shape": {
-   "data": "null",
-   "error": {
-    "code": "string",
-    "message": "string",
-    "retryable": "bool"
-   },
-   "ok": "bool",
-   "operation": "string",
-   "schemaVersion": "string",
-   "service": "string",
-   "warnings": []
-  },
-  "status": 400
- },
  "tools /v1/memory": {
   "intent": "success",
   "kind": "json",
   "shape": {
    "count": "number",
    "counts": {
-    "": "number",
     "执行纪律": "number",
     "投资决策": "number",
     "未分组": "number",
@@ -1769,7 +1770,6 @@
    "data": {
     "count": "number",
     "counts": {
-     "": "number",
      "执行纪律": "number",
      "投资决策": "number",
      "未分组": "number",
@@ -1777,12 +1777,19 @@
     },
     "docs": [
      {
+      "aliases": [
+       "string"
+      ],
       "created": "string",
       "description": "string",
       "file": "string",
       "group": "string",
+      "layer": "string",
       "lines": "number",
       "name": "string",
+      "related": [
+       "string"
+      ],
       "scope": "string",
       "type": "string",
       "updated": "string"
@@ -1798,12 +1805,19 @@
    },
    "docs": [
     {
+     "aliases": [
+      "string"
+     ],
      "created": "string",
      "description": "string",
      "file": "string",
      "group": "string",
+     "layer": "string",
      "lines": "number",
      "name": "string",
+     "related": [
+      "string"
+     ],
      "scope": "string",
      "type": "string",
      "updated": "string"
@@ -2027,13 +2041,53 @@
    "count": "number",
    "data": {
     "count": "number",
-    "items": [],
+    "items": [
+     {
+      "bytesSent": "number",
+      "createdAtIso": "string",
+      "expired": "bool",
+      "expiresAtIso": "string",
+      "hits": "number",
+      "kind": "string",
+      "label": "string",
+      "lanUrl": "string",
+      "lastHitAt": "number",
+      "maxDownloads": "number",
+      "name": "string",
+      "path": "string",
+      "remainingHours": "number",
+      "sizeText": "string",
+      "token": "string",
+      "ttlHours": "number",
+      "url": "string"
+     }
+    ],
     "lanBase": "string",
     "ok": "bool",
     "publicBase": "string"
    },
    "error": "null",
-   "items": [],
+   "items": [
+    {
+     "bytesSent": "number",
+     "createdAtIso": "string",
+     "expired": "bool",
+     "expiresAtIso": "string",
+     "hits": "number",
+     "kind": "string",
+     "label": "string",
+     "lanUrl": "string",
+     "lastHitAt": "number",
+     "maxDownloads": "number",
+     "name": "string",
+     "path": "string",
+     "remainingHours": "number",
+     "sizeText": "string",
+     "token": "string",
+     "ttlHours": "number",
+     "url": "string"
+    }
+   ],
    "lanBase": "string",
    "ok": "bool",
    "operation": "string",

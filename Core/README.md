@@ -4,7 +4,7 @@
 
 - **管理路由** `http://0.0.0.0:8888`（局域网，Android 管理器使用）：tunnel 启停、
   状态快照、日志、隧道额度。接口自述 `curl http://127.0.0.1:8888/help`（自由 JSON，契约冻结）。
-- **工具路由** `http://127.0.0.1:8888/v1/*`（仅本机回环来源可调）：工具 API、行情、
+- **工具路由** `http://127.0.0.1:8888/v1/*`（仅本机回环来源可调）：工具 API、
   Android 构建安装。合并自述 `curl http://127.0.0.1:8888/help`（默认只回一级菜单，
   `?module=资产` 取那一组，`?full=1` 全量；工具面详情在 tools 键），
   机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=guard）。
@@ -33,7 +33,7 @@ guard/
 ├── README.md                    # 本说明
 ├── openapi.yaml                 # 管理面（8888）机器可读契约，与 /help 同步
 ├── toolplane/                   # 工具路由契约：README.md + openapi.yaml + schemas/
-├── scripts/                     # 工具面脚本：market/ 行情抓取、git/asset-sync.py 资产同步、validate-contract.py
+├── scripts/                     # 工具面脚本：git/asset-sync.py 资产同步、validate-contract.py
 ├── tests/                       # 标准库 unittest；模块覆盖范围以实际 test_*.py 为准
 └── guard/              # Python 包（按功能拆分，勿退回单文件）
     ├── __init__.py              # 包边界
@@ -50,7 +50,7 @@ guard/
     ├── api_spec.py              # 接口文档的入参/出参/示例：解析两份 openapi.yaml
     ├── api_doc_md.py            # 接口文档静态正文：渲染成 assets/api-docs/<模块>.md（改内容不重装 App）
     ├── schedule.py              # 统一排班与运行记录
-    ├── cleanup.py / sentiment_job.py # 调度任务本体
+    ├── cleanup.py / git_daily.py   # 调度任务本体
     ├── frp88.py / tunnel.py     # 隧道平台与运行日志
     ├── quota_relay.py           # 供应商额度定向转发
     ├── bai_quota.py               # b.ai 基线
@@ -63,7 +63,7 @@ guard/
 依赖方向单向：`config` 被所有模块引用；`runtime` 被 proc/health/snapshot 等引用；
 `control` 只留路由分发、`/help` 与接口文档，具体业务路由在 `api/` 各域 mixin 里聚合
 proc/frp88/snapshot/tunnel/health/schedule；`schedule` 只做排班与状态，任务本体在
-sentiment_job/cleanup/frp88/snapshot 里，它调它们、它们不反向依赖它。改动功能只动对应模块。
+cleanup/frp88/snapshot 里，它调它们、它们不反向依赖它。改动功能只动对应模块。
 
 系统命令只在 `guard/platform/` 里出现：业务模块调 `platform.listeners()/processes()/metrics()/mdns_browse()/play_audio()…`，
 不自己拼 `ps`/`lsof`/`dns-sd`。新增能力先写 `platform/__init__.py` 的门面函数，再在 `macos.py` 与
@@ -84,6 +84,7 @@ mDNS 走 `zeroconf`（没装就按"平台无此能力"降级）；运行时登�
 | `GUARD_STATE_DIR` | `~/AI/Core/state` | 守护运行时状态（日志/锁/签到） |
 | `GUARD_API_LOGS_DIR` | `~/AI/Core/state/api-logs` | 服务控制操作日志目录 |
 | `GUARD_SKIP_MANAGED_SERVICES` | 空 | 置 `1` 只起 HTTP 面、不认领也不启停子服务：并跑演练与打包自检必须带上，否则第二个实例会把线上 tunnel 收掉 |
+| `GUARD_EDITION` | `full` | `lite` = Windows 精简版：路由白名单、单元与排班同步裁剪（见 `guard/edition.py`），其余接口 404 |
 | `GUARD_TMP_DIR` | `~/AI/.tmp` | 兜底临时目录（每天清掉隔夜未动的条目） |
 | `GUARD_TMP_MAX_AGE_DAYS` | `1` | 保留几个**自然日**：1 = 只留当天，2 = 昨天和今天都留 |
 | `GUARD_CONTROL_PORT` | `8888` | 控制面端口 |
@@ -98,7 +99,6 @@ mDNS 走 `zeroconf`（没装就按"平台无此能力"降级）；运行时登�
 | `GUARD_BILI_COOKIE` / `GUARD_BILI_ASR_SPEED` | 空 / `1.5` | B 站登录态（试看/区域限制视频需要）与转写前的变速倍率 |
 | `GUARD_DEVICE_ALIASES` | 空（内置 lbzz） | 构建安装的友好设备名，格式 `alias=transport,...` |
 | `GUARD_SCHEDULE_STATE_PATH` | `~/AI/Core/state/schedule-state.json` | 定时任务的排班状态（开关/时刻/运行记录/删除标记），优先级高于下面的环境默认值 |
-| `GUARD_SENTIMENT_TIME` | 15:30 | 情绪面任务的**默认**触发时刻（点分）；App 改过之后以状态文件为准，删除后回到这里 |
 | `GUARD_NIGHTLY_TIME` / `GUARD_DREAM_REFLECT_DAYS` | 04:00 / 7 | 夜间固定链（清理→换新→隧道巡检→签到→记忆巩固→代码推送）的默认触发时刻与反思节拍天数；状态文件 `GUARD_DREAM_STATE_PATH` 记当日战果与上次反思日期 |
 | `GUARD_DREAM_ROOT` | `~/AI/output/dreams` | 梦境报告落盘目录（`YYYY-MM-DD.md`）；不进检索、凌晨清理不碰 |
 | `GUARD_FRP_SERVER_HOST` | `39.104.66.49` | frps 服务器地址兜底值（发现回包与隧道健康探测共用；运行时以 frpc 配置的 serverAddr 为准） |
@@ -200,7 +200,7 @@ curl http://127.0.0.1:8888/help
   /v1/* 仅本机回环来源可调——比原先独立工具监听绑 0.0.0.0 且无鉴权更严）：
   无独立子进程，随守护启停；对其 start/restart 做内置化应答，stop 拒绝（等价于停守护）。
   实现见 `guard/tools.py`（路由闸门 GatewayHandler），契约见 `toolplane/`，脚本见 `scripts/`。
-- **契约与脚本只有一个家**：工具面契约在 `toolplane/`、行情抓取脚本在 `scripts/`，都由本项目持有。
+- **契约与脚本只有一个家**：工具面契约在 `toolplane/`、脚本在 `scripts/`，都由本项目持有。
   改接口后跑 `python3 scripts/validate-contract.py`。
 - 兜底临时目录 `~/AI/.tmp`：守护每天 0 点清掉隔夜未动的条目（默认只留当天；分界取零点而非"往前 24 小时"，否则上午建的文件要等到第三天凌晨才清）；无归属的中间产物放这里。
 - **定时排班只有一个循环**：所有到点触发都走 `schedule.py`（一任务一线程），任务本体模块只提供"跑一次"的函数，
@@ -257,7 +257,9 @@ python3 scripts/validate-contract.py
 - 原因：本机 `PATH` 不含 node/npx，运行时全在 `~/AI/assets/runtime/`；
   裸调或写死路径只在这一台、这一版上碰巧能跑。
 
-## 打包（解压即用的 macOS 程序）
+## 打包（解压即用的程序包）
+
+### macOS
 
 ```bash
 python3 scripts/build_dist.py            # 打包
@@ -266,7 +268,7 @@ python3 scripts/build_dist.py --verify   # 打包 + 解压到临时目录用备�
 
 产物在 `~/AI/output/dist/`：`方寸-<版本>-<arch>.zip`，解压得到 `方寸.app` 与 `使用说明.md`。
 
-- 包里带内嵌 CPython 3.12 运行时与依赖（pyyaml / pypdf），不需要系统 Python、不需要 pip；
+- 包里带内嵌 CPython 3.12 运行时与依赖（pyyaml / pypdf / zeroconf），不需要系统 Python、不需要 pip；
   启动器 `Contents/MacOS/fangcun` 用**包内**解释器，并把 `GUARD_PYTHON_BIN` 指向它，
   守护内部起的 Python 子进程跟着用同一个解释器。
 - 业务数据不进包：`state/`、`dl/`、`data/`、`vog/` 一概不拷，运行时仍读 `~/AI`（`GUARD_AI_ROOT` 可改）。
@@ -276,6 +278,22 @@ python3 scripts/build_dist.py --verify   # 打包 + 解压到临时目录用备�
   只验 `/api/v1/snapshot`、`/help`、定时任务单元清单与日志无 Traceback，跑完自己关掉——**不会**碰线上子服务。
 - 首次安装要在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里给 `方寸.app` 授权一次
   （launchd 起的进程拿不到终端已有的授权）。
+
+### Windows（精简版）
+
+只能在 Windows 上打（内嵌运行时是目标平台的二进制），CI 用 `windows-latest`：
+
+```powershell
+python scripts/build_dist.py --target windows --verify
+```
+
+产物是 `方寸-<版本>-win64.zip`：解压得到 `app/`（程序本体）、`python/`（内嵌 CPython）、
+`site-packages/`、`run-guard.cmd` 与 `install.ps1`。安装脚本写 `config.local.cmd`
+（数据根/端口）、装 OpenCode 引擎、注册计划任务 `FangcunGuard`；不需要管理员。
+
+精简版就是同一份代码加 `GUARD_EDITION=lite`：只留 App 的聊天/文件/技能/规则/模型/
+单元/定时任务与记忆/归档，其余接口在入口直接 404，`/help` 与 `/api/v1/tools` 里也看不到。
+细节见 [packaging/windows/package/使用说明.md](packaging/windows/package/使用说明.md)。
 
 ## 改完怎么验
 
@@ -287,7 +305,7 @@ python3 scripts/build_dist.py --verify   # 打包 + 解压到临时目录用备�
 4. 复用与分层闸门：跨文件重复实现、层级越界、`print`、硬编码 IP 端口。
 5. golden 形状快照：对着**正在跑的守护**逐条比对响应形状（守护没起就自动跳过）。
 
-golden 只锁形状不锁取值——余额、行情、pid、会话数这些每次刷新都变的数字逐值比对必然红，
+golden 只锁形状不锁取值——余额、pid、会话数这些每次刷新都变的数字逐值比对必然红，
 真正会被重构打坏的是结构（字段没了、嵌套换了、`ok` 从 true 变成 "true"）。所以快照里
 记的是字段集合、嵌套层次和类型；`fetchedAt`/`requestId`/`pid` 一类易变键先摘掉再比，
 按 Session ID 当键的台账、按「名字-pid」当键的临时进程表按映射处理，不逐键录。

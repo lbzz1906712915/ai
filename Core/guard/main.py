@@ -10,7 +10,7 @@ import threading
 import time
 
 from . import (android_mdns_listen, api_doc_md, api_usage, bai_proxy, chat_contract, config,
-               control, log, platform as host, proc, quota_relay,
+               control, edition, log, platform as host, proc, quota_relay,
                runtime, schedule, snapshot, tokenhub_proxy, tools)
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
@@ -105,6 +105,10 @@ def main():
         logger.info('GUARD_SKIP_MANAGED_SERVICES=1：跳过子服务启动与监督（自检模式）')
     else:
         for n in config.MANAGED_SERVICES:
+            if not edition.service_enabled(n):
+                # lite 版：隧道（frpc）与联网搜索（node）在 Windows 上没有对应物，不拉起。
+                logger.info(f'lite 版跳过托管服务：{n}')
+                continue
             try:
                 proc.spawn(n)
             except Exception as exc:

@@ -95,8 +95,7 @@ class RegistrationTest(ScheduleBase):
     def test_jobs_registered_in_display_order(self):
         # 无线设备保活是挂在定时任务里的运维脚本（2026-11-19 用户定），回到任务页展示
         self.assertEqual([t['id'] for t in schedule.tasks()],
-                         ['sentiment', 'etf', 'nightly',
-                          'opencode_distill',
+                         ['nightly', 'opencode_distill',
                           'android_keepalive', 'morning_audio', 'bai_baseline'])
         self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
         self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
@@ -111,7 +110,7 @@ class RegistrationTest(ScheduleBase):
         self.assertLess(schedule.parse_time(schedule.JOBS['opencode_distill']['timeDefault']),
                         schedule.parse_time(schedule.JOBS['nightly']['timeDefault']))
         self.assertEqual([step[0] for step in schedule.NIGHTLY_STEPS],
-                         ['cleanup', 'serve_restart', 'tunnel_check', 'frp88_checkin',
+                         ['cleanup', 'serve_restart', 'frp88_checkin',
                           'memory_dream', 'git_daily'])
 
     def test_stack_restart_skips_while_another_task_is_running(self):
@@ -207,10 +206,9 @@ class RegistrationTest(ScheduleBase):
     def test_list_never_touches_upstream(self):
         """定时任务页必须秒开：列表接口只读本地状态，任何上游调用都不许发生。"""
         with mock.patch('guard.schedule.frp88.tunnel_checkin') as a, \
-             mock.patch('guard.schedule.sentiment_job.snapshot_once') as c, \
              mock.patch('guard.schedule.cleanup.cleanup_tmp_once') as e:
             schedule.tasks_payload()
-        for m in (a, c, e):
+        for m in (a, e):
             m.assert_not_called()
 
     def test_done_today_only_when_local(self):
@@ -225,7 +223,6 @@ class RegistrationTest(ScheduleBase):
 
     def test_schedule_labels(self):
         self.assertTrue(schedule.schedule_label('nightly').startswith('每天 '))
-        self.assertTrue(schedule.schedule_label('sentiment').startswith('工作日 '))
 
 
 class NightlyChainTest(ScheduleBase):
@@ -252,19 +249,19 @@ class NightlyChainTest(ScheduleBase):
                                or {'ok': True, 'result': '5s 后由 launchd 换新'}):
             out = schedule._run_nightly(mock.Mock())
         self.assertTrue(out['ok'])
-        self.assertEqual(calls, ['cleanup', 'serve_restart', 'tunnel_check', 'frp88_checkin',
+        self.assertEqual(calls, ['cleanup', 'serve_restart', 'frp88_checkin',
                                  'memory_dream', 'git_daily', 'guard_restart'])
         self.assertIn('launchd 换新', out['result'])
 
     def test_failure_does_not_block_later_steps_or_start_guard_restart(self):
         results = {sid: {'ok': True} for sid, _label, _fn in schedule.NIGHTLY_STEPS}
-        results['tunnel_check'] = {'ok': False, 'result': '通道不通'}
+        results['frp88_checkin'] = {'ok': False, 'result': '通道不通'}
         steps, calls = self._steps(results)
         with mock.patch.object(schedule, 'NIGHTLY_STEPS', steps), \
              mock.patch.object(schedule, '_run_guard_restart') as guard:
             out = schedule._run_nightly(mock.Mock())
         self.assertFalse(out['ok'])
-        self.assertEqual(calls, ['cleanup', 'serve_restart', 'tunnel_check', 'frp88_checkin',
+        self.assertEqual(calls, ['cleanup', 'serve_restart', 'frp88_checkin',
                                  'memory_dream', 'git_daily'])
         guard.assert_not_called()
         self.assertEqual(out['retryIn'], 900)
@@ -272,17 +269,17 @@ class NightlyChainTest(ScheduleBase):
 
     def test_retry_only_runs_unfinished_steps(self):
         results = {sid: {'ok': True} for sid, _label, _fn in schedule.NIGHTLY_STEPS}
-        results['tunnel_check'] = {'ok': False, 'result': '通道不通'}
+        results['frp88_checkin'] = {'ok': False, 'result': '通道不通'}
         steps, calls = self._steps(results)
         with mock.patch.object(schedule, 'NIGHTLY_STEPS', steps), \
              mock.patch.object(schedule, '_run_guard_restart',
                                lambda logger: {'ok': True, 'result': '已排上'}):
             schedule._run_nightly(mock.Mock())
             calls.clear()
-            results['tunnel_check'] = {'ok': True, 'result': '通道恢复'}
+            results['frp88_checkin'] = {'ok': True, 'result': '通道恢复'}
             out = schedule._run_nightly(mock.Mock())
         self.assertTrue(out['ok'])
-        self.assertEqual(calls, ['tunnel_check'], '换新/巩固/推送上一轮已交差，不再重跑')
+        self.assertEqual(calls, ['frp88_checkin'], '换新/巩固/推送上一轮已交差，不再重跑')
 
 
 class NextRunTest(ScheduleBase):
@@ -299,18 +296,21 @@ class NextRunTest(ScheduleBase):
         self.assertFalse(schedule._due_today('nightly', datetime.datetime(2026, 9, 24, 0, 4)))
 
     def test_workday_jobs_skip_weekend(self):
-        # 2026-09-04 周五、09-05 周六；情绪面默认工作日 15:30（临时状态文件里没设过 → 用默认）
+        # 2026-09-04 周五、09-05 周六；临时任务设成工作日 15:30
+        self._add_job('_t_workday', lambda logger: {'ok': True},
+                      weekdays=schedule.WORKDAYS)
+        schedule.set_time('_t_workday', '15:30')
         fri_afternoon = datetime.datetime(2026, 9, 4, 14, 0)
-        self.assertEqual(schedule.next_run_at('sentiment', fri_afternoon),
+        self.assertEqual(schedule.next_run_at('_t_workday', fri_afternoon),
                          datetime.datetime(2026, 9, 4, 15, 30))
         fri_evening = datetime.datetime(2026, 9, 4, 16, 0)
-        self.assertEqual(schedule.next_run_at('sentiment', fri_evening),
+        self.assertEqual(schedule.next_run_at('_t_workday', fri_evening),
                          datetime.datetime(2026, 9, 7, 15, 30))     # 跳到下周一
         sat = datetime.datetime(2026, 9, 5, 10, 0)
-        self.assertEqual(schedule.next_run_at('sentiment', sat),
+        self.assertEqual(schedule.next_run_at('_t_workday', sat),
                          datetime.datetime(2026, 9, 7, 15, 30))
         mon_at_time = datetime.datetime(2026, 9, 7, 15, 30)
-        self.assertEqual(schedule.next_run_at('sentiment', mon_at_time),
+        self.assertEqual(schedule.next_run_at('_t_workday', mon_at_time),
                          datetime.datetime(2026, 9, 8, 15, 30))     # 整点算已过，顺延下一班
 
     def test_daily_job_crosses_month(self):
@@ -339,10 +339,10 @@ class WriteTest(ScheduleBase):
         self.assertEqual(self._stored('nightly'), {})
 
     def test_set_enabled_persists_bool(self):
-        task = schedule.set_enabled('sentiment', False)
+        task = schedule.set_enabled('bai_baseline', False)
         self.assertFalse(task['enabled'])
-        self.assertIs(self._stored('sentiment')['enabled'], False)
-        self.assertTrue(schedule.set_enabled('sentiment', True)['enabled'])
+        self.assertIs(self._stored('bai_baseline')['enabled'], False)
+        self.assertTrue(schedule.set_enabled('bai_baseline', True)['enabled'])
 
     def test_every_registered_job_defaults_enabled(self):
         """清单里不再有"出厂开关看环境变量"的特例：登记的任务出厂即启用。"""
@@ -366,30 +366,30 @@ class RemoveTaskTest(ScheduleBase):
     """删除/恢复：任务定义在代码里删不掉，删的是这台守护的这条排班。"""
 
     def test_remove_wipes_personalization_and_stops_scheduling(self):
-        schedule.set_time('sentiment', '04:40')
-        schedule.set_enabled('sentiment', True)
-        task = schedule.remove_task('sentiment')
+        schedule.set_time('bai_baseline', '04:40')
+        schedule.set_enabled('bai_baseline', True)
+        task = schedule.remove_task('bai_baseline')
         self.assertTrue(task['removed'])
         # 排班表里不再留它的行：删除凭据只在状态文件的 deleted 清单里记一个 id
-        self.assertEqual(self._stored('sentiment'), {})
-        self.assertIn('sentiment', schedule.deleted_ids())
-        self.assertEqual(task['time'], schedule.JOBS['sentiment']['timeDefault'])
-        self.assertIsNone(schedule.next_run_at('sentiment'))
-        self.assertFalse(schedule.is_scheduled('sentiment'))
+        self.assertEqual(self._stored('bai_baseline'), {})
+        self.assertIn('bai_baseline', schedule.deleted_ids())
+        self.assertEqual(task['time'], schedule.JOBS['bai_baseline']['timeDefault'])
+        self.assertIsNone(schedule.next_run_at('bai_baseline'))
+        self.assertFalse(schedule.is_scheduled('bai_baseline'))
         # 清单接口与排班完全同步：删掉的任务不出现在 tasks[] 里
-        self.assertNotIn('sentiment', [t['id'] for t in schedule.tasks()])
-        self.assertNotIn('sentiment', [t['id'] for t in schedule.tasks_payload()['tasks']])
+        self.assertNotIn('bai_baseline', [t['id'] for t in schedule.tasks()])
+        self.assertNotIn('bai_baseline', [t['id'] for t in schedule.tasks_payload()['tasks']])
 
     def test_deleted_task_still_readable_and_restorable_by_id(self):
         """不在清单里，不等于查不到：详情接口按 id 点名仍可看，restore 也走 id。"""
-        schedule.remove_task('sentiment')
-        detail = schedule.task_detail('sentiment')
+        schedule.remove_task('bai_baseline')
+        detail = schedule.task_detail('bai_baseline')
         self.assertTrue(detail['ok'])
         self.assertTrue(detail['task']['removed'])
-        task = schedule.restore_task('sentiment')
+        task = schedule.restore_task('bai_baseline')
         self.assertFalse(task['removed'])
-        self.assertNotIn('sentiment', schedule.deleted_ids())
-        self.assertIn('sentiment', [t['id'] for t in schedule.tasks()])
+        self.assertNotIn('bai_baseline', schedule.deleted_ids())
+        self.assertIn('bai_baseline', [t['id'] for t in schedule.tasks()])
 
     def test_legacy_removed_stub_migrates_into_deleted_list(self):
         """老状态文件把删除写成 jobs 里的 {'removed': true} 存根：读时要挪进 deleted，别继续在排班表占一行。"""
@@ -413,13 +413,13 @@ class RemoveTaskTest(ScheduleBase):
         self.assertNotIn('sentiment', doc['jobs'])
 
     def test_restore_returns_to_code_defaults(self):
-        schedule.set_time('sentiment', '04:40')
-        schedule.remove_task('sentiment')
-        task = schedule.restore_task('sentiment')
+        schedule.set_time('bai_baseline', '04:40')
+        schedule.remove_task('bai_baseline')
+        task = schedule.restore_task('bai_baseline')
         self.assertFalse(task['removed'])
-        self.assertEqual(task['time'], schedule.JOBS['sentiment']['timeDefault'])
-        self.assertIsInstance(schedule.next_run_at('sentiment'), datetime.datetime)
-        self.assertTrue(schedule.is_scheduled('sentiment'))
+        self.assertEqual(task['time'], schedule.JOBS['bai_baseline']['timeDefault'])
+        self.assertIsInstance(schedule.next_run_at('bai_baseline'), datetime.datetime)
+        self.assertTrue(schedule.is_scheduled('bai_baseline'))
 
     def test_restore_is_idempotent_on_live_task(self):
         before = schedule.task('nightly')
@@ -575,7 +575,8 @@ class RunNowTest(ScheduleBase):
         # 签到已并入夜间链，跟链一起最多补 2 次；抓取类同样封顶，夜里不会没完没了打上游
         self.assertNotIn('frp88_checkin', schedule.JOBS)
         self.assertEqual(schedule.JOBS['nightly']['maxRetries'], 2)
-        self.assertEqual(schedule.JOBS['sentiment']['maxRetries'], 2)
+        self.assertTrue(all(job['maxRetries'] is not None for job in schedule.JOBS.values()),
+                        '排班任务都要封顶重试，夜里不能没完没了打上游')
 
 
 class RunHistoryTest(ScheduleBase):

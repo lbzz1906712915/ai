@@ -6,7 +6,7 @@
   成功时 payload 平铺进顶层；错误时不平铺、operation 为 "METHOD /path"。
 - 成功 HTTP 200；错误码/消息/状态码逐条对齐；X-Request-Id 回传。
 - 安全边界从"端口隔离"改为"路由+来源闸门"：/v1/* 只允许本机回环来源调用，
-  局域网/公网来源访问 /v1/* 一律 403；长任务（构建/更新/行情）都在请求线程内 spawn+超时，
+  局域网/公网来源访问 /v1/* 一律 403；长任务（构建/更新）都在请求线程内 spawn+超时，
   不阻塞监督循环。
 """
 import http.server
@@ -24,23 +24,17 @@ import time
 import urllib.parse
 
 from . import (api_doc_md, api_usage, archive, components, config, control,
-               files, share,
+               edition, files, share,
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
 from . import tunnel_access
-from .services import (announcements as announcement_service, bili as bili_service,
-                       chain as chain_service,
-                       decision as decision_service, etf_flows as etf_service,
-                       financials as financial_service, index_quote as index_service,
-                       intraday as intraday_service, lowxi as lowxi_service,
-                       quotes as quotes_service, sentiment as sentiment_service)
+from .services import bili as bili_service
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：guard（schema const 同步，插件不校验）
 SERVICE_VERSION = config.GATEWAY_VERSION  # 与守护共用同一版本号（统一身份）
 STARTED_AT = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()) + 'Z'
-STOCK_SCRIPTS = config.MARKET_SCRIPTS  # 行情抓取脚本随实现同项目（scripts/market）
 MAX_BODY = 1024 * 1024
 VAULT_FILE = config.VAULT_FILE  # 配置存档（模型/隧道重要信息）落盘文件；测试用 GUARD_VAULT_FILE 覆写
 NOTE_MAX = 4000
@@ -269,25 +263,11 @@ def _normalize_numbers(value):
     return value
 
 
-def run_json_command(script, args, operation, timeout_ms=30000):
-    result = run(config.PYTHON_BIN, [str(STOCK_SCRIPTS / script), *args], STOCK_SCRIPTS, {},
-                 timeout_ms)
-    if result['timedOut']:
-        raise ToolError('UPSTREAM_TIMEOUT', f'{operation} 上游执行超时', 504, True)
-    if not result['stdout'].strip():
-        raise ToolError('UPSTREAM_EMPTY', result['stderr'] or f'{operation} 未返回数据', 502, True)
-    try:
-        return _normalize_numbers(json.loads(result['stdout']))
-    except ValueError:
-        raise ToolError('UPSTREAM_INVALID_JSON', f'{operation} 返回格式无效', 502, True,
-                        {'stderr': result['stderr'][:300]})
-
-
 def run_service(operation, fn, *args, timeout_ms=30000, **kwargs):
     """把服务层函数当本地调用跑，超时按旧子进程口径报 `UPSTREAM_TIMEOUT`。
 
-    2026-11-15：行情脚本全部只剩命令行外壳（逻辑在 `guard/services/`），网关不再为了
-    调一个函数而起 Python 子进程——少一次解释器启动、一次模块重载和一次 JSON 往返。
+    网关不再为了调一个服务层函数而起 Python 子进程——少一次解释器启动、
+    一次模块重载和一次 JSON 往返。
     限时等待在 `util.call_with_timeout`（排班任务共用同一份实现）。
     """
     try:
@@ -297,84 +277,6 @@ def run_service(operation, fn, *args, timeout_ms=30000, **kwargs):
         raise ToolError('UPSTREAM_TIMEOUT', f'{operation} 上游执行超时', 504, True) from None
     # 旧路径经过 JSON 序列化，整数值的浮点会被 JS 风格压成整数；这里保持同一整形。
     return _normalize_numbers(payload)
-
-
-# ---- 行情 ----
-
-def market_quote(query):
-    symbol = query.get('symbol', query.get('code', [None]))[0]
-    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
-        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
-    analysis = bool_param(query, 'analysis', False)
-    all_ = bool_param(query, 'all', False)
-    intraday = bool_param(query, 'intraday', False)
-    kline = int_param(query, 'kline', 60 if analysis else 0, 0, 120)
-    # `--all` 在旧外壳里同时打开分时；analysis 走同一条“全量”路径。
-    payload = run_service('A股行情', quotes_service.quote, symbol,
-                          all_=all_ or analysis,
-                          intraday=intraday or all_ or analysis,
-                          kline_n=kline)
-    if analysis and isinstance(payload, dict):
-        payload['analysisRequested'] = True
-    return payload
-
-
-def market_script(script, query):
-    symbols = [s.strip() for s in (query.get('symbols', [''])[0] or '').split(',') if s.strip()]
-    if script == 'global_quote.py':
-        try:
-            return run_service('全球指数', index_service.global_indices, symbols)
-        except index_service.UnknownInstruments as exc:
-            raise ToolError('INVALID_ARGUMENT', '未知标的: ' + ', '.join(exc.keys)) from None
-        except Exception as exc:            # noqa: BLE001  与旧脚本一致：失败也回一条可读信封
-            return index_service.error_envelope(index_service.GLOBAL_SOURCE, exc)
-    if script == 'gold_quote.py':
-        try:
-            return run_service('上海金', index_service.gold_au9999)
-        except Exception as exc:            # noqa: BLE001
-            return index_service.error_envelope(index_service.GOLD_SOURCE, f'未取得Au99.99数据: {exc}')
-    try:
-        return run_service('SOX', index_service.sox)
-    except Exception as exc:                # noqa: BLE001
-        return index_service.error_envelope(index_service.SOX_SOURCE, exc)
-
-
-def market_announcement(query):
-    symbol = query.get('symbol', query.get('code', [None]))[0]
-    if not symbol or not re.fullmatch(r'[0-9]{6}', symbol):
-        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码')
-    count = int_param(query, 'count', 20, 1, 50)
-    since = query.get('since', [None])[0]
-    if since and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', since):
-        raise ToolError('INVALID_DATE', 'since 必须是 YYYY-MM-DD')
-    try:
-        return run_service('公告', announcement_service.list_announcements, symbol,
-                           count=count, since=since)
-    except (announcement_service.AnnouncementNotFound,
-            announcement_service.cninfo.CompanyNotFound) as exc:
-        return {'error': str(exc)}
-    except Exception as exc:                # noqa: BLE001  与旧脚本一致：一行错误信封
-        return {'error': f'{type(exc).__name__}: {exc}'}
-
-
-def market_financial(query):
-    """财报三大报表：东财 F10 利润表/资产负债表/现金流量表最近 N 期 + 最新摘要。
-
-    tables 可选子集（income/balance/cashflow），periods 1-12 期（默认 8）；
-    衍生比例（毛利率/资产负债率/经营现金流净利比）为纯口径计算，非评价。"""
-    symbol = query.get('symbol', query.get('code', [None]))[0]
-    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
-        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
-    periods = int_param(query, 'periods', 8, 1, 12)
-    tables = (query.get('tables', [''])[0] or '').strip()
-    table_list = [t.strip() for t in tables.split(',') if t.strip()] if tables \
-        else list(financial_service.DEFAULT_TABLES)
-    payload = run_service('财报三大报表', financial_service.report, symbol,
-                          periods=periods, tables=table_list, timeout_ms=60000)
-    if isinstance(payload, dict) and payload.get('ok') is False:
-        raise ToolError(payload.get('error') or 'FINANCIAL_FAILED',
-                        payload.get('message') or '财报查询失败', 502, True)
-    return payload
 
 
 # ---- Android 构建 / 安装 ----
@@ -1671,14 +1573,13 @@ def tool_routes():
     本表只登记 method/path 这层身份：一句话说明与参数说明都从 openapi.yaml 投影，
     不在这里存第二份文案。
     """
-    return {
+    doc = {
         'base_url': f'http://{config.LOOPBACK}:{config.TOOL_PORT}',
         'routes': [
             {'method': 'GET', 'path': '/help'},
             {'method': 'GET', 'path': '/v1/catalog'},
             {'method': 'GET', 'path': '/health'},
             {'method': 'GET', 'path': '/v1/schedule/tasks'},
-            {'method': 'GET', 'path': '/v1/market'},
             {'method': 'GET', 'path': '/v1/bili'},
             {'method': 'GET', 'path': '/v1/search'},
             {'method': 'GET', 'path': '/v1/search/all'},
@@ -1707,6 +1608,9 @@ def tool_routes():
             {'method': 'POST', 'path': '/v1/skill/{name}/delete'},
         ],
     }
+    # lite 版只留白名单（与 control_help 同一套判定）。
+    doc['routes'] = edition.filter_routes('tools', doc['routes'])
+    return doc
 
 
 def project_catalog():
@@ -1720,7 +1624,7 @@ def project_catalog():
 
 # 常驻 MCP 只留一条（2026-12-03 用户定）：memory.write。
 # MCP 清单每轮请求都要重发，只有「每条会话都必须用到的通用动作」值得占位——
-# 写记忆是每轮都可能触发的，其余全是业务动作（检索、行情、B 站、构建装机、配对重连、
+# 写记忆是每轮都可能触发的，其余全是业务动作（检索、B 站、构建装机、配对重连、
 # 梦境、OpenCode 会话、定时任务、Git、密钥、技能），一律走普通 HTTP 路由，用到才调。
 # 技能文档与说明里只写接口地址与用法，不再解释「这条不进 MCP」——默认就是普通接口，不必逐条交代。
 # 要查有哪些接口、参数怎么填：GET /help（一级菜单）→ GET /help?module=某组 → GET /v1/api-doc/{module} 看正文（本机回环，同一份 envelope）。
@@ -1847,216 +1751,6 @@ def dispatch_catalog(query):
     return 'catalog.projects', {'projects': project_catalog()}, []
 
 
-def market_sentiment(query):
-    guba = bool_param(query, 'guba', False)
-    boards = query.get('boards', [None])[0]
-    boards_filter = None
-    if boards:
-        boards = boards.strip()
-        if not re.fullmatch(r'BK[0-9A-Za-z]{3,10}(?:,BK[0-9A-Za-z]{3,10})*', boards):
-            raise ToolError('INVALID_SYMBOL', 'boards 必须是逗号分隔的板块代码（BK…，如 BK0433）')
-        boards_filter = [s.strip().upper() for s in boards.split(',') if s.strip()]
-    payload = run_service('情绪面', sentiment_service.report, guba=guba,
-                          boards_filter=boards_filter,
-                          timeout_ms=120000 if guba else 60000)
-    # warnings 是 Envelope 保留字，payload 里的会被吞掉，显式走第三通道
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_decision(query):
-    symbol = query.get('symbol', query.get('code', [None]))[0]
-    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
-        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
-    kline = int_param(query, 'kline', 500, 60, 750)
-    guba = bool_param(query, 'guba', False)
-    boards = query.get('boards', [None])[0]
-    boards_filter = None
-    if boards:
-        boards = boards.strip()
-        if not re.fullmatch(r'BK[0-9A-Za-z]{3,10}(?:,BK[0-9A-Za-z]{3,10})*', boards):
-            raise ToolError('INVALID_SYMBOL', 'boards 必须是逗号分隔的板块代码（BK…，如 BK0433）')
-        boards_filter = [s.strip().upper() for s in boards.split(',') if s.strip()]
-    try:
-        payload = run_service('买卖决策审计', decision_service.audit, symbol, n=kline,
-                              guba=guba, boards_filter=boards_filter, timeout_ms=150000)
-    except decision_service.DecisionError as exc:
-        return exc.envelope(), []
-    except Exception as exc:                # noqa: BLE001  旧外壳把意外翻成 INTERNAL 信封
-        return {'ok': False, 'errorCode': 'INTERNAL', 'message': f'{type(exc).__name__}: {exc}',
-                'status': 500, 'retryable': True}, []
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_bottom(query):
-    symbol = query.get('symbol', query.get('code', [None]))[0]
-    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
-        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
-    budget = int_param(query, 'budget', 0, 0, 100_000_000)
-    kline = int_param(query, 'kline', 500, 60, 750)
-    try:
-        payload = run_service('盘中低吸辅助', intraday_service.report, symbol,
-                              budget=budget, kline_n=kline, timeout_ms=60000)
-    except intraday_service.IntradayError as exc:
-        return exc.envelope(), []
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_lowxi_analysis(query):
-    """低吸三档分析（守护 App「低吸」页分析按钮）：短线 / 中线 / 长线。
-
-    horizon=short（默认，沿用原行为）：日线级（下跌趋势中量能衰减 + MACD 反转）+ 分时威克夫（弹簧/二次测试/供给枯竭/上冲回落）+ 多周期均线体系门槛
-    horizon=mid：周 K 趋势 + 威克夫中线阶段（吸筹/上涨/派发/下跌）+ 形态扫描 + 大盘相对强度 + 多周期均线体系计分
-    horizon=long：月 K 合成 + 长均线（60/120/240 年线）+ 长期威克夫阶段 + PE_5y / PB_10y 历史分位
-    均线体系=MA20/30/60/120/240（量化常用）：现价位置、多空排列与交叉动态作为短/中/长三档正式判据
-
-    输出永远只是状态描述，不是买卖指令；最终决策按 ai/memory/user-investment-principles.md 原则。"""
-    symbol = query.get('symbol', query.get('code', [None]))[0]
-    if not symbol or not re.fullmatch(r'(?:sh|sz|bj)?[0-9]{6}', symbol, re.IGNORECASE):
-        raise ToolError('INVALID_SYMBOL', 'symbol 必须是 6 位 A 股代码，可带 sh/sz/bj 前缀')
-    horizon = _choice(query, 'horizon', {'short', 'mid', 'long'}, default='short')
-    payload = run_service('低吸' + horizon + '档分析', lowxi_service.analyze, symbol, horizon,
-                          timeout_ms=90000)
-    if isinstance(payload, dict) and not payload.get('ok'):
-        raise ToolError(payload.get('error') or 'ANALYSIS_FAILED',
-                        payload.get('message') or '分析失败', 502, True)
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_chain(query):
-    """石化链价差指数（PTA—聚酯链）：期货主连收盘价的确定性公式计算。
-
-    口径：价差/比值只用主连日K收盘序列（同一口径、可算分位）；夜盘快照单列参考。
-    主连换月跳变由 rollGuard 标记并从统计中剔除。输出是价差状态，不是买卖指令。"""
-    window = int_param(query, 'window', 250, 60, 750)
-    history = bool_param(query, 'history', False)
-    payload = run_service('石化链价差', chain_service.report, window=window, history=history,
-                          timeout_ms=60000)
-    if isinstance(payload, dict) and payload.get('ok') is False:
-        raise ToolError(payload.get('error') or 'CHAIN_SPREAD_FAILED',
-                        payload.get('message') or '石化链价差计算失败', 502, True)
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_etf(query):
-    """ETF 动向（宽基指数 ETF 份额/主力资金/成交额，日级）。
-
-    份额=交易所最新披露总份额（T+1，push2 快照）；净申购估算依赖本地 etf.db 份额日序列
-    （定时任务每工作日收盘后积累，冷启动返回 null 并给 warning）；主力=超大单+大单净额
-    （东财口径，资金归属不可唯一判定）。输出是状态描述，非买卖指令。"""
-    symbols = (query.get('symbols', [''])[0] or '').strip()
-    codes = ''
-    if symbols:
-        bare = [s.strip().lower() for s in symbols.split(',') if s.strip()]
-        if not all(re.fullmatch(r'(?:sh|sz)?[0-9]{6}', c) for c in bare):
-            raise ToolError('INVALID_SYMBOL', 'etf 的 symbols 必须是逗号分隔的 6 位 ETF 代码（可带 sh/sz 前缀）')
-        codes = ','.join(c[-6:] for c in bare)
-    days = int_param(query, 'days', 20, 5, 60)
-    payload = run_service('ETF动向', etf_service.report, codes, days=days, timeout_ms=90000)
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_hengli(query):
-    """恒力石化（600346）综合分析：石化链价差 + 短/中/长三档（含威克夫分时+多周期均线体系）+ 机构五档评级。
-
-    均线体系（MA20/30/60/120/240）为正式判据：短线深度偏空强制偏弱、中线偏多/偏空计 ±2 分、长线以年线 MA240 定牛熊。
-    结论是三档 verdict、链价差分位与最新财报业绩的确定性加权
-    （短0.15/中0.25/长0.25/链0.15/业绩0.20，对可用腿归一），
-    按评分映射为买入/增持/持有/减持/卖出（conclusion.rating），
-    评级仍是算法状态描述，不是买卖指令。"""
-    window = int_param(query, 'window', 250, 60, 750)
-    payload = run_json_command('hengli_report.py', ['--window', str(window)],
-                               '恒力石化综合分析', timeout_ms=300000)
-    if isinstance(payload, dict) and payload.get('ok') is False:
-        raise ToolError(payload.get('error') or 'HENGLI_FAILED',
-                        payload.get('message') or '恒力石化综合分析失败', 502, True)
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_muyuan(query):
-    """牧原股份（002714）综合分析：生猪链（猪粮比/猪料比）+ 短/中/长三档（含威克夫分时+多周期均线体系）+ 机构五档评级。
-
-    与恒力石化共用 stock_report_core.py：均线体系（MA20/30/60/120/240）作正式判据进入三档，
-    三档 verdict 与产业链分位的确定性加权
-    （短0.15/中0.25/长0.25/链0.15/业绩0.20，对可用腿归一），
-    按评分映射买入/增持/持有/减持/卖出（conclusion.rating），
-    评级仍是算法状态描述，不是买卖指令。
-    另输出猪周期观察段（pigCycle，事实不进评分）：生猪期货期限结构（新浪在册月合约，
-    远月升水=市场对未来猪价预期上行）+ 生猪现货价（外三元全国日均价，玄田数据/akshare 同源，
-    日更，含近20日变动、一年分位与现货期货基差）+ 最近月度销售简报（销量/均价/能繁母猪存栏，公司公告口径）。"""
-    window = int_param(query, 'window', 250, 60, 750)
-    payload = run_json_command('muyuan_report.py', ['--window', str(window)],
-                               '牧原股份综合分析', timeout_ms=300000)
-    if isinstance(payload, dict) and payload.get('ok') is False:
-        raise ToolError(payload.get('error') or 'MUYUAN_FAILED',
-                        payload.get('message') or '牧原股份综合分析失败', 502, True)
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-def market_diantou(query):
-    """电投能源（002128）综合分析：煤电铝链（动力煤+沪铝）+ 短/中/长三档 + 业绩 + 机构五档评级。
-
-    煤电铝一体化资源股：产业链位由产品价格趋势替代——动力煤（煤炭主业产品价格，高位=盈利弹性强）
-    + 沪铝主连（电解铝新增长点产品价格），分位越高趋势越强（动人口径）；
-    同时接业绩腿（fundamental.py 最新财报净利方向定腿+营收同比辅助），链与业绩两腿并进评分。
-    与恒力/牧原共用 stock_report_core：均线体系（MA20/30/60/120/240）作正式判据进入三档，
-    三档 verdict 与链/业绩分位确定性加权（短0.15/中0.25/长0.25/链0.15/业绩0.20，对可用腿归一），
-    另输出抄底区间判定段（不参与评分）：动力煤周期低位+止跌 × 距年线/250日高折价 × 量能衰竭。
-    评级仍是算法状态描述，不是买卖指令。"""
-    window = int_param(query, 'window', 250, 60, 750)
-    payload = run_json_command('diantou_report.py', ['--window', str(window)],
-                               '电投能源综合分析', timeout_ms=300000)
-    if isinstance(payload, dict) and payload.get('ok') is False:
-        raise ToolError(payload.get('error') or 'DIANTOU_FAILED',
-                        payload.get('message') or '电投能源综合分析失败', 502, True)
-    if isinstance(payload, dict):
-        return payload, payload.pop('warnings', [])
-    return payload, []
-
-
-MARKET_KINDS = {
-    'quote': market_quote,
-    'global': lambda q: market_script('global_quote.py', q),
-    'gold': lambda q: market_script('gold_quote.py', q),
-    'sox': lambda q: market_script('sox_quote.py', q),
-    'announcement': market_announcement,
-    'financial': market_financial,
-    'sentiment': market_sentiment,
-    'decision': market_decision,
-    'bottom': market_bottom,
-    'lowxi-analysis': market_lowxi_analysis,
-    'chain': market_chain,
-    'etf': market_etf,
-    'hengli': market_hengli,
-    'muyuan': market_muyuan,
-    'diantou': market_diantou,
-}
-
-
-def dispatch_market(query):
-    kind = _choice(query, 'kind', set(MARKET_KINDS))
-    result = MARKET_KINDS[kind](query)
-    if isinstance(result, tuple):
-        payload, warn = result
-        return f'market.{kind}', payload, warn
-    return f'market.{kind}', result, []
-
-
 def dispatch_memory(query):
     """长期记忆只读检索（真相源 ai/memory，engramory 管辖写入口径）。
 
@@ -2148,8 +1842,6 @@ def dispatch(method, path, query, body):
             return 'schedule.tasks.list', {'tasks': payload['tasks'],
                                            'serverTime': payload['serverTime'],
                                            'timeZone': payload['timeZone']}, []
-        if path == '/v1/market':
-            return dispatch_market(query)
         if path == '/v1/bili':
             return bili_extract(query)
         if path == '/v1/search':
@@ -2405,12 +2097,17 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
     def _handle(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if (path.startswith('/v1/') or path == '/health') \
+                and not edition.allows('tools', self.command, path):
+            # lite 版裁掉的工具接口在来源校验之前就 404：外网也拿不到「有这条接口」的信号。
+            self.send_json({'ok': False, 'error': 'not-found'}, 404)
+            return
         if path.startswith('/v1/') or path == '/health':
             if not _is_loopback(self.client_address[0] if self.client_address else ''):
                 query = urllib.parse.parse_qs(parsed.query)
                 device = self.headers.get('X-Android-ID', '') or query.get('android_id', [''])[0]
                 if path.startswith('/v1/'):
-                    # 逐接口闸：开关关着的只在本机可调；开了的还要设备白名单（与 /v1/market 同一条口径）。
+                    # 逐接口闸：开关关着的只在本机可调；开了的还要设备白名单。
                     if not tunnel_access.allowed(self.command, path):
                         self._deny_remote('TUNNEL_ROUTE_DENIED',
                                           f'{self.command} {path} 没有开隧道访问', 403)

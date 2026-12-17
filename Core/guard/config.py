@@ -419,8 +419,6 @@ CHROME_BIN = _chrome_bin()
 # 环境变量只给默认值；守护 App 改过的开关/点分落在 SCHEDULE_STATE_PATH，优先级高于环境变量，
 # 改完即时生效（调度线程被唤醒重算，不等守护重启）。测试用 GUARD_SCHEDULE_STATE_PATH 指到临时文件。
 SCHEDULE_STATE_PATH = _env_dir('GUARD_SCHEDULE_STATE_PATH', str(STATE_DIR / 'schedule-state.json'))
-SENTIMENT_TIME = os.environ.get('GUARD_SENTIMENT_TIME', '15:30')
-ETF_TIME = os.environ.get('GUARD_ETF_TIME', '15:36')
 MORNING_AUDIO_TIME = os.environ.get('GUARD_MORNING_AUDIO_TIME', '09:00')
 # 2026-12-06 用户定：早听只播到 12 号，那一班播完排班自毁（App 里仍可恢复）
 MORNING_AUDIO_RETIRES_ON = os.environ.get('GUARD_MORNING_AUDIO_RETIRES_ON', '2026-12-12')
@@ -462,7 +460,6 @@ STACK_RESTART_SELF_DELAY_SEC = float(os.environ.get('GUARD_STACK_RESTART_SELF_DE
 # ---- 项目内资产（契约与脚本随实现同项目） ----
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = PROJECT_ROOT / 'scripts'
-MARKET_SCRIPTS = SCRIPTS_DIR / 'market'
 GIT_SYNC_SCRIPT = SCRIPTS_DIR / 'git' / 'asset-sync.py'      # Git 资产盘点/推送脚本
 CONTRACT_VALIDATOR = SCRIPTS_DIR / 'validate-contract.py'
 TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所在

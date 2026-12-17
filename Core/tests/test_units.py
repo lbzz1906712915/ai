@@ -68,8 +68,8 @@ class CatalogTest(unittest.TestCase):
         ids = set(snap['servicesOrder'])
         slots = {u['id'] for u in snap['units'] if u.get('slot')}
         self.assertEqual(ids, slots)
-        # 纯排班任务（情绪面、ETF 这些）不是首页服务卡
-        self.assertNotIn('sentiment', ids)
+        # 纯排班任务不是首页服务卡
+        self.assertNotIn('nightly', ids)
         self.assertIn('tunnel', ids)
 
     def test_keepalive_is_a_task_unit(self):
@@ -88,7 +88,7 @@ class CatalogTest(unittest.TestCase):
         self.assertIn('healthy', item['detail'])
 
     def test_task_unit_carries_schedule_fields(self):
-        item = units.unit('sentiment')
+        item = units.unit('bai_baseline')
         self.assertEqual(item['kind'], 'task')
         self.assertIn(item['status'], ('enabled', 'disabled'))
         self.assertIn('scheduleLabel', item['detail'])

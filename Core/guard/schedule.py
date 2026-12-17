@@ -1,12 +1,12 @@
 """定时任务统一调度：守护进程里所有"到点自己跑"的活儿，只在这里登记、只在这里排班。
 
-替代此前散在 sentiment_job / cleanup / frp88 / snapshot 的手写 while 循环。
+替代此前散在 cleanup / frp88 / snapshot 的手写 while 循环。
 那些循环各算各的下次触发、各自 sleep，既没有统一开关，也读不到运行外的改动——守护 App
 要列出来并管理它们，就必须先有单一真相源：本模块（清单与排班）+ SCHEDULE_STATE_PATH
 （开关、触发时刻、上次运行结果）。
 
 纪律：
-- 任务本体仍归各业务模块（sentiment_job.snapshot_once、cleanup 等），
+- 任务本体仍归各业务模块（cleanup 等），
   本模块只决定"什么时候跑、跑完记什么、失败隔多久重试"；
 - 开关与点分的**持久值优先于环境变量默认值**：App 改完立即生效（唤醒调度线程重算），
   不等守护重启；
@@ -19,9 +19,9 @@ import subprocess
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, dream, etf_job, frp88, git_daily, log,
+from . import (bai_quota, cleanup, config, dream, edition, frp88, git_daily, log,
                morning_audio, opencode_bridge, opencode_distill, platform as host, proc,
-               runtime, sentiment_job, snapshot, util)
+               runtime, snapshot, util)
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -174,7 +174,13 @@ def _register(job_id, name, tag, purpose, run, time_default, weekdays=ALL_DAYS,
                                               过了这天还没跑也不再跑，直接摘掉（App 里可恢复）
     late_minutes                              错过计划时刻后只在这个窗口内补跑；定点播报类配它，
                                               免得上午十点才把「早上好」推出去
+
+    2026-12-17：lite 版（Windows）只注册平台中立的班次（见 edition._JOBS）。夜间链含
+    launchd 换新、frp 签到、git 推送，早听/额度/保活都是 Mac 本机动作，整班不登记——
+    排班全部在代码里，运行期过滤比删代码干净，切回 full 也不用改回来。
     """
+    if not edition.job_enabled(job_id):
+        return
     JOBS[job_id] = {
         'id': job_id, 'name': name, 'tag': tag, 'purpose': purpose,
         'run': run, 'done': done, 'detail': detail, 'doneLocal': bool(done_local),
@@ -253,16 +259,6 @@ def _run_keepalive_tunnel(logger):
     parts = [str(keep.get('result') or ''), str(tunnel.get('result') or '')]
     return {'ok': bool(keep.get('ok')) and bool(tunnel.get('ok')),
             'result': ' · '.join(p for p in parts if p)[:240]}
-
-
-
-    ok = sentiment_job.snapshot_once(logger)
-    return {'ok': bool(ok), 'result': '样本已入库' if ok else '抓取失败（见守护日志）'}
-
-
-def _run_etf(logger):
-    ok = etf_job.snapshot_once(logger)
-    return {'ok': bool(ok), 'result': '份额快照已入库' if ok else '抓取失败（见守护日志）'}
 
 
 def _run_cleanup(logger):
@@ -502,14 +498,6 @@ def _run_nightly(logger):
     return {'ok': ok, 'result': ' · '.join(parts)[:240], 'retryIn': None if ok else 900}
 
 
-_register('sentiment', '板块情绪面样本', '行情',
-          '抓全市场板块情绪面样本，供低吸决策使用。',
-          lambda logger: _normalize('sentiment', _run_sentiment), config.SENTIMENT_TIME,
-          weekdays=WORKDAYS, retry_in=900, max_retries=2, run_on_start=True)
-_register('etf', 'ETF份额快照', '行情',
-          '抓宽基 ETF 份额快照，供净申购估算使用。',
-          lambda logger: _normalize('etf', _run_etf), config.ETF_TIME,
-          weekdays=WORKDAYS, retry_in=900, max_retries=2, run_on_start=True)
 _register('nightly', '夜间固定链', '运维',
           '依次清理临时文件、换新进程、签到、巩固记忆并推送代码；'
           '任何一步失败都不拦后面的步骤。',

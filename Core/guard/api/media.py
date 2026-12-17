@@ -25,12 +25,16 @@ class MediaApi:
             self.send_json(_tools.vault_items())
             return True
         if parsed.path == '/api/v1/stocks/quotes':
-            # AI/脚本取价的数据源：清单里 group=stocks 的个股，现价 + 当日涨跌（App 已无股票入口）。
+            # A 股实时报价：按调用方给的代码批量取现价 + 当日涨跌，不维护自选清单。
             # 走腾讯批量接口一条请求拿全部（实测 0.15 秒），带 5 秒缓存防连点打爆上游；
             # ?refresh=1 跳过缓存实拿最新价。
             q = urllib.parse.parse_qs(parsed.query)
             force = (q.get('refresh', [''])[0] or '').strip() in ('1', 'true', 'yes')
-            self.send_json(stock_quote.quotes(force=force))
+            raw = (q.get('symbols', [''])[0] or '').strip() or (q.get('symbol', [''])[0] or '').strip()
+            try:
+                self.send_json(stock_quote.quotes(raw, force=force))
+            except ValueError as exc:
+                self.send_json({'ok': False, 'error': 'invalid_symbol', 'message': str(exc)}, code=400)
             return True
         if parsed.path == '/api/v1/websearch/status':
             # 联网搜索上游自述（版本/能力/生效引擎与模式）：用来区分"站点没结果"

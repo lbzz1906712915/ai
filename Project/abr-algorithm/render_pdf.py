@@ -336,7 +336,6 @@ def decorate(canvas, doc):
     canvas.setFont(FONT_CN, 7.6)
     canvas.setFillColor(MUTED)
     canvas.drawString(doc.leftMargin, A4[1] - 12 * mm, "ABR 算法说明书")
-    canvas.drawRightString(A4[0] - doc.rightMargin, A4[1] - 12 * mm, "算法规定")
     canvas.setStrokeColor(RULE)
     canvas.setLineWidth(0.5)
     canvas.line(doc.leftMargin, A4[1] - 14.5 * mm, A4[0] - doc.rightMargin, A4[1] - 14.5 * mm)

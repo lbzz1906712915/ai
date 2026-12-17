@@ -11,7 +11,7 @@
 import pathlib
 import tomllib
 
-from . import config, schedule
+from . import config, edition, schedule
 
 CATALOG_PATH = config.PROJECT_ROOT / 'catalog' / 'units.toml'
 
@@ -120,6 +120,8 @@ def _service_units(base=None):
     for sid, meta in config.FIXED_SERVICES.items():
         if meta.get('alias_of'):
             continue  # 别名不是一个单元，路由层按 canonical() 解析
+        if not edition.service_enabled(sid):
+            continue  # lite 版：隧道/联网搜索在 Windows 上没有对应物，不进单元页
         live = state.get(sid) or {}
         # detail 直接带 /status 里的整行服务状态：pid、巡检节奏、selfHeal、tag、hasLogs、
         # taskId 全在，App 换成资产面后不用再打第二趟接口拼一张卡。
@@ -317,6 +319,10 @@ def units(base=None, include_removed=False):
         if extra.get('depends_on'):
             row['dependsOn'] = list(extra['depends_on'])
     ordered = list(merged.values())
+    if edition.lite():
+        # 精简版是 App 的资产页：只列真正管得了的服务、任务与知识库。
+        # 运行时/设备/项目都是 Mac 本机的工具链与仓库，Windows 上没有对应物。
+        ordered = [u for u in ordered if u['kind'] in ('service', 'task', 'knowledge')]
     _validate(ordered, aliases)
     return ordered
 

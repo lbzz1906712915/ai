@@ -1,16 +1,22 @@
-"""把守护打成解压即用的 macOS 程序包（P6）。
+"""把守护打成解压即用的程序包：macOS 的 方寸.app 与 Windows 的绿色目录。
 
 产物（`~/AI/output/dist/`）：
     方寸-<版本>-mac<arch>/方寸.app          可直接双击/安装的程序包
-    方寸-<版本>-mac<arch>/使用说明.md
     方寸-<版本>-mac<arch>.zip               整个目录的压缩包（保留符号链接与执行权限）
+    方寸-<版本>-win64/                      绿色目录：app + python + site-packages + 安装脚本
+    方寸-<版本>-win64.zip
 
-包里有什么：内嵌 CPython 3.12 运行时 + 依赖（pyyaml / pypdf）+ guard 程序本体。
+包里有什么：内嵌 CPython 运行时 + 依赖（pyyaml / pypdf / zeroconf）+ guard 程序本体。
 包里没有什么：业务数据（仍在 `~/AI`，可用 GUARD_AI_ROOT 指到别处）、安装包（dl/）、状态（state/）。
 
+Windows 包打出来就是精简版（启动脚本置 GUARD_EDITION=lite）：只留 App 的聊天/文件/
+技能/规则/模型/单元/定时任务与记忆/归档，其余接口在入口 404；运行期过滤，不是另一份代码。
+
 用法：
-    python3 scripts/build_dist.py            # 只打包
-    python3 scripts/build_dist.py --verify   # 打包后解压到临时目录、用备用端口真跑一遍再关掉
+    python3 scripts/build_dist.py                    # 按当前平台打包
+    python3 scripts/build_dist.py --verify           # 解压到临时目录、备用端口真跑一遍
+    python3 scripts/build_dist.py --target windows   # 只能在 Windows 上打（CI 也是）
+    python scripts/build_dist.py --target windows --verify
 """
 import json
 import os
@@ -22,18 +28,27 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
+import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOME = pathlib.Path.home()
-TMP = HOME / 'AI' / '.tmp' / 'dist-stage'
-OUT = HOME / 'AI' / 'output' / 'dist'
+# AI 资产根：与守护同一口径，CI 里用 GUARD_AI_ROOT 把产物收到 runner 临时目录
+AI = pathlib.Path(os.environ.get('GUARD_AI_ROOT') or (HOME / 'AI'))
+TMP = AI / '.tmp' / 'dist-stage'
+OUT = AI / 'output' / 'dist'
 RUNTIME_SRC = HOME / '.local' / 'share' / 'uv' / 'python' / 'cpython-3.12.16-macos-aarch64-none'
 SITE_SRC = ROOT / '.venv' / 'lib' / 'python3.12' / 'site-packages'
 TPL = ROOT / 'packaging' / 'macos'
+WIN_TPL = ROOT / 'packaging' / 'windows' / 'package'
+# Windows 内嵌运行时：python.org 官方的 embeddable zip（无安装器、解压即用）。
+# 版本与依赖跟 macOS 包同一套，只换目标平台；升级只改这里。
+WIN_PYTHON = os.environ.get('GUARD_WIN_PYTHON', '3.12.10')
+WIN_DEPS = ('pyyaml>=6.0', 'pypdf>=4.0', 'zeroconf>=0.131')
 
 # 进包的目录/文件：程序本体，不含业务数据
-APP_ITEMS = ['guard', 'config', 'h5', 'toolplane', 'scripts', 'openapi.yaml', 'guard.py']
+APP_ITEMS = ['guard', 'config', 'catalog', 'h5', 'toolplane', 'scripts', 'openapi.yaml', 'guard.py']
 IGNORE = shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store')
 
 
@@ -50,7 +65,7 @@ def run(cmd, **kw):
     return subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
-def build():
+def build_macos():
     ver = version()
     arch = platform.machine()          # arm64 / x86_64
     name = f'方寸-{ver}-{arch}'
@@ -124,6 +139,174 @@ def build():
     return stage, zip_path
 
 
+def _fetch(url, dest):
+    print(f'  $ 下载 {url}')
+    with urllib.request.urlopen(url, timeout=120) as r, open(dest, 'wb') as fh:
+        shutil.copyfileobj(r, fh)
+
+
+def build_windows():
+    """Windows 绿色包：内嵌 CPython + 依赖 + 程序本体 + 安装脚本。
+
+    必须在 Windows 上打：内嵌运行时是目标平台的二进制，跨平台复制没有意义，
+    也测不了。CI 用 windows-latest，开发机是 Windows 时也能直接跑。
+    """
+    if sys.platform != 'win32':
+        raise SystemExit('Windows 包只能在 Windows 上打：python scripts/build_dist.py --target windows')
+    ver = version()
+    name = f'方寸-{ver}-win64'
+    stage = TMP / name
+    py_dir = stage / 'python'
+
+    for p in (WIN_TPL,):
+        if not p.exists():
+            raise SystemExit(f'缺少打包素材：{p}')
+
+    shutil.rmtree(stage, ignore_errors=True)
+    py_dir.mkdir(parents=True)
+
+    # 1) 内嵌运行时
+    embed = TMP / f'python-{WIN_PYTHON}-embed-amd64.zip'
+    if not embed.exists():
+        _fetch(f'https://www.python.org/ftp/python/{WIN_PYTHON}/python-{WIN_PYTHON}-embed-amd64.zip',
+               embed)
+    with zipfile.ZipFile(embed) as z:
+        z.extractall(py_dir)
+
+    # 2) 依赖装进 site-packages（用打包机的 pip，只取 wheel，不在目标机编译）
+    site = stage / 'site-packages'
+    print('安装依赖…')
+    run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
+         '--no-compile', '--only-binary=:all:', '--target', site, *WIN_DEPS])
+
+    # 3) 程序本体
+    print('拷入 guard 程序本体…')
+    appdir = stage / 'app'
+    appdir.mkdir()
+    for item in APP_ITEMS:
+        src = ROOT / item
+        dst = appdir / item
+        if src.is_dir():
+            shutil.copytree(src, dst, ignore=IGNORE, symlinks=True)
+        else:
+            shutil.copy2(src, dst)
+
+    # 4) 解开内嵌解释器的 ._pth：默认只认同目录，且禁用 site/环境变量。
+    #    这两行就是把 app 与 site-packages 接进来的唯一开关；漏掉时症状是
+    #    「python.exe 能跑、一 import guard 就 ModuleNotFoundError」。
+    pth = next(py_dir.glob('python*._pth'), None)
+    if pth is None:
+        raise SystemExit('内嵌运行时里没有 ._pth，包结构变了')
+    pth.write_text(f'python{WIN_PYTHON.replace(".", "")}.zip\n.\n'
+                   '..\\site-packages\n..\\app\nimport site\n', encoding='utf-8')
+
+    # 5) 壳：启动 / 安装 / 卸载 / 说明
+    for name_file in ('run-guard.cmd', 'install.ps1', 'uninstall.ps1', '使用说明.md'):
+        shutil.copy2(WIN_TPL / name_file, stage / name_file)
+
+    # 6) 机械自检：内嵌解释器能不能导入整套程序（不启服务、不碰网络）
+    probe = subprocess.run(
+        [str(py_dir / 'python.exe'), '-c',
+         'import sys; sys.path.insert(0, sys.argv[1]);'
+         ' import yaml, pypdf, zeroconf; from guard import main, control; print("import-ok")',
+         str(appdir)],
+        env={**os.environ, 'GUARD_STATE_DIR': str(TMP / 'probe-state'),
+             'GUARD_EDITION': 'lite'},
+        capture_output=True, text=True)
+    if 'import-ok' not in probe.stdout:
+        raise SystemExit('包内程序导入失败：\n' + probe.stdout + probe.stderr)
+
+    # 7) 压缩
+    OUT.mkdir(parents=True, exist_ok=True)
+    zip_path = OUT / f'{name}.zip'
+    if zip_path.exists():
+        zip_path.unlink()
+    print('压缩…')
+    shutil.make_archive(str(OUT / name), 'zip', root_dir=stage.parent, base_dir=stage.name)
+    size = zip_path.stat().st_size / 1024 / 1024
+    total = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file()) / 1024 / 1024
+    print(f'产物：{zip_path}（{size:.0f} MB，解压后 {total:.0f} MB）')
+    return stage, zip_path
+
+
+def verify_windows(stage, ver):
+    """直接拿打出来的目录试跑：备用端口 + 临时状态，验完就关。
+
+    与 macOS 的 --verify 同一口径（真起一遍再打接口），只是不起 .app、不碰线上子服务。
+    """
+    py = stage / 'python' / 'python.exe'
+    appdir = stage / 'app'
+    work = TMP / 'win-verify'
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    port = 18998
+    env = {**os.environ,
+           'GUARD_EDITION': 'lite',
+           'GUARD_CONTROL_PORT': str(port),
+           'GUARD_STATE_DIR': str(work / 'state'),
+           'GUARD_INSTANCE_LOCK': str(work / 'guard.lock'),
+           'GUARD_SCHEDULE_STATE_PATH': str(work / 'schedule-state.json'),
+           'GUARD_LOG_FILE': str(work / 'run.log'),
+           # 只验 HTTP 面：不认领、不启停本机任何子服务
+           'GUARD_SKIP_MANAGED_SERVICES': '1',
+           'PYTHONUTF8': '1'}
+    (work / 'schedule-state.json').write_text(
+        json.dumps({'version': 2, 'deleted': [], 'jobs': {'opencode_distill': {'enabled': False}}}),
+        encoding='utf-8')
+    log_path = work / 'run.log'
+    with open(log_path, 'wb') as logfh:
+        proc = subprocess.Popen([str(py), str(appdir / 'guard.py')], env=env,
+                                stdout=logfh, stderr=subprocess.STDOUT,
+                                creationflags=getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+    print(f'  试跑 pid={proc.pid}，端口 {port}（lite 版，子服务不启停）')
+    try:
+        deadline = time.time() + 90
+        last = ''
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                raise SystemExit('试跑进程提前退出，日志：\n' + log_path.read_text('utf-8', 'replace')[-2000:])
+            try:
+                code, body = _get(f'http://127.0.0.1:{port}/api/v1/snapshot')
+                if code == 200 and body.get('ok'):
+                    break
+            except Exception as exc:  # noqa: BLE001 — 起服务期间连接失败是常态
+                last = str(exc)
+            time.sleep(1)
+        else:
+            raise SystemExit('90 秒内 /api/v1/snapshot 没应答：' + last)
+
+        problems = []
+        _, help_body = _get(f'http://127.0.0.1:{port}/help')
+        _, units = _get(f'http://127.0.0.1:{port}/api/v1/units?kind=task')
+        if not help_body.get('ok'):
+            problems.append('/help 不回 ok')
+        if body.get('version') != ver:
+            problems.append(f'/api/v1/snapshot 版本 {body.get("version")!r} 与包版本 {ver!r} 不一致')
+        if [u['id'] for u in units.get('units') or []] != ['opencode_distill']:
+            problems.append(f'lite 版任务清单不对：{[u["id"] for u in units.get("units") or []]}')
+        if '行情' in (help_body.get('menu') or {}):
+            problems.append('/help 里还留着「行情」菜单')
+        for probe in ('/api/v1/stocks/quotes?symbols=600346', '/v1/market?kind=quote'):
+            try:
+                _get(f'http://127.0.0.1:{port}{probe}')
+                problems.append(f'{probe} 应 404，实际有应答')
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    problems.append(f'{probe} 应 404，实际 {exc.code}')
+        text = log_path.read_text('utf-8', 'replace')
+        if 'Traceback' in text:
+            problems.append('日志里有 Traceback')
+        if problems:
+            raise SystemExit('试跑有问题：' + '；'.join(problems))
+        print('  试跑通过：snapshot/help/任务清单/裁剪 404 均符合预期')
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
 def _job_ids(appdir, res):
     """包内程序登记的定时任务 id：验收时全部关掉，免得试跑真的去碰手机和网络。"""
     out = subprocess.run(
@@ -143,7 +326,7 @@ def _get(url, timeout=3):
 
 def verify(zip_path, ver):
     """解压到临时目录、用备用端口真起一遍，确认它能独立运行。"""
-    work = HOME / 'AI' / '.tmp' / 'dist-verify'
+    work = AI / '.tmp' / 'dist-verify'
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     print('解压到临时目录试跑…')
@@ -229,9 +412,20 @@ def verify(zip_path, ver):
 
 
 def main():
-    stage, zip_path = build()
+    target = 'windows' if os.name == 'nt' else 'macos'
+    if '--target' in sys.argv:
+        target = sys.argv[sys.argv.index('--target') + 1].strip().lower()
+    if target == 'windows':
+        stage, zip_path = build_windows()
+    elif target == 'macos':
+        stage, zip_path = build_macos()
+    else:
+        raise SystemExit(f'不认识的 --target {target!r}（只支持 macos / windows）')
     if '--verify' in sys.argv:
-        verify(zip_path, version())
+        if target == 'windows':
+            verify_windows(stage, version())
+        else:
+            verify(zip_path, version())
     print('完成。')
 
 
