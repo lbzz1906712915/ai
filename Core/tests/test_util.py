@@ -46,10 +46,10 @@ class UtilCmdTest(unittest.TestCase):
 
 class UtilRedactTest(unittest.TestCase):
     def test_redact_url_masks_device_token(self):
-        out = util.redact_url('/v1/memory?kind=index&android_id=abc123def456abc123')
-        self.assertIn('android_id=***', out)
+        out = util.redact_url('/v1/memory?kind=index&device_id=abc123def456abc123')
+        self.assertIn('device_id=***', out)
         self.assertNotIn('abc123def456abc123', out)
-        self.assertEqual(out, '/v1/memory?kind=index&android_id=***')
+        self.assertEqual(out, '/v1/memory?kind=index&device_id=***')
 
 
 class UtilJsonTest(unittest.TestCase):

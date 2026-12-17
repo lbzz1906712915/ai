@@ -287,10 +287,9 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
         return True
 
     def _device_denied(self, params=None):
-        """管理面统一设备白名单校验：本机回环免校验；局域网/公网来源需清单内标识。
-        公网流量由 frpc 拨局域网 IP 转入（见 frpc-mac.toml），来源非回环，自然落入本校验。"""
-        peer = self.client_address[0] if self.client_address else ''
-        if peer.startswith('127.') or peer in ('::1', '[::1]'):
+        """管理面统一设备白名单校验：本机回环与局域网来源免校验；只有隧道（公网）来源需清单内标识。
+        公网流量由 frpc 拨本机局域网 IP 转入（见 frpc-mac.toml），来源按通道判成 tunnel。"""
+        if files.peer_trusted(self._peer()):
             return False
         device = read_device(self.headers, params)
         if files.allowed_device(device):
@@ -298,6 +297,9 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
         self.send_json({'ok': False, 'error': 'device-not-allowed',
                         'message': '这台设备不在允许清单内，请求已拒绝。本机标识 %s' % (device or '未发送')}, 401)
         return True
+
+    def _peer(self):
+        return self.client_address[0] if self.client_address else ''
 
     def read_json_body(self, max_bytes=64 * 1024):
         """取 POST 的 JSON 请求体；空、超限或格式错都回 None。读一次并缓存。

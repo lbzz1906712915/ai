@@ -155,6 +155,39 @@ class DeviceGateTest(unittest.TestCase):
             self.assertTrue(files.allowed_device('  B03a66d85b6472f0 '))
             self.assertFalse(files.allowed_device('deadbeef'))
 
+    def test_lan_and_local_waive_token(self):
+        """本机与局域网来源不看令牌；隧道来源仍按清单。"""
+        self.assertTrue(files.peer_trusted('127.0.0.1'))
+        self.assertTrue(files.peer_trusted('::1'))
+        with mock.patch.object(config, 'DEVICE_ALLOWLIST', self._with_list(None)), \
+                mock.patch.object(files, 'peer_via', return_value='lan'):
+            self.assertTrue(files.device_ok('192.168.1.50', 'deadbeef'))
+        with mock.patch.object(config, 'DEVICE_ALLOWLIST', self._with_list('b03a66d85b6472f0\n')):
+            with mock.patch.object(files, 'peer_via', return_value='tunnel'):
+                self.assertFalse(files.peer_trusted('192.168.1.30'))
+                self.assertFalse(files.device_ok('192.168.1.30', 'deadbeef'))
+                self.assertTrue(files.device_ok('192.168.1.30', 'b03a66d85b6472f0'))
+        with mock.patch.object(files, 'peer_via', return_value='lan'):
+            self.assertFalse(files.peer_trusted('8.8.8.8'))
+
+    def test_management_gate_lets_lan_through(self):
+        """_device_denied 对局域网来源直接放行，隧道来源仍回 401。"""
+        from guard import http_base
+        h = http_base.BaseHandler.__new__(http_base.BaseHandler)
+        h.headers = {}
+        sent = {}
+        h.send_json = lambda data, code=200: sent.update(data=data, code=code)
+        h.client_address = ('127.0.0.1', 0)
+        self.assertFalse(h._device_denied())
+        h.client_address = ('192.168.1.50', 0)
+        with mock.patch.object(config, 'DEVICE_ALLOWLIST', self._with_list(None)), \
+                mock.patch.object(files, 'peer_via', return_value='lan'):
+            self.assertFalse(h._device_denied())
+        with mock.patch.object(config, 'DEVICE_ALLOWLIST', self._with_list(None)), \
+                mock.patch.object(files, 'peer_via', return_value='tunnel'):
+            self.assertTrue(h._device_denied())
+        self.assertEqual(sent['code'], 401)
+
     @unittest.skipUnless(_REAL_DEVICE_ALLOWLIST.exists(),
                          f'本机未部署设备允许清单：{_REAL_DEVICE_ALLOWLIST}')
     def test_real_allowlist_present_on_this_machine(self):

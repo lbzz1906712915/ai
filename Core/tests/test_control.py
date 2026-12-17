@@ -162,7 +162,7 @@ class DeviceTargetTest(unittest.TestCase):
         self.assertFalse(by_key['tablet']['self'])
         self.assertEqual(by_key['tablet']['name'], 'Xiaomi Pad 7')
         self.assertEqual(by_key['phone']['deviceId'], token)
-        self.assertEqual(snapshot.snapshot(token)['androidId'], token)
+        self.assertEqual(snapshot.snapshot(token)['deviceId'], token)
 
     def _fake_discovery(self, online=('tablet', 'phone')):
         """把实时发现打桩成指定的在线集合（传输名直接就是物理序列号），

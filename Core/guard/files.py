@@ -3,11 +3,12 @@
 边界：本模块不执行文件内容，除压缩外不新建文件——压缩只把选中的文件/目录打包成
 <原名>.zip 放在源的同一目录。改名只在同一目录内换名，删除一律移到
 macOS 废纸篓（~/.Trash），不做不可恢复的抹除。对外只通过控制面的 /api/v1/files* 接口
-沟通（见 control.py）。访问必须携带在允许清单内的设备标识，清单缺失时一律拒绝
-（宁可不能用，不可被外人读走）。
+沟通（见 control.py）。隧道来源必须携带在允许清单内的设备标识，清单缺失时一律拒绝
+（宁可不能用，不可被外人读走）；回环与局域网来源免校验。
 """
 import errno
 import hmac
+import ipaddress
 import os
 import pathlib
 import base64
@@ -19,7 +20,7 @@ import zipfile
 from . import config
 from . import docx
 from . import tables
-from .util import fail_payload
+from .util import fail_payload, peer_via
 
 # 快捷入口：手机页顶部一行按钮，避免从 / 一层层点
 QUICK_ROOTS = (
@@ -80,6 +81,30 @@ def allowed_device(header_value, query_value=''):
     except OSError:
         return False
     return any(hmac.compare_digest(raw, item) for item in allowed)
+
+
+def peer_trusted(peer):
+    """本机与局域网来源免设备标识，隧道（公网）来源要凭令牌过闸。
+
+    隧道那一路是 frpc 拨本机局域网 IP 转入，来源地址落在私有网段里，光看 192.168
+    分不出来；先按 peer_via 判通道，再确认确实来自私有/链路本地地址，
+    免得把端口直通的公网来源也当成局域网。
+    """
+    via = peer_via(peer or '')
+    if via == 'local':
+        return True
+    if via != 'lan':
+        return False
+    try:
+        ip = ipaddress.ip_address(str(peer or '').strip('[]'))
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_link_local
+
+
+def device_ok(peer, header_value='', query_value=''):
+    """设备校验：可信来源放行，隧道来源必须命中允许清单。"""
+    return peer_trusted(peer) or allowed_device(header_value, query_value)
 
 
 def size_text(n):

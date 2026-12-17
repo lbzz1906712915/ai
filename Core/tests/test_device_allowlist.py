@@ -31,11 +31,11 @@ class DeviceAllowlistSyncTest(unittest.TestCase):
             self.assertEqual(proc.device_tokens(), ['aa-bb', 'cc12'])
 
     def test_sync_drops_ghost_ids_not_in_tokens(self):
-        # 清单里混着 adb shell 读来的 ANDROID_ID（App 从不发送），分发后只剩真实两台
+        # 清单里混着 adb shell 读来的 ANDROID_ID（App 从不发送），分发后只剩令牌表里那几台
         self.write_lines(['7a5162abc530f941', '6b8f0f5ac0c7c504',
                           '38bbbe16b994c569', 'b03a66d85b6472f0'])
         ids = proc.sync_device_allowlist()
-        self.assertEqual(ids, ['7a5162abc530f941', '6b8f0f5ac0c7c504'])
+        self.assertEqual(ids, proc.device_tokens())
         self.assertEqual(self.read_lines(), ids)
 
     def test_sync_is_idempotent(self):
@@ -55,8 +55,7 @@ class DeviceAllowlistSyncTest(unittest.TestCase):
     def test_sync_creates_missing_parent_dir(self):
         target = self.dir / 'nested' / 'allowlist'
         with mock.patch.object(config, 'DEVICE_ALLOWLIST', target):
-            self.assertEqual(proc.sync_device_allowlist(),
-                             ['7a5162abc530f941', '6b8f0f5ac0c7c504'])
+            self.assertEqual(proc.sync_device_allowlist(), proc.device_tokens())
         self.assertTrue(target.exists())
 
 

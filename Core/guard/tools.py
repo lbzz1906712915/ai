@@ -2108,12 +2108,14 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
                 query = urllib.parse.parse_qs(parsed.query)
                 device = http_base.read_device(self.headers, query)
                 if path.startswith('/v1/'):
-                    # 逐接口闸：开关关着的只在本机可调；开了的还要设备白名单。
+                    # 逐接口闸：开关关着的只在本机可调；开了的隧道来源还要设备白名单，
+                    # 局域网来源免设备标识（与文件/管理面同一把锁）。
                     if not tunnel_access.allowed(self.command, path):
                         self._deny_remote('TUNNEL_ROUTE_DENIED',
                                           f'{self.command} {path} 没有开隧道访问', 403)
                         return
-                    if not files.allowed_device(device):
+                    if not files.peer_trusted(self.client_address[0] if self.client_address else '') \
+                            and not files.allowed_device(device):
                         self._deny_remote('DEVICE_NOT_ALLOWED',
                                           '这台设备不在允许清单内，请求已拒绝', 401,
                                           device=device)

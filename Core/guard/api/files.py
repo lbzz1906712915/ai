@@ -136,7 +136,7 @@ class FilesApi:
                              '/api/v1/files/zip-list', '/api/v1/files/zip-entry'):
             params = urllib.parse.parse_qs(parsed.query)
             device = http_base.read_device(self.headers, params)
-            if not files.allowed_device(device):
+            if not files.device_ok(self._peer(), device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，文件浏览已拒绝。本机标识 %s' % (device or '未发送')}, 401)
                 return
@@ -204,7 +204,7 @@ class FilesApi:
         if self.path.rstrip('/') == '/api/v1/share/create':
             params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             device = http_base.read_device(self.headers, params)
-            if not files.allowed_device(device):
+            if not files.device_ok(self._peer(), device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，创建分享链接已拒绝'}, 401)
                 return True
@@ -240,7 +240,7 @@ class FilesApi:
             # 多张成品图 → 一个多页 PDF。入参给图（.tmp 里刚处理完的成品或任意本机图），
             # 出参给 PDF 的绝对路径，端上再去 /api/v1/files/raw 取。
             device = http_base.read_device(self.headers)
-            if not files.allowed_device(device):
+            if not files.device_ok(self._peer(), device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，PDF 导出已拒绝。本机标识 %s'
                                            % (device or '未发送')}, 401)
@@ -272,7 +272,7 @@ class FilesApi:
             return True
         if self.path.rstrip('/') == '/api/v1/scan/enhance':
             device = http_base.read_device(self.headers)
-            if not files.allowed_device(device):
+            if not files.device_ok(self._peer(), device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，扫描处理已拒绝。本机标识 %s'
                                            % (device or '未发送')}, 401)
@@ -307,7 +307,7 @@ class FilesApi:
         if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write',
                          '/api/v1/files/compress'):
             device = http_base.read_device(self.headers)
-            if not files.allowed_device(device):
+            if not files.device_ok(self._peer(), device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，文件操作已拒绝。本机标识 %s' % (device or '未发送')}, 401)
                 return True
@@ -491,7 +491,7 @@ class FilesApi:
         """
         params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         device = http_base.read_device(self.headers)
-        if not files.allowed_device(device):
+        if not files.device_ok(self._peer(), device):
             self.send_json({'ok': False, 'error': 'device-not-allowed',
                             'message': '这台设备不在允许清单内，文件上传已拒绝。本机标识 %s' % (device or '未发送')}, 401)
             return

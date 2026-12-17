@@ -730,11 +730,10 @@ class Handler(BaseHTTPRequestHandler):
     _json = util.send_json_response
 
     def _device_denied(self):
-        """设备白名单校验：本机回环免校验；局域网/公网来源必须带清单内 X-Device-ID。
-        与管理面同一把锁（files.allowed_device）：桥一旦挂到局域网或隧道，
+        """设备白名单校验：本机回环与局域网来源免校验；只有隧道（公网）来源必须带清单内 X-Device-ID。
+        与管理面同一把锁（files.peer_trusted / allowed_device）：桥一旦挂到隧道，
         请求就能直接驱动 AI 引擎，没有这把锁等于把机器敞开。"""
-        peer = self.client_address[0] if self.client_address else ''
-        if peer.startswith('127.') or peer in ('::1', '[::1]'):
+        if files.peer_trusted(self.client_address[0] if self.client_address else ''):
             return False
         query = ''
         if '?' in self.path:
