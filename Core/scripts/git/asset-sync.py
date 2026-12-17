@@ -250,6 +250,22 @@ def daily(name: str, repo: Path, force: bool = False) -> dict:
     return item
 
 
+def _push(repo: Path, branch: str, item: dict) -> dict:
+    """推送当前 HEAD 并回读是否同步；已有未推提交或新仓库首推都走这里。"""
+    push = git(repo, 'push', '-u', 'origin', 'HEAD')
+    if push.returncode:
+        item['status'] = 'failed'
+        item['stage'] = 'push'
+        item['reason'] = (push.stderr or push.stdout).strip()[-400:]
+        return item
+    left = git(repo, 'rev-list', '--count', f'origin/{branch}..HEAD').stdout.strip()
+    item['synced'] = left == '0'
+    item['status'] = 'pushed' if item['synced'] else 'failed'
+    if not item['synced']:
+        item['reason'] = f'推送后仍有 {left} 个提交未同步'
+    return item
+
+
 def inspect(name: str, repo: Path, apply: bool, force: bool, message: str) -> dict:
     item: dict = {'repo': name, 'path': str(repo), 'status': 'failed', 'warnings': []}
     branch = _preflight(name, repo, item)
@@ -265,19 +281,24 @@ def inspect(name: str, repo: Path, apply: bool, force: bool, message: str) -> di
         behind, ahead = (int(x) for x in counts.stdout.split())
         item.update(ahead=ahead, behind=behind)
     else:
+        # 新仓库还没有 origin/<branch>：本地提交全部算待推，否则空目录会误判 clean。
+        ahead = int(git(repo, 'rev-list', '--count', 'HEAD').stdout.strip() or 0)
+        item['ahead'] = ahead
         item['upstream'] = f'origin/{branch} 不存在，推送时以 -u 建立'
 
     if not apply:
-        item['status'] = 'ready' if changed else 'clean'
+        item['status'] = 'ready' if (changed or ahead) else 'clean'
         backups = [p for p in changed if is_backup(p)]
         if backups:
             item['excluded'] = backups
         return item
 
     if not changed:
-        item['status'] = 'clean'
-        item['reason'] = '无改动'
-        return item
+        if not ahead:
+            item['status'] = 'clean'
+            item['reason'] = '无改动'
+            return item
+        return _push(repo, branch, item)
 
     if not force:
         hits = scan_new_secrets(repo, added)
@@ -312,18 +333,7 @@ def inspect(name: str, repo: Path, apply: bool, force: bool, message: str) -> di
         return item
     item['commit'] = git(repo, 'rev-parse', '--short', 'HEAD').stdout.strip()
 
-    push = git(repo, 'push', '-u', 'origin', 'HEAD')
-    if push.returncode:
-        item['status'] = 'failed'
-        item['stage'] = 'push'
-        item['reason'] = (push.stderr or push.stdout).strip()[-400:]
-        return item
-    left = git(repo, 'rev-list', '--count', f'origin/{branch}..HEAD').stdout.strip()
-    item['synced'] = left == '0'
-    item['status'] = 'pushed' if item['synced'] else 'failed'
-    if not item['synced']:
-        item['reason'] = f'推送后仍有 {left} 个提交未同步'
-    return item
+    return _push(repo, branch, item)
 
 
 def main() -> int:
