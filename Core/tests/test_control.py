@@ -600,7 +600,7 @@ class FileOpsPostRouteTest(unittest.TestCase):
         h.path = path
         h.command = 'POST'
         h._body_cache = body
-        h.headers = {'X-Android-ID': 'test-device'}
+        h.headers = {'X-Device-ID': 'test-device'}
         h.client_address = ('127.0.0.1', 0)
         h.record_api_call = lambda: None
         captured = {}
