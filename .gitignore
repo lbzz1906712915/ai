@@ -48,6 +48,7 @@ build/
 dist/
 *.apk
 *.aab
+Core/dl/*.zip
 
 # Gradle build caches
 .gradle/

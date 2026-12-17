@@ -49,7 +49,7 @@ WIN_DEPS = ('pyyaml>=6.0', 'pypdf>=4.0', 'zeroconf>=0.131')
 
 # 进包的目录/文件：程序本体，不含业务数据
 APP_ITEMS = ['guard', 'config', 'catalog', 'h5', 'toolplane', 'scripts', 'openapi.yaml', 'guard.py']
-IGNORE = shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store')
+IGNORE = shutil.ignore_patterns('__pycache__', '*.pyc', '.DS_Store', '.pytest_cache')
 
 
 def version():
@@ -148,11 +148,10 @@ def _fetch(url, dest):
 def build_windows():
     """Windows 绿色包：内嵌 CPython + 依赖 + 程序本体 + 安装脚本。
 
-    必须在 Windows 上打：内嵌运行时是目标平台的二进制，跨平台复制没有意义，
-    也测不了。CI 用 windows-latest，开发机是 Windows 时也能直接跑。
+    在 macOS/Linux 上也能打：内嵌运行时与依赖都是现成 wheel/zip，按目标平台取二进制即可。
+    代价是打出来的包**没在本机试跑过**（python.exe 跑不起来），只能靠 CI 或真机验收。
     """
-    if sys.platform != 'win32':
-        raise SystemExit('Windows 包只能在 Windows 上打：python scripts/build_dist.py --target windows')
+    cross = sys.platform != 'win32'
     ver = version()
     name = f'方寸-{ver}-win64'
     stage = TMP / name
@@ -173,11 +172,16 @@ def build_windows():
     with zipfile.ZipFile(embed) as z:
         z.extractall(py_dir)
 
-    # 2) 依赖装进 site-packages（用打包机的 pip，只取 wheel，不在目标机编译）
+    # 2) 依赖装进 site-packages（只取 wheel，不在目标机编译）
     site = stage / 'site-packages'
     print('安装依赖…')
-    run([sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
-         '--no-compile', '--only-binary=:all:', '--target', site, *WIN_DEPS])
+    pip_args = [sys.executable, '-m', 'pip', 'install', '--disable-pip-version-check',
+                '--no-compile', '--only-binary=:all:', '--target', site]
+    if cross:
+        # 跨平台：按目标解释器与平台取二进制（含 cp312-win_amd64 的 .pyd）
+        pip_args += ['--platform', 'win_amd64', '--python-version', '3.12',
+                     '--implementation', 'cp']
+    run([*pip_args, *WIN_DEPS])
 
     # 3) 程序本体
     print('拷入 guard 程序本体…')
@@ -204,17 +208,26 @@ def build_windows():
     for name_file in ('run-guard.cmd', 'install.ps1', 'uninstall.ps1', '使用说明.md'):
         shutil.copy2(WIN_TPL / name_file, stage / name_file)
 
-    # 6) 机械自检：内嵌解释器能不能导入整套程序（不启服务、不碰网络）
-    probe = subprocess.run(
-        [str(py_dir / 'python.exe'), '-c',
-         'import sys; sys.path.insert(0, sys.argv[1]);'
-         ' import yaml, pypdf, zeroconf; from guard import main, control; print("import-ok")',
-         str(appdir)],
-        env={**os.environ, 'GUARD_STATE_DIR': str(TMP / 'probe-state'),
-             'GUARD_EDITION': 'lite'},
-        capture_output=True, text=True)
-    if 'import-ok' not in probe.stdout:
-        raise SystemExit('包内程序导入失败：\n' + probe.stdout + probe.stderr)
+    # 6) 机械自检：内嵌解释器能不能导入整套程序（不启服务、不碰网络）。
+    #    跨平台打包跑不了 python.exe，改成检查关键二进制与文件到位；真导入等 CI/真机。
+    if cross:
+        must = [py_dir / 'python.exe', site / 'yaml' / '_yaml.cp312-win_amd64.pyd',
+                site / 'zeroconf' / '_core.py', appdir / 'guard' / 'main.py']
+        missing = [str(p) for p in must if not p.exists()]
+        if missing:
+            raise SystemExit('跨平台打包缺件：\n' + '\n'.join(missing))
+        print('  ! 跨平台打包：未在 Windows 上试跑，安装前建议先在真机跑 install.ps1')
+    else:
+        probe = subprocess.run(
+            [str(py_dir / 'python.exe'), '-c',
+             'import sys; sys.path.insert(0, sys.argv[1]);'
+             ' import yaml, pypdf, zeroconf; from guard import main, control; print("import-ok")',
+             str(appdir)],
+            env={**os.environ, 'GUARD_STATE_DIR': str(TMP / 'probe-state'),
+                 'GUARD_EDITION': 'lite'},
+            capture_output=True, text=True)
+        if 'import-ok' not in probe.stdout:
+            raise SystemExit('包内程序导入失败：\n' + probe.stdout + probe.stderr)
 
     # 7) 压缩
     OUT.mkdir(parents=True, exist_ok=True)
@@ -423,6 +436,8 @@ def main():
         raise SystemExit(f'不认识的 --target {target!r}（只支持 macos / windows）')
     if '--verify' in sys.argv:
         if target == 'windows':
+            if sys.platform != 'win32':
+                raise SystemExit('--verify 要用包里的 python.exe 真起一遍，只能在 Windows 上跑')
             verify_windows(stage, version())
         else:
             verify(zip_path, version())
