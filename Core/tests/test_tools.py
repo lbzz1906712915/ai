@@ -330,12 +330,39 @@ class AndroidBuildTest(unittest.TestCase):
         with mock.patch.object(tools, 'connected_devices', return_value=['t-free']), \
              mock.patch.object(tools, '_physical_serial', return_value='PHYS-FREE'), \
              mock.patch.object(tools, 'run', return_value=ok), \
+             mock.patch.object(tools, '_bump_version', return_value={'bumped': False}), \
              mock.patch.object(tools, 'install_apk', return_value={'installedDeviceIds': ['PHYS-FREE']}), \
              mock.patch.object(tools.config, 'DL_ROOT', pathlib.Path(self.tmp.name) / 'dl'), \
              mock.patch.object(tools, 'debug_targets', return_value=judged):
             payload = tools.build_project({'project': 'service-manager'})
         self.assertEqual(payload['installedDeviceIds'], ['PHYS-FREE'])
         self.assertEqual(payload['debugTarget'], judged['debugTarget'])
+
+    def test_bump_version_raises_code_and_stamps_name(self):
+        """每次构建都是一版新包：versionCode +1、versionName 末尾换本次构建时间戳。"""
+        root = pathlib.Path(self.tmp.name) / 'proj'
+        module = root / 'app'
+        module.mkdir(parents=True)
+        gradle = module / 'build.gradle.kts'
+        gradle.write_text('android {\n    defaultConfig {\n'
+                          '        versionCode = 7\n'
+                          '        versionName = "0.4.0.202612150828"\n'
+                          '    }\n}\n', encoding='utf-8')
+        project = {'root': str(root), 'apk': 'app/build/outputs/apk/debug/app-debug.apk'}
+        with mock.patch.object(tools.time, 'strftime', return_value='202612181300'):
+            out = tools._bump_version(project)
+        self.assertTrue(out['bumped'])
+        self.assertEqual(out['versionCode'], 8)
+        self.assertEqual(out['versionName'], '0.4.0.202612181300')
+        text = gradle.read_text(encoding='utf-8')
+        self.assertIn('versionCode = 8', text)
+        self.assertIn('versionName = "0.4.0.202612181300"', text)
+        # 构建失败要能原样改回去：没出包却涨号，下次发布就白跳一号
+        tools._restore_version(out)
+        self.assertTrue(out['restored'])
+        text = gradle.read_text(encoding='utf-8')
+        self.assertIn('versionCode = 7', text)
+        self.assertIn('versionName = "0.4.0.202612150828"', text)
 
 
 class DeviceDiscoveryCacheTest(unittest.TestCase):

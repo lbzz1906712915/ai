@@ -422,7 +422,7 @@ def help_document(module=None, full=False):
     tool = _tools.tool_routes()
     doc = {key: mgmt[key] for key in
            ('ok', 'service', 'name', 'version', 'base_url', 'auth', 'faces', 'conventions',
-            'dict', 'services') if key in mgmt}
+            'dict', 'services', 'edition') if key in mgmt}
     doc['tools'] = {key: value for key, value in tool.items() if key != 'routes'}
 
     groups = grouped_routes(with_spec=False)

@@ -54,10 +54,16 @@ TOOLS = [
      'icon': 'neural', 'h5': 'neural'},
     # 2026-12-04 用户定：红果漫剧追更，只做追更与更新提醒，不做播放（知识库 112 行）。
     {'id': 'manju', 'name': '漫剧追更', 'description': '红果漫剧 · 新集提醒',
-     'icon': 'manju', 'h5': 'manju'},
+     'icon': 'manju', 'h5': 'manju', 'lite': False},
 ]
 
 
 def tools():
-    """工具清单（只读返回登记表本体；改清单只改 TOOLS 数据）。"""
+    """工具清单（只读返回登记表本体；改清单只改 TOOLS 数据）。
+
+    lite（Windows）不列那些只剩接口、在精简版 404 的入口：宫格点进去只会白屏。
+    """
+    from . import edition
+    if edition.lite():
+        return [t for t in TOOLS if t.get('lite', True)]
     return TOOLS

@@ -106,6 +106,22 @@ class UnitsFilterTest(unittest.TestCase):
         self.assertTrue(kinds <= {'service', 'task', 'knowledge'}, kinds)
 
 
+class ToolGridTest(unittest.TestCase):
+    def test_lite_宫格不列只剩接口的入口(self):
+        """漫剧这类 h5 全靠被裁掉的 /api/v1/manju/*：留着入口点进去只会白屏。"""
+        from guard import tool_manifest
+        with mock.patch.dict(os.environ, {'GUARD_EDITION': 'lite'}):
+            ids = {t['id'] for t in tool_manifest.tools()}
+        self.assertIn('files', ids)
+        self.assertNotIn('manju', ids)
+
+    def test_full_宫格保持全量(self):
+        from guard import tool_manifest
+        with mock.patch.dict(os.environ, {'GUARD_EDITION': 'full'}):
+            ids = {t['id'] for t in tool_manifest.tools()}
+        self.assertIn('manju', ids)
+
+
 class DiscoveryTest(unittest.TestCase):
     def test_lite_发现信息带设备身份(self):
         from guard import snapshot
@@ -169,6 +185,12 @@ class HttpGateTest(unittest.TestCase):
     def test_lite_白名单接口照常处理(self):
         cap = self._get('/api/v1/snapshot')
         self.assertEqual(cap['code'], 200)
+
+    def test_lite_自述回包带版本标记(self):
+        """App 靠它判断"这台是精简设备"，漏了这个字段就退化成按接口探测。"""
+        cap = self._get('/help')
+        self.assertEqual(cap['code'], 200)
+        self.assertEqual(cap['data'].get('edition'), 'lite')
 
 
 if __name__ == '__main__':

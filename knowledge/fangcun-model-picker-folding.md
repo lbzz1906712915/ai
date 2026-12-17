@@ -1,12 +1,12 @@
 ---
 name: fangcun-model-picker-folding
-description: 模型选择改为悬浮面板平铺（折叠栏已弃用）；额度只显示本周与本月
+description: 模型选择改为悬浮面板平铺（折叠栏已弃用）；额度只显示本周与本月，到期显示「过期」
 aliases: 模型选择, 折叠栏, 模型分组, 额度窗口, 5小时窗口
 type: note
 scope: global
 layer: active
 created: 2026-11-24
-updated: 2026-12-14
+updated: 2026-12-18
 ---
 
 <!-- claim: id=C-a2304f kind=rule since=2026-11-25 links=C-3508e6 -->
@@ -40,3 +40,11 @@ updated: 2026-12-14
 **Why:** 用户 2026-12-13 两次要求「名称只显示后缀，比如 fast」「直接展示模型后缀，而不是分组名称」。
 
 **How to apply:** 新增渠道或模型先定短名；改名只改显示名不动 id；别把「DeepSeek V4.1 Flash Ultra Fast」这类全名塞回列表。
+
+<!-- claim: id=C-d41b7c kind=rule since=2026-12-17 links=C-efe32f,C-3508e6 -->
+### 渠道订阅到期时额度处显示「过期」
+渠道订阅状态不是 active/trialing（如 past_due 欠费）时，余额页该渠道卡片、右上胶囊与模型浮层右端一律显示「过期」，不显示已用百分比；恢复 active 后自动回到百分比。
+
+**Why:** 用户要求「额度展示那儿，到期了就显示过期」——到期后付费模型一律报余额不足，继续显示旧百分比会让人以为还有额度。
+
+**How to apply:** 新增渠道沿用同一判定：只认 active/trialing 为正常，其余状态按到期处理。

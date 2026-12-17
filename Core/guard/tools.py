@@ -1035,6 +1035,63 @@ def _design_gate(pid):
                     400, False, details)
 
 
+VERSION_STAMP = re.compile(r'\.\d{12}$')
+
+
+def _version_file(project):
+    """版本声明所在的 Gradle 文件：apk 路径第一段就是模块名。"""
+    module = project['apk'].split('/')[0]
+    root = pathlib.Path(project['root'])
+    for name in ('build.gradle.kts', 'build.gradle'):
+        candidate = root / module / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _bump_version(project):
+    """构建前推一版：versionCode 自增，versionName 末尾换成本次构建时间戳。
+
+    更新中心只比 versionCode，不涨就收不到更新；时间戳区分同一版本的不同构建。
+    改的是工程源码里的版本声明，构建失败也算涨过一次——versionCode 多涨无害。
+    """
+    path = _version_file(project)
+    if not path:
+        return {'bumped': False, 'reason': 'no-gradle-file'}
+    text = path.read_text(encoding='utf-8')
+    code = re.search(r'(?m)^(\s*versionCode\s*=\s*)(\d+)', text)
+    name = re.search(r'(?m)^(\s*versionName\s*=\s*")([^"]*)(")', text)
+    if not code or not name:
+        return {'bumped': False, 'reason': 'no-version-declaration'}
+    new_code = int(code.group(2)) + 1
+    base = VERSION_STAMP.sub('', name.group(2))
+    new_name = f'{base}.{time.strftime("%Y%m%d%H%M")}'
+    text = text.replace(code.group(0), f'{code.group(1)}{new_code}', 1)
+    text = text.replace(name.group(0), f'{name.group(1)}{new_name}{name.group(3)}', 1)
+    path.write_text(text, encoding='utf-8')
+    return {'bumped': True, 'file': str(path),
+            'versionCode': new_code, 'versionName': new_name,
+            'previousCode': int(code.group(2)), 'previousName': name.group(2)}
+
+
+def _restore_version(version):
+    """构建失败就把版本声明改回去：没出包却涨了 versionCode，下次发布就白跳一号。"""
+    if not version.get('bumped'):
+        return
+    try:
+        path = pathlib.Path(version['file'])
+        text = path.read_text(encoding='utf-8')
+        text = re.sub(r'(?m)^(\s*versionCode\s*=)\s*\d+',
+                      lambda m: f"{m.group(1)} {version['previousCode']}", text, count=1)
+        text = re.sub(r'(?m)^(\s*versionName\s*=\s*")[^"]*(")',
+                      lambda m: f"{m.group(1)}{version['previousName']}{m.group(2)}",
+                      text, count=1)
+        path.write_text(text, encoding='utf-8')
+        version['restored'] = True
+    except OSError as exc:
+        version['restoreError'] = str(exc)[:200]
+
+
 def build_project(args):
     pid = safe_part(args.get('project') or 'service-manager', 'project')
     project = PROJECTS.get(pid)
@@ -1056,6 +1113,8 @@ def build_project(args):
             raise
         devices = []
     offline = not devices
+    # 版本号由构建链路自己推，不靠人记：每次构建都是一版新包，更新中心才收得到。
+    version = _bump_version(project)
     # GUARD_BUILD_ALLOW：本地构建闸门的通行证，只有守护侧调用时才有（2026-10-29）
     if project.get('build'):
         result = run(project['build'][0], project['build'][1:], project['root'],
@@ -1074,6 +1133,7 @@ def build_project(args):
     # 构建一结束就清守护进程：成功失败都清，内存不能等下次构建才还回来。
     daemons = _stop_build_daemons(project)
     if not result['ok']:
+        _restore_version(version)
         command = (project['build'] if project.get('build') else
                    [shell, str(pathlib.Path(project['root'], project['script'])),
                     '--no-install'])
@@ -1098,6 +1158,7 @@ def build_project(args):
                 'message': f'没有已连接设备：只构建未安装，安装包已放 {dest}',
                 'artifactPath': str(dest), 'artifactSize': dest.stat().st_size,
                 'published': published,
+                'version': version,
                 'buildDaemons': daemons,
                 'project': pid, 'projectName': project['name'],
                 'device': device, 'requestedDevice': serial or 'all',
@@ -1111,6 +1172,7 @@ def build_project(args):
                     'device': device, 'requestedDevice': serial or 'all',
                     'debugTarget': judgment['debugTarget'],
                     'published': published,
+                    'version': version,
                     'buildDaemons': daemons,
                     'artifact': {'kind': 'apk', 'relativePath': project['apk'], 'exists': True},
                     'buildExitCode': result['exitCode']})

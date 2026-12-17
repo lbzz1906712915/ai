@@ -92,7 +92,7 @@ if ($ok) {
     $ip = (Get-NetIPAddress -AddressFamily IPv4 |
         Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
         Select-Object -First 1).IPAddress
-    Write-Host "守护已启动：http://127.0.0.1:$Port/status"
+    Write-Host "守护已启动：http://127.0.0.1:$Port/help"
     if ($ip) { Write-Host "手机里添加设备：$ip`:$Port" }
 } else {
     Write-Warning "守护还没监听 $Port，查看日志：$DataRoot\Core\state\guard.log"
