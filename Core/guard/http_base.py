@@ -16,18 +16,18 @@ import urllib.parse
 from . import api_usage, config, files, util
 
 
-# ---- 设备身份读取（新头 X-Device-ID，旧头 X-Android-ID 兼容） ----
+# ---- 设备身份读取（请求头 X-Device-ID；Android ID 只是历史叫法，已废弃） ----
 # 名字叫 Android 只是历史：标识里还有 Windows 子机和桌面端。客户端全部换头后删掉旧名。
-DEVICE_HEADERS = ('X-Device-ID', 'X-Android-ID')
+DEVICE_HEADERS = ('X-Device-ID',)
 
 
 def read_device(headers, params=None):
-    """取设备标识：X-Device-ID 优先，X-Android-ID 与 android_id 参数兜底。"""
+    """取设备标识：优先请求头 X-Device-ID，媒体请求这类带不了头的走 device_id 参数。"""
     for name in DEVICE_HEADERS:
         value = (headers.get(name, '') if headers is not None else '') or ''
         if value:
             return value
-    return (params or {}).get('android_id', [''])[0]
+    return (params or {}).get('device_id', [''])[0]
 
 
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
@@ -103,7 +103,7 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
         req_in = getattr(self, '_req_in', {}) or {}
         if not port:
             # 管理面请求不落服务日志（既有纪律）；但非本机来源（守护 App 走局域网/隧道）
-            # 记一条审计行——否则 App 实际携带的 X-Android-ID 无从核对（/status 回显的
+            # 记一条审计行——否则 App 实际携带的 X-Device-ID 无从核对（/status 回显的
             # androidId 就在这里看）。本机回环噪音（健康轮询等）仍不记。
             if self._net_via() != 'local':
                 try:

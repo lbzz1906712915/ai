@@ -93,7 +93,7 @@ class MediaApi:
             if self._vault_denied():
                 return True
             from .. import tools as _tools
-            device = self.headers.get('X-Android-ID', '')
+            device = self.headers.get('X-Device-ID', '')
             payload = body if isinstance(body, dict) else {}
             payload.setdefault('device', device)
             try:

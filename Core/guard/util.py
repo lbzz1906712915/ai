@@ -227,9 +227,9 @@ def compact_value(value, limit):
     return {'_truncated': True, '_chars': len(s), '_text': s[:limit]}
 
 
-# 设备令牌是 bearer 凭据：GET 常以 ?android_id=xxx 携带，曾原样进 api-logs 落盘
+# 设备令牌是 bearer 凭据：GET 常以 ?device_id=xxx 携带，曾原样进 api-logs 落盘
 # （任何能读日志的进程即可冒用设备身份）。记账前统一打码（2026-09-14 审计）。
-_TOKEN_QUERY_RE = re.compile(r'([?&]android_id=)[^&]*')
+_TOKEN_QUERY_RE = re.compile(r'([?&]device_id=)[^&]*')
 
 
 def redact_url(url):
@@ -241,7 +241,7 @@ def _redact_tokens(value):
     if isinstance(value, str):
         return _TOKEN_QUERY_RE.sub(r'\1***', value)
     if isinstance(value, dict):
-        return {k: (['***'] if k == 'android_id' else _redact_tokens(v)) for k, v in value.items()}
+        return {k: (['***'] if k == 'device_id' else _redact_tokens(v)) for k, v in value.items()}
     if isinstance(value, list):
         return [_redact_tokens(v) for v in value]
     return value
@@ -249,7 +249,7 @@ def _redact_tokens(value):
 
 def build_api_record(port, method, path, req_in, status, out, via='local', src=''):
     """组装一条接口输入/输出记录（单行 JSON）。via 标记请求来源通道：local/tunnel/lan；
-    src 标记调用来源设备（X-Android-ID 命中 DEVICE_TOKENS 时换成营销型号，如 Redmi K80 Ultra）。"""
+    src 标记调用来源设备（X-Device-ID 命中 DEVICE_TOKENS 时换成营销型号，如 Redmi K80 Ultra）。"""
     t = now_iso_utc()
     req_in = _redact_tokens(req_in or {})
     safe_path = _TOKEN_QUERY_RE.sub(r'\1***', path)

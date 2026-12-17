@@ -2168,7 +2168,7 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
         super()._handle()  # OPTIONS：工具面统一 204 CORS 预检
 
     def _help_union(self):
-        """合并自述：先过管理面设备白名单（非回环需 X-Android-ID），再拼工具面段落。
+        """合并自述：先过管理面设备白名单（非回环需 X-Device-ID），再拼工具面段落。
 
         默认只回一级菜单；?module=某组 只回那一组的接口详情；?full=1 回全量
         （运维与契约校验要走全量，所以全量始终一条路由可达）。

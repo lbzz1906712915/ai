@@ -6,6 +6,7 @@
 import re
 import urllib.parse
 
+from .. import http_base
 from .. import units as registry
 
 _unit_re = re.compile(r'^/api/v1/units/([^/]+)$')
@@ -39,7 +40,7 @@ class UnitsApi:
             self.send_json({'ok': True, 'units': items, 'count': len(items)})
             return True
         if parsed.path == '/api/v1/snapshot':
-            self.send_json(registry.snapshot(android_id=self.headers.get('X-Android-ID', '')))
+            self.send_json(registry.snapshot(device_id=http_base.read_device(self.headers)))
             return True
         if parsed.path == '/api/v1/records':
             query = urllib.parse.parse_qs(parsed.query)

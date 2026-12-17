@@ -21,7 +21,7 @@ Bridge 命名是 CLI 无关的：这层协议代理当前由 OpenCode 实现（o
   只绑回环，外部访问一律经本桥，白名单是底线。
 
 设备白名单（与管理面同一把锁 files.allowed_device）：回环来源免检；
-局域网/公网来源必须带清单内 X-Android-ID（或 android_id 参数），否则一律 401。
+局域网/公网来源必须带清单内 X-Device-ID（或 device_id 参数），否则一律 401。
 桥能把请求直接转成对 AI 引擎的驱动（等于在本机执行命令），挂到公网后没有第二道防线。
 
 serve 监督：懒启动 + 退出重拉 + 僵死重拉（代理请求连续失败即 ensure）；
@@ -730,7 +730,7 @@ class Handler(BaseHTTPRequestHandler):
     _json = util.send_json_response
 
     def _device_denied(self):
-        """设备白名单校验：本机回环免校验；局域网/公网来源必须带清单内 X-Android-ID。
+        """设备白名单校验：本机回环免校验；局域网/公网来源必须带清单内 X-Device-ID。
         与管理面同一把锁（files.allowed_device）：桥一旦挂到局域网或隧道，
         请求就能直接驱动 AI 引擎，没有这把锁等于把机器敞开。"""
         peer = self.client_address[0] if self.client_address else ''
@@ -738,8 +738,8 @@ class Handler(BaseHTTPRequestHandler):
             return False
         query = ''
         if '?' in self.path:
-            query = urllib.parse.parse_qs(self.path.split('?', 1)[1]).get('android_id', [''])[0]
-        device = self.headers.get('X-Android-ID', '') or query
+            query = urllib.parse.parse_qs(self.path.split('?', 1)[1]).get('device_id', [''])[0]
+        device = self.headers.get('X-Device-ID', '') or query
         if files.allowed_device(device):
             return False
         self._json(401, {'ok': False, 'error': 'device-not-allowed',

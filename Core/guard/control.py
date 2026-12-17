@@ -30,8 +30,9 @@ def control_help():
         'name': 'Guard 管理面（supervisor）',
         'version': config.GATEWAY_VERSION,
         'base_url': f'http://{config.LOOPBACK}:{config.CONTROL_PORT}',
-        'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Device-ID（或 android_id 参数），'
-                 f'清单 {config.DEVICE_ALLOWLIST} 与文件管理共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验'),
+        'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Device-ID（或 device_id 参数），'
+                 f'清单 {config.DEVICE_ALLOWLIST} 与文件管理共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验。'
+                 f'免设备标识的只有静态与安装包目录：/dl/*（含 versions.json 更新检查）、/h5/*、/s/* 分享链接'),
         'faces': [
             {'id': 'management', 'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
              'purpose': '本面：局域网管理控制（状态/启停/日志/隧道），非回环来源需 X-Device-ID 白名单'},

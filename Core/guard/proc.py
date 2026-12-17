@@ -14,7 +14,7 @@ from . import config, frp88, log, platform as host, runtime, snapshot, util
 START_LOCK = runtime.START_LOCK
 
 # 设备令牌清单文件只是分发产物，真相是 config.DEVICE_TOKENS（守护 App 实测回显的
-# X-Android-ID，每台设备一个）。adb shell 读到的 ANDROID_ID 属于 shell 签名，App 从不
+# X-Device-ID，每台设备一个）。adb shell 读到的 ANDROID_ID 属于 shell 签名，App 从不
 # 发送它，历史上被误抄进清单造成两台幽灵设备（2026-09-14 审计清理）。
 def device_tokens():
     """当前已知设备真实会发送的身份令牌：小写、去重、按 key 稳定排序。"""

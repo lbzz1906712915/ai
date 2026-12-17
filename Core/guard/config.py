@@ -709,7 +709,7 @@ AUTO_RELAUNCH_PATH = _env_dir('GUARD_AUTO_RELAUNCH_PATH', str(STATE_DIR / 'auto-
 MODELS_DB_PATH = _env_dir('GUARD_MODELS_DB_PATH', str(STATE_DIR / 'models.db'))
 # 已知设备身份（守护 App 首页设备卡数据源）：
 # - DEVICE_ALIASES（上节）值 = adb 物理序列号；
-# - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Android-ID 身份令牌。注意 Android 8+ 每个
+# - DEVICE_MODELS / DEVICE_TOKENS：营销型号与 X-Device-ID 身份令牌。注意 Android 8+ 每个
 #   应用签名各自有独立 ANDROID_ID，`adb shell settings get secure android_id` 读到的是
 #   shell 值（38bbbe16b994c569 / b03a66d85b6472f0），与 App 实际发送的令牌不同——真相以
 #   /status 回显 androidId 的审计行为准（8888.log，via=lan/tunnel 行）：

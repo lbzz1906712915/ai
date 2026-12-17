@@ -5,7 +5,7 @@ import mimetypes
 import pathlib
 import urllib.parse
 
-from .. import (archive, config, files, h5_assets, imaging, memory,
+from .. import (archive, config, files, h5_assets, http_base, imaging, memory,
                 search_all, share, snapshot)
 
 
@@ -135,7 +135,7 @@ class FilesApi:
         elif parsed.path in ('/api/v1/files', '/api/v1/files/content',
                              '/api/v1/files/zip-list', '/api/v1/files/zip-entry'):
             params = urllib.parse.parse_qs(parsed.query)
-            device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
+            device = http_base.read_device(self.headers, params)
             if not files.allowed_device(device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，文件浏览已拒绝。本机标识 %s' % (device or '未发送')}, 401)
@@ -161,7 +161,7 @@ class FilesApi:
             return True
         elif parsed.path in ('/api/v1/apks', '/api/v1/apk'):
             # 安装包分发：所有 PROJECTS 里登记的 Android 项目，经 _device_denied 统一校验。
-            # （回环免校验，隧道/局域网来源需 X-Android-ID 白名单）
+            # （回环免校验，隧道/局域网来源需 X-Device-ID 白名单）
             from .. import tools as _tools
             params = urllib.parse.parse_qs(parsed.query)
             if parsed.path == '/api/v1/apks':
@@ -203,7 +203,7 @@ class FilesApi:
         """本域 POST 路由；返回 True 表示已处理（含错误响应）。"""
         if self.path.rstrip('/') == '/api/v1/share/create':
             params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            device = self.headers.get('X-Android-ID', '') or params.get('android_id', [''])[0]
+            device = http_base.read_device(self.headers, params)
             if not files.allowed_device(device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，创建分享链接已拒绝'}, 401)
@@ -239,7 +239,7 @@ class FilesApi:
         if self.path.rstrip('/') == '/api/v1/scan/pdf':
             # 多张成品图 → 一个多页 PDF。入参给图（.tmp 里刚处理完的成品或任意本机图），
             # 出参给 PDF 的绝对路径，端上再去 /api/v1/files/raw 取。
-            device = self.headers.get('X-Android-ID', '')
+            device = http_base.read_device(self.headers)
             if not files.allowed_device(device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，PDF 导出已拒绝。本机标识 %s'
@@ -271,7 +271,7 @@ class FilesApi:
             self.send_json(info)
             return True
         if self.path.rstrip('/') == '/api/v1/scan/enhance':
-            device = self.headers.get('X-Android-ID', '')
+            device = http_base.read_device(self.headers)
             if not files.allowed_device(device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，扫描处理已拒绝。本机标识 %s'
@@ -306,7 +306,7 @@ class FilesApi:
             return True
         if self.path in ('/api/v1/files/rename', '/api/v1/files/delete', '/api/v1/files/write',
                          '/api/v1/files/compress'):
-            device = self.headers.get('X-Android-ID', '')
+            device = http_base.read_device(self.headers)
             if not files.allowed_device(device):
                 self.send_json({'ok': False, 'error': 'device-not-allowed',
                                 'message': '这台设备不在允许清单内，文件操作已拒绝。本机标识 %s' % (device or '未发送')}, 401)
@@ -490,7 +490,7 @@ class FilesApi:
         以内），避免把大文件整块读进内存。鉴权与其余管理面 POST 一致走 _device_denied。
         """
         params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-        device = self.headers.get('X-Android-ID', '')
+        device = http_base.read_device(self.headers)
         if not files.allowed_device(device):
             self.send_json({'ok': False, 'error': 'device-not-allowed',
                             'message': '这台设备不在允许清单内，文件上传已拒绝。本机标识 %s' % (device or '未发送')}, 401)

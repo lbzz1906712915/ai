@@ -252,7 +252,7 @@ def quota_proxy():
 def provider_credentials():
     """额度页所需的各家凭证与口径常量，一次下发给允许清单内的设备。
 
-    回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Android-ID。
+    回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Device-ID。
 
     个别家（b.ai）手机直连不到，另挂 proxy{host,port,open}：open=false 表示这台 Mac 的代理没对局域网开放，
     App 那一行会显示「未代理」而不是「不可用」——代理没开不是供应商坏了，不许混为一谈。
@@ -408,9 +408,9 @@ def device_discovery_cached(warm=False):
     return cards
 
 
-def devices(android_id='', android=None):
+def devices(device_id='', android=None):
     """守护 App 首页设备卡数据：两台已知设备与 Mac 的型号 / 身份令牌 / 发现状态 / 本机标记。
-    self 由请求头（X-Android-ID）与 config.DEVICE_TOKENS 比对得出——App 端不自行猜测本机；
+    self 由请求头（X-Device-ID）与 config.DEVICE_TOKENS 比对得出——App 端不自行猜测本机；
     busy / discovered / debuggable 一律复用 tools.debug_targets（实时发现）这一套判定，
     展示面与"设备侧调试该用哪台"不再各算一遍；清单读不了时只降级展示，不放行调试。
     android 传入已算好的设备卡时直接复用，避免 /status 对同一批设备探测两遍。"""
@@ -422,7 +422,7 @@ def devices(android_id='', android=None):
     if not cards:  # 判定整体不可用时的展示兜底：卡片照出，一律标未发现
         cards = [{'key': k, 'serial': '', 'transport': '', 'discovered': False,
                   'busy': False, 'debuggable': False} for k in ('tablet', 'phone')]
-    token = (android_id or '').strip().lower()
+    token = (device_id or '').strip().lower()
     out = []
     for card in cards:
         key = card['key']
@@ -453,7 +453,7 @@ def devices(android_id='', android=None):
     return out
 
 
-def snapshot(android_id=''):
+def snapshot(device_id=''):
     # 设备判定只算一次：devices[] 与顶层 debugTarget 共用；发现走缓存（/status 快路），
     # 可调试判定由 debug_targets 按发现结果给，不因缓存迟到。
     try:
@@ -577,9 +577,9 @@ def snapshot(android_id=''):
         'servicesOrder': [sid for sid, meta in config.FIXED_SERVICES.items()
                           if not meta.get('alias_of')],
         'autoRelaunch': runtime.AUTO_RELAUNCH,
-        'devices': devices(android_id, device_judgment['devices']),
+        'devices': devices(device_id, device_judgment['devices']),
         'debugTarget': device_judgment['debugTarget'],
         'macProcesses': mac_processes(),
-        'androidId': android_id or '',
+        'deviceId': device_id or '',
         'temporary_services': _temporary,
     }

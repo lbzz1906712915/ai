@@ -134,6 +134,7 @@
 - [feedback-abr-manual-decoupled-from-source](feedback-abr-manual-decoupled-from-source.md) — ABR 算法说明书只讲算法本身，不提来源软件与版本号，与旧材料脱钩
 - [feedback-memory-auto-forget-direct-retire](feedback-memory-auto-forget-direct-retire.md) — 记忆删除直接走 retire，不设待删除/防误删层；自动遗忘两级转归档与到期删
 - [feedback-eclipse-abr-report-nn-annotation](feedback-eclipse-abr-report-nn-annotation.md) — Eclipse ABR 报告只在建议用神经网络的环节标注可替代，其余章节不出现神
+- [reimb-doc-format](reimb-doc-format.md) — 报销用途说明的固定版式与生成脚本位置，用户要求以后报销统一照这个格式
 
 ## 已退役（已删，勿重建）
 

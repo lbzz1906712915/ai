@@ -52,7 +52,7 @@ class AsrApi:
 
     def _handle_dictate(self):
         """POST /api/v1/asr/dictate：正文是裸 PCM，不是 JSON，所以不走 read_json_body。"""
-        device = self.headers.get('X-Android-ID', '')
+        device = self.headers.get('X-Device-ID', '')
         if not files.allowed_device(device):
             self.send_json({'ok': False, 'error': 'device-not-allowed',
                             'message': '这台设备不在允许清单内，语音转写已拒绝。本机标识 %s'

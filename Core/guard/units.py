@@ -349,13 +349,13 @@ def unit(unit_id):
     return None
 
 
-def snapshot(android_id=''):
+def snapshot(device_id=''):
     """首页一次取全：单元分组 + 设备 + 运行时版本；状态全部派生，不另存。
 
-    android_id 来自 X-Android-ID 请求头：手机/平板据此在设备卡上认出自己（self）。
+    device_id 来自 X-Device-ID 请求头：手机/平板/桌面据此在设备卡上认出自己（self）。
     """
     from . import snapshot as _snap
-    base = _snap.snapshot(android_id=android_id)
+    base = _snap.snapshot(device_id=device_id)
     items = units(base)
     groups = []
     for kind in ('service', 'task', 'runtime', 'knowledge', 'device', 'project', 'api'):
