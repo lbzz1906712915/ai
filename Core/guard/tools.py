@@ -28,6 +28,7 @@ from . import (api_doc_md, api_usage, archive, components, config, control,
                platform as host, search_all,
                log, memory, opencode_sessions, schedule, skill_store, util, websearch,
                wireless_adb)
+from . import http_base
 from . import tunnel_access
 from .services import bili as bili_service
 
@@ -2105,7 +2106,7 @@ class GatewayHandler(ToolPlaneHandler, control.Handler):
         if path.startswith('/v1/') or path == '/health':
             if not _is_loopback(self.client_address[0] if self.client_address else ''):
                 query = urllib.parse.parse_qs(parsed.query)
-                device = self.headers.get('X-Android-ID', '') or query.get('android_id', [''])[0]
+                device = http_base.read_device(self.headers, query)
                 if path.startswith('/v1/'):
                     # 逐接口闸：开关关着的只在本机可调；开了的还要设备白名单。
                     if not tunnel_access.allowed(self.command, path):

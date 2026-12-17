@@ -30,22 +30,22 @@ def control_help():
         'name': 'Guard 管理面（supervisor）',
         'version': config.GATEWAY_VERSION,
         'base_url': f'http://{config.LOOPBACK}:{config.CONTROL_PORT}',
-        'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Android-ID（或 android_id 参数），'
+        'auth': (f'本机（回环）免校验；局域网与公网来源必须携带清单内 X-Device-ID（或 android_id 参数），'
                  f'清单 {config.DEVICE_ALLOWLIST} 与文件管理共用；公网入口由 frpc 拨局域网 IP 转入，天然按非本机校验'),
         'faces': [
             {'id': 'management', 'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
-             'purpose': '本面：局域网管理控制（状态/启停/日志/隧道），非回环来源需 X-Android-ID 白名单'},
+             'purpose': '本面：局域网管理控制（状态/启停/日志/隧道），非回环来源需 X-Device-ID 白名单'},
             {'id': 'tools', 'port': config.CONTROL_PORT, 'bind': config.CONTROL_HOST,
              'routes': '/v1/*',
-             'purpose': '工具路由与管理路由同监听；默认只允许本机回环，接口页的隧道开关打开后带 X-Android-ID 可从外网调用（403 TUNNEL_ROUTE_DENIED）；自述见 GET /help 的 tools 键'},
+             'purpose': '工具路由与管理路由同监听；默认只允许本机回环，接口页的隧道开关打开后带 X-Device-ID 可从外网调用（403 TUNNEL_ROUTE_DENIED）；自述见 GET /help 的 tools 键'},
         ],
         'conventions': {
             '写操作': 'POST /api/v1/units/{id}/actions/{verb} 是唯一动作通道：服务 start/stop/restart、任务 run/enable/disable/set-time/remove/restore（自动拉起开启时服务 stop 被 409 拒绝，先关开关才能手动停；start/restart 同时撤销该服务的自愈放弃标记）；守护级开关走 POST /api/v1/settings；POST /api/restart 只重启守护托管的业务服务',
             '重启': f'守护程序代码更新后只能由 launchd 重启（launchctl kickstart -k gui/$(id -u)/com.guard.daemon）；不得用 POST /api/restart 代替。工具面内嵌于守护进程同一监听（/v1/* 路由），随守护一起重启',
             '日志': '/api/v1/logs 的 port 为 10585 时读隧道 frpc 运行日志，其余读控制操作日志；健康检查轮询行不回显',
             '文档': '本表默认只回一级菜单（按功能分组的菜单键），?module=某组 只回那一组的接口详情，?full=1 回全量；AI 工具接口清单在 tools 键；工具面契约见 toolplane/openapi.yaml',
-            '边界': f'守护程序内部实现（guard/ 包）不对外暴露，外部唯一入口为本监听面（{config.CONTROL_PORT}）；AI 工具路由（/v1/*）默认只允许本机回环，逐接口隧道开关打开后带 X-Android-ID 可从外网调用',
-            '文件': f'文件浏览（列目录/读文本）必须携带 X-Android-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；改名与删除仅通过受保护的 POST 接口，删除只移入废纸篓',
+            '边界': f'守护程序内部实现（guard/ 包）不对外暴露，外部唯一入口为本监听面（{config.CONTROL_PORT}）；AI 工具路由（/v1/*）默认只允许本机回环，逐接口隧道开关打开后带 X-Device-ID 可从外网调用',
+            '文件': f'文件浏览（列目录/读文本）必须携带 X-Device-ID 且该标识在允许清单 {config.DEVICE_ALLOWLIST} 内；改名与删除仅通过受保护的 POST 接口，删除只移入废纸篓',
         },
         'routes': [
             {'method': 'GET', 'path': '/help', 'aliases': ['/api/v1/help']},

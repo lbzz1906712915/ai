@@ -40,7 +40,7 @@ transport.useCompression = true
 
 ## 3. 身份
 
-- **Windows 专用 ID：`f1020b1190a44f07`**（已加入 Mac 白名单 `Core/state/device-allowlist`，调 Mac 时带 `X-Android-ID` 用这个，不再共用手机令牌）。
+- **Windows 专用 ID：`f1020b1190a44f07`**（已加入 Mac 白名单 `Core/state/device-allowlist`，调 Mac 时带 `X-Device-ID` 用这个，不再共用手机令牌）。
 - Windows 侧白名单要放手机的两张 ID，App 才能管它：`7a5162abc530f941`、`6b8f0f5ac0c7c504`。
 - 隧道放行：lite 默认已放行 `snapshot / units / logs / files / bridge / chat` 这一组；要加接口改 Windows 的 `state/88frp-route.json`（lite 没有 `tunnel/route` 接口，别找）。
 
@@ -52,7 +52,7 @@ transport.useCompression = true
 ## 5. 通信方式
 
 - 心跳（子机 → Mac，30–60 秒）：
-  `GET http://8.137.212.122:16178/api/v1/snapshot`，带 `X-Android-ID: f1020b1190a44f07`；失败退避 30/60/120 秒，连续 3 次停手报错。
+  `GET http://8.137.212.122:16178/api/v1/snapshot`，带 `X-Device-ID: f1020b1190a44f07`；失败退避 30/60/120 秒，连续 3 次停手报错。
 - 任务下发（Mac/手机 → 子机）：`POST http://8.137.212.122:57313/api/v1/units/{id}/actions/{verb}`，`verb` 取 start/stop/restart/run/enable/disable。
 - 结果回读：`GET /api/v1/logs`、`GET /api/v1/snapshot`，不做回执队列。
 - 对话：`POST /api/v1/bridge/prompt`，body `{"sessionId":"ses_d7cd76fa2ffeUPNvGGUUuWft7n","text":"..."}`；Mac 用 `GET /api/v1/bridge/session?id=...` 回读。
@@ -68,8 +68,8 @@ transport.useCompression = true
 
 ## 7. 握手（按顺序跑）
 
-1. Windows 起 frpc 后，Mac 侧 `curl -H "X-Android-ID: f1020b1190a44f07" http://8.137.212.122:57313/api/v1/snapshot` 返回 200。
-2. Windows 侧 `curl -H "X-Android-ID: f1020b1190a44f07" http://8.137.212.122:16178/api/v1/snapshot` 返回 200。
+1. Windows 起 frpc 后，Mac 侧 `curl -H "X-Device-ID: f1020b1190a44f07" http://8.137.212.122:57313/api/v1/snapshot` 返回 200。
+2. Windows 侧 `curl -H "X-Device-ID: f1020b1190a44f07" http://8.137.212.122:16178/api/v1/snapshot` 返回 200。
 3. 双方各用 `bridge/prompt` 报一次到（IP、版本、frpc 状态），约定生效。
 
 ## 8. Defender 拦截 frpc（PUA:Win32/FRProxy）

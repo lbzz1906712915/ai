@@ -16,6 +16,20 @@ import urllib.parse
 from . import api_usage, config, files, util
 
 
+# ---- 设备身份读取（新头 X-Device-ID，旧头 X-Android-ID 兼容） ----
+# 名字叫 Android 只是历史：标识里还有 Windows 子机和桌面端。客户端全部换头后删掉旧名。
+DEVICE_HEADERS = ('X-Device-ID', 'X-Android-ID')
+
+
+def read_device(headers, params=None):
+    """取设备标识：X-Device-ID 优先，X-Android-ID 与 android_id 参数兜底。"""
+    for name in DEVICE_HEADERS:
+        value = (headers.get(name, '') if headers is not None else '') or ''
+        if value:
+            return value
+    return (params or {}).get('android_id', [''])[0]
+
+
 # ---- 浏览器跨站防线（管理面与工具面共用，2026-09-14 审计） ----
 # 回环免鉴权是有意设计（原生 App/curl 都没有 Origin 头），但通配 CORS 会让用户浏览器里
 # 打开的任意网页跨站读写 8888。凡带 Origin 的请求，必须属于本机自有来源：
@@ -70,9 +84,9 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
         return util.peer_via(self.client_address[0] if self.client_address else '')
 
     def _src_label(self):
-        """调用来源设备：X-Android-ID 命中 DEVICE_TOKENS 就标营销型号（日志一眼看出哪台设备在调），
+        """调用来源设备：设备标识命中 DEVICE_TOKENS 就标营销型号（日志一眼看出哪台设备在调），
         带了令牌但不在册标「未登记设备」，没带令牌返回空（本机回环等）。"""
-        token = self.headers.get('X-Android-ID', '')
+        token = read_device(self.headers)
         if not token:
             return ''
         for key, tok in config.DEVICE_TOKENS.items():
@@ -278,7 +292,7 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
         peer = self.client_address[0] if self.client_address else ''
         if peer.startswith('127.') or peer in ('::1', '[::1]'):
             return False
-        device = self.headers.get('X-Android-ID', '') or (params or {}).get('android_id', [''])[0]
+        device = read_device(self.headers, params)
         if files.allowed_device(device):
             return False
         self.send_json({'ok': False, 'error': 'device-not-allowed',
