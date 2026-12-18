@@ -3,6 +3,16 @@
 同一份代码，Windows 上只多一个 `GUARD_EDITION=lite`：接口面、单元页、排班表都按这张表裁剪，
 范围外的入口在门口就 404，`/help` 里也不显示。
 
+## 换包（这次必须做）
+
+新包比旧包多带 `frpc\frpc.exe` 与 `app\config\frpc-windows.toml`，隧道改由守护托管。
+同一个 zip 名字没变，判断新旧只看一条：解压目录里有没有 `frpc\frpc.exe`。
+
+1. 先停掉这台机器上**原有那条独立的 frpc**（计划任务、快捷方式或手工开的进程）：
+   同一条面板通道只能有一个客户端，留着会和守护拉起的那个抢 `bRNzmoTDEW1v`。
+2. 解压新包覆盖原目录，重跑 `install.ps1`（`config.local.cmd` 会保留）。
+3. 装完打印的地址应是 `http://8.137.212.122:57313`。
+
 ## 现在的样子（Mac 上实测值）
 
 | 项 | full（Mac） | lite（Windows） |
