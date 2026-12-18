@@ -17,7 +17,8 @@ class ControlHelpTest(unittest.TestCase):
         # 路由数量的精确集合由 scripts/validate-contract.py 双向比对，文档与注释都不再抄数字；
         # 下面这串历史只记「哪一轮为什么加减」，别在里面找当前条数。
         # 2026-09-21 模型管理改为库为真相源：2 条 → 4 条（去掉拉上游目录的 sync），34 → 36。
-        # 2026-09-22 b.ai 今日消耗加基线两条（GET 读基线 + POST 补锚），36 → 38。
+        # 2026-09-22 b.ai 今日消耗加基线两条（GET 读基线 + POST 补锚），36 → 38；
+        # 2026-12-18 b.ai 分组与基线接口一并移除。
         # 2026-10-07 静默播放（创作者任务自循环）加 4 条（status/start/stop/login），38 → 42；
         # 2026-10-07 加 1 条 /api/v1/loop/resolve（歌单/歌手/专辑链接解析），42 → 43。
         # 2026-10-25 契约漂移补齐：/api/v1/finger/{frame,algorithm,status} 3 条早已在
@@ -418,8 +419,8 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         rows = cap['data']['units']
         self.assertEqual([u['id'] for u in rows],
                          ['nightly', 'opencode_distill',
-                          'android_keepalive', 'morning_audio', 'bai_baseline'],
-                         '无线设备保活 2026-11-19 起回到定时任务页')
+                          'android_keepalive', 'morning_audio'],
+                         '无线设备保活 2026-11-19 起回到定时任务页；b.ai 基线 2026-12-18 移除')
         self.assertIn('android_keepalive', [u['id'] for u in rows])
         self.assertNotIn('android-keepalive', [u['id'] for u in rows], '不再有服务槽位那份')
         by_id = {u['id']: u['detail'] for u in rows}
@@ -432,13 +433,13 @@ class ScheduleTasksRouteTest(unittest.TestCase):
         self.assertFalse(by_id['nightly']['ai'])
 
     def test_enabled_toggle_persists(self):
-        cap = self._h('POST', '/api/v1/units/bai_baseline/actions/disable', {})
+        cap = self._h('POST', '/api/v1/units/android_keepalive/actions/disable', {})
         self.assertEqual(cap['code'], 200)
         self.assertFalse(cap['data']['task']['enabled'])
         self.assertIsNone(cap['data']['task']['nextRunAt'])     # 停用后不再有下一次
         state = self.schedule._load_state()
-        self.assertIs(state['bai_baseline']['enabled'], False)
-        cap = self._h('POST', '/api/v1/units/bai_baseline/actions/enable', {})
+        self.assertIs(state['android_keepalive']['enabled'], False)
+        cap = self._h('POST', '/api/v1/units/android_keepalive/actions/enable', {})
         self.assertEqual(cap['code'], 200)
         self.assertIsInstance(cap['data']['task']['nextRunAt'], int)
 

@@ -26,7 +26,7 @@ class ModelsTest(unittest.TestCase):
         self.addCleanup(self.db_patch.stop)
         model_store.reset_connection()
         self.addCleanup(model_store.reset_connection)
-        model_store.replace_provider('bai', [
+        model_store.replace_provider('opencode-zen', [
             {'id': 'glm-5.3', 'name': 'glm', 'contextWindow': 524288, 'maxTokens': 131072},
             {'id': 'qwen3.8', 'name': 'Qwen', 'contextWindow': 128000, 'maxTokens': 65536},
         ])
@@ -36,7 +36,7 @@ class ModelsTest(unittest.TestCase):
             return fn(*args, **kwargs)
 
     def _models(self, payload):
-        return {m['id']: m for p in payload['providers'] if p['id'] == 'bai'
+        return {m['id']: m for p in payload['providers'] if p['id'] == 'opencode-zen'
                 for m in p['models']}
 
     # ---- 读取 ----
@@ -47,7 +47,7 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual(self._models(payload),
                          {'glm-5.3': {'id': 'glm-5.3', 'name': 'glm', 'enabled': True},
                           'qwen3.8': {'id': 'qwen3.8', 'name': 'Qwen', 'enabled': True}})
-        self.assertEqual(payload['providers'][0]['name'], 'b.ai')
+        self.assertEqual(payload['providers'][0]['name'], 'OpenCode')
         self.assertTrue(payload['providers'][0]['configured'])
 
     def test_module_has_no_external_projection_surface_left(self):
@@ -68,24 +68,24 @@ class ModelsTest(unittest.TestCase):
     # ---- 开关只动库 ----
 
     def test_disable_and_enable_toggle_the_store_flag(self):
-        out = self._run(model_catalog.set_enabled, 'bai', 'qwen3.8', False)
+        out = self._run(model_catalog.set_enabled, 'opencode-zen', 'qwen3.8', False)
         self.assertFalse(self._models(out)['qwen3.8']['enabled'])
-        self.assertFalse(model_store.get_model('bai', 'qwen3.8')['enabled'])
-        out = self._run(model_catalog.set_enabled, 'bai', 'qwen3.8', True)
+        self.assertFalse(model_store.get_model('opencode-zen', 'qwen3.8')['enabled'])
+        out = self._run(model_catalog.set_enabled, 'opencode-zen', 'qwen3.8', True)
         self.assertTrue(self._models(out)['qwen3.8']['enabled'])
 
     def test_change_payload_has_no_projection_key(self):
         """回包只有清单本身：投影层移除后不许再冒出 projection 字段。"""
-        out = self._run(model_catalog.set_enabled, 'bai', 'qwen3.8', False)
+        out = self._run(model_catalog.set_enabled, 'opencode-zen', 'qwen3.8', False)
         self.assertNotIn('projection', out)
 
     # ---- 增删改与硬线 ----
 
     def test_upsert_adds_model_with_params(self):
-        out = self._run(model_catalog.upsert_model, 'bai', 'deepseek-v4.1-flash',
+        out = self._run(model_catalog.upsert_model, 'opencode-zen', 'deepseek-v4.1-flash',
                         name='DeepSeek-Flash', context_window=524288, max_tokens=131072)
         self.assertTrue(self._models(out)['deepseek-v4.1-flash']['enabled'])
-        stored = model_store.get_model('bai', 'deepseek-v4.1-flash')
+        stored = model_store.get_model('opencode-zen', 'deepseek-v4.1-flash')
         self.assertEqual((stored['name'], stored['contextWindow'], stored['maxTokens']),
                          ('DeepSeek-Flash', 524288, 131072))
 
@@ -96,41 +96,43 @@ class ModelsTest(unittest.TestCase):
         stored = model_store.get_model('deepseek-official', 'deepseek-v4')
         self.assertEqual((stored['name'], stored['contextWindow'], stored['maxTokens']),
                          ('DeepSeek V4', 1048576, 131072))
-        # 元衡分组已删除：再按这个 provider 写模型必须被拒，不会被偷偷加回来
+        # 元衡、b.ai 分组已删除：再按这些 provider 写模型必须被拒，不会被偷偷加回来
         with self.assertRaises(ValueError):
             model_catalog.upsert_model('meta', 'gpt-6.1-sol', name='SOL')
+        with self.assertRaises(ValueError):
+            model_catalog.upsert_model('bai', 'deepseek-v4.1-flash', name='DeepSeek-Flash')
 
     def test_upsert_keeps_unspecified_fields_and_rejects_bad_params(self):
-        self._run(model_catalog.upsert_model, 'bai', 'qwen3.8', max_tokens=32768)
-        stored = model_store.get_model('bai', 'qwen3.8')
+        self._run(model_catalog.upsert_model, 'opencode-zen', 'qwen3.8', max_tokens=32768)
+        stored = model_store.get_model('opencode-zen', 'qwen3.8')
         self.assertEqual((stored['name'], stored['contextWindow'], stored['maxTokens']),
                          ('Qwen', 128000, 32768))
         for bad in ({'context_window': 0}, {'max_tokens': -1}, {'name': '  '}):
             with self.assertRaises(ValueError):
-                self._run(model_catalog.upsert_model, 'bai', 'qwen3.8', **bad)
+                self._run(model_catalog.upsert_model, 'opencode-zen', 'qwen3.8', **bad)
 
     def test_enable_unknown_model_is_rejected(self):
         """库里没有的模型不能靠开关凭空启用：不去上游问，要加就 upsert 带参数加。"""
         with self.assertRaisesRegex(ValueError, '新增模型请用 upsert'):
-            self._run(model_catalog.set_enabled, 'bai', 'gpt-5.6-sol', True)
-        self.assertIsNone(model_store.get_model('bai', 'gpt-5.6-sol'))
+            self._run(model_catalog.set_enabled, 'opencode-zen', 'gpt-5.6-sol', True)
+        self.assertIsNone(model_store.get_model('opencode-zen', 'gpt-5.6-sol'))
 
     def test_last_enabled_model_cannot_be_disabled(self):
         """每组至少留一个启用模型：关到最后一个就拦住。"""
-        self._run(model_catalog.set_enabled, 'bai', 'qwen3.8', False)
+        self._run(model_catalog.set_enabled, 'opencode-zen', 'qwen3.8', False)
         with self.assertRaisesRegex(ValueError, '至少保留一个'):
-            self._run(model_catalog.set_enabled, 'bai', 'glm-5.3', False)
-        self.assertTrue(model_store.get_model('bai', 'glm-5.3')['enabled'])
+            self._run(model_catalog.set_enabled, 'opencode-zen', 'glm-5.3', False)
+        self.assertTrue(model_store.get_model('opencode-zen', 'glm-5.3')['enabled'])
 
     def test_last_enabled_model_cannot_be_removed(self):
-        self._run(model_catalog.set_enabled, 'bai', 'qwen3.8', False)
+        self._run(model_catalog.set_enabled, 'opencode-zen', 'qwen3.8', False)
         with self.assertRaisesRegex(ValueError, '至少保留一个'):
-            self._run(model_catalog.remove_model, 'bai', 'glm-5.3')
+            self._run(model_catalog.remove_model, 'opencode-zen', 'glm-5.3')
 
     def test_remove_drops_from_store(self):
         """删掉即从清单消失。"""
-        out = self._run(model_catalog.remove_model, 'bai', 'qwen3.8')
-        self.assertIsNone(model_store.get_model('bai', 'qwen3.8'))
+        out = self._run(model_catalog.remove_model, 'opencode-zen', 'qwen3.8')
+        self.assertIsNone(model_store.get_model('opencode-zen', 'qwen3.8'))
         self.assertEqual(sorted(self._models(out)), ['glm-5.3'])
         self.assertEqual(self._run(model_catalog.list_models)['providers'][0]['models'],
                          [{'id': 'glm-5.3', 'name': 'glm', 'enabled': True}])

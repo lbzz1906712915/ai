@@ -9,7 +9,7 @@
   `?module=资产` 取那一组，`?full=1` 全量；工具面详情在 tools 键），
   机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=guard）。
 
-- 服务名/版本：`guard` / `2.0.0`（见 guard/config.py，两面共用）
+- 服务名/版本：`guard` / `2.0.3`（见 guard/config.py，两面共用）
 - 自启：LaunchAgent `com.guard.daemon`（launchd 指向本目录 `guard.py`）
 - 守护自身日志：`~/.guard/guard.log`（统一 logging，5MB × 3 轮转）
 - 服务运行日志：`~/AI/Core/state/logs/unified-{name}.log`
@@ -52,8 +52,6 @@ guard/
     ├── schedule.py              # 统一排班与运行记录
     ├── cleanup.py / git_daily.py   # 调度任务本体
     ├── frp88.py / tunnel.py     # 隧道平台与运行日志
-    ├── quota_relay.py           # 供应商额度定向转发
-    ├── bai_quota.py               # b.ai 基线
     ├── log.py / util.py         # 日志和公共方法
     ├── platform/                # 平台适配层：ps/lsof/launchctl/ioreg/dns-sd/afplay 等系统命令只在这里出现
     │                            #   base.py 公共执行器；macos.py 现网实现；windows.py 迁移用等价实现
@@ -130,7 +128,7 @@ curl http://127.0.0.1:8888/help
 | 守护级开关（自动拉起） | `GET/POST /api/v1/settings`，body `{"autoRelaunch": true\|false}` |
 | 服务日志 | `GET /api/v1/logs?port=10585&limit=20&before=N` |
 | 隧道额度 | `GET /api/v1/tunnel/quota` |
-| 额度页密钥（App 拿一次后自己直连四家供应商读余额；b.ai 直连不到，另带 Mac 侧借道出口（守护定向转发口优先，Clash 局域网端口兜底），两条路都不通那一行显示「未代理」） | `GET /api/v1/providers/credentials` |
+| 额度页密钥（App 拿一次后自己直连各家供应商读余额） | `GET /api/v1/providers/credentials` |
 | 隧道签到 | `POST /api/v1/tunnel/checkin` |
 | 定时任务清单 | `GET /api/v1/units?kind=task`（只读本地排班与运行记录，不碰上游，秒回；`detail` 即任务行） |
 | 单个任务执行情况 | `GET /api/v1/units/{id}`（`detail` + `runs` 最近运行流水 + `runStats` 成败计数） |

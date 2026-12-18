@@ -1,9 +1,4 @@
 layer	guard/services/dictation.py 引用了 subprocess —— services/ 只做业务：外部世界走 ports/
-literal-ip	guard/bai_proxy.py:1 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bai_proxy.py:141 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bai_proxy.py:147 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bai_proxy.py:40 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/bai_quota.py:45 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/bridge.py:783 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/browser.py:11 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/env_control.py:186 硬编码地址 17.0.21.1，提到 config
@@ -12,10 +7,6 @@ literal-ip	guard/opencode_bridge.py:11 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:17 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opencode_bridge.py:594 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/platform/windows.py:89 硬编码地址 1.1.1.1，提到 config
-literal-ip	guard/quota_relay.py:130 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/quota_relay.py:133 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/quota_relay.py:179 硬编码地址 0.0.0.0，提到 config
-literal-ip	guard/quota_relay.py:185 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/tokenhub_proxy.py:1 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/tokenhub_proxy.py:10 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/tokenhub_proxy.py:199 硬编码地址 127.0.0.1，提到 config

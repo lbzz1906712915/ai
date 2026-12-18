@@ -17,7 +17,7 @@ import threading
 from . import config, model_store, opengo_catalog
 
 # 供应商 id → 展示名兜底。
-_PROVIDER_NAMES = {'bai': 'b.ai', 'deepseek-official': 'DeepSeek', 'cmd': 'Command Code',
+_PROVIDER_NAMES = {'deepseek-official': 'DeepSeek', 'cmd': 'Command Code',
                    'opencode-zen': 'OpenCode', 'tokenhub': 'TokenHub'}
 
 _LOCK = threading.RLock()
@@ -62,7 +62,7 @@ def _bridge_default_model():
         return None
     if not isinstance(s, dict):
         return None
-    ref = str(s.get('model') or '').strip()  # 形如 "bai/deepseek-v4.1-flash"
+    ref = str(s.get('model') or '').strip()  # 形如 "opencode-go/deepseek-v4.1-flash"
     pid, sep, mid = ref.partition('/')
     if not sep or not pid or not mid:
         return None
@@ -123,7 +123,7 @@ def _engine_providers():
     /provider。模型库四家仍按原口径跟在后面，库里的开关照旧生效。
 
     返回 (providers, errors, notes, variants)：variants 是 {(bridge provider, model id): [档位]}，
-    给模型库那几家复用（cmd/b.ai 等模型本身就在引擎清单里，只是分组由库决定）。
+    给模型库那几家复用（cmd 等模型本身就在引擎清单里，只是分组由库决定）。
     任一来源失败只记错误不抛——模型页不能整页空白。
     """
     providers, errors, notes = [], [], []

@@ -68,6 +68,10 @@ _MGMT = (
     ('POST', '/api/v1/units/{id}/actions/{verb}'),
     ('GET', '/api/v1/settings'),
     ('POST', '/api/v1/settings'),
+    # 自更新：检测 Mac 更新通道、拉包、换新重启
+    ('GET', '/api/v1/update'),
+    ('POST', '/api/v1/update/check'),
+    ('POST', '/api/v1/update/apply'),
     # 记忆
     ('GET', '/api/v1/memory'),
     # Bridge 聊天与事件流

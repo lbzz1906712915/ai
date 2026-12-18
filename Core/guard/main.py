@@ -9,9 +9,13 @@ import signal
 import threading
 import time
 
-from . import (android_mdns_listen, api_doc_md, api_usage, bai_proxy, chat_contract, config,
-               control, edition, log, platform as host, proc, quota_relay,
-               runtime, schedule, snapshot, tokenhub_proxy, tools)
+from . import (api_doc_md, api_usage, chat_contract, config,
+               control, edition, log, platform as host, proc,
+               runtime, schedule, snapshot, tokenhub_proxy, tools, update)
+
+if not edition.lite():
+    # mDNS 上线监听是 macOS 本机能力（dns-sd / adb 保活）；Windows 精简版不带也不启动。
+    from . import android_mdns_listen
 
 # 主控制面 server 引用：信号处理器用它触发 serve_forever 优雅退出。
 _CONTROL_SERVER = None
@@ -24,10 +28,9 @@ def shutdown(*_):
     # 本守护托管的子服务里非 DETACHED 的必须回收，避免退出后遗留
     # （DETACHED 含 bridge：守护重启不连坐聊天桥，2026-11-05 换代 OpenCode；旧聊天桥进程已随 Pi 退役删除）。
     proc.stop_all()
-    # 额度转发口跑在本进程的线程里，退出时显式收掉，不让 LISTEN 留在端口上
-    quota_relay.stop()
-    android_mdns_listen.stop()  # mDNS 监听子进程跟守护一起收
-    bai_proxy.stop()
+    # 转发口跑在本进程的线程里，退出时显式收掉，不让 LISTEN 留在端口上
+    if not edition.lite():
+        android_mdns_listen.stop()  # mDNS 监听子进程跟守护一起收
     tokenhub_proxy.stop()
     # serve_forever 只认 server.shutdown() 置位的停止标志；不在标志位上它永远轮询，
     # 进程就会挂着不退（SIGTERM 卡死）。shutdown() 会阻塞到循环退出，信号处理器
@@ -117,19 +120,19 @@ def main():
     # 定时任务统一排班：情绪面样本/临时目录清理/88FRP 签到等，
     # 清单、开关、触发时刻与重试都在 schedule.py（守护 App「定时任务」页管理，无需重启）。
     schedule.start()
+    update.start()  # Windows 精简版：定时查更新通道并自动拉包换新（Mac full 直接跳过）
     # 聊天轮次提醒音：让聊天域事件中枢常驻（没人订阅也不退出），
     # 这样手机没开 App 时"一轮任务结束"仍能立刻响一声（见 chat_contract.Hub.always_on）。
     try:
         chat_contract.hub().always_on()
     except Exception as exc:  # noqa: BLE001 — 提醒旁路起不来不能拖垮守护
         logger.warning(f'聊天提醒中枢启动失败（提醒音将不可用）：{exc}')
-    android_mdns_listen.start()  # 设备上线 mDNS 事件 → 立即跑一轮保活（无轮询，见模块注释）
+    if not edition.lite():
+        android_mdns_listen.start()  # 设备上线 mDNS 事件 → 立即跑一轮保活（无轮询，见模块注释）
     # 设备发现预热：/status 快路的缓存先在后台算一版，守护重启后的第一个下拉不等冷缓存
     snapshot.device_discovery_cached(warm=True)
     api_usage.start()  # 接口调用热度计数（接口文档页数据源）：加载历史 + 60 秒脏刷盘线程
     threading.Thread(target=_sync_api_docs, daemon=True).start()  # 接口文档静态正文跟上规格
-    quota_relay.start()  # 额度页 b.ai 的定向转发口（只放行 api.b.ai:443，见 quota_relay.py）
-    bai_proxy.start()  # Bridge（opencode）侧 b.ai 回环转发口（Node 直连被 DNS 污染，见 bai_proxy.py）
     tokenhub_proxy.start()  # TokenHub 定向转发口（上游默认边缘证书过期，见 tokenhub_proxy.py）
     # 额度页不再有守护侧轮询：App 首次进页面取一次凭证，之后各家余额由手机直连（见 snapshot.provider_credentials）
     # 单监听双面（2026-09-06 端口统一）：8888 同时承载管理路由与工具路由。

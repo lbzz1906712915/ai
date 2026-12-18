@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <# 停止并注销 FangcunGuard 计划任务；运行时不删除（assets/runtime 留在仓库里）。 #>
 $ErrorActionPreference = 'Stop'
 $TaskName = 'FangcunGuard'

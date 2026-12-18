@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
   方寸守护 Windows 安装（当前用户级，不需要管理员）：
   - 在包目录写 config.local.cmd（数据根与端口），启动脚本每次先读它；
@@ -113,5 +113,5 @@ if ($ok) {
         Write-Host "手机里添加设备：$ip`:$Port"
     }
 } else {
-    Write-Warning "守护还没监听 $Port，查看日志：$DataRoot\Core\state\guard.log"
+    Write-Warning "守护还没监听 $Port，查看日志：$DataRoot\Core\state\guard.log（控制台输出在 guard-console.log）"
 }

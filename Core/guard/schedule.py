@@ -19,9 +19,12 @@ import subprocess
 import threading
 import time
 
-from . import (bai_quota, cleanup, config, dream, edition, frp88, git_daily, log,
-               morning_audio, opencode_bridge, opencode_distill, platform as host, proc,
+from . import (cleanup, config, dream, edition, frp88, git_daily, log,
+               opencode_bridge, opencode_distill, platform as host, proc,
                runtime, snapshot, util)
+
+if not edition.lite():
+    from . import morning_audio
 
 WEEKDAY_NAMES = '一二三四五六日'   # Python weekday()：0=周一 … 6=周日
 ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
@@ -768,11 +771,6 @@ _register('morning_audio', '时政早听', '学习',
           lambda logger: _normalize('morning_audio', morning_audio.play_once),
           config.MORNING_AUDIO_TIME, max_retries=0,
           retires_on=config.MORNING_AUDIO_RETIRES_ON, late_minutes=30)
-_register('bai_baseline', 'b.ai 余额快照', '额度',
-          '记录 b.ai 余额基线，用来算 App 上的今日消耗。',
-          lambda logger: _normalize('bai_baseline', bai_quota.snapshot), config.BAI_BASELINE_TIME,
-          done=bai_quota.anchored_today, done_local=True,
-          retry_in=600, max_retries=6, run_on_start=True)
 # 漫剧追更不做后台定时（2026-12-06 用户定）：进页面/刷新时当场查一次就够，
 # 上游是社区逆向接口，没必要在后台每 3 小时空打一遍。
 

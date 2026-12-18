@@ -64,8 +64,6 @@ DEFAULT_ON = frozenset({
     'POST /api/v1/settings',
     'GET /api/v1/models',
     'GET /api/v1/providers/credentials',
-    'GET /api/v1/quota/baseline',
-    'POST /api/v1/quota/baseline',
     # 语音听写：出门在外也用手机说话
     'POST /api/v1/asr/warm',
     'POST /api/v1/asr/dictate',

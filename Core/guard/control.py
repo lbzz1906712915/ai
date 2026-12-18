@@ -7,7 +7,7 @@
 import urllib.parse
 
 from . import api_usage, config, edition
-from .api import (AsrApi, BridgeApi, FilesApi, LogsApi, ManjuApi, MediaApi,
+from .api import (AsrApi, BridgeApi, DownloadApi, FilesApi, LogsApi, ManjuApi, MediaApi,
                   RulesApi, ServicesApi, SkillsApi, SystemApi, UnitsApi)
 from .http_base import BaseHandler, request_origin  # noqa: F401 — 对外仍是 control.request_origin
 
@@ -114,9 +114,10 @@ def control_help():
             {'method': 'POST', 'path': '/api/v1/scan/pdf'},
             {'method': 'POST', 'path': '/api/v1/settings'},
             {'method': 'GET', 'path': '/api/v1/settings'},
+            {'method': 'GET', 'path': '/api/v1/update'},
+            {'method': 'POST', 'path': '/api/v1/update/check'},
+            {'method': 'POST', 'path': '/api/v1/update/apply'},
             {'method': 'POST', 'path': '/api/v1/tunnel/checkin'},
-            {'method': 'GET', 'path': '/api/v1/quota/baseline'},
-            {'method': 'POST', 'path': '/api/v1/quota/baseline'},
             {'method': 'GET', 'path': '/api/v1/websearch/status'},
             {'method': 'GET', 'path': '/api/v1/bridge/sessions'},
             {'method': 'POST', 'path': '/api/v1/bridge/abort'},
@@ -180,9 +181,11 @@ def control_help():
                 '/api/v1/tunnel/route': '接口隧道开关',
                 '/api/v1/tunnel/quota': '隧道配额',
                 '/api/v1/providers/credentials': '额度密钥',
-                '/api/v1/quota/baseline': 'b.ai 基线',
                 '/api/v1/discovery': '路由探测',
                 '/api/v1/settings': '守护开关',
+                '/api/v1/update': '守护更新状态',
+                '/api/v1/update/check': '检查守护更新',
+                '/api/v1/update/apply': '拉取守护更新',
                 '/api/v1/websearch/status': '联网搜索服务自述',
                 '/api/v1/bridge/sessions': 'Bridge 会话列表',
                 '/api/v1/bridge/session': 'Bridge 会话历史',
@@ -281,8 +284,7 @@ for _m, _rs in {
     '隧道': [('mgmt', 'GET', '/api/v1/tunnel/quota'), ('mgmt', 'GET', '/api/v1/tunnel/overview'),
              ('mgmt', 'POST', '/api/v1/tunnel/checkin'),
              ('mgmt', 'POST', '/api/v1/tunnel/route')],
-    '额度': [('mgmt', 'GET', '/api/v1/providers/credentials'),
-             ('mgmt', 'GET', '/api/v1/quota/baseline'), ('mgmt', 'POST', '/api/v1/quota/baseline')],
+    '额度': [('mgmt', 'GET', '/api/v1/providers/credentials')],
     '模型': [('mgmt', 'GET', '/api/v1/models'),
              ('mgmt', 'POST', '/api/v1/models/toggle'),
              ('mgmt', 'POST', '/api/v1/models/upsert'),
@@ -358,6 +360,9 @@ for _m, _rs in {
                ('mgmt', 'GET', '/api/v1/browser/downloads'),
                ('mgmt', 'POST', '/api/v1/browser/downloads/delete')],
     '系统': [('mgmt', 'GET', '/help'), ('mgmt', 'GET', '/api/v1/mac/processes'),
+             ('mgmt', 'GET', '/api/v1/update'),
+             ('mgmt', 'POST', '/api/v1/update/check'),
+             ('mgmt', 'POST', '/api/v1/update/apply'),
              ('mgmt', 'POST', '/api/v1/mac/processes/close'),
              ('mgmt', 'GET', '/api/v1/mac/volume'), ('mgmt', 'POST', '/api/v1/mac/volume'),
              ('mgmt', 'GET', '/api/v1/api-docs'),
@@ -384,7 +389,7 @@ _HELP_HINTS = {
     '资产': '受管单元（服务/任务/运行时）、启停动作、运行记录、保活开关',
     '日志': '控制操作日志与各服务日志、实时流',
     '隧道': '内网穿透额度、总览与签到',
-    '额度': '供应商密钥读取与 b.ai 今日消耗基线',
+    '额度': '供应商密钥读取',
     '模型': '模型库开关与增删',
     '文件': '目录浏览、文本读写、压缩、上传与临时分享链接',
     '规则': 'AGENTS.md 逐条规则：清单、编辑与删除（只改点中的那一块）',
@@ -561,7 +566,7 @@ def _api_docs_payload(with_spec=False):
 
 
 class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, BridgeApi,
-              UnitsApi, AsrApi, RulesApi, SkillsApi, ManjuApi):
+              UnitsApi, AsrApi, RulesApi, SkillsApi, ManjuApi, DownloadApi):
     def do_GET(self):
         # 管理面兜底：任何异常都要回 JSON，不能让连接凭空中断（与工具面同一纪律）
         try:
@@ -618,7 +623,7 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
             # 而页面子资源（js/css）由 WebView 自动请求、带不上设备标识。
             self._send_h5(parsed.path)
             return
-        if parsed.path.startswith('/dl/'):
+        if not edition.lite() and parsed.path.startswith('/dl/'):
             # 安装包下载同样先于设备校验：手机点链接就能下，没有业务数据可泄露。
             self._send_dl(parsed.path)
             return
@@ -707,8 +712,8 @@ class Handler(BaseHandler, SystemApi, MediaApi, FilesApi, LogsApi, ServicesApi, 
         if urllib.parse.urlparse(self.path).path.rstrip('/') == '/api/v1/files/upload':
             self._handle_files_upload()
             return
-        # 语音输入同理：正文是裸 PCM，不是 JSON
-        if urllib.parse.urlparse(self.path).path.rstrip('/') == '/api/v1/asr/dictate':
+        # 语音输入同理：正文是裸 PCM，不是 JSON（仅 full 版；lite 已在白名单 404）
+        if not edition.lite() and urllib.parse.urlparse(self.path).path.rstrip('/') == '/api/v1/asr/dictate':
             self._handle_dictate()
             return
         body = self.read_json_body(body_cap)

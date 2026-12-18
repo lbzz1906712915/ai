@@ -122,11 +122,11 @@ class DedicatedSessionModelTest(unittest.TestCase):
     def test_passes_model_through(self):
         with mock.patch.object(distill.bridge, 'send_prompt',
                                return_value={'sessionId': 'ses_x'}) as sender:
-            sid = distill._open_dedicated_session('hi', 'bai', 'deepseek-v4.1-flash')
+            sid = distill._open_dedicated_session('hi', 'opencode-go', 'deepseek-v4.1-flash')
         self.assertEqual(sid, 'ses_x')
         kwargs = sender.call_args.kwargs
         self.assertEqual((kwargs['provider'], kwargs['model']),
-                         ('bai', 'deepseek-v4.1-flash'))
+                         ('opencode-go', 'deepseek-v4.1-flash'))
 
 
 class FallbackModelTest(unittest.TestCase):

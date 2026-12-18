@@ -112,7 +112,7 @@ def _is_abort_error(raw):
 def friendly_error(raw):
     """把模型/供应商的原始报错翻成普通用户看得懂的大白话。
 
-    上游原文长这样（b.ai 额度用尽）：
+    上游原文长这样（供应商额度用尽）：
         403: {"code":"model_forbidden","message":"您当前请求模型所对应套餐的周额度已经用尽…"}
     直接端上展示等于把 JSON 甩给用户。这里统一出口：能识别的错误码给一句人话，
     认不出的原样透传（本身已是中文短句的，如"等待 bridge 回答超时"）。
@@ -1118,7 +1118,7 @@ def _session_model(s):
     """会话自己的模型 → 端上口径 {'provider', 'model', 'variant'?}；没有则 None。
 
     2026-12-02 用户定：每个会话各用各的模型，切会话要跟着换。引擎 `/session`
-    每条都带 model{providerID,id,variant}，这里原样回`providerID`（cmd/bai/opencode-go…），
+    每条都带 model{providerID,id,variant}，这里原样回`providerID`（cmd/opencode-go…），
     由端上按 /api/v1/models 的 bridgeProvider 映射回分组 id——守护不猜分组，
     免得两套映射表的真相源分叉。
     variant 为 'default' 等于没选档位，不回字段。

@@ -80,25 +80,14 @@ SVG_PREVIEW_DIR = _env_dir('GUARD_SVG_PREVIEW_DIR', str(STATE_DIR / 'svg-preview
 DL_ROOT = _env_dir('GUARD_DL_ROOT', str(pathlib.Path(__file__).resolve().parent.parent / 'dl'))
 
 # VAULT_FILE / 凭据读取函数见文末「配置库（vault）只读回落」一节。
-# b.ai 只放行推理路径与 /v1/balance，其余 /v1/* 一律 403：额度走 API Key 直读，不用网页账号密码。
-BAI_API_BASE = os.environ.get('GUARD_BAI_API_BASE', 'https://api.b.ai')
 # Command Code（GOAT 订阅）：额度走同一 host 下的 /alpha/billing/credits（命令行客户端 /usage 用的就是这条），
 # 推理走 /provider/v1。两者同域，故只下发一个 base，App 自己拼路径。
 CMD_API_BASE = os.environ.get('GUARD_CMD_API_BASE', 'https://api.commandcode.ai')
 # TokenHub 套餐额度在控制台站（不是推理域名 api.tokenhub.market）：GET /api/me/packages 用同一把
 # master key 鉴权，回包第一张卡就是当前套餐（total_quota / remaining_quota）。
 TOKENHUB_API_BASE = os.environ.get('GUARD_TOKENHUB_API_BASE', 'https://tokenhub.cash')
-# 额度页里 api.b.ai 手机直连不到（2026-09-18 实测：DNS 被投毒成 Facebook/Twitter 段地址，三档 IP 全部 TLS 握手失败），
-# 必须借这台 Mac 上 Clash Verge 的混合端口。守护把代理地址随凭证一起下发，App 只对这几家走代理，其余仍直连。
+# 本机 Clash Verge 混合端口，未探测到系统代理时兜底。
 QUOTA_PROXY_PORT = int(os.environ.get('GUARD_QUOTA_PROXY_PORT', '7897'))
-QUOTA_PROXY_PROVIDERS = ('bai',)
-# 额度页 b.ai 的定向转发口（见 quota_relay.py）：守护常驻监听，只放行 api.b.ai:443 的 CONNECT
-# 转给上面的 QUOTA_PROXY_PORT。存在理由不是替代 Clash，而是不再赌 Clash Verge 那个会被它自己
-# 写回 false 的 allow-lan——Clash 只留环回也行，手机连的是守护这一口。
-QUOTA_RELAY_PORT = int(os.environ.get('GUARD_QUOTA_RELAY_PORT', '8899'))
-# 单条隧道字节上限与同时在途隧道数：转发口对局域网开着，这两条把蹭出口的空间压掉
-QUOTA_RELAY_MAX_BYTES = int(os.environ.get('GUARD_QUOTA_RELAY_MAX_BYTES', str(8 * 1024 * 1024)))
-QUOTA_RELAY_MAX_TUNNELS = int(os.environ.get('GUARD_QUOTA_RELAY_MAX_TUNNELS', '4'))
 
 _PROXY_EGRESS_CACHE = [0.0, QUOTA_PROXY_PORT]
 
@@ -128,11 +117,6 @@ def proxy_egress_port():
     _PROXY_EGRESS_CACHE[0] = now
     _PROXY_EGRESS_CACHE[1] = port
     return port
-
-# Bridge（opencode）侧的 b.ai 转发口（见 bai_proxy.py）：api.b.ai 的 DNS 被污染，Node 客户端直连永远握手失败，
-# 而 opencode 不读 macOS 系统代理（只有 Python 读），所以守护在自己回环上开一条窄转发口，
-# opencode.json 里 bai provider 的 baseUrl 指到这里。只绑 127.0.0.1。
-BAI_PROXY_PORT = int(os.environ.get('GUARD_BAI_PROXY_PORT', '8898'))
 
 # TokenHub 的定向转发口（见 tokenhub_proxy.py）：api.tokenhub.market 的权威 DNS 只回
 # 159.75.184.200，那台证书 2026-12-07 02:26 UTC 起过期；同域名 82.157.103.235 证书有效。
@@ -168,10 +152,9 @@ OPENCODE_FREE_VENDOR_PREFIXES = (('deepseek', 'deepseek'), ('glm', 'zhipuai'), (
 # 模型库（models.db）的供应商 id → Bridge（opencode）侧 provider id。
 # App 的聊天页与额度页共用同一份模型库（守卫同一口径：能选的就是额度页里开着的那几个），
 # 但 opencode 的 provider 命名不同：模型库 deepseek-official 在 opencode.json 里叫 deepseek
-# （TokenHub 分组 2026-11-14 按用户要求整组删除，别名一并移除）。选中的模型按这张表翻译后再传入 prompt。
+# （TokenHub 分组 2026-11-14、b.ai 分组 2026-12-18 按用户要求整组删除）。选中的模型按这张表翻译后再传入 prompt。
 BRIDGE_PROVIDER_ALIAS = {
     'deepseek-official': 'deepseek',
-    'bai': 'bai',
 }
 
 
@@ -225,10 +208,10 @@ def provider_api_key(provider_id):
     """LLM 供应商密钥：环境变量最高，其次 vault（现结构→历史 categories 兜底）。
 
     环境变量名以 vault 条目自带的 apiKeyEnv 为准，写死的映射只兜没有该字段的旧条目：
-    后加供应商（如 b.ai）不必回来改这张表。
+    后加供应商不必回来改这张表。
     """
     entries = [p for p in _provider_entries(vault_data()) if p.get('id') == provider_id]
-    legacy_env = {'deepseek': 'DEEPSEEK_API_KEY', 'bai': 'BAI_API_KEY'}
+    legacy_env = {'deepseek': 'DEEPSEEK_API_KEY'}
     env_name = next((p.get('apiKeyEnv') for p in entries if isinstance(p.get('apiKeyEnv'), str) and p['apiKeyEnv']),
                     legacy_env.get(provider_id))
     if env_name and os.environ.get(env_name):
@@ -268,11 +251,6 @@ CHECKIN_STATE_FILE = STATE_DIR / '88frp-checkin-state.json'
 TUNNEL_ROUTE_STATE_FILE = STATE_DIR / '88frp-route.json'
 # 官方总用量只有两位小数；锚定（官方值+当日字节增量）推算精确用量，锚点落盘跨重启。
 TUNNEL_USED_ANCHOR_FILE = STATE_DIR / '88frp-used-anchor.json'
-
-# b.ai 上游只给余额、没有"今日用量"（/v1/* 除推理路径与 /v1/balance 一律 403），今日消耗只能做差值：
-# 每天 0 点记一次余额当基线，App 读到的当前余额减基线就是今天花的（见 bai_quota.py）。
-BAI_BASELINE_FILE = _env_dir('GUARD_BAI_BASELINE_FILE', str(STATE_DIR / 'bai-quota-baseline.json'))
-BAI_BASELINE_TIME = os.environ.get('GUARD_BAI_BASELINE_TIME', '00:00')
 
 # ---- 长期记忆真相源（engramory 管辖；工具面 /v1/memory 检索与归档校验） ----
 MEMORY_ROOT = _env_dir('GUARD_MEMORY_DIR', str(AI_ROOT / 'knowledge'))
@@ -426,7 +404,7 @@ MORNING_AUDIO_FILE = os.environ.get('GUARD_MORNING_AUDIO_FILE',
                                     str(AI_ROOT / 'output' / '时政早听.mp3'))
 OPENCODE_DISTILL_TIME = os.environ.get('GUARD_OPENCODE_DISTILL_TIME', '03:00')
 # 提炼专用会话用哪几档模型（2026-12-15 用户定：不固定一家，不能用了就往下换一家）。
-# 顺序：OpenCode free → OpenCode Go → Command Code；bai 不进候选。
+# 顺序：OpenCode free → OpenCode Go → Command Code。
 # 免费档放最前是为省额度，耗尽就换付费档，付费档也挂才去 Command Code。
 # 格式 "provider/model"（模型 id 里带斜杠就多切一刀，按第一刀分家）；聊天页当时选哪档与夜里无关。
 OPENCODE_DISTILL_MODELS = tuple(spec.strip() for spec in os.environ.get(
@@ -466,7 +444,18 @@ TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所
 
 # ---- 服务身份（一个进程、两个监听面共用） ----
 GATEWAY_NAME = 'guard'
-GATEWAY_VERSION = '2.0.0'
+GATEWAY_VERSION = '2.0.3'
+
+# ---- 自更新（Windows 精简版）----
+# 更新通道：默认从 Mac 的公网入口取 /dl/versions.json（清单里 project=fangcun-win64 那条）；
+# 地址可被 GUARD_UPDATE_MANIFEST_URL 整条覆盖，或只换端口（Mac 管理面隧道端口）。
+# Windows 自己的 frpc 配置里有 serverAddr，IP 跟随换节点，不另写死一份。
+UPDATE_MANIFEST_URL = os.environ.get('GUARD_UPDATE_MANIFEST_URL', '').strip()
+UPDATE_SOURCE_PORT = int(os.environ.get('GUARD_UPDATE_SOURCE_PORT', '16178'))
+UPDATE_INTERVAL_SEC = int(os.environ.get('GUARD_UPDATE_INTERVAL_SEC', '3600'))
+UPDATE_AUTO = (os.environ.get('GUARD_UPDATE_AUTO', '1').strip().lower()
+               not in ('0', 'false', 'no', 'off'))
+UPDATE_MANIFEST_PROJECT = 'fangcun-win64'
 
 # ---- 服务发现路径 ----
 # 规范路径是 /.well-known/guard.json。旧名 /.well-known/dsh.json 作为兼容别名保留：

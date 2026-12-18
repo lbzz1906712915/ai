@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
   方寸守护 Windows 安装（当前用户级）：
   - 用系统 Python 跑 guard.bootstrap，把运行时装进仓库内 assets/runtime；

@@ -88,7 +88,7 @@ class CatalogTest(unittest.TestCase):
         self.assertIn('healthy', item['detail'])
 
     def test_task_unit_carries_schedule_fields(self):
-        item = units.unit('bai_baseline')
+        item = units.unit('android_keepalive')
         self.assertEqual(item['kind'], 'task')
         self.assertIn(item['status'], ('enabled', 'disabled'))
         self.assertIn('scheduleLabel', item['detail'])

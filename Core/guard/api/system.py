@@ -3,8 +3,8 @@
 import os
 import urllib.parse
 
-from .. import (bai_quota, config, h5_assets, model_catalog, proc, repair,
-               schedule, snapshot, tool_manifest, util)
+from .. import (config, h5_assets, model_catalog, proc, repair,
+               schedule, snapshot, tool_manifest, update, util)
 
 
 def _core_count(tool_id):
@@ -29,6 +29,9 @@ class SystemApi:
 
     def _get_system(self, parsed):
         """本域 GET 路由；返回 True 表示已处理（含错误响应）。"""
+        if parsed.path == '/api/v1/update':
+            self.send_json(update.status())
+            return True
         if parsed.path == '/api/v1/tools':
             # 登记表是静态真相；core 条目额外带一次即时 count 供首页瓦片显示数量，
             # 不写回 TOOLS，免得把运行态数据混进登记表。
@@ -62,10 +65,6 @@ class SystemApi:
         elif parsed.path == '/api/v1/providers/credentials':
             # 额度页密钥仓库：App 首次进页面取一次，之后各家供应商接口由手机自己直连（守护不再代跑、不再缓存）
             self.send_json(snapshot.provider_credentials())
-            return True
-        elif parsed.path == '/api/v1/quota/baseline':
-            # b.ai 今日消耗的差值基准（当天 0 点那一班记的余额）；今天还没有基线时 date/credits 为 null
-            self.send_json(bai_quota.baseline())
             return True
         elif parsed.path == '/api/v1/repair/models':
             try:
@@ -121,6 +120,21 @@ class SystemApi:
 
     def _post_system(self, body):
         """本域 POST 路由；返回 True 表示已处理（含错误响应）。"""
+        if self.path.rstrip('/') == '/api/v1/update/check':
+            # 与手机 App「检查更新」同口径：查清单，发现新版默认直接开始拉取（body.apply=false 只看不拉）
+            apply_now = True if not isinstance(body, dict) or 'apply' not in body else bool(body.get('apply'))
+            result = update.check()
+            if result.get('ok') and result.get('updateAvailable') and apply_now:
+                started = update.apply()
+                result['applying'] = bool(started.get('started'))
+                if not started.get('ok'):
+                    result['applyMessage'] = started.get('message')
+            self.send_json(result)
+            return True
+        if self.path.rstrip('/') == '/api/v1/update/apply':
+            started = update.apply()
+            self.send_json(started, 200 if started.get('ok') else 400)
+            return True
         if self.path.rstrip('/') == '/api/v1/repair/run':
             if not isinstance(body, dict):
                 self.send_json({'ok': False, 'error': 'bad-request', 'message': '请求体要是一段 JSON，可选 model'}, 400)
@@ -165,12 +179,6 @@ class SystemApi:
                 self.send_json({'ok': False, 'error': 'models-unavailable', 'message': str(exc)}, 502)
                 return True
             self.send_json(payload)
-            return True
-        if self.path.rstrip('/') in ('/api/v1/quota/baseline',):
-            # App 读到余额顺手补锚：只在今天还没有基线时落笔（基线的定义是当天最早一次余额，
-            # 晚到的值不许覆盖更早的），已经有就原样回它。credits 非法一律不落笔。
-            credits = body.get('credits') if isinstance(body, dict) else None
-            self.send_json(bai_quota.anchor_from_app(credits))
             return True
         if self.path == '/api/v1/mac/processes/close':
             if body is None or not isinstance(body.get('pid'), int):

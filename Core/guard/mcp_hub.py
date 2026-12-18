@@ -35,7 +35,7 @@ import urllib.request
 from guard import config
 
 PROTOCOL_FALLBACK = '2024-11-05'
-SERVER_INFO = {'name': 'guard-mcp-hub', 'version': '2.0.0'}
+SERVER_INFO = {'name': 'guard-mcp-hub', 'version': config.GATEWAY_VERSION}
 CALL_TIMEOUT = 900                      # 秒；最长的一类是 B 站整段转写（上限 840s）
 MANIFEST_TTL = 300                      # 清单保鲜：守护侧加了接口，5 分钟内自动跟随
 BASE = f'http://{config.LOOPBACK}:{config.TOOL_PORT}'

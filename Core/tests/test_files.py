@@ -405,7 +405,7 @@ class DlManifestTunnelTest(unittest.TestCase):
 
     def test_versions_manifest_carries_tunnel(self):
         import json
-        from guard.api.files import FilesApi
+        from guard.api.downloads import DownloadApi
         root = pathlib.Path(tempfile.mkdtemp(prefix='guard-dl-test-'))
         try:
             (root / 'versions.json').write_text(json.dumps({
@@ -420,7 +420,7 @@ class DlManifestTunnelTest(unittest.TestCase):
 
             with mock.patch.object(config, 'DL_ROOT', root), \
                     mock.patch.object(config, 'frp_server_host', lambda: '1.2.3.4'):
-                FilesApi._send_versions_with_tunnel(Handler(), '/dl/versions.json')
+                DownloadApi._send_versions_with_tunnel(Handler(), '/dl/versions.json')
             self.assertEqual(sent['code'], 200)
             self.assertEqual(sent['payload']['tunnel'], 'http://1.2.3.4:16178')
             self.assertEqual(sent['payload']['items'][0]['project'], 'music')
@@ -429,7 +429,7 @@ class DlManifestTunnelTest(unittest.TestCase):
             shutil.rmtree(root, ignore_errors=True)
 
     def test_missing_manifest_is_not_found(self):
-        from guard.api.files import FilesApi
+        from guard.api.downloads import DownloadApi
         root = pathlib.Path(tempfile.mkdtemp(prefix='guard-dl-test-'))
         try:
             sent = {}
@@ -439,7 +439,7 @@ class DlManifestTunnelTest(unittest.TestCase):
                     sent.update(payload=payload, code=code)
 
             with mock.patch.object(config, 'DL_ROOT', root):
-                FilesApi._send_versions_with_tunnel(Handler(), '/dl/versions.json')
+                DownloadApi._send_versions_with_tunnel(Handler(), '/dl/versions.json')
             self.assertEqual(sent['code'], 404)
         finally:
             import shutil

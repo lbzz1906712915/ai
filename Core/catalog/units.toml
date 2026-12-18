@@ -152,16 +152,6 @@ owner = "system"
 note = "/v1/* 工具面；契约见 toolplane/openapi.yaml"
 
 [[unit]]
-id = "quota-relay"
-kind = "api"
-owner = "system"
-
-[[unit]]
-id = "bai-proxy"
-kind = "api"
-owner = "system"
-
-[[unit]]
 id = "opengo-proxy"
 kind = "api"
 owner = "system"

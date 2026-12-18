@@ -24,7 +24,7 @@ curl -X GET '{{base}}/api/v1/bridge/sessions?limit=50'
 
 ### 说明
 
-经 Bridge 聊天桥（guard/opencode_bridge.py，常驻 HTTP 服务代理 opencode serve）读会话清单（serve 侧管理会话）： OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重。排序：正常会话在前（按更新时间倒序）， subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏。 最多 limit 条。回包为 Envelope （ok/requestId/data.sessions[]，每条 id/name/agent/model/updatedAt/messageCount，agent 是该会话自己的 build/plan 模式（端上切会话时按它刷按钮），model 是该会话自己的模型 {provider,model,variant?}（provider 是引擎侧 id 如 cmd/opencode-go/bai， 不带 variant 字段=默认档；端上按 /api/v1/models 的 bridgeProvider 翻回分组 id）， 子会话另带 sub=true——只管名字、模式、模型与时间， 工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。 非回环来源必须携带允许清单内的 X-Android-ID。 桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED。
+经 Bridge 聊天桥（guard/opencode_bridge.py，常驻 HTTP 服务代理 opencode serve）读会话清单（serve 侧管理会话）： OpenCode 会话按项目目录隔离，这里合并 serve 上全部项目的会话按 id 去重。排序：正常会话在前（按更新时间倒序）， subagent 子会话（serve 会话行带 parentID，回包带 sub=true）整体垫底，不把派发子任务的探索会话挤出首屏。 最多 limit 条。回包为 Envelope （ok/requestId/data.sessions[]，每条 id/name/agent/model/updatedAt/messageCount，agent 是该会话自己的 build/plan 模式（端上切会话时按它刷按钮），model 是该会话自己的模型 {provider,model,variant?}（provider 是引擎侧 id 如 cmd/opencode-go， 不带 variant 字段=默认档；端上按 /api/v1/models 的 bridgeProvider 翻回分组 id）， 子会话另带 sub=true——只管名字、模式、模型与时间， 工作中/最后一轮状态不在这里，从 GET /api/v1/bridge/events 实时拿，避免二手快照滞后与谎言）。 非回环来源必须携带允许清单内的 X-Android-ID。 桥不可达或读取失败 502 BRIDGE_SESSIONS_FAILED。
 
 标签：Bridge　所属面：管理面　分组：Bridge 聊天
 

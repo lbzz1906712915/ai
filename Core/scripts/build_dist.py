@@ -157,6 +157,38 @@ def _fetch(url, dest):
             time.sleep(2 * (attempt + 1))
 
 
+_WIN_EXCLUDE = (
+    # 语音识别（含 B 站字幕转写链路）
+    'guard/api/asr.py', 'guard/services/dictation.py', 'guard/ports/asr.py',
+    # 漫剧追更
+    'guard/api/manju.py', 'guard/manju.py', 'h5/manju',
+    # 行情
+    'guard/stock_quote.py',
+    # 浏览器
+    'guard/browser.py',
+    # B 站
+    'guard/services/bili.py', 'guard/ports/bili.py',
+    # 安卓构建配对
+    'guard/wireless_adb.py',
+    # macOS 本机控制（含早听/本机音频退出）
+    'guard/platform/macos.py', 'guard/morning_audio.py',
+    # mDNS 上线监听（心跳上报）
+    'guard/android_mdns_listen.py',
+    # /dl 安装包托管（Windows 不托管安装包）
+    'guard/api/downloads.py',
+)
+
+
+def _strip_win_excluded(appdir):
+    """Windows 精简版包里直接删掉不在 Windows 上提供的功能文件；路由表也已裁掉，不留空壳。"""
+    for rel in _WIN_EXCLUDE:
+        target = appdir / rel
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+        elif target.exists():
+            target.unlink()
+
+
 def build_windows():
     """Windows 绿色包：内嵌 CPython + 依赖 + 程序本体 + 安装脚本。
 
@@ -207,13 +239,18 @@ def build_windows():
         else:
             shutil.copy2(src, dst)
 
+    _strip_win_excluded(appdir)
+
     # 4) 解开内嵌解释器的 ._pth：默认只认同目录，且禁用 site/环境变量。
     #    这两行就是把 app 与 site-packages 接进来的唯一开关；漏掉时症状是
     #    「python.exe 能跑、一 import guard 就 ModuleNotFoundError」。
     pth = next(py_dir.glob('python*._pth'), None)
     if pth is None:
         raise SystemExit('内嵌运行时里没有 ._pth，包结构变了')
-    pth.write_text(f'python{WIN_PYTHON.replace(".", "")}.zip\n.\n'
+    # embeddable 包里的标准库归档固定叫 python<主><次>.zip（3.12.10 → python312.zip），
+    # 不能把补丁号拼进去（曾写成 python31210.zip，Windows 上解释器一启动就找不到标准库）。
+    win_zip = 'python' + ''.join(WIN_PYTHON.split('.')[:2]) + '.zip'
+    pth.write_text(f'{win_zip}\n.\n'
                    '..\\site-packages\n..\\app\nimport site\n', encoding='utf-8')
 
     # 5) 壳：启动 / 安装 / 卸载 / 说明
@@ -386,8 +423,6 @@ def verify(zip_path, ver):
 
     env = {**os.environ,
            'GUARD_CONTROL_PORT': str(port),
-           'GUARD_QUOTA_RELAY_PORT': '18896',
-           'GUARD_BAI_PROXY_PORT': '18898',
            'GUARD_WEBSEARCH_PORT': '18895',
            'GUARD_STATE_DIR': str(state),
            'GUARD_INSTANCE_LOCK': str(state / 'guard.lock'),
@@ -450,6 +485,64 @@ def verify(zip_path, ver):
     print('试跑通过，已关闭；临时目录 ' + str(work))
 
 
+def _sha256(path):
+    import hashlib
+    digest = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def publish_windows(zip_path, ver):
+    """把 Windows 包写进公开下载目录并登记 versions.json（自更新通道的落点）。
+
+    两个文件名：固定 `fangcun-win64-latest.zip` 给 Windows 守护自更新拉，
+    带版本号的一份留着手工下载；versions.json 里的 project=fangcun-win64 是同一真相。
+    """
+    root = pathlib.Path(os.environ.get('GUARD_DL_ROOT') or (ROOT / 'dl'))
+    root.mkdir(parents=True, exist_ok=True)
+    latest_name = 'fangcun-win64-latest.zip'
+    version_name = f'fangcun-{ver}-win64.zip'
+    for name in (latest_name, version_name):
+        tmp = root / f'.{name}.part'
+        shutil.copyfile(zip_path, tmp)
+        os.replace(tmp, root / name)
+    latest = root / latest_name
+    manifest = root / 'versions.json'
+    items = []
+    if manifest.is_file():
+        try:
+            items = json.loads(manifest.read_text(encoding='utf-8')).get('items') or []
+        except (ValueError, OSError):
+            items = []
+    project = 'fangcun-win64'
+    entry = {
+        'project': project,
+        'name': '方寸守护（Windows）',
+        'platform': 'windows',
+        'edition': 'lite',
+        'versionName': ver,
+        'size': latest.stat().st_size,
+        'sha256': _sha256(latest),
+        'url': f'/dl/{latest_name}',
+        'downloadUrl': f'/dl/{version_name}',
+        'publishedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+    }
+    items = [it for it in items if isinstance(it, dict) and it.get('project') != project]
+    items.append(entry)
+    items.sort(key=lambda it: it.get('project') or '')
+    payload = {'schemaVersion': 1,
+               'updated': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+               'items': items}
+    tmp = root / '.versions.json.part'
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    os.replace(tmp, manifest)
+    print(f'已发布更新通道：{latest}（{latest.stat().st_size / 1024 / 1024:.0f} MB），'
+          f'清单项目 {project} = {ver}')
+    return latest
+
+
 def main():
     target = 'windows' if os.name == 'nt' else 'macos'
     if '--target' in sys.argv:
@@ -467,6 +560,8 @@ def main():
             verify_windows(stage, version())
         else:
             verify(zip_path, version())
+    if target == 'windows' and '--no-publish' not in sys.argv:
+        publish_windows(zip_path, version())
     print('完成。')
 
 

@@ -96,7 +96,7 @@ class RegistrationTest(ScheduleBase):
         # 无线设备保活是挂在定时任务里的运维脚本（2026-11-19 用户定），回到任务页展示
         self.assertEqual([t['id'] for t in schedule.tasks()],
                          ['nightly', 'opencode_distill',
-                          'android_keepalive', 'morning_audio', 'bai_baseline'])
+                          'android_keepalive', 'morning_audio'])
         self.assertIn('android_keepalive', schedule.JOBS, '任务本体仍要注册，排班与手动触发都靠它')
         self.assertIsNotNone(schedule.task('android_keepalive'), '按 id 仍可查详情')
 
@@ -339,10 +339,10 @@ class WriteTest(ScheduleBase):
         self.assertEqual(self._stored('nightly'), {})
 
     def test_set_enabled_persists_bool(self):
-        task = schedule.set_enabled('bai_baseline', False)
+        task = schedule.set_enabled('android_keepalive', False)
         self.assertFalse(task['enabled'])
-        self.assertIs(self._stored('bai_baseline')['enabled'], False)
-        self.assertTrue(schedule.set_enabled('bai_baseline', True)['enabled'])
+        self.assertIs(self._stored('android_keepalive')['enabled'], False)
+        self.assertTrue(schedule.set_enabled('android_keepalive', True)['enabled'])
 
     def test_every_registered_job_defaults_enabled(self):
         """清单里不再有"出厂开关看环境变量"的特例：登记的任务出厂即启用。"""
@@ -366,30 +366,30 @@ class RemoveTaskTest(ScheduleBase):
     """删除/恢复：任务定义在代码里删不掉，删的是这台守护的这条排班。"""
 
     def test_remove_wipes_personalization_and_stops_scheduling(self):
-        schedule.set_time('bai_baseline', '04:40')
-        schedule.set_enabled('bai_baseline', True)
-        task = schedule.remove_task('bai_baseline')
+        schedule.set_time('android_keepalive', '04:40')
+        schedule.set_enabled('android_keepalive', True)
+        task = schedule.remove_task('android_keepalive')
         self.assertTrue(task['removed'])
         # 排班表里不再留它的行：删除凭据只在状态文件的 deleted 清单里记一个 id
-        self.assertEqual(self._stored('bai_baseline'), {})
-        self.assertIn('bai_baseline', schedule.deleted_ids())
-        self.assertEqual(task['time'], schedule.JOBS['bai_baseline']['timeDefault'])
-        self.assertIsNone(schedule.next_run_at('bai_baseline'))
-        self.assertFalse(schedule.is_scheduled('bai_baseline'))
+        self.assertEqual(self._stored('android_keepalive'), {})
+        self.assertIn('android_keepalive', schedule.deleted_ids())
+        self.assertEqual(task['time'], schedule.JOBS['android_keepalive']['timeDefault'])
+        self.assertIsNone(schedule.next_run_at('android_keepalive'))
+        self.assertFalse(schedule.is_scheduled('android_keepalive'))
         # 清单接口与排班完全同步：删掉的任务不出现在 tasks[] 里
-        self.assertNotIn('bai_baseline', [t['id'] for t in schedule.tasks()])
-        self.assertNotIn('bai_baseline', [t['id'] for t in schedule.tasks_payload()['tasks']])
+        self.assertNotIn('android_keepalive', [t['id'] for t in schedule.tasks()])
+        self.assertNotIn('android_keepalive', [t['id'] for t in schedule.tasks_payload()['tasks']])
 
     def test_deleted_task_still_readable_and_restorable_by_id(self):
         """不在清单里，不等于查不到：详情接口按 id 点名仍可看，restore 也走 id。"""
-        schedule.remove_task('bai_baseline')
-        detail = schedule.task_detail('bai_baseline')
+        schedule.remove_task('android_keepalive')
+        detail = schedule.task_detail('android_keepalive')
         self.assertTrue(detail['ok'])
         self.assertTrue(detail['task']['removed'])
-        task = schedule.restore_task('bai_baseline')
+        task = schedule.restore_task('android_keepalive')
         self.assertFalse(task['removed'])
-        self.assertNotIn('bai_baseline', schedule.deleted_ids())
-        self.assertIn('bai_baseline', [t['id'] for t in schedule.tasks()])
+        self.assertNotIn('android_keepalive', schedule.deleted_ids())
+        self.assertIn('android_keepalive', [t['id'] for t in schedule.tasks()])
 
     def test_legacy_removed_stub_migrates_into_deleted_list(self):
         """老状态文件把删除写成 jobs 里的 {'removed': true} 存根：读时要挪进 deleted，别继续在排班表占一行。"""
@@ -413,13 +413,13 @@ class RemoveTaskTest(ScheduleBase):
         self.assertNotIn('sentiment', doc['jobs'])
 
     def test_restore_returns_to_code_defaults(self):
-        schedule.set_time('bai_baseline', '04:40')
-        schedule.remove_task('bai_baseline')
-        task = schedule.restore_task('bai_baseline')
+        schedule.set_time('android_keepalive', '04:40')
+        schedule.remove_task('android_keepalive')
+        task = schedule.restore_task('android_keepalive')
         self.assertFalse(task['removed'])
-        self.assertEqual(task['time'], schedule.JOBS['bai_baseline']['timeDefault'])
-        self.assertIsInstance(schedule.next_run_at('bai_baseline'), datetime.datetime)
-        self.assertTrue(schedule.is_scheduled('bai_baseline'))
+        self.assertEqual(task['time'], schedule.JOBS['android_keepalive']['timeDefault'])
+        self.assertIsInstance(schedule.next_run_at('android_keepalive'), datetime.datetime)
+        self.assertTrue(schedule.is_scheduled('android_keepalive'))
 
     def test_restore_is_idempotent_on_live_task(self):
         before = schedule.task('nightly')

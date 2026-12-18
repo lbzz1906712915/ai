@@ -642,17 +642,6 @@
   "shape": {
    "ok": "bool",
    "providers": {
-    "bai": {
-     "apiKey": "string",
-     "base": "string",
-     "configured": "bool",
-     "proxy": {
-      "host": "string",
-      "open": "bool",
-      "port": "number",
-      "via": "string"
-     }
-    },
     "cmd": {
      "apiKey": "string",
      "base": "string",
@@ -673,23 +662,7 @@
      "base": "string",
      "configured": "bool"
     }
-   },
-   "units": {
-    "baiCreditsPerUsd": "number",
-    "baiRmbPerUsd": "number"
    }
-  },
-  "status": 200
- },
- "mgmt /api/v1/quota/baseline": {
-  "intent": "success",
-  "kind": "json",
-  "shape": {
-   "credits": "null",
-   "data": "null",
-   "date": "null",
-   "ok": "bool",
-   "source": "null"
   },
   "status": 200
  },
@@ -1204,6 +1177,25 @@
   },
   "status": 200
  },
+ "mgmt /api/v1/update": {
+  "intent": "success",
+  "kind": "json",
+  "shape": {
+   "auto": "bool",
+   "currentVersion": "string",
+   "downloaded": "number",
+   "intervalSec": "number",
+   "latestVersion": "string",
+   "message": "string",
+   "ok": "bool",
+   "phase": "string",
+   "source": "string",
+   "supported": "bool",
+   "total": "number",
+   "updateAvailable": "bool"
+  },
+  "status": 200
+ },
  "mgmt /api/v1/vault/items": {
   "intent": "success",
   "kind": "json",
@@ -1302,7 +1294,6 @@
      "/api/v1/manju/discover": "string",
      "/api/v1/manju/follows": "string",
      "/api/v1/providers/credentials": "string",
-     "/api/v1/quota/baseline": "string",
      "/api/v1/settings": "string",
      "/api/v1/stocks/quotes": "string",
      "/api/v1/tools": "string",
@@ -1549,7 +1540,6 @@
      "/api/v1/manju/discover": "string",
      "/api/v1/manju/follows": "string",
      "/api/v1/providers/credentials": "string",
-     "/api/v1/quota/baseline": "string",
      "/api/v1/settings": "string",
      "/api/v1/stocks/quotes": "string",
      "/api/v1/tools": "string",

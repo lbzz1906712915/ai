@@ -565,7 +565,7 @@
       "group": "Action",
       "groupZh": "按钮与操作",
       "purpose": "一排等宽小格的三选一（主题跟随/浅色/深色这类），选中项强调浅底；给了 track 就整排铺一层胶囊底",
-      "params": "items、selected、onSelect、label（默认 toString）、track、modifier",
+      "params": "items、selected、onSelect、label（默认 toString）、track、compact、modifier",
       "usage": "FathomSegmented(\n    items = ThemeMode.entries,\n    selected = mode,\n    onSelect = { onSelect(it) },\n    label = { it.label },\n)\n\n// 跟同一块区域里的输入框/卡片用同一种半透底（不做玻璃）\nFathomSegmented(\n    items = listOf(\"单曲\", \"专辑\"),\n    selected = tab,\n    onSelect = { tab = it },\n    track = fieldFill,\n)",
       "arguments": [
         {
@@ -595,6 +595,12 @@
         {
           "name": "track",
           "type": "Color?",
+          "default": "",
+          "note": ""
+        },
+        {
+          "name": "compact",
+          "type": "Boolean",
           "default": "",
           "note": ""
         },

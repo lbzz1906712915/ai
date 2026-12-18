@@ -1,11 +1,33 @@
 """管理面路由按功能域拆分：每域一个 mixin，control.Handler 多继承组合。
 
-拆分只做搬家：各域方法体与单文件时代一字不差，路由顺序按域内原顺序保留，
-域间路径互不重叠，因此响应形状零变化（golden 42 条形状快照兜底）。
+Windows 精简版（lite）打包时直接删掉语音识别、漫剧追更、安装包托管等模块文件，
+这里按运行时形态给同名空壳，保证 Handler/分发循环在多继承时仍能找到方法名，
+请求在入口白名单已经 404，不会走到这些空壳。
 """
+from .. import edition
 
-from .asr import AsrApi
-from .manju import ManjuApi
+if edition.lite():
+    class AsrApi:
+        def _get_asr(self, parsed):
+            return False
+
+        def _post_asr(self, body):
+            return False
+
+    class ManjuApi:
+        def _get_manju(self, parsed):
+            return False
+
+        def _post_manju(self, body):
+            return False
+
+    class DownloadApi:
+        pass
+else:
+    from .asr import AsrApi
+    from .manju import ManjuApi
+    from .downloads import DownloadApi
+
 from .system import SystemApi
 from .media import MediaApi
 from .files import FilesApi
@@ -19,6 +41,7 @@ from .skills import SkillsApi
 __all__ = [
     'AsrApi',
     'ManjuApi',
+    'DownloadApi',
     'SystemApi',
     'MediaApi',
     'FilesApi',

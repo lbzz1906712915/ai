@@ -19,8 +19,10 @@ import pathlib
 import sys
 import tomllib
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]      # <仓库根>/Core/guard/bootstrap.py
-CORE = ROOT / 'Core'
+# 仓库布局：Core/guard/bootstrap.py；Windows 包布局：<包根>/app/guard/bootstrap.py。
+# 两种布局里父目录都是程序根（仓库的 Core、包里的 app），catalog 也跟着它走。
+CORE = pathlib.Path(__file__).resolve().parents[1]
+ROOT = CORE.parent
 CATALOG = CORE / 'catalog' / 'units.toml'
 
 # 默认只装守护跑起来需要的；工具链按 --all 再装，避免新机首启就下几个 G。

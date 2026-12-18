@@ -26,11 +26,16 @@ import urllib.parse
 from . import (api_doc_md, api_usage, archive, components, config, control,
                edition, files, share,
                platform as host, search_all,
-               log, memory, opencode_sessions, schedule, skill_store, util, websearch,
-               wireless_adb)
+               log, memory, opencode_sessions, schedule, skill_store, util, websearch)
 from . import http_base
 from . import tunnel_access
-from .services import bili as bili_service
+
+if edition.lite():
+    wireless_adb = None
+    bili_service = None
+else:
+    from . import wireless_adb
+    from .services import bili as bili_service
 
 SCHEMA_VERSION = '1.1'
 SERVICE_ID = config.GATEWAY_NAME  # Envelope 身份字段：guard（schema const 同步，插件不校验）
@@ -91,6 +96,10 @@ PROJECTS = {
                           ':browser:assembleDebug', '--console=plain'],
                 'packageName': 'com.lbzz.browser'},
 }
+
+if edition.lite():
+    # 精简版（Windows）没有安卓构建与配对：项目表清空，/health 与目录接口也不再列构建入口。
+    PROJECTS = {}
 
 
 class ToolError(Exception):

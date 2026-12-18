@@ -1,7 +1,10 @@
 # Windows 守护对齐单（lite 版）
 
-同一份代码，Windows 上只多一个 `GUARD_EDITION=lite`：接口面、单元页、排班表都按这张表裁剪，
-范围外的入口在门口就 404，`/help` 里也不显示。
+同一份代码，Windows 上置 `GUARD_EDITION=lite` 裁剪接口面、单元页、排班表；
+`scripts/build_dist.py --target windows` 打包时还会把这些功能的模块与 H5 资源直接从包里删掉
+（不是只靠开关隐藏）：语音识别（asr/dictation）、漫剧追更、行情、浏览器、B 站、
+安卓构建配对（wireless_adb）、macOS 本机控制（platform/macos、早听）、/dl 安装包托管、
+mDNS 上线监听（android_mdns_listen）。范围外的入口在门口就 404，`/help` 里也不显示。
 
 ## 换包（这次必须做）
 
@@ -17,7 +20,7 @@
 
 | 项 | full（Mac） | lite（Windows） |
 | --- | --- | --- |
-| 管理面路由 | 全量 | 61 条 |
+| 管理面路由 | 全量 | 64 条 |
 | 工具面路由 | 全量 | 12 条 |
 | 受管服务 | 隧道 / 搜索 / bridge / opencode / mcp-hub | 隧道 / bridge / opencode-serve / mcp-hub |
 | 定时任务 | 5 个 | 1 个（`opencode_distill` 记忆精炼） |
@@ -108,12 +111,20 @@ Get-NetTCPConnection -State Listen -LocalPort 7400 -ErrorAction SilentlyContinue
 - 两台设备都添加过之后，会话抽屉「新建会话」右侧出现 Mac / Windows 开关，切过去就换基地址。
 - 聊天上游是 `opencode serve`：首条消息发出时 bridge 自动拉起，不用手工开；服务死了在单元页能看到。
 - 精简设备不托管安装包：在它上面点「检查更新」会直接提示"精简版不托管安装包"，启动时静默跳过。
+- 守护自更新通道：读 Mac 的 `http://8.137.212.122:16178/dl/versions.json` 里 `project=fangcun-win64`
+  那条；启动 30 秒后自动查一次、之后每小时一次，有新版就直接下载校验 sha256 并换包重启。
+  手动接口：`GET /api/v1/update`、`POST /api/v1/update/check`（body `{"apply":false}` 可只看不拉）、
+  `POST /api/v1/update/apply`；状态与下载进度在 `/api/v1/update`，换包日志在
+  `<数据根>\Core\state\update\update.log`。关掉自动更新：`config.local.cmd` 加 `set GUARD_UPDATE_AUTO=0`。
+- Mac 侧发版：`python3 scripts/build_dist.py --target windows` 会自动把新包发布成
+  `/dl/fangcun-win64-latest.zip` 并刷新 `versions.json`，Windows 下一次检查即可拉到。
 
 ## 五件不要做
 
 1. 不要把 `GUARD_EDITION` 改回 `full`：联网搜索、安卓构建这些在 Windows 上没有对应物，
    露出来就是一堆假入口；隧道例外，精简版自带。
 2. 不要新建定时轮询，也不要把保活任务加回来：连接按需建立，不靠心跳维持。
+   （守护自更新的每小时查清单是例外，它只拉一份小 JSON，不是保活。）
 3. 不要调用白名单外的接口，更不要为了"能用"把它们改成 200——那是设计上的边界。
 4. 不要改端口 8888，除非同时改防火墙规则和 App 里已保存的设备地址。
 5. 不要改 `frpc-windows.toml` 里的通道名与 remotePort，除非面板上同一条记录也一起改。
@@ -128,4 +139,4 @@ netstat -ano | findstr :8888
 ```
 
 装好后的自检口径就一句：`/api/v1/discovery` 回 `edition=lite` 且公网路由是 57313、
-`/help?full=1` 61 条、任务只有 `opencode_distill`、上面那批接口全 404。
+`/help?full=1` 64 条、任务只有 `opencode_distill`、上面那批接口全 404。

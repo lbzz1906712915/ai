@@ -12,7 +12,7 @@
 候选边缘按健康检查轮换：握手 + 证书校验通过的第一台被记住；失效了自动换下一台，
 全都不通时回落到系统 DNS（上游续证后即便候选表过期也能自己好）。
 
-流式不能攒整包：opencode 用 SSE 收增量，按块即收即回（同 bai_proxy 的教训）。
+流式不能攒整包：opencode 用 SSE 收增量，按块即收即回。
 """
 import http.client
 import http.server

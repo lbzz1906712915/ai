@@ -5,7 +5,7 @@ import threading
 import socket
 import time
 
-from . import config, edition, health, log, platform as host, quota_relay, runtime, util
+from . import config, edition, health, log, platform as host, runtime, util
 
 
 def discover_listeners():
@@ -228,55 +228,21 @@ def mac_apps():
 
 # 额度不再由守护代跑：守护只做密钥仓库，App 首次进额度页取一次凭证，
 # 之后各家供应商接口由手机自己直连，既无 5 分钟预取也无缓存（见 GuardServiceManager QuotaDirect.kt）。
-def _tcp_open(host, port):
-    try:
-        with socket.create_connection((host, port), timeout=0.6):
-            return True
-    except OSError:
-        return False
-
-
-def quota_proxy():
-    """额度页要借道代理的那几家用的出口，按局域网地址下发给 App。
-
-    优先给守护自己的定向转发口（quota_relay：只放行 api.b.ai:443），它随守护常驻，
-    不赌 Clash Verge 那个会被它自己写回 false 的局域网开关；转发口探不到才退回 Clash 的局域网端口。
-    守护从前能读 b.ai 是靠 Python 继承 macOS 系统代理，手机没这层代理，只能被显式指过来。
-    open=false 就是两条路都没通。App 拿到 false 仍会先试一次直连——手机上自己挂着代理就能通——
-    两条路都不通才标「未代理」，所以这里只报可达性，不替它判成败。
-    """
-    host = lan_address()
-    if not host:
-        return {'host': '', 'port': config.QUOTA_PROXY_PORT, 'open': False, 'via': ''}
-    if _tcp_open(host, config.QUOTA_RELAY_PORT):
-        return {'host': host, 'port': config.QUOTA_RELAY_PORT, 'open': True, 'via': 'relay'}
-    return {'host': host, 'port': config.QUOTA_PROXY_PORT,
-            'open': _tcp_open(host, config.QUOTA_PROXY_PORT), 'via': 'clash'}
-
-
 def provider_credentials():
-    """额度页所需的各家凭证与口径常量，一次下发给允许清单内的设备。
+    """额度页所需的各家凭证，一次下发给允许清单内的设备。
 
     回包与 /api/v1/* 同源：回环免校验，局域网与公网必须带清单内 X-Device-ID。
-
-    个别家（b.ai）手机直连不到，另挂 proxy{host,port,open}：open=false 表示这台 Mac 的代理没对局域网开放，
-    App 那一行会显示「未代理」而不是「不可用」——代理没开不是供应商坏了，不许混为一谈。
 
     Command Code 下发的是 api.commandcode.ai（额度在 /alpha/*，推理在 /provider/v1），
     App 自己拼路径：额度卡读 /alpha/billing/credits + /alpha/usage/summary。
     """
-    proxy = quota_proxy()
     providers = {}
     for pid, base in (('deepseek', 'https://api.deepseek.com'),
-                      ('bai', config.BAI_API_BASE), ('opencode-go', 'https://opencode.ai'),
+                      ('opencode-go', 'https://opencode.ai'),
                       ('cmd', config.CMD_API_BASE), ('tokenhub', config.TOKENHUB_API_BASE)):
         key = config.provider_api_key(pid)
         providers[pid] = {'base': base, 'apiKey': key or '', 'configured': bool(key)}
-        if pid in config.QUOTA_PROXY_PROVIDERS:
-            # 只有实测手机直连不到的家才挂代理；其余家不给，避免 App 把内网可达的也绕一圈
-            providers[pid]['proxy'] = proxy
-    return {'ok': True, 'updatedAt': util.now_iso_utc(), 'providers': providers,
-            'units': {'baiCreditsPerUsd': 1500000.0, 'baiRmbPerUsd': 75.10 / 10.0}}
+    return {'ok': True, 'updatedAt': util.now_iso_utc(), 'providers': providers}
 
 
 def overview():
@@ -419,6 +385,9 @@ def devices(device_id='', android=None):
     busy / discovered / debuggable 一律复用 tools.debug_targets（实时发现）这一套判定，
     展示面与"设备侧调试该用哪台"不再各算一遍；清单读不了时只降级展示，不放行调试。
     android 传入已算好的设备卡时直接复用，避免 /status 对同一批设备探测两遍。"""
+    if edition.lite():
+        # 精简版（Windows）没有 Android 构建配对与 macOS 本机控制：不再探测 adb/本机进程。
+        return []
     try:
         from . import tools as toolplane  # 局部导入防环：tools 反向依赖本模块族
         cards = toolplane.debug_targets()['devices'] if android is None else android
@@ -461,13 +430,18 @@ def devices(device_id='', android=None):
 def snapshot(device_id=''):
     # 设备判定只算一次：devices[] 与顶层 debugTarget 共用；发现走缓存（/status 快路），
     # 可调试判定由 debug_targets 按发现结果给，不因缓存迟到。
-    try:
-        from . import tools as toolplane
-        device_judgment = toolplane.debug_targets(discovery=device_discovery_cached())
-    except Exception:
+    if edition.lite():
         device_judgment = {'devices': [], 'debugTarget': {
             'usable': False, 'key': '', 'name': '', 'serial': '', 'transport': '',
-            'reason': '设备判定不可用（工具面异常），先看守护日志'}}
+            'reason': '精简版不提供 Android 设备与调试'}}
+    else:
+        try:
+            from . import tools as toolplane
+            device_judgment = toolplane.debug_targets(discovery=device_discovery_cached())
+        except Exception:
+            device_judgment = {'devices': [], 'debugTarget': {
+                'usable': False, 'key': '', 'name': '', 'serial': '', 'transport': '',
+                'reason': '设备判定不可用（工具面异常），先看守护日志'}}
     discovered, _temporary = discover_listeners()
     discovered_by_port = {item.get('port'): item for item in discovered.values()}
     # 固定服务槽位的状态必须以真实监听端口/健康探针为准，而不是只看本守护进程是否持有 Popen。
@@ -584,7 +558,7 @@ def snapshot(device_id=''):
         'autoRelaunch': runtime.AUTO_RELAUNCH,
         'devices': devices(device_id, device_judgment['devices']),
         'debugTarget': device_judgment['debugTarget'],
-        'macProcesses': mac_processes(),
+        'macProcesses': [] if edition.lite() else mac_processes(),
         'deviceId': device_id or '',
         'temporary_services': _temporary,
     }

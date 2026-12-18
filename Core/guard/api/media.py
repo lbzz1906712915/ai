@@ -2,7 +2,7 @@
 
 import urllib.parse
 
-from .. import (browser, config, morning_audio, stock_quote, websearch)
+from .. import config, websearch
 
 
 class MediaApi:
@@ -28,6 +28,7 @@ class MediaApi:
             # A 股实时报价：按调用方给的代码批量取现价 + 当日涨跌，不维护自选清单。
             # 走腾讯批量接口一条请求拿全部（实测 0.15 秒），带 5 秒缓存防连点打爆上游；
             # ?refresh=1 跳过缓存实拿最新价。
+            from .. import stock_quote
             q = urllib.parse.parse_qs(parsed.query)
             force = (q.get('refresh', [''])[0] or '').strip() in ('1', 'true', 'yes')
             raw = (q.get('symbols', [''])[0] or '').strip() or (q.get('symbol', [''])[0] or '').strip()
