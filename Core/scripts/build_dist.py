@@ -254,7 +254,7 @@ def build_windows():
                    '..\\site-packages\n..\\app\nimport site\n', encoding='utf-8')
 
     # 5) 壳：启动 / 安装 / 卸载 / 说明
-    for name_file in ('run-guard.cmd', 'install.ps1', 'uninstall.ps1', '使用说明.md'):
+    for name_file in ('run-guard.cmd', 'run-guard.vbs', 'install.ps1', 'uninstall.ps1', '使用说明.md'):
         shutil.copy2(WIN_TPL / name_file, stage / name_file)
 
     # 5b) frpc：精简版唯一的外部入口。只用官方 release 里的二进制，不在目标机装东西。

@@ -444,7 +444,7 @@ TOOLPLANE_DIR = PROJECT_ROOT / 'toolplane'                  # 工具面契约所
 
 # ---- 服务身份（一个进程、两个监听面共用） ----
 GATEWAY_NAME = 'guard'
-GATEWAY_VERSION = '2.0.3'
+GATEWAY_VERSION = '2.0.4'
 
 # ---- 自更新（Windows 精简版）----
 # 更新通道：默认从 Mac 的公网入口取 /dl/versions.json（清单里 project=fangcun-win64 那条）；

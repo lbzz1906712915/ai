@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-18T14:08:43+0800",
+  "updated": "2026-12-18T14:17:26+0800",
   "items": [
     {
       "project": "browser",
@@ -43,12 +43,12 @@
       "name": "方寸守护（Windows）",
       "platform": "windows",
       "edition": "lite",
-      "versionName": "2.0.3",
-      "size": 43332228,
-      "sha256": "a81d89ffedf40e5a22ee0ee7792b51bf352426484a57c1de6fd24d9c8bb3225b",
+      "versionName": "2.0.4",
+      "size": 43332800,
+      "sha256": "29f03bba81f4a71dbeac314c92a014b27ce25c8ff918a11a7ebe74370844a0ce",
       "url": "/dl/fangcun-win64-latest.zip",
-      "downloadUrl": "/dl/fangcun-2.0.3-win64.zip",
-      "publishedAt": "2026-12-18T14:08:43+0800"
+      "downloadUrl": "/dl/fangcun-2.0.4-win64.zip",
+      "publishedAt": "2026-12-18T14:17:26+0800"
     },
     {
       "project": "music",

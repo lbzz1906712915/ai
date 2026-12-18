@@ -9,7 +9,7 @@
   `?module=资产` 取那一组，`?full=1` 全量；工具面详情在 tools 键），
   机器契约见 `toolplane/openapi.yaml`（Envelope schemaVersion 1.1，service=guard）。
 
-- 服务名/版本：`guard` / `2.0.3`（见 guard/config.py，两面共用）
+- 服务名/版本：`guard` / `2.0.4`（见 guard/config.py，两面共用）
 - 自启：LaunchAgent `com.guard.daemon`（launchd 指向本目录 `guard.py`）
 - 守护自身日志：`~/.guard/guard.log`（统一 logging，5MB × 3 轮转）
 - 服务运行日志：`~/AI/Core/state/logs/unified-{name}.log`

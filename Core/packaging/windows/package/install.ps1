@@ -55,12 +55,13 @@ if (-not $SkipOpenCode) {
     }
 }
 
-# 3) 计划任务：登录自启、退出后 1 分钟自动重启
+# 3) 计划任务：登录自启、退出后 1 分钟自动重启；wscript 静默拉起，任何窗口都不弹
 Write-Host "注册计划任务 $TaskName …"
-$runScript = Join-Path $Root 'run-guard.cmd'
-$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$runScript`"" -WorkingDirectory $Root
+$runScript = Join-Path $Root 'run-guard.vbs'
+if (-not (Test-Path $runScript)) { throw "缺少静默启动脚本：$runScript（请完整解压 zip）" }
+$action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B //Nologo `"$runScript`"" -WorkingDirectory $Root
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+$settings = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 

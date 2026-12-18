@@ -31,13 +31,13 @@ try {
     Pop-Location
 }
 
-$runScript = Join-Path $PSScriptRoot 'run-guard.cmd'
-if (-not (Test-Path $runScript)) { throw "缺少启动脚本：$runScript" }
+$runScript = Join-Path $PSScriptRoot 'run-guard.vbs'
+if (-not (Test-Path $runScript)) { throw "缺少静默启动脚本：$runScript" }
 
 Write-Host "注册计划任务 $TaskName …"
-$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$runScript`"" -WorkingDirectory $Core
+$action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "//B //Nologo `"$runScript`"" -WorkingDirectory $Core
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+$settings = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
