@@ -9,12 +9,12 @@
 | --- | --- | --- |
 | 管理面路由 | 全量 | 61 条 |
 | 工具面路由 | 全量 | 12 条 |
-| 受管服务 | 隧道 / 搜索 / bridge / opencode / mcp-hub | bridge / opencode-serve / mcp-hub |
+| 受管服务 | 隧道 / 搜索 / bridge / opencode / mcp-hub | 隧道 / bridge / opencode-serve / mcp-hub |
 | 定时任务 | 5 个 | 1 个（`opencode_distill` 记忆精炼） |
 | 单元页 | 服务 / 任务 / 运行时 / 设备 / 项目 | 服务 / 任务 / 知识 |
 
-保留：聊天（Bridge）、文件、规则、技能、模型库、受管单元与定时任务、记忆、归档、日志、自述。
-裁掉：行情、B 站、联网搜索、分享、隧道、额度、密钥、浏览器、漫剧、语音输入、安卓构建与配对、
+保留：聊天（Bridge）、文件、规则、技能、模型库、受管单元与定时任务、记忆、归档、日志、自述、隧道。
+裁掉：行情、B 站、联网搜索、分享、额度、密钥、浏览器、漫剧、语音输入、安卓构建与配对、
 Git 推送、macOS 本机控制、安装包托管（`/dl`）。
 
 ## 给 Windows AI 的四组命令（可直接粘）
@@ -56,14 +56,31 @@ foreach ($p in $expect404) {
 
 `/status` 是 Mac 版的老入口，精简版没有；状态请读 `/api/v1/snapshot`。
 
-### 3. 核对没有保活心跳
+### 3. 核对隧道（这台机器唯一的外部入口）
+
+```powershell
+# frpc 由守护托管（包内 frpc\frpc.exe），进程与单元页都该在
+Get-Process frpc -ErrorAction SilentlyContinue | Select Id, Path
+(Invoke-RestMethod 'http://127.0.0.1:8888/api/v1/units').units |
+    Where-Object id -eq 'tunnel' | Select id, status
+
+# 自述里应带自己的公网路由（57313），不是 16178
+(Invoke-RestMethod 'http://127.0.0.1:8888/api/v1/discovery').services.'daemon-gateway'.routes
+
+# 隧道日志
+Get-Content "$env:TEMP\unified-tunnel.log" -Tail 50
+```
+
+公网端口与通道名在 `app\config\frpc-windows.toml`（面板「子机」57313），改动必须与 88FRP 面板一致。
+
+### 4. 核对没有保活心跳
 
 ```powershell
 (Invoke-RestMethod 'http://127.0.0.1:8888/api/v1/units?kind=task').units.id
 # 期望只有 opencode_distill
 
-Get-NetTCPConnection -State Listen -LocalPort 7000,7400 -ErrorAction SilentlyContinue
-# 期望没有（隧道与搜索不在这台机器上）
+Get-NetTCPConnection -State Listen -LocalPort 7400 -ErrorAction SilentlyContinue
+# 期望没有（联网搜索不在这台机器上）
 ```
 
 这套东西不需要任何"保持在线"的动作：
@@ -74,19 +91,22 @@ Get-NetTCPConnection -State Listen -LocalPort 7000,7400 -ErrorAction SilentlyCon
 - 只有聊天页开着时 App 才保持一条 SSE（页内 15 秒一行 ping 是断线检测，不是保活连接）；
   退出聊天页就断，其余接口全是"点了才调"。
 
-### 4. 手机怎么连
+### 5. 手机怎么连
 
-- App → 设置 → 设备 → 添加设备 → 手填 `IP:8888`（别指望 mDNS，Windows 防火墙与路由器都可能拦广播）。
+- App → 设置 → 设备 → 添加设备 → 手填安装脚本打印的公网地址 `http://8.137.212.122:57313`。
+  这台机器不依赖 WiFi；局域网直连时也可以填 `IP:8888`，两条路由由 App 自己试。
+- 两台设备都添加过之后，会话抽屉「新建会话」右侧出现 Mac / Windows 开关，切过去就换基地址。
 - 聊天上游是 `opencode serve`：首条消息发出时 bridge 自动拉起，不用手工开；服务死了在单元页能看到。
 - 精简设备不托管安装包：在它上面点「检查更新」会直接提示"精简版不托管安装包"，启动时静默跳过。
 
-## 四件不要做
+## 五件不要做
 
-1. 不要把 `GUARD_EDITION` 改回 `full`：隧道、联网搜索、安卓构建这些在 Windows 上没有对应物，
-   露出来就是一堆假入口。
+1. 不要把 `GUARD_EDITION` 改回 `full`：联网搜索、安卓构建这些在 Windows 上没有对应物，
+   露出来就是一堆假入口；隧道例外，精简版自带。
 2. 不要新建定时轮询，也不要把保活任务加回来：连接按需建立，不靠心跳维持。
 3. 不要调用白名单外的接口，更不要为了"能用"把它们改成 200——那是设计上的边界。
 4. 不要改端口 8888，除非同时改防火墙规则和 App 里已保存的设备地址。
+5. 不要改 `frpc-windows.toml` 里的通道名与 remotePort，除非面板上同一条记录也一起改。
 
 ## 出问题看哪里
 
@@ -94,7 +114,8 @@ Get-NetTCPConnection -State Listen -LocalPort 7000,7400 -ErrorAction SilentlyCon
 Get-Content "$env:USERPROFILE\AI\Core\state\guard.log" -Tail 100
 schtasks /End /TN FangcunGuard; schtasks /Run /TN FangcunGuard
 netstat -ano | findstr :8888
+(Invoke-RestMethod 'http://127.0.0.1:8888/api/v1/units').units | Where-Object id -eq 'tunnel'
 ```
 
-装好后的自检口径就一句：`/api/v1/discovery` 回 `edition=lite`、`/help?full=1` 61 条、
-任务只有 `opencode_distill`、上面那批接口全 404。
+装好后的自检口径就一句：`/api/v1/discovery` 回 `edition=lite` 且公网路由是 57313、
+`/help?full=1` 61 条、任务只有 `opencode_distill`、上面那批接口全 404。

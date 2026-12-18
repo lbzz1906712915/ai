@@ -46,6 +46,10 @@ WIN_TPL = ROOT / 'packaging' / 'windows' / 'package'
 # 版本与依赖跟 macOS 包同一套，只换目标平台；升级只改这里。
 WIN_PYTHON = os.environ.get('GUARD_WIN_PYTHON', '3.12.10')
 WIN_DEPS = ('pyyaml>=6.0', 'pypdf>=4.0', 'zeroconf>=0.131')
+# Windows 那台没有 WiFi 可直连，App 只能从公网进，frpc 必须随包发（不指望目标机装过）。
+FRP_VERSION = '0.72.0'
+FRP_WIN_URL = (f'https://github.com/fatedier/frp/releases/download/v{FRP_VERSION}/'
+               f'frp_{FRP_VERSION}_windows_amd64.zip')
 
 # 进包的目录/文件：程序本体，不含业务数据
 APP_ITEMS = ['guard', 'config', 'catalog', 'h5', 'toolplane', 'scripts', 'openapi.yaml', 'guard.py']
@@ -140,9 +144,17 @@ def build_macos():
 
 
 def _fetch(url, dest):
+    """下载打包素材：GitHub release 偶发断连，重试三次再放弃（已下载过的直接跳过）。"""
     print(f'  $ 下载 {url}')
-    with urllib.request.urlopen(url, timeout=120) as r, open(dest, 'wb') as fh:
-        shutil.copyfileobj(r, fh)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r, open(dest, 'wb') as fh:
+                shutil.copyfileobj(r, fh)
+            return
+        except OSError as exc:
+            if attempt == 2:
+                raise SystemExit(f'下载失败（{exc}）：{url}\n可以手动下载后放到 {dest}')
+            time.sleep(2 * (attempt + 1))
 
 
 def build_windows():
@@ -208,11 +220,25 @@ def build_windows():
     for name_file in ('run-guard.cmd', 'install.ps1', 'uninstall.ps1', '使用说明.md'):
         shutil.copy2(WIN_TPL / name_file, stage / name_file)
 
+    # 5b) frpc：精简版唯一的外部入口。只用官方 release 里的二进制，不在目标机装东西。
+    print('放入 frpc（Windows amd64）…')
+    frp_zip = TMP / f'frp_{FRP_VERSION}_windows_amd64.zip'
+    if not frp_zip.exists():
+        _fetch(FRP_WIN_URL, frp_zip)
+    with zipfile.ZipFile(frp_zip) as z:
+        member = next((n for n in z.namelist() if n.endswith('/frpc.exe')), None)
+        if member is None:
+            raise SystemExit(f'frp 包里没有 frpc.exe：{frp_zip}')
+        (stage / 'frpc').mkdir()
+        with z.open(member) as src, open(stage / 'frpc' / 'frpc.exe', 'wb') as dst:
+            shutil.copyfileobj(src, dst)
+
     # 6) 机械自检：内嵌解释器能不能导入整套程序（不启服务、不碰网络）。
     #    跨平台打包跑不了 python.exe，改成检查关键二进制与文件到位；真导入等 CI/真机。
     if cross:
         must = [py_dir / 'python.exe', site / 'yaml' / '_yaml.cp312-win_amd64.pyd',
-                site / 'zeroconf' / '_core.py', appdir / 'guard' / 'main.py']
+                site / 'zeroconf' / '_core.py', appdir / 'guard' / 'main.py',
+                stage / 'frpc' / 'frpc.exe', appdir / 'config' / 'frpc-windows.toml']
         missing = [str(p) for p in must if not p.exists()]
         if missing:
             raise SystemExit('跨平台打包缺件：\n' + '\n'.join(missing))

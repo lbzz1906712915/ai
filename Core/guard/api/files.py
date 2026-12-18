@@ -371,7 +371,7 @@ class FilesApi:
         # 换路由器或换 frp 节点后自动跟上，App 里不再写死任何 IP。
         # tunnel 单值继续保留：老版本 App 只认它。
         tunnel_url = (f'http://{config.frp_server_host()}:'
-                      f'{snapshot.DAEMON_FRP_REMOTE_PORT}/')
+                      f'{config.daemon_remote_port() or snapshot.DAEMON_FRP_REMOTE_PORT}/')
         payload['tunnel'] = tunnel_url.rstrip('/')
         routes = []
         lan_ip = snapshot.lan_address()

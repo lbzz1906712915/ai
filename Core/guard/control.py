@@ -244,10 +244,13 @@ def control_help():
     # lite 版只留白名单：自述与接口清单从这张表渲染，裁在这里 App 就看不到假接口。
     doc['routes'] = edition.filter_routes('mgmt', doc['routes'])
     if edition.lite():
-        # 精简版装在 Windows：launchd/frpc 那些约定不成立，照抄只会误导。
+        # 精简版装在 Windows：launchd 那套约定不成立，照抄只会误导；隧道例外，
+        # 那台机器只能从公网进，frpc 随包一起发、由守护托管。
         doc['conventions']['重启'] = ('Windows 用计划任务 FangcunGuard 重启：'
                                    'schtasks /End /TN FangcunGuard 再 /Run；或服务页点 restart')
         doc['conventions']['日志'] = '/api/v1/logs 读控制操作日志；进程日志在数据根 Core/state/guard.log'
+        doc['conventions']['隧道'] = ('自带 frpc（面板「子机」，公网端口 57313），守护托管、服务页可启停；'
+                                   '进程日志走 /api/v1/logs 的隧道槽位')
         doc['edition'] = edition.current()
     return doc
 

@@ -93,7 +93,25 @@ if ($ok) {
         Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
         Select-Object -First 1).IPAddress
     Write-Host "守护已启动：http://127.0.0.1:$Port/help"
-    if ($ip) { Write-Host "手机里添加设备：$ip`:$Port" }
+    # 这台机器没有 WiFi 可直连，手机只能走隧道：公网地址从随包的 frpc 配置现读，
+    # 面板上「子机」那条通道换了端口也不用改脚本。
+    $tunnel = $null
+    $frpcCfg = Join-Path $App 'config\frpc-windows.toml'
+    if (Test-Path $frpcCfg) {
+        $text = Get-Content $frpcCfg -Raw
+        $addr = [regex]::Match($text, '(?m)^serverAddr\s*=\s*"([^"]+)"').Groups[1].Value
+        foreach ($block in [regex]::Split($text, '(?m)(?=\[\[proxies\]\])')) {
+            if ($block -match "(?m)^localPort\s*=\s*$Port\s*$") {
+                $m = [regex]::Match($block, '(?m)^remotePort\s*=\s*(\d+)')
+                if ($m.Success -and $addr) { $tunnel = "http://${addr}:$($m.Groups[1].Value)" }
+            }
+        }
+    }
+    if ($tunnel) {
+        Write-Host "手机里添加设备（公网隧道）：$tunnel"
+    } elseif ($ip) {
+        Write-Host "手机里添加设备：$ip`:$Port"
+    }
 } else {
     Write-Warning "守护还没监听 $Port，查看日志：$DataRoot\Core\state\guard.log"
 }

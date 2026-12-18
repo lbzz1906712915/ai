@@ -566,13 +566,16 @@ SCAN_ENGINE_ASSETS = _env_dir('GUARD_SCAN_ENGINE_ASSETS',
 SCAN_ENGINE_SERIAL = os.environ.get('GUARD_SCAN_ENGINE_SERIAL', '')
 
 # ---- 隧道 ----
+# 两台机器各跑各的 frpc：Mac 占 16178（守护），Windows 精简版占面板上的「子机」57313。
+# 只有一个区别：Mac 那台有 WiFi 可直连，Windows 那台只能从公网进。
+FRPC_NAME = 'frpc-windows.toml' if os.name == 'nt' else 'frpc-mac.toml'
 FRPC_CONFIG = pathlib.Path(os.environ.get(
-    'GUARD_FRPC_CONFIG', str(PROJECT_ROOT / 'config' / 'frpc-mac.toml')))
+    'GUARD_FRPC_CONFIG', str(PROJECT_ROOT / 'config' / FRPC_NAME)))
 # frpc 运行时配置必须落在 Documents 之外：launchd 环境里 frpc 自己打开 Documents 内的文件
 # 会撞 TCC 同意墙（弹窗无法送达，open 永久挂起，2026-09-05 实测根因）。
 # 源配置仍在项目 config/ 下，守护拉起隧道前渲染成本文件；frpc 只读这一份。
 FRPC_RUNTIME_CONFIG = pathlib.Path(os.environ.get(
-    'GUARD_FRPC_RUNTIME_CONFIG', str(STATE_DIR / 'frpc' / 'frpc-mac.toml')))
+    'GUARD_FRPC_RUNTIME_CONFIG', str(STATE_DIR / 'frpc' / FRPC_NAME)))
 FRPC_BIN = _runtime_bin('frpc', 'GUARD_FRPC_BIN', 'frpc/0.72.0/frpc', 'frpc/0.72.0/frpc.exe')
 # frp 服务器公网地址的兜底值：运行时以 frpc 配置里的 serverAddr 为准（见 frp_server_host）。
 # 面板换节点后 frpc 配置会被自动改写，跨站白名单、健康探测、发现接口都必须现读，
@@ -588,6 +591,25 @@ def frp_server_host():
         text = ''
     m = re.search(r'^serverAddr\s*=\s*"([^"]+)"', text, re.M)
     return m.group(1) if m else FRP_SERVER_HOST
+
+
+def daemon_remote_port():
+    """管理面的公网端口：frpc 配置里拨 localPort=CONTROL_PORT 那条代理的 remotePort。
+
+    Mac 16178、Windows 精简版 57313（面板「子机」）。写死一份会让另一台设备在
+    discovery 里报到别人的入口上，App 切过去就串台。
+    """
+    for path in (FRPC_RUNTIME_CONFIG, FRPC_CONFIG):
+        try:
+            text = path.read_text(encoding='utf-8')
+        except OSError:
+            continue
+        for block in re.split(r'(?=^\[\[proxies\]\])', text, flags=re.M):
+            if re.search(rf'^localPort\s*=\s*{CONTROL_PORT}\b', block, re.M):
+                m = re.search(r'^remotePort\s*=\s*(\d+)', block, re.M)
+                if m:
+                    return int(m.group(1))
+    return None
 # 隧道日志键：/api/v1/logs?port=10585 读 frpc 运行日志。10585 曾是已删除的 Harness 公网
 # 代理的 remotePort，现在只是守护 App 沿用的日志槽位标识，本机与 frps 都不再监听它。
 TUNNEL_LOG_PORT = int(os.environ.get('GUARD_TUNNEL_LOG_PORT', '10585'))

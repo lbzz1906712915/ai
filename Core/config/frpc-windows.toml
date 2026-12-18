@@ -1,0 +1,20 @@
+# frp 客户端配置（Windows 精简版）— 88FTR 隧道「子机」槽位
+# 那台机器没有 WiFi 可直连，App 只能从公网进；面板上的「子机」通道就是给它留的。
+# remotePort 与 proxies_name 必须与 88FRP 面板里同一条记录一致，否则 frps 会拒绝上线。
+serverAddr = "8.137.212.122"
+serverPort = 1210
+user = "hPcCI57t4SPv"
+loginFailExit = false
+
+transport.heartbeatInterval = 10
+transport.heartbeatTimeout = 60
+
+# 拨回环即可：frpc 与守护在同一台机器上，没有设备白名单要区分来源。
+[[proxies]]
+type = "tcp"
+name = "bRNzmoTDEW1v"
+localIP = "127.0.0.1"
+localPort = 8888
+remotePort = 57313
+transport.useEncryption = true
+transport.useCompression = true

@@ -93,11 +93,12 @@ class RouteTableTest(unittest.TestCase):
 
 
 class UnitsFilterTest(unittest.TestCase):
-    def test_lite_不列隧道与联网搜索(self):
+    def test_lite_列隧道但不列联网搜索(self):
+        """Windows 没有 WiFi 可直连，隧道是它唯一入口，必须进单元页能启停。"""
         with mock.patch.dict(os.environ, {'GUARD_EDITION': 'lite'}):
             ids = {u['id'] for u in units.units(base={'services': {}})}
         self.assertIn('bridge', ids)
-        self.assertNotIn('tunnel', ids)
+        self.assertIn('tunnel', ids)
         self.assertNotIn('websearch', ids)
 
     def test_lite_不列本机工具链与仓库(self):
@@ -134,11 +135,24 @@ class DiscoveryTest(unittest.TestCase):
         self.assertTrue(doc['instanceId'])
         self.assertEqual(doc['services']['daemon-gateway']['routes'][0]['transport'], 'lan')
 
-    def test_lite_不报公网路由(self):
-        """精简版没有 frpc：公网地址是 Mac 那条隧道的，App 切过来会静默连回 Mac。"""
+    def test_lite_报自己那条公网路由(self):
+        """Windows 精简版自带 frpc（面板「子机」）：App 只能从这条入口进。"""
         from guard import snapshot
         with mock.patch.dict(os.environ, {'GUARD_EDITION': 'lite'}), \
                 mock.patch.object(snapshot, 'lan_address', lambda: '192.168.1.5'), \
+                mock.patch.object(snapshot.config, 'frp_server_host', lambda: '8.137.212.122'), \
+                mock.patch.object(snapshot.config, 'daemon_remote_port', lambda: 57313), \
+                mock.patch.object(snapshot.health, 'probe_all', lambda probes: {}):
+            routes = snapshot.daemon_discovery()['services']['daemon-gateway']['routes']
+        self.assertEqual([r['transport'] for r in routes], ['lan', 'frp'])
+        self.assertEqual(routes[1]['baseUrl'], 'http://8.137.212.122:57313/')
+
+    def test_没配隧道就不报公网路由(self):
+        """读不到管理面代理（没装 frpc）时，别把别人的端口当成自己的。"""
+        from guard import snapshot
+        with mock.patch.dict(os.environ, {'GUARD_EDITION': 'lite'}), \
+                mock.patch.object(snapshot, 'lan_address', lambda: '192.168.1.5'), \
+                mock.patch.object(snapshot.config, 'daemon_remote_port', lambda: None), \
                 mock.patch.object(snapshot.health, 'probe_all', lambda probes: {}):
             routes = snapshot.daemon_discovery()['services']['daemon-gateway']['routes']
         self.assertEqual([r['transport'] for r in routes], ['lan'])
@@ -147,9 +161,33 @@ class DiscoveryTest(unittest.TestCase):
         from guard import snapshot
         with mock.patch.dict(os.environ, {'GUARD_EDITION': 'full'}), \
                 mock.patch.object(snapshot, 'lan_address', lambda: '192.168.1.5'), \
+                mock.patch.object(snapshot.config, 'daemon_remote_port', lambda: 16178), \
                 mock.patch.object(snapshot.health, 'probe_all', lambda probes: {}):
             routes = snapshot.daemon_discovery()['services']['daemon-gateway']['routes']
         self.assertIn('frp', [r['transport'] for r in routes])
+
+
+class TunnelPortTest(unittest.TestCase):
+    """公网端口按本机 frpc 配置现算：写死一份会让两台设备互相串台。"""
+
+    def _port(self, text):
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        cfg = tmp / 'frpc.toml'
+        cfg.write_text(text, encoding='utf-8')
+        with mock.patch.object(config, 'FRPC_CONFIG', cfg), \
+                mock.patch.object(config, 'FRPC_RUNTIME_CONFIG', tmp / 'missing.toml'):
+            return config.daemon_remote_port()
+
+    def test_取管理面代理的远端端口(self):
+        text = ('serverAddr = "1.2.3.4"\n'
+                '[[proxies]]\nname = "other"\nlocalPort = 19531\nremotePort = 13981\n'
+                '[[proxies]]\nname = "guard"\nlocalIP = "127.0.0.1"\n'
+                f'localPort = {config.CONTROL_PORT}\nremotePort = 57313\n')
+        self.assertEqual(self._port(text), 57313)
+
+    def test_没有管理面代理返回空(self):
+        text = 'serverAddr = "1.2.3.4"\n[[proxies]]\nname = "x"\nlocalPort = 19531\nremotePort = 13981\n'
+        self.assertIsNone(self._port(text))
 
 
 class ScheduleJobsTest(unittest.TestCase):

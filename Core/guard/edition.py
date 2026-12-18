@@ -110,8 +110,10 @@ _TOOLS = (
     ('GET', '/v1/opencode/session/digest'),
 )
 
-# 托管服务：隧道（frpc）、联网搜索（node）在 Windows 上没有对应物，不拉起也不进单元页。
-_SERVICES = ('bridge', 'opencode-serve', 'mcp-hub')
+# 托管服务：bridge / OpenCode 引擎 / MCP 中枢 + 隧道。
+# Windows 精简版没有 WiFi 可直连，App 只能从公网进，所以它自带一条 frpc（面板「子机」57313）；
+# 联网搜索（node）那边没有对应物，不拉起也不进单元页。
+_SERVICES = ('bridge', 'opencode-serve', 'mcp-hub', 'tunnel')
 
 # 定时任务：只留记忆精炼（平台中立）。夜间链含 launchd 换新、frp 签到、git 推送，
 # 早听/额度/保活都是 Mac 本机动作，lite 下不注册。

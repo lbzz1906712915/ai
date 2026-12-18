@@ -43,7 +43,8 @@ def lan_address():
     return host.lan_address()
 
 
-# 守护管理面在 frpc 上的公网映射端口（见 config/frpc-mac.toml 的 16178 代理）。
+# 守护管理面在 frpc 上的公网映射端口兜底值：实际以 config.daemon_remote_port() 为准
+# （Mac 16178、Windows 精简版 57313），这里只防配置读不到。
 DAEMON_FRP_REMOTE_PORT = 16178
 
 
@@ -57,15 +58,17 @@ def daemon_discovery():
     # 一旦被字符串覆盖，整个 /discovery 直接 500，App 也就永远拿不到公网地址。
     lan_ip = lan_address()
     lan_url = f'http://{lan_ip}:{config.CONTROL_PORT}/' if lan_ip else None
-    # 精简版没有隧道进程：公网入口是 Mac 那条 frps 的，照抄过来 App 切到这台设备会静默落到 Mac 上。
-    tunnel_enabled = edition.service_enabled('tunnel')
-    tunnel_url = f'http://{config.frp_server_host()}:{DAEMON_FRP_REMOTE_PORT}/'
+    # 公网入口按本机 frpc 配置现算：Mac 16178、Windows 精简版 57313。
+    # 配置里没有管理面代理（没装/没配隧道）就不报公网路由，别把别人的端口当成自己的。
+    tunnel_port = config.daemon_remote_port()
+    tunnel_url = (f'http://{config.frp_server_host()}:{tunnel_port}/'
+                  if tunnel_port and edition.service_enabled('tunnel') else None)
     probes = health.probe_all([
         ('lan', (lambda u=lan_url: bool(u) and health.reachable(u)) if lan_url else None),
-        ('tunnel', (lambda: health.reachable(tunnel_url)) if tunnel_enabled else None),
+        ('tunnel', (lambda: health.reachable(tunnel_url)) if tunnel_url else None),
     ])
     lan_healthy = bool(lan_url) and probes.get('lan') is True
-    tunnel_healthy = tunnel_enabled and probes.get('tunnel') is True
+    tunnel_healthy = bool(tunnel_url) and probes.get('tunnel') is True
     return {
         'schema': 'guard.discovery.v1',
         'instanceId': host.instance_id(),
@@ -80,7 +83,7 @@ def daemon_discovery():
                 'state': 'running' if lan_healthy or tunnel_healthy else 'unreachable',
                 'routes': ([{'name': 'lan', 'baseUrl': lan_url, 'transport': 'lan', 'priority': 10, 'healthy': lan_healthy}] if lan_url else []) + ([
                     {'name': 'frp', 'baseUrl': tunnel_url, 'transport': 'frp', 'priority': 20, 'healthy': tunnel_healthy}
-                ] if tunnel_enabled else []),
+                ] if tunnel_url else []),
             }
         }
     }

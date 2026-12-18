@@ -9,6 +9,8 @@ set "ROOT=%~dp0"
 if exist "%ROOT%config.local.cmd" call "%ROOT%config.local.cmd"
 if not defined GUARD_EDITION set "GUARD_EDITION=lite"
 if not defined GUARD_AI_ROOT set "GUARD_AI_ROOT=%USERPROFILE%\AI"
+rem 隧道用包里自带的 frpc（精简版唯一的外部入口，目标机不必装过 frp）。
+if not defined GUARD_FRPC_BIN set "GUARD_FRPC_BIN=%ROOT%frpc\frpc.exe"
 
 set "PYTHONPATH=%ROOT%app;%ROOT%site-packages"
 set "PYTHONUTF8=1"

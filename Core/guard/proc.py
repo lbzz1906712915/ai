@@ -95,7 +95,7 @@ def existing_pid(name):
     # 崩溃接管时按命令行匹配认领，防止拉起第二个 frpc 造成双隧道互抢。
     # 同时匹配源配置与运行时配置两种路径（接管历史遗留实例）。
     if name == 'tunnel':
-        pids = host.pids_matching(r'frpc.*frpc-mac\.toml')
+        pids = host.pids_matching(r'frpc.*frpc-(?:mac|windows)\.toml')
         return pids[0] if pids else None
     return None
 
@@ -124,7 +124,9 @@ def refresh_frpc_localip():
     launchd 环境里 frpc 自己打开 Documents 内的文件会撞 TCC 同意墙（open 永久挂起）。
     返回 True 表示运行时配置有变化——运行中的 frpc 不会重读配置，调用方须换新实例。"""
     global _tunnel_lan_ip
-    ip = snapshot.lan_address()
+    # Windows 精简版只有这一条 frpc、也没有设备白名单要区分公网来源，拨回环最稳：
+    # 那台机器可能连局域网都没有，刷成本机 IP 反而是隧道起不来的唯一原因。
+    ip = None if os.name == 'nt' else snapshot.lan_address()
     try:
         text = config.FRPC_CONFIG.read_text(encoding='utf-8')
     except OSError as exc:
