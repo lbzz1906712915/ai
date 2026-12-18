@@ -30,6 +30,14 @@ class WindowTest(unittest.TestCase):
         s = {'createdAt': '2026-12-01T10:00:00Z', 'updatedAt': '2026-12-03T09:00:00Z'}
         self.assertEqual(distill._session_day(s), '2026-12-03')
 
+    def test_prompt_lists_session_ids_not_ledger_keys(self):
+        """提示词只给会话 id，台账键/落账写法只由 SKILL.md 规定，避免两处口径冲突。"""
+        prompt, _ = distill._build_prompt(
+            [{'id': 'ses_abc123', 'ledgerKey': 'opencode-ses-abc123'}])
+        self.assertIn('- ses_abc123', prompt)
+        self.assertNotIn('opencode-ses-abc123', prompt)
+        self.assertNotIn('台账键去掉 opencode- 前缀', prompt)
+
     def test_due_delete_only_after_two_days(self):
         """超过两天才删：今天、昨天都留着（侧栏归档窗口），昨天刚提炼的也不动。"""
         sessions = [_sess('s-today', _days_ago(0)), _sess('s-yday', _days_ago(1)),

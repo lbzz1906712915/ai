@@ -184,6 +184,26 @@ def digest(session_id, max_messages=200, max_chars=None):
 _LEDGER_LOCK = threading.Lock()
 
 
+def canonical_ledger_key(value):
+    """台账键唯一形态：opencode- + 会话 id（ses_ 前缀换成 ses-）。
+
+    调用方传原始 id、opencode-ses_xxx、opencode-ses-xxx 都收敛到同一个键。不收敛的后果：
+    同一会话两条记录，淘汰时按标准键判活，别名条目被当成会话已删的墓碑清掉。
+    """
+    k = str(value or '').strip()
+    if not k:
+        return ''
+    if k.startswith('opencode-'):
+        tail = k[len('opencode-'):]
+    elif k.startswith('ses_') or k.startswith('ses-'):
+        tail = k
+    else:
+        return k
+    if tail.startswith('ses_'):
+        tail = 'ses-' + tail[len('ses_'):]
+    return 'opencode-' + tail
+
+
 def _ledger_read():
     path = config.ARCHIVE_LEDGER_FILE
     try:
@@ -218,7 +238,14 @@ def _entry_at(entry):
 
 def ledger_get():
     data = _ledger_read()
-    entries = {sid: _entry_at(e) for sid, e in data['entries'].items() if isinstance(e, dict)}
+    entries = {}
+    for sid, e in data['entries'].items():
+        if not isinstance(e, dict):
+            continue
+        key = canonical_ledger_key(sid)
+        at = str(e.get('at') or '')
+        if key not in entries or at > str(entries[key].get('at') or ''):
+            entries[key] = _entry_at(e)
     return {'ledgerFile': str(config.ARCHIVE_LEDGER_FILE), 'count': len(entries),
             'entries': entries}
 
@@ -231,6 +258,7 @@ def ledger_add(session_id):
     session_id = str(session_id or '').strip()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{7,120}', session_id):
         raise ValueError('sessionId 格式非法')
+    session_id = canonical_ledger_key(session_id)
     with _LEDGER_LOCK:
         data = _ledger_read()
         data['version'] = LEDGER_VERSION
@@ -242,13 +270,16 @@ def ledger_add(session_id):
 
 
 def ledger_remove(session_id):
+    key = canonical_ledger_key(session_id)
     with _LEDGER_LOCK:
         data = _ledger_read()
-        removed = data['entries'].pop(str(session_id or '').strip(), None)
+        removed = data['entries'].pop(key, None)
+        for alias in [k for k in data['entries'] if canonical_ledger_key(k) == key]:
+            data['entries'].pop(alias, None)
         if removed is None:
             raise FileNotFoundError(f'台账中没有该会话: {session_id}')
         _ledger_write(data)
-    return {'sessionId': session_id, 'removed': _entry_at(removed),
+    return {'sessionId': key, 'removed': _entry_at(removed),
             'count': len(data['entries'])}
 
 
@@ -265,13 +296,13 @@ def ledger_prune(live_keys=None, max_age_days=None):
     days = max(1, int(max_age_days if max_age_days is not None
                        else getattr(config, 'TMP_MAX_AGE_DAYS', 1)))
     cutoff = time.strftime('%Y-%m-%d', time.localtime(time.time() - (days - 1) * 86400))
-    live = None if live_keys is None else {str(k) for k in live_keys if k}
+    live = None if live_keys is None else {canonical_ledger_key(k) for k in live_keys if k}
     with _LEDGER_LOCK:
         data = _ledger_read()
         stale = []
         for sid, entry in data['entries'].items():
             if live is not None:
-                gone = sid not in live
+                gone = canonical_ledger_key(sid) not in live
             else:
                 gone = not isinstance(entry, dict) or str(entry.get('at') or '')[:10] < cutoff
             if gone:

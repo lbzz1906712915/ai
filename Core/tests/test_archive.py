@@ -51,6 +51,22 @@ class LedgerTest(unittest.TestCase):
         entry = archive.ledger_get()['entries']['session-old-1']
         self.assertEqual(entry, {'at': '2026-09-09T18:12:45Z'})
 
+    def test_ledger_key_forms_collapse_to_one_entry(self):
+        """原始 id / opencode-ses_xxx / opencode-ses-xxx 是同一个会话，只许留一条。"""
+        for form in ('ses_aaaa1111', 'opencode-ses-aaaa1111', 'opencode-ses_aaaa1111'):
+            self.assertEqual(archive.ledger_add(form)['count'], 1, form)
+        self.assertEqual(list(archive.ledger_get()['entries']), ['opencode-ses-aaaa1111'])
+        self.assertEqual(archive.ledger_remove('ses_aaaa1111')['count'], 0)
+        self.assertRaises(FileNotFoundError, archive.ledger_remove, 'opencode-ses-aaaa1111')
+
+    def test_prune_keeps_alias_entries_of_live_sessions(self):
+        """写进来的别名键也算活着：淘汰只按会话 id 判，不按字符串判。"""
+        self.ledger.write_text(json.dumps({'version': 1, 'entries': {
+            'opencode-ses_aaaa1111': {'at': '2026-09-09T18:12:45Z'}}}),
+            encoding='utf-8')
+        out = archive.ledger_prune(live_keys=['opencode-ses-aaaa1111'])
+        self.assertEqual(out['pruned'], 0, out)
+
     def test_prune_drops_entries_for_deleted_sessions(self):
         """会话删掉后条目就是墓碑：按会话库现状淘汰，活着的条目一条不动。"""
         archive.ledger_add('opencode-ses-aaaa1111')

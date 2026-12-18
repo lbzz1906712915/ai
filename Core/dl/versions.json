@@ -1,30 +1,30 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-18T07:56:40+0800",
+  "updated": "2026-12-18T09:51:26+0800",
   "items": [
     {
       "project": "browser",
       "name": "浏览器",
       "packageName": "com.lbzz.browser",
-      "versionCode": 10,
-      "versionName": "1.1.0.202612180747",
-      "size": 11696086,
-      "sha256": "874aad29c6c456cc512357ee61c1cb548c126656d2a98b29de314fe6c48e3213",
+      "versionCode": 12,
+      "versionName": "1.1.0.202612180823",
+      "size": 11696090,
+      "sha256": "4c755cea413c2ac7c6ab8f7d65c8373223dc267b582f706ff6d2425e6cc2bb91",
       "url": "/dl/browser-latest.apk",
-      "minVersionCode": 10,
-      "publishedAt": "2026-12-18T07:48:26+0800"
+      "minVersionCode": 12,
+      "publishedAt": "2026-12-18T08:24:34+0800"
     },
     {
       "project": "component-library",
       "name": "AI资产",
       "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 72,
-      "versionName": "0.8.0.202612180749",
+      "versionCode": 74,
+      "versionName": "0.8.0.202612180822",
       "size": 9967357,
-      "sha256": "a0b65df93f8407e6dca0132dc9859e5a183b2ef6e8285c0a26f83f804ea57ca3",
+      "sha256": "10c7a4d8214de097286283c45cf4fe2bb9953b417f817aa7e653a1dfafd924fc",
       "url": "/dl/component-library-latest.apk",
-      "minVersionCode": 72,
-      "publishedAt": "2026-12-18T07:50:03+0800"
+      "minVersionCode": 74,
+      "publishedAt": "2026-12-18T08:22:59+0800"
     },
     {
       "project": "drama",
@@ -42,25 +42,25 @@
       "project": "music",
       "name": "音乐（洛雪音源播放器）",
       "packageName": "com.lbzz.music",
-      "versionCode": 9,
-      "versionName": "0.4.0.202612180750",
-      "size": 16564685,
-      "sha256": "383fbfbe048c062bc48bf4aeba3107d3bb703db81c53319029100735ade90cf3",
+      "versionCode": 10,
+      "versionName": "0.4.0.202612180806",
+      "size": 16564681,
+      "sha256": "f409f21b277973dd0046b039ee64f5da6481613bf813b1df3c70d8c6a3d73df2",
       "url": "/dl/music-latest.apk",
-      "minVersionCode": 9,
-      "publishedAt": "2026-12-18T07:52:01+0800"
+      "minVersionCode": 10,
+      "publishedAt": "2026-12-18T08:07:12+0800"
     },
     {
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 95,
-      "versionName": "1.4.0.202612180756",
+      "versionCode": 99,
+      "versionName": "1.4.0.202612180950",
       "size": 10311894,
-      "sha256": "bf6b18274b7fd7688cf325ef00aa2df5b415f4b667116058c73b5c8d2f5c67ba",
+      "sha256": "ba82d651549d7202b9983e111348132e6ae67634fb3be25f7c3ce52713b3aa67",
       "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 95,
-      "publishedAt": "2026-12-18T07:56:40+0800"
+      "minVersionCode": 99,
+      "publishedAt": "2026-12-18T09:51:26+0800"
     }
   ]
 }

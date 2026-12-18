@@ -57,13 +57,15 @@ def daemon_discovery():
     # 一旦被字符串覆盖，整个 /discovery 直接 500，App 也就永远拿不到公网地址。
     lan_ip = lan_address()
     lan_url = f'http://{lan_ip}:{config.CONTROL_PORT}/' if lan_ip else None
+    # 精简版没有隧道进程：公网入口是 Mac 那条 frps 的，照抄过来 App 切到这台设备会静默落到 Mac 上。
+    tunnel_enabled = edition.service_enabled('tunnel')
     tunnel_url = f'http://{config.frp_server_host()}:{DAEMON_FRP_REMOTE_PORT}/'
     probes = health.probe_all([
         ('lan', (lambda u=lan_url: bool(u) and health.reachable(u)) if lan_url else None),
-        ('tunnel', lambda: health.reachable(tunnel_url)),
+        ('tunnel', (lambda: health.reachable(tunnel_url)) if tunnel_enabled else None),
     ])
     lan_healthy = bool(lan_url) and probes.get('lan') is True
-    tunnel_healthy = probes.get('tunnel') is True
+    tunnel_healthy = tunnel_enabled and probes.get('tunnel') is True
     return {
         'schema': 'guard.discovery.v1',
         'instanceId': host.instance_id(),
@@ -78,7 +80,7 @@ def daemon_discovery():
                 'state': 'running' if lan_healthy or tunnel_healthy else 'unreachable',
                 'routes': ([{'name': 'lan', 'baseUrl': lan_url, 'transport': 'lan', 'priority': 10, 'healthy': lan_healthy}] if lan_url else []) + ([
                     {'name': 'frp', 'baseUrl': tunnel_url, 'transport': 'frp', 'priority': 20, 'healthy': tunnel_healthy}
-                ]),
+                ] if tunnel_enabled else []),
             }
         }
     }

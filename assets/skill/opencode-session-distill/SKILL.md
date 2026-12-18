@@ -16,7 +16,7 @@ description: "把 OpenCode 历史会话提炼为长期记忆：台账只记处�
 ## 写入链路（写记忆走 MCP 的 memory.write，其余走本机 HTTP）
 
 1. **写入（查重与校验都内置）**：`guard(op="memory.write")`（file / description / body / type 等）。接口自动拼 frontmatter、补记忆根 README 登记、写入前查重（与现有记忆实质重复就直接报 409 `MEMORY_DUPLICATE` 并点出冲突文件，自己这篇不算）、写完整篇校验，不过即回滚原文件。被拦下说明该改那一篇而不是新建第二份；确属不同主题只是措辞撞了才传 `allowDuplicate=true`。**不手改 md**：手改会破坏 frontmatter、登记与查重保障。
-2. **落账**：`curl -X POST "http://127.0.0.1:8888/v1/archive/ledger" -H "Content-Type: application/json" -d '{"sessionId": "..."}'`，每条会话都要有条目，判 0 条也要（只传 `sessionId`）。台账只记「这个会话处理过」，是跨轮去重的唯一事实源：没落账就永远等下一班。
+2. **落账**：`curl -X POST "http://127.0.0.1:8888/v1/archive/ledger" -H "Content-Type: application/json" -d '{"sessionId": "..."}'`，每条会话都要有条目，判 0 条也要（只传 `sessionId`）。台账只记「这个会话处理过」，是跨轮去重的唯一事实源：没落账就永远等下一班。`sessionId` 传会话 id（`ses_…`）或台账键（`opencode-ses-…`）都行，服务端归一成同一个键；但**读正文必须用 `ses_` 下划线 id**，把台账键去掉 `opencode-` 前缀当 id 用会 404（连字符与下划线不通用）。
 3. 2026-11-21 起写记忆不强制先检索：要查同类就 grep `~/AI/knowledge/`。
 
 ## 写入边界（先判能不能写）

@@ -113,7 +113,8 @@ def _esc(text):
 
 
 def _session_line(item):
-    return f'- {item["ledgerKey"]}'
+    # 只给会话 id：台账键怎么写、怎么落账都由 SKILL.md 规定，提示词不另抄一份口径
+    return f'- {item["id"]}'
 
 
 def _build_prompt(pending):
@@ -126,8 +127,8 @@ def _build_prompt(pending):
         body = f'提炼口径（技能 {_SKILL_NAME} 正文，运行时从 SKILL.md 读，与技能工具加载的是同一份）：\n{skill}\n\n'
     else:
         body = _SKILL_MISSING
-    tail = (f'待处理会话清单（{len(pending)} 条，每行一个台账键；正文用 '
-            '`GET /v1/opencode/session/digest?sessionId=…` 按台账键去掉 opencode- 前缀还原的会话 id 自行去读）如下。\n')
+    tail = (f'待处理会话清单（{len(pending)} 条，每行一个会话 id）如下，'
+            '每条都要落账；落账与查台账的写法照技能正文，不要自行改写 id。\n')
     return head + body + tail + '\n'.join(lines) + _FREE_PROMPT, len(pending)
 
 

@@ -15,6 +15,8 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
+from .errors import CodedError
+
 # 行列上限：手机屏幕上再多也看不完，反而把守护内存和端上布局撑爆。
 # 超出的行/列如实置 truncated，页面自己写"仅显示前 N 行"。
 MAX_ROWS = 300
@@ -26,13 +28,8 @@ MAX_SHEET_BYTES = 1_500_000
 SUFFIXES = frozenset({'.csv', '.tsv', '.xlsx'})
 
 
-class TableError(Exception):
+class TableError(CodedError):
     """表格读不了（不是表格、加密、结构损坏）：文件层据此回明确错误码。"""
-
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-        self.message = message
 
 
 def _local(tag):

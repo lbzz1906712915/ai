@@ -10,13 +10,7 @@ literal-ip	guard/env_control.py:186 硬编码地址 17.0.21.1，提到 config
 literal-ip	guard/env_providers.py:37 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opencode_bridge.py:11 硬编码地址 0.0.0.0，提到 config
 literal-ip	guard/opencode_bridge.py:17 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:454 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/opencode_bridge.py:594 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:641 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:776 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:816 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:879 硬编码地址 127.0.0.1，提到 config
-literal-ip	guard/opencode_bridge.py:993 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/platform/windows.py:89 硬编码地址 1.1.1.1，提到 config
 literal-ip	guard/quota_relay.py:130 硬编码地址 127.0.0.1，提到 config
 literal-ip	guard/quota_relay.py:133 硬编码地址 127.0.0.1，提到 config

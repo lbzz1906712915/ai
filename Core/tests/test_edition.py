@@ -134,6 +134,23 @@ class DiscoveryTest(unittest.TestCase):
         self.assertTrue(doc['instanceId'])
         self.assertEqual(doc['services']['daemon-gateway']['routes'][0]['transport'], 'lan')
 
+    def test_lite_不报公网路由(self):
+        """精简版没有 frpc：公网地址是 Mac 那条隧道的，App 切过来会静默连回 Mac。"""
+        from guard import snapshot
+        with mock.patch.dict(os.environ, {'GUARD_EDITION': 'lite'}), \
+                mock.patch.object(snapshot, 'lan_address', lambda: '192.168.1.5'), \
+                mock.patch.object(snapshot.health, 'probe_all', lambda probes: {}):
+            routes = snapshot.daemon_discovery()['services']['daemon-gateway']['routes']
+        self.assertEqual([r['transport'] for r in routes], ['lan'])
+
+    def test_full_仍报公网路由(self):
+        from guard import snapshot
+        with mock.patch.dict(os.environ, {'GUARD_EDITION': 'full'}), \
+                mock.patch.object(snapshot, 'lan_address', lambda: '192.168.1.5'), \
+                mock.patch.object(snapshot.health, 'probe_all', lambda probes: {}):
+            routes = snapshot.daemon_discovery()['services']['daemon-gateway']['routes']
+        self.assertIn('frp', [r['transport'] for r in routes])
+
 
 class ScheduleJobsTest(unittest.TestCase):
     def test_lite_只注册平台中立班次(self):

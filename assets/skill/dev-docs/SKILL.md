@@ -71,7 +71,7 @@ description: "在本机改代码、装机、改界面、排查构建或依赖问
 
 - 一套实现，都在组件库 `gallery/components/.../guard/update/`：`GuardChannel`（地址表）、`UpdateCenter`（清单比对与状态机）、`UpdateService`（下载前台服务）、`UpdateUi`（`FathomUpdateCard` / `FathomUpdateGate`）。四个宿主都接同一套：启动页包 `FathomUpdateGate`，设置页写 `FathomUpdateCard(onNotice = { ... })`；原先方寸 `DynamicTunnel`、浏览器 `Tunnel`、聆 `music.update.*` 已删，改网关只改组件库一处。
 - 地址表不写死：`GuardChannel` 从 `/api/v1/discovery` 的 `daemon-gateway.routes` 或 `/dl/versions.json` 顶层 `routes` 取「局域网 + frp」整表落盘，局域网优先、隧道兜底；10 分钟限频刷新、失败 1 分钟重试。两条来源都由守护现算，换路由器或换 frp 节点都不用改包；内置种子只在上线后一次都没连上过时兜底。
-- 启动即检测：闸门发现本机低于 `minVersionCode` 就直接开始下载（用户 2026-12-18 定，不再多点一次），进度走通知栏、通知里有「取消」；下完时 App 在前台就自动拉起系统安装器，在后台只发「新版本已下载 · 点此安装」（Android 10+ 不许后台起 Activity）。
+- 启动即检测：闸门发现本机低于 `minVersionCode` 就直接开始下载（用户 2026-12-18 定，不再多点一次），进度走通知栏；闸门页只留一句「需要下载更新才能直接使用」和下载进度条，不放按钮（失败点整块重试）。下完时 App 在前台就自动拉起系统安装器，在后台只发「新版本已下载 · 点此安装」（Android 10+ 不许后台起 Activity）。
 - 下载走 `dataSync` 前台服务：`setProgress` 原地更新 + `setOnlyAlertOnce` + `setSilent`；按 `versions.json` 的 sha256 校验，不符删包重下，不做断点续传。`PendingIntent.getActivity` 直达安装器（12+ 不带会被拦）。
 - Manifest 边角由组件库清单统一合并：`UpdateService`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE(_DATA_SYNC)`、FileProvider（authority `${applicationId}.fileprovider`，只暴露 `cacheDir/update`）。App 侧只留 `REQUEST_INSTALL_PACKAGES`，别再重复声明服务与 provider。13+ 首次点检查申请通知权限，拒了照下。
 - 比对读 `items[]` 按 `packageName` 找自己，`versionCode <=` 当前即最新；启动闸门只认 `minVersionCode`，清单读不到一律放行（断网不锁死 App）。

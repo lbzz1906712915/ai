@@ -15,6 +15,8 @@ import re
 import zipfile
 import xml.etree.ElementTree as ET
 
+from .errors import CodedError
+
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 A = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
@@ -69,13 +71,8 @@ img{max-width:100%;height:auto;}
 """
 
 
-class DocxError(Exception):
+class DocxError(CodedError):
     """Word 文档读不了（不是 docx、加密、结构损坏）：文件层据此回明确错误码。"""
-
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-        self.message = message
 
 
 def _local(tag):

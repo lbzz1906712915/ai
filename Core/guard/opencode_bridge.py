@@ -451,7 +451,7 @@ def _port_pids(port):
 
 def _serve_get(path, timeout=5):
     """对 serve 发一个小的 GET 并解析 JSON（健康探测与就绪等待用）。"""
-    conn = http.client.HTTPConnection('127.0.0.1', config.BRIDGE_SERVE_PORT, timeout=timeout)
+    conn = http.client.HTTPConnection(config.LOOPBACK, config.BRIDGE_SERVE_PORT, timeout=timeout)
     try:
         conn.request('GET', _serve_path(path), headers=_AUTH)
         resp = conn.getresponse()
@@ -638,7 +638,7 @@ class Supervisor:
             time.sleep(3)
 
     def _track_once(self):
-        conn = http.client.HTTPConnection('127.0.0.1', config.BRIDGE_SERVE_PORT, timeout=90)
+        conn = http.client.HTTPConnection(config.LOOPBACK, config.BRIDGE_SERVE_PORT, timeout=90)
         try:
             conn.request('GET', _serve_path('/event'), headers=_AUTH)
             resp = conn.getresponse()
@@ -772,7 +772,7 @@ class Handler(BaseHTTPRequestHandler):
         """把 serve 停掉、等 config.SERVE_RESTART_WAIT_SEC 秒再拉起（仅本机回环）。
 
         调用方是守护的「每日进程换新」定时任务与本机运维脚本；这是管理动作，
-        不对外，所以不认设备白名单，只认 127.0.0.1。"""
+        不对外，所以不认设备白名单，只认本机回环来源。"""
         peer = self.client_address[0] if self.client_address else ''
         if not (peer.startswith('127.') or peer in ('::1', '[::1]')):
             self._json(403, {'ok': False, 'error': 'loopback-only', 'result': '只允许本机调用'})
@@ -812,7 +812,7 @@ class Handler(BaseHTTPRequestHandler):
         conn = None
         try:
             _SUPERVISOR.ensure()
-            conn = http.client.HTTPConnection('127.0.0.1', config.BRIDGE_SERVE_PORT, timeout=30)
+            conn = http.client.HTTPConnection(config.LOOPBACK, config.BRIDGE_SERVE_PORT, timeout=30)
             if verb == 'reply':
                 payload = _form_answer_payload(keys, metas, body.get('answers'))
                 conn.request('POST', f'/api/session/{urllib.parse.quote(sid, safe="")}'
@@ -875,7 +875,7 @@ class Handler(BaseHTTPRequestHandler):
             # 上游段：连 serve、发请求。这里的失败才是"serve 挂了要重拉"。
             try:
                 _SUPERVISOR.ensure()
-                conn = http.client.HTTPConnection('127.0.0.1', config.BRIDGE_SERVE_PORT,
+                conn = http.client.HTTPConnection(config.LOOPBACK, config.BRIDGE_SERVE_PORT,
                                                   timeout=None if sse else 120)
                 conn.request(method, _serve_path(path), body=body, headers=headers)
             except (OSError, http.client.HTTPException) as exc:
@@ -989,7 +989,7 @@ def restart_serve(timeout=60, skip_if_busy=False):
     走本机回环 HTTP，不自建第二套进程控制——serve 的生死只在桥这一处管
     （守护直接杀端口会碰上"残留在跑但没人监督"的老问题）。
     skip_if_busy=True 交给定时换新：有会话在跑就跳过这一晚，不腰斩对话。"""
-    url = f'http://127.0.0.1:{config.BRIDGE_PORT}/internal/serve/restart'
+    url = f'http://{config.LOOPBACK}:{config.BRIDGE_PORT}/internal/serve/restart'
     if skip_if_busy:
         url += '?skipIfBusy=1'
     req = urllib.request.Request(url, data=b'', method='POST')
