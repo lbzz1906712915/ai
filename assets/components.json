@@ -2869,12 +2869,12 @@
     },
     {
       "name": "rememberFathomBackdrop",
-      "zh": "页面录区（兼容保留）",
+      "zh": "页面录区",
       "group": "Glass",
       "groupZh": "玻璃与背景",
-      "purpose": "兼容入口：原生 backdrop 生效后不再需要录区，新代码不用调用",
+      "purpose": "页面里被玻璃糊住的那层内容：挂了 fathomBackdropSource 的层登记成 source，玻璃据此走 Haze 模糊",
       "params": "无参；配套 Modifier.fathomBackdropSource(backdrop)",
-      "usage": "val backdrop = rememberFathomBackdrop()\nCompositionLocalProvider(LocalFathomBackdrop provides backdrop) { App() }\n// 新代码不必再挂 fathomBackdropSource，玻璃照样生效",
+      "usage": "val backdrop = rememberFathomBackdrop()\nCompositionLocalProvider(LocalFathomBackdrop provides backdrop) { App() }\n// 被糊的那层挂上 source：LazyColumn(Modifier.fathomBackdropSource(backdrop))",
       "arguments": [
         {
           "name": "返回值",
@@ -2884,12 +2884,11 @@
         }
       ],
       "notes": [
-        "新页面不要再挂 fathomBackdropSource，挂了也没有作用",
-        "保留它只为避免一次性改掉旧调用点，能删就删"
+        "给了录区的页面，玻璃走 Haze（Android 12 起真糊）；没给录区的页面走原生 backdrop；录区里没挂 source 时玻璃退回实底，不会整块消失",
+        "同一个 backdrop 可以挂多层，玻璃会把它们一起糊进去",
+        "别把渐隐遮罩那类纯遮罩层挂成 source：糊进去只会把玻璃压黑"
       ],
-      "tokens": [
-        "FathomRadius.card = 18dp"
-      ],
+      "tokens": [],
       "summary": "",
       "source": "gallery/components/src/main/java/com/lbzz/guard/components/FathomGlass.kt"
     },
