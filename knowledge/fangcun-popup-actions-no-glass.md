@@ -4,8 +4,9 @@ description: 气泡长按弹层按钮背板只留淡色+边光，不铺白底白
 aliases: 长按菜单, 弹层, 白玻璃
 type: feedback
 scope: global
+layer: archive
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-20
 ---
 
 <!-- claim: id=C-pop01 kind=judgment since=2026-12-06 links=- -->

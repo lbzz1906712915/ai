@@ -1,12 +1,12 @@
 ---
 name: ui-glass-drawer-spec
-description: 玻璃模糊半径、黑白雾浓度、采样外扩只在组件库默认值里定，页面与各 App 不写覆盖
+description: 玻璃模糊走 Haze、参数只在组件库默认值里定；外扩按 2σ、外沿采样用镜像
 aliases: 玻璃兜底, 录区模糊, 原生backdrop, 两套方案, 兼容所有版本
 type: feedback
 scope: global
 layer: active
 created: 2026-11-22
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 <!-- claim: id=C-e1dbdf kind=judgment since=2026-11-22 links=- -->
@@ -36,11 +36,11 @@ updated: 2026-12-19
 
 <!-- claim: id=C-d5e8a3 kind=judgment since=2026-11-22 links=- -->
 ### 弹窗统一走组件库 `FathomDialog`，用普通面板、不用玻璃
-弹窗（确认、删除、选一项）一律用 `FathomDialog` + `FathomDialogAction`：面板是**普通实色面板**（`FathomColors.Sheet` 实底 + 1dp 边线 + 24dp 投影 + `FathomRadius.card` 圆角），不套玻璃——2026-11-22 用户明确取消玻璃弹窗。标题 `titleLarge`、正文 `bodyMedium`，按钮走 `FathomButton`（确认 Primary、破坏性 Danger、取消 Transparent），只排在右下角一行。全 App 原有的 7 处 Material `AlertDialog` 已全部替换。
+弹窗（确认、删除、选一项）一律用 `FathomDialog` + `FathomDialogAction`：面板是普通实色面板，不套玻璃——2026-11-22 用户明确取消玻璃弹窗。按钮走 `FathomButton`（确认 Primary、破坏性 Danger、取消 Transparent），只排在右下角一行。
 
-**Why:** 用户先要求「弹窗也支持玻璃面板并对齐组件库」，随后改为「取消方寸 APP 玻璃弹窗，就用普通面板」；Dialog 是独立窗口，取不到宿主画面，玻璃做出来只是一块半透明暗纱，字还得靠实色托。
+**Why:** 用户先要求「弹窗也支持玻璃面板并对齐组件库」，随后改为「取消方寸 APP 玻璃弹窗，就用普通面板」；Dialog 是独立窗口，取不到宿主画面，玻璃只是一块半透明暗纱。
 
-**How to apply:** 新弹窗先看 `FathomDialog` 是否够用；不够就改组件本体并登记进 `assets/components.json`（组件库索引，`GET /v1/components/{name}` 读它），不要在页面里自拼 Dialog 或写字号/TextButton 配色。
+**How to apply:** 新弹窗先看 `FathomDialog` 够不够用；不够就改组件本体并登记进 `assets/components.json`，不要在页面里自拼 Dialog。
 
 <!-- claim: id=C-e3e326 kind=judgment since=2026-11-23 links=- -->
 ### 玻璃只用在浮层面板，输入框、气泡、新建按钮用实底
@@ -78,18 +78,18 @@ updated: 2026-12-19
 
 **How to apply:** 列表行、页面内选项面板用组件库的玻璃选项面板；抽屉、对话框等独立窗口仍用 `FathomMenu` / `FathomDialog`，别开 blurBehind。
 
-<!-- claim: id=C-26ddb0 kind=rule since=2026-12-13 links=- -->
-### 玻璃只保留系统原生 backdrop 一套实现，录区兜底已弃用
-玻璃效果只走系统原生 backdrop（糊的是卡片正下方的画面），系统不提供该接口（Android 16 以下）就退回实底；不再加「自己录下层画面再糊」的兜底。录区兜底已弃用：它录的是页面内容而不是卡片正下方那层面板，做出来卡片反而比背景更透，方向相反。同一功能也不允许按机型分叉成两套实现。
+<!-- claim: id=C-26ddb0 kind=rule since=2026-12-13 links=C-33d5a4 -->
+### 玻璃底座换成 Haze 2.3.0，系统原生 backdrop 已弃用
+玻璃模糊改走 Haze：要糊的内容标成 source、离屏重放后降采样再糊；录区没挂 source 时铺实底兜底，不再整块透明。系统原生 backdrop 弃用——它每帧重过滤窗口像素，滚动时边缘亮闪并卡顿；Haze 实测其 CPU 帧耗时 P90 高 23–46%。原「只留原生一套、录区兜底已弃用」作废。
 
-**Why:** 用户「之前你说的那个模糊效果做反了，我想要的就是卡片比背景更糊…你不需要去获取下层的内容，直接按照之前的方案来」，并追问「为什么两个手机会有两种方案？不允许做两种方案？」
+**Why:** 改判：2026-12-13 定的是「只留系统原生 backdrop」；2026-12-19 用户问「网上有没有封装好的库」后要求「开始」，换到 Haze 2.3.0。
 
-**How to apply:** 新系统真玻璃、旧系统实底就是唯一一套；不要为「兼容所有版本」再加第二条渲染路径。同型号设备表现不一致时先查设备是否真被连上、ROM 是否真的执行了模糊，不要先把实现分叉成两套。
+**How to apply:** 要玻璃就挂 source 走 Haze；不要再加第二条原生 backdrop 路径，「没挂 source 就透明」也不许回来。
 
-<!-- claim: id=C-33d5a4 kind=judgment since=2026-12-19 links=- -->
-### 玻璃参数只在组件库默认值里定，页面与 App 不写覆盖
-玻璃的模糊半径、黑白雾浓度、采样外扩统一写在组件库默认档，所有面板与各 App 直接继承，页面不再传覆盖值；边缘采样落到窗口外时按黑色处理，避免钳住边缘颜色。调参只改组件库一处。
+<!-- claim: id=C-33d5a4 kind=judgment since=2026-12-19 links=C-26ddb0 -->
+### 玻璃参数只在组件库默认值里定，外扩不小于模糊半径、外沿采样用镜像
+模糊半径、黑白雾浓度、采样外扩统一写在组件库默认档，各 App 直接继承，页面不传覆盖值。外扩按模糊半径的倍数给（2σ），不写固定 dp：小于半径时边缘仍有一成权重采到节点外，会亮闪。采样打到节点或窗口外沿时按镜像（MIRROR）取真实邻域——DECAL 会让矮玻璃上下发透，CLAMP 会反复采窗口最底那一行、跟着内容变色。
 
-**Why:** 用户多轮调参后拍板「这个配置已经应用到所有的玻璃面板上面了吗？…对齐组件库与所有 APP」，并要求顶栏与底部输入容器删掉自己的覆盖值。
+**Why:** 改判：原「边缘采样落到窗口外按黑色处理」被实测推翻——DECAL 在只剩 8dp 余量的输入卡下边缘糊成半透明，换 CLAMP 又跟着列表变色；用户「外扩半径应该要大于模糊半径才会好一点」定下外扩 ≥ 半径。
 
-**How to apply:** 新增或改玻璃先看组件库默认档；要调只改默认值，别在聊天页这类调用点加参数。
+**How to apply:** 改玻璃只改组件库默认档，别在聊天页这类调用点加参数，也别把外扩写回固定 dp。

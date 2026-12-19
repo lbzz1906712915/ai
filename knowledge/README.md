@@ -141,6 +141,8 @@
 - [market-single-quote-endpoint](market-single-quote-endpoint.md) — 行情不再单列板块，只保留一个普通报价接口，其余整块删除
 - [app-hot-update-rejected](app-hot-update-rejected.md) — 三条热更新方案都弃用：守护下发字符串表、页面改 H5 扩展、引入 Tinker；
 - [opencode-runtime-upgrade-direct](opencode-runtime-upgrade-direct.md) — OpenCode 运行时升级直接切新版并重启生效，旧版留回滚点，不做独立目录灰度
+- [ui-progress-smooth-seek](ui-progress-smooth-seek.md) — 进度条点哪都平滑滑到哪、不瞬跳，全 App 只用组件库那一份封装
+- [mac-mini-oa-server-external-access](mac-mini-oa-server-external-access.md) — Mac mini 跑多人 OA 时外网走公网 IP 端口转发直连、数据放 NAS
 
 ## 已退役（已删，勿重建）
 

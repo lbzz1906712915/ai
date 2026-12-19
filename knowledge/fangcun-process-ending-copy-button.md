@@ -4,8 +4,9 @@ description: 方寸撤掉「已结束」标记，改为每轮正常收尾在正�
 aliases: 已结束, 复制图标, 复制按钮
 type: feedback
 scope: global
+layer: archive
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-20
 ---
 
 <!-- claim: id=C-copy01 kind=judgment since=2026-12-06 links=- -->

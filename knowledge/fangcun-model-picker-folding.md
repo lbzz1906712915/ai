@@ -1,6 +1,6 @@
 ---
 name: fangcun-model-picker-folding
-description: 模型显示白名单按设备平台各取一份：Mac 保留 cmd DeepSeek 与 tokenhub M4，Android 只显示两个 Flash
+description: 模型显示白名单按当前连接的守机平台各取一份：Mac 保留 cmd DeepSeek 与 tokenhub M4，Windows lite 只放行 opencode-go/deepseek-v4.1-flash
 aliases: 模型选择, 折叠栏, 模型分组, 额度窗口, 5小时窗口
 type: note
 scope: global
@@ -50,9 +50,11 @@ updated: 2026-12-19
 **How to apply:** 新增渠道沿用同一判定：只认 active/trialing 为正常，其余状态按到期处理。
 
 <!-- claim: id=C-359bfd kind=judgment since=2026-12-19 links=C-d41b7c -->
-### 模型显示白名单按设备平台分开取
-模型选择的显示白名单按当前设备平台各取一份，不做全局一份：Mac 端要保留 Command Code 的 DeepSeek 普通版与 TokenHub 的 M4，Android 端只显示 OpenCode 的两个 Flash 档。
+### 模型显示白名单按「当前连着的守机平台」分开取
+模型选择的显示白名单按**当前连接的后端平台**各取一份（`GuardChannel.activeDevice().platform`，守护自述的 darwin/windows，不是手机系统），不做全局一份：
+- Mac：opengo-deepseek/deepseek-v4.1-flash、opencode-free/deepseek-v4.1-flash-free、cmd/deepseek/deepseek-v4.1-flash、tokenhub/MiniMax-M4。
+- Windows lite：/api/v1/models 的 provider id 是 `opencode-go`（OpenCode Go）与 `opencode`（Personal），与 Mac 的分组 id 完全不同；Windows 端只放行 `opencode-go/deepseek-v4.1-flash`（普通版 Flash），同组的 flash-fast、Pro 与 opencode 的 Free 都不显示。
 
-**Why:** 用户「在 Mac 端模型列表需要展示 Command Code 里面的 DeepSeek 普通版与 Tokenhub 里面的 M4 之前一直是有的，我刚刚看这两个模型不见了」——Android 白名单全局生效把它们一起藏了。
+**Why:** 用户「在 Mac 端模型列表需要展示 Command Code 里面的 DeepSeek 普通版与 Tokenhub 里面的 M4 之前一直是有的」——白名单全局生效把它们一起藏了；2026-12-19 同一份白名单套到 Windows lite 上，分组 id 对不上，整张列表变空（用户「方寸APP的模型列表现在是空的 给我将 Open Code Go 的 DeepSeek Flash 模型展示出来，我只要普通版本的 Flash」）。
 
-**How to apply:** 改白名单先看当前平台；新增隐藏规则只作用于对应平台，别用一个列表管两端。
+**How to apply:** 改白名单先确认当前连的是哪台守机、它的 provider id 是什么；新增隐藏规则只作用于对应平台，别用一个列表管两端。平台判断取连接后端而非设备 OS。
