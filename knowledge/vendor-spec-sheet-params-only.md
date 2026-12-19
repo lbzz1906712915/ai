@@ -3,8 +3,9 @@ name: vendor-spec-sheet-params-only
 description: 给供应商的参数表只写硬件参数：不带实验对象、软件、机械与交付条款，表头直起不加标题
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-19
 ---
 
 <!-- claim: id=C-8b13a3 kind=judgment since=2026-11-27 links=C-73d4e4 -->
@@ -14,4 +15,3 @@ updated: 2026-11-27
 **Why:** 用户原话「你描述一些关键信息就行，一些关于实验的细节不要表述出来，全部放到一张表里面」「重要的是摄像头的参数 不需要提到什么软件与机械层面」「将标题也删掉 直接从表头开始」「不需要有Tab」。给卖家看的是采购指标，实验意图与内部方案不该外流。
 
 **How to apply:** 写这类对外表先删掉标题、描述行、页签与非硬件行；参数按类分组并标出市售常规水平，让对方能直接对号报价。
-

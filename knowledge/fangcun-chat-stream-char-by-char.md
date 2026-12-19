@@ -4,8 +4,9 @@ description: 聊天流式输出要逐字平滑写出，不能成块突兀出现�
 aliases: 逐字, 流式, 打字效果, 聊天动效
 type: feedback
 scope: global
+layer: archive
 created: 2026-11-29
-updated: 2026-11-29
+updated: 2026-12-19
 ---
 
 <!-- claim: id=C-94c412 kind=judgment since=2026-11-29 links=- -->
@@ -15,4 +16,3 @@ updated: 2026-11-29
 **Why:** 原话「目前是流式加载，文字出现得比较突兀，出现动画需要平滑过渡」「用逐字快」。具体速度（60 字/秒、落后加速）是实现细节，不是用户定的口径。
 
 **How to apply:** 再改聊天呈现时保持逐字追显＋跟随状态逐帧补滚动；不要退回按批整段落盘再一次性显示。
-

@@ -1,12 +1,12 @@
 ---
 name: android-build-auto-install-after-change
-description: 改完代码默认直接构建并安装到所有已连接设备，不再询问；装机与「不许控制手机」是两件事
+description: 改完构建后除装机还要发更新通道，用户在外网靠「检查更新」拿新版本
 aliases: 自动安装, 默认安装, 改完就装, 不许控制手机
 type: feedback
 scope: global
 layer: active
 created: 2026-11-24
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 <!-- claim: id=C-aff0d8 kind=rule since=2026-11-24 links=C-cfd729 -->
@@ -17,10 +17,18 @@ updated: 2026-12-13
 
 **How to apply:** 交付安卓改动一律以"已构建并装到全部设备"为完成态，回包要说明装了几台、有没有跳过；把"安装"和"测试/控制手机"分开表述，别用一个禁令把装机也拦掉。
 
-<!-- claim: id=C-cfd729 kind=rule since=2026-12-13 links=C-aff0d8 -->
+<!-- claim: id=C-cfd729 kind=rule since=2026-12-13 links=C-aff0d8,C-e541ee -->
 ### 装到全部已连接设备，不再让用户选设备
 安装时不弹设备选择：直接装到所有已连接设备；旧的「设备控制」开关已废弃。装了却没上手机是这条规则的由来。
 
 **Why:** 用户「安装的时候要安装已连接的所有设备，之前有设备控制，现在已经废弃掉了，所以直接安装所有已连接设备」。
 
 **How to apply:** 涉及安装/推送安装一律全量，不恢复设备选择开关；回包说明装了几台、跳过了哪些。
+
+<!-- claim: id=C-e541ee kind=judgment since=2026-12-19 links=C-cfd729 -->
+### 构建后必须同时发更新通道
+安卓每次改动构建完成后，除装到所有已连接设备，还要把版本清单与安装包发到更新通道，让用户在外网能「检查更新」拿到新版本；只装机不发通道算没交付。
+
+**Why:** 用户「APP 只要有改动就要走更新通道，我在外网」——他常在外部网络，拿不到局域网装机结果。
+
+**How to apply:** 构建后核对 versions.json 里该包版本号与 latest.apk 已更新，回包附更新入口；不要等用户再提。

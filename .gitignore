@@ -49,6 +49,10 @@ dist/
 *.apk
 *.aab
 Core/dl/*.zip
+# 更新通道只做下载分发，安装包与 EXE 不入库（GitHub 单文件上限 100MB，2026-12-19 加）
+Core/dl/*.exe
+Core/dl/*.msi
+Core/dl/*.dmg
 
 # Gradle build caches
 .gradle/
@@ -86,3 +90,18 @@ Core/vog/vog-practice/models/hand_landmarker.task
 /Project/music/
 /Project/wavefive/
 /Project/archive/
+
+# 隧道与远程口凭据（2026-12-19）：frpc 账号/隧道名/公网端口、守护远程口密码，不入库；
+# 换机后按 Secrets/secrets/frp-tunnel-88FTR.md 重新落地 Core/config/frpc-*.toml。
+Core/config/frpc-mac.toml
+Core/config/frpc-windows.toml
+agents/opencode/service.json
+
+# 运行残留：一次构建失败的输出与调试转储
+agents/opencode/music-build-out.json
+.dbg/
+
+# 生成文档与过程记录（2026-12-19）：守护从 OpenAPI 生成 assets/api-docs/，过程记录归 output/ai/notes/
+assets/api-docs/
+Core/dl/*.md
+Core/debug-bridge-chat-stream-lag.md

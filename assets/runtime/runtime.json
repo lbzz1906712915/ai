@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "updatedAt": "2026-11-21",
+  "updatedAt": "2026-12-18",
   "note": "环境运行时登记表。二进制落 assets/runtime/<id>/<版本目录>/，二进制不入库（见 .gitignore），只登记这张表。2026-11-19 起真相 = 本表：config 解析顺序 环境变量 > 本表 bin > 平台默认值，环境控制器（check/update/rollback）写入的就是这张表；不再使用 current 软链。",
   "runtimes": [
     {
@@ -121,9 +121,9 @@
     {
       "id": "opencode",
       "kind": "opencode",
-      "version": "2.3.2",
-      "path": "assets/runtime/opencode/2.3.2",
-      "bin": "assets/runtime/opencode/2.3.2/bin/opencode",
+      "version": "2.6.3",
+      "path": "assets/runtime/opencode/2.6.3",
+      "bin": "assets/runtime/opencode/2.6.3/bin/opencode",
       "source": "npm @opencode/cli@2.3.2，用 assets/runtime/node 的 npm 装到独立 prefix",
       "installedAt": "2026-11-19",
       "sizeMB": 215,

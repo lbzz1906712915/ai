@@ -209,12 +209,36 @@ def _extract_v1(conn, session_id):
     return out
 
 
+def _parts_by_message(conn, session_id):
+    """库内分段 {message_id: [part data, …]}（按 ordinal 正序）。
+
+    新版引擎把正文/思考/工具写进 session_part，session_message.data.content 留空；
+    只读 content 的库内还原会把助手整条读空（2026-12-18 用户报「会话只渲染出我的话」）。
+    """
+    out = {}
+    try:
+        rows = conn.execute(
+            'select message_id, data from session_part where session_id=? '
+            'order by message_id, ordinal', (session_id,)).fetchall()
+    except sqlite3.Error:
+        return out
+    for r in rows:
+        try:
+            d = json.loads(r['data'] or '{}')
+        except ValueError:
+            continue
+        if isinstance(d, dict):
+            out.setdefault(r['message_id'], []).append(d)
+    return out
+
+
 def _extract_v2(conn, session_id):
     """v2 正文：session_message（type in user/assistant）的 data.text / data.content[].text。"""
     out = []
     rows = conn.execute(
-        "select type, data from session_message where session_id=? and type in ('user','assistant') "
+        "select id, type, data from session_message where session_id=? and type in ('user','assistant') "
         'order by seq, time_created', (session_id,)).fetchall()
+    segs = _parts_by_message(conn, session_id)
     for r in rows:
         try:
             data = json.loads(r['data'] or '{}')
@@ -223,8 +247,9 @@ def _extract_v2(conn, session_id):
         if r['type'] == 'user':
             texts = [data.get('text') or '']
         else:
+            content = data.get('content') or segs.get(r['id']) or []
             texts = []
-            for item in (data.get('content') or []):
+            for item in content:
                 if isinstance(item, dict) and item.get('type') == 'text':
                     texts.append(item.get('text') or '')
         for text in texts:
@@ -298,6 +323,7 @@ def messages_v1(session_id):
             rows = conn.execute(
                 "select id, type, data from session_message where session_id=? "
                 "and type in ('user','assistant') order by seq", (session_id,)).fetchall()
+            segs = _parts_by_message(conn, session_id)
         finally:
             conn.close()
     except (SessionUnavailable, sqlite3.Error):
@@ -312,6 +338,9 @@ def messages_v1(session_id):
             continue
         data['id'] = r['id']
         data['type'] = r['type']
+        # content 空但库里有分段：按分段还原，否则助手整条读空（见 _parts_by_message）
+        if not data.get('content') and segs.get(r['id']):
+            data['content'] = segs[r['id']]
         out.append(message_v1(data))
     return out
 

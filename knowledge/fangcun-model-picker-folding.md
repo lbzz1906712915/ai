@@ -1,12 +1,12 @@
 ---
 name: fangcun-model-picker-folding
-description: 模型选择改为悬浮面板平铺（折叠栏已弃用）；额度只显示本周与本月，到期显示「过期」
+description: 模型显示白名单按设备平台各取一份：Mac 保留 cmd DeepSeek 与 tokenhub M4，Android 只显示两个 Flash
 aliases: 模型选择, 折叠栏, 模型分组, 额度窗口, 5小时窗口
 type: note
 scope: global
 layer: active
 created: 2026-11-24
-updated: 2026-12-18
+updated: 2026-12-19
 ---
 
 <!-- claim: id=C-a2304f kind=rule since=2026-11-25 links=C-3508e6 -->
@@ -33,7 +33,7 @@ updated: 2026-12-18
 
 **How to apply:** 加分组先看其他组怎么读；额度取该套餐第一张卡的总额与剩余，算成已用百分比，别各写一套。
 
-<!-- claim: id=C-7f3a91 kind=rule since=2026-12-13 links=C-a2304f,C-efe32f -->
+<!-- claim: id=C-7f3a91 kind=rule since=2026-12-13 links=C-a2304f,C-efe32f,C-d41b7c -->
 ### 模型只显示后缀短名
 模型选择器与顶栏只显示型号短名（Flash、Pro、Ultra Fast），不显示完整 id，也不拿分组名占顶栏；同一分组内重名时前面加厂商名区分，分组名只在弹出面板里出现。
 
@@ -41,10 +41,18 @@ updated: 2026-12-18
 
 **How to apply:** 新增渠道或模型先定短名；改名只改显示名不动 id；别把「DeepSeek V4.1 Flash Ultra Fast」这类全名塞回列表。
 
-<!-- claim: id=C-d41b7c kind=rule since=2026-12-17 links=C-efe32f,C-3508e6 -->
+<!-- claim: id=C-d41b7c kind=rule since=2026-12-17 links=C-efe32f,C-3508e6,C-7f3a91,C-359bfd -->
 ### 渠道订阅到期时额度处显示「过期」
 渠道订阅状态不是 active/trialing（如 past_due 欠费）时，余额页该渠道卡片、右上胶囊与模型浮层右端一律显示「过期」，不显示已用百分比；恢复 active 后自动回到百分比。
 
 **Why:** 用户要求「额度展示那儿，到期了就显示过期」——到期后付费模型一律报余额不足，继续显示旧百分比会让人以为还有额度。
 
 **How to apply:** 新增渠道沿用同一判定：只认 active/trialing 为正常，其余状态按到期处理。
+
+<!-- claim: id=C-359bfd kind=judgment since=2026-12-19 links=C-d41b7c -->
+### 模型显示白名单按设备平台分开取
+模型选择的显示白名单按当前设备平台各取一份，不做全局一份：Mac 端要保留 Command Code 的 DeepSeek 普通版与 TokenHub 的 M4，Android 端只显示 OpenCode 的两个 Flash 档。
+
+**Why:** 用户「在 Mac 端模型列表需要展示 Command Code 里面的 DeepSeek 普通版与 Tokenhub 里面的 M4 之前一直是有的，我刚刚看这两个模型不见了」——Android 白名单全局生效把它们一起藏了。
+
+**How to apply:** 改白名单先看当前平台；新增隐藏规则只作用于对应平台，别用一个列表管两端。

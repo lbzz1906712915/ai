@@ -938,7 +938,7 @@ def _write_versions(root, entry):
     return payload
 
 
-def publish_apk(pid, project):
+def publish_apk(pid, project, version=None):
     """构建成功后发布到公开下载目录：先写临时文件再原子替换，半包不会被下载到。
 
     发布失败不抛异常——构建已经成功，装机结果照常回，失败原因如实放进 published。
@@ -970,7 +970,10 @@ def publish_apk(pid, project):
             'minVersionCode': ident.get('versionCode'),
             'publishedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
         }
+        if version and version.get('level'):
+            entry['bumpLevel'] = version['level']
         _write_versions(root, entry)
+        _record_build_state(project)
         return {'ok': True, 'path': str(target), **entry}
     except Exception as exc:  # noqa: BLE001 — 发布不影响构建结果，失败只回报
         log.get_logger().warning(f'安装包发布失败（{pid}）：{exc}')
@@ -1046,6 +1049,173 @@ def _design_gate(pid):
 
 VERSION_STAMP = re.compile(r'\.\d{12}$')
 
+# ---- 版本档位：改动量自动判 patch/minor，major 只认显式请求 ----
+BUMP_LEVELS = ('patch', 'minor', 'major')
+# 自动判档只看这三条：新增源码文件、动了对外契约、源码改动够大（内部重构）。
+# 主版本位意味着老版本读不懂新数据，「不兼容」机器判不出来，只能请求里显式 bump=major。
+MINOR_LINE_THRESHOLD = 200
+CODE_SUFFIXES = ('.kt', '.java', '.kts', '.ts', '.tsx', '.js', '.jsx', '.py')
+CONTRACT_RE = re.compile(r'(openapi|schema|contract|protocol)', re.I)
+# 上次发布时这个路径已被删：没有内容可比，用固定标记记住「删」这件事。
+DELETED_MARK = '__deleted__'
+BUILD_STATE_PATH = pathlib.Path(config.STATE_DIR) / 'build-diff.json'
+
+
+def _git(root, args, timeout_ms=30000):
+    """跑一条 git 命令：成功回 stdout（去首尾空白），失败回 None。"""
+    result = run('git', args, root, {}, timeout_ms)
+    return result['stdout'].strip() if result['ok'] else None
+
+
+def _commit_exists(root, sha):
+    return run('git', ['cat-file', '-e', f'{sha}^{{commit}}'], root, {}, 15000)['ok']
+
+
+def _build_state():
+    try:
+        data = json.loads(BUILD_STATE_PATH.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _file_sha1(path):
+    try:
+        return hashlib.sha1(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _scope_paths(project, repo_root):
+    """判档只看会影响这个包的源码：模块目录 + 共用组件库 + 工程级构建声明。"""
+    root = pathlib.Path(project['root']).resolve()
+    module = project['apk'].split('/')[0]
+    out = []
+    for candidate in (root / module, root / 'gallery' / 'components',
+                      root / 'build.gradle.kts', root / 'settings.gradle.kts',
+                      root / 'gradle' / 'libs.versions.toml'):
+        if candidate.exists():
+            try:
+                out.append(str(candidate.relative_to(repo_root)))
+            except ValueError:
+                continue
+    return out
+
+
+def _change_stats(project):
+    """本次构建相对上次发布的改动量：git diff（已提交 + 未提交）+ 未跟踪新文件。
+
+    上次发布时未提交的改动连同内容哈希记在 build-diff.json：这次哈希没变的文件算「已经发过」，
+    不再计入——否则同一天连着构建两次，同一批改动会一直被当成新的。
+    """
+    root = pathlib.Path(project['root'])
+    repo = _git(root, ['rev-parse', '--show-toplevel'])
+    if not repo:
+        return {'available': False, 'reason': 'not-a-git-repo'}
+    repo_root = pathlib.Path(repo).resolve()
+    head = _git(root, ['rev-parse', 'HEAD'])
+    state = _build_state().get(project.get('packageName') or '') or {}
+    recorded = state.get('commit')
+    base = recorded if recorded and _commit_exists(root, recorded) else head
+    paths = _scope_paths(project, repo_root)
+    published = state.get('files') if isinstance(state.get('files'), dict) else {}
+    changed = {}
+    # 路径按仓库根算，所以 git 一律在仓库根跑：路径规格是相对当前目录的。
+    for line in (_git(repo_root, ['diff', '--numstat', base, '--', *paths]) or '').splitlines():
+        parts = line.split('\t')
+        if len(parts) != 3:
+            continue
+        added, deleted, path = parts
+        changed[path] = {'added': int(added) if added.isdigit() else 0,
+                         'deleted': int(deleted) if deleted.isdigit() else 0,
+                         'status': 'M'}
+    for line in (_git(repo_root, ['diff', '--name-status', base, '--', *paths]) or '').splitlines():
+        parts = line.split('\t')
+        if len(parts) < 2:
+            continue
+        changed.setdefault(parts[-1], {'added': 0, 'deleted': 0, 'status': 'M'})['status'] = parts[0][:1]
+    untracked = _git(repo_root, ['ls-files', '--others', '--exclude-standard', '--', *paths]) or ''
+    for path in untracked.splitlines():
+        entry = changed.setdefault(path, {'added': 0, 'deleted': 0, 'status': 'A'})
+        try:
+            entry['added'] = sum(1 for _ in (repo_root / path).open('rb'))
+        except OSError:
+            pass
+    for path in list(changed):
+        full = repo_root / path
+        recorded_hash = published.get(path)
+        # 已发过就去掉：内容哈希对得上，或上次发布时它就已经被删（删掉的文件没有内容可比）。
+        if recorded_hash and ((full.is_file() and _file_sha1(full) == recorded_hash)
+                              or (not full.exists() and recorded_hash == DELETED_MARK)):
+            changed.pop(path)
+    code_files = [p for p in changed if p.endswith(CODE_SUFFIXES)]
+    return {'available': True, 'base': base, 'head': head,
+            'baseSource': 'published' if base != head else 'head',
+            'files': len(changed), 'codeFiles': len(code_files),
+            'newCodeFiles': sum(1 for p in code_files if changed[p]['status'] == 'A'),
+            'contractFiles': sum(1 for p in changed if CONTRACT_RE.search(p)),
+            'codeLines': sum(changed[p]['added'] + changed[p]['deleted'] for p in code_files),
+            'sample': sorted(changed)[:8]}
+
+
+def _decide_level(stats):
+    """改动量 → 档位：新增源码文件 / 动了对外契约 / 源码改动够大 → minor，否则 patch。"""
+    if not stats.get('available'):
+        return 'patch', '拿不到 git 改动量，按补丁位'
+    reasons = []
+    if stats['newCodeFiles']:
+        reasons.append(f"新增源码文件 {stats['newCodeFiles']} 个")
+    if stats['contractFiles']:
+        reasons.append(f"动了对外契约文件 {stats['contractFiles']} 个")
+    if stats['codeLines'] >= MINOR_LINE_THRESHOLD:
+        reasons.append(f"源码改动 {stats['codeLines']} 行")
+    if reasons:
+        return 'minor', '；'.join(reasons)
+    return 'patch', f"只改已有文件（源码 {stats['codeLines']} 行）"
+
+
+def _requested_level(args):
+    raw = args.get('bump')
+    if raw is None:
+        return None
+    level = str(raw).strip().lower()
+    if level not in BUMP_LEVELS:
+        raise ToolError('INVALID_BUMP', 'bump 只能是 patch / minor / major')
+    return level
+
+
+def _record_build_state(project):
+    """记下这次发布对应的源码状态：HEAD + 当时未提交文件的内容哈希（下次判档据此去重）。"""
+    root = pathlib.Path(project['root'])
+    repo = _git(root, ['rev-parse', '--show-toplevel'])
+    if not repo:
+        return
+    repo_root = pathlib.Path(repo).resolve()
+    paths = _scope_paths(project, repo_root)
+    dirty = (_git(repo_root, ['diff', '--name-only', '-z', 'HEAD', '--', *paths]) or '').split('\0')
+    untracked = _git(repo_root, ['ls-files', '--others', '--exclude-standard', '-z', '--', *paths]) or ''
+    dirty += untracked.split('\0')
+    files = {}
+    for path in dirty:
+        path = path.strip()
+        full = repo_root / path if path else None
+        if not full:
+            continue
+        if full.is_file():
+            digest = _file_sha1(full)
+            if digest:
+                files[path] = digest
+        else:
+            files[path] = DELETED_MARK
+    state = _build_state()
+    state[project.get('packageName') or project['apk']] = {
+        'commit': _git(root, ['rev-parse', 'HEAD']), 'files': files,
+        'updated': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
+    BUILD_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BUILD_STATE_PATH.with_suffix('.part')
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    os.replace(tmp, BUILD_STATE_PATH)
+
 
 def _version_file(project):
     """版本声明所在的 Gradle 文件：apk 路径第一段就是模块名。"""
@@ -1058,11 +1228,12 @@ def _version_file(project):
     return None
 
 
-def _bump_version(project):
-    """构建前推一版：versionCode 自增，versionName 末尾换成本次构建时间戳。
+def _bump_version(project, level='patch'):
+    """构建前推一版：versionCode 自增，版本号按档位进位，末尾换成本次构建时间戳。
 
     更新中心只比 versionCode，不涨就收不到更新；时间戳区分同一版本的不同构建。
     改的是工程源码里的版本声明，构建失败也算涨过一次——versionCode 多涨无害。
+    档位由调用方给（自动判或显式传）：patch 只动补丁位，minor 进次版本位，major 进主版本位。
     """
     path = _version_file(project)
     if not path:
@@ -1074,12 +1245,23 @@ def _bump_version(project):
         return {'bumped': False, 'reason': 'no-version-declaration'}
     new_code = int(code.group(2)) + 1
     base = VERSION_STAMP.sub('', name.group(2))
-    new_name = f'{base}.{time.strftime("%Y%m%d%H%M")}'
+    nums = [int(p) for p in base.split('.')[:3] if p.isdigit()]
+    while len(nums) < 3:
+        nums.append(0)
+    major, minor, patch = nums[0], nums[1], nums[2]
+    if level == 'major':
+        major, minor, patch = major + 1, 0, 0
+    elif level == 'minor':
+        minor, patch = minor + 1, 0
+    else:
+        patch += 1
+    new_base = f'{major}.{minor}.{patch}'
+    new_name = f'{new_base}.{time.strftime("%Y%m%d%H%M")}'
     text = text.replace(code.group(0), f'{code.group(1)}{new_code}', 1)
     text = text.replace(name.group(0), f'{name.group(1)}{new_name}{name.group(3)}', 1)
     path.write_text(text, encoding='utf-8')
     return {'bumped': True, 'file': str(path),
-            'versionCode': new_code, 'versionName': new_name,
+            'versionCode': new_code, 'versionName': new_name, 'base': new_base,
             'previousCode': int(code.group(2)), 'previousName': name.group(2)}
 
 
@@ -1123,7 +1305,14 @@ def build_project(args):
         devices = []
     offline = not devices
     # 版本号由构建链路自己推，不靠人记：每次构建都是一版新包，更新中心才收得到。
-    version = _bump_version(project)
+    # 档位默认按本次 git 改动量自动判（patch/minor）；major 涉及对外不兼容，只认显式 bump=major。
+    requested = _requested_level(args)
+    stats = _change_stats(project)
+    auto_level, reason = _decide_level(stats)
+    level = requested or auto_level
+    version = _bump_version(project, level)
+    version.update({'level': level, 'levelSource': 'request' if requested else 'auto',
+                    'levelReason': reason, 'diff': stats})
     # GUARD_BUILD_ALLOW：本地构建闸门的通行证，只有守护侧调用时才有（2026-10-29）
     if project.get('build'):
         result = run(project['build'][0], project['build'][1:], project['root'],
@@ -1153,7 +1342,7 @@ def build_project(args):
                          else f"Android 构建失败：{details['summary']}"),
                         504 if result['timedOut'] else 500, result['timedOut'], details)
     # 构建成功即发布到 /dl/：不管这次有没有设备、装了几台，对外链接始终是最新产物。
-    published = publish_apk(pid, project)
+    published = publish_apk(pid, project, version)
     if offline:
         # 无设备：构建产物复制到 ~/AI/.tmp/apk/（每日清理兜底，要留久一点就及时取走），如实回路径
         apk = pathlib.Path(project['root'], project['apk'])

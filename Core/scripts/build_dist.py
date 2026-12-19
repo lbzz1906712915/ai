@@ -1,6 +1,6 @@
 """把守护打成解压即用的程序包：macOS 的 方寸.app 与 Windows 的绿色目录。
 
-产物（`~/AI/output/dist/`）：
+产物（`~/AI/output/fangcun/dist/`）：
     方寸-<版本>-mac<arch>/方寸.app          可直接双击/安装的程序包
     方寸-<版本>-mac<arch>.zip               整个目录的压缩包（保留符号链接与执行权限）
     方寸-<版本>-win64/                      绿色目录：app + python + site-packages + 安装脚本
@@ -37,7 +37,7 @@ HOME = pathlib.Path.home()
 # AI 资产根：与守护同一口径，CI 里用 GUARD_AI_ROOT 把产物收到 runner 临时目录
 AI = pathlib.Path(os.environ.get('GUARD_AI_ROOT') or (HOME / 'AI'))
 TMP = AI / '.tmp' / 'dist-stage'
-OUT = AI / 'output' / 'dist'
+OUT = AI / 'output' / 'fangcun' / 'dist'
 RUNTIME_SRC = HOME / '.local' / 'share' / 'uv' / 'python' / 'cpython-3.12.16-macos-aarch64-none'
 SITE_SRC = ROOT / '.venv' / 'lib' / 'python3.12' / 'site-packages'
 TPL = ROOT / 'packaging' / 'macos'

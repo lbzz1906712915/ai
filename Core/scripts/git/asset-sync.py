@@ -210,15 +210,26 @@ def daily(name: str, repo: Path, force: bool = False) -> dict:
         for rel in changed:
             if rel not in backups:
                 groups.setdefault(group_of(rel), []).append(rel)
+        # 每组只提交暂存区里的内容：按路径提交（`commit -- <paths>`）读的是工作区，
+        # 已跟踪文件被新加的忽略规则盖住后又还在磁盘上时，git 认为这组"无改动可提交"，
+        # 整条推送当场中断——而"把它们从仓库删掉"恰恰要靠这次提交落地。
+        # 做法：先把其他组 reset 回 HEAD，只留本组在暂存区，提交完再把完整暂存区原样放回。
+        index_path = repo / git(repo, 'rev-parse', '--git-path', 'index').stdout.strip()
+        snapshot = index_path.read_bytes()
         commits = []
         for group in sorted(groups):
-            paths = groups[group]
-            staged = [rel for rel in git(repo, 'diff', '--cached', '--name-only', '-z', '--',
-                                         *paths).stdout.split('\0') if rel]
+            paths = set(groups[group])
+            others = [rel for rel in changed if rel not in paths]
+            if others:
+                git(repo, 'reset', '-q', '--', *others)
+            staged = [rel for rel in git(repo, 'diff', '--cached', '--name-only', '-z').stdout.split('\0')
+                      if rel]
             if not staged:
+                index_path.write_bytes(snapshot)
                 continue
-            shortstat = git(repo, 'diff', '--cached', '--shortstat', '--', *paths).stdout.strip()
-            commit = git(repo, 'commit', '-m', commit_message(group, staged, shortstat), '--', *paths)
+            shortstat = git(repo, 'diff', '--cached', '--shortstat').stdout.strip()
+            commit = git(repo, 'commit', '-m', commit_message(group, staged, shortstat))
+            index_path.write_bytes(snapshot)  # 提交失败也要放回，别把别的组的暂存留在半路
             if commit.returncode:
                 item['reason'] = f'commit 失败：{(commit.stderr or commit.stdout).strip()[:300]}'
                 return item

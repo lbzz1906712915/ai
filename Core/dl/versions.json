@@ -1,30 +1,30 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-18T14:17:26+0800",
+  "updated": "2026-12-19T08:26:27+0800",
   "items": [
     {
       "project": "browser",
       "name": "浏览器",
       "packageName": "com.lbzz.browser",
-      "versionCode": 12,
-      "versionName": "1.1.0.202612180823",
-      "size": 11696090,
-      "sha256": "4c755cea413c2ac7c6ab8f7d65c8373223dc267b582f706ff6d2425e6cc2bb91",
+      "versionCode": 13,
+      "versionName": "1.1.0.202612181733",
+      "size": 11696086,
+      "sha256": "960161e243bbfc11b647bc21fd717cf7b289c4c45adb67d0401792ab1279b25a",
       "url": "/dl/browser-latest.apk",
-      "minVersionCode": 12,
-      "publishedAt": "2026-12-18T08:24:34+0800"
+      "minVersionCode": 13,
+      "publishedAt": "2026-12-18T17:34:27+0800"
     },
     {
       "project": "component-library",
       "name": "AI资产",
       "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 74,
-      "versionName": "0.8.0.202612180822",
-      "size": 9967357,
-      "sha256": "10c7a4d8214de097286283c45cf4fe2bb9953b417f817aa7e653a1dfafd924fc",
+      "versionCode": 80,
+      "versionName": "0.8.0.202612182348",
+      "size": 10000129,
+      "sha256": "d3d6ba071a90db073bbebea42fd005cccddf228e02e951a4911b00bef4036773",
       "url": "/dl/component-library-latest.apk",
-      "minVersionCode": 74,
-      "publishedAt": "2026-12-18T08:22:59+0800"
+      "minVersionCode": 80,
+      "publishedAt": "2026-12-18T23:48:59+0800"
     },
     {
       "project": "drama",
@@ -37,6 +37,18 @@
       "url": "/dl/drama-latest.apk",
       "minVersionCode": 1,
       "publishedAt": "2026-12-02T22:01:32+0800"
+    },
+    {
+      "project": "fangcun-guard-windows",
+      "name": "方寸守护 EXE（Windows）",
+      "platform": "windows",
+      "edition": "exe",
+      "versionName": "3.1.1",
+      "opencodeVersion": "2.3.2",
+      "size": 139658752,
+      "sha256": "32b387d40ebac14c9ebfeeaadbc6a94a107fd096755b730a1f8d37cdf8d2b288",
+      "url": "/dl/FangcunGuard.exe",
+      "publishedAt": "2026-12-18T17:30:01+0800"
     },
     {
       "project": "fangcun-win64",
@@ -66,13 +78,14 @@
       "project": "service-manager",
       "name": "守护 服务管理器",
       "packageName": "com.lbzz.servicemanager",
-      "versionCode": 112,
-      "versionName": "1.4.0.202612181214",
-      "size": 10311890,
-      "sha256": "5f442848d9ab8d5f9eb61c34c67985ac2493e79acd8563a723813c22f80efa11",
+      "versionCode": 155,
+      "versionName": "1.5.0.202612190825",
+      "size": 10344662,
+      "sha256": "5dd994bb1af474628040e3d82b5690d2397ccda7a5e07a85a8de6606dba632c6",
       "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 112,
-      "publishedAt": "2026-12-18T12:15:29+0800"
+      "minVersionCode": 155,
+      "publishedAt": "2026-12-19T08:26:27+0800",
+      "bumpLevel": "minor"
     }
   ]
 }

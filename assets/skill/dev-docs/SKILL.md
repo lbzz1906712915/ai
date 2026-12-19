@@ -75,7 +75,9 @@ description: "在本机改代码、装机、改界面、排查构建或依赖问
 - 下载走 `dataSync` 前台服务：`setProgress` 原地更新 + `setOnlyAlertOnce` + `setSilent`；按 `versions.json` 的 sha256 校验，不符删包重下，不做断点续传。`PendingIntent.getActivity` 直达安装器（12+ 不带会被拦）。
 - Manifest 边角由组件库清单统一合并：`UpdateService`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE(_DATA_SYNC)`、FileProvider（authority `${applicationId}.fileprovider`，只暴露 `cacheDir/update`）。App 侧只留 `REQUEST_INSTALL_PACKAGES`，别再重复声明服务与 provider。13+ 首次点检查申请通知权限，拒了照下。
 - 比对读 `items[]` 按 `packageName` 找自己，`versionCode <=` 当前即最新；启动闸门只认 `minVersionCode`，清单读不到一律放行（断网不锁死 App）。
-- 版本号由构建链路自动推：`POST /v1/android/build` 构建前把模块 `build.gradle.kts` 的 `versionCode` +1、`versionName` 末尾换成 `yyyyMMddHHmm`，装完即发布 `/dl/<project>-latest.apk` 并刷新 `versions.json`，AI 与手写流程都不改版本号。所有 App 改动一律走这条通道（构建 → 发布 → 更新中心），不靠侧载包代替更新。
+- 版本号由构建链路自动推：`POST /v1/android/build` 构建前把模块 `build.gradle.kts` 的 `versionCode` +1、`versionName` 按档位进位并把末尾换成 `yyyyMMddHHmm`，装完即发布 `/dl/<project>-latest.apk` 并刷新 `versions.json`，AI 与手写流程都不改版本号。所有 App 改动一律走这条通道（构建 → 发布 → 更新中心），不靠侧载包代替更新。
+- 档位默认由守护按本次 git 改动量自动判（`tools._change_stats` / `_decide_level`）：新增源码文件、动了对外契约文件（openapi/schema/contract/protocol）、或源码改动 ≥200 行 → `minor`，否则 `patch`；拿不到 git 信息按 `patch`。主版本位机器判不出「不兼容」，只在请求显式带 `bump: "major"` 时升。回包 `version` 带 `level / levelSource / levelReason / diff`，判得不对就显式传 `bump` 覆盖。
+- 判档基准是上次发布：`publish_apk` 成功时把 HEAD 与当时未提交文件的内容哈希写进 `Core/state/build-diff.json`（`_record_build_state`），下次构建哈希没变的文件算「已经发过」不再计入——否则同一天连发两版，同一批未提交改动会一直按新改动算。删掉的文件记 `__deleted__` 标记。
 - 大版本按改动量走、不随手加：修 bug / 文案 / 样式只动补丁位；单个模块新增能力或内部重构动次版本位；对外协议、数据结构不兼容才动主版本位。
 
 ## 推送与侧载边界

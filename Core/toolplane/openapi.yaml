@@ -920,6 +920,7 @@ components:
         project: { type: string, enum: [service-manager, music, component-library, browser], default: service-manager, description: 省略时按 service-manager 构建。 }
         device: { type: string, minLength: 1, description: '默认不要传。传了就只装这一台，其余在线设备会继续跑旧包——用户常同时有手机和平板。仅在用户明确要求「只装某台」时才指定：phone、tablet 或物理序列号。省略即安装到全部在线设备，这是默认正确用法。' }
         deviceSerial: { type: string, minLength: 1, description: '兼容旧参数名，与 device 同效；同样默认不要传。' }
+        bump: { type: string, enum: [patch, minor, major], description: '版本档位。省略时守护按本次 git 改动量自动判：新增源码文件、动了对外契约文件、或源码改动 ≥200 行 → minor，否则 patch；上次发布时未提交的改动按内容哈希去重，不重复计入。major 涉及对外不兼容，机器判不出，只在显式传 major 时升。回包 version 里带 level / levelSource / levelReason / diff。' }
     GitSyncRequest:
       type: object
       required: [repos]

@@ -4,8 +4,9 @@ description: 早听音频由 Mac 本机扬声器播放；弃用小爱音箱 DLNA
 aliases: 早听, 时政早听, 小爱音箱, DLNA, morning_audio
 type: feedback
 scope: global
+layer: archive
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-19
 ---
 
 # 时政早听走本机扬声器，不用小爱音箱

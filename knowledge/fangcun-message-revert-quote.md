@@ -4,8 +4,9 @@ description: 长按自己气泡出横排「撤回/引用」：撤回真删引擎
 aliases: 撤回, 引用, 长按气泡
 type: feedback
 scope: global
+layer: archive
 created: 2026-12-07
-updated: 2026-12-07
+updated: 2026-12-19
 ---
 
 <!-- claim: id=C-rev01 kind=judgment since=2026-12-06 links=- -->

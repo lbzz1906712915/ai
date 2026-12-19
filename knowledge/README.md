@@ -139,6 +139,8 @@
 - [device-id-header-unified](device-id-header-unified.md) — 设备标识头统一为 X-Device-ID、参数 device_id，不保留 X-
 - [cross-machine-sync-scope](cross-machine-sync-scope.md) — 跨机同步只同步记忆；会话归执行端不同步，只读或单条导出
 - [market-single-quote-endpoint](market-single-quote-endpoint.md) — 行情不再单列板块，只保留一个普通报价接口，其余整块删除
+- [app-hot-update-rejected](app-hot-update-rejected.md) — 三条热更新方案都弃用：守护下发字符串表、页面改 H5 扩展、引入 Tinker；
+- [opencode-runtime-upgrade-direct](opencode-runtime-upgrade-direct.md) — OpenCode 运行时升级直接切新版并重启生效，旧版留回滚点，不做独立目录灰度
 
 ## 已退役（已删，勿重建）
 

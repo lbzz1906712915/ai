@@ -4,9 +4,9 @@ description: 检索接口不进 MCP：AI 定位内容用 grep 与 README 索引�
 aliases: 检索接口, search, MCP 常驻, 分类检索, AND 检索, 定位内容
 type: note
 scope: global
-layer: archive
+layer: active
 created: 2026-11-22
-updated: 2026-12-16
+updated: 2026-12-19
 ---
 
 <!-- claim: id=C-697d90 kind=fact since=2026-11-22 links=- -->

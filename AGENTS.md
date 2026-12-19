@@ -10,6 +10,4 @@
 
 界面、注释、回包里不写解释性铺垫与总结段；代码注释只解释为什么。
 
-全局唯一临时目录为 AI 资产根目录下的 .tmp（/Users/mac/AI/.tmp），禁用系统 /tmp 或会话临时目录；功能完成即清一次性脚本与残件，判据是「换个数据还能跑吗」。
-
-文档或数据处理完成后，最终成品一律挪到 /Users/mac/AI/output/ 下按用途分类的子目录（如 output/reimb/），不留在 .tmp 等隔夜清理；成品只管本机留存，不算备份，重要材料另进项目仓库。
+全局唯一临时目录为 AI 资产根目录下的 .tmp（/Users/mac/AI/.tmp），禁用系统 /tmp 或会话临时目录；功能完成即清一次性脚本与残件，判据是「换个数据还能跑吗」。文档或数据处理完成后，最终成品一律挪到 /Users/mac/AI/output/ 下按项目分的子目录（output/fangcun/、output/wavefive/、output/ai/），纯功能性的按功能名建目录（output/scan/、output/reimb/），不得散落在 output 根目录，也不得留在 Project 各项目目录里；成品只管本机留存，不算备份，重要材料另进项目仓库。仓库只放代码与重要 AI 资产（knowledge 记忆、assets/skill 技能、配置与登记表），生成文档与中间产物不入库：接口文档 assets/api-docs/、报告与排版成品、源码快照与安装包（*.zip/*.exe/*.msi/*.dmg）、过程与排障记录。

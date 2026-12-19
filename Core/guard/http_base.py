@@ -187,6 +187,10 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
         if allow_range:
             self.send_header('Accept-Ranges', 'bytes')
         self.send_header('Cache-Control', 'no-cache')
+        # 二进制回包不与后续请求共用这条长连接：端上只要有一处没把正文读完就换连接，
+        # 残留字节会被下一个请求当成响应读走（2026-12-18 会话记录读出 JPEG 头的根因）。
+        self.send_header('Connection', 'close')
+        self.close_connection = True
         _cors = request_origin(self.headers)
         if _cors:
             self.send_header('Access-Control-Allow-Origin', _cors)
@@ -261,6 +265,9 @@ class BaseHandler(http.server.BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', _cors)
             self.send_header('Vary', 'Origin')
         self.send_header('Cache-Control', 'no-store')
+        # 与 send_file 同一口径：二进制回包不与后续请求共用长连接（见 send_file 的说明）。
+        self.send_header('Connection', 'close')
+        self.close_connection = True
         self.end_headers()
         self.wfile.write(data)
 

@@ -319,7 +319,10 @@ class AndroidBuildTest(unittest.TestCase):
             with self.assertRaises(tools.ToolError) as ctx:
                 tools.build_project({'project': 'service-manager', 'device': 'phone'})
         self.assertEqual(ctx.exception.code, 'DEVICE_NOT_FOUND')
-        run_mock.assert_not_called()
+        # 设计闸门本来就在找设备之前跑（它不构建），这里要盯的是没启动编译
+        built = [c for c in run_mock.call_args_list
+                 if c.args and 'gradle' in str(c.args[0]).lower()]
+        self.assertEqual(built, [])
 
     def test_build_reply_carries_debug_target_judgment(self):
         """装完回执带的是开关判定出来的调试目标（可能不是装过的那台），不是"装过哪台"。"""
@@ -339,7 +342,7 @@ class AndroidBuildTest(unittest.TestCase):
         self.assertEqual(payload['debugTarget'], judged['debugTarget'])
 
     def test_bump_version_raises_code_and_stamps_name(self):
-        """每次构建都是一版新包：versionCode +1、versionName 末尾换本次构建时间戳。"""
+        """每次构建都是一版新包：versionCode +1、版本号按档位进位、末尾换本次构建时间戳。"""
         root = pathlib.Path(self.tmp.name) / 'proj'
         module = root / 'app'
         module.mkdir(parents=True)
@@ -353,16 +356,56 @@ class AndroidBuildTest(unittest.TestCase):
             out = tools._bump_version(project)
         self.assertTrue(out['bumped'])
         self.assertEqual(out['versionCode'], 8)
-        self.assertEqual(out['versionName'], '0.4.0.202612181300')
+        # 默认补丁位：0.4.0 → 0.4.1
+        self.assertEqual(out['versionName'], '0.4.1.202612181300')
         text = gradle.read_text(encoding='utf-8')
         self.assertIn('versionCode = 8', text)
-        self.assertIn('versionName = "0.4.0.202612181300"', text)
+        self.assertIn('versionName = "0.4.1.202612181300"', text)
         # 构建失败要能原样改回去：没出包却涨号，下次发布就白跳一号
         tools._restore_version(out)
         self.assertTrue(out['restored'])
         text = gradle.read_text(encoding='utf-8')
         self.assertIn('versionCode = 7', text)
         self.assertIn('versionName = "0.4.0.202612150828"', text)
+
+    def _gradle_project(self, name='0.4.0.202612150828'):
+        self._gradle_seq = getattr(self, '_gradle_seq', 0) + 1
+        root = pathlib.Path(self.tmp.name) / f'proj-{self._gradle_seq}'
+        module = root / 'app'
+        module.mkdir(parents=True)
+        gradle = module / 'build.gradle.kts'
+        gradle.write_text('android {\n    defaultConfig {\n'
+                          '        versionCode = 7\n'
+                          f'        versionName = "{name}"\n'
+                          '    }\n}\n', encoding='utf-8')
+        return {'root': str(root), 'apk': 'app/build/outputs/apk/debug/app-debug.apk'}, gradle
+
+    def test_bump_version_levels(self):
+        """minor 进次版本位、major 进主版本位：改动量决定版本号，不是永远停在同一版。"""
+        with mock.patch.object(tools.time, 'strftime', return_value='202612181300'):
+            project, _ = self._gradle_project('1.4.3.202612150828')
+            self.assertEqual(tools._bump_version(project, 'minor')['versionName'],
+                             '1.5.0.202612181300')
+            project, _ = self._gradle_project('1.4.3.202612150828')
+            self.assertEqual(tools._bump_version(project, 'major')['versionName'],
+                             '2.0.0.202612181300')
+
+    def test_requested_bump_rejects_unknown_level(self):
+        with self.assertRaises(tools.ToolError) as ctx:
+            tools._requested_level({'bump': 'huge'})
+        self.assertEqual(ctx.exception.code, 'INVALID_BUMP')
+        self.assertIsNone(tools._requested_level({}))
+
+    def test_decide_level_from_change_size(self):
+        """自动判档：新增源码文件 / 动对外契约 / 改动够大 → minor，其余只动补丁位。"""
+        base = {'available': True, 'newCodeFiles': 0, 'contractFiles': 0, 'codeLines': 12}
+        self.assertEqual(tools._decide_level(base)[0], 'patch')
+        self.assertEqual(tools._decide_level(dict(base, newCodeFiles=1))[0], 'minor')
+        self.assertEqual(tools._decide_level(dict(base, contractFiles=1))[0], 'minor')
+        self.assertEqual(tools._decide_level(dict(base, codeLines=tools.MINOR_LINE_THRESHOLD))[0],
+                         'minor')
+        # 拿不到 git 信息时不猜：按补丁位走
+        self.assertEqual(tools._decide_level({'available': False})[0], 'patch')
 
 
 class DeviceDiscoveryCacheTest(unittest.TestCase):

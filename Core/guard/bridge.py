@@ -354,6 +354,11 @@ def list_sessions(limit=50):
     return out
 
 
+def _text_part_count(rows):
+    return sum(1 for m in rows for p in (m.get('parts') or [])
+               if isinstance(p, dict) and p.get('type') == 'text' and (p.get('text') or '').strip())
+
+
 def _history_raw(sid):
     """会话消息行 [{info,parts}] 正序全量。
 
@@ -361,7 +366,8 @@ def _history_raw(sid):
     before/offset 翻页），历史一长就只回最后 200 行系统记录、对话只剩尾巴
     （2026-12-03 用户报聊天页「记录缺失，只剩一个工具面板」）。v2 库里有全量：
     尾部与 serve 完全同序同 id 时用库内还原替换，否则退回 serve（防库里残留
-    serve 已不看的历史，如 revert）。"""
+    serve 已不看的历史，如 revert）。库内还原的正文数不得少于 serve——少了说明
+    库内形状没认全，宁可用 serve 的尾巴，也别把会话读成「只剩用户的话」。"""
     raw = _bridge.get(f'/session/{urllib.parse.quote(sid, safe="")}/message') or []
     try:
         from .opencode_sessions import messages_v1
@@ -370,7 +376,8 @@ def _history_raw(sid):
         full = None
     if full and len(full) > len(raw):
         ids = [(m.get('info') or {}).get('id') for m in raw]
-        if ids and [m['info']['id'] for m in full[-len(ids):]] == ids:
+        if ids and [m['info']['id'] for m in full[-len(ids):]] == ids \
+                and _text_part_count(full) >= _text_part_count(raw):
             return full
     return raw
 
