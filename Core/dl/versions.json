@@ -1,91 +1,94 @@
 {
-  "schemaVersion": 1,
-  "updated": "2026-12-19T08:26:27+0800",
-  "items": [
-    {
-      "project": "browser",
-      "name": "浏览器",
-      "packageName": "com.lbzz.browser",
-      "versionCode": 13,
-      "versionName": "1.1.0.202612181733",
-      "size": 11696086,
-      "sha256": "960161e243bbfc11b647bc21fd717cf7b289c4c45adb67d0401792ab1279b25a",
-      "url": "/dl/browser-latest.apk",
-      "minVersionCode": 13,
-      "publishedAt": "2026-12-18T17:34:27+0800"
-    },
-    {
-      "project": "component-library",
-      "name": "AI资产",
-      "packageName": "com.lbzz.componentlibrary",
-      "versionCode": 80,
-      "versionName": "0.8.0.202612182348",
-      "size": 10000129,
-      "sha256": "d3d6ba071a90db073bbebea42fd005cccddf228e02e951a4911b00bef4036773",
-      "url": "/dl/component-library-latest.apk",
-      "minVersionCode": 80,
-      "publishedAt": "2026-12-18T23:48:59+0800"
-    },
-    {
-      "project": "drama",
-      "name": "果子",
-      "packageName": "com.lbzz.drama",
-      "versionCode": 1,
-      "versionName": "0.1.0",
-      "size": 20380557,
-      "sha256": "a1a317d121bdaa40f5e4705a020b74ad000f6568f43c77d5c9cc22cf5d213e18",
-      "url": "/dl/drama-latest.apk",
-      "minVersionCode": 1,
-      "publishedAt": "2026-12-02T22:01:32+0800"
-    },
-    {
-      "project": "fangcun-guard-windows",
-      "name": "方寸守护 EXE（Windows）",
-      "platform": "windows",
-      "edition": "exe",
-      "versionName": "3.1.1",
-      "opencodeVersion": "2.3.2",
-      "size": 139658752,
-      "sha256": "32b387d40ebac14c9ebfeeaadbc6a94a107fd096755b730a1f8d37cdf8d2b288",
-      "url": "/dl/FangcunGuard.exe",
-      "publishedAt": "2026-12-18T17:30:01+0800"
-    },
-    {
-      "project": "fangcun-win64",
-      "name": "方寸守护（Windows）",
-      "platform": "windows",
-      "edition": "lite",
-      "versionName": "2.0.4",
-      "size": 43332800,
-      "sha256": "29f03bba81f4a71dbeac314c92a014b27ce25c8ff918a11a7ebe74370844a0ce",
-      "url": "/dl/fangcun-win64-latest.zip",
-      "downloadUrl": "/dl/fangcun-2.0.4-win64.zip",
-      "publishedAt": "2026-12-18T14:17:26+0800"
-    },
-    {
-      "project": "music",
-      "name": "音乐（洛雪音源播放器）",
-      "packageName": "com.lbzz.music",
-      "versionCode": 10,
-      "versionName": "0.4.0.202612180806",
-      "size": 16564681,
-      "sha256": "f409f21b277973dd0046b039ee64f5da6481613bf813b1df3c70d8c6a3d73df2",
-      "url": "/dl/music-latest.apk",
-      "minVersionCode": 10,
-      "publishedAt": "2026-12-18T08:07:12+0800"
-    },
-    {
-      "project": "service-manager",
-      "name": "守护 服务管理器",
-      "packageName": "com.lbzz.servicemanager",
-      "versionCode": 155,
-      "versionName": "1.5.0.202612190825",
-      "size": 10344662,
-      "sha256": "5dd994bb1af474628040e3d82b5690d2397ccda7a5e07a85a8de6606dba632c6",
-      "url": "/dl/service-manager-latest.apk",
-      "minVersionCode": 155,
-      "publishedAt": "2026-12-19T08:26:27+0800",
-      "bumpLevel": "minor"
-    }
-  ]
+ "schemaVersion": 1,
+ "updated": "2026-12-19T15:54:10+08:00",
+ "items": [
+  {
+   "project": "browser",
+   "name": "浏览器",
+   "packageName": "com.lbzz.browser",
+   "versionCode": 14,
+   "versionName": "1.2.0.202612190840",
+   "size": 11796266,
+   "sha256": "169d393da0abc30de4cf56206bf7565acffbaef57c931af2d45d658bc521ad6c",
+   "url": "/dl/browser-latest.apk",
+   "minVersionCode": 14,
+   "publishedAt": "2026-12-19T08:41:50+0800",
+   "bumpLevel": "minor"
+  },
+  {
+   "project": "component-library",
+   "name": "AI资产",
+   "packageName": "com.lbzz.componentlibrary",
+   "versionCode": 81,
+   "versionName": "0.9.0.202612190842",
+   "size": 10016509,
+   "sha256": "09c00661d1951bace37f4bd32a9f3d5dd98e07b0a22b934736489bbc8c707c13",
+   "url": "/dl/component-library-latest.apk",
+   "minVersionCode": 81,
+   "publishedAt": "2026-12-19T08:43:06+0800",
+   "bumpLevel": "minor"
+  },
+  {
+   "project": "drama",
+   "name": "果子",
+   "packageName": "com.lbzz.drama",
+   "versionCode": 1,
+   "versionName": "0.1.0",
+   "size": 20380557,
+   "sha256": "a1a317d121bdaa40f5e4705a020b74ad000f6568f43c77d5c9cc22cf5d213e18",
+   "url": "/dl/drama-latest.apk",
+   "minVersionCode": 1,
+   "publishedAt": "2026-12-02T22:01:32+0800"
+  },
+  {
+   "project": "fangcun-guard-windows",
+   "name": "方寸守护 EXE（Windows）",
+   "platform": "windows",
+   "edition": "exe",
+   "versionName": "3.1.2",
+   "opencodeVersion": "2.3.2",
+   "size": 139700224,
+   "sha256": "b9bfb363dfa8bdb3f4df7c75e0c8ab7d609d5e91d480daca480b65ae64d2a89e",
+   "url": "/dl/FangcunGuard.exe",
+   "publishedAt": "2026-12-19T15:54:10+08:00"
+  },
+  {
+   "project": "fangcun-win64",
+   "name": "方寸守护（Windows）",
+   "platform": "windows",
+   "edition": "lite",
+   "versionName": "2.0.4",
+   "size": 43332800,
+   "sha256": "29f03bba81f4a71dbeac314c92a014b27ce25c8ff918a11a7ebe74370844a0ce",
+   "url": "/dl/fangcun-win64-latest.zip",
+   "downloadUrl": "/dl/fangcun-2.0.4-win64.zip",
+   "publishedAt": "2026-12-18T14:17:26+0800"
+  },
+  {
+   "project": "music",
+   "name": "音乐（洛雪音源播放器）",
+   "packageName": "com.lbzz.music",
+   "versionCode": 11,
+   "versionName": "0.4.1.202612190839",
+   "size": 16648465,
+   "sha256": "427c1c8da557e315172956f350d726f9f4aedc507fe3d489fdb91da0e9a88537",
+   "url": "/dl/music-latest.apk",
+   "minVersionCode": 11,
+   "publishedAt": "2026-12-19T08:40:05+0800",
+   "bumpLevel": "patch"
+  },
+  {
+   "project": "service-manager",
+   "name": "守护 服务管理器",
+   "packageName": "com.lbzz.servicemanager",
+   "versionCode": 162,
+   "versionName": "1.10.1.202612191200",
+   "size": 10361046,
+   "sha256": "9076499d40ea8e07ac920a83756ed2854b7f38cf6ba70ac477cb90299b0497b7",
+   "url": "/dl/service-manager-latest.apk",
+   "minVersionCode": 162,
+   "publishedAt": "2026-12-19T12:01:38+0800",
+   "bumpLevel": "patch"
+  }
+ ]
 }
