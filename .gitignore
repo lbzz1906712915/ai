@@ -90,6 +90,7 @@ Core/vog/vog-practice/models/hand_landmarker.task
 /Project/music/
 /Project/wavefive/
 /Project/archive/
+/Project/agent/
 
 # 隧道与远程口凭据（2026-12-19）：frpc 账号/隧道名/公网端口、守护远程口密码，不入库；
 # 换机后按 Secrets/secrets/frp-tunnel-88FTR.md 重新落地 Core/config/frpc-*.toml。

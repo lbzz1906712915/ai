@@ -1,13 +1,1 @@
-禁止全仓盲扫与穷举：按关键词定位到具体文件；依赖源码、构建产物、运行时、运行状态不扫（清单见 agents/opencode/gates.json 的 scan.denyDirs）；已知文件直接点名读。
-
-先实测定位根因再修，不在症状上叠补丁；同一处反复改仍不通就质疑方向，不靠猜测推进。
-
-未经允许不得控制手机、打开程序、截取屏幕；构建装机走 POST /v1/android/build，提交推送走 POST /v1/git/sync，不在 shell 里手敲 gradle、adb、git add/commit/push。
-
-以最小消耗达成需求：优先用现成的 GitHub 项目或组件，或在其上二次开发，未经允许不得从零搭建。通用能力（图片、播放器、网络、JSON、分页、日期等）先用成熟依赖，不手搓；确需自写要说明现成方案为何不满足，同类问题第二次出现必须改用现成库。
-
-汇报用大白话、只写重点，正文控制在 200 字以内；链接须可点击，文件写绝对路径，网址写完整地址，一条一行。
-
-界面、注释、回包里不写解释性铺垫与总结段；代码注释只解释为什么。
-
-全局唯一临时目录为 AI 资产根目录下的 .tmp（/Users/mac/AI/.tmp），禁用系统 /tmp 或会话临时目录；功能完成即清一次性脚本与残件，判据是「换个数据还能跑吗」。文档或数据处理完成后，最终成品一律挪到 /Users/mac/AI/output/ 下按项目分的子目录（output/fangcun/、output/wavefive/、output/ai/），纯功能性的按功能名建目录（output/scan/、output/reimb/），不得散落在 output 根目录，也不得留在 Project 各项目目录里；成品只管本机留存，不算备份，重要材料另进项目仓库。仓库只放代码与重要 AI 资产（knowledge 记忆、assets/skill 技能、配置与登记表），生成文档与中间产物不入库：接口文档 assets/api-docs/、报告与排版成品、源码快照与安装包（*.zip/*.exe/*.msi/*.dmg）、过程与排障记录。
+Project/agent/AGENTS.md

@@ -192,10 +192,13 @@ def _locate(path, line, digest):
 
 
 def _write_atomic(path, text):
-    tmp = path.with_name(f'.{path.name}.guard-tmp-{os.getpid()}-{int(time.time() * 1000)}')
+    # 根目录 AGENTS.md 可能是指向 Agent 仓库的软链：必须替换真实文件，
+    # 否则 os.replace 会把软链本身换掉，Agent 仓库里的正文就不再更新。
+    target = path.resolve() if path.is_symlink() else path
+    tmp = target.with_name(f'.{target.name}.guard-tmp-{os.getpid()}-{int(time.time() * 1000)}')
     try:
         tmp.write_text(text, encoding='utf-8')
-        os.replace(tmp, path)
+        os.replace(tmp, target)
     finally:
         try:
             tmp.unlink()

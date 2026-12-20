@@ -24,6 +24,7 @@ AI_ROOT = Path.home() / 'AI'
 # 或者调用时直接传绝对路径。
 ALIASES = {
     'ai': AI_ROOT,
+    'agent': AI_ROOT / 'Project' / 'agent',
 }
 SECRET_PATTERNS = (
     re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
